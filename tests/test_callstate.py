@@ -153,13 +153,50 @@ def test_actions_refused_after_end(env):
     assert c.get(f"/calls/{call['call_id']}/state", headers=worker(call)).json()["state"] == "ended"
 
 
+def test_create_call_dispatches_front_door_without_leaking_token(env):
+    c, disp, _ = env
+    r = c.post("/calls")
+    call = r.json()
+    name, room, meta = disp.calls[0]
+    token = c.app.state.calls[call["call_id"]]["worker_token"]
+    assert (name, room) == ("front_door", call["room"])
+    assert json.loads(meta) == {"call_id": call["call_id"], "worker_token": token}
+    assert token not in r.text
+
+
+def test_create_call_dispatch_failure_is_502_and_unusable(env):
+    c, disp, _ = env
+
+    def boom(*a):
+        raise RuntimeError("down")
+
+    disp.dispatch = boom
+    assert c.post("/calls").status_code == 502
+    assert c.app.state.calls == {}
+
+
+def test_end_with_worker_token(env):
+    c, _, _ = env
+    call = mk(c)
+    assert c.post(f"/calls/{call['call_id']}/end", headers=worker(call)).status_code == 200
+
+
+def test_end_with_keypad_token(env):
+    c, _, _ = env
+    call = mk(c)
+    u = f"/calls/{call['call_id']}/end"
+    assert c.post(u, headers={"X-Keypad-Token": "wrong"}).status_code == 403
+    assert c.post(u, headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
+    assert c.get(f"/calls/{call['call_id']}/state", headers=worker(call)).json()["state"] == "ended"
+
+
 def test_handoff(env):
     c, disp, _ = env
     call = mk(c)
     url = f"/calls/{call['call_id']}/handoff"
     assert c.post(url, json={"to": "bogus"}, headers=worker(call)).status_code == 422
     assert c.post(url, json={"to": "lost_card"}, headers=worker(call)).json() == {"dispatched": True}
-    name, room, meta = disp.calls[0]
+    name, room, meta = disp.calls[1]  # [0] is the front door dispatch from create
     assert name == "lost_card" and room == call["room"]
     assert json.loads(meta) == {"call_id": call["call_id"], "worker_token": call["worker_token"]}
     assert c.get(url, headers=worker(call)).json()["status"] == "pending"

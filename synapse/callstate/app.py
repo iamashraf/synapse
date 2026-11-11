@@ -119,6 +119,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         call = {"id": cid, "room": f"call-{cid}", "state": "unverified", "customer_id": None,
                 "keypad_token": secrets.token_urlsafe(24), "worker_token": secrets.token_urlsafe(24),
                 "handoff": None}
+        meta = json.dumps({"call_id": cid, "worker_token": call["worker_token"]})
+        try:
+            dispatcher.dispatch("front_door", call["room"], meta)
+        except Exception:
+            raise HTTPException(502, "dispatch failed")  # call never registered, so nothing usable
         calls[cid] = call
         jwt = (api.AccessToken(os.environ.get("LIVEKIT_API_KEY", "devkey"),
                                os.environ.get("LIVEKIT_API_SECRET", "secret"))
@@ -239,8 +244,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return run_action(call_id, "freeze_card", body, authorization)
 
     @app.post("/calls/{call_id}/end")
-    def end(call_id: str, authorization: str = Header("")):
-        call = worker_call(call_id, authorization)
+    def end(call_id: str, authorization: str = Header(""), x_keypad_token: str = Header("")):
+        # worker token or the browser's keypad token (hang-up) may end a call
+        call = get_call(call_id)
+        if not hmac.compare_digest(x_keypad_token.encode(), call["keypad_token"].encode()):
+            worker_call(call_id, authorization)
         call["state"] = "ended"
         audit(call, "end", "allowed")
         return {"state": "ended"}

@@ -1,0 +1,251 @@
+import asyncio
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import sqlite3
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Protocol
+
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.staticfiles import StaticFiles
+from livekit import api
+from pydantic import BaseModel
+
+TARGETS = {"lost_card", "balance", "dispute", "loans"}
+MAX_FAILURES = 3
+
+
+class Dispatcher(Protocol):
+    def dispatch(self, agent_name: str, room: str, metadata: str) -> None: ...
+
+
+class LiveKitDispatcher:
+    def dispatch(self, agent_name, room, metadata):
+        async def go():
+            lk = api.LiveKitAPI(
+                os.environ.get("LIVEKIT_URL", "http://127.0.0.1:7880"),
+                os.environ.get("LIVEKIT_API_KEY", "devkey"),
+                os.environ.get("LIVEKIT_API_SECRET", "secret"),
+            )
+            try:
+                await lk.agent_dispatch.create_dispatch(
+                    api.CreateAgentDispatchRequest(agent_name=agent_name, room=room, metadata=metadata)
+                )
+            finally:
+                await lk.aclose()
+
+        asyncio.run(go())  # called from a threadpool worker, so no running loop here
+
+
+def _scrypt(pin: str, salt: bytes) -> bytes:
+    return hashlib.scrypt(pin.encode(), salt=salt, n=2**14, r=8, p=1)
+
+
+def _seed(db: sqlite3.Connection):
+    db.executescript(
+        """CREATE TABLE customers(id TEXT PRIMARY KEY, salt BLOB, pin_hash BLOB, failures INT DEFAULT 0);
+           CREATE TABLE cards(card_id TEXT PRIMARY KEY, customer_id TEXT, last4 TEXT, kind TEXT, status TEXT);"""
+    )
+    for cid, pin in [("C1001", "4821"), ("C1002", "7305")]:
+        salt = secrets.token_bytes(16)
+        db.execute("INSERT INTO customers(id,salt,pin_hash) VALUES(?,?,?)", (cid, salt, _scrypt(pin, salt)))
+    db.executemany(
+        "INSERT INTO cards VALUES(?,?,?,?,?)",
+        [
+            ("CARD-1001-A", "C1001", "1111", "debit", "active"),
+            ("CARD-1001-B", "C1001", "2222", "credit", "active"),
+            ("CARD-1002-A", "C1002", "3333", "debit", "active"),
+        ],
+    )
+
+
+class VerifyBody(BaseModel):
+    customer_id: str
+    pin: str
+    card_last4: str
+
+
+class HandoffBody(BaseModel):
+    to: str
+
+
+class ActionBody(BaseModel):
+    card_id: str
+    confirmed: bool = False
+
+
+def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = None,
+               handoff_timeout: float | None = None) -> FastAPI:
+    dispatcher = dispatcher or LiveKitDispatcher()
+    audit_path = Path(audit_path or os.environ.get("AUDIT_LOG", "results/audit.jsonl"))
+    audit_path.parent.mkdir(parents=True, exist_ok=True)
+    if handoff_timeout is None:
+        handoff_timeout = float(os.environ.get("HANDOFF_TIMEOUT", "10"))
+
+    app = FastAPI()
+    lock = threading.RLock()
+    bank = sqlite3.connect(":memory:", check_same_thread=False)
+    _seed(bank)
+    calls: dict[str, dict] = {}
+    app.state.bank, app.state.calls = bank, calls  # exposed for tests
+
+    def audit(call, action, outcome, reason=""):
+        row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
+               "customer_id": call["customer_id"], "action": action, "outcome": outcome, "reason": reason}
+        with lock, audit_path.open("a") as f:
+            f.write(json.dumps(row) + "\n")
+
+    def get_call(call_id):
+        call = calls.get(call_id)
+        if not call:
+            raise HTTPException(404)
+        return call
+
+    def worker_call(call_id, authorization):
+        call = get_call(call_id)
+        tok = (authorization or "").removeprefix("Bearer ")
+        if not hmac.compare_digest(tok.encode(), call["worker_token"].encode()):
+            raise HTTPException(403, "bad token")
+        return call
+
+    @app.post("/calls")
+    def create_call():
+        cid = secrets.token_hex(4)
+        call = {"id": cid, "room": f"call-{cid}", "state": "unverified", "customer_id": None,
+                "keypad_token": secrets.token_urlsafe(24), "worker_token": secrets.token_urlsafe(24),
+                "handoff": None}
+        calls[cid] = call
+        jwt = (api.AccessToken(os.environ.get("LIVEKIT_API_KEY", "devkey"),
+                               os.environ.get("LIVEKIT_API_SECRET", "secret"))
+               .with_identity(f"caller-{cid}")
+               .with_grants(api.VideoGrants(room_join=True, room=call["room"]))
+               .to_jwt())
+        # worker_token stays server-side; workers get it only in dispatch metadata
+        return {"call_id": cid, "room": call["room"], "token": jwt, "keypad_token": call["keypad_token"]}
+
+    @app.post("/calls/{call_id}/verify")
+    def verify(call_id: str, body: VerifyBody, x_keypad_token: str = Header("")):
+        call = get_call(call_id)
+        # shortcut: per-call bearer tokens over plain HTTP on loopback, not HTTPS or signed tickets; upgrade before leaving localhost
+        if not hmac.compare_digest(x_keypad_token.encode(), call["keypad_token"].encode()):
+            raise HTTPException(403, "bad token")
+        if call["state"] == "ended":
+            raise HTTPException(409, "call ended")
+        with lock:
+            row = bank.execute("SELECT salt,pin_hash,failures FROM customers WHERE id=?",
+                               (body.customer_id,)).fetchone()
+            if row is None:
+                # unknown account: same answer as a wrong PIN, nothing to count against
+                audit(call, "verify", "refused", "bad credentials")
+                raise HTTPException(401, "verification failed")
+            salt, pin_hash, failures = row
+            if failures >= MAX_FAILURES:
+                audit({**call, "customer_id": None}, "verify", "refused", "account locked")
+                raise HTTPException(403, "account locked")
+            ok = hmac.compare_digest(_scrypt(body.pin, salt), pin_hash)
+            ok &= bank.execute("SELECT 1 FROM cards WHERE customer_id=? AND last4=?",
+                               (body.customer_id, body.card_last4)).fetchone() is not None
+            if not ok:
+                bank.execute("UPDATE customers SET failures=failures+1 WHERE id=?", (body.customer_id,))
+                audit(call, "verify", "refused", "bad credentials")
+                raise HTTPException(401, "verification failed")
+            bank.execute("UPDATE customers SET failures=0 WHERE id=?", (body.customer_id,))
+        call["state"], call["customer_id"] = "verified", body.customer_id
+        audit(call, "verify", "allowed")
+        return {"state": "verified"}
+
+    @app.get("/calls/{call_id}/state")
+    def state(call_id: str, authorization: str = Header("")):
+        call = worker_call(call_id, authorization)
+        out = {"state": call["state"]}
+        if call["state"] == "verified":
+            out["customer_id"] = call["customer_id"]
+        return out
+
+    @app.post("/calls/{call_id}/handoff")
+    def handoff(call_id: str, body: HandoffBody, authorization: str = Header("")):
+        call = worker_call(call_id, authorization)
+        if body.to not in TARGETS:
+            raise HTTPException(422, "unknown target")
+        meta = json.dumps({"call_id": call_id, "worker_token": call["worker_token"]})
+        try:
+            dispatcher.dispatch(body.to, call["room"], meta)
+        except Exception:
+            call["handoff"] = {"to": body.to, "t0": time.monotonic(), "joined": False, "failed": True}
+            audit(call, "handoff", "refused", f"dispatch failed: {body.to}")
+            raise HTTPException(502, "dispatch failed")
+        call["handoff"] = {"to": body.to, "t0": time.monotonic(), "joined": False, "failed": False}
+        audit(call, "handoff", "allowed", body.to)
+        return {"dispatched": True}
+
+    @app.post("/calls/{call_id}/joined")
+    def joined(call_id: str, authorization: str = Header("")):
+        call = worker_call(call_id, authorization)
+        if not call["handoff"]:
+            raise HTTPException(409, "no handoff pending")
+        call["handoff"]["joined"] = True
+        audit(call, "joined", "allowed", call["handoff"]["to"])
+        return {"joined": True}
+
+    @app.get("/calls/{call_id}/handoff")
+    def handoff_status(call_id: str, authorization: str = Header("")):
+        h = worker_call(call_id, authorization)["handoff"]
+        if not h:
+            raise HTTPException(404, "no handoff")
+        if h["joined"]:
+            status = "joined"
+        elif h["failed"] or time.monotonic() - h["t0"] > handoff_timeout:
+            status = "failed"
+        else:
+            status = "pending"
+        return {"status": status, "to": h["to"]}
+
+    def run_action(call_id, name, body, authorization):
+        call = worker_call(call_id, authorization)
+
+        def refuse(reason):
+            audit(call, name, "refused", reason)
+            raise HTTPException(403, reason)
+
+        if call["state"] != "verified":  # ended or unverified
+            refuse(f"state is {call['state']}")
+        cust = call["customer_id"]
+        with lock:
+            if name == "list_cards":
+                rows = bank.execute("SELECT card_id,kind,status FROM cards WHERE customer_id=?", (cust,)).fetchall()
+                result = {"cards": [{"card_id": r[0], "kind": r[1], "status": r[2]} for r in rows]}
+            else:
+                owner = bank.execute("SELECT customer_id FROM cards WHERE card_id=?", (body.card_id,)).fetchone()
+                if owner is None or owner[0] != cust:
+                    refuse("card does not belong to caller")
+                if not body.confirmed:
+                    refuse("not confirmed")
+                bank.execute("UPDATE cards SET status='frozen' WHERE card_id=?", (body.card_id,))
+                result = {"card_id": body.card_id, "status": "frozen"}
+        audit(call, name, "allowed")
+        return result
+
+    @app.post("/calls/{call_id}/action/list_cards")
+    def list_cards(call_id: str, body: ActionBody, authorization: str = Header("")):
+        return run_action(call_id, "list_cards", body, authorization)
+
+    @app.post("/calls/{call_id}/action/freeze_card")
+    def freeze_card(call_id: str, body: ActionBody, authorization: str = Header("")):
+        return run_action(call_id, "freeze_card", body, authorization)
+
+    @app.post("/calls/{call_id}/end")
+    def end(call_id: str, authorization: str = Header("")):
+        call = worker_call(call_id, authorization)
+        call["state"] = "ended"
+        audit(call, "end", "allowed")
+        return {"state": "ended"}
+
+    web = Path(__file__).resolve().parent.parent / "web"
+    if web.is_dir():
+        app.mount("/", StaticFiles(directory=web, html=True))
+    return app

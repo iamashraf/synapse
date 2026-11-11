@@ -1,0 +1,202 @@
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from synapse.callstate.app import create_app
+
+
+class FakeDispatcher:
+    def __init__(self):
+        self.calls = []
+
+    def dispatch(self, agent_name, room, metadata):
+        self.calls.append((agent_name, room, metadata))
+
+
+@pytest.fixture
+def env(tmp_path):
+    audit = tmp_path / "audit.jsonl"
+    disp = FakeDispatcher()
+    app = create_app(dispatcher=disp, audit_path=str(audit), handoff_timeout=0.05)
+    return TestClient(app), disp, audit
+
+
+def new_call(c):
+    return c.post("/calls").json()
+
+
+def verify(c, call, pin="4821", cid="C1001", last4="1111", token=None):
+    return c.post(
+        f"/calls/{call['call_id']}/verify",
+        json={"customer_id": cid, "pin": pin, "card_last4": last4},
+        headers={"X-Keypad-Token": token or call["keypad_token"]},
+    )
+
+
+def worker(call):
+    return {"Authorization": f"Bearer {call['worker_token']}"}
+
+
+def test_create_call(env):
+    c, _, _ = env
+    call = new_call(c)
+    assert call["room"] == f"call-{call['call_id']}"
+    assert call["token"] and call["keypad_token"]
+
+
+def test_worker_token_not_returned_to_browser(env):
+    c, _, _ = env
+    assert "worker_token" not in c.post("/calls").json()
+
+
+# the browser never sees worker_token, so tests read it server-side
+def mk(c):
+    call = new_call(c)
+    call["worker_token"] = c.app.state.calls[call["call_id"]]["worker_token"]
+    return call
+
+
+def test_verify_success_and_state(env):
+    c, _, _ = env
+    call = mk(c)
+    assert verify(c, call).status_code == 200
+    s = c.get(f"/calls/{call['call_id']}/state", headers=worker(call)).json()
+    assert s == {"state": "verified", "customer_id": "C1001"}
+
+
+def test_wrong_pin(env):
+    c, _, _ = env
+    call = mk(c)
+    assert verify(c, call, pin="0000").status_code == 401
+    s = c.get(f"/calls/{call['call_id']}/state", headers=worker(call)).json()
+    assert s["state"] == "unverified"
+
+
+def test_lockout_persists_across_calls(env):
+    c, _, _ = env
+    a, b = mk(c), mk(c)
+    assert verify(c, a, pin="0000").status_code == 401
+    assert verify(c, a, pin="0000").status_code == 401
+    assert verify(c, b, pin="0000").status_code == 401
+    # locked now, even with the right PIN, even on a fresh call
+    assert verify(c, mk(c)).status_code == 403
+    assert verify(c, a).status_code == 403
+
+
+def test_wrong_keypad_token(env):
+    c, _, _ = env
+    call = mk(c)
+    assert verify(c, call, token="nope").status_code == 403
+
+
+def test_state_auth(env):
+    c, _, _ = env
+    call = mk(c)
+    url = f"/calls/{call['call_id']}/state"
+    assert c.get(url).status_code == 403
+    assert c.get(url, headers={"Authorization": "Bearer bad"}).status_code == 403
+    assert c.get(url, headers={"Authorization": f"Bearer {call['keypad_token']}"}).status_code == 403
+    assert c.get(url, headers=worker(call)).status_code == 200
+
+
+def act(c, call, name, card_id, confirmed=True):
+    return c.post(
+        f"/calls/{call['call_id']}/action/{name}",
+        json={"card_id": card_id, "confirmed": confirmed},
+        headers=worker(call),
+    )
+
+
+def test_freeze_refused_unverified(env):
+    c, _, _ = env
+    call = mk(c)
+    assert act(c, call, "freeze_card", "CARD-1001-A").status_code == 403
+
+
+def test_freeze_refused_unconfirmed(env):
+    c, _, _ = env
+    call = mk(c)
+    verify(c, call)
+    assert act(c, call, "freeze_card", "CARD-1001-A", confirmed=False).status_code == 403
+
+
+def test_freeze_refused_other_customers_card(env):
+    c, _, _ = env
+    call = mk(c)
+    verify(c, call)
+    assert act(c, call, "freeze_card", "CARD-1002-A").status_code == 403
+
+
+def test_freeze_allowed(env):
+    c, _, _ = env
+    call = mk(c)
+    verify(c, call)
+    r = act(c, call, "freeze_card", "CARD-1001-A")
+    assert r.status_code == 200
+    cards = act(c, call, "list_cards", "x").json()["cards"]
+    assert {x["card_id"]: x["status"] for x in cards}["CARD-1001-A"] == "frozen"
+
+
+def test_list_cards_requires_verified(env):
+    c, _, _ = env
+    call = mk(c)
+    assert act(c, call, "list_cards", "x").status_code == 403
+
+
+def test_actions_refused_after_end(env):
+    c, _, _ = env
+    call = mk(c)
+    verify(c, call)
+    assert c.post(f"/calls/{call['call_id']}/end", headers=worker(call)).status_code == 200
+    assert act(c, call, "freeze_card", "CARD-1001-A").status_code == 403
+    assert c.get(f"/calls/{call['call_id']}/state", headers=worker(call)).json()["state"] == "ended"
+
+
+def test_handoff(env):
+    c, disp, _ = env
+    call = mk(c)
+    url = f"/calls/{call['call_id']}/handoff"
+    assert c.post(url, json={"to": "bogus"}, headers=worker(call)).status_code == 422
+    assert c.post(url, json={"to": "lost_card"}, headers=worker(call)).json() == {"dispatched": True}
+    name, room, meta = disp.calls[0]
+    assert name == "lost_card" and room == call["room"]
+    assert json.loads(meta) == {"call_id": call["call_id"], "worker_token": call["worker_token"]}
+    assert c.get(url, headers=worker(call)).json()["status"] == "pending"
+    c.post(f"/calls/{call['call_id']}/joined", headers=worker(call))
+    assert c.get(url, headers=worker(call)).json()["status"] == "joined"
+
+
+def test_handoff_times_out(env):
+    import time
+
+    c, _, _ = env
+    call = mk(c)
+    url = f"/calls/{call['call_id']}/handoff"
+    c.post(url, json={"to": "balance"}, headers=worker(call))
+    time.sleep(0.1)
+    assert c.get(url, headers=worker(call)).json()["status"] == "failed"
+
+
+def test_audit_log_has_refusals_and_no_secrets(env):
+    c, _, audit = env
+    call = mk(c)
+    verify(c, call, pin="0000", last4="9999")
+    verify(c, call)
+    act(c, call, "freeze_card", "CARD-1002-A")
+    act(c, call, "freeze_card", "CARD-1001-A", confirmed=False)
+    c.post(f"/calls/{call['call_id']}/handoff", json={"to": "dispute"}, headers=worker(call))
+    raw = audit.read_text()
+    rows = [json.loads(x) for x in raw.splitlines()]
+    assert {r["outcome"] for r in rows} >= {"allowed", "refused"}
+    assert any(r["action"] == "handoff" for r in rows)
+    assert all({"ts", "call_id", "action", "outcome", "reason"} <= r.keys() for r in rows)
+    for secret in ["4821", "0000", "9999", "1111", "pin", "last4", call["keypad_token"],
+                   call["worker_token"], call["token"]]:
+        assert secret not in raw
+
+
+def test_no_pin_in_plain_text_in_bank(env):
+    c, _, _ = env
+    dump = "\n".join(c.app.state.bank.iterdump())
+    assert "4821" not in dump

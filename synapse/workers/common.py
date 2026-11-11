@@ -83,7 +83,7 @@ def build_session(ctx):
         stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local",
                        model="mlx-community/whisper-large-v3-turbo-asr-fp16"),
         # the plugin insists on a key string even when given a client; the client's profile auth is what's used
-        llm=anthropic.LLM(model="claude-haiku-5-5", max_tokens=200,
+        llm=anthropic.LLM(model="claude-haiku-5-5", max_tokens=1024,
                           client=anthropic_sdk.AsyncAnthropic(), api_key="unused-profile-auth"),
         # one voice for every worker so the caller hears no change at handoff
         tts=openai.TTS(base_url=os.environ["TTS_URL"], api_key="local", model="kokoro", voice="af_heart",

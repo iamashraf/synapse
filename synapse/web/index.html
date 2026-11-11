@@ -25,19 +25,22 @@
 <h2>Transcript</h2>
 <ul id="transcript"></ul>
 <script type="module">
-  import { Room, RoomEvent, ParticipantKind } from '/sdk/livekit-client.esm.mjs';
+  import { Room, RoomEvent, ParticipantKind, Track } from '/sdk/livekit-client.esm.mjs';
   // WebRTC is blocked so a failed MoQ session fails visibly instead of falling back to WebRTC
   window.RTCPeerConnection = class extends RTCPeerConnection { constructor() { throw new Error('WebRTC is blocked: MoQ only'); } };
 
   const $ = (id) => document.getElementById(id);
   const flag = (name, on = true) => $('s-' + name).classList.toggle('on', on);
   // non-secret observations for tests: transport and ids only
-  const info = (window.__synapse = { quic: false, agents: [], error: null });
+  // ?test=1 (test runner only): the caller's mic is a WebAudio destination track and window.__say(wavBase64) plays a wav into it; nothing reaches a speaker
+  const TEST = new URLSearchParams(location.search).has('test');
+  const info = (window.__synapse = { quic: false, agents: [], error: null, states: [], seen: [], lines: [] });
   let call = null, room = null;
 
   const line = (who, text) => {
     const li = document.createElement('li');
     li.textContent = `${who}: ${text}`;
+    info.lines.push([Date.now(), who, text]);
     $('transcript').append(li);
   };
   const fail = (e) => { info.error = String(e?.message ?? e); line('error', info.error); };
@@ -53,13 +56,19 @@
       const seen = () => {
         info.agents = [...room.remoteParticipants.values()].filter((p) => p.kind === ParticipantKind.AGENT).map((p) => p.identity);
         flag('agent', info.agents.length > 0);
+        info.seen.push([Date.now(), [...info.agents]]);
       };
       room.on(RoomEvent.ParticipantConnected, seen);
       room.on(RoomEvent.ParticipantDisconnected, seen);
+      room.on(RoomEvent.ParticipantAttributesChanged, (changed, p) => {
+        if ('lk.agent.state' in changed) info.states.push([Date.now(), p.identity, changed['lk.agent.state']]);
+      });
       room.on(RoomEvent.Disconnected, () => flag('connected', false));
       room.registerTextStreamHandler('lk.transcription', async (reader, from) => {
         const text = await reader.readAll();
-        if (text.trim()) line(from.identity, text);
+        // user speech comes back as a transcription of the caller's own track
+        const mine = [...room.localParticipant.trackPublications.values()].map((t) => t.trackSid);
+        if (text.trim()) line(mine.includes(reader.info.attributes?.['lk.transcribed_track_id']) ? 'caller' : from.identity, text);
       });
       const lk = call.livekit;
       await room.connect(lk.ws_url, call.token, { quic: { port: Number(lk.wt_port), certHash: lk.cert_hash, moq: true } });
@@ -69,7 +78,19 @@
       $('keypad').disabled = false;
       $('hangup').disabled = false;
       await room.startAudio();
-      await room.localParticipant.setMicrophoneEnabled(true);
+      if (TEST) {
+        const ac = new AudioContext(), dest = ac.createMediaStreamDestination();
+        await ac.resume();
+        await room.localParticipant.publishTrack(dest.stream.getAudioTracks()[0], { source: Track.Source.Microphone });
+        window.__say = async (b64) => {
+          const src = ac.createBufferSource();
+          src.buffer = await ac.decodeAudioData(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer);
+          src.connect(dest);
+          const start = Date.now();
+          await new Promise((done) => { src.onended = done; src.start(); });
+          return [start, Date.now()];
+        };
+      } else await room.localParticipant.setMicrophoneEnabled(true);
     } catch (e) { fail(e); }
   };
 

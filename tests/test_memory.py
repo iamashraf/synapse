@@ -1,0 +1,120 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+from synapse.memory.app import create_app
+
+T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+
+class FakeCallState:
+    """calls: call_id -> (worker_token, state, customer_id)"""
+
+    def __init__(self):
+        self.calls = {
+            "a": ("tok-a", "verified", "C1001"),
+            "b": ("tok-b", "verified", "C1002"),
+            "u": ("tok-u", "unverified", None),
+        }
+
+    def get_state(self, call_id, token):
+        tok, state, cust = self.calls.get(call_id, (None, None, None))
+        if token != tok:
+            raise PermissionError
+        return {"state": state, "customer_id": cust}
+
+
+class Clock:
+    def __init__(self):
+        self.t = T0
+
+    def __call__(self):
+        return self.t
+
+
+@pytest.fixture
+def env(tmp_path):
+    clock = Clock()
+    app = create_app(FakeCallState(), str(tmp_path / "m.db"), retention_days=90, now=clock)
+    return TestClient(app), clock
+
+
+def auth(call):
+    return {"Authorization": f"Bearer tok-{call}"}
+
+
+def save(c, call, text, kind="transcript"):
+    return c.post(f"/calls/{call}/memory", json={"kind": kind, "text": text}, headers=auth(call))
+
+
+def recall(c, call, q="", **kw):
+    return c.get(f"/calls/{call}/memory", params={"q": q, **kw}, headers=auth(call))
+
+
+def test_roundtrip_and_untrusted_flag(env):
+    c, _ = env
+    assert save(c, "a", "I lost my debit card in Paris").status_code == 200
+    body = recall(c, "a", "paris").json()
+    assert body["untrusted"] is True and body["source"] == "memory"
+    (e,) = body["entries"]
+    assert e["text"] == "I lost my debit card in Paris" and e["kind"] == "transcript"
+    assert e["id"] and e["ts"].startswith("2026-01-01")
+
+
+def test_scoped_per_customer(env):
+    c, _ = env
+    save(c, "a", "secret alpha")
+    save(c, "b", "secret beta")
+    texts = [e["text"] for e in recall(c, "a", "secret").json()["entries"]]
+    assert texts == ["secret alpha"]
+
+
+def test_unverified_is_403(env):
+    c, _ = env
+    assert save(c, "u", "x").status_code == 403
+    assert recall(c, "u", "x").status_code == 403
+    assert c.delete("/calls/u/memory", headers=auth("u")).status_code == 403
+
+
+def test_bad_token_and_unknown_call_403(env):
+    c, _ = env
+    bad = {"Authorization": "Bearer nope"}
+    assert c.post("/calls/a/memory", json={"kind": "summary", "text": "x"}, headers=bad).status_code == 403
+    assert c.get("/calls/a/memory", headers=bad).status_code == 403
+    assert c.delete("/calls/a/memory", headers=bad).status_code == 403
+    assert c.get("/calls/a/memory").status_code == 403
+    assert c.get("/calls/zzz/memory", headers=bad).status_code == 403
+
+
+def test_forget_deletes_all_for_customer_only(env):
+    c, _ = env
+    save(c, "a", "one")
+    save(c, "a", "two", kind="summary")
+    save(c, "b", "one")
+    r = c.delete("/calls/a/memory", headers=auth("a"))
+    assert r.json() == {"deleted": 2}
+    assert recall(c, "a", "one").json()["entries"] == []
+    assert len(recall(c, "b", "one").json()["entries"]) == 1
+
+
+def test_retention_drops_old_entries(env):
+    c, clock = env
+    save(c, "a", "old news")
+    clock.t = T0 + timedelta(days=91)
+    assert recall(c, "a", "news").json()["entries"] == []
+    save(c, "a", "fresh news")
+    assert [e["text"] for e in recall(c, "a", "news").json()["entries"]] == ["fresh news"]
+
+
+def test_weird_queries_do_not_crash(env):
+    c, _ = env
+    save(c, "a", "card OR cash")
+    for q in ['"', 'card"', "*", "OR", "card OR", 'a" OR "b', "NEAR(", "col:x", "-", "(", "'"]:
+        assert recall(c, "a", q).status_code == 200, q
+    assert len(recall(c, "a", "card OR").json()["entries"]) == 1
+
+
+def test_bad_kind_rejected(env):
+    c, _ = env
+    assert c.post("/calls/a/memory", json={"kind": "x", "text": "t"}, headers=auth("a")).status_code == 422

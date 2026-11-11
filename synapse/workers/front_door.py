@@ -1,0 +1,93 @@
+"""Front-door worker: greets, routes, hands off. It has no bank tools."""
+import asyncio
+import os
+
+from livekit.agents import Agent, AgentServer, JobContext, RunContext, cli, function_tool
+
+from synapse.workers.common import CallStateClient, build_session, parse_metadata, prewarm
+
+# shortcut: plain HTTP on loopback to the call-state service; upgrade before leaving localhost
+# shortcut: per-call worker token arrives in dispatch metadata; no per-worker credentials yet
+# shortcut: only lost_card is enabled; the other targets answer "not available" without a service call
+ENABLED = {"lost_card"}
+UNAVAILABLE = "That service is not available in this demo yet. Offer the caller something else."
+FAILED = "The transfer did not go through. Tell the caller you could not transfer them and carry on helping."
+
+INSTRUCTIONS = (
+    "You are the phone assistant for a bank. Greet the caller and ask how you can help. "
+    "If the request is unclear, offer a spoken menu: balance and transactions, lost or stolen card, "
+    "dispute a charge, or loans and products. "
+    "Tell the caller to enter their details on the on-screen keypad. NEVER ask them to say a PIN or "
+    "card digits aloud, and if they start to, stop them and point to the keypad. "
+    "You have no bank tools: you cannot look up accounts or act on cards. "
+    "To send the caller to a specialist, say 'one moment' and call transfer_to_specialist in the same turn."
+)
+
+
+async def run_handoff(client, target, mute, unmute, poll=0.5, sleep=asyncio.sleep):
+    """Returns "left" when the specialist joined, else a message for the model. Input is muted only in between."""
+    try:
+        await client.request_handoff(target)
+        mute()
+        while True:
+            status = (await client.handoff_status())["status"]
+            if status == "joined":
+                return "left"
+            if status == "failed":
+                break
+            await sleep(poll)  # the service turns a missing join into "failed", so this ends
+    except Exception:
+        pass
+    unmute()
+    return FAILED
+
+
+class FrontDoor(Agent):
+    def __init__(self, client, ctx):
+        super().__init__(instructions=INSTRUCTIONS)
+        self._client, self._ctx = client, ctx
+
+    @function_tool
+    async def check_verification(self) -> str:
+        """Check whether the caller has verified on the keypad. Returns only verified or unverified."""
+        try:
+            state = (await self._client.get_state())["state"]
+        except Exception:
+            return "Cannot check right now."
+        return "verified" if state == "verified" else "unverified"
+
+    @function_tool
+    async def transfer_to_specialist(self, context: RunContext, target: str) -> str:
+        """Transfer the caller to a specialist. Only 'lost_card' is available.
+
+        Args:
+            target: the specialist, for example lost_card
+        """
+        if target not in ENABLED:
+            return UNAVAILABLE
+        await context.wait_for_playout()  # let "one moment" finish before muting
+        inp = context.session.input
+        result = await run_handoff(self._client, target, lambda: inp.set_audio_enabled(False),
+                                   lambda: inp.set_audio_enabled(True))
+        if result == "left":
+            self._ctx.shutdown("handed off")
+            return "Transferred."
+        return result
+
+
+server = AgentServer(host="127.0.0.1", port=int(os.environ.get("WORKER_PORT", "8821")),
+                     num_idle_processes=1, setup_fnc=prewarm)
+
+
+@server.rtc_session(agent_name="front_door")
+async def entrypoint(ctx: JobContext):
+    call_id, token = parse_metadata(ctx)
+    client = CallStateClient(call_id, token)
+    ctx.add_shutdown_callback(client.aclose)
+    session = build_session(ctx)
+    await session.start(agent=FrontDoor(client, ctx), room=ctx.room)
+    session.generate_reply(instructions="Greet the caller and ask how you can help.")
+
+
+if __name__ == "__main__":
+    cli.run_app(server)

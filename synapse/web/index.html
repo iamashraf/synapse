@@ -27,7 +27,7 @@
 <script type="module">
   import { Room, RoomEvent, ParticipantKind } from '/sdk/livekit-client.esm.mjs';
   // WebRTC is blocked so a failed MoQ session fails visibly instead of falling back to WebRTC
-  window.RTCPeerConnection = class { constructor() { throw new Error('WebRTC is blocked: MoQ only'); } };
+  window.RTCPeerConnection = class extends RTCPeerConnection { constructor() { throw new Error('WebRTC is blocked: MoQ only'); } };
 
   const $ = (id) => document.getElementById(id);
   const flag = (name, on = true) => $('s-' + name).classList.toggle('on', on);

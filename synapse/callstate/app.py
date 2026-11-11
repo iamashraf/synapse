@@ -131,7 +131,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                .with_grants(api.VideoGrants(room_join=True, room=call["room"]))
                .to_jwt())
         # worker_token stays server-side; workers get it only in dispatch metadata
-        return {"call_id": cid, "room": call["room"], "token": jwt, "keypad_token": call["keypad_token"]}
+        lk = {"ws_url": os.environ.get("LIVEKIT_WS_URL"), "wt_port": os.environ.get("LIVEKIT_WT_PORT"),
+              "cert_hash": os.environ.get("LIVEKIT_WT_CERT_HASH")}
+        return {"call_id": cid, "room": call["room"], "token": jwt, "keypad_token": call["keypad_token"],
+                "livekit": lk}
 
     @app.post("/calls/{call_id}/verify")
     def verify(call_id: str, body: VerifyBody, x_keypad_token: str = Header("")):
@@ -253,6 +256,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         audit(call, "end", "allowed")
         return {"state": "ended"}
 
+    sdk = os.environ.get("SDK_DIST")
+    if sdk and Path(sdk).is_dir():  # before the "/" mount, which would shadow it
+        app.mount("/sdk", StaticFiles(directory=sdk))
     web = Path(__file__).resolve().parent.parent / "web"
     if web.is_dir():
         app.mount("/", StaticFiles(directory=web, html=True))

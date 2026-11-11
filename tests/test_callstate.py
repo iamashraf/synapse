@@ -237,3 +237,24 @@ def test_no_pin_in_plain_text_in_bank(env):
     c, _, _ = env
     dump = "\n".join(c.app.state.bank.iterdump())
     assert "4821" not in dump
+
+
+def test_create_call_returns_livekit_info_from_env(env, monkeypatch):
+    c, _, _ = env
+    monkeypatch.setenv("LIVEKIT_WS_URL", "ws://127.0.0.1:1")
+    monkeypatch.setenv("LIVEKIT_WT_PORT", "2")
+    monkeypatch.setenv("LIVEKIT_WT_CERT_HASH", "ab")
+    r = c.post("/calls")
+    assert r.json()["livekit"] == {"ws_url": "ws://127.0.0.1:1", "wt_port": "2", "cert_hash": "ab"}
+    assert c.app.state.calls[r.json()["call_id"]]["worker_token"] not in r.text
+
+
+def test_sdk_dist_served_read_only_and_safe(tmp_path, monkeypatch):
+    (tmp_path / "a.js").write_text("x")
+    (tmp_path.parent / "secret.txt").write_text("nope")
+    monkeypatch.setenv("SDK_DIST", str(tmp_path))
+    c = TestClient(create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "au.jsonl")))
+    assert c.get("/sdk/a.js").text == "x"
+    assert c.get("/sdk/../secret.txt").status_code == 404
+    assert c.get("/sdk/%2e%2e/secret.txt").status_code == 404
+    assert c.post("/sdk/a.js").status_code == 405

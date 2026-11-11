@@ -17,6 +17,8 @@ app = create_app(audit_path=str(out / "audit.jsonl"))
 def dump():
     while True:
         (out / "secrets.json").write_text(json.dumps({k: v["worker_token"] for k, v in list(app.state.calls.items())}))
+        # test-only view of the fake bank for the voice runner
+        (out / "cards.json").write_text(json.dumps(app.state.bank.execute("SELECT card_id,status FROM cards").fetchall()))
         time.sleep(0.3)
 
 

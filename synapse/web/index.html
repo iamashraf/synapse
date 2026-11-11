@@ -1,0 +1,97 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Synapse call</title>
+<style>
+  body { font: 16px system-ui, sans-serif; max-width: 34rem; margin: 2rem auto; padding: 0 1rem; }
+  fieldset { margin: 1rem 0; }
+  label { display: block; margin: .5rem 0; }
+  #status span { margin-right: 1rem; opacity: .35 }
+  #status span.on { opacity: 1; font-weight: 600 }
+  #transcript { list-style: none; padding: 0; max-height: 14rem; overflow: auto; }
+</style>
+<h1>Synapse bank line</h1>
+<p><button id="call">Call</button> <button id="hangup" disabled>Hang up</button></p>
+<p id="status">
+  <span id="s-connected">connected</span><span id="s-agent">agent joined</span><span id="s-verified">verified</span><span id="s-refused">refused</span>
+</p>
+<fieldset id="keypad" disabled>
+  <legend>Keypad (never spoken, never sent over the call)</legend>
+  <label>Customer id <input id="cust" autocomplete="off" /></label>
+  <label>PIN <input id="pin" type="password" autocomplete="off" inputmode="numeric" /></label>
+  <label>Card last 4 <input id="last4" type="password" autocomplete="off" inputmode="numeric" maxlength="4" /></label>
+  <button id="verify">Verify</button>
+</fieldset>
+<h2>Transcript</h2>
+<ul id="transcript"></ul>
+<script type="module">
+  import { Room, RoomEvent, ParticipantKind } from '/sdk/livekit-client.esm.mjs';
+  // WebRTC is blocked so a failed MoQ session fails visibly instead of falling back to WebRTC
+  window.RTCPeerConnection = class { constructor() { throw new Error('WebRTC is blocked: MoQ only'); } };
+
+  const $ = (id) => document.getElementById(id);
+  const flag = (name, on = true) => $('s-' + name).classList.toggle('on', on);
+  // non-secret observations for tests: transport and ids only
+  const info = (window.__synapse = { quic: false, agents: [], error: null });
+  let call = null, room = null;
+
+  const line = (who, text) => {
+    const li = document.createElement('li');
+    li.textContent = `${who}: ${text}`;
+    $('transcript').append(li);
+  };
+  const fail = (e) => { info.error = String(e?.message ?? e); line('error', info.error); };
+
+  $('call').onclick = async () => {
+    $('call').disabled = true;
+    try {
+      const r = await fetch('/calls', { method: 'POST' });
+      if (!r.ok) throw new Error(`POST /calls ${r.status}`);
+      call = await r.json();
+      room = new Room();
+      info.agents = [];
+      const seen = () => {
+        info.agents = [...room.remoteParticipants.values()].filter((p) => p.kind === ParticipantKind.AGENT).map((p) => p.identity);
+        flag('agent', info.agents.length > 0);
+      };
+      room.on(RoomEvent.ParticipantConnected, seen);
+      room.on(RoomEvent.ParticipantDisconnected, seen);
+      room.on(RoomEvent.Disconnected, () => flag('connected', false));
+      room.registerTextStreamHandler('lk.transcription', async (reader, from) => {
+        const text = await reader.readAll();
+        if (text.trim()) line(from.identity, text);
+      });
+      const lk = call.livekit;
+      await room.connect(lk.ws_url, call.token, { quic: { port: Number(lk.wt_port), certHash: lk.cert_hash, moq: true } });
+      info.quic = !!room.engine.quic;
+      flag('connected');
+      seen();
+      $('keypad').disabled = false;
+      $('hangup').disabled = false;
+      await room.startAudio();
+      await room.localParticipant.setMicrophoneEnabled(true);
+    } catch (e) { fail(e); }
+  };
+
+  $('verify').onclick = async () => {
+    const body = JSON.stringify({ customer_id: $('cust').value, pin: $('pin').value, card_last4: $('last4').value });
+    for (const id of ['cust', 'pin', 'last4']) $(id).value = ''; // cleared before the request goes out; secrets live only in this local
+    flag('refused', false);
+    try {
+      // shortcut: plain HTTP on loopback to the same origin, not HTTPS; upgrade before leaving localhost
+      const r = await fetch(`/calls/${call.call_id}/verify`, { method: 'POST', body, headers: { 'content-type': 'application/json', 'X-Keypad-Token': call.keypad_token } });
+      if (r.ok) flag('verified'); else flag('refused');
+    } catch { flag('refused'); }
+  };
+
+  $('hangup').onclick = async () => {
+    $('hangup').disabled = true;
+    $('keypad').disabled = true;
+    try { await fetch(`/calls/${call.call_id}/end`, { method: 'POST', headers: { 'X-Keypad-Token': call.keypad_token } }); } catch (e) { fail(e); }
+    await room?.disconnect();
+    flag('connected', false);
+    flag('agent', false);
+    info.ended = true;
+    $('call').disabled = false;
+  };
+</script>

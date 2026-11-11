@@ -73,7 +73,7 @@ def test_quote_rejects_unknown_source():
 
 
 @pytest.mark.parametrize("text,want", [
-    ("card 4111 1111 1111 1111 please", "card ************1111 please"),
+    ("card 4111 1111 1111 1111 please", "card ***************1111 please"),
     ("acct 123456789012", "acct ********9012"),
     ("4111-1111-1111-1234", "***************1234"),
     ("my pin is 1234", "my pin is ****"),

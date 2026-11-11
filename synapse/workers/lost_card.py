@@ -11,6 +11,8 @@ KEYPAD_HINT = "Tell the caller to enter their details on the on-screen keypad."
 
 INSTRUCTIONS = (
     "You help a caller with a lost or stolen bank card. Use list_cards to see their cards. "
+    "The caller can verify on the keypad at any time during the call, so never rely on an earlier "
+    "refusal or on memory: each time the caller asks to freeze a card, call list_cards again. "
     "Before freezing, read back which card (type and last digits as shown) and get a spoken yes. "
     "Only then call freeze_card with confirmed=true. "
     "If a tool says the caller is not verified, tell them to use the on-screen keypad. "

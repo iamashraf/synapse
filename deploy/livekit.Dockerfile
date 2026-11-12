@@ -58,9 +58,12 @@ FROM alpine:3.24.3@sha256:c6b073f8e9e58d881f6ffba6ebf3b9ebd60b9e7d6e8337018c0e68
 # today because the release workflow configures no buildx cache. If cache-from/
 # cache-to is ever added, this layer needs a cache-busting ARG (as ../cloud does
 # with SECURITY_REFRESH) or it will be served stale.
-RUN apk upgrade --no-cache
+RUN apk upgrade --no-cache && adduser -D -H -u 65532 -s /sbin/nologin app
 
 COPY --from=builder /workspace/livekit-server /livekit-server
+
+# Synapse: run as a fixed non-root uid.
+USER 65532
 
 # Run the binary.
 ENTRYPOINT ["/livekit-server"]

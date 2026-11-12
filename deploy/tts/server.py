@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import threading
 import wave
 from collections.abc import Collection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,6 +13,7 @@ MODEL_DIR = os.environ.get("TTS_MODEL_DIR", "/models")
 HOST, PORT = os.environ.get("TTS_HOST", "0.0.0.0"), int(os.environ.get("TTS_PORT", "8712"))
 DEFAULT_VOICE = "af_heart"
 MAX_CHARS, MAX_BODY = 4096, 65536
+synth_lock = threading.Lock()  # one synthesis at a time: the phonemizer is not safe to run concurrently
 kokoro = None  # set by load_model(); importing this module never loads it
 
 
@@ -32,7 +34,7 @@ def parse_request(body: bytes, voices: Collection[str]) -> tuple[str, str, str, 
     if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not 0.5 <= speed <= 2.0:
         raise ValueError("bad speed")
     voice = req.get("voice", DEFAULT_VOICE)
-    if voice not in voices:
+    if not isinstance(voice, str) or voice not in voices:
         raise ValueError("unknown voice")
     fmt = req.get("response_format", "wav")
     if fmt not in ("wav", "pcm"):
@@ -54,7 +56,7 @@ def encode(samples: np.ndarray, rate: int, fmt: str) -> tuple[bytes, str]:
 
 
 class Handler(BaseHTTPRequestHandler):
-    timeout = 30  # drops stalled clients
+    timeout = 30  # socket timeout: drops stalled clients
 
     def _send(self, status: int, body: bytes, ctype: str = "application/json") -> None:
         self.send_response(status)
@@ -67,10 +69,11 @@ class Handler(BaseHTTPRequestHandler):
         self._send(status, json.dumps({"error": message}).encode())
 
     def do_GET(self) -> None:
-        if self.path == "/healthz":
+        path = self.path.split("?", 1)[0]
+        if path == "/healthz":
             ok = kokoro is not None
             self._send(200 if ok else 503, json.dumps({"status": "ok" if ok else "loading"}).encode())
-        elif self.path == "/v1/models":
+        elif path == "/v1/models":
             self._send(200, json.dumps({"object": "list", "data": [{"id": "kokoro", "object": "model"}]}).encode())
         else:
             self._error(404, "not found")
@@ -94,7 +97,8 @@ class Handler(BaseHTTPRequestHandler):
         if kokoro is None:
             return self._error(503, "model not loaded")
         try:
-            samples, rate = kokoro.create(text, voice=voice, speed=speed, lang="en-us")
+            with synth_lock:
+                samples, rate = kokoro.create(text, voice=voice, speed=speed, lang="en-us")
             audio, ctype = encode(samples, rate, fmt)
         except Exception:
             return self._error(500, "synthesis failed")

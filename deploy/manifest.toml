@@ -24,7 +24,7 @@ sha256 = "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
 url = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin"
 source = "github.com/thewh1teagle/kokoro-onnx, release model-files-v1.0"
 licence = "Apache-2.0 (model: kokoro-onnx README License section and huggingface.co/hexgrad/Kokoro-82M card front matter, read 2026-11-12; kokoro-onnx code is MIT)"
-format_checked = "numpy npz archive of float arrays; kokoro_onnx 0.6.1 loads it with np.load(voices_path), which defaults to allow_pickle=False (numpy 2.5.4)"
+format_checked = "numpy npz archive of float arrays; kokoro_onnx 0.4.7 (the version that ships) loads it with np.load(voices_path), no allow_pickle argument; numpy 2.5.4 defaults to allow_pickle=False"
 approved = true
 
 [[image]]
@@ -49,6 +49,12 @@ approved = true
 name = "livekit-server"
 context = "~/github_space/livekit-moq"
 source = "livekit-moq (local source) plus the sibling moqtransport (its go.mod replace target, passed as a build context via deploy/livekit.Dockerfile); Go modules from proxy.golang.org, verified by its go.sum"
+approved = true
+
+[[build]]
+name = "moqtransport"
+context = "~/github_space/moqtransport"
+source = "local source, origin https://github.com/mengelbart/moqtransport; passed to the livekit-server build as a build context; Synapse fetches nothing from the network for it"
 approved = true
 
 [[packages]]

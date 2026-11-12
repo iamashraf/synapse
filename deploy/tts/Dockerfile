@@ -12,8 +12,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends libespeak-ng1 e
  && rm -rf /var/lib/apt/lists/* \
  && useradd --uid 1000 --create-home --home-dir /home/app --shell /usr/sbin/nologin app
 COPY deploy/tts/requirements.lock /tmp/requirements.lock
-RUN pip install --require-hashes --no-deps --only-binary=:all: -r /tmp/requirements.lock && rm /tmp/requirements.lock
-COPY --from=models /build/models /models
+RUN pip install --require-hashes --no-deps --only-binary=:all: -r /tmp/requirements.lock && rm /tmp/requirements.lock \
+ && python -m pip uninstall -y pip setuptools wheel
+COPY --from=models /build/models/kokoro-v1.0.onnx /build/models/voices-v1.0.bin /models/
 COPY deploy/tts/server.py /app/server.py
 USER app
 EXPOSE 8712

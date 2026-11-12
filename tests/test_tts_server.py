@@ -25,3 +25,9 @@ def test_defaults():
 def test_bad_requests_rejected(body):
     with pytest.raises(ValueError):
         parse_request(body, VOICES)
+
+
+@pytest.mark.parametrize("body", [b'{"input":"x","voice":["a"]}', b'{"input":"x","voice":{"a":1}}', b'{"input":["x"]}', b'{"input":5}'])
+def test_non_string_fields_raise_value_error(body):
+    with pytest.raises(ValueError):
+        parse_request(body, VOICES)

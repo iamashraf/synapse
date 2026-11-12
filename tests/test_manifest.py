@@ -105,9 +105,9 @@ def test_fetch_downloads_and_verifies(tmp_path):
     try:
         e = {"name": "m", "path": str(tmp_path / "out" / "m.onnx"), "sha256": sha256_of(tmp_path / "src" / "m.onnx"),
              "url": f"http://127.0.0.1:{srv.server_port}/m.onnx"}
-        assert fetch(e, allow_loopback=True) is True
+        assert fetch(e, allow_loopback=True, root=tmp_path) is True
         assert (tmp_path / "out" / "m.onnx").read_bytes() == b"abc"
-        assert fetch(e, allow_loopback=True) is False
+        assert fetch(e, allow_loopback=True, root=tmp_path) is False
     finally:
         srv.shutdown()
 
@@ -120,7 +120,7 @@ def test_fetch_deletes_partial_file_on_mismatch(tmp_path):
     try:
         e = {"name": "m", "path": str(tmp_path / "out" / "m.onnx"), "sha256": "0" * 64, "url": f"http://127.0.0.1:{srv.server_port}/m.onnx"}
         with pytest.raises(ValueError, match="mismatch"):
-            fetch(e, allow_loopback=True)
+            fetch(e, allow_loopback=True, root=tmp_path)
         assert list((tmp_path / "out").iterdir()) == []
     finally:
         srv.shutdown()
@@ -134,3 +134,50 @@ def test_fetch_refuses_plain_http(tmp_path):
         fetch(e)
     with pytest.raises(ValueError, match="non-https"):
         fetch({**e, "url": "http://example.com/m.onnx"}, allow_loopback=True)
+
+
+def test_fetch_refuses_redirect_to_non_https(tmp_path):
+    import http.server
+    import threading
+
+    import pytest
+    from scripts.fetch_models import fetch
+
+    class Redirect(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", "http://example.com/m.onnx")
+            self.end_headers()
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        e = {"name": "m", "path": "out/m.onnx", "sha256": "0" * 64, "url": f"http://127.0.0.1:{srv.server_port}/m.onnx"}
+        with pytest.raises(ValueError, match="redirect"):
+            fetch(e, allow_loopback=True, root=tmp_path)
+        assert not list(tmp_path.rglob("*.part"))
+    finally:
+        srv.shutdown()
+
+
+def test_fetch_refuses_path_outside_root(tmp_path):
+    import pytest
+    from scripts.fetch_models import fetch
+    (tmp_path / "repo").mkdir()
+    e = {"name": "m", "path": "../escape.onnx", "sha256": "0" * 64, "url": "https://example.com/m.onnx"}
+    with pytest.raises(ValueError, match="outside"):
+        fetch(e, root=tmp_path / "repo")
+
+
+def test_fetch_stops_at_size_cap(tmp_path):
+    import pytest
+    from scripts.fetch_models import fetch
+    (tmp_path / "src").mkdir(); (tmp_path / "src" / "m.onnx").write_bytes(b"a" * 100)
+    srv = _serve(tmp_path / "src")
+    try:
+        e = {"name": "m", "path": "out/m.onnx", "sha256": sha256_of(tmp_path / "src" / "m.onnx"), "url": f"http://127.0.0.1:{srv.server_port}/m.onnx"}
+        with pytest.raises(ValueError, match="too large"):
+            fetch(e, allow_loopback=True, max_bytes=10, root=tmp_path)
+        assert list((tmp_path / "out").iterdir()) == []
+    finally:
+        srv.shutdown()

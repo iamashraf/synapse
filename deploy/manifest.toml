@@ -5,7 +5,7 @@ name = "whisper-large-v3-turbo-asr-fp16"
 path = "~/.cache/huggingface/hub/models--mlx-community--whisper-large-v3-turbo-asr-fp16/snapshots/624c19c9af5603fa73b83bce14d4aeea96156d18/model.safetensors"
 sha256 = "a76ee3af9c01b616ab7caf1eed663dceb7d68e9dc62c990dac48112db6e57e34"
 source = "huggingface.co/mlx-community/whisper-large-v3-turbo-asr-fp16"
-licence = "MIT"
+licence = "unverified (believed MIT; confirm from the model card)"
 approved = true
 
 [[file]]

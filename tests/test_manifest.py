@@ -7,7 +7,7 @@ from scripts.verify_manifest import check, sha256_of
 SCRIPT = Path(__file__).parent.parent / "scripts" / "verify_manifest.py"
 
 
-def run(manifest, *args, tmp_path):
+def run(manifest, *args):
     return subprocess.run([sys.executable, str(SCRIPT), *args], env={"MANIFEST": str(manifest)}, capture_output=True, text=True)
 
 
@@ -44,9 +44,9 @@ def test_check_expands_tilde(tmp_path, monkeypatch):
 def test_unfetched_file_with_url_is_skipped_unless_strict(tmp_path):
     m = tmp_path / "m.toml"
     m.write_text(f'[[file]]\nname="k"\npath="{tmp_path}/k.onnx"\nsha256="{"0" * 64}"\nurl="https://x/k.onnx"\napproved=true\n')
-    ok = run(m, "files", tmp_path=tmp_path)
+    ok = run(m, "files")
     assert ok.returncode == 0 and "not fetched: k" in ok.stdout
-    strict = run(m, "files", "--strict", tmp_path=tmp_path)
+    strict = run(m, "files", "--strict")
     assert strict.returncode == 1 and "not fetched: k" in strict.stdout
 
 
@@ -54,14 +54,36 @@ def test_files_prints_one_line_per_failure(tmp_path):
     f = tmp_path / "m.onnx"; f.write_bytes(b"abc")
     m = tmp_path / "m.toml"
     m.write_text(f'[[file]]\nname="m"\npath="{f}"\nsha256="{"0" * 64}"\napproved=true\n')
-    r = run(m, "files", tmp_path=tmp_path)
+    r = run(m, "files")
     assert r.returncode == 1 and r.stdout.count("\n") == 1 and "sha256" in r.stdout
 
 
 def test_approved_fails_on_any_unapproved_entry(tmp_path):
     m = tmp_path / "m.toml"
     m.write_text('[[image]]\nname="a"\nref="x@sha256:1"\napproved=true\n[[build]]\nname="b"\napproved=false\n')
-    r = run(m, "approved", tmp_path=tmp_path)
+    r = run(m, "approved")
     assert r.returncode == 1 and "b" in r.stdout
     m.write_text('[[image]]\nname="a"\nref="x@sha256:1"\napproved=true\n')
-    assert run(m, "approved", tmp_path=tmp_path).returncode == 0
+    assert run(m, "approved").returncode == 0
+
+
+def test_blank_format_checked_is_no_override(tmp_path):
+    f = tmp_path / "v.pkl"; f.write_bytes(b"abc")
+    assert "format" in check({"name": "v", "path": str(f), "sha256": sha256_of(f), "format_checked": " "})
+
+
+def test_unknown_top_level_key_fails(tmp_path):
+    m = tmp_path / "m.toml"
+    m.write_text('[[images]]\nname="a"\napproved=false\n')
+    for cmd in ("files", "approved"):
+        r = run(m, cmd)
+        assert r.returncode == 1 and "images" in r.stdout and r.stdout.count("\n") == 1
+
+
+def test_entry_without_sha256_is_a_failure_line(tmp_path):
+    f = tmp_path / "m.onnx"; f.write_bytes(b"abc")
+    assert "sha256" in check({"name": "m", "path": str(f)})
+    m = tmp_path / "m.toml"
+    m.write_text(f'[[file]]\nname="m"\npath="{f}"\napproved=true\n')
+    r = run(m, "files")
+    assert r.returncode == 1 and "Traceback" not in r.stderr and "sha256" in r.stdout

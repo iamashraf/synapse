@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SAFE_SUFFIXES = {".safetensors", ".onnx"}
+KINDS = ("file", "image", "packages", "build")
 
 
 def sha256_of(path: Path) -> str:
@@ -26,8 +27,10 @@ def check(entry: dict) -> str | None:
     path = _path(entry)
     if not path.is_file():
         return f"missing: {entry['name']} ({path})"
-    if path.suffix not in SAFE_SUFFIXES and not entry.get("format_checked"):
+    if path.suffix not in SAFE_SUFFIXES and not str(entry.get("format_checked", "")).strip():
         return f"format: {entry['name']} is {path.suffix or 'unknown'}; only .safetensors or .onnx without a format_checked reason"
+    if not entry.get("sha256"):
+        return f"sha256 missing: {entry['name']}"
     if sha256_of(path) != entry["sha256"]:
         return f"sha256 mismatch: {entry['name']}"
     return None
@@ -43,9 +46,12 @@ def main(argv: list[str]) -> int:
         print("usage: verify_manifest.py files [--strict] | approved")
         return 2
     manifest = load()
+    if unknown := [k for k in manifest if k not in KINDS]:
+        print("\n".join(f"unknown table: {k}" for k in unknown))
+        return 1
     if argv[0] == "approved":
-        bad = [f"not approved: {e['name']}" for kind in ("file", "image", "packages", "build") for e in manifest.get(kind, []) if not e.get("approved")]
-        print("\n".join(bad))
+        bad = [f"not approved: {e['name']}" for kind in KINDS for e in manifest.get(kind, []) if not e.get("approved")]
+        bad and print("\n".join(bad))
         return 1 if bad else 0
     strict = "--strict" in argv[1:]
     failures = 0

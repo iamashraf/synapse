@@ -3,3 +3,7 @@ __pycache__/
 .venv/
 *.pyc
 .env
+models/
+.venv-stt/
+e2e/node_modules/
+.DS_Store

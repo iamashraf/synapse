@@ -1,0 +1,6 @@
+*
+!synapse
+!deploy
+!models
+!scripts/verify_manifest.py
+**/__pycache__

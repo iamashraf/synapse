@@ -1,0 +1,8 @@
+FROM docker.io/library/python:3.14-slim-trixie@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 HOME=/home/app
+COPY deploy/requirements.lock /tmp/requirements.lock
+RUN pip install --require-hashes --no-deps --only-binary=:all: -r /tmp/requirements.lock && rm /tmp/requirements.lock \
+ && useradd --uid 1000 --create-home --home-dir /home/app --shell /usr/sbin/nologin app
+WORKDIR /app
+COPY synapse/ synapse/
+USER app

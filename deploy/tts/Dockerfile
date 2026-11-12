@@ -1,0 +1,20 @@
+FROM docker.io/library/python:3.14-slim-trixie@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS models
+WORKDIR /build
+COPY scripts/verify_manifest.py scripts/
+COPY deploy/manifest.toml deploy/
+COPY models/ models/
+RUN python -c "from scripts.verify_manifest import check, load; errs = [check(e) for e in load()['file'] if e.get('url')]; errs = [x for x in errs if x]; assert not errs, errs"
+
+FROM docker.io/library/python:3.14-slim-trixie@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 HOME=/home/app \
+    TTS_MODEL_DIR=/models PHONEMIZER_ESPEAK_LIBRARY=/usr/lib/aarch64-linux-gnu/libespeak-ng.so.1 ESPEAK_DATA_PATH=/usr/lib/aarch64-linux-gnu/espeak-ng-data
+RUN apt-get update && apt-get install -y --no-install-recommends libespeak-ng1 espeak-ng-data \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --uid 1000 --create-home --home-dir /home/app --shell /usr/sbin/nologin app
+COPY deploy/tts/requirements.lock /tmp/requirements.lock
+RUN pip install --require-hashes --no-deps --only-binary=:all: -r /tmp/requirements.lock && rm /tmp/requirements.lock
+COPY --from=models /build/models /models
+COPY deploy/tts/server.py /app/server.py
+USER app
+EXPOSE 8712
+CMD ["python", "/app/server.py"]

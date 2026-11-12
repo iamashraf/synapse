@@ -72,7 +72,7 @@ const base = { ...process.env, LIVEKIT_API_KEY: 'devkey', LIVEKIT_API_SECRET: 's
   STT_URL: 'http://127.0.0.1:8711/v1', TTS_URL: 'http://127.0.0.1:8712/v1', CALLSTATE_URL: 'http://127.0.0.1:8800' };
 const svc = start('callstate', PY, [`${ROOT}/spikes/smoke/service.py`, OUT], {
   ...base, PYTHONPATH: ROOT, LIVEKIT_URL: 'http://127.0.0.1:9980', LIVEKIT_WS_URL: 'ws://127.0.0.1:9980',
-  LIVEKIT_WT_PORT: '9990', LIVEKIT_WT_CERT_HASH: hash, SDK_DIST });
+  LIVEKIT_WT_PORT: '9990', LIVEKIT_WT_CERT_HASH: hash, SDK_DIST, CALLER_TRANSPORT: 'moq' });
 const wenv = { ...base, PYTHONPATH: ROOT, LIVEKIT_URL: 'ws://127.0.0.1:9980' };
 const fd = start('front_door', PY, ['-m', 'synapse.workers.front_door', 'start'], wenv);
 const lc = start('lost_card', PY, ['-m', 'synapse.workers.lost_card', 'start'], wenv);

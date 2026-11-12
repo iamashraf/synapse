@@ -281,7 +281,7 @@ def test_create_call_returns_livekit_info_from_env(env, monkeypatch):
     monkeypatch.setenv("LIVEKIT_WT_PORT", "2")
     monkeypatch.setenv("LIVEKIT_WT_CERT_HASH", "ab")
     r = c.post("/calls")
-    assert r.json()["livekit"] == {"ws_url": "ws://127.0.0.1:1", "wt_port": "2", "cert_hash": "ab"}
+    assert r.json()["livekit"] == {"ws_url": "ws://127.0.0.1:1", "wt_port": "2", "cert_hash": "ab", "transport": "webrtc"}
     assert c.app.state.calls[r.json()["call_id"]]["worker_token"] not in r.text
 
 
@@ -294,3 +294,20 @@ def test_sdk_dist_served_read_only_and_safe(tmp_path, monkeypatch):
     assert c.get("/sdk/../secret.txt").status_code == 404
     assert c.get("/sdk/%2e%2e/secret.txt").status_code == 404
     assert c.post("/sdk/a.js").status_code == 405
+
+
+def test_transport_defaults_to_webrtc(env):
+    c, _, _ = env
+    assert c.post("/calls").json()["livekit"]["transport"] == "webrtc"
+
+
+def test_transport_moq_from_env(tmp_path, monkeypatch):
+    monkeypatch.setenv("CALLER_TRANSPORT", "moq")
+    c = TestClient(create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl")))
+    assert c.post("/calls").json()["livekit"]["transport"] == "moq"
+
+
+def test_unknown_transport_rejected(tmp_path, monkeypatch):
+    monkeypatch.setenv("CALLER_TRANSPORT", "sip")
+    with pytest.raises(ValueError):
+        create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))

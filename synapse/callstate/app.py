@@ -87,6 +87,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     if handoff_timeout is None:
         handoff_timeout = float(os.environ.get("HANDOFF_TIMEOUT", "10"))
 
+    transport = os.environ.get("CALLER_TRANSPORT", "webrtc")
+    if transport not in ("webrtc", "moq"):
+        raise ValueError(f"CALLER_TRANSPORT must be webrtc or moq, got {transport!r}")
+
     app = FastAPI()
     lock = threading.RLock()
     bank = sqlite3.connect(":memory:", check_same_thread=False)
@@ -132,7 +136,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                .to_jwt())
         # worker_token stays server-side; workers get it only in dispatch metadata
         lk = {"ws_url": os.environ.get("LIVEKIT_WS_URL"), "wt_port": os.environ.get("LIVEKIT_WT_PORT"),
-              "cert_hash": os.environ.get("LIVEKIT_WT_CERT_HASH")}
+              "cert_hash": os.environ.get("LIVEKIT_WT_CERT_HASH"), "transport": transport}
         return {"call_id": cid, "room": call["room"], "token": jwt, "keypad_token": call["keypad_token"],
                 "livekit": lk}
 

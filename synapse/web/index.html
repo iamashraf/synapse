@@ -26,15 +26,13 @@
 <ul id="transcript"></ul>
 <script type="module">
   import { Room, RoomEvent, ParticipantKind, Track } from '/sdk/livekit-client.esm.mjs';
-  // WebRTC is blocked so a failed MoQ session fails visibly instead of falling back to WebRTC
-  window.RTCPeerConnection = class extends RTCPeerConnection { constructor() { throw new Error('WebRTC is blocked: MoQ only'); } };
 
   const $ = (id) => document.getElementById(id);
   const flag = (name, on = true) => $('s-' + name).classList.toggle('on', on);
   // non-secret observations for tests: transport and ids only
   // ?test=1 (test runner only): the caller's mic is a WebAudio destination track and window.__say(wavBase64) plays a wav into it; nothing reaches a speaker
   const TEST = new URLSearchParams(location.search).has('test');
-  const info = (window.__synapse = { quic: false, agents: [], error: null, states: [], seen: [], lines: [] });
+  const info = (window.__synapse = { quic: false, transport: null, agents: [], error: null, states: [], seen: [], lines: [] });
   let call = null, room = null;
 
   const line = (who, text) => {
@@ -51,6 +49,9 @@
       const r = await fetch('/calls', { method: 'POST' });
       if (!r.ok) throw new Error(`POST /calls ${r.status}`);
       call = await r.json();
+      const transport = (info.transport = call.livekit.transport);
+      // with MoQ, WebRTC is blocked so a failed MoQ session fails visibly instead of falling back to WebRTC
+      if (transport === 'moq') window.RTCPeerConnection = class extends RTCPeerConnection { constructor() { throw new Error('WebRTC is blocked: MoQ only'); } };
       room = new Room();
       info.agents = [];
       const seen = () => {
@@ -71,7 +72,7 @@
         if (text.trim()) line(mine.includes(reader.info.attributes?.['lk.transcribed_track_id']) ? 'caller' : from.identity, text);
       });
       const lk = call.livekit;
-      await room.connect(lk.ws_url, call.token, { quic: { port: Number(lk.wt_port), certHash: lk.cert_hash, moq: true } });
+      await room.connect(lk.ws_url, call.token, transport === 'moq' ? { quic: { port: Number(lk.wt_port), certHash: lk.cert_hash, moq: true } } : undefined);
       info.quic = !!room.engine.quic;
       flag('connected');
       seen();

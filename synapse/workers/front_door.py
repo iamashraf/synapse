@@ -79,7 +79,7 @@ class FrontDoor(Agent):
         return result
 
 
-server = AgentServer(host="127.0.0.1", port=int(os.environ.get("WORKER_PORT", "8821")),
+server = AgentServer(host=os.environ.get("WORKER_HOST", "127.0.0.1"), port=int(os.environ.get("WORKER_PORT", "8821")),
                      num_idle_processes=1, setup_fnc=prewarm, load_threshold=LOAD_THRESHOLD, load_fnc=no_load)
 
 

@@ -143,6 +143,7 @@ def test_parse_metadata():
 
 def test_worker_servers_use_own_loopback_ports():
     assert front_door.server._port == 8821 and lost_card.server._port == 8822
+    assert front_door.server._host == "127.0.0.1" and lost_card.server._host == "127.0.0.1"
 
 
 def test_is_yes_is_strict():

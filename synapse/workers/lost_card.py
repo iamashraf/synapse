@@ -101,7 +101,7 @@ class LostCard(Agent):
         return safe_tool_result(f"{r['card_id']} is now {r['status']}")
 
 
-server = AgentServer(host="127.0.0.1", port=int(os.environ.get("WORKER_PORT", "8822")),
+server = AgentServer(host=os.environ.get("WORKER_HOST", "127.0.0.1"), port=int(os.environ.get("WORKER_PORT", "8822")),
                      num_idle_processes=1, setup_fnc=prewarm, load_threshold=LOAD_THRESHOLD, load_fnc=no_load)
 
 

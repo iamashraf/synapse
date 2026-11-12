@@ -13,7 +13,7 @@ const DEMO = process.env.DEMO ?? `${process.env.HOME}/github_space/livekit-quic-
 const SDK_DIST = process.env.SDK_DIST ?? `${process.env.HOME}/github_space/client-sdk-js/dist`;
 const PY = `${ROOT}/.venv/bin/python`;
 const LIMIT = 390; // seconds; every child gets this plus a margin as its own alarm
-const PORTS = [8800, 8821, 8822, 9980, 9990, 9992, 8160, 8889];
+const PORTS = [8800, 8801, 8821, 8822, 9980, 9990, 9992, 8160, 8889];
 const { Chrome, descendants, lsof, waitUntil } = await import(`${DEMO}/test/lib.mjs`);
 
 rmSync(OUT, { recursive: true, force: true });
@@ -73,7 +73,8 @@ const base = { ...process.env, LIVEKIT_API_KEY: 'devkey', LIVEKIT_API_SECRET: 's
 const svc = start('callstate', PY, [`${ROOT}/spikes/smoke/service.py`, OUT], {
   ...base, PYTHONPATH: ROOT, LIVEKIT_URL: 'http://127.0.0.1:9980', LIVEKIT_WS_URL: 'ws://127.0.0.1:9980',
   LIVEKIT_WT_PORT: '9990', LIVEKIT_WT_CERT_HASH: hash, SDK_DIST });
-const wenv = { ...base, PYTHONPATH: ROOT, LIVEKIT_URL: 'ws://127.0.0.1:9980' };
+start('memory', PY, ['-m', 'synapse.memory'], { ...base, PYTHONPATH: ROOT, MEMORY_DB: `${OUT}/memory.db` });
+const wenv = { ...base, PYTHONPATH: ROOT, LIVEKIT_URL: 'ws://127.0.0.1:9980', MEMORY_URL: 'http://127.0.0.1:8801' };
 const fd = start('front_door', PY, ['-m', 'synapse.workers.front_door', 'start'], wenv);
 const lc = start('lost_card', PY, ['-m', 'synapse.workers.lost_card', 'start'], wenv);
 await waitUntil(() => fetch('http://127.0.0.1:8800/').then((r) => r.ok, () => false), 20000, 'call-state up');
@@ -256,6 +257,14 @@ try {
   await waitUntil(() => c.eval('!!window.__synapse.ended'), 10000, 'hung up');
   const ended = (await fetch(`http://127.0.0.1:8800/calls/${call.call_id}/state`, { headers: { Authorization: `Bearer ${worker}` } }).then((r) => r.json())).state;
   check('hang up ended the call', ended === 'ended', `GET state -> ${ended}`);
+  const gate = audit().filter((r) => ['request_freeze', 'confirm_freeze', 'freeze_card'].includes(r.action) && r.outcome === 'allowed').map((r) => r.action);
+  check('freeze went request -> spoken yes -> confirm -> freeze', gate.join() === 'request_freeze,confirm_freeze,freeze_card', `allowed gate actions in order: ${JSON.stringify(gate)}`);
+  // memory: the lost_card worker saves the transcript and a summary at hang-up
+  const memRows = () => { try { return execFileSync('sqlite3', [`${OUT}/memory.db`, 'SELECT kind, customer_id, text FROM mem']).toString().trim(); } catch { return ''; } };
+  await waitUntil(() => /summary/.test(memRows()), 20000, 'memory saved').catch(() => {});
+  const mem = memRows();
+  check('memory saved transcript and summary for the verified customer', /transcript\|C\d+\|/.test(mem) && /summary\|C\d+\|/.test(mem), `rows: ${mem.slice(0, 500)}`);
+  check('PIN not in memory', !new RegExp(`\\b${PIN}\\b`).test(mem), 'grep of memory rows');
   await sleep(1500);
   const sFinal = await S();
   writeFileSync(`${OUT}/trace.json`, JSON.stringify({ turns, handoff, lines: sFinal.lines, states: sFinal.states, seen: sFinal.seen }, null, 1));

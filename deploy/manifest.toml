@@ -6,7 +6,7 @@ path = "~/.cache/huggingface/hub/models--mlx-community--whisper-large-v3-turbo-a
 sha256 = "a76ee3af9c01b616ab7caf1eed663dceb7d68e9dc62c990dac48112db6e57e34"
 source = "huggingface.co/mlx-community/whisper-large-v3-turbo-asr-fp16"
 licence = "MIT"
-approved = false
+approved = true
 
 [[file]]
 name = "kokoro-v1.0.onnx"
@@ -15,7 +15,7 @@ sha256 = "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"
 url = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx"
 source = "github.com/thewh1teagle/kokoro-onnx, release model-files-v1.0"
 licence = "Apache-2.0, to be confirmed from the model card before fetching"
-approved = false
+approved = true
 
 [[file]]
 name = "voices-v1.0.bin"
@@ -25,58 +25,58 @@ url = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files
 source = "github.com/thewh1teagle/kokoro-onnx, release model-files-v1.0"
 licence = "Apache-2.0, to be confirmed from the model card before fetching"
 format_checked = "numpy npz archive of float arrays; kokoro_onnx 0.6.1 loads it with np.load(voices_path), which defaults to allow_pickle=False (numpy 2.5.4)"
-approved = false
+approved = true
 
 [[image]]
 name = "golang"
 ref = "golang:1.27.3-alpine3.24@sha256:f2c872bcee949b7be9c490efd02b48a8a2fbf947cdf533f1c58525ec9d8170fd"
 source = "docker.io, digest copied from livekit-moq/Dockerfile"
-approved = false
+approved = true
 
 [[image]]
 name = "alpine"
 ref = "alpine:3.24.3@sha256:c6b073f8e9e58d881f6ffba6ebf3b9ebd60b9e7d6e8337018c0e68bb5c356873"
 source = "docker.io, digest copied from livekit-moq/Dockerfile"
-approved = false
+approved = true
 
 [[image]]
 name = "python"
 ref = "docker.io/library/python:3.14-slim-trixie@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f"
 source = "docker.io, multi-arch index digest from the registry (metadata query, no pull), 2026-11-12"
-approved = false
+approved = true
 
 [[build]]
 name = "livekit-server"
 context = "~/github_space/livekit-moq"
 source = "livekit-moq (local source); Go modules from proxy.golang.org, verified by its go.sum"
-approved = false
+approved = true
 
 [[packages]]
 name = "stt"
 lock = "deploy/stt/requirements.lock"
 index = "pypi.org, macOS arm64, from deploy/stt/requirements.in (livekit-quic-spikes/moq/voice/requirements-audio.txt)"
-approved = false
+approved = true
 
 [[packages]]
 name = "e2e"
 lock = "e2e/package-lock.json"
 index = "registry.npmjs.org, @playwright/test@1.65.0"
-approved = false
+approved = true
 
 [[packages]]
 name = "synapse"
 lock = "deploy/requirements.lock"
 index = "pypi.org, from requirements.txt"
-approved = false
+approved = true
 
 [[packages]]
 name = "tts"
 lock = "deploy/tts/requirements.lock"
 index = "pypi.org, kokoro-onnx==0.6.1 and its dependencies"
-approved = false
+approved = true
 
 [[packages]]
 name = "apt"
 lock = "espeak-ng, libespeak-ng1, espeak-ng-data, ca-certificates"
 index = "deb.debian.org (trixie)"
-approved = false
+approved = true

@@ -1,0 +1,63 @@
+"""Check deploy/manifest.toml: recorded SHA-256 of fetched files, and that every entry is approved."""
+import hashlib
+import os
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SAFE_SUFFIXES = {".safetensors", ".onnx"}
+
+
+def sha256_of(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _path(entry: dict) -> Path:
+    p = Path(entry["path"]).expanduser()
+    return p if p.is_absolute() else ROOT / p
+
+
+def check(entry: dict) -> str | None:
+    path = _path(entry)
+    if not path.is_file():
+        return f"missing: {entry['name']} ({path})"
+    if path.suffix not in SAFE_SUFFIXES and not entry.get("format_checked"):
+        return f"format: {entry['name']} is {path.suffix or 'unknown'}; only .safetensors or .onnx without a format_checked reason"
+    if sha256_of(path) != entry["sha256"]:
+        return f"sha256 mismatch: {entry['name']}"
+    return None
+
+
+def load() -> dict:
+    with open(os.environ.get("MANIFEST", ROOT / "deploy" / "manifest.toml"), "rb") as f:
+        return tomllib.load(f)
+
+
+def main(argv: list[str]) -> int:
+    if not argv or argv[0] not in {"files", "approved"}:
+        print("usage: verify_manifest.py files [--strict] | approved")
+        return 2
+    manifest = load()
+    if argv[0] == "approved":
+        bad = [f"not approved: {e['name']}" for kind in ("file", "image", "packages", "build") for e in manifest.get(kind, []) if not e.get("approved")]
+        print("\n".join(bad))
+        return 1 if bad else 0
+    strict = "--strict" in argv[1:]
+    failures = 0
+    for e in manifest.get("file", []):
+        if e.get("url") and not _path(e).exists():
+            print(f"not fetched: {e['name']}")
+            failures += strict
+        elif err := check(e):
+            print(err)
+            failures += 1
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

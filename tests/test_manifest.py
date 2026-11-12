@@ -1,0 +1,67 @@
+import subprocess
+import sys
+from pathlib import Path
+
+from scripts.verify_manifest import check, sha256_of
+
+SCRIPT = Path(__file__).parent.parent / "scripts" / "verify_manifest.py"
+
+
+def run(manifest, *args, tmp_path):
+    return subprocess.run([sys.executable, str(SCRIPT), *args], env={"MANIFEST": str(manifest)}, capture_output=True, text=True)
+
+
+def test_check_passes_on_matching_file(tmp_path):
+    f = tmp_path / "m.onnx"; f.write_bytes(b"abc")
+    assert check({"name": "m", "path": str(f), "sha256": sha256_of(f)}) is None
+
+
+def test_check_reports_mismatch_and_missing(tmp_path):
+    f = tmp_path / "m.onnx"; f.write_bytes(b"abc")
+    assert "sha256" in check({"name": "m", "path": str(f), "sha256": "0" * 64})
+    assert "missing" in check({"name": "m", "path": str(tmp_path / "gone.onnx"), "sha256": "0" * 64})
+
+
+def test_check_refuses_pickle_formats(tmp_path):
+    for ext in (".pt", ".pth", ".pkl", ".bin", ".npy"):
+        f = tmp_path / f"m{ext}"; f.write_bytes(b"abc")
+        assert "format" in check({"name": "m", "path": str(f), "sha256": sha256_of(f)})
+
+
+def test_format_override_needs_a_reason(tmp_path):
+    f = tmp_path / "v.bin"; f.write_bytes(b"abc")
+    e = {"name": "v", "path": str(f), "sha256": sha256_of(f)}
+    assert check({**e, "format_checked": "npz of float arrays, loaded with allow_pickle=False"}) is None
+    assert "format" in check({**e, "format_checked": ""})
+
+
+def test_check_expands_tilde(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "m.onnx").write_bytes(b"abc")
+    assert check({"name": "m", "path": "~/m.onnx", "sha256": sha256_of(tmp_path / "m.onnx")}) is None
+
+
+def test_unfetched_file_with_url_is_skipped_unless_strict(tmp_path):
+    m = tmp_path / "m.toml"
+    m.write_text(f'[[file]]\nname="k"\npath="{tmp_path}/k.onnx"\nsha256="{"0" * 64}"\nurl="https://x/k.onnx"\napproved=true\n')
+    ok = run(m, "files", tmp_path=tmp_path)
+    assert ok.returncode == 0 and "not fetched: k" in ok.stdout
+    strict = run(m, "files", "--strict", tmp_path=tmp_path)
+    assert strict.returncode == 1 and "not fetched: k" in strict.stdout
+
+
+def test_files_prints_one_line_per_failure(tmp_path):
+    f = tmp_path / "m.onnx"; f.write_bytes(b"abc")
+    m = tmp_path / "m.toml"
+    m.write_text(f'[[file]]\nname="m"\npath="{f}"\nsha256="{"0" * 64}"\napproved=true\n')
+    r = run(m, "files", tmp_path=tmp_path)
+    assert r.returncode == 1 and r.stdout.count("\n") == 1 and "sha256" in r.stdout
+
+
+def test_approved_fails_on_any_unapproved_entry(tmp_path):
+    m = tmp_path / "m.toml"
+    m.write_text('[[image]]\nname="a"\nref="x@sha256:1"\napproved=true\n[[build]]\nname="b"\napproved=false\n')
+    r = run(m, "approved", tmp_path=tmp_path)
+    assert r.returncode == 1 and "b" in r.stdout
+    m.write_text('[[image]]\nname="a"\nref="x@sha256:1"\napproved=true\n')
+    assert run(m, "approved", tmp_path=tmp_path).returncode == 0

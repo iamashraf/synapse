@@ -16,6 +16,7 @@ class FakeCallState:
             "a": ("tok-a", "verified", "C1001"),
             "b": ("tok-b", "verified", "C1002"),
             "u": ("tok-u", "unverified", None),
+            "e": ("tok-e", "ended", "C1001"),
         }
 
     def get_state(self, call_id, token):
@@ -118,3 +119,9 @@ def test_weird_queries_do_not_crash(env):
 def test_bad_kind_rejected(env):
     c, _ = env
     assert c.post("/calls/a/memory", json={"kind": "x", "text": "t"}, headers=auth("a")).status_code == 422
+
+
+def test_save_allowed_after_hangup_but_recall_is_not(env):
+    c, _ = env
+    assert save(c, "e", "summary at hang-up", "summary").status_code == 200
+    assert c.get("/calls/e/memory", params={"q": "summary"}, headers=auth("e")).status_code == 403

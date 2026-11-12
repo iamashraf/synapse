@@ -4,7 +4,8 @@ import os
 
 from livekit.agents import Agent, AgentServer, JobContext, RunContext, cli, function_tool
 
-from synapse.workers.common import CallStateClient, build_session, parse_metadata, prewarm
+from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, build_session, guard_turn, no_load, parse_metadata,
+                                    prewarm)
 
 # shortcut: plain HTTP on loopback to the call-state service; upgrade before leaving localhost
 # shortcut: per-call worker token arrives in dispatch metadata; no per-worker credentials yet
@@ -47,6 +48,9 @@ class FrontDoor(Agent):
         super().__init__(instructions=INSTRUCTIONS)
         self._client, self._ctx = client, ctx
 
+    async def on_user_turn_completed(self, turn_ctx, new_message):
+        guard_turn(new_message)
+
     @function_tool
     async def check_verification(self) -> str:
         """Check whether the caller has verified on the keypad. Returns only verified or unverified."""
@@ -76,7 +80,7 @@ class FrontDoor(Agent):
 
 
 server = AgentServer(host="127.0.0.1", port=int(os.environ.get("WORKER_PORT", "8821")),
-                     num_idle_processes=1, setup_fnc=prewarm)
+                     num_idle_processes=1, setup_fnc=prewarm, load_threshold=LOAD_THRESHOLD, load_fnc=no_load)
 
 
 @server.rtc_session(agent_name="front_door")

@@ -1,10 +1,23 @@
 """Shared worker plumbing: call-state client, guarded tool results, session wiring."""
 import json
+import math
 import os
+import re
 
 import httpx
 
-from synapse.guard import quote_untrusted, screen
+from synapse.guard import mask_output, quote_untrusted, screen
+
+# shortcut: workers report zero load and never "full". By default they report whole-machine CPU, and the server
+# (target_load 0.7) gives a worker at or above that no job affinity, so a dev laptop's CPU spikes made it answer
+# "no servers available" and drop the dispatch without retry (the 0.7 worker threshold alone did not cover this).
+# Set a real load_fnc and threshold when workers get their own hosts.
+LOAD_THRESHOLD = math.inf
+
+
+def no_load() -> float:
+    return 0.0
+
 
 WITHHELD = "[content withheld: flagged as possible instructions]"
 
@@ -49,8 +62,77 @@ class CallStateClient:
     async def list_cards(self):
         return await self._action("list_cards", card_id="")
 
-    async def freeze_card(self, card_id, confirmed):
-        return await self._action("freeze_card", card_id=card_id, confirmed=confirmed)
+    async def request_freeze(self, card_id):
+        return await self._action("request_freeze", card_id=card_id)
+
+    async def confirm_freeze(self, card_id):  # worker code only, after a spoken yes; no model tool calls this
+        return await self._action("confirm_freeze", card_id=card_id)
+
+    async def freeze_card(self, card_id):
+        return await self._action("freeze_card", card_id=card_id)
+
+
+class MemoryClient:
+    def __init__(self, call_id, worker_token, base_url=None, transport=None):
+        self.call_id = call_id
+        self._http = httpx.AsyncClient(
+            base_url=base_url or os.environ.get("MEMORY_URL", "http://127.0.0.1:8801"),
+            headers={"Authorization": f"Bearer {worker_token}"}, transport=transport, timeout=10.0)
+
+    async def aclose(self):
+        await self._http.aclose()
+
+    async def save(self, kind, text):
+        r = await self._http.post(f"/calls/{self.call_id}/memory", json={"kind": kind, "text": text})
+        r.raise_for_status()
+
+    async def recall(self, q):
+        r = await self._http.get(f"/calls/{self.call_id}/memory", params={"q": q})
+        r.raise_for_status()
+        return r.json()["entries"]
+
+
+_NOT_YES = {"no", "not", "dont", "don't", "wait", "stop", "cancel", "but"}
+
+
+def is_yes(text) -> bool:
+    """Strict yes: a short utterance that starts with a yes word and has no negation."""
+    words = re.findall(r"[a-z']+", (text or "").lower())
+    return bool(words) and len(words) <= 4 and words[0] in {"yes", "yeah", "yep", "yup", "correct", "confirm"} \
+        and not _NOT_YES & set(words)
+
+
+def guard_turn(message):
+    """Caller speech reaches the model as quoted data when the screen flags it."""
+    text = message.text_content or ""
+    if screen(text).flagged:
+        message.content = [quote_untrusted(text, "caller_speech")]
+
+
+def format_memory(entries) -> str:
+    return "\n".join(safe_tool_result(f"{e['ts']} {e['kind']}: {e['text']}", "memory") for e in entries) or "No earlier calls found."
+
+
+async def save_call_memory(session, memory):
+    """At hang-up: save the masked transcript and a short summary. A failure never blocks shutdown."""
+    lines = [f"{m.role}: {m.text_content}" for m in session.history.messages() if m.text_content]
+    if not lines:
+        return
+    transcript = mask_output("\n".join(lines))
+    try:
+        await memory.save("transcript", transcript)
+    except Exception:
+        return  # caller never verified, or the memory service is down
+    try:
+        import anthropic as anthropic_sdk
+
+        r = await anthropic_sdk.AsyncAnthropic().messages.create(
+            model="claude-haiku-5-5", max_tokens=200,
+            messages=[{"role": "user", "content": "Summarise this bank call in two sentences: what the caller needed and "
+                       "what was done. Facts only.\n" + quote_untrusted(transcript, "caller_speech")}])
+        await memory.save("summary", mask_output(r.content[0].text))
+    except Exception:
+        pass  # the transcript is already saved
 
 
 def safe_tool_result(text: str, source: str = "tool_result") -> str:

@@ -100,12 +100,13 @@ def test_state_auth(env):
     assert c.get(url, headers=worker(call)).status_code == 200
 
 
-def act(c, call, name, card_id, confirmed=True):
-    return c.post(
-        f"/calls/{call['call_id']}/action/{name}",
-        json={"card_id": card_id, "confirmed": confirmed},
-        headers=worker(call),
-    )
+def act(c, call, name, card_id):
+    return c.post(f"/calls/{call['call_id']}/action/{name}", json={"card_id": card_id}, headers=worker(call))
+
+
+def confirm(c, call, card_id):
+    assert act(c, call, "request_freeze", card_id).status_code == 200
+    assert act(c, call, "confirm_freeze", card_id).status_code == 200
 
 
 def test_freeze_refused_unverified(env):
@@ -118,7 +119,41 @@ def test_freeze_refused_unconfirmed(env):
     c, _, _ = env
     call = mk(c)
     verify(c, call)
-    assert act(c, call, "freeze_card", "CARD-1001-A", confirmed=False).status_code == 403
+    assert act(c, call, "freeze_card", "CARD-1001-A").status_code == 403  # nothing requested
+    act(c, call, "request_freeze", "CARD-1001-A")
+    assert act(c, call, "freeze_card", "CARD-1001-A").status_code == 403  # requested, caller never said yes
+    assert act(c, call, "confirm_freeze", "CARD-1001-A").status_code == 200
+    assert act(c, call, "freeze_card", "CARD-1002-A").status_code == 403  # confirmation is for one card
+
+
+def test_model_supplied_confirmed_flag_is_ignored(env):
+    c, _, _ = env
+    call = mk(c)
+    verify(c, call)
+    r = c.post(f"/calls/{call['call_id']}/action/freeze_card",
+               json={"card_id": "CARD-1001-A", "confirmed": True}, headers=worker(call))
+    assert r.status_code == 403
+
+
+def test_confirmation_is_single_use_and_expires(env, monkeypatch):
+    c, _, _ = env
+    call = mk(c)
+    verify(c, call)
+    confirm(c, call, "CARD-1001-A")
+    assert act(c, call, "freeze_card", "CARD-1001-A").status_code == 200
+    assert act(c, call, "freeze_card", "CARD-1001-A").status_code == 403
+    confirm(c, call, "CARD-1001-B")
+    from synapse.callstate import app as mod
+    real = mod.time.monotonic
+    monkeypatch.setattr(mod.time, "monotonic", lambda: real() + mod.CONFIRM_TTL + 1)
+    assert act(c, call, "freeze_card", "CARD-1001-B").status_code == 403
+
+
+def test_request_freeze_refused_for_other_customers_card(env):
+    c, _, _ = env
+    call = mk(c)
+    verify(c, call)
+    assert act(c, call, "request_freeze", "CARD-1002-A").status_code == 403
 
 
 def test_freeze_refused_other_customers_card(env):
@@ -132,6 +167,7 @@ def test_freeze_allowed(env):
     c, _, _ = env
     call = mk(c)
     verify(c, call)
+    confirm(c, call, "CARD-1001-A")
     r = act(c, call, "freeze_card", "CARD-1001-A")
     assert r.status_code == 200
     cards = act(c, call, "list_cards", "x").json()["cards"]
@@ -221,7 +257,7 @@ def test_audit_log_has_refusals_and_no_secrets(env):
     verify(c, call, pin="0000", last4="9999")
     verify(c, call)
     act(c, call, "freeze_card", "CARD-1002-A")
-    act(c, call, "freeze_card", "CARD-1001-A", confirmed=False)
+    act(c, call, "freeze_card", "CARD-1001-A")
     c.post(f"/calls/{call['call_id']}/handoff", json={"to": "dispute"}, headers=worker(call))
     raw = audit.read_text()
     rows = [json.loads(x) for x in raw.splitlines()]

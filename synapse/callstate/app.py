@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 TARGETS = {"lost_card", "balance", "dispute", "loans"}
 MAX_FAILURES = 3
+CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 
 
 class Dispatcher(Protocol):
@@ -76,7 +77,6 @@ class HandoffBody(BaseModel):
 
 class ActionBody(BaseModel):
     card_id: str
-    confirmed: bool = False
 
 
 def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = None,
@@ -171,7 +171,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def state(call_id: str, authorization: str = Header("")):
         call = worker_call(call_id, authorization)
         out = {"state": call["state"]}
-        if call["state"] == "verified":
+        if call["customer_id"]:  # kept after hang-up so the summary can still be saved
             out["customer_id"] = call["customer_id"]
         return out
 
@@ -231,16 +231,39 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 owner = bank.execute("SELECT customer_id FROM cards WHERE card_id=?", (body.card_id,)).fetchone()
                 if owner is None or owner[0] != cust:
                     refuse("card does not belong to caller")
-                if not body.confirmed:
-                    refuse("not confirmed")
-                bank.execute("UPDATE cards SET status='frozen' WHERE card_id=?", (body.card_id,))
-                result = {"card_id": body.card_id, "status": "frozen"}
+                kind = bank.execute("SELECT kind,last4 FROM cards WHERE card_id=?", (body.card_id,)).fetchone()
+                pending = call.get("pending")
+                if name == "request_freeze":
+                    call["pending"] = {"card_id": body.card_id, "confirmed_at": None}
+                    result = {"card_id": body.card_id, "kind": kind[0], "last4": kind[1]}
+                elif name == "confirm_freeze":
+                    if not pending or pending["card_id"] != body.card_id:
+                        refuse("no pending freeze for this card")
+                    pending["confirmed_at"] = time.monotonic()
+                    result = {"confirmed": True}
+                else:  # freeze_card runs only on a confirmation that worker code recorded, once
+                    ok = pending and pending["card_id"] == body.card_id and pending["confirmed_at"] is not None \
+                        and time.monotonic() - pending["confirmed_at"] <= CONFIRM_TTL
+                    if not ok:
+                        refuse("not confirmed")
+                    call["pending"] = None
+                    bank.execute("UPDATE cards SET status='frozen' WHERE card_id=?", (body.card_id,))
+                    result = {"card_id": body.card_id, "status": "frozen"}
         audit(call, name, "allowed")
         return result
 
     @app.post("/calls/{call_id}/action/list_cards")
     def list_cards(call_id: str, body: ActionBody, authorization: str = Header("")):
         return run_action(call_id, "list_cards", body, authorization)
+
+    @app.post("/calls/{call_id}/action/request_freeze")
+    def request_freeze(call_id: str, body: ActionBody, authorization: str = Header("")):
+        return run_action(call_id, "request_freeze", body, authorization)
+
+    # worker code calls this after matching the caller's spoken yes; the model has no tool for it
+    @app.post("/calls/{call_id}/action/confirm_freeze")
+    def confirm_freeze(call_id: str, body: ActionBody, authorization: str = Header("")):
+        return run_action(call_id, "confirm_freeze", body, authorization)
 
     @app.post("/calls/{call_id}/action/freeze_card")
     def freeze_card(call_id: str, body: ActionBody, authorization: str = Header("")):

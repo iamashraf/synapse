@@ -53,13 +53,13 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     lock = threading.RLock()
     app = FastAPI()
 
-    def verified_customer(call_id, authorization):
+    def verified_customer(call_id, authorization, allow_ended=False):
         token = (authorization or "").removeprefix("Bearer ")
         try:
             st = callstate.get_state(call_id, token)
         except PermissionError:
             raise HTTPException(403, "bad token")
-        if st.get("state") != "verified" or not st.get("customer_id"):
+        if st.get("state") not in ("verified", "ended" if allow_ended else "verified") or not st.get("customer_id"):
             raise HTTPException(403, "caller not verified")
         return st["customer_id"]
 
@@ -69,7 +69,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
 
     @app.post("/calls/{call_id}/memory")
     def save(call_id: str, body: SaveBody, authorization: str = Header("")):
-        cust = verified_customer(call_id, authorization)
+        cust = verified_customer(call_id, authorization, allow_ended=True)  # the summary is saved at hang-up
         with lock:
             purge()
             cur = db.execute("INSERT INTO mem(text,customer_id,kind,ts) VALUES(?,?,?,?)",

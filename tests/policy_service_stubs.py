@@ -160,7 +160,6 @@ def make_chain(tmp_path: Path):
     from synapse.audit.chain import Chain  # not exercised until Part 4 merges
     from synapse.audit.keys import KeyRing, keygen
     keys = tmp_path / "keys"
-    keys.mkdir(mode=0o700)
     keygen(keys)
     chain = Chain("toy", tmp_path / "log", KeyRing(keys))
     chain.open()

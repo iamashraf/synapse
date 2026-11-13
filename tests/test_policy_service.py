@@ -32,10 +32,10 @@ ROUTES = {
     "GET /shared": RouteSpec("secret.read", BOTH),
 }
 TABLE = (
-    Rule("T0", frozenset({"health.read"}), listeners=INTERNAL),
-    Rule("T1", frozenset({"thing.write", "secret.read"}), listeners=INTERNAL, identities=frozenset({"agent"}),
+    Rule("PT0", frozenset({"health.read"}), listeners=INTERNAL),
+    Rule("PT1", frozenset({"thing.write", "secret.read"}), listeners=INTERNAL, identities=frozenset({"agent"}),
          audiences=frozenset({"capability"})),
-    Rule("T2", frozenset({"page.read"}), listeners=PUBLIC),
+    Rule("PT2", frozenset({"page.read"}), listeners=PUBLIC),
 )
 ACT = {"health.read": ActionSpec(False, audit_allow=False), "thing.write": ActionSpec(True),
        "secret.read": ActionSpec(False), "lazy.write": ActionSpec(True), "page.read": ActionSpec(False, audit_allow=False)}
@@ -144,7 +144,7 @@ def test_static_route_is_decided_by_the_guard_and_not_audited_on_allow(tmp_path)
 
 
 def test_static_route_denied_on_the_wrong_listener_is_refused(tmp_path):
-    # no gate: the guard's own decision (rule T2 is public only) must refuse a page request seen as internal
+    # no gate: the guard's own decision (rule PT2 is public only) must refuse a page request seen as internal
     t, chain, client = build(tmp_path, gate=False, peer="agent", port=INTERNAL_PORT)
     t.decider.decide_static = lambda scope, action: Decision(False, action, "P29", "wrong listener", "-")
     assert client.get("/page").status_code == 403
@@ -282,7 +282,7 @@ def test_every_decision_row_carries_the_policy_hash_and_the_rule_id(toy):
     client.post("/things/1")
     client.get("/secret", headers={"x-aud": "memory"})
     rows = stubs.rows(chain)
-    assert [r["rule_id"] for r in rows if r["kind"] != "decision"] == ["T1", "T1"]
+    assert [r["rule_id"] for r in rows if r["kind"] != "decision"] == ["PT1", "PT1"]
     for r in rows:
         assert len(r["policy"]) == 64 and r["rule_id"]
     assert rows[-1]["decision"] == "deny" and rows[-1]["rule_id"] == "P29"

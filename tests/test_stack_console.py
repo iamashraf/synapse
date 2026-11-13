@@ -144,3 +144,5 @@ def test_token_is_never_overwritten(tmp_path):
     assert stat.S_IMODE(f.stat().st_mode) == 0o600  # a loose mode is tightened, content untouched
 
 
+def test_first_admin_line_is_printed_by_ready():
+    assert "python -m synapse.console users add" in STACK.read_text()

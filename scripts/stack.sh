@@ -280,6 +280,7 @@ ready() {
   case "$(service_line langfuse-web-1)" in running*)
     echo "Langfuse:  http://127.0.0.1:3000/"
     echo "Langfuse login: admin@synapse.local, password in .env (LANGFUSE_ADMIN_PASSWORD)" ;; esac
+  echo "Console:    http://127.0.0.1:8900/  (first admin: podman compose -f deploy/compose.yaml exec console python -m synapse.console users add NAME --role admin, needs a terminal)"
   echo "Test customer: C1001, PIN 4821, card ending 1111"
 }
 

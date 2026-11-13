@@ -4,14 +4,14 @@ from typing import Any
 
 import anthropic
 
-MODEL = "claude-haiku-5-5"
+from synapse.providers.config import load_config
+from synapse.providers.errors import ModelRejected, ModelUnavailable
+from synapse.providers.factory import make_sdk
+
+_cfg = load_config()
+MODEL = _cfg.providers[_cfg.default].model  # the default entry's model; the sdk's own entry wins when it has one
 MAX_TOKENS = 1024
-TIMEOUT_S = 30.0
-RETRIES = 2
-
-
-class ClaudeUnavailable(Exception):
-    """A transient failure (connection, timeout, 429, 5xx) after the SDK's retries. The message is the class name."""
+ClaudeUnavailable = ModelUnavailable  # the name callers already catch
 
 
 class BudgetExceeded(Exception):
@@ -25,17 +25,28 @@ class Usage:
 
 
 class ClaudeClient:
-    def __init__(self, budget_tokens: int, sdk: Any = None):
+    def __init__(self, budget_tokens: int, sdk: Any = None, *, role: str = "eval.judge"):
         self.budget_tokens = budget_tokens
         # the SDK does the bounded retry with backoff; nothing here retries on top of it
-        self._sdk = sdk if sdk is not None else anthropic.Anthropic(timeout=TIMEOUT_S, max_retries=RETRIES)
+        self._sdk = sdk if sdk is not None else make_sdk(role)
         self.usage: dict[str, Usage] = {}
         self.used = 0
         self._largest_input = 0
 
+    @property
+    def model(self) -> str:
+        resolved = getattr(self._sdk, "resolved", None)
+        return resolved.model if resolved else MODEL
+
+    @property
+    def count_method(self) -> str:
+        return getattr(self._sdk, "count_method", "api")
+
     def _call(self, fn, **kwargs) -> Any:
         try:
             return fn(**kwargs)
+        except (ModelUnavailable, ModelRejected):
+            raise  # the adapter has already mapped these
         except (anthropic.APIConnectionError, anthropic.RateLimitError, anthropic.InternalServerError) as e:
             raise ClaudeUnavailable(type(e).__name__) from None  # never the response body
         except anthropic.APIStatusError as e:
@@ -49,7 +60,7 @@ class ClaudeClient:
         # so. Reserve with count_tokens per call if a run must never pass the budget
         if self.used + kwargs["max_tokens"] + self._largest_input > self.budget_tokens:
             raise BudgetExceeded(f"{self.used} of {self.budget_tokens} tokens used")
-        r = self._call(self._sdk.messages.create, **kwargs)
+        r = self._call(self._sdk.messages.create, **{**kwargs, "model": self.model})
         u = self.usage.setdefault(case_id, Usage())
         u.input_tokens += r.usage.input_tokens
         u.output_tokens += r.usage.output_tokens
@@ -59,5 +70,5 @@ class ClaudeClient:
 
     def count_tokens(self, system: str, tools: list[dict]) -> int:
         # the fixed user message keeps counts comparable between versions
-        return self._call(self._sdk.messages.count_tokens, model=MODEL, system=system, tools=tools,
+        return self._call(self._sdk.messages.count_tokens, model=self.model, system=system, tools=tools,
                           messages=[{"role": "user", "content": "Hello."}]).input_tokens

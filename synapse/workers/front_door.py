@@ -4,6 +4,7 @@ import os
 
 from livekit.agents import Agent, AgentServer, JobContext, RunContext, cli, function_tool
 
+from synapse.prompts import load_active
 from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, build_session, guard_turn, no_load, parse_metadata,
                                     prewarm)
 
@@ -14,15 +15,8 @@ ENABLED = {"lost_card"}
 UNAVAILABLE = "That service is not available in this demo yet. Offer the caller something else."
 FAILED = "The transfer did not go through. Tell the caller you could not transfer them and carry on helping."
 
-INSTRUCTIONS = (
-    "You are the phone assistant for a bank. Greet the caller and ask how you can help. "
-    "If the request is unclear, offer a spoken menu: balance and transactions, lost or stolen card, "
-    "dispute a charge, or loans and products. "
-    "Tell the caller to enter their details on the on-screen keypad. NEVER ask them to say a PIN or "
-    "card digits aloud, and if they start to, stop them and point to the keypad. "
-    "You have no bank tools: you cannot look up accounts or act on cards. "
-    "To send the caller to a specialist, say 'one moment' and call transfer_to_specialist in the same turn."
-)
+PROMPT = load_active("front_door")
+INSTRUCTIONS = PROMPT.text
 
 
 async def run_handoff(client, target, mute, unmute, poll=0.5, sleep=asyncio.sleep):

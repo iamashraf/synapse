@@ -1,0 +1,50 @@
+{
+  "agents": {
+    "front_door": {
+      "versions": {
+        "v001": {
+          "parent": null,
+          "run": "seed",
+          "scores": {},
+          "token_count": null,
+          "state": "active",
+          "state_changed_at": "2026-11-13T01:11:48Z",
+          "replaced": null,
+          "gate": null
+        }
+      },
+      "transitions": [
+        {
+          "version": "v001",
+          "from_state": null,
+          "to_state": "active",
+          "at": "2026-11-13T01:11:48Z",
+          "reason": "seed: moved unchanged from the inline INSTRUCTIONS in synapse/workers/front_door.py"
+        }
+      ]
+    },
+    "lost_card": {
+      "versions": {
+        "v001": {
+          "parent": null,
+          "run": "seed",
+          "scores": {},
+          "token_count": null,
+          "state": "active",
+          "state_changed_at": "2026-11-13T01:11:48Z",
+          "replaced": null,
+          "gate": null
+        }
+      },
+      "transitions": [
+        {
+          "version": "v001",
+          "from_state": null,
+          "to_state": "active",
+          "at": "2026-11-13T01:11:48Z",
+          "reason": "seed: moved unchanged from the inline INSTRUCTIONS in synapse/workers/lost_card.py"
+        }
+      ]
+    }
+  }
+}

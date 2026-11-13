@@ -16,6 +16,9 @@ from synapse.guard import mask_output, quote_untrusted, screen
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
 
 log = logging.getLogger(__name__)
+# httpx logs every request's full URL at INFO, and memory recall puts caller keywords in the query string
+for _name in ("httpx", "httpcore"):
+    logging.getLogger(_name).setLevel(logging.WARNING)
 
 # shortcut: workers report zero load and never "full". By default they report whole-machine CPU, and the server
 # (target_load 0.7) gives a worker at or above that no job affinity, so a dev laptop's CPU spikes made it answer

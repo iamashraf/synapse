@@ -496,3 +496,14 @@ def test_lost_card_does_not_report_closed_when_it_never_took_the_call_over(monke
 
     asyncio.run(go())
     assert "reported closed" not in events and events.count("closed") == 2  # clients still closed
+
+
+def test_a_worker_client_call_logs_no_url_at_info(caplog):
+    import httpx
+    from synapse.workers.common import MemoryClient
+
+    memory = MemoryClient("c1", "tok", agent="lost_card",
+                          transport=httpx.MockTransport(lambda req: httpx.Response(200, json={"entries": []})))
+    with caplog.at_level("INFO"):
+        asyncio.run(memory.recall("SECRETWORD"))
+    assert "SECRETWORD" not in caplog.text

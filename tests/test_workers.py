@@ -454,3 +454,45 @@ def test_a_failed_closed_report_never_blocks_shutdown(monkeypatch, caplog):
     asyncio.run(shutdown[0]())
     assert events == ["reported closed", "client closed"]
     assert "could not report the end of the call" in caplog.text
+
+
+def test_lost_card_does_not_report_closed_when_it_never_took_the_call_over(monkeypatch):
+    events, shutdown = [], []
+
+    class Client:
+        call_id = "c1"
+
+        async def mark_joined(self):
+            raise RuntimeError("call-state down")
+
+        async def closed(self):
+            events.append("reported closed")
+
+        async def aclose(self):
+            events.append("closed")
+
+    class Session:
+        def on(self, name):
+            return lambda fn: fn
+
+        async def start(self, **kw):
+            pass
+
+    async def no_save(session, memory):
+        pass
+
+    monkeypatch.setattr(lost_card, "parse_metadata", lambda ctx: ("c1", "t"))
+    monkeypatch.setattr(lost_card, "CallStateClient", lambda *a, **kw: Client())
+    monkeypatch.setattr(lost_card, "MemoryClient", lambda *a, **kw: Client())
+    monkeypatch.setattr(lost_card, "build_session", lambda ctx: Session())
+    monkeypatch.setattr(lost_card, "save_call_memory", no_save)
+    monkeypatch.setattr(lost_card, "LostCard", lambda *a: None)
+    ctx = SimpleNamespace(room=None, proc=SimpleNamespace(userdata={}), add_shutdown_callback=shutdown.append)
+
+    async def go():
+        with pytest.raises(RuntimeError):
+            await lost_card.entrypoint(ctx)
+        await shutdown[0]()
+
+    asyncio.run(go())
+    assert "reported closed" not in events and events.count("closed") == 2  # clients still closed

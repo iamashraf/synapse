@@ -107,6 +107,7 @@ async def entrypoint(ctx: JobContext):
     # save once: the session closes when the caller leaves and starts the save; shutdown waits for that same save
     # (the summary takes a Claude request) before it closes the memory client
     save = once(lambda: save_call_memory(session, memory))
+    joined = False  # set once call-state knows this worker took the call over; until then the front door still holds it
 
     @session.on("close")
     def _(ev):
@@ -117,12 +118,14 @@ async def entrypoint(ctx: JobContext):
             after.push_async_callback(flush_job, ctx)
             after.push_async_callback(memory.aclose)
             after.push_async_callback(client.aclose)
-            after.push_async_callback(report_closed, client)
+            if joined:
+                after.push_async_callback(report_closed, client)
             await save()
 
     ctx.add_shutdown_callback(finish)
     await session.start(agent=LostCard(client, memory), room=ctx.room)
     await client.mark_joined()
+    joined = True
     session.generate_reply(instructions="Greet the caller and offer help with a lost or stolen card.")
 
 

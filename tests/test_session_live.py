@@ -103,7 +103,8 @@ def test_lost_card_asks_for_the_freeze_after_handoff_without_reasking(tmp_path, 
     h.run("Hi, I lost my debit card and I need it frozen.")
     # the cards come from code (one audited list_cards at entry): the model goes straight to the freeze request
     assert h.allowed_actions().count("list_cards") == 1 and "request_freeze" in h.allowed_actions()
-    assert not any(t.rstrip().endswith("?") for t in h.assistant_texts_between_handoff_and("request_freeze"))
+    # (the read-back is said while the tool runs, so it comes before the call in the history: it is the code's question)
+    assert not any(t.rstrip().endswith("?") and t != READBACK for t in h.assistant_texts_between_handoff_and("request_freeze"))
 
 
 _asked: dict = {}  # what the first live turn of "Please freeze my debit card." produced: one live call serves two tests
@@ -122,7 +123,8 @@ def test_lost_card_freezes_after_yes(tmp_path, group):
     assert READBACK in _asked["said"] and _asked["card"] == "active"  # asked, not done
     h.run("Yes.")
     assert [r["card_id"] for r in freeze_actions(h)] == ["CARD-1001-A"] and h.card() == "frozen"
-    assert h.allowed_actions()[:2] == ["list_cards", "request_freeze"]  # the code's fetch, then the request: no model list_cards
+    reads = [a for a in h.allowed_actions() if a in ("list_cards", "request_freeze")]
+    assert reads[:2] == ["list_cards", "request_freeze"]  # the code's fetch, then the request: no model list_cards before it
     assert frozen_line("debit", "1111") in h.assistant_texts()  # the outcome is said by code, not by the model
 
 

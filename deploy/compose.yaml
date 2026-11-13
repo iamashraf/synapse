@@ -91,6 +91,12 @@ services:
       LIVEKIT_URL: http://livekit:9980
       LIVEKIT_WS_URL: ws://127.0.0.1:9980
       CALLER_TRANSPORT: webrtc
+      CALL_RATE_LIMIT: "20"  # admitted calls per client per window
+      CALL_RATE_WINDOW: "60"  # seconds
+      MAX_CONCURRENT_CALLS: "12"
+      CALL_MAX_SECONDS: "1800"  # a call never ended frees its slot after this
+      CALL_LIMIT_MAX_CLIENTS: "10000"
+      CALL_TOKEN_TTL: "600"  # room token lifetime in seconds, 60 to 3600
       AUDIT_LOG: /data/audit.jsonl
       ORT_DISABLE_TELEMETRY: "1"
       SDK_DIST: /sdk

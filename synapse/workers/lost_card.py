@@ -36,7 +36,8 @@ class LostCard(SynapseAgent):
     async def list_cards(self, context: RunContext[CallDeps]) -> str:
         """List the caller's cards."""
         try:
-            r = await context.userdata.client.list_cards()
+            async with self.checking(context):
+                r = await context.userdata.client.list_cards()
         except Exception:
             return "Cannot reach the bank right now. Tell the caller you cannot help at the moment."
         if "refused" in r:
@@ -68,7 +69,8 @@ class LostCard(SynapseAgent):
     async def _freeze(self, context, card: str) -> str:
         client = context.userdata.client
         try:
-            r = await client.request_freeze(card)
+            async with self.checking(context):  # the service request only: the confirmation below speaks no filler
+                r = await client.request_freeze(card)
         except Exception:
             return "Cannot reach the bank right now. Tell the caller you cannot help at the moment."
         if "refused" in r:
@@ -119,6 +121,8 @@ class LostCard(SynapseAgent):
             query: a few keywords
         """
         try:
-            return format_memory(await context.userdata.memory.recall(query))
+            async with self.checking(context):
+                entries = await context.userdata.memory.recall(query)
+            return format_memory(entries)
         except Exception:
             return "Earlier calls are not available right now."

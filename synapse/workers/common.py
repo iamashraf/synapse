@@ -295,8 +295,50 @@ async def flush_job(ctx) -> None:
         await asyncio.to_thread(flush, provider, FLUSH_SECONDS)
 
 
+# The one place the detector's backdating of a turn's start is set: the detector loaded below uses it, and the
+# confirmation task allows a yes that much before the end of its read-back.
+VAD_PREFIX_PADDING = 0.5  # seconds; the silero detector's own default, set here so it cannot drift unseen
+
+TURN_METRIC_KEYS = ("transcription_delay", "end_of_turn_delay", "on_user_turn_completed_delay", "llm_node_ttft",
+                    "tts_node_ttfb", "e2e_latency")
+
+
+class LlmFailures:
+    """The failed model attempts since the last assistant turn was logged: a slow turn is then explained by its own
+    line. A code is the HTTP status when there is one, else the exception type; never a message."""
+
+    def __init__(self) -> None:
+        self.codes: list[str] = []
+        self.retries = 0  # attempts that were followed by another
+
+    def add(self, ev) -> None:
+        from livekit.agents.llm import LLMError
+
+        if not isinstance(ev.error, LLMError):
+            return
+        err = ev.error.error
+        self.codes.append(str(getattr(err, "status_code", None) or type(err).__name__))
+        self.retries += bool(ev.error.recoverable)
+
+    def take(self) -> dict:
+        out = {"llm_retries": self.retries, "llm_errors": self.codes}
+        self.codes, self.retries = [], 0
+        return out
+
+
+def log_turn_metrics(item, call_id: str, agent: str, failures: dict | None = None) -> None:
+    """One JSON log line and one span per message: the timings the item carries, never its text."""
+    metrics = {k: v for k in TURN_METRIC_KEYS if isinstance(v := (item.metrics or {}).get(k), int | float)}
+    line = {"event": "turn_metrics", "call_id": call_id, "agent": agent, "role": item.role, **metrics, **(failures or {})}
+    log.info(json.dumps(line))
+    tracer.start_span("turn_metrics", attributes={f"synapse.turn.{k}": v for k, v in line.items()
+                                                  if k not in ("event", "call_id", "agent")}).end()
+
+
 def prewarm(proc):
+    from livekit import local_inference
     from livekit.plugins import silero
 
-    proc.userdata["vad"] = silero.VAD.load()
+    proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING)
+    local_inference.init_eot()  # the end-of-turn weights are inside the installed package: load them before the first call
     setup_tracing(proc)

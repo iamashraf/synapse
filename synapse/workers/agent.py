@@ -2,15 +2,21 @@
 import asyncio
 import logging
 import os
+import sys
+from collections.abc import Mapping
 from contextlib import AsyncExitStack
+from urllib.parse import urlparse
 
-from livekit.agents import AgentServer, AgentSession, JobContext, cli, room_io
+from livekit import rtc
+from livekit.agents import (AgentServer, AgentSession, APIConnectOptions, JobContext, SessionConnectOptions,
+                            TurnHandlingOptions, cli, inference, room_io)
 
 from synapse import specialists
 from synapse.callstate.limits import env_setting
 from synapse.workers.base import CallDeps
-from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, flush_job, no_load, once, parse_metadata,
-                                    prewarm, report_caller_joined, report_closed, save_call_memory)
+from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, LlmFailures, MemoryClient, flush_job, log_turn_metrics,
+                                    no_load, once, parse_metadata, prewarm, report_caller_joined, report_closed,
+                                    save_call_memory)
 from synapse.workers.front_door import FrontDoor
 
 log = logging.getLogger(__name__)
@@ -24,6 +30,53 @@ CLOSED_BUDGET = 2.0
 SAVE_BUDGET = 5.0
 
 
+# The model call: the framework owns retries (the vendor client's are off, so they do not multiply). Slow turns seen in
+# earlier runs were Claude requests answered 503 or timing out and retried; the turn metrics count those retries.
+LLM_CONN = APIConnectOptions(max_retry=2, retry_interval=1.0, timeout=10.0)  # tries = 3, 10 s each, 1 s apart
+
+# Passed to session.start. record=False: the SDK's default follows the job's server-side flag, and a recording
+# uploads audio, transcript and traces to LiveKit Cloud. session_host=False: the default lets any participant in the
+# room drive the session over a byte-stream topic (run_input injects text as the caller; get_chat_history reads it).
+SESSION_START = {"record": False, "session_host": False}
+
+
+def turn_handling() -> TurnHandlingOptions:
+    """The conversation-quality starting values (plan, "Starting values"); Task 7 measures them."""
+    return TurnHandlingOptions(
+        # explicit v1-mini: the SDK's automatic choice is the cloud v1 under dev mode or LIVEKIT_REMOTE_EOT_URL
+        # (agents inference/eot/detector.py:56-62); the weights are compiled into livekit-local-inference
+        turn_detection=inference.TurnDetector(version="v1-mini"),
+        endpointing={"min_delay": 0.3, "max_delay": 2.5},
+        # tools run only after a generation is scheduled, never on a speculative one (agent_activity.py:3868)
+        preemptive_generation={"enabled": True, "preemptive_tts": True},
+        # mode "vad": the SDK would choose the cloud adaptive detector under dev mode (agent_activity.py:5342-5357)
+        interruption={"enabled": True, "mode": "vad", "min_duration": 0.25},
+    )
+
+
+def room_options(call_id: str) -> room_io.RoomOptions:
+    """The only input is the audio of the caller whose token POST /calls made. No typed text (the default would
+    accept `lk.chat` messages as turns), no video, no other kind of participant, no pre-connect audio buffer (the
+    default handler takes a buffer from any participant), no noise-cancellation service (the default is none)."""
+    return room_io.RoomOptions(
+        text_input=False, audio_input=room_io.AudioInputOptions(pre_connect_audio=False), video_input=False,
+        participant_identity=f"caller-{call_id}", participant_kinds=[rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD])
+
+
+def refuse_dev_mode(argv: list[str], env: Mapping[str, str]) -> None:
+    """Exit at start-up on every route that makes the SDK use LiveKit Cloud. `dev` and `console` set
+    LIVEKIT_DEV_MODE (cli/_legacy.py:1665), which switches end-of-turn and interruption detection to the cloud and
+    sends a token signed with the API secret; LIVEKIT_REMOTE_EOT_URL does the same (utils/misc.py:58); a cloud
+    LIVEKIT_URL or LIVEKIT_OBSERVABILITY_URL makes each job set up cloud tracing (job.py:76)."""
+    if {"dev", "console", "--dev"} & set(argv[1:]) or env.get("LIVEKIT_DEV_MODE"):
+        raise SystemExit("the agent worker never runs in dev mode: it would use LiveKit Cloud turn detection")
+    if env.get("LIVEKIT_REMOTE_EOT_URL"):
+        raise SystemExit("LIVEKIT_REMOTE_EOT_URL must not be set: it would use LiveKit Cloud turn detection")
+    host = urlparse(env.get("LIVEKIT_URL", "")).hostname or ""
+    if env.get("LIVEKIT_OBSERVABILITY_URL") or host.endswith((".livekit.cloud", ".livekit.run")):
+        raise SystemExit("the agent worker must not use LiveKit Cloud: LIVEKIT_URL or LIVEKIT_OBSERVABILITY_URL points there")
+
+
 def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
     import anthropic as anthropic_sdk
     from livekit.plugins import anthropic, openai
@@ -34,10 +87,12 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
                        model="mlx-community/whisper-large-v3-turbo-asr-fp16"),
         # the plugin insists on a key string even when given a client; the client's profile auth is what's used
         llm=anthropic.LLM(model="claude-haiku-5-5", max_tokens=1024,
-                          client=anthropic_sdk.AsyncAnthropic(), api_key="unused-profile-auth"),
+                          client=anthropic_sdk.AsyncAnthropic(max_retries=0), api_key="unused-profile-auth"),
         # one voice for every agent so the caller hears no change at handoff
         tts=openai.TTS(base_url=os.environ["TTS_URL"], api_key="local", model="kokoro", voice="af_heart",
                        response_format="wav"),
+        turn_handling=turn_handling(),
+        conn_options=SessionConnectOptions(llm_conn_options=LLM_CONN),
         userdata=deps,
     )
 
@@ -49,6 +104,7 @@ server = AgentServer(host=os.environ.get("WORKER_HOST", "127.0.0.1"), port=int(o
 
 @server.rtc_session(agent_name="agent")
 async def entrypoint(ctx: JobContext):
+    refuse_dev_mode(sys.argv, os.environ)  # also covers a worker started by another route than __main__ below
     call_id, token = parse_metadata(ctx)
     client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR)
     memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR)
@@ -97,18 +153,25 @@ async def entrypoint(ctx: JobContext):
     def _(ev):
         save()
 
+    failures = LlmFailures()
+
+    @session.on("error")
+    def _(ev):
+        failures.add(ev)
+
     @session.on("conversation_item_added")
     def _(ev):
         item = ev.item
+        if item.type == "message":  # timings only, never the text; Task 7 reads these lines
+            log_turn_metrics(item, call_id, ctx.proc.userdata.get("synapse_agent", specialists.FRONT_DOOR),
+                             failures.take() if item.role == "assistant" else None)
         if item.type == "agent_handoff" and item.new_agent_id in specialists.names() | {specialists.FRONT_DOOR}:
             # the page shows which team the caller is with; the confirmation task's own handoff items are skipped
             t = asyncio.create_task(_set_attribute(ctx, item.new_agent_id))
             background.add(t)
             t.add_done_callback(background.discard)
 
-    # only the caller's identity is linked: without it the room input links the first participant that joins
-    await session.start(agent=FrontDoor(), room=ctx.room,
-                        room_options=room_io.RoomOptions(participant_identity=f"caller-{call_id}"))
+    await session.start(agent=FrontDoor(), room=ctx.room, room_options=room_options(call_id), **SESSION_START)
 
 
 async def _set_attribute(ctx: JobContext, agent_id: str) -> None:
@@ -119,4 +182,5 @@ async def _set_attribute(ctx: JobContext, agent_id: str) -> None:
 
 
 if __name__ == "__main__":
+    refuse_dev_mode(sys.argv, os.environ)
     cli.run_app(server)

@@ -60,6 +60,14 @@ class SynapseAgent(Agent):
         self._claim = None
         guard_turn(new_message)
 
+    @staticmethod
+    def checking(context: RunContext):
+        """Wrap a slow bank or memory call: if the session stays idle that long, code speaks a fixed filler line (never
+        model text, never a promise). The scheduler waits for the session to be idle, so it never talks over a fixed
+        line or the confirmation's read-back, and it stops when the call returns or the turn is interrupted."""
+        return context.with_filler(lines.filler, delay=lines.FILLER_DELAY, interval=lines.FILLER_INTERVAL,
+                                   max_steps=len(lines.FILLER))
+
     def _claim_turn(self, kind: str) -> bool:
         """False when the other kind holds this turn. Synchronous, so tools running at once cannot both win."""
         if self._claim not in (None, kind):

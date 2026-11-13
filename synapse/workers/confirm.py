@@ -11,15 +11,10 @@ from dataclasses import dataclass
 
 from livekit.agents import AgentTask, StopResponse
 
-from synapse.workers.common import guard_turn
+from synapse.workers.common import VAD_PREFIX_PADDING, guard_turn
 
 log = logging.getLogger(__name__)
 WAIT_SECONDS = 20.0  # how long the caller has to answer once the read-back has finished
-
-
-def prefix_padding(session) -> float:
-    """Seconds the voice-activity detector backdates the start of a turn, read from the detector the session uses."""
-    return getattr(getattr(session.vad, "_opts", None), "prefix_padding_duration", 0.0)
 
 
 @dataclass
@@ -69,9 +64,10 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         started = (new_message.metrics or {}).get("started_speaking_at")
         # a turn heard before the question finished, or one that began while it was playing, is not an answer to it.
         # The detector backdates a turn's start by its prefix padding, so a yes that began as the question ended is
-        # allowed that much before it; audio during the question itself was discarded by the framework.
+        # allowed that much before it (VAD_PREFIX_PADDING, which also configures the detector); audio during the
+        # question itself was discarded by the framework.
         if self.done() or self._answered or self._heard_from is None \
-                or (started is not None and started < self._heard_from - prefix_padding(self.session)):
+                or (started is not None and started < self._heard_from - VAD_PREFIX_PADDING):
             raise StopResponse()
         self._answered = True
         if self._watch is not None:  # the silence timer must not end the task while the answer is handled

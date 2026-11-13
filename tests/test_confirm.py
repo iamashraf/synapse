@@ -1,6 +1,7 @@
 """The freeze confirmation: an AgentTask run by code. The model has no tool that freezes; the caller's yes is decided by
 code from words spoken after the read-back; every outcome that is not a freeze ends in a fixed line."""
 import asyncio
+import inspect
 from types import SimpleNamespace
 
 import httpx
@@ -487,21 +488,24 @@ def hear(h, task, text, started):
 
 @pytest.mark.parametrize("padding,early,counts", [
     (0.5, 0.4, True), (0.5, 0.6, False), (0.2, 0.3, False), (0.2, 0.1, True), (0.0, 0.01, False)])
-def test_a_yes_may_start_before_the_readback_ended_by_the_detectors_padding(tmp_path, padding, early, counts):
+def test_a_yes_may_start_before_the_readback_ended_by_the_detectors_padding(tmp_path, monkeypatch, padding, early, counts):
     h = freezer(tmp_path)
     h.run("freeze my debit card")
-    h.session._vad = SimpleNamespace(_opts=SimpleNamespace(prefix_padding_duration=padding))  # read, not copied
+    monkeypatch.setattr(confirm, "VAD_PREFIX_PADDING", padding)  # read when the turn arrives, not copied
     task = h.session.current_agent
     hear(h, task, "yes", task._heard_from - early)
     assert h.card() == ("frozen" if counts else "active") and task.done() is counts
 
 
-def test_the_grace_is_read_from_the_sessions_detector_and_is_zero_without_one(tmp_path):
-    h = freezer(tmp_path)
-    h.run("freeze my debit card")
-    assert confirm.prefix_padding(h.session) == 0.5  # the session's own default detector, read from it
-    h.session._vad = None
-    assert confirm.prefix_padding(h.session) == 0.0
+def test_the_grace_and_the_detector_take_their_padding_from_one_constant(monkeypatch):
+    from synapse.workers import common
+    proc = SimpleNamespace(userdata={})
+    assert confirm.VAD_PREFIX_PADDING == common.VAD_PREFIX_PADDING  # the task imports the constant
+    monkeypatch.setattr(common, "setup_tracing", lambda proc: None)
+    monkeypatch.setattr(common, "VAD_PREFIX_PADDING", 0.35)
+    common.prewarm(proc)
+    assert proc.userdata["vad"]._opts.prefix_padding_duration == 0.35  # and the detector is built with it
+    assert "_opts" not in inspect.getsource(confirm)  # no read of a private attribute
 
 
 # --- a freeze request that times out after the yes

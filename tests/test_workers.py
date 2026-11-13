@@ -379,7 +379,7 @@ def test_a_handoff_publishes_the_active_agent_on_the_participant(monkeypatch):
         item = lambda new: SimpleNamespace(item=SimpleNamespace(type="agent_handoff", new_agent_id=new))  # noqa: E731
         for new in ("lost_card", "confirm_freeze_task", "front_door"):  # a task's own handoff item is skipped
             ctx.session.handlers["conversation_item_added"](item(new))
-        ctx.session.handlers["conversation_item_added"](SimpleNamespace(item=SimpleNamespace(type="message")))
+        ctx.session.handlers["conversation_item_added"](SimpleNamespace(item=SimpleNamespace(type="message", role="user", metrics=None)))
         await asyncio.sleep(0.01)
         await run_shutdown(ctx)
     asyncio.run(go())

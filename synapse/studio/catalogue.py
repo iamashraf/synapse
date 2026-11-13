@@ -41,7 +41,7 @@ IMPLS: tuple[Impl, ...] = (
          ("verify_via_keypad",), F({"voice_auth", "policy_tier"}),
          "synapse.workers.tools.session:make_check_verification", F(), None),
     Impl("list_cards", "lookup", "List the caller's cards", F({"list_cards"}), ("bank.list_cards",), "voice_verified", 6, F(), None,
-         ("go_by_tool_result", "keypad_note"), F({"screen_tool_result", "policy_tier"}),
+         ("verify_via_keypad", "go_by_tool_result", "keypad_note"), F({"screen_tool_result", "policy_tier"}),
          "synapse.workers.tools.lookup:make_list_cards", F(), "list_cards"),
     Impl("recall_memory", "memory", "Recall remembered facts", F(), ("memory.recall",), "voice_verified", 4, F(), None,
          ("use_memory",), F({"memory_gate"}), "synapse.workers.tools.memory:make_recall_memory", F(), None),

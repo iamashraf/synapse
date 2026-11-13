@@ -133,6 +133,10 @@ def test_export_never_blocks_when_langfuse_is_down():
     t0 = time.monotonic()
     flush(provider, timeout=1.0)
     assert time.monotonic() - t0 < 1.5
+    # else its exporter keeps retrying the closed port after the run ends. The exporter goes first: a shut-down exporter
+    # fails each queued batch at once, where a plain provider.shutdown() retried them one by one for about 26 s.
+    next(iter(provider._active_span_processor._span_processors)).span_exporter.shutdown()
+    provider.shutdown()
 
 
 def test_inject_headers_carries_trace_context(mem):

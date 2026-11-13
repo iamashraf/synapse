@@ -95,6 +95,14 @@ class SynapseAgent(Agent):
         return [MaskCheck()]
 
     async def llm_node(self, chat_ctx, tools, model_settings):
+        stream = self._model_stream(chat_ctx, tools, model_settings, self.make_checks())
+        try:
+            async for chunk in stream:
+                yield chunk
+        finally:
+            await stream.aclose()
+
+    async def _model_stream(self, chat_ctx, tools, model_settings, checks: list[SentenceCheck]):
         """The model call, with two fixed lines of ours in the same reply. No first token within the deadline: the
         caller hears MODEL_TROUBLE once and the model's answer follows if it arrives. The call fails before any token:
         the same line (unless already said) and the reply ends. This many failures in a row (the library's own limit,
@@ -106,7 +114,7 @@ class SynapseAgent(Agent):
         log.info("call %s: model request, verification in the system text: %s", self.session.userdata.call_id,
                  system is not None and "Call system update" in (system.text_content or ""))  # a boolean, never text
         # the model's text goes through the output check; the fixed lines yielded below do not (code built them)
-        it = checked_text(Agent.default.llm_node(self, chat_ctx, tools, model_settings), self.make_checks()).__aiter__()
+        it = checked_text(Agent.default.llm_node(self, chat_ctx, tools, model_settings), checks).__aiter__()
         first = asyncio.ensure_future(it.__anext__())
         told = False
         try:

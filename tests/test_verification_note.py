@@ -125,14 +125,14 @@ def test_a_call_with_a_freeze_and_a_hand_back_saves_no_retraction(tmp_path, monk
 
 # --- the worker reads every agent's prompt at start
 
-def test_start_up_loads_both_active_prompts_and_a_fault_stops_it_with_a_log_line(monkeypatch, caplog):
+def test_start_up_loads_every_active_prompt_and_a_fault_stops_it_with_a_log_line(monkeypatch, caplog):
     import pytest
     from synapse import prompts
     from synapse.workers import common
     loaded = []
     monkeypatch.setattr(prompts, "system_prompt", lambda name: loaded.append(name))
     common.load_prompts()
-    assert sorted(loaded) == ["front_door", "lost_card"]
+    assert sorted(loaded) == ["front_door", "general_help", "lost_card", "products_loans"]
 
     def unreadable(name):
         raise PermissionError(13, "registry.json")

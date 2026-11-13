@@ -12,8 +12,7 @@ from synapse.evals.gate import gate, run_prompt_checks
 from synapse.evals.harness import Outcome, tool_schemas
 from synapse.guard import screen
 from synapse.prompts import PROMPTS_ROOT
-from synapse.prompts.registry import load_registry, raw_sha256, read_raw
-from synapse.prompts.render import render
+from synapse.prompts.registry import compose, load_registry, raw_sha256, read_raw, read_shared
 from synapse.prompts.states import add_candidate, change_state, record_measurement
 from synapse.workers import front_door
 from synapse.workers.lost_card import LostCard
@@ -225,7 +224,7 @@ def test_recorded_hash_is_of_the_text_that_was_graded(reg, monkeypatch):
     sdk = FakeSDK(passing_replies(reg))
     report = gate(ClaudeClient(100_000, sdk=sdk), "lost_card", "v002", held_out=True, red_team=True, root=reg)
     graded = {c["system"] for c in sdk.calls if "system" in c}
-    assert graded == {render(good.decode())}
+    assert graded == {compose("lost_card", "v002", good, read_shared(reg), reg).text}
     assert report.candidate_sha256 == hashlib.sha256(good).hexdigest()
     with pytest.raises(ValueError, match="candidate_sha256"):  # the bad text now on disk is never promoted
         change_state("lost_card", "v002", "active", "r", gate=report.model_dump(), root=reg)

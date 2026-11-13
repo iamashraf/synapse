@@ -5,7 +5,7 @@ import os
 
 from livekit.agents import Agent, AgentServer, JobContext, RunContext, cli, function_tool
 
-from synapse.prompts import load_active
+from synapse.prompts import system_prompt
 from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, build_session, flush_job, guard_turn, no_load,
                                     parse_metadata, prewarm, report_closed, announce_caller)
 
@@ -16,7 +16,7 @@ ENABLED = {"lost_card"}
 UNAVAILABLE = "That service is not available in this demo yet. Offer the caller something else."
 FAILED = "The transfer did not go through. Tell the caller you could not transfer them and carry on helping."
 
-PROMPT = load_active("front_door")
+PROMPT = system_prompt("front_door")
 INSTRUCTIONS = PROMPT.text
 
 

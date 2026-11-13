@@ -1,0 +1,38 @@
+from pathlib import Path
+
+import pytest
+
+from synapse.specialists import FRONT_DOOR, allowed_actions, get, meets_tier, names
+from synapse.workers.lines import FILLER, filler, readback, transfer_line
+
+
+def test_registry_lists_lost_card():
+    s = get("lost_card")
+    assert s.tier == "voice_verified" and s.agent == "synapse.workers.lost_card:LostCard"
+    assert allowed_actions("lost_card") == {"list_cards", "request_freeze", "confirm_freeze", "freeze_card"}
+    assert allowed_actions(FRONT_DOOR) == frozenset()
+    assert names() == {"lost_card"}
+    with pytest.raises(KeyError):
+        get("nope")
+
+
+def test_meets_tier():
+    assert meets_tier("strong_verified", "voice_verified") and meets_tier("voice_verified", "voice_verified")
+    assert not meets_tier("unverified", "voice_verified") and not meets_tier("voice_verified", "strong_verified")
+
+
+def test_registry_has_no_livekit_import():
+    assert "livekit" not in Path("synapse/specialists.py").read_text()
+
+
+def test_fixed_lines():
+    assert readback("debit", "1111") == "I'll freeze your debit card ending one one one one. Shall I go ahead?"
+    assert transfer_line("lost_card") == "Sure, I'll put you through to the team for lost or stolen cards."
+    assert transfer_line(FRONT_DOOR) == "Sure, let me take you back to the main menu."
+    assert filler(0) == FILLER[0] and filler(1) == FILLER[1] and filler(2) is None and filler(-1) is None
+
+
+@pytest.mark.parametrize("last4", ["111", "11111", "11a1", "١١١١", ""])
+def test_readback_refuses_anything_but_four_digits(last4):
+    with pytest.raises(ValueError):
+        readback("debit", last4)

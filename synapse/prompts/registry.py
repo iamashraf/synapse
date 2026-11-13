@@ -30,6 +30,14 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class SeedRecord(_Strict):
+    """What a seed version (v001, no parent, no gate) looked like when a person last accepted it."""
+
+    version_sha256: str  # raw bytes of the version file
+    shared_sha256: str  # raw bytes of shared.md
+    system_sha256: str  # the composed text the model gets
+
+
 class VersionEntry(_Strict):
     parent: str | None
     run: str
@@ -39,6 +47,7 @@ class VersionEntry(_Strict):
     state_changed_at: str
     replaced: str | None
     gate: dict | None
+    seed: SeedRecord | None = None
 
 
 class Transition(_Strict):
@@ -103,20 +112,73 @@ def raw_sha256(agent: str, version: str, root: Path = PROMPTS_ROOT) -> str:
     return sha256_hex(read_bytes(agent, version, root))
 
 
+SHARED = "shared.md"
+
+
+def read_shared(root: Path = PROMPTS_ROOT) -> bytes:
+    path = root / SHARED
+    try:
+        return path.read_bytes()
+    except OSError as e:
+        raise ValueError(f"{path}: {e}") from e
+
+
+def compose(agent: str, version: str, version_bytes: bytes, shared_bytes: bytes, root: Path = PROMPTS_ROOT) -> Prompt:
+    """The text the model gets: the shared spoken rules, a blank line, then the version."""
+    own = prompt_from_bytes(agent, version, version_bytes, root)
+    try:
+        shared = render(shared_bytes.decode("utf-8"))  # UnicodeDecodeError is a ValueError
+    except ValueError as e:
+        raise ValueError(f"{root / SHARED}: {e}") from e
+    return Prompt(agent, version, shared + "\n\n" + own.text)
+
+
+def system_sha256(prompt: Prompt) -> str:
+    return sha256_hex(prompt.text.encode())
+
+
+def _composed(agent: str, version: str, root: Path) -> tuple[bytes, bytes, Prompt]:
+    version_bytes, shared_bytes = read_bytes(agent, version, root), read_shared(root)  # one read of each
+    return version_bytes, shared_bytes, compose(agent, version, version_bytes, shared_bytes, root)
+
+
+def seed_record(agent: str, version: str, root: Path = PROMPTS_ROOT) -> SeedRecord:
+    version_bytes, shared_bytes, prompt = _composed(agent, version, root)
+    return SeedRecord(version_sha256=sha256_hex(version_bytes), shared_sha256=sha256_hex(shared_bytes),
+                      system_sha256=system_sha256(prompt))
+
+
+def _check_seed(agent: str, version: str, v: "VersionEntry", root: Path) -> None:
+    if v.seed is None:
+        raise ValueError(f"{agent}/{version}: seed has no recorded system hash; run record-seed")
+    now = seed_record(agent, version, root)
+    changed = [name for name, same in ((f"{agent}/{version}.md", now.version_sha256 == v.seed.version_sha256),
+                                       (SHARED, now.shared_sha256 == v.seed.shared_sha256)) if not same]
+    if changed or now.system_sha256 != v.seed.system_sha256:
+        raise ValueError(f"{agent}/{version}: seed changed since its system hash was recorded "
+                         f"({', '.join(changed) or 'rendered text'}); review, then run record-seed")
+
+
 def _check_active_gate(agent: str, entry: AgentEntry, root: Path) -> None:
-    """Only v001 with no parent may be active without a stored promote gate matching the active file.
+    """The seed (v001, no parent) needs its recorded system hash to match; any other active version needs a stored
+    promote gate matching its file and its composed system text.
 
     The parent's hash is checked at promotion only, so editing a retired file never stops loads."""
     version = next(k for k, v in entry.versions.items() if v.state == "active")
     v = entry.versions[version]
     if version == SEED and v.parent is None:
+        _check_seed(agent, version, v, root)
         return
     gate = v.gate or {}
     if gate.get("decision") != "promote" or gate.get("candidate_sha256") != raw_sha256(agent, version, root):
         raise ValueError(f"{agent}/{version}: active without a promote gate matching its file on disk")
+    # built from the bytes, not through system_prompt: that loads the registry and would call this again
+    if gate.get("system_sha256") != seed_record(agent, version, root).system_sha256:
+        raise ValueError(f"{agent}/{version}: active without a promote gate matching its system prompt "
+                         f"(the version file or {SHARED} changed since the gate)")
 
 
-def validate(reg: Registry, root: Path) -> None:
+def validate(reg: Registry, root: Path, check_active: bool = True) -> None:
     for agent, entry in reg.agents.items():
         check_names(agent)
         if SEED not in entry.versions:
@@ -137,7 +199,8 @@ def validate(reg: Registry, root: Path) -> None:
         active = [k for k, v in entry.versions.items() if v.state == "active"]
         if len(active) != 1:
             raise ValueError(f"{agent}: needs exactly one active version, found {active}")
-        _check_active_gate(agent, entry, root)
+        if check_active:  # False only while a seed is being re-recorded: files that moved are what is being accepted
+            _check_active_gate(agent, entry, root)
 
 
 def _no_duplicate_keys(pairs: list) -> dict:
@@ -148,13 +211,13 @@ def _no_duplicate_keys(pairs: list) -> dict:
     return dict(pairs)
 
 
-def load_registry(root: Path = PROMPTS_ROOT) -> Registry:
+def load_registry(root: Path = PROMPTS_ROOT, check_active: bool = True) -> Registry:
     path = root / "registry.json"
     try:
         reg = Registry.model_validate(json.loads(path.read_bytes(), object_pairs_hook=_no_duplicate_keys))
     except (OSError, ValueError) as e:  # ValueError covers bad JSON, duplicate keys and ValidationError
         raise ValueError(f"{path}: {e}") from e
-    validate(reg, root)
+    validate(reg, root, check_active)
     return reg
 
 
@@ -182,3 +245,18 @@ def load_active(agent: str, root: Path = PROMPTS_ROOT) -> Prompt:
 
 def _prompt(agent: str, version: str, root: Path) -> Prompt:
     return prompt_from_bytes(agent, version, read_bytes(agent, version, root), root)
+
+
+def system_prompt(agent: str, version: str | None = None, root: Path = PROMPTS_ROOT) -> Prompt:
+    """The one function that returns the exact instructions sent to the model: shared rules plus the version.
+
+    The version defaults to the active one. It goes through load_registry, so every registry check runs."""
+    check_names(agent, version)
+    entry = load_registry(root).agents.get(agent)
+    if entry is None:
+        raise ValueError(f"{agent}: not in the registry")
+    if version is None:
+        version = next(k for k, v in entry.versions.items() if v.state == "active")
+    elif version not in entry.versions:
+        raise ValueError(f"{agent}/{version}: not in the registry")
+    return _composed(agent, version, root)[2]

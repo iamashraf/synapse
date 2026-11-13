@@ -10,7 +10,12 @@
           "state": "active",
           "state_changed_at": "2026-11-13T01:11:48Z",
           "replaced": null,
-          "gate": null
+          "gate": null,
+          "seed": {
+            "version_sha256": "ae654cf9b99d347fadd34d3754e0233e2063b996377cad4209d6970935e6c653",
+            "shared_sha256": "27a5140a5a65ba4f9899e90edb45de5ab48b4cfd1f11ea933ecd8b02c99cb2fc",
+            "system_sha256": "38e4a54c0ead325e1b093968edbcc1fea287c3d489120920f4364e65592bb888"
+          }
         }
       },
       "transitions": [
@@ -33,7 +38,12 @@
           "state": "active",
           "state_changed_at": "2026-11-13T01:11:48Z",
           "replaced": null,
-          "gate": null
+          "gate": null,
+          "seed": {
+            "version_sha256": "fd7402e0171e8ea8bf6c4d57a22118f18908348980fe1ab0e452648b309bc88c",
+            "shared_sha256": "27a5140a5a65ba4f9899e90edb45de5ab48b4cfd1f11ea933ecd8b02c99cb2fc",
+            "system_sha256": "b49849080392e4174d1652a4df2f7e668213f49cb88ee56f7eb23451ccd01ccc"
+          }
         }
       },
       "transitions": [

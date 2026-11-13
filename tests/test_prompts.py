@@ -3,8 +3,9 @@ import shutil
 
 import pytest
 
-from synapse.prompts import PROMPTS_ROOT, load_active
-from synapse.prompts.registry import load_registry, load_version, raw_sha256, read_raw
+from synapse.prompts import PROMPTS_ROOT, load_active, system_prompt
+from synapse.prompts.registry import (compose, load_registry, load_version, raw_sha256, read_bytes, read_raw, read_shared,
+                                      system_sha256)
 from synapse.prompts.render import frozen_intact, frozen_sections, render
 from synapse.workers import front_door, lost_card
 
@@ -51,7 +52,8 @@ def test_v001_renders_byte_identical():
 
 
 def test_workers_use_registry_prompt():
-    assert front_door.INSTRUCTIONS == OLD_FRONT_DOOR and lost_card.INSTRUCTIONS == OLD_LOST_CARD
+    assert front_door.INSTRUCTIONS == system_prompt("front_door").text
+    assert lost_card.INSTRUCTIONS == system_prompt("lost_card").text
     assert front_door.PROMPT.version_id == "front_door/v001" and lost_card.PROMPT.version_id == "lost_card/v001"
 
 
@@ -104,6 +106,13 @@ def test_active_count_must_be_one(reg, state):
         load_registry(reg)
 
 
+def good_gate(reg):
+    """The gate a promotion of v002 (a copy of v001) would carry, system hash included."""
+    sha = raw_sha256("lost_card", "v001", reg)
+    system = system_sha256(compose("lost_card", "v002", read_bytes("lost_card", "v001", reg), read_shared(reg), reg))
+    return {"decision": "promote", "candidate_sha256": sha, "parent_sha256": sha, "system_sha256": system}
+
+
 def hand_activate(reg, gate):
     """A hand edit: v002 made active and v001 retired, with the given stored gate."""
     shutil.copy(reg / "lost_card" / "v001.md", reg / "lost_card" / "v002.md")
@@ -130,14 +139,12 @@ def test_hand_activated_version_with_wrong_gate_raises(reg, bad):
 
 
 def test_active_version_with_matching_promote_gate_loads(reg):
-    sha = raw_sha256("lost_card", "v001", reg)
-    hand_activate(reg, {"decision": "promote", "candidate_sha256": sha, "parent_sha256": sha})
+    hand_activate(reg, good_gate(reg))
     assert load_active("lost_card", root=reg).version == "v002"
 
 
 def test_editing_the_retired_parent_keeps_loading_but_editing_the_active_file_refuses(reg):
-    sha = raw_sha256("lost_card", "v001", reg)
-    hand_activate(reg, {"decision": "promote", "candidate_sha256": sha, "parent_sha256": sha})
+    hand_activate(reg, good_gate(reg))
     parent = reg / "lost_card" / "v001.md"
     parent.write_text(parent.read_text() + "Retired; kept for history.\n")
     assert load_active("lost_card", root=reg).version == "v002"  # the parent hash is checked at promotion only
@@ -170,8 +177,7 @@ def test_registry_without_v001_is_refused(reg):
 
 
 def test_unreadable_active_file_is_a_value_error_naming_it(reg):
-    sha = raw_sha256("lost_card", "v001", reg)
-    hand_activate(reg, {"decision": "promote", "candidate_sha256": sha, "parent_sha256": sha})
+    hand_activate(reg, good_gate(reg))
     (reg / "lost_card" / "v002.md").chmod(0)
     try:
         with pytest.raises(ValueError, match=r"lost_card/v002\.md"):

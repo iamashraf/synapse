@@ -4,7 +4,7 @@ from contextlib import AsyncExitStack
 
 from livekit.agents import Agent, AgentServer, JobContext, RunContext, StopResponse, cli, function_tool
 
-from synapse.prompts import load_active
+from synapse.prompts import system_prompt
 from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, build_session, flush_job, format_memory,
                                     guard_turn, is_yes, no_load, once, parse_metadata, prewarm, report_closed,
                                     safe_tool_result, save_call_memory)
@@ -13,7 +13,7 @@ from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClien
 # shortcut: no hand-back from the specialist to the front door yet
 KEYPAD_HINT = "Tell the caller to enter their details on the on-screen keypad."
 
-PROMPT = load_active("lost_card")
+PROMPT = system_prompt("lost_card")
 INSTRUCTIONS = PROMPT.text
 
 

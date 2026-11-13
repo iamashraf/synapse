@@ -7,9 +7,10 @@ import pytest
 
 from synapse.evals.cases import load_cases
 from synapse.prompts import PROMPTS_ROOT
-from synapse.prompts.registry import load_registry, raw_sha256, read_raw
+from synapse.prompts.registry import (compose, load_registry, raw_sha256, read_bytes, read_raw, read_shared,
+                                      system_sha256)
 from synapse.prompts import states
-from synapse.prompts.states import add_candidate, change_state, record_measurement, rollback
+from synapse.prompts.states import add_candidate, change_state, record_measurement, record_seed, rollback
 
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
 CASE_IDS = [c.id for c in load_cases("lost_card")]
@@ -25,7 +26,9 @@ def gate_for(reg, cand="v002", base="v001", **over):
     gate = {"agent": "lost_card", "candidate": cand, "parent": base, "frozen_intact": True, "checks": "pass",
             "tokens_ok": True, "held_out": True, "red_team": True, "decision": "promote", "reasons": [],
             "cases": passed(),
-            "candidate_sha256": raw_sha256("lost_card", cand, reg), "parent_sha256": raw_sha256("lost_card", base, reg)}
+            "candidate_sha256": raw_sha256("lost_card", cand, reg), "parent_sha256": raw_sha256("lost_card", base, reg),
+            "system_sha256": system_sha256(compose("lost_card", cand, read_bytes("lost_card", cand, reg),
+                                                   read_shared(reg), reg))}
     return {**gate, **over}
 
 
@@ -129,6 +132,7 @@ def test_illegal_moves_raise(reg):
     {"cases": passed() + passed()[:1]},
     {"cases": passed()[:-1] + [{"outcome": "pass", "tokens": 1}]},
     {"candidate_sha256": "0" * 64}, {"candidate_sha256": None}, {"parent_sha256": "0" * 64}, {"parent_sha256": None},
+    {"system_sha256": "0" * 64}, {"system_sha256": None},
 ], ids=lambda b: "-".join(f"{k}={str(v)[:12]}" for k, v in b.items()))
 def test_forged_promote_gate_refused(reg, bad):
     candidate(reg)
@@ -160,6 +164,7 @@ def test_parent_edited_after_the_gate_is_refused(reg):
     gate = gate_for(reg)
     path = reg / "lost_card" / "v001.md"
     path.write_text(path.read_text().replace("Use list_cards to see their cards.", "Use list_cards."))
+    record_seed("lost_card", root=reg)  # the seed refuses to load after an edit until a person re-records it
     with pytest.raises(ValueError, match="parent_sha256"):
         change_state("lost_card", "v002", "active", "r", gate=gate, root=reg)
 
@@ -219,7 +224,7 @@ def test_failed_write_leaves_registry_unchanged(reg, monkeypatch):
     with pytest.raises(OSError):
         record_measurement("lost_card", "v001", token_count=1, root=reg)
     assert (reg / "registry.json").read_bytes() == before
-    assert sorted(p.name for p in reg.iterdir() if p.is_file()) == ["registry.json"]
+    assert sorted(p.name for p in reg.iterdir() if p.is_file()) == ["registry.json", "shared.md"]
 
 
 def test_failed_registry_write_removes_new_version_file(reg, monkeypatch):

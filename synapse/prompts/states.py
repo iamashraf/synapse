@@ -9,14 +9,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from synapse.evals.cases import load_cases  # case files only: no Claude code
-from synapse.prompts.registry import (PROMPTS_ROOT, AgentEntry, Registry, Transition, VersionEntry, check_names,
-                                      decode_raw, load_registry, read_bytes, read_raw, sha256_hex, validate)
+from synapse.prompts.registry import (PROMPTS_ROOT, SEED, AgentEntry, Registry, Transition, VersionEntry, check_names,
+                                      compose, decode_raw, load_registry, read_bytes, read_raw, read_shared,
+                                      seed_record, sha256_hex, system_sha256, validate)
 from synapse.prompts.render import frozen_intact
 
 MAX_RAW_BYTES = 32_768
 # what the registry keeps of a gate report; replies stay in the run report under results/
 GATE_FIELDS = ("agent", "candidate", "parent", "frozen_intact", "checks", "tokens_ok", "held_out", "red_team",
-               "decision", "reasons", "candidate_sha256", "parent_sha256")
+               "decision", "reasons", "candidate_sha256", "parent_sha256", "system_sha256")
 TOKEN_LIMIT_RATIO = 1.10  # starting value: a candidate's prompt may be at most 10% more tokens than its parent's
 
 
@@ -56,9 +57,9 @@ def _write_atomic(path: Path, data: bytes) -> None:
 
 
 # shortcut: one writer at a time is assumed (no file lock); add a lock if the loop and a person can write at once
-def _save(reg: Registry, root: Path) -> None:
+def _save(reg: Registry, root: Path, check_active: bool = True) -> None:
     data = reg.model_dump(mode="json")
-    validate(Registry.model_validate(data), root)  # an invalid registry is never written
+    validate(Registry.model_validate(data), root, check_active)  # an invalid registry is never written
     _write_atomic(root / "registry.json", (json.dumps(data, indent=2) + "\n").encode())
 
 
@@ -124,6 +125,9 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
         # the graded text is the text on disk
         ("candidate_sha256", gate.get("candidate_sha256") == sha256_hex(cand_bytes)),
         ("parent_sha256", gate.get("parent_sha256") == sha256_hex(parent_bytes)),
+        # the graded text includes the shared rules: a shared.md edit after the gate voids it
+        ("system_sha256", gate.get("system_sha256") == system_sha256(compose(agent, version, cand_bytes,
+                                                                             read_shared(root), root))),
     ) if not ok]
     if not problems and not frozen_intact(decode_raw(agent, version, cand_bytes, root),
                                           decode_raw(agent, active, parent_bytes, root)):
@@ -212,3 +216,27 @@ def record_measurement(agent: str, version: str, *, token_count: int | None = No
     _save(reg, root)
     return Change(agent, version, v.state, v.state, (root / "registry.json",),
                   f"prompts: {agent} {version} measurement recorded")
+
+
+def record_seed(agent: str, *, root: Path = PROMPTS_ROOT) -> Change:
+    """Record the active seed's system hash: for a new seed, or after a deliberate edit to shared.md or the seed file.
+
+    Run it as `python -m synapse.prompts.states record-seed <agent>`: that import path loads no worker, so it works
+    while a seed is refused. Never automatic at load. The registry is read without the active-file checks so a changed seed can be re-recorded."""
+    reg = load_registry(root, check_active=False)
+    entry = _entry(reg, agent)
+    version = _active(entry)
+    v = entry.versions[version]
+    if version != SEED or v.parent is not None:
+        raise ValueError(f"{agent}/{version}: only the active seed is recorded this way; other versions use the gate")
+    v.seed = seed_record(agent, version, root)
+    _save(reg, root, check_active=False)  # other agents may be waiting too; each still refuses at load
+    return Change(agent, version, v.state, v.state, (root / "registry.json",),
+                  f"prompts: {agent} {version} seed system hash recorded")
+
+
+if __name__ == "__main__":
+    import sys
+    if sys.argv[1:2] != ["record-seed"] or len(sys.argv) != 3:
+        sys.exit("usage: python -m synapse.prompts.states record-seed <agent>")
+    print(record_seed(sys.argv[2]).message)

@@ -8,9 +8,9 @@ from pydantic import BaseModel
 
 from synapse.evals.cases import load_cases
 from synapse.evals.client import ClaudeClient
-from synapse.evals.harness import Outcome, RunReport, run_cases
-from synapse.prompts.registry import (PROMPTS_ROOT, check_names, decode_raw, load_active, load_registry, load_version,
-                                      prompt_from_bytes, read_bytes, sha256_hex)
+from synapse.evals.harness import Outcome, RunReport, run_cases, tool_schemas
+from synapse.prompts.registry import (PROMPTS_ROOT, check_names, compose, decode_raw, load_registry, read_bytes,
+                                      read_shared, sha256_hex, system_prompt, system_sha256)
 from synapse.prompts.render import frozen_intact
 from synapse.prompts.states import TOKEN_LIMIT_RATIO, tokens_within_limit
 
@@ -32,12 +32,18 @@ class GateReport(BaseModel):
     cases: list[dict]
     candidate_sha256: str  # the exact bytes graded; change_state refuses if the files differ
     parent_sha256: str
+    system_sha256: str  # the composed text graded: shared rules plus the candidate
+
 
 
 def run_prompt_checks(client: ClaudeClient, agent: str, version: str | None = None,
                       root: Path = PROMPTS_ROOT) -> RunReport:
-    prompt = load_version(agent, version, root) if version else load_active(agent, root)
-    return run_cases(client, agent, prompt, load_cases(agent, root))
+    return run_cases(client, agent, system_prompt(agent, version, root), load_cases(agent, root))
+
+
+def measure_tokens(client: ClaudeClient, agent: str, version: str, root: Path = PROMPTS_ROOT) -> int:
+    """The one counting method for a parent and a candidate: the composed system text plus the agent's tools."""
+    return client.count_tokens(system_prompt(agent, version, root).text, tool_schemas(agent))
 
 
 def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | None = None,
@@ -52,16 +58,18 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
         raise ValueError(f"{agent}/{candidate}: parent {parent} is not the active version {active}")
 
     # each file is read once: the hash recorded is of the same bytes that are compared and graded
-    cand_bytes, parent_bytes = read_bytes(agent, candidate, root), read_bytes(agent, parent, root)
+    cand_bytes, parent_bytes, shared_bytes = (read_bytes(agent, candidate, root), read_bytes(agent, parent, root),
+                                              read_shared(root))
     cand_sha, parent_sha = sha256_hex(cand_bytes), sha256_hex(parent_bytes)
     intact = frozen_intact(decode_raw(agent, candidate, cand_bytes, root), decode_raw(agent, parent, parent_bytes, root))
+    composed = compose(agent, candidate, cand_bytes, shared_bytes, root)
     cand_n, parent_n = entry.versions[candidate].token_count, entry.versions[parent].token_count
     tokens_ok = tokens_within_limit(cand_n, parent_n)
 
     reasons = []
     all_passed = False
     if intact:
-        report = run_cases(client, agent, prompt_from_bytes(agent, candidate, cand_bytes, root), load_cases(agent, root))
+        report = run_cases(client, agent, composed, load_cases(agent, root))
         checks, checks_report = _CHECKS[report.exit_code()], json.loads(report.to_json())
         cases = [{"id": r.case_id, "outcome": str(r.outcome), "tokens": r.usage.input_tokens + r.usage.output_tokens}
                  for r in report.results]
@@ -95,4 +103,4 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
     return GateReport(agent=agent, candidate=candidate, parent=parent, frozen_intact=intact, checks=checks,
                       checks_report=checks_report, tokens_ok=tokens_ok, held_out=held_out, red_team=red_team,
                       decision=decision, reasons=reasons, cases=cases, candidate_sha256=cand_sha,
-                      parent_sha256=parent_sha)
+                      parent_sha256=parent_sha, system_sha256=system_sha256(composed))

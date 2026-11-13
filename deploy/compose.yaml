@@ -94,6 +94,7 @@ services:
       CALL_RATE_LIMIT: "20"  # admitted calls per client per window
       CALL_RATE_WINDOW: "60"  # seconds
       MAX_CONCURRENT_CALLS: "12"
+      MAX_CALLS_PER_CLIENT: "12"  # = MAX_CONCURRENT_CALLS: Podman port publishing may show every caller as the gateway address, so one "client" is everyone
       CALL_MAX_SECONDS: "1800"  # a call never ended frees its slot after this
       CALL_LIMIT_MAX_CLIENTS: "10000"
       CALL_TOKEN_TTL: "600"  # room token lifetime in seconds, 60 to 3600

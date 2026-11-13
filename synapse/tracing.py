@@ -18,7 +18,7 @@ from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor, TracerPr
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
 from opentelemetry.trace import SpanKind, Status
 
-from synapse.guard import _ITEM_RE, _RUN, _weight, mask_output
+from synapse.guard import _ITEM_RE, _RUN, _weight, mask_digits
 
 AGENT_KEY = "langfuse.observation.metadata.agent"
 AGENT_HEADER = "X-Synapse-Agent"
@@ -59,10 +59,10 @@ class CallSpanProcessor(SpanProcessor):
 
 
 def mask_text(text: str) -> str:
-    """mask_output plus spoken digit words: a run of 8 or more digits in words ("four zero one one ...") is masked
+    """mask_digits plus spoken digit words: a run of 8 or more digits in words ("four zero one one ...") is masked
     like the digits, keeping the last four digits' worth of words. Only runs that contain a word are touched here;
     digit runs and dates are mask_output's, so an ISO date survives."""
-    text = mask_output(text)
+    text = mask_digits(text)
 
     def mask(m: re.Match) -> str:
         items = list(_ITEM_RE.finditer(m.group()))

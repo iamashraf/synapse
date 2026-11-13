@@ -284,8 +284,14 @@ def test_audit_log_has_refusals_and_no_secrets(env):
 
 def test_no_pin_in_plain_text_in_bank(env):
     c, _, _ = env
-    dump = "\n".join(c.app.state.bank.iterdump())
-    assert "4821" not in dump
+    # iterdump writes blobs as hex, so random salt bytes could spell the PIN by chance: check each stored value by type
+    # (a text value must not contain the PIN; a blob must not be the PIN itself, which a 16-byte salt never is)
+    bank = c.app.state.bank
+    tables = [r[0] for r in bank.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+    values = [v for t in tables for row in bank.execute(f"SELECT * FROM {t}") for v in row]  # noqa: S608 (table names from sqlite_master)
+    assert values and not any(isinstance(v, str) and "4821" in v for v in values)
+    assert not any(isinstance(v, bytes) and v in (b"4821", b"4821".hex().encode()) for v in values)
+    assert not any(v == 4821 for v in values)
 
 
 def test_create_call_returns_livekit_info_from_env(env, monkeypatch):

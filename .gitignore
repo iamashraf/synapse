@@ -9,3 +9,5 @@ e2e/node_modules/
 .DS_Store
 .pki/
 data/console/
+synapse/console/web/dist/
+synapse/console/web/node_modules/

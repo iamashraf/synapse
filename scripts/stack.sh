@@ -181,6 +181,15 @@ langfuse_port_ok() {
 # synapse-app carries the label synapse.src (scripts/app_src_id.sh at build time). Stale = the image has no label or an older one.
 app_image_stale() { [ -z "$1" ] || [ "$1" != "$2" ]; }
 
+# The console web app is built on the host (no node image). Rebuilds when dist is missing or older than src or package-lock.json.
+WEB="${WEB:-$ROOT/synapse/console/web}"
+build_console_web() {
+  if [ -d "$WEB/dist" ] && [ -z "$(find "$WEB/src" "$WEB/package-lock.json" -newer "$WEB/dist" 2>/dev/null | head -1)" ]; then return 0; fi
+  command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1 || { echo "node and npm are needed to build the console web app (synapse/console/web); install them and run scripts/stack.sh up again" >&2; exit 1; }
+  echo "building the console web app"
+  (cd "$WEB" && npm ci --ignore-scripts && npm run build) || { echo "console web build failed" >&2; exit 1; }
+}
+
 up() {
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
   if ! command podman info >/dev/null 2>&1; then
@@ -225,6 +234,7 @@ up() {
   done
 
   mkdir -p "$OUT/callstate" "$OUT/memory"
+  build_console_web
 
   "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved || { echo "manifest: unapproved entries" >&2; exit 1; }
   "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" files --strict || { echo "manifest: file check failed" >&2; exit 1; }

@@ -191,6 +191,7 @@ services:
     volumes:
       - ../flows:/app/flows
       - ../prompts:/app/prompts:ro
+      - ../synapse/console/web/dist:/app/web:ro  # built on the host by scripts/stack.sh up
     ports:
       - "127.0.0.1:8900:8900/tcp"
     depends_on:

@@ -52,3 +52,50 @@ def test_no_node_image_in_compose():
     assert not re.search(r"image:.*\bnode\b", text) and not re.search(r"image:.*\bnpm\b", text)
 
 
+def test_web_dist_is_mounted_read_only_from_the_host_build():
+    assert "../synapse/console/web/dist:/app/web:ro" in svc("console")["volumes"]
+    ig = (ROOT / ".gitignore").read_text().splitlines()
+    assert "synapse/console/web/dist/" in ig and "synapse/console/web/node_modules/" in ig
+    s = STACK.read_text()
+    assert "npm ci --ignore-scripts" in s and "npm run build" in s and "build_console_web" in s
+
+
+def run_build_step(tmp_path, dist="missing", node=True):
+    # runs only build_console_web from stack.sh against a fake web folder and a fake npm that logs its calls
+    web = tmp_path / "web"
+    (web / "src").mkdir(parents=True)
+    (web / "src" / "a.ts").write_text("x")
+    (web / "package-lock.json").write_text("{}")
+    if dist != "missing":
+        (web / "dist").mkdir()
+        old, new = (1, 1), (2_000_000_000, 2_000_000_000)
+        os.utime(web / "dist", new if dist == "fresh" else old)
+        os.utime(web / "src" / "a.ts", old if dist == "fresh" else new)
+        os.utime(web / "package-lock.json", old)
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    if node:
+        for n in ("node", "npm"):
+            (bin_ / n).write_text(f'#!/bin/sh\necho "{n} $*" >> "{tmp_path}/calls"\n')
+            (bin_ / n).chmod(0o755)
+    text = STACK.read_text()
+    start = text.index("build_console_web() {")
+    fn = text[start:text.index("\n}\n", start) + 3]
+    path = f"{bin_}:/usr/bin:/bin" if node else "/usr/bin:/bin"
+    r = subprocess.run(["/bin/sh", "-c", f'WEB="{web}"\n{fn}\nbuild_console_web\n'], capture_output=True, text=True, timeout=30, env={"PATH": path})
+    calls = (tmp_path / "calls").read_text() if (tmp_path / "calls").exists() else ""
+    return r, calls
+
+
+def test_build_step_runs_when_dist_is_missing_or_stale_and_skips_when_fresh(tmp_path):
+    for d, built in (("missing", True), ("stale", True), ("fresh", False)):
+        r, calls = run_build_step(tmp_path / d, dist=d)
+        assert r.returncode == 0, r.stderr
+        assert ("npm ci --ignore-scripts" in calls and "npm run build" in calls) is built, d
+
+
+def test_build_step_fails_clearly_without_node(tmp_path):
+    r, _ = run_build_step(tmp_path, node=False)
+    assert r.returncode != 0 and "node" in r.stderr and "npm" in r.stderr
+
+

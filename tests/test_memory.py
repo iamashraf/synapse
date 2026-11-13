@@ -88,6 +88,17 @@ def test_bad_token_and_unknown_call_403(env):
     assert c.get("/calls/zzz/memory", headers=bad).status_code == 403
 
 
+def test_bare_token_is_refused(env):
+    c, _ = env
+    for header in ("tok-a", "Basic tok-a", "Bearer ", "Bearer " + "x" * 257):
+        assert c.get("/calls/a/memory", headers={"Authorization": header}).status_code == 403
+
+
+def test_bearer_token_is_accepted(env):
+    c, _ = env
+    assert c.get("/calls/a/memory", headers={"Authorization": "Bearer tok-a"}).status_code == 200
+
+
 def test_forget_deletes_all_for_customer_only(env):
     c, _ = env
     save(c, "a", "one")

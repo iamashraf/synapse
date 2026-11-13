@@ -54,7 +54,9 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     app = FastAPI()
 
     def verified_customer(call_id, authorization, allow_ended=False):
-        token = (authorization or "").removeprefix("Bearer ")
+        scheme, _, token = (authorization or "").partition(" ")
+        if scheme != "Bearer" or not 1 <= len(token) <= 256:
+            raise HTTPException(403, "bad token")
         try:
             st = callstate.get_state(call_id, token)
         except PermissionError:

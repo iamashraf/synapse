@@ -212,6 +212,20 @@ def test_the_verified_fact_is_in_the_system_text_of_the_request_that_is_spoken(t
     assert verification_note("strong_verified") not in system_text(h.llm.requests[2])  # the early request could not have it
 
 
+def test_the_request_after_a_tool_result_still_carries_the_fact_in_its_system_text(tmp_path):
+    """The library rebuilds the system text from `instructions` before it sends a tool's result back to the model, so a
+    fact kept anywhere else (a message added to the context) is gone from the request that makes the spoken answer."""
+    ask = "Please check my earlier calls."
+    h = lost_card_harness(tmp_path, verified=False, responses=[call("one", "list_cards"), call(ask, "recall_memory", query="x"),
+                                                               say("No earlier calls found.", "None found.")])
+    h.run("one")
+    h.verify()
+    h.run(ask)
+    assert h.llm.requests[-1].items[-1].type == "function_call_output"  # the request that follows the recall
+    assert verification_note("strong_verified") in system_text(h.llm.requests[-1])
+    assert verification_note("strong_verified") in system_text(h.llm.requests[-2])  # and the one that made the call
+
+
 def test_every_model_request_logs_whether_it_carried_the_verification_fact(tmp_path, caplog):
     caplog.set_level("INFO")
     h = lost_card_harness(tmp_path, verified=False, responses=[say("a", "x"), say("b", "y")])

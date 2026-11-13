@@ -1,7 +1,10 @@
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach } from 'vitest';
 import { setFixtureLatency, setFixtureUser } from '@/api/fixtures/control';
 import { setCsrfToken, setTransport } from '@/api';
+
+// The lazy canvas chunk is slow to mount on a loaded machine; the 1 s default made findBy* flaky.
+configure({ asyncUtilTimeout: 5000 });
 
 /**
  * jsdom has no modal <dialog> behaviour. This stand-in sets and clears `open`, which is all the

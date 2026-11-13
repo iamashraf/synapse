@@ -28,6 +28,8 @@ _TEMPLATES = [
     # library and chain
     "wrong audience", "identity not allowed", "wrong listener", "role not allowed", "unknown action", "policy error",
     "audit unavailable", "allowed", "denied by rule", "no policy decision", "missing credential", "chain broken", "listener mismatch",
+    # studio: an admin policy narrowed a code-level allow (synapse/studio/blocks/policy.py)
+    "narrowed: tier too low", "narrowed: call limit", "narrowed: not permitted", "narrowed: outside hours",
 ]
 
 

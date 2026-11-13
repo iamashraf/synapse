@@ -157,3 +157,10 @@ def test_policy_sha_unchanged_by_narrowing():
 
 def test_all_narrowable_actions_exist():
     assert set(BANK) <= set(ACTIONS)
+
+
+def test_reasons_registered():
+    from synapse.audit.reasons import REASONS, registered
+
+    for reason in ("narrowed: tier too low", "narrowed: call limit", "narrowed: not permitted", "narrowed: outside hours"):
+        assert registered(reason) and any(t.fullmatch(reason) for t in REASONS.values())

@@ -14,6 +14,7 @@ from livekit.agents import llm
 from livekit.agents.llm import ChatChunk, ChoiceDelta, CompletionUsage, FunctionToolCall
 from synapse.callstate.app import create_app
 from synapse.flow import loader
+from synapse.flow.graphview import graph_view
 from synapse.workers.base import NO_SUCH_AGENT, STEP_REFUSED, STEP_REFUSED_TOOL
 from synapse.workers.common import CallStateClient
 from synapse.workers.flow_engine import FlowRefused, PositionView, StepGuardLLM, make_engine
@@ -21,6 +22,8 @@ from synapse.workers.front_door import FrontDoor
 from synapse.workers.lost_card import LostCard
 
 DOC, _ = loader.load_file(Path(__file__).parent.parent / "flows" / "lost_card_line" / "v002.yaml")
+V001, _ = loader.load_file(Path(__file__).parent.parent / "flows" / "lost_card_line" / "v001.yaml")
+GRAPH, GRAPH1 = graph_view(DOC), graph_view(V001)
 FRONT, LOST = DOC.steps["front"], DOC.steps["lost_card"]
 VIEW = {"line": "main", "flow": "lost_card_line", "version": "v002", "sha256": "ab" * 32, "step": "front",
         "type": "agent", "deadline_in": 12.5, "turns": 3, "seq": 4, "effects_done": True, "path": []}
@@ -33,15 +36,33 @@ def tool_ids(h) -> set[str]:
 # --- the view and the engine factory
 
 def test_view_maps_callstate_dict_to_position_view():
-    v = PositionView.from_view({**VIEW, "tools": ["check_verification"], "entry_line": "GREETING", "agent": "front_door",
-                                "on": {"handoff_lost_card": "lost_card", "timeout": "bye"}})
+    v = PositionView.from_view(VIEW, GRAPH)
     assert (v.flow, v.version, v.sha256, v.step, v.type) == ("lost_card_line", "v002", "ab" * 32, "front", "agent")
     assert (v.deadline_in, v.turns, v.effects_done, v.seq) == (12.5, 3, True, 4)
     assert (v.agent, v.tools, v.entry_line, v.handoffs) == ("front_door", ("check_verification",), "GREETING", ("lost_card",))
-    assert PositionView.from_view({**VIEW, "deadline_in": None}).deadline_in is None
-    assert PositionView.from_view(VIEW).tools == ()  # a view without the step body: no tools
+    assert dict(v.on) == FRONT.on and dict(v.lines) == FRONT.lines
+    assert PositionView.from_view({**VIEW, "deadline_in": None}, GRAPH).deadline_in is None
     with pytest.raises(Exception):
         v.step = "other"  # frozen
+
+
+def test_view_reads_the_body_of_both_committed_flows():
+    for graph, doc in ((GRAPH, DOC), (GRAPH1, V001)):
+        v = PositionView.from_view({**VIEW, "step": "lost_card"}, graph)
+        assert v.tools == tuple(doc.steps["lost_card"].tools) and v.agent == "lost_card"
+
+
+def test_body_comes_from_flow_graph_not_the_position_view():
+    lying = {**VIEW, "tools": ["list_cards"], "agent": "lost_card", "entry_line": "X", "on": {"timeout": "bye"}}
+    v = PositionView.from_view(lying, GRAPH)
+    assert (v.agent, v.tools, v.entry_line) == ("front_door", ("check_verification",), "GREETING")
+    assert "timeout" in dict(v.on) and v.handoffs == ("lost_card",)
+    assert PositionView.from_view(lying).tools == ()  # no graph: the view's own keys are not read
+
+
+def test_view_of_an_unknown_step_in_graph_fails_closed():
+    v = PositionView.from_view({**VIEW, "step": "nowhere"}, GRAPH)
+    assert (v.agent, v.tools, v.on, v.handoffs, v.tool_names) == (None, (), (), (), frozenset())
 
 
 def test_unknown_flow_engine_name_exits(monkeypatch):
@@ -122,6 +143,11 @@ def test_client_flow_methods_use_sibling_timeout_and_treat_409_403_as_data():
                     ("POST", "/calls/c1/flow/entered", "", {"step": "front"})]
 
 
+def test_client_get_flow_graph_reads_the_graph_route():
+    c = client_for(lambda r: httpx.Response(200, json={"path": r.url.path}) if r.method == "GET" else httpx.Response(500))
+    assert asyncio.run(c.get_flow_graph()) == {"path": "/calls/c1/flow/graph"}
+
+
 def test_client_flow_methods_raise_on_other_errors():
     c = client_for(lambda r: httpx.Response(500, json={}))
     with pytest.raises(httpx.HTTPStatusError):
@@ -184,9 +210,8 @@ class ScriptedStream(llm.LLMStream):
             self._event_ch.send_nowait(c)
 
 
-def position(tools=("check_verification",), handoffs=("lost_card",)):
-    return PositionView.from_view({**VIEW, "tools": list(tools), "agent": "front_door",
-                                   "on": {f"handoff_{t}": t for t in handoffs}})
+def position(step="front"):
+    return PositionView.from_view({**VIEW, "step": step}, GRAPH)
 
 
 def tool_set():
@@ -221,7 +246,8 @@ def test_step_guard_llm_makes_no_service_call():
 
 def test_step_guard_llm_hides_transfer_without_handoff_and_fails_closed_without_a_view():
     inner = Scripted([])
-    asyncio.run(collect(StepGuardLLM(inner, lambda: position(handoffs=())), tool_set()))
+    no_edge = {**GRAPH, "edges": [e for e in GRAPH["edges"] if not e["event"].startswith("handoff_")]}
+    asyncio.run(collect(StepGuardLLM(inner, lambda: PositionView.from_view({**VIEW, "step": "front"}, no_edge)), tool_set()))
     asyncio.run(collect(StepGuardLLM(inner, lambda: None), tool_set()))
     assert inner.offered == [["check_verification"], []]
 

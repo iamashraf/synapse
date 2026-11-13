@@ -223,6 +223,9 @@ class CallStateClient:
     async def get_flow(self):
         return await self._flow("GET", "flow")
 
+    async def get_flow_graph(self):  # {"position": view, "graph": the pinned flow's nodes and edges}; it never changes in a call
+        return await self._flow("GET", "flow/graph")
+
     async def flow_turn(self):
         return await self._flow("POST", "flow/turn")
 

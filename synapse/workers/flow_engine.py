@@ -22,7 +22,7 @@ ENGINES = ("direct", "langgraph")
 @dataclass(frozen=True)
 class PositionView:
     """Where the call is, as call-state reports it (not synapse.flow.machine.Position). `seq` is the transitions so far.
-    The step body (agent, tools, entry_line, on) is read when call-state serves it; absent, the step has no tools."""
+    The step body comes from the pinned flow's graph; without it the step has no tools."""
     flow: str
     version: str
     sha256: str
@@ -35,16 +35,23 @@ class PositionView:
     agent: str | None = None
     tools: tuple[str, ...] = ()
     entry_line: str | None = None
-    on: tuple[tuple[str, str], ...] = ()
+    on: tuple[tuple[str, str], ...] = ()  # event -> next step
+    lines: tuple[tuple[str, str], ...] = ()  # event -> the edge's line id
 
     @classmethod
-    def from_view(cls, d: Mapping) -> PositionView:
+    def from_view(cls, d: Mapping, graph: Mapping | None = None) -> PositionView:
+        """`d` is call-state's flow view; `graph` its `flow/graph` answer's `graph` (the pinned flow, which never
+        changes in a call). The step body comes from the graph only; no graph, or a step it lacks: no body."""
         deadline = d["deadline_in"]
+        node = next((n for n in (graph or {}).get("nodes", ()) if n["id"] == d["step"]), None)
+        edges = [e for e in (graph or {}).get("edges", ()) if node is not None and e["from"] == d["step"]]
+        body = {} if node is None else {
+            "agent": node.get("agent"), "tools": tuple(node.get("tools") or ()), "entry_line": node.get("entry_line"),
+            "on": tuple((e["event"], e["to"]) for e in edges),
+            "lines": tuple((e["event"], e["line"]) for e in edges if "line" in e)}
         return cls(flow=d["flow"], version=d["version"], sha256=d["sha256"], step=d["step"], type=d["type"],
                    deadline_in=None if deadline is None else float(deadline), turns=d["turns"],
-                   effects_done=bool(d["effects_done"]), seq=d["seq"], agent=d.get("agent"),
-                   tools=tuple(d.get("tools") or ()), entry_line=d.get("entry_line"),
-                   on=tuple((d.get("on") or {}).items()))
+                   effects_done=bool(d["effects_done"]), seq=d["seq"], **body)
 
     @property
     def handoffs(self) -> tuple[str, ...]:

@@ -51,6 +51,7 @@ function Loaded({ flow, version, currentStep, path }: FlowReadOnlyProps) {
   return (
     <VersionData flow={flow} version={version}>
       {(data) => (
+        <div className="flows-canvas-frame">
         <FlowCanvas
           graph={data.graph}
           layout={data.layout}
@@ -61,6 +62,7 @@ function Loaded({ flow, version, currentStep, path }: FlowReadOnlyProps) {
           current={currentStep ?? undefined}
           path={path}
         />
+        </div>
       )}
     </VersionData>
   );

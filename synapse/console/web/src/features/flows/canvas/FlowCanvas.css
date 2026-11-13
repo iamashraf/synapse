@@ -60,3 +60,5 @@
   display: flex; flex-direction: column; gap: var(--bw);
   background: var(--bg-surface); border: var(--bw) solid var(--line); border-radius: var(--r-2);
 }
+/* FlowReadOnly sits in a parent with no height of its own (call detail), so it brings one. */
+.flows-canvas-frame { height: 28rem; min-height: 20rem; }

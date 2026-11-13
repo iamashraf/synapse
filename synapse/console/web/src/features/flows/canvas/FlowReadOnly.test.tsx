@@ -25,4 +25,11 @@ describe('FlowReadOnly', () => {
     expect(current.getAttribute('aria-label')).toBe('Shall I block it now?, confirm');
     expect(canvas.querySelectorAll('.flows-canvas-edge-label.is-path')).toHaveLength(3);
   });
+
+  it('brings its own height, so a parent without one cannot collapse it', async () => {
+    setFixtureUser('supervisor');
+    renderWithProviders(<FlowReadOnly flow="card-lost" version="v002" currentStep={null} path={[]} />);
+    const canvas = await screen.findByRole('group', { name: 'Flow canvas' });
+    expect(canvas.closest('.flows-canvas-frame')).not.toBeNull();
+  });
 });

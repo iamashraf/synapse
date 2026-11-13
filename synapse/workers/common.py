@@ -140,6 +140,11 @@ def _timer(evidence: TurnEvidence | None):
     return done
 
 
+def _flow_query(flow: bool) -> dict:
+    """The request keywords that ask call-state to add the new flow position to its answer; none when off."""
+    return {"params": {"flow": "true"}} if flow else {}
+
+
 class CallStateClient:
     def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None,
                  evidence: TurnEvidence | None = None):
@@ -163,8 +168,8 @@ class CallStateClient:
         r.raise_for_status()
         return r.json()
 
-    async def _action(self, name, **body):
-        r = await self._http.post(f"/calls/{self.call_id}/action/{name}", json=body)
+    async def _action(self, name, *, flow=False, **body):
+        r = await self._http.post(f"/calls/{self.call_id}/action/{name}", json=body, **_flow_query(flow))
         if r.status_code == 403:  # policy refusal: data for the model, not an error
             return {"refused": r.json().get("detail", "refused")}
         r.raise_for_status()
@@ -180,8 +185,8 @@ class CallStateClient:
         r.raise_for_status()
         return r.json()
 
-    async def mark_joined(self, agent):  # commits the handoff; returns the call record
-        return await self._call("POST", "joined", json={"agent": agent})
+    async def mark_joined(self, agent, flow=False):  # commits the handoff; returns the call record (flow=True: and its `flow` position)
+        return await self._call("POST", "joined", json={"agent": agent}, **_flow_query(flow))
 
     async def get_record(self):
         return await self._call("GET", "record")
@@ -193,17 +198,42 @@ class CallStateClient:
         return await self._call("POST", "closed")
 
     # the card argument is a per-call handle ("card-1"); the bank's card id never reaches a worker
-    async def list_cards(self):
-        return await self._action("list_cards", card="")
+    async def list_cards(self, flow=False):
+        return await self._action("list_cards", card="", flow=flow)
 
-    async def request_freeze(self, card):
-        return await self._action("request_freeze", card=card)
+    async def request_freeze(self, card, flow=False):
+        return await self._action("request_freeze", card=card, flow=flow)
 
-    async def confirm_freeze(self, card):  # worker code only, after a spoken yes; no model tool calls this
-        return await self._action("confirm_freeze", card=card)
+    async def confirm_freeze(self, card, flow=False):  # worker code only, after a spoken yes; no model tool calls this
+        return await self._action("confirm_freeze", card=card, flow=flow)
 
-    async def freeze_card(self, card):
-        return await self._action("freeze_card", card=card)
+    async def freeze_card(self, card, flow=False):
+        return await self._action("freeze_card", card=card, flow=flow)
+
+    # the flow routes: 403 and 409 are data ({"refused": detail, "status": code}); 409 means the position moved or the
+    # event was not due, so the engine re-reads it
+    async def _flow(self, method, path, **kw):
+        try:
+            return await self._call(method, path, **kw)
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code in (403, 409):
+                return {"refused": e.response.json().get("detail", "refused"), "status": e.response.status_code}
+            raise
+
+    async def get_flow(self):
+        return await self._flow("GET", "flow")
+
+    async def flow_turn(self):
+        return await self._flow("POST", "flow/turn")
+
+    async def flow_event(self, event, from_step, seq):
+        return await self._flow("POST", "flow/event", json={"event": event, "from_step": from_step, "seq": seq})
+
+    async def flow_entered(self, step):
+        return await self._flow("POST", "flow/entered", json={"step": step})
+
+    async def flow_spoken(self, step, interrupted, chars):
+        return await self._flow("POST", "flow/spoken", json={"step": step, "interrupted": interrupted, "chars": chars})
 
 
 class MemoryClient:

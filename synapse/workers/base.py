@@ -15,6 +15,7 @@ from typing import ClassVar
 from livekit.agents import Agent, RunContext, StopResponse, function_tool, get_job_context, llm
 
 from synapse import specialists
+from synapse.flow.model import AgentStep
 from synapse.prompts import system_prompt
 from synapse.workers import lines
 from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_turn
@@ -22,6 +23,8 @@ from synapse.workers.handoff import handoff_context, handoff_reason
 
 log = logging.getLogger(__name__)
 NO_SUCH_AGENT = "No such agent. Use a name from your Tools section."
+STEP_REFUSED = "That is not available at this step. Nothing was done. Do not tell the caller it was done."
+STEP_REFUSED_TOOL = "step_refused"  # a tool call for a tool outside the step's list is renamed to this (StepGuardLLM)
 # Seconds a model call may take to produce its first token before the caller hears the fixed trouble line. Under the
 # 5 s attempt timeout (agent.LLM_CONN), so the caller is told before the first attempt gives up; well over the 1.5 s
 # reply target plus a normal first token (under 1 s).
@@ -60,6 +63,11 @@ def timed_tool(fn):
     return run
 
 
+@function_tool(name=STEP_REFUSED_TOOL, description="Not offered to the model: the answer to a tool call the step does not allow.")
+async def step_refused() -> str:
+    return STEP_REFUSED
+
+
 def resolve(name: str) -> type["SynapseAgent"]:
     """The agent class for a registry name, imported from the registry's dotted path."""
     if name == specialists.FRONT_DOOR:
@@ -74,16 +82,22 @@ class SynapseAgent(Agent):
 
     def __init__(self, *, chat_ctx: llm.ChatContext | None = None, by_handoff: bool = False,
                  instructions: str | None = None, previous: tuple[str, llm.ChatContext] | None = None,
-                 rejoin: bool = False, tier: str | None = None):
+                 rejoin: bool = False, tier: str | None = None, step: AgentStep | None = None):
         """by_handoff: entered by a transfer, so on_enter commits it; `previous` (label, context) is where the session
         returns if that cannot be committed. rejoin: that return; call-state still holds this agent, so no join.
-        tier: the caller's verification tier in call-state's record at the handoff."""
+        tier: the caller's verification tier in call-state's record at the handoff.
+        step: the flow step this agent serves; its tools are the step's list (plus `transfer` for a handoff edge)."""
         # instructions= lets a marked test (and piece 10) grade a candidate version without activating it
         # id= is the label, so the handoff item names the agent the registry and call-state know
         self._base_instructions = system_prompt(self.label).text if instructions is None else instructions
         super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label)
         self._by_handoff, self._previous, self._rejoin, self._tier = by_handoff, previous, rejoin, tier
         self._claim: str | None = None  # "transfer" or "action": what this turn has started
+        self._step = step
+        if step is not None:  # the same as update_tools before the agent runs (it is not awaitable here)
+            keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") for e in step.on) else set())
+            self._tools = [t for t in self._tools if t.id in keep] + [step_refused]
+            self._chat_ctx = self._chat_ctx.copy(tools=self._tools)
 
     async def llm_node(self, chat_ctx, tools, model_settings):
         """The model call, with two fixed lines of ours in the same reply. No first token within the deadline: the
@@ -276,8 +290,9 @@ class SynapseAgent(Agent):
         Args:
             target: the team name, for example lost_card
         """
-        if target == self.label or target not in specialists.names() | {specialists.FRONT_DOOR}:
-            return NO_SUCH_AGENT  # no service call for a name the model made up
+        if target == self.label or target not in specialists.names() | {specialists.FRONT_DOOR} \
+                or (self._step is not None and f"handoff_{target}" not in self._step.on):
+            return NO_SUCH_AGENT  # no service call for a name the model made up, or one the step has no edge to
         if self._claim == "transfer":  # a second transfer in one turn: the first is the only one, and says its own line
             raise StopResponse()
         if not self._claim_turn("transfer"):  # a bank request already started this turn

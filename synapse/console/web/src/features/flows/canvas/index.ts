@@ -2,3 +2,4 @@
 export { FlowCanvas, type CanvasIssue, type CanvasSelection, type FlowCanvasProps } from './FlowCanvas';
 export { FlowReadOnly } from './FlowReadOnly';
 export type { PathStep } from './model';
+export { autoLayout, edgeIds, kindOf, NODE_H, NODE_W } from './model';

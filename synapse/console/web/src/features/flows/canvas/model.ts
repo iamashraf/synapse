@@ -80,19 +80,29 @@ function textOf(node: FlowGraph['nodes'][number], catalogue: Catalogue | undefin
   return undefined;
 }
 
-export function toViewModel(graph: FlowGraph, layout: FlowLayout, catalogue?: Catalogue): ViewModel {
-  const saved = layout ?? {};
-  const fallback = graph.nodes.every((node) => saved[node.id]) ? {} : autoLayout(graph);
+/** The canvas id of each edge, aligned with graph.edges; null for an edge whose end is not a step. */
+export function edgeIds(graph: FlowGraph): (string | null)[] {
   const ids = new Set(graph.nodes.map((node) => node.id));
   const seen = new Map<string, number>();
-  const edges: ViewEdge[] = [];
-  for (const edge of graph.edges) {
-    if (!ids.has(edge.from) || !ids.has(edge.to)) continue;
+  return graph.edges.map((edge) => {
+    if (!ids.has(edge.from) || !ids.has(edge.to)) return null;
     const base = `${edge.from}:${edge.event}:${edge.to}`;
     const count = seen.get(base) ?? 0;
     seen.set(base, count + 1);
-    edges.push({ id: count === 0 ? base : `${base}:${String(count)}`, from: edge.from, to: edge.to, event: edge.event, ...(edge.line === undefined ? {} : { line: edge.line }) });
-  }
+    return count === 0 ? base : `${base}:${String(count)}`;
+  });
+}
+
+export function toViewModel(graph: FlowGraph, layout: FlowLayout, catalogue?: Catalogue): ViewModel {
+  const saved = layout ?? {};
+  const fallback = graph.nodes.every((node) => saved[node.id]) ? {} : autoLayout(graph);
+  const keys = edgeIds(graph);
+  const edges: ViewEdge[] = [];
+  graph.edges.forEach((edge, index) => {
+    const id = keys[index];
+    if (id === null || id === undefined) return;
+    edges.push({ id, from: edge.from, to: edge.to, event: edge.event, ...(edge.line === undefined ? {} : { line: edge.line }) });
+  });
   return {
     nodes: graph.nodes.map((node) => {
       const at = saved[node.id] ?? fallback[node.id] ?? { x: 0, y: 0 };

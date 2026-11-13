@@ -16,7 +16,7 @@ npm ci --ignore-scripts   # only when node_modules is missing
 npx playwright test
 ```
 
-A full run places 32 calls: 4 spoken (1 lost-card, 3 memory recall), 1 keypad, 4 silent-microphone (two silent 25 s calls, one with Chrome's fake capture device, one negative control; nothing spoken), 2 outsider (nothing spoken), 10 dispatch burst that only hear the greeting, and 11 from the limit test (10 until the 20 per 60 s limit refuses the next, plus 1 after the wait). The greeting is fixed text, so Claude requests come from the 4 spoken calls, several each (the lost-card call hands over twice and has a front-door turn after the hand-back), from the summary the worker writes for the verified tab-close call, and from the fake-tone call only if the page's tone is heard as speech by Whisper. Do not add live calls without changing this line. The two replicas of the one `agent` service share the calls.
+A full run places 32 calls: 4 spoken (1 lost-card, 3 memory recall), 1 keypad, 4 silent-microphone (two silent 25 s calls, one with Chrome's fake capture device, whose sent track must show real audio (packets/s, bytes/s and source energy above floors the silent source cannot reach; the server's active-speaker count is recorded, not asserted), one negative control; nothing spoken), 2 outsider (nothing spoken), 10 dispatch burst that only hear the greeting, and 11 from the limit test (10 until the 20 per 60 s limit refuses the next, plus 1 after the wait). The greeting is fixed text, so Claude requests come from the 4 spoken calls, several each (the lost-card call hands over twice and has a front-door turn after the hand-back), from the summary the worker writes for the verified tab-close call, and from the fake-tone call only if the page's tone is heard as speech by Whisper. Do not add live calls without changing this line. The two replicas of the one `agent` service share the calls.
 
 Projects, set in `playwright.config.mjs`:
 
@@ -67,6 +67,7 @@ Everything goes under `results/e2e/`:
 - `report/`: the HTML report, with the reply delays and the transcript attached.
 - `last-call.json`: the last spoken call's turns, agent states, active agent, agent audio spans, `turn_metrics` log lines and transcript.
 - `agent-network.txt`: every destination the `agent` containers connected to during the spoken call, and the names, ports and resolvers it was checked against. Each allowed destination is an exact `address:port` pair (LiveKit 9980, call-state 8800, memory 8801, text-to-speech 8712, the host's speech-to-text 8711, Anthropic 443); port 53 only to the container's own resolver; the old call-state address after the suite's bank reset (call-state's port, compose subnet only). The sockets are polled once a second, so a connection that opens and closes between two polls is not seen.
+- `calls-placed.txt` (in each run folder): how many `create_call` allowed rows the audit holds since the run began. JSON files in the folder are redacted inside strings only, and a file that is not valid JSON is not saved.
 - `console-silent-mic.log`: the browser console of the last silent-microphone call.
 - `outsider-displacement.log`: the LiveKit server's lines saying a leaked caller token removed the first holder.
 - `wav/`: the caller's lines, made once per run, with trailing silence cut.

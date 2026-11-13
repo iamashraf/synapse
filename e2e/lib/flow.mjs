@@ -160,14 +160,15 @@ const RUN_DIR = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ$/;
 // Copies this run's evidence (files the specs wrote since `since`, plus each service's log) to <out>/runs/<UTC time>/ with the PINs
 // blanked, keeps the 20 newest run folders, and returns { dir, hits }: where the raw text held a PIN, or the copy a worker_token value.
 // Per-call tokens are not known here (saving them would be a leak); the specs scan for them.
-export function saveRunEvidence(pins, { since, out = OUT, now = new Date(), logOf = serviceLogs, services = SERVICES } = {}) {
+export function saveRunEvidence(pins, { since, out = OUT, now = new Date(), logOf = serviceLogs, services = SERVICES, rows = audit } = {}) {
   const raw = {};
   for (const f of readdirSync(out)) {
     const p = `${out}/${f}`;
     if (/^(console\.log|chrome-sockets\.txt|agent-network\.txt|console-silent-mic\.log|outsider-displacement\.log|last-call.*\.json)$/.test(f) && statSync(p).mtimeMs >= since) raw[f] = readFileSync(p, 'utf8');
   }
   for (const name of services) raw[`${name}.log`] = logOf(name);
-  const saved = Object.fromEntries(Object.entries(raw).map(([f, t]) => [f, pins.reduce((x, pin) => redact(x, pin, []), t)]));
+  const saved = Object.fromEntries(Object.entries(raw).map(([f, t]) => [f, f.endsWith('.json') ? redactJson(t, pins) : pins.reduce((x, pin) => redact(x, pin, []), t)]).filter(([, t]) => t !== null));
+  saved['calls-placed.txt'] = `${callsPlaced(rows(), since)}\n`;
   const dir = `${out}/runs/${now.toISOString().slice(0, 19).replace(/:/g, '-')}Z`;
   mkdirSync(dir, { recursive: true });
   for (const [f, t] of Object.entries(saved)) writeFileSync(`${dir}/${f}`, t);
@@ -177,6 +178,30 @@ export function saveRunEvidence(pins, { since, out = OUT, now = new Date(), logO
     t.split('\n').flatMap((l, n) => (hasPin(l, pin) ? [`PIN ${i + 1} in ${f} line ${n + 1}`] : []))));
   return { dir, hits: [...pinHits, ...workerTokenHits(saved)] };
 }
+
+// What separates the caller's real audio from the page's silent keep-alive source, measured on the sent track over several seconds.
+// Silent source alone: 4.7 to 4.8 packets/s, source energy 0 (its offset is 0). Chrome's fake capture device: 49.5 and 50.0 packets/s,
+// 9333 bytes/s, energy 2.30 and 2.52 over 9 s (the passing and the failing run of the active-speaker check this replaced). The floors sit
+// well below the tone and well above the silent source: half the packet rate, about a fifth of the tone's bytes, a fifth of its energy.
+export const REAL_AUDIO = { packetsPerS: 25, bytesPerS: 2000, energy: 0.5 };
+export const realAudioShortfalls = (r, f = REAL_AUDIO) => [
+  ...(r.packetsPerS >= f.packetsPerS ? [] : [`packets/s ${r.packetsPerS.toFixed(1)} is below ${f.packetsPerS}`]),
+  ...(r.bytesPerS >= f.bytesPerS ? [] : [`bytes/s ${r.bytesPerS.toFixed(0)} is below ${f.bytesPerS}`]),
+  ...(r.energy >= f.energy ? [] : [`source energy ${r.energy.toFixed(4)} is below ${f.energy}`]),
+];
+
+// JSON evidence is redacted inside its string values only: blanking digits inside a number (a timestamp that holds the PIN) makes it invalid.
+// A file that does not parse is not saved at all, so the saved copy is always valid JSON or absent.
+export function redactJson(text, pins) {
+  let data;
+  try { data = JSON.parse(text); } catch { return null; }
+  const walk = (v) => (typeof v === 'string' ? pins.reduce((x, pin) => redact(x, pin, []), v)
+    : Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [pins.reduce((y, pin) => redact(y, pin, []), k), walk(x)])) : v);
+  return JSON.stringify(walk(data), null, 1);
+}
+
+// Calls this run placed: allowed create_call rows in the audit since `sinceMs` (rows have second resolution).
+export const callsPlaced = (rows, sinceMs) => rows.filter((r) => r.action === 'create_call' && r.outcome === 'allowed' && Date.parse(r.ts) >= Math.floor(sinceMs / 1000) * 1000).length;
 
 export async function callAgain(page) {
   await page.goto('http://127.0.0.1:8800/?test=1');

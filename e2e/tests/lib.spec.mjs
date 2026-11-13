@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import { saysDebitFrozen, speechBounds, trimWav } from '../lib/caller.mjs';
 import { clearSuiteMemory, hasPin, intruderToken, lsof, redact, unexpectedDestinations } from '../lib/stack.mjs';
 import { summaryText } from '../lib/summary-reporter.mjs';
-import { PLACES, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
+import { PLACES, REAL_AUDIO, callsPlaced, realAudioShortfalls, redactJson, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
 test('lsof keeps the lines of a status-1 exit and treats empty output as none', async () => {
   const fail = (stdout, status = 1) => () => { throw Object.assign(new Error('exit'), { status, stdout }); };
@@ -271,10 +271,11 @@ test('saveRunEvidence copies this run\'s files and logs with the PIN blanked, fl
     mkdirSync(`${out}/runs/keep-me`, { recursive: true }); // not a run folder: never removed
     for (let i = 1; i <= 21; i++) mkdirSync(`${out}/runs/2026-01-${String(i).padStart(2, '0')}T00-00-00Z`);
     const { dir, hits } = saveRunEvidence(['4821'], { since: Date.now() - 60e3, out, now: new Date('2026-02-03T04:05:06.789Z'),
-      services: ['svc'], logOf: () => 'a\nmeta {"worker_token": "Zzz"}\nPIN 4821\n' });
+      services: ['svc'], logOf: () => 'a\nmeta {"worker_token": "Zzz"}\nPIN 4821\n', rows: () => [{ action: 'create_call', outcome: 'allowed', ts: new Date().toISOString() }] });
     expect(dir).toBe(`${out}/runs/2026-02-03T04-05-06Z`);
-    expect(readdirSync(dir).sort()).toEqual(['console.log', 'last-call.json', 'svc.log']);
+    expect(readdirSync(dir).sort()).toEqual(['calls-placed.txt', 'console.log', 'last-call.json', 'svc.log']);
     expect(readFileSync(`${dir}/console.log`, 'utf8')).toBe('log x[pin]y\n');
+    expect(readFileSync(`${dir}/calls-placed.txt`, 'utf8')).toBe('1\n');
     expect(readFileSync(`${dir}/svc.log`, 'utf8')).toContain('PIN [pin]');
     expect(hits).toEqual(['PIN 1 in console.log line 1', 'PIN 1 in svc.log line 3', 'worker_token value in svc.log line 2']);
     const runs = readdirSync(`${out}/runs`);
@@ -450,4 +451,26 @@ test('clearSuiteMemory deletes one customer\'s rows, keeps the others searchable
     for (const bad of ["C1002' OR 1=1 --", 'c1002', 'C12', '', 'C10022']) expect(() => clearSuiteMemory(bad, db)).toThrow(/not a customer id/);
     expect(sql('SELECT count(*) FROM mem')).toBe('1');
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('realAudioShortfalls passes the fake tone as measured and fails silence: the silent source alone, and nothing at all', () => {
+  expect(realAudioShortfalls({ packetsPerS: 49.5, bytesPerS: 9333, energy: 2.3 })).toEqual([]); // the failing run of the active-speaker check
+  expect(realAudioShortfalls({ packetsPerS: 50, bytesPerS: 9333, energy: 2.519 })).toEqual([]);
+  expect(realAudioShortfalls({ packetsPerS: 4.8, bytesPerS: 100, energy: 0 })).toHaveLength(3); // the silent source alone
+  expect(realAudioShortfalls({ packetsPerS: 0, bytesPerS: 0, energy: 0 })).toHaveLength(3); // the negative control
+  expect(realAudioShortfalls({ packetsPerS: 50, bytesPerS: 9333, energy: 0 })).toEqual([expect.stringContaining('source energy')]);
+  expect(REAL_AUDIO.packetsPerS).toBeGreaterThan(4.8 * 2);
+});
+
+test('redactJson blanks the PIN in strings only: a number holding it stays, so the file stays valid JSON; an unparseable file is dropped', () => {
+  const out = redactJson('{"start": 17945916482175, "text": "pin 4821 now", "a": [1, "x4821"], "n": null}', ['4821']);
+  expect(JSON.parse(out)).toEqual({ start: 17945916482175, text: 'pin [pin] now', a: [1, 'x[pin]'], n: null });
+  expect(redactJson('{"a": 1,', ['4821'])).toBeNull();
+});
+
+test('callsPlaced counts the allowed create_call rows since the run began, to the second', () => {
+  const t = Date.parse('2026-01-01T00:00:10.500Z');
+  const row = (ts, outcome = 'allowed', action = 'create_call') => ({ ts, action, outcome });
+  expect(callsPlaced([row('2026-01-01T00:00:09+00:00'), row('2026-01-01T00:00:10+00:00'), row('2026-01-01T00:00:12+00:00'),
+    row('2026-01-01T00:00:12+00:00', 'refused'), row('2026-01-01T00:00:12+00:00', 'allowed', 'verify')], t)).toBe(2);
 });

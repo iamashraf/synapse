@@ -6,7 +6,14 @@ export default defineConfig({
   testDir: 'tests',
   workers: 1,
   timeout: 5 * 60 * 1000,
+  retries: 0,
   outputDir: '../results/e2e/test-output',
   reporter: [['list'], ['html', { outputFolder: '../results/e2e/report', open: 'never' }]],
   use: { trace: 'off', screenshot: 'off', video: 'off' },
+  projects: [
+    { name: 'helpers', testMatch: '**/lib.spec.mjs' },
+    { name: 'bank-reset', testMatch: '**/bank.setup.mjs', teardown: 'bank-reset-after' },
+    { name: 'bank-reset-after', testMatch: '**/bank.teardown.mjs' },
+    { name: 'live', testMatch: '**/*.spec.mjs', testIgnore: '**/lib.spec.mjs', dependencies: ['bank-reset'] },
+  ],
 });

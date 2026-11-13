@@ -1,9 +1,12 @@
 // Checks of the suite's own helpers. They need no stack: run alone with `npx playwright test tests/lib.spec.mjs`.
 import { test, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { saysDebitFrozen, trimWav } from '../lib/caller.mjs';
 import { hasPin, lsof, redact } from '../lib/stack.mjs';
+import { PLACES, creds, memoryAccess, parsePorts, pickPlace, pickWeekday, secretHits, waitHealthy } from '../lib/flow.mjs';
 
 test('lsof keeps the lines of a status-1 exit and treats empty output as none', async () => {
   const fail = (stdout, status = 1) => () => { throw Object.assign(new Error('exit'), { status, stdout }); };
@@ -67,4 +70,74 @@ test('hasPin finds the PIN alone or next to letters, but not inside longer numbe
     expect(hasPin(yes, '9876'), yes).toBe(true);
   for (const no of ['198765', '19876', '98761', '--hash=sha256:661c298b9876edebead0c91edd2b0037', 'deadbeef9876cafe0000'])
     expect(hasPin(no, '9876'), no).toBe(false);
+});
+
+test('creds reads the seed data', () => {
+  expect(creds('C1001').debit).toBe('CARD-1001-A');
+  expect(creds('C1002').debit).toBe('CARD-1002-A');
+  const [a, b] = [creds('C1001'), creds('C1002')];
+  for (const c of [a, b]) { expect(c.pin).toMatch(/^\d{4}$/); expect(c.last4).toMatch(/^\d{4}$/); }
+  expect(a.pin).not.toBe(b.pin);
+  expect(() => creds('C9999')).toThrow();
+});
+
+test('memoryAccess keeps this call\'s recall statuses only', () => {
+  const id = '0123456789abcdef0123456789abcdef', other = 'fedcba9876543210fedcba9876543210';
+  const line = (m, i, path, code) => `INFO:     10.89.0.5:4242 - "${m} /calls/${i}/${path} HTTP/1.1" ${code} OK`;
+  const text = [
+    line('GET', 'call-aaa', 'memory?q=lost+card', 200), line('GET', 'call-aaa', 'memory', 403), line('GET', 'call-bbb', 'memory', 200),
+    line('POST', 'call-aaa', 'memory', 200), line('GET', 'call-aaa', 'memory', 200), line('GET', 'call-aaa', 'state', 200),
+    `memory-1  | ${line('GET', id, 'memory', 200)}`, line('GET', other, 'memory', 404), line('POST', id, 'memory', 200),
+  ].join('\n');
+  expect(memoryAccess(text, 'call-aaa')).toEqual([200, 403, 200]);
+  expect(memoryAccess(text, 'call-aaa', 'POST')).toEqual([200]);
+  expect(memoryAccess(text, id)).toEqual([200]);
+  expect(memoryAccess(text, id, 'POST')).toEqual([200]);
+  expect(memoryAccess('', 'call-aaa')).toEqual([]);
+});
+
+test('parsePorts reads every mapping', () => {
+  expect(parsePorts('127.0.0.1:8800->8800/tcp, 0.0.0.0:3000->3000/tcp, 127.0.0.1:9982->9982/udp')).toEqual([
+    { host: '127.0.0.1', port: 8800, proto: 'tcp' }, { host: '0.0.0.0', port: 3000, proto: 'tcp' }, { host: '127.0.0.1', port: 9982, proto: 'udp' }]);
+});
+
+test('pickPlace cycles by least recent use', () => {
+  expect(PLACES).toHaveLength(16);
+  expect(pickPlace([])).toBe('bakery');
+  expect(pickPlace([{ ts: '2026-01-01T00:00:00Z', text: 'We talked about the Bakery.' }])).toBe('pharmacy');
+  const all = PLACES.map((p, i) => ({ ts: `2026-01-${String(i + 2).padStart(2, '0')}T00:00:00Z`, text: `the ${p}` }));
+  all[0].ts = '2026-01-01T00:00:00Z';
+  expect(pickPlace(all)).toBe('bakery');
+  expect(pickPlace([{ ts: '2026-01-01T00:00:00Z', text: 'two bakeries' }])).toBe('bakery');
+});
+
+test('pickWeekday avoids days already named for that place', () => {
+  const r = (ts, text) => ({ ts: `2026-01-0${ts}T00:00:00Z`, text });
+  expect(pickWeekday([r(1, 'bakery on Monday'), r(2, 'the bakery, tuesday')], 'bakery')).toBe('Wednesday');
+  expect(pickWeekday([r(1, 'library on Monday')], 'bakery')).toBe('Monday');
+  const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const rows = days.map((d, i) => r(i + 1, `bakery ${d}`));
+  expect(pickWeekday([rows[3], ...rows.filter((_, i) => i !== 3)].map((x, i) => (i === 0 ? { ...x, ts: '2025-12-01T00:00:00Z' } : x)), 'bakery')).toBe('Thursday');
+});
+
+test('secretHits names what leaked and never the value', () => {
+  const dir = mkdtempSync(`${tmpdir()}/e2e-profile-`);
+  try {
+    mkdirSync(`${dir}/Default`);
+    writeFileSync(`${dir}/Default/Cookies`, 'a\nx 4821 y\n');
+    const hits = secretHits({ pin: '4821', tokens: [], profile: dir, consoleLines: [] }, {});
+    expect(hits).toEqual(['PIN in browser profile Default/Cookies line 2']);
+    expect(hits.join()).not.toContain('4821');
+    writeFileSync(`${dir}/Default/Cookies`, 'a14821b');
+    expect(secretHits({ pin: '4821', tokens: [], profile: dir, consoleLines: [] }, {})).toEqual([]);
+    const t = secretHits({ pin: '4821', tokens: ['a+b'], profile: dir, consoleLines: ['x a%2Bb'] }, {});
+    expect(t).toEqual(['token 1 in Chrome console line 1']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('waitHealthy rejects naming the container that is not healthy', async () => {
+  const err = await waitHealthy(['a', 'b'], 50, (n) => (n === 'a' ? 'healthy' : 'starting')).catch((e) => e);
+  expect(err).toBeInstanceOf(Error);
+  expect(err.message).toContain('b');
+  expect(err.message).not.toContain('a is');
 });

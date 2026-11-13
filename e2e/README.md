@@ -16,7 +16,21 @@ npm ci --ignore-scripts   # only when node_modules is missing
 npx playwright test
 ```
 
-Each run places one call, and each call makes several Claude requests. To check only the suite's own helpers, with no stack and no call, run `npx playwright test tests/lib.spec.mjs`. The second run against the same stack finds the card already frozen and checks that path instead.
+A full run places 15 calls plus the extra accepted calls of the limit test (at most `perWindow - 9`): 4 spoken (1 lost-card, 3 memory recall) and 11 that only hear the greeting (1 keypad, 10 dispatch burst). Each spoken call makes several Claude requests. Do not add live calls without changing this line.
+
+Projects, set in `playwright.config.mjs`:
+
+- `helpers`: `tests/lib.spec.mjs` only. Needs no stack and places no call: `npx playwright test tests/lib.spec.mjs`.
+- `bank-reset`: checks the stack is up (`scripts/stack.sh status`), then resets the bank. `bank-reset-after` is its teardown and resets the bank again after the run.
+- `live`: every other spec, after `bank-reset`.
+
+No retries: a flaky check is investigated, not rerun.
+
+## State
+
+- The bank lives in the memory of `synapse-callstate-1`. The suite resets it before and after the live specs by restarting that container. The audit file is kept.
+- Memory rows are never deleted. `C1002` memory belongs to the memory spec.
+- `scripts/stack.sh reset --yes` then `up` is the only full clean-up. It also wipes every volume.
 
 ## Output
 

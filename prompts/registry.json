@@ -69,6 +69,18 @@
           },
           "seed": null,
           "token_system_sha256": "3f460c980d60a61cef3baa3b3dacf8d5e20cb5caa11cca7abb3baf62dac3ee9c"
+        },
+        "v003": {
+          "parent": "v001",
+          "run": "piece-4",
+          "scores": {},
+          "token_count": null,
+          "state": "candidate",
+          "state_changed_at": "2026-11-13T11:27:01Z",
+          "replaced": null,
+          "gate": null,
+          "seed": null,
+          "token_system_sha256": null
         }
       },
       "transitions": [
@@ -99,6 +111,13 @@
           "to_state": "rejected",
           "at": "2026-11-13T11:26:47Z",
           "reason": "checks fail"
+        },
+        {
+          "version": "v003",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-13T11:27:01Z",
+          "reason": "candidate from run piece-4"
         }
       ]
     },

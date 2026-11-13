@@ -190,6 +190,19 @@ build_console_web() {
   (cd "$WEB" && npm ci --ignore-scripts && npm run build) || { echo "console web build failed" >&2; exit 1; }
 }
 
+# The staff token shared by console and call-state: created once (48 random hex digits, mode 600), never overwritten, never printed.
+# Compose reads it as a secret file, so every command that runs compose calls this first.
+ensure_staff_token() {
+  f="$OUT/staff_token"
+  if [ ! -f "$f" ]; then
+    mkdir -p "$OUT"
+    t="$(openssl rand -hex 24)" || t=""
+    [ "${#t}" -eq 48 ] || { echo "could not generate the staff token (openssl failed)" >&2; exit 1; }
+    (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
+  fi
+  chmod 600 "$f"
+}
+
 up() {
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
   if ! command podman info >/dev/null 2>&1; then
@@ -199,6 +212,7 @@ up() {
 
   # first: compose needs every key in .env, even to remove leftovers
   ensure_env
+  ensure_staff_token
   if report >/dev/null; then
     langfuse_port_ok || { echo "Langfuse is healthy in its container but 127.0.0.1:3000 does not answer (Podman's port forward is stuck); run: scripts/stack.sh down, then up" >&2; exit 1; }
     echo "stack already up"; ready; exit 0
@@ -356,9 +370,9 @@ cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
   up) up ;;
-  down) placeholders_for_missing; down ;;
-  reset) placeholders_for_missing; reset "$@" ;;
+  down) placeholders_for_missing; ensure_staff_token; down ;;
+  reset) placeholders_for_missing; ensure_staff_token; reset "$@" ;;
   status) status ;;
-  logs) placeholders_for_missing; logs "$@" ;;
+  logs) placeholders_for_missing; ensure_staff_token; logs "$@" ;;
   *) usage ;;
 esac

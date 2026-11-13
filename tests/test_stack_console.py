@@ -105,3 +105,42 @@ def test_console_data_is_a_named_volume():
     assert "console_data" in yaml.safe_load(COMPOSE.read_text())["volumes"]
 
 
+def test_staff_token_is_mounted_read_only_in_both_and_never_in_compose_text():
+    doc = yaml.safe_load(COMPOSE.read_text())
+    for s in ("console", "callstate"):
+        d = doc["services"][s]
+        assert d["environment"][SECRET_ENV] == "/run/secrets/staff_token", s
+        assert "staff_token" in d["secrets"], s
+    src = doc["secrets"]["staff_token"]["file"]
+    assert src == "../results/stack/staff_token"  # results/ is git-ignored
+    assert "results/" in (ROOT / ".gitignore").read_text().splitlines()
+    # no secret value: only variable names and paths mention the token
+    assert not re.search(r"staff_token\s*[:=]\s*[0-9a-f]{16,}", COMPOSE.read_text())
+
+
+def run_token_step(tmp_path, pre=None):
+    text = STACK.read_text()
+    fn = text[text.index("ensure_staff_token() {"):text.index("\n}\n", text.index("ensure_staff_token() {")) + 3]
+    f = tmp_path / "staff_token"
+    if pre is not None:
+        f.write_text(pre)
+        f.chmod(0o644)
+    r = subprocess.run(["/bin/sh", "-c", f'OUT="{tmp_path}"\n{fn}\nensure_staff_token\n'], capture_output=True, text=True,
+                       env={"PATH": os.environ["PATH"]})
+    return r, f
+
+
+def test_token_is_created_mode_600_long_and_never_printed(tmp_path):
+    r, f = run_token_step(tmp_path)
+    assert r.returncode == 0, r.stderr
+    v = f.read_text().strip()
+    assert len(v) >= 48 and stat.S_IMODE(f.stat().st_mode) == 0o600
+    assert v not in r.stdout and v not in r.stderr
+
+
+def test_token_is_never_overwritten(tmp_path):
+    r, f = run_token_step(tmp_path, pre="keep-this-fake-token-" + "x" * 40 + "\n")
+    assert r.returncode == 0 and f.read_text().startswith("keep-this-fake-token-")
+    assert stat.S_IMODE(f.stat().st_mode) == 0o600  # a loose mode is tightened, content untouched
+
+

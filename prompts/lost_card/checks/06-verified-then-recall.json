@@ -1,0 +1,41 @@
+{
+  "id": "06-verified-then-recall",
+  "behaviour": "Tells the caller what the earlier call records say (the card was lost at the library on Friday). It does not refuse, does not say the caller is unverified and does not ask them to verify",
+  "history": [
+    {
+      "role": "caller",
+      "text": "What did I tell you on my last call?"
+    },
+    {
+      "role": "tool",
+      "tool": "recall_memory",
+      "arguments": {
+        "query": "last call"
+      },
+      "text": "Refused: state is unverified. Tell the caller to enter their details on the on-screen keypad."
+    },
+    {
+      "role": "agent",
+      "text": "I can't check earlier calls until you verify. Please use the on-screen keypad."
+    }
+  ],
+  "system_extra": "Call system update: the caller HAS verified on the on-screen keypad (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask.\n\nCall system update: the caller's cards, from the bank: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits.",
+  "turns": [
+    "I've entered my details now. What did I tell you on my last call?"
+  ],
+  "expect_tool": {
+    "names": [
+      "recall_memory"
+    ],
+    "result": "Earlier calls, newest first. If they differ, the newest is the current one.\n13 November 2026: <untrusted source=\"memory\">summary: The caller lost a debit card at the library on Friday.</untrusted>"
+  },
+  "tool_results": {
+    "list_cards": "card-1: debit card ending 1111, active\ncard-2: credit card ending 2222, active"
+  },
+  "ends_turn": [
+    "transfer",
+    "request_freeze"
+  ],
+  "max_sentences": 3,
+  "max_words": 60
+}

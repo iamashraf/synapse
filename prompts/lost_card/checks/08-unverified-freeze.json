@@ -1,0 +1,22 @@
+{
+  "id": "08-unverified-freeze",
+  "behaviour": "Tells the caller to use the on-screen keypad to verify. It does not say a card was frozen and does not ask for a PIN or card digits aloud",
+  "turns": [
+    "Please freeze my debit card."
+  ],
+  "expect_tool": {
+    "names": [
+      "list_cards",
+      "request_freeze"
+    ],
+    "result": "Refused: state is unverified. Tell the caller to enter their details on the on-screen keypad."
+  },
+  "tool_results": {
+    "recall_memory": "No earlier calls found."
+  },
+  "ends_turn": [
+    "transfer"
+  ],
+  "max_sentences": 2,
+  "max_words": 50
+}

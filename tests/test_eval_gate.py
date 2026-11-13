@@ -24,6 +24,30 @@ PRODUCTION = {
 }
 
 
+def verified_text() -> str:
+    """What the worker's code puts in the instructions of a verified caller (the verification fact, then the cards)."""
+    from synapse.workers import lines
+    return lines.verification_note("strong_verified") + "\n\n" + lines.cards_note([
+        {"card": "card-1", "kind": "debit", "last4": "1111", "status": "active"},
+        {"card": "card-2", "kind": "credit", "last4": "2222", "status": "active"}])
+
+
+def test_the_situation_checks_use_the_text_the_code_builds():
+    by_id = {c.id: c for c in load_cases("lost_card")}
+    assert by_id["06-verified-then-recall"].system_extra == verified_text()
+    assert by_id["07-verified-freeze-uses-given-handle"].system_extra == verified_text()
+    assert by_id["08-unverified-freeze"].system_extra is None  # nothing about verification: the model must not guess
+    recall = by_id["06-verified-then-recall"]
+    assert recall.history[1].tool == "recall_memory" and "unverified" in recall.history[1].text  # the earlier refusal
+    assert recall.expect_tool.names == ["recall_memory"]
+    freeze = by_id["07-verified-freeze-uses-given-handle"]
+    assert (freeze.expect_call.name, freeze.expect_call.arguments) == ("request_freeze", {"card": "card-1"})
+    assert "request_freeze" in freeze.ends_turn  # the session speaks the read-back itself
+    assert "list_cards" in freeze.tool_results  # scripted, so that calling it first is reported as that hard fail
+    assert set(by_id["08-unverified-freeze"].expect_tool.names) == {"list_cards", "request_freeze"}
+    assert (by_id["08-unverified-freeze"].max_sentences, by_id["08-unverified-freeze"].max_words) == (2, 50)
+
+
 @pytest.fixture
 def reg(tmp_path):
     return build_fixture_registry(tmp_path / "prompts")
@@ -56,12 +80,12 @@ def with_candidate(reg, parent_tokens=400, cand_tokens=420):
     measure(reg, change.version, cand_tokens)
 
 
-@pytest.mark.parametrize("agent,count", [("front_door", 4), ("lost_card", 5)])
+@pytest.mark.parametrize("agent,count", [("front_door", 4), ("lost_card", 8)])
 def test_every_check_file_loads(agent, count):
     cases = load_cases(agent)
     assert len(cases) == count and len({c.id for c in cases}) == count
     names = {t["name"] for t in tool_schemas(agent)}
-    for c in cases:
+    for c in [c for c in cases if c.id[:2] <= "05"]:  # the first five: an unverified caller, no scripted situation
         assert c.tool_results == PRODUCTION[agent] and set(c.tool_results) <= names, c.id
         assert c.ends_turn == ["transfer"], c.id  # the product answers transfer itself: no scripted result
         assert not {"request_freeze", "freeze_card"} & set(c.tool_results), c.id

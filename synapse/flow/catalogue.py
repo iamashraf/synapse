@@ -1,0 +1,61 @@
+"""What a flow may name: tools, fixed-line ids and runnable actions. Plain data, no worker import.
+
+Task 6 checks the catalogue against the agent classes and the line texts, so it cannot drift from the code."""
+from dataclasses import dataclass
+
+from synapse import specialists
+
+
+@dataclass(frozen=True)
+class Tool:
+    name: str
+    agents: frozenset[str]  # the agents that implement this tool
+    call_actions: frozenset[str]  # the call-state actions the tool runs
+
+    @property
+    def state_changing(self) -> bool:
+        """Derived, never set by hand: a tool that runs any action call-state lists as state-changing is one."""
+        return bool(self.call_actions & specialists.STATE_CHANGING)
+
+
+@dataclass(frozen=True)
+class Built:
+    """A line the worker builds with arguments it holds (never from the document): `builder` is a function of
+    synapse.workers.lines. It is valid only on an edge whose event starts with one of `events` (a prefix)."""
+    id: str
+    builder: str
+    events: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Catalogue:
+    tools: tuple[Tool, ...]
+    line_ids: frozenset[str]  # fixed lines, ids only; the worker maps an id to its text
+    runnable_actions: frozenset[str]  # actions call-state itself may run in an `action` step
+    built: tuple[Built, ...] = ()  # lines built by code, only on edges (a step cannot speak one)
+
+    def built_line(self, line_id: str) -> Built | None:
+        return next((b for b in self.built if b.id == line_id), None)
+
+    def tool(self, name: str) -> Tool | None:
+        return next((t for t in self.tools if t.name == name), None)
+
+
+DEFAULT = Catalogue(
+    tools=(
+        Tool("check_verification", frozenset({"front_door"}), frozenset()),
+        Tool("list_cards", frozenset({"lost_card"}), frozenset({"list_cards"})),
+        Tool("recall_memory", frozenset({"lost_card"}), frozenset()),
+        Tool("request_freeze", frozenset({"lost_card"}), frozenset({"request_freeze", "confirm_freeze", "freeze_card"})),
+    ),
+    line_ids=frozenset({"GREETING", "BACK_AT_MENU", "KEYPAD_ENTRY", "HOP_LIMIT", "TRANSFER_NOT_POSSIBLE",
+                        "FREEZE_NOT_CONFIRMED", "MODEL_TROUBLE", "MODEL_CLOSING", "TRANSFER_DID_NOT_HAPPEN",
+                        "FREEZE_FAILED", "FREEZE_ASK_AGAIN", "FREEZE_OTHER_DROPPED", "FREEZE_DONE_LATE",
+                        "FREEZE_UNKNOWN", "ENTRY_FAILED", "FINISH_FIRST"}),
+    runnable_actions=frozenset({"list_cards", "freeze_card"}),
+    built=(
+        Built("TRANSFER_LINE", "transfer_line", ("handoff_",)),  # the target agent is the event's own name
+        Built("READBACK", "readback", ("confirm_",)),  # the card's kind and last four come from call-state
+        Built("FROZEN_LINE", "frozen_line", ("ok",)),  # the same, from the freeze result; ok of an action step
+    ),
+)

@@ -137,6 +137,28 @@ def test_policy_tables_cover_the_plan():
     assert all(p["GET /healthz"] == {"*"} for p in (CALLSTATE, MEMORY, KNOWLEDGE, TTS))
 
 
+def test_every_callstate_route_is_in_the_policy_table(tmp_path):
+    from synapse.callstate.app import create_app as callstate_app
+
+    class Dispatcher:
+        def dispatch(self, *a):
+            pass
+
+    app = callstate_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "a.jsonl"))
+    # the service adds /healthz and the two mounts and turns the docs routes off; every other route needs a row
+    docs = {"GET /docs", "GET /docs/oauth2-redirect", "GET /openapi.json", "GET /redoc"}
+    with pytest.raises(ValueError) as e:
+        check_policy(app, {})
+    listed = set(__import__("ast").literal_eval(str(e.value).split("no entry for ")[1].split("; entry without")[0]))
+    assert listed - docs <= set(CALLSTATE), sorted(listed - docs - set(CALLSTATE))
+    flow = [k for k in CALLSTATE if "/flow" in k]
+    assert sorted(flow) == sorted(["GET /calls/{call_id}/flow", "GET /calls/{call_id}/flow/graph",
+                                   "POST /calls/{call_id}/flow/event", "POST /calls/{call_id}/flow/turn",
+                                   "POST /calls/{call_id}/flow/entered", "POST /calls/{call_id}/flow/spoken"])
+    assert all(CALLSTATE[k] == {"agent"} for k in flow)
+    assert CALLSTATE["POST /calls/{call_id}/caller_joined"] == CALLSTATE["POST /calls/{call_id}/closed"] == {"agent"}
+
+
 # contexts
 
 def test_contexts_refuse_a_missing_mismatched_or_expired_folder(tmp_path):

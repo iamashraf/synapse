@@ -99,3 +99,9 @@ def test_build_step_fails_clearly_without_node(tmp_path):
     assert r.returncode != 0 and "node" in r.stderr and "npm" in r.stderr
 
 
+def test_console_data_is_a_named_volume():
+    d = svc("console")
+    assert "console_data:/data/console" in d["volumes"]
+    assert "console_data" in yaml.safe_load(COMPOSE.read_text())["volumes"]
+
+

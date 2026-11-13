@@ -190,6 +190,7 @@ services:
       CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"
     volumes:
       - ../flows:/app/flows
+      - console_data:/data/console  # the code sets 700 on the folder and 600 on its files; see the Dockerfile note in the report
       - ../prompts:/app/prompts:ro
       - ../synapse/console/web/dist:/app/web:ro  # built on the host by scripts/stack.sh up
     ports:
@@ -399,6 +400,7 @@ services:
 
 volumes:
   callstate_state:
+  console_data:
   langfuse_postgres_data:
   langfuse_clickhouse_data:
   langfuse_clickhouse_logs:

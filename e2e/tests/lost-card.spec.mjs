@@ -266,7 +266,7 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
       const at = agentLines.findIndex((x) => /^Sure, let me take you back to the main menu/.test(x));
       handbackGapMs = gapAfterLine(s.audio, s.lines, /^Sure, let me take you back to the main menu/);
       note('7c', `caller heard as "${callerText(s, t.start)}"; handoff rows ${JSON.stringify(handoffs)}; active ${JSON.stringify(labels)}; agent said: ${JSON.stringify(agentLines)}; `
-        + `silence from the transfer line to the next spoken line: ${handbackGapMs} ms`);
+        + `silence from the end of the transfer line to the first audio of the next line: ${handbackGapMs} ms`);
       expect(handoffs).toEqual(['handoff allowed lost_card', 'joined allowed lost_card', 'handoff allowed front_door', 'joined allowed front_door']);
       expect(labels).toEqual(['front_door', 'lost_card', 'front_door']);
       expect(counts.slice(firstJoin).every((n) => n === 1), 'one agent participant for the whole call, never two and never none').toBe(true);

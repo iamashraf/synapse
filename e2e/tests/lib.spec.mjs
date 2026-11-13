@@ -427,7 +427,7 @@ test('summaryText counts each status and keeps every test line', () => {
   expect(t.trim().split('\n')).toHaveLength(4);
 });
 
-test('gapAfterLine measures the silence from the span of a matching line to the span of the next agent line', () => {
+test('gapAfterLine measures the silence from the span of a matching line to the first audio of the next agent line', () => {
   const audio = [[1000, 'on'], [2000, 'off'], [9000, 'on'], [9800, 'off']];
   const lines = [[2000, 'a', 'Sure, let me take you back.'], [9800, 'a', 'Back at the menu.']];
   expect(gapAfterLine(audio, lines, /^Sure, /)).toBe(7000);
@@ -435,6 +435,12 @@ test('gapAfterLine measures the silence from the span of a matching line to the 
   expect(gapAfterLine(audio, lines, /^Nothing/)).toBeNull();
   // both lines inside one stretch of audio: no silence between them
   expect(gapAfterLine([[1000, 'on'], [3000, 'off']], [[1900, 'a', 'Sure, x'], [2900, 'a', 'Next.']], /^Sure/)).toBe(0);
+  // a two-sentence next line (two spans, logged at its end in the second): the first sentence is audio, not silence
+  const two = [[1000, 'on'], [2000, 'off'], [5000, 'on'], [7000, 'off'], [8000, 'on'], [9000, 'off']];
+  const reply = [[2000, 'a', 'Sure, I will put you through.'], [9000, 'a', 'I am sorry to hear that. Let me help.']];
+  expect(gapAfterLine(two, reply, /^Sure/)).toBe(3000); // 5000 - 2000, not 8000 - 2000
+  // a one-sentence next line is the same as before
+  expect(gapAfterLine(two.slice(0, 4), [reply[0], [7000, 'a', 'I am sorry to hear that.']], /^Sure/)).toBe(3000);
 });
 
 test('clearSuiteMemory deletes one customer\'s rows, keeps the others searchable and rejects a bad id', () => {

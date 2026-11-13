@@ -294,15 +294,18 @@ export function silenceUntil(audio, fromMs, untilMs) {
   return null; // no audio after untilMs
 }
 
-// The silence from the end of the audio span that holds the first agent line matching `re` to the start of the span that holds the next
-// agent line, in ms: 0 when both lines are in one span, null when there is no such line or no next line. Lines are logged when they
-// finish, so a line sits at the end of its own span.
+// The silence from the end of the audio span that holds the first agent line matching `re` to the START of the next agent line's FIRST
+// audio, in ms: 0 when both lines are in one span, null when there is no such line or no next line. Lines are logged when they
+// finish, so a line sits at the end of its own span, and the next line's audio starts in the first span after it even when that line
+// has several spans (one per sentence). It used to measure to the span that held the next line's logged end, which for a two-sentence
+// reply counted the whole first sentence as silence (a reported 7.4 s was 2.9 s). Nothing measured to the last span after that, so
+// there is no second function for the old figure.
 export function gapAfterLine(audio, lines, re) {
   const spans = audioSpans(audio), agent = lines.filter(([, who]) => who !== 'caller');
   const at = agent.findIndex(([, , x]) => re.test(x));
   const spanOf = (t) => spans.findIndex(([on, off]) => t >= on - 100 && t <= off + 250);
   const i = at >= 0 ? spanOf(agent[at][0]) : -1, j = agent[at + 1] ? spanOf(agent[at + 1][0]) : -1;
-  return i < 0 || j < 0 ? null : i === j ? 0 : spans[j][0] - spans[i][1];
+  return i < 0 || j < 0 ? null : i === j ? 0 : spans[i + 1][0] - spans[i][1];
 }
 
 // A filler line must never share a stretch of agent audio with a fixed line (the greeting, the read-back, a transfer or outcome

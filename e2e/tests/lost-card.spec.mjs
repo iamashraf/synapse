@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ROOT, OUT, agentText, callerText, descendants, intrude, openCall, say, saysDebitFrozen, speechBounds, state, synth, waitQuiet } from '../lib/caller.mjs';
-import { AGENT_DESTINATIONS, agentSockets, audit, callstateStarted, hasPin, intruderToken, memoryRows, offLoopbackListeners, redact, socketLines, stackListeners, stackNetwork, unexpectedDestinations } from '../lib/stack.mjs';
+import { AGENT_DESTINATIONS, agentSockets, audit, bankSince, callstateStarted, hasPin, intruderToken, memoryRows, offLoopbackListeners, redact, socketLines, stackListeners, stackNetwork, unexpectedDestinations } from '../lib/stack.mjs';
 import { boundMisses, callLimits, endUnended, fillersOverFixed, freezeTurns, freezeWindow, gapAfterLine, keypadVerify, last4Re, modelTrips, parseTurnMetrics, replyStats, retractsFreeze, secretHits, serviceLogs, silenceUntil, watchSockets, workerContainers } from '../lib/flow.mjs';
 
 // keypad values come from the call-state seed data at run time; never printed
@@ -51,10 +51,11 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
   const note = (name, evidence) => console.log(`${name}: ${evidence}`);
   const wav = Object.fromEntries(Object.entries(LINES).map(([k, text]) => [k, synth(text)]));
   const bounds = Object.fromEntries(Object.entries(wav).map(([k, w]) => [k, speechBounds(w)]));
-  // the bank lives in the call-state container's memory: a call since it started may already have frozen the debit card
-  const bankSince = callstateStarted();
-  const frozenBefore = audit().some((r) => r.action === 'freeze_card' && r.outcome === 'allowed' && r.card_id === DEBIT
-    && Date.parse(r.ts) / 1000 >= bankSince);
+  // the bank is durable: a call since the last bank reset (or a fresh database) may already have frozen the debit card
+  const rows = audit();
+  const since = bankSince(rows, callstateStarted());
+  const frozenBefore = rows.some((r) => r.action === 'freeze_card' && r.outcome === 'allowed' && r.card_id === DEBIT
+    && Date.parse(r.ts) / 1000 >= since);
   const callStart = Math.floor(Date.now() / 1000) * 1000;
 
   const { context, page, call, consoleLines, pid, profile } = await openCall();

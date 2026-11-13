@@ -1,9 +1,9 @@
 // Shared steps and state control for the live specs. Child processes all pass a timeout.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ROOT, say, waitQuiet } from './caller.mjs';
-import { STACK, hasPin, stackLogFiles, stackLogs } from './stack.mjs';
+import { OUT, ROOT, say, waitQuiet } from './caller.mjs';
+import { STACK, audit, hasPin, redact, stackLogFiles, stackLogs } from './stack.mjs';
 
 const podman = (args, timeout) => execFileSync('podman', args, { encoding: 'utf8', timeout });
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -15,6 +15,17 @@ export function creds(customerId) {
   const card = seed.match(new RegExp(`"(CARD-[^"]*)", "${esc(customerId)}", "(\\d{4})", "debit"`));
   if (!pin || !card) throw new Error(`customer ${customerId} not found in the call-state seed data`);
   return { id: customerId, pin, last4: card[2], debit: card[1] };
+}
+
+// Ends a call through the end endpoint with the call's own keypad token. Never prints the token.
+export const endCall = (c) => fetch(`http://127.0.0.1:8800/calls/${c.call_id}/end`, { method: 'POST', headers: { 'X-Keypad-Token': c.keypad_token }, signal: AbortSignal.timeout(10000) });
+
+// Cleanup for a test: ends every call that has no `end` audit row yet, so a failed test never holds a line.
+// Never throws, so it cannot hide the error that sent the test here.
+export async function endUnended(calls, { rows = audit, end = endCall } = {}) {
+  for (const c of calls) {
+    try { if (!rows(c.call_id).some((r) => r.action === 'end')) await end(c); } catch { /* the test's own error matters more */ }
+  }
 }
 
 export function stackStatus(script = `${ROOT}/scripts/stack.sh`) {
@@ -55,14 +66,14 @@ export async function restartContainers(names, d = {}) {
 // The bank is in this container's memory, so a restart returns it to seed data.
 export const resetBank = () => restartContainers(['synapse-callstate-1']);
 
-// The call-creation limits the call-state service enforces: the compose `callstate` environment, else the defaults in app.py.
+// The call-creation limits (and the handoff timeout) the call-state service enforces: the compose `callstate` environment, else the defaults in app.py.
 // Throws naming a setting found in neither. `origin` is an allowed Origin for POST /calls.
 export function callLimits(compose = readFileSync(`${ROOT}/deploy/compose.yaml`, 'utf8'), app = readFileSync(`${ROOT}/synapse/callstate/app.py`, 'utf8'),
   adr = readFileSync(`${ROOT}/docs/decisions/0019-protected-call-creation.md`, 'utf8')) {
   const block = compose.match(/^  callstate:\n([\s\S]*?)(?=^  \w[\w-]*:\s*$|(?![\s\S]))/m)?.[1] ?? '';
   const setting = (name) => {
     const v = block.match(new RegExp(`^\\s+${name}:\\s*"?([^"#\\n]*?)"?\\s*(?:#.*)?$`, 'm'))?.[1]
-      ?? app.match(new RegExp(`env_setting\\("${name}", "([^"]*)"`))?.[1];
+      ?? app.match(new RegExp(`(?:env_setting|os\\.environ\\.get)\\("${name}", "([^"]*)"`))?.[1];
     if (v === undefined) throw new Error(`callLimits: setting ${name} is in neither the compose callstate environment nor app.py`);
     const sub = v.match(/^\$\{(\w+):-([^}$]*)\}$/); // ${VAR:-default}: the default unless VAR is set here
     if (sub) return process.env[sub[1]] || sub[2];
@@ -78,7 +89,7 @@ export function callLimits(compose = readFileSync(`${ROOT}/deploy/compose.yaml`,
   if (!refusalStatus) throw new Error('callLimits: no "Refusal: <status>" line in decision record 0019');
   const origins = (block.match(/^\s+CALL_ALLOWED_ORIGINS:\s*"([^"]*)"/m)?.[1] ?? `http://127.0.0.1:${setting('CALLSTATE_PORT')}`).split(',');
   return { perWindow: num('CALL_RATE_LIMIT'), windowSeconds: num('CALL_RATE_WINDOW'), concurrent: num('MAX_CONCURRENT_CALLS'),
-    perClient: num('MAX_CALLS_PER_CLIENT'), refusalStatus, origin: origins.find((o) => o.startsWith('http://127.0.0.1')) ?? origins[0] };
+    perClient: num('MAX_CALLS_PER_CLIENT'), handoffSeconds: num('HANDOFF_TIMEOUT'), refusalStatus, origin: origins.find((o) => o.startsWith('http://127.0.0.1')) ?? origins[0] };
 }
 
 export function parsePorts(psText) {
@@ -113,7 +124,10 @@ export const namesOnlyDay = (text, day) => mentions(text, day) && DAYS.every((d)
 const defaultSources = () => ({ 'container logs': stackLogs(), 'audit log': readFileSync(`${STACK}/callstate/audit.jsonl`, 'utf8'),
   ...Object.fromEntries(Object.entries(stackLogFiles()).map(([f, t]) => [`results/stack/${f}`, t])) });
 
-// Names (never values) of where the PIN or a token was found.
+// The JSON key worker_token followed by a non-empty string value, plain, escaped inside another JSON string, or URL-encoded.
+const WORKER_TOKEN = /\\*"worker_token\\*"\s*:\s*\\*"(?![\\"])|%22worker_token%22(?:%3A|:)(?:%20)*%22(?!%22)[^%\s]/i;
+
+// Names (never values) of where the PIN, a token or a worker_token value was found. `sources` are the text the services wrote.
 export function secretHits({ pin, tokens, profile, consoleLines }, sources = defaultSources()) {
   const all = { ...sources, 'Chrome console': consoleLines.join('\n') };
   for (const f of readdirSync(profile, { recursive: true })) {
@@ -127,7 +141,34 @@ export function secretHits({ pin, tokens, profile, consoleLines }, sources = def
   for (const [what, has] of needles)
     for (const [src, text] of Object.entries(all))
       text.split('\n').forEach((l, i) => { if (has(l)) hits.push(`${what} in ${src} line ${i + 1}`); });
-  return hits;
+  return [...hits, ...workerTokenHits(sources)];
+}
+
+const workerTokenHits = (sources) => Object.entries(sources).flatMap(([src, text]) =>
+  text.split('\n').flatMap((l, i) => (WORKER_TOKEN.test(l) ? [`worker_token value in ${src} line ${i + 1}`] : [])));
+
+const SERVICES = ['livekit', 'tts', 'callstate', 'memory', 'knowledge', 'front_door', 'lost_card', 'whisper']; // scripts/stack.sh logs <name>
+const RUN_DIR = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ$/;
+
+// Copies this run's evidence (files the specs wrote since `since`, plus each service's log) to <out>/runs/<UTC time>/ with the PINs
+// blanked, keeps the 20 newest run folders, and returns { dir, hits }: where the raw text held a PIN, or the copy a worker_token value.
+// Per-call tokens are not known here (saving them would be a leak); the specs scan for them.
+export function saveRunEvidence(pins, { since, out = OUT, now = new Date(), logOf = serviceLogs, services = SERVICES } = {}) {
+  const raw = {};
+  for (const f of readdirSync(out)) {
+    const p = `${out}/${f}`;
+    if (/^(console\.log|chrome-sockets\.txt|last-call.*\.json)$/.test(f) && statSync(p).mtimeMs >= since) raw[f] = readFileSync(p, 'utf8');
+  }
+  for (const name of services) raw[`${name}.log`] = logOf(name);
+  const saved = Object.fromEntries(Object.entries(raw).map(([f, t]) => [f, pins.reduce((x, pin) => redact(x, pin, []), t)]));
+  const dir = `${out}/runs/${now.toISOString().slice(0, 19).replace(/:/g, '-')}Z`;
+  mkdirSync(dir, { recursive: true });
+  for (const [f, t] of Object.entries(saved)) writeFileSync(`${dir}/${f}`, t);
+  const runs = readdirSync(`${out}/runs`).filter((d) => RUN_DIR.test(d)).sort();
+  for (const old of runs.slice(0, -20)) rmSync(`${out}/runs/${old}`, { recursive: true, force: true });
+  const pinHits = pins.flatMap((pin, i) => Object.entries(raw).flatMap(([f, t]) =>
+    t.split('\n').flatMap((l, n) => (hasPin(l, pin) ? [`PIN ${i + 1} in ${f} line ${n + 1}`] : []))));
+  return { dir, hits: [...pinHits, ...workerTokenHits(saved)] };
 }
 
 export async function callAgain(page) {

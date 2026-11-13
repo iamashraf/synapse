@@ -1,11 +1,11 @@
 // One spoken call against the running stack: front door, handoff to lost_card, an unverified freeze that is refused,
 // keypad verification, the freeze, hang-up, then memory, secrets and listeners. Reply delays are reported, not asserted.
 import { test, expect } from '@playwright/test';
-import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ROOT, OUT, agentText, callerText, descendants, openCall, say, saysDebitFrozen, state, synth, waitQuiet } from '../lib/caller.mjs';
-import { STACK, audit, callstateStarted, hasPin, memoryRows, offLoopbackListeners, redact, socketLines, stackListeners, stackLogFiles, stackLogs }
-  from '../lib/stack.mjs';
+import { audit, callstateStarted, hasPin, memoryRows, offLoopbackListeners, redact, socketLines, stackListeners } from '../lib/stack.mjs';
+import { callLimits, endUnended, secretHits } from '../lib/flow.mjs';
 
 // keypad values come from the call-state seed data at run time; never printed
 const seed = readFileSync(`${ROOT}/synapse/callstate/app.py`, 'utf8');
@@ -22,9 +22,6 @@ const frozenLine = (s, rows) => {
   const list = rows.find((r) => r.action === 'list_cards' && r.outcome === 'allowed');
   return list && s.lines.find(([t, w, x]) => w !== 'caller' && t >= Date.parse(list.ts) + 1000 && saysDebitFrozen(x));
 };
-// files under a directory, as latin1 text (binary-safe for substring search)
-const filesUnder = (dir) => readdirSync(dir, { recursive: true }).map((f) => `${dir}/${f}`)
-  .filter((f) => statSync(f, { throwIfNoEntry: false })?.isFile()).map((f) => [f, readFileSync(f, 'latin1')]);
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
 test('lost-card call: handoff, refused unverified freeze, keypad verify, freeze, hang-up', async ({}, testInfo) => {
@@ -100,12 +97,16 @@ test('lost-card call: handoff, refused unverified freeze, keypad verify, freeze,
       lcId = s.agents[0];
       const rows = audit(call.call_id);
       const handoff = rows.find((r) => r.action === 'handoff'), joined = rows.find((r) => r.action === 'joined');
+      // audit times are whole seconds, so the measured gap can be a second off either way
+      const joinedAfterS = (Date.parse(joined?.ts) - Date.parse(handoff?.ts)) / 1000, limitS = callLimits().handoffSeconds + 1;
       const both = s.seen.find(([, a]) => a.length === 2 && a.includes(fdId));
       const gone = both && s.seen.find(([t, a]) => t >= both[0] && a.length === 1 && a[0] !== fdId);
-      note('4', `audit handoff=${handoff?.outcome}/${handoff?.reason} joined=${joined?.outcome}; participants ${JSON.stringify(s.seen.map(([, a]) => a))}; `
+      note('4', `audit handoff=${handoff?.outcome}/${handoff?.reason} joined=${joined?.outcome} after ${joinedAfterS} s (limit ${limitS} s); participants ${JSON.stringify(s.seen.map(([, a]) => a))}; `
         + `${lcId} said: "${agentText(s, 0, lcId)}"`);
       expect(handoff?.outcome).toBe('allowed');
       expect(joined?.outcome).toBe('allowed');
+      expect(joinedAfterS, `joined ${joinedAfterS} s after the handoff row; the service's handoff timeout is ${limitS - 1} s (+1 s for whole-second audit times = ${limitS} s)`)
+        .toBeLessThanOrEqual(limitS);
       expect(both, 'page saw both agents at once').toBeTruthy();
       expect(gone, 'then only lost_card').toBeTruthy();
     });
@@ -201,19 +202,9 @@ test('lost-card call: handoff, refused unverified freeze, keypad verify, freeze,
     writeFileSync(`${OUT}/chrome-sockets.txt`, sockets);
   }
 
-  await test.step('10 no PIN or token in logs, audit or console', async () => {
-    const sources = { 'container logs': stackLogs(), 'audit log': readFileSync(`${STACK}/callstate/audit.jsonl`, 'utf8'),
-      'Chrome console': consoleLines.join('\n') };
-    for (const [f, text] of Object.entries(stackLogFiles())) sources[`results/stack/${f}`] = text;
-    for (const [f, text] of filesUnder(profile)) sources[`browser profile ${f.slice(profile.length + 1)}`] = text;
-    const token = (t) => (x) => x.includes(t) || x.includes(encodeURIComponent(t));
-    const needles = { PIN: (x) => hasPin(x, PIN), 'keypad token': token(call.keypad_token), 'caller token': token(call.token) };
-    const hits = [];
-    for (const [what, has] of Object.entries(needles))
-      for (const [src, text] of Object.entries(sources))
-        text.split('\n').forEach((l, i) => { if (has(l)) hits.push(`${what} in ${src} line ${i + 1}`); });
-    note('10', `${Object.keys(sources).length} sources (${Object.values(sources).reduce((n, x) => n + x.split('\n').length, 0)} lines) `
-      + `checked for ${Object.keys(needles).join(', ')}; hits ${JSON.stringify(hits)}`);
+  await test.step('10 no PIN, token or worker_token value in logs, audit or console', async () => {
+    const hits = secretHits({ pin: PIN, tokens: [call.keypad_token, call.token], profile, consoleLines });
+    note('10', `container logs, saved stack logs, audit log, console and browser profile checked for the PIN, both call tokens and worker_token values; hits ${JSON.stringify(hits)}`);
     expect(hits).toEqual([]);
   });
 
@@ -224,6 +215,7 @@ test('lost-card call: handoff, refused unverified freeze, keypad verify, freeze,
     expect(off).toEqual([]);
   });
   } finally {
+    await endUnended([call]); // a failed test must not leave the call holding a line
     rmSync(profile, { recursive: true, force: true }); // throwaway; scanned for secrets in step 10
   }
 

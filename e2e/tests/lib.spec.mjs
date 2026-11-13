@@ -1,12 +1,12 @@
 // Checks of the suite's own helpers. They need no stack: run alone with `npx playwright test tests/lib.spec.mjs`.
 import { test, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { saysDebitFrozen, trimWav } from '../lib/caller.mjs';
 import { hasPin, lsof, redact } from '../lib/stack.mjs';
-import { PLACES, callLimits, creds, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, restartContainers, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
+import { PLACES, callLimits, creds, endUnended, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
 test('lsof keeps the lines of a status-1 exit and treats empty output as none', async () => {
   const fail = (stdout, status = 1) => () => { throw Object.assign(new Error('exit'), { status, stdout }); };
@@ -109,7 +109,7 @@ test('parsePorts expands a port range', () => {
 
 test('callLimits refuses a malformed limit and resolves ${VAR:-default}', () => {
   const compose = (v) => `  callstate:\n    environment:\n      CALL_RATE_LIMIT: ${v}\n      CALL_RATE_WINDOW: "60"\n      MAX_CONCURRENT_CALLS: "12"\n      MAX_CALLS_PER_CLIENT: "12"\n`;
-  const app = 'env_setting("CALLSTATE_PORT", "8800", int, 1, 65535)';
+  const app = 'env_setting("CALLSTATE_PORT", "8800", int, 1, 65535)\nos.environ.get("HANDOFF_TIMEOUT", "10")';
   const adr = 'Refusal: 429';
   for (const bad of ['"abc"', '""', '"0"', '"-5"', '"Infinity"', '"${X:+20}"', '"${A}${B}"'])
     expect(() => callLimits(compose(bad), app, adr), bad).toThrow(/CALL_RATE_LIMIT/);
@@ -160,6 +160,52 @@ test('secretHits names what leaked and never the value', () => {
     const t = secretHits({ pin: '4821', tokens: ['a+b'], profile: dir, consoleLines: ['x a%2Bb'] }, {});
     expect(t).toEqual(['token 1 in Chrome console line 1']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('secretHits reports a worker_token value by name, never the value, and ignores the bare word', () => {
+  const dir = mkdtempSync(`${tmpdir()}/e2e-profile-`);
+  try {
+    const hit = (line) => secretHits({ pin: '4821', tokens: [], profile: dir, consoleLines: [] }, { 'container logs': `ok\n${line}\n` });
+    for (const line of ['meta {"call_id": "c1", "worker_token": "S3cretValue"}', 'job {\\"worker_token\\": \\"S3cretValue\\"}',
+      'GET /x?m=%7B%22worker_token%22%3A%22S3cretValue%22%7D'])
+      expect(hit(line), line).toEqual(['worker_token value in container logs line 2']);
+    expect(hit('{"worker_token": "S3cretValue"}').join()).not.toContain('S3cretValue');
+    for (const line of ['the worker_token stays server-side', 'dispatch metadata has "worker_token" and call_id', '{"worker_token": ""}', '{"worker_token": null}'])
+      expect(hit(line), line).toEqual([]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('endUnended ends only calls without an end row, and never throws', async () => {
+  const ended = [];
+  const rows = (id) => (id === 'a' ? [{ action: 'end' }] : [{ action: 'verify' }]);
+  await endUnended([{ call_id: 'a' }, { call_id: 'b' }, { call_id: 'c' }], { rows, end: async (c) => { ended.push(c.call_id); if (c.call_id === 'b') throw new Error('refused'); } });
+  expect(ended).toEqual(['b', 'c']); // b's failure did not stop c
+  await endUnended([{ call_id: 'x' }], { rows: () => { throw new Error('no audit'); }, end: async () => { throw new Error('unreachable'); } });
+});
+
+test('saveRunEvidence copies this run\'s files and logs with the PIN blanked, flags a leak, and keeps 20 runs', () => {
+  const out = mkdtempSync(`${tmpdir()}/e2e-out-`);
+  try {
+    writeFileSync(`${out}/console.log`, 'log x4821y\n');
+    writeFileSync(`${out}/last-call.json`, '{}');
+    writeFileSync(`${out}/last-call-old.json`, 'stale'); // older than `since`
+    const old = new Date(Date.now() - 3600e3);
+    utimesSync(`${out}/last-call-old.json`, old, old);
+    mkdirSync(`${out}/runs/keep-me`, { recursive: true }); // not a run folder: never removed
+    for (let i = 1; i <= 21; i++) mkdirSync(`${out}/runs/2026-01-${String(i).padStart(2, '0')}T00-00-00Z`);
+    const { dir, hits } = saveRunEvidence(['4821'], { since: Date.now() - 60e3, out, now: new Date('2026-02-03T04:05:06.789Z'),
+      services: ['svc'], logOf: () => 'a\nmeta {"worker_token": "Zzz"}\nPIN 4821\n' });
+    expect(dir).toBe(`${out}/runs/2026-02-03T04-05-06Z`);
+    expect(readdirSync(dir).sort()).toEqual(['console.log', 'last-call.json', 'svc.log']);
+    expect(readFileSync(`${dir}/console.log`, 'utf8')).toBe('log x[pin]y\n');
+    expect(readFileSync(`${dir}/svc.log`, 'utf8')).toContain('PIN [pin]');
+    expect(hits).toEqual(['PIN 1 in console.log line 1', 'PIN 1 in svc.log line 3', 'worker_token value in svc.log line 2']);
+    const runs = readdirSync(`${out}/runs`);
+    expect(runs).toContain('keep-me');
+    expect(runs.filter((d) => d !== 'keep-me')).toHaveLength(20);
+    expect(runs).not.toContain('2026-01-01T00-00-00Z');
+    expect(runs).not.toContain('2026-01-02T00-00-00Z');
+  } finally { rmSync(out, { recursive: true, force: true }); }
 });
 
 test('waitHealthy rejects naming the container that is not healthy', async () => {
@@ -225,17 +271,37 @@ test('callLimits reads the callstate environment, falls back to app.py, and name
     environment:
       MAX_CALLS_PER_CLIENT: "77"
 `;
-  const app = 'env_setting("MAX_CALLS_PER_CLIENT", "3", int, 1)\nenv_setting("CALLSTATE_PORT", "8800", int, 1, 65535)';
+  const app = 'env_setting("MAX_CALLS_PER_CLIENT", "3", int, 1)\nenv_setting("CALLSTATE_PORT", "8800", int, 1, 65535)\nfloat(os.environ.get("HANDOFF_TIMEOUT", "10"))';
   const adr = '- Refusal: 429 with `Retry-After`, body `too many calls`.';
-  expect(callLimits(compose, app, adr)).toEqual({ perWindow: 20, windowSeconds: 60, concurrent: 12, perClient: 3, refusalStatus: 429, origin: 'http://127.0.0.1:8800' });
+  expect(callLimits(compose, app, adr)).toEqual({ perWindow: 20, windowSeconds: 60, concurrent: 12, perClient: 3, handoffSeconds: 10, refusalStatus: 429, origin: 'http://127.0.0.1:8800' });
+  expect(callLimits(compose.replace('MAX_CONCURRENT_CALLS', 'HANDOFF_TIMEOUT: "4"\n      MAX_CONCURRENT_CALLS'), app, adr).handoffSeconds).toBe(4); // compose wins
   expect(() => callLimits(compose.replace('MAX_CONCURRENT_CALLS: "12"', ''), app, adr)).toThrow(/MAX_CONCURRENT_CALLS/);
   expect(() => callLimits(compose, app, 'no status here')).toThrow(/0019/);
   const real = callLimits();
   expect(real.perWindow).toBeGreaterThan(0);
+  expect(real.handoffSeconds).toBeGreaterThan(0);
   expect(real.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
 });
 
-test('every moved spike check names a test that exists', () => {
+// null when `text` is in a test title or step name of the spec and the spec skips nothing, else why not.
+// shortcut: any .skip( or .fixme( in the spec counts, not only one on the named test; upgrade if a spec ever needs a deliberate skip.
+function anchorProblem(spec, text) {
+  const titles = [...spec.matchAll(/\btest(?:\.step)?\(\s*(['"`])((?:(?!\1)[^\\]|\\.)*)\1/g)].map((m) => m[2]);
+  if (!titles.some((t) => t.includes(text))) return 'not in a test title or test.step name';
+  return /\.(?:skip|fixme)\(/.test(spec) ? 'the spec skips a test (test.skip, test.fixme or .skip()' : null;
+}
+
+test('anchorProblem accepts titles and step names, refuses comments, messages and skipped tests', () => {
+  const spec = "test('a title', async () => {\n  // a comment anchor\n  await test.step('2 a step name', async () => { expect(x, 'a message anchor').toBe(1); });\n});";
+  expect(anchorProblem(spec, 'a title')).toBeNull();
+  expect(anchorProblem(spec, 'a step name')).toBeNull();
+  expect(anchorProblem(spec, 'a comment anchor')).toMatch(/title/);
+  expect(anchorProblem(spec, 'a message anchor')).toMatch(/title/);
+  for (const skip of ["test.skip('x', () => {});", "test.fixme(true, 'later');", "test.describe.skip('g', () => {});", "test('x', () => { test.skip(cond, 'why'); });"])
+    expect(anchorProblem(`${spec}\n${skip}`, 'a step name'), skip).toMatch(/skips/);
+});
+
+test('every moved spike check names a test title or step that exists and is not skipped', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   const section = readme.split(/^## Retired spike checks\s*$/m)[1];
   expect(section, 'README has no "## Retired spike checks" section').toBeTruthy();
@@ -245,10 +311,13 @@ test('every moved spike check names a test that exists', () => {
   for (const [check, status, by] of rows) {
     expect(['moved', 'deferred', 'dropped'], `${check}: status`).toContain(status);
     if (status === 'moved') {
-      const m = by.match(/`(tests\/[\w.-]+)` :: (.+)$/);
-      expect(m, `${check}: needs \`tests/<file>\` :: <text>`).toBeTruthy();
-      const file = readFileSync(new URL(`../${m[1]}`, import.meta.url), 'utf8');
-      expect(file, `${check}: text not found in ${m[1]}`).toContain(m[2]);
+      // each reference reads `tests/<file>` :: <title or step text>, ended by ";" or the end of the cell
+      const refs = [...by.matchAll(/`(tests\/[\w.-]+)` :: ([^;`]+?)\s*(?:;|$)/g)];
+      expect(refs.length, `${check}: needs \`tests/<file>\` :: <title or step text>`).toBeGreaterThan(0);
+      for (const [, f, text] of refs) {
+        const problem = anchorProblem(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), text);
+        expect(problem, `${check}: "${text}" in ${f}`).toBeNull();
+      }
     } else {
       expect(by.length, `${check}: reason too short`).toBeGreaterThanOrEqual(20);
     }

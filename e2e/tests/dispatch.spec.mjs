@@ -5,7 +5,7 @@ import { rmSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { OUT, openCall } from '../lib/caller.mjs';
 import { audit, offLoopbackListeners } from '../lib/stack.mjs';
-import { callAgain, callLimits, hangUp, parsePorts, restartContainers, stackStatus, workerContainers } from '../lib/flow.mjs';
+import { callAgain, callLimits, endCall, endUnended, hangUp, parsePorts, restartContainers, stackStatus, workerContainers } from '../lib/flow.mjs';
 import { execFileSync } from 'node:child_process';
 import { request } from 'node:http';
 
@@ -13,7 +13,6 @@ const BURST = 10, MIN_GAP_MS = 2000, JOIN_MS = 15000;
 const CALLS = 'http://127.0.0.1:8800/calls';
 const ALLOWED = ['8800/tcp', '9980/tcp', '9981/tcp', '9982/udp', '3000/tcp']; // 3000 is Langfuse: allowed, not required
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
-const endCall = (c) => fetch(`http://127.0.0.1:8800/calls/${c.call_id}/end`, { method: 'POST', headers: { 'X-Keypad-Token': c.keypad_token }, signal: AbortSignal.timeout(10000) });
 // An unjoined call holds a line until its room token expires (CALL_TOKEN_TTL, 600 s in compose) unless it is ended.
 const LEFTOVER = 'if the server created that call it holds a line for up to the room token lifetime (CALL_TOKEN_TTL, 600 s) and its id is unknown';
 const burstPosts = []; // when each burst call was posted, for the limit test that follows
@@ -38,11 +37,12 @@ test('every service is healthy and every published port is on loopback', async (
     expect(ALLOWED).toContain(`${p.port}/${p.proto}`);
   }
   expect(offLoopbackListeners()).toEqual([]);
-  // DNS-rebinding guard: a Host that is not on the allow-list is refused; the allowed Host reaches the same health route
-  const bad = await getWithHost('evil.example:8800');
-  expect(bad.status).toBe(403);
-  expect(JSON.parse(bad.body)).toEqual({ detail: 'forbidden' });
-  expect((await getWithHost('127.0.0.1:8800')).status).toBe(200);
+  await test.step('DNS-rebinding guard: a Host that is not on the allow-list is refused', async () => {
+    const bad = await getWithHost('evil.example:8800');
+    expect(bad.status).toBe(403);
+    expect(JSON.parse(bad.body)).toEqual({ detail: 'forbidden' });
+    expect((await getWithHost('127.0.0.1:8800')).status).toBe(200); // the allowed Host reaches the same health route
+  });
 });
 
 test('no dispatch is dropped right after the workers restart', async ({}, testInfo) => {
@@ -60,7 +60,7 @@ test('no dispatch is dropped right after the workers restart', async ({}, testIn
   await restartContainers(workers);
 
   const results = [];
-  let session, current, hungUp = true;
+  let session, current;
   try {
     let prev = 0;
     for (let i = 0; i < BURST; i++) {
@@ -77,17 +77,15 @@ test('no dispatch is dropped right after the workers restart', async ({}, testIn
         expect(current.call_id, `POST /calls ${i} was refused`).toBeTruthy();
         postAt = again.postAt;
       }
-      hungUp = false;
       prev = postAt;
       burstPosts.push(postAt);
       const joined = await session.page.waitForFunction(() => document.getElementById('s-agent').classList.contains('on'), null, { timeout: JOIN_MS })
         .then(() => true, () => false);
       results.push({ i, joinMs: joined ? Date.now() - postAt : null });
       await hangUp(session.page);
-      hungUp = true;
     }
   } finally {
-    if (current && !hungUp) await endCall(current).catch(() => {}); // a throw mid-call must not leave the line held
+    if (current) await endUnended([current]); // a throw mid-call must not leave the line held
     await session?.context.close();
     rmSync(`${OUT}/profile`, { recursive: true, force: true });
     const dropped = results.filter((r) => r.joinMs === null).map((r) => r.i);
@@ -161,14 +159,19 @@ test('a call past the limit is refused, and calls work again after the window', 
     // and a row is never rewritten. So either a row written since this test started, or a rate_limit row whose window
     // (its time, truncated to the second, plus the window) still covers this refusal, which then folded into it.
     const since = Math.floor(started / 1000) * 1000;
-    const rows = audit().filter((r) => r.action === 'create_call' && r.outcome === 'refused' && r.reason === 'rate_limit');
-    const row = rows.find((r) => Date.parse(r.ts) >= since) ?? rows.find((r) => Date.parse(r.ts) > refusedAt - windowSeconds * 1000);
-    expect(row, 'no create_call rate_limit refusal row in the audit that covers this refusal').toBeTruthy();
+    let row;
+    await test.step('refusal audited with reason rate_limit', async () => {
+      const rows = audit().filter((r) => r.action === 'create_call' && r.outcome === 'refused' && r.reason === 'rate_limit');
+      row = rows.find((r) => Date.parse(r.ts) >= since) ?? rows.find((r) => Date.parse(r.ts) > refusedAt - windowSeconds * 1000);
+      expect(row, 'no create_call rate_limit refusal row in the audit that covers this refusal').toBeTruthy();
+    });
 
-    // no Origin: refused before the rate limit, with the window full (403, not 429), and nothing is created
-    const noOrigin = (await post({})).r;
-    expect(noOrigin.status).toBe(403);
-    expect(await noOrigin.json()).toEqual({ detail: 'forbidden' });
+    await test.step('no Origin: refused before the rate limit', async () => {
+      // with the window full: 403, not 429, and nothing is created
+      const noOrigin = (await post({})).r;
+      expect(noOrigin.status).toBe(403);
+      expect(await noOrigin.json()).toEqual({ detail: 'forbidden' });
+    });
 
     // measured from the last accepted post, so every one of this test's posts has left the window before the next post
     const last = postTimes.at(-1) ?? refusedAt;

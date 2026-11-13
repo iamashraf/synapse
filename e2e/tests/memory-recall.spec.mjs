@@ -4,14 +4,15 @@ import { test, expect } from '@playwright/test';
 import { rmSync, writeFileSync } from 'node:fs';
 import { OUT, agentText, callerText, openCall, say, state, synth, waitQuiet } from '../lib/caller.mjs';
 import { audit, hasPin, memoryRows, redact } from '../lib/stack.mjs';
-import { creds, hangUp, keypadVerify, memoryAccess, namesOnlyDay, pickPlace, pickWeekday, secretHits, serviceLogs, toLostCard } from '../lib/flow.mjs';
+import { creds, endUnended, hangUp, keypadVerify, memoryAccess, namesOnlyDay, pickPlace, pickWeekday, secretHits, serviceLogs, toLostCard } from '../lib/flow.mjs';
 
 const c = creds('C1002');
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const mine = (since = 0) => memoryRows().filter((r) => r.customer_id === c.id && Date.parse(r.ts) >= since);
 const dayRe = (d) => new RegExp(`\\b${d}\\b`, 'i');
 
-// Opens a call, runs fn(call), closes the browser, runs after(call) (secret scan) if fn passed, then deletes the throwaway profile.
+// Opens a call, runs fn(call), closes the browser, runs after(call) (secret scan) if fn passed, then ends the call if it is still
+// open and deletes the throwaway profile.
 async function withCall(fn, after) {
   const call = await openCall();
   try {
@@ -22,6 +23,7 @@ async function withCall(fn, after) {
     if (after) await after(call);
     return out;
   } finally {
+    await endUnended([call.call]); // a failed test must not leave the call holding a line
     rmSync(call.profile, { recursive: true, force: true });
   }
 }
@@ -80,9 +82,9 @@ test.describe('memory recall', () => {
       expect(callerText(s, t.start), 'Whisper did not hear the place').toMatch(new RegExp(`\\b${place}\\b`, 'i'));
       expect(memoryAccess(serviceLogs('memory'), call.call_id), 'the specialist did not recall memory for this call').toContain(200);
       const stored = DAYS.filter((d) => memoryRows().some((r) => r.customer_id === c.id && new RegExp(`\\b${place}\\b`, 'i').test(r.text) && dayRe(d).test(r.text)));
-      // Limit: for the first seven runs after a memory reset the expected weekday is in no earlier row, so naming it proves it came
-      // from this run. After that the weekday alone cannot tell rows apart; the save by call id, this call's recall 200 and the
-      // unverified control carry the proof.
+      // Limit: all seven weekdays are already in C1002's stored rows on this machine, so naming the day no longer proves the reply came
+      // from this run. The save by call id, this call's recall 200 and the unverified control carry the proof (a memory reset restores
+      // seven fresh runs).
       expect(reply, `the reply does not name ${weekday}; days stored for ${place}: ${JSON.stringify(stored)}`).toMatch(dayRe(weekday));
       // Known defect: the agent narrates other records instead of answering for the place asked. Recorded, not failed; piece 4
       // (prompt and memory brief) turns this into a hard assertion (namesOnlyDay).

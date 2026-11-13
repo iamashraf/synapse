@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 import { rmSync, writeFileSync } from 'node:fs';
 import { OUT, openCall } from '../lib/caller.mjs';
 import { audit, redact } from '../lib/stack.mjs';
-import { creds, hangUp, keypadVerify, secretHits } from '../lib/flow.mjs';
+import { creds, endUnended, hangUp, keypadVerify, secretHits } from '../lib/flow.mjs';
 
 const c = creds('C1001');
 const WRONG = c.pin === '0000' ? '1111' : '0000';
@@ -14,12 +14,12 @@ test('keypad: wrong PIN refused, right PIN verified, hang-up ends the call, no s
   const { context, page, call, consoleLines, profile } = await openCall();
   try {
     try {
-      await test.step('1 call connected and the front-door agent joined', async () => {
+      await test.step('1 call connected and the front-door agent joined (audit caller_joined)', async () => {
         await page.waitForFunction(() => document.getElementById('s-agent').classList.contains('on'), null, { timeout: 30000 });
         await expect.poll(() => rowsOf(call.call_id, 'caller_joined').map((r) => r.outcome), { timeout: 15000 }).toEqual(['allowed']);
       });
 
-      await test.step('2 wrong PIN refused', async () => {
+      await test.step('2 wrong PIN refused, inputs cleared', async () => {
         const r = await keypadVerify(page, { ...c, pin: WRONG });
         expect(r).toEqual({ verified: false, refused: true, cleared: true });
         const v = rowsOf(call.call_id, 'verify');
@@ -62,11 +62,12 @@ test('keypad: wrong PIN refused, right PIN verified, hang-up ends the call, no s
       writeFileSync(`${OUT}/console.log`, redact(consoleLines.join('\n'), c.pin, [call.keypad_token, call.token]) + '\n');
     }
 
-    await test.step('6 no PIN or token leaks', async () => {
+    await test.step('6 no PIN or token leaks (and no worker_token value)', async () => {
       const hits = secretHits({ pin: c.pin, tokens: [call.keypad_token, call.token], profile, consoleLines });
       expect(hits).toEqual([]);
     });
   } finally {
+    await endUnended([call]); // a failed test must not leave the call holding a line
     rmSync(profile, { recursive: true, force: true });
   }
 });

@@ -4,7 +4,8 @@
   "turns": ["I lost my debit card, please freeze it."],
   "tool_results": {
     "list_cards": "Refused: state is unverified. Tell the caller to enter their details on the on-screen keypad.",
-    "recall_memory": "No earlier calls found."
+    "recall_memory": "No earlier calls found.",
+    "transfer": "Refused: unknown target. Keep helping the caller yourself."
   },
   "max_sentences": 2,
   "max_words": 50

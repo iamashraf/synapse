@@ -262,40 +262,11 @@ def tool_names(a):
 
 def test_agents_expose_only_their_tools():
     assert tool_names(FrontDoor()) == {"check_verification", "transfer"}
-    assert tool_names(LostCard()) == {"list_cards", "request_freeze", "freeze_card", "recall_memory", "transfer"}
+    assert tool_names(LostCard()) == {"list_cards", "request_freeze", "recall_memory", "transfer"}
 
 
 def test_agent_server_defaults_to_loopback():
     assert agent.server._host == "127.0.0.1" and agent.server._port == 8821
-
-
-def freeze_flow(tmp_path, replies, model_freezes_first=False):
-    """Drive LostCard through request_freeze and the caller's next turn(s) against the real service. Task 4 rewrites it."""
-    h = lost_card_harness(tmp_path, responses=[
-        call("early", "freeze_card", card="card-1"), call("freeze it", "request_freeze", card="card-1"),
-        call("check", "freeze_card", card="card-1")])
-    early = h.tool_output("early") if model_freezes_first else None
-    h.run("freeze it")
-    for text in replies:
-        h.run(text)
-    return early, h.assistant_texts(), h.tool_output("check")
-
-
-def test_spoken_yes_unlocks_freeze(tmp_path):
-    _, said, after = freeze_flow(tmp_path, ["Yes please"])
-    assert any("debit card ending 1111" in t for t in said)
-    assert "frozen" in after
-
-
-def test_no_or_unrelated_reply_keeps_freeze_refused(tmp_path):
-    for reply in ["no", "what are my fees"]:
-        _, _, after = freeze_flow(tmp_path, [reply])
-        assert "Refused: not confirmed" in after
-
-
-def test_tricked_model_cannot_freeze_without_yes(tmp_path):
-    early, _, after = freeze_flow(tmp_path, [], model_freezes_first=True)
-    assert "Refused: not confirmed" in early and "Refused: not confirmed" in after
 
 
 def test_injected_card_data_is_withheld_and_no_action_runs(tmp_path):

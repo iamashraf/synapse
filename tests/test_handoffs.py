@@ -13,9 +13,11 @@ from synapse.specialists import SPECIALISTS
 from synapse.workers import agent, lines
 from synapse.workers.base import SynapseAgent, resolve
 from synapse.workers.common import WITHHELD
+from synapse.workers.confirm import ConfirmedAction
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.handoff import handoff_context
-from synapse.workers.lines import CONTINUE, GREETING, HOP_LIMIT, TRANSFER_DID_NOT_HAPPEN, TRANSFER_NOT_POSSIBLE, transfer_line
+from synapse.workers.lines import (CONTINUE, GREETING, HOP_LIMIT, TRANSFER_DID_NOT_HAPPEN, TRANSFER_NOT_POSSIBLE, readback,
+                                 transfer_line)
 from synapse.workers.lost_card import LostCard
 
 EMPTY = {"intent": "", "facts": {}, "done": [], "pending": [], "tier": "unverified", "active": "front_door", "hops": 0,
@@ -331,10 +333,10 @@ def test_a_bank_request_first_in_a_turn_wins_and_the_transfer_is_told_to_wait(tm
     h = lost_card_harness(tmp_path, responses=[calls("x", ("request_freeze", {"card": "card-1"}),
                                                     ("transfer", {"target": "front_door"}))])
     h.run("x")
-    agree(h, "lost_card")  # no handoff
+    assert isinstance(h.session.current_agent, ConfirmedAction) and h.record()["active"] == "lost_card"  # no handoff
     texts = h.assistant_texts()
     assert lines.FINISH_FIRST in texts and transfer_line("front_door") not in texts
-    assert any(t.startswith("I will freeze your debit card ending 1111") for t in texts)  # the read-back is spoken
+    assert readback("debit", "1111") in texts  # the read-back is spoken, and the confirmation waits for the caller
     assert h.record()["hops"] == 1 and len(h.llm.requests) == 1  # the one hop is the harness's own move to this agent
 
 
@@ -352,9 +354,12 @@ def test_the_claim_is_per_turn(tmp_path):
     # a transfer refused for a pending bank request in one turn is allowed in the next
     h = lost_card_harness(tmp_path, responses=[calls("x", ("request_freeze", {"card": "card-1"}),
                                                     ("transfer", {"target": "front_door"})),
-                                               call("no, send me back", "transfer", target="front_door")])
+                                               call("send me back", "transfer", target="front_door")])
     h.run("x")
-    h.run("no, send me back")
+    h.run("no, send me back")  # this answers the confirmation: nothing is frozen and no transfer happens
+    agree(h, "lost_card")
+    assert lines.FREEZE_NOT_CONFIRMED in h.assistant_texts()
+    h.run("send me back")  # the next turn starts with no claim, so the transfer goes through
     agree(h, "front_door")
 
 
@@ -417,5 +422,5 @@ def test_label_header_and_tools_follow_a_handoff_and_a_hand_back(tmp_path, monke
 
 
 FRONT_DOOR_TOOLS = ["check_verification", "transfer"]
-LOST_CARD_TOOLS = ["freeze_card", "list_cards", "recall_memory", "request_freeze", "transfer"]
+LOST_CARD_TOOLS = ["list_cards", "recall_memory", "request_freeze", "transfer"]
 NO_SUCH = "No such agent. Use a name from your Tools section."

@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import httpx
 from fake_llm import FakeLLM
 
-from livekit.agents import AgentSession, llm
+from livekit.agents import AgentSession, AgentTask, StopResponse, llm
 from synapse.callstate.app import create_app
 from synapse.workers.base import CallDeps
 from synapse.workers.common import CallStateClient
@@ -75,7 +75,8 @@ def _is_handoff(item) -> bool:
 
 class Harness:
     def __init__(self, tmp_path, *, responses, llm, start, active, verified, client, hop_limit, gate_handoff,
-                 instructions, stop_at_handoff):
+                 instructions, stop_at_handoff, fail_on):
+        self.fail_on = fail_on
         self.runner = asyncio.Runner()
         self.audit_path = tmp_path / "audit.jsonl"
         self.app = create_app(dispatcher=FakeDispatcher(), audit_path=str(self.audit_path), hop_limit=hop_limit)
@@ -85,6 +86,7 @@ class Harness:
         self.gate_handoff = gate_handoff
         self.waiting: asyncio.Event | None = None
         self.stop_at_handoff = stop_at_handoff
+        self.says: list[SimpleNamespace] = []  # every session.say(text, ...) the agents made, with its keyword arguments
         _open.append(self)
         self.runner.run(self._start(start, active, verified, client, instructions))
 
@@ -103,6 +105,10 @@ class Harness:
         if active != "front_door":  # call-state must agree with the start agent
             assert await real.request_handoff(active) == {"allowed": True}
             await real.mark_joined(active)
+        if self.fail_on:  # that call-state call raises, as if the service were down for it
+            async def fail(*a, **kw):
+                raise httpx.ConnectError("down")
+            setattr(real, self.fail_on, fail)
         if self.gate_handoff:
             self.gate, self.waiting = asyncio.Event(), asyncio.Event()
             plain = real.request_handoff
@@ -117,6 +123,12 @@ class Harness:
             real_chat, empty = self.llm.chat, FakeLLM().chat
             self.llm.chat = lambda **kw: (empty if self.stopped else real_chat)(**kw)
         self.session = AgentSession(llm=self.llm, userdata=self.deps)
+        say = self.session.say
+
+        def recorded_say(text, **kw):
+            self.says.append(SimpleNamespace(text=text, **kw))
+            return say(text, **kw)
+        self.session.say = recorded_say
 
         @self.session.on("conversation_item_added")
         def _(ev):
@@ -152,12 +164,26 @@ class Harness:
 
     def run(self, text: str):
         """One caller turn. A text turn skips the agent's on_user_turn_completed hook (only a spoken turn runs it), so
-        it is called here first, as the framework does for speech: the guard quotes flagged text, a yes confirms."""
+        it is called here first, as the framework does for speech: the guard quotes flagged text. A hook that raises
+        StopResponse ends the turn there (no model step, as in the framework); the harness then waits for what that
+        set going (a confirmation task finishing, its lines being said) to settle."""
         async def go():
             msg = llm.ChatMessage(role="user", content=[text])
-            await self.session.current_agent.on_user_turn_completed(self.session.history.copy(), msg)
+            try:
+                await self.session.current_agent.on_user_turn_completed(self.session.history.copy(), msg)
+            except StopResponse:
+                return await self._settle_after_stop()
             return await self.session.run(user_input=msg.text_content)
         return self.runner.run(go())
+
+    async def _settle_after_stop(self) -> None:
+        quiet = 0
+        for _ in range(300):
+            await asyncio.sleep(0.01)
+            busy = isinstance(self.session.current_agent, AgentTask) or self.session.current_speech is not None
+            quiet = 0 if busy else quiet + 1
+            if quiet >= 10:
+                return
 
     def run_interrupted(self, text: str) -> None:
         """Interrupt the turn while the handoff request waits, then release it."""
@@ -203,6 +229,10 @@ class Harness:
                 out.append(i.text_content)
         return out
 
+    def said(self, text: str) -> SimpleNamespace:
+        """The session.say call that spoke `text` (its keyword arguments, for example allow_interruptions)."""
+        return next(s for s in self.says if s.text == text)
+
     def speech_for(self, user_text: str) -> list[str]:
         """What the assistant said after the caller's `user_text` and before the next caller turn."""
         out, on = [], False
@@ -237,12 +267,12 @@ class Harness:
 
 
 def harness(tmp_path, *, responses=(), llm=None, start=FrontDoor, active="front_door", verified=False, client=None,
-            hop_limit=6, gate_handoff=False, instructions=None, stop_at_handoff=False) -> Harness:
+            hop_limit=6, gate_handoff=False, instructions=None, stop_at_handoff=False, fail_on=None) -> Harness:
     """`instructions` applies to the start agent only. `stop_at_handoff=True` makes the model unavailable from the
     moment the handoff item appears, so a run ends before the new agent's first model call."""
     return Harness(tmp_path, responses=list(responses), llm=llm, start=start, active=active, verified=verified,
                    client=client, hop_limit=hop_limit, gate_handoff=gate_handoff, instructions=instructions,
-                   stop_at_handoff=stop_at_handoff)
+                   stop_at_handoff=stop_at_handoff, fail_on=fail_on)
 
 
 def lost_card_harness(tmp_path, **kw) -> Harness:

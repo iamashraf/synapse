@@ -12,7 +12,7 @@ from synapse.evals.harness import Outcome, RunReport, run_cases, tool_schemas
 from synapse.prompts.registry import (PROMPTS_ROOT, check_names, compose, decode_raw, load_registry, read_bytes,
                                       read_shared, sha256_hex, system_prompt, system_sha256)
 from synapse.prompts.render import frozen_intact
-from synapse.prompts.states import TOKEN_LIMIT_RATIO, counted_tokens, tokens_within_limit
+from synapse.prompts.states import TOKEN_LIMIT_RATIO, counted_tokens, frozen_change_ok, tokens_within_limit
 
 _CHECKS = {0: "pass", 1: "fail", 2: "ungraded"}
 
@@ -33,6 +33,7 @@ class GateReport(BaseModel):
     candidate_sha256: str  # the exact bytes graded; change_state refuses if the files differ
     parent_sha256: str
     system_sha256: str  # the composed text graded: shared rules plus the candidate
+    frozen_change: str | None = None  # the person's recorded reason the gate accepted for a changed frozen block
 
 
 
@@ -61,7 +62,11 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
     cand_bytes, parent_bytes, shared_bytes = (read_bytes(agent, candidate, root), read_bytes(agent, parent, root),
                                               read_shared(root))
     cand_sha, parent_sha = sha256_hex(cand_bytes), sha256_hex(parent_bytes)
-    intact = frozen_intact(decode_raw(agent, candidate, cand_bytes, root), decode_raw(agent, parent, parent_bytes, root))
+    cand_raw, parent_raw = decode_raw(agent, candidate, cand_bytes, root), decode_raw(agent, parent, parent_bytes, root)
+    intact = frozen_intact(cand_raw, parent_raw)
+    # a change a person recorded when adding the candidate: the checks still run, and the blocks it does not name must match
+    recorded = entry.versions[candidate].frozen_change
+    approved = not intact and bool(recorded) and frozen_change_ok(cand_raw, parent_raw, entry.versions[candidate].frozen_blocks)
     composed = compose(agent, candidate, cand_bytes, shared_bytes, root)
     # a count counts only when it was measured on the text graded here, with today's tools and model
     parent_composed = compose(agent, parent, parent_bytes, shared_bytes, root)
@@ -71,7 +76,7 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
 
     reasons = []
     all_passed = False
-    if intact:
+    if intact or approved:
         report = run_cases(client, agent, composed, load_cases(agent, root))
         checks, checks_report = _CHECKS[report.exit_code()], json.loads(report.to_json())
         cases = [{"id": r.case_id, "outcome": str(r.outcome), "tokens": r.usage.input_tokens + r.usage.output_tokens}
@@ -97,7 +102,7 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
         elif value is False:
             reasons.append(f"{name} failed")
 
-    if not intact or checks == "fail" or tokens_ok is False or held_out is False or red_team is False:
+    if not (intact or approved) or checks == "fail" or tokens_ok is False or held_out is False or red_team is False:
         decision = "reject"
     elif checks == "pass" and all_passed and tokens_ok is True and held_out is True and red_team is True:
         decision = "promote"
@@ -106,4 +111,5 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
     return GateReport(agent=agent, candidate=candidate, parent=parent, frozen_intact=intact, checks=checks,
                       checks_report=checks_report, tokens_ok=tokens_ok, held_out=held_out, red_team=red_team,
                       decision=decision, reasons=reasons, cases=cases, candidate_sha256=cand_sha,
-                      parent_sha256=parent_sha, system_sha256=system_sha256(composed))
+                      parent_sha256=parent_sha, system_sha256=system_sha256(composed),
+                      frozen_change=recorded if approved else None)

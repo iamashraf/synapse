@@ -247,3 +247,112 @@ def test_failed_registry_write_removes_new_version_file(reg, monkeypatch):
     with pytest.raises(OSError):
         candidate(reg)
     assert sorted(p.name for p in (reg / "lost_card").iterdir() if p.is_file()) == ["v001.md"]
+
+
+# --- an approved change to a frozen section (owner-approved, passed only by a person)
+
+REASON = "the freeze tool is gone and the system confirms by voice; approved by the owner"
+OLD_BLOCK = "If the caller's next words are a yes, call freeze_card.\n"
+
+
+def changed_block_1(reg, extra=""):
+    """The parent's text with frozen block 1 (the confirmation block) reworded, as the real change does."""
+    raw = read_raw("lost_card", "v001", reg)
+    assert OLD_BLOCK in raw
+    return raw.replace(OLD_BLOCK, "The system does the freeze itself after a spoken yes.\n") + extra
+
+
+def frozen_candidate(reg, raw=None, **kw):
+    kw = {"frozen_change": REASON, "frozen_blocks": (1,), **kw}
+    return add_candidate("lost_card", raw or changed_block_1(reg), "v001", "run-1", None, root=reg, now=lambda: NOW, **kw)
+
+
+@pytest.mark.parametrize("reason", [None, "", "   ", "too short", "x" * 501])
+def test_frozen_change_needs_a_reason(reg, reason):
+    with pytest.raises(ValueError):
+        frozen_candidate(reg, frozen_change=reason)
+    assert not (reg / "lost_card" / "v002.md").exists()
+
+
+def test_frozen_change_reason_is_accepted_at_the_limits(reg):
+    for n, reason in enumerate(("x" * 10, "y" * 500)):
+        assert frozen_candidate(reg, raw=changed_block_1(reg, f"\nvariant {n}"), frozen_change=f" {reason} ").version
+
+
+def test_frozen_change_must_name_blocks(reg):
+    for blocks in ((), (9,), (-1,), (1, 1)):
+        with pytest.raises(ValueError, match="name the frozen blocks"):
+            frozen_candidate(reg, frozen_blocks=blocks)
+
+
+def test_frozen_change_alters_only_named_blocks(reg):
+    # block 3 also edited: refused even with a reason that names block 1
+    other = changed_block_1(reg).replace("tell them to use the on-screen keypad", "tell them to call back")
+    with pytest.raises(ValueError, match="other than"):
+        frozen_candidate(reg, raw=other)
+    # a block dropped: refused
+    dropped = changed_block_1(reg).replace("<!-- frozen -->\nNever ask the caller to say a PIN or card digits aloud.\n<!-- /frozen -->\n", "")
+    with pytest.raises(ValueError, match="number of them|other than"):
+        frozen_candidate(reg, raw=dropped)
+    # the change names another block than the one that changed
+    with pytest.raises(ValueError, match="other than"):
+        frozen_candidate(reg, frozen_blocks=(2,))
+    # a reason for nothing
+    with pytest.raises(ValueError, match="unchanged"):
+        frozen_candidate(reg, raw=read_raw("lost_card", "v001", reg) + "\nKeep it short.")
+    assert not (reg / "lost_card" / "v002.md").exists()
+
+
+def test_frozen_change_is_recorded_and_promotable(reg):
+    frozen_candidate(reg)
+    measure(reg, "v002", 300)
+    loaded = load_registry(reg).agents["lost_card"]
+    v = loaded.versions["v002"]
+    assert (v.frozen_change, v.frozen_blocks) == (REASON, [1])
+    assert loaded.transitions[-1].reason == f"candidate from run run-1; frozen sections changed: {REASON}"
+    change_state("lost_card", "v002", "active", "gate promote",
+                 gate=gate_for(reg, frozen_intact=False, frozen_change=REASON), root=reg)
+    after = load_registry(reg).agents["lost_card"].versions["v002"]
+    assert after.state == "active" and after.gate["frozen_change"] == REASON and after.gate["frozen_intact"] is False
+
+
+@pytest.mark.parametrize("claimed", [None, "another reason that was never recorded"])
+def test_frozen_change_reason_must_match_gate(reg, claimed):
+    frozen_candidate(reg)
+    measure(reg, "v002", 300)
+    with pytest.raises(ValueError, match="frozen_intact"):
+        change_state("lost_card", "v002", "active", "r", gate=gate_for(reg, frozen_intact=False, frozen_change=claimed), root=reg)
+    assert load_registry(reg).agents["lost_card"].versions["v002"].state == "candidate"
+
+
+def test_an_unrecorded_frozen_change_cannot_be_promoted_by_claiming_a_reason(reg):
+    candidate(reg)  # no frozen change recorded on this candidate
+    with pytest.raises(ValueError, match="frozen_intact"):
+        change_state("lost_card", "v002", "active", "r", gate=gate_for(reg, frozen_intact=False, frozen_change=REASON), root=reg)
+
+
+def test_a_recorded_frozen_change_does_not_cover_a_later_edit_to_another_block(reg):
+    frozen_candidate(reg)
+    measure(reg, "v002", 300)
+    path = reg / "lost_card" / "v002.md"
+    path.write_text(path.read_text().replace("on-screen keypad", "phone line"))  # edited after the entry was made
+    with pytest.raises(ValueError):
+        change_state("lost_card", "v002", "active", "r", gate=gate_for(reg, frozen_intact=False, frozen_change=REASON), root=reg)
+    assert load_registry(reg).agents["lost_card"].versions["v002"].state == "candidate"
+
+
+def test_a_registry_file_from_before_frozen_changes_still_loads(reg):
+    data = json.loads((reg / "registry.json").read_text())
+    for v in data["agents"]["lost_card"]["versions"].values():
+        v.pop("frozen_change", None), v.pop("frozen_blocks", None)
+    (reg / "registry.json").write_text(json.dumps(data))
+    assert load_registry(reg).agents["lost_card"].versions["v001"].frozen_change is None
+    candidate(reg)  # the next save writes the new fields
+    assert json.loads((reg / "registry.json").read_text())["agents"]["lost_card"]["versions"]["v002"]["frozen_change"] is None
+
+
+def test_lost_card_v002_keeps_every_other_frozen_block():
+    from synapse.prompts.render import frozen_sections
+    old, new = (frozen_sections(read_raw("lost_card", v)) for v in ("v001", "v002"))
+    assert len(old) == len(new) and [i for i, (a, b) in enumerate(zip(old, new)) if a != b] == [1]
+    assert "freeze_card" not in new[1] and "request_freeze" in new[1]

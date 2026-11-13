@@ -141,13 +141,17 @@ class MemoryClient:
 
 
 _NOT_YES = {"no", "not", "dont", "don't", "wait", "stop", "cancel", "but"}
+_YES_FIRST = {"yes", "yeah", "yep", "yup", "correct", "confirm"}
+# the only words that may follow the yes: anything else (an instruction, a second request) is not a plain yes
+_YES_AFTER = {"please", "go", "ahead", "do", "it", "freeze", "thanks", "thank", "you", "sure", "that", "that's", "right"}
 
 
 def is_yes(text) -> bool:
-    """Strict yes: a short utterance that starts with a yes word and has no negation."""
+    """Strict yes, decided by code and never by the model: at most four words, a yes word first, and after it only
+    words from a short polite list. A negation anywhere, or any other word, is not a yes."""
     words = re.findall(r"[a-z']+", (text or "").lower())
-    return bool(words) and len(words) <= 4 and words[0] in {"yes", "yeah", "yep", "yup", "correct", "confirm"} \
-        and not _NOT_YES & set(words)
+    return bool(words) and len(words) <= 4 and words[0] in _YES_FIRST and not _NOT_YES & set(words) \
+        and all(w in _YES_AFTER for w in words[1:])
 
 
 async def report_closed(client):

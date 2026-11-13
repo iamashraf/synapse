@@ -54,6 +54,10 @@ class VersionEntry(_Strict):
     seed: SeedRecord | None = None
     token_system_sha256: str | None = None  # legacy: the system text alone. A count with only this is unknown
     token_input_sha256: str | None = None  # what token_count counted: system text, tool schemas and model (states.py)
+    # set only by a person, through add_candidate: why this candidate's frozen sections differ from its parent's, and
+    # which frozen blocks (0-based) may. The gate checks both; every other frozen block must still equal the parent's
+    frozen_change: str | None = None
+    frozen_blocks: list[int] = []
 
 
 class Transition(_Strict):

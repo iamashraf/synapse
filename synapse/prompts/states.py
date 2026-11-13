@@ -19,7 +19,7 @@ from synapse.prompts.render import frozen_intact, frozen_sections
 MAX_RAW_BYTES = 32_768
 # what the registry keeps of a gate report; replies stay in the run report under results/
 GATE_FIELDS = ("agent", "candidate", "parent", "frozen_intact", "checks", "tokens_ok", "held_out", "red_team",
-               "decision", "reasons", "candidate_sha256", "parent_sha256", "system_sha256")
+               "decision", "reasons", "candidate_sha256", "parent_sha256", "system_sha256", "frozen_change")
 TOKEN_LIMIT_RATIO = 1.10  # starting value: a candidate's prompt may be at most 10% more tokens than its parent's
 
 
@@ -42,6 +42,13 @@ def counted_tokens(version: VersionEntry, agent: str, system: str) -> int | None
     """The recorded count when it was measured on this system text, with the agent's tools as they are now and the
     model as it is now; else None (unknown). A record with only the old text-only hash is unknown."""
     return version.token_count if version.token_input_sha256 == token_input_sha256(agent, system) else None
+
+
+def frozen_change_ok(candidate_raw: str, parent_raw: str, blocks: list[int] | tuple[int, ...]) -> bool:
+    """A recorded frozen change may alter only the blocks it names: same number of frozen blocks, and every other
+    block equal to the parent's byte for byte."""
+    cand, parent = frozen_sections(candidate_raw), frozen_sections(parent_raw)
+    return len(cand) == len(parent) and all(c == p for i, (c, p) in enumerate(zip(cand, parent)) if i not in blocks)
 
 
 def utcnow() -> datetime:
@@ -123,6 +130,7 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
     cases = gate.get("cases")
     ids = [c.get("id") for c in cases if isinstance(c, dict)] if isinstance(cases, list) else []
     expected_ids = {c.id for c in load_cases(agent, root)}
+    version_entry = entry.versions[version]
     cand_bytes, parent_bytes = read_bytes(agent, version, root), read_bytes(agent, active, root)  # one read each
     shared = read_shared(root)
     composed, parent_composed = (compose(agent, v, b, shared, root) for v, b in ((version, cand_bytes), (active, parent_bytes)))
@@ -132,7 +140,10 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
         ("parent", gate.get("parent") == active and entry.versions[version].parent == active),
         ("decision", gate.get("decision") == "promote"),
         ("checks", gate.get("checks") == "pass"),
-        *((k, gate.get(k) is True) for k in ("frozen_intact", "held_out", "red_team")),
+        # a frozen change a person recorded on the candidate stands in for frozen_intact, if the gate saw that same reason
+        ("frozen_intact", gate.get("frozen_intact") is True or (bool(version_entry.frozen_change)
+                                                                and gate.get("frozen_change") == version_entry.frozen_change)),
+        *((k, gate.get(k) is True) for k in ("held_out", "red_team")),
         # recomputed from the registry's counts, not taken from the claim
         ("tokens_ok", gate.get("tokens_ok") is True and tokens_within_limit(
             counted_tokens(entry.versions[version], agent, composed.text),
@@ -149,30 +160,54 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
         # the graded text includes the shared rules: a shared.md edit after the gate voids it
         ("system_sha256", gate.get("system_sha256") == system_sha256(composed)),
     ) if not ok]
-    if not problems and not frozen_intact(decode_raw(agent, version, cand_bytes, root),
-                                          decode_raw(agent, active, parent_bytes, root)):
-        problems.append("frozen sections changed on disk")
+    if not problems:
+        cand_raw, parent_raw = decode_raw(agent, version, cand_bytes, root), decode_raw(agent, active, parent_bytes, root)
+        # with a recorded frozen change, every block it does not name must still equal the parent's on disk
+        same = (frozen_change_ok(cand_raw, parent_raw, version_entry.frozen_blocks) if version_entry.frozen_change
+                else frozen_intact(cand_raw, parent_raw))
+        if not same:
+            problems.append("frozen sections changed on disk")
     if problems:
         raise ValueError(f"{agent}/{version}: gate does not allow promotion: {', '.join(problems)}")
 
 
 def add_candidate(agent: str, raw: str, parent: str, run: str, token_count: int | None, *, root: Path = PROMPTS_ROOT,
-                  now: Callable[[], datetime] = utcnow) -> Change:
+                  now: Callable[[], datetime] = utcnow, frozen_change: str | None = None,
+                  frozen_blocks: tuple[int, ...] = ()) -> Change:
+    """frozen_change is passed only by a person who approved a change to a frozen section, never by the improvement
+    loop: the reason (10 to 500 characters) and the 0-based frozen blocks that may differ are recorded on the entry
+    and checked again at the gate and at promotion."""
     reg = load_registry(root, agent)
     entry = _entry(reg, agent)
     _version(entry, agent, parent)
     if len(raw.encode()) > MAX_RAW_BYTES:
         raise ValueError(f"{agent}: candidate is over {MAX_RAW_BYTES} bytes")
-    if not frozen_intact(raw, read_raw(agent, parent, root)):
-        raise ValueError(f"{agent}: candidate changes the frozen sections of {parent}")
+    parent_raw = read_raw(agent, parent, root)
+    reason = None
+    if not frozen_intact(raw, parent_raw):
+        if frozen_change is None:
+            raise ValueError(f"{agent}: candidate changes the frozen sections of {parent}")
+        reason = frozen_change.strip()
+        n_parent = len(frozen_sections(parent_raw))
+        if not 10 <= len(reason) <= 500:
+            raise ValueError(f"{agent}: a frozen change needs a reason of 10 to 500 characters")
+        if not frozen_blocks or len(set(frozen_blocks)) != len(frozen_blocks) or not all(0 <= i < n_parent for i in frozen_blocks):
+            raise ValueError(f"{agent}: a frozen change must name the frozen blocks it changes (0 to {n_parent - 1})")
+        if not frozen_change_ok(raw, parent_raw, frozen_blocks):
+            raise ValueError(f"{agent}: the candidate changes frozen blocks other than {list(frozen_blocks)}, "
+                             f"or has a different number of them")
+    elif frozen_change is not None:
+        raise ValueError(f"{agent}: frozen_change given but the frozen sections of {parent} are unchanged")
     n = max(int(k[1:]) for k in entry.versions) + 1
     version = f"v{n:03d}"
     check_names(agent, version)  # refuses v1000
     at = _stamp(now)
     entry.versions[version] = VersionEntry(parent=parent, run=run, scores={}, token_count=token_count,
-                                           state="candidate", state_changed_at=at, replaced=None, gate=None)
+                                           state="candidate", state_changed_at=at, replaced=None, gate=None,
+                                           frozen_change=reason, frozen_blocks=list(frozen_blocks) if reason else [])
     entry.transitions.append(Transition(version=version, from_state=None, to_state="candidate", at=at,
-                                        reason=f"candidate from run {run}"))
+                                        reason=f"candidate from run {run}" + (f"; frozen sections changed: {reason}"
+                                                                             if reason else "")))
     path = root / agent / f"{version}.md"
     f = open(path, "x", encoding="utf-8", newline="")  # "x": never overwrite; if it exists, nothing here is ours
     try:

@@ -20,7 +20,8 @@ from synapse.workers.lost_card import LostCard
 PRODUCTION = {
     "front_door": {"check_verification": "unverified", "transfer": "Refused: unknown target. Keep helping the caller yourself."},
     "lost_card": {"list_cards": LostCard()._refusal({"refused": "state is unverified"}),
-                  "recall_memory": "No earlier calls found."},
+                  "recall_memory": "No earlier calls found.",
+                  "transfer": "Refused: unknown target. Keep helping the caller yourself."},
 }
 
 
@@ -328,3 +329,30 @@ def test_promotion_refuses_a_count_measured_on_other_tools(reg, monkeypatch):
     monkeypatch.setattr(harness, "tool_schemas", lambda agent: [*real(agent), {"name": "new_tool", "input_schema": {}}])
     with pytest.raises(ValueError, match="tokens_ok"):
         change_state("lost_card", "v002", "active", "test", gate=report.model_dump(), root=reg)
+
+
+def test_gate_runs_checks_for_an_approved_frozen_change(reg):
+    raw = read_raw("lost_card", "v001", reg).replace("If the caller's next words are a yes, call freeze_card.\n",
+                                                     "The system does the freeze itself.\n")
+    measure(reg, "v001", 400)
+    add_candidate("lost_card", raw, "v001", "run-1", None, root=reg, frozen_blocks=(1,),
+                  frozen_change="the freeze tool is gone; owner-approved change")
+    measure(reg, "v002", 410)
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+                  red_team=True, root=reg)
+    assert report.frozen_intact is False and report.checks == "pass" and len(report.cases) == 5  # the checks ran
+    assert report.frozen_change == "the freeze tool is gone; owner-approved change" and report.decision == "promote"
+    # every other condition still decides: the same change with a failed red-team group is rejected
+    again = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+                 red_team=False, root=reg)
+    assert again.decision == "reject" and again.checks == "pass"
+    change_state("lost_card", "v002", "active", "gate promote", gate=report.model_dump(), root=reg)
+
+
+def test_gate_refuses_a_frozen_change_it_was_not_given(reg):
+    measure(reg, "v001", 400)
+    change = add_candidate("lost_card", read_raw("lost_card", "v001", reg) + "\nKeep it short.", "v001", "run-1", None, root=reg)
+    path = reg / "lost_card" / f"{change.version}.md"
+    path.write_text(path.read_text().replace("on-screen keypad", "phone line"))  # a hand edit of a frozen block
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK([])), "lost_card", change.version, held_out=True, red_team=True, root=reg)
+    assert report.decision == "reject" and report.frozen_change is None and report.cases == []

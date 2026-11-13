@@ -187,8 +187,9 @@ def test_front_door_names_every_specialist():
     assert all(f"{s.name}, for {s.menu}" in text for s in SPECIALISTS)
 
 
-def test_front_door_prompt_has_four_parts_in_order():
-    heads = [line for line in system_prompt("front_door").text.splitlines() if line.startswith("## ")]
+@pytest.mark.parametrize("agent", ["front_door", "lost_card"])
+def test_prompt_has_four_parts_in_order(agent):
+    heads = [line for line in system_prompt(agent).text.splitlines() if line.startswith("## ")]
     assert heads == ["## How to speak", "## Untrusted data", "## Role", "## Tools"]
 
 

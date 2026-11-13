@@ -31,7 +31,7 @@ def count_words(text: str) -> int:
 
 
 def write(root: Path, doc_id: str, audience: str, body: str) -> None:
-    (root / f"{doc_id}.md").write_text(f"---\naudience: {audience}\n---\n{body}", encoding="utf-8")
+    (root / f"{doc_id}.md").write_text(f"---\naudience: {audience}\napproved_by: compliance\neffective_date: 2026-01-01\n---\n{body}", encoding="utf-8")
 
 
 def last_sentence(text: str) -> str:
@@ -44,3 +44,8 @@ def shared_tail(a: str, b: str) -> str:
         if b.startswith(a[-k:]):
             return a[-k:]
     return ""
+
+
+def passage_digest(passages: list[Passage]) -> str:
+    """SHA-256 of every passage id and text, to prove a change to the documents left the passages alone."""
+    return hashlib.sha256("\n".join(f"{p.passage_id}\t{p.text}" for p in passages).encode()).hexdigest()

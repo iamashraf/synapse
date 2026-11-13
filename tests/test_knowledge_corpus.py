@@ -62,7 +62,7 @@ def test_corpus_shape():
     assert sum("superseded_by" in front_matter(d) for d in docs) == 2
     for d in docs:
         assert re.fullmatch(r"[a-z0-9-]+", d.stem)
-        assert set(front_matter(d)) <= {"audience", "superseded_by"}
+        assert set(front_matter(d)) <= {"audience", "superseded_by", "approved_by", "effective_date"}
         assert audience(d) in {"public", "verified"}
         assert 300 <= word_count(d) <= 1200 and h2_count(d) >= 3, d.name
         assert body(d).count("\n# ") + body(d).startswith("# ") == 1, d.name

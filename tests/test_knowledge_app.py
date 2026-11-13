@@ -13,6 +13,7 @@ from synapse.knowledge import search
 from synapse.knowledge.app import HttpCallState, create_app
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
+from synapse.knowledge.trim import PASSAGE_TOKEN_CAP
 
 SECRET_SENTENCE = "loyalty rate of 4.9 percent for existing customers"
 
@@ -60,13 +61,28 @@ def test_search_returns_numbered_passages(client):
     r = post(client, "v", "how much is a SWIFT payment", "verified").json()
     assert r["status"] == "ok" and 1 <= len(r["passages"]) <= 3
     assert [p["n"] for p in r["passages"]] == list(range(1, len(r["passages"]) + 1))
-    assert set(r["passages"][0]) == {"n", "passage_id", "document", "heading_path", "superseded_by", "score", "text"}
+    assert set(r["passages"][0]) == {"n", "passage_id", "document", "heading_path", "effective_date", "superseded_by", "score", "text", "tokens"}
     assert r["passages"][0]["passage_id"] == "fees-x#0"
+
+
+def test_search_returns_dates_and_trimmed_text(client):
+    p = post(client, "v", "how much is a SWIFT payment", "verified").json()["passages"][0]
+    assert {"effective_date", "superseded_by", "tokens"} <= set(p) and p["tokens"] <= PASSAGE_TOKEN_CAP
+
+
+def test_long_passage_is_trimmed_to_the_cap(tmp_path, monkeypatch):
+    filler = " ".join(f"Filler sentence number {i} about nothing." for i in range(60))
+    write(tmp_path, "fees", "public", f"# Fees\n## Abroad\n{filler} A SWIFT payment costs £20.")
+    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
+    c = TestClient(create_app(index=Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder()),
+                              callstate=FakeCallState(), count_tokens=count_words))
+    p = post(c, "u", "SWIFT payment", "unverified").json()["passages"][0]
+    assert p["tokens"] <= PASSAGE_TOKEN_CAP and "£20" in p["text"] and "Filler sentence number 59" not in p["text"]
 
 
 def test_superseded_edition_is_labelled(tmp_path, monkeypatch):
     write(tmp_path, "fees", "public", "# Fees\n## Abroad\nA SWIFT payment costs £20.")
-    (tmp_path / "fees-2025.md").write_text("---\naudience: public\nsuperseded_by: fees\n---\n# Fees (2025, superseded)\n## Abroad\n"
+    (tmp_path / "fees-2025.md").write_text("---\naudience: public\nsuperseded_by: fees\napproved_by: compliance\neffective_date: 2026-01-01\n---\n# Fees (2025, superseded)\n## Abroad\n"
                                            "A SWIFT payment cost £25.")
     monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
     c = TestClient(create_app(index=Index.build(load_corpus(tmp_path, count_words), FakeEmbedder()), callstate=FakeCallState()))

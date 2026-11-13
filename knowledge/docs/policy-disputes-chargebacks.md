@@ -1,5 +1,7 @@
 ---
 audience: public
+approved_by: compliance
+effective_date: 2026-01-01
 ---
 # Card disputes and chargebacks
 

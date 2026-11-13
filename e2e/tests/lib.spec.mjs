@@ -66,7 +66,7 @@ test('redact removes the PIN anywhere, both tokens plain and URL-encoded, and ic
 });
 
 test('hasPin finds the PIN alone or next to letters, but not inside longer numbers, decimal fractions or long hex hashes', () => {
-  for (const yes of ['pin 9876', 'pin9876', 'x9876y', '"9876"', 'PIN=9876;', 'ab9876', 'pinXY9876ZZ', 'pin. 9876', 'v.9876'])
+  for (const yes of ['pin 9876', 'pin9876', 'x9876y', '"9876"', 'PIN=9876;', 'ab9876', 'pinXY9876ZZ', 'pin. 9876', 'v.9876', 'pin=.9876', 'cpu: .9876', 'was sent.9876'])
     expect(hasPin(yes, '9876'), yes).toBe(true);
   for (const no of ['198765', '19876', '98761', '--hash=sha256:661c298b9876edebead0c91edd2b0037', 'deadbeef9876cafe0000', '"cpu_time": 0.9876, "task"'])
     expect(hasPin(no, '9876'), no).toBe(false);

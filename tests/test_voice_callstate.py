@@ -496,10 +496,23 @@ def test_hangup_keeps_customer_for_save_at_close(voiced):
 
 def test_handoff_refused_when_tier_too_low(env):
     r = handoff(env, "lost_card")
-    assert r.status_code == 403 and "tier too low: needs voice_verified" in r.json()["detail"]
+    assert r.status_code == 403 and "tier too low: needs strong_verified" in r.json()["detail"]
     assert record(env)["hops"] == 0
     voice(env, "C1001", unit(0))
+    r = handoff(env, "lost_card")  # a voice match alone is still too low
+    assert r.status_code == 403 and "tier too low: needs strong_verified" in r.json()["detail"]
+    assert dob(env, DOB).json() == {"verified": True}
     assert handoff(env, "lost_card").json() == {"allowed": True}
+
+
+def test_keypad_verified_caller_is_unaffected(env):
+    assert keypad(env).status_code == 200 and record(env)["tier"] == "strong_verified"
+    assert handoff(env, "lost_card").json() == {"allowed": True}
+    env.c.post(f"/calls/{env.id}/joined", json={"agent": "lost_card"}, headers=env.auth)
+    assert act(env, "list_cards").status_code == 200
+    assert act(env, "request_freeze", "card-1").status_code == 200
+    assert act(env, "confirm_freeze", "card-1").status_code == 200
+    assert act(env, "freeze_card", "card-1").status_code == 200
 
 
 def test_handoff_to_front_door_never_needs_a_tier(env):
@@ -531,21 +544,18 @@ BANK_STATE_CHANGING = {"request_freeze", "confirm_freeze", "freeze_card"}
 
 
 def test_voice_alone_tier_vs_bank_actions(voiced):
-    """The matrix of what a voice match alone (voice_verified) may run, against the live service. Documents today's registry:
-    lost_card.tier is voice_verified, so every action is open. The expectation below is the CURRENT behaviour."""
-    handoff(voiced, "lost_card")
-    voiced.c.post(f"/calls/{voiced.id}/joined", json={"agent": "lost_card"}, headers=voiced.auth)
+    """A voice match alone (voice_verified) is refused for the handoff to lost_card and for all four bank actions."""
+    r = handoff(voiced, "lost_card")
+    assert r.status_code == 403 and "tier too low: needs strong_verified" in r.json()["detail"]
     got = {"list_cards": act(voiced, "list_cards").status_code,
            "request_freeze": act(voiced, "request_freeze", "card-1").status_code,
            "confirm_freeze": act(voiced, "confirm_freeze", "card-1").status_code,
            "freeze_card": act(voiced, "freeze_card", "card-1").status_code}
-    assert got == {"list_cards": 200, "request_freeze": 200, "confirm_freeze": 200, "freeze_card": 200}
-    assert {s.name: s.tier for s in SPECIALISTS} == {"lost_card": "voice_verified"}
+    assert got == {"list_cards": 403, "request_freeze": 403, "confirm_freeze": 403, "freeze_card": 403}
+    assert {s.name: s.tier for s in SPECIALISTS} == {"lost_card": "strong_verified"}
 
 
-@pytest.mark.xfail(strict=True, reason="lead decision: the registry lets a voice match alone freeze a card (plan ruling 4)")
 def test_voice_alone_cannot_change_bank_state():
-    """Owner requirement: a voice match alone cannot reach a tier that allows a bank action. Fails today; strict, so the
-    marker must be removed when the registry gates the freeze actions at strong_verified."""
+    """Owner requirement: a voice match alone cannot reach a tier that allows a bank action."""
     exposed = {a for s in SPECIALISTS if meets_tier("voice_verified", s.tier) for a in s.actions} & BANK_STATE_CHANGING
     assert not exposed, f"voice_verified alone can run: {sorted(exposed)}"

@@ -17,7 +17,7 @@ class Specialist:
 
 
 SPECIALISTS: tuple[Specialist, ...] = (
-    Specialist("lost_card", "lost or stolen cards", "synapse.workers.lost_card:LostCard", "voice_verified",
+    Specialist("lost_card", "lost or stolen cards", "synapse.workers.lost_card:LostCard", "strong_verified",
                frozenset({"list_cards", "request_freeze", "confirm_freeze", "freeze_card"})),
 )
 

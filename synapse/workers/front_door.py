@@ -1,5 +1,6 @@
 """Front-door worker: greets, routes, hands off. It has no bank tools."""
 import asyncio
+from contextlib import AsyncExitStack
 import os
 
 from livekit.agents import Agent, AgentServer, JobContext, RunContext, cli, function_tool
@@ -87,12 +88,11 @@ async def entrypoint(ctx: JobContext):
     agent = FrontDoor(client, ctx)
 
     async def finish():
-        try:
+        async with AsyncExitStack() as after:  # runs last-pushed first, each one even if an earlier step raised
+            after.push_async_callback(flush_job, ctx)
+            after.push_async_callback(client.aclose)
             if not agent.handed_off:
-                await report_closed(client)
-            await client.aclose()
-        finally:
-            await flush_job(ctx)
+                after.push_async_callback(report_closed, client)
 
     ctx.add_shutdown_callback(finish)
     session = build_session(ctx)

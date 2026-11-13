@@ -118,7 +118,12 @@ def test_summarise_failure_records_exception_type_only(monkeypatch, livekit_trac
 
 
 class _BadClient:
+    call_id = "c1"
+
     def __init__(self, *a, **kw):
+        pass
+
+    async def closed(self):
         pass
 
     async def aclose(self):
@@ -151,7 +156,7 @@ def test_shutdown_flushes_even_when_close_fails(monkeypatch, name):
     monkeypatch.setattr(module, "parse_metadata", lambda ctx: ("c1", "t"))
     monkeypatch.setattr(module, "CallStateClient", _BadClient)
     monkeypatch.setattr(module, "build_session", lambda ctx: _Session())
-    monkeypatch.setattr(module, "FrontDoor" if name == "front_door" else "LostCard", lambda *a: None)
+    monkeypatch.setattr(module, "FrontDoor" if name == "front_door" else "LostCard", lambda *a: SimpleNamespace(handed_off=False))
     if name == "lost_card":
         monkeypatch.setattr(module, "MemoryClient", _BadClient)
 
@@ -166,3 +171,82 @@ def test_shutdown_flushes_even_when_close_fails(monkeypatch, name):
             await shutdown[0]()
     asyncio.run(go())
     assert flushed == [True]
+
+
+def test_closed_report_carries_agent_and_trace_headers(mem):
+    seen = []
+    t = httpx.MockTransport(lambda r: (seen.append(r), httpx.Response(200, json={"state": "ended"}))[1])
+    provider, _ = mem
+    with provider.get_tracer("t").start_as_current_span("shutdown"):
+        c = CallStateClient("c1", "tok", agent="front_door", base_url="http://x", transport=t)
+        asyncio.run(c.closed())
+    r = seen[0]
+    assert (r.method, r.url.path) == ("POST", "/calls/c1/closed")
+    assert r.headers["X-Synapse-Agent"] == "front_door" and "traceparent" in r.headers
+    assert r.headers["Authorization"] == "Bearer tok"
+
+
+def _shutdown_events(monkeypatch, name, *, save_fails=False, handed_off=False):
+    """Run a worker's real entrypoint, then its shutdown callback; return the steps in the order they ran."""
+    from synapse.workers import front_door, lost_card
+    module = {"front_door": front_door, "lost_card": lost_card}[name]
+    events = []
+
+    class Client:
+        call_id = "c1"
+
+        def __init__(self, *a, **kw):
+            pass
+
+        async def mark_joined(self):
+            pass
+
+        async def closed(self):
+            events.append("reported closed")
+
+        async def aclose(self):
+            events.append("closed")
+
+    async def fake_flush(ctx):
+        events.append("flushed")
+
+    async def save(session, memory):
+        events.append("save")
+        if save_fails:
+            raise RuntimeError("save failed")
+    monkeypatch.setattr(module, "flush_job", fake_flush)
+    monkeypatch.setattr(module, "parse_metadata", lambda ctx: ("c1", "t"))
+    monkeypatch.setattr(module, "CallStateClient", Client)
+    monkeypatch.setattr(module, "build_session", lambda ctx: _Session())
+    monkeypatch.setattr(module, "FrontDoor" if name == "front_door" else "LostCard",
+                        lambda *a: SimpleNamespace(handed_off=handed_off))
+    if name == "lost_card":
+        monkeypatch.setattr(module, "MemoryClient", Client)
+        monkeypatch.setattr(module, "save_call_memory", save)
+    shutdown = []
+
+    async def go():
+        await module.entrypoint(SimpleNamespace(room=None, add_shutdown_callback=shutdown.append))
+        try:
+            await shutdown[0]()
+        except RuntimeError as e:
+            events.append(str(e))
+    asyncio.run(go())
+    return events
+
+
+def test_front_door_shutdown_order(monkeypatch):
+    assert _shutdown_events(monkeypatch, "front_door") == ["reported closed", "closed", "flushed"]
+
+
+def test_front_door_shutdown_after_handoff_skips_only_the_report(monkeypatch):
+    assert _shutdown_events(monkeypatch, "front_door", handed_off=True) == ["closed", "flushed"]
+
+
+def test_lost_card_shutdown_order(monkeypatch):
+    assert _shutdown_events(monkeypatch, "lost_card") == ["save", "reported closed", "closed", "closed", "flushed"]
+
+
+def test_lost_card_failed_save_skips_nothing_else(monkeypatch):
+    assert _shutdown_events(monkeypatch, "lost_card", save_fails=True) == [
+        "save", "reported closed", "closed", "closed", "flushed", "save failed"]

@@ -1,5 +1,6 @@
 """Lost-card specialist worker: bank tools are calls to the call-state service; memory recall goes to the memory service."""
 import os
+from contextlib import AsyncExitStack
 
 from livekit.agents import Agent, AgentServer, JobContext, RunContext, StopResponse, cli, function_tool
 
@@ -112,13 +113,12 @@ async def entrypoint(ctx: JobContext):
         save()
 
     async def finish():
-        try:
+        async with AsyncExitStack() as after:  # runs last-pushed first, each one even if an earlier step raised
+            after.push_async_callback(flush_job, ctx)
+            after.push_async_callback(memory.aclose)
+            after.push_async_callback(client.aclose)
+            after.push_async_callback(report_closed, client)
             await save()
-            await report_closed(client)
-            await client.aclose()
-            await memory.aclose()
-        finally:
-            await flush_job(ctx)
 
     ctx.add_shutdown_callback(finish)
     await session.start(agent=LostCard(client, memory), room=ctx.room)

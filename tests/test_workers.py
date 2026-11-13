@@ -419,11 +419,11 @@ def front_door_shutdown(monkeypatch, closed):
             pass
 
     monkeypatch.setattr(front_door, "parse_metadata", lambda ctx: ("c1", "t"))
-    monkeypatch.setattr(front_door, "CallStateClient", lambda *a: Client())
+    monkeypatch.setattr(front_door, "CallStateClient", lambda *a, **kw: Client())
     monkeypatch.setattr(front_door, "build_session", lambda ctx: Session())
 
     async def go():
-        ctx = SimpleNamespace(room=None, add_shutdown_callback=shutdown.append)
+        ctx = SimpleNamespace(room=None, proc=SimpleNamespace(userdata={}), add_shutdown_callback=shutdown.append)
         await front_door.entrypoint(ctx)
         return ctx
 

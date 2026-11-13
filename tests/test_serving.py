@@ -1,0 +1,32 @@
+import threading
+import time
+
+import httpx
+import uvicorn
+from fastapi import FastAPI, Request
+
+from synapse.serving import server_config
+
+
+def test_forwarded_header_does_not_change_the_peer_address_under_uvicorn():
+    app = FastAPI()
+
+    @app.get("/who")
+    def who(request: Request):
+        return {"client": request.client.host}
+
+    server = uvicorn.Server(server_config(app, "127.0.0.1", 0))  # ephemeral loopback port
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 10
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert server.started, "server did not start within 10 s"
+        port = server.servers[0].sockets[0].getsockname()[1]
+        r = httpx.get(f"http://127.0.0.1:{port}/who", headers={"X-Forwarded-For": "9.9.9.9"}, timeout=5.0)
+        assert r.json() == {"client": "127.0.0.1"}
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+    assert not thread.is_alive()

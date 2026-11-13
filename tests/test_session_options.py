@@ -16,7 +16,7 @@ from fake_llm import call
 from session_harness import fake_job_ctx, harness, lost_card_harness
 
 from livekit import rtc
-from livekit.agents import Agent, AgentSession, room_io
+from livekit.agents import Agent, AgentSession, AgentTask, llm, room_io
 from livekit.agents.llm import LLMError
 from livekit.agents.voice.agent_activity import _transcripts_equivalent
 from livekit.agents.voice.audio_recognition import _PreemptiveGenerationInfo
@@ -281,6 +281,33 @@ def test_the_confirmation_task_never_replies_early():
         t = ConfirmedAction("r", None, None, decide=lambda x: "yes", ask_again="a")
         return t._turn_handling["preemptive_generation"]
     assert asyncio.run(go()) == {"enabled": False}
+
+
+def test_the_confirmation_never_parks_an_early_reply(tmp_path):
+    """The library leaves a parked early reply uncleared when a turn hook raises StopResponse (agent_activity.py: the
+    `except StopResponse: return` in the end-of-turn handler), so an agent that stops responses must never have one."""
+    h = lost_card_harness(tmp_path, responses=[call("freeze my debit card", "request_freeze", card="card-1")])
+    h.run("freeze my debit card")
+    activity = h.session._activity
+    assert isinstance(h.session.current_agent, AgentTask)
+
+    async def go():
+        activity.on_preemptive_generation(_PreemptiveGenerationInfo("yes", 1.0, time.time()))
+        await asyncio.sleep(0.1)
+        return activity._preemptive_generation
+    assert h.runner.run(go()) is None
+
+
+def test_no_agent_with_early_generation_stops_a_response():
+    """Only the confirmation task (early generation off, above) stops responses; the agents the model talks to never do."""
+    from synapse import specialists
+    from synapse.workers.base import resolve
+
+    async def go():
+        for name in specialists.names() | {specialists.FRONT_DOOR}:
+            msg = llm.ChatMessage(role="user", content=["hello"])
+            await resolve(name)().on_user_turn_completed(llm.ChatContext(), msg)  # raises StopResponse if it stops
+    asyncio.run(go())
 
 
 # --- fillers

@@ -1,4 +1,6 @@
+import base64
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -446,3 +448,32 @@ def test_bad_limit_setting_stops_startup(tmp_path, monkeypatch, name, value):
     monkeypatch.setenv(name, value)
     with pytest.raises(ValueError, match=name):
         create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
+
+
+def room_token_lifetime(client):
+    before = time.time()
+    payload = client.post("/calls").json()["token"].split(".")[1]
+    claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    return claims["exp"] - before
+
+
+def test_room_token_expires_within_ttl(env, tmp_path, monkeypatch):
+    c, _, _ = env
+    assert 595 <= room_token_lifetime(c) <= 600  # default CALL_TOKEN_TTL
+    monkeypatch.setenv("CALL_TOKEN_TTL", "120")
+    c = TestClient(create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "t.jsonl")))
+    assert 115 <= room_token_lifetime(c) <= 120
+
+
+def test_bare_token_is_refused(env):
+    c, _, _ = env
+    call = mk(c)
+    url = f"/calls/{call['call_id']}/state"
+    for header in (call["worker_token"], f"Basic {call['worker_token']}", "Bearer ", "Bearer " + "x" * 257):
+        assert c.get(url, headers={"Authorization": header}).status_code == 403
+
+
+def test_bearer_token_is_accepted(env):
+    c, _, _ = env
+    call = mk(c)
+    assert c.get(f"/calls/{call['call_id']}/state", headers=worker(call)).status_code == 200

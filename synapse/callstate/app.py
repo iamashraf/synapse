@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Protocol
 
@@ -136,8 +136,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def worker_call(call_id, authorization):
         call = get_call(call_id)
-        tok = (authorization or "").removeprefix("Bearer ")
-        if not hmac.compare_digest(tok.encode(), call["worker_token"].encode()):
+        scheme, _, tok = (authorization or "").partition(" ")
+        if scheme != "Bearer" or not 1 <= len(tok) <= 256 or not hmac.compare_digest(tok.encode(), call["worker_token"].encode()):
             raise HTTPException(403, "bad token")
         return call
 
@@ -168,6 +168,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         calls[cid] = call
         jwt = (api.AccessToken(lk_key, lk_secret)
                .with_identity(f"caller-{cid}")
+               .with_ttl(timedelta(seconds=token_ttl))
                .with_grants(api.VideoGrants(room_join=True, room=call["room"]))
                .to_jwt())
         # worker_token stays server-side; workers get it only in dispatch metadata

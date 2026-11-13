@@ -23,31 +23,32 @@ class SearchResult:
     passages: list[tuple[Passage, float]]
 
 
-def gate_score(index: Index, query: str, tier: str, signal: str) -> float:
+def gate_score(index: Index, query: str, tier: str, signal: str, qvec=None) -> float:
     if signal == "bm25_top":
         hits = index.keyword(query, tier, n=1)
     elif signal == "cosine_top":
-        hits = index.vector(query, tier, n=1, instruct=QUERY_INSTRUCTION_ON)
+        hits = index.vector(query, tier, n=1, instruct=QUERY_INSTRUCTION_ON, qvec=qvec)
     else:
         raise ValueError(f"unknown gate signal: {signal!r}")
     return float(hits[0][1]) if hits else 0.0
 
 
-def rank(index: Index, query: str, tier: str, n: int) -> list[tuple[Passage, float]]:
+def rank(index: Index, query: str, tier: str, n: int, qvec=None) -> list[tuple[Passage, float]]:
     if METHOD == "keyword":
         return index.keyword(query, tier, n)
     if METHOD == "vector":
-        return index.vector(query, tier, n, instruct=QUERY_INSTRUCTION_ON)
-    return index.fused(query, tier, n, instruct=QUERY_INSTRUCTION_ON)
+        return index.vector(query, tier, n, instruct=QUERY_INSTRUCTION_ON, qvec=qvec)
+    return index.fused(query, tier, n, instruct=QUERY_INSTRUCTION_ON, qvec=qvec)
 
 
 def search(index: Index, query: str, tier: str) -> SearchResult:
     if not match_expression(query):   # no searchable word (punctuation, emoji, stopwords only): nothing to ground on
         return SearchResult("not_in_context", 0.0, [])
-    score = gate_score(index, query, tier, GATE_SIGNAL)
+    qvec = index.embed_query(query, QUERY_INSTRUCTION_ON) if needs_embedder() else None   # once for the gate and the ranking
+    score = gate_score(index, query, tier, GATE_SIGNAL, qvec)
     if score < GATE_THRESHOLD:
         return SearchResult("not_in_context", score, [])
-    passages = rank(index, query, tier, 50)[:TOP_K]
+    passages = rank(index, query, tier, 50, qvec)[:TOP_K]
     return SearchResult("ok", score, passages) if passages else SearchResult("not_in_context", score, [])
 
 

@@ -199,6 +199,16 @@ def test_http_callstate_retries_once_then_refuses():
     assert calls[0].url.path == "/calls/v/state"
 
 
+def test_http_callstate_request_meets_the_callstate_rules():
+    transport, calls = _transport(fail=0)
+    call_id = "0123456789abcdef0123456789abcdef"   # call ids are 32 hex characters
+    HttpCallState("http://callstate:8800", transport=transport).get_state(call_id, "tok")
+    # compose lets call state answer to Host callstate:8800 only, besides the loopback names
+    assert calls[0].headers["Host"] == "callstate:8800"
+    assert calls[0].headers["Authorization"] == "Bearer tok"
+    assert calls[0].url.path == f"/calls/{call_id}/state"
+
+
 @pytest.mark.parametrize("status", [401, 403, 404])
 def test_http_callstate_rejection_is_permission_error(status):
     transport, calls = _transport(fail=1, status=status)
@@ -290,14 +300,33 @@ def test_startup_builds_the_real_corpus(monkeypatch):
     assert TestClient(app).get("/healthz").json()["passages"] > 100
 
 
+def test_main_starts_through_the_shared_serving_config():
+    from synapse import serving
+    assert main_module.serve is serving.serve   # proxy_headers=False lives there; test_serving.py proves its effect
+
+
 def test_main_binds_loopback_by_default(monkeypatch):
     seen = {}
     monkeypatch.delenv("KNOWLEDGE_HOST", raising=False)
     monkeypatch.delenv("KNOWLEDGE_PORT", raising=False)
     monkeypatch.setattr(main_module, "create_app", lambda: "app")
-    monkeypatch.setattr(main_module.uvicorn, "run", lambda app, host, port: seen.update(app=app, host=host, port=port))
+    monkeypatch.setattr(main_module, "serve", lambda app, host, port: seen.update(app=app, host=host, port=port))
     main_module.main()
     assert seen == {"app": "app", "host": "127.0.0.1", "port": 8802}
     monkeypatch.setenv("KNOWLEDGE_HOST", "0.0.0.0")
     main_module.main()
     assert seen["host"] == "0.0.0.0"
+
+
+def test_one_search_embeds_the_query_once(tmp_path, monkeypatch):
+    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15 and arrives in two days.")
+    embedder, seen = FakeEmbedder(), []
+    real = embedder.embed
+    monkeypatch.setattr(embedder, "embed", lambda texts, **k: (seen.append(texts), real(texts, **k))[1])
+    index = Index.build(load_corpus(tmp_path, count_words), embedder)
+    seen.clear()   # index building embeds the passages
+    monkeypatch.setattr(search, "METHOD", "fused")
+    monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
+    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
+    assert search.search(index, "SWIFT payment fee", "unverified").status == "ok"
+    assert seen == [["SWIFT payment fee"]]

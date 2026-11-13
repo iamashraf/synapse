@@ -73,21 +73,29 @@ class Index:
     def __len__(self) -> int:
         return len(self._passages)
 
-    def vector(self, query: str, tier: str, n: int = 50, instruct: bool = True) -> list[tuple[Passage, float]]:
+    def embed_query(self, query: str, instruct: bool = True) -> np.ndarray:
+        if self._embedder is None:
+            raise RuntimeError("index was built without an embedder")
+        return self._embedder.embed([query], query=instruct)[0]
+
+    def vector(self, query: str, tier: str, n: int = 50, instruct: bool = True,
+               qvec: np.ndarray | None = None) -> list[tuple[Passage, float]]:
+        """qvec is the query's embedding when the caller already has it (one embedding per search)."""
         if self._embedder is None:
             raise RuntimeError("index was built without an embedder")
         allowed = np.isin(self._audience, _audiences(tier))
         if not len(self._passages):
             return []
-        scores = self._matrix @ self._embedder.embed([query], query=instruct)[0]
+        scores = self._matrix @ (qvec if qvec is not None else self.embed_query(query, instruct))
         scores = np.where(allowed, scores, -np.inf)   # the audience mask applies before the top-n cut
         order = np.argsort(-scores, kind="stable")[:n]
         return [(self._passages[i], float(scores[i])) for i in order if allowed[i]]
 
-    def fused(self, query: str, tier: str, n: int = 50, k: int = 60, instruct: bool = True) -> list[tuple[Passage, float]]:
+    def fused(self, query: str, tier: str, n: int = 50, k: int = 60, instruct: bool = True,
+              qvec: np.ndarray | None = None) -> list[tuple[Passage, float]]:
         if self._embedder is None:
             raise RuntimeError("index was built without an embedder")
-        return rrf([self.keyword(query, tier, n), self.vector(query, tier, n, instruct)], k)
+        return rrf([self.keyword(query, tier, n), self.vector(query, tier, n, instruct, qvec)], k)
 
     def keyword(self, query: str, tier: str, n: int = 50) -> list[tuple[Passage, float]]:
         audiences = _audiences(tier)

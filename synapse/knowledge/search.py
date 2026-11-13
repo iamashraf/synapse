@@ -8,11 +8,11 @@ from typing import Literal
 from synapse.knowledge.index import Index, match_expression
 from synapse.knowledge.passages import Passage
 
-# recommended by `scripts/eval_retrieval.py --split tuning` under the plan's rules (tuning split only)
+# recommended by `scripts/eval_retrieval.py --split tuning` (tuning split only); gate rule chosen by the owner 2026-11-12
 METHOD: Literal["keyword", "vector", "fused"] = "fused"
 QUERY_INSTRUCTION_ON: bool = True
 GATE_SIGNAL: Literal["bm25_top", "cosine_top"] = "cosine_top"
-GATE_THRESHOLD: float = 0.7202575206756592
+GATE_THRESHOLD: float = 0.6559138298034668
 TOP_K = 3
 
 

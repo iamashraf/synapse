@@ -65,10 +65,33 @@ def test_tune_gate_separates_and_prefers_lower():
     assert tune_gate({"cosine_top": {"a": .8, "b": .4}, "bm25_top": {"a": 1, "b": 1}}, qs, "fused") == ("cosine_top", pytest.approx(.6))
 
 
+def test_tune_gate_keeps_false_refusal_under_the_ceiling():
+    # the plan's equal-weight cost would pick .8 (refuses a: FR 1/2, FA 0, cost .5);
+    # the owner's rule only considers thresholds with FR <= 0.10, so .35 wins although c and d get through
+    qs = [q("a", kind="basic"), q("b", kind="basic"), q("c", kind="out_of_scope"), q("d", kind="near_miss"), q("e", kind="out_of_scope")]
+    assert tune_gate({"cosine_top": {"a": .5, "b": .9, "c": .6, "d": .7, "e": .2}}, qs, "fused") == ("cosine_top", pytest.approx(.35))
+
+
+def test_tune_gate_with_no_threshold_under_the_ceiling_raises():
+    qs = [q("a", kind="basic"), q("b", kind="basic"), q("c", kind="out_of_scope")]
+    with pytest.raises(ValueError):
+        tune_gate({"cosine_top": {"a": .1, "b": .2, "c": .9}}, qs, "fused")   # the lowest cut already refuses a
+
+
+def test_tune_gate_picks_lowest_false_answer_within_the_ceiling():
+    ans = [q(f"a{i}", kind="basic") for i in range(10)]
+    qs = [*ans, q("c", kind="out_of_scope"), q("d", kind="near_miss")]
+    scores = {"c": .2, "d": .5, "a0": .4, **{f"a{i}": .8 for i in range(1, 10)}}
+    # .3 lets d through (FA 1/2); .45 refuses a0 (FR .1, allowed) and lets d through; .65 refuses c, d and a0: FA 0, FR .1
+    assert tune_gate({"cosine_top": scores}, qs, "fused") == ("cosine_top", pytest.approx(.65))
+
+
 def test_tune_gate_ties_go_to_the_lower_threshold_and_method_signal():
-    qs4 = [q("a", kind="basic"), q("b", kind="basic"), q("c", kind="out_of_scope"), q("d", kind="near_miss")]
-    # thresholds .3 and .7 both cost 1/2 (.5 costs 1), so the lower one wins
-    assert tune_gate({"cosine_top": {"a": .4, "b": .8, "c": .2, "d": .6}}, qs4, "fused") == ("cosine_top", pytest.approx(.3))
+    ans = [q(f"a{i}", kind="basic") for i in range(10)]
+    qs10 = [*ans, q("c", kind="out_of_scope")]
+    scores = {"c": .2, "a0": .4, **{f"a{i}": .8 for i in range(1, 10)}}
+    # .3 (FR 0) and .6 (FR .1) both let nothing through, so the lower one wins
+    assert tune_gate({"cosine_top": scores}, qs10, "fused") == ("cosine_top", pytest.approx(.3))
     qs = [q("a", kind="basic"), q("b", kind="basic"), q("c", kind="out_of_scope")]
     same = {"a": 2.0, "b": 3.0, "c": 1.0}
     assert tune_gate({"cosine_top": same, "bm25_top": same}, qs, "keyword")[0] == "bm25_top"
@@ -130,6 +153,18 @@ def test_settings_come_from_the_tuning_split(real_index):
     assert choose_method(compare(real_index, t)) == (search.METHOD, search.QUERY_INSTRUCTION_ON)   # compare(): the 5-variant measurement, also used by the CLI
     signal, threshold = tune_gate(all_gate_scores(real_index, t), t, search.METHOD)
     assert (signal, threshold) == (search.GATE_SIGNAL, pytest.approx(search.GATE_THRESHOLD))
+
+
+def test_shipped_gate_is_lowest_false_answer_within_the_ceiling(real_index):
+    t = [x for x in load_questions() if x["split"] == "tuning"]
+    scores = all_gate_scores(real_index, t)[search.GATE_SIGNAL]
+    chosen = gate_metrics(scores, t, search.GATE_THRESHOLD)
+    assert chosen["false_refusal"] <= THRESHOLDS["false_refusal"]
+    values = sorted(set(scores.values()))
+    for threshold in ((a + b) / 2 for a, b in zip(values, values[1:])):
+        g = gate_metrics(scores, t, threshold)
+        if g["false_refusal"] <= THRESHOLDS["false_refusal"]:
+            assert g["false_answer"] >= chosen["false_answer"], threshold
 
 
 def test_heldout_meets_thresholds(real_index):

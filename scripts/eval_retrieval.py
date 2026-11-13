@@ -121,20 +121,22 @@ def _thresholds(scores: dict[str, float]) -> list[float]:
     return [(a + b) / 2 for a, b in zip(values, values[1:])]
 
 
-def _cost(scores: dict[str, float], qs: list[dict], threshold: float) -> float:
-    g = gate_metrics(scores, qs, threshold)
-    return g["false_refusal"] + g["false_answer"]
+def _best_threshold(scores: dict[str, float], qs: list[dict]) -> tuple[float, float] | None:
+    """(false_answer, threshold): the lowest false-answer rate with false refusal at or under its ceiling; tie: the lower threshold."""
+    feasible = []
+    for t in _thresholds({q["id"]: scores[q["id"]] for q in qs}):
+        g = gate_metrics(scores, qs, t)
+        if g["false_refusal"] <= THRESHOLDS["false_refusal"] + EPS:
+            feasible.append((g["false_answer"], t))
+    return min(feasible) if feasible else None
 
 
 def tune_gate(scores_by_signal: dict[str, dict[str, float]], qs: list[dict], method: str) -> tuple[str, float]:
+    """Gate rule chosen by the owner on 2026-11-12, replacing the plan's equal-weight cost (see the decision record)."""
     _tuning_only(qs)
-    best: dict[str, tuple[float, float]] = {}
-    for signal, scores in scores_by_signal.items():
-        candidates = _thresholds({q["id"]: scores[q["id"]] for q in qs})
-        if candidates:
-            best[signal] = min(((_cost(scores, qs, t), t) for t in candidates))   # tie: the lower threshold
+    best = {s: b for s, scores in scores_by_signal.items() if (b := _best_threshold(scores, qs)) is not None}
     if not best:
-        raise ValueError("no signal separates any tuning scores")
+        raise ValueError("no threshold keeps tuning false refusal under its ceiling")
     prefer = "bm25_top" if method == "keyword" else "cosine_top"
     signal = min(best, key=lambda s: (best[s][0], s != prefer))
     return signal, best[signal][1]
@@ -188,7 +190,10 @@ def tuning_run(index: Index, qs: list[dict]) -> dict:
     method, instruct = choose_method(comparison)
     scores = all_gate_scores(index, tuning, instruct)
     signal, threshold = tune_gate(scores, tuning, method)
-    gate = {s: {"threshold": t, "cost": c} for s in scores for c, t in [min((_cost(scores[s], tuning, t), t) for t in _thresholds(scores[s]))]}
+    gate = {}
+    for s in scores:
+        if (b := _best_threshold(scores[s], tuning)) is not None:
+            gate[s] = {"threshold": b[1], **gate_metrics(scores[s], tuning, b[1])}
     return {"comparison": comparison, "gate_by_signal": gate,
             "recommended": {"METHOD": method, "QUERY_INSTRUCTION_ON": instruct, "GATE_SIGNAL": signal, "GATE_THRESHOLD": threshold}}
 
@@ -214,7 +219,8 @@ def main(argv: list[str]) -> int:
     for name, r in tuning["comparison"].items():
         print(f"{name:20} {r['recall_at_3']:.3f}   {r['mrr']:.3f}")
     for signal, g in tuning["gate_by_signal"].items():
-        print(f"gate {signal}: best threshold {g['threshold']:.4f}, cost {g['cost']:.3f}")
+        print(f"gate {signal}: threshold {g['threshold']:.4f}, false refusal {g['false_refusal']:.3f}, "
+              f"near-miss through {g['false_answer_near_miss']:.3f}, out-of-scope through {g['false_answer_out_of_scope']:.3f}")
     print("recommended:", json.dumps(tuning["recommended"]))
     status = 0
     if args.split == "heldout":

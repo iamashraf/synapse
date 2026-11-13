@@ -153,6 +153,8 @@ def document_paths(root: Path) -> list[Path]:
 
 def load_corpus(root: Path, count_tokens: Callable[[str], int], max_tokens: int = 320, overlap: int = 60) -> list[Passage]:
     parsed = {path: _parse(path) for path in document_paths(root)}
+    if not parsed:   # a missing or empty folder must stop startup, not serve an empty index
+        raise ValueError(f"no documents in {root}")
     doc_ids = {path.stem for path in parsed}
     passages: list[Passage] = []
     for path, (meta, title, sections) in parsed.items():

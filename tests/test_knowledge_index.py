@@ -92,6 +92,17 @@ def test_malformed_document_names_file(tmp_path, bad):
         load_corpus(tmp_path, count_words)
 
 
+@pytest.mark.parametrize("make", ["empty", "missing", "readme_only"])
+def test_no_documents_is_an_error(tmp_path, make):
+    root = tmp_path / "docs"
+    if make != "missing":
+        root.mkdir()
+    if make == "readme_only":
+        (root / "README.md").write_text("fictional\ncoincidental\n")
+    with pytest.raises(ValueError, match="no documents"):
+        load_corpus(root, count_words)
+
+
 def test_real_corpus_labels_resolve():
     ps = load_corpus(DOCS, count_words)
     for q in answerable(questions()):   # every weak label has a passage, so no question is silently unlabelled

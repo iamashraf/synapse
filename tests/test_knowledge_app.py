@@ -209,6 +209,21 @@ def test_startup_fails_on_malformed_document(tmp_path, monkeypatch):
         create_app(callstate=FakeCallState())
 
 
+@pytest.mark.parametrize("missing", [True, False])
+def test_startup_fails_without_documents(tmp_path, monkeypatch, missing):
+    docs = tmp_path / "docs"
+    if not missing:
+        docs.mkdir()
+    monkeypatch.setenv("KNOWLEDGE_DOCS", str(docs))
+    with pytest.raises(ValueError, match="no documents"):
+        create_app(callstate=FakeCallState())
+
+
+def test_empty_index_is_refused():
+    with pytest.raises(ValueError, match="no passages"):
+        create_app(index=Index.build([]), callstate=FakeCallState())
+
+
 def test_startup_builds_the_real_corpus(monkeypatch):
     app = create_app(callstate=FakeCallState())
     assert TestClient(app).get("/healthz").json()["passages"] > 100

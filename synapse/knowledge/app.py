@@ -120,6 +120,8 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         start = time.perf_counter()
         index = _build_index()
         log.info("index built passages=%d seconds=%.2f", len(index), time.perf_counter() - start)
+    if not len(index):
+        raise ValueError("index has no passages")
     callstate = callstate or HttpCallState()
     app = FastAPI()
     app.add_middleware(BodyLimit, limit=MAX_BODY)

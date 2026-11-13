@@ -19,8 +19,8 @@ describe('flow editing', () => {
   it('gives the admin a palette and toolbar on the latest version, with controls disabled when empty', async () => {
     await open();
     expect(screen.getByRole('toolbar', { name: 'Editing' })).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Undo, Ctrl+Z' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Redo, Ctrl+Shift+Z' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Undo, Ctrl+Z' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Redo, Ctrl+Shift+Z' }).disabled).toBe(true);
     expect(screen.queryByText('Unsaved changes')).toBeNull();
   });
 
@@ -94,7 +94,7 @@ describe('flow editing', () => {
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Flow version' }), 'v002');
     const dialog = await screen.findByRole('dialog', { name: 'Leave without saving?' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect((screen.getByRole('combobox', { name: 'Flow version' }) as HTMLSelectElement).value).toBe('v003');
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Flow version' }).value).toBe('v003');
   });
 
   it('shows the new step on the canvas by its id', async () => {

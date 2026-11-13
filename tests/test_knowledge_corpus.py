@@ -3,6 +3,7 @@ import re
 from pathlib import Path
 
 from synapse.guard import screen
+from synapse.knowledge.passages import document_paths
 
 ROOT = Path(__file__).resolve().parent.parent / "knowledge"
 DOCS = ROOT / "docs"
@@ -55,7 +56,7 @@ def shingles(s: str, n: int) -> set[tuple[str, ...]]:
 
 
 def test_corpus_shape():
-    docs = sorted(DOCS.glob("*.md"))
+    docs = sorted(document_paths(DOCS))
     assert len(docs) == 30
     assert sum(audience(d) == "verified" for d in docs) == 2
     assert sum("superseded_by" in front_matter(d) for d in docs) == 2
@@ -67,8 +68,13 @@ def test_corpus_shape():
         assert body(d).count("\n# ") + body(d).startswith("# ") == 1, d.name
 
 
+def test_readme_says_fictional():
+    readme = (DOCS / "README.md").read_text(encoding="utf-8")
+    assert "fictional" in readme and "coincidental" in readme and len(readme.strip().split("\n")) == 2
+
+
 def test_superseded_documents_name_a_current_one():
-    for d in DOCS.glob("*.md"):
+    for d in document_paths(DOCS):
         target = front_matter(d).get("superseded_by")
         if target:
             assert (DOCS / f"{target}.md").exists() and "superseded" in body(d).split("\n", 1)[0].lower(), d.name
@@ -103,7 +109,7 @@ def test_labels_point_at_real_text():
 
 def test_conflicting_questions_name_the_current_document():
     for q in [q for q in load() if q["kind"] == "conflicting"]:
-        assert any(front_matter(d).get("superseded_by") in q["docs"] for d in DOCS.glob("*.md")), q["id"]
+        assert any(front_matter(d).get("superseded_by") in q["docs"] for d in document_paths(DOCS)), q["id"]
 
 
 def test_questions_are_paraphrases():
@@ -113,5 +119,5 @@ def test_questions_are_paraphrases():
 
 
 def test_corpus_passes_guard_screen():
-    for d in DOCS.glob("*.md"):
+    for d in document_paths(DOCS):
         assert not screen(text(d)).flagged, d.name   # synapse.guard.screen; avoid "act as", "system:" etc.

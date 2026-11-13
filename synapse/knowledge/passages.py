@@ -146,8 +146,13 @@ def _chunk(units: list[_Unit], count_tokens: Callable[[str], int], max_tokens: i
     return chunks
 
 
+def document_paths(root: Path) -> list[Path]:
+    """Every *.md in root except README.md, which describes the folder and is not a document."""
+    return sorted(p for p in Path(root).glob("*.md") if p.name != "README.md")
+
+
 def load_corpus(root: Path, count_tokens: Callable[[str], int], max_tokens: int = 320, overlap: int = 60) -> list[Passage]:
-    parsed = {path: _parse(path) for path in sorted(Path(root).glob("*.md"))}
+    parsed = {path: _parse(path) for path in document_paths(root)}
     doc_ids = {path.stem for path in parsed}
     passages: list[Passage] = []
     for path, (meta, title, sections) in parsed.items():

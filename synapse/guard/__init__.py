@@ -66,7 +66,16 @@ _NUMBER = re.compile(r"\b\d(?:[ -]?\d){7,18}\b")
 _PIN = re.compile(r"(?i)(\b(?:pin|passcode)\b[^\d\n]{0,15})\d{4,6}\b")
 
 
+_MONTH = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?"
+          r"|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?")
+_DAY = r"\d{1,2}(?:st|nd|rd|th)?"
+# full dates with a four-digit year; words-only years stay unmasked (a recorded limit, decision on the stt_node diversion)
+_DATE = re.compile(rf"(?i)\b\d{{4}}-\d{{1,2}}-\d{{1,2}}\b|\b\d{{1,2}}/\d{{1,2}}/\d{{4}}\b"
+                   rf"|\b{_MONTH}\s+{_DAY},?\s+\d{{4}}\b|\b{_DAY}\s+(?:of\s+)?{_MONTH},?\s+\d{{4}}\b")
+
+
 def mask_output(text: str) -> str:
+    text = _DATE.sub("[date]", text)  # before _NUMBER, which would take an ISO date for a card number
     text = _PIN.sub(lambda m: m.group(1) + "*" * (len(m.group(0)) - len(m.group(1))), text)
     return _NUMBER.sub(lambda m: "*" * (len(m.group(0)) - 4) + m.group(0)[-4:], text)
 

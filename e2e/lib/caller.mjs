@@ -28,7 +28,7 @@ const ARGS = [
 
 export function descendants(pid) {
   const kids = {};
-  for (const l of execFileSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' }).trim().split('\n')) {
+  for (const l of execFileSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8', timeout: 10000 }).trim().split('\n')) {
     const [p, pp] = l.trim().split(/\s+/).map(Number);
     (kids[pp] ??= []).push(p);
   }
@@ -45,7 +45,7 @@ export async function openCall() {
   mkdirSync(profile, { recursive: true });
   const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, args: ARGS });
   try {
-    const main = execFileSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8' }).split('\n')
+    const main = execFileSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8', timeout: 10000 }).split('\n')
       .find((l) => l.includes(`--user-data-dir=${profile}`) && !l.includes('--type='));
     if (!main?.includes('--mute-audio')) throw new Error('Chromium is not muted');
     const pid = Number(main.trim().split(/\s+/)[0]);

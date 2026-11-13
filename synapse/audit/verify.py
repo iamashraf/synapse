@@ -1,0 +1,145 @@
+"""Verify an audit directory. Pure reading: it needs the keys and the log, and changes nothing."""
+import hashlib
+import hmac
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import NamedTuple
+
+from synapse.audit import reasons
+from synapse.audit.keys import KeyRing
+from synapse.audit.row import AuditRow
+
+ZERO = "0" * 64
+HEAD = "chain.head"
+
+
+def canonical(obj: dict) -> bytes:
+    return json.dumps({k: v for k, v in obj.items() if k != "mac"}, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=True).encode()
+
+
+def mac_of(key: bytes, obj: dict) -> str:
+    return hmac.new(key, canonical(obj), hashlib.sha256).hexdigest()
+
+
+def segments(log_dir: Path) -> list[Path]:
+    return sorted(Path(log_dir).glob("audit-*.jsonl"))
+
+
+@dataclass(frozen=True)
+class ChainError:
+    file: str
+    line: int
+    seq: int
+    code: str  # malformed | mac | prev | seq | key | segment_link | truncated
+
+
+@dataclass
+class VerifyReport:
+    ok: bool
+    rows: int = 0
+    segments: int = 0
+    error: ChainError | None = None
+    broken_files: list[str] = field(default_factory=list)
+
+
+class Last(NamedTuple):
+    """The last verified row: what the next row must link to."""
+    seq: int
+    mac: str
+    kid: str
+    action: str
+    resource: str | None
+
+
+def walk_segment(path: Path, keys: KeyRing, last: Last | None) -> tuple[Last | None, int, ChainError | None]:
+    """Check every row of one segment against `last` (None: this segment starts a chain). Returns the new last row,
+    the number of rows checked, and the first error."""
+    def err(line: int, seq: int, code: str):
+        return ChainError(path.name, line, seq, code)
+
+    lines = path.read_bytes().split(b"\n")
+    if lines and lines[-1] == b"":
+        lines.pop()
+    parsed = []
+    for raw in lines:  # first pass: parse, so a reordered row can be told from a deleted one
+        try:
+            obj = json.loads(raw)
+            AuditRow.model_validate(obj)
+            if not reasons.registered(obj["reason"]):
+                raise ValueError
+            parsed.append(obj)
+        except Exception:
+            parsed.append(None)
+    macs = {o["mac"] for o in parsed if o}
+    n = 0
+    for i, d in enumerate(parsed):
+        line = i + 1
+        if d is None:
+            return last, n, err(line, -1, "malformed")
+        if i == 0:
+            if d["action"] == "audit.chain_break" and d["prev"] == ZERO:
+                last = None  # a new epoch after a quarantined segment
+            elif last is None:  # the first segment of a chain: it must start the chain
+                if d["action"] != "audit.start" or d["prev"] != ZERO:
+                    return last, n, err(line, d["seq"], "segment_link")
+            elif d["action"] != "audit.segment_open" or last.action != "audit.segment_close" or d["prev"] != last.mac:
+                return last, n, err(line, d["seq"], "segment_link")
+        want_seq, want_prev = (last.seq + 1, last.mac) if last else (0, ZERO)
+        if d["prev"] != want_prev:
+            code = "prev" if d["prev"] in macs or d["seq"] == want_seq else "seq"
+            return last, n, err(line, d["seq"], code)
+        if d["seq"] != want_seq:
+            return last, n, err(line, d["seq"], "seq")
+        if last and d["kid"] != last.kid and not (last.action == "audit.key_change" and last.resource == f"key:{d['kid']}"):
+            return last, n, err(line, d["seq"], "key")
+        try:
+            key = keys.key(d["kid"])
+        except ValueError:
+            return last, n, err(line, d["seq"], "key")
+        if not hmac.compare_digest(mac_of(key, d), d["mac"]):
+            return last, n, err(line, d["seq"], "mac")
+        last = Last(d["seq"], d["mac"], d["kid"], d["action"], d.get("resource"))
+        n += 1
+    return last, n, None
+
+
+def read_head(log_dir: Path) -> dict | None:
+    p = Path(log_dir) / HEAD
+    if not p.exists():
+        return None
+    try:
+        h = json.loads(p.read_text())
+        assert isinstance(h["seq"], int) and isinstance(h["mac"], str)
+        return h
+    except Exception:
+        return {"seq": -1, "mac": ""}  # unreadable: reported as malformed by the caller
+
+
+def head_error(log_dir: Path, last: Last | None) -> str | None:
+    """A code if chain.head disagrees with the last row (tail removed, or the head file damaged)."""
+    h = read_head(log_dir)
+    if last is None:
+        return None if h is None else "truncated"
+    if h is None:
+        return "truncated"
+    if h["seq"] == -1:
+        return "malformed"
+    return None if (h["seq"], h["mac"]) == (last.seq, last.mac) or h["seq"] < last.seq else "truncated"
+
+
+def verify_dir(log_dir: Path, keys: KeyRing) -> VerifyReport:
+    log_dir = Path(log_dir)
+    rep = VerifyReport(ok=True, broken_files=sorted(p.name for p in log_dir.glob("audit-*.jsonl.broken")))
+    last = None
+    for seg in segments(log_dir):
+        last, n, error = walk_segment(seg, keys, last)
+        rep.rows += n
+        rep.segments += 1
+        if error:
+            rep.ok, rep.error = False, error
+            return rep
+    if code := head_error(log_dir, last):
+        rep.ok, rep.error = False, ChainError(HEAD, 0, last.seq if last else -1, code)
+    return rep

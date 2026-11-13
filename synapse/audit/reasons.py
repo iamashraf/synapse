@@ -27,7 +27,7 @@ _TEMPLATES = [
     "origin", "rate_limit", "client_cap", "concurrent_cap",
     # library and chain
     "wrong audience", "identity not allowed", "wrong listener", "role not allowed", "unknown action", "policy error",
-    "audit unavailable", "missing credential", "chain broken", "listener mismatch",
+    "audit unavailable", "allowed", "denied by rule", "no policy decision", "missing credential", "chain broken", "listener mismatch",
 ]
 
 

@@ -10,7 +10,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
@@ -89,7 +89,8 @@ class ActionBody(BaseModel):
 
 
 def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = None,
-               handoff_timeout: float | None = None, limiter: CallLimiter | None = None) -> FastAPI:
+               handoff_timeout: float | None = None, limiter: CallLimiter | None = None,
+               clock: Callable[[], float] = time.monotonic) -> FastAPI:
     lk_key, lk_secret = os.environ.get("LIVEKIT_API_KEY"), os.environ.get("LIVEKIT_API_SECRET")
     if not lk_key or not lk_secret:
         raise ValueError("LIVEKIT_API_KEY and LIVEKIT_API_SECRET must be set")
@@ -121,13 +122,36 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     calls: dict[str, dict] = {}
     app.state.bank, app.state.calls = bank, calls  # exposed for tests
 
-    def audit(call, action, outcome, reason="", card_id=None):
+    def audit(call, action, outcome, reason="", card_id=None, suppressed=0):
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
                "customer_id": call["customer_id"], "action": action, "outcome": outcome, "reason": reason}
         if card_id is not None:  # the bank's internal card id, never a card number
             row["card_id"] = card_id
+        if suppressed:  # refusals folded into this row since the last one for the same client and reason
+            row["suppressed"] = suppressed
         with lock, audit_path.open("a") as f:
             f.write(json.dumps(row) + "\n")
+
+    refusals: dict[tuple[str, str], list] = {}  # (client, reason) -> [window start, refusals folded since the last row]
+    app.state.refusals = refusals  # exposed for tests
+
+    def audit_refusal(client, reason):
+        """One create_call refusal row per client per reason per window, so a flood cannot grow the log.
+
+        Refusals inside a window are counted and carried by the next row for that key. A count whose key never
+        refuses again is dropped with its entry. The table is bounded: past max_clients keys, new clients share one key."""
+        now = clock()
+        with lock:
+            while len(refusals) >= max_clients and next(iter(refusals.values()))[0] <= now - window:
+                del refusals[next(iter(refusals))]
+            key = (client, reason) if (client, reason) in refusals or len(refusals) < max_clients else ("*", reason)
+            entry = refusals.get(key)
+            if entry and now - entry[0] < window:
+                entry[1] += 1
+                return
+            refusals.pop(key, None)
+            refusals[key] = [now, 0]
+            audit({"id": None, "customer_id": None}, "create_call", "refused", reason, suppressed=entry[1] if entry else 0)
 
     def get_call(call_id):
         call = calls.get(call_id)
@@ -148,9 +172,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         while cid in calls:  # never overwrite a live call
             cid = secrets.token_hex(16)
         # the peer address only: nothing trusted sits in front, so X-Forwarded-For would be caller-controlled
-        refusal = limiter.admit(request.client.host if request.client else "unknown", time.monotonic(), cid)
+        client = request.client.host if request.client else "unknown"
+        refusal = limiter.admit(client, clock(), cid)
         if refusal:  # before any call, token or dispatch exists
-            audit({"id": None, "customer_id": None}, "create_call", "refused", refusal.reason)
+            audit_refusal(client, refusal.reason)
             retry = str(max(1, math.ceil(min(refusal.retry_after, window))))  # a call-cap wait can be up to CALL_MAX_SECONDS; callers retry sooner
             raise HTTPException(429, REFUSED[refusal.reason], headers={"Retry-After": retry})
         try:

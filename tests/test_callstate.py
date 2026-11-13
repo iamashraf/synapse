@@ -374,11 +374,51 @@ def test_unknown_card_id_is_not_copied_into_the_audit_log(env):
     assert (row["action"], row["outcome"], row["card_id"]) == ("request_freeze", "refused", "unknown")
 
 
-def limited(tmp_path, rate=2, cap=100, dispatcher=None, per_client=100):
+def limited(tmp_path, rate=2, cap=100, dispatcher=None, per_client=100, clock=time.monotonic):
     disp = dispatcher or FakeDispatcher()
     audit = tmp_path / "audit.jsonl"
     lim = InMemoryCallLimiter(rate, 60.0, cap, 1800.0, 100, per_client)
-    return TestClient(create_app(dispatcher=disp, audit_path=str(audit), limiter=lim)), disp, audit
+    return TestClient(create_app(dispatcher=disp, audit_path=str(audit), limiter=lim, clock=clock)), disp, audit
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def refusal_rows(audit):
+    return [r for r in map(json.loads, audit.read_text().splitlines()) if r["action"] == "create_call"]
+
+
+def test_refusal_rows_are_once_per_client_per_reason_per_window_with_a_suppressed_count(tmp_path):
+    clock = Clock()
+    c, _, audit = limited(tmp_path, rate=1, clock=clock)
+    c.post("/calls")
+    for _ in range(5):
+        clock.t += 1
+        assert c.post("/calls").status_code == 429
+    rows = refusal_rows(audit)
+    assert [r["outcome"] for r in rows] == ["refused"] and "suppressed" not in rows[0]  # four were folded, none written
+    clock.t += 60  # next window: the call is admitted again, then refused again
+    assert c.post("/calls").status_code == 200
+    assert c.post("/calls").status_code == 429
+    rows = refusal_rows(audit)
+    assert len(rows) == 2 and rows[1]["suppressed"] == 4
+
+
+def test_refusal_bookkeeping_is_bounded(tmp_path, monkeypatch):
+    monkeypatch.setenv("CALL_LIMIT_MAX_CLIENTS", "2")
+    audit = tmp_path / "a.jsonl"
+    lim = InMemoryCallLimiter(10, 60.0, 1, 1800.0, 100, 100)
+    app = create_app(dispatcher=FakeDispatcher(), audit_path=str(audit), limiter=lim)
+    TestClient(app, client=("10.0.0.0", 1)).post("/calls")  # takes the only line
+    for i in range(1, 6):
+        assert TestClient(app, client=(f"10.0.0.{i}", 1)).post("/calls").status_code == 429
+    assert len(app.state.refusals) <= 3  # two clients, plus one shared key for the rest
+    assert len(refusal_rows(audit)) == 3
 
 
 def test_create_call_past_rate_limit_is_429_with_retry_after(tmp_path):

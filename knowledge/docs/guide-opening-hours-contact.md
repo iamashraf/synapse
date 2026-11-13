@@ -1,0 +1,36 @@
+---
+audience: public
+---
+# Opening hours and contact details
+
+This guide lists the ways to reach Synapse Bank and when each one is open. Lines for lost cards and fraud are open around the clock.
+
+## Phone numbers
+
+| Line | Number | Hours |
+|---|---|---|
+| General enquiries | 020 7946 0100 | Monday to Friday 8am to 8pm, Saturday 9am to 5pm, closed Sunday |
+| Lost or stolen cards and fraud | 020 7946 0199 | 24 hours, every day |
+| Premier phone team | 020 7946 0150 | 24 hours, every day |
+| Mortgage team | 020 7946 0170 | Monday to Friday 9am to 6pm |
+| Calling from abroad, general enquiries | +44 20 7946 0100 | Same hours as general enquiries |
+
+Calls to numbers starting 020 cost the same as a call to a UK landline and are usually included in mobile and landline call allowances. We record calls for training and to keep a record of what was agreed.
+
+## App chat
+
+Chat in the app is staffed every day from 7am to 11pm. Outside those hours, you can leave a message and we reply after 7am. Chat is the quickest way to get help with most everyday questions, and you are already logged in, so we do not need to check your identity again.
+
+## Service centres
+
+Synapse Bank has 12 service centres where you can pay in cash and cheques, collect a card kept by a cash machine or get help in person. They are open Monday to Friday from 9am to 5pm and Saturday from 9am to 1pm. Find the nearest one in the app under Help.
+
+Cash paid in at a service centre reaches your account straight away. There is no charge.
+
+## Bank holidays
+
+On bank holidays the general enquiries line and service centres are open from 9am to 5pm, except on Christmas Day, Boxing Day and New Year's Day, when they are closed. The lost and stolen cards line, the fraud line and the Premier phone team stay open on every day of the year.
+
+## Writing to us
+
+Synapse Bank, PO Box 0000, Exampleton EX1 0AA. We reply to letters within 5 working days. Do not send cards, cash or cheques by post to this address.

@@ -195,7 +195,7 @@ def _verify_during(h, when):
 
         def say(text, *a, **kw):
             if text == transfer_line("lost_card"):
-                asyncio.get_running_loop().call_later(0.1, lambda: asyncio.ensure_future(verify()))
+                asyncio.ensure_future(verify())  # starts as the line is queued; the re-read comes after its 0.4 s of playout
             return real_say(text, *a, **kw)
         h.session.say = say
 
@@ -207,12 +207,7 @@ def test_a_caller_who_verifies_during_the_transfer_is_not_told_to_enter_their_de
     h = harness(tmp_path, audio=0.4, responses=[call("I lost my card", "transfer", target="lost_card"),
                                                 say(CONTINUE, "I can help with that card.")])
     _verify_during(h, when)
-    loop = h.runner.get_loop()
-    loop.skip = True  # the 0.1 s verify and the 0.4 s line fire in their real order, whatever the machine's load
-    try:
-        h.run("I lost my card")
-    finally:
-        loop.skip = False
+    h.run("I lost my card")
     assert KEYPAD_ENTRY not in h.assistant_texts() and h.assistant_texts()[-1] == "I can help with that card."
     system = h.llm.requests[-1].get_by_id("lk.agent_task.instructions")
     assert "HAS verified" in system.text_content  # and the model is told the truth, not the handoff note's "not verified"

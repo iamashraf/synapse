@@ -127,6 +127,8 @@ class LostCard(SynapseAgent):
                                 .get(outcome.result["late"], lines.FREEZE_UNKNOWN))
             if outcome.result["late"] == "frozen":
                 await self._refresh_cards()
+            else:  # not known to be frozen: do not keep telling the model the old status; the next turn fetches again
+                self._cards = None
             raise StopResponse()
         if "refused" in outcome.result:  # the bank refused after a yes, or was down: said by code, the model says no more
             context.session.say(lines.FREEZE_FAILED)

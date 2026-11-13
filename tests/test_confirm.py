@@ -671,6 +671,23 @@ def test_a_freeze_whose_status_cannot_be_read_says_not_to_assume(tmp_path):
     consistent(h)
 
 
+def test_after_an_unknown_freeze_outcome_the_cards_are_fetched_again_for_the_next_turn(tmp_path):
+    from test_card_facts import system_text
+    h = lost_card_harness(tmp_path, responses=[call("freeze my debit card", "request_freeze", card="card-1"), say("next", "Ok.")])
+    slow_freeze(h, True)
+    real = h.deps.client.list_cards
+
+    async def down():
+        raise httpx.ConnectError("down")
+    h.run("freeze my debit card")  # the cards were fetched at this turn: "active"
+    h.deps.client.list_cards = down
+    h.run("yes")
+    assert lines.FREEZE_UNKNOWN in h.assistant_texts()
+    h.deps.client.list_cards = real
+    h.run("next")
+    assert "card-1: debit card ending 1111, frozen" in system_text(h.llm.requests[-1])
+
+
 def test_the_status_read_is_bounded(tmp_path, monkeypatch):
     from synapse.workers import lost_card
     monkeypatch.setattr(lost_card, "STATUS_WAIT", 0.05)

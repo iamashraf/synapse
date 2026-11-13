@@ -7,4 +7,6 @@ RUN pip install --require-hashes --no-deps --only-binary=:all: -r /tmp/requireme
 WORKDIR /app
 COPY synapse/ synapse/
 COPY prompts/ prompts/
+# states.py writes registry.json as 0600 (mkstemp); the non-root app user must be able to read the prompts
+RUN chmod -R a+rX /app/prompts
 USER app

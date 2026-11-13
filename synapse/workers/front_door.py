@@ -5,8 +5,8 @@ import os
 from livekit.agents import Agent, AgentServer, JobContext, RunContext, cli, function_tool
 
 from synapse.prompts import load_active
-from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, build_session, guard_turn, no_load, parse_metadata,
-                                    prewarm, report_closed)
+from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, build_session, flush_job, guard_turn, no_load,
+                                    parse_metadata, prewarm, report_closed)
 
 # shortcut: plain HTTP on loopback to the call-state service; upgrade before leaving localhost
 # shortcut: per-call worker token arrives in dispatch metadata; no per-worker credentials yet
@@ -83,13 +83,16 @@ server = AgentServer(host=os.environ.get("WORKER_HOST", "127.0.0.1"), port=int(o
 @server.rtc_session(agent_name="front_door")
 async def entrypoint(ctx: JobContext):
     call_id, token = parse_metadata(ctx)
-    client = CallStateClient(call_id, token)
+    client = CallStateClient(call_id, token, agent="front_door")
     agent = FrontDoor(client, ctx)
 
     async def finish():
-        if not agent.handed_off:
-            await report_closed(client)
-        await client.aclose()
+        try:
+            if not agent.handed_off:
+                await report_closed(client)
+            await client.aclose()
+        finally:
+            await flush_job(ctx)
 
     ctx.add_shutdown_callback(finish)
     session = build_session(ctx)

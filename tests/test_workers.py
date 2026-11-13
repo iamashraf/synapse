@@ -24,7 +24,7 @@ def run_call(tmp_path, scenario):
         async with httpx.AsyncClient(transport=t, base_url="http://127.0.0.1:8800", headers={"Origin": "http://127.0.0.1:8800"}) as http:
             call = (await http.post("/calls")).json()
             tok = app.state.calls[call["call_id"]]["worker_token"]
-            client = CallStateClient(call["call_id"], tok, base_url="http://127.0.0.1:8800", transport=t)
+            client = CallStateClient(call["call_id"], tok, agent="lost_card", base_url="http://127.0.0.1:8800", transport=t)
             try:
                 return await scenario(client, http, call)
             finally:
@@ -378,12 +378,13 @@ def test_lost_card_shutdown_awaits_the_one_save_started_at_close(monkeypatch):
 
         session, shutdown = Session(), []
         monkeypatch.setattr(lost_card, "parse_metadata", lambda ctx: ("c1", "t"))
-        monkeypatch.setattr(lost_card, "CallStateClient", lambda *a: Client("callstate"))
-        monkeypatch.setattr(lost_card, "MemoryClient", lambda *a: Client("memory"))
+        monkeypatch.setattr(lost_card, "CallStateClient", lambda *a, **kw: Client("callstate"))
+        monkeypatch.setattr(lost_card, "MemoryClient", lambda *a, **kw: Client("memory"))
         monkeypatch.setattr(lost_card, "build_session", lambda ctx: session)
         monkeypatch.setattr(lost_card, "save_call_memory", fake_save)
         monkeypatch.setattr(lost_card, "LostCard", lambda *a: None)
-        await lost_card.entrypoint(SimpleNamespace(room=None, add_shutdown_callback=shutdown.append))
+        await lost_card.entrypoint(SimpleNamespace(room=None, proc=SimpleNamespace(userdata={}),
+                                                   add_shutdown_callback=shutdown.append))
 
         session.handlers["close"](None)  # the caller hung up
         await asyncio.sleep(0)

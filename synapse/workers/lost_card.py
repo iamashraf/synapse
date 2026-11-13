@@ -4,7 +4,7 @@ import os
 from livekit.agents import Agent, AgentServer, JobContext, RunContext, StopResponse, cli, function_tool
 
 from synapse.prompts import load_active
-from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, build_session, format_memory,
+from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, build_session, flush_job, format_memory,
                                     guard_turn, is_yes, no_load, once, parse_metadata, prewarm, report_closed,
                                     safe_tool_result, save_call_memory)
 
@@ -99,7 +99,8 @@ server = AgentServer(host=os.environ.get("WORKER_HOST", "127.0.0.1"), port=int(o
 @server.rtc_session(agent_name="lost_card")
 async def entrypoint(ctx: JobContext):
     call_id, token = parse_metadata(ctx)
-    client, memory = CallStateClient(call_id, token), MemoryClient(call_id, token)
+    client = CallStateClient(call_id, token, agent="lost_card")
+    memory = MemoryClient(call_id, token, agent="lost_card")
     session = build_session(ctx)
 
     # save once: the session closes when the caller leaves and starts the save; shutdown waits for that same save
@@ -115,6 +116,7 @@ async def entrypoint(ctx: JobContext):
         await report_closed(client)
         await client.aclose()
         await memory.aclose()
+        await flush_job(ctx)
 
     ctx.add_shutdown_callback(finish)
     await session.start(agent=LostCard(client, memory), room=ctx.room)

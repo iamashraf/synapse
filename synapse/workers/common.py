@@ -8,8 +8,11 @@ import re
 from collections.abc import Awaitable, Callable
 
 import httpx
+from livekit.agents import get_job_context
+from livekit.agents.telemetry import set_tracer_provider, tracer
 
 from synapse.guard import mask_output, quote_untrusted, screen
+from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
 
 log = logging.getLogger(__name__)
 
@@ -39,12 +42,17 @@ def once(fn: Callable[[], Awaitable[None]]) -> Callable[[], asyncio.Future]:
 WITHHELD = "[content withheld: flagged as possible instructions]"
 
 
+async def _trace_headers(request: httpx.Request) -> None:
+    inject_headers(request.headers)  # service spans nest under the worker's current span
+
+
 class CallStateClient:
-    def __init__(self, call_id, worker_token, base_url=None, transport=None):
+    def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None):
         self.call_id = call_id
         self._http = httpx.AsyncClient(
             base_url=base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800"),
-            headers={"Authorization": f"Bearer {worker_token}"},
+            headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
+            event_hooks={"request": [_trace_headers]},
             transport=transport,
             timeout=5.0,
         )
@@ -93,11 +101,12 @@ class CallStateClient:
 
 
 class MemoryClient:
-    def __init__(self, call_id, worker_token, base_url=None, transport=None):
+    def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None):
         self.call_id = call_id
         self._http = httpx.AsyncClient(
             base_url=base_url or os.environ.get("MEMORY_URL", "http://127.0.0.1:8801"),
-            headers={"Authorization": f"Bearer {worker_token}"}, transport=transport, timeout=10.0)
+            headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
+            event_hooks={"request": [_trace_headers]}, transport=transport, timeout=10.0)
 
     async def aclose(self):
         await self._http.aclose()
@@ -155,11 +164,18 @@ async def save_call_memory(session, memory):
         import anthropic as anthropic_sdk
 
         # two tries of 3.5 s fit the worker's 10 s shutdown window with room left for the memory save
-        r = await anthropic_sdk.AsyncAnthropic(timeout=3.5, max_retries=1).messages.create(
-            # Haiku 5.5 thinks by default, which used up max_tokens before any text; a summary needs no thinking
-            model="claude-haiku-5-5", max_tokens=200, thinking={"type": "disabled"},
-            messages=[{"role": "user", "content": "Summarise this bank call in two sentences: what the caller needed and "
-                       "what was done. Facts only.\n" + quote_untrusted(transcript, "caller_speech")}])
+        with tracer.start_as_current_span("summarise", attributes={
+                "langfuse.observation.metadata.agent": "summariser", "langfuse.observation.type": "generation",
+                "gen_ai.operation.name": "chat", "gen_ai.request.model": "claude-haiku-5-5"}) as span:
+            r = await anthropic_sdk.AsyncAnthropic(timeout=3.5, max_retries=1).messages.create(
+                # Haiku 5.5 thinks by default, which used up max_tokens before any text; a summary needs no thinking
+                model="claude-haiku-5-5", max_tokens=200, thinking={"type": "disabled"},
+                messages=[{"role": "user", "content": "Summarise this bank call in two sentences: what the caller needed "
+                           "and what was done. Facts only.\n" + quote_untrusted(transcript, "caller_speech")}])
+            # no prompt or summary text on the span: usage only
+            if usage := getattr(r, "usage", None):  # tracing must never cost the summary
+                span.set_attributes({"gen_ai.usage.input_tokens": usage.input_tokens,
+                                     "gen_ai.usage.output_tokens": usage.output_tokens})
         text = next((b.text for b in r.content if b.type == "text"), None)
         if text is None:
             log.warning("summary not saved for call %s: reply had no text block", memory.call_id)
@@ -183,10 +199,37 @@ def parse_metadata(ctx):
         raise ValueError("job metadata must be JSON with call_id and worker_token") from e
 
 
+def job_call(ctx) -> tuple[str, str] | None:
+    """(call_id, agent name) for the span processor. Reads the call ID only; never returns the worker token."""
+    if ctx is None:
+        return None
+    try:
+        return parse_metadata(ctx)[0], ctx.job.agent_name
+    except ValueError:
+        return None
+
+
+def setup_tracing(proc) -> None:
+    provider = make_provider("synapse-worker")
+    if provider is None:
+        return
+    provider.add_span_processor(CallSpanProcessor(lambda: job_call(get_job_context(required=False))))
+    set_tracer_provider(provider, allow_pii=True)  # explicit: transcript text is wanted in Langfuse
+    proc.userdata["tracer_provider"] = provider
+
+
+async def flush_job(ctx) -> None:
+    """Last line of a worker's single shutdown callback; without it the hang-up turn's spans are lost."""
+    provider = ctx.proc.userdata.get("tracer_provider")
+    if provider is not None:
+        await asyncio.to_thread(flush, provider, 2.0)
+
+
 def prewarm(proc):
     from livekit.plugins import silero
 
     proc.userdata["vad"] = silero.VAD.load()
+    setup_tracing(proc)
 
 
 def build_session(ctx):

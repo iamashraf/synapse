@@ -103,8 +103,17 @@ def test_judge_outage_propagates():
 
 
 def test_model_matches_the_worker():
+    # stays until the worker builds its LLM from the registry (Task 4), which replaces this source-text check
     from synapse.evals.client import MAX_TOKENS
     assert f'model="{MODEL}", max_tokens={MAX_TOKENS}' in inspect.getsource(agent.build_session)
+
+
+def test_default_eval_client_resolves_to_todays_model_and_numbers(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(kw) or object())
+    client = ClaudeClient(10)
+    assert seen == {"timeout": 30.0, "max_retries": 2}
+    assert MODEL == "claude-haiku-5-5" and client.model == MODEL and client.count_method == "api"
 
 
 def banned_uses(source: str) -> set[str]:
@@ -146,3 +155,12 @@ def test_claude_marker_deselected_by_default(tmp_path):
     assert "1 deselected" in out, out
     out = subprocess.run(cmd + ["-m", "claude"], cwd=REPO, capture_output=True, text=True, timeout=60).stdout
     assert "::test_live" in out and "1 test collected" in out, out  # the file is outside rootdir, so the id is bare
+
+
+def test_budget_counts_cache_tokens():
+    from types import SimpleNamespace
+    reply = SimpleNamespace(usage=SimpleNamespace(input_tokens=100, cache_read_input_tokens=400,
+                                                  cache_creation_input_tokens=50, output_tokens=10))
+    c = ClaudeClient(10_000, sdk=FakeSDK([reply]))
+    c.create("x", model=MODEL, max_tokens=50, messages=[])
+    assert c.used == 560 and c.usage["x"].cache_read_tokens == 400 and c._largest_input == 550

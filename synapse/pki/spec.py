@@ -1,0 +1,45 @@
+"""Who may hold a certificate, and for how long. No third-party imports: the runtime reads these names too."""
+from dataclasses import dataclass
+from datetime import timedelta
+
+TRUST_DOMAIN = "synapse.internal"
+CA_LIFETIME = timedelta(days=90)
+CA_ROLL_BEFORE = timedelta(days=30)
+LEAF_LIFETIME = timedelta(hours=24)
+LEAF_RENEW_BEFORE = timedelta(hours=8)
+BACKDATE = timedelta(minutes=5)  # a Podman VM clock can lag the Mac after sleep
+
+
+@dataclass(frozen=True)
+class IdentitySpec:
+    name: str
+    dns: tuple[str, ...] = ()
+    ip: tuple[str, ...] = ()
+    server: bool = False
+    client: bool = False
+    public_trust: bool = False  # the client folder also gets trust.pem: public CAs plus the local CA
+
+
+def _spec(name: str, dns: tuple[str, ...] = (), *, ip: bool = False, server: bool = False, client: bool = False, public_trust: bool = False) -> IdentitySpec:
+    return IdentitySpec(name, dns, ("127.0.0.1",) if ip else (), server, client, public_trust)
+
+
+IDENTITIES: dict[str, IdentitySpec] = {s.name: s for s in (
+    _spec("callstate", ("callstate",), ip=True, server=True, client=True),
+    _spec("memory", ("memory",), server=True, client=True),
+    _spec("knowledge", ("knowledge",), server=True, client=True),
+    _spec("tts", ("tts",), server=True, client=True),
+    _spec("stt", ("host.containers.internal",), ip=True, server=True),
+    _spec("agent", client=True, public_trust=True),
+    _spec("livekit", ("livekit",), ip=True, server=True),
+    _spec("langfuse", ("langfuse-web",), ip=True, server=True, client=True),
+    _spec("langfuse-redis", ("langfuse-redis",), server=True, client=True),
+    _spec("langfuse-postgres", ("langfuse-postgres",), server=True),
+    _spec("langfuse-clickhouse", ("langfuse-clickhouse",), server=True),
+    _spec("langfuse-minio", ("langfuse-minio",), server=True),
+    _spec("ops", client=True),
+)}
+
+
+def spiffe_id(name: str) -> str:
+    return f"spiffe://{TRUST_DOMAIN}/{name}"

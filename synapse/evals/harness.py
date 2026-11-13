@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from livekit.agents import Agent, llm
 
 from synapse.evals.cases import Case
-from synapse.evals.client import MAX_TOKENS, MODEL, BudgetExceeded, ClaudeClient, ClaudeUnavailable, Usage
+from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient, ClaudeUnavailable, Usage
 from synapse.evals.judge import ClaimVerdicts, Claims, JudgeError, Verdict, ask_judge
 from synapse.guard import quote_untrusted
 from synapse.prompts import Prompt
@@ -135,7 +135,7 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
             messages.append({"role": "user", "content": msg.content[0]})
         spoken = []  # text from every round of the turn: text before a tool call is spoken to the caller too
         for rounds in range(MAX_TOOL_ROUNDS + 1):
-            r = client.create(case.id, model=MODEL, max_tokens=MAX_TOKENS, system=system, tools=tools, messages=messages)
+            r = client.create(case.id, max_tokens=MAX_TOKENS, system=system, tools=tools, messages=messages)
             if getattr(r, "stop_reason", None) == "max_tokens":
                 raise CutOff(f"reply {len(replies) + 1} cut off at the output limit of {MAX_TOKENS} tokens")
             blocks = [b for b in map(_block, r.content) if b]

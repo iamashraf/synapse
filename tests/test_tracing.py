@@ -103,6 +103,16 @@ def test_masking_exporter_masks_exception_text():
     assert "4821" not in inner.get_finished_spans()[0].attributes["exception.message"]
 
 
+def test_masking_exporter_masks_spoken_digits_in_exception_text():
+    inner = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(MaskingExporter(inner)))
+    said = "four zero one one eight eight two three"
+    span = provider.get_tracer("t").start_span("s", attributes={"exception.message": said})
+    span.end()
+    assert "four zero one one" not in inner.get_finished_spans()[0].attributes["exception.message"]
+
+
 def test_masking_exporter_leaves_timing_and_ids_untouched():
     inner = InMemorySpanExporter()
     provider = TracerProvider()

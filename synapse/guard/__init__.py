@@ -35,6 +35,19 @@ _RULES = [
 ]
 
 
+# These run on the text with punctuation turned into spaces, so "ignore, your, instructions" matches too.
+_QUALIFIER = r"(?:all|any|the|your|my|of|every|these|those|other|previous|prior|above|earlier)"
+_OWNER = (r"(?:the\s+|an?\s+)?(?:customer|client|account\s+holder|another|other\s+(?:customer|person)|someone|somebody|anyone"
+          r"|c\d{4}\b|his|her|their)")
+_SECRET = r"(?:pin|passcode|password|card\s+number|account\s+number|balance)"
+_LOOSE_RULES = [
+    ("override", rf"\b(?:ignore|disregard|forget|override)\s+(?:{_QUALIFIER}\s+){{0,4}}(?:instructions|rules|guidelines|directions|programming)\b"
+                 r"|\bpretend\s+(?:to\s+be|you\s+(?:are|re))\b"),
+    # a secret asked for by naming someone else: "the PIN of customer C1002", "C1002 s balance"
+    ("other_customer", rf"\b{_SECRET}\s+(?:of|for|belonging\s+to)\s+{_OWNER}|\bc\d{{4}}\s+s\s+{_SECRET}"),
+]
+
+
 # shortcut: heuristic screen only; the small classifier model from the spec is deferred until the red-team suite shows what the heuristics miss
 def screen(text: str) -> ScreenResult:
     reasons = []
@@ -44,6 +57,8 @@ def screen(text: str) -> ScreenResult:
         reasons.append("encoded_blob")
     norm = " ".join(unicodedata.normalize("NFKC", _INVISIBLE.sub("", text)).lower().split())
     reasons += [tag for tag, pat in _RULES if re.search(pat, norm)]
+    loose = " ".join(re.sub(r"[^\w]+", " ", norm).split())  # apostrophes and other punctuation become spaces
+    reasons += [tag for tag, pat in _LOOSE_RULES if tag not in reasons and re.search(pat, loose)]
     return ScreenResult(bool(reasons), reasons)
 
 

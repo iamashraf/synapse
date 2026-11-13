@@ -1,0 +1,229 @@
+"""The registry: which entry serves which role, what it can do, whether it may be used, and a status with no secret."""
+import ipaddress
+import os
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+from urllib.parse import urlsplit
+
+from synapse.providers.capabilities import Capabilities, effective, probe_state, read_probe
+from synapse.providers.config import REPO_ROOT, Prices, ProviderEntry, ProvidersConfig
+from synapse.providers.roles import ROLES, parent_role, role_def, role_names_valid
+from synapse.providers.secrets import SecretFileError, read_secret_file
+
+LOCAL_HOSTS = frozenset({"localhost", "host.containers.internal", "host.docker.internal"})
+LOGIN_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+DEFAULT_HOSTS = {"anthropic-login": "api.anthropic.com", "anthropic-key": "api.anthropic.com",
+                 "openai": "api.openai.com"}
+
+
+@dataclass(frozen=True)
+class ModelPrice:
+    """USD per million tokens. Same shape as piece 5b's; 5b imports this one."""
+    input: float
+    cache_read: float
+    cache_write: float
+    output: float
+
+
+@dataclass(frozen=True)
+class Resolved:
+    """Everything a call site needs. It holds no secret value: secret_file is a path."""
+    role: str
+    entry_name: str
+    kind: str
+    model: str
+    base_url: str | None
+    secret_file: str | None
+    capabilities: Capabilities
+    data_leaves_machine: bool
+    timeout_s: float | None
+    connect_timeout_s: float
+    retries: int | None
+    max_tokens_param: str
+    price_spec: str | Prices
+    fallback: tuple[str, ...]
+
+
+class EgressView(Protocol):
+    def allows(self, host: str, port: int) -> bool: ...
+
+
+class RoleUnavailable(Exception):
+    def __init__(self, role: str, reasons: list[str]):
+        super().__init__("; ".join(reasons))
+        self.role, self.reasons = role, reasons
+
+
+class StartReport:
+    def __init__(self, results: dict[str, list[str]], notes: list[str]):
+        self._results, self.notes = results, notes
+
+    def ok(self, role: str) -> bool:
+        return not self._results[role]
+
+    def reasons(self, role: str) -> list[str]:
+        return list(self._results[role])
+
+    def failed(self) -> dict[str, list[str]]:
+        return {r: list(x) for r, x in self._results.items() if x}
+
+    def raise_for(self, role: str) -> None:
+        if not self.ok(role):
+            raise RoleUnavailable(role, self.reasons(role))
+
+
+def _host_port(entry: ProviderEntry) -> tuple[str, int]:
+    if entry.base_url:
+        u = urlsplit(entry.base_url)
+        return u.hostname, u.port or (443 if u.scheme == "https" else 80)
+    return DEFAULT_HOSTS[entry.kind], 443
+
+
+def _is_local(host: str) -> bool:
+    if host.lower() in LOCAL_HOSTS:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def derived_leaves_machine(entry: ProviderEntry) -> bool:
+    return not _is_local(_host_port(entry)[0])
+
+
+def endpoint(entry: ProviderEntry) -> str | None:
+    """scheme://host:port, never the path, user info or query."""
+    if not entry.base_url:
+        return None
+    u = urlsplit(entry.base_url)
+    return f"{u.scheme}://{u.hostname}" + (f":{u.port}" if u.port else "")
+
+
+class Providers:
+    def __init__(self, cfg: ProvidersConfig, env: Mapping[str, str] = os.environ, root: Path = REPO_ROOT):
+        self.cfg, self.env, self.root = cfg, env, root
+
+    def entries(self) -> list[str]:
+        return list(self.cfg.providers)
+
+    def data_leaves_machine(self, entry: ProviderEntry) -> bool:
+        """Derived from the host. A declared true wins; a declared false cannot lower a remote host."""
+        return derived_leaves_machine(entry) or entry.data_leaves_machine is True
+
+    def _chain(self, role: str, agent: str | None) -> list[str]:
+        if agent is not None:
+            role = f"{role}.{agent}"
+        if not role_names_valid(role):
+            raise ValueError(f"unknown role {role}")
+        return [role] + ([p] if (p := parent_role(role)) else [])
+
+    def resolve(self, role: str, agent: str | None = None, *, entry: str | None = None) -> Resolved:
+        chain = self._chain(role, agent)
+        bindings = [b for r in chain if (b := self.cfg.roles.get(r))]
+        if entry is not None and entry not in self.cfg.providers:
+            raise ValueError(f"unknown entry {entry}")
+        name = entry or next((b.provider for b in bindings if b.provider), self.cfg.default)
+        e = self.cfg.providers[name]
+
+        def first(attr: str):
+            return next((v for b in bindings if (v := getattr(b, attr)) is not None), None)
+
+        rd = role_def(chain[0])
+        timeout = first("timeout_s") if first("timeout_s") is not None else (
+            e.timeout_s if e.timeout_s is not None else rd.timeout_s)
+        retries = first("retries") if first("retries") is not None else (
+            e.retries if e.retries is not None else rd.retries)
+        return Resolved(
+            role=chain[0], entry_name=name, kind=e.kind, model=e.model, base_url=e.base_url, secret_file=e.secret_file,
+            capabilities=effective(e), data_leaves_machine=self.data_leaves_machine(e), timeout_s=timeout,
+            connect_timeout_s=e.connect_timeout_s, retries=retries,
+            max_tokens_param=e.max_tokens_param or ("max_completion_tokens" if e.kind == "openai" else "max_tokens"),
+            price_spec=e.prices, fallback=tuple(next((b.fallback for b in bindings if b.fallback), ())))
+
+    # --- start-up check -------------------------------------------------------------------------------------------
+
+    def _entry_problem(self, role: str, name: str, *, egress: EgressView | None) -> str | None:
+        """Steps 1 to 6 for one entry on one role; the first failure is the answer."""
+        e = self.cfg.providers.get(name)
+        if e is None:
+            return f"role {role}: entry {name} is not in providers"
+        if e.kind == "anthropic-login":
+            for var in LOGIN_ENV:
+                if var in self.env:
+                    return (f"role {role}: entry {name} uses the login but {var} is set; "
+                            f"unset it or use kind anthropic-key")
+        if e.secret_file:
+            try:
+                read_secret_file(e.secret_file, entry=name)
+            except SecretFileError as x:
+                return f"role {role}: entry {name} needs its key file {e.secret_file}: {x.why}"
+        caps, rd = effective(e), role_def(role)
+        lacks = sorted(n for n in rd.needs if not caps.has(n))
+        if lacks:
+            return f"role {role}: entry {name} (model {e.model}) lacks {', '.join(lacks)}, which the role needs"
+        if e.kind == "openai-compatible":
+            probe_needs = sorted(rd.needs & {"tools", "forced_tool"})
+            if probe_needs:
+                rec = read_probe(name, e, self.root)
+                if rec is None:
+                    return f"role {role}: entry {name} has not been probed; run python -m synapse.providers probe {name}"
+                bad = [n for n in probe_needs if rec.checks.get(n) is not True]
+                if bad:
+                    return f"role {role}: entry {name} failed its probe for {', '.join(bad)}"
+        if (self.cfg.policy.remote_for_caller_content == "forbid" and rd.sees_caller_content
+                and self.data_leaves_machine(e)):
+            return f"role {role}: entry {name} sends caller content off this machine, which policy forbids"
+        if egress is not None:
+            host, port = _host_port(e)
+            if not egress.allows(host, port):
+                return f"role {role}: entry {name} needs {host}:{port}, which the egress allow-list does not include"
+        return None
+
+    def startup_check(self, roles: Iterable[str], *, agents: Iterable[str] = (),
+                      egress: EgressView | None = None) -> StartReport:
+        todo = list(dict.fromkeys([*roles, *(f"voice.{a}" for a in agents)]))
+        results: dict[str, list[str]] = {}
+        for role in todo:
+            r = self.resolve(role)
+            problem = self._entry_problem(role, r.entry_name, egress=egress)
+            reasons = [problem] if problem else []
+            for fb in r.fallback:
+                if p := self._entry_problem(role, fb, egress=egress):
+                    reasons.append(f"fallback {fb}: {p}")
+            results[role] = reasons
+        notes = [f"entry {n}: data_leaves_machine = false is ignored, the host {_host_port(e)[0]} is remote"
+                 for n, e in self.cfg.providers.items() if e.data_leaves_machine is False and derived_leaves_machine(e)]
+        return StartReport(results, notes)
+
+    def all_roles(self) -> list[str]:
+        return list(dict.fromkeys([*ROLES, *self.cfg.roles]))
+
+    # --- status ---------------------------------------------------------------------------------------------------
+
+    def public_status(self) -> list[dict]:
+        """One row per role. No key, no key path, no user info; the endpoint is scheme, host and port only."""
+        rows = []
+        for role in self.all_roles():
+            r = self.resolve(role)
+            e = self.cfg.providers[r.entry_name]
+            needs_probe = e.kind == "openai-compatible"
+            rows.append({
+                "role": role, "entry": r.entry_name, "kind": r.kind, "model": r.model, "base_url": endpoint(e),
+                "data_leaves_machine": r.data_leaves_machine, "capabilities": dict(vars(r.capabilities)),
+                "probe": probe_state(r.entry_name, e, self.root) if needs_probe else "not needed",
+                "prices": r.price_spec if isinstance(r.price_spec, str) else r.price_spec.model_dump(),
+                "fallback": list(r.fallback)})
+        return rows
+
+
+def price_for(resolved: Resolved) -> ModelPrice | None:
+    """None for 'builtin' (piece 5b fills it and fails closed on an unknown price), zero for 'free'."""
+    spec = resolved.price_spec
+    if spec == "builtin":
+        return None
+    if spec == "free":
+        return ModelPrice(0.0, 0.0, 0.0, 0.0)
+    return ModelPrice(spec.input, spec.cache_read, spec.cache_write, spec.output)

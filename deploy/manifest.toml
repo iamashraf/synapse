@@ -103,11 +103,20 @@ approved = true
 name = "synapse"
 project = "pyproject.toml"
 lock = "uv.lock"
-sync = "uv sync --locked"
+sync = "uv sync --locked --group pki"
 export = "deploy/requirements.lock"
 export_command = "uv export --locked --no-dev --no-emit-project --format requirements-txt > deploy/requirements.lock"
 index = "pypi.org, macOS arm64 (.venv) and Linux arm64 (synapse-app image, pip --require-hashes); dev group: pytest"
 approved = true
+
+[[packages]]
+name = "cryptography"
+project = "pyproject.toml"
+lock = "uv.lock"
+sync = "uv sync --locked --group pki"
+index = "pypi.org, cryptography==50.0.2 (released 2026-09-30), dependency group pki, host-only certificate engine (scripts/pki.py); its only runtime dependency cffi 2.1.1 was already locked; uv export --no-dev leaves it out of every image lock"
+approved = true
+approved_on = "2026-11-13"
 
 [[packages]]
 name = "tts"

@@ -1,0 +1,23 @@
+default = "claude"
+
+[providers.claude]
+kind = "anthropic-login"
+model = "claude-haiku-5-5"
+prices = "builtin"
+
+[roles.summariser]
+timeout_s = 3.5
+retries = 1
+
+[roles."eval.judge"]
+timeout_s = 30.0
+retries = 2
+
+[roles.simcaller]
+timeout_s = 30.0
+retries = 2
+
+[roles.optimiser]
+timeout_s = 30.0
+retries = 2
+# Examples are in docs/model-providers.md. A key goes in a mode-600 file named by secret_file, never here.

@@ -1,0 +1,132 @@
+import importlib
+import json
+import logging
+from types import SimpleNamespace
+
+import pytest
+from livekit.agents.metrics import LLMMetrics
+
+import synapse.usage as usage_mod
+from synapse.usage import PRICES, UsageLedger, log_usage_summary
+
+P = PRICES["claude-haiku-5-5"]
+
+
+def metrics(**kw):
+    base = dict(label="x", request_id="r", timestamp=0, duration=1, ttft=.1, cancelled=False, completion_tokens=7,
+                prompt_tokens=1000, prompt_cached_tokens=600, cache_creation_tokens=100, total_tokens=1007,
+                tokens_per_second=1)
+    return LLMMetrics(**{**base, **kw})
+
+
+def test_cache_fields_missing_count_as_zero():
+    u = UsageLedger()
+    u.record_sdk("a", SimpleNamespace(input_tokens=10, output_tokens=5, cache_read_input_tokens=None))
+    assert u.agents()["a"].total_input == 10 and u.agents()["a"].cache_read == 0
+
+
+def test_negative_or_none_counts_as_zero():
+    u = UsageLedger()
+    u.record("a", input=-5, cache_read=None, output=3)
+    assert u.agents()["a"].total_input == 0 and u.agents()["a"].output == 3
+
+
+def test_llm_metrics_split_the_plugin_sum():
+    u = UsageLedger()
+    u.record_llm_metrics("a", metrics())
+    a = u.agents()["a"]
+    assert (a.input, a.cache_read, a.cache_creation, a.output, a.total_input) == (300, 600, 100, 7, 1000)
+    assert a.hit_rate == pytest.approx(0.6) and u.last_input("a") == 1000
+
+
+def test_cancelled_preemptive_reply_still_counts():
+    u = UsageLedger()
+    u.record_llm_metrics("a", metrics(cancelled=True))
+    a = u.agents()["a"]
+    assert (a.requests, a.cancelled, a.total_input, a.output) == (1, 1, 1000, 7)
+
+
+def test_empty_agent_hit_rate_is_zero_and_last_input_zero():
+    u = UsageLedger()
+    assert u.last_input("nobody") == 0 and u.total().hit_rate == 0.0
+
+
+def test_total_is_sum_of_agents_and_peak_is_max():
+    u = UsageLedger()
+    u.record("a", input=100, output=1)
+    u.record("a", input=50)
+    u.record("b", input=300, cache_read=10, output=2)
+    t = u.total()
+    assert (t.requests, t.input, t.cache_read, t.output) == (3, 450, 10, 3)
+    assert t.peak_input == max(u.agents()["a"].peak_input, u.agents()["b"].peak_input) == 310
+
+
+def test_cost_uses_four_prices():
+    u = UsageLedger()
+    u.record("a", input=1_000_000, cache_read=1_000_000, cache_creation=1_000_000, output=1_000_000)
+    assert u.cost_usd() == pytest.approx(P.input + P.cache_read + P.cache_write + P.output)
+    assert u.cost_usd("a") == u.cost_usd()
+
+
+def test_cache_read_is_cheaper_than_fresh_input():
+    assert P.cache_read < P.input < P.cache_write
+
+
+def test_only_the_checked_model_is_priced():
+    assert set(PRICES) == {"claude-haiku-5-5"}
+    assert (P.input, P.output) == (0.10, 0.50)
+
+
+def test_unknown_model_fails_budget_closed():
+    u = UsageLedger()
+    u.record("a", input=1, model="claude-unknown")
+    with pytest.raises(KeyError):
+        u.cost_usd()
+    s = log_usage_summary(u, "c1", None, logging.getLogger("t"))
+    assert s["cost_usd"] is None and s["exceeded"] is True
+    assert s["agents"]["a"]["cost_usd"] is None  # "unpriced", never 0
+
+
+def test_unknown_model_in_one_agent_still_fails_total():
+    u = UsageLedger()
+    u.record("a", input=1)
+    u.record("b", input=1, model="claude-unknown")
+    assert u.cost_usd("a") > 0
+    with pytest.raises(KeyError):
+        u.cost_usd()
+
+
+def test_summary_flags_over_budget():
+    u = UsageLedger()
+    u.record("a", input=1_000_000)  # $0.10
+    assert u.summary(budget_usd=0.05)["exceeded"] is True
+    assert u.summary(budget_usd=0.5)["exceeded"] is False
+    assert u.summary()["budget_usd"] == usage_mod.CALL_COST_BUDGET_USD
+
+
+def test_summary_line_has_no_text(caplog):
+    u = UsageLedger()
+    u.record("a", input=10, output=2)
+    u.count("compactions")
+    with caplog.at_level(logging.INFO, logger="t"):
+        log_usage_summary(u, "c1", {"x": 1}, logging.getLogger("t"))
+    d = json.loads(caplog.records[-1].getMessage())
+    assert set(d) == {"event", "call_id", "agents", "total", "framework", "cost_usd", "budget_usd", "exceeded",
+                      "counters"}
+    assert set(d["agents"]["a"]) == {"requests", "input", "cache_read", "cache_creation", "output", "peak_input",
+                                     "cancelled", "hit_rate", "cost_usd"}
+    assert d["event"] == "usage_summary" and d["counters"] == {"compactions": 1}
+
+
+def test_default_budget(monkeypatch):
+    monkeypatch.delenv("CALL_COST_BUDGET_USD", raising=False)
+    assert importlib.reload(usage_mod).CALL_COST_BUDGET_USD == 0.05
+
+
+@pytest.mark.parametrize("v", ["0", "-1", "abc", "nan", "inf"])
+def test_bad_budget_env_rejected(monkeypatch, v):
+    monkeypatch.setenv("CALL_COST_BUDGET_USD", v)
+    with pytest.raises(ValueError):
+        importlib.reload(usage_mod)
+    monkeypatch.delenv("CALL_COST_BUDGET_USD")
+    importlib.reload(usage_mod)

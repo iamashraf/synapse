@@ -102,6 +102,10 @@ dev = [
     "pluggy==1.7.0",
     "pytest==9.2.0",
 ]
+# host-only certificate engine (scripts/pki.py); not in any image lock (uv export --no-dev drops groups)
+pki = [
+    "cryptography==50.0.2",
+]
 
 [tool.uv]
 # uv refuses to run at any other version; build-dependency hashes (stt) rely on its preview behaviour

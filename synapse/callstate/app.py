@@ -317,12 +317,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise
 
     def dispatch_call(cid, resume):
-        """Dispatch the agent, a fresh worker token per attempt: an attempt that timed out may still have created its
-        dispatch, so only the token of the attempt that returned is ever stored. Returns that token."""
+        """Dispatch the agent, a fresh worker token per attempt. Each attempt's hash is stored BEFORE its dispatch, so the
+        worker's first request is never refused. An attempt that timed out may still have created its dispatch: the next
+        attempt's hash replaces its hash, which fences it out. Returns the last attempt's token."""
         used = []
 
         def meta():
             used.append(secrets.token_urlsafe(24))
+            with mutate(cid) as c:
+                set_worker(c, used[-1])
             return json.dumps({"call_id": cid, "worker_token": used[-1], "resume": resume})
 
         dispatch_with_retry(dispatcher, "agent", f"call-{cid}", meta, sleep=dispatch_sleep)
@@ -333,8 +336,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def start_call(cid, client):
         keypad_token = secrets.token_urlsafe(24)
-        # the plain tokens live in this process's dict only; the store keeps their hashes. Until a dispatch returns, the
-        # worker hash is of a token nobody holds
+        # the plain tokens live in this process's dict only; the store keeps their hashes. Until a dispatch is attempted,
+        # the worker hash is of a token nobody holds
         call = {"id": cid, "room": f"call-{cid}", "state": "unverified", "customer_id": None,
                 "keypad_token": keypad_token, "worker_token": None,
                 "keypad_hash": hashlib.sha256(keypad_token.encode()).hexdigest(),
@@ -350,9 +353,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise HTTPException(503, "state unavailable") from None
         calls[cid] = call
         try:
-            token = dispatch_call(cid, False)
-            with mutate(cid) as c:
-                set_worker(c, token)
+            dispatch_call(cid, False)
         except Exception:
             with lock:
                 calls.pop(cid, None)
@@ -588,10 +589,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         call = calls.get(call_id)
         if not call or call["state"] == "ended":
             return True
+        old = (call["worker_token"], call["worker_hash"])
         try:
-            token = dispatch_call(call_id, resume)
+            dispatch_call(call_id, resume)
         except Exception:
             with lock:
+                try:
+                    with mutate(call_id) as c:  # nothing got through: the worker that is still there keeps its token
+                        c["worker_token"], c["worker_hash"] = old
+                except Exception:
+                    pass
                 audit(call, "redispatch", "refused", "dispatch failed")
             return False
         with mutate(call_id) as c:
@@ -599,7 +606,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 return True
             c["dispatches"] += 1
             c["agent_seen"] = c["agent_seen"] or resume
-            set_worker(c, token)
             if c["pending"]:
                 c["pending"]["confirmed_at"] = None
             if c["pending_handoff"]:  # its hop stays counted

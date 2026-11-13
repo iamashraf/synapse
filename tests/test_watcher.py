@@ -262,3 +262,46 @@ def test_a_failed_redispatch_is_audited_keeps_the_old_token_and_retries_later(tm
     r.d.fail = 0
     r.tick(20.3)  # a later tick, after the pending window
     assert r.last() == ("redispatch", "allowed", "2") and r.state_status(old) == 403
+
+
+# --- the worker's first call is never refused ---
+
+class ProbingDispatcher:
+    """Plays a worker that starts the instant its dispatch is created: it reads the call's state with the token it was given."""
+
+    def __init__(self, fail_first=False):
+        self.probe, self.statuses, self.fail_first = None, [], fail_first
+
+    def dispatch(self, agent_name, room, metadata):
+        self.statuses.append(self.probe(json.loads(metadata)["worker_token"]) if self.probe else None)
+        if self.fail_first and len(self.statuses) == 1:
+            raise RuntimeError("timed out")
+
+
+def probing_app(tmp_path, d):
+    app = create_app(dispatcher=d, audit_path=str(tmp_path / "a.jsonl"), state_db=str(tmp_path / "s.db"), watch=False,
+                     dispatch_sleep=lambda s: None)
+    c = client(app)
+    d.probe = lambda tok: c.get(f"/calls/{next(iter(app.state.calls))}/state",
+                                headers={"Authorization": f"Bearer {tok}"}).status_code
+    return app, c
+
+
+def test_first_dispatch_stores_the_worker_hash_before_dispatching(tmp_path):
+    d = ProbingDispatcher()
+    app, c = probing_app(tmp_path, d)
+    assert c.post("/calls").status_code == 200 and d.statuses == [200]
+
+
+def test_each_retry_attempt_stores_its_own_hash_first(tmp_path):
+    d = ProbingDispatcher(fail_first=True)
+    app, c = probing_app(tmp_path, d)
+    assert c.post("/calls").status_code == 200 and d.statuses == [200, 200]
+
+
+def test_redispatch_stores_the_new_worker_hash_before_dispatching(tmp_path):
+    d = ProbingDispatcher()
+    r = Rig(tmp_path, dispatcher=d)
+    d.probe = lambda tok: r.state_status(tok)
+    r.lister.set(r.cid, agent=False); r.tick(0); r.tick(10.1)
+    assert d.statuses[-1] == 200 and r.last() == ("redispatch", "allowed", "2")

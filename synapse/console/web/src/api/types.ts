@@ -16,43 +16,28 @@ import type {
 
 export type { Infer, Parser } from './validate';
 
-/** Spec 1.1 and 4.2. */
-export type Role = Infer<typeof parseMe>['roles'][number];
+/** Contract v1.2: the role names GET /api/me returns. */
+export type Role = Infer<typeof parseMe>['role'];
 
 /**
- * Permission names from the spec 7.2 table, plus the route-level ones the shell needs.
+ * Permission names. The first seven are the slice contract's (v1.2). The rest are routes from spec
+ * 4.2 that the slice does not cover: no fixture role holds them, so those screens stay forbidden.
  * The server sends plain strings, so an unknown string is never an error: it just denies.
  */
 export type Permission =
-  | 'agent.presence.set'
-  | 'escalation.accept'
-  | 'consult.answer'
-  | 'call.context'
-  | 'call.memory'
-  | 'call.action'
-  | 'call.control'
-  | 'call.wrapup'
-  | 'call.view_live'
-  | 'call.intervene'
-  | 'call.listen'
-  | 'call.whisper'
-  | 'call.barge'
-  | 'call.takeover'
-  | 'team.view'
-  | 'team.presence.force'
+  | 'calls.read'
+  | 'calls.watch'
+  | 'flows.read'
+  | 'flows.draft'
+  | 'flows.publish'
+  | 'lines.read'
+  | 'lines.bind'
   | 'review.read'
-  | 'review.score'
   | 'answer.read'
-  | 'answer.verdict'
   | 'document.approve'
-  | 'document.reject'
   | 'admin.users.manage'
-  | 'admin.routing.edit'
-  | 'admin.prompts.request'
-  | 'admin.view'
   | 'admin.erasure.run'
-  | 'audit.read'
-  | 'audit.export';
+  | 'audit.read';
 
 export type Me = Infer<typeof parseMe>;
 export type NavEntry = Infer<typeof parseNavEntry>;

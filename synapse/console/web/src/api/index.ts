@@ -1,7 +1,7 @@
 /** The public surface of api/. */
 export { request, setCsrfToken, setTransport, buildUrl, type RequestOptions } from './client';
 export { apiQuery, createQueryClient } from './query';
-export { endpoints, routeCatalogue, type Endpoint, type Method, type PathParams } from './endpoints';
+export { endpoints, foundationRoutes, routeCatalogue, type Endpoint, type Method, type PathParams } from './endpoints';
 export { ApiError, isApiError, type ApiErrorKind } from './errors';
 export { fixtureMode } from './mode';
 export { parseCall } from './schemas';

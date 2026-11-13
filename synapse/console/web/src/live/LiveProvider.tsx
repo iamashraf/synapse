@@ -61,7 +61,7 @@ interface LiveProviderProps {
 /**
  * One EventSource per tab. It writes events into the Query cache, tracks the last event id, reconnects
  * with back-off, and reports the state so the shell can show the Disconnected banner.
- * A new EventSource cannot send Last-Event-ID itself, so a reconnect carries it as ?lastEventId=.
+ * A new EventSource cannot send Last-Event-ID itself, so a reconnect carries it as ?last_event_id= (the contract's query form of Last-Event-ID).
  */
 export function LiveProvider({
   enabled,
@@ -89,7 +89,7 @@ export function LiveProvider({
 
     const connect = () => {
       touch({ status: attempt === 0 ? 'connecting' : 'reconnecting', attempt });
-      const target = lastEventId === undefined ? url : `${url}?lastEventId=${encodeURIComponent(lastEventId)}`;
+      const target = lastEventId === undefined ? url : `${url}?last_event_id=${encodeURIComponent(lastEventId)}`;
       const opened = createSource(target);
       source = opened;
 

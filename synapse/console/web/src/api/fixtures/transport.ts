@@ -7,7 +7,7 @@ import type { Method } from '../endpoints';
 import type { Transport, TransportRequest } from '../transport';
 import { fixtureLatency, getFixtureUser } from './control';
 import { callList, fixtureCalls, fixtureQueues, fixtureStats, fixtureTeam, fixtureUsers } from './data';
-import type { PresenceAck } from '../types';
+import type { Me, PresenceAck } from '../types';
 
 interface Reply {
   readonly status: number;
@@ -39,28 +39,38 @@ function route(method: Method, path: string, handle: Route['handle'], needs?: st
   return { method, pattern: new RegExp(`^${source}$`), names, handle, ...(needs === undefined ? {} : { needs }) };
 }
 
+/** The contract's GET /api/me body: the flat UI session written back to its wire shape. */
+function meWire({ id, name, role, liveUpdates, ...rest }: Me) {
+  return { user: { id, name, role }, ...rest, live_updates: liveUpdates };
+}
+
+/** The contract's error body. */
+function failure(status: number, code: string, message: string): Reply {
+  return { status, body: { error: { code, message, ref: 'e-7f31c2' } } };
+}
+
 /** Presence the agent set in this session. Reset by reloading. */
 let myPresence: PresenceAck['presence'] = 'ready';
 
 const routes: readonly Route[] = [
-  route('GET', '/api/me', () => ({ status: 200, body: fixtureUsers[getFixtureUser()] })),
+  route('GET', '/api/me', () => ({ status: 200, body: meWire(fixtureUsers[getFixtureUser()]) })),
   route('GET', '/api/me/stats', () => ({ status: 200, body: fixtureStats })),
   route('PUT', '/api/me/presence', ({ body }) => {
     const wanted = (body as { presence?: unknown } | undefined)?.presence;
-    if (wanted !== 'ready' && wanted !== 'not_ready') return { status: 422, body: { code: 'invalid_presence' } };
+    if (wanted !== 'ready' && wanted !== 'not_ready') return failure(422, 'invalid_presence', 'Presence must be ready or not ready.');
     myPresence = wanted;
     return { status: 200, body: { presence: myPresence } };
-  }, 'agent.presence.set'),
+  }, 'calls.read'),
   route('GET', '/api/queue', ({ empty }) => ({
     status: 200,
     body: empty ? { queues: [] } : fixtureQueues,
   })),
-  route('GET', '/api/calls', ({ empty }) => ({ status: 200, body: callList(empty ? [] : fixtureCalls) }), 'call.view_live'),
-  route('GET', '/api/calls/{cid}', ({ params }) => {
-    const found = fixtureCalls.find((call) => call.id === params['cid']);
-    return found ? { status: 200, body: found } : { status: 404, body: { code: 'not_found' } };
-  }, 'call.view_live'),
-  route('GET', '/api/team', ({ empty }) => ({ status: 200, body: empty ? { members: [] } : fixtureTeam }), 'team.view'),
+  route('GET', '/api/calls', ({ empty }) => ({ status: 200, body: callList(empty ? [] : fixtureCalls) }), 'calls.watch'),
+  route('GET', '/api/calls/{id}', ({ params }) => {
+    const found = fixtureCalls.find((call) => call.id === params['id']);
+    return found ? { status: 200, body: found } : failure(404, 'not_found', 'There is no such call.');
+  }, 'calls.watch'),
+  route('GET', '/api/team', ({ empty }) => ({ status: 200, body: empty ? { members: [] } : fixtureTeam }), 'calls.watch'),
 ];
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {
@@ -89,9 +99,9 @@ function respond({ status, body }: Reply): Response {
 function handle(request: TransportRequest): Reply {
   const path = new URL(request.url, 'http://fixture.invalid').pathname;
   if (request.scenario === 'error') {
-    return { status: 500, body: { code: 'internal', message: 'Fixture failure', ref: 'e-7f31c2' } };
+    return failure(500, 'internal', 'Fixture failure');
   }
-  if (request.scenario === 'forbidden') return { status: 403, body: { code: 'forbidden' } };
+  if (request.scenario === 'forbidden') return failure(403, 'forbidden', 'Your role cannot do this.');
 
   for (const candidate of routes) {
     if (candidate.method !== request.method) continue;
@@ -100,13 +110,13 @@ function handle(request: TransportRequest): Reply {
     const permissions = fixtureUsers[getFixtureUser()].permissions;
     // A scenario shows a state on purpose, whatever the role, so it skips the permission check.
     if (request.scenario === undefined && candidate.needs !== undefined && !permissions.includes(candidate.needs)) {
-      return { status: 403, body: { code: 'forbidden' } };
+      return failure(403, 'forbidden', 'Your role cannot do this.');
     }
     const params = Object.fromEntries(candidate.names.map((name, index) => [name, decodeURIComponent(match[index + 1] ?? '')]));
     const body: unknown = request.body === undefined ? undefined : JSON.parse(request.body);
     return candidate.handle({ params, body, permissions, empty: request.scenario === 'empty' });
   }
-  return { status: 404, body: { code: 'not_found' } };
+  return failure(404, 'not_found', 'There is no such route.');
 }
 
 export const fixtureTransport: Transport = async (request) => {

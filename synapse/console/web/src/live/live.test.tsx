@@ -113,7 +113,7 @@ describe('LiveProvider', () => {
     expect(FakeSource.instances).toHaveLength(1);
     act(() => { vi.advanceTimersByTime(1); });
     expect(FakeSource.instances).toHaveLength(2);
-    expect(latest().url).toBe('/api/events?lastEventId=41');
+    expect(latest().url).toBe('/api/events?last_event_id=41');
 
     latest().emit('error');
     expect(screen.getByRole('status').textContent).toContain('attempt 2');

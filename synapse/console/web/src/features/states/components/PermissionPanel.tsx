@@ -17,7 +17,7 @@ export function PermissionPanel() {
           <Button disabledReason="Needs level 2. Caller is level 1.">Order replacement</Button>
         </div>
         <Can
-          action="call.takeover"
+          action="calls.watch"
           fallback={<p className="xs muted">Take over is not shown. It needs a supervisor role.</p>}
         >
           <div className="row wrap">

@@ -11,70 +11,38 @@ const FIXTURE_CSRF = 'fixture-csrf-token';
 const settingsNav: NavEntry = { id: 'settings', label: 'Settings', group: 'Account', path: '/settings', icon: 'sliders' };
 const statesNav: NavEntry = { id: 'states', label: 'Panel states', group: 'Tools', path: '/states', icon: 'layers' };
 
+const flowsNav: NavEntry = { id: 'flows', label: 'Flows', group: 'Flows', path: '/flows', icon: 'branch' };
+const linesNav: NavEntry = { id: 'lines', label: 'Lines', group: 'Flows', path: '/lines', icon: 'phone' };
+const wallNav: NavEntry = { id: 'wall', label: 'Live wall', group: 'Work', path: '/wall', icon: 'activity' };
+
+/** Permissions follow the contract's role table (slice-api-contract.md, "Permissions by role"). */
+const supervisorPermissions = ['calls.read', 'calls.watch', 'flows.read', 'lines.read'];
+
 export const fixtureUsers: Readonly<Record<FixtureUserKey, Me>> = {
   agent: {
     id: 'u-agent-1',
     name: 'Ava Agent',
-    roles: ['agent'],
-    team: 'team-1',
-    skills: ['cards', 'accounts'],
-    dataTier: 'full',
-    permissions: [
-      'agent.presence.set', 'escalation.accept', 'consult.answer', 'call.context', 'call.memory',
-      'call.action', 'call.control', 'call.wrapup', 'review.read',
-    ],
-    nav: [
-      { id: 'desk', label: 'Agent desk', group: 'Work', path: '/desk', icon: 'headset' },
-      statesNav,
-      settingsNav,
-    ],
+    role: 'agent',
+    permissions: ['calls.read'],
+    nav: [{ id: 'desk', label: 'Agent desk', group: 'Work', path: '/desk', icon: 'headset' }, statesNav, settingsNav],
     csrf: FIXTURE_CSRF,
     liveUpdates: true,
   },
   supervisor: {
     id: 'u-sup-1',
     name: 'Sol Supervisor',
-    roles: ['supervisor'],
-    team: 'team-1',
-    skills: ['cards', 'accounts', 'disputes'],
-    dataTier: 'full',
-    permissions: [
-      'agent.presence.set', 'call.context', 'call.memory', 'call.view_live', 'call.intervene', 'call.listen',
-      'call.whisper', 'call.barge', 'call.takeover', 'team.view', 'team.presence.force', 'review.read',
-      'review.score', 'answer.read', 'answer.verdict',
-    ],
-    nav: [
-      { id: 'wall', label: 'Live wall', group: 'Work', path: '/wall', icon: 'activity' },
-      { id: 'team', label: 'Team', group: 'Work', path: '/team', icon: 'users' },
-      { id: 'quality', label: 'Quality', group: 'Work', path: '/quality', icon: 'flag' },
-      { id: 'answers', label: 'Answer review', group: 'Knowledge', path: '/knowledge/answers', icon: 'book' },
-      statesNav,
-      settingsNav,
-    ],
+    role: 'supervisor',
+    permissions: supervisorPermissions,
+    nav: [wallNav, flowsNav, linesNav, statesNav, settingsNav],
     csrf: FIXTURE_CSRF,
     liveUpdates: true,
   },
   admin: {
     id: 'u-admin-1',
     name: 'Ari Admin',
-    roles: ['admin'],
-    team: undefined,
-    skills: [],
-    dataTier: 'masked',
-    permissions: [
-      'answer.read', 'answer.verdict', 'document.approve', 'document.reject', 'admin.users.manage',
-      'admin.routing.edit', 'admin.prompts.request', 'admin.view', 'admin.erasure.run', 'audit.read', 'audit.export',
-    ],
-    nav: [
-      { id: 'users', label: 'Users', group: 'Admin', path: '/admin/users', icon: 'users' },
-      { id: 'routing', label: 'Routing', group: 'Admin', path: '/admin/routing', icon: 'branch' },
-      { id: 'ai', label: 'AI agents', group: 'Admin', path: '/admin/ai', icon: 'bot' },
-      { id: 'system', label: 'System', group: 'Admin', path: '/admin/system', icon: 'activity' },
-      { id: 'documents', label: 'Documents', group: 'Knowledge', path: '/knowledge/documents', icon: 'file' },
-      { id: 'audit', label: 'Audit log', group: 'Admin', path: '/audit', icon: 'history' },
-      statesNav,
-      settingsNav,
-    ],
+    role: 'admin',
+    permissions: [...supervisorPermissions, 'flows.draft', 'flows.publish', 'lines.bind'],
+    nav: [wallNav, flowsNav, linesNav, statesNav, settingsNav],
     csrf: FIXTURE_CSRF,
     liveUpdates: true,
   },

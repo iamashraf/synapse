@@ -18,8 +18,9 @@ function fake(reply: () => Response | Promise<Response>) {
   return calls;
 }
 
+/** GET /api/me exactly as the contract writes it. */
 const me = {
-  id: 'u1', name: 'Test', roles: ['agent'], skills: [], dataTier: 'full', permissions: [], nav: [], csrf: 'c', liveUpdates: true,
+  user: { id: 'u1', name: 'Test', role: 'agent' }, permissions: ['calls.read'], nav: [], csrf: 'c', live_updates: true,
 };
 
 async function failure(promise: Promise<unknown>): Promise<ApiError> {
@@ -37,7 +38,7 @@ describe('request', () => {
     setCsrfToken('secret');
     const calls = fake(() => json(200, me));
     const result = await request(endpoints.me);
-    expect(result.name).toBe('Test');
+    expect(result).toEqual({ id: 'u1', name: 'Test', role: 'agent', permissions: ['calls.read'], nav: [], csrf: 'c', liveUpdates: true });
     expect(calls[0]?.method).toBe('GET');
     expect(calls[0]?.url).toBe('/api/me');
     expect(calls[0]?.headers['Accept']).toBe('application/json');
@@ -53,19 +54,34 @@ describe('request', () => {
     expect(calls[0]?.body).toBe('{"presence":"ready"}');
   });
 
+  it('sends the CSRF token as exactly X-CSRF-Token on every non-GET method', async () => {
+    setCsrfToken('tok');
+    const calls = fake(() => json(200, { presence: 'ready' }));
+    await request(endpoints.setMyPresence, { body: { presence: 'ready' } });
+    expect(Object.keys(calls[0]?.headers ?? {}).filter((name) => /csrf/i.test(name))).toEqual(['X-CSRF-Token']);
+  });
+
+  it('sends request body keys in snake_case and leaves nested data alone', async () => {
+    const calls = fake(() => json(200, { presence: 'ready' }));
+    await request(endpoints.setMyPresence, { body: { presence: 'ready', baseVersion: 'v1', layout: { askPin: { x: 1 } } } as never });
+    expect(JSON.parse(calls[0]?.body ?? '{}')).toEqual({ presence: 'ready', base_version: 'v1', layout: { askPin: { x: 1 } } });
+  });
+
   it('encodes path params', async () => {
-    const calls = fake(() => json(404, { code: 'not_found' }));
-    await failure(request(endpoints.call, { params: { cid: 'a/b c' } }));
+    const calls = fake(() => json(404, { error: { code: 'not_found', message: 'No.', ref: 'e-1' } }));
+    await failure(request(endpoints.call, { params: { id: 'a/b c' } }));
     expect(calls[0]?.url).toBe('/api/calls/a%2Fb%20c');
   });
 
   it('maps an error status to one ApiError with the reference, and keeps raw text out of it', async () => {
-    fake(() => json(500, { code: 'internal', message: 'stack trace here', ref: 'e-7f31c2' }));
+    fake(() => json(409, { error: { code: 'publish_refused', message: 'stack trace here', ref: 'e-7f31c2', details: { reasons: ['x'] } } }));
     const error = await failure(request(endpoints.me));
     expect(error.kind).toBe('http');
-    expect(error.status).toBe(500);
-    expect(error.code).toBe('internal');
-    expect(error.reference).toBe('e-7f31c2');
+    expect(error.status).toBe(409);
+    expect(error.code).toBe('publish_refused');
+    expect(error.ref).toBe('e-7f31c2');
+    expect(error.details).toEqual({ reasons: ['x'] });
+    expect(error.serverMessage).toBe('stack trace here');
     expect(error.message).not.toContain('stack trace');
   });
 
@@ -77,14 +93,14 @@ describe('request', () => {
   });
 
   it('rejects an answer with the wrong shape at the boundary', async () => {
-    fake(() => json(200, { ...me, roles: ['root'] }));
+    fake(() => json(200, { ...me, user: { ...me.user, role: 'root' } }));
     const error = await failure(request(endpoints.me));
     expect(error.kind).toBe('shape');
-    expect(error.message).toContain('$.roles[0]');
+    expect(error.message).toContain('$.user.role');
   });
 
   it('never retries: a failing POST is sent exactly once', async () => {
-    const calls = fake(() => json(500, { code: 'internal' }));
+    const calls = fake(() => json(500, { error: { code: 'internal', message: 'No.', ref: 'e-1' } }));
     await failure(request(endpoints.setMyPresence, { body: { presence: 'ready' } }));
     expect(calls).toHaveLength(1);
   });
@@ -127,6 +143,6 @@ describe('request', () => {
 
 describe('buildUrl', () => {
   it('throws on a missing param instead of sending a broken URL', () => {
-    expect(() => buildUrl('/api/calls/{cid}', {})).toThrow(/Missing path parameter "cid"/);
+    expect(() => buildUrl('/api/calls/{id}', {})).toThrow(/Missing path parameter "id"/);
   });
 });

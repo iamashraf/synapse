@@ -24,14 +24,14 @@ const NotBuilt = lazy(() => import('./screens/NotBuilt'));
 
 const appRoutes = [
   // Agent desk (agent)
-  { path: '/desk', title: 'Agent desk', permission: 'escalation.accept', component: NotBuilt },
-  { path: '/desk/call/:cid', title: 'Active call', permission: 'escalation.accept', component: NotBuilt },
-  { path: '/desk/wrapup/:cid', title: 'Wrap-up', permission: 'escalation.accept', component: NotBuilt },
+  { path: '/desk', title: 'Agent desk', permission: 'calls.read', component: NotBuilt },
+  { path: '/desk/call/:cid', title: 'Active call', permission: 'calls.read', component: NotBuilt },
+  { path: '/desk/wrapup/:cid', title: 'Wrap-up', permission: 'calls.read', component: NotBuilt },
 
   // Live wall and team (supervisor)
-  { path: '/wall', title: 'Live wall', permission: 'call.view_live', component: NotBuilt },
-  { path: '/wall/:cid', title: 'Call detail', permission: 'call.view_live', component: NotBuilt },
-  { path: '/team', title: 'Team', permission: 'team.view', component: NotBuilt },
+  { path: '/wall', title: 'Live wall', permission: 'calls.watch', component: NotBuilt },
+  { path: '/wall/:cid', title: 'Call detail', permission: 'calls.watch', component: NotBuilt },
+  { path: '/team', title: 'Team', permission: 'calls.watch', component: NotBuilt },
 
   // Quality (own calls for agents, team for supervisors, read for auditors)
   { path: '/quality', title: 'Quality', permission: 'review.read', component: NotBuilt },
@@ -43,17 +43,15 @@ const appRoutes = [
   { path: '/knowledge/documents', title: 'Documents', permission: 'document.approve', component: NotBuilt },
   { path: '/knowledge/documents/:doc', title: 'Document', permission: 'document.approve', component: NotBuilt },
 
+  // Flows and lines (the slice: supervisors read, admins edit)
+  { path: '/flows', title: 'Flows', permission: 'flows.read', component: NotBuilt },
+  { path: '/flows/:name', title: 'Flow', permission: 'flows.read', component: NotBuilt },
+  { path: '/lines', title: 'Lines', permission: 'lines.read', component: NotBuilt },
+
   // Admin (separate chunk: gateway serves it only to sessions holding an admin permission)
   { path: '/admin/users', title: 'Users', permission: 'admin.users.manage', component: NotBuilt },
   { path: '/admin/users/:uid', title: 'User', permission: 'admin.users.manage', component: NotBuilt },
-  { path: '/admin/routing', title: 'Routing', permission: 'admin.view', component: NotBuilt },
-  { path: '/admin/ai', title: 'AI agents', permission: 'admin.view', component: NotBuilt },
-  { path: '/admin/ai/:agent', title: 'AI agent', permission: 'admin.view', component: NotBuilt },
-  { path: '/admin/knowledge', title: 'Knowledge', permission: 'admin.view', component: NotBuilt },
-  { path: '/admin/policy', title: 'Policy and limits', permission: 'admin.view', component: NotBuilt },
   { path: '/admin/privacy', title: 'Privacy', permission: 'admin.erasure.run', component: NotBuilt },
-  { path: '/admin/system', title: 'System', permission: 'admin.view', component: NotBuilt },
-  { path: '/admin/usage', title: 'Usage', permission: 'admin.view', component: NotBuilt },
   { path: '/audit', title: 'Audit log', permission: 'audit.read', component: NotBuilt },
 
   // Everyone

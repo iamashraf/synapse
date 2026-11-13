@@ -11,7 +11,7 @@ export type ApiErrorKind =
 
 /**
  * The one error type the client throws. `message` is for developers and logs.
- * Never show it to a user: screens write their own sentence and may show `reference`.
+ * Never show it to a user: screens write their own sentence and may show `ref`.
  */
 export class ApiError extends Error {
   constructor(
@@ -19,8 +19,12 @@ export class ApiError extends Error {
     message: string,
     readonly status?: number,
     readonly code?: string,
-    /** Reference id the user can quote, such as "e-7f31c2". */
-    readonly reference?: string,
+    /** Support reference from the error body, such as "e-7f31c2". */
+    readonly ref?: string,
+    /** The error body's `details` (for example `reasons` on a refused publish). */
+    readonly details?: Readonly<Record<string, unknown>>,
+    /** The server's plain-words message. Screens may use it only after review; it is not trusted text. */
+    readonly serverMessage?: string,
   ) {
     super(message);
     this.name = 'ApiError';

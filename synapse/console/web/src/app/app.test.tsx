@@ -58,11 +58,12 @@ describe('shell', () => {
   });
 
   it('asks for a retry when the session cannot load, without raw error text', async () => {
-    setTransport(() => Promise.resolve(new Response(JSON.stringify({ code: 'internal', message: 'boom stack', ref: 'e-1' }), { status: 500 })));
+    setTransport(() => Promise.resolve(new Response(JSON.stringify({ error: { code: 'internal', message: 'boom stack', ref: 'e-1' } }), { status: 500 })));
     renderApp('/desk');
     expect(await screen.findByText('Could not load your session.', undefined, { timeout: 5000 })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
     expect(document.body.textContent).not.toContain('boom stack');
+    expect(document.body.textContent).toContain('Error ref e-1');
   });
 
   it('shows the Disconnected banner while the live stream is down', async () => {
@@ -117,7 +118,7 @@ describe('fixture user switcher', () => {
     const switcher = await screen.findByLabelText('Fixture user');
     await userEvent.selectOptions(switcher, 'supervisor');
     await screen.findByRole('link', { name: 'Live wall' });
-    expect(navLinks()).toContain('Team');
+    expect(navLinks()).toContain('Flows');
     expect(navLinks()).not.toContain('Agent desk');
   });
 });
@@ -139,11 +140,16 @@ describe('route table', () => {
     const expected = [
       '/desk', '/desk/call/:cid', '/desk/wrapup/:cid', '/wall', '/wall/:cid', '/team', '/quality', '/quality/:cid',
       '/knowledge/answers', '/knowledge/answers/:aid', '/knowledge/documents', '/knowledge/documents/:doc',
-      '/admin/users', '/admin/users/:uid', '/admin/routing', '/admin/ai', '/admin/ai/:agent', '/admin/knowledge',
-      '/admin/policy', '/admin/privacy', '/admin/system', '/admin/usage', '/audit', '/settings',
+      '/admin/users', '/admin/users/:uid', '/admin/privacy', '/audit', '/settings', '/flows', '/flows/:name', '/lines',
     ];
     const have = routes.map((route) => route.path);
     expect(expected.filter((path) => !have.includes(path))).toEqual([]);
+  });
+
+  it('guards the slice routes with the contract permissions', () => {
+    const needs = (path: string) => routes.find((route) => route.path === path)?.permission;
+    expect([needs('/wall'), needs('/flows'), needs('/lines'), needs('/desk')]).toEqual(['calls.watch', 'flows.read', 'lines.read', 'calls.read']);
+    expect(routes.map((route) => route.permission)).not.toContain('admin.view');
   });
 
   it('is signed in as the agent unless told otherwise', () => {

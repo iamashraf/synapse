@@ -74,7 +74,7 @@ function PanelBody({ query }: { readonly query: ReturnType<typeof useRecentCalls
     if (isApiError(query.error) && query.error.forbidden) {
       return (
         <ForbiddenState>
-          Recent calls need the supervisor role. Your role is {me.roles.join(', ')}. Ask a supervisor if you need access.
+          Recent calls need the supervisor role. Your role is {me.role}. Ask a supervisor if you need access.
         </ForbiddenState>
       );
     }
@@ -82,7 +82,7 @@ function PanelBody({ query }: { readonly query: ReturnType<typeof useRecentCalls
       <ErrorState
         title="Could not load recent calls."
         onRetry={refetch}
-        reference={isApiError(query.error) ? query.error.reference : undefined}
+        reference={isApiError(query.error) ? query.error.ref : undefined}
       >
         The console API did not answer. Your data is unchanged.
       </ErrorState>

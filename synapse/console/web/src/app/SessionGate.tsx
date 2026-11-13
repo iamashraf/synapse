@@ -16,7 +16,7 @@ export function SessionGate({ children }: { readonly children: ReactNode }) {
         <ErrorState
           title={session.error?.unauthenticated ? 'Your session has ended.' : 'Could not load your session.'}
           onRetry={session.retry}
-          reference={session.error?.reference}
+          reference={session.error?.ref}
         >
           {session.error?.unauthenticated
             ? 'Sign in again to continue. Nothing you entered here was lost on the server.'

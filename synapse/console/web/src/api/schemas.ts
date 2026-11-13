@@ -1,7 +1,7 @@
 /** Validators for every modelled response. Add one when you add an endpoint. */
-import { arrayOf, bool, literal, num, object, optional, str } from './validate';
+import { arrayOf, bool, field, literal, num, object, str } from './validate';
 
-export const ROLES = ['agent', 'supervisor', 'admin', 'knowledge_reviewer', 'auditor', 'operator', 'engineer'] as const;
+export const ROLES = ['agent', 'supervisor', 'admin'] as const;
 
 export const parseNavEntry = object({
   id: str,
@@ -13,20 +13,22 @@ export const parseNavEntry = object({
   icon: str,
 });
 
-export const parseMe = object({
-  id: str,
-  name: str,
-  roles: arrayOf(literal(...ROLES)),
-  team: optional(str),
-  skills: arrayOf(str),
-  dataTier: literal('full', 'masked'),
+/** GET /api/me as the contract writes it (snake_case, the user nested). */
+const parseMeWire = object({
+  user: object({ id: str, name: str, role: literal(...ROLES) }),
   permissions: arrayOf(str),
   nav: arrayOf(parseNavEntry),
   /** Held in memory only (spec 6.4). */
   csrf: str,
-  /** False for auditors and knowledge reviewers: they get no event stream (spec 5.3). */
-  liveUpdates: bool,
+  /** False when the server sends this user no event stream. */
+  liveUpdates: field('live_updates', bool),
 });
+
+/** The UI's flat, camelCase session: the wire's `user` fields beside the rest. */
+export const parseMe = (value: unknown, path?: string) => {
+  const { user, ...rest } = parseMeWire(value, path);
+  return { ...user, ...rest };
+};
 
 export const parseMyStats = object({
   callsToday: num,

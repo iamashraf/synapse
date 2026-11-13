@@ -50,6 +50,12 @@ export function arrayOf<T>(item: Parser<T>): Parser<T[]> {
   };
 }
 
+/** A parser that reads a different (wire) key than the property it fills: `liveUpdates: field('live_updates', bool)`. */
+export type WireParser<T> = Parser<T> & { readonly wireKey: string };
+export function field<T>(wireKey: string, inner: Parser<T>): WireParser<T> {
+  return Object.assign((value: unknown, path?: string) => inner(value, path), { wireKey });
+}
+
 /** Keys whose parser accepts undefined (see `optional`) become optional properties. */
 type Shape<S extends Record<string, Parser<unknown>>> = {
   [K in keyof S as undefined extends Infer<S[K]> ? never : K]: Infer<S[K]>;
@@ -64,7 +70,8 @@ export function object<S extends Record<string, Parser<unknown>>>(spec: S): Pars
     const result: Record<string, unknown> = {};
     for (const key of Object.keys(spec)) {
       const parse = spec[key];
-      if (parse) result[key] = parse(source[key], `${path}.${key}`);
+      const wire = parse && 'wireKey' in parse && typeof parse.wireKey === 'string' ? parse.wireKey : key;
+      if (parse) result[key] = parse(source[wire], `${path}.${wire}`);
     }
     return result as Shape<S>;
   };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrayOf, bool, literal, num, object, optional, ShapeError, str } from './validate';
+import { arrayOf, bool, field, literal, num, object, optional, ShapeError, str } from './validate';
 
 describe('validators', () => {
   it('accept the right primitive and reject the wrong one with the path', () => {
@@ -32,5 +32,13 @@ describe('validators', () => {
     expect(() => parse({ id: 'a', tags: [], owner: {} })).toThrow('$.owner.name: expected string');
     expect(() => parse(null)).toThrow('$: expected object');
     expect(() => parse([])).toThrow('$: expected object');
+  });
+});
+
+describe('field', () => {
+  it('reads a snake_case wire key into a camelCase property and names the wire key in errors', () => {
+    const parse = object({ liveUpdates: field('live_updates', bool), id: str });
+    expect(parse({ live_updates: true, id: 'a' })).toEqual({ liveUpdates: true, id: 'a' });
+    expect(() => parse({ liveUpdates: true, id: 'a' })).toThrow('$.live_updates');
   });
 });

@@ -9,29 +9,29 @@ import { Can } from './Can';
 import { can } from './permissions';
 
 describe('can()', () => {
-  const me = { permissions: ['call.context', 'call.listen'] };
+  const me = { permissions: ['calls.read', 'calls.watch'] };
 
   it('allows what the user holds', () => {
-    expect(can(me, 'call.context')).toBe(true);
+    expect(can(me, 'calls.read')).toBe(true);
   });
 
   it('denies what the user does not hold', () => {
-    expect(can(me, 'admin.users.manage')).toBe(false);
+    expect(can(me, 'flows.publish')).toBe(false);
   });
 
   it('denies an action nobody listed', () => {
     expect(can(me, 'not.a.real.action' as Permission)).toBe(false);
-    expect(can({ permissions: [] }, 'call.context')).toBe(false);
+    expect(can({ permissions: [] }, 'calls.read')).toBe(false);
   });
 
   it('denies with no session', () => {
-    expect(can(undefined, 'call.context')).toBe(false);
+    expect(can(undefined, 'calls.read')).toBe(false);
   });
 
   it('needs the resource to allow it too, when a resource is given', () => {
-    expect(can(me, 'call.listen', { can: ['call.listen'] })).toBe(true);
-    expect(can(me, 'call.listen', { can: ['call.context'] })).toBe(false);
-    expect(can(me, 'call.listen', { can: [] })).toBe(false);
+    expect(can(me, 'calls.watch', { can: ['calls.watch'] })).toBe(true);
+    expect(can(me, 'calls.watch', { can: ['calls.read'] })).toBe(false);
+    expect(can(me, 'calls.watch', { can: [] })).toBe(false);
   });
 });
 
@@ -42,13 +42,13 @@ function Probe() {
   return (
     <>
       <p>signed in as {session.me.name}</p>
-      <Can action="call.takeover" fallback={<p>Take over is not shown.</p>}>
+      <Can action="calls.watch" fallback={<p>Take over is not shown.</p>}>
         <button type="button">Take over</button>
       </Can>
-      <Can action="call.listen" resource={{ can: ['call.context'] }}>
+      <Can action="calls.watch" resource={{ can: ['calls.read'] }}>
         <button type="button">Listen</button>
       </Can>
-      <p>{canNow('call.context') ? 'may see context' : 'no context'}</p>
+      <p>{canNow('calls.read') ? 'may see context' : 'no context'}</p>
     </>
   );
 }

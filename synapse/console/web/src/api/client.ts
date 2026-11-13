@@ -76,11 +76,32 @@ function parseJson(text: string): unknown {
   }
 }
 
+/** The contract's error body: `{"error": {code, message, ref, details?}}`. */
 function httpError(describe: string, status: number, payload: unknown): ApiError {
-  const fields = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {};
-  const code = typeof fields['code'] === 'string' ? fields['code'] : undefined;
-  const reference = typeof fields['ref'] === 'string' ? fields['ref'] : undefined;
-  return new ApiError('http', `${describe} failed with ${String(status)}`, status, code, reference);
+  const outer = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>)['error'] : undefined;
+  const fields = typeof outer === 'object' && outer !== null ? (outer as Record<string, unknown>) : {};
+  const text = (key: string) => (typeof fields[key] === 'string' ? fields[key] : undefined);
+  const details = fields['details'];
+  return new ApiError(
+    'http',
+    `${describe} failed with ${String(status)}`,
+    status,
+    text('code'),
+    text('ref'),
+    typeof details === 'object' && details !== null && !Array.isArray(details) ? (details as Record<string, unknown>) : undefined,
+    text('message'),
+  );
+}
+
+const toSnake = (name: string) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+
+/**
+ * Request bodies go out in snake_case. Only the top-level keys change: what is inside a value
+ * (a flow graph, a layout keyed by node id) is data and is sent as it is.
+ */
+function toWireBody(body: unknown): unknown {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return body;
+  return Object.fromEntries(Object.entries(body).map(([name, value]) => [toSnake(name), value]));
 }
 
 /** The engine behind `request` and `apiQuery`. One attempt, always. */
@@ -88,7 +109,7 @@ export async function sendRequest<Res>(
   endpoint: Endpoint<string, unknown, Res>,
   options: LooseOptions = {},
 ): Promise<Res> {
-  const body = options.body === undefined ? undefined : JSON.stringify(options.body);
+  const body = options.body === undefined ? undefined : JSON.stringify(toWireBody(options.body));
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (endpoint.method !== 'GET' && csrfToken !== undefined) headers[CSRF_HEADER] = csrfToken;

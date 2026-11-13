@@ -14,7 +14,7 @@ trivy() { command podman run --rm -v trivy-cache:/root/.cache/ "$@"; }
 
 fail() { echo "SCAN FAILED: $1: $2" >&2; failed="$failed $1"; }
 
-for name in python golang alpine; do
+for name in python golang alpine langfuse-web langfuse-worker langfuse-clickhouse langfuse-minio langfuse-redis langfuse-postgres; do
   ref=$(sed -n "/^name = \"$name\"\$/{n;s/^ref = \"\(.*\)\"\$/\1/p;}" "$ROOT/deploy/manifest.toml")
   [ -n "$ref" ] || { fail "$name" "no manifest ref"; continue; }
   if trivy "$TRIVY" image --severity HIGH,CRITICAL --quiet "$ref" > "$OUT/$name.txt" 2>&1; then echo "scanned $name"

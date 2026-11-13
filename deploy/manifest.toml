@@ -130,3 +130,41 @@ version = "0.13.5"
 source = "already installed on this Mac (Homebrew, /opt/homebrew/Cellar/uv/0.13.5); not downloaded by this project"
 why = "manages the three locked environments and exports the image locks; the stt build-dependency hash check uses its preview build-dependency-hashes, so every pyproject.toml sets required-version = \"==0.13.5\" and scripts/setup.sh checks it first"
 approved = true
+
+# Langfuse v4.79.0 and its stores. Approved by the owner's ruling of 2026-11-13 (the images the official compose file names, plus the
+# latest Redis and PostgreSQL: the official redis:7 and postgres:17 carried CRITICAL scan findings, see decision 0048).
+[[image]]
+name = "langfuse-web"
+ref = "docker.io/langfuse/langfuse@sha256:ab20d54ee3304ffc9f73965d9dde665eed64111ae32fca96b7449fc90d246bbe"
+source = "docker.io, tag 4.79.0; digest read from the registry 2026-11-13; owner's ruling of 2026-11-13"
+approved = true
+
+[[image]]
+name = "langfuse-worker"
+ref = "docker.io/langfuse/langfuse-worker@sha256:35e1ff6578a7d43458bf45c92eb46fcefa753967008d58bd98c961a09b1b3f03"
+source = "docker.io, tag 4.79.0; digest read from the registry 2026-11-13; owner's ruling of 2026-11-13"
+approved = true
+
+[[image]]
+name = "langfuse-clickhouse"
+ref = "docker.io/clickhouse/clickhouse-server@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a"
+source = "docker.io, tag 26.3.62.3 as in the official v4.79.0 compose file; digest read 2026-11-13; owner's ruling of 2026-11-13"
+approved = true
+
+[[image]]
+name = "langfuse-minio"
+ref = "cgr.dev/chainguard/minio@sha256:96b6cf3e14084d3427ec46de10c2873af61b945ad9272eec266cfc8df551cba5"
+source = "cgr.dev/chainguard, latest on 2026-11-13 (the official file names no tag); approved under cgr.dev/chainguard on 2026-11-13"
+approved = true
+
+[[image]]
+name = "langfuse-redis"
+ref = "docker.io/library/redis@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3"
+source = "docker.io, Redis 8.10 on Alpine; replaces the official redis:7, which had a CRITICAL finding; proven with Langfuse 4.79.0 by the 2026-11-13 spike; owner's ruling"
+approved = true
+
+[[image]]
+name = "langfuse-postgres"
+ref = "cgr.dev/chainguard/postgres@sha256:69ae93d5150b50f20b5fa5d13914e33f04aa54a30edecf936788af663ee4f867"
+source = "cgr.dev/chainguard, PostgreSQL 18.7; replaces the official postgres:17, which had CRITICAL findings; proven with Langfuse 4.79.0 by the 2026-11-13 spike; approved under cgr.dev/chainguard on 2026-11-13"
+approved = true

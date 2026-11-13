@@ -29,6 +29,27 @@ echo "== model files"
 echo "== e2e (npm, from e2e/package-lock.json, no install scripts)"
 (cd "$ROOT/e2e" && npm ci --ignore-scripts)
 
+echo "== Langfuse images (pinned by digest in deploy/compose.yaml)"
+# Two of them come from cgr.dev/chainguard. The Podman VM's image policy refuses any registry it does not list. This only checks;
+# it never edits the VM's policy.
+if ! command podman machine ssh 'grep -q "\"cgr.dev/chainguard\"" ~/.config/containers/policy.json' >/dev/null 2>&1; then
+  cat >&2 <<'MSG'
+The Podman VM's image policy has no cgr.dev/chainguard scope, so two Langfuse images cannot be pulled.
+Add this entry under "transports" > "docker" in ~/.config/containers/policy.json inside the VM
+(podman machine ssh), next to "docker.io", then run this script again:
+
+            "cgr.dev/chainguard": [
+                {
+                    "type": "insecureAcceptAnything"
+                }
+            ]
+MSG
+  exit 1
+fi
+for ref in $(sed -n 's/^    image: \(.*@sha256:[0-9a-f]*\)$/\1/p' "$ROOT/deploy/compose.yaml"); do
+  command podman pull "$ref"
+done
+
 echo "== images"
 "$ROOT/scripts/build_images.sh"
 

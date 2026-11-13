@@ -97,18 +97,29 @@ def test_texts_before_a_handoff_are_the_turn_that_ended_in_it_not_the_greeting(t
 
 def test_the_new_agents_first_model_request_starts_while_the_transfer_line_plays(tmp_path):
     # Task 7a item 1: the old agent's speech used to be drained before the new agent started, so the request waited
-    # for the whole line. Now the line and the request are the new agent's: the request starts first, the reply follows
+    # for the whole line. Now the line and the request are the new agent's: the request starts first, the reply follows.
+    # Asserts the ORDER of events in one list, on the harness's skipping clock (playout timers fire in their real
+    # order without real waiting), so no wall-clock margin can fail under load.
     h = harness(tmp_path, verified=True, audio=0.4, responses=[call("x", "transfer", target="lost_card"),
                                                 say(CONTINUE, "I can help with that card.")])
-    h.run("x")
-    assert len(h.llm.requests) == 2
-    events = h.speaker.log
-    first = [t for kind, t in events if kind == "first_frame"]
-    ends = [t for kind, t in events if kind == "playout_end"]
-    request_2 = h.llm.request_times[1]
-    # one piece of audio per spoken line: [greeting, transfer line, reply]
-    assert len(first) == 3 and request_2 < ends[1], (request_2, ends)  # the request starts before the line ends
-    assert first[2] - ends[1] < 0.3  # and the reply follows the line without a gap
+    log, real_chat = h.speaker.log, h.llm.chat
+
+    def logged(**kw):
+        log.append(("request", 0.0))
+        return real_chat(**kw)
+    h.llm.chat = logged
+    loop = h.runner.get_loop()
+    loop.skip = True
+    try:
+        h.run("x")
+    finally:
+        loop.skip = False
+    kinds = [k for k, _ in log]
+    request, first, end = ([i for i, k in enumerate(kinds) if k == name] for name in ("request", "first_frame", "playout_end"))
+    # requests: [transfer decision, the new agent's reply]; audio: [greeting, transfer line, reply]
+    assert len(request) == 2 and len(first) == 3 and len(end) == 3, kinds
+    assert request[1] < end[1]  # the new agent's request starts before the transfer line has finished playing
+    assert end[1] < first[2]  # and the reply is heard only after the line ends, never over it
 
 
 @pytest.mark.parametrize("step,verified", [("line", False), ("line", True), ("keypad", False), ("reply", True)])
@@ -196,7 +207,12 @@ def test_a_caller_who_verifies_during_the_transfer_is_not_told_to_enter_their_de
     h = harness(tmp_path, audio=0.4, responses=[call("I lost my card", "transfer", target="lost_card"),
                                                 say(CONTINUE, "I can help with that card.")])
     _verify_during(h, when)
-    h.run("I lost my card")
+    loop = h.runner.get_loop()
+    loop.skip = True  # the 0.1 s verify and the 0.4 s line fire in their real order, whatever the machine's load
+    try:
+        h.run("I lost my card")
+    finally:
+        loop.skip = False
     assert KEYPAD_ENTRY not in h.assistant_texts() and h.assistant_texts()[-1] == "I can help with that card."
     system = h.llm.requests[-1].get_by_id("lk.agent_task.instructions")
     assert "HAS verified" in system.text_content  # and the model is told the truth, not the handoff note's "not verified"

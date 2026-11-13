@@ -14,7 +14,8 @@ x-hardened: &hardened
   pull_policy: never
 
 x-langfuse-env: &langfuse-env
-  NEXTAUTH_URL: http://localhost:3000
+  # one host everywhere: the page is published and printed on 127.0.0.1, and a login cookie does not cross hosts
+  NEXTAUTH_URL: http://127.0.0.1:3000
   DATABASE_URL: postgresql://postgres:${LANGFUSE_POSTGRES_PASSWORD:?LANGFUSE_POSTGRES_PASSWORD missing from .env; run scripts/stack.sh up}@langfuse-postgres:5432/postgres
   SALT: ${LANGFUSE_SALT:?LANGFUSE_SALT missing from .env; run scripts/stack.sh up}
   ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:?LANGFUSE_ENCRYPTION_KEY missing from .env; run scripts/stack.sh up}
@@ -254,7 +255,7 @@ services:
     ports:
       - "127.0.0.1:3000:3000/tcp"
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/public/health').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/public/health?failIfDatabaseUnavailable=true').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -270,7 +271,8 @@ services:
       <<: *langfuse-stores
       langfuse-web: {condition: service_healthy}
     healthcheck:
-      # the worker's health server listens on the container's own address, not on 127.0.0.1
+      # the worker's health server listens on the container's own address, not on 127.0.0.1; its handler always runs SELECT 1 on
+      # PostgreSQL and a Redis ping (read from the 4.79.0 image), so it needs no database flag
       test: ["CMD", "node", "-e", "fetch('http://'+require('os').hostname()+':3030/api/health').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 5s
       timeout: 5s
@@ -313,7 +315,8 @@ services:
       - langfuse_clickhouse_data:/var/lib/clickhouse
       - langfuse_clickhouse_logs:/var/log/clickhouse-server
     healthcheck:
-      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1"]
+      # an authenticated query (the client reads CLICKHOUSE_USER and CLICKHOUSE_PASSWORD from the environment); /ping is liveness only
+      test: ["CMD-SHELL", "clickhouse-client --query 'SELECT 1' | grep -qx 1"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -344,11 +347,14 @@ services:
     image: docker.io/library/redis@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
     networks: [lfdata]
     user: "999:1000"
+    environment:
+      REDISCLI_AUTH: ${LANGFUSE_REDIS_AUTH:?LANGFUSE_REDIS_AUTH missing from .env; run scripts/stack.sh up}
     command: ["redis-server", "--requirepass", "${LANGFUSE_REDIS_AUTH:?LANGFUSE_REDIS_AUTH missing from .env; run scripts/stack.sh up}", "--maxmemory-policy", "noeviction"]
     volumes:
       - langfuse_redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      # redis-cli authenticates from REDISCLI_AUTH, so the password is not on the probe's command line; a NOAUTH reply must not pass
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
       interval: 3s
       timeout: 10s
       retries: 10

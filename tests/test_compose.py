@@ -101,9 +101,61 @@ def test_synapse_services_do_not_depend_on_langfuse():
         assert not set(svc(s).get("depends_on", {})) & set(LF)
 
 
-def test_langfuse_apps_have_real_health_checks_and_worker_waits_for_web():
-    for s in LF:
-        assert svc(s)["healthcheck"]["test"], s
+def probe(name: str) -> str:
+    t = svc(name)["healthcheck"]["test"]
+    return " ".join(t[1:])
+
+
+def test_langfuse_apps_wait_for_their_stores_and_the_worker_for_web():
     assert svc("langfuse-worker")["depends_on"]["langfuse-web"] == {"condition": "service_healthy"}
-    for s in STORES:
-        assert svc("langfuse-web")["depends_on"][s] == {"condition": "service_healthy"}
+    for s in ("langfuse-web", "langfuse-worker"):
+        for st in STORES:
+            assert svc(s)["depends_on"][st] == {"condition": "service_healthy"}, (s, st)
+
+
+def test_health_checks_prove_what_their_names_say():
+    # web and worker: the health endpoint in its form that fails when the database is unreachable
+    assert "127.0.0.1:3000/api/public/health?failIfDatabaseUnavailable=true" in probe("langfuse-web")
+    assert "os').hostname()+':3030/api/health')" in probe("langfuse-worker")
+    # redis: a PONG is required (NOAUTH exits 0), and the password reaches redis-cli through the environment, not argv
+    assert svc("langfuse-redis")["healthcheck"]["test"][0] == "CMD-SHELL"
+    assert probe("langfuse-redis") == "redis-cli ping | grep -qx PONG"
+    assert "-a" not in probe("langfuse-redis").split() and env("langfuse-redis")["REDISCLI_AUTH"].startswith("${LANGFUSE_REDIS_AUTH:?")
+    # clickhouse: an authenticated query, not /ping (liveness only); credentials come from the environment
+    assert "SELECT 1" in probe("langfuse-clickhouse") and "/ping" not in probe("langfuse-clickhouse")
+    assert "--password" not in probe("langfuse-clickhouse")
+    for s in LF:  # every probe is bounded
+        h = svc(s)["healthcheck"]
+        assert h["timeout"] and h["retries"] and h["interval"], s
+
+
+def test_langfuse_web_listens_on_every_address():
+    # Next.js binds to $HOSTNAME (the container's name = one network's address, and which one changes between starts);
+    # without 0.0.0.0 the published port sometimes reaches a closed address (an empty reply)
+    assert env("langfuse-web")["HOSTNAME"] == "0.0.0.0"
+
+
+def test_web_and_worker_run_as_the_images_non_root_user():
+    for s in ("langfuse-web", "langfuse-worker"):
+        assert "user" not in svc(s), s  # the images set USER 1001; a root override would be a regression
+
+
+def test_offline_is_internal_and_so_has_no_way_out():
+    assert yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["networks"]["offline"] == {"internal": True}
+
+
+def test_onboarding_is_off_and_every_langfuse_service_restarts():
+    for s in ("langfuse-web", "langfuse-worker"):
+        assert env(s)["LANGFUSE_DISABLE_SIGNUP_ONBOARDING"] == "true", s
+    for s in LF:
+        assert svc(s)["restart"] == "unless-stopped", s
+
+
+def test_the_login_host_is_the_published_and_printed_host():
+    from urllib.parse import urlparse
+    url = urlparse(env("langfuse-web")["NEXTAUTH_URL"])
+    assert url.hostname == "127.0.0.1" and url.port == 3000
+    assert svc("langfuse-web")["ports"][0].startswith(f"{url.hostname}:{url.port}:")
+    stack = (ROOT / "scripts" / "stack.sh").read_text()
+    assert f"{url.scheme}://{url.hostname}:{url.port}/" in stack and "localhost:3000" not in stack
+    assert env("langfuse-worker")["NEXTAUTH_URL"] == env("langfuse-web")["NEXTAUTH_URL"]

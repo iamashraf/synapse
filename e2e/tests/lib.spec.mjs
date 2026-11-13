@@ -439,6 +439,11 @@ test('gapAfterLine measures the silence from the span of a matching line to the 
   const two = [[1000, 'on'], [2000, 'off'], [5000, 'on'], [7000, 'off'], [8000, 'on'], [9000, 'off']];
   const reply = [[2000, 'a', 'Sure, I will put you through.'], [9000, 'a', 'I am sorry to hear that. Let me help.']];
   expect(gapAfterLine(two, reply, /^Sure/)).toBe(3000); // 5000 - 2000, not 8000 - 2000
+  // the matched line and the next line's FIRST sentence share one span; the next line has two sentences: no silence, not the gap between its sentences
+  const shared = [[1000, 'on'], [4000, 'off'], [6000, 'on'], [7000, 'off']];
+  expect(gapAfterLine(shared, [[2000, 'a', 'Sure, I will put you through.'], [7000, 'a', 'I am sorry. Let me help.']], /^Sure/)).toBe(0);
+  // a matched line that ends at the end of its span (within the logging lag) is still followed by a gap
+  expect(gapAfterLine(shared, [[4100, 'a', 'Sure, I will put you through.'], [7000, 'a', 'I am sorry. Let me help.']], /^Sure/)).toBe(2000);
   // a one-sentence next line is the same as before
   expect(gapAfterLine(two.slice(0, 4), [reply[0], [7000, 'a', 'I am sorry to hear that.']], /^Sure/)).toBe(3000);
 });

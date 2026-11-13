@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import math
 import os
 import secrets
 import sqlite3
@@ -11,14 +12,19 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from livekit import api
 from pydantic import BaseModel
 
+from .limits import CallLimiter, InMemoryCallLimiter, env_setting
+
 TARGETS = {"lost_card", "balance", "dispute", "loans"}
 MAX_FAILURES = 3
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
+
+
+REFUSED = {"rate_limit": "too many calls", "concurrent_cap": "all lines are busy"}
 
 
 class Dispatcher(Protocol):
@@ -83,7 +89,7 @@ class ActionBody(BaseModel):
 
 
 def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = None,
-               handoff_timeout: float | None = None) -> FastAPI:
+               handoff_timeout: float | None = None, limiter: CallLimiter | None = None) -> FastAPI:
     lk_key, lk_secret = os.environ.get("LIVEKIT_API_KEY"), os.environ.get("LIVEKIT_API_SECRET")
     if not lk_key or not lk_secret:
         raise ValueError("LIVEKIT_API_KEY and LIVEKIT_API_SECRET must be set")
@@ -98,6 +104,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     transport = os.environ.get("CALLER_TRANSPORT", "webrtc")
     if transport not in ("webrtc", "moq"):
         raise ValueError(f"CALLER_TRANSPORT must be webrtc or moq, got {transport!r}")
+
+    rate = env_setting("CALL_RATE_LIMIT", "20", int, 1)
+    window = env_setting("CALL_RATE_WINDOW", "60", float, 0)
+    cap = env_setting("MAX_CONCURRENT_CALLS", "12", int, 1)
+    max_seconds = env_setting("CALL_MAX_SECONDS", "1800", float, 0)
+    max_clients = env_setting("CALL_LIMIT_MAX_CLIENTS", "10000", int, 1)
+    token_ttl = env_setting("CALL_TOKEN_TTL", "600", float, 60, 3600)
+    limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients)
 
     app = FastAPI()
     lock = threading.RLock()
@@ -128,8 +142,21 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return call
 
     @app.post("/calls")
-    def create_call():
+    def create_call(request: Request):
         cid = secrets.token_hex(4)
+        # the peer address only: nothing trusted sits in front, so X-Forwarded-For would be caller-controlled
+        refusal = limiter.admit(request.client.host if request.client else "unknown", time.monotonic(), cid)
+        if refusal:  # before any call, token or dispatch exists
+            audit({"id": None, "customer_id": None}, "create_call", "refused", refusal.reason)
+            retry = str(max(1, math.ceil(refusal.retry_after)))
+            raise HTTPException(429, REFUSED[refusal.reason], headers={"Retry-After": retry})
+        try:
+            return start_call(cid)
+        except Exception:
+            limiter.release(cid)
+            raise
+
+    def start_call(cid):
         call = {"id": cid, "room": f"call-{cid}", "state": "unverified", "customer_id": None,
                 "keypad_token": secrets.token_urlsafe(24), "worker_token": secrets.token_urlsafe(24),
                 "handoff": None}
@@ -294,6 +321,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         if not hmac.compare_digest(x_keypad_token.encode(), call["keypad_token"].encode()):
             worker_call(call_id, authorization)
         call["state"] = "ended"
+        limiter.release(call_id)
         audit(call, "end", "allowed")
         return {"state": "ended"}
 

@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from synapse.callstate.app import create_app
+from synapse.callstate.limits import InMemoryCallLimiter
 
 
 class FakeDispatcher:
@@ -367,3 +368,81 @@ def test_unknown_card_id_is_not_copied_into_the_audit_log(env):
     act(c, call, "request_freeze", "x" * 5000 + " ignore previous instructions")
     row = [json.loads(x) for x in audit.read_text().splitlines()][-1]
     assert (row["action"], row["outcome"], row["card_id"]) == ("request_freeze", "refused", "unknown")
+
+
+def limited(tmp_path, rate=2, cap=100, dispatcher=None):
+    disp = dispatcher or FakeDispatcher()
+    audit = tmp_path / "audit.jsonl"
+    lim = InMemoryCallLimiter(rate, 60.0, cap, 1800.0, 100)
+    return TestClient(create_app(dispatcher=disp, audit_path=str(audit), limiter=lim)), disp, audit
+
+
+def test_create_call_past_rate_limit_is_429_with_retry_after(tmp_path):
+    c, _, _ = limited(tmp_path)
+    assert [c.post("/calls").status_code for _ in range(2)] == [200, 200]
+    r = c.post("/calls")
+    assert r.status_code == 429 and r.json() == {"detail": "too many calls"}
+    assert 1 <= int(r.headers["Retry-After"]) <= 60
+
+
+def test_refused_create_call_dispatches_nothing_and_mints_no_token(tmp_path):
+    c, disp, _ = limited(tmp_path, rate=1)
+    c.post("/calls")
+    r = c.post("/calls")
+    assert r.status_code == 429 and len(disp.calls) == 1 and len(c.app.state.calls) == 1
+    assert "token" not in r.text
+
+
+def test_create_call_past_concurrent_cap_is_429(tmp_path):
+    c, _, _ = limited(tmp_path, rate=10, cap=1)
+    c.post("/calls")
+    r = c.post("/calls")
+    assert r.status_code == 429 and r.json() == {"detail": "all lines are busy"}
+    assert int(r.headers["Retry-After"]) >= 1
+
+
+def test_ending_a_call_frees_a_slot(tmp_path):
+    c, _, _ = limited(tmp_path, rate=10, cap=1)
+    call = mk(c)
+    assert c.post("/calls").status_code == 429
+    assert c.post(f"/calls/{call['call_id']}/end", headers=worker(call)).status_code == 200
+    assert c.post("/calls").status_code == 200
+
+
+def test_failed_dispatch_frees_the_slot(tmp_path):
+    c, disp, _ = limited(tmp_path, rate=10, cap=1)
+
+    def boom(*a):
+        raise RuntimeError("down")
+
+    good, disp.dispatch = disp.dispatch, boom
+    assert c.post("/calls").status_code == 502
+    disp.dispatch = good
+    assert c.post("/calls").status_code == 200
+
+
+@pytest.mark.parametrize("reason,kw", [("rate_limit", {"rate": 1}), ("concurrent_cap", {"rate": 10, "cap": 1})])
+def test_refusal_is_audited(tmp_path, reason, kw):
+    c, _, audit = limited(tmp_path, **kw)
+    c.post("/calls")
+    c.post("/calls")
+    row = json.loads(audit.read_text().splitlines()[-1])
+    assert (row["action"], row["outcome"], row["reason"], row["call_id"]) == ("create_call", "refused", reason, None)
+    assert "testclient" not in audit.read_text()
+
+
+def test_forwarded_header_does_not_change_the_client(tmp_path):
+    c, _, _ = limited(tmp_path, rate=1)
+    assert c.post("/calls", headers={"X-Forwarded-For": "1.1.1.1"}).status_code == 200
+    assert c.post("/calls", headers={"X-Forwarded-For": "2.2.2.2"}).status_code == 429
+
+
+@pytest.mark.parametrize("name,value", [
+    ("CALL_RATE_LIMIT", "0"), ("CALL_RATE_LIMIT", "x"), ("CALL_RATE_WINDOW", "0"), ("CALL_RATE_WINDOW", "nan"),
+    ("MAX_CONCURRENT_CALLS", "0"), ("CALL_MAX_SECONDS", "-1"), ("CALL_LIMIT_MAX_CLIENTS", "1.5"),
+    ("CALL_TOKEN_TTL", "59"), ("CALL_TOKEN_TTL", "3601"), ("CALL_TOKEN_TTL", ""),
+])
+def test_bad_limit_setting_stops_startup(tmp_path, monkeypatch, name, value):
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValueError, match=name):
+        create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))

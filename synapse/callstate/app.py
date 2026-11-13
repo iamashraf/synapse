@@ -126,14 +126,14 @@ class EntryBody(BaseModel):
 
 class FlowEventBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    event: str = Field(max_length=48, pattern=EVENT_ID.pattern)
-    from_step: str = Field(max_length=24, pattern=STEP_ID.pattern)
+    event: str = Field(max_length=48, pattern=f"^{EVENT_ID.pattern}$")  # anchored: pydantic searches, it does not fullmatch
+    from_step: str = Field(max_length=24, pattern=f"^{STEP_ID.pattern}$")
     seq: int = Field(ge=0, le=100_000)
 
 
 class FlowStepBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    step: str = Field(max_length=24, pattern=STEP_ID.pattern)
+    step: str = Field(max_length=24, pattern=f"^{STEP_ID.pattern}$")
 
 
 class FlowSpokenBody(FlowStepBody):

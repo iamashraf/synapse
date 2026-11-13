@@ -1,5 +1,6 @@
 """Console gateway shell: security headers, error shape, static app, body cap."""
 import json
+import re
 import logging
 
 import pytest
@@ -67,6 +68,7 @@ def error(r, status, code):
     assert r.status_code == status
     body = r.json()
     assert set(body) == {"error"} and body["error"]["code"] == code and body["error"]["message"]
+    assert re.fullmatch(r"[A-Z2-7]{10}", body["error"]["ref"])
     return body["error"]
 
 
@@ -123,6 +125,16 @@ def test_error_shapes(web):
     error(c.post("/api/t/body", content=b"{}", headers={"content-length": "9999999"}), 413, "body_too_large")
 
 
+def test_ref_is_fresh_per_response_and_is_in_its_log_line(web, caplog):
+    caplog.set_level(logging.INFO)
+    c = client(web)
+    a, b = c.get("/api/nope").json()["error"], c.get("/api/nope").json()["error"]
+    assert a["ref"] != b["ref"]  # random, never derived from the input
+    logged = [json.loads(m) for m in caplog.messages if m.startswith("{")]
+    assert {r["ref"] for r in logged} >= {a["ref"], b["ref"]}
+    assert c.get("/api/nope?x=" + a["ref"]).json()["error"]["ref"] != a["ref"]
+
+
 def test_unhandled_is_500_without_detail_and_one_log_line(web, caplog):
     caplog.set_level(logging.INFO)
     r = client(web).get("/api/t/boom?q=caller-speech", headers={"cookie": "syn_staff=abc"})
@@ -132,6 +144,7 @@ def test_unhandled_is_500_without_detail_and_one_log_line(web, caplog):
     assert len(lines) == 1
     rec = json.loads(lines[0])
     assert rec["event"] == "unhandled_error" and rec["error_type"] == "RuntimeError" and rec["path"] == "/api/t/boom"
+    assert rec["ref"] == e["ref"]
     ours = "\n".join(r.getMessage() for r in caplog.records if r.name == "synapse.console")
     assert not any(s in ours for s in ("secret-text", "caller-speech", "syn_staff"))
 

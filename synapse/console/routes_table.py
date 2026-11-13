@@ -20,3 +20,10 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/logout", "session.logout"),
     ("GET", "/api/me", "session.read"),
 )
+
+# What /api/me offers each role as navigation: (id, label, group, icon, action the role must hold). The path is /<id>.
+NAV = (
+    ("flows", "Flows", "Build", "flows", "flows.read"),
+    ("lines", "Lines", "Build", "lines", "lines.read"),
+    ("calls", "Calls", "Operate", "calls", "calls.read"),
+)

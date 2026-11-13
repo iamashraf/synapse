@@ -1,7 +1,7 @@
 """Authorisation: ONE function, default deny. The role table lives in routes_table.py."""
 from dataclasses import dataclass
 
-from .routes_table import ROLE_ACTIONS as ACTIONS, ROLE_PERMISSIONS
+from .routes_table import NAV, ROLE_ACTIONS as ACTIONS, ROLE_PERMISSIONS
 from .users import User
 
 OWN_ONLY = {("agent", "calls.read")}  # allowed only on a resource the subject owns
@@ -15,6 +15,11 @@ class Decision:
 
 def permissions(role: str) -> list[str]:
     return list(ROLE_PERMISSIONS.get(role, ()))
+
+
+def nav(role: str) -> list[dict]:
+    return [{"id": i, "label": label, "group": group, "path": "/" + i, "icon": icon}
+            for i, label, group, icon, action in NAV if action in ROLE_PERMISSIONS.get(role, ())]
 
 
 def authorize(subject: User | None, action: str, resource: dict | None = None) -> Decision:

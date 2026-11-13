@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from .audit import AuditWriter
-from .authz import authorize, permissions
+from .authz import authorize, nav, permissions
 from .routes_table import ROLE_ACTIONS, SIGNED_IN
 from .errors import ApiError, error_response
 from .sessions import Sessions
@@ -190,6 +190,7 @@ def build_router() -> APIRouter:
     @r.get("/me")
     def me(who: Subject = Depends(require("session.read"))):
         u = who.user
-        return {"user": {"id": u.id, "name": u.name, "role": u.role}, "permissions": permissions(u.role), "csrf": who.csrf}
+        return {"user": {"id": u.id, "name": u.name, "role": u.role}, "permissions": permissions(u.role), "nav": nav(u.role),
+                "live_updates": True, "csrf": who.csrf}
 
     return r

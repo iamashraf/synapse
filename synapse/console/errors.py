@@ -1,6 +1,8 @@
-"""One error shape for every response: {"error": {"code", "message", "details"?}}."""
+"""One error shape for every response: {"error": {"code", "message", "ref", "details"?}}."""
+import base64
 import json
 import logging
+import secrets
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -30,12 +32,22 @@ class ApiError(Exception):
         self.status, self.code, self.message, self.details = status, code, message, details
 
 
-def error_body(code: str, message: str, details: dict | None = None) -> dict:
-    return {"error": {"code": code, "message": message, **({"details": details} if details else {})}}
+def new_ref() -> str:
+    """A short opaque reference for support: random, never derived from the request."""
+    return base64.b32encode(secrets.token_bytes(7)).decode()[:10]
 
 
-def error_response(status: int, code: str, message: str, details: dict | None = None) -> JSONResponse:
-    return JSONResponse(error_body(code, message, details), status_code=status)
+def error_body(code: str, message: str, ref: str, details: dict | None = None) -> dict:
+    return {"error": {"code": code, "message": message, "ref": ref, **({"details": details} if details else {})}}
+
+
+def error_response(status: int, code: str, message: str, details: dict | None = None, *, event: str = "api_error",
+                   **fields) -> JSONResponse:
+    """Every error response gets a fresh ref, written in the one log line for it (with `fields`: no input data)."""
+    ref = new_ref()
+    line = json.dumps({"event": event, "ref": ref, "status": status, "code": code, **fields})
+    (log.error if status >= 500 else log.info)(line)
+    return JSONResponse(error_body(code, message, ref, details), status_code=status)
 
 
 def default_error(status: int) -> JSONResponse:
@@ -64,8 +76,7 @@ def install(app: FastAPI, secure) -> None:
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception):
         # type name only: never the exception text, the query, headers or cookies
-        log.error(json.dumps({"event": "unhandled_error", "method": request.method, "path": request.url.path,
-                              "error_type": type(exc).__name__}))
-        response = error_response(500, "internal_error", "Something went wrong on our side.")
+        response = error_response(500, "internal_error", "Something went wrong on our side.", event="unhandled_error",
+                                  method=request.method, path=request.url.path, error_type=type(exc).__name__)
         secure(request.url.path, response.headers)  # ServerErrorMiddleware sits outside our middleware
         return response

@@ -67,6 +67,13 @@ def client(app, https=True, headers=None):
     return TestClient(app, base_url=base, headers=h)
 
 
+def same(r):
+    """The body without its per-response ref."""
+    body = r.json()
+    body["error"].pop("ref")
+    return body
+
+
 def login(c, name="alice", pw=PW, **kw):
     return c.post("/api/login", json={"username": name, "password": pw}, **kw)
 
@@ -92,15 +99,32 @@ def test_login_me_logout_cycle(env):
         (uid, "login", "success", "ok"), (uid, "csrf", "denied", "csrf_invalid"), (uid, "logout", "success", "ok")]
 
 
+NAV = {
+    "admin": ["flows", "lines", "calls"],
+    "supervisor": ["calls", "flows", "lines"],
+    "agent": ["calls"],
+}
+
+
+@pytest.mark.parametrize("name,role", [("alice", "admin"), ("sam", "supervisor"), ("ann", "agent")])
+def test_me_carries_nav_decided_by_role_and_live_updates(env, name, role):
+    c, *_ = env
+    login(c, name)
+    me = c.get("/api/me").json()
+    assert sorted(i["id"] for i in me["nav"]) == sorted(NAV[role]) and me["live_updates"] is True
+    for i in me["nav"]:
+        assert set(i) == {"id", "label", "group", "path", "icon"} and i["path"] == "/" + i["id"]
+
+
 def test_unknown_and_wrong_password_are_byte_identical(env):
     c, *_ = env
     a = login(c, "nobody", "whatever whatever")
     b = login(c, "alice", "whatever whatever")
     assert a.status_code == b.status_code == 401
-    assert a.content == b.content and a.json()["error"]["code"] == "invalid_credentials"
+    assert same(a) == same(b) and a.json()["error"]["code"] == "invalid_credentials"
     assert "set-cookie" not in a.headers
     env[3].disable("sam")
-    assert login(c, "sam", PW).content == a.content
+    assert same(login(c, "sam", PW)) == same(a)
 
 
 def test_unknown_user_takes_the_dummy_compare_path(env):
@@ -255,7 +279,7 @@ def test_unknown_names_lock_with_the_same_answer(env):
     fails(c, 5, "alice")
     real = login(c, "alice", BAD)
     assert ghost.status_code == real.status_code == 429
-    assert ghost.content == real.content and ghost.headers["retry-after"] == real.headers["retry-after"]
+    assert same(ghost) == same(real) and ghost.headers["retry-after"] == real.headers["retry-after"]
 
 
 def test_no_source_address_counting(env):
@@ -476,7 +500,7 @@ def test_error_text_is_constant_and_never_echoes_input(env):
     seen = {}
     seen["401"] = login(c, evil, BAD)
     seen["401b"] = login(c, "alice", BAD)
-    assert seen["401"].content == seen["401b"].content
+    assert same(seen["401"]) == same(seen["401b"])
     fails(c, 5)
     seen["429"] = login(c, evil, BAD)
     login(client(app), "sam")

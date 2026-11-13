@@ -15,6 +15,7 @@ NotReady = Literal["break", "meal", "training", "meeting", "missed_offer", "conn
 Mode = Literal["active", "waiting", "passive"]
 LineKey = Literal["queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai"]
 
+SKILLS = ("cards", "accounts", "disputes", "lending", "knowledge")
 LINE_KEYS = ("queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai")
 OPEN_STATES = frozenset({"queued", "offered", "connecting", "live"})
 FINAL_STATES = frozenset({"unstaffed", "returned", "closed"})

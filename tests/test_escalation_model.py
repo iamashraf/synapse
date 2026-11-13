@@ -39,3 +39,8 @@ def test_nohooks_mint_token_raises_media_unavailable():
     m.NoHooks().revoke_token("c", "u")
     m.NoHooks().on_live("c", "u")
     m.NoHooks().on_returned("c", "timeout")
+
+
+def test_skills_are_the_console_skill_list():
+    from synapse.escalation.model import SKILLS
+    assert SKILLS == ("cards", "accounts", "disputes", "lending", "knowledge")

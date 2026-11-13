@@ -107,6 +107,35 @@ def test_confirm_returning_to_agent_without_the_tool_refused():
     assert got == [("confirm_not_returning", "freeze_confirm")]
 
 
+def test_confirm_timeout_must_return_to_a_granting_agent_or_end():
+    assert issues(mutate(lambda d: steps(d)["freeze_confirm"]["on"].update(timeout="bye"))) == []  # an end step
+    got = issues(mutate(lambda d: steps(d)["freeze_confirm"]["on"].update(timeout="front")))  # grants no freeze tool
+    assert got == [("confirm_not_returning", "freeze_confirm")]
+
+
+def test_confirm_timeout_may_not_run_the_action(money):
+    def f(d):
+        pay_flow(d)
+        steps(d)["pay_confirm"]["on"]["timeout"] = "pay"
+    assert ("confirm_not_returning", "pay_confirm") in issues(mutate(f), money)
+
+
+def test_yes_must_run_an_action_of_the_confirmed_tool(money):
+    def f(d):
+        pay_flow(d)
+        steps(d)["pay"]["action"] = "freeze_card"  # runnable, but not a call action of move_money
+    assert ("confirm_not_returning", "pay_confirm") in issues(mutate(f), money)
+
+
+def test_a_second_action_step_after_one_yes_is_unconfirmed(money):
+    def f(d):
+        pay_flow(d)
+        steps(d)["pay2"] = dict(steps(d)["pay"])
+        steps(d)["pay"]["on"]["ok"] = "pay2"  # one yes, two runs
+    got = issues(mutate(f), money)
+    assert ("action_unconfirmed", "pay2") in got and ("action_unconfirmed", "pay") not in got
+
+
 def test_action_step_reached_without_confirm(money):
     got = issues(mutate(lambda d: pay_flow(d, pay_in=("front",))), money)
     assert ("action_unconfirmed", "pay") in got

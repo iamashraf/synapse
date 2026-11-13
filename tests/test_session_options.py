@@ -191,6 +191,14 @@ def test_entrypoint_starts_with_room_options(monkeypatch):
     assert kw["record"] is False and kw["session_host"] is False and SESSION_START == {"record": False, "session_host": False}
 
 
+@pytest.mark.parametrize("active,started", [("lost_card", "agent:lost_card"), ("front_door", None), (None, None)])
+def test_a_fresh_session_starts_with_the_agent_call_state_holds(monkeypatch, active, started):
+    # a job re-dispatched to another replica mid-call: the new session adopts call-state's active agent
+    ctx = fake_job_ctx(monkeypatch, active=active)
+    asyncio.run(agent.entrypoint(ctx))
+    assert ctx.start_kwargs["agent"] == started
+
+
 def start_real_room_io(options, **kw):
     """The real AgentSession and RoomIO on an unconnected room (output off: it needs a connection). Returns the
     room's registered stream handlers, which is what lets a participant reach the session."""

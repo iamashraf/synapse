@@ -190,11 +190,16 @@ class SynapseAgent(Agent):
         return True
 
     async def _join(self, deps: CallDeps) -> bool:
-        """Commit the handoff in call-state. A refusal (the pending request lapsed) gets one fresh request and one more try."""
+        """Commit the handoff in call-state. A refusal (the pending request lapsed) gets one fresh request and one more try;
+        "already active" there means an earlier try did commit, so the join is done."""
         for attempt in range(2):
             try:
-                if attempt and "refused" in await deps.client.request_handoff(self.label):
-                    return False
+                if attempt:
+                    refused = (await deps.client.request_handoff(self.label)).get("refused")
+                    if refused == "already active":  # the first join committed and only its answer was lost
+                        return True
+                    if refused:
+                        return False
                 await deps.client.mark_joined(self.label)
                 return True
             except Exception as e:  # the type only, never the text

@@ -18,7 +18,7 @@ describe('caller simulator', () => {
     renderApp('/simulator');
     expect(await screen.findByRole('heading', { level: 1, name: 'Caller simulator' })).toBeTruthy();
     expect(screen.getByText('Caller simulator: test traffic only. Not a customer product.')).toBeTruthy();
-    expect(within(screen.getByText(messages.banner).parentElement as HTMLElement).getByRole('link', { name: 'Live wall' }).getAttribute('href')).toBe('/wall');
+    expect(within(screen.getByText(messages.banner).closest('.alert') ?? document.body).getByRole('link', { name: 'Live wall' }).getAttribute('href')).toBe('/wall');
   });
 
   it('lists the lines with flow@version and a Test only pill on the test line', async () => {

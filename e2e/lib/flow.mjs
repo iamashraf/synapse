@@ -147,7 +147,7 @@ export function secretHits({ pin, tokens, profile, consoleLines }, sources = def
 const workerTokenHits = (sources) => Object.entries(sources).flatMap(([src, text]) =>
   text.split('\n').flatMap((l, i) => (WORKER_TOKEN.test(l) ? [`worker_token value in ${src} line ${i + 1}`] : [])));
 
-const SERVICES = ['livekit', 'tts', 'callstate', 'memory', 'knowledge', 'front_door', 'lost_card', 'whisper']; // scripts/stack.sh logs <name>
+const SERVICES = ['livekit', 'tts', 'callstate', 'memory', 'knowledge', 'agent', 'whisper']; // scripts/stack.sh logs <name>
 const RUN_DIR = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ$/;
 
 // Copies this run's evidence (files the specs wrote since `since`, plus each service's log) to <out>/runs/<UTC time>/ with the PINs
@@ -157,7 +157,7 @@ export function saveRunEvidence(pins, { since, out = OUT, now = new Date(), logO
   const raw = {};
   for (const f of readdirSync(out)) {
     const p = `${out}/${f}`;
-    if (/^(console\.log|chrome-sockets\.txt|last-call.*\.json)$/.test(f) && statSync(p).mtimeMs >= since) raw[f] = readFileSync(p, 'utf8');
+    if (/^(console\.log|chrome-sockets\.txt|agent-network\.txt|console-silent-mic\.log|last-call.*\.json)$/.test(f) && statSync(p).mtimeMs >= since) raw[f] = readFileSync(p, 'utf8');
   }
   for (const name of services) raw[`${name}.log`] = logOf(name);
   const saved = Object.fromEntries(Object.entries(raw).map(([f, t]) => [f, pins.reduce((x, pin) => redact(x, pin, []), t)]));
@@ -204,14 +204,84 @@ export async function keypadVerify(page, c) {
   return { verified: ok, refused: !ok, cleared };
 }
 
-// `call` is unused: the signature is kept so piece 4 can use it for the one-session flow.
+// One session: the front door greets, then hands the caller to lost_card inside the same agent participant. The page shows the
+// active agent in window.__synapse.active (the agent attribute). Returns { t, handoffAt } (t: the caller's line, handoffAt: when
+// the page saw lost_card become active) once the specialist has spoken and is quiet.
 export async function toLostCard(page, call, wavLost) {
   await page.waitForFunction(() => document.getElementById('s-agent').classList.contains('on'), null, { timeout: 30000 });
   await waitQuiet(page, 0);
-  const fdId = (await page.evaluate(() => window.__synapse)).agents[0];
   const t = await say(page, wavLost);
-  await page.waitForFunction((fd) => { const a = window.__synapse.agents; return a.length === 1 && a[0] !== fd; }, fdId, { timeout: 60000 });
-  await waitQuiet(page, t.end, [fdId]);
-  const lcId = (await page.evaluate(() => window.__synapse)).agents[0];
-  return { fdId, lcId, t };
+  await page.waitForFunction(() => window.__synapse.active.some(([, a]) => a === 'lost_card'), null, { timeout: 60000 });
+  const handoffAt = await page.evaluate(() => window.__synapse.active.find(([, a]) => a === 'lost_card')[0]);
+  await waitQuiet(page, handoffAt);
+  return { t, handoffAt };
+}
+
+// The last four digits as a caller could hear or read them: digits, or the words for them, one to four apart.
+export const last4Re = (last4) => {
+  const word = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+  return new RegExp(`(?<!\\d)${last4}(?!\\d)|${[...last4].map((d) => `\\b${word[d]}\\b`).join('[\\s,.-]+')}`, 'i');
+};
+
+// [on, off] spans of the agent's audio from the page's window.__synapse.audio; a span still open at the end has off = Infinity.
+export function audioSpans(audio) {
+  const out = [];
+  for (const [t, v] of audio) { if (v === 'on') out.push([t, Infinity]); else if (out.length && out.at(-1)[1] === Infinity) out.at(-1)[1] = t; }
+  return out;
+}
+
+// What the page heard of the agent's reply to a caller turn that ended at endMs: the first agent audio after it (replyMs), the
+// first after it that is not a filler line (answerMs), both as ms after endMs (null: none), and the longest stretch with no agent
+// audio from endMs to that first non-filler audio (silenceMs). A span is a filler when a filler text is the only line the page
+// logged between its start and 500 ms after its end.
+export function replyStats(audio, lines, endMs, fillers) {
+  const spans = audioSpans(audio).filter(([on]) => on > endMs);
+  const isFiller = ([on, off]) => {
+    const said = lines.filter(([t, who]) => who !== 'caller' && t >= on && t <= off + 500).map(([, , x]) => x);
+    return said.length > 0 && said.every((x) => fillers.includes(x));
+  };
+  const first = spans[0], real = spans.find((sp) => !isFiller(sp));
+  let silence = null;
+  if (real) {
+    let at = endMs;
+    silence = 0;
+    for (const sp of spans) { if (sp[0] > real[0]) break; silence = Math.max(silence, sp[0] - at); at = sp[1]; }
+  }
+  return { replyMs: first ? first[0] - endMs : null, answerMs: real ? real[0] - endMs : null, silenceMs: silence };
+}
+
+// The longest stretch with no agent audio between fromMs and the first audio that starts after untilMs (the lead-in counts).
+export function silenceUntil(audio, fromMs, untilMs) {
+  let at = fromMs, worst = 0;
+  for (const [on, off] of audioSpans(audio).filter(([on]) => on > fromMs)) {
+    worst = Math.max(worst, on - at);
+    if (on > untilMs) return worst;
+    at = off;
+  }
+  return null; // no audio after untilMs
+}
+
+// A filler line must never share a stretch of agent audio with a fixed line (the greeting, the read-back, a transfer or outcome
+// line): returns the filler lines logged inside the audio span of a fixed line. Lines are logged when they finish, so a line sits at
+// the end of its own span.
+export function fillersOverFixed(lines, audio, fillers, fixed) {
+  const spans = audioSpans(audio), agent = lines.filter(([, who]) => who !== 'caller');
+  const spanOf = (t) => spans.findIndex(([on, off]) => t >= on - 100 && t <= off + 250);
+  return agent.filter(([t, , x]) => fillers.includes(x)).filter(([t]) => agent.some(([u, , y]) =>
+    fixed.some((f) => (typeof f === 'string' ? y === f : f.test(y))) && spanOf(u) >= 0 && spanOf(u) === spanOf(t)));
+}
+
+// Polls an agent container's connected sockets every `every` ms until stop() is called; returns { stop() -> { sockets, names } }.
+export function watchSockets(containers, sockets, every = 1000) {
+  const seen = {}, names = {};
+  let live = true;
+  const loop = (async () => {
+    while (live) {
+      await Promise.all(containers.map(async (c) => {
+        try { const r = await sockets(c); (seen[c] ??= new Set()); r.sockets.forEach((x) => seen[c].add(x)); Object.assign(names, r.names); } catch { /* a missed poll is not a destination */ }
+      }));
+      await sleep(every);
+    }
+  })();
+  return { stop: async () => { live = false; await loop; return { sockets: Object.fromEntries(Object.entries(seen).map(([c, v]) => [c, [...v].sort()])), names }; } };
 }

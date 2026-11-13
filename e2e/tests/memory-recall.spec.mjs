@@ -38,7 +38,8 @@ test.describe('memory recall', () => {
     weekday = pickWeekday(rows);
     callStart = Math.floor(Date.now() / 1000) * 1000;
     wav = Object.fromEntries(Object.entries({ lost: 'Hi, I lost my debit card.', where: `I lost it at the ${place} on ${weekday}.`,
-      ask: `Please check my earlier calls. Which day did I lose my card at the ${place}?` }).map(([k, t]) => [k, synth(t)]));
+      // the keypad is out of band: the model cannot see that the caller verified, so a caller who wants memory checked says they did
+      ask: `I have entered my details on the keypad. Please check my earlier calls. Which day did I lose my card at the ${place}?` }).map(([k, t]) => [k, synth(t)]));
     console.log(`memory spec: place ${place}, weekday ${weekday}`);
   });
 
@@ -86,13 +87,12 @@ test.describe('memory recall', () => {
       // from this run. The save by call id, this call's recall 200 and the unverified control carry the proof (a memory reset restores
       // seven fresh runs).
       expect(reply, `the reply does not name ${weekday}; days stored for ${place}: ${JSON.stringify(stored)}`).toMatch(dayRe(weekday));
-      // Known defect: the agent narrates other records instead of answering for the place asked. Recorded, not failed; piece 4
-      // (prompt and memory brief) turns this into a hard assertion (namesOnlyDay).
+      // The reply answers for the place asked: it names the asked-for weekday and no other (the agent used to narrate every record).
       const others = DAYS.filter((d) => d !== weekday && dayRe(d).test(reply));
       const evidence = { place, weekday, otherDaysNamed: others, namesOnlyExpected: namesOnlyDay(reply, weekday), reply };
       console.log(`recall named other days: ${JSON.stringify(others)}`);
       await testInfo.attach('recall-evidence', { body: JSON.stringify(evidence, null, 1), contentType: 'application/json' });
-      if (others.length) testInfo.annotations.push({ type: 'known-defect', description: `recall named other days ${JSON.stringify(others)} besides ${weekday}` });
+      expect(namesOnlyDay(reply, weekday), `the reply must name only ${weekday}; it also named ${JSON.stringify(others)}: "${reply}"`).toBe(true);
       await hangUp(page);
     }, async ({ profile, consoleLines, call }) => {
       expect(secretHits({ pin: c.pin, tokens: [call.keypad_token, call.token], profile, consoleLines })).toEqual([]);

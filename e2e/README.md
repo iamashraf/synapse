@@ -16,7 +16,7 @@ npm ci --ignore-scripts   # only when node_modules is missing
 npx playwright test
 ```
 
-A full run places 26 calls as measured: 4 spoken (1 lost-card, 3 memory recall), 1 keypad and 10 dispatch burst that only hear the greeting, and 11 from the limit test (10 until the 20 per 60 s limit refuses the next, plus 1 after the wait). The limit test's calls are never joined and are ended at once; each still makes the front door ask Claude for a greeting nobody hears (a known cost, fixed in piece 4). Each spoken call makes several Claude requests. Do not add live calls without changing this line.
+A full run places 30 calls: 4 spoken (1 lost-card, 3 memory recall), 1 keypad, 2 silent-microphone (25 s each, nothing spoken), 2 outsider (nothing spoken), 10 dispatch burst that only hear the greeting, and 11 from the limit test (10 until the 20 per 60 s limit refuses the next, plus 1 after the wait). The greeting is fixed text, so only the 4 spoken calls make Claude requests, several each (the lost-card call also makes the front door and the lost-card agent hand over twice). Do not add live calls without changing this line. The two replicas of the one `agent` service share the calls.
 
 Projects, set in `playwright.config.mjs`:
 
@@ -30,7 +30,7 @@ No retries: a flaky check is investigated, not rerun.
 
 - The bank lives in the memory of `synapse-callstate-1`. The suite resets it before and after the live specs by restarting that container. The audit file is kept.
 - Memory rows are never deleted. `C1002` memory belongs to the memory spec.
-- The memory spec picks the place and weekday least recently used in `C1002`'s rows. On this machine all seven weekdays are already in `C1002`'s stored rows, so naming the expected day no longer proves the reply came from this run. The call-id save, this call's recall `200` and the unverified control call are what hold. A memory reset restores seven fresh runs. Piece 4 adds the hard "names only the asked-for day" assertion. Other days the reply names are recorded as a known defect, not failed.
+- The memory spec picks the place and weekday least recently used in `C1002`'s rows. On this machine all seven weekdays are already in `C1002`'s stored rows, so naming the expected day no longer proves the reply came from this run. The call-id save, this call's recall `200` and the unverified control call are what hold. A memory reset restores seven fresh runs. The recall call must name the asked-for day and no other (`namesOnlyDay`, a hard assertion since piece 4). The caller says they entered their details on the keypad, because the model cannot see keypad verification; the unverified control call says the same and must still be refused by the service.
 - `scripts/stack.sh reset --yes` then `up` is the only full clean-up. It also wipes every volume.
 
 ## Retired spike checks
@@ -52,7 +52,7 @@ The three spike runners (`spikes/smoke`, `spikes/dispatch`, `spikes/voice`) star
 | S9 smoke: ports free after teardown | dropped | Not a Playwright test: `scripts/stack.sh down` waits until its five ports are free and fails otherwise; piece 3 Task 6 checks with `lsof` |
 | D1 dispatch: both workers register and answer on their health ports | moved | `tests/dispatch.spec.mjs` :: every service is healthy |
 | D2 dispatch Q1: `POST /calls` brings an agent into the room | moved | `tests/dispatch.spec.mjs` :: no dispatch is dropped |
-| D3 dispatch Q2: handoff to `lost_card` is joined within the service timeout (audit `handoff` to `joined` row at most `HANDOFF_TIMEOUT` plus 1 s), front door leaves | moved | `tests/lost-card.spec.mjs` :: 4 handoff to lost_card |
+| D3 dispatch Q2: handoff to `lost_card` is joined within the service timeout (audit `handoff` to `joined` row at most `HANDOFF_TIMEOUT` plus 1 s), front door leaves | moved | The mechanism changed in piece 4: there is one agent participant and no second worker joins. The in-session handoff writes a `handoff allowed lost_card` row (the request) then a `joined allowed lost_card` row (the new agent's commit), and the join must follow within the service's handoff timeout plus 1 s. The page's agent attribute must show `front_door` then `lost_card`, and the page must see one agent participant for the whole call: `tests/lost-card.spec.mjs` :: 4 handoff to lost_card inside the session |
 | D4 repro: no dropped dispatch shortly after workers start | moved | `tests/dispatch.spec.mjs` :: no dispatch is dropped |
 | V1 voice: utterance transcribed, handoff, specialist greeted, unverified freeze refused, keypad verified, freeze allowed in order request, confirm, freeze, hang-up, memory saved, PIN not in memory, no PIN or token in logs | moved | Steps 1 to 11 of `tests/lost-card.spec.mjs` (piece 1 Task 5); bank state is read from audit rows with card ids, not from the bank. Last step: `tests/lost-card.spec.mjs` :: 10 no PIN, token or worker_token value in logs, audit or console |
 | New: refusal past the call limit, with audit reason (spikes had none) | moved | `tests/dispatch.spec.mjs` :: refusal audited with reason rate_limit |
@@ -65,7 +65,9 @@ The three spike runners (`spikes/smoke`, `spikes/dispatch`, `spikes/voice`) star
 Everything goes under `results/e2e/`:
 
 - `report/`: the HTML report, with the reply delays and the transcript attached.
-- `last-call.json`: the last call's turns, agent states and transcript.
+- `last-call.json`: the last spoken call's turns, agent states, active agent, agent audio spans, `turn_metrics` log lines and transcript.
+- `agent-network.txt`: every destination the two `agent` containers connected to during the spoken call, and the names it was checked against.
+- `console-silent-mic.log`: the browser console of the last silent-microphone call.
 - `wav/`: the caller's lines, made once per run, with trailing silence cut.
 - `console.log`: the browser console, with the PIN, call tokens and ICE passwords blanked out.
 - `chrome-sockets.txt`: the browser's sockets during the call.

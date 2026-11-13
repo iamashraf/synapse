@@ -1,6 +1,7 @@
 // Reads the running stack from outside the services: the audit log, the memory database, logs and host listeners.
-// Never reads .env or any token; scripts/stack.sh passes the env file to compose itself.
-import { execFileSync, spawnSync } from 'node:child_process';
+// Never reads .env or any token, except intruderToken, which has a fixed script read the env file; scripts/stack.sh passes the env file to compose itself.
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { ROOT } from './caller.mjs';
 
@@ -93,3 +94,52 @@ export function hasPin(text, pin) {
   }
   return false;
 }
+
+// One JWT for identity intruder-<room>: it may join that room only, for 60 s. It is signed with the stack's API secret, which
+// only this test process reads (from the stack's env file, by a fixed script, never printed): an outsider has no way to get
+// such a token, so this stands for a second participant that some other path let into the room.
+const INTRUDER = 'import sys, datetime\nfrom livekit import api\n'
+  + 'env = dict(l.split("=", 1) for l in open(sys.argv[2]).read().splitlines() if "=" in l)\n'
+  + 'g = api.VideoGrants(room_join=True, room=sys.argv[1])\n'
+  + 'print(api.AccessToken(env["LIVEKIT_API_KEY"], env["LIVEKIT_API_SECRET"]).with_identity("intruder-" + sys.argv[1])'
+  + '.with_ttl(datetime.timedelta(seconds=60)).with_grants(g).to_jwt())';
+export const intruderToken = (room) => run(`${ROOT}/.venv/bin/python`, ['-c', INTRUDER, room, `${ROOT}/.env`]).trim();
+
+// Runs inside an agent container (python is there; nothing is installed): every TCP and UDP socket of its network namespace
+// that has a remote end (any state but LISTEN, so attempts and closing connections count too) as "proto ip:port", and the addresses of the names the worker legitimately uses.
+const SOCKETS = 'import json, socket, ipaddress\n'
+  + 'def ip(h):\n b = bytes.fromhex(h)\n if len(b) == 4: return str(ipaddress.IPv4Address(b[::-1]))\n'
+  + ' a = ipaddress.IPv6Address(b"".join(b[i:i + 4][::-1] for i in range(0, 16, 4)))\n return str(a.ipv4_mapped or a)\n'
+  + 'out = []\n'
+  + 'for proto in ("tcp", "tcp6", "udp", "udp6"):\n'
+  + ' for l in open("/proc/net/" + proto).read().splitlines()[1:]:\n'
+  + '  f = l.split()\n  a, p = f[2].split(":")\n'
+  + '  if int(p, 16) and f[3] != "0A": out.append(proto[:3] + " " + ip(a) + ":" + str(int(p, 16)))\n'
+  + 'names = {}\n'
+  + 'for n in ("livekit", "callstate", "memory", "tts", "host.containers.internal", "api.anthropic.com"):\n'
+  + ' try: names[n] = sorted({r[4][0] for r in socket.getaddrinfo(n, None)})\n except Exception: names[n] = []\n'
+  + 'print(json.dumps({"sockets": sorted(set(out)), "names": names}))';
+export async function agentSockets(container) {
+  const { stdout } = await promisify(execFile)('podman', ['exec', container, 'python', '-c', SOCKETS], { encoding: 'utf8', timeout: 30000 });
+  return JSON.parse(stdout);
+}
+
+// Remote ends not named by `names` ({ name: [addresses] }). Not reported: loopback, the DNS resolver (port 53), and a stack service on
+// its own port at another address of the compose network (`stack` = { subnet: '10.89.1.0/24', ports: [8800, ...] }): a container that
+// restarted since the worker connected, which the worker still holds an old connection to. Each is "proto ip:port".
+export function unexpectedDestinations(sockets, names, stack = null) {
+  const known = new Set(Object.values(names).flat());
+  const inNet = (ip) => {
+    if (!stack) return false;
+    const [base, bits] = stack.subnet.split('/'), n = (x) => x.split('.').reduce((a, b) => a * 256 + Number(b), 0);
+    return /^\d+\.\d+\.\d+\.\d+$/.test(ip) && Math.floor(n(ip) / 2 ** (32 - bits)) === Math.floor(n(base) / 2 ** (32 - bits));
+  };
+  return sockets.filter((x) => {
+    const [, a] = x.split(' '), at = a.lastIndexOf(':'), ip = a.slice(0, at), port = Number(a.slice(at + 1));
+    return !a.startsWith('127.') && !known.has(ip) && port !== 53 && !(inNet(ip) && stack.ports.includes(port));
+  });
+}
+
+// The compose network the services share, as `stack` for unexpectedDestinations: its subnet and the ports of the stack's services.
+export const stackNetwork = () => ({ subnet: run('podman', ['network', 'inspect', 'synapse_offline', '--format', '{{range .Subnets}}{{.Subnet}} {{end}}']).trim().split(' ').find((x) => /^\d+\.\d+\.\d+\.\d+\//.test(x)),
+  ports: [8800, 8801, 8802, 8712, 9980] });

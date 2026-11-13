@@ -4,9 +4,9 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
-import { saysDebitFrozen, trimWav } from '../lib/caller.mjs';
-import { hasPin, lsof, redact } from '../lib/stack.mjs';
-import { PLACES, callLimits, creds, endUnended, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
+import { saysDebitFrozen, speechBounds, trimWav } from '../lib/caller.mjs';
+import { hasPin, intruderToken, lsof, redact, unexpectedDestinations } from '../lib/stack.mjs';
+import { PLACES, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
 test('lsof keeps the lines of a status-1 exit and treats empty output as none', async () => {
   const fail = (stdout, status = 1) => () => { throw Object.assign(new Error('exit'), { status, stdout }); };
@@ -145,6 +145,74 @@ test('namesOnlyDay passes only a reply that names the expected weekday and no ot
   expect(namesOnlyDay('A Monday call and a Tuesday call.', 'Monday')).toBe(false);
   expect(namesOnlyDay('It was Tuesday.', 'Monday')).toBe(false);
   expect(namesOnlyDay('I found nothing.', 'Monday')).toBe(false);
+});
+
+test('speechBounds finds the first and last sample above 1% of full scale', () => {
+  const rate = 1000, samples = [0, 100, 400, 0, 0, -500, 200, 0, 0, 0]; // 1% of 32768 is 327.68
+  const wav = Buffer.alloc(44 + 2 * samples.length);
+  wav.write('RIFF', 0); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(rate, 24); wav.writeUInt16LE(16, 34);
+  wav.write('data', 36); wav.writeUInt32LE(2 * samples.length, 40);
+  samples.forEach((x, i) => wav.writeInt16LE(x, 44 + 2 * i));
+  const dir = mkdtempSync(`${tmpdir()}/bounds-`);
+  try {
+    writeFileSync(`${dir}/a.wav`, wav);
+    expect(speechBounds(`${dir}/a.wav`)).toEqual({ onsetMs: 2, offsetMs: 6 }); // samples 2 (400) to 5 (-500)
+    writeFileSync(`${dir}/b.wav`, wav.subarray(0, 44));
+    expect(() => speechBounds(`${dir}/b.wav`)).toThrow(/no sample/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('intruderToken is a 60 s token for one room and the identity intruder-<room>, with no key or secret in it', () => {
+  const t = intruderToken('call-abc');
+  const p = JSON.parse(Buffer.from(t.split('.')[1], 'base64url').toString());
+  expect(p.sub).toBe('intruder-call-abc');
+  expect(p.video).toMatchObject({ roomJoin: true, room: 'call-abc' });
+  expect(p.exp - p.nbf).toBe(60);
+  expect(p.video.roomAdmin).toBeUndefined();
+  expect(p.video.roomList).toBeUndefined();
+  expect(p.video.roomCreate).toBeUndefined();
+});
+
+test('last4Re finds the digits or the words for them, and nothing longer or shorter', () => {
+  const re = last4Re('1111');
+  for (const yes of ['card ending 1111.', 'ending one one one one.', 'ending One, one, one, one', 'ending one-one-one-one']) expect(re.test(yes), yes).toBe(true);
+  for (const no of ['ending 11111', 'ending 21111', 'one one one', 'one two one one', 'one card', 'ending [number withheld]']) expect(re.test(no), no).toBe(false);
+  expect(last4Re('4821').test('four eight two one')).toBe(true);
+});
+
+test('replyStats, silenceUntil and fillersOverFixed read the page\'s audio spans and lines', () => {
+  const audio = [[1000, 'on'], [2000, 'off'], [5000, 'on'], [6500, 'off'], [9000, 'on']]; // the last span is still open
+  expect(audioSpans(audio)).toEqual([[1000, 2000], [5000, 6500], [9000, Infinity]]);
+  const lines = [[2000, 'a', 'Let me check that.'], [6500, 'a', 'The answer.'], [900, 'a', 'before']];
+  const filler = ['Let me check that.'];
+  // caller stopped at 500: the filler came 500 ms later, the answer 4500 ms later; the longest quiet was 3000 ms (2000 to 5000)
+  expect(replyStats(audio, lines, 500, filler)).toEqual({ replyMs: 500, answerMs: 4500, silenceMs: 3000 });
+  expect(replyStats([], [], 500, filler)).toEqual({ replyMs: null, answerMs: null, silenceMs: null });
+  expect(silenceUntil(audio, 500, 4000)).toBe(3000); // up to the first audio after 4000: lead 500, gap 3000
+  expect(silenceUntil(audio, 500, 99999)).toBeNull();
+  const fixed = [/^Sure, /];
+  const both = [[3000, 'a', 'Let me check that.'], [3400, 'a', 'Sure, here.']];
+  expect(fillersOverFixed(both, [[2500, 'on'], [3600, 'off']], filler, fixed)).toEqual([[3000, 'a', 'Let me check that.']]); // one stretch of audio
+  expect(fillersOverFixed(both, [[2500, 'on'], [3100, 'off'], [3300, 'on'], [3600, 'off']], filler, fixed)).toEqual([]); // two stretches
+});
+
+test('unexpectedDestinations keeps only remote ends that are not a named service, loopback or DNS', () => {
+  const names = { livekit: ['10.89.1.3'], 'api.anthropic.com': ['160.79.104.10', '2607:6bc0::10'] };
+  const socks = ['tcp 10.89.1.3:9980', 'tcp 160.79.104.10:443', 'tcp 2607:6bc0::10:443', 'udp 10.89.1.1:53', 'tcp 127.0.0.1:8821', 'tcp 8.8.8.8:443', 'tcp 160.79.104.11:443'];
+  expect(unexpectedDestinations(socks, names)).toEqual(['tcp 8.8.8.8:443', 'tcp 160.79.104.11:443']);
+  // a restarted service has a new address: its old one on its own port is ours, any other port or subnet is not
+  const stack = { subnet: '10.89.1.0/24', ports: [8800, 9980] };
+  expect(unexpectedDestinations(['tcp 10.89.1.9:8800', 'tcp 10.89.1.9:22', 'tcp 10.89.2.9:8800', 'tcp 10.89.1.200:9980'], names, stack)).toEqual(['tcp 10.89.1.9:22', 'tcp 10.89.2.9:8800']);
+});
+
+test('watchSockets collects every socket seen until stopped, and a failed poll is not a destination', async () => {
+  let n = 0;
+  const w = watchSockets(['a', 'b'], async (c) => { if (c === 'b' && n++ === 0) throw new Error('exec failed'); return { sockets: [`tcp ${c}:1`], names: { [c]: ['1.1.1.1'] } }; }, 5);
+  await new Promise((r) => setTimeout(r, 40));
+  const r = await w.stop();
+  expect(r.sockets).toEqual({ a: ['tcp a:1'], b: ['tcp b:1'] });
+  expect(Object.keys(r.names).sort()).toEqual(['a', 'b']);
 });
 
 test('secretHits names what leaked and never the value', () => {

@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, 
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { joinWavs, longestSilenceMs, saysDebitFrozen, speechBounds, trimWav } from '../lib/caller.mjs';
-import { clearSuiteMemory, hasPin, intruderToken, lsof, redact, unexpectedDestinations } from '../lib/stack.mjs';
+import { AGENT_DESTINATIONS, SOCKETS, clearSuiteMemory, hasPin, intruderToken, lsof, redact, unexpectedDestinations } from '../lib/stack.mjs';
 import { summaryText } from '../lib/summary-reporter.mjs';
 import { PLACES, REAL_AUDIO, boundMisses, freezeTurns, freezeWindow, modelTrips, parseTurnMetrics, callsPlaced, realAudioShortfalls, redactJson, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
@@ -243,6 +243,10 @@ test('replyStats, silenceUntil and fillersOverFixed read the page\'s audio spans
   const both = [[3000, 'a', 'Let me check that.'], [3400, 'a', 'Sure, here.']];
   expect(fillersOverFixed(both, [[2500, 'on'], [3600, 'off']], filler, fixed)).toEqual([[3000, 'a', 'Let me check that.']]); // one stretch of audio
   expect(fillersOverFixed(both, [[2500, 'on'], [3100, 'off'], [3300, 'on'], [3600, 'off']], filler, fixed)).toEqual([]); // two stretches
+});
+
+test('the names the in-container probe resolves cover every name in AGENT_DESTINATIONS', () => {
+  for (const n of Object.keys(AGENT_DESTINATIONS)) expect(SOCKETS, n).toContain(`"${n}"`);
 });
 
 test('unexpectedDestinations allows exact address:port pairs, loopback, the container\'s own resolver and call-state\'s old address', () => {

@@ -44,6 +44,15 @@ LLM_CONN = APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=5.0)
 SESSION_START = {"record": False, "session_host": False}
 
 
+# Seconds from the agent's first speech during which the library replaces the caller's audio with silence, so the agent's
+# own voice is not heard as the caller before the browser's echo canceller settles. The library's default is 3.0 s, which
+# fills the whole greeting (about 2.9 s): a caller who talked over it was not heard at all. 0.5 s still covers the first
+# moments. Risk, not measurable here: on a real loudspeaker the first half second of the greeting could reach the
+# microphone before the browser's echo cancellation (the call page asks for it) has settled, and be heard as the caller.
+# The end-to-end suite runs with a muted fake microphone and cannot test echo; the owner tries a real speaker.
+AEC_WARMUP = 0.5
+
+
 def turn_handling() -> TurnHandlingOptions:
     """The conversation-quality starting values (plan, "Starting values"); Task 7 measures them."""
     return TurnHandlingOptions(
@@ -122,6 +131,7 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
         # one voice for every agent so the caller hears no change at handoff
         tts=fixed_audio.cached_tts(base_url=os.environ["TTS_URL"], api_key="local"),
         turn_handling=turn_handling(),
+        aec_warmup_duration=AEC_WARMUP,  # explicit: an unset value is also reset to 3.0 s when the caller's track links
         conn_options=SessionConnectOptions(llm_conn_options=LLM_CONN),
         userdata=deps,
     )

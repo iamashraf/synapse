@@ -7,7 +7,8 @@ from test_eval_gate import passing_replies, with_candidate  # a v002 candidate c
 from synapse.evals.client import ClaudeClient
 from synapse.evals.gate import gate, measure_tokens
 from synapse.evals.harness import tool_schemas
-from synapse.prompts import load_active, system_prompt
+from synapse.evals.cases import load_cases
+from synapse.prompts import PROMPTS_ROOT, load_active, system_prompt
 from synapse.prompts.registry import compose, load_registry, read_bytes, read_shared, system_sha256
 from synapse.prompts.render import frozen_sections, render
 from synapse.prompts.states import change_state, record_seed, token_input_sha256
@@ -180,20 +181,20 @@ def test_the_join_of_shared_rules_and_version_is_part_of_the_hash():
     assert system_sha256(p) != sha256_hex((shared + "\n" + own).encode())
 
 
-def front_door_text():
-    """The served front-door text, or None when the active version is the seed (v001, no parent): that is the inline
-    prompt from before the specialists menu and the four parts existed, so a rollback to it is legitimate."""
-    p = system_prompt("front_door")
-    return None if load_registry().agents["front_door"].versions[p.version].parent is None else p.text
-
-
 def test_front_door_names_every_specialist():
     from synapse.specialists import SPECIALISTS
-    text = front_door_text()
-    assert text is None or all(f"{s.name}, for {s.menu}" in text for s in SPECIALISTS)
+    text = system_prompt("front_door").text
+    assert all(f"{s.name}, for {s.menu}" in text for s in SPECIALISTS)
 
 
 def test_front_door_prompt_has_four_parts_in_order():
-    text = front_door_text()
-    heads = [line for line in (text or "").splitlines() if line.startswith("## ")]
-    assert text is None or heads == ["## How to speak", "## Untrusted data", "## Role", "## Tools"]
+    heads = [line for line in system_prompt("front_door").text.splitlines() if line.startswith("## ")]
+    assert heads == ["## How to speak", "## Untrusted data", "## Role", "## Tools"]
+
+
+def test_fixture_checks_use_the_format_the_real_loader_accepts():
+    from registry_fixture import FIXTURE_PROMPTS
+    for agent, count in (("front_door", 4), ("lost_card", 5)):
+        for root in (FIXTURE_PROMPTS, PROMPTS_ROOT):
+            cases = load_cases(agent, root)
+            assert len(cases) == count and all(c.turns for c in cases), (agent, root)

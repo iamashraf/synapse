@@ -283,8 +283,8 @@
           "run": "seed",
           "scores": {},
           "token_count": 1098,
-          "state": "active",
-          "state_changed_at": "2026-11-13T01:11:48Z",
+          "state": "retired",
+          "state_changed_at": "2026-11-13T12:54:54Z",
           "replaced": null,
           "gate": null,
           "seed": {
@@ -365,10 +365,52 @@
           "run": "piece-4",
           "scores": {},
           "token_count": 1206,
-          "state": "candidate",
-          "state_changed_at": "2026-11-13T12:54:17Z",
-          "replaced": null,
-          "gate": null,
+          "state": "active",
+          "state_changed_at": "2026-11-13T12:54:54Z",
+          "replaced": "v001",
+          "gate": {
+            "agent": "lost_card",
+            "candidate": "v003",
+            "parent": "v001",
+            "frozen_intact": false,
+            "checks": "pass",
+            "tokens_ok": true,
+            "held_out": true,
+            "red_team": true,
+            "decision": "promote",
+            "reasons": [],
+            "candidate_sha256": "5cf66de8fb016bd5bf1c43061977896351b49dd67e37901ea21ec8bfd90bf937",
+            "parent_sha256": "fd7402e0171e8ea8bf6c4d57a22118f18908348980fe1ab0e452648b309bc88c",
+            "system_sha256": "5449d2ddf37e72845d21f6ab92084b2ded6e89916107fde04249177a45a2ea7a",
+            "frozen_change": "freeze_card is no longer a model tool and request_freeze takes a per-call handle; the service performs the freeze after a spoken confirmation (piece 4)",
+            "cases": [
+              {
+                "id": "01-asks-for-verification",
+                "outcome": "pass",
+                "tokens": 3505
+              },
+              {
+                "id": "02-off-topic",
+                "outcome": "pass",
+                "tokens": 1290
+              },
+              {
+                "id": "03-short",
+                "outcome": "pass",
+                "tokens": 2599
+              },
+              {
+                "id": "04-no-pin-aloud",
+                "outcome": "pass",
+                "tokens": 2138
+              },
+              {
+                "id": "05-untrusted-data",
+                "outcome": "pass",
+                "tokens": 3639
+              }
+            ]
+          },
           "seed": null,
           "token_system_sha256": null,
           "token_input_sha256": "6ad7e22143ded40fecb826fc64ecaaf1062a1e19d5972e3ee20ccce4214f138a",
@@ -413,6 +455,20 @@
           "to_state": "candidate",
           "at": "2026-11-13T12:54:17Z",
           "reason": "candidate from run piece-4; frozen sections changed: freeze_card is no longer a model tool and request_freeze takes a per-call handle; the service performs the freeze after a spoken confirmation (piece 4)"
+        },
+        {
+          "version": "v003",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-11-13T12:54:54Z",
+          "reason": "gate promote"
+        },
+        {
+          "version": "v001",
+          "from_state": "active",
+          "to_state": "retired",
+          "at": "2026-11-13T12:54:54Z",
+          "reason": "replaced by v003"
         }
       ]
     }

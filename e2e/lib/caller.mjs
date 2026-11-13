@@ -36,7 +36,7 @@ export function descendants(pid) {
 }
 
 // Opens the call page in a fresh muted Chromium, clicks Call and waits until the room is connected.
-// Returns { context, page, call, consoleLines, pid }; close with context.close().
+// Returns { context, page, call, consoleLines, pid, profile }; close with context.close(), then delete the profile.
 export async function openCall() {
   const profile = `${OUT}/profile`;
   rmSync(profile, { recursive: true, force: true });
@@ -61,7 +61,7 @@ export async function openCall() {
     await page.waitForFunction(() => window.__synapse.error || typeof window.__say === 'function', null, { timeout: 30000 });
     const err = await page.evaluate(() => window.__synapse.error);
     if (err) throw new Error(`page error: ${err}`);
-    return { context, page, call, consoleLines, pid };
+    return { context, page, call, consoleLines, pid, profile };
   } catch (e) {
     await context.close();
     throw e;
@@ -107,6 +107,32 @@ export function synth(text) {
   if (wav.subarray(0, 4).toString() !== 'RIFF') throw new Error(`text-to-speech returned no wav for "${text}"`);
   mkdirSync(`${OUT}/wav`, { recursive: true });
   const path = `${OUT}/wav/${text.replace(/\W+/g, '-').replace(/^-|-$/g, '').toLowerCase()}.wav`;
-  writeFileSync(path, wav);
+  const { buf, trimmedMs } = trimWav(wav);
+  console.log(`synth: trimmed ${trimmedMs} ms of trailing silence from "${text}"`);
+  writeFileSync(path, buf);
   return path;
+}
+
+// Cuts trailing silence (|sample| < 300, about -40 dBFS) from a 16-bit mono PCM wav, keeping 30 ms, so the caller's
+// "stopped speaking" time is the end of the words. Returns { buf, trimmedMs }.
+export function trimWav(wav) {
+  let off = 12;
+  while (off + 8 <= wav.length && wav.toString('latin1', off, off + 4) !== 'data') off += 8 + wav.readUInt32LE(off + 4);
+  if (off + 8 > wav.length || wav.readUInt16LE(22) !== 1 || wav.readUInt16LE(34) !== 16) throw new Error('not a 16-bit mono PCM wav');
+  const rate = wav.readUInt32LE(24), start = off + 8, n = Math.min(wav.readUInt32LE(off + 4), wav.length - start) >> 1;
+  let last = n - 1;
+  while (last >= 0 && Math.abs(wav.readInt16LE(start + 2 * last)) < 300) last--;
+  const keep = Math.min(n, last + 1 + Math.round(rate * 0.03));
+  const buf = Buffer.from(wav.subarray(0, start + 2 * keep));
+  buf.writeUInt32LE(buf.length - 8, 4);
+  buf.writeUInt32LE(2 * keep, off + 4);
+  return { buf, trimmedMs: Math.round(((n - keep) * 1000) / rate) };
+}
+
+// One sentence states that the debit card is (or was already) frozen: no question, negation, future or condition,
+// and no other card named between "debit card" and "frozen".
+export function saysDebitFrozen(text) {
+  return text.split(/(?<=[.!?])\s+|\n+/).some((x) => !x.includes('?')
+    && !/\b(?:not|no longer|never|will|would|going to|once|if|when|can|could|should|shall|until|unfr\w*)\b|n't|n’t/i.test(x)
+    && /\bdebit card\b(?:(?!credit)[^.!;])*?(?:\bis\b|\bwas\b|\bhas been\b|\bremains\b|:)\W*(?:already\s+|still\s+)?frozen\b/i.test(x));
 }

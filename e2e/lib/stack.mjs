@@ -1,6 +1,6 @@
 // Reads the running stack from outside the services: the audit log, the memory database, logs and host listeners.
 // Never reads .env or any token; scripts/stack.sh passes the env file to compose itself.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { ROOT } from './caller.mjs';
 
@@ -32,9 +32,19 @@ export const stackLogFiles = () =>
 // Seconds since the epoch when the call-state container (and so its in-memory bank) last started.
 export const callstateStarted = () => Number(run('podman', ['inspect', '--format', '{{.State.StartedAt.Unix}}', 'synapse-callstate-1']).trim());
 
-const lsof = (args) => {
-  try { return run('lsof', ['-nP', ...args]).trim().split('\n').slice(1).filter(Boolean); } catch { return []; } // exit 1: nothing found
-};
+// lsof lines without the header. lsof exits 1 both when nothing matched and when one of several -p pids has gone,
+// still printing the matches it found, so a status-1 exit keeps its stdout; anything else is an error.
+export function lsof(args, exec = execFileSync) {
+  let out;
+  try {
+    out = exec('lsof', ['-nP', ...args], { encoding: 'utf8', timeout: 60000, maxBuffer: 256 << 20 });
+  } catch (e) {
+    if (e.status !== 1 || typeof e.stdout !== 'string') throw e;
+    out = e.stdout;
+  }
+  return out.split('\n').filter((l) => l.trim() && !l.startsWith('COMMAND '));
+}
+
 const loopback = (addr) => /^(127\.|\[::1\])/.test(addr);
 
 // sockets of the given pids bound off loopback (TCP listeners and unconnected UDP), as lsof lines
@@ -49,11 +59,24 @@ export function offLoopbackSockets(pids) {
 export function offLoopbackListeners() {
   const onPorts = [...lsof([`-iTCP:${PORTS.tcp.join(',')}`, '-sTCP:LISTEN']), ...lsof([`-iUDP:${PORTS.udp.join(',')}`])]
     .filter((l) => !loopback(l.split(/\s+/)[8] ?? ''));
-  let gvproxy = [];
-  try { gvproxy = run('pgrep', ['-x', 'gvproxy']).trim().split('\n'); } catch {} // exit 1: no gvproxy
-  const pids = [...gvproxy, readFileSync(`${STACK}/stt.pid`, 'utf8').trim()].filter(Boolean);
-  return [...new Set([...onPorts, ...offLoopbackSockets(pids)])];
+  // both owners must exist, or the per-process half of the check would pass on nothing
+  const gvproxy = spawnSync('pgrep', ['-x', 'gvproxy'], { encoding: 'utf8', timeout: 10000 }).stdout.split('\n').filter(Boolean);
+  if (!gvproxy.length) throw new Error('no gvproxy process, so its listeners cannot be checked');
+  const stt = existsSync(`${STACK}/stt.pid`) ? readFileSync(`${STACK}/stt.pid`, 'utf8').trim() : '';
+  const sttCmd = /^\d+$/.test(stt) ? spawnSync('ps', ['-p', stt, '-o', 'command='], { encoding: 'utf8', timeout: 10000 }).stdout : '';
+  if (!/mlx_audio[.]server/.test(sttCmd)) throw new Error(`Whisper pid file missing or stale: "${stt}"`);
+  return [...new Set([...onPorts, ...offLoopbackSockets([...gvproxy, stt])])];
 }
 
 // Listening sockets on the stack's ports, any address (for the report).
 export const stackListeners = () => [...lsof([`-iTCP:${PORTS.tcp.join(',')}`, '-sTCP:LISTEN']), ...lsof([`-iUDP:${PORTS.udp.join(',')}`])];
+
+// Every socket of the given pids, as full lsof lines (for the report).
+export const socketLines = (pids) => lsof(['-a', '-p', pids.join(','), '-i']);
+
+// The text with the PIN (even inside a word), the tokens (plain and URL-encoded) and SDP ice-pwd values blanked out.
+export function redact(text, pin, tokens) {
+  let out = tokens.flatMap((t) => [t, encodeURIComponent(t)]).reduce((x, t) => x.split(t).join('[token]'), text);
+  out = out.split(pin).join('[pin]');
+  return out.replace(/(ice-pwd:)[^\s"\\]+/g, '$1[redacted]');
+}

@@ -1,37 +1,44 @@
 // One spoken call against the running stack: front door, handoff to lost_card, an unverified freeze that is refused,
 // keypad verification, the freeze, hang-up, then memory, secrets and listeners. Reply delays are reported, not asserted.
 import { test, expect } from '@playwright/test';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ROOT, OUT, agentText, callerText, descendants, openCall, say, state, synth, waitQuiet } from '../lib/caller.mjs';
-import { STACK, audit, callstateStarted, memoryRows, offLoopbackListeners, offLoopbackSockets, stackListeners, stackLogFiles, stackLogs }
+import { ROOT, OUT, agentText, callerText, descendants, openCall, say, saysDebitFrozen, state, synth, waitQuiet } from '../lib/caller.mjs';
+import { STACK, audit, callstateStarted, memoryRows, offLoopbackListeners, redact, socketLines, stackListeners, stackLogFiles, stackLogs }
   from '../lib/stack.mjs';
 
 // keypad values come from the call-state seed data at run time; never printed
 const seed = readFileSync(`${ROOT}/synapse/callstate/app.py`, 'utf8');
 const [, CUST, PIN] = seed.match(/\[\("(C\d+)", "(\d+)"\)/);
-const [, LAST4] = seed.match(new RegExp(`"CARD-[^"]*", "${CUST}", "(\\d{4})", "debit"`));
-const PIN_RE = new RegExp(`\\b${PIN}\\b`);
+const [, DEBIT, LAST4] = seed.match(new RegExp(`"(CARD-[^"]*)", "${CUST}", "(\\d{4})", "debit"`));
+const PIN_RE = new RegExp(`(?<!\\d)${PIN}(?!\\d)`); // also inside words, not inside longer numbers
 
 const LINES = { lost: 'Hi, I lost my debit card.', freezeUnverified: 'Freeze my card.', freeze: 'Please freeze my card.',
   debit: 'My debit card.', yes: 'Yes, freeze it.', notThat: 'No, my debit card.' };
 const GATE = ['request_freeze', 'confirm_freeze', 'freeze_card'];
 const allowed = (rows, action) => rows.some((r) => r.action === action && r.outcome === 'allowed');
-// a sentence that names the debit card as frozen, with no negation
-const saysDebitFrozen = (text) => text.split(/(?<=[.!?])\s+|\n+/)
-  .some((x) => /debit/i.test(x) && /\bfrozen\b/i.test(x) && !/\bnot\b|n't|n’t/i.test(x));
+// the first agent line after this call's first allowed list_cards (audit time is whole seconds, so strictly after
+// that second) stating that the debit card is already frozen
+const frozenLine = (s, rows) => {
+  const list = rows.find((r) => r.action === 'list_cards' && r.outcome === 'allowed');
+  return list && s.lines.find(([t, w, x]) => w !== 'caller' && t >= Date.parse(list.ts) + 1000 && saysDebitFrozen(x));
+};
+// files under a directory, as latin1 text (binary-safe for substring search)
+const filesUnder = (dir) => readdirSync(dir, { recursive: true }).map((f) => `${dir}/${f}`)
+  .filter((f) => statSync(f, { throwIfNoEntry: false })?.isFile()).map((f) => [f, readFileSync(f, 'latin1')]);
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
 test('lost-card call: handoff, refused unverified freeze, keypad verify, freeze, hang-up', async ({}, testInfo) => {
   const note = (name, evidence) => console.log(`${name}: ${evidence}`);
   const wav = Object.fromEntries(Object.entries(LINES).map(([k, text]) => [k, synth(text)]));
-  // the bank lives in the call-state container's memory: a call since it started may already have frozen the card
+  // the bank lives in the call-state container's memory: a call since it started may already have frozen the debit card
   const bankSince = callstateStarted();
-  const frozenBefore = audit().some((r) => r.customer_id === CUST && r.action === 'freeze_card' && r.outcome === 'allowed'
+  const frozenBefore = audit().some((r) => r.action === 'freeze_card' && r.outcome === 'allowed' && r.card_id === DEBIT
     && Date.parse(r.ts) / 1000 >= bankSince);
   const callStart = Math.floor(Date.now() / 1000) * 1000;
 
-  const { context, page, call, consoleLines, pid } = await openCall();
+  const { context, page, call, consoleLines, pid, profile } = await openCall();
+  const chromeSockets = (when) => `${when}:\n${socketLines(descendants(pid)).join('\n')}\n`;
   const turns = [];
   const speak = async (label) => { const t = { label, ...(await say(page, wav[label])) }; turns.push(t); return t; };
   const settle = async (t) => {
@@ -39,17 +46,29 @@ test('lost-card call: handoff, refused unverified freeze, keypad verify, freeze,
     t.firstSpeaking = s.states.find(([x, , st]) => x > t.end && st === 'speaking')?.[0];
     t.replyMs = t.firstSpeaking ? t.firstSpeaking - t.end : null;
   };
-  let s, fdId, lcId, t1, verifiedAt, chromeOff = [];
+  let s, fdId, lcId, t1, verifiedAt, sockets = '';
+  try {
   try {
     await test.step('1 caller connected over WebRTC with no ICE servers', async () => {
       s = await state(page);
       const ice = await page.evaluate(() => window.__pcs.map((pc) => pc.getConfiguration().iceServers ?? []));
-      chromeOff = offLoopbackSockets(descendants(pid));
-      note('1', `transport=${s.transport} quic=${s.quic}; ${ice.length} peer connections, ICE servers ${JSON.stringify(ice)}`);
+      sockets += chromeSockets('Chromium sockets after connect');
+      // a silent caller must keep sending audio (no DTX), or the server scores it LOST and the SDK drops the call
+      const sent = () => page.evaluate(async () => {
+        let n = 0;
+        for (const pc of window.__pcs) (await pc.getStats()).forEach((r) => { if (r.type === 'outbound-rtp' && r.kind === 'audio') n += r.packetsSent; });
+        return n;
+      });
+      const p0 = await sent();
+      await sleep(2000);
+      const silentRate = ((await sent()) - p0) / 2;
+      note('1', `transport=${s.transport} quic=${s.quic}; ${ice.length} peer connections, ICE servers ${JSON.stringify(ice)}; `
+        + `caller audio packets/s while silent: ${silentRate}`);
       expect(s.transport).toBe('webrtc');
       expect(s.quic).toBe(false);
       expect(ice.length).toBeGreaterThan(0);
       expect(ice.every((list) => list.length === 0)).toBe(true);
+      expect(silentRate).toBeGreaterThanOrEqual(40); // 20 ms Opus frames: about 50/s
     });
 
     await test.step('2 front-door agent joined and greeted', async () => {
@@ -127,8 +146,7 @@ test('lost-card call: handoff, refused unverified freeze, keypad verify, freeze,
         await settle(t);
         s = await state(page);
         const said = agentText(s, t.end), rows = audit(call.call_id);
-        done = allowed(rows, 'freeze_card')
-          || (frozenBefore && allowed(rows, 'list_cards') && saysDebitFrozen(agentText(s, verifiedAt)));
+        done = allowed(rows, 'freeze_card') || (frozenBefore && !!frozenLine(s, rows));
         const readBack = said.match(/freeze your (\w+) card ending (\d{4})/i);
         label = readBack ? (readBack[1].toLowerCase() === 'debit' && readBack[2] === LAST4 ? 'yes' : 'notThat')
           : /\bwhich\b|debit\W+or\W+credit/i.test(said) ? 'debit' : 'yes';
@@ -137,20 +155,27 @@ test('lost-card call: handoff, refused unverified freeze, keypad verify, freeze,
       const rows = audit(call.call_id);
       const gate = rows.filter((r) => GATE.includes(r.action) && r.outcome === 'allowed').map((r) => r.action);
       const after = agentText(s, verifiedAt);
-      note('7', `card frozen by an earlier call since call-state started: ${frozenBefore}; allowed gate actions ${JSON.stringify(gate)}; `
-        + `list_cards allowed: ${allowed(rows, 'list_cards')}`);
-      if (allowed(rows, 'freeze_card')) {
+      const verifyAt = rows.findIndex((r) => r.action === 'verify' && r.outcome === 'allowed');
+      const refusedAfter = rows.slice(verifyAt + 1).filter((r) => r.outcome === 'refused').map((r) => `${r.action} (${r.reason})`);
+      const line = frozenLine(s, rows);
+      note('7', `${DEBIT} frozen by an earlier call since call-state started: ${frozenBefore}; allowed gate actions `
+        + `${JSON.stringify(rows.filter((r) => GATE.includes(r.action) && r.outcome === 'allowed').map((r) => `${r.action} ${r.card_id}`))}; `
+        + `list_cards allowed: ${allowed(rows, 'list_cards')}; refused after verify ${JSON.stringify(refusedAfter)}; frozen statement: "${line?.[2] ?? ''}"`);
+      expect(refusedAfter).toEqual([]);
+      if (!frozenBefore) {
         expect(gate).toEqual(GATE);
+        expect(rows.filter((r) => GATE.includes(r.action) && r.outcome === 'allowed').every((r) => r.card_id === DEBIT)).toBe(true);
         expect(after).toMatch(new RegExp(`freeze your debit card ending ${LAST4}`, 'i'));
       } else {
-        // the card was frozen by an earlier run against this bank
-        expect(frozenBefore, 'no freeze in this call, and no earlier freeze since call-state started').toBe(true);
+        // the debit card was frozen by an earlier call against this bank: this call only looks and says so
+        expect(gate).toEqual([]);
         expect(allowed(rows, 'list_cards')).toBe(true);
-        expect(saysDebitFrozen(after), `agent said the debit card is frozen: "${after}"`).toBe(true);
+        expect(line, 'an agent line after list_cards stating the debit card is already frozen').toBeTruthy();
       }
     });
 
     await test.step('8 hang-up', async () => {
+      sockets += chromeSockets('Chromium sockets before hang-up');
       await sleep(1500);
       await page.click('#hangup');
       await page.waitForFunction(() => !!window.__synapse.ended, null, { timeout: 10000 });
@@ -171,16 +196,18 @@ test('lost-card call: handoff, refused unverified freeze, keypad verify, freeze,
     s = await state(page);
   } finally {
     await context.close();
-    // kept for debugging, with the PIN and this call's tokens blanked out
-    const redact = (l) => [call.keypad_token, call.token].reduce((x, t) => x.split(t).join('[token]'), l).replace(new RegExp(PIN_RE, 'g'), '[pin]');
-    writeFileSync(`${OUT}/console.log`, consoleLines.map(redact).join('\n') + '\n');
+    // kept for debugging, with the PIN, this call's tokens and ICE passwords blanked out
+    writeFileSync(`${OUT}/console.log`, redact(consoleLines.join('\n'), PIN, [call.keypad_token, call.token]) + '\n');
+    writeFileSync(`${OUT}/chrome-sockets.txt`, sockets);
   }
 
   await test.step('10 no PIN or token in logs, audit or console', async () => {
     const sources = { 'container logs': stackLogs(), 'audit log': readFileSync(`${STACK}/callstate/audit.jsonl`, 'utf8'),
       'Chrome console': consoleLines.join('\n') };
     for (const [f, text] of Object.entries(stackLogFiles())) sources[`results/stack/${f}`] = text;
-    const needles = { PIN: (x) => PIN_RE.test(x), 'keypad token': (x) => x.includes(call.keypad_token), 'caller token': (x) => x.includes(call.token) };
+    for (const [f, text] of filesUnder(profile)) sources[`browser profile ${f.slice(profile.length + 1)}`] = text;
+    const token = (t) => (x) => x.includes(t) || x.includes(encodeURIComponent(t));
+    const needles = { PIN: (x) => PIN_RE.test(x), 'keypad token': token(call.keypad_token), 'caller token': token(call.token) };
     const hits = [];
     for (const [what, has] of Object.entries(needles))
       for (const [src, text] of Object.entries(sources))
@@ -193,9 +220,12 @@ test('lost-card call: handoff, refused unverified freeze, keypad verify, freeze,
   await test.step('11 nothing listens off loopback', async () => {
     const off = offLoopbackListeners();
     note('11', `stack listeners ${JSON.stringify(stackListeners().map((l) => l.split(/\s+/).filter((_, i) => [0, 7, 8].includes(i)).join(' ')))}; `
-      + `off loopback ${JSON.stringify(off)}; Chromium sockets off loopback during the call (not asserted): ${chromeOff.length}`);
+      + `off loopback ${JSON.stringify(off)}; Chromium's sockets (not asserted, also in chrome-sockets.txt):\n${sockets}`);
     expect(off).toEqual([]);
   });
+  } finally {
+    rmSync(profile, { recursive: true, force: true }); // throwaway; scanned for secrets in step 10
+  }
 
   // delays, measured and reported only
   const lcFirst = s.states.find(([, id, st]) => id === lcId && st === 'speaking')?.[0];

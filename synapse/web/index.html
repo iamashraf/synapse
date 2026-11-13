@@ -83,6 +83,12 @@
       await room.startAudio();
       if (TEST) {
         const ac = new AudioContext(), dest = ac.createMediaStreamDestination();
+        // like a real mic, deliver frames (silence) between lines; with nothing connected the track sends no audio at
+        // all, the server scores the caller LOST and the SDK's full reconnect ends the agent session
+        const hum = ac.createConstantSource();
+        hum.offset.value = 0;
+        hum.connect(dest);
+        hum.start();
         await ac.resume();
         await room.localParticipant.publishTrack(dest.stream.getAudioTracks()[0], { source: Track.Source.Microphone });
         window.__say = async (b64) => {

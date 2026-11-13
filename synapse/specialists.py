@@ -4,6 +4,7 @@ No LiveKit import: the call-state service imports this module."""
 from dataclasses import dataclass
 
 FRONT_DOOR = "front_door"
+STATE_CHANGING: frozenset[str] = frozenset({"request_freeze", "confirm_freeze", "freeze_card"})  # actions that change bank state
 TIERS = ("unverified", "voice_verified", "strong_verified")
 
 

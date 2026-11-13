@@ -1,25 +1,27 @@
 """Registry state changes. Each returns a Change; the caller commits Change.files with Change.message. No git here."""
 import argparse
-import contextlib
 import json
 import os
 import sys
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from synapse.evals.cases import load_cases  # case files only: no Claude code
 from synapse.prompts.registry import (PROMPTS_ROOT, SEED, SHARED, AgentEntry, Registry, Transition, VersionEntry, check_names,
                                       compose, decode_raw, load_registry, read_bytes, read_raw, read_shared,
-                                      seed_record, sha256_hex, system_sha256, _check_active_gate, _load, _validate)
+                                      is_seed, seed_record, sha256_hex, system_sha256, _check_active_gate, _load, _validate)
 from synapse.prompts.render import frozen_intact, frozen_sections
+from synapse.versioned import stamp as _stamp
+from synapse.versioned import utcnow
+from synapse.versioned import write_atomic as _write_atomic
 
 MAX_RAW_BYTES = 32_768
 # what the registry keeps of a gate report; replies stay in the run report under results/
 GATE_FIELDS = ("agent", "candidate", "parent", "frozen_intact", "checks", "tokens_ok", "held_out", "red_team",
                "decision", "reasons", "candidate_sha256", "parent_sha256", "system_sha256", "frozen_change")
+FIRST_VERSION_TOKEN_LIMIT = 1500  # a new agent's v001 has no parent to compare with, so its prompt has this ceiling
 TOKEN_LIMIT_RATIO = 1.10  # starting value: a candidate's prompt may be at most 10% more tokens than its parent's
 
 
@@ -56,10 +58,6 @@ def frozen_change_ok(candidate_raw: str, parent_raw: str, blocks: list[int] | tu
     return changed_frozen_blocks(candidate_raw, parent_raw) == set(blocks)
 
 
-def utcnow() -> datetime:
-    return datetime.now(UTC)
-
-
 @dataclass(frozen=True)
 class Change:
     """`message` carries free text (the reason): pass it to git as one argument, never through a shell."""
@@ -70,20 +68,6 @@ class Change:
     to_state: str | None
     files: tuple[Path, ...]
     message: str
-
-
-def _write_atomic(path: Path, data: bytes) -> None:
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(tmp)
-        raise
 
 
 # shortcut: one writer at a time is assumed (no file lock); add a lock if the loop and a person can write at once
@@ -107,18 +91,17 @@ def _version(entry: AgentEntry, agent: str, version: str) -> VersionEntry:
     return entry.versions[version]
 
 
-def _active(entry: AgentEntry) -> str:
-    return next(k for k, v in entry.versions.items() if v.state == "active")
+def _active(entry: AgentEntry, agent: str) -> str:
+    for k, v in entry.versions.items():
+        if v.state == "active":
+            return k
+    raise ValueError(f"{agent}: no active version")
 
 
 def _move(entry: AgentEntry, version: str, to: str, reason: str, at: str) -> None:
     v = entry.versions[version]
     entry.transitions.append(Transition(version=version, from_state=v.state, to_state=to, at=at, reason=reason))
     v.state, v.state_changed_at = to, at
-
-
-def _stamp(now: Callable[[], datetime]) -> str:
-    return now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _stored_gate(gate: dict) -> dict:
@@ -131,7 +114,7 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
     """A gate dict that only claims "promote" is not enough: every condition is re-checked here."""
     if not gate:
         raise ValueError(f"{agent}/{version}: promotion needs a gate report")
-    active = _active(entry)
+    active = _active(entry, agent)
     cases = gate.get("cases")
     ids = [c.get("id") for c in cases if isinstance(c, dict)] if isinstance(cases, list) else []
     expected_ids = {c.id for c in load_cases(agent, root)}
@@ -174,6 +157,36 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
             problems.append("frozen sections changed on disk")
     if problems:
         raise ValueError(f"{agent}/{version}: gate does not allow promotion: {', '.join(problems)}")
+
+
+def _check_first_promote(gate: dict | None, agent: str, version: str, entry: AgentEntry, root: Path) -> None:
+    """The first version of an agent that has never been active: no parent to compare with, so the frozen blocks must
+    equal the required ones and the token count must be under the fixed limit. Every condition is re-read from disk."""
+    from synapse.studio.agent_registry import frozen_complete  # lazy: that module imports this one
+    if not gate:
+        raise ValueError(f"{agent}/{version}: promotion needs a gate report")
+    cases = gate.get("cases")
+    ids = [c.get("id") for c in cases if isinstance(c, dict)] if isinstance(cases, list) else []
+    cand_bytes, shared = read_bytes(agent, version, root), read_shared(root)  # one read each
+    composed = compose(agent, version, cand_bytes, shared, root)
+    count = counted_tokens(entry.versions[version], agent, composed.text)
+    problems = [name for name, ok in (
+        ("agent", gate.get("agent") == agent),
+        ("candidate", gate.get("candidate") == version),
+        ("decision", gate.get("decision") == "promote"),
+        ("checks", gate.get("checks") == "pass"),
+        *((k, gate.get(k) is True) for k in ("held_out", "red_team")),
+        ("tokens_ok", gate.get("tokens_ok") is True and count is not None and count <= FIRST_VERSION_TOKEN_LIMIT),
+        ("cases", isinstance(cases, list) and bool(cases)
+         and all(isinstance(c, dict) and c.get("outcome") == "pass" for c in cases)),
+        ("case ids", len(ids) == len(cases or []) and all(isinstance(i, str) and i for i in ids)
+         and len(ids) == len(set(ids)) and set(ids) == {c.id for c in load_cases(agent, root)}),
+        ("candidate_sha256", gate.get("candidate_sha256") == sha256_hex(cand_bytes)),
+        ("system_sha256", gate.get("system_sha256") == system_sha256(composed)),
+        ("frozen sections", frozen_complete(decode_raw(agent, version, cand_bytes, root))),
+    ) if not ok]
+    if problems:
+        raise ValueError(f"{agent}/{version}: gate does not allow first promotion: {', '.join(problems)}")
 
 
 def add_candidate(agent: str, raw: str, parent: str, run: str, token_count: int | None, *, root: Path = PROMPTS_ROOT,
@@ -256,9 +269,15 @@ def change_state(agent: str, version: str, to: str, reason: str, *, gate: dict |
     entry = _entry(reg, agent)
     v = _version(entry, agent, version)
     frm, at = v.state, _stamp(now)
-    if (frm, to) == ("candidate", "active"):
+    if (frm, to) == ("candidate", "active") and not any(x.state == "active" for x in entry.versions.values()):
+        if v.parent is not None:
+            raise ValueError(f"{agent}/{version}: no active version; only a first version (no parent) can be promoted")
+        _check_first_promote(gate, agent, version, entry, root)
+        _move(entry, version, "active", reason, at)
+        v.gate = _stored_gate(gate)
+    elif (frm, to) == ("candidate", "active"):
         _check_promote(gate, agent, version, entry, root)
-        old = _active(entry)
+        old = _active(entry, agent)
         _move(entry, version, "active", reason, at)
         _move(entry, old, "retired", f"replaced by {version}", at)
         v.replaced, v.gate = old, _stored_gate(gate)
@@ -275,7 +294,7 @@ def change_state(agent: str, version: str, to: str, reason: str, *, gate: dict |
 def rollback(agent: str, reason: str, *, root: Path = PROMPTS_ROOT, now: Callable[[], datetime] = utcnow) -> Change:
     reg = load_registry(root, agent)
     entry = _entry(reg, agent)
-    active = _active(entry)
+    active = _active(entry, agent)
     prev = entry.versions[active].replaced
     if prev is None or entry.versions[prev].state != "retired":
         raise ValueError("no previous active version")
@@ -330,9 +349,9 @@ def record_seed(agent: str, reason: str, *, frozen_change: str | None = None, ro
     reason = _reason(reason)
     reg = _load(root, frozenset())  # the files that moved are what is being accepted
     entry = _entry(reg, agent)
-    version = _active(entry)
+    version = _active(entry, agent)
     v = entry.versions[version]
-    if version != SEED or v.parent is not None:
+    if not is_seed(version, v):
         raise ValueError(f"{agent}/{version}: only the active seed is recorded this way; other versions use the gate")
     new, old = seed_record(agent, version, root), v.seed
     if UNTRUSTED_LINE not in frozen_sections(read_shared(root).decode("utf-8")):
@@ -376,9 +395,9 @@ def recover(agent: str, reason: str, *, root: Path = PROMPTS_ROOT, now: Callable
     reason = _reason(reason)
     reg = _load(root, frozenset())
     entry = _entry(reg, agent)
-    active = _active(entry)
+    active = _active(entry, agent)
     v = entry.versions[active]
-    if active == SEED and v.parent is None:
+    if is_seed(active, v):
         raise ValueError(f"{agent}/{active}: the active version is a seed; use record-seed")
     try:
         _check_active_gate(agent, entry, root)
@@ -403,9 +422,12 @@ def recover(agent: str, reason: str, *, root: Path = PROMPTS_ROOT, now: Callable
 
 
 def status(root: Path = PROMPTS_ROOT) -> dict[str, str]:
-    """Every agent: "ok", or "stale: <why>" naming the failing check."""
+    """Every agent: "ok", "inactive" (added by add_agent, never activated: not a fault), or "stale: <why>"."""
     reg, out = _load(root, frozenset()), {}
     for agent, entry in reg.agents.items():
+        if not any(v.state == "active" for v in entry.versions.values()):
+            out[agent] = "inactive"
+            continue
         try:
             _check_active_gate(agent, entry, root)
             out[agent] = "ok"
@@ -430,7 +452,7 @@ def main(argv: list[str]) -> int:
             result = status()
             for agent, text in result.items():
                 print(f"{agent}: {text}")
-            return 0 if all(t == "ok" for t in result.values()) else 1
+            return 0 if all(t in ("ok", "inactive") for t in result.values()) else 1
         change = (record_seed(a.agent, a.reason, frozen_change=a.frozen_change) if a.cmd == "record-seed"
                   else recover(a.agent, a.reason))
     except ValueError as e:

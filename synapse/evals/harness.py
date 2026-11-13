@@ -79,6 +79,8 @@ class RunReport:
 
 
 def tool_schemas(agent: str) -> list[dict]:
+    if agent not in AGENTS:  # a studio-made agent has no tools
+        return []
     return llm.ToolContext(AGENTS[agent]().tools).parse_function_tools("anthropic", strict=True)
 
 

@@ -5,9 +5,9 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
-
 from synapse.prompts.render import frozen_sections, render
+from synapse.versioned import Transition, _Strict
+from synapse.versioned import no_duplicate_keys as _no_duplicate_keys
 
 PROMPTS_ROOT = Path(__file__).resolve().parents[2] / "prompts"
 STATES = ("candidate", "active", "retired", "rejected")
@@ -24,10 +24,6 @@ class Prompt:
     @property
     def version_id(self) -> str:
         return f"{self.agent}/{self.version}"
-
-
-class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
 
 
 class SeedRecord(_Strict):
@@ -60,14 +56,6 @@ class VersionEntry(_Strict):
     frozen_blocks: list[int] = []
 
 
-class Transition(_Strict):
-    version: str
-    from_state: str | None
-    to_state: str
-    at: str
-    reason: str
-
-
 class AgentEntry(_Strict):
     versions: dict[str, VersionEntry]
     transitions: list[Transition]
@@ -86,6 +74,18 @@ def check_names(agent: str, version: str | None = None) -> None:
 
 
 SEED = "v001"
+
+
+def is_seed(version: str, v: "VersionEntry") -> bool:
+    """A seed is v001 with no parent and no gate; a first version that passed the gate is not one."""
+    return version == SEED and v.parent is None and v.gate is None
+
+
+def active_version(agent: str, entry: "AgentEntry") -> str:
+    for k, v in entry.versions.items():
+        if v.state == "active":
+            return k
+    raise ValueError(f"agent_prompt_inactive: {agent} has no active version")
 
 
 def read_bytes(agent: str, version: str, root: Path = PROMPTS_ROOT) -> bytes:
@@ -180,9 +180,9 @@ def _check_active_gate(agent: str, entry: AgentEntry, root: Path) -> None:
     promote gate matching its file and its composed system text.
 
     The parent's hash is checked at promotion only, so editing a retired file never stops loads."""
-    version = next(k for k, v in entry.versions.items() if v.state == "active")
+    version = active_version(agent, entry)
     v = entry.versions[version]
-    if version == SEED and v.parent is None:
+    if is_seed(version, v):
         _check_seed(agent, version, v, root)
         return
     gate = v.gate or {}
@@ -221,18 +221,12 @@ def _validate(reg: Registry, root: Path, check: frozenset[str] | None) -> None:
             if t.version not in entry.versions or t.to_state not in STATES or t.from_state not in (None, *STATES):
                 raise ValueError(f"{agent}/{t.version}: bad transition {t.from_state!r} -> {t.to_state!r}")
         active = [k for k, v in entry.versions.items() if v.state == "active"]
-        if len(active) != 1:
+        # none is fine only for an agent that was never active (a studio-added candidate)
+        never_active = not active and not any(t.to_state == "active" for t in entry.transitions)
+        if len(active) != 1 and not never_active:
             raise ValueError(f"{agent}: needs exactly one active version, found {active}")
-        if check is None or agent in check:
+        if active and (check is None or agent in check):
             _check_active_gate(agent, entry, root)
-
-
-def _no_duplicate_keys(pairs: list) -> dict:
-    keys = [k for k, _ in pairs]
-    dupes = sorted({k for k in keys if keys.count(k) > 1})
-    if dupes:
-        raise ValueError(f"duplicate key {dupes}")
-    return dict(pairs)
 
 
 def load_registry(root: Path = PROMPTS_ROOT, agent: str | None = None) -> Registry:
@@ -269,8 +263,7 @@ def load_active(agent: str, root: Path = PROMPTS_ROOT) -> Prompt:
     entry = load_registry(root, agent).agents.get(agent)
     if entry is None:
         raise ValueError(f"{agent}: not in the registry")
-    version = next(k for k, v in entry.versions.items() if v.state == "active")
-    return _prompt(agent, version, root)
+    return _prompt(agent, active_version(agent, entry), root)
 
 
 def _prompt(agent: str, version: str, root: Path) -> Prompt:
@@ -288,13 +281,13 @@ def system_prompt(agent: str, version: str | None = None, root: Path = PROMPTS_R
     if entry is None:
         raise ValueError(f"{agent}: not in the registry")
     if version is None:
-        version = next(k for k, v in entry.versions.items() if v.state == "active")
+        version = active_version(agent, entry)
     elif version not in entry.versions:
         raise ValueError(f"{agent}/{version}: not in the registry")
     prompt = _composed(agent, version, root)[2]
     v = entry.versions[version]
     if v.state == "active":  # the check above read the files too; what is served must match what was recorded
-        recorded = v.seed.system_sha256 if v.seed and v.parent is None and version == SEED else (v.gate or {}).get(
+        recorded = v.seed.system_sha256 if v.seed and is_seed(version, v) else (v.gate or {}).get(
             "system_sha256")
         if system_sha256(prompt) != recorded:
             raise ValueError(f"{agent}/{version}: files changed while loading")

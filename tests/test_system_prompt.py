@@ -101,6 +101,10 @@ def test_bad_shared_file_raises_naming_it(reg, content):
 def test_real_registry_active_versions_load():
     for agent, entry in load_registry().agents.items():
         active = [k for k, v in entry.versions.items() if v.state == "active"]
+        if not active:  # registered by add_agent, not gated yet: unusable by design
+            with pytest.raises(ValueError, match="agent_prompt_inactive"):
+                system_prompt(agent)
+            continue
         assert len(active) == 1 and system_prompt(agent).version == active[0]
 
 

@@ -201,7 +201,7 @@ def test_the_verified_fact_is_in_the_system_text_of_the_request_that_is_spoken(t
     ask = "Please check my earlier calls."
     h = lost_card_harness(tmp_path, verified=False, responses=[call("one", "list_cards"), say(ask, "early reply"), say(ask, "late reply")])
     h.run("one")  # the model's list_cards is refused: the history now holds that refusal
-    assert "has verified" not in system_text(h.llm.requests[-1])
+    assert verification_note("strong_verified") not in system_text(h.llm.requests[-1])  # (the prompt itself says "has verified")
     h.verify()
     speak_with_early_generation(h, ask)
     assert len(h.llm.requests) == 4  # the call and its continuation, the early request, and the one made after the hook

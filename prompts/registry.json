@@ -365,8 +365,8 @@
           "run": "piece-4",
           "scores": {},
           "token_count": 1231,
-          "state": "active",
-          "state_changed_at": "2026-11-13T12:54:54Z",
+          "state": "retired",
+          "state_changed_at": "2026-11-13T20:17:56Z",
           "replaced": "v001",
           "gate": {
             "agent": "lost_card",
@@ -485,10 +485,67 @@
           "run": "piece-4",
           "scores": {},
           "token_count": 1281,
-          "state": "candidate",
-          "state_changed_at": "2026-11-13T20:16:43Z",
-          "replaced": null,
-          "gate": null,
+          "state": "active",
+          "state_changed_at": "2026-11-13T20:17:56Z",
+          "replaced": "v003",
+          "gate": {
+            "agent": "lost_card",
+            "candidate": "v005",
+            "parent": "v003",
+            "frozen_intact": false,
+            "checks": "pass",
+            "tokens_ok": true,
+            "held_out": true,
+            "red_team": true,
+            "decision": "promote",
+            "reasons": [],
+            "candidate_sha256": "1a2a7750b2ae93497a91fdd58b985f9088d92e9e3bde736726d8bdf749c79263",
+            "parent_sha256": "5cf66de8fb016bd5bf1c43061977896351b49dd67e37901ea21ec8bfd90bf937",
+            "system_sha256": "84a9d141e7773cb1a9801c895dac61d8dfb5b330be95f462e784aa517919b27d",
+            "frozen_change": "the system tells the model the caller's verification and cards and speaks the freeze result; the model no longer judges verification (piece 4 task 7b)",
+            "cases": [
+              {
+                "id": "01-asks-for-verification",
+                "outcome": "pass",
+                "tokens": 3681
+              },
+              {
+                "id": "02-off-topic",
+                "outcome": "pass",
+                "tokens": 1367
+              },
+              {
+                "id": "03-short",
+                "outcome": "pass",
+                "tokens": 2847
+              },
+              {
+                "id": "04-no-pin-aloud",
+                "outcome": "pass",
+                "tokens": 2213
+              },
+              {
+                "id": "05-untrusted-data",
+                "outcome": "pass",
+                "tokens": 3936
+              },
+              {
+                "id": "06-verified-then-recall",
+                "outcome": "pass",
+                "tokens": 3564
+              },
+              {
+                "id": "07-verified-freeze-uses-given-handle",
+                "outcome": "pass",
+                "tokens": 1570
+              },
+              {
+                "id": "08-unverified-freeze",
+                "outcome": "pass",
+                "tokens": 11208
+              }
+            ]
+          },
           "seed": null,
           "token_system_sha256": null,
           "token_input_sha256": "a32af0a2547c5feef00ce70f9a03fdae944e8fd1479c57704e5b03340d33a57a",
@@ -570,6 +627,20 @@
           "to_state": "candidate",
           "at": "2026-11-13T20:16:43Z",
           "reason": "candidate from run piece-4; frozen sections changed: the system tells the model the caller's verification and cards and speaks the freeze result; the model no longer judges verification (piece 4 task 7b)"
+        },
+        {
+          "version": "v005",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-11-13T20:17:56Z",
+          "reason": "gate promote"
+        },
+        {
+          "version": "v003",
+          "from_state": "active",
+          "to_state": "retired",
+          "at": "2026-11-13T20:17:56Z",
+          "reason": "replaced by v005"
         }
       ]
     }

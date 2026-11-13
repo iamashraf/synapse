@@ -359,6 +359,23 @@
           "frozen_blocks": [
             1
           ]
+        },
+        "v003": {
+          "parent": "v001",
+          "run": "piece-4",
+          "scores": {},
+          "token_count": 1206,
+          "state": "candidate",
+          "state_changed_at": "2026-11-13T12:54:17Z",
+          "replaced": null,
+          "gate": null,
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": "6ad7e22143ded40fecb826fc64ecaaf1062a1e19d5972e3ee20ccce4214f138a",
+          "frozen_change": "freeze_card is no longer a model tool and request_freeze takes a per-call handle; the service performs the freeze after a spoken confirmation (piece 4)",
+          "frozen_blocks": [
+            1
+          ]
         }
       },
       "transitions": [
@@ -389,6 +406,13 @@
           "to_state": "rejected",
           "at": "2026-11-13T12:44:26Z",
           "reason": "checks fail"
+        },
+        {
+          "version": "v003",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-13T12:54:17Z",
+          "reason": "candidate from run piece-4; frozen sections changed: freeze_card is no longer a model tool and request_freeze takes a per-call handle; the service performs the freeze after a spoken confirmation (piece 4)"
         }
       ]
     }

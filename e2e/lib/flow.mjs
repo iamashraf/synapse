@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { OUT, ROOT, say, waitQuiet } from './caller.mjs';
-import { STACK, audit, hasPin, redact, stackLogFiles, stackLogs } from './stack.mjs';
+import { STACK, audit, hasPin, redact, stackLogFiles, stackLogs, testResetToken } from './stack.mjs';
 
 const podman = (args, timeout) => execFileSync('podman', args, { encoding: 'utf8', timeout });
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -63,8 +63,13 @@ export async function restartContainers(names, d = {}) {
   for (const n of names) restart(n);
   await waitHealthy(names, timeoutMs, (n, t) => (started(n, t) > before[n] ? health(n, t) : 'not restarted yet'));
 }
-// The bank is in this container's memory, so a restart returns it to seed data.
-export const resetBank = () => restartContainers(['synapse-callstate-1']);
+// The bank is durable (a restart keeps it), so the test posture's route puts it back to seed data. A 404 means the stack runs
+// the product posture, where the route does not exist. The token goes into one header and into no message.
+export async function resetBank({ token = testResetToken, post = fetch } = {}) {
+  const r = await post('http://127.0.0.1:8800/test/reset_bank', { method: 'POST', headers: { 'X-Test-Reset-Token': token() }, signal: AbortSignal.timeout(10000) });
+  if (r.status === 404) throw new Error('start the stack with scripts/stack.sh up --test');
+  if (!r.ok) throw new Error(`bank reset refused: HTTP ${r.status}`);
+}
 
 // The call-creation limits (and the handoff timeout) the call-state service enforces: the compose `callstate` environment, else the defaults in app.py.
 // Throws naming a setting found in neither. `origin` is an allowed Origin for POST /calls.

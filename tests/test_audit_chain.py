@@ -508,3 +508,22 @@ def test_row_without_ref_and_sha_has_same_canonical_json_as_before(tmp_path):
         c.write(event(i, k))
     c.close()
     assert (tmp_path / "newlog" / "audit-000001.jsonl").read_bytes() == (log / "audit-000001.jsonl").read_bytes()
+
+
+def test_ref_and_sha_in_the_mac(chain):
+    chain.write(AuditEvent(**{**GOOD, "ref": "block:alpha@v001", "sha": "a" * 64}))
+    r = [x for x in rows(chain)][-1]
+    assert r["ref"] == "block:alpha@v001" and r["sha"] == "a" * 64
+    assert verify(chain).ok
+    for field, to in (("ref", "block:alpha@v002"), ("sha", "b" * 64)):
+        edit_line(chain.log_dir, len(lines_of(segs(chain.log_dir)[-1])), field, to)
+        rep = verify(chain)
+        assert not rep.ok and rep.error.code == "mac"
+        edit_line(chain.log_dir, len(lines_of(segs(chain.log_dir)[-1])), field, r[field])
+    assert verify(chain).ok
+    dropped = {k: v for k, v in r.items() if k not in ("ref", "sha")}  # removing the fields also breaks the MAC
+    p = segs(chain.log_dir)[-1]
+    ls = lines_of(p)
+    ls[-1] = json.dumps(dropped, sort_keys=True, separators=(",", ":"))
+    p.write_text("\n".join(ls) + "\n")
+    assert verify(chain).error.code == "mac"

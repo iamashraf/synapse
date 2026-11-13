@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 import { rmSync, writeFileSync } from 'node:fs';
 import { OUT, agentText, callerText, openCall, say, state, synth, waitQuiet } from '../lib/caller.mjs';
 import { audit, hasPin, memoryRows, redact } from '../lib/stack.mjs';
-import { creds, hangUp, keypadVerify, memoryAccess, pickPlace, pickWeekday, secretHits, serviceLogs, toLostCard } from '../lib/flow.mjs';
+import { creds, hangUp, keypadVerify, memoryAccess, namesOnlyDay, pickPlace, pickWeekday, secretHits, serviceLogs, toLostCard } from '../lib/flow.mjs';
 
 const c = creds('C1002');
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -31,9 +31,9 @@ test.describe('memory recall', () => {
   let place, weekday, callStart, wav, call1Id;
 
   test.beforeAll(() => {
-    const rows = memoryRows();
+    const rows = mine();
     place = pickPlace(rows);
-    weekday = pickWeekday(rows, place);
+    weekday = pickWeekday(rows);
     callStart = Math.floor(Date.now() / 1000) * 1000;
     wav = Object.fromEntries(Object.entries({ lost: 'Hi, I lost my debit card.', where: `I lost it at the ${place} on ${weekday}.`,
       ask: `Please check my earlier calls. Which day did I lose my card at the ${place}?` }).map(([k, t]) => [k, synth(t)]));
@@ -80,7 +80,10 @@ test.describe('memory recall', () => {
       expect(callerText(s, t.start), 'Whisper did not hear the place').toMatch(new RegExp(`\\b${place}\\b`, 'i'));
       expect(memoryAccess(serviceLogs('memory'), call.call_id), 'the specialist did not recall memory for this call').toContain(200);
       const stored = DAYS.filter((d) => memoryRows().some((r) => r.customer_id === c.id && new RegExp(`\\b${place}\\b`, 'i').test(r.text) && dayRe(d).test(r.text)));
-      expect(reply, `the reply does not name ${weekday}; days stored for ${place}: ${JSON.stringify(stored)}`).toMatch(dayRe(weekday));
+      // Limit: after seven runs every weekday is in some row, so a reply drawn from a seven-run-old row for another place with the
+      // same weekday cannot be told apart by the weekday alone. The save by call id, this call's recall 200 and the control call still hold.
+      const named = DAYS.filter((d) => dayRe(d).test(reply));
+      expect(namesOnlyDay(reply, weekday), `expected only ${weekday}; the reply named ${JSON.stringify(named)}; days stored for ${place}: ${JSON.stringify(stored)}`).toBe(true);
       await hangUp(page);
     }, async ({ profile, consoleLines, call }) => {
       expect(secretHits({ pin: c.pin, tokens: [call.keypad_token, call.token], profile, consoleLines })).toEqual([]);

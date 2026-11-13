@@ -30,6 +30,7 @@ No retries: a flaky check is investigated, not rerun.
 
 - The bank lives in the memory of `synapse-callstate-1`. The suite resets it before and after the live specs by restarting that container. The audit file is kept.
 - Memory rows are never deleted. `C1002` memory belongs to the memory spec.
+- The memory spec picks the place and weekday least recently used in `C1002`'s rows. After seven runs every weekday is in some row, so a reply drawn from an old row for another place with the same weekday cannot be told apart by the weekday alone; the save by call id, the recall `200` for this call and the unverified control still hold.
 - `scripts/stack.sh reset --yes` then `up` is the only full clean-up. It also wipes every volume.
 
 ## Output

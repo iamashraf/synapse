@@ -1,7 +1,7 @@
 // Checks of the suite's own helpers. They need no stack: run alone with `npx playwright test tests/lib.spec.mjs`.
 import { test, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { saysDebitFrozen, trimWav } from '../lib/caller.mjs';
@@ -233,4 +233,24 @@ test('callLimits reads the callstate environment, falls back to app.py, and name
   const real = callLimits();
   expect(real.perWindow).toBeGreaterThan(0);
   expect(real.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+});
+
+test('every moved spike check names a test that exists', () => {
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const section = readme.split(/^## Retired spike checks\s*$/m)[1];
+  expect(section, 'README has no "## Retired spike checks" section').toBeTruthy();
+  const rows = section.split(/^## /m)[0].split('\n').filter((l) => l.startsWith('|')).slice(2)
+    .map((l) => l.replace(/^\||\|\s*$/g, '').split(/ \| /).map((c) => c.trim()));
+  expect(rows.length).toBeGreaterThanOrEqual(15);
+  for (const [check, status, by] of rows) {
+    expect(['moved', 'deferred', 'dropped'], `${check}: status`).toContain(status);
+    if (status === 'moved') {
+      const m = by.match(/`(tests\/[\w.-]+)` :: (.+)$/);
+      expect(m, `${check}: needs \`tests/<file>\` :: <text>`).toBeTruthy();
+      const file = readFileSync(new URL(`../${m[1]}`, import.meta.url), 'utf8');
+      expect(file, `${check}: text not found in ${m[1]}`).toContain(m[2]);
+    } else {
+      expect(by.length, `${check}: reason too short`).toBeGreaterThanOrEqual(20);
+    }
+  }
 });

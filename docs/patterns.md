@@ -75,6 +75,7 @@ Short names: agents = livekit/agents; examples = livekit-examples/python-agents-
 | Retrieval metrics with abstention and false abstention | policy-rag `run_eval.py` | no LICENSE file | ideas only | Gate exits non-zero. policy-rag's always returns 0 (`:165`) | built (piece 8a) |
 | Scripted caller steps; the model only phrases | simulator `caller_contract/dsl.py:1-65`, `validator.py` | MIT | code with attribution | Claude phrases; Synapse's own caller speaks through text-to-speech | planned for piece 10 |
 | Grade on final state, not only a judge | agents `examples/hotel_receptionist/agent.py:76-114` | Apache-2.0 | code with attribution | Graded on call state and bank state | planned for piece 10 |
+| Grade on state, not on a judge | agents `examples/hotel_receptionist/agent.py:76-114` | Apache-2.0 | ideas only | The recall test passes on the memory service's access line and stored rows | built in piece 3 |
 | Repeat flaky paths, pass at k | simulator `ops.py` (about 471-585) | MIT | code with attribution | Flaky paths pass when k of n runs pass | planned for piece 10 |
 
 ## Deployment and security

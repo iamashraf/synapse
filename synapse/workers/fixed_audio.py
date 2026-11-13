@@ -9,11 +9,13 @@ of the fixed sentences; any other text, such as the read-back of a card, is synt
 Warm-up runs once in the worker's main process (`warm`), which writes each sentence's audio to a private directory;
 the job processes, one per call, load from it on first use. So no call ever waits behind warm-up requests on the
 text-to-speech service's one-at-a-time lock. With no directory, or the service down, every line is synthesised live."""
+import functools
 import hashlib
 import json
 import logging
 import os
 import tempfile
+import time
 from pathlib import Path
 
 import httpx
@@ -28,6 +30,8 @@ VOICE = {"model": "kokoro", "voice": "af_heart", "response_format": "wav"}
 SAMPLE_RATE, SPEED = 24000, 1.0  # the openai plugin's defaults, named so a key cannot drift from what is requested
 DIR_SETTING = "FIXED_AUDIO_DIR"
 WARM_TIMEOUT = 15.0  # seconds for one synthesis request at warm-up
+WARM_ATTEMPTS = 6  # a service not ready at start (it loads its model) is asked again, with the waits below
+WARM_BACKOFF = (2.0, 5.0, 10.0, 20.0, 30.0)  # seconds before attempts 2 to 6: about a minute in all
 
 _memory: dict[str, bytes] = {}  # key -> the service's WAV answer; only ever holds keys of fixed sentences
 
@@ -50,6 +54,7 @@ def _fixed_key(text: str) -> str:
     return key(text, **VOICE, sample_rate=SAMPLE_RATE, speed=SPEED)
 
 
+@functools.cache  # built once: every cache miss asks it, and the text-to-speech tokenizer is not free
 def fixed_keys() -> dict[str, str]:
     """key -> sentence, for every fixed sentence under the session's voice settings. The cache never holds more."""
     return {_fixed_key(s): s for s in sentences()}
@@ -104,6 +109,21 @@ def warm(base_url: str, api_key: str = "local", *, transport=None) -> int:
     except Exception as e:
         log.warning("fixed lines: warm-up stopped after %d of %d (%s); the rest are synthesised live",
                     written, len(fixed_keys()), type(e).__name__)
+    return written
+
+
+def warm_retrying(base_url: str, *, sleep=time.sleep, **kw) -> int:
+    """`warm`, asked again with a growing wait while sentences are still missing, at most WARM_ATTEMPTS times. Runs in the
+    worker's background thread, a daemon: it never blocks start, the health check or shutdown. Returns how many were
+    written in all."""
+    written = 0
+    for attempt in range(WARM_ATTEMPTS):
+        if attempt:
+            sleep(WARM_BACKOFF[attempt - 1])
+        written += warm(base_url, **kw) or 0
+        d = directory()
+        if d is None or all((d / f"{k}.wav").exists() for k in fixed_keys()):
+            break
     return written
 
 

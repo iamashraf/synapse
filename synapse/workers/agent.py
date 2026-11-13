@@ -233,7 +233,7 @@ def main() -> None:
     # the fixed lines are synthesised once, here, in the background: the worker registers and takes calls at once, and a
     # line not yet on disk is synthesised live. Each call's process loads the finished ones (fixed_audio.py).
     fixed_audio.choose_directory()
-    threading.Thread(target=fixed_audio.warm, args=(os.environ.get("TTS_URL", ""),), daemon=True, name="fixed-audio-warm").start()
+    threading.Thread(target=fixed_audio.warm_retrying, args=(os.environ.get("TTS_URL", ""),), daemon=True, name="fixed-audio-warm").start()
     cli.run_app(server)
 
 

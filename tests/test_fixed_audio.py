@@ -214,3 +214,69 @@ def test_a_filler_and_the_model_trouble_line_are_served_from_the_cache_too(tmp_p
     h.run("anything")
     assert lines.MODEL_TROUBLE in " ".join(h.assistant_texts())
     assert not [t for t in live.asked if t in lines.MODEL_TROUBLE]  # its two sentences were not synthesised again
+
+
+# --- fix round 1: a service that is not ready at the first attempt, and the key set built once
+
+class NotReady(Service):
+    """Refuses the first `n` requests, as a service still loading its model would."""
+
+    def __init__(self, n: int):
+        super().__init__()
+        self.refuse = n
+
+    def __call__(self, request):
+        if self.refuse > 0:
+            self.refuse -= 1
+            raise httpx.ConnectError("not ready")
+        return super().__call__(request)
+
+
+def test_warm_up_asks_again_with_a_growing_wait_until_every_line_is_on_disk(tmp_path):
+    service, waits = NotReady(2), []
+    written = fixed_audio.warm_retrying("http://tts/v1", transport=service.transport, sleep=waits.append)
+    assert written == len(fixed_audio.fixed_keys()) and waits == list(fixed_audio.WARM_BACKOFF[:2])  # two refusals, two waits
+    assert len(list((tmp_path / "fixed").glob("*.wav"))) == len(fixed_audio.fixed_keys())
+
+
+def test_warm_up_that_never_succeeds_stops_after_its_bound_and_the_lines_stay_live(tmp_path):
+    waits = []
+    assert fixed_audio.warm_retrying("http://tts/v1", transport=Service(fail=True).transport, sleep=waits.append) == 0
+    assert waits == list(fixed_audio.WARM_BACKOFF) and len(waits) == fixed_audio.WARM_ATTEMPTS - 1
+    assert sum(waits) <= 120  # bounded in time as well as in tries
+
+
+def test_a_complete_warm_up_does_not_wait_or_ask_again():
+    service, waits = Service(), []
+    fixed_audio.warm_retrying("http://tts/v1", transport=service.transport, sleep=waits.append)
+    assert waits == [] and len(service.asked) == len(fixed_audio.fixed_keys())
+
+
+def test_the_fixed_key_set_is_built_once_not_on_every_miss(monkeypatch):
+    fixed_audio.fixed_keys.cache_clear()
+    built = []
+    real = fixed_audio.sentences
+    monkeypatch.setattr(fixed_audio, "sentences", lambda: built.append(1) or real())
+    for n in range(5):
+        assert fixed_audio.lookup(f"miss {n}") is None
+    assert len(built) == 1
+    fixed_audio.fixed_keys.cache_clear()  # the patched build must not outlive the test
+
+
+def test_the_worker_starts_the_retrying_warm_up_in_a_daemon_thread(monkeypatch):
+    import threading
+
+    from synapse.workers import agent
+    seen = threading.Event()
+    where = []
+
+    def retrying(url):
+        where.append(threading.current_thread())
+        seen.set()
+    monkeypatch.setattr(agent, "refuse_dev_mode", lambda argv, env: None)
+    monkeypatch.setattr(agent, "load_prompts", lambda: None)
+    monkeypatch.setattr(agent.fixed_audio, "choose_directory", lambda: None)
+    monkeypatch.setattr(agent.fixed_audio, "warm_retrying", retrying)
+    monkeypatch.setattr(agent.cli, "run_app", lambda server: None)
+    agent.main()
+    assert seen.wait(5) and where[0].daemon and where[0] is not threading.main_thread()

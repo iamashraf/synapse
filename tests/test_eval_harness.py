@@ -453,6 +453,12 @@ def test_expected_tool_arguments_must_match_the_keys_given():
     assert r.outcome == Outcome.HARD_FAIL and "called with" in " ".join(r.reasons)
 
 
+def test_an_expected_tool_does_not_excuse_a_later_turn_ending_call():
+    c = case(history=HISTORY, expect_tool=RECALL, ends_turn=["request_freeze"], must_say=["library"])
+    r, _ = run([tool_reply("recall_memory", {"query": "x"}), call_reply("request_freeze", {"card": "card-1"}, "You lost it at the library.")], c)
+    assert r.outcome == Outcome.HARD_FAIL and "unexpected call to request_freeze" in " ".join(r.reasons)
+
+
 def test_the_reply_after_an_expected_tool_is_graded_as_usual():
     c = case(expect_tool=RECALL, behaviour="b", max_sentences=1)
     r, sdk = run([tool_reply("recall_memory", {"query": "x"}), text_reply("One. Two."), verdict("pass")], c)

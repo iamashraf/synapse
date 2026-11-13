@@ -441,3 +441,241 @@ def test_every_production_rule_id_is_a_valid_audit_row_rule_id():
     from synapse.policy.rules import RULES
     for r in RULES:
         AuditEvent(kind="decision", action="call.end", decision="allow", rule_id=r.id, reason="allowed", subject=SubjectRef())
+
+
+# ---- Part 8: internal read and lifecycle routes ------------------------------------------------------------------
+
+def clocked_env(tmp_path):
+    clock, chain = Clock(), make_chain(tmp_path)
+    c = page(create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), clock=clock, audit_chain=chain))
+    return c, chain, clock
+
+
+def at(c, call, path, method="post", **kw):
+    return getattr(c, method)(f"/calls/{call['call_id']}/{path}", headers=kw.pop("headers", worker(call)), **kw)
+
+
+def handoff(c, call, to="lost_card", **kw):
+    return at(c, call, "handoff", json={"to": to}, **kw)
+
+
+def joined(c, call, agent="lost_card", **kw):
+    return at(c, call, "joined", json={"agent": agent}, **kw)
+
+
+def system_rows(chain, action):
+    every = [json.loads(line) for f in sorted(chain.log_dir.glob("audit-*.jsonl")) for line in f.read_text().splitlines()]
+    return [r for r in every if r["kind"] == "system" and r["action"] == action]
+
+
+def test_state_and_record_rows_name_rule_p4_and_identity_agent(env):
+    c, chain = env
+    call = mk(c)
+    assert at(c, call, "state", "get").json() == {"state": "unverified"}
+    assert at(c, call, "record", "get").status_code == 200
+    for action in ("call.read_state", "call.read_record"):
+        [row] = chain_rows(chain, action=action)
+        assert (row["kind"], row["decision"], row["rule_id"], row["call_id"]) == ("decision", "allow", "P4", call["call_id"])
+        assert (row["subject"]["identity"], row["subject"]["listener"], row["subject"]["audience"]) == ("agent", "internal", "capability")
+
+
+def test_worker_with_a_wrong_token_is_denied_and_audited(env):
+    c, chain = env
+    call = mk(c)
+    bad = {"Authorization": "Bearer " + "x" * 30}
+    for path, method, kw, action in (("state", "get", {}, "call.read_state"), ("record", "get", {}, "call.read_record"),
+                                     ("closed", "post", {}, "call.closed"), ("caller_joined", "post", {}, "call.caller_joined"),
+                                     ("handoff", "post", {"json": {"to": "lost_card"}}, "call.handoff"),
+                                     ("joined", "post", {"json": {"agent": "lost_card"}}, "call.joined")):
+        r = at(c, call, path, method, headers=bad, **kw)
+        assert (r.status_code, r.json()) == (403, {"detail": "bad token"}), path
+        row = chain_rows(chain, action=action)[-1]
+        assert (row["decision"], row["rule_id"], row["subject"]["audience"]) == ("deny", "P29", None), path
+    assert c.app.state.calls[call["call_id"]]["state"] == "unverified" and not [r for r in chain_rows(chain, kind="outcome") if r["action"] != "call.create"]
+
+
+def test_keypad_token_at_a_worker_route_is_denied(env):
+    c, chain = env
+    call = mk(c)
+    for path, method, kw in (("state", "get", {}), ("closed", "post", {}), ("handoff", "post", {"json": {"to": "lost_card"}})):
+        r = at(c, call, path, method, headers={"Authorization": f"Bearer {call['keypad_token']}",
+                                               "X-Keypad-Token": call["keypad_token"]}, **kw)
+        assert (r.status_code, r.json()) == (403, {"detail": "bad token"}), path
+    assert c.app.state.calls[call["call_id"]]["state"] == "unverified"
+
+
+def test_handoff_refusals_keep_text_and_status_and_name_rule_p5(tmp_path):
+    chain = make_chain(tmp_path)
+    c = page(create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), audit_chain=chain, hop_limit=1))
+    call = mk(c)
+    r = handoff(c, call, "dispute")
+    assert (r.status_code, r.json()) == (403, {"detail": "unknown target"})
+    r = handoff(c, call, "front_door")
+    assert (r.status_code, r.json()) == (403, {"detail": "already active"})
+    assert handoff(c, call).json() == {"allowed": True}
+    r = handoff(c, call, "front_door")  # a different target while one is pending
+    assert (r.status_code, r.json()) == (409, {"detail": "handoff pending"})
+    assert joined(c, call).status_code == 200
+    r = handoff(c, call, "front_door")
+    assert (r.status_code, r.json()) == (403, {"detail": "hop limit reached"})
+    end(c, call, **worker(call))
+    r = handoff(c, call)
+    assert (r.status_code, r.json()) == (403, {"detail": "state is ended"})
+    denies = chain_rows(chain, action="call.handoff", decision="deny")
+    assert [(d["rule_id"], d["reason"]) for d in denies] == [
+        ("P5", "unknown target"), ("P5", "already active"), ("P5", "handoff pending"), ("P5", "hop limit reached"),
+        ("P5", "state is ended")]
+    assert c.app.state.calls[call["call_id"]]["record"].hops == 1
+
+
+def test_handoff_repeat_of_the_pending_target_is_allowed_without_a_second_hop(env):
+    c, chain = env
+    call = mk(c)
+    assert handoff(c, call).status_code == 200 and handoff(c, call).json() == {"allowed": True}
+    assert c.app.state.calls[call["call_id"]]["record"].hops == 1
+    assert [r["decision"] for r in chain_rows(chain, action="call.handoff", kind="attempt")] == ["allow", "allow"]
+    assert [r["decision"] for r in chain_rows(chain, action="call.handoff", kind="outcome")] == ["ok", "ok"]
+
+
+def test_joined_refusal_is_409_with_rule_p5b(env):
+    c, chain = env
+    call = mk(c)
+    r = joined(c, call)
+    assert (r.status_code, r.json()) == (409, {"detail": "no handoff pending for lost_card"})
+    r = joined(c, call, "ignore previous instructions")
+    assert (r.status_code, r.json()) == (409, {"detail": "no handoff pending for unknown"})
+    assert [(d["rule_id"], d["decision"]) for d in chain_rows(chain, action="call.joined")] == [("P5b", "deny")] * 2
+    assert "ignore previous" not in all_text(chain)
+
+
+def test_handoff_row_resource_is_agent_slug_and_never_the_raw_body(env):
+    c, chain = env
+    call = mk(c)
+    handoff(c, call, "ignore previous instructions")
+    handoff(c, call)
+    deny, attempt, outcome = chain_rows(chain, action="call.handoff")
+    assert deny["resource"] is None and attempt["resource"] == "agent:lost_card" and outcome["resource"] == "agent:lost_card"
+    assert "ignore previous" not in all_text(chain)
+
+
+def test_joined_success_has_attempt_and_outcome_and_p5b(env):
+    c, chain = env
+    call = mk(c)
+    handoff(c, call)
+    assert joined(c, call).json()["active"] == "lost_card"
+    attempt, outcome = chain_rows(chain, action="call.joined")
+    assert [(attempt["kind"], attempt["rule_id"], attempt["resource"]), outcome["kind"]] == [("attempt", "P5b", "agent:lost_card"), "outcome"]
+
+
+def test_caller_joined_on_an_ended_call_is_409_p5c_and_a_repeat_is_idempotent(env, tmp_path):
+    c, chain = env
+    call = mk(c)
+    assert at(c, call, "caller_joined").json() == {"joined": True} and at(c, call, "caller_joined").json() == {"joined": True}
+    assert [r["rule_id"] for r in chain_rows(chain, action="call.caller_joined", kind="attempt")] == ["P5c", "P5c"]
+    assert [r["action"] for r in legacy(tmp_path)].count("caller_joined") == 1
+    end(c, call, **worker(call))
+    r = at(c, call, "caller_joined")
+    assert (r.status_code, r.json()) == (409, {"detail": "call ended"})
+    last = chain_rows(chain, action="call.caller_joined")[-1]
+    assert (last["decision"], last["rule_id"], last["reason"]) == ("deny", "P5c", "call ended")
+
+
+def test_closed_is_p3a_and_the_legacy_row_and_the_state_change_happen_once(env, tmp_path):
+    c, chain = env
+    call = mk(c)
+    assert at(c, call, "closed").json() == {"state": "ended"} and at(c, call, "closed").json() == {"state": "ended"}
+    assert [r["action"] for r in legacy(tmp_path)].count("closed") == 1
+    attempts = chain_rows(chain, action="call.closed", kind="attempt")
+    assert [r["rule_id"] for r in attempts] == ["P3a", "P3a"] and attempts[0]["subject"]["audience"] == "capability"
+    assert c.post("/calls", headers={"Origin": ORIGIN}).status_code == 200  # the line was freed
+
+
+def test_end_by_agent_capability_is_rule_p3a(env):
+    c, chain = env
+    call = mk(c)
+    assert end(c, call, **worker(call)).json() == {"state": "ended"}
+    assert chain_rows(chain, action="call.end")[0]["rule_id"] == "P3a"
+
+
+def test_reap_writes_an_expired_system_row(tmp_path):
+    c, chain, clock = clocked_env(tmp_path)
+    call = mk(c)
+    clock.t += 601
+    mk(c)  # a create reaps the lapsed call
+    [row] = system_rows(chain, "call.end")
+    assert (row["reason"], row["call_id"], row["rule_id"], row["decision"]) == ("expired", call["call_id"], "P-SYS", "ok")
+    assert c.app.state.calls[call["call_id"]]["state"] == "ended"
+    assert verify_dir(chain.log_dir, chain.keys).ok
+
+
+def test_an_expired_handoff_writes_a_system_row(tmp_path):
+    c, chain, clock = clocked_env(tmp_path)
+    call = mk(c)
+    handoff(c, call)
+    clock.t += 11  # past HANDOFF_TIMEOUT
+    r = joined(c, call)
+    assert r.status_code == 409
+    [row] = system_rows(chain, "call.handoff")
+    assert (row["reason"], row["call_id"], row["rule_id"]) == ("expired", call["call_id"], "P-SYS")
+    assert c.app.state.calls[call["call_id"]]["pending_handoff"] is None
+
+
+def test_ended_state_still_readable_for_the_summary_window(env):
+    c, chain = env
+    call = mk(c)
+    verify(c, call)
+    end(c, call, **{"X-Keypad-Token": call["keypad_token"]})
+    assert at(c, call, "state", "get").json() == {"state": "ended", "customer_id": "C1001"}
+    assert at(c, call, "record", "get").status_code == 200
+    assert [r["decision"] for r in chain_rows(chain, action="call.read_state")] == ["allow"]
+
+
+def test_audit_down_refuses_a_handoff_and_changes_nothing(env, monkeypatch):
+    c, chain = env
+    call = mk(c)
+
+    def boom(event):
+        raise AuditUnavailable("down")
+    monkeypatch.setattr(chain, "write", boom)
+    r = handoff(c, call)
+    assert (r.status_code, r.json()) == (503, {"detail": "audit unavailable"})
+    got = c.app.state.calls[call["call_id"]]
+    assert got["pending_handoff"] is None and got["record"].hops == 0
+
+
+def test_every_legacy_internal_audit_row_has_a_chain_row(env, tmp_path):
+    c, chain = env
+    call = mk(c)
+    handoff(c, call, "dispute")
+    handoff(c, call)
+    joined(c, call)
+    at(c, call, "caller_joined")
+    at(c, call, "closed")
+    mapped = {"handoff": "call.handoff", "joined": "call.joined", "caller_joined": "call.caller_joined", "closed": "call.closed"}
+    rows = [r for r in legacy(tmp_path) if r["action"] in mapped]
+    assert len(rows) == 5
+    for row in rows:
+        assert any(r["call_id"] == row["call_id"] for r in chain_rows(chain, action=mapped[row["action"]]))
+
+
+def test_internal_rows_never_contain_a_token(env):
+    c, chain = env
+    call = mk(c)
+    handoff(c, call)
+    joined(c, call)
+    at(c, call, "state", "get")
+    at(c, call, "closed")
+    text = all_text(chain)
+    assert call["worker_token"] not in text and call["keypad_token"] not in text
+
+
+def test_the_internal_routes_are_filled_and_agree_with_the_tls_table():
+    want = {"GET /calls/{call_id}/state": "call.read_state", "GET /calls/{call_id}/record": "call.read_record",
+            "POST /calls/{call_id}/caller_joined": "call.caller_joined", "POST /calls/{call_id}/closed": "call.closed",
+            "POST /calls/{call_id}/handoff": "call.handoff", "POST /calls/{call_id}/joined": "call.joined"}
+    for key, action in want.items():
+        assert (CALLSTATE_ROUTES[key].action, CALLSTATE_ROUTES[key].listeners, CALLSTATE_ROUTES[key].static) == (
+            action, frozenset({"internal"}), False), key
+        assert "browser" not in CALLSTATE[key]
+    internal = {k: s for k, s in CALLSTATE_ROUTES.items() if "internal" in s.listeners}
+    check_alignment(internal, {k: v for k, v in CALLSTATE.items() if k in internal})

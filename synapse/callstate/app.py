@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Protocol
 
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 
 from synapse.audit.chain import Chain
 from synapse.audit.keys import KeyRing
+from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.bodylimit import BodyLimit
 from synapse.callmemory import CallMemory
 from synapse.policy.model import CallFacts, Resource
@@ -34,7 +35,7 @@ from synapse.policy.service import Decider, DecisionGuard
 from synapse.tls.clients import verify_only_context
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 from .store import Store
-from .policy import action_refusal, handoff_refusal, joined_refusal, pending_refusal
+from .policy import action_refusal
 from synapse.specialists import FRONT_DOOR, get, names as specialist_names
 from synapse.tracing import make_provider, set_call, set_outcome, trace_requests
 
@@ -223,7 +224,19 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def write_rows(rows):
         with lock, audit_path.open("a") as f:
-            f.writelines(json.dumps(r) + "\n" for r in rows)
+            f.writelines(json.dumps(r) + "\n" for r in rows if isinstance(r, dict))
+        for r in rows:  # chain rows held with the legacy ones; the act is committed, so a failed write degrades the chain and raises nothing
+            if not isinstance(r, dict) and audit_chain is not None:
+                try:
+                    audit_chain.write(r)
+                except Exception as e:
+                    decider._degrade(e)
+
+    def system(call, action, reason):
+        """A chain row for a change no request made (a lapse). Held with the legacy rows until the write it describes commits."""
+        row = AuditEvent(kind="system", action=action, decision="ok", rule_id="P-SYS", reason=reason,
+                         subject=SubjectRef(listener="internal"), call_id=call["id"], customer=call["customer_id"])
+        deferred.append(row) if deferred is not None else write_rows([row])
 
     refusals: dict[tuple[str, str], list] = {}  # (client, reason) -> [window start, refusals folded since the last row]
     app.state.refusals = refusals  # exposed for tests
@@ -276,6 +289,50 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         """Raise today's refusal for a denied decision. A request with no valid credential always answers "bad token"."""
         status, detail = HTTP.get(d.reason, (403, d.reason)) if authed else (403, "bad token")
         raise HTTPException(status, detail, headers=headers)
+
+    def worker_subject(request, call_id, authorization, action):
+        """The worker's subject; a request with no valid worker token is decided (and audited) here, outside any lock."""
+        call = get_call(call_id)
+        # audience: "capability" when the worker token matched, None otherwise (Task E swaps in per-audience credentials)
+        subject = subject_of(request, "capability" if worker_token_ok(call, authorization) else None, call_id)
+        if subject.audience is None:
+            deny(decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(), call_id=call_id,
+                                customer=call["customer_id"]), authed=False)
+        return subject
+
+    @contextmanager
+    def recorded(request, subject, action, call_id, customer, resource_ref=None):
+        """The outcome row for an allowed state-changing decision: ok when the act returns, error when it raises.
+        The act sets `armed.on` once its decision allowed; a refusal before that writes no outcome."""
+        armed = type("Armed", (), {"on": False})()
+        try:
+            yield armed
+        except Exception as e:
+            if armed.on and decider.actions[action].state_changing:
+                decider.outcome(request, subject, action, ok=False, reason=getattr(e, "detail", ""), call_id=call_id, customer=customer,
+                                resource_ref=resource_ref)
+            raise
+        if armed.on and decider.actions[action].state_changing:
+            decider.outcome(request, subject, action, ok=True, call_id=call_id, customer=customer, resource_ref=resource_ref)
+
+    def worker_gate(action, lapse=False):
+        """A dependency: authenticate the worker, decide `action` on the call's facts, and record the outcome of the route
+        around the handler. The handler's body is untouched. `lapse` first ends a call nobody joined in time."""
+        def gate(call_id: str, request: Request, authorization: str = Header("")):
+            subject = worker_subject(request, call_id, authorization, action)
+            call = calls[call_id]
+            if lapse:
+                reap()
+            customer = call["customer_id"]
+            with recorded(request, subject, action, call_id, customer) as armed:
+                with lock:
+                    d = decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(call_facts(call)),
+                                       call_id=call_id, customer=customer)
+                if not d.allow:
+                    deny(d)
+                armed.on = True
+                yield
+        return Depends(gate)
 
     @contextmanager
     def mutate(call_id):
@@ -445,9 +502,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return {"state": "verified"}
 
     @app.post("/calls/{call_id}/caller_joined")
-    def caller_joined(call_id: str, authorization: str = Header("")):
+    def caller_joined(call_id: str, _gate=worker_gate("call.caller_joined", lapse=True)):
         # the worker reports the caller is in the room, so the call keeps its line for CALL_MAX_SECONDS, not CALL_TOKEN_TTL
-        call = worker_call(call_id, authorization)
+        call = get_call(call_id)  # the worker is authenticated and the decision made by the gate
         reap()
         with lock:
             if call["state"] == "ended":
@@ -459,8 +516,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return {"joined": True}
 
     @app.get("/calls/{call_id}/state")
-    def state(call_id: str, authorization: str = Header("")):
-        call = worker_call(call_id, authorization)
+    def state(call_id: str, _gate=worker_gate("call.read_state")):
+        call = get_call(call_id)
         out = {"state": call["state"]}
         if call["customer_id"]:  # kept after hang-up so the summary can still be saved
             out["customer_id"] = call["customer_id"]
@@ -470,41 +527,53 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         """A requested handoff that was never joined lapses after HANDOFF_TIMEOUT. Its hop stays counted. Caller holds the lock."""
         if call["pending_handoff"] and clock() - call["pending_at"] > handoff_timeout:
             audit(call, "handoff", "expired", call["pending_handoff"])
+            system(call, "call.handoff", "expired")
             call["pending_handoff"] = None
 
     @app.get("/calls/{call_id}/record")
-    def record(call_id: str, authorization: str = Header("")):
-        call = worker_call(call_id, authorization)
+    def record(call_id: str, _gate=worker_gate("call.read_record")):
+        call = get_call(call_id)
         with lock:
             return call["record"].model_dump()
 
     @app.post("/calls/{call_id}/handoff")
-    def handoff(call_id: str, body: HandoffBody, authorization: str = Header("")):
-        call = worker_call(call_id, authorization)
-        with mutate(call_id) as call:  # the check and the change are one step, so a refusal changes nothing and the hop count cannot race
+    def handoff(call_id: str, body: HandoffBody, request: Request, authorization: str = Header("")):
+        subject = worker_subject(request, call_id, authorization, "call.handoff")
+        customer = calls[call_id]["customer_id"]
+        # the slug of a known agent only: the body is model input and never goes into a row
+        ref = f"agent:{body.to}" if body.to in specialist_names() | {FRONT_DOOR} else None
+        with recorded(request, subject, "call.handoff", call_id, customer, ref) as armed, \
+                mutate(call_id) as call:  # the check and the change are one step, so a refusal changes nothing and the hop count cannot race
             expire_handoff(call)
+            d = decider.decide(request, subject, "call.handoff", Resource("call", call_id, attrs={"to": body.to}),
+                               decider.ctx(call_facts(call), hop_limit=hop_limit), call_id=call_id, customer=customer, resource_ref=ref)
+            if not d.allow:
+                audit(call, "handoff", "refused", d.reason)  # the target is model input: never in the row
+                raise HTTPException(409 if d.reason == "handoff pending" else 403, d.reason)
+            armed.on = True
             if call["pending_handoff"] == body.to:  # a repeat is the same request: no extra hop
                 set_outcome("allowed")
                 return {"allowed": True}
-            reason = pending_refusal(call, body.to) or handoff_refusal(call, call["record"], body.to, hop_limit)
-            if reason:
-                audit(call, "handoff", "refused", reason)  # the target is model input: never in the row
-                raise HTTPException(409 if reason == "handoff pending" else 403, reason)
             call["record"].hops += 1  # counted at the request, so repeated interrupted attempts reach the limit
             call["pending_handoff"], call["pending_at"] = body.to, clock()
             audit(call, "handoff", "allowed", body.to)
         return {"allowed": True}
 
     @app.post("/calls/{call_id}/joined")
-    def joined(call_id: str, body: JoinedBody, authorization: str = Header("")):
-        worker_call(call_id, authorization)
-        with mutate(call_id) as call:
+    def joined(call_id: str, body: JoinedBody, request: Request, authorization: str = Header("")):
+        subject = worker_subject(request, call_id, authorization, "call.joined")
+        customer = calls[call_id]["customer_id"]
+        # an unknown name is never echoed into the row or the answer; none can be pending, so it is always refused
+        ref = f"agent:{body.agent}" if body.agent in specialist_names() | {FRONT_DOOR} else None
+        with recorded(request, subject, "call.joined", call_id, customer, ref) as armed, mutate(call_id) as call:
             expire_handoff(call)
-            # an unknown name is never echoed into the row or the answer; none can be pending, so it is always refused
-            reason = joined_refusal(call, body.agent if body.agent in specialist_names() | {FRONT_DOOR} else "unknown")
-            if reason:
-                audit(call, "joined", "refused", reason)
-                raise HTTPException(409, reason)
+            d = decider.decide(request, subject, "call.joined", Resource("call", call_id, attrs={"agent": body.agent}),
+                               decider.ctx(call_facts(call)), call_id=call_id, customer=customer,
+                               resource_ref=ref)
+            if not d.allow:
+                audit(call, "joined", "refused", d.reason)
+                raise HTTPException(409, d.reason)
+            armed.on = True
             rec = call["record"]
             rec.active, call["pending_handoff"] = body.agent, None
             rec.intent = "" if body.agent == FRONT_DOOR else get(body.agent).menu
@@ -589,6 +658,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             c["state"] = "ended"
             c["pending_handoff"] = c["pending"] = None  # a join after the end is refused; a confirmation never outlives its call
             audit(c, action, "allowed")
+            if action == "expired":
+                system(c, "call.end", "expired")
         limiter.release(call["id"])  # not reached when the write failed, so the line stays with the call that still exists
         return {"state": "ended"}
 
@@ -613,9 +684,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return out
 
     @app.post("/calls/{call_id}/closed")
-    def closed(call_id: str, authorization: str = Header("")):
+    def closed(call_id: str, _gate=worker_gate("call.closed")):
         # the worker reports the call is over, so an abandoned tab cannot hold a line; repeat reports change nothing
-        call = worker_call(call_id, authorization)
+        call = get_call(call_id)
         with lock:
             if call["state"] == "ended":
                 return {"state": "ended"}

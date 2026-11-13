@@ -10,7 +10,7 @@
 .detail-list li[aria-current="step"] { font-weight: 600; border-left: 3px solid var(--ai); padding-left: var(--s-2); }
 .detail-log { max-height: 60vh; overflow-y: auto; padding: var(--s-2); }
 .detail-log:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.detail-turns { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-3); font-size: 15px; line-height: 22px; }
+.detail-turns { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-3); font-size: var(--fs-lg); line-height: var(--lh-lg); }
 /* Every turn is untrusted: amber tint and a dashed spine. */
 .detail-turn { padding: var(--s-2) var(--s-3); background: var(--warning-bg); border-left: 3px dashed var(--warning); }
 .detail-turn header { display: flex; gap: var(--s-2); align-items: center; }

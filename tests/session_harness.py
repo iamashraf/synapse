@@ -75,8 +75,9 @@ def _is_handoff(item) -> bool:
 
 class Harness:
     def __init__(self, tmp_path, *, responses, llm, start, active, verified, client, hop_limit, gate_handoff,
-                 instructions, stop_at_handoff, fail_on):
+                 instructions, stop_at_handoff, fail_on, delay):
         self.fail_on = fail_on
+        self.delay = delay
         self.runner = asyncio.Runner()
         self.audit_path = tmp_path / "audit.jsonl"
         self.app = create_app(dispatcher=FakeDispatcher(), audit_path=str(self.audit_path), hop_limit=hop_limit)
@@ -109,6 +110,11 @@ class Harness:
             async def fail(*a, **kw):
                 raise httpx.ConnectError("down")
             setattr(real, self.fail_on, fail)
+        for name, seconds in self.delay.items():  # that call-state call answers late, as a slow bank would
+            async def slow(*a, _plain=getattr(real, name), _seconds=seconds, **kw):
+                await asyncio.sleep(_seconds)
+                return await _plain(*a, **kw)
+            setattr(real, name, slow)
         if self.gate_handoff:
             self.gate, self.waiting = asyncio.Event(), asyncio.Event()
             plain = real.request_handoff
@@ -180,7 +186,9 @@ class Harness:
         quiet = 0
         for _ in range(300):
             await asyncio.sleep(0.01)
-            busy = isinstance(self.session.current_agent, AgentTask) or self.session.current_speech is not None
+            # a confirmation left waiting for the caller is idle; one that has finished is still handing the call back
+            agent = self.session.current_agent
+            busy = (isinstance(agent, AgentTask) and agent.done()) or self.session.current_speech is not None
             quiet = 0 if busy else quiet + 1
             if quiet >= 10:
                 return
@@ -267,12 +275,14 @@ class Harness:
 
 
 def harness(tmp_path, *, responses=(), llm=None, start=FrontDoor, active="front_door", verified=False, client=None,
-            hop_limit=6, gate_handoff=False, instructions=None, stop_at_handoff=False, fail_on=None) -> Harness:
+            hop_limit=6, gate_handoff=False, instructions=None, stop_at_handoff=False, fail_on=None,
+            delay=None) -> Harness:
     """`instructions` applies to the start agent only. `stop_at_handoff=True` makes the model unavailable from the
-    moment the handoff item appears, so a run ends before the new agent's first model call."""
+    moment the handoff item appears, so a run ends before the new agent's first model call. `delay` maps a call-state
+    method to the seconds it takes to answer."""
     return Harness(tmp_path, responses=list(responses), llm=llm, start=start, active=active, verified=verified,
                    client=client, hop_limit=hop_limit, gate_handoff=gate_handoff, instructions=instructions,
-                   stop_at_handoff=stop_at_handoff, fail_on=fail_on)
+                   stop_at_handoff=stop_at_handoff, fail_on=fail_on, delay=delay or {})
 
 
 def lost_card_harness(tmp_path, **kw) -> Harness:

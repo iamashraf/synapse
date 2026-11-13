@@ -150,6 +150,8 @@ def test_the_worker_process_loads_the_prompts_before_it_runs_and_a_fault_stops_i
     monkeypatch.setattr(agent, "refuse_dev_mode", lambda argv, env: order.append("refuse"))
     monkeypatch.setattr(agent, "load_prompts", lambda: order.append("prompts"))
     monkeypatch.setattr(agent.cli, "run_app", lambda server: order.append("run"))
+    monkeypatch.setattr(agent.fixed_audio, "choose_directory", lambda: None)
+    monkeypatch.setattr(agent.fixed_audio, "warm", lambda url: None)  # the fixed lines have their own tests
     agent.main()
     assert order == ["refuse", "prompts", "run"]
 

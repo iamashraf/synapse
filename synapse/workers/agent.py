@@ -3,6 +3,7 @@ import asyncio
 import logging
 import os
 import sys
+import threading
 from collections.abc import Mapping
 from contextlib import AsyncExitStack
 from urllib.parse import urlparse
@@ -228,9 +229,10 @@ def main() -> None:
     # Here, in the main process: a fault in a job process's own prewarm is only logged and the process respawned, while this
     # process stays registered and healthy, so every call would fail behind a green health check.
     load_prompts()
-    # the fixed lines are synthesised once, here, before any call; each call's process loads them (fixed_audio.py)
+    # the fixed lines are synthesised once, here, in the background: the worker registers and takes calls at once, and a
+    # line not yet on disk is synthesised live. Each call's process loads the finished ones (fixed_audio.py).
     fixed_audio.choose_directory()
-    fixed_audio.warm(os.environ.get("TTS_URL", ""))
+    threading.Thread(target=fixed_audio.warm, args=(os.environ.get("TTS_URL", ""),), daemon=True, name="fixed-audio-warm").start()
     cli.run_app(server)
 
 

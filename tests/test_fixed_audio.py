@@ -177,3 +177,40 @@ def test_the_history_and_the_spoken_text_are_unchanged_by_the_cache(tmp_path):
     assert h.assistant_texts()[-1] == "Your debit card ending one one one one is fine. Anything else?"
     assert len(live.asked) == 2  # the model's own sentences are live
     assert [e for e, _ in h.speaker.log].count("first_frame") == 2  # and both were played
+
+
+def test_the_worker_starts_serving_while_the_fixed_lines_are_still_being_synthesised(monkeypatch):
+    import threading
+
+    from synapse.workers import agent
+    release, started, order = threading.Event(), threading.Event(), []
+
+    def slow_warm(url):
+        started.set()
+        release.wait(10)
+        order.append("warm done")
+    monkeypatch.setattr(agent, "refuse_dev_mode", lambda argv, env: None)
+    monkeypatch.setattr(agent, "load_prompts", lambda: None)
+    monkeypatch.setattr(agent.fixed_audio, "choose_directory", lambda: None)
+    monkeypatch.setattr(agent.fixed_audio, "warm", slow_warm)
+    monkeypatch.setattr(agent.cli, "run_app", lambda server: order.append("serving"))
+    agent.main()  # returns with the warm-up still running: the worker registers and takes calls at once
+    assert started.wait(5) and order == ["serving"]
+    release.set()
+
+
+def test_a_filler_and_the_model_trouble_line_are_served_from_the_cache_too(tmp_path, monkeypatch):
+    from fake_llm import call
+    from session_harness import lost_card_harness
+    from synapse.workers import base
+    fixed_audio.warm("http://tts/v1", transport=Service().transport)
+    live = Service()
+    h = lost_card_harness(tmp_path, tts=fixed_audio.cached_tts(client=live.client()), delay={"list_cards": 1.2},
+                          responses=[call("my cards", "list_cards")])
+    h.run("my cards")  # the bank call is slow: a filler is spoken, by the library's own route, not session.say
+    assert lines.FILLER[0] in h.assistant_texts() and lines.FILLER[0] not in live.asked
+    monkeypatch.setattr(base, "FIRST_TOKEN_DEADLINE", 0.0)  # the model's first token is "late": the trouble line, in the reply
+    live.asked.clear()
+    h.run("anything")
+    assert lines.MODEL_TROUBLE in " ".join(h.assistant_texts())
+    assert not [t for t in live.asked if t in lines.MODEL_TROUBLE]  # its two sentences were not synthesised again

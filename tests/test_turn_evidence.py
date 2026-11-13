@@ -122,3 +122,17 @@ def test_the_entrypoint_adds_the_evidence_to_assistant_lines_only(monkeypatch, c
         h["conversation_item_added"](item("assistant"))
     user, assistant = lines_of(caplog)
     assert "model_requests" not in user and assistant["model_requests"] == 0 and assistant["tool_s"] == {}
+
+
+def test_timing_a_tool_leaves_what_the_model_is_told_about_it_unchanged():
+    """Tool names, descriptions and parameters are model input: compared at 7b174b9 (before 7a) by hand, pinned here."""
+    from livekit.agents.llm import ToolContext
+
+    from synapse.workers.front_door import FrontDoor
+    from synapse.workers.lost_card import LostCard
+    got = {cls.__name__: {t["function"]["name"]: (t["function"]["description"].split("\n")[0], sorted(t["function"]["parameters"]["properties"]))
+                          for t in ToolContext(cls(instructions="x").tools).parse_function_tools("openai")} for cls in (FrontDoor, LostCard)}
+    assert got["FrontDoor"] == {"check_verification": ("Check whether the caller has verified on the keypad. Returns only verified or unverified.", []),
+                                "transfer": ("Hand the caller to another team: a team name from your Tools section, or front_door for the main menu.", ["target"])}
+    assert got["LostCard"]["list_cards"] == ("List the caller's cards.", []) and got["LostCard"]["request_freeze"][1] == ["card"]
+    assert got["LostCard"]["recall_memory"][1] == ["query"] and got["LostCard"]["transfer"][1] == ["target"]

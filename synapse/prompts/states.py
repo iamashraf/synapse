@@ -422,9 +422,12 @@ def recover(agent: str, reason: str, *, root: Path = PROMPTS_ROOT, now: Callable
 
 
 def status(root: Path = PROMPTS_ROOT) -> dict[str, str]:
-    """Every agent: "ok", or "stale: <why>" naming the failing check."""
+    """Every agent: "ok", "inactive" (added by add_agent, never activated: not a fault), or "stale: <why>"."""
     reg, out = _load(root, frozenset()), {}
     for agent, entry in reg.agents.items():
+        if not any(v.state == "active" for v in entry.versions.values()):
+            out[agent] = "inactive"
+            continue
         try:
             _check_active_gate(agent, entry, root)
             out[agent] = "ok"
@@ -449,7 +452,7 @@ def main(argv: list[str]) -> int:
             result = status()
             for agent, text in result.items():
                 print(f"{agent}: {text}")
-            return 0 if all(t == "ok" for t in result.values()) else 1
+            return 0 if all(t in ("ok", "inactive") for t in result.values()) else 1
         change = (record_seed(a.agent, a.reason, frozen_change=a.frozen_change) if a.cmd == "record-seed"
                   else recover(a.agent, a.reason))
     except ValueError as e:

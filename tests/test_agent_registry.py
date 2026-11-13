@@ -127,7 +127,7 @@ def test_clean_errors_without_an_active_version(reg):
     for call in (lambda: rollback("billing", "r", root=reg), lambda: recover("billing", "r", root=reg)):
         with pytest.raises(ValueError, match="billing: no active version"):
             call()
-    assert "no active version" in status(reg)["billing"]
+    assert status(reg)["billing"] == "inactive"
 
 
 def test_two_active_versions_still_invalid(reg):

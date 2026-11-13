@@ -15,12 +15,11 @@ from synapse.prompts import PROMPTS_ROOT
 from synapse.prompts.registry import (compose, load_registry, raw_sha256, read_raw, read_shared, system_prompt,
                                       system_sha256)
 from synapse.prompts.states import add_candidate, change_state, record_measurement
-from synapse.workers import front_door
 from synapse.workers.lost_card import LostCard
 
 PRODUCTION = {
-    "front_door": {"check_verification": "unverified", "transfer_to_specialist": front_door.UNAVAILABLE},
-    "lost_card": {"list_cards": LostCard(None)._refusal({"refused": "state is unverified"}),
+    "front_door": {"check_verification": "unverified", "transfer": "Refused: unknown target. Keep helping the caller yourself."},
+    "lost_card": {"list_cards": LostCard()._refusal({"refused": "state is unverified"}),
                   "recall_memory": "No earlier calls found."},
 }
 

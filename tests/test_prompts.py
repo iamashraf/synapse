@@ -7,7 +7,8 @@ from synapse.prompts import PROMPTS_ROOT, load_active, system_prompt
 from synapse.prompts.registry import (compose, load_registry, load_version, raw_sha256, read_bytes, read_raw, read_shared,
                                       system_sha256)
 from synapse.prompts.render import frozen_intact, frozen_sections, render
-from synapse.workers import front_door, lost_card
+from synapse.workers.front_door import FrontDoor
+from synapse.workers.lost_card import LostCard
 
 # copied from git show HEAD:synapse/workers/front_door.py and lost_card.py before the move
 OLD_FRONT_DOOR = (
@@ -52,9 +53,7 @@ def test_v001_renders_byte_identical():
 
 
 def test_workers_use_registry_prompt():
-    assert front_door.INSTRUCTIONS == system_prompt("front_door").text
-    assert lost_card.INSTRUCTIONS == system_prompt("lost_card").text
-    assert front_door.PROMPT.version_id == "front_door/v001" and lost_card.PROMPT.version_id == "lost_card/v001"
+    assert FrontDoor().instructions == system_prompt("front_door").text and LostCard().instructions == system_prompt("lost_card").text
 
 
 def test_v001_marks_the_safety_lines():

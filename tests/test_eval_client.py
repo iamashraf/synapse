@@ -9,7 +9,7 @@ import pytest
 
 from synapse.evals.client import MODEL, BudgetExceeded, ClaudeClient, ClaudeUnavailable
 from synapse.evals.judge import ClaimVerdicts, JudgeError, Verdict, ask_judge
-from synapse.workers import common
+from synapse.workers import agent
 from fake_claude import FakeSDK, api_error, count_reply, status_error, text_reply, tool_reply
 
 REPO = Path(__file__).resolve().parents[1]
@@ -104,7 +104,7 @@ def test_judge_outage_propagates():
 
 def test_model_matches_the_worker():
     from synapse.evals.client import MAX_TOKENS
-    assert f'model="{MODEL}", max_tokens={MAX_TOKENS}' in inspect.getsource(common.build_session)
+    assert f'model="{MODEL}", max_tokens={MAX_TOKENS}' in inspect.getsource(agent.build_session)
 
 
 def banned_uses(source: str) -> set[str]:

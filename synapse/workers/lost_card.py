@@ -1,46 +1,38 @@
-"""Lost-card specialist worker: bank tools are calls to the call-state service; memory recall goes to the memory service."""
-import os
-from contextlib import AsyncExitStack
+"""The lost-card agent: bank tools are calls to the call-state service; memory recall goes to the memory service."""
+from livekit.agents import RunContext, StopResponse, function_tool
 
-from livekit.agents import Agent, AgentServer, JobContext, RunContext, StopResponse, cli, function_tool
-
-from synapse.prompts import system_prompt
-from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, build_session, flush_job, format_memory,
-                                    guard_turn, is_yes, no_load, once, parse_metadata, prewarm, report_closed,
-                                    safe_tool_result, save_call_memory)
+from synapse.workers.base import CallDeps, SynapseAgent
+from synapse.workers.common import format_memory, is_yes, safe_tool_result
 
 # shortcut: plain HTTP on loopback; per-call worker token in dispatch metadata
-# shortcut: no hand-back from the specialist to the front door yet
 KEYPAD_HINT = "Tell the caller to enter their details on the on-screen keypad."
 
-PROMPT = system_prompt("lost_card")
-INSTRUCTIONS = PROMPT.text
 
+class LostCard(SynapseAgent):
+    label = "lost_card"
 
-class LostCard(Agent):
-    def __init__(self, client, memory=None):
-        super().__init__(instructions=INSTRUCTIONS)
-        self._client, self._memory = client, memory
-        self._pending = None  # card id whose read-back was just spoken; the next turn may confirm it
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self._pending = None  # card handle whose read-back was just spoken; the next turn may confirm it
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
         card, self._pending = self._pending, None
         if card and is_yes(new_message.text_content):
             try:
-                await self._client.confirm_freeze(card)  # on failure freeze_card is simply refused
+                await self.session.userdata.client.confirm_freeze(card)  # on failure freeze_card is simply refused
             except Exception:
                 pass
-        guard_turn(new_message)
+        await super().on_user_turn_completed(turn_ctx, new_message)
 
     def _refusal(self, r):
         why = r["refused"]
         return f"Refused: {why}. " + (KEYPAD_HINT if "unverified" in why else "Do not retry; explain to the caller.")
 
     @function_tool
-    async def list_cards(self) -> str:
+    async def list_cards(self, context: RunContext[CallDeps]) -> str:
         """List the caller's cards."""
         try:
-            r = await self._client.list_cards()
+            r = await context.userdata.client.list_cards()
         except Exception:
             return "Cannot reach the bank right now. Tell the caller you cannot help at the moment."
         if "refused" in r:
@@ -48,86 +40,45 @@ class LostCard(Agent):
         return safe_tool_result("\n".join(f"{c['card']}: {c['kind']} card ending {c['last4']}, {c['status']}" for c in r["cards"]))
 
     @function_tool
-    async def request_freeze(self, context: RunContext, card_id: str) -> str:
+    async def request_freeze(self, context: RunContext[CallDeps], card: str) -> str:
         """Ask to freeze a card. The system reads it back to the caller and waits for their yes.
 
         Args:
-            card_id: the card id from list_cards
+            card: the card handle from list_cards, for example card-1
         """
         try:
-            r = await self._client.request_freeze(card_id)
+            r = await context.userdata.client.request_freeze(card)
         except Exception:
             return "Cannot reach the bank right now. Tell the caller you cannot help at the moment."
         if "refused" in r:
             return self._refusal(r)
-        self._pending = card_id
+        self._pending = card
         context.session.say(f"I will freeze your {r['kind']} card ending {r['last4']}. Do you want me to go ahead?")
         raise StopResponse()
 
     @function_tool
-    async def recall_memory(self, query: str) -> str:
+    async def recall_memory(self, context: RunContext[CallDeps], query: str) -> str:
         """Search this caller's earlier calls. Works only once the caller is verified.
 
         Args:
             query: a few keywords
         """
         try:
-            return format_memory(await self._memory.recall(query))
+            return format_memory(await context.userdata.memory.recall(query))
         except Exception:
             return "Earlier calls are not available right now."
 
     @function_tool
-    async def freeze_card(self, card_id: str) -> str:
+    async def freeze_card(self, context: RunContext[CallDeps], card: str) -> str:
         """Freeze a card, only after the caller said yes to the read-back.
 
         Args:
-            card_id: the card id from list_cards
+            card: the card handle from list_cards, for example card-1
         """
         try:
-            r = await self._client.freeze_card(card_id)
+            r = await context.userdata.client.freeze_card(card)
         except Exception:
             return "Cannot reach the bank right now. Tell the caller you cannot help at the moment."
         if "refused" in r:
             return self._refusal(r)
         return safe_tool_result(f"{r['card']} is now {r['status']}")
-
-
-server = AgentServer(host=os.environ.get("WORKER_HOST", "127.0.0.1"), port=int(os.environ.get("WORKER_PORT", "8822")),
-                     num_idle_processes=1, setup_fnc=prewarm, load_threshold=LOAD_THRESHOLD, load_fnc=no_load,
-                     drain_timeout=int(os.environ.get("DRAIN_TIMEOUT", "3600")))
-
-
-@server.rtc_session(agent_name="lost_card")
-async def entrypoint(ctx: JobContext):
-    call_id, token = parse_metadata(ctx)
-    client = CallStateClient(call_id, token, agent="lost_card")
-    memory = MemoryClient(call_id, token, agent="lost_card")
-    session = build_session(ctx)
-
-    # save once: the session closes when the caller leaves and starts the save; shutdown waits for that same save
-    # (the summary takes a Claude request) before it closes the memory client
-    save = once(lambda: save_call_memory(session, memory))
-    joined = False  # set once call-state knows this worker took the call over; until then the front door still holds it
-
-    @session.on("close")
-    def _(ev):
-        save()
-
-    async def finish():
-        async with AsyncExitStack() as after:  # runs last-pushed first, each one even if an earlier step raised
-            after.push_async_callback(flush_job, ctx)
-            after.push_async_callback(memory.aclose)
-            after.push_async_callback(client.aclose)
-            if joined:
-                after.push_async_callback(report_closed, client)
-            await save()
-
-    ctx.add_shutdown_callback(finish)
-    await session.start(agent=LostCard(client, memory), room=ctx.room)
-    await client.mark_joined("lost_card")
-    joined = True
-    session.generate_reply(instructions="Greet the caller and offer help with a lost or stolen card.")
-
-
-if __name__ == "__main__":
-    cli.run_app(server)

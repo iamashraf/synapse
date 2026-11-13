@@ -12,16 +12,24 @@ from synapse.tracing import CallSpanProcessor
 from synapse.workers.common import CallStateClient, MemoryClient, flush_job, job_call, save_call_memory, setup_tracing
 
 
+def job_ctx(meta, userdata=None):
+    return SimpleNamespace(job=SimpleNamespace(metadata=meta, agent_name="agent"), proc=SimpleNamespace(userdata=userdata or {}))
+
+
 def test_job_call_reads_only_call_id():
-    ctx = SimpleNamespace(job=SimpleNamespace(metadata=json.dumps({"call_id": "c1", "worker_token": "WT-SECRET"}),
-                                              agent_name="lost_card"))
-    assert job_call(ctx) == ("c1", "lost_card")
+    ctx = job_ctx(json.dumps({"call_id": "c1", "worker_token": "WT-SECRET"}))
+    assert job_call(ctx) == ("c1", "agent")
     assert "WT-SECRET" not in repr(job_call(ctx))
+
+
+def test_job_call_reports_the_active_agent():
+    ctx = job_ctx(json.dumps({"call_id": "c1", "worker_token": "t"}), {"synapse_agent": "lost_card"})
+    assert job_call(ctx) == ("c1", "lost_card")
 
 
 @pytest.mark.parametrize("meta", ["", "not json", "{}", '{"worker_token": "x"}', "[]"])
 def test_job_call_bad_metadata_is_none(meta):
-    assert job_call(SimpleNamespace(job=SimpleNamespace(metadata=meta, agent_name="front_door"))) is None
+    assert job_call(job_ctx(meta)) is None
     assert job_call(None) is None
 
 
@@ -117,60 +125,28 @@ def test_summarise_failure_records_exception_type_only(monkeypatch, livekit_trac
     assert s.status.description == "RuntimeError" and len(s.events) == 0
 
 
-class _BadClient:
-    call_id = "c1"
+def test_shutdown_flushes_even_when_close_fails(monkeypatch):
+    from session_harness import fake_job_ctx, run_shutdown
 
-    def __init__(self, *a, **kw):
-        pass
-
-    async def closed(self):
-        pass
-
-    async def aclose(self):
-        raise RuntimeError("close failed")
-
-    async def mark_joined(self, agent):
-        pass
-
-
-class _Session:
-    def on(self, name):
-        return lambda fn: fn
-
-    async def start(self, **kw):
-        pass
-
-    def generate_reply(self, **kw):
-        pass
-
-
-@pytest.mark.parametrize("name", ["front_door", "lost_card"])
-def test_shutdown_flushes_even_when_close_fails(monkeypatch, name):
-    from synapse.workers import front_door, lost_card
-    module = {"front_door": front_door, "lost_card": lost_card}[name]
-    flushed = []
-
-    async def fake_flush(ctx):
-        flushed.append(True)
-    monkeypatch.setattr(module, "flush_job", fake_flush)
-    monkeypatch.setattr(module, "parse_metadata", lambda ctx: ("c1", "t"))
-    monkeypatch.setattr(module, "CallStateClient", _BadClient)
-    monkeypatch.setattr(module, "build_session", lambda ctx: _Session())
-    monkeypatch.setattr(module, "FrontDoor" if name == "front_door" else "LostCard", lambda *a: SimpleNamespace(handed_off=False))
-    if name == "lost_card":
-        monkeypatch.setattr(module, "MemoryClient", _BadClient)
-
-        async def no_save(session, memory):
-            pass
-        monkeypatch.setattr(module, "save_call_memory", no_save)
-    shutdown = []
+    from synapse.workers import agent
+    ctx = fake_job_ctx(monkeypatch, aclose_raises=True)
 
     async def go():
-        await module.entrypoint(SimpleNamespace(room=None, add_shutdown_callback=shutdown.append))
+        await agent.entrypoint(ctx)
         with pytest.raises(RuntimeError, match="close failed"):
-            await shutdown[0]()
+            await run_shutdown(ctx)
     asyncio.run(go())
-    assert flushed == [True]
+    assert ctx.flushed
+
+
+def test_the_agent_header_and_span_label_follow_the_active_agent(tmp_path):
+    from session_harness import harness
+
+    from fake_llm import call
+    h = harness(tmp_path, responses=[call("I lost my card", "transfer", target="lost_card")])
+    assert h.deps.client._http.headers["X-Synapse-Agent"] == "front_door"
+    h.run("I lost my card")
+    assert h.deps.client._http.headers["X-Synapse-Agent"] == "lost_card" and h.deps.memory is not None
 
 
 def test_closed_report_carries_agent_and_trace_headers(mem):
@@ -184,69 +160,3 @@ def test_closed_report_carries_agent_and_trace_headers(mem):
     assert (r.method, r.url.path) == ("POST", "/calls/c1/closed")
     assert r.headers["X-Synapse-Agent"] == "front_door" and "traceparent" in r.headers
     assert r.headers["Authorization"] == "Bearer tok"
-
-
-def _shutdown_events(monkeypatch, name, *, save_fails=False, handed_off=False):
-    """Run a worker's real entrypoint, then its shutdown callback; return the steps in the order they ran."""
-    from synapse.workers import front_door, lost_card
-    module = {"front_door": front_door, "lost_card": lost_card}[name]
-    events = []
-
-    class Client:
-        call_id = "c1"
-
-        def __init__(self, *a, **kw):
-            pass
-
-        async def mark_joined(self, agent):
-            pass
-
-        async def closed(self):
-            events.append("reported closed")
-
-        async def aclose(self):
-            events.append("closed")
-
-    async def fake_flush(ctx):
-        events.append("flushed")
-
-    async def save(session, memory):
-        events.append("save")
-        if save_fails:
-            raise RuntimeError("save failed")
-    monkeypatch.setattr(module, "flush_job", fake_flush)
-    monkeypatch.setattr(module, "parse_metadata", lambda ctx: ("c1", "t"))
-    monkeypatch.setattr(module, "CallStateClient", Client)
-    monkeypatch.setattr(module, "build_session", lambda ctx: _Session())
-    monkeypatch.setattr(module, "FrontDoor" if name == "front_door" else "LostCard",
-                        lambda *a: SimpleNamespace(handed_off=handed_off))
-    if name == "lost_card":
-        monkeypatch.setattr(module, "MemoryClient", Client)
-        monkeypatch.setattr(module, "save_call_memory", save)
-    shutdown = []
-
-    async def go():
-        await module.entrypoint(SimpleNamespace(room=None, add_shutdown_callback=shutdown.append))
-        try:
-            await shutdown[0]()
-        except RuntimeError as e:
-            events.append(str(e))
-    asyncio.run(go())
-    return events
-
-
-def test_front_door_shutdown_order(monkeypatch):
-    assert _shutdown_events(monkeypatch, "front_door") == ["reported closed", "closed", "flushed"]
-
-
-def test_front_door_shutdown_after_handoff_skips_only_the_report(monkeypatch):
-    assert _shutdown_events(monkeypatch, "front_door", handed_off=True) == ["closed", "flushed"]
-
-
-def test_lost_card_shutdown_order(monkeypatch):
-    assert _shutdown_events(monkeypatch, "lost_card") == ["save", "reported closed", "closed", "closed", "flushed"]
-
-
-def test_lost_card_failed_save_skips_nothing_else(monkeypatch):
-    assert _shutdown_events(monkeypatch, "lost_card", save_fails=True) == [
-        "save", "reported closed", "closed", "closed", "flushed", "save failed"]

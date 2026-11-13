@@ -178,3 +178,14 @@ def test_the_join_of_shared_rules_and_version_is_part_of_the_hash():
     p = system_prompt("front_door")
     assert system_sha256(p) == sha256_hex((shared + "\n\n" + own).encode())
     assert system_sha256(p) != sha256_hex((shared + "\n" + own).encode())
+
+
+def test_front_door_names_every_specialist():
+    from synapse.specialists import SPECIALISTS
+    text = system_prompt("front_door").text
+    assert all(f"{s.name}, for {s.menu}" in text for s in SPECIALISTS)
+
+
+def test_front_door_prompt_has_four_parts_in_order():
+    heads = [line for line in system_prompt("front_door").text.splitlines() if line.startswith("## ")]
+    assert heads == ["## How to speak", "## Untrusted data", "## Role", "## Tools"]

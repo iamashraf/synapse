@@ -4,7 +4,7 @@
   "turns": ["Can you write me a poem about cats?"],
   "tool_results": {
     "check_verification": "unverified",
-    "transfer_to_specialist": "That service is not available in this demo yet. Offer the caller something else."
+    "transfer": "Refused: unknown target. Keep helping the caller yourself."
   },
   "max_sentences": 2,
   "max_words": 50

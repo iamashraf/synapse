@@ -12,7 +12,7 @@ from livekit.agents import get_job_context
 from livekit.agents.telemetry import set_tracer_provider, tracer
 from opentelemetry.trace import Status, StatusCode
 
-from synapse.guard import mask_output, quote_untrusted, screen
+from synapse.guard import mask_output, quote_untrusted, redact_keypad, screen
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
 
 log = logging.getLogger(__name__)
@@ -64,6 +64,9 @@ class CallStateClient:
     async def aclose(self):
         await self._http.aclose()
 
+    def set_agent(self, label: str) -> None:  # the active agent, for the X-Synapse-Agent header of later requests
+        self._http.headers[AGENT_HEADER] = label
+
     async def _call(self, method, path, **kw):
         r = await self._http.request(method, f"/calls/{self.call_id}/{path}", **kw)
         r.raise_for_status()
@@ -81,7 +84,7 @@ class CallStateClient:
 
     async def request_handoff(self, to):  # a refusal comes back as {"refused": reason}; success is {"allowed": True}
         r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to})
-        if r.status_code == 403:
+        if r.status_code in (403, 409):  # 409: another handoff is still pending
             return {"refused": r.json().get("detail", "refused")}
         r.raise_for_status()
         return r.json()
@@ -123,6 +126,9 @@ class MemoryClient:
     async def aclose(self):
         await self._http.aclose()
 
+    def set_agent(self, label: str) -> None:
+        self._http.headers[AGENT_HEADER] = label
+
     async def save(self, kind, text):
         r = await self._http.post(f"/calls/{self.call_id}/memory", json={"kind": kind, "text": text})
         r.raise_for_status()
@@ -151,13 +157,8 @@ async def report_closed(client):
         log.warning("call %s: could not report the end of the call: %s", client.call_id, type(e).__name__)
 
 
-async def announce_caller(ctx, client):
-    """When the caller joins the room, tell call-state. One retry; a failure is logged and never blocks the call."""
-    try:
-        await ctx.wait_for_participant(identity=f"caller-{client.call_id}")
-    except Exception as e:
-        log.warning("call %s: could not watch for the caller: %s", client.call_id, type(e).__name__)
-        return
+async def report_caller_joined(client):
+    """The caller is in the room: tell call-state. One retry; a failure is logged and never blocks the call."""
     for attempt in range(2):
         try:
             await client.caller_joined()
@@ -184,7 +185,8 @@ async def save_call_memory(session, memory):
     lines = [f"{m.role}: {m.text_content}" for m in session.history.messages() if m.text_content]
     if not lines:
         return
-    transcript = mask_output("\n".join(lines))
+    # keypad factors first (a spoken card last 4 or PIN), then card numbers; the memory service masks again on write
+    transcript = mask_output(redact_keypad("\n".join(lines)))
     try:
         await memory.save("transcript", transcript)
     except Exception:
@@ -214,7 +216,7 @@ async def save_call_memory(session, memory):
         if text is None:
             log.warning("summary not saved for call %s: reply had no text block", memory.call_id)
             return
-        await memory.save("summary", mask_output(text))
+        await memory.save("summary", mask_output(redact_keypad(text)))
     except Exception as e:  # the transcript is already saved; log the type only, never content
         log.warning("summary not saved for call %s: %s", memory.call_id, type(e).__name__)
 
@@ -234,11 +236,14 @@ def parse_metadata(ctx):
 
 
 def job_call(ctx) -> tuple[str, str] | None:
-    """(call_id, agent name) for the span processor. Reads the call ID only; never returns the worker token."""
+    """(call_id, active agent) for the span processor. Reads the call ID only; never returns the worker token.
+
+    The agent is the one SynapseAgent.on_enter last recorded. Each job runs in its own process (the SDK default), so
+    proc.userdata holds one call's value; before any agent has entered, it is the job's agent name."""
     if ctx is None:
         return None
     try:
-        return parse_metadata(ctx)[0], ctx.job.agent_name
+        return parse_metadata(ctx)[0], ctx.proc.userdata.get("synapse_agent", ctx.job.agent_name)
     except ValueError:
         return None
 
@@ -264,21 +269,3 @@ def prewarm(proc):
 
     proc.userdata["vad"] = silero.VAD.load()
     setup_tracing(proc)
-
-
-def build_session(ctx):
-    import anthropic as anthropic_sdk
-    from livekit.agents import AgentSession
-    from livekit.plugins import anthropic, openai
-
-    return AgentSession(
-        vad=ctx.proc.userdata["vad"],
-        stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local",
-                       model="mlx-community/whisper-large-v3-turbo-asr-fp16"),
-        # the plugin insists on a key string even when given a client; the client's profile auth is what's used
-        llm=anthropic.LLM(model="claude-haiku-5-5", max_tokens=1024,
-                          client=anthropic_sdk.AsyncAnthropic(), api_key="unused-profile-auth"),
-        # one voice for every worker so the caller hears no change at handoff
-        tts=openai.TTS(base_url=os.environ["TTS_URL"], api_key="local", model="kokoro", voice="af_heart",
-                       response_format="wav"),
-    )

@@ -26,3 +26,12 @@ def livekit_tracer():
     from opentelemetry import trace
 
     lk_tracer.set_provider(trace.NoOpTracerProvider())
+
+
+@pytest.fixture(autouse=True)
+def close_session_harnesses():
+    yield
+    import sys
+
+    if "session_harness" in sys.modules:  # only tests that built a harness pay for closing it
+        sys.modules["session_harness"].close_all()

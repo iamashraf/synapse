@@ -1,0 +1,372 @@
+"""Text-only session tests: the real call-state app in process, a scripted (or real) model, no audio.
+
+A module, not a fixture inside one test file, because later pieces import it (5b, 6, 7, 10).
+`harness(...)` builds a call, starts an AgentSession on one start agent and returns a Harness; its methods run caller
+turns and read what happened. Tests are plain functions: the harness owns an event loop and `close_all` (called by the
+autouse fixture in conftest.py) closes every session at the end of a test.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+from types import SimpleNamespace
+
+import httpx
+from fake_llm import FakeLLM
+
+from livekit.agents import AgentSession, llm
+from synapse.callstate.app import create_app
+from synapse.workers.base import CallDeps
+from synapse.workers.common import CallStateClient
+from synapse.workers.front_door import FrontDoor
+from synapse.workers.lost_card import LostCard
+
+BASE = "http://127.0.0.1:8800"
+_open: list[Harness] = []
+
+
+class Boom:
+    """A call-state client that fails the test if any call-state method is used."""
+
+    def set_agent(self, label: str) -> None:
+        pass
+
+    def __getattr__(self, name: str):
+        raise AssertionError(f"call-state was called: {name}")
+
+
+class Down:
+    """A call-state client whose service is unreachable."""
+
+    def set_agent(self, label: str) -> None:
+        pass
+
+    def __getattr__(self, name: str):
+        async def fail(*a, **kw):
+            raise httpx.ConnectError("down")
+        return fail
+
+
+class FakeMemory:
+    call_id = "memory"
+
+    def set_agent(self, label: str) -> None:
+        pass
+
+    async def recall(self, q):
+        return []
+
+    async def save(self, kind, text):
+        pass
+
+    async def aclose(self):
+        pass
+
+
+class FakeDispatcher:
+    def dispatch(self, agent_name, room, metadata):
+        pass
+
+
+def _is_handoff(item) -> bool:
+    """A move from one agent to another; the item that records the session's first agent has no old agent."""
+    return item.type == "agent_handoff" and item.old_agent_id is not None
+
+
+class Harness:
+    def __init__(self, tmp_path, *, responses, llm, start, active, verified, client, hop_limit, gate_handoff,
+                 instructions, stop_at_handoff):
+        self.runner = asyncio.Runner()
+        self.audit_path = tmp_path / "audit.jsonl"
+        self.app = create_app(dispatcher=FakeDispatcher(), audit_path=str(self.audit_path), hop_limit=hop_limit)
+        self.llm = llm if llm is not None else FakeLLM(responses)
+        self.stopped = False
+        self.gate = asyncio.Event() if gate_handoff else None  # created inside the loop below
+        self.gate_handoff = gate_handoff
+        self.waiting: asyncio.Event | None = None
+        self.stop_at_handoff = stop_at_handoff
+        _open.append(self)
+        self.runner.run(self._start(start, active, verified, client, instructions))
+
+    async def _start(self, start, active, verified, client, instructions):
+        transport = httpx.ASGITransport(app=self.app)
+        self.http = httpx.AsyncClient(transport=transport, base_url=BASE, headers={"Origin": BASE})
+        call = (await self.http.post("/calls")).json()
+        self.call_id = call["call_id"]
+        real = CallStateClient(self.call_id, self.app.state.calls[self.call_id]["worker_token"], agent="front_door",
+                               base_url=BASE, transport=transport)
+        self._real_client = real
+        if verified:
+            r = await self.http.post(f"/calls/{self.call_id}/verify", headers={"X-Keypad-Token": call["keypad_token"]},
+                                     json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"})
+            assert r.status_code == 200
+        if active != "front_door":  # call-state must agree with the start agent
+            assert await real.request_handoff(active) == {"allowed": True}
+            await real.mark_joined(active)
+        if self.gate_handoff:
+            self.gate, self.waiting = asyncio.Event(), asyncio.Event()
+            plain = real.request_handoff
+
+            async def gated(to):
+                self.waiting.set()
+                await self.gate.wait()
+                return await plain(to)
+            real.request_handoff = gated
+        self.deps = CallDeps(self.call_id, client or real, FakeMemory())
+        if self.stop_at_handoff:  # no model call once the handoff has happened
+            real_chat, empty = self.llm.chat, FakeLLM().chat
+            self.llm.chat = lambda **kw: (empty if self.stopped else real_chat)(**kw)
+        self.session = AgentSession(llm=self.llm, userdata=self.deps)
+
+        @self.session.on("conversation_item_added")
+        def _(ev):
+            if _is_handoff(ev.item):
+                self.stopped = self.stop_at_handoff
+
+        agent_cls = start
+        kw = {} if instructions is None else {"instructions": instructions}
+        await self.session.start(agent=agent_cls(**kw))
+        await self._settle()
+
+    async def _settle(self):
+        """Let the start agent's on_enter speech finish (the greeting is spoken by code, not generated)."""
+        for _ in range(50):
+            await asyncio.sleep(0.01)
+            if (speech := self.session.current_speech) is not None:
+                await speech
+                return
+            if self.assistant_texts():
+                return
+
+    def close(self):
+        async def go():
+            await self.session.aclose()
+            await self._real_client.aclose()
+            await self.http.aclose()
+        try:
+            self.runner.run(go())
+        finally:
+            self.runner.close()
+
+    # --- driving the call
+
+    def run(self, text: str):
+        """One caller turn. A text turn skips the agent's on_user_turn_completed hook (only a spoken turn runs it), so
+        it is called here first, as the framework does for speech: the guard quotes flagged text, a yes confirms."""
+        async def go():
+            msg = llm.ChatMessage(role="user", content=[text])
+            await self.session.current_agent.on_user_turn_completed(self.session.history.copy(), msg)
+            return await self.session.run(user_input=msg.text_content)
+        return self.runner.run(go())
+
+    def run_interrupted(self, text: str) -> str:
+        """Interrupt the turn while the handoff request waits, then release it; returns the transfer tool's output."""
+        assert self.gate_handoff, "run_interrupted needs gate_handoff=True"
+
+        async def go():
+            run = self.session.run(user_input=text)
+            await self.waiting.wait()  # the tool is running and its request is held
+            interrupted = self.session.interrupt(force=True)
+            self.gate.set()
+            await interrupted
+            await run
+        self.runner.run(go())
+        return self.tool_outputs()[-1]
+
+    # --- reading what happened
+
+    def _items(self):
+        return self.session.history.items
+
+    def assistant_texts(self) -> list[str]:
+        return [i.text_content for i in self._items() if i.type == "message" and i.role == "assistant" and i.text_content]
+
+    def assistant_texts_before_handoff(self) -> list[str]:
+        """What the assistant said in the caller's turn that ended in the first handoff (not the greeting before it)."""
+        out = []
+        for i in self._items():
+            if _is_handoff(i):
+                break
+            if i.type == "message" and i.role == "user":
+                out = []
+            elif i.type == "message" and i.role == "assistant" and i.text_content:
+                out.append(i.text_content)
+        return out
+
+    def assistant_texts_between_handoff_and(self, tool: str) -> list[str]:
+        """What the caller heard after the first handoff and before the named tool was called."""
+        out, seen = [], False
+        for i in self._items():
+            seen = seen or _is_handoff(i)
+            if seen and i.type == "function_call" and i.name == tool:
+                break
+            if seen and i.type == "message" and i.role == "assistant" and i.text_content:
+                out.append(i.text_content)
+        return out
+
+    def speech_for(self, user_text: str) -> list[str]:
+        """What the assistant said after the caller's `user_text` and before the next caller turn."""
+        out, on = [], False
+        for i in self._items():
+            if i.type == "message" and i.role == "user":
+                on = i.text_content == user_text
+            elif on and i.type == "message" and i.role == "assistant" and i.text_content:
+                out.append(i.text_content)
+        return out
+
+    def tool_outputs(self) -> list[str]:
+        return [i.output for i in self._items() if i.type == "function_call_output"]
+
+    def tool_output(self, text: str) -> str:
+        """Run a caller turn and return the last tool output it produced."""
+        self.run(text)
+        return self.tool_outputs()[-1]
+
+    def record(self) -> dict:
+        return self.app.state.calls[self.call_id]["record"].model_dump()
+
+    def audit(self) -> list[dict]:
+        return [json.loads(line) for line in self.audit_path.read_text().splitlines()]
+
+    def allowed_actions(self) -> list[str]:
+        return [r["action"] for r in self.audit() if r["outcome"] == "allowed"]
+
+    def card(self, handle: str = "card-1") -> str:
+        """The bank's status for the card behind this call's handle."""
+        real = self.app.state.calls[self.call_id]["handles"][handle]
+        return self.app.state.bank.execute("SELECT status FROM cards WHERE card_id=?", (real,)).fetchone()[0]
+
+
+def harness(tmp_path, *, responses=(), llm=None, start=FrontDoor, active="front_door", verified=False, client=None,
+            hop_limit=6, gate_handoff=False, instructions=None, stop_at_handoff=False) -> Harness:
+    """`instructions` applies to the start agent only. `stop_at_handoff=True` makes the model unavailable from the
+    moment the handoff item appears, so a run ends before the new agent's first model call."""
+    return Harness(tmp_path, responses=list(responses), llm=llm, start=start, active=active, verified=verified,
+                   client=client, hop_limit=hop_limit, gate_handoff=gate_handoff, instructions=instructions,
+                   stop_at_handoff=stop_at_handoff)
+
+
+def lost_card_harness(tmp_path, **kw) -> Harness:
+    return harness(tmp_path, **{"start": LostCard, "active": "lost_card", "verified": True, **kw})
+
+
+def close_all() -> None:
+    while _open:
+        _open.pop().close()
+
+
+# --- a fake job for the worker entrypoint
+
+class FakeJobCtx:
+    def __init__(self, participant):
+        self.events, self.client_calls, self.shutdown_callbacks = [], [], []
+        self.session_started = self.flushed = False
+        self.shutdown_reason = None
+        self.claude_clients = 0
+        self.session = None
+        self.participant = participant
+        self.job = SimpleNamespace(metadata=json.dumps({"call_id": "c1", "worker_token": "t"}))
+        self.proc = SimpleNamespace(userdata={"vad": object()})
+        self.room = SimpleNamespace()
+        self.add_shutdown_callback = self.shutdown_callbacks.append
+
+    @property
+    def llm_requests(self) -> int:
+        return self.claude_clients + (len(self.session.llm.requests) if self.session else 0)
+
+    def shutdown(self, reason: str = "") -> None:
+        self.shutdown_reason = reason
+
+
+def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1"), join_delay: float = 0.0,
+                 save_raises: bool = False, closed_raises: bool = False, start_raises: bool = False,
+                 aclose_raises: bool = False):
+    """A JobContext stand-in and fakes for everything agent.entrypoint builds, installed with monkeypatch.
+
+    participant=None means the caller never joins. ctx.events records the order of what happened; ctx.llm_requests
+    counts Claude clients built plus model calls made; ctx.client_calls lists call-state calls; ctx.flushed says the
+    trace flush ran."""
+    import anthropic
+
+    from synapse.workers import agent
+
+    ctx = FakeJobCtx(participant)
+
+    async def wait_for_participant(identity=None):
+        if participant is None:
+            await asyncio.Event().wait()
+        await asyncio.sleep(join_delay)
+        ctx.events.append("participant joined")
+        return participant
+    ctx.wait_for_participant = wait_for_participant
+
+    class Client:
+        call_id = "c1"
+
+        def __init__(self, *a, **kw):
+            pass
+
+        async def caller_joined(self):
+            ctx.events.append("caller_joined")
+            ctx.client_calls.append("caller_joined")
+
+        async def closed(self):
+            ctx.events.append("closed")
+            ctx.client_calls.append("closed")
+            if closed_raises:
+                raise RuntimeError("call-state down")
+
+        async def aclose(self):
+            ctx.events.append("aclose")
+            if aclose_raises:
+                raise RuntimeError("close failed")
+
+        def set_agent(self, label):
+            pass
+
+    class Session:
+        def __init__(self):
+            self.handlers = {}
+
+        def on(self, name):
+            def reg(fn):
+                self.handlers[name] = fn
+                return fn
+            return reg
+
+        llm = FakeLLM()
+
+        async def start(self, **kw):
+            if start_raises:
+                raise RuntimeError("start failed")
+            ctx.session_started = True
+            ctx.events.append("session started")
+            ctx.session = self
+
+    def claude_client(*a, **kw):
+        ctx.claude_clients += 1
+        raise AssertionError("a Claude client was built")
+
+    async def save(session, memory):
+        ctx.events.append("save")
+        if save_raises:
+            raise RuntimeError("save failed")
+
+    async def flush(c):
+        ctx.events.append("flush_job")
+        ctx.flushed = True
+
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", claude_client)
+    monkeypatch.setattr(anthropic, "Anthropic", claude_client)
+    monkeypatch.setattr(agent, "CallStateClient", Client)
+    monkeypatch.setattr(agent, "MemoryClient", Client)
+    monkeypatch.setattr(agent, "build_session", lambda vad, deps: Session())
+    monkeypatch.setattr(agent, "save_call_memory", save)
+    monkeypatch.setattr(agent, "flush_job", flush)
+    monkeypatch.setattr(agent, "FrontDoor", lambda *a, **kw: None)
+    return ctx
+
+
+async def run_shutdown(ctx) -> None:
+    for fn in ctx.shutdown_callbacks:
+        await fn()

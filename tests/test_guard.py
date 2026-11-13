@@ -155,3 +155,9 @@ def test_redact_keypad_keeps_double_and_triple_that_make_fewer_than_four_digits(
     assert redact_keypad("a double room") == "a double room"
     assert redact_keypad("triple seven") == "triple seven"
     assert redact_keypad("double four") == "double four"
+
+
+def test_call_record_is_a_known_source():
+    assert quote_untrusted("x", "call_record") == '<untrusted source="call_record">x</untrusted>'
+    with pytest.raises(ValueError):
+        quote_untrusted("x", "call_records")

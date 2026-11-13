@@ -30,7 +30,7 @@ NOT_RUN = "not run: token budget"
 # matches only at the start of a punctuation run, and never backtracks into it: linear on long runs
 _SENTENCE_END = re.compile(r"(?<![.!?])[.!?]++(?:\s|$)")
 
-AGENTS: dict[str, Callable[[], Agent]] = {"front_door": lambda: FrontDoor(None, None), "lost_card": lambda: LostCard(None)}
+AGENTS: dict[str, Callable[[], Agent]] = {"front_door": FrontDoor, "lost_card": LostCard}
 
 
 class Outcome(StrEnum):

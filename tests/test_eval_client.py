@@ -1,5 +1,4 @@
 import ast
-import inspect
 import subprocess
 import sys
 from pathlib import Path
@@ -9,7 +8,6 @@ import pytest
 
 from synapse.evals.client import MODEL, BudgetExceeded, ClaudeClient, ClaudeUnavailable
 from synapse.evals.judge import ClaimVerdicts, JudgeError, Verdict, ask_judge
-from synapse.workers import agent
 from fake_claude import FakeSDK, api_error, count_reply, status_error, text_reply, tool_reply
 
 REPO = Path(__file__).resolve().parents[1]
@@ -100,12 +98,6 @@ def test_judge_forces_its_tool():
 def test_judge_outage_propagates():
     with pytest.raises(ClaudeUnavailable):
         ask_judge(ClaudeClient(10_000, sdk=FakeSDK([api_error()])), "x", "record_verdict", Verdict, "p")
-
-
-def test_model_matches_the_worker():
-    # stays until the worker builds its LLM from the registry (Task 4), which replaces this source-text check
-    from synapse.evals.client import MAX_TOKENS
-    assert f'model="{MODEL}", max_tokens={MAX_TOKENS}' in inspect.getsource(agent.build_session)
 
 
 def test_default_eval_client_resolves_to_todays_model_and_numbers(monkeypatch):

@@ -15,7 +15,9 @@ from livekit.agents.telemetry import set_tracer_provider, tracer
 from opentelemetry.trace import Status, StatusCode
 
 from synapse.guard import mask_output, quote_untrusted, redact_keypad, screen
+from synapse.providers.factory import make_async_sdk
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
+from synapse.workers.providers_wiring import check_providers, require_ok
 
 log = logging.getLogger(__name__)
 # httpx logs every request's full URL at INFO, and memory recall puts caller keywords in the query string
@@ -330,17 +332,19 @@ async def save_call_memory(session, memory):
     except Exception:
         return  # caller never verified, or the memory service is down
     try:
-        import anthropic as anthropic_sdk
+        require_ok(session, "summariser")  # the start-up check refused this role: no model request
+        sdk = make_async_sdk("summariser")  # the entry, key and numbers (3.5 s, one retry) come from the role table
 
         # two tries of 3.5 s fit the worker's 10 s shutdown window with room left for the memory save
         with tracer.start_as_current_span("summarise", attributes={
                 "langfuse.observation.metadata.agent": "summariser", "langfuse.observation.type": "generation",
-                "gen_ai.operation.name": "chat", "gen_ai.request.model": "claude-haiku-5-5"},
+                "gen_ai.operation.name": "chat", "gen_ai.request.model": sdk.resolved.model,
+                "synapse.provider": sdk.resolved.entry_name},
                 record_exception=False, set_status_on_exception=False) as span:
             try:
-                r = await anthropic_sdk.AsyncAnthropic(timeout=3.5, max_retries=1).messages.create(
+                r = await sdk.messages.create(
                     # Haiku 5.5 thinks by default, which used up max_tokens before any text; a summary needs no thinking
-                    model="claude-haiku-5-5", max_tokens=200, thinking={"type": "disabled"},
+                    max_tokens=200, thinking={"type": "disabled"},
                     messages=[{"role": "user", "content": "Summarise this bank call in two sentences: what the caller "
                                "needed and what was done. Facts only.\n" + quote_untrusted(transcript, "caller_speech")}])
             except Exception as e:  # the type only: an exception text can quote the caller
@@ -485,6 +489,7 @@ def prewarm(proc):
     from livekit.plugins import silero
 
     load_prompts()
+    proc.userdata["providers"] = check_providers()  # raises when the front door has no usable model: the worker does not start
 
     proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING, min_silence_duration=VAD_MIN_SILENCE)
     local_inference.init_eot()  # the end-of-turn weights are inside the installed package: load them before the first call

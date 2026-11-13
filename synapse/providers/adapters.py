@@ -232,6 +232,12 @@ class AsyncOpenAICompatSDK:
     async def count_tokens(self, **kw) -> SimpleNamespace:
         return _count_reply(await self.create(**_count_request(kw)))
 
+    async def list_models(self) -> list[str]:
+        try:
+            return [m.id async for m in self._client.models.list()]
+        except openai.OpenAIError as e:
+            raise (map_error(e) or e) from None
+
     async def close(self) -> None:
         await self._client.close()
 

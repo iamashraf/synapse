@@ -9,17 +9,19 @@ from contextlib import AsyncExitStack
 from urllib.parse import urlparse
 
 from livekit import rtc
-from livekit.agents import (AgentServer, AgentSession, APIConnectOptions, JobContext, SessionConnectOptions,
+from livekit.agents import (Agent, AgentServer, AgentSession, APIConnectOptions, JobContext, SessionConnectOptions,
                             TurnHandlingOptions, cli, inference, room_io)
 
 from synapse import specialists
 from synapse.callstate.limits import env_setting
+from synapse.providers.factory import make_livekit_llm
 from synapse.workers import fixed_audio
 from synapse.workers.base import CallDeps
 from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, TurnEvidence, flush_job, load_prompts,
                                     log_turn_metrics, no_load, once, parse_metadata, prewarm, report_caller_joined,
                                     report_closed, save_call_memory)
 from synapse.workers.front_door import FrontDoor
+from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
 
 log = logging.getLogger(__name__)
 
@@ -120,16 +122,14 @@ def refuse_dev_mode(argv: list[str], env: Mapping[str, str]) -> None:
 
 
 def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
-    import anthropic as anthropic_sdk
-    from livekit.plugins import anthropic, openai
+    from livekit.plugins import openai
 
     return AgentSession(
         vad=vad,
         stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local",
                        model="mlx-community/whisper-large-v3-turbo-asr-fp16"),
-        # the plugin insists on a key string even when given a client; the client's profile auth is what's used
-        llm=anthropic.LLM(model="claude-haiku-5-5", max_tokens=1024,
-                          client=anthropic_sdk.AsyncAnthropic(max_retries=0), api_key="unused-profile-auth"),
+        # the model comes from the voice role in deploy/providers.toml; the default is Claude through the login profile
+        llm=make_livekit_llm("voice", agent=specialists.FRONT_DOOR, pinned=pinned_by(deps)),
         # one voice for every agent so the caller hears no change at handoff
         tts=fixed_audio.cached_tts(base_url=os.environ["TTS_URL"], api_key="local"),
         turn_handling=turn_handling(),
@@ -151,7 +151,7 @@ async def entrypoint(ctx: JobContext):
     evidence = TurnEvidence()  # the call's per-turn timings: the clients time their calls into it
     client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
     memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
-    deps = CallDeps(call_id, client, memory, evidence=evidence)
+    deps = CallDeps(call_id, client, memory, evidence=evidence, provider_report=ctx.proc.userdata.get("providers"))
     failures = deps.failures
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
     background: set[asyncio.Task] = set()
@@ -215,7 +215,11 @@ async def entrypoint(ctx: JobContext):
             background.add(t)
             t.add_done_callback(background.discard)
 
-    await session.start(agent=FrontDoor(), room=ctx.room, room_options=room_options(call_id), **SESSION_START)
+    down = not await reachable()  # the chosen model's server does not answer and no fallback is set: say so, end the call
+    await session.start(agent=Agent(instructions="") if down else FrontDoor(), room=ctx.room,
+                        room_options=room_options(call_id), **SESSION_START)
+    if down:
+        await say_unavailable_and_end(session, ctx)
 
 
 async def _set_attribute(ctx: JobContext, agent_id: str) -> None:
@@ -230,6 +234,7 @@ def main() -> None:
     # Here, in the main process: a fault in a job process's own prewarm is only logged and the process respawned, while this
     # process stays registered and healthy, so every call would fail behind a green health check.
     load_prompts()
+    check_providers()  # likewise: a front door with no usable model stops the worker here, with the reasons in its log
     # the fixed lines are synthesised once, here, in the background: the worker registers and takes calls at once, and a
     # line not yet on disk is synthesised live. Each call's process loads the finished ones (fixed_audio.py).
     fixed_audio.choose_directory()

@@ -4,12 +4,17 @@ from typing import Any
 
 import anthropic
 
-from synapse.providers.config import load_config
+from synapse.providers.config import ConfigError, load_config
 from synapse.providers.errors import ModelRejected, ModelUnavailable
 from synapse.providers.factory import make_sdk
 
-_cfg = load_config()
-MODEL = _cfg.providers[_cfg.default].model  # the default entry's model; the sdk's own entry wins when it has one
+try:
+    _cfg = load_config()
+    MODEL = _cfg.providers[_cfg.default].model  # the default entry's model; the sdk's own entry wins when it has one
+except ConfigError:
+    # A broken providers file must not crash every module that imports MODEL. It stops where a client is built
+    # (make_sdk) and at worker start-up (check_providers), each raising the ConfigError that names the rule.
+    MODEL = "unconfigured"
 MAX_TOKENS = 1024
 ClaudeUnavailable = ModelUnavailable  # the name callers already catch
 

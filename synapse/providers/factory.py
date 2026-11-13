@@ -1,8 +1,10 @@
 """The one place a provider SDK object is built. SDKs are looked up as anthropic.X and openai.X at call time, so tests
 can monkeypatch them."""
+from collections.abc import Callable
 from typing import Any
 
 import anthropic
+import httpx2
 
 from synapse.providers.adapters import AsyncOpenAICompatSDK, OpenAICompatSDK
 from synapse.providers.config import load_config
@@ -28,6 +30,12 @@ class BoundSDK:
 
     def close(self):
         return self._inner.close()
+
+    async def list_models(self):
+        """The cheap reachability call (GET /models) through the same client; names only, not used for anything else."""
+        if self.resolved.kind.startswith("anthropic"):
+            return await self._inner.models.list(limit=1)
+        return await self._inner.list_models()
 
 
 def _anthropic_kwargs(r: Resolved) -> dict:
@@ -65,3 +73,34 @@ def make_client(role: str, *, budget_tokens: int, agent: str | None = None, regi
     from synapse.evals.client import ClaudeClient  # lazy: the client imports this module
     return ClaudeClient(budget_tokens, sdk=make_sdk(role, agent=agent, registry=registry), role=role)
 
+
+
+def _livekit_one(r: Resolved, caching: bool):
+    """One LiveKit LLM for one entry. The SDK's own retries are off unless the role sets them: the framework retries."""
+    from livekit.plugins import anthropic as lk_anthropic
+    from livekit.plugins import openai as lk_openai
+    if r.kind.startswith("anthropic"):
+        kw = {"max_retries": 0, **_anthropic_kwargs(r)}
+        key = kw.get("api_key", "unused-profile-auth")  # the plugin insists on a key string; the login profile is what is used
+        extra = {"caching": "ephemeral"} if caching and r.capabilities.caching == "ephemeral" else {}
+        return lk_anthropic.LLM(model=r.model, max_tokens=1024, client=anthropic.AsyncAnthropic(**kw), api_key=key, **extra)
+    key = read_secret_file(r.secret_file, entry=r.entry_name) if r.secret_file else None
+    compat = r.kind == "openai-compatible"
+    return lk_openai.LLM(
+        model=r.model, api_key=key.reveal() if key else "local", base_url=r.base_url or "https://api.openai.com/v1",
+        timeout=httpx2.Timeout(r.timeout_s or 30.0, connect=r.connect_timeout_s), max_retries=r.retries or 0,
+        _strict_tool_schema=not compat, **({"prompt_cache_breakpoints": False} if compat else {}))
+
+
+def make_livekit_llm(role: str, *, agent: str | None = None, registry: Providers | None = None, caching: bool = False,
+                     pinned: Callable[[], bool] = lambda: False):
+    """The LLM an AgentSession uses for this role. With a fallback list it is a GuardedFallback."""
+    reg = _registry(registry)
+    r = reg.resolve(role, agent)
+    primary = _livekit_one(r, caching)
+    if not r.fallback:
+        return primary
+    from synapse.providers.fallback import GuardedFallback
+    others = [reg.resolve(role, agent, entry=n) for n in r.fallback]
+    return GuardedFallback([primary, *(_livekit_one(o, caching) for o in others)], names=[r.entry_name, *r.fallback],
+                           role=r.role, attempt_timeout=r.timeout_s or 5.0, pinned=pinned)

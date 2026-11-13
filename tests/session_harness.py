@@ -17,10 +17,12 @@ from fake_llm import FakeLLM
 
 from livekit.agents import AgentSession, AgentTask, StopResponse, llm
 from synapse.callstate.app import create_app
+from synapse.providers.factory import make_livekit_llm
 from synapse.workers.base import CallDeps
 from synapse.workers.common import CallStateClient, TurnEvidence
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.lost_card import LostCard
+from synapse.workers.providers_wiring import check_roles, pinned_by
 
 BASE = "http://127.0.0.1:8800"
 _open: list[Harness] = []
@@ -106,7 +108,8 @@ class _SkippingLoop(asyncio.SelectorEventLoop):
 
 class Harness:
     def __init__(self, tmp_path, *, responses, llm, start, active, verified, client, hop_limit, gate_handoff,
-                 instructions, stop_at_handoff, fail_on, delay, audio, tts):
+                 instructions, stop_at_handoff, fail_on, delay, audio, tts, providers=None):
+        self.providers = providers
         self.fail_on = fail_on
         self.audio = audio
         self.tts = tts
@@ -114,7 +117,7 @@ class Harness:
         self.runner = asyncio.Runner(loop_factory=_SkippingLoop)
         self.audit_path = tmp_path / "audit.jsonl"
         self.app = create_app(dispatcher=FakeDispatcher(), audit_path=str(self.audit_path), hop_limit=hop_limit)
-        self.llm = llm if llm is not None else FakeLLM(responses)
+        self.llm = llm if llm is not None or providers is not None else FakeLLM(responses)
         self.stopped = False
         self.gate = asyncio.Event() if gate_handoff else None  # created inside the loop below
         self.gate_handoff = gate_handoff
@@ -160,6 +163,11 @@ class Harness:
                 return await plain(to)
             real.request_handoff = gated
         self.deps = CallDeps(self.call_id, client or real, FakeMemory(), evidence=self.evidence)
+        if self.providers is not None:  # the worker's start-up check, as prewarm stores it
+            self.deps.provider_report = check_roles(self.providers)
+            if self.llm is None:  # the session model comes from the registry, as build_session builds it
+                self.llm = make_livekit_llm("voice", agent="front_door", registry=self.providers,
+                                            pinned=pinned_by(self.deps))
         if self.stop_at_handoff:  # no model call once the handoff has happened
             real_chat, empty = self.llm.chat, FakeLLM().chat
             self.llm.chat = lambda **kw: (empty if self.stopped else real_chat)(**kw)
@@ -341,14 +349,16 @@ class Harness:
 
 def harness(tmp_path, *, responses=(), llm=None, start=FrontDoor, active="front_door", verified=False, client=None,
             hop_limit=6, gate_handoff=False, instructions=None, stop_at_handoff=False, fail_on=None,
-            delay=None, audio=0.0, tts=None) -> Harness:
+            delay=None, audio=0.0, tts=None, providers=None) -> Harness:
     """`instructions` applies to the start agent only. `stop_at_handoff=True` makes the model unavailable from the
     moment the handoff item appears, so a run ends before the new agent's first model call. `delay` maps a call-state
     method to the seconds it takes to answer. `audio` > 0 gives the session a fake voice and speaker (tests/fake_audio.py):
-    every sentence takes that many seconds to play; `tts` gives the session that voice instead (with the fake speaker)."""
+    every sentence takes that many seconds to play; `tts` gives the session that voice instead (with the fake speaker).
+    `providers` (a Providers, see openai_providers) runs the worker's start-up check into the call's userdata and, when no
+    `llm` is given, builds the session model from its voice role, as the worker does."""
     return Harness(tmp_path, responses=list(responses), llm=llm, start=start, active=active, verified=verified,
                    client=client, hop_limit=hop_limit, gate_handoff=gate_handoff, instructions=instructions,
-                   stop_at_handoff=stop_at_handoff, fail_on=fail_on, delay=delay or {}, audio=audio, tts=tts)
+                   stop_at_handoff=stop_at_handoff, fail_on=fail_on, delay=delay or {}, audio=audio, tts=tts, providers=providers)
 
 
 def lost_card_harness(tmp_path, **kw) -> Harness:
@@ -368,6 +378,7 @@ class FakeJobCtx:
         self.session_started = self.flushed = False
         self.shutdown_reason = None
         self.claude_clients = 0
+        self.said = []
         self.session = None
         self.start_kwargs = None
         self.participant = participant
@@ -446,6 +457,12 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
 
         llm = FakeLLM()
 
+        def say(self, text, **kw):
+            ctx.said.append(text)
+            done = asyncio.get_running_loop().create_future()
+            done.set_result(None)
+            return done
+
         async def start(self, **kw):
             if start_raises:
                 raise RuntimeError("start failed")
@@ -483,3 +500,23 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
 async def run_shutdown(ctx) -> None:
     for fn in ctx.shutdown_callbacks:
         await fn()
+
+
+def openai_providers(srv, root, *, roles=None, extra=None, **entry):
+    """A Providers whose default entry is the openai-compatible server `srv` (a FakeOpenAI that is up), declared and probed
+    so the start-up check passes. The probe's requests are taken back out: the script and the request list are as before.
+    `roles` adds role bindings, `extra` more entries (never probed); `entry` overrides the default entry's fields."""
+    from synapse.providers.config import ProvidersConfig
+    from synapse.providers.probe import run_probe
+    from synapse.providers.registry import Providers
+    caps = {"streaming": True, "tools": True, "forced_tool": True, "usage": "exact"}
+    base = {"kind": "openai-compatible", "model": "fake-model", "base_url": srv.base_url, "capabilities": caps}
+    cfg = ProvidersConfig.model_validate({"default": "fake", "roles": roles or {}, "providers": {
+        "fake": {**base, **entry}, **{k: {**base, **v} for k, v in (extra or {}).items()}}})
+    p = Providers(cfg, env={}, root=root)
+    script = list(srv.script)
+    srv.script[:] = []  # the probe gets the server's plain-model answers
+    assert run_probe("fake", p, root=root).passed
+    srv.script[:] = script
+    srv.reset()
+    return p

@@ -19,6 +19,7 @@ from synapse.prompts import system_prompt
 from synapse.workers import lines
 from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_turn
 from synapse.workers.handoff import handoff_context, handoff_reason
+from synapse.workers.providers_wiring import provider_ok
 
 log = logging.getLogger(__name__)
 NO_SUCH_AGENT = "No such agent. Use a name from your Tools section."
@@ -40,6 +41,7 @@ class CallDeps:
     freeze_lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # one freeze confirmation in flight per call
     failures: LlmFailures = field(default_factory=LlmFailures)  # this call's failed model attempts
     evidence: TurnEvidence = field(default_factory=TurnEvidence)  # this call's timings since the last assistant line
+    provider_report: object = None  # the worker's start-up check of the model roles (None: not checked)
 
 
 def timed_tool(fn):
@@ -277,6 +279,9 @@ class SynapseAgent(Agent):
             raise StopResponse()
         if not self._claim_turn("transfer"):  # a bank request already started this turn
             context.session.say(lines.FINISH_FIRST)
+            raise StopResponse()
+        if not provider_ok(context.userdata.provider_report, target):  # that agent's model was refused at start-up
+            context.session.say(lines.TRANSFER_NOT_POSSIBLE)
             raise StopResponse()
         client, line = context.userdata.client, lines.TRANSFER_DID_NOT_HAPPEN
         try:

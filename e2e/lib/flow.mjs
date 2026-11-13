@@ -64,17 +64,27 @@ export function callLimits(compose = readFileSync(`${ROOT}/deploy/compose.yaml`,
     const v = block.match(new RegExp(`^\\s+${name}:\\s*"?([^"#\\n]*?)"?\\s*(?:#.*)?$`, 'm'))?.[1]
       ?? app.match(new RegExp(`env_setting\\("${name}", "([^"]*)"`))?.[1];
     if (v === undefined) throw new Error(`callLimits: setting ${name} is in neither the compose callstate environment nor app.py`);
+    const sub = v.match(/^\$\{(\w+):-([^}$]*)\}$/); // ${VAR:-default}: the default unless VAR is set here
+    if (sub) return process.env[sub[1]] || sub[2];
+    if (v.includes('$')) throw new Error(`callLimits: setting ${name} uses an interpolation that cannot be resolved: "${v}"`);
     return v;
+  };
+  const num = (name) => {
+    const v = setting(name), n = v.trim() === '' ? NaN : Number(v);
+    if (!Number.isFinite(n) || n <= 0) throw new Error(`callLimits: setting ${name} must be a finite number above 0, got "${v}"`);
+    return n;
   };
   const refusalStatus = Number(adr.match(/Refusal: (\d{3})/)?.[1]);
   if (!refusalStatus) throw new Error('callLimits: no "Refusal: <status>" line in decision record 0019');
   const origins = (block.match(/^\s+CALL_ALLOWED_ORIGINS:\s*"([^"]*)"/m)?.[1] ?? `http://127.0.0.1:${setting('CALLSTATE_PORT')}`).split(',');
-  return { perWindow: Number(setting('CALL_RATE_LIMIT')), windowSeconds: Number(setting('CALL_RATE_WINDOW')), concurrent: Number(setting('MAX_CONCURRENT_CALLS')),
-    perClient: Number(setting('MAX_CALLS_PER_CLIENT')), refusalStatus, origin: origins.find((o) => o.startsWith('http://127.0.0.1')) ?? origins[0] };
+  return { perWindow: num('CALL_RATE_LIMIT'), windowSeconds: num('CALL_RATE_WINDOW'), concurrent: num('MAX_CONCURRENT_CALLS'),
+    perClient: num('MAX_CALLS_PER_CLIENT'), refusalStatus, origin: origins.find((o) => o.startsWith('http://127.0.0.1')) ?? origins[0] };
 }
 
 export function parsePorts(psText) {
-  return [...psText.matchAll(/([^\s,]+):(\d+)->\d+\/(\w+)/g)].map((m) => ({ host: m[1], port: Number(m[2]), proto: m[3] }));
+  // a range such as 0.0.0.0:9000-9010->9000-9010/tcp becomes one mapping per host port
+  return [...psText.matchAll(/([^\s,]+):(\d+)(?:-(\d+))?->\d+(?:-\d+)?\/(\w+)/g)].flatMap((m) =>
+    Array.from({ length: Number(m[3] ?? m[2]) - Number(m[2]) + 1 }, (_, i) => ({ host: m[1], port: Number(m[2]) + i, proto: m[4] })));
 }
 
 // Status codes of uvicorn access lines for `<method> /calls/<id>/memory`, with or without a query, in log order.

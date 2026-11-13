@@ -101,6 +101,24 @@ test('parsePorts reads every mapping', () => {
     { host: '127.0.0.1', port: 8800, proto: 'tcp' }, { host: '0.0.0.0', port: 3000, proto: 'tcp' }, { host: '127.0.0.1', port: 9982, proto: 'udp' }]);
 });
 
+test('parsePorts expands a port range', () => {
+  expect(parsePorts('127.0.0.1:8800->8800/tcp, 0.0.0.0:9000-9002->9000-9002/tcp')).toEqual([
+    { host: '127.0.0.1', port: 8800, proto: 'tcp' }, { host: '0.0.0.0', port: 9000, proto: 'tcp' },
+    { host: '0.0.0.0', port: 9001, proto: 'tcp' }, { host: '0.0.0.0', port: 9002, proto: 'tcp' }]);
+});
+
+test('callLimits refuses a malformed limit and resolves ${VAR:-default}', () => {
+  const compose = (v) => `  callstate:\n    environment:\n      CALL_RATE_LIMIT: ${v}\n      CALL_RATE_WINDOW: "60"\n      MAX_CONCURRENT_CALLS: "12"\n      MAX_CALLS_PER_CLIENT: "12"\n`;
+  const app = 'env_setting("CALLSTATE_PORT", "8800", int, 1, 65535)';
+  const adr = 'Refusal: 429';
+  for (const bad of ['"abc"', '""', '"0"', '"-5"', '"Infinity"', '"${X:+20}"', '"${A}${B}"'])
+    expect(() => callLimits(compose(bad), app, adr), bad).toThrow(/CALL_RATE_LIMIT/);
+  delete process.env.E2E_TEST_LIMIT;
+  expect(callLimits(compose('"${E2E_TEST_LIMIT:-20}"'), app, adr).perWindow).toBe(20);
+  process.env.E2E_TEST_LIMIT = '7';
+  try { expect(callLimits(compose('${E2E_TEST_LIMIT:-20}'), app, adr).perWindow).toBe(7); } finally { delete process.env.E2E_TEST_LIMIT; }
+});
+
 test('pickPlace cycles by least recent use', () => {
   expect(PLACES).toHaveLength(16);
   expect(pickPlace([])).toBe('bakery');

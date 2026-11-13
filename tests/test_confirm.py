@@ -17,14 +17,13 @@ from synapse.workers.confirm import ConfirmedAction
 from synapse.workers.lines import FREEZE_FAILED, FREEZE_NOT_CONFIRMED, readback
 from synapse.workers.lost_card import LostCard
 
-FROZEN_OUTPUT = safe_tool_result("debit card ending 1111 is now frozen")
 READBACK = readback("debit", "1111")
+FROZEN_LINE = lines.frozen_line("debit", "1111")  # said by code once the bank has frozen the card; the model says nothing
 
 
 def freezer(tmp_path, **kw):
     """A verified call at the lost-card agent whose model asks for the freeze when the caller says so."""
-    return lost_card_harness(tmp_path, responses=[
-        call("freeze my debit card", "request_freeze", card="card-1"), say(FROZEN_OUTPUT, "Your debit card is frozen.")], **kw)
+    return lost_card_harness(tmp_path, responses=[call("freeze my debit card", "request_freeze", card="card-1")], **kw)
 
 
 def last_user(ctx) -> str | None:
@@ -53,9 +52,24 @@ def test_spoken_yes_unlocks_freeze(tmp_path):
     assert READBACK in h.assistant_texts()
     assert bank_actions(h) == ["request_freeze", "confirm_freeze", "freeze_card"]
     assert h.card("card-1") == "frozen"
-    assert "Your debit card is frozen." in h.assistant_texts()
-    assert len(h.llm.requests) == n + 1 and last_user(h.llm.requests[-1]) == "Yes please"  # the one model step is for the result,
-    consistent(h)                                                                         # and it sees the caller's yes
+    assert FROZEN_LINE in h.assistant_texts()  # said by code
+    assert len(h.llm.requests) == n  # no model request follows the yes: the outcome is not the model's to tell
+    consistent(h)
+
+
+def test_the_outcome_line_is_in_the_history_the_transcript_and_the_next_request(tmp_path):
+    h = lost_card_harness(tmp_path, responses=[call("freeze my debit card", "request_freeze", card="card-1"),
+                                               say("anything else", "No, that is all.")])
+    h.run("freeze my debit card")
+    h.run("Yes please")
+    out = h.tool_outputs()[-1]  # a short result for the history that says what happened and that the caller was told
+    assert out and "debit card ending 1111 was frozen" in out and "already told the caller" in out
+    assert messages(h)[-1] == ("assistant", FROZEN_LINE)
+    assert saved_transcript(h).endswith(f"assistant: {FROZEN_LINE}".replace("one one one one", "[number withheld]"))
+    h.run("anything else")  # the next caller turn: the model is shown what was said and what happened
+    seen = h.llm.requests[-1]
+    assert FROZEN_LINE in [i.text_content for i in seen.items if i.type == "message" and i.role == "assistant"]
+    assert any(i.type == "function_call_output" and i.output == out for i in seen.items)
 
 
 @pytest.mark.parametrize("reply", ["no", "No, don't", "nope", "never mind"])
@@ -321,7 +335,7 @@ def saved_transcript(h) -> str:
 
 ASK = ("freeze my debit card", READBACK)
 CASES = {  # name: (replies, what the history holds after the read-back, in order)
-    "yes": (["Yes please"], [("user", "Yes please"), ("assistant", "Your debit card is frozen.")]),
+    "yes": (["Yes please"], [("user", "Yes please"), ("assistant", FROZEN_LINE)]),
     "no": (["no"], [("user", "no"), ("assistant", FREEZE_NOT_CONFIRMED)]),
     "transfer": (["transfer me to the front door", "just transfer me"], [
         ("user", "transfer me to the front door"), ("assistant", lines.FREEZE_ASK_AGAIN),
@@ -370,7 +384,7 @@ def test_the_reply_is_masked_in_the_saved_transcript_and_quoted_when_flagged(tmp
 def test_the_models_next_request_contains_the_callers_reply(tmp_path, name):
     replies, _ = CASES[name]
     h = lost_card_harness(tmp_path, responses=[
-        call("freeze my debit card", "request_freeze", card="card-1"), say(FROZEN_OUTPUT, "Your debit card is frozen."),
+        call("freeze my debit card", "request_freeze", card="card-1"),
         say("and my fees?", "Fees are on the website.")])
     h.run("freeze my debit card")
     h.run(replies[0])
@@ -383,13 +397,11 @@ def test_the_models_next_request_contains_the_callers_reply(tmp_path, name):
 # --- one confirmation at a time
 
 R1, R2 = readback("debit", "1111"), readback("credit", "2222")
-OUT2 = safe_tool_result("credit card ending 2222 is now frozen")
 
 
 def two_cards(tmp_path, first="card-1", second="card-2", **kw):
     return lost_card_harness(tmp_path, responses=[
-        calls("freeze both", ("request_freeze", {"card": first}), ("request_freeze", {"card": second})),
-        say(OUT2, "Both cards are frozen."), say(FROZEN_OUTPUT, "Both cards are frozen.")], **kw)
+        calls("freeze both", ("request_freeze", {"card": first}), ("request_freeze", {"card": second}))], **kw)
 
 
 def test_two_cards_in_one_turn_are_confirmed_one_after_the_other(tmp_path):
@@ -403,7 +415,8 @@ def test_two_cards_in_one_turn_are_confirmed_one_after_the_other(tmp_path):
     assert [s.text for s in h.says if s.text in (R1, R2)] == [R1, R2]
     assert h.card("card-1") == h.card("card-2") == "frozen"
     assert bank_actions(h) == ["request_freeze", "confirm_freeze", "freeze_card"] * 2
-    assert "Both cards are frozen." in h.assistant_texts()
+    assert [t for t in h.assistant_texts() if t.startswith("Done.")] == [FROZEN_LINE, lines.frozen_line("credit", "2222")]
+    assert len(h.llm.requests) == 1  # the model spoke for none of it
     assert not h.deps.freeze_lock.locked()
     consistent(h)
 
@@ -630,7 +643,8 @@ def test_a_freeze_that_committed_before_the_timeout_is_reported_frozen(tmp_path)
     h.run("yes")
     assert h.card() == "frozen" and lines.FREEZE_DONE_LATE in h.assistant_texts()
     assert FREEZE_FAILED not in h.assistant_texts() and len(h.llm.requests) == 1
-    assert [a for a in h.allowed_actions() if a == "list_cards"] == ["list_cards"]  # the existing, audited read path
+    # list_cards: the cards at the first turn, the status read after the timeout, the refresh once it is known frozen
+    assert [a for a in h.allowed_actions() if a == "list_cards"] == ["list_cards"] * 3
     consistent(h)
 
 

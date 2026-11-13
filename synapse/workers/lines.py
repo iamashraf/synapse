@@ -35,6 +35,7 @@ _VERIFIED_NOTE = ("Call system update: the caller HAS verified on the on-screen 
                   "unverified and do not ask them to verify. Use your tools for what they ask.")
 _UNVERIFIED_NOTE = ("Call system update: the caller is not verified. Bank actions and lookups of earlier calls need "
                     "verification on the on-screen keypad first.")
+CARD_STATUSES = ("active", "frozen")  # the statuses in the bank's seed data
 CARD_KINDS = ("debit", "credit")  # the kinds in the bank's seed data (synapse/callstate/app.py); code speaks only these
 _DIGITS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
 
@@ -55,12 +56,42 @@ def refusal_line(reason: str) -> str:
     return HOP_LIMIT if reason == "hop limit reached" else TRANSFER_NOT_POSSIBLE
 
 
-def readback(kind: str, last4: str) -> str:
+def _card_words(kind: str, last4: str) -> str:
     if kind not in CARD_KINDS:  # the kind comes from bank data and is spoken by code: never free text
         raise ValueError("unknown card kind")
     if not (len(last4) == 4 and last4.isascii() and last4.isdigit()):
         raise ValueError("last4 must be four digits")
-    return f"I'll freeze your {kind} card ending {' '.join(_DIGITS[int(d)] for d in last4)}. Shall I go ahead?"
+    return f"{kind} card ending {' '.join(_DIGITS[int(d)] for d in last4)}"
+
+
+def readback(kind: str, last4: str) -> str:
+    return f"I'll freeze your {_card_words(kind, last4)}. Shall I go ahead?"
+
+
+def frozen_line(kind: str, last4: str) -> str:
+    """What the caller hears once the bank has frozen the card: said by code, not by the model."""
+    return f"Done. Your {_card_words(kind, last4)} is now frozen."
+
+
+def cards_note(cards: list[dict]) -> str:
+    """The caller's cards for the model, from call-state's list_cards answer only. Each card is checked field by field:
+    a handle of the form card-N, a known kind, four digits, a known status. One that fails is left out, so bank text
+    never reaches the model's instructions. Empty when no card passes."""
+    shown = []
+    for c in cards:
+        try:
+            handle, kind, last4, status = c["card"], c["kind"], c["last4"], c["status"]
+            ok = handle.startswith("card-") and handle[5:].isascii() and handle[5:].isdigit() and len(handle) <= 12
+            ok = ok and status in CARD_STATUSES
+            _card_words(kind, last4)
+        except (KeyError, TypeError, AttributeError, ValueError):
+            continue
+        if ok:
+            shown.append(f"{handle}: {kind} card ending {last4}, {status}")
+    if not shown:
+        return ""
+    return ("Call system update: the caller's cards, from the bank: " + "; ".join(shown) + ". The handle is for tools only: "
+            "pass it to request_freeze and never say it. Name a card by its type and last four digits.")
 
 
 def filler(step: int) -> str | None:

@@ -3,7 +3,8 @@ import asyncio
 import logging
 
 import httpx
-from livekit.agents import RunContext, StopResponse, function_tool
+from livekit.agents import RunContext, StopResponse, function_tool, llm
+from livekit.agents.llm import ToolResult
 
 from synapse.workers import lines
 from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
@@ -24,6 +25,30 @@ class LostCard(SynapseAgent):
         super().__init__(**kw)
         self._asked: set[str] = set()  # cards a freeze was requested for this turn: the same card is confirmed once
         self._dropped = self._told = False  # this turn's later requests were dropped (and the caller told)
+        self._cards: str | None = None  # the cards text for the instructions; None until fetched for this verification
+
+    async def _facts(self, tier: str) -> str:
+        """The caller's cards, once per verification (the fetch is an audited list_cards). A failed fetch leaves the
+        text empty and is not retried: the verification fact is still told and the model can call list_cards."""
+        if tier == "unverified":
+            self._cards = None
+            return ""
+        if self._cards is None:
+            self._cards = ""
+            try:
+                r = await asyncio.wait_for(self.session.userdata.client.list_cards(), STATUS_WAIT)
+                self._cards = "" if "refused" in r else lines.cards_note(r["cards"])
+            except Exception as e:  # the type only
+                log.warning("call %s: could not fetch the cards: %s", self.session.userdata.call_id, type(e).__name__)
+        return self._cards
+
+    async def _refresh_cards(self) -> None:
+        """After a freeze: the cards text again, so it shows the new status. Best effort: the freeze is done."""
+        self._cards = None
+        try:
+            await self._tell_verification(llm.ChatContext.empty())
+        except Exception as e:
+            log.warning("call %s: could not refresh the cards: %s", self.session.userdata.call_id, type(e).__name__)
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
         self._asked, self._dropped, self._told = set(), False, False
@@ -48,7 +73,7 @@ class LostCard(SynapseAgent):
 
     @function_tool
     @timed_tool
-    async def request_freeze(self, context: RunContext[CallDeps], card: str) -> str:
+    async def request_freeze(self, context: RunContext[CallDeps], card: str) -> str | ToolResult:
         """Ask to freeze a card. The system reads it back to the caller, waits for their yes and does the freeze itself.
 
         Args:
@@ -69,7 +94,7 @@ class LostCard(SynapseAgent):
                 raise StopResponse()
             return await self._freeze(context, card)
 
-    async def _freeze(self, context, card: str) -> str:
+    async def _freeze(self, context, card: str) -> str | ToolResult:
         client = context.userdata.client
         try:
             async with self.checking(context):  # the service request only: the confirmation below speaks no filler
@@ -100,11 +125,17 @@ class LostCard(SynapseAgent):
         if "late" in outcome.result:  # the request timed out after a yes: say what the bank says is true
             context.session.say({"frozen": lines.FREEZE_DONE_LATE, "active": lines.FREEZE_FAILED}
                                 .get(outcome.result["late"], lines.FREEZE_UNKNOWN))
+            if outcome.result["late"] == "frozen":
+                await self._refresh_cards()
             raise StopResponse()
         if "refused" in outcome.result:  # the bank refused after a yes, or was down: said by code, the model says no more
             context.session.say(lines.FREEZE_FAILED)
             raise StopResponse()
-        return safe_tool_result(f"{kind} card ending {last4} is now frozen")
+        # said by code, as the read-back was; the result is for the history, and asks for no model reply
+        context.session.say(lines.frozen_line(kind, last4))
+        await self._refresh_cards()
+        return ToolResult(f"The {kind} card ending {last4} was frozen and the system has already told the caller. "
+                          "Do not repeat it.", reply_required=False)
 
     @staticmethod
     async def _status(client, card: str) -> str | None:

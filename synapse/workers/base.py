@@ -161,12 +161,18 @@ class SynapseAgent(Agent):
         # model sees a tool's result: the request that makes the spoken answer after a tool call carries nothing else.
         if tier == "unverified" and self.instructions == self._base_instructions:
             return
-        text = f"{self._base_instructions}\n\n{lines.verification_note(tier)}"
+        facts = await self._facts(tier)
+        text = "\n\n".join(filter(None, (self._base_instructions, lines.verification_note(tier), facts)))
         if self.instructions != text:
             await self.update_instructions(text)  # the agent's context and `instructions`, for later requests
             idx = turn_ctx.index_by_id(INSTRUCTIONS_ID)
             if idx is not None:  # this turn's own copy, made before the hook ran
                 turn_ctx.items[idx] = self._chat_ctx.get_by_id(INSTRUCTIONS_ID)
+
+    async def _facts(self, tier: str) -> str:
+        """More text for the instructions after the verification note, built by code from the services' answers. None
+        here: an agent that has bank data to tell the model overrides this."""
+        return ""
 
     @staticmethod
     def checking(context: RunContext):
@@ -218,6 +224,8 @@ class SynapseAgent(Agent):
             # two model rounds for a fixed answer. Code says it, and the model answers the caller's next turn
             self.session.say(lines.KEYPAD_ENTRY)
         else:
+            # the model's first reply here is the one that acts: it must carry what the services know (the cards) too
+            await self._tell_verification(llm.ChatContext.empty())
             self.session.generate_reply(instructions=lines.CONTINUE)
 
     async def _tier_now(self, deps: CallDeps) -> str | None:

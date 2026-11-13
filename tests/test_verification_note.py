@@ -99,9 +99,8 @@ RETRACTION = re.compile(r"may not be frozen|can't actually freeze|shouldn't have
 
 def test_a_call_with_a_freeze_and_a_hand_back_saves_no_retraction(tmp_path, monkeypatch):
     import anthropic
-    out = safe_tool_result("debit card ending 1111 is now frozen")
     h = lost_card_harness(tmp_path, responses=[
-        call("freeze my debit card", "request_freeze", card="card-1"), say(out, "Your debit card is frozen."),
+        call("freeze my debit card", "request_freeze", card="card-1"),
         call("back", "transfer", target="front_door")])
     h.run("freeze my debit card")
     h.run("Yes please")
@@ -119,7 +118,7 @@ def test_a_call_with_a_freeze_and_a_hand_back_saves_no_retraction(tmp_path, monk
             saved.append(text)
     monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: SimpleNamespace(messages=SimpleNamespace(create=create)))
     h.runner.run(save_call_memory(h.session, Memory()))
-    assert "Your debit card is frozen." in saved[0] and BACK_AT_MENU in saved[0]
+    assert "Your debit card ending [number withheld] is now frozen." in saved[0] and BACK_AT_MENU in saved[0]
     assert not RETRACTION.search(saved[0]) and not RETRACTION.search(sent[0])
     assert h.assistant_texts()[-1] == BACK_AT_MENU  # the last thing said is the code's line, not a model reply
 

@@ -134,13 +134,15 @@ class Harness:
         real = CallStateClient(self.call_id, self.app.state.calls[self.call_id]["worker_token"], agent="front_door",
                                base_url=BASE, transport=transport, evidence=self.evidence)
         self._real_client = real
-        if verified:
+        if verified or active != "front_door":  # a specialist is entered only by a verified caller; an unverified start is reset below
             r = await self.http.post(f"/calls/{self.call_id}/verify", headers={"X-Keypad-Token": call["keypad_token"]},
                                      json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"})
             assert r.status_code == 200
         if active != "front_door":  # call-state must agree with the start agent
             assert await real.request_handoff(active) == {"allowed": True}
             await real.mark_joined(active)
+            if not verified:  # the state a caller is in when a verification is withdrawn at a specialist
+                assert await real.reset_verification() == {"state": "unverified"}
         if self.fail_on:  # that call-state call raises, as if the service were down for it
             async def fail(*a, **kw):
                 raise httpx.ConnectError("down")

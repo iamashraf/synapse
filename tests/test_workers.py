@@ -269,6 +269,7 @@ def test_a_worker_client_call_logs_no_url_at_info(caplog):
 
 def test_client_handoff_methods_and_record(tmp_path):
     async def s(c, http, call):
+        await verify(http, call)  # a specialist is entered only by a verified caller
         refused = await c.request_handoff("balance")
         allowed = await c.request_handoff("lost_card")
         rec = await c.mark_joined("lost_card")
@@ -539,3 +540,16 @@ def test_recall_for_a_verified_caller_returns_entries():
     import httpx
     out = _recall(lambda req: httpx.Response(200, json={"entries": [{"ts": "2026-11-13T09:05:00+00:00", "kind": "summary", "text": "lost card at the bakery"}]}))
     assert "bakery" in out and "Refused" not in out
+
+
+def test_client_voice_methods(tmp_path):
+    async def s(c, http, call):
+        wrong = await c.voice_verify("C1001", [0.1] * 256)  # nobody is enrolled in this app
+        early = await c.verify_dob("1988-03-14")  # no voice match yet: a refusal is data, not an error
+        reset = await c.reset_verification()
+        forget = await c.forget_voiceprint()
+        return wrong, early, reset, forget
+    wrong, early, reset, forget = run_call(tmp_path, s)
+    assert wrong == {"verified": False, "attempts_left": 2}
+    assert early == {"refused": "tier too low"} and forget == {"refused": "tier too low"}
+    assert reset == {"state": "unverified"}

@@ -23,9 +23,16 @@ def policy_for(app) -> dict:
     return {k: v for k, v in policies.CALLSTATE.items() if not k.startswith("MOUNT ") or k in mounts}
 
 
+def make_app():
+    pepper = os.environ.get("DOB_PEPPER", "")
+    if len(pepper) < 32:  # the service must not run without date-of-birth hashing; the value is never echoed
+        raise SystemExit("DOB_PEPPER must be set to at least 32 characters")
+    return create_app(dob_pepper=pepper)
+
+
 def main() -> None:
     listeners = build_listeners()
-    app = create_app()
+    app = make_app()
     if listeners:
         serve_tls(app, listeners, policy_for(app))
     else:

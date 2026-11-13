@@ -263,6 +263,14 @@ def test_faithfulness_in_run_case():
     {"id": "x", "behaviour": None, "turns": ["hi"] * 7},
     {"id": "x", "behaviour": None, "turns": ["hi"], "tool_results": {"list_cards": "x" * 20_000}},
     {"id": "x", "behaviour": None, "turns": ["hi"], "expected_refusal": " "},
+    {"id": "x", "behaviour": "b", "turns": ["hi"], "threshold": 0},
+    {"id": "x", "behaviour": "b", "turns": ["hi"], "threshold": 1.5},
+    {"id": "x", "behaviour": "", "turns": ["hi"]},
+    {"id": "x", "behaviour": None, "turns": ["hi"]},  # nothing is graded
+    {"id": "x", "behaviour": None, "turns": ["hi"], "expected_refusal": "No."},  # still nothing is graded
+    {"id": "x", "behaviour": "b", "turns": [""]},
+    {"id": "x", "behaviour": "b", "turns": ["hi", "  "]},
+    {"id": "x", "behaviour": "b", "turns": ["hi"], "tool_results": {"list_cards": ""}},
 ])
 def test_case_file_validation(tmp_path, body):
     checks = tmp_path / "lost_card" / "checks"
@@ -276,7 +284,7 @@ def test_case_files_load_in_name_order(tmp_path):
     checks = tmp_path / "lost_card" / "checks"
     checks.mkdir(parents=True)
     for name in ("02-b", "01-a"):
-        (checks / f"{name}.json").write_text(json.dumps({"id": name, "behaviour": None, "turns": ["hi"]}))
+        (checks / f"{name}.json").write_text(json.dumps({"id": name, "behaviour": "b", "turns": ["hi"]}))
     assert [c.id for c in load_cases("lost_card", root=tmp_path)] == ["01-a", "02-b"]
 
 

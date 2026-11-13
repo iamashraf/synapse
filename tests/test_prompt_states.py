@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 from datetime import UTC, datetime
 
 import pytest
@@ -9,7 +10,7 @@ from synapse.evals.cases import load_cases
 from synapse.prompts.registry import (compose, load_registry, raw_sha256, read_bytes, read_raw, read_shared,
                                       system_prompt, system_sha256)
 from synapse.prompts import states
-from synapse.prompts.states import add_candidate, change_state, record_measurement, record_seed, rollback, token_input_sha256
+from synapse.prompts.states import add_candidate, add_candidate_with_frozen_change, change_state, record_measurement, record_seed, rollback, token_input_sha256
 
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
 CASE_IDS = [c.id for c in load_cases("lost_card")]
@@ -264,10 +265,11 @@ def changed_block_1(reg, extra=""):
 
 def frozen_candidate(reg, raw=None, **kw):
     kw = {"frozen_change": REASON, "frozen_blocks": (1,), **kw}
-    return add_candidate("lost_card", raw or changed_block_1(reg), "v001", "run-1", None, root=reg, now=lambda: NOW, **kw)
+    return add_candidate_with_frozen_change("lost_card", raw or changed_block_1(reg), "v001", "run-1", None, root=reg,
+                                            now=lambda: NOW, **kw)
 
 
-@pytest.mark.parametrize("reason", [None, "", "   ", "too short", "x" * 501])
+@pytest.mark.parametrize("reason", ["", "   ", "too short", "x" * 501, "a good long reason\nwith a second line"])
 def test_frozen_change_needs_a_reason(reg, reason):
     with pytest.raises(ValueError):
         frozen_candidate(reg, frozen_change=reason)
@@ -288,19 +290,48 @@ def test_frozen_change_must_name_blocks(reg):
 def test_frozen_change_alters_only_named_blocks(reg):
     # block 3 also edited: refused even with a reason that names block 1
     other = changed_block_1(reg).replace("tell them to use the on-screen keypad", "tell them to call back")
-    with pytest.raises(ValueError, match="other than"):
+    with pytest.raises(ValueError, match="changed but not named: \\[3\\]"):
         frozen_candidate(reg, raw=other)
     # a block dropped: refused
     dropped = changed_block_1(reg).replace("<!-- frozen -->\nNever ask the caller to say a PIN or card digits aloud.\n<!-- /frozen -->\n", "")
-    with pytest.raises(ValueError, match="number of them|other than"):
+    with pytest.raises(ValueError, match="different number"):
         frozen_candidate(reg, raw=dropped)
     # the change names another block than the one that changed
-    with pytest.raises(ValueError, match="other than"):
+    with pytest.raises(ValueError, match="named but unchanged: \\[2\\]"):
         frozen_candidate(reg, frozen_blocks=(2,))
     # a reason for nothing
     with pytest.raises(ValueError, match="unchanged"):
         frozen_candidate(reg, raw=read_raw("lost_card", "v001", reg) + "\nKeep it short.")
     assert not (reg / "lost_card" / "v002.md").exists()
+
+
+def test_frozen_blocks_must_be_exactly_the_blocks_that_changed(reg):
+    two = changed_block_1(reg).replace("tell them to use the on-screen keypad", "tell them to call back")
+    for raw, blocks, message in ((None, (1, 3), r"named but unchanged: \[3\]"), (two, (1,), r"changed but not named: \[3\]"),
+                                 (two, (3,), r"named but unchanged: \[\].*changed but not named: \[1\]")):
+        with pytest.raises(ValueError, match=message):
+            frozen_candidate(reg, raw=raw, frozen_blocks=blocks)
+    assert frozen_candidate(reg, raw=two, frozen_blocks=(1, 3)).version == "v002"
+    assert load_registry(reg).agents["lost_card"].versions["v002"].frozen_blocks == [1, 3]  # the exact set is recorded
+
+
+def test_the_plain_candidate_path_cannot_carry_a_frozen_change(reg):
+    with pytest.raises(TypeError):
+        add_candidate("lost_card", changed_block_1(reg), "v001", "run-1", None, root=reg, frozen_change=REASON, frozen_blocks=(1,))
+    with pytest.raises(ValueError, match="frozen sections"):
+        add_candidate("lost_card", changed_block_1(reg), "v001", "run-1", None, root=reg, now=lambda: NOW)
+
+
+def test_the_evaluation_and_loop_code_never_reach_the_frozen_change_path():
+    """The human-only entries are add_candidate_with_frozen_change and record_seed; no file under synapse/evals or
+    synapse/loop (the planned improvement loop) may name them (add_candidate itself takes no frozen_change)."""
+    root = Path(__file__).resolve().parent.parent / "synapse"
+    files = [f for d in ("evals", "loop") if (root / d).exists() for f in (root / d).rglob("*.py")]
+    assert files  # the scan must see the evaluation code
+    for f in files:
+        text = f.read_text()
+        for banned in ("add_candidate_with_frozen_change", "record_seed"):
+            assert banned not in text, f"{f.name} uses {banned}"
 
 
 def test_frozen_change_is_recorded_and_promotable(reg):

@@ -44,11 +44,16 @@ def counted_tokens(version: VersionEntry, agent: str, system: str) -> int | None
     return version.token_count if version.token_input_sha256 == token_input_sha256(agent, system) else None
 
 
-def frozen_change_ok(candidate_raw: str, parent_raw: str, blocks: list[int] | tuple[int, ...]) -> bool:
-    """A recorded frozen change may alter only the blocks it names: same number of frozen blocks, and every other
-    block equal to the parent's byte for byte."""
+def changed_frozen_blocks(candidate_raw: str, parent_raw: str) -> set[int] | None:
+    """The indexes of the frozen blocks whose bytes differ from the parent's; None when the counts differ."""
     cand, parent = frozen_sections(candidate_raw), frozen_sections(parent_raw)
-    return len(cand) == len(parent) and all(c == p for i, (c, p) in enumerate(zip(cand, parent)) if i not in blocks)
+    return {i for i, (c, p) in enumerate(zip(cand, parent)) if c != p} if len(cand) == len(parent) else None
+
+
+def frozen_change_ok(candidate_raw: str, parent_raw: str, blocks: list[int] | tuple[int, ...]) -> bool:
+    """A recorded frozen change names exactly the blocks that differ: same number of frozen blocks, and the set of
+    differing blocks equal to the named set."""
+    return changed_frozen_blocks(candidate_raw, parent_raw) == set(blocks)
 
 
 def utcnow() -> datetime:
@@ -172,11 +177,29 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
 
 
 def add_candidate(agent: str, raw: str, parent: str, run: str, token_count: int | None, *, root: Path = PROMPTS_ROOT,
-                  now: Callable[[], datetime] = utcnow, frozen_change: str | None = None,
-                  frozen_blocks: tuple[int, ...] = ()) -> Change:
-    """frozen_change is passed only by a person who approved a change to a frozen section, never by the improvement
-    loop: the reason (10 to 500 characters) and the 0-based frozen blocks that may differ are recorded on the entry
-    and checked again at the gate and at promotion."""
+                  now: Callable[[], datetime] = utcnow) -> Change:
+    """The only entry for the evaluation code and the improvement loop: it refuses any change to a frozen section."""
+    return _add_candidate(agent, raw, parent, run, token_count, root, now, None, ())
+
+
+def add_candidate_with_frozen_change(agent: str, raw: str, parent: str, run: str, token_count: int | None, *,
+                                     frozen_change: str, frozen_blocks: tuple[int, ...], root: Path = PROMPTS_ROOT,
+                                     now: Callable[[], datetime] = utcnow) -> Change:
+    """For a person who approved a change to a frozen section, never for the evaluation code or the improvement loop
+    (a test scans synapse/evals and synapse/loop for this name). The reason is one line of 10 to 500 characters;
+    `frozen_blocks` must equal exactly the 0-based frozen blocks whose bytes differ from the parent's. Both are
+    recorded on the entry and checked again at the gate and at promotion."""
+    return _add_candidate(agent, raw, parent, run, token_count, root, now, frozen_change, tuple(frozen_blocks))
+
+
+def _one_line_reason(reason: str) -> str:
+    reason = reason.strip()
+    if len(reason.splitlines()) > 1:
+        raise ValueError("a frozen change reason must be one line")
+    return reason
+
+
+def _add_candidate(agent, raw, parent, run, token_count, root, now, frozen_change, frozen_blocks) -> Change:
     reg = load_registry(root, agent)
     entry = _entry(reg, agent)
     _version(entry, agent, parent)
@@ -187,15 +210,19 @@ def add_candidate(agent: str, raw: str, parent: str, run: str, token_count: int 
     if not frozen_intact(raw, parent_raw):
         if frozen_change is None:
             raise ValueError(f"{agent}: candidate changes the frozen sections of {parent}")
-        reason = frozen_change.strip()
+        reason = _one_line_reason(frozen_change)
         n_parent = len(frozen_sections(parent_raw))
         if not 10 <= len(reason) <= 500:
             raise ValueError(f"{agent}: a frozen change needs a reason of 10 to 500 characters")
         if not frozen_blocks or len(set(frozen_blocks)) != len(frozen_blocks) or not all(0 <= i < n_parent for i in frozen_blocks):
             raise ValueError(f"{agent}: a frozen change must name the frozen blocks it changes (0 to {n_parent - 1})")
-        if not frozen_change_ok(raw, parent_raw, frozen_blocks):
-            raise ValueError(f"{agent}: the candidate changes frozen blocks other than {list(frozen_blocks)}, "
-                             f"or has a different number of them")
+        actual = changed_frozen_blocks(raw, parent_raw)
+        if actual is None:
+            raise ValueError(f"{agent}: the candidate has a different number of frozen blocks than {parent}")
+        if actual != set(frozen_blocks):
+            raise ValueError(f"{agent}: frozen_blocks must be exactly the blocks that differ from {parent}: named "
+                             f"{sorted(frozen_blocks)}, changed {sorted(actual)} (named but unchanged: "
+                             f"{sorted(set(frozen_blocks) - actual)}; changed but not named: {sorted(actual - set(frozen_blocks))})")
     elif frozen_change is not None:
         raise ValueError(f"{agent}: frozen_change given but the frozen sections of {parent} are unchanged")
     n = max(int(k[1:]) for k in entry.versions) + 1
@@ -321,6 +348,8 @@ def record_seed(agent: str, reason: str, *, frozen_change: str | None = None, ro
         base_v, base_s = old.version_frozen_sha256, old.shared_frozen_sha256
     changed = [name for name, base, now_ in ((f"{agent}/{version}.md", base_v, new.version_frozen_sha256),
                                              (SHARED, base_s, new.shared_frozen_sha256)) if base != now_]
+    if frozen_change is not None:
+        _one_line_reason(frozen_change)
     if changed and not (frozen_change or "").strip():
         raise ValueError(f"{agent}/{version}: frozen sections changed in {', '.join(changed)}; "
                          "needs --frozen-change with a reason; nothing recorded")

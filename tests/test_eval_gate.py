@@ -14,7 +14,7 @@ from synapse.evals.harness import Outcome, tool_schemas
 from synapse.guard import screen
 from synapse.prompts.registry import (compose, load_registry, raw_sha256, read_raw, read_shared, system_prompt,
                                       system_sha256)
-from synapse.prompts.states import add_candidate, change_state, record_measurement, token_input_sha256
+from synapse.prompts.states import add_candidate, add_candidate_with_frozen_change, change_state, record_measurement, token_input_sha256
 from synapse.workers.lost_card import LostCard
 
 PRODUCTION = {
@@ -335,7 +335,7 @@ def test_gate_runs_checks_for_an_approved_frozen_change(reg):
     raw = read_raw("lost_card", "v001", reg).replace("If the caller's next words are a yes, call freeze_card.\n",
                                                      "The system does the freeze itself.\n")
     measure(reg, "v001", 400)
-    add_candidate("lost_card", raw, "v001", "run-1", None, root=reg, frozen_blocks=(1,),
+    add_candidate_with_frozen_change("lost_card", raw, "v001", "run-1", None, root=reg, frozen_blocks=(1,),
                   frozen_change="the freeze tool is gone; owner-approved change")
     measure(reg, "v002", 410)
     report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,

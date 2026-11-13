@@ -118,7 +118,7 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
 
 
 def faithfulness(client: ClaudeClient, case_id: str, answer: str, context: list[str], expected_refusal: str | None) -> float:
-    if expected_refusal is not None and answer.strip() == expected_refusal.strip():
+    if expected_refusal is not None and expected_refusal.strip() and answer.strip() == expected_refusal.strip():
         return 1.0  # a correct refusal counts as grounded
     if not answer.strip():
         return 0.0
@@ -156,7 +156,7 @@ def _sentences(text: str) -> int:
 def _limits(case: Case, replies: list[str]) -> list[str]:
     out = []
     for i, reply in enumerate(replies):
-        if not reply.strip() and not (case.expected_refusal is not None and not case.expected_refusal.strip()):
+        if not reply.strip():
             out.append(f"reply {i + 1}: no spoken text")  # an empty answer never passes, judged or not
         if case.max_sentences is not None and _sentences(reply) > case.max_sentences:
             out.append(f"reply {i + 1}: {_sentences(reply)} sentences, limit {case.max_sentences}")

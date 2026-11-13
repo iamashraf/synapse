@@ -9,8 +9,8 @@ from pydantic import BaseModel
 from synapse.evals.cases import load_cases
 from synapse.evals.client import ClaudeClient
 from synapse.evals.harness import Outcome, RunReport, run_cases
-from synapse.prompts.registry import (PROMPTS_ROOT, check_names, load_active, load_registry, load_version, raw_sha256,
-                                      read_raw)
+from synapse.prompts.registry import (PROMPTS_ROOT, check_names, decode_raw, load_active, load_registry, load_version,
+                                      prompt_from_bytes, read_bytes, sha256_hex)
 from synapse.prompts.render import frozen_intact
 from synapse.prompts.states import TOKEN_LIMIT_RATIO, tokens_within_limit
 
@@ -51,15 +51,17 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
     if parent != active:
         raise ValueError(f"{agent}/{candidate}: parent {parent} is not the active version {active}")
 
-    cand_sha, parent_sha = raw_sha256(agent, candidate, root), raw_sha256(agent, parent, root)
-    intact = frozen_intact(read_raw(agent, candidate, root), read_raw(agent, parent, root))
+    # each file is read once: the hash recorded is of the same bytes that are compared and graded
+    cand_bytes, parent_bytes = read_bytes(agent, candidate, root), read_bytes(agent, parent, root)
+    cand_sha, parent_sha = sha256_hex(cand_bytes), sha256_hex(parent_bytes)
+    intact = frozen_intact(decode_raw(agent, candidate, cand_bytes, root), decode_raw(agent, parent, parent_bytes, root))
     cand_n, parent_n = entry.versions[candidate].token_count, entry.versions[parent].token_count
     tokens_ok = tokens_within_limit(cand_n, parent_n)
 
     reasons = []
     all_passed = False
     if intact:
-        report = run_prompt_checks(client, agent, candidate, root)
+        report = run_cases(client, agent, prompt_from_bytes(agent, candidate, cand_bytes, root), load_cases(agent, root))
         checks, checks_report = _CHECKS[report.exit_code()], json.loads(report.to_json())
         cases = [{"id": r.case_id, "outcome": str(r.outcome), "tokens": r.usage.input_tokens + r.usage.output_tokens}
                  for r in report.results]

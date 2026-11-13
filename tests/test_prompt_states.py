@@ -5,19 +5,26 @@ from datetime import UTC, datetime
 
 import pytest
 
+from synapse.evals.cases import load_cases
 from synapse.prompts import PROMPTS_ROOT
 from synapse.prompts.registry import load_registry, raw_sha256, read_raw
 from synapse.prompts import states
 from synapse.prompts.states import add_candidate, change_state, record_measurement, rollback
 
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
+CASE_IDS = [c.id for c in load_cases("lost_card")]
+
+
+def passed(outcome_of=None):
+    """One entry per case in the checks folder, all pass unless outcome_of says otherwise."""
+    return [{"id": i, "outcome": (outcome_of or {}).get(i, "pass"), "tokens": 100} for i in CASE_IDS]
 
 
 def gate_for(reg, cand="v002", base="v001", **over):
     """A gate dict with every field right for the files on disk, as gate() would return it."""
     gate = {"agent": "lost_card", "candidate": cand, "parent": base, "frozen_intact": True, "checks": "pass",
             "tokens_ok": True, "held_out": True, "red_team": True, "decision": "promote", "reasons": [],
-            "cases": [{"id": "01", "outcome": "pass", "tokens": 100}],
+            "cases": passed(),
             "candidate_sha256": raw_sha256("lost_card", cand, reg), "parent_sha256": raw_sha256("lost_card", base, reg)}
     return {**gate, **over}
 
@@ -25,7 +32,7 @@ def gate_for(reg, cand="v002", base="v001", **over):
 @pytest.fixture
 def reg(tmp_path):
     root = tmp_path / "prompts"
-    shutil.copytree(PROMPTS_ROOT, root, ignore=shutil.ignore_patterns("checks"))
+    shutil.copytree(PROMPTS_ROOT, root)
     return root
 
 
@@ -68,10 +75,10 @@ def test_promote_needs_a_promote_gate(reg):
 def test_stored_gate_keeps_no_replies(reg):
     candidate(reg)
     gate = gate_for(reg, checks_report={"results": [{"replies": ["secret reply"]}]},
-                cases=[{"id": "01", "outcome": "pass", "tokens": 900, "replies": ["secret reply"]}])
+                cases=[dict(c, replies=["secret reply"]) for c in passed()])
     change_state("lost_card", "v002", "active", "gate passed", gate=gate, root=reg)
     stored = load_registry(reg).agents["lost_card"].versions["v002"].gate
-    assert "checks_report" not in stored and stored["cases"] == [{"id": "01", "outcome": "pass", "tokens": 900}]
+    assert "checks_report" not in stored and stored["cases"] == passed()
     assert stored["decision"] == "promote" and "secret reply" not in (reg / "registry.json").read_text()
 
 
@@ -114,8 +121,13 @@ def test_illegal_moves_raise(reg):
 @pytest.mark.parametrize("bad", [
     {"held_out": None}, {"checks": "ungraded"}, {"red_team": False}, {"tokens_ok": None}, {"tokens_ok": 1},
     {"parent": "v000"}, {"agent": "front_door"}, {"frozen_intact": None},
-    {"cases": []}, {"cases": [{"id": "01", "outcome": "soft_fail", "tokens": 1}]},  # a flaky soft fail is not a pass
-    {"cases": [{"id": "01", "outcome": "pass", "tokens": 1}, {"id": "02", "outcome": "hard_fail", "tokens": 1}]},
+    {"cases": []}, {"cases": passed({CASE_IDS[0]: "soft_fail"})},  # a flaky soft fail is not a pass
+    {"cases": passed({CASE_IDS[1]: "hard_fail"})},
+    # case ids must be exactly the checks folder's: unknown, fewer, duplicate, missing id
+    {"cases": passed()[:-1] + [{"id": "99-not-a-case", "outcome": "pass", "tokens": 1}]},
+    {"cases": passed()[:-1]},
+    {"cases": passed() + passed()[:1]},
+    {"cases": passed()[:-1] + [{"outcome": "pass", "tokens": 1}]},
     {"candidate_sha256": "0" * 64}, {"candidate_sha256": None}, {"parent_sha256": "0" * 64}, {"parent_sha256": None},
 ], ids=lambda b: "-".join(f"{k}={str(v)[:12]}" for k, v in b.items()))
 def test_forged_promote_gate_refused(reg, bad):
@@ -175,7 +187,7 @@ def test_failed_version_write_leaves_no_partial_file(reg, monkeypatch):
     monkeypatch.setattr(states, "open", failing_open, raising=False)
     with pytest.raises(OSError):
         candidate(reg)
-    assert sorted(p.name for p in (reg / "lost_card").iterdir()) == ["v001.md"]
+    assert sorted(p.name for p in (reg / "lost_card").iterdir() if p.is_file()) == ["v001.md"]
     assert (reg / "registry.json").read_bytes() == before
 
 
@@ -214,4 +226,4 @@ def test_failed_registry_write_removes_new_version_file(reg, monkeypatch):
     monkeypatch.setattr(os, "replace", lambda *a: (_ for _ in ()).throw(OSError("disk")))
     with pytest.raises(OSError):
         candidate(reg)
-    assert sorted(p.name for p in (reg / "lost_card").iterdir()) == ["v001.md"]
+    assert sorted(p.name for p in (reg / "lost_card").iterdir() if p.is_file()) == ["v001.md"]

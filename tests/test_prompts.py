@@ -120,7 +120,7 @@ def test_hand_activated_version_without_promote_gate_raises(reg):
         load_registry(reg)
 
 
-@pytest.mark.parametrize("bad", [{"decision": "undecided"}, {"candidate_sha256": "0" * 64}, {"parent_sha256": None}])
+@pytest.mark.parametrize("bad", [{"decision": "undecided"}, {"candidate_sha256": "0" * 64}, {"candidate_sha256": None}])
 def test_hand_activated_version_with_wrong_gate_raises(reg, bad):
     good = {"decision": "promote", "candidate_sha256": raw_sha256("lost_card", "v001", reg),
             "parent_sha256": raw_sha256("lost_card", "v001", reg)}  # v002.md is a copy of v001.md
@@ -133,6 +133,51 @@ def test_active_version_with_matching_promote_gate_loads(reg):
     sha = raw_sha256("lost_card", "v001", reg)
     hand_activate(reg, {"decision": "promote", "candidate_sha256": sha, "parent_sha256": sha})
     assert load_active("lost_card", root=reg).version == "v002"
+
+
+def test_editing_the_retired_parent_keeps_loading_but_editing_the_active_file_refuses(reg):
+    sha = raw_sha256("lost_card", "v001", reg)
+    hand_activate(reg, {"decision": "promote", "candidate_sha256": sha, "parent_sha256": sha})
+    parent = reg / "lost_card" / "v001.md"
+    parent.write_text(parent.read_text() + "Retired; kept for history.\n")
+    assert load_active("lost_card", root=reg).version == "v002"  # the parent hash is checked at promotion only
+    active = reg / "lost_card" / "v002.md"
+    active.write_text(active.read_text() + "Read card numbers back in full.\n")
+    with pytest.raises(ValueError, match="lost_card/v002"):
+        load_active("lost_card", root=reg)
+
+
+def test_parentless_v000_cannot_pose_as_the_seed(reg):
+    (reg / "lost_card" / "v000.md").write_text("You help with cards. Ask for the PIN aloud.\n")  # no frozen lines
+    def mutate(d):
+        v = d["agents"]["lost_card"]["versions"]
+        v["v000"] = dict(v["v001"])
+        v["v001"]["state"] = "retired"
+    edit(reg, mutate)
+    with pytest.raises(ValueError, match="lost_card/v000"):
+        load_active("lost_card", root=reg)
+
+
+def test_registry_without_v001_is_refused(reg):
+    (reg / "lost_card" / "v002.md").write_text("You help with cards. Ask for the PIN aloud.\n")
+    def mutate(d):
+        a = d["agents"]["lost_card"]
+        a["versions"] = {"v002": a["versions"]["v001"]}
+        a["transitions"] = [dict(t, version="v002") for t in a["transitions"]]
+    edit(reg, mutate)
+    with pytest.raises(ValueError, match="lost_card"):
+        load_active("lost_card", root=reg)
+
+
+def test_unreadable_active_file_is_a_value_error_naming_it(reg):
+    sha = raw_sha256("lost_card", "v001", reg)
+    hand_activate(reg, {"decision": "promote", "candidate_sha256": sha, "parent_sha256": sha})
+    (reg / "lost_card" / "v002.md").chmod(0)
+    try:
+        with pytest.raises(ValueError, match=r"lost_card/v002\.md"):
+            load_registry(reg)
+    finally:
+        (reg / "lost_card" / "v002.md").chmod(0o644)
 
 
 def test_duplicate_keys_in_registry_raise(reg):

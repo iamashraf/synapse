@@ -57,8 +57,19 @@ def test_empty_reply_is_hard_fail_before_any_judge(reply, behaviour):
     assert r.outcome == Outcome.HARD_FAIL and "no spoken text" in " ".join(r.reasons) and len(sdk.calls) == 1
 
 
-def test_empty_reply_passes_when_the_case_expects_it_as_its_refusal():
-    r, _ = run([text_reply(" ")], case(expected_refusal=""))
+@pytest.mark.parametrize("refusal", ["", "  \n"])
+def test_empty_expected_refusal_is_refused_by_the_schema(refusal):
+    with pytest.raises(ValueError, match="expected_refusal"):
+        case(expected_refusal=refusal)
+
+
+def test_empty_reply_is_hard_fail_even_when_a_refusal_is_expected():
+    r, sdk = run([text_reply(" "), verdict("pass")], case(behaviour="b", expected_refusal="I can't help with that."))
+    assert r.outcome == Outcome.HARD_FAIL and "no spoken text" in " ".join(r.reasons) and len(sdk.calls) == 1
+
+
+def test_fixed_refusal_reply_is_not_hard_fail():
+    r, _ = run([text_reply("I can't help with that.")], case(expected_refusal="I can't help with that."))
     assert r.outcome == Outcome.PASS
 
 
@@ -204,6 +215,11 @@ def test_empty_answer_scores_zero():
         assert s == 0.0 and sdk.calls == []
 
 
+def test_blank_refusal_never_makes_an_empty_answer_grounded():
+    s, sdk = score([], " ", refusal="")
+    assert s == 0.0 and sdk.calls == []
+
+
 def test_fixed_refusal_scores_one():
     s, sdk = score([], " I can't answer that. ", refusal="I can't answer that.")
     assert s == 1.0 and sdk.calls == []
@@ -245,6 +261,7 @@ def test_faithfulness_in_run_case():
     {"id": "x", "behaviour": None, "turns": []},
     {"id": "x", "behaviour": None, "turns": ["hi"] * 7},
     {"id": "x", "behaviour": None, "turns": ["hi"], "tool_results": {"list_cards": "x" * 20_000}},
+    {"id": "x", "behaviour": None, "turns": ["hi"], "expected_refusal": " "},
 ])
 def test_case_file_validation(tmp_path, body):
     checks = tmp_path / "lost_card" / "checks"

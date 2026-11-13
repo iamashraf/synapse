@@ -66,28 +66,61 @@ def check_names(agent: str, version: str | None = None) -> None:
         raise ValueError(f"{agent}: bad version name {version!r}")
 
 
+SEED = "v001"
+
+
+def read_bytes(agent: str, version: str, root: Path = PROMPTS_ROOT) -> bytes:
+    """One read of a version file. Callers that hash and use the text take both from this one buffer."""
+    check_names(agent, version)
+    path = root / agent / f"{version}.md"
+    try:
+        return path.read_bytes()
+    except OSError as e:
+        raise ValueError(f"{path}: {e}") from e
+
+
+def decode_raw(agent: str, version: str, data: bytes, root: Path = PROMPTS_ROOT) -> str:
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise ValueError(f"{root / agent / f'{version}.md'}: {e}") from e
+
+
+def prompt_from_bytes(agent: str, version: str, data: bytes, root: Path = PROMPTS_ROOT) -> Prompt:
+    raw = decode_raw(agent, version, data, root)
+    try:
+        return Prompt(agent, version, render(raw))
+    except ValueError as e:  # bad markers
+        raise ValueError(f"{root / agent / f'{version}.md'}: {e}") from e
+
+
+def sha256_hex(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
 def raw_sha256(agent: str, version: str, root: Path = PROMPTS_ROOT) -> str:
     """Hash of the version file's bytes; a gate report is tied to the exact text it graded."""
-    check_names(agent, version)
-    return hashlib.sha256((root / agent / f"{version}.md").read_bytes()).hexdigest()
+    return sha256_hex(read_bytes(agent, version, root))
 
 
 def _check_active_gate(agent: str, entry: AgentEntry, root: Path) -> None:
-    """Only the seed version may be active without a stored promote gate that matches the files on disk."""
+    """Only v001 with no parent may be active without a stored promote gate matching the active file.
+
+    The parent's hash is checked at promotion only, so editing a retired file never stops loads."""
     version = next(k for k, v in entry.versions.items() if v.state == "active")
     v = entry.versions[version]
-    if version == min(entry.versions) and v.parent is None:
+    if version == SEED and v.parent is None:
         return
     gate = v.gate or {}
-    if (gate.get("decision") != "promote" or v.parent is None
-            or gate.get("candidate_sha256") != raw_sha256(agent, version, root)
-            or gate.get("parent_sha256") != raw_sha256(agent, v.parent, root)):
-        raise ValueError(f"{agent}/{version}: active without a promote gate matching the files on disk")
+    if gate.get("decision") != "promote" or gate.get("candidate_sha256") != raw_sha256(agent, version, root):
+        raise ValueError(f"{agent}/{version}: active without a promote gate matching its file on disk")
 
 
 def validate(reg: Registry, root: Path) -> None:
     for agent, entry in reg.agents.items():
         check_names(agent)
+        if SEED not in entry.versions:
+            raise ValueError(f"{agent}: no {SEED} seed version")
         for version, v in entry.versions.items():
             check_names(agent, version)
             if v.state not in STATES:
@@ -148,7 +181,4 @@ def load_active(agent: str, root: Path = PROMPTS_ROOT) -> Prompt:
 
 
 def _prompt(agent: str, version: str, root: Path) -> Prompt:
-    try:
-        return Prompt(agent, version, render(read_raw(agent, version, root)))
-    except (OSError, ValueError) as e:  # ValueError covers bad markers and invalid UTF-8
-        raise ValueError(f"{root / agent / f'{version}.md'}: {e}") from e
+    return prompt_from_bytes(agent, version, read_bytes(agent, version, root), root)

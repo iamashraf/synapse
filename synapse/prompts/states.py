@@ -8,8 +8,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from synapse.evals.cases import load_cases  # case files only: no Claude code
 from synapse.prompts.registry import (PROMPTS_ROOT, AgentEntry, Registry, Transition, VersionEntry, check_names,
-                                      load_registry, raw_sha256, read_raw, validate)
+                                      decode_raw, load_registry, read_bytes, read_raw, sha256_hex, validate)
 from synapse.prompts.render import frozen_intact
 
 MAX_RAW_BYTES = 32_768
@@ -101,6 +102,9 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
         raise ValueError(f"{agent}/{version}: promotion needs a gate report")
     active = _active(entry)
     cases = gate.get("cases")
+    ids = [c.get("id") for c in cases if isinstance(c, dict)] if isinstance(cases, list) else []
+    expected_ids = {c.id for c in load_cases(agent, root)}
+    cand_bytes, parent_bytes = read_bytes(agent, version, root), read_bytes(agent, active, root)  # one read each
     problems = [name for name, ok in (
         ("agent", gate.get("agent") == agent),
         ("candidate", gate.get("candidate") == version),
@@ -114,11 +118,15 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
         # at least one case, and every case passed: a flaky soft fail is not a pass for promotion
         ("cases", isinstance(cases, list) and bool(cases)
          and all(isinstance(c, dict) and c.get("outcome") == "pass" for c in cases)),
+        # exactly the checks folder's cases: no unknown, missing, duplicate or id-less entry
+        ("case ids", len(ids) == len(cases or []) and all(isinstance(i, str) and i for i in ids)
+         and len(ids) == len(set(ids)) and set(ids) == expected_ids),
         # the graded text is the text on disk
-        ("candidate_sha256", gate.get("candidate_sha256") == raw_sha256(agent, version, root)),
-        ("parent_sha256", gate.get("parent_sha256") == raw_sha256(agent, active, root)),
+        ("candidate_sha256", gate.get("candidate_sha256") == sha256_hex(cand_bytes)),
+        ("parent_sha256", gate.get("parent_sha256") == sha256_hex(parent_bytes)),
     ) if not ok]
-    if not problems and not frozen_intact(read_raw(agent, version, root), read_raw(agent, active, root)):
+    if not problems and not frozen_intact(decode_raw(agent, version, cand_bytes, root),
+                                          decode_raw(agent, active, parent_bytes, root)):
         problems.append("frozen sections changed on disk")
     if problems:
         raise ValueError(f"{agent}/{version}: gate does not allow promotion: {', '.join(problems)}")

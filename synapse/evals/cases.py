@@ -1,7 +1,7 @@
 """Prompt-check case files: prompts/<agent>/checks/*.json, one behaviour each."""
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from synapse.prompts.registry import PROMPTS_ROOT, check_names
 
@@ -21,6 +21,13 @@ class Case(BaseModel):
     max_words: int | None = None
     threshold: float = 0.8
     flaky: bool = False
+
+    @field_validator("expected_refusal")
+    @classmethod
+    def _refusal_has_text(cls, v: str | None) -> str | None:
+        if v is not None and not v.strip():  # an empty refusal would let an empty reply pass
+            raise ValueError("expected_refusal must have text; leave it out when no refusal is expected")
+        return v
 
 
 def load_cases(agent: str, root: Path = PROMPTS_ROOT) -> list[Case]:

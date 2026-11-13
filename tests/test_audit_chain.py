@@ -471,3 +471,40 @@ def test_concurrent_writers_across_segment_rolls(tmp_path):
     [t.join() for t in ts]
     r = verify(chain)
     assert r.ok and r.segments > 5 and [x["seq"] for x in rows(chain)] == list(range(len(rows(chain))))
+
+
+# ---- rows written before the optional ref and sha fields (fixture made by the unchanged writer) ----------------
+
+OLD = ROOT / "tests" / "fixtures" / "audit_old"
+
+
+def _old_fixture(tmp_path: Path) -> tuple[Path, Path]:
+    keys, log = tmp_path / "keys", tmp_path / "log"
+    shutil.copytree(OLD / "keys", keys)
+    shutil.copytree(OLD / "log", log)
+    os.chmod(keys, 0o700)
+    for p in keys.iterdir():
+        os.chmod(p, 0o600)
+    return keys, log
+
+
+def test_old_chain_still_verifies(tmp_path):
+    keys, log = _old_fixture(tmp_path)
+    r = verify_dir(log, KeyRing(keys))
+    assert r.ok and r.rows == 4
+    c = Chain("callstate", log, KeyRing(keys))  # a new row on top of the old chain keeps it valid
+    c.write(event(9))
+    assert verify_dir(log, KeyRing(keys)).ok
+
+
+def test_row_without_ref_and_sha_has_same_canonical_json_as_before(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    keys, log = _old_fixture(tmp_path / "old")
+    t = iter(datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=i) for i in range(1000))
+    new_keys = tmp_path / "newkeys"
+    shutil.copytree(keys, new_keys)
+    c = Chain("callstate", tmp_path / "newlog", KeyRing(new_keys), clock=lambda: next(t))
+    for i, k in enumerate(("decision", "attempt", "outcome")):
+        c.write(event(i, k))
+    c.close()
+    assert (tmp_path / "newlog" / "audit-000001.jsonl").read_bytes() == (log / "audit-000001.jsonl").read_bytes()

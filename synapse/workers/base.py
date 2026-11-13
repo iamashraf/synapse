@@ -74,15 +74,17 @@ class SynapseAgent(Agent):
 
     def __init__(self, *, chat_ctx: llm.ChatContext | None = None, by_handoff: bool = False,
                  instructions: str | None = None, previous: tuple[str, llm.ChatContext] | None = None,
-                 rejoin: bool = False, tier: str | None = None):
+                 rejoin: bool = False, tier: str | None = None, resumed: bool = False):
         """by_handoff: entered by a transfer, so on_enter commits it; `previous` (label, context) is where the session
         returns if that cannot be committed. rejoin: that return; call-state still holds this agent, so no join.
-        tier: the caller's verification tier in call-state's record at the handoff."""
+        tier: the caller's verification tier in call-state's record at the handoff.
+        resumed: a replacement agent for a call whose agent was lost; chat_ctx holds the note built from the record."""
         # instructions= lets a marked test (and piece 10) grade a candidate version without activating it
         # id= is the label, so the handoff item names the agent the registry and call-state know
         self._base_instructions = system_prompt(self.label).text if instructions is None else instructions
         super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label)
         self._by_handoff, self._previous, self._rejoin, self._tier = by_handoff, previous, rejoin, tier
+        self._resumed = resumed
         self._claim: str | None = None  # "transfer" or "action": what this turn has started
 
     async def llm_node(self, chat_ctx, tools, model_settings):
@@ -249,6 +251,15 @@ class SynapseAgent(Agent):
         if job := get_job_context(required=False):
             # one job per call and one process per job (the SDK default), so this value belongs to this call
             job.proc.userdata["synapse_agent"] = self.label
+        if self._resumed:  # no greeting, no join, no hop: call-state already holds this agent as the active one
+            try:
+                self.session.say(lines.RESUME_LINE)
+                await self._tell_verification(llm.ChatContext.empty())  # the model learns the tier and the cards first
+                self.session.generate_reply(instructions=lines.RESUME_CONTINUE)
+            except Exception as e:  # the caller must not be left in silence
+                log.warning("call %s: resume of %s failed: %s", deps.call_id, self.label, type(e).__name__)
+                self.session.say(lines.ENTRY_FAILED)
+            return
         if self._rejoin:  # call-state never moved: this agent is still the active one
             self.session.say(lines.TRANSFER_DID_NOT_HAPPEN)
             return

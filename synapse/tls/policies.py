@@ -31,6 +31,8 @@ MEMORY = _table({
     "GET /calls/{call_id}/memory": {"agent"},
     "POST /calls/{call_id}/memory": {"agent"},
     "DELETE /calls/{call_id}/memory": {"agent"},
+    "PUT /calls/{call_id}/checkpoint": {"agent"},
+    "GET /calls/{call_id}/checkpoint": {"agent"},
     "GET /healthz": {"*"},
 })
 

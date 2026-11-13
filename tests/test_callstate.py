@@ -31,7 +31,7 @@ def page(app, **kw):
 def env(tmp_path):
     audit = tmp_path / "audit.jsonl"
     disp = FakeDispatcher()
-    app = create_app(dispatcher=disp, audit_path=str(audit))
+    app = create_app(dispatcher=disp, audit_path=str(audit), dispatch_sleep=lambda s: None)
     return page(app), disp, audit
 
 
@@ -234,7 +234,7 @@ def test_create_call_dispatches_agent_without_leaking_token(env):
     name, room, meta = disp.calls[0]
     token = c.app.state.calls[call["call_id"]]["worker_token"]
     assert (name, room) == ("agent", call["room"])
-    assert json.loads(meta) == {"call_id": call["call_id"], "worker_token": token}
+    assert json.loads(meta) == {"call_id": call["call_id"], "worker_token": token, "resume": False}
     assert token not in r.text
 
 

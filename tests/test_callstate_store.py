@@ -23,8 +23,9 @@ class FakeDispatcher:
         pass
 
 
-def make_app(tmp_path):  # a new app on the same file is a restart
-    return create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "audit.jsonl"), state_db=str(tmp_path / "state.db"))
+def make_app(tmp_path, **kw):  # a new app on the same file is a restart
+    return create_app(dispatcher=kw.pop("dispatcher", FakeDispatcher()), audit_path=str(tmp_path / "audit.jsonl"),
+                      state_db=str(tmp_path / "state.db"), **kw)
 
 
 def client(app):
@@ -84,7 +85,7 @@ def test_restart_keeps_lockout(tmp_path):
     a = make_app(tmp_path)
     for _ in range(3):
         assert verify(a, mk(a), pin="0000").status_code == 401
-    b = make_app(tmp_path)
+    b = make_app(tmp_path, limiter=lim(per_client=10))  # the three reloaded calls still count toward the per-client cap
     r = verify(b, mk(b))
     assert r.status_code == 403 and r.json()["detail"] == "account locked"
 
@@ -330,3 +331,114 @@ def test_a_restart_preserves_a_frozen_card_even_in_test_posture(tmp_path, monkey
 def test_reset_body_is_size_limited(tmp_path, monkeypatch):
     a = posture_app(tmp_path, monkeypatch)
     assert reset(a, content=b"x" * 5000).status_code == 413
+
+
+# --- task 2: new columns, limiter rebuild, save-then-dispatch ---
+
+OLD_SCHEMA = """CREATE TABLE calls(
+    id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT, worker_hash TEXT,
+    record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT, caller_seen INT, created_at REAL)"""
+
+
+def test_a_database_with_the_old_thirteen_column_schema_loads_and_writes(tmp_path):
+    from synapse.callmemory import CallMemory
+    db = sqlite3.connect(tmp_path / "state.db"); db.execute(OLD_SCHEMA)
+    db.execute("INSERT INTO calls VALUES('old1','call-old1','unverified',NULL,'k','w',?,NULL,NULL,1,0,0,?)",
+               (CallMemory().model_dump_json(), time.time()))
+    db.commit(); db.close()
+    a = make_app(tmp_path)
+    old = a.state.calls["old1"]
+    assert old["client"] == "unknown" and old["caller_joined"] is False
+    mk(a)  # a write with the new columns works on the migrated table
+    b = make_app(tmp_path)
+    assert {"old1", *[k for k in a.state.calls]} <= set(b.state.calls)
+
+
+def test_repeat_caller_joined_is_audited_once_also_after_restart(tmp_path):
+    a = make_app(tmp_path); call = mk(a)
+    url = f"/calls/{call['call_id']}/caller_joined"
+    assert client(a).post(url, headers=worker(call)).status_code == 200
+    b = make_app(tmp_path)
+    assert b.state.calls[call["call_id"]]["caller_joined"] is True
+    assert client(b).post(url, headers=worker(call)).status_code == 200
+    rows = [json.loads(x) for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    assert [r["action"] for r in rows].count("caller_joined") == 1
+
+
+def lim(per_client=3, cap=12):
+    from synapse.callstate.limits import InMemoryCallLimiter
+    return InMemoryCallLimiter(100, 60.0, cap, 1800.0, 100, per_client, 600.0)
+
+
+def age(tmp_path, call, seconds):
+    db = sqlite3.connect(tmp_path / "state.db")
+    db.execute("UPDATE calls SET created_at=created_at-? WHERE id=?", (seconds, call["call_id"])); db.commit(); db.close()
+
+
+def test_restart_keeps_the_concurrent_cap(tmp_path):
+    a = make_app(tmp_path, limiter=lim(cap=1)); mk(a)
+    b = make_app(tmp_path, limiter=lim(cap=1))
+    r = client(b).post("/calls")
+    assert r.status_code == 429 and r.json()["detail"] == "all lines are busy"
+
+
+def test_restart_keeps_the_per_client_cap(tmp_path):
+    a = make_app(tmp_path, limiter=lim(per_client=1)); mk(a)
+    b = make_app(tmp_path, limiter=lim(per_client=1))
+    assert client(b).post("/calls").status_code == 429
+
+
+def test_restart_does_not_reap_a_joined_call_older_than_token_ttl(tmp_path):
+    a = make_app(tmp_path); call = mk(a)
+    client(a).post(f"/calls/{call['call_id']}/caller_joined", headers=worker(call))
+    age(tmp_path, call, 700)
+    b = make_app(tmp_path, limiter=lim())
+    client(b).post("/calls")  # any request runs the reaper
+    assert b.state.calls[call["call_id"]]["state"] == "unverified"
+
+
+def test_restart_reaps_an_unjoined_call_past_token_ttl(tmp_path):
+    a = make_app(tmp_path); call = mk(a)
+    age(tmp_path, call, 700)
+    b = make_app(tmp_path, limiter=lim())
+    client(b).post("/calls")
+    assert b.state.calls[call["call_id"]]["state"] == "ended"
+
+
+def test_crash_after_the_row_is_saved_but_before_dispatch_is_reaped_later(tmp_path):
+    class Killed(BaseException):
+        pass
+
+    class Dies:
+        def dispatch(self, agent_name, room, metadata):
+            raise Killed
+
+    a = make_app(tmp_path, dispatcher=Dies())
+    try:
+        client(a).post("/calls")
+    except BaseException:  # the app's server error handling wraps the kill in a group
+        pass
+    (cid,) = a.state.calls
+    b = make_app(tmp_path, limiter=lim())
+    assert b.state.calls[cid]["caller_seen"] is False and b.state.calls[cid]["state"] == "unverified"
+    age(tmp_path, {"call_id": cid}, 700)
+    c = make_app(tmp_path, limiter=lim())
+    client(c).post("/calls")
+    assert c.state.calls[cid]["state"] == "ended"
+
+
+def test_failed_dispatch_deletes_the_row_and_frees_the_line(tmp_path):
+    class Flaky:
+        up = False
+
+        def dispatch(self, *a):
+            if not self.up:
+                raise RuntimeError("down")
+
+    d = Flaky()
+    a = make_app(tmp_path, dispatcher=d, dispatch_sleep=lambda s: None, limiter=lim(cap=1))
+    r = client(a).post("/calls")
+    assert r.status_code == 502 and r.json() == {"detail": "dispatch failed"} and a.state.calls == {}
+    assert sqlite3.connect(tmp_path / "state.db").execute("SELECT COUNT(*) FROM calls").fetchone()[0] == 0
+    d.up = True
+    assert client(a).post("/calls").status_code == 200  # the cap of one was released

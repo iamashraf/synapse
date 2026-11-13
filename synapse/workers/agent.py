@@ -18,10 +18,13 @@ from synapse.tls.clients import openai_client
 from synapse.tls.files import public_context
 from synapse.workers import fixed_audio
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
-from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, TurnEvidence, flush_job, load_prompts,
-                                    log_turn_metrics, no_load, once, parse_metadata, prewarm, report_caller_joined,
+from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, flush_job, load_prompts,
+                                    log_turn_metrics, once, parse_job_meta, prewarm, report_caller_joined,
                                     report_closed, save_call_memory)
+from synapse.workers.faults import (TTS_DOWN_WAV, DependencyHealth, default_probes, install_fault_handlers,
+                                    load_fixed_audio)
 from synapse.workers.front_door import FrontDoor
+from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
 
 log = logging.getLogger(__name__)
 
@@ -143,15 +146,33 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
     )
 
 
+# The server's load: 1.0 while speech input or output is down (0007 reported zero), so no new call lands on a worker
+# that cannot speak or hear. main() starts the probe thread.
+dependency_health = DependencyHealth(default_probes())
+
+_frames = None  # the recorded line for a voice outage, loaded once per process
+
+
+def fixed_frames():
+    global _frames
+    if _frames is None:
+        try:
+            _frames = load_fixed_audio(TTS_DOWN_WAV)
+        except (FileNotFoundError, ValueError) as e:  # a worker that cannot say it must not take calls
+            raise SystemExit(f"cannot load the recorded line {TTS_DOWN_WAV.name}: {type(e).__name__}") from None
+    return _frames
+
+
 server = AgentServer(host=os.environ.get("WORKER_HOST", "127.0.0.1"), port=int(os.environ.get("WORKER_PORT", "8821")),
-                     num_idle_processes=1, setup_fnc=prewarm, load_threshold=LOAD_THRESHOLD, load_fnc=no_load,
+                     num_idle_processes=1, setup_fnc=prewarm, load_threshold=0.7, load_fnc=dependency_health.load,
                      drain_timeout=int(os.environ.get("DRAIN_TIMEOUT", "3600")))
 
 
 @server.rtc_session(agent_name="agent")
 async def entrypoint(ctx: JobContext):
     refuse_dev_mode(sys.argv, os.environ)  # also covers a worker started by another route than __main__ below
-    call_id, token = parse_metadata(ctx)
+    meta = parse_job_meta(ctx)
+    call_id, token = meta.call_id, meta.worker_token
     evidence = TurnEvidence()  # the call's per-turn timings: the clients time their calls into it
     client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
     memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
@@ -189,18 +210,52 @@ async def entrypoint(ctx: JobContext):
         log.warning("caller never joined call %s (%s)", call_id, type(e).__name__)
         ctx.shutdown("caller never joined")  # the shutdown callback above reports /closed
         return
+    # The fence, before anything is said: a worker whose token was replaced (a timed-out dispatch attempt, or the worker
+    # a redispatch replaced) or whose call has ended (404, also after a call-state restart) leaves without a word.
+    if not await owns_call(client):
+        log.warning("call %s: this worker does not own the call; leaving", call_id)
+        ctx.shutdown("not the call's agent")
+        return
     joined = asyncio.create_task(report_caller_joined(client))
     background.add(joined)
 
+    first = FrontDoor()
+    before = None  # a task: what the call said before the line dropped
+    if meta.resume:
+        try:
+            record = await fetch_record(client)
+            first = resumed_agent(record)
+            before = asyncio.ensure_future(full_transcript(memory, "", True))
+            t = asyncio.create_task(_set_attribute(ctx, record["active"]))
+            background.add(t)
+            t.add_done_callback(background.discard)
+        except Exception as e:  # the caller is in the room and must not get silence
+            log.warning("call %s: could not resume: %s", call_id, type(e).__name__)
+            first = ResumeFailed()
+    else:
+        try:  # a job re-dispatched mid-call (another replica): call-state's active agent is the one to start with
+            active = (await asyncio.wait_for(client.get_record(), RECORD_WAIT))["active"]
+            if active != specialists.FRONT_DOOR:
+                first = resolve(active)()
+        except Exception as e:  # the type only; the front door is the safe start
+            log.warning("call %s: could not read the active agent: %s", call_id, type(e).__name__)
+
     session = build_session(ctx.proc.userdata["vad"], deps)
     evidence.attach(session)
+    checkpointer = Checkpointer(client, memory, session, before)
+
+    async def save_all():
+        extra = {"prefix": await before} if before else {}
+        await save_call_memory(session, memory, **extra)
     # save once: the session closes when the caller leaves and starts the save; shutdown waits for that same save
     # (the summary takes a Claude request) before it closes the memory client
-    save = once(lambda: save_call_memory(session, memory))
+    save = once(save_all)
 
     @session.on("close")
     def _(ev):
         save()
+
+    install_fault_handlers(session, fixed_frames())
 
     @session.on("error")
     def _(ev):
@@ -213,20 +268,25 @@ async def entrypoint(ctx: JobContext):
             log_turn_metrics(item, call_id, ctx.proc.userdata.get("synapse_agent", specialists.FRONT_DOOR),
                              failures.take() if item.role == "assistant" else None,
                              evidence.take(item) if item.role == "assistant" else None)
+        if item.type == "message" and item.role == "assistant" and _running():  # off the reply path; finish() cancels it
+            c = asyncio.create_task(checkpointer.maybe())
+            background.add(c)
+            c.add_done_callback(background.discard)
         if item.type == "agent_handoff" and item.new_agent_id in specialists.names() | {specialists.FRONT_DOOR}:
             # the page shows which team the caller is with; the confirmation task's own handoff items are skipped
             t = asyncio.create_task(_set_attribute(ctx, item.new_agent_id))
             background.add(t)
             t.add_done_callback(background.discard)
 
-    first = FrontDoor()
-    try:  # a job re-dispatched mid-call (another replica): call-state's active agent is the one to start with
-        active = (await asyncio.wait_for(client.get_record(), RECORD_WAIT))["active"]
-        if active != specialists.FRONT_DOOR:
-            first = resolve(active)()
-    except Exception as e:  # the type only; the front door is the safe start
-        log.warning("call %s: could not read the active agent: %s", call_id, type(e).__name__)
     await session.start(agent=first, room=ctx.room, room_options=room_options(call_id), **SESSION_START)
+
+
+def _running() -> bool:
+    try:
+        asyncio.get_running_loop()
+        return True
+    except RuntimeError:  # a handler called outside the loop: there is nothing to start a task on
+        return False
 
 
 async def _set_attribute(ctx: JobContext, agent_id: str) -> None:
@@ -241,6 +301,8 @@ def main() -> None:
     # Here, in the main process: a fault in a job process's own prewarm is only logged and the process respawned, while this
     # process stays registered and healthy, so every call would fail behind a green health check.
     load_prompts()
+    fixed_frames()  # stops the worker here, not mid-call, when the recorded line is missing
+    dependency_health.start()
     # the fixed lines are synthesised once, here, in the background: the worker registers and takes calls at once, and a
     # line not yet on disk is synthesised live. Each call's process loads the finished ones (fixed_audio.py).
     fixed_audio.choose_directory()

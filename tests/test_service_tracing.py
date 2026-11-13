@@ -256,7 +256,7 @@ def test_shutdown_flushes_the_provider(tmp_path, mem, monkeypatch, which):
     calls = []
     monkeypatch.setattr(tr, "flush", lambda provider, timeout=2.0: calls.append((provider, timeout)) or True)
     provider, _ = mem
-    app = (create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), tracer_provider=provider)
+    app = (create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), tracer_provider=provider, watch=False)
            if which == "callstate" else create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
     with (page_client(app) if which == "callstate" else TestClient(app)):
         assert calls == []

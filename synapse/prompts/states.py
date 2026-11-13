@@ -1,13 +1,11 @@
 """Registry state changes. Each returns a Change; the caller commits Change.files with Change.message. No git here."""
 import argparse
-import contextlib
 import json
 import os
 import sys
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from synapse.evals.cases import load_cases  # case files only: no Claude code
@@ -15,6 +13,9 @@ from synapse.prompts.registry import (PROMPTS_ROOT, SEED, SHARED, AgentEntry, Re
                                       compose, decode_raw, load_registry, read_bytes, read_raw, read_shared,
                                       seed_record, sha256_hex, system_sha256, _check_active_gate, _load, _validate)
 from synapse.prompts.render import frozen_intact, frozen_sections
+from synapse.versioned import stamp as _stamp
+from synapse.versioned import utcnow
+from synapse.versioned import write_atomic as _write_atomic
 
 MAX_RAW_BYTES = 32_768
 # what the registry keeps of a gate report; replies stay in the run report under results/
@@ -56,10 +57,6 @@ def frozen_change_ok(candidate_raw: str, parent_raw: str, blocks: list[int] | tu
     return changed_frozen_blocks(candidate_raw, parent_raw) == set(blocks)
 
 
-def utcnow() -> datetime:
-    return datetime.now(UTC)
-
-
 @dataclass(frozen=True)
 class Change:
     """`message` carries free text (the reason): pass it to git as one argument, never through a shell."""
@@ -70,20 +67,6 @@ class Change:
     to_state: str | None
     files: tuple[Path, ...]
     message: str
-
-
-def _write_atomic(path: Path, data: bytes) -> None:
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(tmp)
-        raise
 
 
 # shortcut: one writer at a time is assumed (no file lock); add a lock if the loop and a person can write at once
@@ -115,10 +98,6 @@ def _move(entry: AgentEntry, version: str, to: str, reason: str, at: str) -> Non
     v = entry.versions[version]
     entry.transitions.append(Transition(version=version, from_state=v.state, to_state=to, at=at, reason=reason))
     v.state, v.state_changed_at = to, at
-
-
-def _stamp(now: Callable[[], datetime]) -> str:
-    return now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _stored_gate(gate: dict) -> dict:

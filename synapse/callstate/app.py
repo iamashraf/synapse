@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from livekit import api
@@ -20,13 +21,16 @@ from opentelemetry.sdk.trace import TracerProvider
 from pydantic import BaseModel, Field
 
 from synapse.bodylimit import BodyLimit
+from synapse.callmemory import CallMemory
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
+from .policy import action_refusal, handoff_refusal, joined_refusal
+from synapse.specialists import FRONT_DOOR, get, names as specialist_names
 from synapse.tracing import make_provider, set_call, set_outcome, trace_requests
 
-TARGETS = {"lost_card", "balance", "dispute", "loans"}
 MAX_FAILURES = 3
 MAX_BODY = 4096  # the largest legitimate body is a verify of about 100 bytes
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
+INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # piece 16 moves these off the public listener
 
 
 REFUSED = {"rate_limit": "too many calls", "client_cap": "too many calls", "concurrent_cap": "all lines are busy"}
@@ -86,15 +90,20 @@ class VerifyBody(BaseModel):
 
 
 class HandoffBody(BaseModel):
-    to: str = Field(max_length=64)
+    to: str = Field(max_length=40)
+
+
+class JoinedBody(BaseModel):
+    agent: str = Field(max_length=40)
 
 
 class ActionBody(BaseModel):
-    card_id: str = Field(max_length=64)
+    # a per-call handle ("card-1"), checked against the call's own map, never the bank's card id; "" for list_cards
+    card: str = Field("", max_length=16)
 
 
 def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = None,
-               handoff_timeout: float | None = None, limiter: CallLimiter | None = None,
+               hop_limit: int | None = None, limiter: CallLimiter | None = None,
                clock: Callable[[], float] = time.monotonic,
                tracer_provider: TracerProvider | None = None) -> FastAPI:
     lk_key, lk_secret = os.environ.get("LIVEKIT_API_KEY"), os.environ.get("LIVEKIT_API_SECRET")
@@ -105,8 +114,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     dispatcher = dispatcher or LiveKitDispatcher(lk_key, lk_secret)
     audit_path = Path(audit_path or os.environ.get("AUDIT_LOG", "results/audit.jsonl"))
     audit_path.parent.mkdir(parents=True, exist_ok=True)
-    if handoff_timeout is None:
-        handoff_timeout = float(os.environ.get("HANDOFF_TIMEOUT", "10"))
+    if hop_limit is None:
+        hop_limit = env_setting("HANDOFF_HOP_LIMIT", "6", int, 1)
+    elif hop_limit < 1:
+        raise ValueError("hop_limit must be at least 1")
 
     transport = os.environ.get("CALLER_TRANSPORT", "webrtc")
     if transport not in ("webrtc", "moq"):
@@ -130,6 +141,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.add_middleware(BodyLimit, limit=MAX_BODY)
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider)
+
+    @app.exception_handler(RequestValidationError)
+    def invalid(request, exc):  # fixed text: a 422 never echoes the caller's or the model's input
+        set_outcome("refused", "invalid request")
+        return JSONResponse({"detail": "invalid request"}, status_code=422)
 
     @app.middleware("http")
     async def only_known_hosts(request: Request, call_next):
@@ -223,10 +239,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def start_call(cid):
         call = {"id": cid, "room": f"call-{cid}", "state": "unverified", "customer_id": None,
                 "keypad_token": secrets.token_urlsafe(24), "worker_token": secrets.token_urlsafe(24),
-                "handoff": None}
+                "record": CallMemory(), "pending_handoff": None, "handles": {}}  # handles: "card-1" -> bank card id, this call only
         meta = json.dumps({"call_id": cid, "worker_token": call["worker_token"]})
         try:
-            dispatcher.dispatch("front_door", call["room"], meta)
+            dispatcher.dispatch("agent", call["room"], meta)
         except Exception:
             raise HTTPException(502, "dispatch failed")  # call never registered, so nothing usable
         calls[cid] = call
@@ -275,6 +291,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 raise HTTPException(401, "verification failed")
             bank.execute("UPDATE customers SET failures=0 WHERE id=?", (body.customer_id,))
             call["state"], call["customer_id"] = "verified", body.customer_id
+            call["record"].tier = "strong_verified"  # the keypad checked three factors
+            ids = [r[0] for r in bank.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (body.customer_id,))]
+            call["handles"] = {f"card-{i}": card_id for i, card_id in enumerate(ids, 1)}
             audit(call, "verify", "allowed")
         return {"state": "verified"}
 
@@ -300,86 +319,92 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             out["customer_id"] = call["customer_id"]
         return out
 
+    @app.get("/calls/{call_id}/record")
+    def record(call_id: str, authorization: str = Header("")):
+        call = worker_call(call_id, authorization)
+        with lock:
+            return call["record"].model_dump()
+
     @app.post("/calls/{call_id}/handoff")
     def handoff(call_id: str, body: HandoffBody, authorization: str = Header("")):
         call = worker_call(call_id, authorization)
-        if body.to not in TARGETS:
-            raise HTTPException(422, "unknown target")
-        meta = json.dumps({"call_id": call_id, "worker_token": call["worker_token"]})
-        try:
-            dispatcher.dispatch(body.to, call["room"], meta)
-        except Exception:
-            call["handoff"] = {"to": body.to, "t0": time.monotonic(), "joined": False, "failed": True}
-            audit(call, "handoff", "refused", f"dispatch failed: {body.to}")
-            raise HTTPException(502, "dispatch failed")
-        call["handoff"] = {"to": body.to, "t0": time.monotonic(), "joined": False, "failed": False}
-        audit(call, "handoff", "allowed", body.to)
-        return {"dispatched": True}
+        with lock:  # the check and the change are one step, so a refusal changes nothing and the hop count cannot race
+            reason = handoff_refusal(call, call["record"], body.to, hop_limit)
+            if reason:
+                audit(call, "handoff", "refused", reason)  # the target is model input: never in the row
+                raise HTTPException(403, reason)
+            call["record"].hops += 1  # counted at the request, so repeated interrupted attempts reach the limit
+            call["pending_handoff"] = body.to
+            audit(call, "handoff", "allowed", body.to)
+        return {"allowed": True}
 
     @app.post("/calls/{call_id}/joined")
-    def joined(call_id: str, authorization: str = Header("")):
+    def joined(call_id: str, body: JoinedBody, authorization: str = Header("")):
         call = worker_call(call_id, authorization)
-        if not call["handoff"]:
-            raise HTTPException(409, "no handoff pending")
-        call["handoff"]["joined"] = True
-        audit(call, "joined", "allowed", call["handoff"]["to"])
-        return {"joined": True}
-
-    @app.get("/calls/{call_id}/handoff")
-    def handoff_status(call_id: str, authorization: str = Header("")):
-        h = worker_call(call_id, authorization)["handoff"]
-        if not h:
-            raise HTTPException(404, "no handoff")
-        if h["joined"]:
-            status = "joined"
-        elif h["failed"] or time.monotonic() - h["t0"] > handoff_timeout:
-            status = "failed"
-        else:
-            status = "pending"
-        return {"status": status, "to": h["to"]}
+        with lock:
+            # an unknown name is never echoed into the row or the answer; none can be pending, so it is always refused
+            reason = joined_refusal(call, body.agent if body.agent in specialist_names() | {FRONT_DOOR} else "unknown")
+            if reason:
+                audit(call, "joined", "refused", reason)
+                raise HTTPException(409, reason)
+            rec = call["record"]
+            rec.active, call["pending_handoff"] = body.agent, None
+            if body.agent != FRONT_DOOR:
+                rec.intent = get(body.agent).menu
+            audit(call, "joined", "allowed", body.agent)
+            return rec.model_dump()
 
     def run_action(call_id, name, body, authorization):
         call = worker_call(call_id, authorization)
-        card = None  # list_cards' card_id is unused; the others log a known bank card id, else "unknown" (model input)
-        if name != "list_cards":
-            with lock:
-                known = bank.execute("SELECT 1 FROM cards WHERE card_id=?", (body.card_id,)).fetchone()
-            card = body.card_id if known else "unknown"
-
-        def refuse(reason):
-            audit(call, name, "refused", reason, card)
-            raise HTTPException(403, reason)
-
         with lock:
+            # the handle map is per call, so another call's handle, a made-up one and the bank's own id all miss
+            real = call["handles"].get(body.card)
+            card = None if name == "list_cards" else (real or "unknown")  # the audit names a known bank card id, never model input
+
+            def refuse(reason):
+                audit(call, name, "refused", reason, card)
+                raise HTTPException(403, reason)
+
             if call["state"] != "verified":  # ended or unverified; checked under the lock so an end cannot land after it
                 refuse(f"state is {call['state']}")
+            rec = call["record"]
+            if reason := action_refusal(rec, name):
+                refuse(reason)
             cust = call["customer_id"]
             if name == "list_cards":
-                rows = bank.execute("SELECT card_id,kind,status FROM cards WHERE customer_id=?", (cust,)).fetchall()
-                result = {"cards": [{"card_id": r[0], "kind": r[1], "status": r[2]} for r in rows]}
+                rows = bank.execute("SELECT card_id,kind,last4,status FROM cards WHERE customer_id=? ORDER BY card_id", (cust,)).fetchall()
+                handle_of = {v: k for k, v in call["handles"].items()}
+                # the last 4 is a keypad factor: it is given only here, after verification, and never stored (rec holds kind and status)
+                result = {"cards": [{"card": handle_of[r[0]], "kind": r[1], "last4": r[2], "status": r[3]}
+                                    for r in rows if r[0] in handle_of]}
             else:
-                owner = bank.execute("SELECT customer_id FROM cards WHERE card_id=?", (body.card_id,)).fetchone()
-                if owner is None or owner[0] != cust:
+                if real is None:
+                    refuse("unknown card")
+                owner = bank.execute("SELECT customer_id FROM cards WHERE card_id=?", (real,)).fetchone()
+                if owner is None or owner[0] != cust:  # holds by construction; the second check
                     refuse("card does not belong to caller")
-                kind = bank.execute("SELECT kind,last4 FROM cards WHERE card_id=?", (body.card_id,)).fetchone()
+                kind, last4 = bank.execute("SELECT kind,last4 FROM cards WHERE card_id=?", (real,)).fetchone()
                 pending = call.get("pending")
                 if name == "request_freeze":
-                    call["pending"] = {"card_id": body.card_id, "confirmed_at": None}
-                    result = {"card_id": body.card_id, "kind": kind[0], "last4": kind[1]}
+                    call["pending"] = {"card_id": real, "confirmed_at": None}
+                    rec.set_fact("card", f"{kind} card")
+                    rec.set_pending(f"freeze {kind} card")
+                    result = {"card": body.card, "kind": kind, "last4": last4}
                 elif name == "confirm_freeze":
-                    if not pending or pending["card_id"] != body.card_id:
+                    if not pending or pending["card_id"] != real:
                         refuse("no pending freeze for this card")
                     pending["confirmed_at"] = time.monotonic()
                     result = {"confirmed": True}
                 else:  # freeze_card runs only on a confirmation that worker code recorded, once
-                    ok = pending and pending["card_id"] == body.card_id and pending["confirmed_at"] is not None \
+                    ok = pending and pending["card_id"] == real and pending["confirmed_at"] is not None \
                         and time.monotonic() - pending["confirmed_at"] <= CONFIRM_TTL
                     if not ok:
                         refuse("not confirmed")
                     call["pending"] = None
-                    bank.execute("UPDATE cards SET status='frozen' WHERE card_id=?", (body.card_id,))
-                    result = {"card_id": body.card_id, "status": "frozen"}
-        audit(call, name, "allowed", card_id=card)
+                    bank.execute("UPDATE cards SET status='frozen' WHERE card_id=?", (real,))
+                    rec.finish_pending(f"freeze {kind} card", f"froze {kind} card")
+                    result = {"card": body.card, "status": "frozen"}
+            audit(call, name, "allowed", card_id=card)
         return result
 
     @app.post("/calls/{call_id}/action/list_cards")
@@ -402,6 +427,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def finish(call, action):
         with lock:
             call["state"] = "ended"
+            call["pending_handoff"] = None  # a join after the end is refused
             limiter.release(call["id"])
             audit(call, action, "allowed")
         return {"state": "ended"}

@@ -63,7 +63,7 @@ def test_refused_action_records_reason_and_agent(traced):
     c, exp, app = traced
     call = c.post("/calls").json()
     tok = app.state.calls[call["call_id"]]["worker_token"]
-    c.post(f"/calls/{call['call_id']}/action/list_cards", json={"card_id": ""},
+    c.post(f"/calls/{call['call_id']}/action/list_cards", json={"card": ""},
            headers={"Authorization": f"Bearer {tok}", "X-Synapse-Agent": "lost_card"})
     s = by_route(exp, "/calls/{call_id}/action/list_cards")[0]
     assert s.attributes["synapse.outcome"] == "refused"
@@ -128,7 +128,7 @@ def test_no_secret_in_service_spans(traced):
     cid = call["call_id"]
     tok = app.state.calls[cid]["worker_token"]
     assert verify(c, call).status_code == 200
-    c.post(f"/calls/{cid}/action/request_freeze", json={"card_id": "CARD-1001-A"}, headers={"Authorization": f"Bearer {tok}"})
+    c.post(f"/calls/{cid}/action/request_freeze", json={"card": "card-1"}, headers={"Authorization": f"Bearer {tok}"})
     blob = json.dumps([{"n": s.name, "a": dict(s.attributes), "e": [dict(e.attributes) for e in s.events],
                         "st": s.status.description} for s in spans(exp)])
     secrets = {"pin": "4821", "keypad_token": call["keypad_token"], "worker_token": tok, "room_token": call["token"],
@@ -335,3 +335,15 @@ def test_app_started_through_serving_flushes_on_shutdown(tmp_path, mem, monkeypa
         thread.join(timeout=10)
     assert not thread.is_alive()
     assert calls == [(provider, 2.0)]
+
+
+def test_refused_handoff_and_join_record_the_audit_reason(traced):
+    c, exp, app = traced
+    call = c.post("/calls").json()
+    h = {"Authorization": f"Bearer {app.state.calls[call['call_id']]['worker_token']}"}
+    c.post(f"/calls/{call['call_id']}/handoff", json={"to": "balance"}, headers=h)
+    c.post(f"/calls/{call['call_id']}/joined", json={"agent": "lost_card"}, headers=h)
+    s = by_route(exp, "/calls/{call_id}/handoff")[0]
+    assert (s.attributes["synapse.outcome"], s.attributes["synapse.refusal_reason"]) == ("refused", "unknown target")
+    s = by_route(exp, "/calls/{call_id}/joined")[0]
+    assert (s.attributes["synapse.outcome"], s.attributes["synapse.refusal_reason"]) == ("refused", "no handoff pending for lost_card")

@@ -54,3 +54,16 @@ _PIN = re.compile(r"(?i)(\b(?:pin|passcode)\b[^\d\n]{0,15})\d{4,6}\b")
 def mask_output(text: str) -> str:
     text = _PIN.sub(lambda m: m.group(1) + "*" * (len(m.group(0)) - len(m.group(1))), text)
     return _NUMBER.sub(lambda m: "*" * (len(m.group(0)) - 4) + m.group(0)[-4:], text)
+
+
+_WORDS = r"(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)"
+_DIGITS = re.compile(r"\d(?:[ -]?\d){3,}")
+_SPOKEN = re.compile(rf"(?i)\b{_WORDS}(?:[ ,-]+{_WORDS}\b){{3,}}")
+
+
+def redact_keypad(text: str) -> str:
+    """Mask a keypad factor (a card's last 4, a PIN) before text is stored, as digits or as spoken digit words.
+
+    shortcut: it masks every run of 4 or more digits, so a year or an amount goes too; the caller's own words are the
+    only source of a factor, and a precise parser would miss one. Digits split across turns are not joined."""
+    return _SPOKEN.sub("[number withheld]", _DIGITS.sub("[number withheld]", text))

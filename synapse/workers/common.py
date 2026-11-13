@@ -79,14 +79,18 @@ class CallStateClient:
     async def get_state(self):
         return await self._call("GET", "state")
 
-    async def request_handoff(self, to):
-        return await self._call("POST", "handoff", json={"to": to})
+    async def request_handoff(self, to):  # a refusal comes back as {"refused": reason}; success is {"allowed": True}
+        r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to})
+        if r.status_code == 403:
+            return {"refused": r.json().get("detail", "refused")}
+        r.raise_for_status()
+        return r.json()
 
-    async def handoff_status(self):
-        return await self._call("GET", "handoff")
+    async def mark_joined(self, agent):  # commits the handoff; returns the call record
+        return await self._call("POST", "joined", json={"agent": agent})
 
-    async def mark_joined(self):
-        return await self._call("POST", "joined")
+    async def get_record(self):
+        return await self._call("GET", "record")
 
     async def caller_joined(self):  # the caller is in the room; an unjoined call loses its line when its room token expires
         return await self._call("POST", "caller_joined")
@@ -94,17 +98,18 @@ class CallStateClient:
     async def closed(self):  # the call is over for this worker; frees the call's line in call-state
         return await self._call("POST", "closed")
 
+    # the card argument is a per-call handle ("card-1"); the bank's card id never reaches a worker
     async def list_cards(self):
-        return await self._action("list_cards", card_id="")
+        return await self._action("list_cards", card="")
 
-    async def request_freeze(self, card_id):
-        return await self._action("request_freeze", card_id=card_id)
+    async def request_freeze(self, card):
+        return await self._action("request_freeze", card=card)
 
-    async def confirm_freeze(self, card_id):  # worker code only, after a spoken yes; no model tool calls this
-        return await self._action("confirm_freeze", card_id=card_id)
+    async def confirm_freeze(self, card):  # worker code only, after a spoken yes; no model tool calls this
+        return await self._action("confirm_freeze", card=card)
 
-    async def freeze_card(self, card_id):
-        return await self._action("freeze_card", card_id=card_id)
+    async def freeze_card(self, card):
+        return await self._action("freeze_card", card=card)
 
 
 class MemoryClient:

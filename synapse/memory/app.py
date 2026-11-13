@@ -12,6 +12,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from pydantic import BaseModel, Field
 
 from synapse.bodylimit import BodyLimit
+from synapse.guard import redact_keypad
 from synapse.tracing import AGENT_HEADER, inject_headers, make_provider, set_outcome, trace_requests
 
 
@@ -94,7 +95,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         with lock:
             purge()
             cur = db.execute("INSERT INTO mem(text,customer_id,kind,ts) VALUES(?,?,?,?)",
-                             (body.text, cust, body.kind, now().isoformat(timespec="seconds")))
+                             (redact_keypad(body.text), cust, body.kind, now().isoformat(timespec="seconds")))
             db.commit()
         return {"id": cur.lastrowid}
 

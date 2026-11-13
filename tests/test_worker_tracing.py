@@ -129,7 +129,7 @@ class _BadClient:
     async def aclose(self):
         raise RuntimeError("close failed")
 
-    async def mark_joined(self):
+    async def mark_joined(self, agent):
         pass
 
 
@@ -198,7 +198,7 @@ def _shutdown_events(monkeypatch, name, *, save_fails=False, handed_off=False):
         def __init__(self, *a, **kw):
             pass
 
-        async def mark_joined(self):
+        async def mark_joined(self, agent):
             pass
 
         async def closed(self):

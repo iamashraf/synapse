@@ -45,7 +45,7 @@ class LostCard(Agent):
             return "Cannot reach the bank right now. Tell the caller you cannot help at the moment."
         if "refused" in r:
             return self._refusal(r)
-        return safe_tool_result("\n".join(f"{c['card_id']}: {c['kind']}, {c['status']}" for c in r["cards"]))
+        return safe_tool_result("\n".join(f"{c['card']}: {c['kind']} card ending {c['last4']}, {c['status']}" for c in r["cards"]))
 
     @function_tool
     async def request_freeze(self, context: RunContext, card_id: str) -> str:
@@ -89,7 +89,7 @@ class LostCard(Agent):
             return "Cannot reach the bank right now. Tell the caller you cannot help at the moment."
         if "refused" in r:
             return self._refusal(r)
-        return safe_tool_result(f"{r['card_id']} is now {r['status']}")
+        return safe_tool_result(f"{r['card']} is now {r['status']}")
 
 
 server = AgentServer(host=os.environ.get("WORKER_HOST", "127.0.0.1"), port=int(os.environ.get("WORKER_PORT", "8822")),
@@ -124,7 +124,7 @@ async def entrypoint(ctx: JobContext):
 
     ctx.add_shutdown_callback(finish)
     await session.start(agent=LostCard(client, memory), room=ctx.room)
-    await client.mark_joined()
+    await client.mark_joined("lost_card")
     joined = True
     session.generate_reply(instructions="Greet the caller and offer help with a lost or stolen card.")
 

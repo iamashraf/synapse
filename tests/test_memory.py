@@ -142,3 +142,21 @@ def test_healthz_needs_no_token(env):
     c, _ = env
     r = c.get("/healthz")
     assert r.status_code == 200 and r.json() == {"status": "ok"}
+
+
+def stored_text(c, call="a"):
+    return " ".join(e["text"] for e in c.get(f"/calls/{call}/memory", headers=auth(call)).json()["entries"])
+
+
+def test_saved_summary_holds_no_keypad_factor(env):
+    # the leak found in the e2e run: a summary that names the card's last 4
+    c, _ = env
+    assert save(c, "a", "The caller froze their debit card ending 1111 after saying one one one one.", "summary").status_code == 200
+    text = stored_text(c)
+    assert "1111" not in text and "one one one one" not in text.lower() and "froze their debit card" in text
+
+
+def test_saved_transcript_holds_no_keypad_factor(env):
+    c, _ = env
+    save(c, "a", "caller: my pin is 4821 and the card ends One, one, one, one")
+    assert "4821" not in stored_text(c) and "one, one" not in stored_text(c).lower()

@@ -39,9 +39,9 @@ def test_the_committed_file_is_the_documented_flow():
     assert loader.sha256(committed_doc("v001")) == loader.sha256(loader.load_text(EXAMPLE, fmt="yaml"))
 
 
-def test_default_line_resolves_to_lost_card_line_v002():
+def test_default_line_resolves_to_lost_card_line_v001():  # v002 is active but not proven: main was rolled back
     got = lines.resolve_line(None, root=FLOWS)
-    assert (got.line, got.flow, got.version) == ("main", "lost_card_line", "v002")
+    assert (got.line, got.flow, got.version) == ("main", "lost_card_line", "v001")
     assert got.sha256 == loader.sha256(got.doc)
     [line] = lines.list_lines(FLOWS)
     assert (line["id"], line["label"], line["exposure"], line["number"]) == ("main", "Main line", "public", None)
@@ -50,7 +50,7 @@ def test_default_line_resolves_to_lost_card_line_v002():
 def test_audit_chain_verifies():
     assert store.verify_audit(FLOWS) == store.audit_head(FLOWS)
     rows = store.audit_rows(FLOWS)
-    assert [r["action"] for r in rows] == ["add_candidate", "publish", "bind", "add_candidate", "publish", "bind"]
+    assert [r["action"] for r in rows] == ["add_candidate", "publish", "bind", "add_candidate", "publish", "bind", "rebind"]
     assert {r["channel"] for r in rows} == {"shell"}
     assert not any(re.search(r"/Users/|/home/|\w@\w+\.\w", json.dumps(r)) for r in rows)  # no home path or address committed
 

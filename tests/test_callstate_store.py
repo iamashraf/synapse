@@ -10,6 +10,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from flow_registry_fixtures import v002_flows
 from synapse.callstate.app import create_app
 from synapse.callstate.store import Store
 
@@ -23,7 +24,8 @@ class FakeDispatcher:
 
 
 def make_app(tmp_path):  # a new app on the same file is a restart
-    return create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "audit.jsonl"), state_db=str(tmp_path / "state.db"))
+    return create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "audit.jsonl"), state_db=str(tmp_path / "state.db"),
+                      flows_root=v002_flows(tmp_path))
 
 
 def client(app):
@@ -192,7 +194,8 @@ def test_sigkill_mid_write_leaves_a_valid_database(tmp_path):
 def crash(tmp_path, stop):
     r = subprocess.run([sys.executable, str(ROOT / "tests" / "crash_child.py"), str(tmp_path / "state.db"), stop],
                        capture_output=True, text=True, timeout=60,
-                       env={**os.environ, "PYTHONPATH": str(ROOT), "LIVEKIT_API_KEY": "k", "LIVEKIT_API_SECRET": "s" * 32})
+                       env={**os.environ, "PYTHONPATH": str(ROOT), "LIVEKIT_API_KEY": "k", "LIVEKIT_API_SECRET": "s" * 32,
+                            "FLOWS_ROOT": str(v002_flows(tmp_path))})
     assert r.returncode == 9, r.stderr
     lines = r.stdout.splitlines()
     return {**json.loads(lines[0]), "died": "mid-transaction" if "dying mid-transaction" in lines else ""}

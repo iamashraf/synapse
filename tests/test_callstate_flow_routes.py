@@ -5,6 +5,7 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
+from flow_registry_fixtures import v002_flows
 from synapse.callstate import policy
 from synapse.callstate.app import FLOW_ROUTES, INTERNAL_ROUTES, create_app
 from synapse.flow.catalogue import DEFAULT
@@ -28,7 +29,8 @@ class Clock:
 @pytest.fixture
 def env(tmp_path):
     clk = Clock()
-    app = create_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "audit.jsonl"), clock=clk)
+    app = create_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "audit.jsonl"), clock=clk,
+                     flows_root=v002_flows(tmp_path))
     c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
     return app, c, clk, tmp_path
 
@@ -386,7 +388,7 @@ def test_flow_routes_refuse_an_ended_call(env):
 # ---- durable: the position survives a restart ----------------------------------------------------------------------
 
 def restart(tmp):
-    app = create_app(dispatcher=Dispatcher(), audit_path=str(tmp / "audit.jsonl"))
+    app = create_app(dispatcher=Dispatcher(), audit_path=str(tmp / "audit.jsonl"), flows_root=v002_flows(tmp))
     return app, TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
 
 

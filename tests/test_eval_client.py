@@ -107,14 +107,35 @@ def test_model_matches_the_worker():
     assert f'model="{MODEL}", max_tokens={MAX_TOKENS}' in inspect.getsource(common.build_session)
 
 
-def test_no_eval_or_lenient_parser_in_evals():
-    files = list((REPO / "synapse" / "evals").glob("*.py"))
-    assert files
+def banned_uses(source: str) -> set[str]:
+    found = set()
+    for n in ast.walk(ast.parse(source)):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in {
+                "eval", "exec", "compile", "__import__"}:
+            found.add(n.func.id)
+        if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and (n.value.id, n.attr) in {
+                ("os", "system"), ("os", "popen"), ("builtins", "eval"), ("builtins", "exec")}:
+            found.add(f"{n.value.id}.{n.attr}")
+        if isinstance(n, ast.Import | ast.ImportFrom):
+            names = [a.name for a in n.names] + ([n.module] if isinstance(n, ast.ImportFrom) and n.module else [])
+            found |= {m.split(".")[0] for m in names} & {"pickle", "subprocess", "marshal", "json_repair"}
+        if isinstance(n, ast.Name | ast.Attribute) and getattr(n, "id", getattr(n, "attr", None)) == "literal_eval":
+            found.add("literal_eval")
+    return found
+
+
+@pytest.mark.parametrize("src", ["eval('1')", "exec('x=1')", "__import__('os')", "import pickle",
+                                 "from subprocess import run", "import os\nos.system('ls')", "import json_repair",
+                                 "import ast\nast.literal_eval('1')"])
+def test_banned_use_check_catches(src):
+    assert banned_uses(src)
+
+
+def test_no_eval_or_lenient_parser_in_evals_or_prompts():
+    files = [*(REPO / "synapse" / "evals").glob("*.py"), *(REPO / "synapse" / "prompts").glob("*.py")]
+    assert {p.parent.name for p in files} == {"evals", "prompts"}
     for p in files:
-        tree = ast.parse(p.read_text())
-        calls = {n.func.id for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
-        assert not calls & {"eval", "exec", "compile"}, p
-        assert "json_repair" not in p.read_text() and "literal_eval" not in p.read_text(), p
+        assert not banned_uses(p.read_text()), p
 
 
 def test_claude_marker_deselected_by_default(tmp_path):

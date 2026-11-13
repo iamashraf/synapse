@@ -12,7 +12,7 @@ from synapse.prompts.render import render
 PROMPTS_ROOT = Path(__file__).resolve().parents[2] / "prompts"
 STATES = ("candidate", "active", "retired", "rejected")
 _AGENT = re.compile(r"[a-z][a-z_]{0,31}")
-_VERSION = re.compile(r"v\d{3}")
+_VERSION = re.compile(r"v[0-9]{3}")  # not \d: that also matches non-ASCII digits
 
 
 @dataclass(frozen=True)
@@ -135,7 +135,7 @@ def load_version(agent: str, version: str, root: Path = PROMPTS_ROOT) -> Prompt:
     entry = load_registry(root).agents.get(agent)
     if entry is None or version not in entry.versions:
         raise ValueError(f"{agent}/{version}: not in the registry")
-    return Prompt(agent, version, render(read_raw(agent, version, root)))
+    return _prompt(agent, version, root)
 
 
 def load_active(agent: str, root: Path = PROMPTS_ROOT) -> Prompt:
@@ -144,4 +144,11 @@ def load_active(agent: str, root: Path = PROMPTS_ROOT) -> Prompt:
     if entry is None:
         raise ValueError(f"{agent}: not in the registry")
     version = next(k for k, v in entry.versions.items() if v.state == "active")
-    return Prompt(agent, version, render(read_raw(agent, version, root)))
+    return _prompt(agent, version, root)
+
+
+def _prompt(agent: str, version: str, root: Path) -> Prompt:
+    try:
+        return Prompt(agent, version, render(read_raw(agent, version, root)))
+    except (OSError, ValueError) as e:  # ValueError covers bad markers and invalid UTF-8
+        raise ValueError(f"{root / agent / f'{version}.md'}: {e}") from e

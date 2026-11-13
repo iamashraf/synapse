@@ -96,7 +96,7 @@ class DobTask(AgentTask[None]):
     """What the verification step will be: speech goes to a handler, the model hears a placeholder."""
 
     def __init__(self, **kw):
-        # The spike's findings (decision NNNN-stt-node-diversion): preemptive generation off, or the placeholder
+        # The spike's findings (decision 0064-stt-node-diversion): preemptive generation off, or the placeholder
         # turn is sent to the model before the hook can stop it; turn detection "vad", because the text-based
         # detector finds "[date of birth]" unfinished and waits the full max_delay (2.5 s).
         super().__init__(instructions="Take a date of birth. No model reply.", tools=[], llm=None,

@@ -4,6 +4,7 @@ The OpenAPI document is committed at synapse/console/web/src/api/openapi.json fo
 Later tasks that add or change a route regenerate it: python -m synapse.console openapi
 (the test suite fails while the file is stale).
 """
+import time
 from pathlib import Path
 from typing import Sequence
 
@@ -13,6 +14,12 @@ from starlette.datastructures import MutableHeaders
 
 from synapse.bodylimit import BodyLimit
 from . import errors
+from .audit import AuditWriter, JsonlAudit
+from .auth import Ctx, NoSecondFactor, SecondFactor, build_router
+from .sessions import Sessions
+from .store import init
+from .throttle import Throttle
+from .users import Users
 from .errors import ApiError
 
 MAX_BODY = 1024 * 1024  # the API carries JSON documents, nothing large
@@ -81,7 +88,11 @@ def _static_file(web_dir: Path | None, rel: str) -> Path | None:
     return target if target.is_relative_to(root) and target.is_file() else None
 
 
-def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = (), max_body: int = MAX_BODY) -> FastAPI:
+def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = (), max_body: int = MAX_BODY,
+               data_dir: Path | None = None, clock=time.time, insecure_loopback_cookies: bool = False,
+               audit: AuditWriter | None = None, second_factor: SecondFactor | None = None) -> FastAPI:
+    """data_dir holds users, sessions and the audit file; without it the staff routes are not mounted.
+    insecure_loopback_cookies drops the cookie's Secure flag: only for HTTP on a loopback address."""
     app = FastAPI(title="Synapse console", docs_url=None, redoc_url=None, openapi_url=None)
     errors.install(app, secure)
     app.add_middleware(_Limit, limit=max_body)
@@ -91,6 +102,12 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
     def health():
         return {"ok": True}
 
+    if data_dir is not None:
+        db = init(data_dir)
+        app.state.ctx = Ctx(Users(db), Sessions(db, clock), Throttle(db, clock),
+                            audit or JsonlAudit(Path(data_dir) / "audit.jsonl", clock),
+                            second_factor or NoSecondFactor(), secure_cookie=not insecure_loopback_cookies)
+        app.include_router(build_router())
     for r in routers:
         app.include_router(r)
 

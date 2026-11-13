@@ -1,12 +1,16 @@
 """python -m synapse.console serve [--port N] | openapi [--check]"""
 import argparse
+import getpass
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 from synapse import serving
 from .app import create_app
+from .store import init
+from .users import ROLES, Users
 
 HERE = Path(__file__).parent
 OPENAPI_PATH = HERE / "web" / "src" / "api" / "openapi.json"
@@ -14,7 +18,9 @@ LOOPBACK = "127.0.0.1"
 
 
 def _render() -> str:
-    return json.dumps(create_app().openapi(), indent=2, sort_keys=True) + "\n"
+    with tempfile.TemporaryDirectory() as d:  # the staff routes only mount with a data dir
+        schema = create_app(data_dir=Path(d)).openapi()
+    return json.dumps(schema, indent=2, sort_keys=True) + "\n"
 
 
 def openapi_write(path: Path = None) -> None:
@@ -32,7 +38,39 @@ def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
     if host != LOOPBACK:
         raise SystemExit(f"the console binds {LOOPBACK} only, not {host!r}")
     web_dir = Path(os.environ.get("CONSOLE_WEB_DIR", HERE / "web" / "dist"))
-    serving.serve(create_app(web_dir=web_dir), host, port)
+    insecure = os.environ.get("CONSOLE_INSECURE_LOOPBACK_COOKIES") == "1"  # honoured: the bind is loopback only
+    app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure)
+    serving.serve(app, host, port)
+
+
+def data_dir() -> Path:
+    return Path(os.environ.get("CONSOLE_DATA_DIR", "data/console"))
+
+
+def run_users(a) -> int:
+    users = Users(init(data_dir()))
+    if a.users_cmd == "list":
+        for name, role, disabled in users.list():
+            print(f"{name}\t{role}{'\tdisabled' if disabled else ''}")
+        return 0
+    if a.users_cmd == "disable":
+        ok = users.disable(a.name)
+        print("disabled" if ok else "no such user", file=sys.stderr if not ok else sys.stdout)
+        return 0 if ok else 1
+    if not sys.stdin.isatty():
+        print("a password can only be typed at a terminal", file=sys.stderr)
+        return 1
+    first, again = getpass.getpass("Password: "), getpass.getpass("Password again: ")
+    if first != again:
+        print("the passwords differ", file=sys.stderr)
+        return 1
+    try:
+        users.add_user(a.name, first, a.role)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    print("user added")
+    return 0
 
 
 def main(argv: list[str]) -> int:
@@ -42,7 +80,15 @@ def main(argv: list[str]) -> int:
     s.add_argument("--port", type=int, default=8900)
     o = sub.add_parser("openapi")
     o.add_argument("--check", action="store_true")
+    u = sub.add_parser("users").add_subparsers(dest="users_cmd", required=True)
+    add = u.add_parser("add")
+    add.add_argument("name")
+    add.add_argument("--role", required=True, choices=ROLES)
+    u.add_parser("list")
+    u.add_parser("disable").add_argument("name")
     a = ap.parse_args(argv)
+    if a.cmd == "users":
+        return run_users(a)
     if a.cmd == "serve":
         run_serve(port=a.port)
     elif a.check:

@@ -410,9 +410,11 @@ VAD_PREFIX_PADDING = 0.5  # seconds; the silero detector's own default, set here
 # controllable reply delay. Measured in the saved runs: end of speech to end-of-turn decision was 0.75 to 0.87 s, of
 # which 0.55 s was this wait (the library default); the end-of-turn model and the 0.3 s endpointing floor added
 # 0.000 to 0.003 s. At 0.40 s every turn answers about 0.15 s sooner. The cost: a pause inside a sentence longer than
-# 0.40 s ends the speech segment early, and the fragments are transcribed on their own; the end-of-turn model is the
-# guard that keeps such a turn open. Not 0.35 s, which leaves less margin for a caller who pauses; 7c checks a paused
-# sentence live. The confirmation's grace window uses VAD_PREFIX_PADDING above, not this.
+# 0.40 s ends the speech segment early, and the fragments are transcribed on their own. The end-of-turn model does NOT
+# reliably keep such a turn open: a bare "yes" looks complete to it. So the one step where an early commit is a bank
+# action, the freeze confirmation, waits longer on its own (confirm.ANSWER_MIN_DELAY) and holds its action while the
+# caller talks again. Not 0.35 s, which leaves less margin for a caller who pauses; 7c checks a paused sentence live.
+# The confirmation's grace window uses VAD_PREFIX_PADDING above, not this.
 VAD_MIN_SILENCE = 0.40
 
 TURN_METRIC_KEYS = ("transcription_delay", "end_of_turn_delay", "on_user_turn_completed_delay", "llm_node_ttft",

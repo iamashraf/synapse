@@ -9,7 +9,7 @@ import pytest
 from fake_llm import call, calls, say
 from session_harness import lost_card_harness
 
-from livekit.agents import AgentTask, StopResponse, llm
+from livekit.agents import AgentTask, StopResponse, UserInputTranscribedEvent, llm
 from synapse.callstate import app as callstate_app
 from synapse.workers import confirm, lines
 from synapse.workers.common import safe_tool_result, save_call_memory
@@ -279,7 +279,8 @@ def test_the_task_has_no_model_and_no_early_reply(tmp_path):
     h = freezer(tmp_path)
     h.run("freeze my debit card")
     task = h.session.current_agent
-    assert task.llm is None and task._turn_handling == {"preemptive_generation": {"enabled": False}}
+    assert task.llm is None and task._turn_handling == {"preemptive_generation": {"enabled": False},
+                                                       "endpointing": {"min_delay": confirm.ANSWER_MIN_DELAY}}
 
 
 def test_a_refused_request_starts_no_confirmation(tmp_path):
@@ -506,6 +507,106 @@ def test_the_grace_and_the_detector_take_their_padding_from_one_constant(monkeyp
     common.prewarm(proc)
     assert proc.userdata["vad"]._opts.prefix_padding_duration == 0.35  # and the detector is built with it
     assert "_opts" not in inspect.getsource(confirm)  # no read of a private attribute
+
+
+# --- a reply that is only the start of what the caller says
+
+def speaking(h, on: bool) -> None:
+    h.session._update_user_state("speaking" if on else "listening")
+
+
+def transcript(h, text: str, final: bool = True) -> None:
+    h.session._user_input_transcribed(UserInputTranscribedEvent(transcript=text, is_final=final))
+
+
+def hear_while(h, task, text, before, after=None):
+    """The committed reply `text` (its own final transcript first) is judged. `before()` is what the session had
+    reported by then; `after`, a coroutine function, is the caller speaking while the hook waits."""
+    async def go():
+        msg = llm.ChatMessage(role="user", content=[text])
+        msg.metrics = {"started_speaking_at": task._heard_from + 0.1}
+        transcript(h, text)
+        before()
+        judged = asyncio.ensure_future(task.on_user_turn_completed(h.session.history.copy(), msg))
+        if after:
+            await asyncio.sleep(0.1)
+            await after()
+        with pytest.raises(StopResponse):
+            await judged
+    h.runner.run(go())
+    h.runner.run(h._settle_after_stop())
+
+
+def test_a_yes_alone_followed_by_silence_freezes(tmp_path):
+    h = freezer(tmp_path)
+    h.run("freeze my debit card")
+    task = h.session.current_agent
+    hear(h, task, "Yes.", task._heard_from + 0.1)
+    assert h.card() == "frozen" and task.done()
+
+
+def test_a_yes_the_caller_continues_after_is_judged_as_a_whole_and_freezes_nothing(tmp_path):
+    h = freezer(tmp_path)
+    h.run("freeze my debit card")
+    task = h.session.current_agent
+
+    async def after():
+        transcript(h, "but not that", final=False)
+        await asyncio.sleep(0.1)
+        transcript(h, "but not that one")
+        speaking(h, False)
+    hear_while(h, task, "Yes.", lambda: speaking(h, True), after)  # the caller is talking again when the yes is judged
+    assert h.card() == "active" and bank_actions(h) == ["request_freeze"]
+    assert not task.done() and lines.FREEZE_ASK_AGAIN in h.assistant_texts()  # asked again, nothing frozen
+    h.run("yes")  # and the caller's plain yes after that still decides
+    assert h.card() == "frozen"
+
+
+def test_a_new_interim_transcript_alone_also_holds_the_action(tmp_path):
+    h = freezer(tmp_path)
+    h.run("freeze my debit card")
+    task = h.session.current_agent
+
+    async def after():
+        transcript(h, "but not that one")
+    hear_while(h, task, "Yes.", lambda: transcript(h, "but", final=False), after)  # no state change, only the interim
+    assert h.card() == "active" and lines.FREEZE_ASK_AGAIN in h.assistant_texts()
+
+
+def test_a_yes_and_a_please_after_it_still_freezes(tmp_path):
+    h = freezer(tmp_path)
+    h.run("freeze my debit card")
+    task = h.session.current_agent
+
+    async def after():
+        transcript(h, "please")
+        speaking(h, False)
+    hear_while(h, task, "Yes", lambda: speaking(h, True), after)
+    assert h.card() == "frozen" and task.done()
+    assert last_user(h.session.history) == "Yes please"  # the whole reply is the one in the history
+
+
+def test_speech_that_never_settles_freezes_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(confirm, "HOLD_MAX", 0.3)
+    h = freezer(tmp_path)
+    h.run("freeze my debit card")
+    task = h.session.current_agent
+    hear_while(h, task, "Yes.", lambda: speaking(h, True))  # still talking when the wait runs out
+    assert h.card() == "active" and not task.done() and lines.FREEZE_ASK_AGAIN in h.assistant_texts()
+
+
+def test_the_confirmations_own_turn_handling_is_in_force_only_during_it(tmp_path):
+    h = freezer(tmp_path)
+
+    def opts():
+        activity = h.session._activity
+        return activity.endpointing_opts["min_delay"], activity.preemptive_generation_opts["enabled"], \
+            activity._audio_recognition._endpointing.min_delay
+    before = opts()
+    h.run("freeze my debit card")
+    assert in_task(h) and opts() == (confirm.ANSWER_MIN_DELAY, False, confirm.ANSWER_MIN_DELAY) and confirm.ANSWER_MIN_DELAY == 1.0
+    h.run("yes")
+    assert not in_task(h) and opts() == before and before[0] != confirm.ANSWER_MIN_DELAY
 
 
 # --- a freeze request that times out after the yes

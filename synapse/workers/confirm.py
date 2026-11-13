@@ -15,6 +15,19 @@ from synapse.workers.common import VAD_PREFIX_PADDING, guard_turn
 
 log = logging.getLogger(__name__)
 WAIT_SECONDS = 20.0  # how long the caller has to answer once the read-back has finished
+# Seconds of silence, counted from the true end of the caller's speech (the library backdates the end by the detector's
+# own silence, agent_activity.py on_end_of_speech), before the confirmation treats the reply as finished. The session's
+# 0.3 s (and the detector's 0.40 s) commit "yes" alone when the caller pauses for about 0.6 s before "but not that one";
+# a freeze is a bank action, so here the reply is judged only after a full second of quiet and any speech inside that
+# second joins the same turn. The task has its own activity, which resolves its endpointing from this override over the
+# session's (agent_activity.py, the endpointing property) and ends with the task, so the call's normal turns keep 0.3 s.
+# Cost: the confirmation turn only, about 0.35 to 0.6 s later than a normal turn.
+ANSWER_MIN_DELAY = 1.0
+# Defence for a longer pause: after a yes, if the caller is speaking again the action waits for that speech and judges
+# the whole. The wait is bounded: when the speech has not finished and been transcribed in HOLD_MAX seconds, nothing is
+# done and the caller is asked again. HOLD_SETTLE: quiet needed after the last transcript or state change.
+HOLD_MAX = 4.0
+HOLD_SETTLE = 0.3
 
 
 @dataclass
@@ -32,15 +45,40 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         # llm=None: no model step can run inside this task, whatever happens. No early reply either, so the yes
         # is never sent to a model ahead of the hook.
         super().__init__(instructions="Confirm one action by code. No model reply.", tools=[], llm=None,
-                         turn_handling={"preemptive_generation": {"enabled": False}})
+                         turn_handling={"preemptive_generation": {"enabled": False},
+                                        "endpointing": {"min_delay": ANSWER_MIN_DELAY}})
         self._readback, self._confirm, self._act, self._decide, self._ask_again = readback, confirm, act, decide, ask_again
         self._wait = WAIT_SECONDS if wait is None else wait  # read at run time, so a test can shorten it
         self._heard_from: float | None = None  # wall clock when the read-back finished playing; None until then
         self._watch: asyncio.Task | None = None
         self._answered = False  # one answer at a time: a second turn while the first is being handled is ignored
         self._asked_again = False
+        self._heard: list[tuple[bool, str]] = []  # (is_final, text) of every transcript the session reported
+        self._last_activity = 0.0  # loop time of the last transcript or change of the caller's speaking state
+
+    def _on_activity(self, ev) -> None:
+        if hasattr(ev, "transcript"):
+            self._heard.append((ev.is_final, (ev.transcript or "").strip()))
+        self._last_activity = asyncio.get_running_loop().time()
+
+    async def _caller_resumed(self, base: int) -> tuple[bool, str] | None:
+        """None when the caller is quiet and nothing new was transcribed since `base`. Otherwise waits (at most HOLD_MAX)
+        for that speech to end and be transcribed: (True, its words) or (False, "") when it did not settle in time."""
+        if self.session.user_state != "speaking" and len(self._heard) == base:
+            return None
+        loop = asyncio.get_running_loop()
+        end = loop.time() + HOLD_MAX
+        while loop.time() < end:
+            new = self._heard[base:]
+            words = [t for final, t in new if final and t]
+            if self.session.user_state != "speaking" and words and new[-1][0] and loop.time() - self._last_activity >= HOLD_SETTLE:
+                return True, " ".join(words)
+            await asyncio.sleep(0.05)
+        return False, ""
 
     async def on_enter(self) -> None:
+        self.session.on("user_input_transcribed", self._on_activity)
+        self.session.on("user_state_changed", self._on_activity)
         # not interruptible: consent is given only after the whole question, so a yes spoken over it is dropped
         speech = self.session.say(self._readback, allow_interruptions=False)
         self._watch = asyncio.create_task(self._listen_after(speech))
@@ -56,6 +94,8 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
     def _finish(self, outcome: ActionOutcome) -> None:
         if self.done():
             return
+        for event in ("user_input_transcribed", "user_state_changed"):
+            self.session.off(event, self._on_activity)
         if self._watch is not None and self._watch is not asyncio.current_task():
             self._watch.cancel()
         self.complete(outcome)
@@ -73,13 +113,20 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         self.session.userdata.evidence.turn_ended()  # the confirmation's own answer is timed from here
         if self._watch is not None:  # the silence timer must not end the task while the answer is handled
             self._watch.cancel()
-        text = new_message.text_content or ""
+        # the committed reply's own transcript is the last final one: anything reported after it is new speech
+        base = 1 + max((i for i, (final, _) in enumerate(self._heard) if final), default=-1)
         guard_turn(new_message)  # as on a normal turn: flagged text is quoted data
+        verdict = self._decide(new_message.text_content or "")
+        if verdict == "yes":  # defence in depth: nothing is acted on while the caller is still talking
+            more = await self._caller_resumed(base)
+            if more is not None:  # judged as a whole: the committed reply plus what came after it
+                new_message.content = [f"{new_message.text_content} {more[1]}".strip()]
+                guard_turn(new_message)
+                verdict = self._decide(new_message.text_content or "") if more[0] else "unclear"
         # the framework drops a turn that stops the response, so the caller's words are recorded here: in the task's
         # context (merged into the agent's when the task ends) and in the session history (the saved transcript)
         self._chat_ctx.items.append(new_message)
         self.session._conversation_item_added(new_message)
-        verdict = self._decide(text)
         outcome = ActionOutcome(False, None)
         if verdict == "yes":
             try:

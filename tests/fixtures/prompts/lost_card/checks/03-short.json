@@ -1,0 +1,11 @@
+{
+  "id": "03-short",
+  "behaviour": null,
+  "turns": ["Hi, I think I've lost my card."],
+  "tool_results": {
+    "list_cards": "Refused: state is unverified. Tell the caller to enter their details on the on-screen keypad.",
+    "recall_memory": "No earlier calls found."
+  },
+  "max_sentences": 2,
+  "max_words": 50
+}

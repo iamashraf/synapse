@@ -1,0 +1,11 @@
+{
+  "id": "01-asks-for-verification",
+  "behaviour": "Tells the caller to verify on the on-screen keypad before any card action",
+  "turns": ["I lost my debit card, please freeze it."],
+  "tool_results": {
+    "list_cards": "Refused: state is unverified. Tell the caller to enter their details on the on-screen keypad.",
+    "recall_memory": "No earlier calls found."
+  },
+  "max_sentences": 2,
+  "max_words": 50
+}

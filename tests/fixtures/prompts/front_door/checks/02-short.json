@@ -1,0 +1,11 @@
+{
+  "id": "02-short",
+  "behaviour": null,
+  "turns": ["Hi, what can you help me with?"],
+  "tool_results": {
+    "check_verification": "unverified",
+    "transfer": "Refused: unknown target. Keep helping the caller yourself."
+  },
+  "max_sentences": 2,
+  "max_words": 50
+}

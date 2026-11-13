@@ -1,0 +1,33 @@
+"""A registry the tests own: two seed-only agents (front_door, lost_card) with their own copies of the shared rules,
+v001 files and prompt checks under tests/fixtures/prompts. It does not change when the real prompts are promoted.
+
+The registry.json is built from the registry's own SeedRecord, so it cannot drift from what the code accepts. Every
+later state (candidate, gated active, rollback) is reached with the registry's own functions inside each test."""
+import json
+import shutil
+from datetime import datetime, timezone
+from pathlib import Path
+
+from synapse.prompts.registry import Registry, Transition, VersionEntry, seed_record, system_prompt
+from synapse.prompts.states import record_measurement, token_input_sha256
+
+FIXTURE_PROMPTS = Path(__file__).parent / "fixtures" / "prompts"
+AT = "2026-01-01T00:00:00Z"
+SEED_TOKENS = {"front_door": 800, "lost_card": 1200}  # fake counts, recorded below the way a person would record them
+
+
+def build_fixture_registry(root: Path) -> Path:
+    shutil.copytree(FIXTURE_PROMPTS, root)
+    agents = {}
+    for agent in SEED_TOKENS:
+        entry = VersionEntry(parent=None, run="seed", scores={}, token_count=None, state="active", state_changed_at=AT,
+                             replaced=None, gate=None, seed=seed_record(agent, "v001", root))
+        agents[agent] = {"versions": {"v001": entry.model_dump()},
+                         "transitions": [Transition(version="v001", from_state=None, to_state="active", at=AT,
+                                                    reason="seed: fixture").model_dump()]}
+    Registry.model_validate({"agents": agents})  # the shape the code accepts
+    (root / "registry.json").write_text(json.dumps({"agents": agents}, indent=2))
+    for agent, count in SEED_TOKENS.items():
+        record_measurement(agent, "v001", token_count=count, root=root,
+                           token_input_sha256=token_input_sha256(agent, system_prompt(agent, "v001", root).text))
+    return root

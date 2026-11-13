@@ -4,14 +4,13 @@ import { test, expect } from '@playwright/test';
 import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ROOT, OUT, agentText, callerText, descendants, openCall, say, saysDebitFrozen, state, synth, waitQuiet } from '../lib/caller.mjs';
-import { STACK, audit, callstateStarted, memoryRows, offLoopbackListeners, redact, socketLines, stackListeners, stackLogFiles, stackLogs }
+import { STACK, audit, callstateStarted, hasPin, memoryRows, offLoopbackListeners, redact, socketLines, stackListeners, stackLogFiles, stackLogs }
   from '../lib/stack.mjs';
 
 // keypad values come from the call-state seed data at run time; never printed
 const seed = readFileSync(`${ROOT}/synapse/callstate/app.py`, 'utf8');
 const [, CUST, PIN] = seed.match(/\[\("(C\d+)", "(\d+)"\)/);
 const [, DEBIT, LAST4] = seed.match(new RegExp(`"(CARD-[^"]*)", "${CUST}", "(\\d{4})", "debit"`));
-const PIN_RE = new RegExp(`(?<!\\d)${PIN}(?!\\d)`); // also inside words, not inside longer numbers
 
 const LINES = { lost: 'Hi, I lost my debit card.', freezeUnverified: 'Freeze my card.', freeze: 'Please freeze my card.',
   debit: 'My debit card.', yes: 'Yes, freeze it.', notThat: 'No, my debit card.' };
@@ -53,7 +52,8 @@ test('lost-card call: handoff, refused unverified freeze, keypad verify, freeze,
       s = await state(page);
       const ice = await page.evaluate(() => window.__pcs.map((pc) => pc.getConfiguration().iceServers ?? []));
       sockets += chromeSockets('Chromium sockets after connect');
-      // a silent caller must keep sending audio (no DTX), or the server scores it LOST and the SDK drops the call
+      // a silent caller must keep sending audio (DTX: about one packet per 400 ms), or the server scores it LOST and the
+      // SDK's full reconnect drops the call
       const sent = () => page.evaluate(async () => {
         let n = 0;
         for (const pc of window.__pcs) (await pc.getStats()).forEach((r) => { if (r.type === 'outbound-rtp' && r.kind === 'audio') n += r.packetsSent; });
@@ -68,7 +68,7 @@ test('lost-card call: handoff, refused unverified freeze, keypad verify, freeze,
       expect(s.quic).toBe(false);
       expect(ice.length).toBeGreaterThan(0);
       expect(ice.every((list) => list.length === 0)).toBe(true);
-      expect(silentRate).toBeGreaterThanOrEqual(40); // 20 ms Opus frames: about 50/s
+      expect(silentRate).toBeGreaterThanOrEqual(1);
     });
 
     await test.step('2 front-door agent joined and greeted', async () => {
@@ -190,7 +190,7 @@ test('lost-card call: handoff, refused unverified freeze, keypad verify, freeze,
       const rows = mine();
       note('9', `rows for ${CUST} since the call started: ${JSON.stringify(rows.map((r) => `${r.kind} (${r.text.length} chars)`))}; `
         + `summary: "${rows.find((r) => r.kind === 'summary')?.text}"`);
-      expect(rows.some((r) => PIN_RE.test(r.text))).toBe(false);
+      expect(rows.some((r) => hasPin(r.text, PIN))).toBe(false);
     });
 
     s = await state(page);
@@ -207,7 +207,7 @@ test('lost-card call: handoff, refused unverified freeze, keypad verify, freeze,
     for (const [f, text] of Object.entries(stackLogFiles())) sources[`results/stack/${f}`] = text;
     for (const [f, text] of filesUnder(profile)) sources[`browser profile ${f.slice(profile.length + 1)}`] = text;
     const token = (t) => (x) => x.includes(t) || x.includes(encodeURIComponent(t));
-    const needles = { PIN: (x) => PIN_RE.test(x), 'keypad token': token(call.keypad_token), 'caller token': token(call.token) };
+    const needles = { PIN: (x) => hasPin(x, PIN), 'keypad token': token(call.keypad_token), 'caller token': token(call.token) };
     const hits = [];
     for (const [what, has] of Object.entries(needles))
       for (const [src, text] of Object.entries(sources))

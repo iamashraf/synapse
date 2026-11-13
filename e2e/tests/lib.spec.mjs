@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { saysDebitFrozen, trimWav } from '../lib/caller.mjs';
-import { lsof, redact } from '../lib/stack.mjs';
+import { hasPin, lsof, redact } from '../lib/stack.mjs';
 
 test('lsof keeps the lines of a status-1 exit and treats empty output as none', async () => {
   const fail = (stdout, status = 1) => () => { throw Object.assign(new Error('exit'), { status, stdout }); };
@@ -60,4 +60,11 @@ test('redact removes the PIN anywhere, both tokens plain and URL-encoded, and ic
   const text = `pin 9876 x9876y ${tok} ${encodeURIComponent(tok)} a=ice-pwd:Secret123 next`;
   const out = redact(text, '9876', [tok]);
   expect(out).toBe('pin [pin] x[pin]y [token] [token] a=ice-pwd:[redacted] next');
+});
+
+test('hasPin finds the PIN alone or next to letters, but not inside longer numbers or long hex hashes', () => {
+  for (const yes of ['pin 9876', 'pin9876', 'x9876y', '"9876"', 'PIN=9876;', 'ab9876', 'pinXY9876ZZ'])
+    expect(hasPin(yes, '9876'), yes).toBe(true);
+  for (const no of ['198765', '19876', '98761', '--hash=sha256:661c298b9876edebead0c91edd2b0037', 'deadbeef9876cafe0000'])
+    expect(hasPin(no, '9876'), no).toBe(false);
 });

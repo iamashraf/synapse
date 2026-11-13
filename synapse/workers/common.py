@@ -7,6 +7,7 @@ import os
 import re
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime
 
 import httpx
@@ -231,6 +232,17 @@ class MemoryClient:
         r.raise_for_status()
         return r.json()["entries"]
 
+    async def checkpoint(self, text: str) -> None:  # the call's running transcript, replaced each time
+        r = await self._http.put(f"/calls/{self.call_id}/checkpoint", json={"text": text})
+        r.raise_for_status()
+
+    async def get_checkpoint(self) -> str | None:
+        r = await self._http.get(f"/calls/{self.call_id}/checkpoint")
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        return r.json()["text"]
+
 
 _WORD = re.compile(r"[^\W_]+(?:['-][^\W_]+)*")
 _FILLERS = {"uh", "uhh", "um", "umm", "er", "erm", "ah", "hmm", "mm"}  # may lead a reply; they change nothing
@@ -318,13 +330,14 @@ def format_memory(entries) -> str:
     return "\n".join([head] + [_spoken_date(e["ts"]) + safe_tool_result(f"{e['kind']}: {e['text']}", "memory") for e in entries])
 
 
-async def save_call_memory(session, memory):
-    """At hang-up: save the masked transcript and a short summary. A failure never blocks shutdown."""
+async def save_call_memory(session, memory, prefix: str = ""):
+    """At hang-up: save the masked transcript and a short summary. A failure never blocks shutdown. prefix: what a
+    resumed call said before the line dropped (resume.full_transcript), put before this session's own lines."""
     lines = [f"{m.role}: {m.text_content}" for m in session.history.messages() if m.text_content]
     if not lines:
         return
     # keypad factors first (a spoken card last 4 or PIN), then card numbers; the memory service masks again on write
-    transcript = mask_output(redact_keypad("\n".join(lines)))
+    transcript = mask_output(redact_keypad("\n".join([prefix, *lines] if prefix else lines)))
     try:
         await memory.save("transcript", transcript)
     except Exception:
@@ -371,6 +384,27 @@ def parse_metadata(ctx):
         return meta["call_id"], meta["worker_token"]
     except (ValueError, KeyError, TypeError) as e:
         raise ValueError("job metadata must be JSON with call_id and worker_token") from e
+
+
+@dataclass(frozen=True)
+class JobMeta:
+    call_id: str
+    worker_token: str
+    resume: bool  # a replacement agent for a call already under way
+
+
+def parse_job_meta(ctx) -> JobMeta:
+    """The job's metadata: a JSON object with call_id (1 to 64 characters), worker_token (1 to 200) and resume (a real
+    boolean, default false). Unknown keys are ignored."""
+    try:
+        meta = json.loads(ctx.job.metadata)
+        call_id, token, resume = meta["call_id"], meta["worker_token"], meta.get("resume", False)
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        raise ValueError("job metadata must be a JSON object with call_id and worker_token") from e
+    if not (isinstance(call_id, str) and 1 <= len(call_id) <= 64 and isinstance(token, str) and 1 <= len(token) <= 200
+            and isinstance(resume, bool)):
+        raise ValueError("job metadata has a call_id, worker_token or resume of the wrong type or length")
+    return JobMeta(call_id, token, resume)
 
 
 def job_call(ctx) -> tuple[str, str] | None:

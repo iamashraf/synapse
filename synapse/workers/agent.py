@@ -17,9 +17,10 @@ from synapse.callstate.limits import env_setting
 from synapse.workers import fixed_audio
 from synapse.workers.base import CallDeps
 from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, TurnEvidence, flush_job, load_prompts,
-                                    log_turn_metrics, no_load, once, parse_metadata, prewarm, report_caller_joined,
+                                    log_turn_metrics, no_load, once, parse_job_meta, prewarm, report_caller_joined,
                                     report_closed, save_call_memory)
 from synapse.workers.front_door import FrontDoor
+from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
 
 log = logging.getLogger(__name__)
 
@@ -147,7 +148,8 @@ server = AgentServer(host=os.environ.get("WORKER_HOST", "127.0.0.1"), port=int(o
 @server.rtc_session(agent_name="agent")
 async def entrypoint(ctx: JobContext):
     refuse_dev_mode(sys.argv, os.environ)  # also covers a worker started by another route than __main__ below
-    call_id, token = parse_metadata(ctx)
+    meta = parse_job_meta(ctx)
+    call_id, token = meta.call_id, meta.worker_token
     evidence = TurnEvidence()  # the call's per-turn timings: the clients time their calls into it
     client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
     memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
@@ -185,14 +187,39 @@ async def entrypoint(ctx: JobContext):
         log.warning("caller never joined call %s (%s)", call_id, type(e).__name__)
         ctx.shutdown("caller never joined")  # the shutdown callback above reports /closed
         return
+    # The fence, before anything is said: a worker whose token was replaced (a timed-out dispatch attempt, or the worker
+    # a redispatch replaced) or whose call has ended (404, also after a call-state restart) leaves without a word.
+    if not await owns_call(client):
+        log.warning("call %s: this worker does not own the call; leaving", call_id)
+        ctx.shutdown("not the call's agent")
+        return
     joined = asyncio.create_task(report_caller_joined(client))
     background.add(joined)
 
+    first = FrontDoor()
+    before = None  # a task: what the call said before the line dropped
+    if meta.resume:
+        try:
+            record = await fetch_record(client)
+            first = resumed_agent(record)
+            before = asyncio.ensure_future(full_transcript(memory, "", True))
+            t = asyncio.create_task(_set_attribute(ctx, record["active"]))
+            background.add(t)
+            t.add_done_callback(background.discard)
+        except Exception as e:  # the caller is in the room and must not get silence
+            log.warning("call %s: could not resume: %s", call_id, type(e).__name__)
+            first = ResumeFailed()
+
     session = build_session(ctx.proc.userdata["vad"], deps)
     evidence.attach(session)
+    checkpointer = Checkpointer(client, memory, session, before)
+
+    async def save_all():
+        extra = {"prefix": await before} if before else {}
+        await save_call_memory(session, memory, **extra)
     # save once: the session closes when the caller leaves and starts the save; shutdown waits for that same save
     # (the summary takes a Claude request) before it closes the memory client
-    save = once(lambda: save_call_memory(session, memory))
+    save = once(save_all)
 
     @session.on("close")
     def _(ev):
@@ -209,13 +236,25 @@ async def entrypoint(ctx: JobContext):
             log_turn_metrics(item, call_id, ctx.proc.userdata.get("synapse_agent", specialists.FRONT_DOOR),
                              failures.take() if item.role == "assistant" else None,
                              evidence.take(item) if item.role == "assistant" else None)
+        if item.type == "message" and item.role == "assistant" and _running():  # off the reply path; finish() cancels it
+            c = asyncio.create_task(checkpointer.maybe())
+            background.add(c)
+            c.add_done_callback(background.discard)
         if item.type == "agent_handoff" and item.new_agent_id in specialists.names() | {specialists.FRONT_DOOR}:
             # the page shows which team the caller is with; the confirmation task's own handoff items are skipped
             t = asyncio.create_task(_set_attribute(ctx, item.new_agent_id))
             background.add(t)
             t.add_done_callback(background.discard)
 
-    await session.start(agent=FrontDoor(), room=ctx.room, room_options=room_options(call_id), **SESSION_START)
+    await session.start(agent=first, room=ctx.room, room_options=room_options(call_id), **SESSION_START)
+
+
+def _running() -> bool:
+    try:
+        asyncio.get_running_loop()
+        return True
+    except RuntimeError:  # a handler called outside the loop: there is nothing to start a task on
+        return False
 
 
 async def _set_attribute(ctx: JobContext, agent_id: str) -> None:

@@ -386,19 +386,26 @@ class FakeJobCtx:
 
 def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1"), join_delay: float = 0.0,
                  save_raises: bool = False, closed_raises: bool = False, start_raises: bool = False,
-                 aclose_raises: bool = False, save_hangs: bool = False, closed_hangs: bool = False):
+                 aclose_raises: bool = False, save_hangs: bool = False, closed_hangs: bool = False,
+                 metadata: dict | None = None, state: int | dict = {"state": "unverified"}, record: dict | Exception | None = None,
+                 checkpoint_text: str | None = None, checkpoint_hangs: bool = False):
     """A JobContext stand-in and fakes for everything agent.entrypoint builds, installed with monkeypatch.
 
     participant=None means the caller never joins; any other participant joins, but wait_for_participant returns it only
     when it asks for that participant's identity (or for none). save_hangs/closed_hangs: that call never returns.
     ctx.start_kwargs holds what session.start was given. ctx.events records the order of what happened; ctx.llm_requests
     counts Claude clients built plus model calls made; ctx.client_calls lists call-state calls; ctx.flushed says the
-    trace flush ran."""
+    trace flush ran. metadata: the job's metadata (default: call c1, token t, no resume). state: what get_state answers
+    (a dict, or an int for an HTTP error status). record: what get_record answers (or raises). checkpoint_text: what the
+    memory service holds for the call. ctx.checkpoints lists the texts written; ctx.save_kwargs the extra arguments of the save."""
     import anthropic
 
     from synapse.workers import agent
 
     ctx = FakeJobCtx(participant)
+    ctx.checkpoints, ctx.save_kwargs, ctx.checkpoint_cancelled = [], {}, False
+    if metadata is not None:
+        ctx.job.metadata = json.dumps(metadata)
 
     async def wait_for_participant(identity=None):
         if participant is None or (identity is not None and identity != participant.identity):
@@ -426,6 +433,28 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
             if closed_raises:
                 raise RuntimeError("call-state down")
 
+        async def get_state(self):
+            if isinstance(state, int):
+                raise httpx.HTTPStatusError("x", request=httpx.Request("GET", "http://x"), response=httpx.Response(state))
+            return state
+
+        async def get_record(self):
+            if isinstance(record, Exception):
+                raise record
+            return record
+
+        async def checkpoint(self, text):
+            try:
+                if checkpoint_hangs:
+                    await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                ctx.checkpoint_cancelled = True
+                raise
+            ctx.checkpoints.append(text)
+
+        async def get_checkpoint(self):
+            return checkpoint_text
+
         async def aclose(self):
             ctx.events.append("aclose")
             if aclose_raises:
@@ -445,6 +474,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
             return reg
 
         llm = FakeLLM()
+        history = SimpleNamespace(messages=lambda: [])
 
         async def start(self, **kw):
             if start_raises:
@@ -458,8 +488,9 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
         ctx.claude_clients += 1
         raise AssertionError("a Claude client was built")
 
-    async def save(session, memory):
+    async def save(session, memory, **kw):
         ctx.events.append("save")
+        ctx.save_kwargs = kw
         if save_hangs:
             await asyncio.Event().wait()
         if save_raises:

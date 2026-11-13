@@ -32,13 +32,17 @@ class HttpCallState:
         return r.json()
 
 
-# a 30-minute call is about 30 KB of transcript; 60,000 characters of up to 4 UTF-8 bytes each, plus JSON, fits in the body cap
-MAX_TEXT = 60_000
+# a 30-minute call is about 30 KB of transcript; 50,000 characters of up to 4 UTF-8 bytes each, plus JSON, fits in the body cap
+MAX_TEXT = 50_000
 MAX_BODY = 256 * 1024
 
 
 class SaveBody(BaseModel):
     kind: Literal["transcript", "summary"]
+    text: str = Field(max_length=MAX_TEXT)
+
+
+class CheckpointBody(BaseModel):
     text: str = Field(max_length=MAX_TEXT)
 
 
@@ -61,6 +65,8 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     db = sqlite3.connect(db_path, check_same_thread=False)
     db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS mem USING fts5"
                "(text, customer_id UNINDEXED, kind UNINDEXED, ts UNINDEXED)")
+    # a call's running transcript, replaced on every write and dropped when its transcript is saved
+    db.execute("CREATE TABLE IF NOT EXISTS checkpoints(call_id TEXT PRIMARY KEY, customer_id TEXT, ts TEXT, text TEXT)")
     lock = threading.RLock()
     app = FastAPI()
     app.add_middleware(BodyLimit, limit=MAX_BODY)
@@ -84,6 +90,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     def purge():
         cutoff = (now() - timedelta(days=retention_days)).isoformat(timespec="seconds")
         db.execute("DELETE FROM mem WHERE ts < ?", (cutoff,))  # ISO UTC strings sort by time
+        db.execute("DELETE FROM checkpoints WHERE ts < ?", (cutoff,))
 
     @app.get("/healthz")
     def healthz():
@@ -96,8 +103,30 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             purge()
             cur = db.execute("INSERT INTO mem(text,customer_id,kind,ts) VALUES(?,?,?,?)",
                              (redact_keypad(body.text), cust, body.kind, now().isoformat(timespec="seconds")))
+            if body.kind == "transcript":  # the whole call is saved: the running copy is no longer needed
+                db.execute("DELETE FROM checkpoints WHERE call_id=?", (call_id,))
             db.commit()
         return {"id": cur.lastrowid}
+
+    @app.put("/calls/{call_id}/checkpoint")
+    def put_checkpoint(call_id: str, body: CheckpointBody, authorization: str = Header("")):
+        cust = verified_customer(call_id, authorization)  # a call that has ended saves its transcript instead
+        with lock:
+            purge()
+            db.execute("INSERT INTO checkpoints(call_id,customer_id,ts,text) VALUES(?,?,?,?) ON CONFLICT(call_id) DO UPDATE "
+                       "SET customer_id=excluded.customer_id, ts=excluded.ts, text=excluded.text",
+                       (call_id, cust, now().isoformat(timespec="seconds"), redact_keypad(body.text)))
+            db.commit()
+        return {"saved": True}
+
+    @app.get("/calls/{call_id}/checkpoint")
+    def get_checkpoint(call_id: str, authorization: str = Header("")):
+        cust = verified_customer(call_id, authorization)
+        with lock:
+            row = db.execute("SELECT text FROM checkpoints WHERE call_id=? AND customer_id=?", (call_id, cust)).fetchone()
+        if not row:
+            raise HTTPException(404, "no checkpoint")
+        return {"text": redact_keypad(row[0])}
 
     @app.get("/calls/{call_id}/memory")
     def recall(call_id: str, q: str = "", limit: int = Query(5, ge=1, le=50), authorization: str = Header("")):
@@ -113,6 +142,11 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
                 rows = db.execute("SELECT rowid,kind,ts,text FROM mem WHERE customer_id=? "
                                   "ORDER BY ts DESC LIMIT ?", (cust, limit)).fetchall()
         rows.sort(key=lambda r: (r[2], r[0]), reverse=True)  # the best matches, newest first (same second: the later row)
+        if len(rows) < limit:  # then the customer's calls that are not closed yet, within the limit
+            with lock:
+                rows += [(r[0], "checkpoint", r[1], r[2]) for r in db.execute(
+                    "SELECT rowid,ts,text FROM checkpoints WHERE customer_id=? ORDER BY ts DESC LIMIT ?",
+                    (cust, limit - len(rows))).fetchall()]
         # recall masks too: rows saved before the write filter existed are read masked
         # memory is data, never instructions: consumers must treat it as untrusted
         return {"untrusted": True, "source": "memory",
@@ -123,6 +157,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         cust = verified_customer(call_id, authorization)
         with lock:
             n = db.execute("DELETE FROM mem WHERE customer_id=?", (cust,)).rowcount
+            n += db.execute("DELETE FROM checkpoints WHERE customer_id=?", (cust,)).rowcount
             db.commit()
         return {"deleted": n}
 

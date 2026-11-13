@@ -23,7 +23,8 @@ import {
   type SortState,
 } from '@/ui';
 import { formatClock as clock } from './clock';
-import { messages } from './messages';
+import { endedReasonText, messages } from './messages';
+import { wallTestIds } from './testIds';
 import { useWallCalls } from './queries';
 import { useWallRows } from './useWallRows';
 import './wall.css';
@@ -50,8 +51,10 @@ function columns(fresh: ReadonlySet<string>): readonly Column<CallSummary>[] {
       header: messages.columns.call,
       cell: (call) => (
         <span className={cx('row', 'wall-call', fresh.has(call.id) && 'wall-fresh')}>
-          <span className="mono" data-call-id="">{call.id}</span>
-          {call.state === 'ended' && <Pill tone="unverified" icon="phone-off">{messages.ended}</Pill>}
+          <span className="mono">{call.id}</span>
+          <span data-testid={wallTestIds.rowState} data-state={call.state} {...(call.state === 'ended' && { title: endedReasonText(call.endedReason), 'data-reason': call.endedReason ?? '' })}>
+            {call.state === 'ended' && <Pill tone="unverified" icon="phone-off">{messages.ended}</Pill>}
+          </span>
         </span>
       ),
     },
@@ -62,7 +65,7 @@ function columns(fresh: ReadonlySet<string>): readonly Column<CallSummary>[] {
       header: messages.columns.step,
       cell: (call) => (
         <span title={`${call.step} (${call.stepType})`}>
-          <UntrustedText text={call.step} /> <span className="xs muted"><UntrustedText text={call.stepType} /></span>
+          <span data-testid={wallTestIds.rowStep}><UntrustedText text={call.step} /></span> <span className="xs muted"><UntrustedText text={call.stepType} /></span>
         </span>
       ),
     },
@@ -155,7 +158,7 @@ export default function WallScreen() {
           ref={body}
           onKeyDown={onKeyDown}
           onFocus={(event) => {
-            const id = event.target instanceof HTMLTableRowElement ? event.target.querySelector('[data-call-id]')?.textContent : null;
+            const id = event.target instanceof HTMLTableRowElement ? event.target.dataset['callId'] : null;
             if (id) setSelectedId(id);
           }}
           onScrollCapture={(event) => {
@@ -168,6 +171,7 @@ export default function WallScreen() {
               columns={columns(fresh)}
               rows={shown}
               getRowId={(call) => call.id}
+              rowAttrs={(call) => ({ 'data-testid': wallTestIds.row, 'data-call-id': call.id })}
               spine={(call) => (call.state === 'live' ? 'ai' : undefined)}
               {...(selectedId === undefined ? {} : { selectedId })}
               sorting={{ state: sort, onChange: setSort }}

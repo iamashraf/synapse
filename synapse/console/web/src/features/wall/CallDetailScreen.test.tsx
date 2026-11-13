@@ -9,6 +9,7 @@ import { LiveProvider, type EventSourceLike } from '@/live';
 import { ParamsProvider, RouterProvider, ToastProvider } from '@/ui';
 import { renderApp, testQueryClient } from '@/test/helpers';
 import CallDetailScreen, { type FlowViewProps } from './CallDetailScreen';
+import { wallTestIds } from './testIds';
 
 type Listener = (event: MessageEvent<string>) => void;
 class FakeSource implements EventSourceLike {
@@ -154,6 +155,45 @@ describe('call detail', () => {
     expect(screen.queryByText('Call ended')).toBeNull();
     source.emit('call.ended', { id: 'a210', at: '2026-11-13T14:03:00Z', reason: 'hangup' });
     expect(await screen.findByText('Call ended')).toBeTruthy();
+  });
+
+  it('says why the call ended, in plain words, with the raw reason on the banner', async () => {
+    await open('g8c4');
+    const banner = screen.getByTestId(wallTestIds.detailEnded);
+    expect(banner.getAttribute('data-reason')).toBe('hangup');
+    expect(within(banner).getByTestId(wallTestIds.detailEndedReason).textContent).toBe('Caller hung up');
+  });
+
+  it('shows the reason when call.ended arrives, and a generic Ended for an unknown one', async () => {
+    await open('a210');
+    source.emit('call.ended', { id: 'a210', at: '2026-11-13T14:03:00Z', reason: 'something_new' });
+    expect((await screen.findByTestId(wallTestIds.detailEndedReason)).textContent).toBe('Ended');
+    expect(screen.getByTestId(wallTestIds.detailEnded).getAttribute('data-reason')).toBe('something_new');
+  });
+
+  it('marks the page, step, path items and turns for the browser spec', async () => {
+    await open('a210');
+    expect(screen.getByTestId(wallTestIds.detail)).toBeTruthy();
+    expect(screen.getByTestId(wallTestIds.detailStep).textContent).toBe('assist');
+    expect(screen.getAllByTestId(wallTestIds.detailPathItem)).toHaveLength(3);
+    expect(screen.getAllByTestId(wallTestIds.detailTurn).map((t) => t.getAttribute('data-who'))).toEqual(['system', 'agent', 'caller', 'agent']);
+    expect(screen.queryByTestId(wallTestIds.detailEnded)).toBeNull();
+  });
+
+  it('renders a turn with a flag like any other turn (the flag is not used yet)', async () => {
+    setFixtureUser('supervisor');
+    setTransport((req) => {
+      if (req.url !== '/api/calls/a210') return fixtureTransport(req);
+      return fixtureTransport(req).then(async (res) => {
+        const body = await res.json() as { transcript: Record<string, unknown>[] };
+        body.transcript = body.transcript.map((t, i) => (i === 2 ? { ...t, flag: { kind: 'injection', reason: 'looks like a command' } } : t));
+        return new Response(JSON.stringify(body), { status: 200 });
+      });
+    });
+    source = new FakeSource();
+    renderApp('/wall/a210', { createSource: () => source });
+    await waitFor(() => { expect(screen.getAllByTestId(wallTestIds.detailTurn)).toHaveLength(4); });
+    expect(screen.queryByText('looks like a command')).toBeNull();
   });
 
   it('dims the detail when the stream drops', async () => {

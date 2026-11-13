@@ -46,6 +46,8 @@ interface TableProps<Row> {
   /** Makes rows focusable. Enter opens the row, arrow keys move between rows. */
   readonly onActivate?: (row: Row) => void;
   readonly spine?: (row: Row) => Spine | undefined;
+  /** Extra attributes for a row, such as `data-testid`. */
+  readonly rowAttrs?: (row: Row) => Readonly<Record<`data-${string}`, string>>;
   /** Disconnected: data dims to 60 percent. */
   readonly stale?: boolean;
 }
@@ -60,6 +62,7 @@ export function Table<Row>({
   selectedId,
   onActivate,
   spine,
+  rowAttrs,
   stale = false,
 }: TableProps<Row>) {
   if (rows.length === 0) return <>{empty}</>;
@@ -122,6 +125,7 @@ export function Table<Row>({
             return (
               <tr
                 key={id}
+                {...rowAttrs?.(row)}
                 className={cx(owner && `spine spine-${owner}`)}
                 aria-current={id === selectedId ? 'true' : undefined}
                 tabIndex={onActivate ? 0 : undefined}

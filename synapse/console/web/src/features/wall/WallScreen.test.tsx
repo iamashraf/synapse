@@ -7,6 +7,8 @@ import { callList, fixtureCalls, wireCall, wireCallList } from '@/api/fixtures/d
 import { setFixtureUser } from '@/api/fixtures/control';
 import type { EventSourceLike } from '@/live';
 import { renderApp } from '@/test/helpers';
+import { endedReasonText } from './messages';
+import { wallTestIds } from './testIds';
 
 type Listener = (event: MessageEvent<string>) => void;
 class FakeSource implements EventSourceLike {
@@ -46,7 +48,7 @@ const template = () => {
 };
 const started = (id: string, line = 'main') => { source.emit('call.started', wireCall({ ...template(), id, line, agent: null, state: 'live' })); };
 const table = () => within(screen.getByRole('region', { name: 'Live calls' })).getByRole('table');
-const rowIds = () => within(table()).getAllByRole('row').slice(1).map((row) => row.querySelector('[data-call-id]')?.textContent);
+const rowIds = () => within(table()).getAllByRole('row').slice(1).map((row) => row.getAttribute('data-call-id'));
 
 afterEach(() => {
   vi.useRealTimers();
@@ -119,6 +121,37 @@ describe('live wall', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Live' }));
     expect(rowIds()).not.toContain('b7c4');
     expect(rowIds()).toHaveLength(7);
+  });
+
+  it('says why each ended call ended, in plain words, and marks the row for the browser spec', async () => {
+    await openWall();
+    const rows = within(table()).getAllByTestId(wallTestIds.row);
+    expect(rows).toHaveLength(fixtureCalls.length);
+    const state = (id: string) => within(rows.find((r) => r.getAttribute('data-call-id') === id) as HTMLElement).getByTestId(wallTestIds.rowState);
+    expect(state('g8c4').getAttribute('title')).toBe('Caller hung up');
+    expect(state('h9d5').getAttribute('title')).toBe('Closed by the system');
+    expect(state('i0e6').getAttribute('title')).toBe('Timed out');
+    expect(state('i0e6').getAttribute('data-reason')).toBe('expired');
+    expect(state('a210').getAttribute('data-state')).toBe('live');
+    expect(state('a210').getAttribute('title')).toBeNull();
+    expect(within(rows[0] as HTMLElement).getByTestId(wallTestIds.rowStep).textContent).toBe('assist');
+    expect(rows[0]?.getAttribute('data-call-id')).toMatch(/^[0-9a-z]+$/);
+  });
+
+  it('shows the reason of a call that ends live, and a generic Ended for an unknown reason', async () => {
+    await openWall();
+    source.emit('call.ended', { id: 'b7c4', at: '2026-11-13T14:03:00Z', reason: 'expired' });
+    source.emit('call.ended', { id: 'f7b3', at: '2026-11-13T14:03:00Z', reason: 'something_new' });
+    const row = (id: string) => within(table()).getAllByTestId(wallTestIds.row).find((r) => r.getAttribute('data-call-id') === id) as HTMLElement;
+    await waitFor(() => { expect(within(row('b7c4')).getByTestId(wallTestIds.rowState).getAttribute('title')).toBe('Timed out'); });
+    expect(within(row('f7b3')).getByTestId(wallTestIds.rowState).getAttribute('title')).toBe('Ended');
+  });
+
+  it('words every ended reason', () => {
+    expect([endedReasonText('hangup'), endedReasonText('closed'), endedReasonText('expired'), endedReasonText('x'), endedReasonText(null)]).toEqual([
+      'Caller hung up', 'Closed by the system', 'Timed out', 'Ended', 'Ended',
+    ]);
+    expect(endedReasonText('toString')).toBe('Ended');
   });
 
   it('shows the empty state', async () => {

@@ -69,3 +69,7 @@ export const detailMessages = {
   notFound: { title: 'Call not found', body: 'There is no call with this id. It may be too old, or the id may be wrong.' },
   forbidden: 'Call detail needs the supervisor role. Ask a supervisor if you need access.',
 } as const;
+
+const endedReasons: Readonly<Record<string, string>> = { hangup: 'Caller hung up', closed: 'Closed by the system', expired: 'Timed out' };
+/** Why a call ended, in plain words. An unknown or missing reason is just "Ended". */
+export const endedReasonText = (reason: string | null | undefined): string => (reason != null && Object.hasOwn(endedReasons, reason) ? (endedReasons[reason] ?? 'Ended') : 'Ended');

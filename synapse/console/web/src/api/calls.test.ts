@@ -3,7 +3,7 @@ import { request, setTransport } from './client';
 import { endpoints } from './endpoints';
 import { setFixtureUser } from './fixtures/control';
 import { fixtureCallDetails, fixtureCalls, fixtureGraph } from './fixtures/data';
-import { parseCall, parseCallDetail, parseCallList } from './schemas';
+import { parseCall, parseCallDetail, parseCallList, parseHealth } from './schemas';
 import { ShapeError } from './validate';
 
 const item = {
@@ -87,6 +87,14 @@ describe('contract v1.3 call fields', () => {
     const ended = fixtureCalls.filter((c) => c.state === 'ended').map((c) => c.endedReason);
     expect(new Set(ended)).toEqual(new Set(['hangup', 'closed', 'expired']));
     expect(fixtureCalls.filter((c) => c.state === 'live').every((c) => c.endedReason === null)).toBe(true);
+  });
+});
+
+describe('health', () => {
+  it('parses ok and dev_banner, ignoring unknown fields, and the fixture says dev_banner true', async () => {
+    expect(parseHealth({ ok: true, dev_banner: false, version: 'x' })).toEqual({ ok: true, devBanner: false });
+    expect(() => parseHealth({ ok: true })).toThrow(ShapeError);
+    expect(await request(endpoints.health)).toEqual({ ok: true, devBanner: true });
   });
 });
 

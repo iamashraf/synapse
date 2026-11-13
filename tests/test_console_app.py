@@ -56,8 +56,11 @@ def web(tmp_path):
     return d
 
 
+BASE = "https://console.localhost:8900"
+
+
 def client(web_dir=None, **kw):
-    return TestClient(create_app(web_dir=web_dir, routers=[_router()], **kw), raise_server_exceptions=False)
+    return TestClient(create_app(web_dir=web_dir, routers=[_router()], **kw), base_url=BASE, raise_server_exceptions=False)
 
 
 def error(r, status, code):
@@ -178,6 +181,48 @@ def test_503_page_when_dir_absent_or_empty(tmp_path):
 
 
 def test_body_cap_is_configurable_and_small_bodies_pass(web):
-    c = TestClient(create_app(web_dir=web, routers=[_router()], max_body=100), raise_server_exceptions=False)
+    c = TestClient(create_app(web_dir=web, routers=[_router()], max_body=100), base_url=BASE, raise_server_exceptions=False)
     assert c.post("/api/t/body", json={"n": 1}).json() == {"n": 1}
     error(c.post("/api/t/body", json={"n": 1, "pad": "x" * 200}), 413, "body_too_large")
+
+
+def test_host_must_match_exactly(web):
+    c = client(web)
+    for host in ("evil.example", "console.localhost", "console.localhost:8901", "127.0.0.1:8900", "localhost:8900",
+                 "console.localhost:8900.evil.example"):
+        r = c.get("/api/health", headers={"Host": host})
+        assert r.status_code == 403 and r.json()["error"]["code"] == "host_not_allowed", host
+        check_headers(r, True)
+    assert c.get("/api/health").status_code == 200  # console.localhost:8900
+    assert c.get("/", headers={"Host": "evil.example"}).status_code == 403  # static too
+
+
+def test_dev_posture_also_allows_the_loopback_hosts(web):
+    c = client(web, insecure_loopback_cookies=True)
+    for host in ("console.localhost:8900", "127.0.0.1:8900", "localhost:8900"):
+        assert c.get("/api/health", headers={"Host": host}).status_code == 200
+    assert c.get("/api/health", headers={"Host": "127.0.0.1:9"}).status_code == 403
+
+
+def test_permissions_policy_on_every_response(web):
+    r = client(web).get("/api/health")
+    assert r.headers["permissions-policy"] == "microphone=(self), camera=(), geolocation=()"
+
+
+def test_access_control_headers_are_stripped_everywhere(web):
+    from fastapi import APIRouter
+    from fastapi.responses import JSONResponse
+    rt = APIRouter()
+
+    @rt.get("/api/cors")
+    def cors():
+        return JSONResponse({"ok": 1}, headers={"Access-Control-Allow-Origin": "*", "access-control-allow-credentials": "true"})
+
+    @rt.get("/api/cors-error")
+    def cors_error():
+        return JSONResponse({"x": 1}, status_code=500, headers={"Access-Control-Allow-Origin": "*"})
+
+    c = TestClient(create_app(web_dir=web, routers=[rt]), base_url=BASE, raise_server_exceptions=False)
+    for r in (c.get("/api/cors"), c.get("/api/cors-error"), c.options("/api/cors", headers={"Origin": "https://x", "Access-Control-Request-Method": "GET"}),
+              c.get("/api/nothing"), c.post("/api/health")):
+        assert not [h for h in r.headers if h.lower().startswith("access-control-")], r.request.url

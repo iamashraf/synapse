@@ -5,11 +5,13 @@ import json
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from synapse import serving
 from .app import create_app
 from .store import init
+from .throttle import Throttle
 from .users import ROLES, Users
 
 HERE = Path(__file__).parent
@@ -53,6 +55,14 @@ def run_users(a) -> int:
         for name, role, disabled in users.list():
             print(f"{name}\t{role}{'\tdisabled' if disabled else ''}")
         return 0
+    if a.users_cmd == "unlock":
+        uid = users.find(a.name)
+        if uid is None:
+            print("no such user", file=sys.stderr)
+            return 1
+        Throttle(users.path, time.time).unlock(uid)
+        print("unlocked")
+        return 0
     if a.users_cmd == "disable":
         ok = users.disable(a.name)
         print("disabled" if ok else "no such user", file=sys.stderr if not ok else sys.stdout)
@@ -86,6 +96,7 @@ def main(argv: list[str]) -> int:
     add.add_argument("--role", required=True, choices=ROLES)
     u.add_parser("list")
     u.add_parser("disable").add_argument("name")
+    u.add_parser("unlock").add_argument("name")
     a = ap.parse_args(argv)
     if a.cmd == "users":
         return run_users(a)

@@ -47,6 +47,8 @@ def _is_api(path: str) -> bool:
 
 
 def secure(path: str, headers: MutableHeaders) -> None:
+    for k in [k for k in headers.keys() if k.lower().startswith("access-control-")]:
+        del headers[k]  # no CORS: the console is same-origin only
     for k, v in HEADERS.items():
         headers[k] = v
     if _is_api(path):
@@ -68,6 +70,24 @@ class SecurityHeaders:
                 secure(scope["path"], MutableHeaders(scope=message))
             await send(message)
         await self.app(scope, receive, send_with)
+
+
+PORT = 8900
+HOST = f"console.localhost:{PORT}"
+DEV_HOSTS = (HOST, f"127.0.0.1:{PORT}", f"localhost:{PORT}")  # the dev posture also answers on the loopback names
+
+
+class HostCheck:
+    """ASGI middleware: any Host that is not exactly an allowed one gets 403 (blocks DNS rebinding)."""
+
+    def __init__(self, app, hosts):
+        self.app, self.hosts = app, frozenset(hosts)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and dict(scope["headers"]).get(b"host", b"").decode("latin-1") not in self.hosts:
+            e = errors.error_response(403, "host_not_allowed", "This address is not served here.")
+            return await e(scope, receive, send)
+        await self.app(scope, receive, send)
 
 
 class _Limit(BodyLimit):
@@ -95,7 +115,9 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
     insecure_loopback_cookies drops the cookie's Secure flag: only for HTTP on a loopback address."""
     app = FastAPI(title="Synapse console", docs_url=None, redoc_url=None, openapi_url=None)
     errors.install(app, secure)
+    hosts = DEV_HOSTS if insecure_loopback_cookies else (HOST,)
     app.add_middleware(_Limit, limit=max_body)
+    app.add_middleware(HostCheck, hosts=hosts)
     app.add_middleware(SecurityHeaders)  # added last, so outermost: it also covers the 413
 
     @app.get("/api/health")
@@ -106,7 +128,8 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         db = init(data_dir)
         app.state.ctx = Ctx(Users(db), Sessions(db, clock), Throttle(db, clock),
                             audit or JsonlAudit(Path(data_dir) / "audit.jsonl", clock),
-                            second_factor or NoSecondFactor(), secure_cookie=not insecure_loopback_cookies)
+                            second_factor or NoSecondFactor(), secure_cookie=not insecure_loopback_cookies,
+                            origins=frozenset(("http://" if insecure_loopback_cookies else "https://") + h for h in hosts))
         app.include_router(build_router())
     for r in routers:
         app.include_router(r)

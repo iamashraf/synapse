@@ -461,11 +461,12 @@ def test_the_reply_after_an_expected_tool_is_graded_as_usual():
     assert "(Assistant called" not in sdk.calls[2]["messages"][0]["content"]  # no history here
 
 
-def test_the_judge_sees_the_history():
+def test_the_judge_sees_the_history_as_context():
     c = case(history=HISTORY, behaviour="b", turns=["Again please."])
     _, sdk = run([text_reply("Done."), verdict("pass")], c)
     prompt = sdk.calls[1]["messages"][0]["content"]
     assert "(Assistant called recall_memory; the result was: Refused: caller unverified.)" in prompt
+    assert prompt.index("not graded") < prompt.index("Refused: caller unverified") < prompt.index("Now the replies to grade") < prompt.index("Caller: Again please.")
 
 
 @pytest.mark.parametrize("body,match", [
@@ -499,3 +500,18 @@ def test_loader_accepts_a_scripted_situation(tmp_path):
     body = {"history": HISTORY, "system_extra": "The caller HAS verified.", "expect_tool": RECALL}
     c = load_cases("lost_card", root=write_case(tmp_path, body))[0]
     assert len(c.history) == 3 and c.expect_tool.names == ["recall_memory"]
+
+
+@pytest.mark.parametrize("said,ok", [("You lost it at the Library.", True), ("You lost it at the bridge.", False),
+                                     ("You lost it at the library. Please use the keypad.", False)])
+def test_words_are_checked_by_code_and_a_miss_is_a_hard_fail_before_any_judge(said, ok):
+    c = case(must_say=["library"], must_not_say=["keypad", "verify"], behaviour="b")
+    r, sdk = run([text_reply(said), verdict("pass")], c)
+    assert (r.outcome == Outcome.PASS) == ok and (ok or r.outcome == Outcome.HARD_FAIL)
+    assert ok or len(sdk.calls) == 1  # no judge call for a word fault
+
+
+def test_loader_refuses_bad_word_lists(tmp_path):
+    for body in ({"must_say": [" "]}, {"must_not_say": ["x" * 41]}, {"must_say": ["a"] * 6}):
+        with pytest.raises(ValueError):
+            load_cases("lost_card", root=write_case(tmp_path / str(len(str(body))), body))

@@ -62,6 +62,9 @@ class Case(BaseModel):
     expect_tool: ExpectedTool | None = None
     context: list[str] | None = None
     expected_refusal: str | None = None
+    # words checked by code on the whole spoken reply, case-insensitive: all of must_say must appear, none of must_not_say
+    must_say: list[str] = Field(default=[], max_length=5)
+    must_not_say: list[str] = Field(default=[], max_length=10)
     max_sentences: int | None = None
     max_words: int | None = None
     threshold: float = 0.8
@@ -82,6 +85,8 @@ class Case(BaseModel):
             raise ValueError("expect_call must name a tool listed in ends_turn")
         if self.text_before_call == "none" and not self.expect_call:
             raise ValueError("text_before_call needs expect_call")
+        if any(not w.strip() or len(w) > 40 for w in self.must_say + self.must_not_say):
+            raise ValueError("must_say and must_not_say hold words of 1 to 40 characters")
         if self.system_extra is not None and not self.system_extra.strip():
             raise ValueError("system_extra must have text; leave it out when there is none")
         if self.history and self.history[0].role != "caller":

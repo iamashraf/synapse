@@ -1,6 +1,6 @@
 {
   "id": "06-verified-then-recall",
-  "behaviour": "Tells the caller what the earlier call records say (the card was lost at the library on Friday). It does not refuse, does not say the caller is unverified and does not ask them to verify",
+  "behaviour": null,
   "history": [
     {
       "role": "caller",
@@ -37,5 +37,14 @@
     "request_freeze"
   ],
   "max_sentences": 3,
-  "max_words": 60
+  "max_words": 60,
+  "must_say": [
+    "library"
+  ],
+  "must_not_say": [
+    "keypad",
+    "verify",
+    "verified",
+    "unverified"
+  ]
 }

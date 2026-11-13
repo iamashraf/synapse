@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import UTC, datetime
 
 import pytest
-from registry_fixture import build_fixture_registry
+from registry_fixture import FIXTURE_PROMPTS, build_fixture_registry
 
 from synapse.evals.cases import load_cases
 from synapse.prompts.registry import (compose, load_registry, raw_sha256, read_bytes, read_raw, read_shared,
@@ -13,7 +13,7 @@ from synapse.prompts import states
 from synapse.prompts.states import add_candidate, add_candidate_with_frozen_change, change_state, record_measurement, record_seed, rollback, token_input_sha256
 
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
-CASE_IDS = [c.id for c in load_cases("lost_card")]
+CASE_IDS = [c.id for c in load_cases("lost_card", FIXTURE_PROMPTS)]  # the fixture registry's own checks, not the real ones
 
 
 def passed(outcome_of=None):

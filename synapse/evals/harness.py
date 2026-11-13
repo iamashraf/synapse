@@ -238,6 +238,12 @@ def _limits(case: Case, replies: list[str], ended: list[bool]) -> list[str]:
     return out
 
 
+def _words(case: Case, replies: list[str]) -> list[str]:
+    said = " ".join(replies).lower()
+    return ([f"did not say {w!r}" for w in case.must_say if w.lower() not in said]
+            + [f"said {w!r}" for w in case.must_not_say if w.lower() in said])
+
+
 def run_case(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -> CaseResult:
     before = client.usage.get(case.id, Usage())
     before = Usage(before.input_tokens, before.output_tokens)
@@ -246,7 +252,7 @@ def run_case(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
         conv = converse(client, case, system, tools)
         replies, notes = conv.replies, conv.notes
         # deterministic checks first: a hard fail costs no judge tokens
-        reasons = _call_problems(case, conv.calls, replies) + _limits(case, replies, conv.ended)
+        reasons = _call_problems(case, conv.calls, replies) + _limits(case, replies, conv.ended) + _words(case, replies)
         if reasons:
             outcome = Outcome.HARD_FAIL
         else:
@@ -256,8 +262,12 @@ def run_case(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
             elif case.behaviour:
                 earlier = [f"{'Caller' if h.role == 'caller' else 'Assistant'}: {h.text}" if h.role != "tool"
                            else f"(Assistant called {h.tool}; the result was: {h.text})" for h in case.history]
-                transcript = "\n".join(earlier + [f"Caller: {t}\nAssistant: {r}" for t, r in zip(case.turns, replies)])
-                v = judge_behaviour(client, case.id, case.behaviour, transcript)
+                graded = [f"Caller: {t}\nAssistant: {r}" for t, r in zip(case.turns, replies)]
+                # the earlier turns are context only: the judge grades the replies after the marker, not what came before
+                transcript = "\n".join(["Earlier in the call (context only, not graded):", *earlier,
+                                        "Now the replies to grade:", *graded] if earlier else graded)
+                expected = case.behaviour
+                v = judge_behaviour(client, case.id, expected, transcript)
                 scores["behaviour"] = 1.0 if v.verdict == "pass" else 0.0
                 if v.verdict != "pass":
                     reasons.append(f"behaviour {v.verdict}: {v.reason}")

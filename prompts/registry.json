@@ -19,6 +19,18 @@
             "shared_frozen_sha256": "57dc2dedc50eb71f8d64a2688293dcd9f596ec6aa5127b4a51cab53d01603b8b"
           },
           "token_system_sha256": "38e4a54c0ead325e1b093968edbcc1fea287c3d489120920f4364e65592bb888"
+        },
+        "v002": {
+          "parent": "v001",
+          "run": "piece-4",
+          "scores": {},
+          "token_count": null,
+          "state": "candidate",
+          "state_changed_at": "2026-11-13T11:26:14Z",
+          "replaced": null,
+          "gate": null,
+          "seed": null,
+          "token_system_sha256": null
         }
       },
       "transitions": [
@@ -35,6 +47,13 @@
           "to_state": "active",
           "at": "2026-11-13T10:43:53Z",
           "reason": "seed recorded: add frozen-section hashes to the seed record; files unchanged; system hash 38e4a54c0ead325e1b093968edbcc1fea287c3d489120920f4364e65592bb888 -> 38e4a54c0ead325e1b093968edbcc1fea287c3d489120920f4364e65592bb888"
+        },
+        {
+          "version": "v002",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-13T11:26:14Z",
+          "reason": "candidate from run piece-4"
         }
       ]
     },

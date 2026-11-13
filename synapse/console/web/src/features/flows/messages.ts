@@ -58,6 +58,7 @@ export const messages = {
     noVersions: { title: 'This flow has no versions', body: 'A version appears here once a draft is saved.' },
     error: { title: 'Could not load this flow version.', body: 'The console API did not answer. Your data is unchanged.' },
     forbidden: (role: string) => `Call flows need the supervisor role. Your role is ${role}. Ask a supervisor if you need access.`,
+    forbiddenPanel: 'Call flows need the supervisor role. Ask a supervisor if you need access.',
     notFound: (version: string) => `There is no version ${version} of this flow.`,
   },
 } as const;

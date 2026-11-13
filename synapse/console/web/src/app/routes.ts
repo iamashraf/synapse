@@ -45,7 +45,7 @@ const appRoutes = [
 
   // Flows and lines (the slice: supervisors read, admins edit)
   { path: '/flows', title: 'Flows', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowsScreen')) },
-  { path: '/flows/:name', title: 'Flow', permission: 'flows.read', component: NotBuilt },
+  { path: '/flows/:name', title: 'Flow', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowEditorScreen')) },
   { path: '/lines', title: 'Lines', permission: 'lines.read', component: NotBuilt },
 
   // Admin (separate chunk: gateway serves it only to sessions holding an admin permission)

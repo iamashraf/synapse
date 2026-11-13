@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { apiQuery, endpoints, isApiError } from '@/api';
-import { useMe } from '@/auth';
 import { ErrorState, ForbiddenState, PanelErrorBoundary, SkeletonRows } from '@/ui';
 import { messages } from '../messages';
 import { FlowCanvas, type CanvasSelection } from './FlowCanvas';
@@ -29,7 +28,6 @@ function Loaded({ flow, version, currentStep, path }: FlowReadOnlyProps) {
   const query = useQuery(apiQuery(endpoints.flowVersion, { params: { name: flow, version } }));
   // The catalogue only names the steps. Without it the canvas shows step ids.
   const catalogue = useQuery(apiQuery(endpoints.catalogue)).data;
-  const me = useMe();
   const [selection, setSelection] = useState<CanvasSelection>(none);
 
   if (query.data) {
@@ -48,7 +46,7 @@ function Loaded({ flow, version, currentStep, path }: FlowReadOnlyProps) {
   }
   if (query.isError) {
     const error = query.error;
-    if (isApiError(error) && error.forbidden) return <ForbiddenState>{messages.editor.forbidden(me.role)}</ForbiddenState>;
+    if (isApiError(error) && error.forbidden) return <ForbiddenState>{messages.editor.forbiddenPanel}</ForbiddenState>;
     return (
       <ErrorState
         title={messages.editor.error.title}

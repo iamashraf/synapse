@@ -19,6 +19,7 @@ from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from livekit import api
 from opentelemetry.sdk.trace import TracerProvider
 from pydantic import BaseModel, Field
@@ -556,13 +557,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 calls.clear()
                 limiter.clear()
                 refusals.clear()
-                audit({"id": None, "customer_id": None}, "bank reset", "allowed", "test posture")
+                audit({"id": None, "customer_id": None}, "bank reset", "allowed", "ok")
             return {"reset": True}
     else:
         @app.exception_handler(405)
         async def not_here(request: Request, exc):  # the call page's static mount answers 405 to a POST: here that path is simply absent
             if request.url.path == "/test/reset_bank":
-                return JSONResponse({"detail": "Not Found"}, status_code=404)
+                return await http_exception_handler(request, StarletteHTTPException(404))  # the framework's own 404 body: no reason text of ours
             return await http_exception_handler(request, exc)
 
     sdk = os.environ.get("SDK_DIST")

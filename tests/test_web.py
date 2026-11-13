@@ -10,3 +10,18 @@ def test_test_mic_keeps_sending_silence_between_lines():
     assert "const hum = ac.createConstantSource();" in PAGE
     assert "hum.offset.value = 0;" in PAGE
     assert "hum.connect(dest);" in PAGE and "hum.start();" in PAGE
+
+
+def test_real_and_test_calls_publish_the_same_graph():
+    # one publish of the destination's track for both paths; the real mic is a source into the same destination
+    assert PAGE.count("publishTrack(dest.stream.getAudioTracks()[0]") == 1
+    assert "createMediaStreamSource(mic).connect(dest)" in PAGE
+    assert "getUserMedia(" in PAGE
+    assert "setMicrophoneEnabled" not in PAGE
+    assert "mic?.getTracks().forEach((t) => t.stop())" in PAGE  # the real microphone is released at hang-up
+
+
+def test_chat_hook_only_in_test_mode():
+    test_branch = PAGE.split("if (TEST) {", 1)[1]
+    assert "window.__chat = " in test_branch
+    assert PAGE.count("__chat") == 1

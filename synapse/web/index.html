@@ -22,6 +22,7 @@
   <label>Card last 4 <input id="last4" type="password" autocomplete="off" inputmode="numeric" maxlength="4" /></label>
   <button id="verify">Verify</button>
 </fieldset>
+<div id="agent-audio" hidden></div>
 <h2>Transcript</h2>
 <ul id="transcript"></ul>
 <script type="module">
@@ -30,10 +31,10 @@
   const $ = (id) => document.getElementById(id);
   const flag = (name, on = true) => $('s-' + name).classList.toggle('on', on);
   // non-secret observations for tests: transport and ids only
-  // ?test=1 (test runner only): the caller's mic is a WebAudio destination track and window.__say(wavBase64) plays a wav into it; nothing reaches a speaker
+  // ?test=1 (test runner only): the caller's mic is the call's WebAudio destination and window.__say(wavBase64) plays a wav into it; nothing reaches a speaker
   const TEST = new URLSearchParams(location.search).has('test');
-  const info = (window.__synapse = { quic: false, transport: null, agents: [], error: null, states: [], seen: [], lines: [] });
-  let call = null, room = null;
+  const info = (window.__synapse = { quic: false, transport: null, agents: [], error: null, states: [], seen: [], lines: [], active: [], audio: [] });
+  let call = null, room = null, mic = null, ac = null;
 
   const line = (who, text) => {
     const li = document.createElement('li');
@@ -41,11 +42,24 @@
     info.lines.push([Date.now(), who, text]);
     $('transcript').append(li);
   };
+  // ?test=1: what the page hears of the agent, as [ms, "on" | "off"] in info.audio: on above RMS 0.01, off after 200 ms below it
+  const probe = (track) => {
+    const an = ac.createAnalyser(), buf = new Float32Array(an.fftSize);
+    ac.createMediaStreamSource(new MediaStream([track.mediaStreamTrack])).connect(an);
+    let on = false, quietSince = 0;
+    setInterval(() => {
+      an.getFloatTimeDomainData(buf);
+      const rms = Math.sqrt(buf.reduce((a, x) => a + x * x, 0) / buf.length), now = Date.now();
+      if (rms > 0.01) { quietSince = 0; if (!on) { on = true; info.audio.push([now, 'on']); } }
+      else if (on) { quietSince ||= now; if (now - quietSince >= 200) { on = false; info.audio.push([quietSince, 'off']); } }
+    }, 20);
+  };
   const fail = (e) => { info.error = String(e?.message ?? e); line('error', info.error); };
 
   $('call').onclick = async () => {
     $('call').disabled = true;
     try {
+      ac = new AudioContext(); // made inside the click, so the browser lets it run
       const r = await fetch('/calls', { method: 'POST' });
       if (!r.ok) throw new Error(`POST /calls ${r.status}`);
       call = await r.json();
@@ -58,11 +72,22 @@
         info.agents = [...room.remoteParticipants.values()].filter((p) => p.kind === ParticipantKind.AGENT).map((p) => p.identity);
         flag('agent', info.agents.length > 0);
         info.seen.push([Date.now(), [...info.agents]]);
+        for (const p of room.remoteParticipants.values()) { // an attribute set before this page saw the agent
+          const a = p.attributes['synapse.agent'];
+          if (p.kind === ParticipantKind.AGENT && a && info.active.at(-1)?.[1] !== a) info.active.push([Date.now(), a]);
+        }
       };
       room.on(RoomEvent.ParticipantConnected, seen);
       room.on(RoomEvent.ParticipantDisconnected, seen);
       room.on(RoomEvent.ParticipantAttributesChanged, (changed, p) => {
         if ('lk.agent.state' in changed) info.states.push([Date.now(), p.identity, changed['lk.agent.state']]);
+        if ('synapse.agent' in changed && changed['synapse.agent']) info.active.push([Date.now(), changed['synapse.agent']]);
+      });
+      // the caller must hear the agent: play its audio (the tab is muted by the test runner)
+      room.on(RoomEvent.TrackSubscribed, (track, _pub, p) => {
+        if (track.kind !== Track.Kind.Audio) return;
+        $('agent-audio').append(track.attach());
+        if (TEST && p.kind === ParticipantKind.AGENT) probe(track);
       });
       room.on(RoomEvent.Disconnected, () => flag('connected', false));
       room.registerTextStreamHandler('lk.transcription', async (reader, from) => {
@@ -81,16 +106,21 @@
       $('keypad').disabled = false;
       $('hangup').disabled = false;
       await room.startAudio();
+      // One graph for real and test calls: the published track always delivers frames. A microphone that sends nothing in
+      // silence would otherwise leave no audio packets, the server scores the caller LOST and the SDK's full reconnect
+      // ends the agent session.
+      const dest = ac.createMediaStreamDestination();
+      const hum = ac.createConstantSource();
+      hum.offset.value = 0;
+      hum.connect(dest);
+      hum.start();
+      await ac.resume();
+      if (!TEST) {
+        mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        ac.createMediaStreamSource(mic).connect(dest);
+      }
+      await room.localParticipant.publishTrack(dest.stream.getAudioTracks()[0], { source: Track.Source.Microphone });
       if (TEST) {
-        const ac = new AudioContext(), dest = ac.createMediaStreamDestination();
-        // like a real mic, deliver frames (silence) between lines; with nothing connected the track sends no audio at
-        // all, the server scores the caller LOST and the SDK's full reconnect ends the agent session
-        const hum = ac.createConstantSource();
-        hum.offset.value = 0;
-        hum.connect(dest);
-        hum.start();
-        await ac.resume();
-        await room.localParticipant.publishTrack(dest.stream.getAudioTracks()[0], { source: Track.Source.Microphone });
         window.__say = async (b64) => {
           const src = ac.createBufferSource();
           src.buffer = await ac.decodeAudioData(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer);
@@ -99,7 +129,9 @@
           await new Promise((done) => { src.onended = done; src.start(); });
           return [start, Date.now()];
         };
-      } else await room.localParticipant.setMicrophoneEnabled(true);
+        // proves the agent ignores typed text: the page can send it, the agent must not answer it
+        window.__chat = (text) => room.localParticipant.sendText(text, { topic: 'lk.chat' });
+      }
     } catch (e) { fail(e); }
   };
 
@@ -119,6 +151,7 @@
     $('keypad').disabled = true;
     try { await fetch(`/calls/${call.call_id}/end`, { method: 'POST', headers: { 'X-Keypad-Token': call.keypad_token } }); } catch (e) { fail(e); }
     await room?.disconnect();
+    mic?.getTracks().forEach((t) => t.stop());
     flag('connected', false);
     flag('agent', false);
     info.ended = true;

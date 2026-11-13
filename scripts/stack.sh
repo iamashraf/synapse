@@ -34,6 +34,25 @@ stt_pid() {
 
 stt_healthy() { curl -s -o /dev/null -m 2 http://127.0.0.1:8711/v1/models; }
 
+# Whisper loads its model on the first request, and one first caller turn took about 5 s for it (the Task 7 analysis).
+# So after it reports healthy, one short synthetic clip goes through the route the worker uses (the OpenAI
+# transcription route, this model, a WAV file) and the first caller turn is not the cold one. Bounded by -m; a failure
+# is reported and never fails the start. The clip is made on the spot; nothing is downloaded.
+STT_BASE="${STT_BASE:-http://127.0.0.1:8711/v1}"
+STT_MODEL="mlx-community/whisper-large-v3-turbo-asr-fp16"  # the model synapse/workers/agent.py asks for (a test compares)
+warm_stt() {
+  clip="$OUT/warm-stt.wav"
+  if "$ROOT/.venv/bin/python" -c 'import math, struct, sys, wave
+w = wave.open(sys.argv[1], "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+w.writeframes(b"".join(struct.pack("<h", int(2000 * math.sin(2 * math.pi * 220 * i / 16000))) for i in range(16000)))' "$clip" \
+    && curl -s -o /dev/null -m 60 --fail -F "file=@$clip;type=audio/wav" -F "model=$STT_MODEL" -F response_format=json "$STT_BASE/audio/transcriptions"; then
+    echo "warmed Whisper with one synthetic clip"
+  else
+    echo "could not warm Whisper (the first caller turn may be slow); the start goes on" >&2
+  fi
+  rm -f "$clip"
+}
+
 port_busy() {
   if [ "$2" = udp ]; then lsof -nP -iUDP:"$1" -t >/dev/null 2>&1
   else lsof -nP -iTCP:"$1" -sTCP:LISTEN -t >/dev/null 2>&1; fi
@@ -172,6 +191,7 @@ up() {
     [ "$i" -lt 120 ] || { echo "Whisper not answering on 127.0.0.1:8711, see $OUT/stt.log" >&2; exit 1; }
     sleep 1
   done
+  warm_stt
 
   compose up -d --wait || { echo "compose up failed; see: scripts/stack.sh logs" >&2; exit 1; }
   report || { echo "not every service is healthy" >&2; exit 1; }

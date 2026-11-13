@@ -40,3 +40,60 @@ def test_an_empty_value_stops_and_names_the_variable_only(tmp_path):
     env.write_text(env.read_text().replace(next(line for line in env.read_text().splitlines() if line.startswith("LANGFUSE_REDIS_AUTH=")), "LANGFUSE_REDIS_AUTH="))
     r = run(tmp_path)
     assert r.returncode != 0 and "LANGFUSE_REDIS_AUTH is missing or empty" in r.stderr
+
+
+# --- Task 7a item 5: Whisper is warmed after it reports healthy
+
+def warm_script(tmp_path, base: str) -> str:
+    text = STACK.read_text()
+    body = text[text.index("STT_BASE="):text.index("warm_stt() {")]
+    fn = text[text.index("warm_stt() {"):text.index("\n}\n", text.index("warm_stt() {")) + 3]
+    root = STACK.parents[1]
+    return f'ROOT="{root}"\nOUT="{tmp_path}"\nSTT_BASE="{base}"\n{body.split(chr(10), 1)[1]}\n{fn}\nwarm_stt\n'
+
+
+def test_the_warm_up_posts_one_wav_to_the_transcription_route_with_the_workers_model(tmp_path):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    seen = []
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen.append((self.path, self.rfile.read(int(self.headers["Content-Length"])), self.headers["Content-Type"]))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", "13")
+            self.end_headers()
+            self.wfile.write(b'{"text": ""}  ')
+
+        def log_message(self, *a):
+            pass
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        r = subprocess.run(["sh", "-c", warm_script(tmp_path, f"http://127.0.0.1:{srv.server_port}/v1")], capture_output=True, text=True, timeout=30)
+    finally:
+        srv.shutdown()
+    assert r.returncode == 0 and "warmed Whisper" in r.stdout, r.stderr
+    (path, body, ctype), = seen
+    agent_src = (STACK.parents[1] / "synapse" / "workers" / "agent.py").read_text()
+    assert path == "/v1/audio/transcriptions" and ctype.startswith("multipart/form-data")
+    assert b"RIFF" in body and b'name="model"' in body and b"mlx-community/whisper-large-v3-turbo-asr-fp16" in body
+    assert 'model="mlx-community/whisper-large-v3-turbo-asr-fp16"' in agent_src  # the same model the worker asks for
+    assert not (tmp_path / "warm-stt.wav").exists()  # the clip is removed
+
+
+def test_a_failed_warm_up_is_reported_and_does_not_fail_the_start(tmp_path):
+    import socket
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()  # nothing listens here
+    r = subprocess.run(["sh", "-c", warm_script(tmp_path, f"http://127.0.0.1:{port}/v1")], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0 and "could not warm Whisper" in r.stderr and "warmed Whisper" not in r.stdout
+
+
+def test_up_warms_whisper_after_it_is_healthy_and_before_compose_starts():
+    up = STACK.read_text()
+    up = up[up.index("\nup() {"):up.index("\nready() {")]
+    assert up.index("until stt_healthy") < up.index("\n  warm_stt\n") < up.index("compose up -d --wait")

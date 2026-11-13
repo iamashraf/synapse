@@ -18,12 +18,14 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+import aiohttp
 from livekit import api
 from opentelemetry.sdk.trace import TracerProvider
 from pydantic import BaseModel, Field
 
 from synapse.bodylimit import BodyLimit
 from synapse.callmemory import CallMemory
+from synapse.tls.clients import verify_only_context
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 from .store import Store
 from .policy import action_refusal, handoff_refusal, joined_refusal, pending_refusal
@@ -49,17 +51,20 @@ class LiveKitDispatcher:
 
     def dispatch(self, agent_name, room, metadata):
         async def go():
-            lk = api.LiveKitAPI(
-                os.environ.get("LIVEKIT_URL", "http://127.0.0.1:7880"),
-                self.key,
-                self.secret,
-            )
+            url = os.environ.get("LIVEKIT_URL", "http://127.0.0.1:7880")
+            kw = {}
+            if url.startswith("https://"):  # verify-only: LiveKit's proxy listener is shared with browsers, so no client certificate
+                kw["session"] = aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=verify_only_context()),
+                                                      timeout=aiohttp.ClientTimeout(total=10))
+            lk = api.LiveKitAPI(url, self.key, self.secret, **kw)
             try:
                 await lk.agent_dispatch.create_dispatch(
                     api.CreateAgentDispatchRequest(agent_name=agent_name, room=room, metadata=metadata)
                 )
             finally:
                 await lk.aclose()
+                if kw:  # livekit's aclose leaves a session it was given
+                    await kw["session"].close()
 
         asyncio.run(go())  # called from a threadpool worker, so no running loop here
 

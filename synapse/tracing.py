@@ -127,8 +127,15 @@ def make_provider(service: str, env: Mapping[str, str] = os.environ) -> TracerPr
         raise ValueError("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY must be set")
     # shutdown_on_exit=False: the default exit hook drains the whole queue, and with Langfuse down that stalls exit
     provider = TracerProvider(resource=Resource.create({"service.name": service}), shutdown_on_exit=False)
+    tls = {}
+    if host.startswith("https://"):  # mutual TLS; urllib3 reads the files per new connection, so a renewal is picked up
+        folder = env.get("TLS_CLIENT_DIR")
+        if not folder:
+            raise ValueError("TLS_CLIENT_DIR is required for an https LANGFUSE_HOST")
+        tls = {"certificate_file": f"{folder}/ca.crt", "client_certificate_file": f"{folder}/tls.crt",
+               "client_key_file": f"{folder}/tls.key"}
     exporter = OTLPSpanExporter(endpoint=f"{host.rstrip('/')}/api/public/otel/v1/traces",
-                                headers=exporter_headers(public, secret), timeout=5)
+                                headers=exporter_headers(public, secret), timeout=5, **tls)
     provider.add_span_processor(BatchSpanProcessor(
         MaskingExporter(exporter), max_queue_size=2048, max_export_batch_size=256, schedule_delay_millis=1000))
     return provider

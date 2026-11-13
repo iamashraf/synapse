@@ -3,11 +3,13 @@ can monkeypatch them."""
 from typing import Any
 
 import anthropic
+import httpx2
 
 from synapse.providers.adapters import AsyncOpenAICompatSDK, OpenAICompatSDK
 from synapse.providers.config import load_config
 from synapse.providers.registry import Providers, Resolved
 from synapse.providers.secrets import read_secret_file
+from synapse.tls.files import public_context
 
 
 class BoundSDK:
@@ -43,10 +45,14 @@ def _anthropic_kwargs(r: Resolved) -> dict:
 
 def _build(r: Resolved, *, is_async: bool) -> BoundSDK:
     if r.kind.startswith("anthropic"):
-        cls = anthropic.AsyncAnthropic if is_async else anthropic.Anthropic
-        return BoundSDK(cls(**_anthropic_kwargs(r)), r)
+        cls, http = ((anthropic.AsyncAnthropic, anthropic.DefaultAsyncHttpxClient) if is_async
+                     else (anthropic.Anthropic, anthropic.DefaultHttpxClient))
+        return BoundSDK(cls(**_anthropic_kwargs(r), http_client=http(verify=public_context())), r)
     key = read_secret_file(r.secret_file, entry=r.entry_name) if r.secret_file else None
-    return BoundSDK((AsyncOpenAICompatSDK if is_async else OpenAICompatSDK)(r, key), r)
+    http = None
+    if r.data_leaves_machine:  # a remote model: public CAs only, as for Anthropic. A loopback one keeps the SDK's client
+        http = (httpx2.AsyncClient if is_async else httpx2.Client)(verify=public_context())
+    return BoundSDK((AsyncOpenAICompatSDK if is_async else OpenAICompatSDK)(r, key, http_client=http), r)
 
 
 def _registry(registry: Providers | None) -> Providers:

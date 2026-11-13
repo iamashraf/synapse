@@ -19,6 +19,7 @@ from synapse.knowledge import search
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP, trim_passage
+from synapse.tls.clients import sync_transport
 
 log = logging.getLogger("synapse.knowledge")
 MAX_BODY = 4096
@@ -33,7 +34,7 @@ class CallStateClient(Protocol):
 
 
 class HttpCallState:
-    # shortcut: its own retry and timeouts; move into the shared service client base when one exists
+    # shortcut: its own retry and timeouts, and plain http while SYNAPSE_REQUIRE_TLS is off; move into the shared service client base when one exists
     TIMEOUT = 2.0          # per phase (connect, read, ...)
     TOTAL_TIMEOUT = 4.0    # whole call including the retry, so /search answers within about 5 s
     RETRY_AFTER = 0.2
@@ -42,7 +43,7 @@ class HttpCallState:
     def __init__(self, url: str | None = None, transport: httpx.BaseTransport | None = None,
                  total_timeout: float = TOTAL_TIMEOUT):
         self._url = (url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")).rstrip("/")
-        self._client = httpx.Client(transport=transport, timeout=self.TIMEOUT)
+        self._client = httpx.Client(transport=transport or sync_transport(self._url), timeout=self.TIMEOUT)
         self._total = total_timeout
 
     def _attempt(self, url: str, token: str, deadline: float) -> tuple[int, bytes] | None:

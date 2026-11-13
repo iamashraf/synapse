@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from synapse.bodylimit import BodyLimit
 from synapse.guard import redact_keypad
+from synapse.tls.clients import sync_transport
 from synapse.tracing import AGENT_HEADER, inject_headers, make_provider, set_outcome, trace_requests
 
 
@@ -22,10 +23,13 @@ class CallStateClient(Protocol):
 
 
 class HttpCallState:
+    def __init__(self, url: str | None = None, transport: httpx.BaseTransport | None = None):
+        # shortcut: an http URL stays plain with the bearer token only; SYNAPSE_REQUIRE_TLS=1 refuses it (cutover, piece 15 Task 5)
+        self._url = (url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")).rstrip("/")
+        self._client = httpx.Client(transport=transport or sync_transport(self._url), timeout=5)
+
     def get_state(self, call_id, token):
-        # shortcut: plain HTTP on loopback, bearer token only, until SYNAPSE_REQUIRE_TLS=1 at the cutover
-        url = os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")
-        r = httpx.get(f"{url}/calls/{call_id}/state", headers=inject_headers({"Authorization": f"Bearer {token}", AGENT_HEADER: "memory"}), timeout=5)
+        r = self._client.get(f"{self._url}/calls/{call_id}/state", headers=inject_headers({"Authorization": f"Bearer {token}", AGENT_HEADER: "memory"}))
         if r.status_code in (401, 403, 404):
             raise PermissionError
         r.raise_for_status()

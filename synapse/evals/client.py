@@ -43,18 +43,28 @@ class ClaudeClient:
                 raise ClaudeUnavailable(type(e).__name__) from None
             raise  # 4xx: a harness bug or a bad request stops the run; it is never an outage
 
-    def create(self, case_id: str, **kwargs) -> Any:
+    @property
+    def remaining(self) -> int:
+        return self.budget_tokens - self.used
+
+    def reserve(self, max_tokens: int) -> None:
         # shortcut: the reserve uses the largest input seen so far (none before the first call), so the total can
         # overshoot the budget by up to one call's input; the live test asserts used <= budget and fails visibly if
         # so. Reserve with count_tokens per call if a run must never pass the budget
-        if self.used + kwargs["max_tokens"] + self._largest_input > self.budget_tokens:
+        if self.used + max_tokens + self._largest_input > self.budget_tokens:
             raise BudgetExceeded(f"{self.used} of {self.budget_tokens} tokens used")
-        r = self._call(self._sdk.messages.create, **kwargs)
+
+    def record(self, case_id: str, input_tokens: int, output_tokens: int) -> None:
         u = self.usage.setdefault(case_id, Usage())
-        u.input_tokens += r.usage.input_tokens
-        u.output_tokens += r.usage.output_tokens
-        self.used += r.usage.input_tokens + r.usage.output_tokens
-        self._largest_input = max(self._largest_input, r.usage.input_tokens)
+        u.input_tokens += input_tokens
+        u.output_tokens += output_tokens
+        self.used += input_tokens + output_tokens
+        self._largest_input = max(self._largest_input, input_tokens)
+
+    def create(self, case_id: str, **kwargs) -> Any:
+        self.reserve(kwargs["max_tokens"])
+        r = self._call(self._sdk.messages.create, **kwargs)
+        self.record(case_id, r.usage.input_tokens, r.usage.output_tokens)
         return r
 
     def count_tokens(self, system: str, tools: list[dict]) -> int:

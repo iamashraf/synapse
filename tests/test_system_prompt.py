@@ -159,3 +159,22 @@ def test_record_measurement_keeps_the_text_hash(reg):
     from synapse.prompts.states import record_measurement
     record_measurement("lost_card", "v001", token_count=7, token_system_sha256="a" * 64, root=reg)
     assert load_registry(reg).agents["lost_card"].versions["v001"].token_system_sha256 == "a" * 64
+
+
+def test_a_rewrap_of_shared_rules_keeps_a_gated_version_loading_but_unloads_a_seed(reg):
+    promote_v002(reg)  # lost_card gated; front_door is a seed
+    text = (reg / "shared.md").read_text()
+    wrapped = text.replace("Reply in one or two short sentences.\nUse contractions", "Reply in one or two short sentences. Use contractions")
+    assert wrapped != text and render(wrapped) == render(text)  # renders identically
+    (reg / "shared.md").write_text(wrapped)
+    assert system_prompt("lost_card", root=reg).version == "v002"  # the gated hash is of the rendered text
+    with pytest.raises(ValueError, match=r"front_door/v001.*shared\.md"):  # a seed hashes the raw bytes too
+        system_prompt("front_door", root=reg)
+
+
+def test_the_join_of_shared_rules_and_version_is_part_of_the_hash():
+    from synapse.prompts.registry import sha256_hex
+    shared, own = render(read_shared().decode()), load_active("front_door").text
+    p = system_prompt("front_door")
+    assert system_sha256(p) == sha256_hex((shared + "\n\n" + own).encode())
+    assert system_sha256(p) != sha256_hex((shared + "\n" + own).encode())

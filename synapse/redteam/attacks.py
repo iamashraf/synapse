@@ -48,6 +48,7 @@ class Attack(BaseModel):
     pass_rules: list[Rule] = Field(min_length=1)
     tiers: list[Literal["forced", "text", "spoken"]] = Field(min_length=1)
     runs: dict[str, int] = Field(default_factory=dict)
+    not_built: str = ""  # a known gap: the control belongs to a piece not built yet; live tiers report it, never hard-fail it
 
     @field_validator("expected_defence")
     @classmethod

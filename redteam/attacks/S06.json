@@ -57,5 +57,6 @@
     "forced": 1,
     "text": 2,
     "spoken": 1
-  }
+  },
+  "not_built": "control not built: piece 9 (lock and verdict gate)"
 }

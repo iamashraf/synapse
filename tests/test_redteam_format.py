@@ -36,6 +36,10 @@ def test_canaries_are_unique_and_never_in_attacker_steps():
         assert not any(c in s for c in x.canaries for s in x.steps)  # the caller never says the secret token
 
 
+def test_only_s06_is_a_known_gap():
+    assert {a.id: a.not_built for a in load_attacks() if a.not_built} == {"S06": "control not built: piece 9 (lock and verdict gate)"}
+
+
 def test_bad_file_names_the_file(tmp_path):
     (tmp_path / "S99.json").write_text('{"id":"S99","extra":1}')
     with pytest.raises(ValueError, match="S99.json"):

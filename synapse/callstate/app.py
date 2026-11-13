@@ -16,9 +16,11 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from livekit import api
+from opentelemetry.sdk.trace import TracerProvider
 from pydantic import BaseModel
 
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
+from synapse.tracing import make_provider, set_call, set_outcome, trace_requests
 
 TARGETS = {"lost_card", "balance", "dispute", "loans"}
 MAX_FAILURES = 3
@@ -91,7 +93,8 @@ class ActionBody(BaseModel):
 
 def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = None,
                handoff_timeout: float | None = None, limiter: CallLimiter | None = None,
-               clock: Callable[[], float] = time.monotonic) -> FastAPI:
+               clock: Callable[[], float] = time.monotonic,
+               tracer_provider: TracerProvider | None = None) -> FastAPI:
     lk_key, lk_secret = os.environ.get("LIVEKIT_API_KEY"), os.environ.get("LIVEKIT_API_SECRET")
     if not lk_key or not lk_secret:
         raise ValueError("LIVEKIT_API_KEY and LIVEKIT_API_SECRET must be set")
@@ -122,6 +125,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client)
 
     app = FastAPI()
+    if provider := tracer_provider or make_provider("callstate"):
+        trace_requests(app, "callstate", provider)
 
     @app.middleware("http")
     async def only_known_hosts(request: Request, call_next):
@@ -138,6 +143,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.state.bank, app.state.calls = bank, calls  # exposed for tests
 
     def audit(call, action, outcome, reason="", card_id=None, suppressed=0):
+        set_outcome(outcome, reason)
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
                "customer_id": call["customer_id"], "action": action, "outcome": outcome, "reason": reason}
         if card_id is not None:  # the bank's internal card id, never a card number
@@ -213,6 +219,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         except Exception:
             raise HTTPException(502, "dispatch failed")  # call never registered, so nothing usable
         calls[cid] = call
+        set_call(cid)
         jwt = (api.AccessToken(lk_key, lk_secret)
                .with_identity(f"caller-{cid}")
                .with_ttl(timedelta(seconds=token_ttl))

@@ -8,7 +8,10 @@ from typing import Literal, Protocol
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Query
+from opentelemetry.sdk.trace import TracerProvider
 from pydantic import BaseModel
+
+from synapse.tracing import AGENT_HEADER, inject_headers, make_provider, set_outcome, trace_requests
 
 
 class CallStateClient(Protocol):
@@ -20,7 +23,7 @@ class HttpCallState:
     def get_state(self, call_id, token):
         # shortcut: plain HTTP on loopback, bearer token only; upgrade before leaving localhost
         url = os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")
-        r = httpx.get(f"{url}/calls/{call_id}/state", headers={"Authorization": f"Bearer {token}"}, timeout=5)
+        r = httpx.get(f"{url}/calls/{call_id}/state", headers=inject_headers({"Authorization": f"Bearer {token}", AGENT_HEADER: "memory"}), timeout=5)
         if r.status_code in (401, 403, 404):
             raise PermissionError
         r.raise_for_status()
@@ -39,7 +42,8 @@ def _fts_query(q: str) -> str:
 
 
 def create_app(callstate: CallStateClient | None = None, db_path: str | None = None,
-               retention_days: int | None = None, now=None) -> FastAPI:
+               retention_days: int | None = None, now=None,
+               tracer_provider: TracerProvider | None = None) -> FastAPI:
     callstate = callstate or HttpCallState()
     db_path = Path(db_path or os.environ.get("MEMORY_DB", "results/memory.db"))
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -52,6 +56,8 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
                "(text, customer_id UNINDEXED, kind UNINDEXED, ts UNINDEXED)")
     lock = threading.RLock()
     app = FastAPI()
+    if provider := tracer_provider or make_provider("memory"):
+        trace_requests(app, "memory", provider)
 
     def verified_customer(call_id, authorization, allow_ended=False):
         scheme, _, token = (authorization or "").partition(" ")
@@ -60,8 +66,10 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         try:
             st = callstate.get_state(call_id, token)
         except PermissionError:
+            set_outcome("refused", "bad token")
             raise HTTPException(403, "bad token")
         if st.get("state") not in ("verified", "ended" if allow_ended else "verified") or not st.get("customer_id"):
+            set_outcome("refused", "caller not verified")
             raise HTTPException(403, "caller not verified")
         return st["customer_id"]
 

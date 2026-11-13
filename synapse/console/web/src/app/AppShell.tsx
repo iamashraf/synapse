@@ -1,8 +1,9 @@
 import { Suspense, lazy, type ReactNode } from 'react';
-import type { NavEntry } from '@/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { endpoints, request, type NavEntry } from '@/api';
 import { useMe } from '@/auth';
 import { LiveBanner } from '@/live';
-import { Avatar, Icon, IconButton, Link, Segmented, iconNames, useRouter, type IconName } from '@/ui';
+import { Avatar, Button, Icon, IconButton, Link, Segmented, iconNames, useRouter, type IconName } from '@/ui';
 import { useTheme } from './theme';
 import './AppShell.css';
 
@@ -30,6 +31,25 @@ function groupNav(entries: readonly NavEntry[]): readonly { group: string; items
     else groups.push({ group: entry.group, items: [entry] });
   }
   return groups;
+}
+
+/** Ends the session on the server, then drops every cached answer so the gate asks /api/me again and shows sign-in. */
+function SignOut() {
+  const queryClient = useQueryClient();
+  return (
+    <Button
+      size="sm"
+      variant="quiet"
+      onClick={() => {
+        // Even if the call fails the cache is reset: the gate then shows the truth from /api/me.
+        void request(endpoints.logout)
+          .catch(() => undefined)
+          .then(() => queryClient.resetQueries());
+      }}
+    >
+      Sign out
+    </Button>
+  );
 }
 
 export function AppShell({ callBar, notifications, children }: ShellSlots & { readonly children: ReactNode }) {
@@ -82,6 +102,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
             }}
           />
           {notifications}
+          <SignOut />
           <Avatar kind="person" name={me.name} presence="online" />
         </div>
       </header>

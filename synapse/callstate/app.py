@@ -145,11 +145,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     port = env_setting("CALLSTATE_PORT", "8800", int, 1, 65535)
     names = ["127.0.0.1", "localhost"]
     # the call page is served by this app, so its origin is the loopback names and the port this service listens on
-    allowed_origins = set(env_list("CALL_ALLOWED_ORIGINS", [f"http://{n}:{port}" for n in names], ORIGIN))
-    allowed_hosts = {h.lower() for h in env_list("CALL_ALLOWED_HOSTS", [f"{n}:{port}" for n in names] + [f"[::1]:{port}"], HOST)}
+    origins, hosts = [f"http://{n}:{port}" for n in names], [f"{n}:{port}" for n in names] + [f"[::1]:{port}"]
+    if os.environ.get("TLS_SERVER_DIR"):  # TLS mode: the browser listener's https names, and the internal listener's hosts
+        iport = env_setting("CALLSTATE_INTERNAL_PORT", "8803", int, 1, 65535)
+        origins += [f"https://{n}:{port}" for n in [*names, "call.localhost"]]
+        hosts += [f"call.localhost:{port}", f"callstate:{iport}", f"127.0.0.1:{iport}"]
+    allowed_origins = set(env_list("CALL_ALLOWED_ORIGINS", origins, ORIGIN))
+    allowed_hosts = {h.lower() for h in env_list("CALL_ALLOWED_HOSTS", hosts, HOST)}
     limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client, token_ttl)
 
-    app = FastAPI()
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(BodyLimit, limit=MAX_BODY)
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider)
@@ -263,6 +268,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if (call := calls.get(cid)) and call["state"] != "ended":
                 finish(call, "expired")
 
+    @app.get("/healthz")
+    def healthz():
+        return {"status": "ok"}
+
     @app.post("/calls")
     def create_call(request: Request):
         client = request.client.host if request.client else "unknown"
@@ -327,7 +336,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def verify(call_id: str, body: VerifyBody, x_keypad_token: str = Header("")):
         call = get_call(call_id)
         reap()
-        # shortcut: per-call bearer tokens over plain HTTP on loopback, not HTTPS or signed tickets; upgrade before leaving localhost
+        # shortcut: per-call bearer tokens, not signed tickets; they cross plain HTTP on loopback until SYNAPSE_REQUIRE_TLS=1 at the cutover
         if not token_ok(x_keypad_token, call["keypad_hash"]):
             raise HTTPException(403, "bad token")
         with mutate(call_id) as call:  # end and closed take the lock too, so the state cannot change between this check and the assignment below

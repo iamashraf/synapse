@@ -23,7 +23,7 @@ class CallStateClient(Protocol):
 
 class HttpCallState:
     def get_state(self, call_id, token):
-        # shortcut: plain HTTP on loopback, bearer token only; upgrade before leaving localhost
+        # shortcut: plain HTTP on loopback, bearer token only, until SYNAPSE_REQUIRE_TLS=1 at the cutover
         url = os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")
         r = httpx.get(f"{url}/calls/{call_id}/state", headers=inject_headers({"Authorization": f"Bearer {token}", AGENT_HEADER: "memory"}), timeout=5)
         if r.status_code in (401, 403, 404):
@@ -62,7 +62,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS mem USING fts5"
                "(text, customer_id UNINDEXED, kind UNINDEXED, ts UNINDEXED)")
     lock = threading.RLock()
-    app = FastAPI()
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(BodyLimit, limit=MAX_BODY)
     if provider := tracer_provider or make_provider("memory"):
         trace_requests(app, "memory", provider)

@@ -147,7 +147,7 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         raise ValueError("index has no passages")
     count_tokens = count_tokens or _word_count
     callstate = callstate or HttpCallState()
-    app = FastAPI()
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(BodyLimit, limit=MAX_BODY)
     app.add_middleware(BearerShape)   # added last, so it runs first
 

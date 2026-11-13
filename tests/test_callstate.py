@@ -873,10 +873,121 @@ def test_hop_limit_refuses(tmp_path):
 
 
 def test_interrupted_requests_count_toward_the_hop_limit(tmp_path):
-    # the request is counted, so a handoff the caller interrupts (never joined) still spends a hop
-    c = page(create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), hop_limit=3))
+    # a request the caller interrupts is never joined; it lapses, its hop stays counted, and the limit is reached
+    c, clock, _ = clocked(tmp_path)
     call = mk(c)
-    assert [handoff(c, call, "lost_card").status_code for _ in range(4)] == [200, 200, 200, 403]
+    codes = []
+    for _ in range(8):
+        codes.append(handoff(c, call, "lost_card").status_code)
+        clock.t += 11  # past HANDOFF_TIMEOUT
+    assert codes == [200] * 6 + [403, 403] and record(c, call)["hops"] == 6
+
+
+def test_a_repeat_of_the_pending_request_costs_no_hop(env):
+    c, _, audit = env
+    call = mk(c)
+    assert handoff(c, call, "lost_card").json() == handoff(c, call, "lost_card").json() == {"allowed": True}
+    assert record(c, call)["hops"] == 1 and sum('"handoff"' in x for x in audit.read_text().splitlines()) == 1
+    assert joined(c, call, "lost_card").status_code == 200
+
+
+def test_a_different_target_is_refused_while_one_is_pending(env):
+    c, _, audit = env
+    call = mk(c)
+    to_specialist(c, call)
+    handoff(c, call, "front_door")
+    r = handoff(c, call, "lost_card")
+    assert r.status_code == 409 and r.json()["detail"] == "handoff pending" and record(c, call)["hops"] == 2
+    assert json.loads(audit.read_text().splitlines()[-1])["reason"] == "handoff pending"
+    assert joined(c, call, "front_door").status_code == 200  # the original request still commits
+
+
+def test_a_pending_handoff_expires_audited_once_and_a_late_join_is_refused(tmp_path):
+    c, clock, audit = clocked(tmp_path)
+    call = mk(c)
+    handoff(c, call, "lost_card")
+    clock.t += 5
+    assert joined(c, call, "front_door").status_code == 409  # still pending: a join for another agent is refused, not expiring it
+    clock.t += 6
+    r = joined(c, call, "lost_card")
+    assert r.status_code == 409 and record(c, call)["active"] == "front_door" and record(c, call)["hops"] == 1
+    assert joined(c, call, "lost_card").status_code == 409
+    expired = [x for x in rows(audit) if x["outcome"] == "expired"]
+    assert [(x["action"], x["reason"]) for x in expired] == [("handoff", "lost_card")]
+    assert handoff(c, call, "lost_card").status_code == 200 and record(c, call)["hops"] == 2  # a new request is a new hop
+
+
+def test_bad_handoff_timeout_rejected(tmp_path, monkeypatch):
+    for v in ("0", "-1", "x", "inf"):
+        monkeypatch.setenv("HANDOFF_TIMEOUT", v)
+        with pytest.raises(ValueError, match="HANDOFF_TIMEOUT"):
+            create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
+
+
+def test_joined_front_door_clears_the_intent(env):
+    c, _, _ = env
+    call = mk(c)
+    to_specialist(c, call)
+    assert record(c, call)["intent"] == "lost or stolen cards"
+    to_specialist(c, call, "front_door")
+    assert record(c, call)["intent"] == "" and record(c, call)["active"] == "front_door"
+
+
+def test_a_second_verify_for_another_customer_is_refused(env):
+    c, _, audit = env
+    call = mk(c)
+    verify(c, call); to_specialist(c, call)
+    act(c, call, "request_freeze", "card-1")
+    before = (record(c, call), dict(call_state(c, call)["handles"]), call_state(c, call)["pending"])
+    r = verify(c, call, pin="7305", cid="C1002", last4="3333")
+    assert r.status_code == 409 and r.json()["detail"] == "already verified"
+    assert (record(c, call), call_state(c, call)["handles"], call_state(c, call)["pending"]) == before
+    assert call_state(c, call)["customer_id"] == "C1001"
+    assert json.loads(audit.read_text().splitlines()[-1])["reason"] == "already verified"
+    # no PIN check was made for it, so no lockout counts: C1002 still verifies on a fresh call
+    verify(c, call, pin="0000", cid="C1002", last4="3333"); verify(c, call, pin="0000", cid="C1002", last4="3333")
+    verify(c, call, pin="0000", cid="C1002", last4="3333")
+    assert verify(c, mk(c), pin="7305", cid="C1002", last4="3333").status_code == 200
+
+
+def test_a_second_verify_for_the_same_customer_still_works(env):
+    c, _, _ = env
+    call = mk(c)
+    verify(c, call)
+    assert verify(c, call).status_code == 200 and record(c, call)["tier"] == "strong_verified"
+
+
+def test_a_freeze_requested_before_a_handoff_cannot_be_used_after_it(env):
+    # rule: a pending freeze does not survive a join that changes the active agent
+    c, _, _ = env
+    call = mk(c)
+    verify(c, call); to_specialist(c, call)
+    confirm(c, call, "card-1")
+    assert record(c, call)["pending"] == ["freeze debit card"]
+    to_specialist(c, call, "front_door")
+    assert record(c, call)["pending"] == [] and call_state(c, call)["pending"] is None
+    to_specialist(c, call)  # handed back
+    r = act(c, call, "freeze_card", "card-1")
+    assert r.status_code == 403 and r.json()["detail"] == "not confirmed"
+    assert act(c, call, "list_cards").json()["cards"][0]["status"] == "active"
+
+
+def test_a_handoff_requested_but_not_joined_keeps_the_pending_freeze(env):
+    c, _, _ = env
+    call = mk(c)
+    verify(c, call); to_specialist(c, call)
+    confirm(c, call, "card-1")
+    handoff(c, call, "front_door")  # interrupted: nothing changes
+    assert act(c, call, "freeze_card", "card-1").status_code == 200
+
+
+def test_tier_too_low_is_unreachable_through_the_service_today(env):
+    # a verified call is strong_verified and the only specialist needs voice_verified; piece 11 (voice tiers) makes
+    # "tier too low" reachable, so the rule is covered by test_policy_functions_are_pure until then
+    c, _, _ = env
+    call = mk(c)
+    verify(c, call); to_specialist(c, call)
+    assert act(c, call, "list_cards").status_code == 200 and record(c, call)["tier"] == "strong_verified"
 
 
 def test_action_refused_for_inactive_specialist(env):
@@ -954,10 +1065,16 @@ def test_unknown_or_foreign_handle_refused(env, handle):
     assert record(c, call)["pending"] == []
 
 
-def test_a_handle_over_the_cap_is_a_fixed_422(env):
-    c, _, _ = env
+def test_a_long_handle_is_audited_as_an_unknown_card_and_the_cap_is_a_fixed_422(env):
+    c, _, audit = env
     call = mk(c)
-    r = act(c, call, "request_freeze", "x" * 17)
+    verify(c, call); to_specialist(c, call)
+    probe = "x" * 64
+    r = act(c, call, "request_freeze", probe)
+    assert r.status_code == 403 and r.json()["detail"] == "unknown card"
+    row = json.loads(audit.read_text().splitlines()[-1])
+    assert (row["outcome"], row["card_id"]) == ("refused", "unknown") and probe not in audit.read_text()
+    r = act(c, call, "request_freeze", "x" * 65)
     assert r.status_code == 422 and r.json() == {"detail": "invalid request"}
 
 

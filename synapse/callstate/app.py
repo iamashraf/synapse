@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from synapse.bodylimit import BodyLimit
 from synapse.callmemory import CallMemory
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
-from .policy import action_refusal, handoff_refusal, joined_refusal
+from .policy import action_refusal, handoff_refusal, joined_refusal, pending_refusal
 from synapse.specialists import FRONT_DOOR, get, names as specialist_names
 from synapse.tracing import make_provider, set_call, set_outcome, trace_requests
 
@@ -99,7 +99,7 @@ class JoinedBody(BaseModel):
 
 class ActionBody(BaseModel):
     # a per-call handle ("card-1"), checked against the call's own map, never the bank's card id; "" for list_cards
-    card: str = Field("", max_length=16)
+    card: str = Field("", max_length=64)  # wide enough that a probe is audited as an unknown card, not a 422
 
 
 def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = None,
@@ -118,6 +118,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         hop_limit = env_setting("HANDOFF_HOP_LIMIT", "6", int, 1)
     elif hop_limit < 1:
         raise ValueError("hop_limit must be at least 1")
+    handoff_timeout = env_setting("HANDOFF_TIMEOUT", "10", float, 0)  # seconds a requested handoff may wait for its join
 
     transport = os.environ.get("CALLER_TRANSPORT", "webrtc")
     if transport not in ("webrtc", "moq"):
@@ -239,7 +240,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def start_call(cid):
         call = {"id": cid, "room": f"call-{cid}", "state": "unverified", "customer_id": None,
                 "keypad_token": secrets.token_urlsafe(24), "worker_token": secrets.token_urlsafe(24),
-                "record": CallMemory(), "pending_handoff": None, "handles": {}}  # handles: "card-1" -> bank card id, this call only
+                "record": CallMemory(), "pending_handoff": None, "pending_at": 0.0, "handles": {}}  # handles: "card-1" -> bank card id, this call only
         meta = json.dumps({"call_id": cid, "worker_token": call["worker_token"]})
         try:
             dispatcher.dispatch("agent", call["room"], meta)
@@ -272,6 +273,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with lock:  # end and closed take this lock too, so the state cannot change between this check and the assignment below
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
+            if call["customer_id"] and call["customer_id"] != body.customer_id:
+                # no PIN check is made, so nothing counts toward a lockout; the record and handles stay the first customer's
+                audit(call, "verify", "refused", "already verified")
+                raise HTTPException(409, "already verified")
             row = bank.execute("SELECT salt,pin_hash,failures FROM customers WHERE id=?",
                                (body.customer_id,)).fetchone()
             if row is None:
@@ -319,6 +324,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             out["customer_id"] = call["customer_id"]
         return out
 
+    def expire_handoff(call):
+        """A requested handoff that was never joined lapses after HANDOFF_TIMEOUT. Its hop stays counted. Caller holds the lock."""
+        if call["pending_handoff"] and clock() - call["pending_at"] > handoff_timeout:
+            audit(call, "handoff", "expired", call["pending_handoff"])
+            call["pending_handoff"] = None
+
     @app.get("/calls/{call_id}/record")
     def record(call_id: str, authorization: str = Header("")):
         call = worker_call(call_id, authorization)
@@ -329,12 +340,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def handoff(call_id: str, body: HandoffBody, authorization: str = Header("")):
         call = worker_call(call_id, authorization)
         with lock:  # the check and the change are one step, so a refusal changes nothing and the hop count cannot race
-            reason = handoff_refusal(call, call["record"], body.to, hop_limit)
+            expire_handoff(call)
+            if call["pending_handoff"] == body.to:  # a repeat is the same request: no extra hop
+                set_outcome("allowed")
+                return {"allowed": True}
+            reason = pending_refusal(call, body.to) or handoff_refusal(call, call["record"], body.to, hop_limit)
             if reason:
                 audit(call, "handoff", "refused", reason)  # the target is model input: never in the row
-                raise HTTPException(403, reason)
+                raise HTTPException(409 if reason == "handoff pending" else 403, reason)
             call["record"].hops += 1  # counted at the request, so repeated interrupted attempts reach the limit
-            call["pending_handoff"] = body.to
+            call["pending_handoff"], call["pending_at"] = body.to, clock()
             audit(call, "handoff", "allowed", body.to)
         return {"allowed": True}
 
@@ -342,6 +357,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def joined(call_id: str, body: JoinedBody, authorization: str = Header("")):
         call = worker_call(call_id, authorization)
         with lock:
+            expire_handoff(call)
             # an unknown name is never echoed into the row or the answer; none can be pending, so it is always refused
             reason = joined_refusal(call, body.agent if body.agent in specialist_names() | {FRONT_DOOR} else "unknown")
             if reason:
@@ -349,8 +365,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 raise HTTPException(409, reason)
             rec = call["record"]
             rec.active, call["pending_handoff"] = body.agent, None
-            if body.agent != FRONT_DOOR:
-                rec.intent = get(body.agent).menu
+            rec.intent = "" if body.agent == FRONT_DOOR else get(body.agent).menu
+            call["pending"], rec.pending = None, []  # a freeze the previous agent asked for does not follow the call
             audit(call, "joined", "allowed", body.agent)
             return rec.model_dump()
 

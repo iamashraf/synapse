@@ -27,3 +27,9 @@ def action_refusal(record: CallMemory, name: str) -> str | None:
     if record.active != FRONT_DOOR and not meets_tier(record.tier, get(record.active).tier):
         return "tier too low"
     return None
+
+
+def pending_refusal(call: dict, to: str) -> str | None:
+    """While a handoff waits for its join, only a repeat of the same request is acceptable (the caller answers that)."""
+    pending = call.get("pending_handoff")
+    return "handoff pending" if pending and pending != to else None

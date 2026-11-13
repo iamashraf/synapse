@@ -34,8 +34,11 @@ def test_no_off_value_for_any_control():
         if field in ("name", "title"):
             continue
         for bad in ("off", False, None):
-            with pytest.raises(ValidationError):
-                g.GuardrailDef(**{**VALID, field: bad})
+            try:  # a Name-shaped value such as "off" passes the model and is refused by the validator
+                d = g.GuardrailDef(**{**VALID, field: bad})
+            except ValidationError:
+                continue
+            assert g.validate_guardrail(d), (field, bad)
     for bad in ("off", False, None):
         with pytest.raises(ValidationError):
             make(knowledge={"citations": bad, "max_passages": 3})

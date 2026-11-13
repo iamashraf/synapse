@@ -1,0 +1,14 @@
+.tabs { display: flex; gap: var(--bw-2); border-bottom: var(--bw) solid var(--line); }
+.tabs [role="tab"] {
+  height: var(--row-h);
+  padding: 0 var(--s-3);
+  border: 0;
+  border-bottom: var(--bw-2) solid transparent;
+  margin-bottom: calc(-1 * var(--bw));
+  background: transparent;
+  font: inherit;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.tabs [role="tab"][aria-selected="true"] { color: var(--text); font-weight: var(--fw-semibold); border-bottom-color: var(--accent); }
+.tabs [role="tab"]:hover { color: var(--text); }

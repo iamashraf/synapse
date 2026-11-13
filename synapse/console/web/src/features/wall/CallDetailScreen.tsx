@@ -1,0 +1,290 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { isApiError, type CallDetail } from '@/api';
+import { useLiveState } from '@/live';
+import {
+  Banner,
+  Button,
+  EmptyState,
+  ErrorState,
+  ForbiddenState,
+  Icon,
+  IconButton,
+  Link,
+  Panel,
+  PanelErrorBoundary,
+  Pill,
+  SkeletonRows,
+  Tabs,
+  Timer,
+  UntrustedText,
+  cx,
+  useParams,
+  useToast,
+  type IconName,
+} from '@/ui';
+import { formatClock as clock } from './clock';
+import { detailMessages as m } from './messages';
+import { useCallDetail } from './queries';
+import './detail.css';
+
+type PathEntry = CallDetail['path'][number];
+type Turn = CallDetail['transcript'][number];
+
+/** What app/ gives the slot: the flow, the version, the current step and the path taken. */
+export interface FlowViewProps {
+  readonly flow: string;
+  readonly version: string;
+  readonly currentStep: string | null;
+  readonly path: readonly PathEntry[];
+}
+
+interface CallDetailScreenProps {
+  /** app/ passes the read-only flow view here. Absent, the screen lists the steps. */
+  readonly flowView?: (props: FlowViewProps) => ReactNode;
+}
+
+/** Below this width the three panels share one tab strip (design language 5). */
+const narrowQuery = '(max-width: 1100px)';
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia(narrowQuery).matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const list = window.matchMedia(narrowQuery);
+    const on = () => { setNarrow(list.matches); };
+    list.addEventListener('change', on);
+    return () => { list.removeEventListener('change', on); };
+  }, []);
+  return narrow;
+}
+
+function Copy({ what, text }: { readonly what: string; readonly text: string }) {
+  const toast = useToast();
+  return (
+    <IconButton
+      icon="copy"
+      label={m.copy(what)}
+      onClick={() => {
+        const failed = () => { toast.push({ tone: 'danger', title: m.copyFailed }); };
+        if (typeof navigator.clipboard === 'undefined') failed();
+        else navigator.clipboard.writeText(text).then(() => { toast.push({ tone: 'success', title: m.copied(what) }); }, failed);
+      }}
+    />
+  );
+}
+
+function Trace({ label, what, value }: { readonly label: string; readonly what: string; readonly value: string }) {
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd className="row detail-trace">
+        <span className="mono">{value}</span>
+        <Copy what={what} text={value} />
+      </dd>
+    </>
+  );
+}
+
+const turnIcon: Readonly<Record<Turn['who'], IconName>> = { caller: 'user', agent: 'bot', system: 'info' };
+const turnSource: Readonly<Record<Turn['who'], string>> = { caller: m.callerSaid, agent: m.agentWrote, system: m.systemSaid };
+
+function Transcript({ turns }: { readonly turns: readonly Turn[] }) {
+  const log = useRef<HTMLDivElement>(null);
+  const scrolledUp = useRef(false);
+  const previous = useRef<number | null>(null);
+  const [unseen, setUnseen] = useState(0);
+
+  const toBottom = () => {
+    const el = log.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+
+  useLayoutEffect(() => {
+    const added = previous.current === null ? 0 : turns.length - previous.current;
+    const first = previous.current === null;
+    previous.current = turns.length;
+    if (first) toBottom();
+    else if (added > 0) {
+      if (scrolledUp.current) setUnseen((n) => n + added);
+      else toBottom();
+    }
+  }, [turns.length]);
+
+  return (
+    <>
+      {unseen > 0 && (
+        <div className="detail-newturns">
+          <Button size="sm" onClick={() => { toBottom(); scrolledUp.current = false; setUnseen(0); }}>
+            {m.newTurns(unseen)}
+          </Button>
+        </div>
+      )}
+      <div
+        ref={log}
+        role="log"
+        aria-live="off"
+        aria-label={m.transcriptLabel}
+        tabIndex={0}
+        className="detail-log"
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          scrolledUp.current = el.scrollHeight - el.scrollTop - el.clientHeight > 24;
+          if (!scrolledUp.current) setUnseen(0);
+        }}
+      >
+        {turns.length === 0 ? (
+          <span className="muted">{m.noTranscript}</span>
+        ) : (
+          <ol className="detail-turns">
+            {turns.map((turn, index) => (
+              <li key={`${turn.at}-${String(index)}`} className={cx('detail-turn', turn.who === 'agent' ? 'ai' : turn.who === 'system' && 'system')}>
+                <header>
+                  <Icon name={turnIcon[turn.who]} size="sm" />
+                  <b>{m.who[turn.who]}</b>
+                  <time className="xs muted mono" dateTime={turn.at}>{clock(turn.at)}</time>
+                  <span className="xs muted">{turnSource[turn.who]}</span>
+                </header>
+                <UntrustedText text={turn.text} />
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </>
+  );
+}
+
+function Fact({ label, children }: { readonly label: string; readonly children: ReactNode }) {
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </>
+  );
+}
+
+function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailScreenProps) {
+  const narrow = useNarrow();
+  const ended = call.state === 'ended';
+  // An ended call has no current step: no mark in the path, none on the canvas.
+  const currentStep = ended ? null : call.step;
+  const currentIndex = ended ? -1 : call.path.map((p) => p.step).lastIndexOf(call.step);
+  const started = Date.parse(call.startedAt);
+  const entered = Date.parse(call.stepEnteredAt);
+
+  const facts = (
+    <Panel title={m.factsTitle(call.id)}>
+      <dl className="kv">
+        <Fact label={m.facts.state}>{ended ? <Pill tone="unverified" icon="phone-off">{m.endedPill}</Pill> : <Pill tone="live">{m.live}</Pill>}</Fact>
+        <Fact label={m.facts.verification}>
+          {call.tier === 'verified' ? <Pill tone="verified">{m.verified}</Pill> : call.tier === 'unverified' ? <Pill tone="unverified" icon="lock">{m.notVerified}</Pill> : <Pill tone="unverified" icon="info"><UntrustedText text={call.tier} /></Pill>}
+        </Fact>
+        <Fact label={m.facts.line}><UntrustedText text={call.line} /></Fact>
+        <Fact label={m.facts.flow}><span className="mono"><UntrustedText text={`${call.flow}@${call.version}`} /></span></Fact>
+        <Fact label={m.facts.step}>{currentStep === null ? <span className="muted">{m.none}</span> : <span className="mono"><UntrustedText text={currentStep} /></span>}</Fact>
+        <Fact label={m.facts.handledBy}>{call.agent === null ? <span className="muted">{m.noAgent}</span> : <Pill tone="ai"><UntrustedText text={call.agent} /></Pill>}</Fact>
+        <Fact label={m.facts.time}>{ended ? <Timer seconds={(entered - started) / 1000} /> : <Timer since={started} />}</Fact>
+        {!ended && <Fact label={m.facts.inStep}><Timer since={entered} /></Fact>}
+        {call.traceId !== null && <Trace label={m.facts.traceId} what={m.traceId} value={call.traceId} />}
+        {call.traceRef !== null && <Trace label={m.facts.traceRef} what={m.traceRef} value={call.traceRef} />}
+        {call.traceId === null && call.traceRef === null && <Fact label={m.facts.trace}><span className="muted">{m.noTrace}</span></Fact>}
+      </dl>
+    </Panel>
+  );
+
+  const path = (
+    <Panel title={m.pathTitle}>
+      <ol className="detail-list" aria-label={m.pathLabel}>
+        {call.path.map((entry, index) => (
+          <li key={`${entry.at}-${String(index)}`} aria-current={index === currentIndex ? 'step' : undefined}>
+            <time className="mono xs muted" dateTime={entry.at}>{clock(entry.at)}</time>
+            <span className="detail-step mono">{entry.step}</span>
+            <span className="xs muted">{entry.event}</span>
+            {index === currentIndex && call.agent !== null && <span className="xs"><UntrustedText text={call.agent} /></span>}
+          </li>
+        ))}
+      </ol>
+    </Panel>
+  );
+
+  const flow = (
+    <Panel title={m.flowTitle}>
+      {flowView ? (
+        flowView({ flow: call.graphRef.flow, version: call.graphRef.version, currentStep, path: call.path })
+      ) : (
+        <ol className="detail-list" aria-label={m.stepsLabel}>
+          {[...new Set(call.path.map((p) => p.step))].map((step) => (
+            <li key={step} aria-current={step === currentStep ? 'step' : undefined} className="mono">{step}</li>
+          ))}
+        </ol>
+      )}
+    </Panel>
+  );
+
+  const transcript = (
+    <Panel title={m.transcriptTitle}>
+      <Transcript turns={call.transcript} />
+    </Panel>
+  );
+
+  return (
+    <>
+      {ended && <Banner tone="unverified" title={m.ended}>{m.endedBody}</Banner>}
+      {facts}
+      {narrow ? (
+        <Tabs
+          label={m.tabsLabel}
+          tabs={[
+            { id: 'flow', label: m.flowTitle, content: flow },
+            { id: 'path', label: m.pathTitle, content: path },
+            { id: 'transcript', label: m.transcriptTitle, content: transcript },
+          ]}
+        />
+      ) : (
+        <>
+          {flow}
+          <div className="detail-cols">
+            {path}
+            {transcript}
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+export default function CallDetailScreen({ flowView }: CallDetailScreenProps) {
+  const { cid } = useParams('/wall/:cid');
+  const query = useCallDetail(cid);
+  const live = useLiveState();
+  const error = query.error;
+  const heading = useRef<HTMLHeadingElement>(null);
+  // The route changed under the user: land on the page title, not on a vanished row.
+  useEffect(() => { heading.current?.focus(); }, [cid]);
+
+  return (
+    <div className={cx('detail', live.status === 'reconnecting' && 'stale')}>
+      <Link to="/wall">{m.back}</Link>
+      <div className="row detail-head">
+        <h1 ref={heading} tabIndex={-1} className="mono">{cid}</h1>
+        <Copy what={m.callId} text={cid} />
+      </div>
+      <PanelErrorBoundary what="the call">
+        {query.data ? (
+          <Detail call={query.data} {...(flowView ? { flowView } : {})} />
+        ) : query.isError ? (
+          isApiError(error) && error.forbidden ? (
+            <ForbiddenState>{m.forbidden}</ForbiddenState>
+          ) : isApiError(error) && error.status === 404 ? (
+            <EmptyState title={m.notFound.title}>{m.notFound.body}</EmptyState>
+          ) : (
+            <ErrorState title={m.error.title} onRetry={() => { void query.refetch(); }} reference={isApiError(error) ? error.ref : undefined}>
+              {m.error.body}
+            </ErrorState>
+          )
+        ) : (
+          <SkeletonRows label={m.loading} />
+        )}
+      </PanelErrorBoundary>
+    </div>
+  );
+}

@@ -1,0 +1,14 @@
+import { useQuery } from '@tanstack/react-query';
+import { apiQuery, endpoints, type Scenario } from '@/api';
+
+/** `scenario` only does anything in fixture mode. */
+export function useFlows(scenario?: Scenario) {
+  return useQuery({
+    ...apiQuery(endpoints.flows, scenario === undefined ? {} : { scenario }),
+    ...(scenario === undefined ? {} : { retry: false }),
+  });
+}
+
+export function useCatalogue() {
+  return useQuery(apiQuery(endpoints.catalogue));
+}

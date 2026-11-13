@@ -1,0 +1,7 @@
+/* Class names in a feature are prefixed with the feature name: CSS is global, so this avoids clashes. */
+.states-grid { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fill, minmax(var(--card-min), 1fr)); align-items: start; }
+.states-banner { padding: var(--pad); }
+.states-kv { display: grid; grid-template-columns: var(--kv-label-w) 1fr; gap: var(--s-2) var(--s-3); font-size: var(--fs-sm); line-height: var(--lh-sm); margin: 0; }
+.states-kv dt { color: var(--text-2); }
+.states-kv dd { margin: 0; min-width: 0; }
+.states-mask { font-family: var(--font-mono); letter-spacing: var(--ls-mask); }

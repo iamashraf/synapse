@@ -1,0 +1,10 @@
+.flows-editor { display: flex; flex-direction: column; gap: var(--gap); }
+.flows-editor-back { display: inline-flex; align-items: center; gap: var(--s-1); align-self: flex-start; font-size: var(--fs-sm); }
+.flows-editor-back .ic { transform: scaleX(-1); }
+.flows-editor-sha { color: var(--text-2); }
+.flows-editor-stage {
+  height: calc(100vh - var(--topbar-h) - var(--s-7) * 3);
+  min-height: var(--card-min);
+  border: var(--bw) solid var(--line); border-radius: var(--r-2); overflow: hidden;
+}
+.flows-editor-reason { margin: 0; color: var(--text-2); font-size: var(--fs-sm); }

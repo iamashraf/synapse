@@ -70,6 +70,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
                 or (started is not None and started < self._heard_from - VAD_PREFIX_PADDING):
             raise StopResponse()
         self._answered = True
+        self.session.userdata.evidence.turn_ended()  # the confirmation's own answer is timed from here
         if self._watch is not None:  # the silence timer must not end the task while the answer is handled
             self._watch.cancel()
         text = new_message.text_content or ""

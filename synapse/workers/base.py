@@ -5,8 +5,10 @@ on_enter commits the move, and when it cannot, the session goes back to the prev
 a transfer, including every refusal and failure, is a fixed line from lines.py spoken by code; the model's response for
 that turn then stops. One thing changes state per turn: a transfer or a bank action, never both."""
 import asyncio
+import functools
 import importlib
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import ClassVar
 
@@ -15,7 +17,7 @@ from livekit.agents import Agent, RunContext, StopResponse, function_tool, get_j
 from synapse import specialists
 from synapse.prompts import system_prompt
 from synapse.workers import lines
-from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, guard_turn
+from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_turn
 from synapse.workers.handoff import handoff_context, handoff_reason
 
 log = logging.getLogger(__name__)
@@ -37,6 +39,25 @@ class CallDeps:
     memory: MemoryClient | None
     freeze_lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # one freeze confirmation in flight per call
     failures: LlmFailures = field(default_factory=LlmFailures)  # this call's failed model attempts
+    evidence: TurnEvidence = field(default_factory=TurnEvidence)  # this call's timings since the last assistant line
+
+
+def timed_tool(fn):
+    """Put under @function_tool: the tool body's time goes into the turn's evidence under the tool's name, whatever way
+    it ends (a result, StopResponse, an error). The signature is kept, as the library reads it. Timing never changes
+    what a tool returns: a call with no evidence to write to (a tool run outside a session) is left alone."""
+    @functools.wraps(fn)
+    async def run(self, *args, **kw):
+        started = time.perf_counter()
+        try:
+            return await fn(self, *args, **kw)
+        finally:
+            try:
+                deps = args[0].userdata if args and hasattr(args[0], "userdata") else self.session.userdata
+                deps.evidence.tool(fn.__name__, time.perf_counter() - started)
+            except Exception:
+                pass
+    return run
 
 
 def resolve(name: str) -> type["SynapseAgent"]:
@@ -110,6 +131,10 @@ class SynapseAgent(Agent):
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
         self._claim = None
+        try:
+            self.session.userdata.evidence.turn_ended()  # the first audio of the answer is timed from here
+        except Exception:  # no session (a hook run alone): nothing to time
+            pass
         guard_turn(new_message)
         await self._tell_verification(turn_ctx)
 
@@ -203,6 +228,7 @@ class SynapseAgent(Agent):
         self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True))
 
     @function_tool
+    @timed_tool
     async def transfer(self, context: RunContext[CallDeps], target: str) -> str | Agent:
         """Hand the caller to another team: a team name from your Tools section, or front_door for the main menu.
 

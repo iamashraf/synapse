@@ -15,7 +15,7 @@ from synapse import specialists
 from synapse.callstate.limits import env_setting
 from synapse.workers import fixed_audio
 from synapse.workers.base import CallDeps
-from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, flush_job, load_prompts,
+from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, TurnEvidence, flush_job, load_prompts,
                                     log_turn_metrics, no_load, once, parse_metadata, prewarm, report_caller_joined,
                                     report_closed, save_call_memory)
 from synapse.workers.front_door import FrontDoor
@@ -146,9 +146,10 @@ server = AgentServer(host=os.environ.get("WORKER_HOST", "127.0.0.1"), port=int(o
 async def entrypoint(ctx: JobContext):
     refuse_dev_mode(sys.argv, os.environ)  # also covers a worker started by another route than __main__ below
     call_id, token = parse_metadata(ctx)
-    client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR)
-    memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR)
-    deps = CallDeps(call_id, client, memory)
+    evidence = TurnEvidence()  # the call's per-turn timings: the clients time their calls into it
+    client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
+    memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
+    deps = CallDeps(call_id, client, memory, evidence=evidence)
     failures = deps.failures
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
     background: set[asyncio.Task] = set()
@@ -186,6 +187,7 @@ async def entrypoint(ctx: JobContext):
     background.add(joined)
 
     session = build_session(ctx.proc.userdata["vad"], deps)
+    evidence.attach(session)
     # save once: the session closes when the caller leaves and starts the save; shutdown waits for that same save
     # (the summary takes a Claude request) before it closes the memory client
     save = once(lambda: save_call_memory(session, memory))
@@ -203,7 +205,8 @@ async def entrypoint(ctx: JobContext):
         item = ev.item
         if item.type == "message":  # timings only, never the text; Task 7 reads these lines
             log_turn_metrics(item, call_id, ctx.proc.userdata.get("synapse_agent", specialists.FRONT_DOOR),
-                             failures.take() if item.role == "assistant" else None)
+                             failures.take() if item.role == "assistant" else None,
+                             evidence.take(item) if item.role == "assistant" else None)
         if item.type == "agent_handoff" and item.new_agent_id in specialists.names() | {specialists.FRONT_DOOR}:
             # the page shows which team the caller is with; the confirmation task's own handoff items are skipped
             t = asyncio.create_task(_set_attribute(ctx, item.new_agent_id))

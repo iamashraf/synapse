@@ -5,6 +5,7 @@ import logging
 import math
 import os
 import re
+import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 
@@ -52,13 +53,101 @@ async def _trace_headers(request: httpx.Request) -> None:
     inject_headers(request.headers)  # service spans nest under the worker's current span
 
 
+_SERVICE_ROUTE = re.compile(r"[a-z_]{1,32}")
+
+
+class TurnEvidence:
+    """Timings for the per-turn metrics line, collected since the last assistant line was logged, as the model
+    failures are. Seconds and counts only, keyed by the names of our own tools and routes: never a word of the call.
+
+    The library's own metrics events give each model request's time to first output (a tool-call request counts: the
+    turn-level `llm_node_ttft` is absent for those), each speech synthesis's time to first audio and each
+    transcription request's duration. The worker times its own tool bodies and its calls to call-state and memory (to
+    the response headers, the bodies are small), and the time from the end of the caller's turn to the first audio
+    frame handed to the room."""
+
+    MAX = 8  # entries kept per list; a longer turn is counted in `*_more`
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self.model_ttft: list[float] = []  # -1.0: the request produced no output
+        self.model_cancelled = 0
+        self.tts_ttfb: list[float] = []
+        self.stt_seconds: list[float] = []
+        self.tools: dict[str, list[float]] = {}
+        self.calls: dict[str, list[float]] = {}
+        self.more = 0
+        self.turn_ended_at: float | None = None
+
+    def attach(self, session) -> None:
+        """Listen to the library's per-request metrics of the session's model, voice and transcription."""
+        for part in (getattr(session, name, None) for name in ("llm", "stt", "tts")):
+            if part is not None and hasattr(part, "on"):
+                part.on("metrics_collected", self._metric)
+
+    def _metric(self, ev) -> None:
+        kind = getattr(ev, "type", "")
+        if kind == "llm_metrics":
+            self.model_cancelled += bool(ev.cancelled)
+            self._add(self.model_ttft, ev.ttft)
+        elif kind == "tts_metrics":
+            self._add(self.tts_ttfb, ev.ttfb)
+        elif kind == "stt_metrics":
+            self._add(self.stt_seconds, ev.duration)
+
+    def _add(self, items: list, seconds: float) -> None:
+        if len(items) < self.MAX:
+            items.append(round(float(seconds), 3))
+        else:
+            self.more += 1
+
+    def tool(self, name: str, seconds: float) -> None:
+        self._add(self.tools.setdefault(name, []), seconds)
+
+    def call(self, route: str, seconds: float) -> None:
+        self._add(self.calls.setdefault(route if _SERVICE_ROUTE.fullmatch(route) else "other", []), seconds)
+
+    def turn_ended(self) -> None:
+        """The caller's turn was accepted: the first audio of its answer is timed from here."""
+        self.turn_ended_at = time.time()
+
+    def take(self, item) -> dict:
+        """What the assistant line `item` follows, then start again. `first_audio_s` is on the first line spoken after
+        a turn only (the library's `started_speaking_at` is the moment the first frame was handed to the room)."""
+        started = (getattr(item, "metrics", None) or {}).get("started_speaking_at")
+        out = {"model_requests": len(self.model_ttft) + self.more, "model_ttft": self.model_ttft,
+               "model_cancelled": self.model_cancelled, "tts_ttfb_s": self.tts_ttfb, "stt_s": self.stt_seconds,
+               "tool_s": self.tools, "call_s": self.calls}
+        if isinstance(started, int | float) and self.turn_ended_at is not None:
+            out["first_audio_s"] = round(started - self.turn_ended_at, 3)
+        self.reset()
+        return out
+
+
+async def _timer_start(request: httpx.Request) -> None:
+    request.extensions["synapse_started"] = time.perf_counter()
+
+
+def _timer(evidence: TurnEvidence | None):
+    """A response hook: the time from sending the request to its response headers, under the route's last path part
+    (`record`, `handoff`, `list_cards`, `memory`): never the call id, the query or a body."""
+    async def done(response: httpx.Response) -> None:
+        started = response.request.extensions.get("synapse_started")
+        if evidence is not None and started is not None:
+            evidence.call(response.request.url.path.rsplit("/", 1)[-1], time.perf_counter() - started)
+    return done
+
+
 class CallStateClient:
-    def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None):
+    def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None,
+                 evidence: TurnEvidence | None = None):
         self.call_id = call_id
         self._http = httpx.AsyncClient(
             base_url=base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800"),
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
-            event_hooks={"request": [_trace_headers]},
+            event_hooks={"request": [_trace_headers, _timer_start], "response": [_timer(evidence)]},
             transport=transport,
             timeout=5.0,
         )
@@ -118,12 +207,14 @@ class CallStateClient:
 
 
 class MemoryClient:
-    def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None):
+    def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None,
+                 evidence: TurnEvidence | None = None):
         self.call_id = call_id
         self._http = httpx.AsyncClient(
             base_url=base_url or os.environ.get("MEMORY_URL", "http://127.0.0.1:8801"),
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
-            event_hooks={"request": [_trace_headers]}, transport=transport, timeout=10.0)
+            event_hooks={"request": [_trace_headers, _timer_start], "response": [_timer(evidence)]},
+            transport=transport, timeout=10.0)
 
     async def aclose(self):
         await self._http.aclose()
@@ -361,13 +452,16 @@ class LlmFailures:
         return out
 
 
-def log_turn_metrics(item, call_id: str, agent: str, failures: dict | None = None) -> None:
-    """One JSON log line and one span per message: the timings the item carries, never its text."""
+def log_turn_metrics(item, call_id: str, agent: str, failures: dict | None = None, evidence: dict | None = None) -> None:
+    """One JSON log line and one span per message: the timings the item carries, never its text. `failures` and
+    `evidence` (TurnEvidence.take) ride on assistant lines."""
     metrics = {k: v for k in TURN_METRIC_KEYS if isinstance(v := (item.metrics or {}).get(k), int | float)}
-    line = {"event": "turn_metrics", "call_id": call_id, "agent": agent, "role": item.role, **metrics, **(failures or {})}
+    line = {"event": "turn_metrics", "call_id": call_id, "agent": agent, "role": item.role, **metrics, **(failures or {}),
+            **(evidence or {})}
     log.info(json.dumps(line))
-    tracer.start_span("turn_metrics", attributes={f"synapse.turn.{k}": v for k, v in line.items()
-                                                  if k not in ("event", "call_id", "agent")}).end()
+    # a span attribute is a primitive or a list of them: the per-name timings go in as JSON
+    tracer.start_span("turn_metrics", attributes={f"synapse.turn.{k}": json.dumps(v) if isinstance(v, dict) else v
+                                                  for k, v in line.items() if k not in ("event", "call_id", "agent")}).end()
 
 
 def load_prompts() -> None:

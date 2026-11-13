@@ -6,7 +6,7 @@ import httpx
 from livekit.agents import RunContext, StopResponse, function_tool
 
 from synapse.workers import lines
-from synapse.workers.base import CallDeps, SynapseAgent
+from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
 from synapse.workers.common import answer, format_memory, safe_tool_result
 from synapse.workers.confirm import ConfirmedAction
 from synapse.workers.lines import readback
@@ -34,6 +34,7 @@ class LostCard(SynapseAgent):
         return f"Refused: {why}. " + (KEYPAD_HINT if "unverified" in why else "Do not retry; explain to the caller.")
 
     @function_tool
+    @timed_tool
     async def list_cards(self, context: RunContext[CallDeps]) -> str:
         """List the caller's cards."""
         try:
@@ -46,6 +47,7 @@ class LostCard(SynapseAgent):
         return safe_tool_result("\n".join(f"{c['card']}: {c['kind']} card ending {c['last4']}, {c['status']}" for c in r["cards"]))
 
     @function_tool
+    @timed_tool
     async def request_freeze(self, context: RunContext[CallDeps], card: str) -> str:
         """Ask to freeze a card. The system reads it back to the caller, waits for their yes and does the freeze itself.
 
@@ -115,6 +117,7 @@ class LostCard(SynapseAgent):
             return None
 
     @function_tool
+    @timed_tool
     async def recall_memory(self, context: RunContext[CallDeps], query: str) -> str:
         """Search this caller's earlier calls. Call it whenever the caller asks about an earlier call: the service checks who
         the caller is and refuses when it must.

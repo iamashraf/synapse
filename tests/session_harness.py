@@ -18,7 +18,7 @@ from fake_llm import FakeLLM
 from livekit.agents import AgentSession, AgentTask, StopResponse, llm
 from synapse.callstate.app import create_app
 from synapse.workers.base import CallDeps
-from synapse.workers.common import CallStateClient
+from synapse.workers.common import CallStateClient, TurnEvidence
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.lost_card import LostCard
 
@@ -130,8 +130,9 @@ class Harness:
         call = (await self.http.post("/calls")).json()
         self.call_id = call["call_id"]
         self.keypad_token = call["keypad_token"]
+        self.evidence = TurnEvidence()
         real = CallStateClient(self.call_id, self.app.state.calls[self.call_id]["worker_token"], agent="front_door",
-                               base_url=BASE, transport=transport)
+                               base_url=BASE, transport=transport, evidence=self.evidence)
         self._real_client = real
         if verified:
             r = await self.http.post(f"/calls/{self.call_id}/verify", headers={"X-Keypad-Token": call["keypad_token"]},
@@ -158,7 +159,7 @@ class Harness:
                 await self.gate.wait()
                 return await plain(to)
             real.request_handoff = gated
-        self.deps = CallDeps(self.call_id, client or real, FakeMemory())
+        self.deps = CallDeps(self.call_id, client or real, FakeMemory(), evidence=self.evidence)
         if self.stop_at_handoff:  # no model call once the handoff has happened
             real_chat, empty = self.llm.chat, FakeLLM().chat
             self.llm.chat = lambda **kw: (empty if self.stopped else real_chat)(**kw)

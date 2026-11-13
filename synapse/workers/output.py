@@ -95,6 +95,22 @@ def _finish(checks: list[SentenceCheck]) -> list[str]:
     return out
 
 
+def _tool_call(checks: list[SentenceCheck]) -> list[str]:
+    """A tool call ends the step's text: each check that defines tool_call() says what to release, in list order."""
+    out = []
+    for i, check in enumerate(checks):
+        if not (hook := getattr(check, "tool_call", None)):
+            continue
+        try:
+            released = hook()
+        except Exception as e:
+            log.warning("output check failed: %s", type(e).__name__)
+            raise _CheckFailed from None
+        for text in released:
+            out += _push(checks, i + 1, text)
+    return out
+
+
 async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentinel],
                        checks: list[SentenceCheck]) -> AsyncIterator[llm.ChatChunk | str | FlushSentinel]:
     """The reply's text through the checks, sentence by sentence. Tool-call and usage chunks and flush sentinels pass
@@ -122,6 +138,9 @@ async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentin
                     for out in _push(checks, 0, last):
                         yield out
                 d = item.delta
+                if item.delta and item.delta.tool_calls:
+                    for out in _tool_call(checks):
+                        yield out
                 yield llm.ChatChunk(id=item.id, usage=item.usage, delta=d and llm.ChoiceDelta(
                     role=d.role, content=None, tool_calls=d.tool_calls, extra=d.extra))
         if last := buf.flush():

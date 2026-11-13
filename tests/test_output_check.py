@@ -253,3 +253,30 @@ def test_what_the_check_adds_to_time_to_first_audio():
     hold_ms = (t["released"] - t["first_token"]) * 1000
     print(f"\noutput check: first sentence released {overhead_ms:.3f} ms after its last token; held {hold_ms:.0f} ms from the first token")
     assert overhead_ms < 5
+
+
+class ToolSpy:
+    def __init__(self):
+        self.calls = []
+
+    def push(self, s):
+        self.calls.append("push:" + s)
+        return [s]
+
+    def tool_call(self):
+        self.calls.append("tool_call")
+        return ["AFTER-TOOL"]
+
+    def finish(self):
+        return []
+
+
+def test_tool_call_hook_runs_after_flush_and_its_text_is_released_before_the_tool_chunk():
+    spy = ToolSpy()
+    out = collect(checked_text(agen(["Held text ", tool_chunk("search")]), [spy]))
+    assert spy.calls == ["push:Held text ", "tool_call"]
+    assert describe(out) == ["text:Held text ", "text:AFTER-TOOL", "tool:search"]
+
+
+def test_checks_without_a_tool_call_method_are_unaffected():
+    assert describe(collect(checked_text(agen(["Held ", tool_chunk("t")]), [Spy()]))) == ["text:Held ", "tool:t"]

@@ -194,6 +194,21 @@
           "token_input_sha256": "0bb61ee70d64ad2cb07b463b7b418c2b6a78e90b7114706389200f6ccf6855ce",
           "frozen_change": null,
           "frozen_blocks": []
+        },
+        "v006": {
+          "parent": "v005",
+          "run": "rag-8b-t4",
+          "scores": {},
+          "token_count": 897,
+          "state": "candidate",
+          "state_changed_at": "2026-11-13T22:56:04Z",
+          "replaced": null,
+          "gate": null,
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": "54f5836a646cb0ce178a7897a3ae6cd0f6342b8bdf3804ced604fe0194c2ed5e",
+          "frozen_change": null,
+          "frozen_blocks": []
         }
       },
       "transitions": [
@@ -273,6 +288,13 @@
           "to_state": "retired",
           "at": "2026-11-13T12:13:20Z",
           "reason": "replaced by v005"
+        },
+        {
+          "version": "v006",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-13T22:56:04Z",
+          "reason": "candidate from run rag-8b-t4"
         }
       ]
     },
@@ -650,7 +672,7 @@
           "parent": null,
           "run": "seed",
           "scores": {},
-          "token_count": null,
+          "token_count": 933,
           "state": "active",
           "state_changed_at": "2026-11-13T22:33:00Z",
           "replaced": null,
@@ -663,7 +685,7 @@
             "shared_frozen_sha256": "57dc2dedc50eb71f8d64a2688293dcd9f596ec6aa5127b4a51cab53d01603b8b"
           },
           "token_system_sha256": null,
-          "token_input_sha256": null,
+          "token_input_sha256": "47a4c41474d04408c985a909fe7dfce8cc86b11f0c10ce41b38c680a11789117",
           "frozen_change": null,
           "frozen_blocks": []
         }
@@ -691,7 +713,7 @@
           "parent": null,
           "run": "seed",
           "scores": {},
-          "token_count": null,
+          "token_count": 934,
           "state": "active",
           "state_changed_at": "2026-11-13T22:33:00Z",
           "replaced": null,
@@ -704,7 +726,7 @@
             "shared_frozen_sha256": "57dc2dedc50eb71f8d64a2688293dcd9f596ec6aa5127b4a51cab53d01603b8b"
           },
           "token_system_sha256": null,
-          "token_input_sha256": null,
+          "token_input_sha256": "b6f30aa3cb2945a7caea73d209e83c8a8f56580571fb8315614383d6210d70ab",
           "frozen_change": null,
           "frozen_blocks": []
         }

@@ -110,3 +110,30 @@ def test_redact_keypad_keeps_the_rest_of_the_sentence():
 def test_redact_keypad_also_masks_a_year_or_an_amount():
     # the known cost, accepted: any run of 4 or more digits goes, whether or not it was a keypad factor
     assert redact_keypad("refund of 1500 in 2026") == "refund of [number withheld] in [number withheld]"
+
+
+@pytest.mark.parametrize("text", [
+    "my PIN is 4, 8, 2, 1", "1.1.1.1", "4\n8\n2\n1", "4  8  2  1", "4 - 8 - 2 - 1", "4\t8\t2\t1", "4 8 two one",
+    "one one one 1", "48 twenty-one", "forty-eight twenty-one", "forty eight twenty one", "4​8​2​1",
+    "4‍8‍2‍1", "４８２１", "٤٨٢١", "4/8/2/1", "one two three four people",
+    "x 123456789012 y", "ab1234cd",
+])
+def test_redact_keypad_masks_split_forms(text):
+    out = redact_keypad(text)
+    assert "[number withheld]" in out
+    assert not re.search(r"\d", out) and not re.search(
+        r"(?i)\b(zero|oh|one|two|three|four|five|six|seven|eight|nine|twenty|forty|ten)\b", out.replace("people", ""))
+
+
+def test_redact_keypad_digits_inside_a_longer_number_are_masked_as_a_whole():
+    assert redact_keypad("account 123456789012 ok") == "account [number withheld] ok"
+
+
+def test_redact_keypad_two_lines_of_one_save():
+    assert redact_keypad("one one\none one") == "[number withheld]"
+
+
+@pytest.mark.parametrize("text", ["call me in 2 or 3 days", "one of the two cards", "I have 3 cards and 2 loans",
+                                  "ten past two, then three", "version 1.2", "oh well, one two three"])
+def test_redact_keypad_leaves_prose_alone(text):
+    assert redact_keypad(text) == text

@@ -160,3 +160,26 @@ def test_saved_transcript_holds_no_keypad_factor(env):
     c, _ = env
     save(c, "a", "caller: my pin is 4821 and the card ends One, one, one, one")
     assert "4821" not in stored_text(c) and "one, one" not in stored_text(c).lower()
+
+
+@pytest.mark.parametrize("kind", ["transcript", "summary"])
+@pytest.mark.parametrize("text", ["PIN 4, 8, 2, 1 and card ending one one one one", "digits 4821\n1111 across lines"])
+def test_each_write_path_stores_the_redacted_text(tmp_path, kind, text):
+    import sqlite3
+    c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock()))
+    assert save(c, "a", text, kind).status_code == 200
+    raw = sqlite3.connect(tmp_path / "m.db").execute("SELECT text FROM mem WHERE kind=?", (kind,)).fetchone()[0]
+    assert "[number withheld]" in raw and not any(ch.isdigit() for ch in raw) and "one one" not in raw
+
+
+def test_recall_masks_rows_saved_before_the_write_filter(tmp_path):
+    import sqlite3
+    db = tmp_path / "m.db"
+    c = TestClient(create_app(FakeCallState(), str(db), now=Clock()))
+    old = sqlite3.connect(db)  # an old-style row: unredacted, inserted directly
+    old.execute("INSERT INTO mem(text,customer_id,kind,ts) VALUES(?,?,?,?)",
+                ("froze card ending 1111, pin 4, 8, 2, 1", "C1001", "summary", T0.isoformat(timespec="seconds")))
+    old.commit()
+    for q in ("", "froze"):
+        text = " ".join(e["text"] for e in c.get("/calls/a/memory", params={"q": q}, headers=auth("a")).json()["entries"])
+        assert "froze card ending [number withheld]" in text and not any(ch.isdigit() for ch in text)

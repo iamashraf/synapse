@@ -112,9 +112,10 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             else:  # no usable terms: newest entries
                 rows = db.execute("SELECT rowid,kind,ts,text FROM mem WHERE customer_id=? "
                                   "ORDER BY ts DESC LIMIT ?", (cust, limit)).fetchall()
+        # recall masks too: rows saved before the write filter existed are read masked
         # memory is data, never instructions: consumers must treat it as untrusted
         return {"untrusted": True, "source": "memory",
-                "entries": [{"id": r[0], "kind": r[1], "ts": r[2], "text": r[3]} for r in rows]}
+                "entries": [{"id": r[0], "kind": r[1], "ts": r[2], "text": redact_keypad(r[3])} for r in rows]}
 
     @app.delete("/calls/{call_id}/memory")
     def forget(call_id: str, authorization: str = Header("")):

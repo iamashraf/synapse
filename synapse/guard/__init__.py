@@ -56,14 +56,34 @@ def mask_output(text: str) -> str:
     return _NUMBER.sub(lambda m: "*" * (len(m.group(0)) - 4) + m.group(0)[-4:], text)
 
 
-_WORDS = r"(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)"
-_DIGITS = re.compile(r"\d(?:[ -]?\d){3,}")
-_SPOKEN = re.compile(rf"(?i)\b{_WORDS}(?:[ ,-]+{_WORDS}\b){{3,}}")
+_ONES = r"(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)"
+_TEENS = r"(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)"
+_TENS = r"(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
+_ITEM = rf"(?:\d+|\b(?:{_TEENS}|{_TENS}(?:[\s-]+{_ONES})?|{_ONES})\b)"
+_RUN = re.compile(rf"(?i){_ITEM}(?:[\s,.\-/]+{_ITEM})*")
+_ITEM_RE = re.compile(rf"(?i){_ITEM}")
+_ONES_RE = re.compile(rf"(?i)\b{_ONES}\b")
+
+
+def _weight(item: str) -> int:
+    """How many digits an item stands for: "48" is 2, "twenty-one" is 2, "one" is 1."""
+    return len(item) if item[0].isdigit() else 1 if _ONES_RE.fullmatch(item) else 2
 
 
 def redact_keypad(text: str) -> str:
-    """Mask a keypad factor (a card's last 4, a PIN) before text is stored, as digits or as spoken digit words.
+    """Mask a keypad factor (a card's last 4, a PIN) before text is stored or recalled.
 
-    shortcut: it masks every run of 4 or more digits, so a year or an amount goes too; the caller's own words are the
-    only source of a factor, and a precise parser would miss one. Digits split across turns are not joined."""
-    return _SPOKEN.sub("[number withheld]", _DIGITS.sub("[number withheld]", text))
+    The text is normalised first (NFKC, so fullwidth and other Unicode digits become ASCII; format characters such as
+    zero-width spaces removed). Then every run of digits and number words (zero to nine, "oh", ten to ninety-nine)
+    joined by whitespace, commas, dots, hyphens or slashes, in any mix, is replaced by `[number withheld]` when it
+    stands for 4 or more digits ("4, 8, 2, 1", "48 twenty-one", "one one one 1", "1.1.1.1", digits on two lines).
+
+    It deliberately also masks what is not a code: a year, an amount, a 4-digit run of number words in a sentence
+    ("one two three four people"). Failing safe costs a masked year; a missed factor costs a leaked one.
+    Not caught: digits split across two writes, digits with other words between them ("four, then eight, ..."),
+    homophones ("for", "to"), and "double" or "triple" forms."""
+    text = "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
+
+    def mask(m):
+        return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= 4 else m.group()
+    return _RUN.sub(mask, text)

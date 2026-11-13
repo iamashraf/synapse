@@ -1,7 +1,7 @@
 """Step 0 spike: does explicit dispatch of two named workers work on the MoQ LiveKit server?
 
 Run from the repo root with the LiveKit server (signal 9980) and STT/TTS already up:
-    .venv/bin/python spikes/dispatch/run.py
+    LIVEKIT_API_KEY=... LIVEKIT_API_SECRET=... .venv/bin/python spikes/dispatch/run.py
 Raw output goes to results/spike-dispatch/. Throwaway.
 """
 import asyncio
@@ -19,7 +19,8 @@ from synapse.callstate.app import create_app
 
 R = Path("results/spike-dispatch")
 URL = "ws://127.0.0.1:9980"
-ENV = {**os.environ, "LIVEKIT_URL": URL, "LIVEKIT_API_KEY": "devkey", "LIVEKIT_API_SECRET": "secret",
+KEY, SECRET = os.environ["LIVEKIT_API_KEY"], os.environ["LIVEKIT_API_SECRET"]  # must match the running server
+ENV = {**os.environ, "LIVEKIT_URL": URL, "LIVEKIT_API_KEY": KEY, "LIVEKIT_API_SECRET": SECRET,
        "STT_URL": "http://127.0.0.1:8711/v1", "TTS_URL": "http://127.0.0.1:8712/v1",
        "CALLSTATE_URL": "http://127.0.0.1:8800"}
 T0 = time.monotonic()
@@ -83,7 +84,7 @@ async def main():
         while not srv.started:
             await asyncio.sleep(0.1)
 
-        lk = api.LiveKitAPI("http://127.0.0.1:9980", "devkey", "secret")
+        lk = api.LiveKitAPI("http://127.0.0.1:9980", KEY, SECRET)
         async with httpx.AsyncClient(base_url="http://127.0.0.1:8800", timeout=20) as c:
             log("Q1: POST /calls before any participant (dispatch-first)")
             r = await c.post("/calls")

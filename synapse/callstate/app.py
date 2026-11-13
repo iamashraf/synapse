@@ -26,12 +26,15 @@ class Dispatcher(Protocol):
 
 
 class LiveKitDispatcher:
+    def __init__(self, key: str, secret: str):
+        self.key, self.secret = key, secret
+
     def dispatch(self, agent_name, room, metadata):
         async def go():
             lk = api.LiveKitAPI(
                 os.environ.get("LIVEKIT_URL", "http://127.0.0.1:7880"),
-                os.environ.get("LIVEKIT_API_KEY", "devkey"),
-                os.environ.get("LIVEKIT_API_SECRET", "secret"),
+                self.key,
+                self.secret,
             )
             try:
                 await lk.agent_dispatch.create_dispatch(
@@ -81,7 +84,12 @@ class ActionBody(BaseModel):
 
 def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = None,
                handoff_timeout: float | None = None) -> FastAPI:
-    dispatcher = dispatcher or LiveKitDispatcher()
+    lk_key, lk_secret = os.environ.get("LIVEKIT_API_KEY"), os.environ.get("LIVEKIT_API_SECRET")
+    if not lk_key or not lk_secret:
+        raise ValueError("LIVEKIT_API_KEY and LIVEKIT_API_SECRET must be set")
+    if len(lk_secret) < 32:
+        raise ValueError("LIVEKIT_API_SECRET must be at least 32 characters")
+    dispatcher = dispatcher or LiveKitDispatcher(lk_key, lk_secret)
     audit_path = Path(audit_path or os.environ.get("AUDIT_LOG", "results/audit.jsonl"))
     audit_path.parent.mkdir(parents=True, exist_ok=True)
     if handoff_timeout is None:
@@ -129,8 +137,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         except Exception:
             raise HTTPException(502, "dispatch failed")  # call never registered, so nothing usable
         calls[cid] = call
-        jwt = (api.AccessToken(os.environ.get("LIVEKIT_API_KEY", "devkey"),
-                               os.environ.get("LIVEKIT_API_SECRET", "secret"))
+        jwt = (api.AccessToken(lk_key, lk_secret)
                .with_identity(f"caller-{cid}")
                .with_grants(api.VideoGrants(room_join=True, room=call["room"]))
                .to_jwt())

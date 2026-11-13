@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -311,3 +312,23 @@ def test_unknown_transport_rejected(tmp_path, monkeypatch):
     monkeypatch.setenv("CALLER_TRANSPORT", "sip")
     with pytest.raises(ValueError):
         create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
+
+
+def test_missing_livekit_keys_stop_startup(tmp_path, monkeypatch):
+    for unset in ("LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"):
+        monkeypatch.setenv("LIVEKIT_API_KEY", "k"); monkeypatch.setenv("LIVEKIT_API_SECRET", "s" * 32)
+        monkeypatch.delenv(unset)
+        with pytest.raises(ValueError, match="must be set"):
+            create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
+
+
+def test_short_livekit_secret_rejected(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIVEKIT_API_KEY", "k"); monkeypatch.setenv("LIVEKIT_API_SECRET", "short")
+    with pytest.raises(ValueError) as e:
+        create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
+    assert "short" not in str(e.value)
+
+
+def test_no_default_credentials_in_source():
+    src = "".join(p.read_text() for p in (Path(__file__).parent.parent / "synapse").rglob("*.py"))
+    assert "devkey" not in src

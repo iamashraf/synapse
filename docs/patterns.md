@@ -122,7 +122,7 @@ Rows follow section f of the synthesis. "Checked" means the synthesis opened the
 | 16 | Content filter speaks error text | examples `llm_powered_content_filter.py:112-113` (checked) | Speak a fixed apology, never exception text |
 | 17 | Streaming output rails release text before checking by default | NeMo `output-rail-streaming.mdx` (`stream_first=True`) | Check before release |
 | 18 | Key-like strings in commented template blocks | simulator `templates/config.yaml` | Secret scanning in CI. Never copy example config |
-| 19 | Well-known dev keys bound to all interfaces; host networking; `:latest`; root | ftai `docker-compose.yml:40-41`; langgraph-voice-call-agent `compose.yml` | Generated keys, loopback binds, pinned digests, non-root. Today `scripts/run_stack.sh` and the spikes still use `devkey`/`secret`, bound to 127.0.0.1 |
+| 19 | Well-known dev keys bound to all interfaces; host networking; `:latest`; root | ftai `docker-compose.yml:40-41`; langgraph-voice-call-agent `compose.yml` | Generated keys, loopback binds, pinned digests, non-root. The call-state service refuses to start without `LIVEKIT_API_KEY` and a 32+ character `LIVEKIT_API_SECRET`; the spikes generate random ones per run |
 | 20 | Unpinned `git+...@main` dependency | telnyx `restaurant/requirements.txt:4` | Hash-locked files (0015) |
 | 21 | Dial targets from unvalidated job metadata | outbound-caller-python `agent.py:174`; teler `livekit_service.py` | Validate dispatch metadata against a schema; look values up server-side |
 | 22 | Observer hint grants a discount | examples `doheny-surf-desk/agents/observer_agent.py:263` | Fixed intervention list. No free text grants an action (0022) |

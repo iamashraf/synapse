@@ -7,6 +7,7 @@ Raw output goes to out_dir (default results/repro). Every child has its own alar
 """
 import asyncio
 import os
+import secrets
 import subprocess
 import sys
 import time
@@ -21,7 +22,8 @@ from synapse.callstate.app import create_app
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "results/repro")
 OUT.mkdir(parents=True, exist_ok=True)
 SERVER = Path.home() / "github_space/livekit-quic-spikes/moq/bin/livekit-server"
-ENV = {**os.environ, "LIVEKIT_API_KEY": "devkey", "LIVEKIT_API_SECRET": "secret",
+KEY, SECRET = "API" + secrets.token_hex(8), secrets.token_hex(32)
+ENV = {**os.environ, "LIVEKIT_API_KEY": KEY, "LIVEKIT_API_SECRET": SECRET,
        "STT_URL": "http://127.0.0.1:8711/v1", "TTS_URL": "http://127.0.0.1:8712/v1",
        "CALLSTATE_URL": "http://127.0.0.1:8800", "PYTHONPATH": os.getcwd()}
 T0 = time.monotonic()
@@ -64,7 +66,7 @@ async def one(lk, c, i, t_start, results):
 
 
 async def main():
-    (OUT / "livekit.yaml").write_text("""port: 9980
+    (OUT / "livekit.yaml").write_text(f"""port: 9980
 rtc:
   udp_port: 9982-9983
   tcp_port: 0
@@ -83,7 +85,7 @@ prometheus:
 logging:
   level: debug
 keys:
-  devkey: secret
+  {KEY}: {SECRET}
 """)
     start("livekit", [str(SERVER), "--dev", "--bind", "127.0.0.1", "--node-ip", "127.0.0.1", "--config", str(OUT / "livekit.yaml")], ENV)
     await asyncio.sleep(3)
@@ -100,7 +102,7 @@ keys:
                 break
             await asyncio.sleep(0.5)
         log("workers registered; placing calls every 2 s for 40 s")
-        lk = api.LiveKitAPI("http://127.0.0.1:9980", "devkey", "secret")
+        lk = api.LiveKitAPI("http://127.0.0.1:9980", KEY, SECRET)
         results, tasks, t_start = [], [], time.monotonic()
         async with httpx.AsyncClient(base_url="http://127.0.0.1:8800", timeout=20) as c:
             for i in range(20):

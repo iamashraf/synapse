@@ -4,6 +4,7 @@
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const ROOT = process.cwd();
@@ -39,6 +40,7 @@ for (const u of ['http://127.0.0.1:8711/v1', 'http://127.0.0.1:8712/v1'])
   if (!(await fetch(`${u}/models`, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false))) throw new Error(`STT/TTS not up at ${u}`);
 
 // same ports as the dispatch spike (OFF=2100); the page origin is the call-state service
+const KEY = `API${randomBytes(8).toString('hex')}`, SECRET = randomBytes(32).toString('hex');
 const yaml = `port: 9980
 rtc:
   udp_port: 9982-9983
@@ -58,7 +60,7 @@ prometheus:
 logging:
   level: debug
 keys:
-  devkey: secret
+  ${KEY}: ${SECRET}
 `;
 writeFileSync(`${OUT}/livekit.yaml`, yaml);
 const busy = [8800, 8821, 8822, 9980, 9990, 9992, 8160, 8889].filter((p) => lsof('-t', `-i:${p}`).length);
@@ -68,7 +70,7 @@ const srv = start('livekit', `${SPIKES}/bin/livekit-server`, ['--dev', '--bind',
 const hash = await waitUntil(() => read('livekit.log').match(/"certHash": "([0-9a-f]{64})"/)?.[1], 20000, 'server cert hash');
 await waitUntil(() => lsof('-t', '-iTCP:9980', '-sTCP:LISTEN').length && lsof('-t', '-iUDP:9990').length, 20000, 'server listening');
 
-const base = { ...process.env, LIVEKIT_API_KEY: 'devkey', LIVEKIT_API_SECRET: 'secret',
+const base = { ...process.env, LIVEKIT_API_KEY: KEY, LIVEKIT_API_SECRET: SECRET,
   STT_URL: 'http://127.0.0.1:8711/v1', TTS_URL: 'http://127.0.0.1:8712/v1', CALLSTATE_URL: 'http://127.0.0.1:8800' };
 const svc = start('callstate', PY, [`${ROOT}/spikes/smoke/service.py`, OUT], {
   ...base, PYTHONPATH: ROOT, LIVEKIT_URL: 'http://127.0.0.1:9980', LIVEKIT_WS_URL: 'ws://127.0.0.1:9980',

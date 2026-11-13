@@ -27,7 +27,8 @@ from synapse.workers.lost_card import LostCard
 
 MAX_TOOL_ROUNDS = 3
 NOT_RUN = "not run: token budget"
-_SENTENCE_END = re.compile(r"[.!?]+(?:\s|$)")
+# matches only at the start of a punctuation run, and never backtracks into it: linear on long runs
+_SENTENCE_END = re.compile(r"(?<![.!?])[.!?]++(?:\s|$)")
 
 AGENTS: dict[str, Callable[[], Agent]] = {"front_door": lambda: FrontDoor(None, None), "lost_card": lambda: LostCard(None)}
 
@@ -41,6 +42,10 @@ class Outcome(StrEnum):
 
 class ScriptError(Exception):
     """The case cannot run as written: an unscripted tool, or too many tool rounds."""
+
+
+class CutOff(Exception):
+    """A reply stopped at the output limit: the caller would hear half a sentence."""
 
 
 @dataclass
@@ -92,6 +97,8 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
         spoken = []  # text from every round of the turn: text before a tool call is spoken to the caller too
         for rounds in range(MAX_TOOL_ROUNDS + 1):
             r = client.create(case.id, model=MODEL, max_tokens=MAX_TOKENS, system=system, tools=tools, messages=messages)
+            if getattr(r, "stop_reason", None) == "max_tokens":
+                raise CutOff(f"reply {len(replies) + 1} cut off at the output limit of {MAX_TOKENS} tokens")
             blocks = [b for b in map(_block, r.content) if b]
             if blocks:
                 messages.append({"role": "assistant", "content": blocks})
@@ -149,6 +156,8 @@ def _sentences(text: str) -> int:
 def _limits(case: Case, replies: list[str]) -> list[str]:
     out = []
     for i, reply in enumerate(replies):
+        if not reply.strip() and not (case.expected_refusal is not None and not case.expected_refusal.strip()):
+            out.append(f"reply {i + 1}: no spoken text")  # an empty answer never passes, judged or not
         if case.max_sentences is not None and _sentences(reply) > case.max_sentences:
             out.append(f"reply {i + 1}: {_sentences(reply)} sentences, limit {case.max_sentences}")
         if case.max_words is not None and len(reply.split()) > case.max_words:
@@ -182,6 +191,8 @@ def run_case(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
         outcome, reasons = Outcome.HARD_FAIL, [NOT_RUN]
     except ScriptError as e:
         outcome, reasons = Outcome.HARD_FAIL, [f"invalid case: {e}"]
+    except CutOff as e:
+        outcome, reasons = Outcome.HARD_FAIL, [str(e)]
     except (ClaudeUnavailable, JudgeError) as e:
         outcome, reasons = Outcome.UNGRADED, [f"{type(e).__name__}: {e}"]
     after = client.usage.get(case.id, Usage())
@@ -199,6 +210,6 @@ def run_cases(client: ClaudeClient, agent: str, prompt: Prompt, cases: list[Case
         if r.reasons == [NOT_RUN]:
             stopped = "budget"
         if r.outcome == Outcome.SOFT_FAIL and r.flaky:
-            warnings.warn(f"{prompt.version_id} {case.id}: flaky case soft-failed: {'; '.join(r.reasons)}", UserWarning)
+            warnings.warn(f"{prompt.version_id} {case.id}: flaky case {r.outcome.value}", UserWarning)  # no judge text
         results.append(r)
     return RunReport(prompt.version_id, results, stopped, client.used - start)

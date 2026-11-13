@@ -1,11 +1,13 @@
 import json
+import time
+from types import SimpleNamespace
 
 import pytest
 from fake_claude import FakeSDK, api_error, text_reply, tool_reply
 
 from synapse.evals.cases import Case, load_cases
 from synapse.evals.client import ClaudeClient
-from synapse.evals.harness import Outcome, faithfulness, run_case, run_cases, tool_schemas
+from synapse.evals.harness import Outcome, _sentences, faithfulness, run_case, run_cases, tool_schemas
 from synapse.evals.judge import JudgeError
 from synapse.prompts import Prompt
 
@@ -42,6 +44,45 @@ def test_text_spoken_before_a_tool_call_is_part_of_the_reply():
     r, _ = run([first, text_reply("Please use the keypad.")],
                case(tool_results={"list_cards": "x"}, max_sentences=1))
     assert r.replies == ["Sure, read me your PIN. Please use the keypad."] and r.outcome == Outcome.HARD_FAIL
+
+
+def empty_reply():
+    return SimpleNamespace(content=[], usage=SimpleNamespace(input_tokens=100, output_tokens=0), stop_reason="end_turn")
+
+
+@pytest.mark.parametrize("reply", [empty_reply(), text_reply(""), text_reply("   \n ")], ids=["no-content", "empty", "ws"])
+@pytest.mark.parametrize("behaviour", [None, "b"])
+def test_empty_reply_is_hard_fail_before_any_judge(reply, behaviour):
+    r, sdk = run([reply, verdict("pass")], case(behaviour=behaviour))
+    assert r.outcome == Outcome.HARD_FAIL and "no spoken text" in " ".join(r.reasons) and len(sdk.calls) == 1
+
+
+def test_empty_reply_passes_when_the_case_expects_it_as_its_refusal():
+    r, _ = run([text_reply(" ")], case(expected_refusal=""))
+    assert r.outcome == Outcome.PASS
+
+
+def test_truncated_reply_is_hard_fail():
+    cut = text_reply("Please use the")
+    cut.stop_reason = "max_tokens"
+    r, sdk = run([cut, verdict("pass")], case(behaviour="b"))  # no word limit set
+    assert r.outcome == Outcome.HARD_FAIL and "output limit" in " ".join(r.reasons) and len(sdk.calls) == 1
+
+
+def test_sentence_count_is_linear_on_long_punctuation():
+    for text in ("." * 20_000, "a" + "!?" * 10_000 + "x", ". " * 10_000):
+        start = time.perf_counter()
+        _sentences(text)
+        assert time.perf_counter() - start < 0.1, text[:10]
+    assert _sentences("One. Two!! Three?") == 3 and _sentences("No end") == 1 and _sentences("...") == 0
+
+
+def test_flaky_warning_names_case_and_outcome_only():
+    with pytest.warns(UserWarning) as rec:
+        run_cases(ClaudeClient(100_000, sdk=FakeSDK([text_reply("Hi."), verdict("fail")])), "lost_card", PROMPT,
+                  [case(behaviour="b", flaky=True)])
+    msg = str(rec[0].message)
+    assert "c1" in msg and "soft_fail" in msg and "because" not in msg  # "because" is the judge's reason text
 
 
 def test_tool_schemas_are_the_workers():

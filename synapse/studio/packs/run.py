@@ -32,7 +32,7 @@ def packs_sha(packs_dir: Path = PACKS_DIR) -> str:
 PACKS_SHA256 = packs_sha()
 
 
-def _load(packs_dir: Path) -> list[dict]:
+def _cases(packs_dir: Path) -> list[dict]:
     return [c for name in FILES for c in json.loads((packs_dir / f"{name}.json").read_text())]
 
 
@@ -66,7 +66,7 @@ def run_packs(g: GuardrailDef, *, packs_dir: Path = PACKS_DIR) -> PackResult:
         return PackResult(False, 0, ("invalid_guardrail",), ())
     eff = effective(floor.FLOOR, to_profile(g))
     ran, failures, covered = 0, [], set()
-    for case in _load(packs_dir):
+    for case in _cases(packs_dir):
         verdict = _holds(case, eff)
         if verdict is None:
             continue

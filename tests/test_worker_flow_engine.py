@@ -171,3 +171,400 @@ def test_end_step_without_line_just_shuts_down(tmp_path):
     h.runner.run(realiser().enter(pv("bye"), h.session))
     assert calls == [{"drain": True}]
 
+
+# --- the direct engine, on a scripted call-state
+
+import logging  # noqa: E402
+
+import httpx  # noqa: E402
+from opentelemetry.sdk.trace import TracerProvider  # noqa: E402
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor  # noqa: E402
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter  # noqa: E402
+
+from synapse.workers import flow_direct  # noqa: E402
+from synapse.workers.flow_direct import DirectEngine  # noqa: E402
+from synapse.workers.flow_engine import FlowRefused, StepGuardLLM  # noqa: E402
+
+CALL = "0123456789abcdef0123456789abcdef"
+
+
+def d(step="front", seq=0, effects_done=True, deadline_in=30.0, **kw):
+    """A call-state flow view (the shape GET /flow answers)."""
+    node = next(n for n in GRAPH["nodes"] if n["id"] == step)
+    return {**VIEW, "step": step, "type": node["type"], "seq": seq, "effects_done": effects_done,
+            "deadline_in": None if node["type"] == "end" else deadline_in, **kw}
+
+
+class FakeClient:
+    """Call-state's flow routes, scripted: `events` is what flow_event answers in turn, `flow` what GET /flow answers."""
+    def __init__(self, flow=None, events=(), turn=lambda: d()):
+        self.call_id = CALL
+        self.flow, self.events, self.turn = flow or d(), list(events), turn
+        self.calls, self.graph_reads = [], 0
+        self.turn_delays = []
+
+    async def get_flow_graph(self):
+        self.graph_reads += 1
+        return {"position": self.flow, "graph": GRAPH}
+
+    async def get_flow(self):
+        self.calls.append(("get_flow",))
+        return self.flow
+
+    async def flow_event(self, event, from_step, seq):
+        self.calls.append(("event", event, from_step, seq))
+        r = self.events.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    async def flow_turn(self):
+        self.calls.append(("turn_start",))
+        if self.turn_delays:
+            await asyncio.sleep(self.turn_delays.pop(0))
+        self.calls.append(("turn_done",))
+        return self.turn()
+
+    async def flow_entered(self, step):
+        self.calls.append(("entered", step))
+        return {}
+
+    async def flow_spoken(self, step, interrupted, chars):
+        self.calls.append(("spoken", step, interrupted, chars))
+        return {}
+
+
+class FakeSession:
+    def __init__(self, agent=None):
+        self.said, self.shut, self.agent, self.handlers = [], [], agent, {}
+
+    @property
+    def current_agent(self):
+        return self.agent
+
+    def say(self, text, **kw):
+        self.said.append(text)
+        f = asyncio.get_running_loop().create_future()
+        f.set_result(None)
+        return f
+
+    def shutdown(self, **kw):
+        self.shut.append(kw)
+
+    def update_agent(self, agent):
+        self.agent = agent
+
+    def on(self, name, fn):
+        self.handlers.setdefault(name, []).append(fn)
+
+    def off(self, name, fn):
+        self.handlers[name].remove(fn)
+
+
+async def tick(n=5):
+    for _ in range(n):
+        await asyncio.sleep(0)
+
+
+def engine(client=None, **kw):
+    c = client or FakeClient(**kw)
+    e = DirectEngine(c, FakeSession(FrontDoor(step=DOC.steps["front"])), None)
+    return e, c
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """The engine's timer on a fake clock: each sleep is recorded and parks until released."""
+    class Clock:
+        delays: list[float] = []
+        release: asyncio.Event | None = None
+
+        async def sleep(self, delay):
+            self.delays.append(delay)
+            self.release = self.release or asyncio.Event()
+            await self.release.wait()
+    c = Clock()
+    c.delays = []
+    monkeypatch.setattr(flow_direct, "sleep", c.sleep)
+    return c
+
+
+def test_start_reads_the_graph_once_and_realises_the_step(clock):
+    async def go():
+        e, c = engine(flow=d(seq=0, effects_done=False))
+        v = await e.start()
+        assert v.step == "front" and v.tools == ("check_verification",) and c.graph_reads == 1
+        assert isinstance(e.first_agent, FrontDoor) and e.first_agent._step == DOC.steps["front"]
+        await tick()
+        assert clock.delays == [30.0]
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_deliver_writes_ahead_then_realises_and_rearms(clock):
+    async def go():
+        e, c = engine(events=[d("bye", seq=1)])
+        await e.start()
+        await tick()
+        v = await e.deliver("timeout")
+        assert c.calls[-1] == ("event", "timeout", "front", 0) and v.step == "bye"
+        await tick()
+        assert e.session.shut == [{"drain": True}] and clock.delays == [30.0]  # no timer for an end step
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_deliver_speaks_an_edge_line_for_an_event_it_delivered():
+    async def go():
+        graph = {**GRAPH, "edges": [{**x, "line": "FREEZE_UNKNOWN"} if (x["from"], x["event"]) == ("front", "timeout") else x
+                                    for x in GRAPH["edges"]]}
+        e, c = engine(events=[d("bye", seq=1)])
+        c.get_flow_graph = lambda: asyncio.sleep(0, {"position": c.flow, "graph": graph})
+        await e.start()
+        await e.deliver("timeout")
+        assert e.session.said == [lines.FREEZE_UNKNOWN]
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_engine_deliver_refused_holds_position(clock):
+    async def go():
+        for answer in (httpx.ConnectError("down"), httpx.HTTPStatusError("x", request=None, response=httpx.Response(500))):
+            e, c = engine(events=[answer])
+            await e.start()
+            before = e.view
+            with pytest.raises(FlowRefused) as r:
+                await e.deliver("timeout")
+            assert e.view is before and r.value.reason and e.session.said == []
+            await e.aclose()
+    asyncio.run(go())
+
+
+def test_409_rereads_and_rearms_without_speech(clock):
+    async def go():
+        e, c = engine(events=[{"refused": "not_due", "status": 409}])
+        c.flow = d(deadline_in=7.0)
+        await e.start()
+        await tick()
+        c.flow = d(deadline_in=4.0)
+        v = await e.deliver("timeout")
+        await tick()
+        assert v.step == "front" and c.calls[-1] == ("get_flow",)
+        assert e.session.said == [] and clock.delays == [7.0, 4.0]  # re-armed from the returned deadline
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_409_that_shows_a_move_adopts_it_silently(clock):
+    async def go():
+        e, c = engine(events=[{"refused": "stale position", "status": 409}])
+        await e.start()
+        c.flow = d("lost_card", seq=2)
+        v = await e.deliver("timeout")
+        assert v.step == "lost_card" and e.session.said == [] and isinstance(e.session.agent, FrontDoor) is False
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_403_stops_engine_silently(clock, caplog):
+    async def go():
+        e, c = engine(events=[{"refused": "forbidden", "status": 403}])
+        await e.start()
+        with caplog.at_level(logging.INFO):
+            await e.deliver("timeout")
+            await e.deliver("timeout")  # stopped: no second post
+            await e.observed(d("bye", seq=5))
+        assert [x for x in c.calls if x[0] == "event"] == [("event", "timeout", "front", 0)]
+        assert e.session.said == [] and e.session.shut == [] and e._timer is None
+        assert sum(CALL in r.getMessage() for r in caplog.records if "stale" in r.getMessage()) == 1
+    asyncio.run(go())
+
+
+def test_observed_rearms_timer_to_new_step_deadline(clock):
+    async def go():
+        e, c = engine()
+        await e.start()
+        await tick()
+        first = e._timer
+        await e.observed(d("lost_card", seq=2, deadline_in=90.0))
+        await tick()
+        assert clock.delays == [30.0, 90.0] and first.cancelled() or first.done()
+        assert e.view.step == "lost_card" and e.view.deadline_in == 90.0
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_observed_never_moves_the_position_back_or_repeats_it(clock):
+    async def go():
+        e, c = engine()
+        await e.start()
+        await tick()
+        await e.observed(d("lost_card", seq=4))
+        await tick()
+        await e.observed(d("front", seq=3))  # older: ignored
+        await e.observed(d("lost_card", seq=4))  # the same position: nothing happens
+        await tick()
+        assert e.view.step == "lost_card" and clock.delays == [30.0, 30.0]
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_timer_firing_delivers_timeout_and_a_not_due_answer_is_harmless(clock):
+    async def go():
+        e, c = engine(events=[{"refused": "not_due", "status": 409}, d("bye", seq=1)])
+        await e.start()
+        await tick()
+        clock.release.set()
+        await tick(20)
+        assert [x for x in c.calls if x[0] == "event"] == [("event", "timeout", "front", 0)] * 2
+        assert clock.delays[1] >= flow_direct.RETRY_FLOOR and e.view.step == "bye" and e.session.said == []
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_timer_stops_after_repeated_firings_that_move_nothing(clock):
+    async def go():
+        e, c = engine(events=[{"refused": "not_due", "status": 409}] * 10)
+        await e.start()
+        await tick()
+        clock.release.set()
+        await tick(100)
+        assert len([x for x in c.calls if x[0] == "event"]) == flow_direct.NO_PROGRESS_LIMIT and e._timer.done()
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_step_without_deadline_has_no_timer(clock):
+    async def go():
+        e, c = engine(flow=d(deadline_in=None))
+        await e.start()
+        assert clock.delays == [] and e._timer is None
+    asyncio.run(go())
+
+
+def test_turn_posts_are_ordered_and_never_awaited(clock):
+    async def go():
+        e, c = engine()
+        c.turn_delays = [0.05, 0.0, 0.0]
+        await e.start()
+        for _ in range(3):
+            e.turn_completed()  # returns at once
+        assert c.calls.count(("turn_done",)) == 0
+        for _ in range(50):
+            await asyncio.sleep(0.01)
+        assert [x[0] for x in c.calls if x[0].startswith("turn")] == ["turn_start", "turn_done"] * 3
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_a_failed_turn_post_is_logged_and_later_posts_go_on(clock):
+    async def go():
+        e, c = engine()
+        calls = iter([httpx.ConnectError("down"), d()])
+
+        async def flaky():
+            r = next(calls)
+            if isinstance(r, Exception):
+                raise r
+            c.calls.append(("turn_done",))
+            return r
+        c.flow_turn = flaky
+        await e.start()
+        e.turn_completed()
+        e.turn_completed()
+        for _ in range(10):
+            await asyncio.sleep(0.01)
+        assert c.calls.count(("turn_done",)) == 1
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_max_turns_move_in_the_turn_response_goes_through_observed(clock):
+    async def go():
+        e, c = engine(turn=lambda: d("bye", seq=1))
+        await e.start()
+        e.turn_completed()
+        for _ in range(10):
+            await asyncio.sleep(0.01)
+        assert e.view.step == "bye" and e.session.shut == [{"drain": True}]
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_second_hold_ends_the_call(clock, caplog):
+    async def go():
+        e, c = engine()
+        await e.start()
+        with caplog.at_level(logging.WARNING):
+            await e.hold("graph_mismatch")
+            assert e.session.said == [lines.MODEL_TROUBLE] and e.session.shut == []
+            await e.hold("graph_mismatch")
+        assert e.session.said == [lines.MODEL_TROUBLE, lines.MODEL_CLOSING] and e.session.shut == [{"drain": True}]
+        assert any("graph_mismatch" in r.getMessage() and CALL in r.getMessage() for r in caplog.records)
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_confirm_over_posts_only_while_the_confirmation_waits(clock):
+    async def go():
+        e, c = engine(flow=d("freeze_confirm", seq=2, deadline_in=100.0), events=[d("lost_card", seq=3)])
+        await e.start()
+        await e.confirm_over("no")
+        assert ("event", "no", "freeze_confirm", 2) in c.calls and e.view.step == "lost_card"
+        assert e.session.said == []  # the existing code says the line
+        # after a yes call-state moved the position itself: nothing is posted
+        e2, c2 = engine(flow=d("freeze", seq=3, deadline_in=30.0))
+        await e2.start()
+        await e2.confirm_over("failed")
+        assert [x for x in c2.calls if x[0] == "event"] == []
+        await e.aclose()
+        await e2.aclose()
+    asyncio.run(go())
+
+
+def test_readback_entered_is_posted_once_it_was_spoken(clock):
+    async def go():
+        e, c = engine(flow=d("freeze_confirm", seq=2, deadline_in=100.0))
+        await e.start()
+        e.entered_after("read back")
+        item = lambda interrupted: SimpleNamespace(item=SimpleNamespace(
+            type="message", role="assistant", text_content="read back", interrupted=interrupted))
+        for h in list(e.session.handlers["conversation_item_added"]):
+            h(item(False))
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert ("entered", "freeze_confirm") in c.calls and e.session.handlers["conversation_item_added"] == []
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_llm_wraps_the_inner_model_with_the_cached_position(clock):
+    e, _ = engine()
+    inner = SimpleNamespace()
+    assert isinstance(e.llm.__func__(e, __import__("fake_llm").FakeLLM()), StepGuardLLM)
+
+
+def test_engine_transitions_log_call_id_flow_step_event(clock, caplog, monkeypatch):
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(flow_direct, "tracer", provider.get_tracer("test"))
+
+    async def go():
+        e, c = engine(events=[d("lost_card", seq=1)])
+        with caplog.at_level(logging.INFO):
+            await e.start()
+            await e.deliver("timeout")  # a delivered move
+            await e.observed(d("freeze_confirm", seq=2, deadline_in=100.0))  # a call-state move
+            await e.hold("graph_mismatch")
+        await e.aclose()
+    asyncio.run(go())
+    spans = [s for s in exporter.get_finished_spans() if s.name == "flow.transition"]
+    assert [s.attributes["synapse.flow.via"] for s in spans] == ["start", "deliver", "observed", "hold"]
+    for s in spans:
+        assert s.attributes["langfuse.session.id"] == CALL and s.attributes["synapse.flow"] == "lost_card_line@v002"
+    assert [(s.attributes["synapse.flow.step"], s.attributes["synapse.flow.event"]) for s in spans] == [
+        ("front", "start"), ("lost_card", "timeout"), ("freeze_confirm", "observed"), ("freeze_confirm", "graph_mismatch")]
+    logged = [r.getMessage() for r in caplog.records if " flow " in r.getMessage() and "event" in r.getMessage()]
+    assert len(logged) == 4 and all(f"call {CALL}:" in m and "lost_card_line@v002" in m for m in logged)
+    assert "step lost_card event timeout via deliver" in logged[1]

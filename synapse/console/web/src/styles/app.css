@@ -1,0 +1,2 @@
+/* App-level layout that belongs to no single component. */
+.gate { max-width: var(--field-max); margin: var(--s-7) auto; padding: 0 var(--s-4); }

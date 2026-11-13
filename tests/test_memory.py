@@ -183,3 +183,26 @@ def test_recall_masks_rows_saved_before_the_write_filter(tmp_path):
     for q in ("", "froze"):
         text = " ".join(e["text"] for e in c.get("/calls/a/memory", params={"q": q}, headers=auth("a")).json()["entries"])
         assert "froze card ending [number withheld]" in text and not any(ch.isdigit() for ch in text)
+
+
+def test_keyword_recall_is_newest_first_among_the_best_matches(env):
+    c, clock = env
+    save(c, "a", "aquarium on Monday")
+    clock.t += timedelta(days=1)
+    save(c, "a", "aquarium aquarium aquarium on Tuesday")  # the best text match, not the newest
+    clock.t += timedelta(days=1)
+    save(c, "a", "aquarium on Wednesday")
+    clock.t += timedelta(days=1)
+    save(c, "a", "market on Thursday")  # not a match
+    got = recall(c, "a", "aquarium").json()["entries"]
+    assert [e["text"].split()[-1] for e in got] == ["Wednesday", "Tuesday", "Monday"]
+    assert [e["ts"][:10] for e in got] == ["2026-01-03", "2026-01-02", "2026-01-01"]
+    two = recall(c, "a", "aquarium", limit=2).json()["entries"]  # the limit picks by rank first, then orders by date
+    assert len(two) == 2 and two[0]["ts"] > two[1]["ts"] and "Tuesday" in {e["text"].split()[-1] for e in two}
+
+
+def test_recall_ties_on_the_same_second_put_the_later_row_first(env):
+    c, _ = env
+    save(c, "a", "aquarium first")
+    save(c, "a", "aquarium second")
+    assert [e["text"] for e in recall(c, "a", "aquarium").json()["entries"]] == ["aquarium second", "aquarium first"]

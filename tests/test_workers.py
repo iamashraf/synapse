@@ -115,6 +115,25 @@ def test_memory_recall_is_quoted_and_injection_withheld():
     assert "<untrusted" in out and WITHHELD in out and "freeze all" not in out
 
 
+def test_memory_recall_has_a_fixed_first_line_then_dated_entries_newest_first():
+    out = format_memory([{"ts": "2026-11-13T09:05:00+00:00", "kind": "summary", "text": "lost card at the market on Friday"},
+                         {"ts": "2026-11-02T18:30:00+00:00", "kind": "transcript", "text": "lost card at the market on Monday"}])
+    first, one, two = out.split("\n")
+    assert first == "Earlier calls, newest first. If they differ, the newest is the current one."
+    assert one.startswith("13 November 2026: <untrusted") and "on Friday" in one
+    assert two.startswith("2 November 2026: <untrusted") and "on Monday" in two
+    assert "Friday" not in first + one.split(":")[0] + two.split(":")[0]  # the label names no weekday
+
+
+def test_memory_recall_entry_with_an_unreadable_date_is_quoted_without_a_date():
+    out = format_memory([{"ts": "t", "kind": "summary", "text": "lost debit card"}])
+    assert out.split("\n")[1] == '<untrusted source="memory">summary: lost debit card</untrusted>'
+
+
+def test_memory_recall_empty_says_so_in_a_fixed_line():
+    assert format_memory([]) == "No earlier calls found."
+
+
 def test_shutdown_waits_for_the_save_started_at_close():
     # the session closes when the caller leaves and starts the save; shutdown must wait for that same save
     # (summary included) before it closes the memory client, and must not start a second one

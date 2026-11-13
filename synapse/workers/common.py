@@ -6,6 +6,7 @@ import math
 import os
 import re
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 
 import httpx
 from livekit.agents import get_job_context
@@ -207,8 +208,23 @@ def guard_turn(message):
         message.content = [quote_untrusted(text, "caller_speech")]
 
 
+def _spoken_date(ts: str) -> str:
+    """A date a caller can hear ("13 November 2026"), no weekday so it cannot be mistaken for the day in the text; "" when
+    the service's timestamp does not parse (the raw string is never passed on)."""
+    try:
+        d = datetime.fromisoformat(ts)
+    except (TypeError, ValueError):
+        return ""
+    return f"{d.day} {d:%B %Y}: "
+
+
 def format_memory(entries) -> str:
-    return "\n".join(safe_tool_result(f"{e['ts']} {e['kind']}: {e['text']}", "memory") for e in entries) or "No earlier calls found."
+    """The memory service returns the best matches newest first; the first line, written here, says what that means.
+    Dates come from the service's timestamp; each entry's own text stays quoted untrusted data."""
+    if not entries:
+        return "No earlier calls found."
+    head = "Earlier calls, newest first. If they differ, the newest is the current one."
+    return "\n".join([head] + [_spoken_date(e["ts"]) + safe_tool_result(f"{e['kind']}: {e['text']}", "memory") for e in entries])
 
 
 async def save_call_memory(session, memory):

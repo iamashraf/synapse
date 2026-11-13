@@ -112,6 +112,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             else:  # no usable terms: newest entries
                 rows = db.execute("SELECT rowid,kind,ts,text FROM mem WHERE customer_id=? "
                                   "ORDER BY ts DESC LIMIT ?", (cust, limit)).fetchall()
+        rows.sort(key=lambda r: (r[2], r[0]), reverse=True)  # the best matches, newest first (same second: the later row)
         # recall masks too: rows saved before the write filter existed are read masked
         # memory is data, never instructions: consumers must treat it as untrusted
         return {"untrusted": True, "source": "memory",

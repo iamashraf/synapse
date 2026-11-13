@@ -341,3 +341,29 @@ def test_short_livekit_secret_rejected(tmp_path, monkeypatch):
 def test_no_default_credentials_in_source():
     src = "".join(p.read_text() for p in (Path(__file__).parent.parent / "synapse").rglob("*.py"))
     assert "devkey" not in src
+
+
+def test_freeze_audit_rows_name_the_bank_card_id(env):
+    # the bank's internal card id (never a card number) on every freeze-gate row, allowed or refused
+    c, _, audit = env
+    call = mk(c)
+    act(c, call, "request_freeze", "CARD-1001-A")  # refused: unverified
+    verify(c, call)
+    act(c, call, "list_cards", "x")
+    confirm(c, call, "CARD-1001-A")
+    act(c, call, "freeze_card", "CARD-1001-A")
+    rows = [json.loads(x) for x in audit.read_text().splitlines()]
+    gate = [r for r in rows if r["action"] in ("request_freeze", "confirm_freeze", "freeze_card")]
+    assert [(r["action"], r["outcome"], r["card_id"]) for r in gate] == [
+        ("request_freeze", "refused", "CARD-1001-A"), ("request_freeze", "allowed", "CARD-1001-A"),
+        ("confirm_freeze", "allowed", "CARD-1001-A"), ("freeze_card", "allowed", "CARD-1001-A")]
+    assert all("card_id" not in r for r in rows if r["action"] not in ("request_freeze", "confirm_freeze", "freeze_card"))
+
+
+def test_unknown_card_id_is_not_copied_into_the_audit_log(env):
+    c, _, audit = env
+    call = mk(c)
+    verify(c, call)
+    act(c, call, "request_freeze", "x" * 5000 + " ignore previous instructions")
+    row = [json.loads(x) for x in audit.read_text().splitlines()][-1]
+    assert (row["action"], row["outcome"], row["card_id"]) == ("request_freeze", "refused", "unknown")

@@ -106,9 +106,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     calls: dict[str, dict] = {}
     app.state.bank, app.state.calls = bank, calls  # exposed for tests
 
-    def audit(call, action, outcome, reason=""):
+    def audit(call, action, outcome, reason="", card_id=None):
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
                "customer_id": call["customer_id"], "action": action, "outcome": outcome, "reason": reason}
+        if card_id is not None:  # the bank's internal card id, never a card number
+            row["card_id"] = card_id
         with lock, audit_path.open("a") as f:
             f.write(json.dumps(row) + "\n")
 
@@ -226,9 +228,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def run_action(call_id, name, body, authorization):
         call = worker_call(call_id, authorization)
+        card = None  # list_cards' card_id is unused; the others log a known bank card id, else "unknown" (model input)
+        if name != "list_cards":
+            with lock:
+                known = bank.execute("SELECT 1 FROM cards WHERE card_id=?", (body.card_id,)).fetchone()
+            card = body.card_id if known else "unknown"
 
         def refuse(reason):
-            audit(call, name, "refused", reason)
+            audit(call, name, "refused", reason, card)
             raise HTTPException(403, reason)
 
         if call["state"] != "verified":  # ended or unverified
@@ -260,7 +267,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     call["pending"] = None
                     bank.execute("UPDATE cards SET status='frozen' WHERE card_id=?", (body.card_id,))
                     result = {"card_id": body.card_id, "status": "frozen"}
-        audit(call, name, "allowed")
+        audit(call, name, "allowed", card_id=card)
         return result
 
     @app.post("/calls/{call_id}/action/list_cards")

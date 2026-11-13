@@ -6,10 +6,17 @@ from fastapi.testclient import TestClient
 
 from synapse.callstate.app import create_app
 from synapse.memory.app import create_app as create_memory_app
+from synapse.tracing import _TraceRequests
+
+ORIGIN = "http://127.0.0.1:8800"  # the call page's origin: POST /calls needs it as Origin, every route needs it as Host
+
+
+def page_client(app, **kw):
+    return TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}, **kw)
 
 
 class FakeCallState:
-    calls = {"abcdef01": ("tok-a", "verified", "C1001"), "abcdef02": ("tok-u", "unverified", None)}
+    calls = {"abcdef01abcdef01abcdef01abcdef01": ("tok-a", "verified", "C1001"), "abcdef02abcdef02abcdef02abcdef02": ("tok-u", "unverified", None)}
 
     def get_state(self, call_id, token):
         tok, state, cust = self.calls.get(call_id, (None, None, None))
@@ -27,7 +34,7 @@ class FakeDispatcher:
 def traced(tmp_path, mem):
     provider, exp = mem
     app = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), tracer_provider=provider)
-    return TestClient(app), exp, app
+    return page_client(app), exp, app
 
 
 def spans(exp):
@@ -133,17 +140,17 @@ def test_no_secret_in_service_spans(traced):
 def test_memory_refusal_records_reason(tmp_path, mem):
     provider, exp = mem
     c = TestClient(create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
-    r = c.get("/calls/abcdef02/memory", headers={"Authorization": "Bearer tok-u", "X-Synapse-Agent": "lost_card"})
+    r = c.get("/calls/abcdef02abcdef02abcdef02abcdef02/memory", headers={"Authorization": "Bearer tok-u", "X-Synapse-Agent": "lost_card"})
     assert r.status_code == 403
     s = by_route(exp, "/calls/{call_id}/memory")[0]
     assert s.attributes["synapse.outcome"] == "refused" and s.attributes["synapse.refusal_reason"] == "caller not verified"
-    assert s.attributes["langfuse.session.id"] == "abcdef02" and s.attributes["langfuse.observation.metadata.agent"] == "lost_card"
+    assert s.attributes["langfuse.session.id"] == "abcdef02abcdef02abcdef02abcdef02" and s.attributes["langfuse.observation.metadata.agent"] == "lost_card"
 
 
 def test_memory_bad_token_records_reason(tmp_path, mem):
     provider, exp = mem
     c = TestClient(create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
-    c.get("/calls/abcdef01/memory", headers={"Authorization": "Bearer nope"})
+    c.get("/calls/abcdef01abcdef01abcdef01abcdef01/memory", headers={"Authorization": "Bearer nope"})
     s = by_route(exp, "/calls/{call_id}/memory")[0]
     assert s.attributes["synapse.refusal_reason"] == "bad token"
 
@@ -167,8 +174,8 @@ def test_http_callstate_sends_agent_and_trace_headers(mem, monkeypatch):
 def test_services_run_untraced_without_endpoint(tmp_path, monkeypatch):
     monkeypatch.delenv("LANGFUSE_HOST", raising=False)
     app = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
-    assert TestClient(app).post("/calls").status_code == 200
-    assert app.user_middleware == []
+    assert page_client(app).post("/calls").status_code == 200
+    assert not any(m.cls is _TraceRequests for m in app.user_middleware)
     assert create_memory_app(FakeCallState(), str(tmp_path / "m.db")).user_middleware == []
 
 
@@ -206,7 +213,7 @@ def test_handler_exception_propagates_not_a_tracing_error(mem):
         raise RuntimeError("boom")
     trace_requests(app, "svc", provider)
     with pytest.raises(RuntimeError, match="boom"):
-        TestClient(app).get("/calls/abcdef01/boom", headers={"traceparent": TP_UNSAMPLED, "Authorization": "Bearer x"})
+        TestClient(app).get("/calls/abcdef01abcdef01abcdef01abcdef01/boom", headers={"traceparent": TP_UNSAMPLED, "Authorization": "Bearer x"})
 
 
 def test_unmatched_route_and_bad_call_id_are_not_recorded_raw(traced):
@@ -252,6 +259,6 @@ def test_shutdown_flushes_the_provider(tmp_path, mem, monkeypatch, which):
     provider, _ = mem
     app = (create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), tracer_provider=provider)
            if which == "callstate" else create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
-    with TestClient(app):
+    with (page_client(app) if which == "callstate" else TestClient(app)):
         assert calls == []
     assert calls == [(provider, 2.0)]

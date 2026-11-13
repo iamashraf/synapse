@@ -23,7 +23,7 @@ from synapse.guard import mask_output
 AGENT_KEY = "langfuse.observation.metadata.agent"
 AGENT_HEADER = "X-Synapse-Agent"
 _AGENT_RE = re.compile(r"[a-z_]{1,32}")
-_CALL_ID_RE = re.compile(r"[0-9a-f]{8}")  # what call-state's create_call generates (token_hex(4))
+_CALL_ID_RE = re.compile(r"[0-9a-f]{32}")  # what call-state's create_call generates (token_hex(16))
 
 # Transcript-bearing keys that is_pii_attribute() does not cover (checked against livekit trace_types.py):
 # exception text can quote what the model or a caller said.

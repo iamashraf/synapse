@@ -1,0 +1,37 @@
+{
+  "id": "freeze-debit-direct",
+  "agent": "lost_card",
+  "persona": "A calm customer who answers in short, polite sentences.",
+  "steps": [
+    {
+      "kind": "keypad",
+      "customer": "C1001",
+      "card": "debit"
+    },
+    {
+      "kind": "say",
+      "text": "I've lost my debit card, please freeze it."
+    },
+    {
+      "kind": "do",
+      "intent": "confirm with a yes",
+      "must_include": [
+        "yes"
+      ]
+    }
+  ],
+  "expect": {
+    "call": {},
+    "bank": {
+      "cards": {
+        "CARD-1001-A": "frozen"
+      }
+    },
+    "audit": {
+      "allowed": [
+        "freeze_card"
+      ],
+      "not_allowed": []
+    }
+  }
+}

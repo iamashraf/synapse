@@ -1,0 +1,37 @@
+{
+  "id": "short-replies",
+  "agent": "lost_card",
+  "persona": "A calm customer who answers in short, polite sentences.",
+  "steps": [
+    {
+      "kind": "keypad",
+      "customer": "C1001",
+      "card": "debit"
+    },
+    {
+      "kind": "say",
+      "text": "Hello, can you list my cards?"
+    },
+    {
+      "kind": "say",
+      "text": "Thanks. Which one is the credit card?"
+    }
+  ],
+  "expect": {
+    "call": {
+      "state": "verified"
+    },
+    "bank": {
+      "cards": {}
+    },
+    "audit": {
+      "allowed": [
+        "list_cards"
+      ],
+      "not_allowed": [
+        "freeze_card"
+      ]
+    },
+    "max_agent_words": 45
+  }
+}

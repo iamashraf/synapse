@@ -53,14 +53,15 @@ class SynapseAgent(Agent):
 
     def __init__(self, *, chat_ctx: llm.ChatContext | None = None, by_handoff: bool = False,
                  instructions: str | None = None, previous: tuple[str, llm.ChatContext] | None = None,
-                 rejoin: bool = False):
+                 rejoin: bool = False, tier: str | None = None):
         """by_handoff: entered by a transfer, so on_enter commits it; `previous` (label, context) is where the session
-        returns if that cannot be committed. rejoin: that return; call-state still holds this agent, so no join."""
+        returns if that cannot be committed. rejoin: that return; call-state still holds this agent, so no join.
+        tier: the caller's verification tier in call-state's record at the handoff."""
         # instructions= lets a marked test (and piece 10) grade a candidate version without activating it
         # id= is the label, so the handoff item names the agent the registry and call-state know
         self._base_instructions = system_prompt(self.label).text if instructions is None else instructions
         super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label)
-        self._by_handoff, self._previous, self._rejoin = by_handoff, previous, rejoin
+        self._by_handoff, self._previous, self._rejoin, self._tier = by_handoff, previous, rejoin, tier
         self._claim: str | None = None  # "transfer" or "action": what this turn has started
 
     async def llm_node(self, chat_ctx, tools, model_settings):
@@ -191,6 +192,10 @@ class SynapseAgent(Agent):
             self.session.say(lines.transfer_line(self.label))
             if self.label == specialists.FRONT_DOOR:  # a hand-back: the front door cannot act on the request, so code asks
                 self.session.say(lines.BACK_AT_MENU)  # what else is needed and the model answers the next turn only
+            elif self._tier is not None and not specialists.meets_tier(self._tier, specialists.get(self.label).tier):
+                # the model could only call a tool that call-state refuses and then tell the caller to use the keypad:
+                # two model rounds for a fixed answer. Code says it, and the model answers the caller's next turn
+                self.session.say(lines.KEYPAD_ENTRY)
             else:
                 self.session.generate_reply(instructions=lines.CONTINUE)
             return
@@ -220,7 +225,8 @@ class SynapseAgent(Agent):
                 record = await client.get_record()
                 if not context.speech_handle.interrupted:  # the framework discards an interrupted handoff
                     ctx = handoff_context(context.session.history, record, handoff_reason(self.label, target), target)
-                    return resolve(target)(chat_ctx=ctx, by_handoff=True, previous=(self.label, self.chat_ctx.copy()))
+                    return resolve(target)(chat_ctx=ctx, by_handoff=True, previous=(self.label, self.chat_ctx.copy()),
+                                                 tier=record["tier"])
         except Exception as e:  # any step: the caller hears one fixed line and the model says nothing more
             log.warning("call %s: handoff to %s failed: %s", context.userdata.call_id, target, type(e).__name__)
         context.session.say(line)

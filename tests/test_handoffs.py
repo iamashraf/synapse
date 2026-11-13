@@ -16,7 +16,7 @@ from synapse.workers.common import WITHHELD
 from synapse.workers.confirm import ConfirmedAction
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.handoff import handoff_context
-from synapse.workers.lines import (CONTINUE, GREETING, HOP_LIMIT, TRANSFER_DID_NOT_HAPPEN, TRANSFER_NOT_POSSIBLE, readback,
+from synapse.workers.lines import (CONTINUE, GREETING, HOP_LIMIT, KEYPAD_ENTRY, TRANSFER_DID_NOT_HAPPEN, TRANSFER_NOT_POSSIBLE, readback,
                                  transfer_line)
 from synapse.workers.lost_card import LostCard
 
@@ -98,7 +98,7 @@ def test_texts_before_a_handoff_are_the_turn_that_ended_in_it_not_the_greeting(t
 def test_the_new_agents_first_model_request_starts_while_the_transfer_line_plays(tmp_path):
     # Task 7a item 1: the old agent's speech used to be drained before the new agent started, so the request waited
     # for the whole line. Now the line and the request are the new agent's: the request starts first, the reply follows
-    h = harness(tmp_path, audio=0.4, responses=[call("x", "transfer", target="lost_card"),
+    h = harness(tmp_path, verified=True, audio=0.4, responses=[call("x", "transfer", target="lost_card"),
                                                 say(CONTINUE, "I can help with that card.")])
     h.run("x")
     assert len(h.llm.requests) == 2
@@ -124,6 +124,38 @@ def test_a_fault_in_the_new_agents_line_leaves_call_state_and_the_session_on_the
     assert type(h.session.current_agent) is LostCard and h.record()["active"] == "lost_card"
 
 
+def _bank_actions(h):
+    return [r["action"] for r in h.audit()] if h.audit_path.exists() else []
+
+
+def test_an_unverified_caller_reaching_the_specialist_hears_the_keypad_line_and_costs_no_model_round(tmp_path):
+    # Task 7a item 2: the model could only call list_cards, be refused, and say the same thing: two rounds
+    h = harness(tmp_path, responses=[call("I lost my card", "transfer", target="lost_card"),
+                                     say("done", "Thanks, I can see you are verified.")])
+    h.run("I lost my card")
+    assert h.assistant_texts()[1:] == [transfer_line("lost_card"), KEYPAD_ENTRY]  # said by code, in this order
+    assert len(h.llm.requests) == 1  # the transfer decision only: no request on entry
+    assert "list_cards" not in _bank_actions(h)  # no list_cards request reached call-state (a refused one is audited)
+    h.verify()  # the caller enters their details, then speaks: the model answers that turn
+    h.run("done")
+    assert len(h.llm.requests) == 2 and h.assistant_texts()[-1] == "Thanks, I can see you are verified."
+
+
+def test_a_verified_caller_reaching_the_specialist_is_answered_by_the_model_as_before(tmp_path):
+    h = harness(tmp_path, verified=True, responses=[call("I lost my card", "transfer", target="lost_card"),
+                                                    say(CONTINUE, "I can help with that card.")])
+    h.run("I lost my card")
+    assert KEYPAD_ENTRY not in h.assistant_texts() and len(h.llm.requests) == 2
+    assert h.assistant_texts()[-1] == "I can help with that card."
+
+
+def test_the_keypad_line_is_said_once_per_unverified_entry_and_not_on_a_hand_back(tmp_path):
+    h = harness(tmp_path, responses=[call("go", "transfer", target="lost_card"), call("back", "transfer", target="front_door")])
+    h.run("go")
+    h.run("back")
+    assert h.assistant_texts().count(KEYPAD_ENTRY) == 1 and h.assistant_texts()[-1] == lines.BACK_AT_MENU
+
+
 def test_stop_at_handoff_ends_the_run_before_the_new_agents_first_model_call(tmp_path):
     h = harness(tmp_path, stop_at_handoff=True, responses=[call("I lost my debit card", "transfer", target="lost_card"),
                                                            say(CONTINUE, "I can help with that card.")])
@@ -139,7 +171,7 @@ def test_agent_label_follows_the_handoff(tmp_path):
 
 
 def test_specialist_starts_from_built_context(tmp_path):  # no re-ask: plumbing
-    h = harness(tmp_path, responses=[call("I lost my debit card", "transfer", target="lost_card"),
+    h = harness(tmp_path, verified=True, responses=[call("I lost my debit card", "transfer", target="lost_card"),
                                      say(CONTINUE, "I can help with that card.")])
     h.run("I lost my debit card")
     first = h.llm.requests[-1]  # the specialist's first model call
@@ -151,7 +183,7 @@ def test_specialist_starts_from_built_context(tmp_path):  # no re-ask: plumbing
 
 def test_hop_limit_refuses_ping_pong(tmp_path):
     # front door -> lost_card -> front_door (the hand-back is spoken by code) -> lost_card (refused on the caller's next turn)
-    h = harness(tmp_path, hop_limit=2, responses=[
+    h = harness(tmp_path, verified=True, hop_limit=2, responses=[
         call("go", "transfer", target="lost_card"),
         call(CONTINUE, "transfer", target="front_door"),
         call("again", "transfer", target="lost_card")])
@@ -286,7 +318,7 @@ def agree(h, label):
 
 
 def test_a_join_refused_after_the_pending_handoff_lapsed_is_requested_again_and_joined(tmp_path):
-    h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card")])
+    h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])
     lapse_pending(h, 1)  # the first request lapses before the join; the second holds
     h.run("x")
     agree(h, "lost_card")
@@ -342,7 +374,7 @@ def test_a_repeated_target_costs_no_second_hop(tmp_path):
 # --- one transfer in flight, and one thing that changes state per turn
 
 def test_two_transfers_to_the_same_target_in_one_turn_speak_once_and_cost_one_hop(tmp_path):
-    h = harness(tmp_path, responses=[calls("x", ("transfer", {"target": "lost_card"}), ("transfer", {"target": "lost_card"}))])
+    h = harness(tmp_path, verified=True, responses=[calls("x", ("transfer", {"target": "lost_card"}), ("transfer", {"target": "lost_card"}))])
     h.run("x")
     assert h.assistant_texts().count(transfer_line("lost_card")) == 1
     agree(h, "lost_card")
@@ -434,7 +466,7 @@ def test_the_handoff_item_id_is_the_label_not_the_class_name():
 
 def test_label_header_and_tools_follow_a_handoff_and_a_hand_back(tmp_path, monkeypatch):
     label = job_userdata(monkeypatch)
-    h = harness(tmp_path, responses=[call("go", "transfer", target="lost_card"), call("back", "transfer", target="front_door")])
+    h = harness(tmp_path, verified=True, responses=[call("go", "transfer", target="lost_card"), call("back", "transfer", target="front_door")])
     seen = [(label(), h.deps.client._http.headers["X-Synapse-Agent"], h.deps.memory is not None)]
     assert seen == [("front_door", "front_door", True)]  # the job's label is written when the first agent enters
     h.run("go")

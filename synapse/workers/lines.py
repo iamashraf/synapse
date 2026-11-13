@@ -13,6 +13,8 @@ FREEZE_OTHER_DROPPED = "I haven't asked about your other card. Tell me if you st
 FREEZE_DONE_LATE = "The bank was slow to answer, but your card is frozen."
 FREEZE_UNKNOWN = ("I can't tell whether your card was frozen. Please don't assume either way. "
                   "Check your card in the banking app, or ask me again in a moment.")
+KEYPAD_ENTRY = ("First I need to check who you are. Please enter your details on the on-screen keypad, "
+                "then say when you're done.")
 BACK_AT_MENU = "You're back at the main menu. What else can I help you with?"
 FINISH_FIRST = "Let me finish this request first. Then I can transfer you."
 MODEL_TROUBLE = "Sorry, I'm having trouble getting an answer. Please give me a moment, or say that again."

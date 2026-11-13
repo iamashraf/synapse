@@ -89,7 +89,7 @@ def test_after_a_hand_back_code_speaks_a_line_and_the_model_waits_for_the_caller
 
 
 def test_a_handoff_to_a_specialist_still_gets_a_model_reply(tmp_path):
-    h = harness(tmp_path, responses=[call("go", "transfer", target="lost_card"), say(CONTINUE, "I can help.")])
+    h = harness(tmp_path, verified=True, responses=[call("go", "transfer", target="lost_card"), say(CONTINUE, "I can help.")])
     h.run("go")
     assert "I can help." in h.assistant_texts() and BACK_AT_MENU not in h.assistant_texts()
 

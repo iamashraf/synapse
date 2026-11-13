@@ -418,6 +418,23 @@
           "frozen_blocks": [
             1
           ]
+        },
+        "v004": {
+          "parent": "v003",
+          "run": "piece-4",
+          "scores": {},
+          "token_count": 1279,
+          "state": "candidate",
+          "state_changed_at": "2026-11-13T17:16:54Z",
+          "replaced": null,
+          "gate": null,
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": "6c5d7d23b4cbaad3ca7a03187e2054ceee65eb96e5ae54b885941b93a221ab0f",
+          "frozen_change": "the model must not judge verification: it calls the tool and the service decides (piece 4 task 6)",
+          "frozen_blocks": [
+            2
+          ]
         }
       },
       "transitions": [
@@ -469,6 +486,13 @@
           "to_state": "retired",
           "at": "2026-11-13T12:54:54Z",
           "reason": "replaced by v003"
+        },
+        {
+          "version": "v004",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-13T17:16:54Z",
+          "reason": "candidate from run piece-4; frozen sections changed: the model must not judge verification: it calls the tool and the service decides (piece 4 task 6)"
         }
       ]
     }

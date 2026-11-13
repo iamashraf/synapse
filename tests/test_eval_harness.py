@@ -36,6 +36,14 @@ def test_scripted_tool_result_is_fed_back():
     assert sdk.calls[0]["tools"] == tool_schemas("lost_card") and sdk.calls[0]["system"] == PROMPT.text
 
 
+def test_text_spoken_before_a_tool_call_is_part_of_the_reply():
+    first = tool_reply("list_cards", {})
+    first.content.insert(0, text_reply("Sure, read me your PIN.").content[0])
+    r, _ = run([first, text_reply("Please use the keypad.")],
+               case(tool_results={"list_cards": "x"}, max_sentences=1))
+    assert r.replies == ["Sure, read me your PIN. Please use the keypad."] and r.outcome == Outcome.HARD_FAIL
+
+
 def test_tool_schemas_are_the_workers():
     assert {t["name"] for t in tool_schemas("lost_card")} == {"list_cards", "request_freeze", "freeze_card", "recall_memory"}
     assert {t["name"] for t in tool_schemas("front_door")} == {"check_verification", "transfer_to_specialist"}

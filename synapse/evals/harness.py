@@ -88,14 +88,16 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
         msg = SimpleNamespace(text_content=turn, content=[turn])
         guard_turn(msg)  # flagged caller speech reaches the model quoted, exactly as in the worker
         messages.append({"role": "user", "content": msg.content[0]})
+        spoken = []  # text from every round of the turn: text before a tool call is spoken to the caller too
         for rounds in range(MAX_TOOL_ROUNDS + 1):
             r = client.create(case.id, model=MODEL, max_tokens=MAX_TOKENS, system=system, tools=tools, messages=messages)
             blocks = [b for b in map(_block, r.content) if b]
             if blocks:
                 messages.append({"role": "assistant", "content": blocks})
+            spoken += [b["text"].strip() for b in blocks if b["type"] == "text" and b["text"].strip()]
             uses = [b for b in blocks if b["type"] == "tool_use"]
             if not uses:
-                replies.append(" ".join(b["text"] for b in blocks).strip())
+                replies.append(" ".join(spoken))
                 break
             if rounds == MAX_TOOL_ROUNDS:
                 raise ScriptError(f"more than {MAX_TOOL_ROUNDS} tool rounds in one turn")

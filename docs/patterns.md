@@ -68,9 +68,9 @@ Short names: agents = livekit/agents; examples = livekit-examples/python-agents-
 
 | Pattern | Source | Licence | Reuse | How Synapse uses or changes it | Status |
 |---|---|---|---|---|---|
-| Faithfulness in two calls: extract claims, check each | ragas `metrics/_faithfulness.py:182-214` | Apache-2.0 | code with attribution | Re-implemented with a Claude judge and JSON output | built (piece 5a) |
-| Score under threshold fails; `flaky` warns and repeats | deepeval `evaluate/evaluate.py:85-206` | Apache-2.0 | code with attribution | Plain pytest. An empty answer scores 0 unless a refusal is expected | built (piece 5a) |
-| A correct refusal counts as grounded | trulens `templates/rag.py:42-100` | MIT | code with attribution | Rule in the judge | built (piece 5a) |
+| Faithfulness in two calls: extract claims, check each | ragas `metrics/_faithfulness.py:182-214` | Apache-2.0 | code with attribution | Re-implemented with a Claude judge that answers through a forced tool call, checked by a strict schema | built (piece 5a) |
+| Score under threshold fails; `flaky` warns | deepeval `evaluate/evaluate.py:85-206` | Apache-2.0 | code with attribution | Plain pytest. `flaky` warns only and excuses only a soft fail; repetition is not built (piece 10). An empty answer scores 0, and an empty reply is a hard fail, unless a refusal is expected | built (piece 5a) |
+| A correct refusal counts as grounded | trulens `templates/rag.py:42-100` | MIT | code with attribution | Rule in code, run before any judge call | built (piece 5a) |
 | Four outcomes: hard, ungraded, soft, pass | simulator `suite.py:28-110` | MIT | code with attribution | A judge outage is ungraded, never a pass | built (piece 5a) |
 | Retrieval metrics with abstention and false abstention | policy-rag `run_eval.py` | no LICENSE file | ideas only | Gate exits non-zero. policy-rag's always returns 0 (`:165`) | planned for piece 8 |
 | Scripted caller steps; the model only phrases | simulator `caller_contract/dsl.py:1-65`, `validator.py` | MIT | code with attribution | Claude phrases; Synapse's own caller speaks through text-to-speech | planned for piece 10 |

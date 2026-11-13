@@ -44,8 +44,9 @@ class ClaudeClient:
             raise  # 4xx: a harness bug or a bad request stops the run; it is never an outage
 
     def create(self, case_id: str, **kwargs) -> Any:
-        # shortcut: the reserve uses the largest input seen so far, so a call whose input grows past it can overshoot
-        # by that growth; reserve with count_tokens per call if a run must never pass the budget
+        # shortcut: the reserve uses the largest input seen so far (none before the first call), so the total can
+        # overshoot the budget by up to one call's input; the live test asserts used <= budget and fails visibly if
+        # so. Reserve with count_tokens per call if a run must never pass the budget
         if self.used + kwargs["max_tokens"] + self._largest_input > self.budget_tokens:
             raise BudgetExceeded(f"{self.used} of {self.budget_tokens} tokens used")
         r = self._call(self._sdk.messages.create, **kwargs)

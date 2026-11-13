@@ -84,7 +84,7 @@ export function redact(text, pin, tokens) {
 // True if the PIN appears alone or next to letters. Not inside a longer number, and not inside a run of 16 or more
 // hex characters (a hash such as sha256:...b4821e... in a build log), which no PIN leak looks like.
 export function hasPin(text, pin) {
-  for (const m of text.matchAll(new RegExp(`(?<!\\d)${pin}(?!\\d)`, 'g'))) {
+  for (const m of text.matchAll(new RegExp(`(?<!\\d)(?<!\\d\\.)${pin}(?!\\d)`, 'g'))) {
     let a = m.index, b = m.index + pin.length;
     while (a > 0 && /[0-9a-z]/i.test(text[a - 1])) a--;
     while (b < text.length && /[0-9a-z]/i.test(text[b])) b++;

@@ -50,7 +50,7 @@ function Copy({ what, text }: { readonly what: string; readonly text: string }) 
       icon="copy"
       label={m.copy(what)}
       onClick={() => {
-        void navigator.clipboard.writeText(text).then(() => { toast.push({ tone: 'verified', title: m.copied(what) }); });
+        void navigator.clipboard.writeText(text).then(() => { toast.push({ tone: 'success', title: m.copied(what) }); });
       }}
     />
   );

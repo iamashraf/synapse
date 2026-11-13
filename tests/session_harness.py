@@ -386,13 +386,14 @@ class FakeJobCtx:
 
 def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1"), join_delay: float = 0.0,
                  save_raises: bool = False, closed_raises: bool = False, start_raises: bool = False,
-                 aclose_raises: bool = False, save_hangs: bool = False, closed_hangs: bool = False):
+                 aclose_raises: bool = False, save_hangs: bool = False, closed_hangs: bool = False,
+                 active: str | None = None):
     """A JobContext stand-in and fakes for everything agent.entrypoint builds, installed with monkeypatch.
 
     participant=None means the caller never joins; any other participant joins, but wait_for_participant returns it only
     when it asks for that participant's identity (or for none). save_hangs/closed_hangs: that call never returns.
     ctx.start_kwargs holds what session.start was given. ctx.events records the order of what happened; ctx.llm_requests
-    counts Claude clients built plus model calls made; ctx.client_calls lists call-state calls; ctx.flushed says the
+    counts Claude clients built plus model calls made; `active` is the agent call-state's record names (None: it cannot be read); ctx.client_calls lists call-state calls; ctx.flushed says the
     trace flush ran."""
     import anthropic
 
@@ -433,6 +434,11 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
 
         def set_agent(self, label):
             pass
+
+        async def get_record(self):
+            if active is None:
+                raise RuntimeError("call-state down")
+            return {"active": active}
 
     class Session:
         def __init__(self):
@@ -477,6 +483,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
     monkeypatch.setattr(agent, "save_call_memory", save)
     monkeypatch.setattr(agent, "flush_job", flush)
     monkeypatch.setattr(agent, "FrontDoor", lambda *a, **kw: None)
+    monkeypatch.setattr(agent, "resolve", lambda label: (lambda: f"agent:{label}"))
     return ctx
 
 

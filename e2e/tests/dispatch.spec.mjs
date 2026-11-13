@@ -11,7 +11,7 @@ import { request } from 'node:http';
 
 const BURST = 10, MIN_GAP_MS = 2000, JOIN_MS = 15000;
 const CALLS = 'http://127.0.0.1:8800/calls';
-const ALLOWED = ['8800/tcp', '9980/tcp', '9981/tcp', '9982/udp', '3000/tcp']; // 3000 is Langfuse: allowed, not required
+const ALLOWED = ['8800/tcp', '9980/tcp', '9981/tcp', '9982/udp', '3000/tcp']; // 3000 is the Langfuse page
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 // An unjoined call holds a line until its room token expires (CALL_TOKEN_TTL, 600 s in compose) unless it is ended.
 const LEFTOVER = 'if the server created that call it holds a line for up to the room token lifetime (CALL_TOKEN_TTL, 600 s) and its id is unknown';

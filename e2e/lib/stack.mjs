@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { ROOT } from './caller.mjs';
 
 export const STACK = `${ROOT}/results/stack`;
-const PORTS = { tcp: [8800, 9980, 9981, 8711], udp: [9982] };
+const PORTS = { tcp: [8800, 9980, 9981, 8711, 3000], udp: [9982] };
 
 const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', timeout: 60000, maxBuffer: 256 << 20 });
 

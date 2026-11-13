@@ -83,6 +83,7 @@ Short names: agents = livekit/agents; examples = livekit-examples/python-agents-
 | Pattern | Source | Licence | Reuse | How Synapse uses or changes it | Status |
 |---|---|---|---|---|---|
 | Hardened compose: `read_only`, `cap_drop: [ALL]`, `no-new-privileges`, tmpfs `/tmp`, `${VAR:?}` secrets | voizy `docker-compose.yml:36-98` | Apache-2.0 | code with attribution | Adds a health check for the agent, which voizy lacks | planned for piece 1 |
+| Langfuse official compose file | langfuse/langfuse `docker-compose.yml` at `v4.79.0` | MIT | code with attribution | Removed the gateway, the extra ports, the default credentials and the media endpoint; hardened every service; stores on a private `lfdata` network, web and worker also on `offline`; Redis 8.10 and PostgreSQL 18.7 (decision 0048) | built |
 | One-shot migration, others wait on `service_completed_successfully` | voizy `docker-compose.yml` (line range not recorded) | Apache-2.0 | code with attribution | As is | adopted in the design |
 | Worker drain timeout matched to the stop timeout | shipvoice `agent/src/agent.py:40`, `agent/fly.toml` | MIT | code with attribution | Matched to the container stop timeout | adopted in the design |
 | Short-lived room token | hudasaleh `room_access.py:17-37` (10 minutes) | MIT | code with attribution | Lifetime value not recorded yet | planned for piece 1 |

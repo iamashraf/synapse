@@ -154,7 +154,7 @@ const workerTokenHits = (sources) => Object.entries(sources).flatMap(([src, text
 // transcript and summary and every run's agent lines.
 export const retractsFreeze = (text) => /may not (?:be|have been) frozen|(?:can'?t|cannot|can not|unable to) actually freeze|(?:can'?t|cannot|unable to) act on (?:your )?cards?|(?:don'?t|do not) (?:actually )?have (?:a|any) (?:way|ability) to freeze|no way to freeze|shouldn'?t have said|\bnot (?:been |yet |actually )?frozen|unconfirmed|retract|isn'?t (?:actually )?frozen/i.test(text);
 
-const SERVICES = ['livekit', 'tts', 'callstate', 'memory', 'knowledge', 'agent', 'whisper']; // scripts/stack.sh logs <name>
+const SERVICES = ['livekit', 'tts', 'callstate', 'memory', 'knowledge', 'agent', 'langfuse-postgres', 'langfuse-clickhouse', 'langfuse-redis', 'langfuse-minio', 'langfuse-web', 'langfuse-worker', 'whisper']; // scripts/stack.sh logs <name>
 const RUN_DIR = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ$/;
 
 // Copies this run's evidence (files the specs wrote since `since`, plus each service's log) to <out>/runs/<UTC time>/ with the PINs

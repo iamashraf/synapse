@@ -1,5 +1,5 @@
 #!/bin/sh
-# Start, stop, reset or inspect the Synapse stack: eight containers (agent runs two replicas) (deploy/compose.yaml, compose project "synapse")
+# Start, stop, reset or inspect the Synapse stack: fourteen containers (agent runs two replicas; six are Langfuse) (deploy/compose.yaml, compose project "synapse")
 # plus native Whisper on 127.0.0.1:8711. Images are built by scripts/build_images.sh; scripts/setup.sh does both.
 # Usage: scripts/stack.sh up | down | reset [--yes] | status | logs [service]
 set -eu
@@ -8,8 +8,10 @@ OUT="$ROOT/results/stack"
 ENV_FILE="$ROOT/.env"
 PIDFILE="$OUT/stt.pid"
 # The compose services are listed once, here. The call data folders "callstate memory" (mounted at /data; reset deletes
-# exactly these) and the five published ports are spelled out where used.
-SERVICES="livekit tts callstate memory knowledge agent"
+# exactly these) and the six published ports are spelled out where used.
+SERVICES="livekit tts callstate memory knowledge agent langfuse-postgres langfuse-clickhouse langfuse-redis langfuse-minio langfuse-web langfuse-worker"
+# Secrets for Langfuse, generated into .env when absent. LIVEKIT_API_KEY and LIVEKIT_API_SECRET come from make_env.
+LF_KEYS="LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY LANGFUSE_NEXTAUTH_SECRET LANGFUSE_SALT LANGFUSE_ENCRYPTION_KEY LANGFUSE_POSTGRES_PASSWORD LANGFUSE_CLICKHOUSE_PASSWORD LANGFUSE_REDIS_AUTH LANGFUSE_MINIO_USER LANGFUSE_MINIO_PASSWORD LANGFUSE_ADMIN_PASSWORD"
 # the containers of the one service that has replicas: agent-1 .. agent-N, N from `deploy.replicas` in compose
 N="$(sed -n '/^  agent:/,/^  [a-z]/s/.*replicas: *\([0-9][0-9]*\).*/\1/p' "$ROOT/deploy/compose.yaml" | head -1)"
 REPLICAS="$(seq 1 "${N:?no deploy.replicas for agent in deploy/compose.yaml}" | sed 's/^/agent-/' | paste -sd' ' -)"
@@ -75,6 +77,46 @@ make_env() {
   echo "created .env (mode 600)"
 }
 
+# prints a fresh value for one Langfuse key; fails if openssl does
+lf_value() {
+  case "$1" in
+    LANGFUSE_PUBLIC_KEY) pre="pk-lf-"; n=16 ;;
+    LANGFUSE_SECRET_KEY) pre="sk-lf-"; n=16 ;;
+    LANGFUSE_NEXTAUTH_SECRET | LANGFUSE_SALT | LANGFUSE_ENCRYPTION_KEY) pre=""; n=32 ;;
+    LANGFUSE_MINIO_USER) pre=""; n=12 ;;
+    *) pre=""; n=24 ;;
+  esac
+  h="$(openssl rand -hex "$n")" || h=""
+  [ "${#h}" -eq $((n * 2)) ] || return 1
+  printf '%s%s' "$pre" "$h"
+}
+
+# Creates .env if absent, then appends every missing Langfuse key (mode 600, existing lines untouched). Prints names, never values.
+ensure_env() {
+  [ -f "$ENV_FILE" ] || make_env
+  new=""; added=""
+  for k in $LF_KEYS; do
+    grep -q "^$k=" "$ENV_FILE" && continue
+    v="$(lf_value "$k")" || { echo "could not generate $k (openssl failed); .env not changed" >&2; exit 1; }
+    new="$new$k=$v
+"
+    added="$added $k"
+  done
+  if [ -n "$added" ]; then
+    [ -z "$(tail -c1 "$ENV_FILE")" ] || (umask 077; printf '\n' >> "$ENV_FILE")
+    (umask 077; printf '%s' "$new" >> "$ENV_FILE")
+    chmod 600 "$ENV_FILE"
+    echo "added to .env (mode 600):$added"
+  fi
+  for k in LIVEKIT_API_KEY LIVEKIT_API_SECRET $LF_KEYS; do
+    grep -q "^$k=." "$ENV_FILE" || { echo "$k is missing or empty in .env; delete the line and run scripts/stack.sh up to generate it" >&2; exit 1; }
+  done
+}
+
+# Langfuse's page answers on the Mac. After a down and up, Podman's port forward can accept a connection and send nothing back
+# while the container is healthy, so a healthy container is not enough.
+langfuse_port_ok() { curl -s -o /dev/null -m 5 --fail http://127.0.0.1:3000/api/public/health; }
+
 up() {
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
   if ! command podman info >/dev/null 2>&1; then
@@ -82,7 +124,10 @@ up() {
     command podman machine start
   fi
 
+  # first: compose needs every key in .env, even to remove leftovers
+  ensure_env
   if report >/dev/null; then
+    langfuse_port_ok || { echo "Langfuse is healthy in its container but 127.0.0.1:3000 does not answer (Podman's port forward is stuck); run: scripts/stack.sh down, then up" >&2; exit 1; }
     echo "stack already up"; ready; exit 0
   fi
   # leftovers of an earlier up that failed partway hold our own ports; clear them before checking for strangers
@@ -90,7 +135,7 @@ up() {
     echo "removing containers left by an incomplete start"
     compose down
   fi
-  for p in 8800/tcp 9980/tcp 9981/tcp 9982/udp 8711/tcp; do
+  for p in 8800/tcp 9980/tcp 9981/tcp 9982/udp 8711/tcp 3000/tcp; do
     # our own Whisper may already be serving 8711; reuse it
     [ "$p" = 8711/tcp ] && stt_pid >/dev/null && continue
     if port_busy "${p%/*}" "${p#*/}"; then
@@ -103,9 +148,12 @@ up() {
     command podman image exists "localhost/$img:latest" || {
       echo "image $img is missing: run scripts/build_images.sh" >&2; exit 1; }
   done
+  # the Langfuse images are pinned by digest in compose and pulled by scripts/setup.sh (pull_policy: never)
+  for ref in $(sed -n 's/^    image: \(.*@sha256:[0-9a-f]*\)$/\1/p' "$ROOT/deploy/compose.yaml"); do
+    command podman image exists "$ref" || { echo "image $ref is missing: run scripts/setup.sh" >&2; exit 1; }
+  done
 
   mkdir -p "$OUT/callstate" "$OUT/memory"
-  [ -f "$ENV_FILE" ] || make_env
 
   "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved || { echo "manifest: unapproved entries" >&2; exit 1; }
   "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" files --strict || { echo "manifest: file check failed" >&2; exit 1; }
@@ -127,12 +175,15 @@ up() {
 
   compose up -d --wait || { echo "compose up failed; see: scripts/stack.sh logs" >&2; exit 1; }
   report || { echo "not every service is healthy" >&2; exit 1; }
+  langfuse_port_ok || { echo "Langfuse is healthy in its container but 127.0.0.1:3000 does not answer (Podman's port forward is stuck); run: scripts/stack.sh down, then up" >&2; exit 1; }
   ready
 }
 
 ready() {
   echo "Call page: http://127.0.0.1:8800/"
-  case "$(service_line langfuse-web-1)" in running*) echo "Langfuse:  http://127.0.0.1:3000/" ;; esac
+  case "$(service_line langfuse-web-1)" in running*)
+    echo "Langfuse:  http://127.0.0.1:3000/"
+    echo "Langfuse login: admin@synapse.local, password in .env (LANGFUSE_ADMIN_PASSWORD)" ;; esac
   echo "Test customer: C1001, PIN 4821, card ending 1111"
 }
 
@@ -152,11 +203,11 @@ down() {
   fi
   rm -f "$PIDFILE"
 
-  # done only when the five ports are free and no Synapse Whisper is left (gvproxy may take a moment to let go)
+  # done only when the six ports are free and no Synapse Whisper is left (gvproxy may take a moment to let go)
   i=0
   while :; do
     busy=""
-    for p in 8800/tcp 9980/tcp 9981/tcp 9982/udp 8711/tcp; do port_busy "${p%/*}" "${p#*/}" && busy="$busy $p"; done
+    for p in 8800/tcp 9980/tcp 9981/tcp 9982/udp 8711/tcp 3000/tcp; do port_busy "${p%/*}" "${p#*/}" && busy="$busy $p"; done
     left="$(pgrep -f "$ROOT/.venv-stt/bin/python" || true)"
     [ -z "$busy" ] && [ -z "$left" ] && break
     i=$((i + 1))
@@ -185,7 +236,7 @@ data_dir() {
 reset() {
   [ -d "$OUT" ] || { echo "nothing to reset: $OUT does not exist (the stack has never been started)"; return 0; }
   if [ "${1:-}" != --yes ]; then
-    printf 'This stops the stack and deletes its call data (%s and %s) and the compose volumes. Continue? [y/N] ' "$OUT/callstate" "$OUT/memory"
+    printf 'This stops the stack and deletes its call data (%s and %s) and the compose volumes, including every Langfuse trace and its login. Continue? [y/N] ' "$OUT/callstate" "$OUT/memory"
     read -r answer || answer=""
     case "$answer" in y | Y | yes) ;; *) echo "nothing changed"; return 0 ;; esac
   fi

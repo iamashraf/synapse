@@ -1,5 +1,8 @@
 # Synapse stack. Start and stop it with scripts/stack.sh, which passes the repo's .env as --env-file and exports G.
 # Published ports bind 127.0.0.1 only. Whisper runs natively on the Mac (127.0.0.1:8711), reached via host.containers.internal.
+# The Langfuse services (trace store and viewer) adapt the official docker-compose.yml of github.com/langfuse/langfuse at tag v4.79.0
+# (MIT licence outside its ee/ folders), read 2026-11-13. Removed: the AI gateway, every published port but the web page's (loopback),
+# the default credentials, the browser media-upload endpoint. Added: hardening, health checks, the offline and lfdata networks.
 name: synapse
 
 x-hardened: &hardened
@@ -9,6 +12,48 @@ x-hardened: &hardened
   cap_drop: [ALL]
   security_opt: [no-new-privileges]
   pull_policy: never
+
+x-langfuse-env: &langfuse-env
+  NEXTAUTH_URL: http://localhost:3000
+  DATABASE_URL: postgresql://postgres:${LANGFUSE_POSTGRES_PASSWORD:?LANGFUSE_POSTGRES_PASSWORD missing from .env; run scripts/stack.sh up}@langfuse-postgres:5432/postgres
+  SALT: ${LANGFUSE_SALT:?LANGFUSE_SALT missing from .env; run scripts/stack.sh up}
+  ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:?LANGFUSE_ENCRYPTION_KEY missing from .env; run scripts/stack.sh up}
+  # no usage telemetry (eu.posthog.com); the web update check to langfuse.com cannot be switched off and fails on the offline network
+  TELEMETRY_ENABLED: "false"
+  NEXT_TELEMETRY_DISABLED: "1"
+  LANGFUSE_DISABLE_SIGNUP_ONBOARDING: "true"
+  CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
+  CLICKHOUSE_URL: http://langfuse-clickhouse:8123
+  CLICKHOUSE_USER: clickhouse
+  CLICKHOUSE_PASSWORD: ${LANGFUSE_CLICKHOUSE_PASSWORD:?LANGFUSE_CLICKHOUSE_PASSWORD missing from .env; run scripts/stack.sh up}
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+  # one MinIO key pair serves the three S3 uses; media upload is not used, so its endpoint is the internal one
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: ${LANGFUSE_MINIO_USER:?LANGFUSE_MINIO_USER missing from .env; run scripts/stack.sh up}
+  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_MINIO_PASSWORD:?LANGFUSE_MINIO_PASSWORD missing from .env; run scripts/stack.sh up}
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+  LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
+  LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: ${LANGFUSE_MINIO_USER:?LANGFUSE_MINIO_USER missing from .env; run scripts/stack.sh up}
+  LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_MINIO_PASSWORD:?LANGFUSE_MINIO_PASSWORD missing from .env; run scripts/stack.sh up}
+  LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+  LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+  REDIS_HOST: langfuse-redis
+  REDIS_PORT: "6379"
+  REDIS_AUTH: ${LANGFUSE_REDIS_AUTH:?LANGFUSE_REDIS_AUTH missing from .env; run scripts/stack.sh up}
+
+# the two Langfuse apps wait for the four stores; the images set USER 1001
+x-langfuse-app: &langfuse-app
+  <<: *hardened
+  depends_on: &langfuse-stores
+    langfuse-postgres: {condition: service_healthy}
+    langfuse-minio: {condition: service_healthy}
+    langfuse-redis: {condition: service_healthy}
+    langfuse-clickhouse: {condition: service_healthy}
 
 x-secrets: &livekit-secrets
   LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?LIVEKIT_API_KEY missing from .env; run scripts/stack.sh up}
@@ -183,8 +228,143 @@ services:
       retries: 5
       start_period: 60s
 
+  # Langfuse: the trace store and viewer. Only the web page is published, on loopback. The four stores sit on lfdata, which no
+  # Synapse service joins. Web and worker also join offline so Synapse services can send spans to http://langfuse-web:3000.
+  langfuse-web:
+    <<: *langfuse-app
+    image: docker.io/langfuse/langfuse@sha256:ab20d54ee3304ffc9f73965d9dde665eed64111ae32fca96b7449fc90d246bbe
+    networks: [offline, lfdata]
+    environment:
+      <<: *langfuse-env
+      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:?LANGFUSE_NEXTAUTH_SECRET missing from .env; run scripts/stack.sh up}
+      # Next.js binds to $HOSTNAME, which is the container's name, so it listens on one network's address only, and which network is eth0
+      # changes between starts: the published port and the other services then reach a closed address. 0.0.0.0 listens on both.
+      HOSTNAME: 0.0.0.0
+      AUTH_DISABLE_SIGNUP: "true"  # POST /api/auth/signup answers 422; the one account comes from LANGFUSE_INIT_*
+      # headless setup: the org, project, its keys and the admin account exist on first start
+      LANGFUSE_INIT_ORG_ID: synapse
+      LANGFUSE_INIT_ORG_NAME: synapse
+      LANGFUSE_INIT_PROJECT_ID: synapse
+      LANGFUSE_INIT_PROJECT_NAME: synapse
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?LANGFUSE_PUBLIC_KEY missing from .env; run scripts/stack.sh up}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?LANGFUSE_SECRET_KEY missing from .env; run scripts/stack.sh up}
+      LANGFUSE_INIT_USER_EMAIL: admin@synapse.local
+      LANGFUSE_INIT_USER_NAME: admin
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_ADMIN_PASSWORD:?LANGFUSE_ADMIN_PASSWORD missing from .env; run scripts/stack.sh up}
+    ports:
+      - "127.0.0.1:3000:3000/tcp"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/public/health').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # waits for web to be healthy: web runs the database migrations first, and a worker that starts earlier logs errors about missing columns
+  langfuse-worker:
+    <<: *langfuse-app
+    image: docker.io/langfuse/langfuse-worker@sha256:35e1ff6578a7d43458bf45c92eb46fcefa753967008d58bd98c961a09b1b3f03
+    networks: [offline, lfdata]
+    environment: *langfuse-env
+    depends_on:
+      <<: *langfuse-stores
+      langfuse-web: {condition: service_healthy}
+    healthcheck:
+      # the worker's health server listens on the container's own address, not on 127.0.0.1
+      test: ["CMD", "node", "-e", "fetch('http://'+require('os').hostname()+':3030/api/health').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  langfuse-postgres:
+    <<: *hardened
+    image: cgr.dev/chainguard/postgres@sha256:69ae93d5150b50f20b5fa5d13914e33f04aa54a30edecf936788af663ee4f867
+    networks: [lfdata]
+    user: "70:70"
+    environment:
+      PGDATA: /var/lib/postgresql/data
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${LANGFUSE_POSTGRES_PASSWORD:?LANGFUSE_POSTGRES_PASSWORD missing from .env; run scripts/stack.sh up}
+      POSTGRES_DB: postgres
+      TZ: UTC
+      PGTZ: UTC
+    volumes:
+      # mounted one level up: the image has no data folder, so a volume there would belong to root, and uid 70 could not write it
+      - langfuse_postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  langfuse-clickhouse:
+    <<: *hardened
+    image: docker.io/clickhouse/clickhouse-server@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a
+    networks: [lfdata]
+    user: "101:101"
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: ${LANGFUSE_CLICKHOUSE_PASSWORD:?LANGFUSE_CLICKHOUSE_PASSWORD missing from .env; run scripts/stack.sh up}
+    # the entrypoint writes users.d/default-user.xml; only that folder is writable, the rest of the root filesystem is read-only
+    tmpfs: [/tmp, /etc/clickhouse-server/users.d]
+    volumes:
+      - langfuse_clickhouse_data:/var/lib/clickhouse
+      - langfuse_clickhouse_logs:/var/log/clickhouse-server
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  langfuse-minio:
+    <<: *hardened
+    image: cgr.dev/chainguard/minio@sha256:96b6cf3e14084d3427ec46de10c2873af61b945ad9272eec266cfc8df551cba5
+    networks: [lfdata]
+    user: "65532:65532"
+    entrypoint: sh
+    # create the 'langfuse' bucket before starting the service
+    command: ["-c", "mkdir -p /data/langfuse && minio server --address ':9000' --console-address ':9001' /data"]
+    environment:
+      MINIO_ROOT_USER: ${LANGFUSE_MINIO_USER:?LANGFUSE_MINIO_USER missing from .env; run scripts/stack.sh up}
+      MINIO_ROOT_PASSWORD: ${LANGFUSE_MINIO_PASSWORD:?LANGFUSE_MINIO_PASSWORD missing from .env; run scripts/stack.sh up}
+    volumes:
+      - langfuse_minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "--config-dir", "/tmp/mc", "ready", "local"]  # mc saves its config; only /tmp is writable
+      interval: 3s
+      timeout: 5s
+      retries: 10
+      start_period: 3s
+
+  langfuse-redis:
+    <<: *hardened
+    image: docker.io/library/redis@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
+    networks: [lfdata]
+    user: "999:1000"
+    command: ["redis-server", "--requirepass", "${LANGFUSE_REDIS_AUTH:?LANGFUSE_REDIS_AUTH missing from .env; run scripts/stack.sh up}", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - langfuse_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 10s
+      retries: 10
+
+volumes:
+  langfuse_postgres_data:
+  langfuse_clickhouse_data:
+  langfuse_clickhouse_logs:
+  langfuse_minio_data:
+  langfuse_redis_data:
+
 networks:
   # no outbound route; loopback-published ports still work on it under rootless Podman
   offline:
     internal: true
   egress: {}
+  # the four Langfuse stores, langfuse-web and langfuse-worker, and nothing else: no Synapse service can reach a store
+  lfdata:
+    internal: true

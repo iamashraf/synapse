@@ -4,7 +4,7 @@ Playwright tests that place spoken calls against the running stack. A muted Chro
 
 ## Needs
 
-- The stack running: `scripts/stack.sh up` from the repo root.
+- The stack running: `scripts/stack.sh up` from the repo root. `up` rebuilds `synapse-app` (cached) when its `synapse.src` label differs from `scripts/app_src_id.sh`, the hash of the files the Dockerfile copies, uncommitted edits included, and prints one line saying so. It builds only; it removes no image. The other two images still need `scripts/build_images.sh`.
 - Node and `sqlite3` on the Mac.
 - Playwright's Chromium build 1254 in `~/Library/Caches/ms-playwright`.
 

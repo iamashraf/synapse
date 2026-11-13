@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the three Synapse images. Bases are pinned by digest in the Dockerfiles; see deploy/manifest.toml.
+# Build the three Synapse images (`build_images.sh app` builds synapse-app only, for stack.sh up). Bases are pinned by digest in the Dockerfiles; see deploy/manifest.toml.
 # LiveKit builds from $LIVEKIT_SRC (default: the sibling livekit-moq-synapse worktree if present, else livekit-moq),
 # with moqtransport (its go.mod replace target) as an extra context.
 set -eu
@@ -9,6 +9,7 @@ src="${LIVEKIT_SRC:-}"
 if [ -z "$src" ]; then
   if [ -d "$G/livekit-moq-synapse" ]; then src="$G/livekit-moq-synapse"; else src="$G/livekit-moq"; fi
 fi
+app() { command podman build --label synapse.src="$("$ROOT/scripts/app_src_id.sh" "$ROOT")" -t synapse-app -f "$ROOT/deploy/synapse.Dockerfile" "$ROOT"; }
 echo "LiveKit source: $src at $(git -C "$src" rev-parse --short HEAD)"
 
 # The images install deploy/requirements.lock and deploy/tts/requirements.lock with pip --require-hashes (no uv in any
@@ -18,9 +19,10 @@ check_export() {
     | cmp -s - "$2" || { echo "$2 is not a fresh export of $1/uv.lock; see deploy/manifest.toml" >&2; exit 1; }
 }
 check_export "$ROOT" "$ROOT/deploy/requirements.lock"
+if [ "${1:-}" = app ]; then app; exit; fi
 check_export "$ROOT/deploy/tts" "$ROOT/deploy/tts/requirements.lock"
 
-command podman build -t synapse-app -f "$ROOT/deploy/synapse.Dockerfile" "$ROOT"
+app
 command podman build -t synapse-tts -f "$ROOT/deploy/tts/Dockerfile" "$ROOT"
 command podman build -t synapse-livekit -f "$ROOT/deploy/livekit.Dockerfile" \
   --build-context moqtransport="$G/moqtransport" "$src"

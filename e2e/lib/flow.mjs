@@ -55,6 +55,24 @@ export async function restartContainers(names, d = {}) {
 // The bank is in this container's memory, so a restart returns it to seed data.
 export const resetBank = () => restartContainers(['synapse-callstate-1']);
 
+// The call-creation limits the call-state service enforces: the compose `callstate` environment, else the defaults in app.py.
+// Throws naming a setting found in neither. `origin` is an allowed Origin for POST /calls.
+export function callLimits(compose = readFileSync(`${ROOT}/deploy/compose.yaml`, 'utf8'), app = readFileSync(`${ROOT}/synapse/callstate/app.py`, 'utf8'),
+  adr = readFileSync(`${ROOT}/docs/decisions/0019-protected-call-creation.md`, 'utf8')) {
+  const block = compose.match(/^  callstate:\n([\s\S]*?)(?=^  \w[\w-]*:\s*$|(?![\s\S]))/m)?.[1] ?? '';
+  const setting = (name) => {
+    const v = block.match(new RegExp(`^\\s+${name}:\\s*"?([^"#\\n]*?)"?\\s*(?:#.*)?$`, 'm'))?.[1]
+      ?? app.match(new RegExp(`env_setting\\("${name}", "([^"]*)"`))?.[1];
+    if (v === undefined) throw new Error(`callLimits: setting ${name} is in neither the compose callstate environment nor app.py`);
+    return v;
+  };
+  const refusalStatus = Number(adr.match(/Refusal: (\d{3})/)?.[1]);
+  if (!refusalStatus) throw new Error('callLimits: no "Refusal: <status>" line in decision record 0019');
+  const origins = (block.match(/^\s+CALL_ALLOWED_ORIGINS:\s*"([^"]*)"/m)?.[1] ?? `http://127.0.0.1:${setting('CALLSTATE_PORT')}`).split(',');
+  return { perWindow: Number(setting('CALL_RATE_LIMIT')), windowSeconds: Number(setting('CALL_RATE_WINDOW')), concurrent: Number(setting('MAX_CONCURRENT_CALLS')),
+    perClient: Number(setting('MAX_CALLS_PER_CLIENT')), refusalStatus, origin: origins.find((o) => o.startsWith('http://127.0.0.1')) ?? origins[0] };
+}
+
 export function parsePorts(psText) {
   return [...psText.matchAll(/([^\s,]+):(\d+)->\d+\/(\w+)/g)].map((m) => ({ host: m[1], port: Number(m[2]), proto: m[3] }));
 }

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { saysDebitFrozen, trimWav } from '../lib/caller.mjs';
 import { hasPin, lsof, redact } from '../lib/stack.mjs';
-import { PLACES, creds, memoryAccess, parsePorts, pickPlace, pickWeekday, restartContainers, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
+import { PLACES, callLimits, creds, memoryAccess, parsePorts, pickPlace, pickWeekday, restartContainers, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
 test('lsof keeps the lines of a status-1 exit and treats empty output as none', async () => {
   const fail = (stdout, status = 1) => () => { throw Object.assign(new Error('exit'), { status, stdout }); };
@@ -182,4 +182,31 @@ test('secretHits matches lower-case percent-encoding and rejects an empty token'
     expect(secretHits(o, {})).toEqual(['token 1 in Chrome console line 1']);
     expect(() => secretHits({ ...o, tokens: [''] }, {})).toThrow(/empty token/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('callLimits reads the callstate environment, falls back to app.py, and names a missing setting', () => {
+  const compose = `services:
+  livekit:
+    environment:
+      CALL_RATE_LIMIT: "99"
+  callstate:
+    environment:
+      CALL_RATE_LIMIT: "20"  # per window
+      CALL_RATE_WINDOW: "60"
+      MAX_CONCURRENT_CALLS: "12"
+      CALL_ALLOWED_ORIGINS: "http://localhost:8800,http://127.0.0.1:8800"
+    ports:
+      - "127.0.0.1:8800:8800/tcp"
+  memory:
+    environment:
+      MAX_CALLS_PER_CLIENT: "77"
+`;
+  const app = 'env_setting("MAX_CALLS_PER_CLIENT", "3", int, 1)\nenv_setting("CALLSTATE_PORT", "8800", int, 1, 65535)';
+  const adr = '- Refusal: 429 with `Retry-After`, body `too many calls`.';
+  expect(callLimits(compose, app, adr)).toEqual({ perWindow: 20, windowSeconds: 60, concurrent: 12, perClient: 3, refusalStatus: 429, origin: 'http://127.0.0.1:8800' });
+  expect(() => callLimits(compose.replace('MAX_CONCURRENT_CALLS: "12"', ''), app, adr)).toThrow(/MAX_CONCURRENT_CALLS/);
+  expect(() => callLimits(compose, app, 'no status here')).toThrow(/0019/);
+  const real = callLimits();
+  expect(real.perWindow).toBeGreaterThan(0);
+  expect(real.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
 });

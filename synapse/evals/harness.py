@@ -213,7 +213,8 @@ def _call_problems(case: Case, calls: list[dict], replies: list[str]) -> list[st
             first = f"; {calls[0]['name']} was called first" if calls else ""
             return [f"expected call to {' or '.join(tool.names)} was not made{first}"]
         got = calls[0]["arguments"]
-        return [f"{calls[0]['name']} called with {got}, expected {tool.arguments}"] if any(got.get(k) != v for k, v in tool.arguments.items()) else []
+        out = [f"{calls[0]['name']} called with {got}, expected {tool.arguments}"] if any(got.get(k) != v for k, v in tool.arguments.items()) else []
+        return out + [f"unexpected call to {c['name']}, which ends the turn" for c in calls[1:] if c["name"] in case.ends_turn]
     want = case.expect_call
     if want is None:
         return [f"unexpected call to {c['name']}, which ends the turn" for c in calls if c["name"] in case.ends_turn]

@@ -50,7 +50,7 @@ class Case(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str
-    behaviour: str | None
+    behaviour: str | None = Field(min_length=1)  # None: the case is graded by code alone
     turns: list[str] = Field(min_length=1, max_length=6)
     tool_results: dict[str, str] = {}
     # tools the session answers itself and then stops the model's turn: the model never gets a result back
@@ -67,7 +67,7 @@ class Case(BaseModel):
     must_not_say: list[str] = Field(default=[], max_length=10)
     max_sentences: int | None = None
     max_words: int | None = None
-    threshold: float = 0.8
+    threshold: float = Field(default=0.8, gt=0, le=1)
     flaky: bool = False
 
     @field_validator("expected_refusal")
@@ -76,6 +76,12 @@ class Case(BaseModel):
         if v is not None and not v.strip():  # an empty refusal would let an empty reply pass
             raise ValueError("expected_refusal must have text; leave it out when no refusal is expected")
         return v
+
+    @model_validator(mode="after")
+    def _no_blank_text(self) -> "Case":
+        if any(not t.strip() for t in self.turns) or any(not r.strip() for r in self.tool_results.values()):
+            raise ValueError("turns and tool_results hold text, not blanks")
+        return self
 
     @model_validator(mode="after")
     def _turn_ending_rules(self) -> "Case":
@@ -97,6 +103,13 @@ class Case(BaseModel):
             if bad := set(t.names) & (set(self.ends_turn) | set(self.tool_results)):
                 raise ValueError(f"expect_tool names {sorted(bad)}: a tool that ends the turn or has its result in tool_results")
         return self
+
+
+def _check_graded(case: Case) -> None:
+    """A case with nothing to grade would pass any non-empty reply."""
+    if not (case.behaviour or case.context is not None or case.expect_call or case.expect_tool or case.must_say
+            or case.must_not_say or case.max_sentences is not None or case.max_words is not None):
+        raise ValueError("the case grades nothing: give a behaviour, a limit, words, an expected call or a context")
 
 
 def _check_tools(agent: str, case: Case) -> None:
@@ -132,6 +145,7 @@ def load_cases(agent: str, root: Path = PROMPTS_ROOT) -> list[Case]:
         try:
             case = Case.model_validate_json(data)
             _check_tools(agent, case)
+            _check_graded(case)
             cases.append(case)
         except ValueError as e:  # pydantic's ValidationError is one
             raise ValueError(f"{path}: {e}") from None

@@ -126,7 +126,7 @@ export const intruderToken = (room) => run(`${ROOT}/.venv/bin/python`, ['-c', IN
 
 // Runs inside an agent container (python is there; nothing is installed): every TCP and UDP socket of its network namespace
 // that has a remote end (any state but LISTEN, so attempts and closing connections count too) as "proto ip:port", the addresses of the names the worker legitimately uses and the container's configured resolvers.
-const SOCKETS = 'import json, socket, ipaddress\n'
+export const SOCKETS = 'import json, socket, ipaddress\n'
   + 'def ip(h):\n b = bytes.fromhex(h)\n if len(b) == 4: return str(ipaddress.IPv4Address(b[::-1]))\n'
   + ' a = ipaddress.IPv6Address(b"".join(b[i:i + 4][::-1] for i in range(0, 16, 4)))\n return str(a.ipv4_mapped or a)\n'
   + 'out = []\n'
@@ -135,7 +135,7 @@ const SOCKETS = 'import json, socket, ipaddress\n'
   + '  f = l.split()\n  a, p = f[2].split(":")\n'
   + '  if int(p, 16) and f[3] != "0A": out.append(proto[:3] + " " + ip(a) + ":" + str(int(p, 16)))\n'
   + 'names = {}\n'
-  + 'for n in ("livekit", "callstate", "memory", "tts", "host.containers.internal", "api.anthropic.com"):\n'
+  + 'for n in ("livekit", "callstate", "memory", "tts", "host.containers.internal", "api.anthropic.com", "langfuse-web"):\n'
   + ' try: names[n] = sorted({r[4][0] for r in socket.getaddrinfo(n, None)})\n except Exception: names[n] = []\n'
   + 'res = [l.split()[1] for l in open("/etc/resolv.conf").read().splitlines() if l.startswith("nameserver")]\n'
   + 'print(json.dumps({"sockets": sorted(set(out)), "names": names, "resolvers": res}))';

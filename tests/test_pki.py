@@ -50,7 +50,7 @@ def aki(cert: x509.Certificate) -> bytes:
 
 def test_identities_match_the_plan_table():
     assert list(IDENTITIES) == ["callstate", "memory", "knowledge", "tts", "stt", "agent", "livekit", "langfuse", "langfuse-redis",
-                                "langfuse-postgres", "langfuse-clickhouse", "langfuse-minio", "ops", "trace-relay", "retention"]
+                                "langfuse-postgres", "langfuse-clickhouse", "langfuse-minio", "ops", "trace-relay", "retention", "console"]
     assert [n for n, s in IDENTITIES.items() if s.public_trust] == ["agent"]
     assert spiffe_id("agent") == "spiffe://synapse.internal/agent"
     assert not IDENTITIES["agent"].server and not IDENTITIES["stt"].client and not IDENTITIES["ops"].server
@@ -74,7 +74,7 @@ def test_ca_is_constrained(ca):
     assert x509.DNSName("api.anthropic.com") not in nc.value.permitted_subtrees
 
 
-RESERVED = ["callstate", "call.localhost", "livekit", "egress", "host.containers.internal", "trace-relay"]
+RESERVED = ["callstate", "call.localhost", "livekit", "egress", "host.containers.internal", "trace-relay", "console", "console.localhost"]
 
 
 def test_reserved_names_are_permitted_and_others_are_not(ca):
@@ -85,7 +85,7 @@ def test_reserved_names_are_permitted_and_others_are_not(ca):
 
 
 def test_new_identities_issue_and_clients_carry_spiffe(ca):
-    for name, role in (("trace-relay", "server"), ("trace-relay", "client"), ("retention", "client"), ("stt", "server")):
+    for name, role in (("trace-relay", "server"), ("trace-relay", "client"), ("retention", "client"), ("stt", "server"), ("console", "server"), ("console", "client")):
         c = x509.load_pem_x509_certificate(ca.issue(IDENTITIES[name], role, NOW).cert_pem)
         san = c.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
         if role == "client":
@@ -96,7 +96,7 @@ def test_new_identities_issue_and_clients_carry_spiffe(ca):
 
 def test_host_cli_folders_cover_the_new_identities():
     names = {f for f, _, _ in pki.folders()}
-    assert {"trace-relay-server", "trace-relay-client", "retention-client"} <= names and "retention-server" not in names
+    assert {"trace-relay-server", "trace-relay-client", "retention-client", "console-server", "console-client"} <= names and "retention-server" not in names
 
 
 def test_server_leaf_names_eku_and_lifetime(ca):

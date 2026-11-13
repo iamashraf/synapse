@@ -81,8 +81,9 @@ export function redact(text, pin, tokens) {
   return out.replace(/(ice-pwd:)[^\s"\\]+/g, '$1[redacted]');
 }
 
-// True if the PIN appears alone or next to letters. Not inside a longer number, and not inside a run of 16 or more
-// hex characters (a hash such as sha256:...b4821e... in a build log), which no PIN leak looks like.
+// True if the PIN appears alone or next to letters. Ignored: digits of a longer number (a digit directly before or after the PIN),
+// a PIN directly after a digit and a point (a float such as 0.<PIN> in a log), and a run of 16 or more hex characters around the PIN
+// (a hash such as sha256:...b4821e... in a build log). A point with no digit before it (.<PIN>, pin=.<PIN>, sent.<PIN>) does not hide it.
 export function hasPin(text, pin) {
   for (const m of text.matchAll(new RegExp(`(?<!\\d)(?<!\\d\\.)${pin}(?!\\d)`, 'g'))) {
     let a = m.index, b = m.index + pin.length;

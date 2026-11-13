@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 from synapse.serving import serve
 from synapse.tls import policies, switch
@@ -23,7 +24,14 @@ def policy_for(app) -> dict:
     return {k: v for k, v in policies.CALLSTATE.items() if not k.startswith("MOUNT ") or k in mounts}
 
 
+def own_audit_dir(env=os.environ) -> None:
+    """Each service writes its own audit directory: the chain refuses a second writer, so call-state takes $AUDIT_DIR/callstate."""
+    if env.get("AUDIT_DIR"):
+        env["AUDIT_DIR"] = str(Path(env["AUDIT_DIR"]) / "callstate")
+
+
 def main() -> None:
+    own_audit_dir()
     listeners = build_listeners()
     app = create_app()
     if listeners:

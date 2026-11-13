@@ -10,6 +10,7 @@ import sqlite3
 import threading
 import time
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Protocol
@@ -23,8 +24,13 @@ from livekit import api
 from opentelemetry.sdk.trace import TracerProvider
 from pydantic import BaseModel, Field
 
+from synapse.audit.chain import Chain
+from synapse.audit.keys import KeyRing
 from synapse.bodylimit import BodyLimit
 from synapse.callmemory import CallMemory
+from synapse.policy.model import CallFacts, Resource
+from synapse.policy.routes import CALLSTATE_ROUTES
+from synapse.policy.service import Decider, DecisionGuard
 from synapse.tls.clients import verify_only_context
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 from .store import Store
@@ -39,6 +45,9 @@ INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # piece 16 moves these off the p
 
 
 REFUSED = {"rate_limit": "too many calls", "client_cap": "too many calls", "concurrent_cap": "all lines are busy"}
+# a denied decision's reason -> today's status and detail; any other reason answers 403 with the reason itself
+HTTP = {"origin": (403, "forbidden"), **{k: (429, v) for k, v in REFUSED.items()}, "bad token": (403, "bad token"),
+        "call ended": (409, "call ended"), "already verified": (409, "already verified"), "account locked": (403, "account locked")}
 
 
 class Dispatcher(Protocol):
@@ -114,6 +123,10 @@ class ActionBody(BaseModel):
     card: str = Field("", max_length=64)  # wide enough that a probe is audited as an unknown card, not a 422
 
 
+def call_facts(call: dict) -> CallFacts:
+    return CallFacts(call["state"], call["customer_id"], call["pending_handoff"], call["pending"], call["handles"], call["record"])
+
+
 def token_ok(presented: str, stored_hash: str) -> bool:
     return hmac.compare_digest(hashlib.sha256(presented.encode()).hexdigest(), stored_hash)
 
@@ -121,7 +134,8 @@ def token_ok(presented: str, stored_hash: str) -> bool:
 def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = None,
                hop_limit: int | None = None, limiter: CallLimiter | None = None,
                clock: Callable[[], float] = time.monotonic,
-               tracer_provider: TracerProvider | None = None, state_db: str | None = None) -> FastAPI:
+               tracer_provider: TracerProvider | None = None, state_db: str | None = None, *,
+               audit_chain: Chain | None = None, strict_identity: bool = False) -> FastAPI:
     lk_key, lk_secret = os.environ.get("LIVEKIT_API_KEY"), os.environ.get("LIVEKIT_API_SECRET")
     if not lk_key or not lk_secret:
         raise ValueError("LIVEKIT_API_KEY and LIVEKIT_API_SECRET must be set")
@@ -159,7 +173,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     allowed_hosts = {h.lower() for h in env_list("CALL_ALLOWED_HOSTS", hosts, HOST)}
     limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client, token_ttl)
 
+    if audit_chain is None and (key_dir := os.environ.get("AUDIT_KEY_DIR")) and (audit_dir := os.environ.get("AUDIT_DIR")):
+        audit_chain = Chain("callstate", Path(audit_dir), KeyRing(Path(key_dir)))
+        audit_chain.open()  # refuses a second writer of the directory
+    decider = Decider("callstate", chain=audit_chain, strict_identity=strict_identity)
+
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.decider, app.state.chain = decider, audit_chain  # exposed for tests
+    app.add_middleware(DecisionGuard, starlette_app=app, routes=CALLSTATE_ROUTES, decider=decider)
     app.add_middleware(BodyLimit, limit=MAX_BODY)
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider)
@@ -221,10 +242,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             entry = refusals.get(key)
             if entry and now - entry[0] < window:
                 entry[1] += 1
-                return
+                return None
             refusals.pop(key, None)
             refusals[key] = [now, 0]
-            audit({"id": None, "customer_id": None}, "create_call", "refused", reason, suppressed=entry[1] if entry else 0)
+            carried = entry[1] if entry else 0
+            audit({"id": None, "customer_id": None}, "create_call", "refused", reason, suppressed=carried)
+            return carried  # the chain row carries the same count; None above means it is folded and gets no row
 
     def get_call(call_id):
         call = calls.get(call_id)
@@ -234,10 +257,25 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def worker_call(call_id, authorization):
         call = get_call(call_id)
-        scheme, _, tok = (authorization or "").partition(" ")
-        if scheme != "Bearer" or not 1 <= len(tok) <= 256 or not token_ok(tok, call["worker_hash"]):
+        if not worker_token_ok(call, authorization):
             raise HTTPException(403, "bad token")
         return call
+
+    def worker_token_ok(call, authorization):
+        scheme, _, tok = (authorization or "").partition(" ")
+        return scheme == "Bearer" and 1 <= len(tok) <= 256 and token_ok(tok, call["worker_hash"])
+
+    def subject_of(request, audience, call_id=None):
+        # audience: "caller" when the keypad token matched, "capability" when the worker token matched, None otherwise.
+        # Task E swaps in per-audience credentials; until then these two checks are the authentication.
+        s = decider.subject(request, audience=audience, bound_call=call_id if audience else None)
+        # lenient mode with no peer is a test client: on the public listener the only identity is the browser
+        return replace(s, identity="browser") if s.identity is None and s.listener == "public" else s
+
+    def deny(d, authed=True, headers=None):
+        """Raise today's refusal for a denied decision. A request with no valid credential always answers "bad token"."""
+        status, detail = HTTP.get(d.reason, (403, d.reason)) if authed else (403, "bad token")
+        raise HTTPException(status, detail, headers=headers)
 
     @contextmanager
     def mutate(call_id):
@@ -281,24 +319,36 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def create_call(request: Request):
         client = request.client.host if request.client else "unknown"
         # a cross-site page can POST here with no preflight, so only the call page's own origin may create a call
-        if request.headers.get("origin") not in allowed_origins:
-            audit_refusal(client, "origin")
-            raise HTTPException(403, "forbidden")
-        cid = secrets.token_hex(16)
-        while cid in calls:  # never overwrite a live call
+        origin_ok = request.headers.get("origin") in allowed_origins
+        cid, refusal = None, None
+        if origin_ok:  # the limiter is asked only for a call the origin check let through
             cid = secrets.token_hex(16)
-        reap()
-        # the peer address only: nothing trusted sits in front, so X-Forwarded-For would be caller-controlled
-        refusal = limiter.admit(client, clock(), cid)
-        if refusal:  # before any call, token or dispatch exists
-            audit_refusal(client, refusal.reason)
-            retry = str(max(1, math.ceil(min(refusal.retry_after, window))))  # a call-cap wait can be up to CALL_MAX_SECONDS; callers retry sooner
-            raise HTTPException(429, REFUSED[refusal.reason], headers={"Retry-After": retry})
+            while cid in calls:  # never overwrite a live call
+                cid = secrets.token_hex(16)
+            reap()
+            # the peer address only: nothing trusted sits in front, so X-Forwarded-For would be caller-controlled
+            refusal = limiter.admit(client, clock(), cid)
+        subject = subject_of(request, None)
+        res = Resource("call", attrs={"origin_ok": origin_ok, "admit_refusal": refusal.reason if refusal else None})
+        d = None
         try:
-            return start_call(cid)
-        except Exception:
-            limiter.release(cid)
+            d = decider.decide(request, subject, "call.create", res, decider.ctx(), call_id=cid,
+                               on_deny=lambda denied: audit_refusal(client, denied.reason))
+            if not d.allow:  # before any call, token or dispatch exists
+                headers = None
+                if refusal:
+                    retry = str(max(1, math.ceil(min(refusal.retry_after, window))))  # a call-cap wait can be up to CALL_MAX_SECONDS; callers retry sooner
+                    headers = {"Retry-After": retry}
+                deny(d, headers=headers)
+            out = start_call(cid)
+        except Exception as e:
+            if origin_ok and refusal is None:
+                limiter.release(cid)
+            if d is not None and d.allow:
+                decider.outcome(request, subject, "call.create", ok=False, reason=getattr(e, "detail", ""), call_id=cid)
             raise
+        decider.outcome(request, subject, "call.create", ok=True, call_id=cid)
+        return out
 
     def start_call(cid):
         keypad_token, worker_token = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
@@ -338,42 +388,60 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 "livekit": lk}
 
     @app.post("/calls/{call_id}/verify")
-    def verify(call_id: str, body: VerifyBody, x_keypad_token: str = Header("")):
+    def verify(call_id: str, body: VerifyBody, request: Request, x_keypad_token: str = Header("")):
         call = get_call(call_id)
         reap()
         # shortcut: per-call bearer tokens, not signed tickets; they cross plain HTTP on loopback until SYNAPSE_REQUIRE_TLS=1 at the cutover
-        if not token_ok(x_keypad_token, call["keypad_hash"]):
-            raise HTTPException(403, "bad token")
-        with mutate(call_id) as call:  # end and closed take the lock too, so the state cannot change between this check and the assignment below
-            if call["state"] == "ended":
-                raise HTTPException(409, "call ended")
-            if call["customer_id"] and call["customer_id"] != body.customer_id:
-                # no PIN check is made, so nothing counts toward a lockout; the record and handles stay the first customer's
-                audit(call, "verify", "refused", "already verified")
-                raise HTTPException(409, "already verified")
-            row = bank.execute("SELECT salt,pin_hash,failures FROM customers WHERE id=?",
-                               (body.customer_id,)).fetchone()
-            if row is None:
-                # unknown account: same answer as a wrong PIN, nothing to count against
-                audit(call, "verify", "refused", "bad credentials")
-                raise HTTPException(401, "verification failed")
-            salt, pin_hash, failures = row
-            if failures >= MAX_FAILURES:
-                audit({**call, "customer_id": None}, "verify", "refused", "account locked")
-                raise HTTPException(403, "account locked")
-            ok = hmac.compare_digest(_scrypt(body.pin, salt), pin_hash)
-            ok &= bank.execute("SELECT 1 FROM cards WHERE customer_id=? AND last4=?",
-                               (body.customer_id, body.card_last4)).fetchone() is not None
-            if not ok:
-                bank.execute("UPDATE customers SET failures=failures+1 WHERE id=?", (body.customer_id,))
-                audit(call, "verify", "refused", "bad credentials")
-                raise HTTPException(401, "verification failed")
-            bank.execute("UPDATE customers SET failures=0 WHERE id=?", (body.customer_id,))
-            call["state"], call["customer_id"] = "verified", body.customer_id
-            call["record"].tier = "strong_verified"  # the keypad checked three factors
-            ids = [r[0] for r in bank.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (body.customer_id,))]
-            call["handles"] = {f"card-{i}": card_id for i, card_id in enumerate(ids, 1)}
-            audit(call, "verify", "allowed")
+        audience = "caller" if token_ok(x_keypad_token, call["keypad_hash"]) else None
+        subject = subject_of(request, audience, call_id)
+        if audience is None:  # decided outside the lock: a flood of bad tokens never holds it
+            d = decider.decide(request, subject, "call.verify", Resource("call", call_id), decider.ctx(), call_id=call_id)
+            deny(d, authed=False)
+        allowed = False
+        try:
+            with mutate(call_id) as call:  # end and closed take the lock too, so the state cannot change between this check and the assignment below
+                row = bank.execute("SELECT salt,pin_hash,failures FROM customers WHERE id=?",
+                                   (body.customer_id,)).fetchone()
+                known = body.customer_id if row else None  # an unknown id is probe text: never in a row
+                res = Resource("call", call_id, owner=call["customer_id"], attrs={
+                    "customer_id": body.customer_id, "locked": row is not None and row[2] >= MAX_FAILURES})
+                d = decider.decide(request, subject, "call.verify", res, decider.ctx(call_facts(call)),
+                                   call_id=call_id, customer=known)
+                if not d.allow:
+                    if d.reason == "already verified":
+                        # no PIN check is made, so nothing counts toward a lockout; the record and handles stay the first customer's
+                        audit(call, "verify", "refused", "already verified")
+                    elif d.reason == "account locked":
+                        audit({**call, "customer_id": None}, "verify", "refused", "account locked")
+                    deny(d)
+                allowed = True
+
+                def bad_credentials():
+                    audit(call, "verify", "refused", "bad credentials")
+                    decider.outcome(request, subject, "call.verify", ok=False, reason="bad credentials", call_id=call_id, customer=known)
+                    raise HTTPException(401, "verification failed")
+
+                if row is None:
+                    # unknown account: same answer as a wrong PIN, nothing to count against
+                    bad_credentials()
+                salt, pin_hash, _ = row
+                ok = hmac.compare_digest(_scrypt(body.pin, salt), pin_hash)
+                ok &= bank.execute("SELECT 1 FROM cards WHERE customer_id=? AND last4=?",
+                                   (body.customer_id, body.card_last4)).fetchone() is not None
+                if not ok:
+                    bank.execute("UPDATE customers SET failures=failures+1 WHERE id=?", (body.customer_id,))
+                    bad_credentials()
+                bank.execute("UPDATE customers SET failures=0 WHERE id=?", (body.customer_id,))
+                call["state"], call["customer_id"] = "verified", body.customer_id
+                call["record"].tier = "strong_verified"  # the keypad checked three factors
+                ids = [r[0] for r in bank.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (body.customer_id,))]
+                call["handles"] = {f"card-{i}": card_id for i, card_id in enumerate(ids, 1)}
+                audit(call, "verify", "allowed")
+        except HTTPException as e:
+            if allowed and e.status_code == 503:  # the commit failed after the attempt row
+                decider.outcome(request, subject, "call.verify", ok=False, reason="state unavailable", call_id=call_id, customer=known)
+            raise
+        decider.outcome(request, subject, "call.verify", ok=True, call_id=call_id, customer=body.customer_id)
         return {"state": "verified"}
 
     @app.post("/calls/{call_id}/caller_joined")
@@ -525,12 +593,24 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return {"state": "ended"}
 
     @app.post("/calls/{call_id}/end")
-    def end(call_id: str, authorization: str = Header(""), x_keypad_token: str = Header("")):
+    def end(call_id: str, request: Request, authorization: str = Header(""), x_keypad_token: str = Header("")):
         # worker token or the browser's keypad token (hang-up) may end a call
         call = get_call(call_id)
-        if not token_ok(x_keypad_token, call["keypad_hash"]):
-            worker_call(call_id, authorization)
-        return finish(call, "end")
+        audience = "caller" if token_ok(x_keypad_token, call["keypad_hash"]) else \
+            "capability" if worker_token_ok(call, authorization) else None
+        subject = subject_of(request, audience, call_id)
+        d = decider.decide(request, subject, "call.end", Resource("call", call_id), decider.ctx(), call_id=call_id,
+                           customer=call["customer_id"])
+        if not d.allow:
+            deny(d, authed=audience is not None)
+        try:
+            out = finish(call, "end")
+        except Exception as e:
+            decider.outcome(request, subject, "call.end", ok=False, reason=getattr(e, "detail", ""), call_id=call_id,
+                            customer=call["customer_id"])
+            raise
+        decider.outcome(request, subject, "call.end", ok=True, call_id=call_id, customer=call["customer_id"])
+        return out
 
     @app.post("/calls/{call_id}/closed")
     def closed(call_id: str, authorization: str = Header("")):

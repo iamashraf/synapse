@@ -12,6 +12,15 @@ class RouteSpec:
     static: bool = False  # decided by the guard itself (no handler, no credential)
 
 
-CALLSTATE_ROUTES: dict[str, RouteSpec] = {}
+_P, _I = frozenset({"public"}), frozenset({"internal"})
+
+CALLSTATE_ROUTES: dict[str, RouteSpec] = {
+    "POST /calls": RouteSpec("call.create", _P),
+    "POST /calls/{call_id}/verify": RouteSpec("call.verify", _P),
+    "POST /calls/{call_id}/end": RouteSpec("call.end", _P | _I),
+    "MOUNT /": RouteSpec("page.read", _P, static=True),
+    "MOUNT /sdk": RouteSpec("page.read", _P, static=True),
+    "GET /healthz": RouteSpec("health.read", _I, static=True),
+}
 MEMORY_ROUTES: dict[str, RouteSpec] = {}
 KNOWLEDGE_ROUTES: dict[str, RouteSpec] = {}

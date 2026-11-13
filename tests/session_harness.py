@@ -508,6 +508,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
     monkeypatch.setattr(agent, "save_call_memory", save)
     monkeypatch.setattr(agent, "flush_job", flush)
     monkeypatch.setattr(agent, "FrontDoor", lambda *a, **kw: None)
+    monkeypatch.setattr(agent, "fixed_frames", lambda: [])  # the recorded wav is not in the repository until Task 6
     return ctx
 
 

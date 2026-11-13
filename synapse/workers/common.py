@@ -2,7 +2,6 @@
 import asyncio
 import json
 import logging
-import math
 import os
 import re
 import time
@@ -23,16 +22,7 @@ log = logging.getLogger(__name__)
 for _name in ("httpx", "httpcore"):
     logging.getLogger(_name).setLevel(logging.WARNING)
 
-# shortcut: workers report zero load and never "full". By default they report whole-machine CPU, and the server
-# (target_load 0.7) gives a worker at or above that no job affinity, so a dev laptop's CPU spikes made it answer
-# "no servers available" and drop the dispatch without retry (the 0.7 worker threshold alone did not cover this).
-# Set a real load_fnc and threshold when workers get their own hosts.
-LOAD_THRESHOLD = math.inf
 FLUSH_SECONDS = 2.0  # the trace flush at the end of a job
-
-
-def no_load() -> float:
-    return 0.0
 
 
 def once(fn: Callable[[], Awaitable[None]]) -> Callable[[], asyncio.Future]:

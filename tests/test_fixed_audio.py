@@ -60,7 +60,7 @@ async def spoken(tts, text: str) -> None:
 
 
 def test_every_constant_line_is_in_the_fixed_set_and_the_read_back_is_not():
-    constants = {v for k, v in vars(lines).items() if k.isupper() and not k.startswith("_") and isinstance(v, str)} - {lines.CONTINUE, lines.RESUME_CONTINUE, lines.SYSTEM_LINES_NOTE}
+    constants = {v for k, v in vars(lines).items() if k.isupper() and not k.startswith("_") and isinstance(v, str)} - {lines.CONTINUE, lines.RESUME_CONTINUE, lines.SYSTEM_LINES_NOTE, lines.TTS_DOWN_TEXT}  # TTS_DOWN_TEXT is played from a recording: the voice is what is down
     constants |= set(lines.FILLER)
     assert constants <= set(lines.fixed_lines())
     assert {lines.transfer_line(t) for t in [specialists.FRONT_DOOR, *specialists.names()]} <= set(lines.fixed_lines())
@@ -191,6 +191,8 @@ def test_the_worker_starts_serving_while_the_fixed_lines_are_still_being_synthes
         order.append("warm done")
     monkeypatch.setattr(agent, "refuse_dev_mode", lambda argv, env: None)
     monkeypatch.setattr(agent, "load_prompts", lambda: None)
+    monkeypatch.setattr(agent, "fixed_frames", lambda: [])  # the recorded wav is not in the repository until Task 6
+    monkeypatch.setattr(agent.dependency_health, "start", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "choose_directory", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "warm", slow_warm)
     monkeypatch.setattr(agent.cli, "run_app", lambda server: order.append("serving"))
@@ -275,6 +277,8 @@ def test_the_worker_starts_the_retrying_warm_up_in_a_daemon_thread(monkeypatch):
         seen.set()
     monkeypatch.setattr(agent, "refuse_dev_mode", lambda argv, env: None)
     monkeypatch.setattr(agent, "load_prompts", lambda: None)
+    monkeypatch.setattr(agent, "fixed_frames", lambda: [])  # the recorded wav is not in the repository until Task 6
+    monkeypatch.setattr(agent.dependency_health, "start", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "choose_directory", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "warm_retrying", retrying)
     monkeypatch.setattr(agent.cli, "run_app", lambda server: None)

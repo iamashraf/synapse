@@ -106,6 +106,15 @@ def test_failures_in_a_row_end_the_call_after_a_fixed_closing_line(tmp_path):
     assert len(h.closed) == 1 and h.closed[0].reason.value == "user_initiated"
 
 
+def test_the_call_stays_open_before_the_limit_with_one_fixed_line_per_failure(tmp_path):  # fault-tolerance Review Focus 4
+    limit = 3
+    h = scripted(tmp_path, ["fail"] * (limit - 1))
+    for n in range(1, limit):
+        h.run("hi")
+        h.runner.run(asyncio.sleep(0.2))
+        assert spoken(h).count(lines.MODEL_TROUBLE) == n and lines.MODEL_CLOSING not in spoken(h) and not h.closed
+
+
 def test_a_success_between_failures_resets_the_run(tmp_path):
     h = scripted(tmp_path, ["fail", "fail", "ok", "fail", "fail"])
     for _ in range(5):

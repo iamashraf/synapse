@@ -16,9 +16,11 @@ from synapse import specialists
 from synapse.callstate.limits import env_setting
 from synapse.workers import fixed_audio
 from synapse.workers.base import CallDeps
-from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, TurnEvidence, flush_job, load_prompts,
-                                    log_turn_metrics, no_load, once, parse_job_meta, prewarm, report_caller_joined,
+from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, flush_job, load_prompts,
+                                    log_turn_metrics, once, parse_job_meta, prewarm, report_caller_joined,
                                     report_closed, save_call_memory)
+from synapse.workers.faults import (TTS_DOWN_WAV, DependencyHealth, default_probes, install_fault_handlers,
+                                    load_fixed_audio)
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
 
@@ -140,8 +142,25 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
     )
 
 
+# The server's load: 1.0 while speech input or output is down (0007 reported zero), so no new call lands on a worker
+# that cannot speak or hear. main() starts the probe thread.
+dependency_health = DependencyHealth(default_probes())
+
+_frames = None  # the recorded line for a voice outage, loaded once per process
+
+
+def fixed_frames():
+    global _frames
+    if _frames is None:
+        try:
+            _frames = load_fixed_audio(TTS_DOWN_WAV)
+        except (FileNotFoundError, ValueError) as e:  # a worker that cannot say it must not take calls
+            raise SystemExit(f"cannot load the recorded line {TTS_DOWN_WAV.name}: {type(e).__name__}") from None
+    return _frames
+
+
 server = AgentServer(host=os.environ.get("WORKER_HOST", "127.0.0.1"), port=int(os.environ.get("WORKER_PORT", "8821")),
-                     num_idle_processes=1, setup_fnc=prewarm, load_threshold=LOAD_THRESHOLD, load_fnc=no_load,
+                     num_idle_processes=1, setup_fnc=prewarm, load_threshold=0.7, load_fnc=dependency_health.load,
                      drain_timeout=int(os.environ.get("DRAIN_TIMEOUT", "3600")))
 
 
@@ -225,6 +244,8 @@ async def entrypoint(ctx: JobContext):
     def _(ev):
         save()
 
+    install_fault_handlers(session, fixed_frames())
+
     @session.on("error")
     def _(ev):
         failures.add(ev)
@@ -269,6 +290,8 @@ def main() -> None:
     # Here, in the main process: a fault in a job process's own prewarm is only logged and the process respawned, while this
     # process stays registered and healthy, so every call would fail behind a green health check.
     load_prompts()
+    fixed_frames()  # stops the worker here, not mid-call, when the recorded line is missing
+    dependency_health.start()
     # the fixed lines are synthesised once, here, in the background: the worker registers and takes calls at once, and a
     # line not yet on disk is synthesised live. Each call's process loads the finished ones (fixed_audio.py).
     fixed_audio.choose_directory()

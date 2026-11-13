@@ -212,7 +212,6 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
         minZoom={0.3}
         maxZoom={1.6}
         fitView
-        proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
         <Tools />

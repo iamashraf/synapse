@@ -9,7 +9,7 @@ from synapse.memory.app import create_app as create_memory_app
 
 
 class FakeCallState:
-    calls = {"a": ("tok-a", "verified", "C1001"), "u": ("tok-u", "unverified", None)}
+    calls = {"abcdef01": ("tok-a", "verified", "C1001"), "abcdef02": ("tok-u", "unverified", None)}
 
     def get_state(self, call_id, token):
         tok, state, cust = self.calls.get(call_id, (None, None, None))
@@ -82,18 +82,21 @@ def test_unaudited_4xx_is_refused_with_http_status(traced):
     assert s.attributes["synapse.outcome"] == "refused" and s.attributes["synapse.refusal_reason"] == "http 403"
 
 
-@pytest.mark.parametrize("value", ["Lost Card!", "x" * 33, "lost_card\nfoo", "../etc"])
+@pytest.mark.parametrize("value", ["Lost Card!", "x" * 33, "../etc"])
 def test_bad_agent_header_recorded_as_unknown(traced, value):
     c, exp, app = traced
     call = c.post("/calls").json()
     tok = app.state.calls[call["call_id"]]["worker_token"]
-    try:
-        c.get(f"/calls/{call['call_id']}/state", headers={"Authorization": f"Bearer {tok}", "X-Synapse-Agent": value})
-    except Exception:
-        pass  # the client may refuse to send a newline header at all
-    for s in by_route(exp, "/calls/{call_id}/state"):
-        assert s.attributes["langfuse.observation.metadata.agent"] == "unknown"
-        assert value not in json.dumps(dict(s.attributes))
+    c.get(f"/calls/{call['call_id']}/state", headers={"Authorization": f"Bearer {tok}", "X-Synapse-Agent": value})
+    found = by_route(exp, "/calls/{call_id}/state")
+    assert len(found) == 1
+    assert found[0].attributes["langfuse.observation.metadata.agent"] == "unknown"
+    assert value not in json.dumps(dict(found[0].attributes))
+
+
+def test_newline_agent_header_is_unknown():
+    from synapse.tracing import _agent
+    assert _agent({"headers": [(b"x-synapse-agent", b"lost_card\nfoo")]}) == "unknown"
 
 
 def test_health_and_static_not_traced(traced):
@@ -106,7 +109,7 @@ def test_health_and_static_not_traced(traced):
 def test_parent_trace_is_continued(traced):
     c, exp, _ = traced
     tp = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
-    c.post("/calls", headers={"traceparent": tp})
+    c.post("/calls", headers={"traceparent": tp, "Authorization": "Bearer x"})
     s = by_route(exp, "/calls")[0]
     assert format(s.context.trace_id, "032x") == "0af7651916cd43dd8448eb211c80319c"
     assert format(s.parent.span_id, "016x") == "b7ad6b7169203331"
@@ -119,7 +122,8 @@ def test_no_secret_in_service_spans(traced):
     tok = app.state.calls[cid]["worker_token"]
     assert verify(c, call).status_code == 200
     c.post(f"/calls/{cid}/action/request_freeze", json={"card_id": "CARD-1001-A"}, headers={"Authorization": f"Bearer {tok}"})
-    blob = json.dumps([{"n": s.name, "a": dict(s.attributes), "e": [dict(e.attributes) for e in s.events]} for s in spans(exp)])
+    blob = json.dumps([{"n": s.name, "a": dict(s.attributes), "e": [dict(e.attributes) for e in s.events],
+                        "st": s.status.description} for s in spans(exp)])
     secrets = {"pin": "4821", "keypad_token": call["keypad_token"], "worker_token": tok, "room_token": call["token"],
                "livekit_secret": os.environ["LIVEKIT_API_SECRET"]}
     leaked = [name for name, v in secrets.items() if v in blob]
@@ -129,17 +133,17 @@ def test_no_secret_in_service_spans(traced):
 def test_memory_refusal_records_reason(tmp_path, mem):
     provider, exp = mem
     c = TestClient(create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
-    r = c.get("/calls/u/memory", headers={"Authorization": "Bearer tok-u", "X-Synapse-Agent": "lost_card"})
+    r = c.get("/calls/abcdef02/memory", headers={"Authorization": "Bearer tok-u", "X-Synapse-Agent": "lost_card"})
     assert r.status_code == 403
     s = by_route(exp, "/calls/{call_id}/memory")[0]
     assert s.attributes["synapse.outcome"] == "refused" and s.attributes["synapse.refusal_reason"] == "caller not verified"
-    assert s.attributes["langfuse.session.id"] == "u" and s.attributes["langfuse.observation.metadata.agent"] == "lost_card"
+    assert s.attributes["langfuse.session.id"] == "abcdef02" and s.attributes["langfuse.observation.metadata.agent"] == "lost_card"
 
 
 def test_memory_bad_token_records_reason(tmp_path, mem):
     provider, exp = mem
     c = TestClient(create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
-    c.get("/calls/a/memory", headers={"Authorization": "Bearer nope"})
+    c.get("/calls/abcdef01/memory", headers={"Authorization": "Bearer nope"})
     s = by_route(exp, "/calls/{call_id}/memory")[0]
     assert s.attributes["synapse.refusal_reason"] == "bad token"
 
@@ -166,3 +170,88 @@ def test_services_run_untraced_without_endpoint(tmp_path, monkeypatch):
     assert TestClient(app).post("/calls").status_code == 200
     assert app.user_middleware == []
     assert create_memory_app(FakeCallState(), str(tmp_path / "m.db")).user_middleware == []
+
+
+TP_UNSAMPLED = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00"
+TP_SAMPLED = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+
+
+def test_unsampled_traceparent_without_bearer_is_ignored_and_recorded(traced):
+    c, exp, _ = traced  # TestClient raises server exceptions by default
+    assert c.post("/calls", headers={"traceparent": TP_UNSAMPLED}).status_code == 200
+    s = by_route(exp, "/calls")[0]
+    assert s.parent is None and format(s.context.trace_id, "032x") != "0af7651916cd43dd8448eb211c80319c"
+
+
+def test_sampled_traceparent_without_bearer_is_ignored(traced):
+    c, exp, _ = traced
+    c.post("/calls", headers={"traceparent": TP_SAMPLED})
+    assert by_route(exp, "/calls")[0].parent is None
+
+
+def test_unsampled_traceparent_with_bearer_never_fails_the_request(traced):
+    c, exp, _ = traced
+    assert c.post("/calls", headers={"traceparent": TP_UNSAMPLED, "Authorization": "Bearer x"}).status_code == 200
+
+
+def test_handler_exception_propagates_not_a_tracing_error(mem):
+    from fastapi import FastAPI
+
+    from synapse.tracing import trace_requests
+    provider, _ = mem
+    app = FastAPI()
+
+    @app.get("/calls/{call_id}/boom")
+    def boom(call_id: str):
+        raise RuntimeError("boom")
+    trace_requests(app, "svc", provider)
+    with pytest.raises(RuntimeError, match="boom"):
+        TestClient(app).get("/calls/abcdef01/boom", headers={"traceparent": TP_UNSAMPLED, "Authorization": "Bearer x"})
+
+
+def test_unmatched_route_and_bad_call_id_are_not_recorded_raw(traced):
+    c, exp, _ = traced
+    c.get("/calls/" + "x" * 500 + "/nothing")
+    c.get("/calls/" + "Z" * 300 + "/state", headers={"Authorization": "Bearer x"})
+    assert len(spans(exp)) == 2
+    for s in spans(exp):
+        assert "x" * 50 not in json.dumps(dict(s.attributes)) + s.name and "Z" * 50 not in json.dumps(dict(s.attributes)) + s.name
+        assert "langfuse.session.id" not in s.attributes
+    assert spans(exp)[0].attributes["http.route"] == "unmatched"
+
+
+def test_agent_header_ignored_without_bearer(traced):
+    c, exp, _ = traced
+    call = c.post("/calls", headers={"X-Synapse-Agent": "lost_card"}).json()
+    c.post(f"/calls/{call['call_id']}/verify", json={"customer_id": "C1001", "pin": "0", "card_last4": "1"},
+           headers={"X-Keypad-Token": call["keypad_token"], "X-Synapse-Agent": "lost_card"})
+    assert all(s.attributes["langfuse.observation.metadata.agent"] == "caller" for s in spans(exp))
+
+
+def test_exception_status_is_masked_on_export():
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    from synapse.tracing import MaskingExporter
+    inner = InMemorySpanExporter()
+    p = TracerProvider()
+    p.add_span_processor(SimpleSpanProcessor(MaskingExporter(inner)))
+    with pytest.raises(RuntimeError):
+        with p.get_tracer("t").start_as_current_span("s"):
+            raise RuntimeError("caller said my pin is 4821")
+    d = inner.get_finished_spans()[0].status.description
+    assert "4821" not in d and "RuntimeError" in d
+
+
+@pytest.mark.parametrize("which", ["callstate", "memory"])
+def test_shutdown_flushes_the_provider(tmp_path, mem, monkeypatch, which):
+    import synapse.tracing as tr
+    calls = []
+    monkeypatch.setattr(tr, "flush", lambda provider, timeout=2.0: calls.append((provider, timeout)) or True)
+    provider, _ = mem
+    app = (create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), tracer_provider=provider)
+           if which == "callstate" else create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
+    with TestClient(app):
+        assert calls == []
+    assert calls == [(provider, 2.0)]

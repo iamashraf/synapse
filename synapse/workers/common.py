@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 import httpx
 from livekit.agents import get_job_context
 from livekit.agents.telemetry import set_tracer_provider, tracer
+from opentelemetry.trace import Status, StatusCode
 
 from synapse.guard import mask_output, quote_untrusted, screen
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
@@ -166,12 +167,17 @@ async def save_call_memory(session, memory):
         # two tries of 3.5 s fit the worker's 10 s shutdown window with room left for the memory save
         with tracer.start_as_current_span("summarise", attributes={
                 "langfuse.observation.metadata.agent": "summariser", "langfuse.observation.type": "generation",
-                "gen_ai.operation.name": "chat", "gen_ai.request.model": "claude-haiku-5-5"}) as span:
-            r = await anthropic_sdk.AsyncAnthropic(timeout=3.5, max_retries=1).messages.create(
-                # Haiku 5.5 thinks by default, which used up max_tokens before any text; a summary needs no thinking
-                model="claude-haiku-5-5", max_tokens=200, thinking={"type": "disabled"},
-                messages=[{"role": "user", "content": "Summarise this bank call in two sentences: what the caller needed "
-                           "and what was done. Facts only.\n" + quote_untrusted(transcript, "caller_speech")}])
+                "gen_ai.operation.name": "chat", "gen_ai.request.model": "claude-haiku-5-5"},
+                record_exception=False, set_status_on_exception=False) as span:
+            try:
+                r = await anthropic_sdk.AsyncAnthropic(timeout=3.5, max_retries=1).messages.create(
+                    # Haiku 5.5 thinks by default, which used up max_tokens before any text; a summary needs no thinking
+                    model="claude-haiku-5-5", max_tokens=200, thinking={"type": "disabled"},
+                    messages=[{"role": "user", "content": "Summarise this bank call in two sentences: what the caller "
+                               "needed and what was done. Facts only.\n" + quote_untrusted(transcript, "caller_speech")}])
+            except Exception as e:  # the type only: an exception text can quote the caller
+                span.set_status(Status(StatusCode.ERROR, type(e).__name__))
+                raise
             # no prompt or summary text on the span: usage only
             if usage := getattr(r, "usage", None):  # tracing must never cost the summary
                 span.set_attributes({"gen_ai.usage.input_tokens": usage.input_tokens,

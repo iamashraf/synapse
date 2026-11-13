@@ -89,3 +89,80 @@ def test_flush_job_flushes_the_provider():
     assert len(exp.get_finished_spans()) == 0  # still queued
     asyncio.run(flush_job(SimpleNamespace(proc=SimpleNamespace(userdata={"tracer_provider": provider}))))
     assert len(exp.get_finished_spans()) == 1
+
+
+def test_summarise_failure_records_exception_type_only(monkeypatch, livekit_tracer, mem):
+    import anthropic
+    from livekit.agents.telemetry import set_tracer_provider
+
+    provider, exp = mem
+    set_tracer_provider(provider, allow_pii=True)
+
+    class Boom:
+        def __init__(self, **kw):
+            self.messages = SimpleNamespace(create=self.create)
+
+        async def create(self, **kw):
+            raise RuntimeError("caller said my pin is 4821")
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", Boom)
+
+    class FakeMemory:
+        call_id = "c1"
+
+        async def save(self, kind, text):
+            pass
+    session = SimpleNamespace(history=SimpleNamespace(messages=lambda: [SimpleNamespace(role="user", text_content="hi")]))
+    asyncio.run(save_call_memory(session, FakeMemory()))
+    s = next(s for s in exp.get_finished_spans() if s.name == "summarise")
+    assert s.status.description == "RuntimeError" and len(s.events) == 0
+
+
+class _BadClient:
+    def __init__(self, *a, **kw):
+        pass
+
+    async def aclose(self):
+        raise RuntimeError("close failed")
+
+    async def mark_joined(self):
+        pass
+
+
+class _Session:
+    def on(self, name):
+        return lambda fn: fn
+
+    async def start(self, **kw):
+        pass
+
+    def generate_reply(self, **kw):
+        pass
+
+
+@pytest.mark.parametrize("name", ["front_door", "lost_card"])
+def test_shutdown_flushes_even_when_close_fails(monkeypatch, name):
+    from synapse.workers import front_door, lost_card
+    module = {"front_door": front_door, "lost_card": lost_card}[name]
+    flushed = []
+
+    async def fake_flush(ctx):
+        flushed.append(True)
+    monkeypatch.setattr(module, "flush_job", fake_flush)
+    monkeypatch.setattr(module, "parse_metadata", lambda ctx: ("c1", "t"))
+    monkeypatch.setattr(module, "CallStateClient", _BadClient)
+    monkeypatch.setattr(module, "build_session", lambda ctx: _Session())
+    monkeypatch.setattr(module, "FrontDoor" if name == "front_door" else "LostCard", lambda *a: None)
+    if name == "lost_card":
+        monkeypatch.setattr(module, "MemoryClient", _BadClient)
+
+        async def no_save(session, memory):
+            pass
+        monkeypatch.setattr(module, "save_call_memory", no_save)
+    shutdown = []
+
+    async def go():
+        await module.entrypoint(SimpleNamespace(room=None, add_shutdown_callback=shutdown.append))
+        with pytest.raises(RuntimeError, match="close failed"):
+            await shutdown[0]()
+    asyncio.run(go())
+    assert flushed == [True]

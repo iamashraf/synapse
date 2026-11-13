@@ -1,25 +1,29 @@
 """Langfuse tracing shared by the services and the workers: one OTLP provider, call attributes, masking."""
+import asyncio
 import base64
 import os
 import re
 import threading
+from contextlib import asynccontextmanager
 from collections.abc import Callable, Mapping, Sequence
 from typing import Literal
 
 from livekit.agents.telemetry.pii import is_pii_attribute
+from opentelemetry import context as otel_context
 from opentelemetry import trace
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.propagate import extract, inject
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
-from opentelemetry.trace import SpanKind
+from opentelemetry.trace import SpanKind, Status
 
 from synapse.guard import mask_output
 
 AGENT_KEY = "langfuse.observation.metadata.agent"
 AGENT_HEADER = "X-Synapse-Agent"
 _AGENT_RE = re.compile(r"[a-z_]{1,32}")
+_CALL_ID_RE = re.compile(r"[0-9a-f]{8}")  # what call-state's create_call generates (token_hex(4))
 
 # Transcript-bearing keys that is_pii_attribute() does not cover (checked against livekit trace_types.py):
 # exception text can quote what the model or a caller said.
@@ -58,6 +62,13 @@ def _is_content(key: str) -> bool:
     return key in CONTENT_KEYS or is_pii_attribute(key)
 
 
+def _mask_status(status: Status) -> Status:
+    # an exception text can quote the caller; OTel and LiveKit put it in the status description
+    if not status.description:
+        return status
+    return Status(status.status_code, mask_output(status.description))
+
+
 def _mask(attrs: Mapping | None) -> dict:
     return {k: mask_output(v) if isinstance(v, str) and _is_content(k) else v for k, v in (attrs or {}).items()}
 
@@ -79,7 +90,7 @@ class MaskingExporter(SpanExporter):
         events = tuple(Event(e.name, _mask(e.attributes), e.timestamp) for e in s.events)
         return ReadableSpan(name=s.name, context=s.context, parent=s.parent, resource=s.resource,
                             attributes=_mask(s.attributes), events=events, links=s.links, kind=s.kind,
-                            status=s.status, start_time=s.start_time, end_time=s.end_time,
+                            status=_mask_status(s.status), start_time=s.start_time, end_time=s.end_time,
                             instrumentation_scope=s.instrumentation_scope)
 
     def shutdown(self) -> None:
@@ -139,8 +150,16 @@ def _agent(scope) -> str:
     return "caller"
 
 
+def _has_bearer(scope) -> bool:
+    return any(k == b"authorization" and v[:7].lower() == b"bearer " for k, v in scope["headers"])
+
+
 class _TraceRequests:
-    """Pure ASGI middleware: one SERVER span per /calls request. Never records headers, queries or bodies."""
+    """Pure ASGI middleware: one SERVER span per /calls request. Never records headers, queries or bodies.
+
+    Only a request with a bearer token (service to service) may name an agent or join a trace; anyone else is
+    `caller` on a fresh root span, so an anonymous client cannot forge a label or switch sampling off.
+    """
 
     def __init__(self, app, service: str, provider: TracerProvider):
         self.app, self.service, self.tracer = app, service, provider.get_tracer("synapse.service")
@@ -149,8 +168,9 @@ class _TraceRequests:
         path = scope.get("path", "")
         if scope["type"] != "http" or not (path == "/calls" or path.startswith("/calls/")):
             return await self.app(scope, receive, send)
+        trusted = _has_bearer(scope)
         carrier = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"] if k == b"traceparent"}
-        agent = _agent(scope)
+        agent = _agent(scope) if trusted else "caller"
         status = 500
 
         async def send_wrapper(message):
@@ -160,7 +180,8 @@ class _TraceRequests:
             await send(message)
 
         with self.tracer.start_as_current_span(
-                f"{self.service} {scope['method']} {path}", context=extract(carrier), kind=SpanKind.SERVER,
+                f"{self.service} {scope['method']} unmatched", kind=SpanKind.SERVER,
+                context=extract(carrier) if trusted else otel_context.Context(),
                 attributes={AGENT_KEY: agent}, record_exception=False, set_status_on_exception=False) as span:
             failed = False
             try:
@@ -169,20 +190,36 @@ class _TraceRequests:
                 failed = True
                 raise
             finally:
-                route = getattr(scope.get("route"), "path", path)
-                span.update_name(f"{self.service} {scope['method']} {route}")
-                span.set_attributes({"http.request.method": scope["method"], "http.route": route,
-                                     "http.response.status_code": status})
-                call_id = scope.get("path_params", {}).get("call_id")
-                if call_id:
-                    span.set_attributes(call_attributes(call_id, agent))
-                if "synapse.outcome" not in span.attributes:
-                    outcome = "error" if failed or status >= 500 else "refused" if status >= 400 else "allowed"
-                    span.set_attribute("synapse.outcome", outcome)
-                    if outcome == "refused":
-                        span.set_attribute("synapse.refusal_reason", f"http {status}")
+                try:  # tracing must never fail a request or replace the handler's own exception
+                    self._finish(span, scope, agent, status, failed)
+                except Exception:
+                    pass
+
+    def _finish(self, span, scope, agent: str, status: int, failed: bool) -> None:
+        if not span.is_recording():
+            return
+        route = getattr(scope.get("route"), "path", "unmatched")  # never the raw caller-controlled path
+        span.update_name(f"{self.service} {scope['method']} {route}")
+        span.set_attributes({"http.request.method": scope["method"], "http.route": route,
+                             "http.response.status_code": status})
+        call_id = scope.get("path_params", {}).get("call_id")
+        if isinstance(call_id, str) and _CALL_ID_RE.fullmatch(call_id):
+            span.set_attributes(call_attributes(call_id, agent))
+        if "synapse.outcome" not in span.attributes:
+            outcome = "error" if failed or status >= 500 else "refused" if status >= 400 else "allowed"
+            span.set_attribute("synapse.outcome", outcome)
+            if outcome == "refused":
+                span.set_attribute("synapse.refusal_reason", f"http {status}")
 
 
 def trace_requests(app, service: str, provider: TracerProvider) -> None:
     app.add_middleware(_TraceRequests, service=service, provider=provider)
+    inner = app.router.lifespan_context
 
+    @asynccontextmanager
+    async def lifespan(a):
+        async with inner(a) as state:
+            yield state
+        await asyncio.to_thread(flush, provider, 2.0)  # bounded: the join inside flush is the limit
+
+    app.router.lifespan_context = lifespan

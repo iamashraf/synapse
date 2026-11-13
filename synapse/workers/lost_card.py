@@ -112,11 +112,13 @@ async def entrypoint(ctx: JobContext):
         save()
 
     async def finish():
-        await save()
-        await report_closed(client)
-        await client.aclose()
-        await memory.aclose()
-        await flush_job(ctx)
+        try:
+            await save()
+            await report_closed(client)
+            await client.aclose()
+            await memory.aclose()
+        finally:
+            await flush_job(ctx)
 
     ctx.add_shutdown_callback(finish)
     await session.start(agent=LostCard(client, memory), room=ctx.room)

@@ -1,0 +1,153 @@
+import base64
+import socket
+import subprocess
+import sys
+import time
+
+import pytest
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import SpanKind
+
+from synapse.tracing import (CallSpanProcessor, MaskingExporter, call_attributes, exporter_headers, flush,
+                             inject_headers, make_provider)
+
+KEYS = {"LANGFUSE_HOST": "http://lf:3000", "LANGFUSE_PUBLIC_KEY": "pk-lf-x", "LANGFUSE_SECRET_KEY": "sk-lf-y"}
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_off_without_endpoint():
+    assert make_provider("svc", env={}) is None
+    assert make_provider("svc", env={"LANGFUSE_HOST": ""}) is None
+
+
+def test_endpoint_without_keys_stops_startup():
+    for drop in ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
+        with pytest.raises(ValueError):
+            make_provider("svc", env={k: v for k, v in KEYS.items() if k != drop})
+
+
+def test_exporter_headers_for_v4():
+    h = exporter_headers("pk-lf-x", "sk-lf-y")
+    assert h["x-langfuse-ingestion-version"] == "4"
+    assert base64.b64decode(h["Authorization"].removeprefix("Basic ")) == b"pk-lf-x:sk-lf-y"
+
+
+def test_call_attributes():
+    assert call_attributes("c1", "lost_card") == {"langfuse.session.id": "c1", "gen_ai.conversation.id": "c1",
+                                                   "langfuse.observation.metadata.agent": "lost_card"}
+
+
+def test_processor_stamps_call_and_overrides_room_sid(mem):
+    provider, exp = mem
+    provider.add_span_processor(CallSpanProcessor(lambda: ("c1", "front_door")))
+    provider.get_tracer("t").start_span("s", attributes={"gen_ai.conversation.id": "RM_abc"}).end()
+    a = exp.get_finished_spans()[0].attributes
+    assert a["langfuse.session.id"] == "c1" and a["gen_ai.conversation.id"] == "c1"
+    assert a["langfuse.observation.metadata.agent"] == "front_door"
+
+
+def test_processor_stamps_every_span_not_only_the_root(mem):
+    provider, exp = mem
+    provider.add_span_processor(CallSpanProcessor(lambda: ("c1", "lost_card")))
+    t = provider.get_tracer("t")
+    with t.start_as_current_span("root"):
+        with t.start_as_current_span("child"):
+            t.start_span("grandchild").end()
+    assert len(exp.get_finished_spans()) == 3
+    assert all(s.attributes["langfuse.session.id"] == "c1" and s.attributes["langfuse.observation.metadata.agent"] == "lost_card"
+               for s in exp.get_finished_spans())
+
+
+def test_processor_keeps_agent_named_at_start(mem):
+    provider, exp = mem
+    provider.add_span_processor(CallSpanProcessor(lambda: ("c1", "lost_card")))
+    provider.get_tracer("t").start_span("s", attributes={"langfuse.observation.metadata.agent": "summariser"}).end()
+    assert exp.get_finished_spans()[0].attributes["langfuse.observation.metadata.agent"] == "summariser"
+
+
+def test_processor_outside_a_job_leaves_span_alone(mem):
+    provider, exp = mem
+
+    def boom():
+        raise RuntimeError("no job")
+    provider.add_span_processor(CallSpanProcessor(lambda: None))
+    provider.add_span_processor(CallSpanProcessor(boom))
+    provider.get_tracer("t").start_span("s").end()
+    assert "langfuse.session.id" not in exp.get_finished_spans()[0].attributes
+
+
+def test_masking_exporter_masks_spoken_pin_and_account_numbers():
+    inner = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(MaskingExporter(inner)))
+    s = provider.get_tracer("t").start_span("s", attributes={"gen_ai.input.messages": '[{"content":"my pin is 4821"}]'})
+    s.add_event("e", {"lk.pii.text": "account 12345678901"})
+    s.end()
+    out = inner.get_finished_spans()[0]
+    assert "4821" not in out.attributes["gen_ai.input.messages"] and "my pin is" in out.attributes["gen_ai.input.messages"]
+    assert "12345678901" not in out.events[0].attributes["lk.pii.text"]
+
+
+def test_masking_exporter_masks_exception_text():
+    inner = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(MaskingExporter(inner)))
+    provider.get_tracer("t").start_span("s", attributes={"exception.message": "bad pin 4821"}).end()
+    assert "4821" not in inner.get_finished_spans()[0].attributes["exception.message"]
+
+
+def test_masking_exporter_leaves_timing_and_ids_untouched():
+    inner = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(MaskingExporter(inner)))
+    keep = {"langfuse.observation.completion_start_time": '"2026-11-13T10:48:21.123456Z"',
+            "lk.llm_metrics": '{"timestamp": 1794567890.123, "request_id": "msg_0123456789012345"}'}
+    provider.get_tracer("t").start_span("s", attributes=keep, kind=SpanKind.CLIENT).end()
+    out = inner.get_finished_spans()[0]
+    assert {k: out.attributes[k] for k in keep} == keep and out.kind == SpanKind.CLIENT
+
+
+def test_process_exits_promptly_when_langfuse_is_down(tmp_path):
+    # a child process emits 3000 spans to a closed port and exits; no exit hook may drain the queue
+    code = f"from synapse.tracing import make_provider\np = make_provider('svc', env={{**{KEYS!r}, 'LANGFUSE_HOST': 'http://127.0.0.1:{free_port()}'}})\n" \
+           "[p.get_tracer('t').start_span('s').end() for _ in range(3000)]\n"
+    t0 = time.monotonic()
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=10)
+    assert time.monotonic() - t0 < 3.0
+
+
+def test_export_never_blocks_when_langfuse_is_down():
+    port = free_port()
+    provider = make_provider("svc", env={**KEYS, "LANGFUSE_HOST": f"http://127.0.0.1:{port}"})
+    t0 = time.monotonic()
+    for _ in range(5000):  # more than the queue holds: the overflow is dropped, not waited on
+        provider.get_tracer("t").start_span("s").end()
+    assert time.monotonic() - t0 < 1.0
+    t0 = time.monotonic()
+    flush(provider, timeout=1.0)
+    assert time.monotonic() - t0 < 1.5
+
+
+def test_inject_headers_carries_trace_context(mem):
+    provider, _ = mem
+    with provider.get_tracer("t").start_as_current_span("s"):
+        assert "traceparent" in inject_headers({})
+
+
+def test_livekit_exports_lk_pii_attributes_when_pii_allowed(livekit_tracer):
+    # pins the SDK behaviour this piece relies on: lk.pii.* is NOT filtered under allow_pii=True
+    from livekit.agents.telemetry import set_tracer_provider, tracer
+    exp = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exp))
+    set_tracer_provider(provider, allow_pii=True)
+    with tracer.start_as_current_span("s", attributes={"lk.pii.x": "v"}):
+        pass
+    assert exp.get_finished_spans()[0].attributes["lk.pii.x"] == "v"

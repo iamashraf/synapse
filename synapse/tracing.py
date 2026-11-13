@@ -1,0 +1,188 @@
+"""Langfuse tracing shared by the services and the workers: one OTLP provider, call attributes, masking."""
+import base64
+import os
+import re
+import threading
+from collections.abc import Callable, Mapping, Sequence
+from typing import Literal
+
+from livekit.agents.telemetry.pii import is_pii_attribute
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.propagate import extract, inject
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor, TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
+from opentelemetry.trace import SpanKind
+
+from synapse.guard import mask_output
+
+AGENT_KEY = "langfuse.observation.metadata.agent"
+AGENT_HEADER = "X-Synapse-Agent"
+_AGENT_RE = re.compile(r"[a-z_]{1,32}")
+
+# Transcript-bearing keys that is_pii_attribute() does not cover (checked against livekit trace_types.py):
+# exception text can quote what the model or a caller said.
+CONTENT_KEYS = frozenset({"exception.message", "exception.stacktrace"})
+
+
+def exporter_headers(public_key: str, secret_key: str) -> dict[str, str]:
+    token = base64.b64encode(f"{public_key}:{secret_key}".encode()).decode()
+    return {"Authorization": f"Basic {token}", "x-langfuse-ingestion-version": "4"}
+
+
+def call_attributes(call_id: str, agent: str) -> dict[str, str]:
+    return {"langfuse.session.id": call_id, "gen_ai.conversation.id": call_id, AGENT_KEY: agent}
+
+
+class CallSpanProcessor(SpanProcessor):
+    """Stamps call ID and agent on every span, root or child."""
+
+    def __init__(self, resolve: Callable[[], tuple[str, str] | None]):
+        self._resolve = resolve
+
+    def on_start(self, span, parent_context=None) -> None:
+        try:
+            found = self._resolve()
+        except Exception:
+            return
+        if not found:
+            return
+        attrs = call_attributes(*found)
+        if AGENT_KEY in (span.attributes or {}):
+            del attrs[AGENT_KEY]
+        span.set_attributes(attrs)
+
+
+def _is_content(key: str) -> bool:
+    return key in CONTENT_KEYS or is_pii_attribute(key)
+
+
+def _mask(attrs: Mapping | None) -> dict:
+    return {k: mask_output(v) if isinstance(v, str) and _is_content(k) else v for k, v in (attrs or {}).items()}
+
+
+class MaskingExporter(SpanExporter):
+    """Last line of defence: masks PINs and long digit runs in content attributes before export.
+
+    Only content keys are masked; mask_output's number rule would corrupt ISO dates and long IDs elsewhere.
+    """
+
+    def __init__(self, inner: SpanExporter):
+        self._inner = inner
+
+    def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
+        return self._inner.export([self._copy(s) for s in spans])
+
+    @staticmethod
+    def _copy(s: ReadableSpan) -> ReadableSpan:
+        events = tuple(Event(e.name, _mask(e.attributes), e.timestamp) for e in s.events)
+        return ReadableSpan(name=s.name, context=s.context, parent=s.parent, resource=s.resource,
+                            attributes=_mask(s.attributes), events=events, links=s.links, kind=s.kind,
+                            status=s.status, start_time=s.start_time, end_time=s.end_time,
+                            instrumentation_scope=s.instrumentation_scope)
+
+    def shutdown(self) -> None:
+        self._inner.shutdown()
+
+    def force_flush(self, timeout_millis: int = 30000) -> bool:
+        return self._inner.force_flush(timeout_millis)
+
+
+def make_provider(service: str, env: Mapping[str, str] = os.environ) -> TracerProvider | None:
+    host = env.get("LANGFUSE_HOST", "")
+    if not host:
+        return None
+    public, secret = env.get("LANGFUSE_PUBLIC_KEY", ""), env.get("LANGFUSE_SECRET_KEY", "")
+    if not public or not secret:
+        raise ValueError("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY must be set")
+    # shutdown_on_exit=False: the default exit hook drains the whole queue, and with Langfuse down that stalls exit
+    provider = TracerProvider(resource=Resource.create({"service.name": service}), shutdown_on_exit=False)
+    exporter = OTLPSpanExporter(endpoint=f"{host.rstrip('/')}/api/public/otel/v1/traces",
+                                headers=exporter_headers(public, secret), timeout=5)
+    provider.add_span_processor(BatchSpanProcessor(
+        MaskingExporter(exporter), max_queue_size=2048, max_export_batch_size=256, schedule_delay_millis=1000))
+    return provider
+
+
+def flush(provider: TracerProvider, timeout: float = 2.0) -> bool:
+    """force_flush ignores its own timeout in this SDK, so the join is the bound."""
+    t = threading.Thread(target=provider.force_flush, daemon=True)
+    t.start()
+    t.join(timeout)
+    return not t.is_alive()
+
+
+def inject_headers(headers: dict[str, str]) -> dict[str, str]:
+    inject(headers)
+    return headers
+
+
+def set_outcome(outcome: Literal["allowed", "refused", "error"], reason: str = "") -> None:
+    span = trace.get_current_span()
+    span.set_attribute("synapse.outcome", outcome)
+    if reason and outcome == "refused":
+        span.set_attribute("synapse.refusal_reason", reason)
+
+
+def set_call(call_id: str) -> None:
+    span = trace.get_current_span()
+    agent = (getattr(span, "attributes", None) or {}).get(AGENT_KEY, "caller")
+    span.set_attributes(call_attributes(call_id, agent))
+
+
+def _agent(scope) -> str:
+    for k, v in scope["headers"]:
+        if k == AGENT_HEADER.lower().encode():
+            value = v.decode("latin-1")
+            return value if _AGENT_RE.fullmatch(value) else "unknown"
+    return "caller"
+
+
+class _TraceRequests:
+    """Pure ASGI middleware: one SERVER span per /calls request. Never records headers, queries or bodies."""
+
+    def __init__(self, app, service: str, provider: TracerProvider):
+        self.app, self.service, self.tracer = app, service, provider.get_tracer("synapse.service")
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "")
+        if scope["type"] != "http" or not (path == "/calls" or path.startswith("/calls/")):
+            return await self.app(scope, receive, send)
+        carrier = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"] if k == b"traceparent"}
+        agent = _agent(scope)
+        status = 500
+
+        async def send_wrapper(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            await send(message)
+
+        with self.tracer.start_as_current_span(
+                f"{self.service} {scope['method']} {path}", context=extract(carrier), kind=SpanKind.SERVER,
+                attributes={AGENT_KEY: agent}, record_exception=False, set_status_on_exception=False) as span:
+            failed = False
+            try:
+                await self.app(scope, receive, send_wrapper)
+            except Exception:
+                failed = True
+                raise
+            finally:
+                route = getattr(scope.get("route"), "path", path)
+                span.update_name(f"{self.service} {scope['method']} {route}")
+                span.set_attributes({"http.request.method": scope["method"], "http.route": route,
+                                     "http.response.status_code": status})
+                call_id = scope.get("path_params", {}).get("call_id")
+                if call_id:
+                    span.set_attributes(call_attributes(call_id, agent))
+                if "synapse.outcome" not in span.attributes:
+                    outcome = "error" if failed or status >= 500 else "refused" if status >= 400 else "allowed"
+                    span.set_attribute("synapse.outcome", outcome)
+                    if outcome == "refused":
+                        span.set_attribute("synapse.refusal_reason", f"http {status}")
+
+
+def trace_requests(app, service: str, provider: TracerProvider) -> None:
+    app.add_middleware(_TraceRequests, service=service, provider=provider)
+

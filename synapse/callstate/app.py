@@ -309,6 +309,17 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 pass
             spend_yes_if_left(call, kind == "action")
 
+    def abandon_undoably(call, event):
+        """flow_abandon, returning what puts the position and the pending yes back: a request that is refused
+        afterwards must not have moved the call."""
+        saved = copy.deepcopy((call.get("flow"), call.get("pending")))
+
+        def undo():
+            call["flow"], call["pending"] = copy.deepcopy(saved)
+            moved.clear()
+        flow_abandon(call, event)
+        return undo
+
     def flow_move(call, event, refuse):
         """Apply an event that call-state itself owns; the action is refused (before it changes anything) when the
         flow has no such edge here."""
@@ -548,8 +559,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 return {"allowed": True}
             reason = pending_refusal(call, body.to) or handoff_refusal(call, call["record"], body.to, hop_limit)
             if not reason:
-                flow_abandon(call, "failed")  # a handoff ends a confirmation that is still waiting
+                undo = abandon_undoably(call, "failed")  # a handoff ends a confirmation that is still waiting
                 reason = flow_handoff_refusal(flowstate.step_info(call.get("flow")), body.to)
+                if reason:
+                    undo()  # a refused handoff leaves the position where it was
             if reason:
                 audit(call, "handoff", "refused", reason)  # the target is model input: never in the row
                 raise HTTPException(409 if reason == "handoff pending" else 403, reason)
@@ -589,7 +602,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             real = call["handles"].get(body.card)
             card = None if name == "list_cards" else (real or "unknown")  # the audit names a known bank card id, never model input
 
+            undo = None
+
             def refuse(reason):
+                if undo:
+                    undo()  # a request refused after it ended a waiting confirmation leaves the position alone
                 flow_settle(call, name, "refused")  # a refused run is the action step's `refused` edge
                 audit(call, name, "refused", reason, card)
                 raise HTTPException(403, reason)
@@ -601,7 +618,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 refuse(reason)
             info = flowstate.step_info(call.get("flow"))
             if info and info["type"] in ("confirm", "action") and name not in flowstate.continuing(info, FLOW_CATALOGUE):
-                flow_abandon(call, "unclear")  # a new request while a confirmation waits: that one is over
+                undo = abandon_undoably(call, "unclear")  # a new request while a confirmation waits: that one is over
                 info = flowstate.step_info(call.get("flow"))
             if reason := flow_refusal(info, name, FLOW_CATALOGUE):  # extra, never instead of action_refusal
                 refuse(reason)

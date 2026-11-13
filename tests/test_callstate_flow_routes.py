@@ -334,6 +334,30 @@ def test_a_new_request_ends_a_confirmation_that_was_never_reported(env):
     assert act(c, call, "request_freeze").json()["flow"]["step"] == "freeze_confirm"
 
 
+@pytest.mark.parametrize("card", ["card-9", "CARD-1001-A"])
+def test_a_refused_request_freeze_does_not_move_the_confirmation(env, card):
+    app, c, _, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "request_freeze")
+    before = (position(c, call), app.state.calls[call["call_id"]]["pending"])
+    assert act(c, call, "request_freeze", card=card).status_code == 403  # an unknown handle: the model's input
+    assert (position(c, call), app.state.calls[call["call_id"]]["pending"]) == before
+    assert position(c, call)["step"] == "freeze_confirm"
+
+
+def test_a_refused_handoff_leaves_the_position(env):
+    app, c, _, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "request_freeze")
+    tamper(app, call, lambda s: s["lost_card"]["on"].pop("handoff_front_door"))  # the step the abandon returns to lists none
+    before = position(c, call)
+    r = c.post(url(call, "/handoff"), json={"to": "front_door"}, headers=w(call))
+    assert (r.status_code, r.json()["detail"]) == (403, "not in this step")
+    assert position(c, call) == before and before["step"] == "freeze_confirm"
+
+
 def test_handoff_while_a_confirmation_waits_ends_it(env):
     _, c, _, _ = env
     call = new(c)

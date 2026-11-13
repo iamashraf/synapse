@@ -184,6 +184,11 @@ class SynapseAgent(Agent):
             self.session.say(lines.GREETING)  # fixed line, no model call; the session starts only once the caller is in
             return
         if await self._join(deps):
+            # the line is spoken here, not by the old agent's tool: the old agent's speech must finish before this agent
+            # starts (the library drains it), so a line spoken there delayed this agent's first model request by the
+            # length of the line. Here the request starts while the line plays; the reply is queued behind it. The line
+            # is also never spoken for a move that did not happen (the join comes first).
+            self.session.say(lines.transfer_line(self.label))
             if self.label == specialists.FRONT_DOOR:  # a hand-back: the front door cannot act on the request, so code asks
                 self.session.say(lines.BACK_AT_MENU)  # what else is needed and the model answers the next turn only
             else:
@@ -214,7 +219,6 @@ class SynapseAgent(Agent):
             else:
                 record = await client.get_record()
                 if not context.speech_handle.interrupted:  # the framework discards an interrupted handoff
-                    context.session.say(lines.transfer_line(target))
                     ctx = handoff_context(context.session.history, record, handoff_reason(self.label, target), target)
                     return resolve(target)(chat_ctx=ctx, by_handoff=True, previous=(self.label, self.chat_ctx.copy()))
         except Exception as e:  # any step: the caller hears one fixed line and the model says nothing more

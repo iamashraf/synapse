@@ -90,8 +90,38 @@ def test_front_door_hands_off_to_lost_card(tmp_path):
 def test_texts_before_a_handoff_are_the_turn_that_ended_in_it_not_the_greeting(tmp_path):
     h = harness(tmp_path, responses=[call("I lost my debit card", "transfer", target="lost_card")])
     h.run("I lost my debit card")
-    # the greeting is not in it, and the model said nothing: only the fixed transfer line, spoken by code
-    assert GREETING in h.assistant_texts() and h.assistant_texts_before_handoff() == [transfer_line("lost_card")]
+    # the model said nothing, and the fixed transfer line is the new agent's: said after the handoff, by code
+    assert GREETING in h.assistant_texts() and h.assistant_texts_before_handoff() == []
+    assert h.assistant_texts()[1] == transfer_line("lost_card")
+
+
+def test_the_new_agents_first_model_request_starts_while_the_transfer_line_plays(tmp_path):
+    # Task 7a item 1: the old agent's speech used to be drained before the new agent started, so the request waited
+    # for the whole line. Now the line and the request are the new agent's: the request starts first, the reply follows
+    h = harness(tmp_path, audio=0.4, responses=[call("x", "transfer", target="lost_card"),
+                                                say(CONTINUE, "I can help with that card.")])
+    h.run("x")
+    assert len(h.llm.requests) == 2
+    events = h.speaker.log
+    first = [t for kind, t in events if kind == "first_frame"]
+    ends = [t for kind, t in events if kind == "playout_end"]
+    request_2 = h.llm.request_times[1]
+    # one piece of audio per spoken line: [greeting, transfer line, reply]
+    assert len(first) == 3 and request_2 < ends[1], (request_2, ends)  # the request starts before the line ends
+    assert first[2] - ends[1] < 0.3  # and the reply follows the line without a gap
+
+
+def test_a_fault_in_the_new_agents_line_leaves_call_state_and_the_session_on_the_same_agent(tmp_path):
+    h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card")])
+    real = h.session.say
+
+    def failing(text, *a, **kw):
+        if text == transfer_line("lost_card"):
+            raise RuntimeError("fault")
+        return real(text, *a, **kw)
+    h.session.say = failing
+    h.run("x")
+    assert type(h.session.current_agent) is LostCard and h.record()["active"] == "lost_card"
 
 
 def test_stop_at_handoff_ends_the_run_before_the_new_agents_first_model_call(tmp_path):
@@ -272,6 +302,7 @@ def test_a_join_refused_twice_goes_back_to_the_front_door_and_says_so(tmp_path, 
     agree(h, "front_door")
     assert type(h.session.current_agent) is FrontDoor and label() == "front_door"
     assert h.assistant_texts()[-1] == TRANSFER_DID_NOT_HAPPEN and len(h.llm.requests) == 1  # no model call
+    assert transfer_line("lost_card") not in h.assistant_texts()  # the line is said only once the move is committed
 
 
 def test_a_join_refused_twice_on_the_way_back_stays_with_the_specialist(tmp_path, monkeypatch):
@@ -367,7 +398,7 @@ def test_the_claim_is_per_turn(tmp_path):
 
 # --- every refusal and failure of a handoff ends in a fixed line and no model reply
 
-@pytest.mark.parametrize("step", ["get_record", "say", "handoff_context", "resolve"])
+@pytest.mark.parametrize("step", ["get_record", "handoff_context", "resolve"])
 def test_a_fault_at_any_step_of_a_handoff_ends_in_the_fixed_line_and_a_consistent_state(tmp_path, monkeypatch, step):
     from synapse.workers import base
     h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card")])
@@ -378,14 +409,6 @@ def test_a_fault_at_any_step_of_a_handoff_ends_in_the_fixed_line_and_a_consisten
         async def fail():
             raise RuntimeError("fault")
         h.deps.client.get_record = fail
-    elif step == "say":
-        real = h.session.say
-
-        def say_once_failing(text, *a, **kw):
-            if text == transfer_line("lost_card"):
-                raise RuntimeError("fault")
-            return real(text, *a, **kw)
-        h.session.say = say_once_failing
     else:
         monkeypatch.setattr(base, step, boom)
     h.run("x")

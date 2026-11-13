@@ -12,6 +12,7 @@ import json
 from types import SimpleNamespace
 
 import httpx
+from fake_audio import FakeTTS, Speaker
 from fake_llm import FakeLLM
 
 from livekit.agents import AgentSession, AgentTask, StopResponse, llm
@@ -105,8 +106,9 @@ class _SkippingLoop(asyncio.SelectorEventLoop):
 
 class Harness:
     def __init__(self, tmp_path, *, responses, llm, start, active, verified, client, hop_limit, gate_handoff,
-                 instructions, stop_at_handoff, fail_on, delay):
+                 instructions, stop_at_handoff, fail_on, delay, audio):
         self.fail_on = fail_on
+        self.audio = audio
         self.delay = delay
         self.runner = asyncio.Runner(loop_factory=_SkippingLoop)
         self.audit_path = tmp_path / "audit.jsonl"
@@ -159,7 +161,11 @@ class Harness:
         if self.stop_at_handoff:  # no model call once the handoff has happened
             real_chat, empty = self.llm.chat, FakeLLM().chat
             self.llm.chat = lambda **kw: (empty if self.stopped else real_chat)(**kw)
-        self.session = AgentSession(llm=self.llm, userdata=self.deps)
+        self.tts = FakeTTS(self.audio) if self.audio else None  # speech that takes `audio` seconds a sentence
+        self.speaker = Speaker() if self.audio else None
+        self.session = AgentSession(llm=self.llm, userdata=self.deps, **({"tts": self.tts} if self.tts else {}))
+        if self.speaker:
+            self.session.output.audio = self.speaker
         say = self.session.say
 
         def recorded_say(text, **kw):
@@ -333,13 +339,14 @@ class Harness:
 
 def harness(tmp_path, *, responses=(), llm=None, start=FrontDoor, active="front_door", verified=False, client=None,
             hop_limit=6, gate_handoff=False, instructions=None, stop_at_handoff=False, fail_on=None,
-            delay=None) -> Harness:
+            delay=None, audio=0.0) -> Harness:
     """`instructions` applies to the start agent only. `stop_at_handoff=True` makes the model unavailable from the
     moment the handoff item appears, so a run ends before the new agent's first model call. `delay` maps a call-state
-    method to the seconds it takes to answer."""
+    method to the seconds it takes to answer. `audio` > 0 gives the session a fake voice and speaker (tests/fake_audio.py):
+    every sentence takes that many seconds to play."""
     return Harness(tmp_path, responses=list(responses), llm=llm, start=start, active=active, verified=verified,
                    client=client, hop_limit=hop_limit, gate_handoff=gate_handoff, instructions=instructions,
-                   stop_at_handoff=stop_at_handoff, fail_on=fail_on, delay=delay or {})
+                   stop_at_handoff=stop_at_handoff, fail_on=fail_on, delay=delay or {}, audio=audio)
 
 
 def lost_card_harness(tmp_path, **kw) -> Harness:

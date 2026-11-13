@@ -3,13 +3,14 @@
 Adapted from livekit/agents `tests/fake_llm.py` (Apache-2.0, commit b36a4af), copied 2026-11-13 and changed for the
 installed livekit-agents 1.8.11 `LLM` API. Changes: it keeps a copy of every request's chat context, keys a response
 on the last user or system message text (or the last function output), returns several responses for one key in
-the order given, and has the `call` and `say` helpers. No timing fields: a reply is immediate.
+the order given, and has the `call` and `say` helpers. No timing fields: a reply is immediate (`request_times` says when each call was made).
 
 It sits beside tests/fake_claude.py, which fakes the Anthropic SDK for the eval harness; the two serve different layers.
 """
 from __future__ import annotations
 
 import json
+import time
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from itertools import count
@@ -51,6 +52,7 @@ class FakeLLM(LLM):
         for r in responses or []:
             self._queues[r.key].append(r)
         self.requests: list[ChatContext] = []  # a copy of the chat context of every model call, in order
+        self.request_times: list[float] = []  # time.monotonic() of each of those calls
         self.tools: list[list[str]] = []  # the names of the tools each of those calls was given, sorted
 
     def next_response(self, key: str) -> Response | None:
@@ -68,6 +70,7 @@ class FakeLLM(LLM):
         extra_kwargs: NotGivenOr[dict[str, Any]] = NOT_GIVEN,
     ) -> LLMStream:
         self.requests.append(chat_ctx.copy())
+        self.request_times.append(time.monotonic())
         self.tools.append(sorted(t.id for t in tools or []))
         return FakeLLMStream(self, chat_ctx=chat_ctx, tools=tools or [], conn_options=conn_options)
 

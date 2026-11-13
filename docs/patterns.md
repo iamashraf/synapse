@@ -25,6 +25,7 @@ Short names: agents = livekit/agents; examples = livekit-examples/python-agents-
 | Multi-step intake | agents `beta/workflows/task_group.py:46-201` (`TaskGroup`) | Apache-2.0 | code with attribution | Voice verification flow. Ready-made date-of-birth and card tasks not used | planned for piece 11 |
 | Pending value as proof of consent | AIReceptionist `agent.py:1841-1948` | AGPL-3.0 | ideas only | Request, spoken read-back, strict yes, confirm, act (decided 2026-11-10) | built before the research, which corroborates it |
 | Filler line when a tool is slow | voizy `tools.py:72-84` (600 ms, "still working" at 4 s) | Apache-2.0 | code with attribution | Starts from those values, tuned on real calls | planned for piece 4 |
+| Overlap a handoff line with the next agent's first model request | agents `voice/agent_activity.py:3649,3790` (a reply's inference starts before the reply is authorised to play) | Apache-2.0 | ideas only | The transfer line is the new agent's own first `say`, queued ahead of its `generate_reply`, so the request runs while the line plays (decision 0049). Built before the research found it, from the measured silence | built |
 
 ## Guardrails
 

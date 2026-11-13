@@ -356,7 +356,8 @@ def test_the_claim_is_per_turn(tmp_path):
                                                     ("transfer", {"target": "front_door"})),
                                                call("send me back", "transfer", target="front_door")])
     h.run("x")
-    h.run("no, send me back")  # this answers the confirmation: nothing is frozen and no transfer happens
+    h.run("no, send me back")  # not a plain no: asked again, nothing is frozen and no transfer happens
+    h.run("no")
     agree(h, "lost_card")
     assert lines.FREEZE_NOT_CONFIRMED in h.assistant_texts()
     h.run("send me back")  # the next turn starts with no claim, so the transfer goes through

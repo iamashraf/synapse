@@ -8,6 +8,11 @@ TRANSFER_NOT_POSSIBLE = "Sorry, I can't transfer you right now."
 TRANSFER_DID_NOT_HAPPEN = "Sorry, the transfer didn't happen. You're still with the same team. What do you need?"
 FREEZE_NOT_CONFIRMED = "Okay, I haven't frozen anything. What would you like to do?"
 FREEZE_FAILED = "Sorry, I couldn't freeze that card, so nothing has changed."
+FREEZE_ASK_AGAIN = "Sorry, I need a plain yes or no. Shall I freeze it?"
+FREEZE_OTHER_DROPPED = "I haven't asked about your other card. Tell me if you still want it frozen."
+FREEZE_DONE_LATE = "The bank was slow to answer, but your card is frozen."
+FREEZE_UNKNOWN = ("I can't tell whether your card was frozen. Please don't assume either way. "
+                  "Check your card in the banking app, or ask me again in a moment.")
 FINISH_FIRST = "Let me finish this request first. Then I can transfer you."
 FILLER = ("Let me check that.", "Still working on it, thanks for waiting.")
 FILLER_DELAY = 0.6  # seconds of silence before the first filler

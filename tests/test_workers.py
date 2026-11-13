@@ -10,7 +10,7 @@ from session_harness import fake_job_ctx, lost_card_harness, run_shutdown
 
 from synapse.callstate.app import create_app
 from synapse.workers import agent
-from synapse.workers.common import (WITHHELD, CallStateClient, format_memory, guard_turn, is_yes, parse_metadata,
+from synapse.workers.common import (WITHHELD, CallStateClient, format_memory, guard_turn, parse_metadata,
                                     report_caller_joined, safe_tool_result)
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.lost_card import LostCard
@@ -98,12 +98,6 @@ def test_parse_metadata():
     for bad in ["", "{}", "not json"]:
         with pytest.raises(ValueError):
             parse_metadata(SimpleNamespace(job=SimpleNamespace(metadata=bad)))
-
-
-def test_is_yes_is_strict():
-    assert all(is_yes(t) for t in ["Yes", "yes please", "Yeah, go ahead", "Yes."])
-    assert not any(is_yes(t) for t in ["", None, "no", "yes but wait", "yes and also freeze the other one too",
-                                       "I said freeze my card", "not yes"])
 
 
 def test_guard_turn_quotes_flagged_speech_only():

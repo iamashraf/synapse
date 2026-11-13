@@ -1,21 +1,32 @@
 """The lost-card agent: bank tools are calls to the call-state service; memory recall goes to the memory service."""
+import asyncio
 import logging
 
 from livekit.agents import RunContext, StopResponse, function_tool
 
 from synapse.workers import lines
 from synapse.workers.base import CallDeps, SynapseAgent
-from synapse.workers.common import format_memory, safe_tool_result
+from synapse.workers.common import answer, format_memory, safe_tool_result
 from synapse.workers.confirm import ConfirmedAction
 from synapse.workers.lines import readback
 
 # shortcut: plain HTTP on loopback; per-call worker token in dispatch metadata
 log = logging.getLogger(__name__)
 KEYPAD_HINT = "Tell the caller to enter their details on the on-screen keypad."
+STATUS_WAIT = 3.0  # seconds to re-read a card's status after the freeze request timed out
 
 
 class LostCard(SynapseAgent):
     label = "lost_card"
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self._asked: set[str] = set()  # cards a freeze was requested for this turn: the same card is confirmed once
+        self._dropped = self._told = False  # this turn's later requests were dropped (and the caller told)
+
+    async def on_user_turn_completed(self, turn_ctx, new_message):
+        self._asked, self._dropped, self._told = set(), False, False
+        await super().on_user_turn_completed(turn_ctx, new_message)
 
     def _refusal(self, r):
         why = r["refused"]
@@ -41,6 +52,20 @@ class LostCard(SynapseAgent):
         """
         if not self._claim_turn("action"):  # a transfer started this turn: nothing is asked or read back
             raise StopResponse()
+        if card in self._asked:  # the same card twice in one turn: one confirmation
+            raise StopResponse()
+        self._asked.add(card)
+        # one confirmation at a time per call: a second request waits here, so call-state's single pending entry is
+        # never overwritten. `async with` frees the lock on every exit: an error, a timeout, an interruption, a handoff.
+        async with context.userdata.freeze_lock:
+            if self._dropped:  # the caller did not answer the earlier question: this one is not asked
+                if not self._told:
+                    self._told = True
+                    context.session.say(lines.FREEZE_OTHER_DROPPED)
+                raise StopResponse()
+            return await self._freeze(context, card)
+
+    async def _freeze(self, context, card: str) -> str:
         client = context.userdata.client
         try:
             r = await client.request_freeze(card)
@@ -49,20 +74,42 @@ class LostCard(SynapseAgent):
         if "refused" in r:
             return self._refusal(r)
         kind, last4 = r["kind"], r["last4"]
+
+        async def freeze():
+            try:
+                return await client.freeze_card(card)
+            except Exception as e:  # a timeout or lost connection: the bank may have frozen it. Ask it, once.
+                log.warning("call %s: freeze request failed: %s", context.userdata.call_id, type(e).__name__)
+                return {"late": await self._status(client, card)}
         try:  # readback refuses a kind or last 4 that is not plain data: then nothing is read and nothing is frozen
-            outcome = await ConfirmedAction(readback(kind, last4), lambda: client.confirm_freeze(card),
-                                            lambda: client.freeze_card(card))
+            outcome = await ConfirmedAction(readback(kind, last4), lambda: client.confirm_freeze(card), freeze,
+                                            decide=lambda text: answer(text, kind, last4), ask_again=lines.FREEZE_ASK_AGAIN)
         except Exception as e:  # no read-back, or the task failed or was cancelled: nothing was frozen
             log.warning("call %s: freeze confirmation failed: %s", context.userdata.call_id, type(e).__name__)
             context.session.say(lines.FREEZE_FAILED)
             raise StopResponse()
-        if outcome.result is None:  # no yes: said no, said something else, stayed silent, or the read-back was cut off
+        if outcome.result is None:  # no yes: said no, was unclear twice, stayed silent, or the read-back was cut off
+            self._dropped = not outcome.decided  # no answer: the other cards waiting are not asked
             context.session.say(lines.FREEZE_NOT_CONFIRMED)
+            raise StopResponse()
+        if "late" in outcome.result:  # the request timed out after a yes: say what the bank says is true
+            context.session.say({"frozen": lines.FREEZE_DONE_LATE, "active": lines.FREEZE_FAILED}
+                                .get(outcome.result["late"], lines.FREEZE_UNKNOWN))
             raise StopResponse()
         if "refused" in outcome.result:  # the bank refused after a yes, or was down: said by code, the model says no more
             context.session.say(lines.FREEZE_FAILED)
             raise StopResponse()
         return safe_tool_result(f"{kind} card ending {last4} is now frozen")
+
+    @staticmethod
+    async def _status(client, card: str) -> str | None:
+        """The card's status through the existing list_cards path (verified, audited, under call-state's lock); None
+        when it cannot be read in STATUS_WAIT seconds."""
+        try:
+            r = await asyncio.wait_for(client.list_cards(), STATUS_WAIT)
+            return next(c["status"] for c in r["cards"] if c["card"] == card)
+        except Exception:
+            return None
 
     @function_tool
     async def recall_memory(self, context: RunContext[CallDeps], query: str) -> str:

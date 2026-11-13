@@ -140,18 +140,44 @@ class MemoryClient:
         return r.json()["entries"]
 
 
-_NOT_YES = {"no", "not", "dont", "don't", "wait", "stop", "cancel", "but"}
-_YES_FIRST = {"yes", "yeah", "yep", "yup", "correct", "confirm"}
-# the only words that may follow the yes: anything else (an instruction, a second request) is not a plain yes
-_YES_AFTER = {"please", "go", "ahead", "do", "it", "freeze", "thanks", "thank", "you", "sure", "that", "that's", "right"}
+_WORD = re.compile(r"[^\W_]+(?:['-][^\W_]+)*")
+_FILLERS = {"uh", "uhh", "um", "umm", "er", "erm", "ah", "hmm", "mm"}  # may lead a reply; they change nothing
+_AFFIRM = {"yes", "yeah", "yea", "ya", "yep", "yup", "aye", "correct", "confirm", "confirmed", "okay", "ok", "sure",
+           "absolutely", "definitely", "certainly", "affirmative"}
+# after an affirmative, only words that restate the request. "right" is absent on purpose ("yeah right" is sarcasm);
+# "that's right" is turned into "that's" first.
+_RESTATE = {"freeze", "it", "that", "that's", "the", "card", "one", "please", "go", "ahead", "do", "i", "am", "i'm",
+            "thanks", "thank", "you", "a", "lot", "and"}
+_NEGATION = {"no", "nope", "nah", "not", "dont", "don't", "never", "stop", "cancel"}
+_NO_EXTRA = {"thanks", "thank", "you", "please", "freeze", "it", "that", "the", "card", "one", "do", "and", "sorry",
+             "mind", "leave", "alone", "debit", "credit"}
+MAX_ANSWER_WORDS = 10
 
 
-def is_yes(text) -> bool:
-    """Strict yes, decided by code and never by the model: at most four words, a yes word first, and after it only
-    words from a short polite list. A negation anywhere, or any other word, is not a yes."""
-    words = re.findall(r"[a-z']+", (text or "").lower())
-    return bool(words) and len(words) <= 4 and words[0] in _YES_FIRST and not _NOT_YES & set(words) \
-        and all(w in _YES_AFTER for w in words[1:])
+def answer(text, kind: str, last4: str) -> str:
+    """What the caller said to "I'll freeze your <kind> card ending <last4>. Shall I go ahead?": "yes", "no" or
+    "unclear". Decided by code and never by the model.
+
+    A yes starts with an affirmative word or "go ahead" or "do it" (after optional fillers) and has only words that
+    restate the request, so any other word (a negation, a contrast, a second request, another card type, other
+    digits, another language) makes it unclear. A question mark, a trailing "..." or more than ten words is unclear.
+    A no has a negation and only words from a short list. In doubt it is unclear, never a yes."""
+    raw = (text or "").lower().replace("\u2019", "'")
+    if any(c in raw for c in "?\uff1f\u00bf\u2026") or "..." in raw:
+        return "unclear"
+    words = _WORD.findall(raw.replace("that's right", "that's").replace("that is right", "that's"))
+    while words and words[0] in _FILLERS:
+        words.pop(0)
+    if not words or len(words) > MAX_ANSWER_WORDS:
+        return "unclear"
+    digits = [w for w in words if w.isascii() and w.isdigit()]  # only the card's own last 4 may be said back
+    if (words[0] in _AFFIRM or words[:2] in (["go", "ahead"], ["do", "it"])) and words.count("one") <= 1 \
+            and "".join(digits) in ("", last4) \
+            and all(w in _AFFIRM or w in _RESTATE or w == kind or w in digits for w in words):
+        return "yes"
+    if _NEGATION & set(words) and all(w in _NEGATION or w in _NO_EXTRA for w in words):
+        return "no"
+    return "unclear"
 
 
 async def report_closed(client):

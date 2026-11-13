@@ -4,9 +4,10 @@ The model chooses to call `transfer`; call-state decides (hop limit, pending han
 on_enter commits the move, and when it cannot, the session goes back to the previous agent. What the caller hears about
 a transfer, including every refusal and failure, is a fixed line from lines.py spoken by code; the model's response for
 that turn then stops. One thing changes state per turn: a transfer or a bank action, never both."""
+import asyncio
 import importlib
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from livekit.agents import Agent, RunContext, StopResponse, function_tool, get_job_context, llm
@@ -28,6 +29,7 @@ class CallDeps:
     call_id: str
     client: CallStateClient
     memory: MemoryClient | None
+    freeze_lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # one freeze confirmation in flight per call
 
 
 def resolve(name: str) -> type["SynapseAgent"]:

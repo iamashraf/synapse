@@ -1,0 +1,113 @@
+"""The console gateway app: security headers, error shape, body cap, health and the static React build.
+
+The OpenAPI document is committed at synapse/console/web/src/api/openapi.json for the UI's typed client.
+Later tasks that add or change a route regenerate it: python -m synapse.console openapi
+(the test suite fails while the file is stale).
+"""
+from pathlib import Path
+from typing import Sequence
+
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.responses import FileResponse, HTMLResponse
+from starlette.datastructures import MutableHeaders
+
+from synapse.bodylimit import BodyLimit
+from . import errors
+from .errors import ApiError
+
+MAX_BODY = 1024 * 1024  # the API carries JSON documents, nothing large
+
+# spec 6.4. connect-src's ws://call.localhost:9980 is the LiveKit signalling URL; checking it at start is a later task
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
+       "connect-src 'self' ws://call.localhost:9980; media-src 'self' blob:; worker-src 'none'; frame-src 'none'; "
+       "frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'; "
+       "require-trusted-types-for 'script'; trusted-types 'none'")
+HEADERS = {
+    "Content-Security-Policy": CSP,
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Permissions-Policy": "microphone=(self), camera=(), geolocation=()",
+}
+
+UNBUILT = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Console not built</title></head>
+<body><h1>The console is not built yet</h1><p>The web app has not been built into this server's web folder. The API is running.</p></body></html>"""
+
+
+def _is_api(path: str) -> bool:
+    return path == "/api" or path.startswith("/api/")
+
+
+def secure(path: str, headers: MutableHeaders) -> None:
+    for k, v in HEADERS.items():
+        headers[k] = v
+    if _is_api(path):
+        headers["Cache-Control"] = "no-store"
+
+
+class SecurityHeaders:
+    """ASGI middleware: the headers go on every response, including errors and static files."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def send_with(message):
+            if message["type"] == "http.response.start":
+                secure(scope["path"], MutableHeaders(scope=message))
+            await send(message)
+        await self.app(scope, receive, send_with)
+
+
+class _Limit(BodyLimit):
+    @staticmethod
+    async def _too_large(scope, receive, send):
+        await errors.default_error(413)(scope, receive, send)
+
+
+def _static_file(web_dir: Path | None, rel: str) -> Path | None:
+    """A regular file inside web_dir, or None. Resolving first makes .., absolute paths and symlinks land outside."""
+    if web_dir is None:
+        return None
+    root = web_dir.resolve()
+    try:
+        target = (root / rel.lstrip("/")).resolve()
+    except (OSError, ValueError):
+        return None
+    return target if target.is_relative_to(root) and target.is_file() else None
+
+
+def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = (), max_body: int = MAX_BODY) -> FastAPI:
+    app = FastAPI(title="Synapse console", docs_url=None, redoc_url=None, openapi_url=None)
+    errors.install(app, secure)
+    app.add_middleware(_Limit, limit=max_body)
+    app.add_middleware(SecurityHeaders)  # added last, so outermost: it also covers the 413
+
+    @app.get("/api/health")
+    def health():
+        return {"ok": True}
+
+    for r in routers:
+        app.include_router(r)
+
+    @app.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+    def fallback(path: str, request: Request):
+        if _is_api("/" + path):
+            raise ApiError(404, "not_found", "Nothing was found here.")
+        if request.method not in ("GET", "HEAD"):
+            return errors.default_error(405)
+        index = _static_file(web_dir, "index.html")
+        if index is None:
+            return HTMLResponse(UNBUILT, status_code=503)
+        file = _static_file(web_dir, path)
+        if file is not None and file != index:
+            immutable = file.relative_to(web_dir.resolve()).parts[0] == "assets"
+            cache = "public, max-age=31536000, immutable" if immutable else "no-cache"
+            return FileResponse(file, headers={"Cache-Control": cache})
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+
+    return app

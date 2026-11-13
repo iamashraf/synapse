@@ -1,0 +1,183 @@
+"""Console gateway shell: security headers, error shape, static app, body cap."""
+import json
+import logging
+
+import pytest
+from fastapi import APIRouter
+from fastapi.testclient import TestClient
+from pydantic import BaseModel
+
+from synapse.console.app import CSP, create_app
+from synapse.console.errors import ApiError
+
+HEADERS = {
+    "content-security-policy": CSP,
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+    "permissions-policy": "microphone=(self), camera=(), geolocation=()",
+}
+
+
+class Body(BaseModel):
+    n: int
+
+
+def _router():
+    r = APIRouter()
+
+    @r.post("/api/t/body")
+    def body(b: Body):
+        return {"n": b.n}
+
+    @r.get("/api/t/conflict")
+    def conflict():
+        raise ApiError(409, "publish_refused", "Cannot publish.", {"reasons": ["x"]})
+
+    @r.get("/api/t/boom")
+    def boom():
+        raise RuntimeError("secret-text-from-exception")
+
+    @r.get("/api/t/status/{code}")
+    def status(code: int):
+        raise ApiError(code, "thing", "A thing.")
+
+    return r
+
+
+@pytest.fixture
+def web(tmp_path):
+    d = tmp_path / "dist"
+    (d / "assets").mkdir(parents=True)
+    (d / "index.html").write_text("<html>app</html>")
+    (d / "assets" / "app-abc123.js").write_text("console.log(1)")
+    (tmp_path / "secret.txt").write_text("TOP-SECRET")
+    return d
+
+
+def client(web_dir=None, **kw):
+    return TestClient(create_app(web_dir=web_dir, routers=[_router()], **kw), raise_server_exceptions=False)
+
+
+def error(r, status, code):
+    assert r.status_code == status
+    body = r.json()
+    assert set(body) == {"error"} and body["error"]["code"] == code and body["error"]["message"]
+    return body["error"]
+
+
+def check_headers(r, api):
+    for k, v in HEADERS.items():
+        assert r.headers[k] == v, k
+    assert ("no-store" in r.headers.get("cache-control", "")) == api
+
+
+def test_csp_is_the_spec_policy():
+    assert CSP.startswith("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self';")
+    for d in ("frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "object-src 'none'",
+              "require-trusted-types-for 'script'", "trusted-types 'none'"):
+        assert d in CSP
+
+
+def test_health_open_and_headers(web):
+    r = client(web).get("/api/health")
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    check_headers(r, api=True)
+
+
+def test_headers_on_every_status(web, tmp_path):
+    c = client(web)
+    cases = [
+        (c.get("/api/health"), 200, True),
+        (c.get("/api/nope"), 404, True),
+        (c.post("/api/t/body", json={"n": "x"}), 422, True),
+        (c.post("/api/t/body", content=b"x" * (1024 * 1024 + 1), headers={"content-type": "application/json"}), 413, True),
+        (c.get("/api/t/conflict"), 409, True),
+        (c.get("/api/t/boom"), 500, True),
+        (client(tmp_path / "missing").get("/"), 503, False),
+        (c.get("/"), 200, False),
+        (c.get("/assets/app-abc123.js"), 200, False),
+    ]
+    for r, status, api in cases:
+        assert r.status_code == status
+        check_headers(r, api)
+
+
+def test_error_shapes(web):
+    c = client(web)
+    error(c.get("/api/nope"), 404, "not_found")
+    e = error(c.post("/api/t/body", json={"n": "x"}), 422, "invalid_request")
+    assert e["details"]["fields"][0]["loc"] == ["body", "n"]
+    assert "x" not in json.dumps(e["details"]).replace("body", "")  # the input value is not echoed
+    e = error(c.get("/api/t/conflict"), 409, "publish_refused")
+    assert e["details"] == {"reasons": ["x"]}
+    for status, code in [(400, "bad_request"), (401, "unauthorized"), (403, "forbidden"), (429, "rate_limited"), (503, "unavailable")]:
+        r = c.get(f"/api/t/status/{status}")
+        assert r.status_code == status and r.json()["error"]["code"] == "thing"
+    error(c.post("/api/health"), 404, "not_found")  # the catch-all answers a wrong method on /api too
+    error(c.post("/api/t/body", content=b"x" * (1024 * 1024 + 1), headers={"content-type": "application/json"}), 413, "body_too_large")
+    error(c.post("/api/t/body", content=b"{}", headers={"content-length": "9999999"}), 413, "body_too_large")
+
+
+def test_unhandled_is_500_without_detail_and_one_log_line(web, caplog):
+    caplog.set_level(logging.INFO)
+    r = client(web).get("/api/t/boom?q=caller-speech", headers={"cookie": "syn_staff=abc"})
+    e = error(r, 500, "internal_error")
+    assert "details" not in e and "secret-text" not in r.text
+    lines = [m for m in caplog.messages if "unhandled_error" in m]
+    assert len(lines) == 1
+    rec = json.loads(lines[0])
+    assert rec["event"] == "unhandled_error" and rec["error_type"] == "RuntimeError" and rec["path"] == "/api/t/boom"
+    ours = "\n".join(r.getMessage() for r in caplog.records if r.name == "synapse.console")
+    assert not any(s in ours for s in ("secret-text", "caller-speech", "syn_staff"))
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json", "/api/docs", "/api/openapi.json"])
+def test_docs_routes_are_absent(web, path):
+    r = client(web).get(path)
+    if path.startswith("/api"):
+        error(r, 404, "not_found")
+    else:
+        assert "swagger" not in r.text.lower() and "openapi" not in r.text.lower()  # the SPA fallback, not docs
+
+
+def test_spa_fallback_and_cache(web):
+    c = client(web)
+    r = c.get("/")
+    assert r.text == "<html>app</html>" and r.headers["cache-control"] == "no-cache"
+    r = c.get("/flows/some/client/route")
+    assert r.text == "<html>app</html>"
+    r = c.get("/assets/app-abc123.js")
+    assert r.text == "console.log(1)" and "immutable" in r.headers["cache-control"] and "max-age=31536000" in r.headers["cache-control"]
+    assert c.post("/flows").status_code == 405
+
+
+@pytest.mark.parametrize("path", [
+    "/../secret.txt", "/%2e%2e/secret.txt", "/..%2fsecret.txt", "/assets/..%2f..%2fsecret.txt",
+    "/assets/%2e%2e/%2e%2e/secret.txt", "/%2fetc/passwd", "//etc/passwd", "/..\\secret.txt", "/link.txt", "/linkdir/secret.txt",
+])
+def test_no_traversal(web, tmp_path, path):
+    (web / "link.txt").symlink_to(tmp_path / "secret.txt")
+    (web / "linkdir").symlink_to(tmp_path, target_is_directory=True)
+    r = client(web).get(path)
+    assert "TOP-SECRET" not in r.text and "root:" not in r.text
+    assert r.text == "<html>app</html>" or r.status_code in (400, 404)
+
+
+def test_503_page_when_dir_absent_or_empty(tmp_path):
+    (tmp_path / "empty").mkdir()
+    for d in (None, tmp_path / "missing", tmp_path / "empty"):
+        c = client(d)
+        r = c.get("/flows")
+        assert r.status_code == 503 and r.headers["content-type"].startswith("text/html")
+        assert "not built" in r.text.lower()
+        check_headers(r, api=False)
+        assert c.get("/api/health").json() == {"ok": True}
+        error(c.get("/api/nope"), 404, "not_found")
+
+
+def test_body_cap_is_configurable_and_small_bodies_pass(web):
+    c = TestClient(create_app(web_dir=web, routers=[_router()], max_body=100), raise_server_exceptions=False)
+    assert c.post("/api/t/body", json={"n": 1}).json() == {"n": 1}
+    error(c.post("/api/t/body", json={"n": 1, "pad": "x" * 200}), 413, "body_too_large")

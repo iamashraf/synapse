@@ -115,6 +115,26 @@ def test_bad_bodies_rejected(client, body):
     assert client.post("/search", json=body, headers=auth("v")).status_code == 422
 
 
+@pytest.mark.parametrize("body", [{"call_id": "v", "query": "SENSITIVE caller words " * 20, "tier": "verified"},
+                                  {"call_id": "SENSITIVE/../x", "query": "fees", "tier": "verified"},
+                                  {"call_id": "v", "query": "fees", "tier": "verified", "SENSITIVE": "x"}])
+def test_validation_errors_are_fixed_text(client, body):
+    r = client.post("/search", json=body, headers=auth("v"))
+    assert r.status_code == 422 and r.json() == {"detail": "invalid request"} and "SENSITIVE" not in r.text
+
+
+def test_malformed_json_is_fixed_text(client):
+    r = client.post("/search", content=b'{"query": "SENSITIVE', headers={**auth("v"), "content-type": "application/json"})
+    assert r.status_code == 422 and r.json() == {"detail": "invalid request"}
+
+
+@pytest.mark.parametrize("headers", [{}, {"Authorization": "tok-v"}, {"Authorization": "Basic tok-v"}, {"Authorization": "Bearer "},
+                                     {"Authorization": "Bearer " + "x" * 300}])
+def test_token_shape_is_checked_before_the_body(client, headers):
+    r = client.post("/search", json={"call_id": "v/../x", "query": "", "tier": "admin"}, headers=headers)
+    assert r.status_code == 403 and r.json() == {"detail": "forbidden"}
+
+
 def test_oversized_body_rejected(client):
     r = client.post("/search", content=b"{" + b" " * 5000 + b"}", headers={**auth("v"), "content-type": "application/json"})
     assert r.status_code == 413
@@ -175,6 +195,37 @@ def test_http_callstate_rejection_is_permission_error(status):
     with pytest.raises(PermissionError):
         HttpCallState("http://callstate", transport=transport).get_state("v", "tok")
     assert len(calls) == 1
+
+
+class SlowBody(httpx.SyncByteStream):
+    """A call-state that answers at once but trickles its body, so no single read times out."""
+
+    def __iter__(self):
+        for _ in range(100):
+            time.sleep(0.05)
+            yield b" "
+
+
+def test_http_callstate_has_a_total_time_cap():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, stream=SlowBody())
+    start = time.perf_counter()
+    with pytest.raises(ConnectionError):
+        HttpCallState("http://callstate", transport=httpx.MockTransport(handler), total_timeout=0.5).get_state("v", "tok")
+    assert time.perf_counter() - start < 1.0 and len(calls) == 1   # the cap covers the retry too
+
+
+def test_http_callstate_default_total_cap_is_under_five_seconds():
+    assert HttpCallState.TOTAL_TIMEOUT <= 4.5
+
+
+def test_http_callstate_oversized_answer_is_connection_error():
+    transport = httpx.MockTransport(lambda r: httpx.Response(200, content=b'{"state": "' + b"v" * 20000 + b'"}'))
+    with pytest.raises(ConnectionError):
+        HttpCallState("http://callstate", transport=transport).get_state("v", "tok")
 
 
 def test_http_callstate_bad_body_is_connection_error():

@@ -1,4 +1,5 @@
 """Knowledge search service: tier from call state, refusal gate, numbered passages. Logs carry no query text."""
+import json
 import logging
 import os
 import time
@@ -8,6 +9,7 @@ from typing import Annotated, Literal, Protocol
 
 import httpx
 from fastapi import FastAPI, Header
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
@@ -28,33 +30,51 @@ class CallStateClient(Protocol):
 
 
 class HttpCallState:
-    # shortcut: its own retry and timeout; move into the shared service client base when one exists
-    TIMEOUT = 2.0
+    # shortcut: its own retry and timeouts; move into the shared service client base when one exists
+    TIMEOUT = 2.0          # per phase (connect, read, ...)
+    TOTAL_TIMEOUT = 4.0    # whole call including the retry, so /search answers within about 5 s
     RETRY_AFTER = 0.2
+    MAX_ANSWER = 16384
 
-    def __init__(self, url: str | None = None, transport: httpx.BaseTransport | None = None):
+    def __init__(self, url: str | None = None, transport: httpx.BaseTransport | None = None,
+                 total_timeout: float = TOTAL_TIMEOUT):
         self._url = (url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")).rstrip("/")
         self._client = httpx.Client(transport=transport, timeout=self.TIMEOUT)
+        self._total = total_timeout
+
+    def _attempt(self, url: str, token: str, deadline: float) -> tuple[int, bytes] | None:
+        """(status, body), or None on a transport error, a slow answer or an oversized one."""
+        try:
+            timeout = httpx.Timeout(max(0.01, min(self.TIMEOUT, deadline - time.monotonic())))
+            with self._client.stream("GET", url, headers={"Authorization": f"Bearer {token}"}, timeout=timeout) as r:
+                body = b""
+                for chunk in r.iter_bytes():
+                    body += chunk
+                    if len(body) > self.MAX_ANSWER or time.monotonic() > deadline:
+                        return None
+                return r.status_code, body
+        except httpx.TransportError:
+            return None
 
     def get_state(self, call_id: str, token: str) -> dict:
         url = f"{self._url}/calls/{urllib.parse.quote(call_id, safe='')}/state"
+        deadline = time.monotonic() + self._total
         for attempt in range(2):   # a GET is safe to retry once
-            try:
-                r = self._client.get(url, headers={"Authorization": f"Bearer {token}"})
-            except httpx.TransportError:
-                r = None
-            if r is not None and r.status_code in (401, 403, 404):
+            answer = self._attempt(url, token, deadline)
+            if answer is not None and answer[0] in (401, 403, 404):
                 raise PermissionError
-            if r is not None and r.status_code < 500:
+            if answer is not None and answer[0] < 500:
                 try:
-                    body = r.json() if r.status_code == 200 else None
+                    body = json.loads(answer[1]) if answer[0] == 200 else None
                 except ValueError:
                     body = None
                 if not isinstance(body, dict):
                     raise ConnectionError
                 return body
-            if attempt == 0:
+            if attempt == 0 and time.monotonic() + self.RETRY_AFTER < deadline:
                 time.sleep(self.RETRY_AFTER)
+            elif attempt == 0:
+                break
         raise ConnectionError
 
 
@@ -101,6 +121,24 @@ class BodyLimit:
         await JSONResponse({"detail": "request body too large"}, status_code=413)(scope, receive, send)
 
 
+class BearerShape:
+    """ASGI middleware: 403 before the body is read or validated unless there is a "Bearer <token>" header of sane length.
+
+    The token itself can only be checked with the call ID from the body, so call state checks it after validation.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"] == "/search":
+            header = dict(scope["headers"]).get(b"authorization", b"")
+            token = header[len(b"Bearer "):] if header.startswith(b"Bearer ") else b""
+            if not token.strip() or len(token) > MAX_TOKEN:
+                return await JSONResponse({"detail": "forbidden"}, status_code=403)(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
 def _tier(body_tier: str, state: str) -> str:
     state_tier = "verified" if state in VERIFIED_STATES else "unverified"   # any unknown state is unverified
     return "verified" if body_tier == state_tier == "verified" else "unverified"
@@ -125,6 +163,11 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
     callstate = callstate or HttpCallState()
     app = FastAPI()
     app.add_middleware(BodyLimit, limit=MAX_BODY)
+    app.add_middleware(BearerShape)   # added last, so it runs first
+
+    @app.exception_handler(RequestValidationError)
+    def invalid(request, exc):   # fixed text: a 422 never echoes the caller's input
+        return JSONResponse({"detail": "invalid request"}, status_code=422)
 
     def done(call_id: str, status: str, started: float, score: float | None = None, ids: list[str] = ()) -> None:
         log.info("call_id=%s status=%s gate_score=%s passages=%s ms=%.1f", call_id, status,

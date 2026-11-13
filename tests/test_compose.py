@@ -159,3 +159,13 @@ def test_the_login_host_is_the_published_and_printed_host():
     stack = (ROOT / "scripts" / "stack.sh").read_text()
     assert f"{url.scheme}://{url.hostname}:{url.port}/" in stack and "localhost:3000" not in stack
     assert env("langfuse-worker")["NEXTAUTH_URL"] == env("langfuse-web")["NEXTAUTH_URL"]
+
+
+def test_tracing_env_on_the_three_tracing_services():
+    for s in ("callstate", "memory", "agent"):
+        e = env(s)
+        assert e["LANGFUSE_HOST"] == "http://langfuse-web:3000"
+        assert e["LANGFUSE_PUBLIC_KEY"].startswith("${LANGFUSE_PUBLIC_KEY:?") and e["LANGFUSE_SECRET_KEY"].startswith("${LANGFUSE_SECRET_KEY:?")
+        assert "offline" in svc(s)["networks"]  # langfuse-web is on offline
+    assert not any(k.startswith("OTEL_") for s in services().values() for k in s.get("environment", {}))
+    assert "LANGFUSE_HOST" not in env("knowledge") and "LANGFUSE_HOST" not in env("tts")

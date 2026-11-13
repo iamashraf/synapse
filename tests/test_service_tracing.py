@@ -347,3 +347,27 @@ def test_refused_handoff_and_join_record_the_audit_reason(traced):
     assert (s.attributes["synapse.outcome"], s.attributes["synapse.refusal_reason"]) == ("refused", "unknown target")
     s = by_route(exp, "/calls/{call_id}/joined")[0]
     assert (s.attributes["synapse.outcome"], s.attributes["synapse.refusal_reason"]) == ("refused", "no handoff pending for lost_card")
+
+
+def test_agent_header_is_a_label_never_a_decision(traced):
+    # the same requests under every label (and a forged one) get the same status and body
+    c, _, app = traced
+    call = c.post("/calls").json()
+    tok = app.state.calls[call["call_id"]]["worker_token"]
+    answers = set()
+    for label in ("front_door", "lost_card", "summariser", "memory", "caller", "unknown", "forged!"):
+        h = {"Authorization": f"Bearer {tok}", "X-Synapse-Agent": label}
+        r = c.post(f"/calls/{call['call_id']}/action/list_cards", json={"card": ""}, headers=h)
+        s = c.get(f"/calls/{call['call_id']}/state", headers=h)
+        answers.add((r.status_code, r.text, s.status_code, s.text))
+    assert len(answers) == 1
+
+
+def test_only_the_label_code_names_the_agent_header():
+    # tracing.py reads it for the span label; the two clients set it on their own requests; no handler touches it
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "synapse"
+    named = {p.relative_to(root).as_posix() for p in root.rglob("*.py") if "x-synapse-agent" in (t := p.read_text().lower()) or "agent_header" in t}
+    assert named == {"tracing.py", "memory/app.py", "workers/common.py"}
+    memory = (root / "memory/app.py").read_text()
+    assert memory.count("AGENT_HEADER") == 2 and "headers.get(AGENT_HEADER" not in memory  # import and the one outgoing call

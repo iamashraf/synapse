@@ -145,9 +145,9 @@ export async function agentSockets(container) {
 }
 
 // The agent worker's only network destinations, as exact "address:port" pairs once the names are resolved: LiveKit's signalling
-// port, call-state, memory, text-to-speech, the host's speech-to-text port and Anthropic on 443. A name's address on any other
+// port, call-state, memory, text-to-speech, the host's speech-to-text port, Anthropic on 443 and Langfuse's web port (traces). A name's address on any other
 // port is not allowed (the worker reaching the Mac host on a port other than speech-to-text's is a finding).
-export const AGENT_DESTINATIONS = { livekit: [9980], callstate: [8800], memory: [8801], tts: [8712], 'host.containers.internal': [8711], 'api.anthropic.com': [443] };
+export const AGENT_DESTINATIONS = { livekit: [9980], callstate: [8800], memory: [8801], tts: [8712], 'host.containers.internal': [8711], 'api.anthropic.com': [443], 'langfuse-web': [3000] };
 
 // Remote ends of `sockets` ("proto ip:port") that are not an allowed address:port pair (`allowed` = { name: [ports] }, addresses from
 // `names` = { name: [addresses] }). Not reported: loopback (the worker's own health check and its media on its own loopback),

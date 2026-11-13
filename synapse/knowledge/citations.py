@@ -7,7 +7,9 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-MARKER = re.compile(r"\[\s*(\d{1,2}(?:\s*,\s*\d{1,2})*)\s*\]")
+# At most three numbers, one optional space inside each bracket and after each comma: the longest marker,
+# "[ 12, 34, 56 ]", is 14 characters, so every unfinished marker fits the 12-character hold-back window after "[".
+MARKER = re.compile(r"\[ ?(\d{1,2}(?:, ?\d{1,2}){0,2}) ?\]")
 _PARTIAL = re.compile(r"\[[\d,\s]{0,12}")   # a tail that could still become a marker
 
 

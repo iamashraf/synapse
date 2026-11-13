@@ -4,7 +4,7 @@ import time
 import pytest
 
 from synapse.guard import PREAMBLE
-from synapse.knowledge.citations import MarkerHoldback, check_citations, cited_documents, strip_markers
+from synapse.knowledge.citations import MARKER, MarkerHoldback, check_citations, cited_documents, strip_markers
 from synapse.knowledge.quote import format_passages
 
 SHOWN = [{"document": "Fees", "heading_path": "Fees > Abroad"}, {"document": "Cards", "heading_path": "Cards > Lost"}, {"document": "Fees", "heading_path": "Fees > Home"}]
@@ -58,6 +58,38 @@ def test_holdback_every_single_character():
     out = [h.push(ch) for ch in text]
     assert "".join(out) + h.flush() == text
     assert not any(re.search(r"\[[\d,\s]*$", o) for o in out)
+
+
+@pytest.mark.parametrize("answer", ["x [1, 2, 3, 4, 5].", "x [  1  ].", "x [1 , 2]."])
+def test_over_long_or_padded_brackets_are_not_markers(answer):
+    c = check_citations(answer, SHOWN)
+    assert (c.valid, c.dropped, c.text) == ([], [], answer)
+    assert strip_markers(answer) == answer
+
+
+def test_nested_brackets_hold_one_marker():
+    c = check_citations("x [[1]].", SHOWN)
+    assert (c.valid, c.text) == ([1], "x [[1]].")
+    assert strip_markers("x [[1]].") == "x []."
+
+
+def test_longest_marker_fits_the_holdback_window():
+    longest = "[ 12, 34, 56 ]"
+    assert MARKER.fullmatch(longest) and not MARKER.fullmatch("[ 12, 34, 56, 78 ]")
+    h = MarkerHoldback()
+    assert h.push(longest[:-1]) == "" and h.push("]") == longest   # held whole until complete, then released whole
+
+
+@pytest.mark.parametrize("text", ["Pay [1, 2, 3, 4, 5] now.", "Pay [  1  ] now.", "Pay [[1]] now [ 12, 34, 56 ].", "a [ 3 ] b [1,2,3]"])
+def test_holdback_never_releases_half_a_marker(text):
+    inside = {b for m in MARKER.finditer(text) for b in range(m.start() + 1, m.end())}   # cut points within a marker
+    for i in range(len(text) + 1):
+        for j in range(i, len(text) + 1):
+            h = MarkerHoldback()
+            out = [h.push(text[:i]), h.push(text[i:j]), h.push(text[j:])]
+            assert "".join(out) + h.flush() == text
+            released = {len("".join(out[:k + 1])) for k in range(3)}
+            assert not released & inside, (i, j, out)
 
 
 def test_holdback_drops_dangling_marker():

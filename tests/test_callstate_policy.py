@@ -425,11 +425,17 @@ def test_the_filled_routes_agree_with_the_real_call_state_identity_table_listene
         assert ("browser" in CALLSTATE[key]) == ("public" in spec.listeners), key
 
 
-def test_the_filled_routes_are_exactly_the_public_ones_plus_healthz():
+def test_the_filled_routes_are_exactly_the_public_and_internal_ones_so_far():  # Part 9 adds the action routes
     assert {k: (s.action, tuple(sorted(s.listeners)), s.static) for k, s in CALLSTATE_ROUTES.items()} == {
         "POST /calls": ("call.create", ("public",), False),
         "POST /calls/{call_id}/verify": ("call.verify", ("public",), False),
         "POST /calls/{call_id}/end": ("call.end", ("internal", "public"), False),
+        "GET /calls/{call_id}/state": ("call.read_state", ("internal",), False),
+        "GET /calls/{call_id}/record": ("call.read_record", ("internal",), False),
+        "POST /calls/{call_id}/caller_joined": ("call.caller_joined", ("internal",), False),
+        "POST /calls/{call_id}/closed": ("call.closed", ("internal",), False),
+        "POST /calls/{call_id}/handoff": ("call.handoff", ("internal",), False),
+        "POST /calls/{call_id}/joined": ("call.joined", ("internal",), False),
         "MOUNT /": ("page.read", ("public",), True),
         "MOUNT /sdk": ("page.read", ("public",), True),
         "GET /healthz": ("health.read", ("internal",), True),

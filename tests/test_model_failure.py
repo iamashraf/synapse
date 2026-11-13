@@ -1,0 +1,114 @@
+"""A model call that is slow or fails: the caller hears a fixed line, and a run of failures ends the call with a fixed
+closing line, never silence and a hang-up. No network, no Claude."""
+import asyncio
+
+import pytest
+from fake_llm import FakeLLM, FakeLLMStream, say
+from session_harness import harness
+
+from livekit.agents import APIConnectOptions
+from livekit.agents._exceptions import APIConnectionError
+from synapse.workers import base, lines
+from synapse.workers.agent import LLM_CONN
+
+
+class ScriptedStream(FakeLLMStream):
+    def __init__(self, *a, step, **kw):
+        super().__init__(*a, **kw)
+        self.step = step
+
+    async def _run(self):
+        if self.step == "fail":
+            raise APIConnectionError("down")
+        if self.step == "slow fail":
+            await asyncio.sleep(0.5)
+            raise APIConnectionError("down")
+        if isinstance(self.step, int | float):
+            await asyncio.sleep(self.step)
+        await super()._run()
+
+
+class ScriptedLLM(FakeLLM):
+    """One step per model call: "ok", "fail" or "slow fail" (an error before any token), or a number (seconds to
+    wait, then answer)."""
+
+    def __init__(self, steps):
+        super().__init__([say("hi", "Here you go.")] * 10)
+        self.steps = list(steps)
+
+    def chat(self, *, chat_ctx, tools=None, conn_options=None, **kw):
+        self.requests.append(chat_ctx.copy())
+        return ScriptedStream(self, chat_ctx=chat_ctx, tools=tools or [], conn_options=conn_options,
+                              step=self.steps.pop(0) if self.steps else "ok")
+
+
+@pytest.fixture(autouse=True)
+def fast(monkeypatch):
+    monkeypatch.setattr(base, "FIRST_TOKEN_DEADLINE", 0.2)
+
+
+def scripted(tmp_path, steps):
+    h = harness(tmp_path, llm=ScriptedLLM(steps))
+    h.session.conn_options.llm_conn_options = APIConnectOptions(max_retry=0, timeout=5.0)  # a failure is final at once
+    h.closed = []
+    h.session.on("close", h.closed.append)
+    return h
+
+
+def spoken(h):
+    """What the caller heard, one string per spoken reply, lines of ours included."""
+    return h.assistant_texts()
+
+
+def test_the_connect_settings_and_the_deadline_fit_the_reply_budget():
+    worst = (LLM_CONN.max_retry + 1) * LLM_CONN.timeout + LLM_CONN._interval_for_retry(0)
+    assert LLM_CONN.max_retry == 1 and LLM_CONN.timeout == 5.0 and worst < 10.5
+    assert 1.5 < 4.0 < LLM_CONN.timeout  # the real deadline, which the fixture shortens for the other tests
+
+
+def test_no_first_token_in_time_says_the_line_once_and_the_answer_follows(tmp_path):
+    h = scripted(tmp_path, [0.6])
+    h.run("hi")
+    assert spoken(h)[-1] == lines.MODEL_TROUBLE + " Here you go."  # one reply: our line, then the model's answer
+    assert h.deps.failures.take()["llm_deadline"] == 1 and h.deps.failures.streak == 0
+    assert not h.closed
+
+
+def test_a_fast_answer_says_nothing_extra(tmp_path):
+    h = scripted(tmp_path, ["ok"])
+    h.run("hi")
+    assert lines.MODEL_TROUBLE not in spoken(h) and h.deps.failures.take()["llm_deadline"] == 0
+
+
+def test_a_failed_call_says_the_line_once_and_the_next_turn_works(tmp_path):
+    h = scripted(tmp_path, ["fail", "ok"])
+    h.run("hi")
+    assert spoken(h).count(lines.MODEL_TROUBLE) == 1 and not h.closed and h.deps.failures.streak == 1
+    h.run("hi")
+    assert "Here you go." in spoken(h) and h.deps.failures.streak == 0 and not h.closed
+
+
+def test_a_call_that_is_slow_then_fails_says_the_line_only_once(tmp_path):
+    h = scripted(tmp_path, ["slow fail"])
+    h.run("hi")
+    assert "".join(spoken(h)).count(lines.MODEL_TROUBLE) == 1
+
+
+def test_failures_in_a_row_end_the_call_after_a_fixed_closing_line(tmp_path):
+    limit = 3  # the library's max_unrecoverable_errors
+    h = scripted(tmp_path, ["fail"] * limit)
+    assert h.session.conn_options.max_unrecoverable_errors == limit
+    for _ in range(limit):
+        h.run("hi")
+    texts = spoken(h)
+    assert texts[-1] == lines.MODEL_CLOSING and texts.count(lines.MODEL_TROUBLE) == limit - 1
+    h.runner.run(asyncio.sleep(0.2))  # the drain finishes the line, then the session closes
+    assert len(h.closed) == 1 and h.closed[0].reason.value == "user_initiated"
+
+
+def test_a_success_between_failures_resets_the_run(tmp_path):
+    h = scripted(tmp_path, ["fail", "fail", "ok", "fail", "fail"])
+    for _ in range(5):
+        h.run("hi")
+    h.runner.run(asyncio.sleep(0.2))
+    assert lines.MODEL_CLOSING not in spoken(h) and not h.closed

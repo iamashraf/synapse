@@ -305,11 +305,17 @@ TURN_METRIC_KEYS = ("transcription_delay", "end_of_turn_delay", "on_user_turn_co
 
 class LlmFailures:
     """The failed model attempts since the last assistant turn was logged: a slow turn is then explained by its own
-    line. A code is the HTTP status when there is one, else the exception type; never a message."""
+    line. A code is the HTTP status when there is one, else the exception type; never a message. Also the call's
+    count of model calls in a row that failed (`streak`)."""
+
+    MAX_CODES = 8  # a long outage must not grow the stored list: the rest are counted
 
     def __init__(self) -> None:
         self.codes: list[str] = []
+        self.more = 0  # codes past MAX_CODES, counted not stored
         self.retries = 0  # attempts that were followed by another
+        self.deadlines = 0  # model calls that passed the first-token deadline
+        self.streak = 0  # model calls in a row that failed before any token
 
     def add(self, ev) -> None:
         from livekit.agents.llm import LLMError
@@ -317,12 +323,16 @@ class LlmFailures:
         if not isinstance(ev.error, LLMError):
             return
         err = ev.error.error
-        self.codes.append(str(getattr(err, "status_code", None) or type(err).__name__))
+        if len(self.codes) < self.MAX_CODES:
+            self.codes.append(str(getattr(err, "status_code", None) or type(err).__name__))
+        else:
+            self.more += 1
         self.retries += bool(ev.error.recoverable)
 
     def take(self) -> dict:
-        out = {"llm_retries": self.retries, "llm_errors": self.codes}
-        self.codes, self.retries = [], 0
+        out = {"llm_retries": self.retries, "llm_errors": self.codes, "llm_errors_more": self.more,
+               "llm_deadline": self.deadlines}
+        self.codes, self.more, self.retries, self.deadlines = [], 0, 0, 0
         return out
 
 

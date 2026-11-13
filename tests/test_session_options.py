@@ -57,7 +57,7 @@ def test_the_built_session_is_local_and_its_model_call_settings_are_explicit(mon
     async def build():
         return agent.build_session(None, SimpleNamespace())
     s = asyncio.run(build())
-    assert s.conn_options.llm_conn_options == LLM_CONN == agent.APIConnectOptions(max_retry=2, retry_interval=1.0, timeout=10.0)
+    assert s.conn_options.llm_conn_options == LLM_CONN == agent.APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=5.0)
     assert s.llm._client.max_retries == 0  # the vendor client does not retry on top of the framework
     assert s._interruption_detection == "vad" and s.options.interruption["min_duration"] == 0.25
     assert s.options.endpointing["max_delay"] == 2.5
@@ -341,8 +341,18 @@ def test_failed_model_attempts_are_counted_and_cleared_by_the_next_assistant_lin
     f.add(llm_error(APIStatusError("x", status_code=503), False))  # the last attempt: failed, not retried
     f.add(SimpleNamespace(error=SimpleNamespace()))  # not a model error
     out = f.take()
-    assert out == {"llm_retries": 2, "llm_errors": ["503", "TimeoutError", "503"]} and "4821" not in repr(out)
-    assert f.take() == {"llm_retries": 0, "llm_errors": []}
+    assert out == {"llm_retries": 2, "llm_errors": ["503", "TimeoutError", "503"], "llm_errors_more": 0, "llm_deadline": 0}
+    assert "4821" not in repr(out)
+    assert f.take() == {"llm_retries": 0, "llm_errors": [], "llm_errors_more": 0, "llm_deadline": 0}
+
+
+def test_the_stored_error_codes_are_capped_and_the_rest_counted():
+    f = LlmFailures()
+    for _ in range(LlmFailures.MAX_CODES + 5):
+        f.add(llm_error(APIStatusError("x", status_code=503), True))
+    out = f.take()
+    assert out["llm_errors"] == ["503"] * LlmFailures.MAX_CODES and out["llm_errors_more"] == 5 and out["llm_retries"] == LlmFailures.MAX_CODES + 5
+    assert f.take()["llm_errors_more"] == 0
 
 
 def test_the_entrypoint_logs_a_metrics_line_per_message_and_counts_model_errors(monkeypatch, caplog):

@@ -15,11 +15,15 @@ from livekit.agents import Agent, RunContext, StopResponse, function_tool, get_j
 from synapse import specialists
 from synapse.prompts import system_prompt
 from synapse.workers import lines
-from synapse.workers.common import CallStateClient, MemoryClient, guard_turn
+from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, guard_turn
 from synapse.workers.handoff import handoff_context, handoff_reason
 
 log = logging.getLogger(__name__)
 NO_SUCH_AGENT = "No such agent. Use a name from your Tools section."
+# Seconds a model call may take to produce its first token before the caller hears the fixed trouble line. Under the
+# 5 s attempt timeout (agent.LLM_CONN), so the caller is told before the first attempt gives up; well over the 1.5 s
+# reply target plus a normal first token (under 1 s).
+FIRST_TOKEN_DEADLINE = 4.0
 
 
 @dataclass
@@ -30,6 +34,7 @@ class CallDeps:
     client: CallStateClient
     memory: MemoryClient | None
     freeze_lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # one freeze confirmation in flight per call
+    failures: LlmFailures = field(default_factory=LlmFailures)  # this call's failed model attempts
 
 
 def resolve(name: str) -> type["SynapseAgent"]:
@@ -55,6 +60,47 @@ class SynapseAgent(Agent):
                          chat_ctx=chat_ctx, id=self.label)
         self._by_handoff, self._previous, self._rejoin = by_handoff, previous, rejoin
         self._claim: str | None = None  # "transfer" or "action": what this turn has started
+
+    async def llm_node(self, chat_ctx, tools, model_settings):
+        """The model call, with two fixed lines of ours in the same reply. No first token within the deadline: the
+        caller hears MODEL_TROUBLE once and the model's answer follows if it arrives. The call fails before any token:
+        the same line (unless already said) and the reply ends. This many failures in a row (the library's own limit,
+        `max_unrecoverable_errors`, which it applies by closing the session without a word) and the caller hears
+        MODEL_CLOSING and the session ends after it. Any spoken line resets the library's own count, so this
+        streak is what applies the limit."""
+        failures: LlmFailures = self.session.userdata.failures
+        it = Agent.default.llm_node(self, chat_ctx, tools, model_settings).__aiter__()
+        first = asyncio.ensure_future(it.__anext__())
+        told = False
+        try:
+            await asyncio.wait({first}, timeout=FIRST_TOKEN_DEADLINE)
+            if not first.done():
+                told = True
+                failures.deadlines += 1
+                yield lines.MODEL_TROUBLE + " "  # the model's answer, if it comes, follows in the same reply
+            try:
+                chunk = await first
+            except StopAsyncIteration:
+                return
+            except Exception as e:  # the type only
+                failures.streak += 1
+                log.warning("call %s: model call failed before any token (%d in a row): %s",
+                            self.session.userdata.call_id, failures.streak, type(e).__name__)
+                if failures.streak >= self.session.conn_options.max_unrecoverable_errors:
+                    yield lines.MODEL_CLOSING
+                    self.session.shutdown(drain=True)  # drains: the closing line is heard first
+                elif not told:
+                    yield lines.MODEL_TROUBLE
+                return
+            failures.streak = 0
+            yield chunk
+            async for chunk in it:
+                yield chunk
+        finally:
+            if not first.done():
+                first.cancel()
+                await asyncio.gather(first, return_exceptions=True)
+            await it.aclose()
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
         self._claim = None

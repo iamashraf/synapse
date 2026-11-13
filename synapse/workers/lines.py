@@ -14,6 +14,8 @@ FREEZE_DONE_LATE = "The bank was slow to answer, but your card is frozen."
 FREEZE_UNKNOWN = ("I can't tell whether your card was frozen. Please don't assume either way. "
                   "Check your card in the banking app, or ask me again in a moment.")
 FINISH_FIRST = "Let me finish this request first. Then I can transfer you."
+MODEL_TROUBLE = "Sorry, I'm having trouble getting an answer. Please give me a moment, or say that again."
+MODEL_CLOSING = "Sorry, I'm having trouble on my side and can't continue this call. Please call back in a few minutes. Goodbye."
 FILLER = ("Let me check that.", "Still working on it, thanks for waiting.")
 FILLER_DELAY = 0.6  # seconds of silence before the first filler
 FILLER_INTERVAL = 3.4  # seconds between fillers

@@ -14,7 +14,7 @@ from livekit.agents import (AgentServer, AgentSession, APIConnectOptions, JobCon
 from synapse import specialists
 from synapse.callstate.limits import env_setting
 from synapse.workers.base import CallDeps
-from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, LlmFailures, MemoryClient, flush_job, log_turn_metrics,
+from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, flush_job, log_turn_metrics,
                                     no_load, once, parse_metadata, prewarm, report_caller_joined, report_closed,
                                     save_call_memory)
 from synapse.workers.front_door import FrontDoor
@@ -32,7 +32,10 @@ SAVE_BUDGET = 5.0
 
 # The model call: the framework owns retries (the vendor client's are off, so they do not multiply). Slow turns seen in
 # earlier runs were Claude requests answered 503 or timing out and retried; the turn metrics count those retries.
-LLM_CONN = APIConnectOptions(max_retry=2, retry_interval=1.0, timeout=10.0)  # tries = 3, 10 s each, 1 s apart
+# One retry, 5 s each: worst case 5 + 0.1 + 5 = about 10 s. The library waits 0.1 s before the first retry and
+# retry_interval (1.0 s) before later ones (types.py _interval_for_retry), so with one retry the interval is unused.
+# The caller hears a fixed line at base.FIRST_TOKEN_DEADLINE, not after the last attempt.
+LLM_CONN = APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=5.0)
 
 # Passed to session.start. record=False: the SDK's default follows the job's server-side flag, and a recording
 # uploads audio, transcript and traces to LiveKit Cloud. session_host=False: the default lets any participant in the
@@ -109,6 +112,7 @@ async def entrypoint(ctx: JobContext):
     client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR)
     memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR)
     deps = CallDeps(call_id, client, memory)
+    failures = deps.failures
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
     background: set[asyncio.Task] = set()
 
@@ -152,8 +156,6 @@ async def entrypoint(ctx: JobContext):
     @session.on("close")
     def _(ev):
         save()
-
-    failures = LlmFailures()
 
     @session.on("error")
     def _(ev):

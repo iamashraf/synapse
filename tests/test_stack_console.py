@@ -146,3 +146,9 @@ def test_token_is_never_overwritten(tmp_path):
 
 def test_first_admin_line_is_printed_by_ready():
     assert "python -m synapse.console users add" in STACK.read_text()
+
+
+def test_console_listens_on_all_interfaces_inside_but_is_published_on_loopback_only():
+    d = svc("console")
+    assert d["environment"]["CONSOLE_LISTEN_HOST"] == "0.0.0.0"  # inside the container; a loopback-only bind is unreachable through a published port
+    assert all(p.startswith("127.0.0.1:") for p in d["ports"])

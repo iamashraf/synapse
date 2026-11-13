@@ -333,3 +333,62 @@ def test_summary_timeout_is_logged_and_transcript_kept(monkeypatch, caplog):
         _, saved = run_summary(monkeypatch, create)
     assert [k for k, _ in saved] == ["transcript"]
     assert "summary not saved for call c1: APITimeoutError" in caplog.text
+
+
+def test_lost_card_shutdown_awaits_the_one_save_started_at_close(monkeypatch):
+    # drives lost_card.entrypoint's own wiring: close starts the save, shutdown awaits that same save, then closes clients
+    events = []
+
+    async def go():
+        gate = asyncio.Event()
+
+        async def fake_save(session, memory):
+            events.append("save started")
+            await gate.wait()
+            events.append("save done")
+
+        class Session:
+            def __init__(self):
+                self.handlers = {}
+
+            def on(self, name):
+                def reg(fn):
+                    self.handlers[name] = fn
+                    return fn
+                return reg
+
+            async def start(self, **kw):
+                pass
+
+            def generate_reply(self, **kw):
+                pass
+
+        class Client:
+            def __init__(self, name):
+                self.name = name
+
+            async def mark_joined(self):
+                pass
+
+            async def aclose(self):
+                events.append(f"{self.name} closed")
+
+        session, shutdown = Session(), []
+        monkeypatch.setattr(lost_card, "parse_metadata", lambda ctx: ("c1", "t"))
+        monkeypatch.setattr(lost_card, "CallStateClient", lambda *a: Client("callstate"))
+        monkeypatch.setattr(lost_card, "MemoryClient", lambda *a: Client("memory"))
+        monkeypatch.setattr(lost_card, "build_session", lambda ctx: session)
+        monkeypatch.setattr(lost_card, "save_call_memory", fake_save)
+        monkeypatch.setattr(lost_card, "LostCard", lambda *a: None)
+        await lost_card.entrypoint(SimpleNamespace(room=None, add_shutdown_callback=shutdown.append))
+
+        session.handlers["close"](None)  # the caller hung up
+        await asyncio.sleep(0)
+        finish = asyncio.create_task(shutdown[0]())
+        await asyncio.sleep(0.01)
+        assert events == ["save started"]  # shutdown is waiting, nothing closed yet
+        gate.set()
+        await finish
+
+    asyncio.run(go())
+    assert events == ["save started", "save done", "callstate closed", "memory closed"]

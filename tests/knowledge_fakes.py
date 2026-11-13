@@ -49,3 +49,9 @@ def shared_tail(a: str, b: str) -> str:
 def passage_digest(passages: list[Passage]) -> str:
     """SHA-256 of every passage id and text, to prove a change to the documents left the passages alone."""
     return hashlib.sha256("\n".join(f"{p.passage_id}\t{p.text}" for p in passages).encode()).hexdigest()
+
+
+def psg(passage_id: str, heading_path: str = "H", text: str = "x", **kw) -> dict:
+    """A passage dict as the knowledge service returns it (n is set when the passage is shown)."""
+    return {"n": 0, "passage_id": passage_id, "document": heading_path.split(" > ")[0], "heading_path": heading_path,
+            "effective_date": "2026-01-01", "superseded_by": None, "score": 1.0, "text": text, **kw}

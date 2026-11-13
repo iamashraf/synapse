@@ -505,3 +505,37 @@ def test_the_saved_transcript_and_summary_have_the_keypad_factors_masked(monkeyp
     (_, transcript), (_, summary) = saved
     assert "four eight" not in transcript and "[number withheld]" in transcript
     assert "seven three" not in summary and "[number withheld]" in summary
+
+
+def _recall(handler):
+    import contextlib
+    import httpx
+    from types import SimpleNamespace
+    from synapse.workers.common import MemoryClient
+    from synapse.workers.lost_card import LostCard
+
+    memory = MemoryClient("c1", "tok", agent="lost_card", transport=httpx.MockTransport(handler))
+    ctx = SimpleNamespace(userdata=SimpleNamespace(memory=memory, call_id="c1"), with_filler=lambda *a, **k: contextlib.nullcontext())
+    return asyncio.run(LostCard.recall_memory._func(LostCard(), ctx, "bakery"))
+
+
+def test_recall_for_an_unverified_caller_says_use_the_keypad():
+    import httpx
+    out = _recall(lambda req: httpx.Response(403, json={"detail": "caller not verified"}))
+    assert out.startswith("Refused: ") and "on-screen keypad" in out
+
+
+def test_recall_other_failures_say_not_available_right_now():
+    import httpx
+    assert _recall(lambda req: httpx.Response(500)) == "Earlier calls are not available right now."
+    assert _recall(lambda req: httpx.Response(403, json={"detail": "bad token"})) == "Earlier calls are not available right now."
+
+    def timeout(req):
+        raise httpx.ReadTimeout("slow")
+    assert _recall(timeout) == "Earlier calls are not available right now."
+
+
+def test_recall_for_a_verified_caller_returns_entries():
+    import httpx
+    out = _recall(lambda req: httpx.Response(200, json={"entries": [{"ts": "2026-11-13T09:05:00+00:00", "kind": "summary", "text": "lost card at the bakery"}]}))
+    assert "bakery" in out and "Refused" not in out

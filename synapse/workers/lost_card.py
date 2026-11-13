@@ -2,6 +2,7 @@
 import asyncio
 import logging
 
+import httpx
 from livekit.agents import RunContext, StopResponse, function_tool
 
 from synapse.workers import lines
@@ -126,5 +127,9 @@ class LostCard(SynapseAgent):
                 entries = await context.userdata.memory.recall(query)
             log.info("call %s: recall_memory returned %d entries", context.userdata.call_id, len(entries))  # a count only
             return format_memory(entries)
+        except httpx.HTTPStatusError as e:  # the service refuses an unverified caller with 403 "caller not verified"
+            if e.response.status_code == 403 and "not verified" in e.response.text:
+                return self._refusal({"refused": "caller unverified"})
+            return "Earlier calls are not available right now."
         except Exception:
             return "Earlier calls are not available right now."

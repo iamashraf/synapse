@@ -68,14 +68,14 @@ def test_post_calls_without_body_pins_default_line(fl):
     assert len(disp.calls) == 1
 
 
-def test_post_calls_with_entry_pins_that_line(fl):
+def test_post_calls_with_line_pins_that_line(fl):
     app, c, _ = make(fl)
-    f = pinned(app, c.post("/calls", json={"entry": "other"}).json())
+    f = pinned(app, c.post("/calls", json={"line": "other"}).json())
     assert (f["line"], f["name"]) == ("other", "other_line")
 
 
-@pytest.mark.parametrize("body", [{"entry": "nope"}, {"entry": "hidden"}, {"entry": "hidden", "test": True}])
-def test_unknown_unbound_test_only_entry_same_503(fl, body):
+@pytest.mark.parametrize("body", [{"line": "nope"}, {"line": "hidden"}, {"line": "hidden", "test": True}])
+def test_unknown_unbound_test_only_line_same_503(fl, body):
     bind(fl[0], "hidden", "lost_card_line", "v001", exposure="test_only")
     app, c, disp = make(fl)
     r = c.post("/calls", json=body)
@@ -88,27 +88,27 @@ def test_test_line_needs_env_flag(fl, monkeypatch):
     bind(fl[0], "hidden", "lost_card_line", "v001", exposure="test_only")
     monkeypatch.setenv("CALL_ALLOW_TEST_LINES", "1")
     app, c, _ = make(fl)
-    assert c.post("/calls", json={"entry": "hidden", "test": True}).status_code == 200
-    assert c.post("/calls", json={"entry": "hidden"}).status_code == 503  # the call must ask for it
+    assert c.post("/calls", json={"line": "hidden", "test": True}).status_code == 200
+    assert c.post("/calls", json={"line": "hidden"}).status_code == 503  # the call must ask for it
 
 
-def test_malformed_entry_is_a_422(fl):
+def test_malformed_line_is_a_422(fl):
     _, c, _ = make(fl)
-    assert c.post("/calls", json={"entry": "Not A Line!"}).status_code == 422
+    assert c.post("/calls", json={"line": "Not A Line!"}).status_code == 422
 
 
-def test_client_cannot_send_flow_or_version(fl):
-    # unknown keys are ignored (as test_create_call_ignores_a_body_that_names_a_room_an_agent_and_attributes needs),
-    # so a flow or version in the body decides nothing
-    app, c, _ = make(fl)
-    f = pinned(app, c.post("/calls", json={"flow": "other_line", "version": "v009", "sha256": "0" * 64}).json())
-    assert (f["name"], f["version"]) == ("lost_card_line", "v001")
+@pytest.mark.parametrize("body", [{"entry": "other"}, {"flow": "other_line"}, {"version": "v009"}, {"sha256": "0" * 64}])
+def test_client_cannot_send_entry_flow_or_version(fl, body):
+    # the line is the only selector: `entry` is gone and a flow, version or hash is never read, so each is a 422
+    app, c, disp = make(fl)
+    assert c.post("/calls", json=body).status_code == 422
+    assert disp.calls == [] and app.state.calls == {}
 
 
 def test_refused_call_dispatches_no_worker_and_releases_the_slot(fl):
     limiter = InMemoryCallLimiter(20, 60.0, 1, 1800.0, 100, 3, 600.0)  # one line only
     app, c, disp = make(fl, limiter=limiter)
-    assert c.post("/calls", json={"entry": "nope"}).status_code == 503
+    assert c.post("/calls", json={"line": "nope"}).status_code == 503
     assert disp.calls == []
     assert c.post("/calls").status_code == 200  # the one line was not left held by the refusal
 
@@ -128,7 +128,7 @@ def test_pinned_flow_survives_publish_rebind_and_rollback(fl):
 
 def test_two_lines_two_flows(fl):
     app, c, _ = make(fl)
-    a, b = pinned(app, c.post("/calls").json()), pinned(app, c.post("/calls", json={"entry": "other"}).json())
+    a, b = pinned(app, c.post("/calls").json()), pinned(app, c.post("/calls", json={"line": "other"}).json())
     assert a["name"] != b["name"] and a["sha256"] != b["sha256"]
     assert a["doc"]["steps"]["front"]["entry_line"] == "GREETING" and b["doc"]["steps"]["front"]["entry_line"] == "BACK_AT_MENU"
 

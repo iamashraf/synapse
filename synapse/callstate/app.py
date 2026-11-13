@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from livekit import api
 from opentelemetry.sdk.trace import TracerProvider
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from synapse.bodylimit import BodyLimit
 from synapse.callmemory import CallMemory
@@ -117,11 +117,20 @@ class JoinedBody(BaseModel):
 
 
 class EntryBody(BaseModel):
-    """Which line a call is for. The flow and its version are never read from a body: the line decides, call-state pins.
-    Other keys are ignored, as before (test_create_call_ignores_a_body_that_names_a_room_an_agent_and_attributes)."""
+    """Which line a call is for. The line decides the flow and its version, so a body that names `entry`, `flow`,
+    `version` or `sha256` is refused (422). Other keys are still ignored: tests/test_callstate.py::
+    test_create_call_ignores_a_body_that_names_a_room_an_agent_and_attributes and the red-team S11 probe send room
+    and agent names on purpose and need them dropped, not refused."""
     model_config = ConfigDict(extra="ignore")
-    entry: str | None = Field(None, max_length=24, pattern=r"^[a-z][a-z0-9_]{0,23}$")
+    line: str | None = Field(None, max_length=24, pattern=r"^[a-z][a-z0-9_]{0,23}$")
     test: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def no_flow_selector(cls, data):
+        if isinstance(data, dict) and (bad := {"entry", "flow", "version", "sha256"} & data.keys()):
+            raise ValueError(f"not a field of this request: {sorted(bad)[0]}")
+        return data
 
 
 class FlowEventBody(BaseModel):
@@ -428,7 +437,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         flows.check_reload()
         flush_loads()
         try:
-            resolved = flows.resolve(body.entry if body else None, bool(body and body.test and allow_test_lines))
+            resolved = flows.resolve(body.line if body else None, bool(body and body.test and allow_test_lines))
             flow = flowstate.new(resolved, clock(), time.time())
             if not flowstate.verified(flow):  # the pin is checked again, whatever the snapshot says
                 raise LineUnavailable("flow does not validate")

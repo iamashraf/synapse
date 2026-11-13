@@ -135,6 +135,11 @@ def audit_head(root: Path = FLOWS_ROOT) -> str:
     return _sha(lines[-1]) if lines else ZERO
 
 
+def audit_rows(root: Path = FLOWS_ROOT) -> list[dict]:
+    """The rows, for display. Call verify_audit first: this does not check the chain."""
+    return [json.loads(line) for line in _audit_lines(root)]
+
+
 def audit_count(root: Path = FLOWS_ROOT) -> int:
     return len(_audit_lines(root))
 
@@ -424,7 +429,7 @@ def reject(flow: str, version: str, reason: str, *, actor: str, channel: str, no
 def rollback(flow: str, reason: str, *, actor: str, channel: str, now: Clock = utcnow, root: Path = FLOWS_ROOT,
              prompts_root: Path = PROMPTS_ROOT, rebind: Callable[..., list[str]] | None = None) -> Change:
     """The active version becomes rejected and the previous one active again, and every line pinned to the
-    rolled-back version is rebound to it (`rebind`, Task 5b's lines.rebind). The previous version must still verify.
+    rolled-back version is rebound to it (`rebind` defaults to lines.rebind; tests pass a fake). The previous version must still verify.
     Registry, entry points and audit rows change together or not at all."""
     _who(actor, channel)
     reason = one_line(reason)
@@ -451,8 +456,9 @@ def rollback(flow: str, reason: str, *, actor: str, channel: str, now: Clock = u
     old_entries, rows_before = _snapshot(entries_path), audit_count(root)
 
     def audit() -> None:
-        moved = rebind(flow, bad, prev, actor=actor, channel=channel, reason=f"rollback: {reason}", now=now,
-                       root=root) if rebind else []
+        from synapse.flow import lines  # lines reads through this module
+        moved = (rebind or lines.rebind)(flow, bad, prev, actor=actor, channel=channel, reason=f"rollback: {reason}",
+                                         now=now, root=root)
         if audit_count(root) - rows_before < len(moved):  # a rebind with no row for each line is refused
             raise PublishRefused(("rebind_unaudited",), f"{len(moved)} line(s) moved, fewer audit rows written")
         append_audit(root, now=now, actor=actor, channel=channel, action="rollback", flow=flow, version=prev,

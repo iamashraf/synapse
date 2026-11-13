@@ -37,6 +37,7 @@ class PositionView:
     entry_line: str | None = None
     on: tuple[tuple[str, str], ...] = ()  # event -> next step
     lines: tuple[tuple[str, str], ...] = ()  # event -> the edge's line id
+    line: str | None = None  # an `end` (or `say`) step's own line id
 
     @classmethod
     def from_view(cls, d: Mapping, graph: Mapping | None = None) -> PositionView:
@@ -47,7 +48,7 @@ class PositionView:
         edges = [e for e in (graph or {}).get("edges", ()) if node is not None and e["from"] == d["step"]]
         body = {} if node is None else {
             "agent": node.get("agent"), "tools": tuple(node.get("tools") or ()), "entry_line": node.get("entry_line"),
-            "on": tuple((e["event"], e["to"]) for e in edges),
+            "line": node.get("line"), "on": tuple((e["event"], e["to"]) for e in edges),
             "lines": tuple((e["event"], e["line"]) for e in edges if "line" in e)}
         return cls(flow=d["flow"], version=d["version"], sha256=d["sha256"], step=d["step"], type=d["type"],
                    deadline_in=None if deadline is None else float(deadline), turns=d["turns"],

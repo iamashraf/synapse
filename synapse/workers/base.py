@@ -93,11 +93,19 @@ class SynapseAgent(Agent):
         super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label)
         self._by_handoff, self._previous, self._rejoin, self._tier = by_handoff, previous, rejoin, tier
         self._claim: str | None = None  # "transfer" or "action": what this turn has started
-        self._step = step
+        self._step, self._all_tools = step, list(self._tools)
         if step is not None:  # the same as update_tools before the agent runs (it is not awaitable here)
-            keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") for e in step.on) else set())
-            self._tools = [t for t in self._tools if t.id in keep] + [step_refused]
+            self._tools = self._step_tools(step)
             self._chat_ctx = self._chat_ctx.copy(tools=self._tools)
+
+    def _step_tools(self, step: AgentStep) -> list:
+        keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") for e in step.on) else set())
+        return [t for t in self._all_tools if t.id in keep] + [step_refused]
+
+    async def use_step(self, step: AgentStep) -> None:
+        """The live agent follows the position to another step it serves: that step's tools from now on."""
+        self._step = step
+        await self.update_tools(self._step_tools(step))
 
     async def llm_node(self, chat_ctx, tools, model_settings):
         """The model call, with two fixed lines of ours in the same reply. No first token within the deadline: the

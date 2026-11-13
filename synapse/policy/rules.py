@@ -1,0 +1,69 @@
+"""The production rule table, as data. Rows marked legacy are removed by piece 16 Part 15, after the proofs pass."""
+from functools import lru_cache
+from pathlib import Path
+
+from synapse.specialists import SPECIALISTS
+
+from . import conditions as _conditions  # noqa: F401  (registers the conditions the rows name)
+from .engine import check_rules, policy_sha256 as _sha
+from .model import ActionSpec, Rule
+
+F = frozenset
+BANK = {"bank." + a for s in SPECIALISTS for a in s.actions}  # a new registry action gets its rule row automatically
+CONFIRM, FREEZE = "bank.confirm_freeze", "bank.freeze_card"
+INTERNAL, PUBLIC = F({"internal"}), F({"public"})
+AGENT, CAP = F({"agent"}), F({"capability"})
+SUBJECT_READERS = F({"memory", "knowledge"})
+P6_CONDITIONS = ("bound_to_call", "call_verified", "action_allowed", "card_known", "card_owned")
+VERIFIED_CALLER = ("bound_to_call", "caller_verified")
+MEMORY_ACTIONS, KNOWLEDGE_ACTIONS = F({"memory.recall", "memory.save"}), F({"knowledge.search"})
+
+RULES: tuple[Rule, ...] = (
+    Rule("P0a", F({"page.read"}), listeners=PUBLIC),
+    Rule("P0b", F({"health.read"}), listeners=INTERNAL, identities=F({"*"})),
+    Rule("P1", F({"call.create"}), listeners=PUBLIC, identities=F({"browser"}), conditions=("origin_allowed", "admitted")),
+    Rule("P2", F({"call.verify"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}),
+         conditions=("bound_to_call", "call_open", "no_other_customer", "account_unlocked")),
+    Rule("P3", F({"call.end"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}), conditions=("bound_to_call",)),
+    Rule("P3a", F({"call.end", "call.closed"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
+    Rule("P4", F({"call.read_state", "call.read_record"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
+         conditions=("bound_to_call",)),
+    Rule("P4L", F({"call.read_state"}), listeners=INTERNAL, identities=SUBJECT_READERS, audiences=CAP,
+         conditions=("bound_to_call",), legacy=True),
+    Rule("P4s", F({"call.read_subject"}), listeners=INTERNAL, identities=SUBJECT_READERS, audiences=SUBJECT_READERS,
+         conditions=("bound_to_call", "audience_matches_identity")),
+    Rule("P5", F({"call.handoff"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call", "handoff_ok")),
+    Rule("P5b", F({"call.joined"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call", "joined_ok")),
+    Rule("P5c", F({"call.caller_joined"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
+         conditions=("bound_to_call", "call_open")),
+    Rule("P6", F(BANK - {CONFIRM, FREEZE}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS),
+    Rule("P7", F(BANK & {CONFIRM}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("pending_for_card",)),
+    # not P7's pending_for_card first: today's freeze_card answers "not confirmed" when nothing is pending, and
+    # confirmed_in_window already checks that a freeze is pending for this card
+    Rule("P7a", F(BANK & {FREEZE}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("confirmed_in_window",)),
+    Rule("P8", MEMORY_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
+    Rule("P8L", MEMORY_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=VERIFIED_CALLER, legacy=True),
+    Rule("P9", F({"memory.forget"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
+    Rule("P9L", F({"memory.forget"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=VERIFIED_CALLER, legacy=True),
+    Rule("P10", KNOWLEDGE_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=F({"knowledge"}),
+         conditions=("bound_to_call", "call_not_ended")),
+    Rule("P10L", KNOWLEDGE_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=CAP,
+         conditions=("bound_to_call", "call_not_ended"), legacy=True),
+    Rule("P28", F({"staff.manage"}), effect="deny"),
+)
+
+_SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff", "call.joined", "call.caller_joined",
+          "memory.save", "memory.forget"}
+ACTIONS: dict[str, ActionSpec] = {
+    a: ActionSpec(state_changing=a in _SAVES or (a.startswith("bank.") and a != "bank.list_cards"),
+                  audit_allow=a not in ("health.read", "page.read"))
+    for a in sorted({a for r in RULES for a in r.actions})
+}
+check_rules(RULES, ACTIONS)
+
+
+@lru_cache(maxsize=1)
+def policy_sha256() -> str:
+    """The rule table, the action table and the bytes of the code the rules run."""
+    here = Path(__file__).parent
+    return _sha(RULES, ACTIONS, b"".join((here / n).read_bytes() for n in ("conditions.py", "calls.py")))

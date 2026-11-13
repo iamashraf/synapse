@@ -159,3 +159,11 @@ def test_the_login_host_is_the_published_and_printed_host():
     stack = (ROOT / "scripts" / "stack.sh").read_text()
     assert f"{url.scheme}://{url.hostname}:{url.port}/" in stack and "localhost:3000" not in stack
     assert env("langfuse-worker")["NEXTAUTH_URL"] == env("langfuse-web")["NEXTAUTH_URL"]
+
+
+def test_callstate_state_db_is_on_a_named_volume_and_the_root_stays_read_only():
+    d = svc("callstate")
+    assert d["read_only"] is True
+    assert env("callstate")["STATE_DB"] == "/state/state.db"
+    assert "callstate_state:/state" in d["volumes"]  # read-write: no ':ro'
+    assert "callstate_state" in yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["volumes"]

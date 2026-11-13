@@ -149,11 +149,13 @@ services:
       # Host values call-state answers to (anti DNS rebinding): the published loopback names, plus the service name the workers and memory use
       CALL_ALLOWED_HOSTS: "127.0.0.1:8800,localhost:8800,[::1]:8800,callstate:8800"
       AUDIT_LOG: /data/audit.jsonl
+      STATE_DB: /state/state.db  # the durable call state: the one writable place besides /data and /tmp
       ORT_DISABLE_TELEMETRY: "1"
       SDK_DIST: /sdk
     volumes:
       # each data service sees only its own folder (not the other's data, nor Whisper's pid and log files)
       - ../results/stack/callstate:/data
+      - callstate_state:/state
       - ${SDK_DIST:-${G}/client-sdk-js/dist}:/sdk:ro
     ports:
       - "127.0.0.1:8800:8800/tcp"
@@ -360,6 +362,7 @@ services:
       retries: 10
 
 volumes:
+  callstate_state:
   langfuse_postgres_data:
   langfuse_clickhouse_data:
   langfuse_clickhouse_logs:

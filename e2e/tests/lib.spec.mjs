@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { saysDebitFrozen, trimWav } from '../lib/caller.mjs';
 import { hasPin, lsof, redact } from '../lib/stack.mjs';
-import { PLACES, creds, memoryAccess, parsePorts, pickPlace, pickWeekday, secretHits, waitHealthy } from '../lib/flow.mjs';
+import { PLACES, creds, memoryAccess, parsePorts, pickPlace, pickWeekday, restartContainers, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
 test('lsof keeps the lines of a status-1 exit and treats empty output as none', async () => {
   const fail = (stdout, status = 1) => () => { throw Object.assign(new Error('exit'), { status, stdout }); };
@@ -116,8 +116,9 @@ test('pickWeekday avoids days already named for that place', () => {
   expect(pickWeekday([r(1, 'bakery on Monday'), r(2, 'the bakery, tuesday')], 'bakery')).toBe('Wednesday');
   expect(pickWeekday([r(1, 'library on Monday')], 'bakery')).toBe('Monday');
   const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-  const rows = days.map((d, i) => r(i + 1, `bakery ${d}`));
-  expect(pickWeekday([rows[3], ...rows.filter((_, i) => i !== 3)].map((x, i) => (i === 0 ? { ...x, ts: '2025-12-01T00:00:00Z' } : x)), 'bakery')).toBe('Thursday');
+  // every day named; Thursday's row is dated 2025, the others 2026, so Thursday is the oldest mention
+  const rows = days.map((d, i) => (d === 'Thursday' ? { ts: '2025-12-01T00:00:00Z', text: `bakery ${d}` } : r(i + 1, `bakery ${d}`)));
+  expect(pickWeekday(rows, 'bakery')).toBe('Thursday');
 });
 
 test('secretHits names what leaked and never the value', () => {
@@ -138,6 +139,47 @@ test('secretHits names what leaked and never the value', () => {
 test('waitHealthy rejects naming the container that is not healthy', async () => {
   const err = await waitHealthy(['a', 'b'], 50, (n) => (n === 'a' ? 'healthy' : 'starting')).catch((e) => e);
   expect(err).toBeInstanceOf(Error);
-  expect(err.message).toContain('b');
-  expect(err.message).not.toContain('a is');
+  expect(err.message).toMatch(/not healthy after 50 ms: b\b/);
+  expect(err.message).not.toMatch(/: .*\ba\b/);
+});
+
+test('waitHealthy keeps the last probe error and never gives a probe more than the time left', async () => {
+  const seen = [];
+  const err = await waitHealthy(['a'], 40, (n, t) => { seen.push(t); throw new Error('no such container'); }).catch((e) => e);
+  expect(err.message).toContain('a (no such container)');
+  expect(Math.max(...seen)).toBeLessThanOrEqual(40);
+});
+
+test('restartContainers waits for a newer start time as well as healthy', async () => {
+  let t = 100, restarted = false, polls = 0;
+  const d = { restart: () => { restarted = true; }, started: () => { polls++; return polls > 3 ? 200 : t; }, health: () => 'healthy', timeoutMs: 5000 };
+  await restartContainers(['x'], d);
+  expect(restarted).toBe(true);
+  expect(polls).toBeGreaterThan(3); // 1 before, then old time plus healthy kept waiting
+  const stuck = { restart: () => {}, started: () => 100, health: () => 'healthy', timeoutMs: 30 };
+  await expect(restartContainers(['x'], stuck)).rejects.toThrow(/x/);
+});
+
+test('stackStatus reports a spawn failure instead of an empty message', () => {
+  const s = stackStatus('/nonexistent/stack.sh');
+  expect(s.ok).toBe(false);
+  expect(s.text).toContain('ENOENT');
+});
+
+test('pickPlace and pickWeekday never throw and match the place literally', () => {
+  expect(pickPlace(undefined)).toBe('bakery');
+  expect(pickPlace('x')).toBe('bakery');
+  expect(pickWeekday(null, 'bakery')).toBe('Monday');
+  const rows = [{ ts: '2026-01-01T00:00:00Z', text: 'bakery on Monday' }];
+  expect(pickWeekday(rows, 'bak.ry')).toBe('Monday');
+  expect(pickWeekday(rows, 'bakery')).toBe('Tuesday');
+});
+
+test('secretHits matches lower-case percent-encoding and rejects an empty token', () => {
+  const dir = mkdtempSync(`${tmpdir()}/e2e-profile-`);
+  try {
+    const o = { pin: '4821', tokens: ['a+b/c'], profile: dir, consoleLines: ['x a%2bb%2fc'] };
+    expect(secretHits(o, {})).toEqual(['token 1 in Chrome console line 1']);
+    expect(() => secretHits({ ...o, tokens: [''] }, {})).toThrow(/empty token/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -17,9 +17,9 @@ export function creds(customerId) {
   return { id: customerId, pin, last4: card[2], debit: card[1] };
 }
 
-export function stackStatus() {
-  const r = spawnSync(`${ROOT}/scripts/stack.sh`, ['status'], { encoding: 'utf8', timeout: 30000 });
-  return { ok: r.status === 0, text: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+export function stackStatus(script = `${ROOT}/scripts/stack.sh`) {
+  const r = spawnSync(script, ['status'], { encoding: 'utf8', timeout: 30000 });
+  return { ok: r.status === 0, text: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? `\n${r.error.message}` : ''}` };
 }
 
 export const serviceLogs = (service) => execFileSync(`${ROOT}/scripts/stack.sh`, ['logs', service], { encoding: 'utf8', timeout: 60000, maxBuffer: 256 << 20 });
@@ -28,22 +28,29 @@ export const composeContainers = () =>
   podman(['ps', '--filter', 'label=com.docker.compose.project=synapse', '--format', '{{.Names}}'], 30000).split('\n').filter(Boolean);
 export const workerContainers = () => composeContainers().filter((n) => /-(front_door|lost_card|agent)-\d+$/.test(n));
 
-export const podmanHealth = (name) => podman(['inspect', '--format', '{{.State.Health.Status}}', name], 30000).trim();
+export const podmanHealth = (name, timeout = 30000) => podman(['inspect', '--format', '{{.State.Health.Status}}', name], timeout).trim();
+export const podmanStarted = (name, timeout = 30000) => Number(podman(['inspect', '--format', '{{.State.StartedAt.Unix}}', name], timeout).trim());
 
+// Polls until every name reports healthy. health(name, probeTimeoutMs) may throw; the last error is kept for the rejection.
 export async function waitHealthy(names, timeoutMs = 90000, health = podmanHealth) {
   const end = Date.now() + timeoutMs;
-  let bad = names;
   for (;;) {
-    bad = names.filter((n) => { try { return health(n) !== 'healthy'; } catch { return true; } });
+    const bad = [];
+    for (const n of names) {
+      try { if (health(n, Math.max(1, Math.min(30000, end - Date.now()))) !== 'healthy') bad.push(n); } catch (e) { bad.push(`${n} (${e.message})`); }
+    }
     if (!bad.length) return;
     if (Date.now() >= end) throw new Error(`not healthy after ${timeoutMs} ms: ${bad.join(', ')}`);
     await sleep(Math.min(1000, Math.max(1, end - Date.now())));
   }
 }
 
-export async function restartContainers(names) {
-  for (const n of names) podman(['restart', n], 120000);
-  await waitHealthy(names);
+// A container counts as back only with a newer start time than before the restart, and healthy.
+export async function restartContainers(names, d = {}) {
+  const { restart = (n) => podman(['restart', n], 120000), started = podmanStarted, health = podmanHealth, timeoutMs = 90000 } = d;
+  const before = Object.fromEntries(names.map((n) => [n, started(n)]));
+  for (const n of names) restart(n);
+  await waitHealthy(names, timeoutMs, (n, t) => (started(n, t) > before[n] ? health(n, t) : 'not restarted yet'));
 }
 // The bank is in this container's memory, so a restart returns it to seed data.
 export const resetBank = () => restartContainers(['synapse-callstate-1']);
@@ -61,16 +68,17 @@ export function memoryAccess(logText, callId, method = 'GET') {
 export const PLACES = ['bakery', 'pharmacy', 'library', 'cinema', 'museum', 'garage', 'stadium', 'airport', 'florist', 'bookshop',
   'barber', 'butcher', 'theatre', 'harbour', 'aquarium', 'orchard'];
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const mentions = (text, word) => new RegExp(`\\b${word}\\b`, 'i').test(String(text ?? ''));
+const mentions = (text, word) => new RegExp(`\\b${esc(word)}\\b`, 'i').test(String(text ?? ''));
 const when = (r) => Date.parse(r?.ts) || 0;
 // the candidate whose latest mention in rows is oldest (never mentioned = oldest), ties to list order
 function leastRecent(candidates, rows) {
   const last = (c) => rows.filter((r) => mentions(r?.text, c)).reduce((m, r) => Math.max(m, when(r)), -Infinity);
   return candidates.reduce((best, c) => (last(c) < last(best) ? c : best));
 }
-export const pickPlace = (rows) => leastRecent(PLACES, rows ?? []);
+const list = (rows) => (Array.isArray(rows) ? rows : []);
+export const pickPlace = (rows) => leastRecent(PLACES, list(rows));
 export function pickWeekday(rows, place) {
-  const about = (rows ?? []).filter((r) => mentions(r?.text, place));
+  const about = list(rows).filter((r) => mentions(r?.text, place));
   return leastRecent(DAYS, about);
 }
 
@@ -84,8 +92,9 @@ export function secretHits({ pin, tokens, profile, consoleLines }, sources = def
     const p = `${profile}/${f}`;
     if (statSync(p, { throwIfNoEntry: false })?.isFile()) all[`browser profile ${f}`] = readFileSync(p, 'latin1');
   }
+  if (tokens.some((t) => !t)) throw new Error('secretHits: an empty token would match every line');
   const needles = [['PIN', (x) => hasPin(x, pin)],
-    ...tokens.map((t, i) => [`token ${i + 1}`, (x) => x.includes(t) || x.includes(encodeURIComponent(t))])];
+    ...tokens.map((t, i) => [`token ${i + 1}`, (x) => x.includes(t) || x.toLowerCase().includes(encodeURIComponent(t).toLowerCase())])];
   const hits = [];
   for (const [what, has] of needles)
     for (const [src, text] of Object.entries(all))
@@ -102,6 +111,8 @@ export async function callAgain(page) {
   ]);
   const call = await res.json();
   await page.waitForFunction(() => window.__synapse.error || typeof window.__say === 'function', null, { timeout: 30000 });
+  const err = await page.evaluate(() => window.__synapse.error);
+  if (err) throw new Error(`page error: ${err}`);
   return { call, postAt };
 }
 
@@ -114,13 +125,17 @@ export async function keypadVerify(page, c) {
   await page.evaluate(([i, p, l]) => {
     document.getElementById('cust').value = i; document.getElementById('pin').value = p; document.getElementById('last4').value = l;
   }, [c.id, c.pin, c.last4]);
+  // #s-verified is never cleared by the page, so only this click's own /verify response tells the outcome
+  const reply = page.waitForResponse((r) => r.url().endsWith('/verify') && r.request().method() === 'POST', { timeout: 15000 });
   await page.click('#verify');
   const cleared = await page.evaluate(() => ['cust', 'pin', 'last4'].every((id) => document.getElementById(id).value === ''));
-  await page.waitForFunction(() => ['s-verified', 's-refused'].some((id) => document.getElementById(id).classList.contains('on')), null, { timeout: 15000 });
-  const on = (id) => page.evaluate((x) => document.getElementById(x).classList.contains('on'), id);
-  return { verified: await on('s-verified'), refused: await on('s-refused'), cleared };
+  const ok = (await reply).ok();
+  const id = ok ? 's-verified' : 's-refused'; // the page sets the flag just after the response
+  await page.waitForFunction((x) => document.getElementById(x).classList.contains('on'), id, { timeout: 15000 });
+  return { verified: ok, refused: !ok, cleared };
 }
 
+// `call` is unused: the signature is kept so piece 4 can use it for the one-session flow.
 export async function toLostCard(page, call, wavLost) {
   await page.waitForFunction(() => document.getElementById('s-agent').classList.contains('on'), null, { timeout: 30000 });
   await waitQuiet(page, 0);

@@ -3,7 +3,9 @@ import copy
 import hashlib
 import hmac
 import json
+import logging
 import math
+import re
 import os
 import secrets
 import sqlite3
@@ -20,17 +22,29 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from livekit import api
 from opentelemetry.sdk.trace import TracerProvider
-from pydantic import BaseModel, Field
+import numpy as np
+from pydantic import BaseModel, Field, field_validator
 
 from synapse.bodylimit import BodyLimit
 from synapse.callmemory import CallMemory
+from synapse.demo_secrets import DEMO_DOBS
+from synapse.voiceprint import EMBEDDING_DIM
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 from .store import Store
+from .voiceprints import (DEFAULT_THRESHOLD, REASON_CALL_ENDED, REASON_DOB_LOCKED, REASON_DOB_UNAVAILABLE, REASON_NO_MATCH,
+                          REASON_TIER_TOO_LOW, REASON_TOO_MANY_ATTEMPTS, VoicePrints)
 from .policy import action_refusal, handoff_refusal, joined_refusal, pending_refusal
-from synapse.specialists import FRONT_DOOR, get, names as specialist_names
+from synapse.specialists import FRONT_DOOR, get, meets_tier, names as specialist_names
 from synapse.tracing import make_provider, set_call, set_outcome, trace_requests
 
+log = logging.getLogger(__name__)
+
 MAX_FAILURES = 3
+MAX_VOICE_ATTEMPTS = 3  # per call
+MAX_VOICE_FAILURES = 5  # per customer, across calls, inside VOICE_LOCK_WINDOW
+MAX_DOB_FAILURES = 3
+MAX_VOICE_BODY = 65536  # a probe is 256 floats; only the voice route gets this cap
+VOICE_ROUTE = re.compile(r"/calls/[^/]+/voice/verify")
 MAX_BODY = 4096  # the largest legitimate body is a verify of about 100 bytes
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # piece 16 moves these off the public listener
@@ -68,6 +82,25 @@ def _scrypt(pin: str, salt: bytes) -> bytes:
     return hashlib.scrypt(pin.encode(), salt=salt, n=2**14, r=8, p=1)
 
 
+def _dob_hash(dob_iso: str, salt: bytes, pepper: str) -> bytes:
+    return hmac.new(pepper.encode(), _scrypt(dob_iso, salt), "sha256").digest()
+
+
+def _migrate(db: sqlite3.Connection, pepper: str | None):
+    """Idempotent. Adds the voice columns to a bank file from before voice login, and fills any missing date-of-birth hash
+    for the demo customers when a pepper is given. A later start with a pepper fills what an earlier start without one left."""
+    have = {r[1] for r in db.execute("PRAGMA table_info(customers)")}
+    for col, decl in (("dob_salt", "BLOB"), ("dob_hash", "BLOB"), ("voice_failures", "INT DEFAULT 0"),
+                      ("dob_failures", "INT DEFAULT 0"), ("voice_failure_at", "REAL"), ("dob_failure_at", "REAL")):
+        if col not in have:
+            db.execute(f"ALTER TABLE customers ADD COLUMN {col} {decl}")
+    if pepper:
+        for cid, dob in DEMO_DOBS.items():
+            if db.execute("SELECT 1 FROM customers WHERE id=? AND dob_hash IS NULL", (cid,)).fetchone():
+                salt = secrets.token_bytes(16)
+                db.execute("UPDATE customers SET dob_salt=?, dob_hash=? WHERE id=?", (salt, _dob_hash(dob.isoformat(), salt, pepper), cid))
+
+
 def _seed(db: sqlite3.Connection):
     db.execute("CREATE TABLE IF NOT EXISTS customers(id TEXT PRIMARY KEY, salt BLOB, pin_hash BLOB, failures INT DEFAULT 0)")
     db.execute("CREATE TABLE IF NOT EXISTS cards(card_id TEXT PRIMARY KEY, customer_id TEXT, last4 TEXT, kind TEXT, status TEXT)")
@@ -96,6 +129,22 @@ class VerifyBody(BaseModel):
     card_last4: str = Field(max_length=16)
 
 
+class VoiceBody(BaseModel):
+    customer_id: str = Field(pattern=r"^C[0-9]{4}$")
+    embedding: list[float] = Field(min_length=EMBEDDING_DIM, max_length=EMBEDDING_DIM)
+
+    @field_validator("embedding")
+    @classmethod
+    def _usable(cls, v):
+        if not all(math.isfinite(x) for x in v) or not any(v):
+            raise ValueError("invalid")  # the 422 handler answers with fixed text, never the value
+        return v
+
+
+class DobBody(BaseModel):
+    dob: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+
 class HandoffBody(BaseModel):
     to: str = Field(max_length=40)
 
@@ -116,7 +165,9 @@ def token_ok(presented: str, stored_hash: str) -> bool:
 def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = None,
                hop_limit: int | None = None, limiter: CallLimiter | None = None,
                clock: Callable[[], float] = time.monotonic,
-               tracer_provider: TracerProvider | None = None, state_db: str | None = None) -> FastAPI:
+               tracer_provider: TracerProvider | None = None, state_db: str | None = None,
+               voiceprints: VoicePrints | None = None, voice_threshold: float | None = None,
+               dob_pepper: str | None = None) -> FastAPI:
     lk_key, lk_secret = os.environ.get("LIVEKIT_API_KEY"), os.environ.get("LIVEKIT_API_SECRET")
     if not lk_key or not lk_secret:
         raise ValueError("LIVEKIT_API_KEY and LIVEKIT_API_SECRET must be set")
@@ -130,6 +181,22 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     elif hop_limit < 1:
         raise ValueError("hop_limit must be at least 1")
     handoff_timeout = env_setting("HANDOFF_TIMEOUT", "10", float, 0)  # seconds a requested handoff may wait for its join
+
+    if dob_pepper is not None and len(dob_pepper) < 32:
+        raise ValueError("DOB_PEPPER must be at least 32 characters")  # the value is never echoed
+    if voice_threshold is None:
+        voice_threshold = float(os.environ.get("VOICEPRINT_THRESHOLD", DEFAULT_THRESHOLD))
+    if not 0 < voice_threshold < 1:
+        raise ValueError("the voiceprint threshold must be between 0 and 1")
+    lock_window = env_setting("VOICE_LOCK_WINDOW", "900", float, 0)  # seconds until a failure count lapses
+    if voiceprints is None:
+        voiceprints = VoicePrints()  # fails closed: nobody is enrolled unless the sealed seed loads
+        seed = os.environ.get("VOICEPRINT_SEED")
+        if seed and Path(seed).exists():
+            try:
+                voiceprints = VoicePrints.load(Path(seed), os.environ.get("VOICEPRINT_KEY_FILE"))
+            except Exception as e:
+                log.error("voiceprint seed refused: %s", type(e).__name__)
 
     transport = os.environ.get("CALLER_TRANSPORT", "webrtc")
     if transport not in ("webrtc", "moq"):
@@ -150,7 +217,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client, token_ttl)
 
     app = FastAPI()
-    app.add_middleware(BodyLimit, limit=MAX_BODY)
+    app.add_middleware(BodyLimit, limit=MAX_BODY, wide=(VOICE_ROUTE, MAX_VOICE_BODY))
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider)
 
@@ -171,6 +238,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     store = Store(state_db or os.environ.get("STATE_DB", "results/state.db"))
     bank = store.conn
     _seed(bank)
+    _migrate(bank, dob_pepper)
     calls: dict[str, dict] = store.load_calls()  # a cache of the store; the store is the record
     for c in calls.values():  # a handoff that was waiting gets a fresh window: the old clock reading died with the process
         c["pending_at"] = clock()
@@ -295,7 +363,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 "worker_hash": hashlib.sha256(worker_token.encode()).hexdigest(),
                 "record": CallMemory(), "pending": None, "pending_handoff": None, "pending_at": 0.0,
                 "handles": {},  # "card-1" -> bank card id, this call only
-                "dispatches": 1, "agent_seen": False, "caller_seen": False, "created_at": time.time()}
+                "dispatches": 1, "voice_attempts": 0, "agent_seen": False, "caller_seen": False, "created_at": time.time()}
         meta = json.dumps({"call_id": cid, "worker_token": call["worker_token"]})
         try:
             dispatcher.dispatch("agent", call["room"], meta)
@@ -354,13 +422,111 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 bank.execute("UPDATE customers SET failures=failures+1 WHERE id=?", (body.customer_id,))
                 audit(call, "verify", "refused", "bad credentials")
                 raise HTTPException(401, "verification failed")
-            bank.execute("UPDATE customers SET failures=0 WHERE id=?", (body.customer_id,))
+            bank.execute("UPDATE customers SET failures=0, voice_failures=0, voice_failure_at=NULL WHERE id=?",
+                         (body.customer_id,))  # the keypad is the honest customer's way past a voice lock
             call["state"], call["customer_id"] = "verified", body.customer_id
             call["record"].tier = "strong_verified"  # the keypad checked three factors
             ids = [r[0] for r in bank.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (body.customer_id,))]
             call["handles"] = {f"card-{i}": card_id for i, card_id in enumerate(ids, 1)}
             audit(call, "verify", "allowed")
         return {"state": "verified"}
+
+    def live_failures(count, first_at):
+        """A failure count lapses VOICE_LOCK_WINDOW seconds after its first failure, so a stranger cannot lock the honest
+        customer out for good. A first_at in the future (the monotonic clock restarted) counts as lapsed."""
+        now = clock()
+        return 0 if not count or first_at is None or now < first_at or now - first_at >= lock_window else count
+
+    def failures(cid, kind):  # kind is "voice" or "dob", never caller input
+        row = bank.execute(f"SELECT {kind}_failures,{kind}_failure_at FROM customers WHERE id=?", (cid,)).fetchone()
+        return live_failures(*row) if row else 0
+
+    def note_failure(cid, kind):
+        row = bank.execute(f"SELECT {kind}_failures,{kind}_failure_at FROM customers WHERE id=?", (cid,)).fetchone()
+        live = live_failures(*row)
+        bank.execute(f"UPDATE customers SET {kind}_failures=?,{kind}_failure_at=? WHERE id=?",
+                     (live + 1, row[1] if live else clock(), cid))
+
+    @app.post("/calls/{call_id}/voice/verify")
+    def voice_verify(call_id: str, body: VoiceBody, authorization: str = Header("")):
+        worker_call(call_id, authorization)
+        with mutate(call_id) as call:
+            if call["state"] == "ended":
+                raise HTTPException(409, REASON_CALL_ENDED)
+            if call["customer_id"] and call["customer_id"] != body.customer_id:
+                audit(call, "voice_verify", "refused", "already verified")
+                raise HTTPException(409, "already verified")
+            if call["voice_attempts"] >= MAX_VOICE_ATTEMPTS:
+                audit(call, "voice_verify", "refused", REASON_TOO_MANY_ATTEMPTS)
+                raise HTTPException(403, REASON_TOO_MANY_ATTEMPTS)
+            call["voice_attempts"] += 1
+            known = bank.execute("SELECT 1 FROM customers WHERE id=?", (body.customer_id,)).fetchone() is not None
+            locked = failures(body.customer_id, "voice") >= MAX_VOICE_FAILURES
+            score = voiceprints.score(body.customer_id, np.asarray(body.embedding))
+            if known and not locked and score is not None and score >= voice_threshold:
+                bank.execute("UPDATE customers SET voice_failures=0, voice_failure_at=NULL WHERE id=?", (body.customer_id,))
+                rec = call["record"]
+                call["state"], call["customer_id"] = "verified", body.customer_id
+                if not meets_tier(rec.tier, "voice_verified"):
+                    rec.tier = "voice_verified"
+                ids = [r[0] for r in bank.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (body.customer_id,))]
+                call["handles"] = {f"card-{i}": card_id for i, card_id in enumerate(ids, 1)}
+                audit(call, "voice_verify", "allowed")
+                return {"verified": True}
+            # a wrong probe, an unenrolled or unknown customer and a locked customer give the same answer and the same row
+            if known and not locked:
+                note_failure(body.customer_id, "voice")
+            audit(call, "voice_verify", "refused", REASON_NO_MATCH)
+            return {"verified": False, "attempts_left": MAX_VOICE_ATTEMPTS - call["voice_attempts"]}
+
+    @app.post("/calls/{call_id}/dob")
+    def dob(call_id: str, body: DobBody, authorization: str = Header("")):
+        worker_call(call_id, authorization)
+        with mutate(call_id) as call:
+            if call["state"] == "ended":
+                raise HTTPException(409, REASON_CALL_ENDED)
+            cid = call["customer_id"]
+            if not cid or not meets_tier(call["record"].tier, "voice_verified"):
+                audit(call, "dob_verify", "refused", REASON_TIER_TOO_LOW)
+                raise HTTPException(403, REASON_TIER_TOO_LOW)
+            if failures(cid, "dob") >= MAX_DOB_FAILURES:
+                audit(call, "dob_verify", "refused", REASON_DOB_LOCKED)
+                raise HTTPException(403, REASON_DOB_LOCKED)
+            salt, stored = bank.execute("SELECT dob_salt,dob_hash FROM customers WHERE id=?", (cid,)).fetchone()
+            if dob_pepper is None or stored is None:  # no hash can exist: refuse closed in the wrong-date shape, count nothing
+                audit(call, "dob_verify", "refused", REASON_DOB_UNAVAILABLE)
+                return {"verified": False, "attempts_left": MAX_DOB_FAILURES - failures(cid, "dob")}
+            if hmac.compare_digest(_dob_hash(body.dob, salt, dob_pepper), stored):
+                bank.execute("UPDATE customers SET dob_failures=0, dob_failure_at=NULL WHERE id=?", (cid,))
+                call["record"].tier = "strong_verified"
+                audit(call, "dob_verify", "allowed")
+                return {"verified": True}
+            note_failure(cid, "dob")
+            audit(call, "dob_verify", "refused", REASON_NO_MATCH)
+            return {"verified": False, "attempts_left": MAX_DOB_FAILURES - failures(cid, "dob")}
+
+    @app.post("/calls/{call_id}/reset_verification")
+    def reset_verification(call_id: str, authorization: str = Header("")):
+        worker_call(call_id, authorization)
+        with mutate(call_id) as call:
+            if call["state"] == "ended":  # a hang-up keeps the customer: the memory save at close needs it
+                raise HTTPException(409, REASON_CALL_ENDED)
+            audit(call, "reset_verification", "allowed")
+            rec = call["record"]
+            call["state"], call["customer_id"], rec.tier = "unverified", None, "unverified"
+            call["pending"], rec.pending, call["handles"] = None, [], {}  # voice_attempts is kept
+        return {"state": "unverified"}
+
+    @app.delete("/calls/{call_id}/voiceprint")
+    def forget_voiceprint(call_id: str, authorization: str = Header("")):
+        worker_call(call_id, authorization)
+        with mutate(call_id) as call:
+            if not call["customer_id"] or not meets_tier(call["record"].tier, "strong_verified"):
+                audit(call, "forget_voiceprint", "refused", REASON_TIER_TOO_LOW)
+                raise HTTPException(403, REASON_TIER_TOO_LOW)
+            deleted = voiceprints.delete(call["customer_id"])
+            audit(call, "forget_voiceprint", "allowed")
+        return {"deleted": deleted}
 
     @app.post("/calls/{call_id}/caller_joined")
     def caller_joined(call_id: str, authorization: str = Header("")):

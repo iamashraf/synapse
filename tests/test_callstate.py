@@ -122,7 +122,10 @@ def confirm(c, call, card):
     assert act(c, call, "confirm_freeze", card).status_code == 200
 
 
-def handoff(c, call, to):
+def handoff(c, call, to, verified=True):
+    # a specialist needs a verified caller: the helper verifies on the keypad first (a refused handoff is tested with verified=False)
+    if verified and record(c, call)["tier"] == "unverified":
+        assert verify(c, call).status_code == 200
     return c.post(f"/calls/{call['call_id']}/handoff", json={"to": to}, headers=worker(call))
 
 
@@ -837,7 +840,7 @@ def test_handoff_on_an_ended_call_refused(env):
     c, _, _ = env
     call = mk(c)
     c.post(f"/calls/{call['call_id']}/end", headers=worker(call))
-    r = handoff(c, call, "lost_card")
+    r = handoff(c, call, "lost_card", verified=False)
     assert r.status_code == 403 and "state is ended" in r.json()["detail"] and record(c, call)["hops"] == 0
 
 
@@ -1153,7 +1156,7 @@ def test_hop_limit_from_the_environment(tmp_path, monkeypatch):
 def test_a_handoff_waiting_on_the_lock_sees_the_ended_call(env):
     c, _, _ = env
     call = mk(c)
-    r = while_ended_under_lock(c, call["call_id"], lambda: handoff(c, call, "lost_card"))
+    r = while_ended_under_lock(c, call["call_id"], lambda: handoff(c, call, "lost_card", verified=False))
     assert r.status_code == 403 and record(c, call)["hops"] == 0
 
 
@@ -1165,8 +1168,10 @@ def test_policy_functions_are_pure():
     assert handoff_refusal({"state": "ended"}, rec, "nope", 6) == "state is ended"  # the first row wins
     assert handoff_refusal(live, rec, "nope", 6) == "unknown target"
     assert handoff_refusal(live, rec, "front_door", 6) == "already active"
-    assert handoff_refusal(live, CallMemory(hops=6), "lost_card", 6) == "hop limit reached"
-    assert handoff_refusal(live, CallMemory(hops=5), "lost_card", 6) is None
+    assert handoff_refusal(live, CallMemory(), "lost_card", 6) == "tier too low: needs voice_verified"
+    assert handoff_refusal(live, CallMemory(hops=6), "lost_card", 6) == "tier too low: needs voice_verified"  # before the hop limit
+    assert handoff_refusal(live, CallMemory(hops=6, tier="voice_verified"), "lost_card", 6) == "hop limit reached"
+    assert handoff_refusal(live, CallMemory(hops=5, tier="voice_verified"), "lost_card", 6) is None
     assert handoff_refusal(live, CallMemory(active="lost_card"), "front_door", 6) is None
     assert joined_refusal({"pending_handoff": "lost_card"}, "lost_card") is None
     assert joined_refusal({"pending_handoff": "lost_card"}, "front_door") == "no handoff pending for front_door"

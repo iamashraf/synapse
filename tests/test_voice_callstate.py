@@ -1,0 +1,551 @@
+import json
+import logging
+import os
+import re
+import sqlite3
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from synapse.callstate.app import (MAX_VOICE_ATTEMPTS, MAX_VOICE_FAILURES, _dob_hash, create_app)
+from synapse.callstate.limits import InMemoryCallLimiter
+from synapse.callstate.voiceprints import VoicePrints
+from synapse.demo_secrets import DEMO_DOBS, dob_patterns, scan
+from synapse.specialists import SPECIALISTS, meets_tier
+from synapse.voiceprint import EMBEDDING_DIM
+
+ORIGIN = "http://127.0.0.1:8800"
+PEPPER = "p" * 32
+DOB = DEMO_DOBS["C1001"].isoformat()
+WRONG_DOB = "1999-01-01"
+
+
+class NoDispatch:
+    def dispatch(self, agent_name, room, metadata):
+        pass
+
+
+class Clock:
+    t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def unit(i):
+    v = np.zeros(EMBEDDING_DIM)
+    v[i] = 1.0
+    return v
+
+
+def make_env(tmp_path, voiceprints="default", threshold=0.5, pepper=PEPPER, clock=None, tracer_provider=None, name="a"):
+    if voiceprints == "default":
+        voiceprints = VoicePrints({"C1001": unit(0)})
+    kw = {"clock": clock} if clock else {}
+    app = create_app(dispatcher=NoDispatch(), audit_path=str(tmp_path / f"{name}.jsonl"), voiceprints=voiceprints,
+                     voice_threshold=threshold, dob_pepper=pepper, tracer_provider=tracer_provider,
+                     state_db=str(tmp_path / f"{name}.db"),
+                     limiter=InMemoryCallLimiter(1000, 60, 1000, 1800, 10000, 1000, 600), **kw)
+    c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+    return new_call(SimpleNamespace(c=c, app=app, audit_path=tmp_path / f"{name}.jsonl", vp=voiceprints))
+
+
+def new_call(env):
+    j = env.c.post("/calls").json()
+    env.id, env.keypad = j["call_id"], j["keypad_token"]
+    env.auth = {"Authorization": f"Bearer {env.app.state.calls[env.id]['worker_token']}"}
+    return env
+
+
+def second_call(env):
+    other = SimpleNamespace(**vars(env))
+    return new_call(other)
+
+
+def post_voice(env, cid, emb, **kw):
+    return env.c.post(f"/calls/{env.id}/voice/verify", json={"customer_id": cid, "embedding": emb}, headers=env.auth, **kw)
+
+
+def voice(env, cid, vec):
+    return post_voice(env, cid, [float(x) for x in vec])
+
+
+def dob(env, iso):
+    return env.c.post(f"/calls/{env.id}/dob", json={"dob": iso}, headers=env.auth)
+
+
+def keypad(env, cid="C1001", pin="4821", last4="1111"):
+    return env.c.post(f"/calls/{env.id}/verify", json={"customer_id": cid, "pin": pin, "card_last4": last4},
+                      headers={"X-Keypad-Token": env.keypad})
+
+
+def record(env):
+    return env.c.get(f"/calls/{env.id}/record", headers=env.auth).json()
+
+
+def state(env):
+    return env.c.get(f"/calls/{env.id}/state", headers=env.auth).json()
+
+
+def audit(env):
+    return [json.loads(l) for l in env.audit_path.read_text().splitlines()]
+
+
+def act(env, name, card=""):
+    return env.c.post(f"/calls/{env.id}/action/{name}", json={"card": card}, headers=env.auth)
+
+
+def handoff(env, to):
+    return env.c.post(f"/calls/{env.id}/handoff", json={"to": to}, headers=env.auth)
+
+
+@pytest.fixture
+def env(tmp_path):
+    return make_env(tmp_path)
+
+
+@pytest.fixture
+def voiced(env):
+    assert voice(env, "C1001", unit(0)).json() == {"verified": True}
+    return env
+
+
+# ---- voice verify ----
+
+def test_matching_probe_sets_voice_verified(env):
+    assert voice(env, "C1001", unit(0)).json() == {"verified": True}
+    assert record(env)["tier"] == "voice_verified" and state(env) == {"state": "verified", "customer_id": "C1001"}
+    assert audit(env)[-1]["action"] == "voice_verify" and audit(env)[-1]["outcome"] == "allowed"
+
+
+def test_probe_below_threshold_refused(env):
+    assert voice(env, "C1001", unit(1)).json() == {"verified": False, "attempts_left": 2}
+    assert record(env)["tier"] == "unverified"
+
+
+def test_response_never_contains_score(env):
+    r = voice(env, "C1001", np.full(EMBEDDING_DIM, 0.0625))
+    assert set(r.json()) <= {"verified", "attempts_left"}
+    assert not re.search(r"\d\.\d", r.text + json.dumps(audit(env)))
+
+
+def test_unknown_unenrolled_wrong_and_locked_look_identical(tmp_path, env):
+    wrong = voice(env, "C1001", unit(1))
+    unknown = voice(env, "C9999", unit(0))
+    unenrolled = voice(env, "C1002", unit(0))
+    assert wrong.json() == {"verified": False, "attempts_left": 2}
+    assert unknown.json() == {"verified": False, "attempts_left": 1}
+    assert unenrolled.json() == {"verified": False, "attempts_left": 0}
+    assert wrong.status_code == unknown.status_code == unenrolled.status_code == 200
+    # the audit rows differ in nothing but the call's own bookkeeping
+    assert {(r["action"], r["outcome"], r["reason"], r["customer_id"]) for r in audit(env)[-3:]} == \
+        {("voice_verify", "refused", "no match", None)}
+
+
+def test_three_failed_attempts_block_the_call(env):
+    for _ in range(MAX_VOICE_ATTEMPTS):
+        voice(env, "C1001", unit(1))
+    r = voice(env, "C1001", unit(0))
+    assert r.status_code == 403 and "too many attempts" in r.json()["detail"]
+
+
+def test_attempt_count_survives_a_restart(tmp_path, env):
+    voice(env, "C1001", unit(1))
+    voice(env, "C1001", unit(1))
+    app2 = create_app(dispatcher=NoDispatch(), audit_path=str(tmp_path / "a.jsonl"), state_db=str(tmp_path / "a.db"),
+                      voiceprints=env.vp, dob_pepper=PEPPER)
+    assert app2.state.calls[env.id]["voice_attempts"] == 2
+
+
+def lock_customer(env):
+    for _ in range(MAX_VOICE_FAILURES):
+        e = second_call(env)
+        voice(e, "C1001", unit(1))
+    return e
+
+
+def test_five_failures_lock_voice_across_calls_but_not_keypad(env):
+    lock_customer(env)
+    fresh = second_call(env)
+    r = voice(fresh, "C1001", unit(0))  # the right voice, locked: the same answer a wrong probe gets
+    assert r.status_code == 200 and r.json() == {"verified": False, "attempts_left": 2}
+    assert audit(fresh)[-1]["reason"] == "no match"
+    assert keypad(fresh).status_code == 200
+
+
+def test_keypad_success_clears_the_voice_lock(env):
+    lock_customer(env)
+    assert keypad(second_call(env)).status_code == 200
+    assert voice(second_call(env), "C1001", unit(0)).json() == {"verified": True}
+
+
+def test_voice_lock_lapses_after_the_window(tmp_path):
+    clock = Clock()
+    env = make_env(tmp_path, clock=clock)
+    lock_customer(env)
+    clock.t += 899
+    assert voice(second_call(env), "C1001", unit(0)).json()["verified"] is False
+    clock.t += 2
+    assert voice(second_call(env), "C1001", unit(0)).json() == {"verified": True}
+
+
+def test_failures_inside_the_window_do_not_restart_it(tmp_path):
+    clock = Clock()
+    env = make_env(tmp_path, clock=clock)
+    for i in range(MAX_VOICE_FAILURES):
+        voice(second_call(env), "C1001", unit(1))
+        clock.t += 100  # failures 300 s apart in total; the window runs from the first
+    clock.t = 1000 + 900
+    assert voice(second_call(env), "C1001", unit(0)).json() == {"verified": True}
+
+
+def test_success_resets_failure_count(env):
+    for _ in range(MAX_VOICE_FAILURES - 1):
+        voice(second_call(env), "C1001", unit(1))
+    assert voice(second_call(env), "C1001", unit(0)).json() == {"verified": True}
+    for _ in range(MAX_VOICE_FAILURES - 1):
+        voice(second_call(env), "C1001", unit(1))
+    assert voice(second_call(env), "C1001", unit(0)).json() == {"verified": True}
+
+
+@pytest.mark.parametrize("bad", [[0.1] * 255, [0.0] * 256, ["x"] * 256, None])
+def test_bad_embedding_rejected(env, bad):
+    assert post_voice(env, "C1001", bad).status_code == 422
+
+
+def test_infinite_embedding_rejected(env):  # Python's encoder refuses inf, so send the JSON text a client could
+    r = env.c.post(f"/calls/{env.id}/voice/verify", content=b'{"customer_id":"C1001","embedding":[' + b",".join([b"1e999"] * 256) + b"]}",
+                   headers={**env.auth, "content-type": "application/json"})
+    assert r.status_code == 422
+
+
+def test_bad_customer_id_rejected(env):
+    assert post_voice(env, "c1001", [0.1] * 256).status_code == 422
+    assert post_voice(env, "C١٠٠١", [0.1] * 256).status_code == 422
+
+
+def test_validation_error_never_echoes_input(voiced):
+    r = dob(voiced, "1988-03-14x")
+    assert r.status_code == 422 and r.json() == {"detail": "invalid request"} and "1988" not in r.text
+
+
+def test_a_different_customer_on_a_verified_call_is_refused(voiced):
+    assert voice(voiced, "C1002", unit(0)).status_code == 409
+
+
+def test_body_caps(env):
+    url = f"/calls/{env.id}/voice/verify"
+    big = b" " * 70000
+    assert env.c.post(url, content=big, headers=env.auth).status_code == 413
+    assert env.c.post(url, content=iter([b" " * 1000] * 70), headers=env.auth).status_code == 413  # chunked, no Content-Length
+    body = json.dumps({"customer_id": "C1001", "embedding": [0.123456789012] * 256}).encode()
+    assert 4096 < len(body) < 65536
+    assert env.c.post(url, content=body, headers={**env.auth, "content-type": "application/json"}).status_code == 200
+    # the cap for every other route is unchanged
+    assert env.c.post(f"/calls/{env.id}/dob", content=b" " * 5000, headers=env.auth).status_code == 413
+    assert env.c.post(f"/calls/{env.id}/dob", content=iter([b" " * 1000] * 5), headers=env.auth).status_code == 413
+
+
+def test_voice_endpoints_need_the_worker_token(env):
+    bad = {"Authorization": "Bearer nope"}
+    assert env.c.post(f"/calls/{env.id}/voice/verify", json={"customer_id": "C1001", "embedding": [0.1] * 256}, headers=bad).status_code == 403
+    assert env.c.post(f"/calls/{env.id}/dob", json={"dob": DOB}, headers=bad).status_code == 403
+    assert env.c.post(f"/calls/{env.id}/reset_verification", headers=bad).status_code == 403
+    assert env.c.delete(f"/calls/{env.id}/voiceprint", headers=bad).status_code == 403
+
+
+def test_call_ended_refuses_voice(env):
+    env.c.post(f"/calls/{env.id}/end", headers=env.auth)
+    assert voice(env, "C1001", unit(0)).status_code == 409
+
+
+# ---- the template store ----
+
+def test_voiceprint_not_in_bank_db(tmp_path):
+    t = np.random.default_rng(3).normal(size=EMBEDDING_DIM)
+    env = make_env(tmp_path, VoicePrints({"C1001": t}))
+    dump = "\n".join(env.app.state.bank.iterdump())
+    assert str(float(t[0]))[:7] not in dump and str(float(t[1] / np.linalg.norm(t)))[:7] not in dump
+
+
+def test_seed_loaded_from_env_and_refused_without_key(tmp_path, monkeypatch, caplog):
+    key = tmp_path / "key"
+    key.write_bytes(b"k" * 32)
+    key.chmod(0o600)
+    seed = tmp_path / "seed.bin"
+    VoicePrints({"C1001": unit(0)}).save(seed, b"k" * 32)
+    monkeypatch.setenv("VOICEPRINT_SEED", str(seed))
+    monkeypatch.setenv("VOICEPRINT_KEY_FILE", str(key))
+    e = make_env(tmp_path, voiceprints=None)
+    assert voice(e, "C1001", unit(0)).json() == {"verified": True}
+    monkeypatch.delenv("VOICEPRINT_KEY_FILE")
+    with caplog.at_level(logging.ERROR):
+        e = make_env(tmp_path, voiceprints=None, name="b")
+    assert "voiceprint seed refused: ValueError" in caplog.text
+    assert voice(e, "C1001", unit(0)).json()["verified"] is False  # failed closed: nobody is enrolled
+
+
+def test_threshold_outside_zero_one_refused(tmp_path):
+    for bad in (0, 1, -0.1, 1.5):
+        with pytest.raises(ValueError):
+            make_env(tmp_path, threshold=bad)
+
+
+def test_forget_voiceprint_deletes_memory_and_file(tmp_path):
+    key = tmp_path / "key"
+    key.write_bytes(b"k" * 32)
+    key.chmod(0o600)
+    seed = tmp_path / "seed.bin"
+    VoicePrints({"C1001": unit(0), "C1002": unit(1)}).save(seed, b"k" * 32)
+    env = make_env(tmp_path, VoicePrints.load(seed, key))
+    assert voice(env, "C1001", unit(0)).json() == {"verified": True}
+    assert dob(env, DOB).json() == {"verified": True}
+    assert env.c.delete(f"/calls/{env.id}/voiceprint", headers=env.auth).json() == {"deleted": True}
+    assert voice(second_call(env), "C1001", unit(0)).json()["verified"] is False
+    again = VoicePrints.load(seed, key)
+    assert not again.has("C1001") and again.has("C1002") and oct(seed.stat().st_mode & 0o777) == "0o600"
+    assert env.c.delete(f"/calls/{env.id}/voiceprint", headers=env.auth).json() == {"deleted": False}
+
+
+def test_forget_needs_strong_tier(voiced):
+    r = voiced.c.delete(f"/calls/{voiced.id}/voiceprint", headers=voiced.auth)
+    assert r.status_code == 403 and "tier too low" in r.json()["detail"]
+    assert voiced.vp.has("C1001")
+
+
+# ---- date of birth ----
+
+def test_dob_correct_sets_strong(voiced):
+    assert dob(voiced, DOB).json() == {"verified": True} and record(voiced)["tier"] == "strong_verified"
+    assert audit(voiced)[-1]["action"] == "dob_verify" and audit(voiced)[-1]["outcome"] == "allowed"
+
+
+def test_dob_before_voice_refused(env):
+    r = dob(env, DOB)
+    assert r.status_code == 403 and "tier too low" in r.json()["detail"]
+
+
+def test_wrong_dob_counts_and_locks_after_three(voiced):
+    assert [dob(voiced, WRONG_DOB).json() for _ in range(3)] == [{"verified": False, "attempts_left": n} for n in (2, 1, 0)]
+    r = dob(voiced, DOB)
+    assert r.status_code == 403 and "date of birth locked" in r.json()["detail"]
+    assert audit(voiced)[-2]["reason"] == "no match"
+
+
+def test_dob_failures_do_not_lock_the_keypad(voiced):
+    for _ in range(3):
+        dob(voiced, WRONG_DOB)
+    assert keypad(second_call(voiced)).status_code == 200
+
+
+def test_dob_lock_lapses_after_the_window(tmp_path):
+    clock = Clock()
+    env = make_env(tmp_path, clock=clock)
+    voice(env, "C1001", unit(0))
+    for _ in range(3):
+        dob(env, WRONG_DOB)
+    clock.t += 901
+    assert dob(env, DOB).json() == {"verified": True}
+
+
+def test_no_dob_in_plain_text_in_bank(env):
+    dump = "\n".join(env.app.state.bank.iterdump())
+    assert scan({"bank": dump}, dob_patterns(DEMO_DOBS["C1001"])) == {}
+    assert env.app.state.bank.execute("SELECT dob_hash FROM customers WHERE id='C1001'").fetchone()[0] is not None
+
+
+def test_dob_hash_depends_on_pepper():
+    assert _dob_hash("1988-03-14", b"s" * 16, "a" * 32) != _dob_hash("1988-03-14", b"s" * 16, "b" * 32)
+
+
+def test_short_pepper_refused_and_none_allowed(tmp_path):
+    with pytest.raises(ValueError, match="DOB_PEPPER must be at least 32 characters"):
+        make_env(tmp_path, pepper="p" * 31)
+    make_env(tmp_path, pepper=None, name="n")
+
+
+def test_without_a_pepper_dob_refuses_closed_in_the_wrong_date_shape(tmp_path):
+    env = make_env(tmp_path, pepper=None)
+    assert env.app.state.bank.execute("SELECT COUNT(dob_hash) FROM customers").fetchone() == (0,)
+    voice(env, "C1001", unit(0))
+    r = dob(env, DOB)
+    assert r.status_code == 200 and r.json() == {"verified": False, "attempts_left": 3}
+    assert audit(env)[-1]["reason"] == "date of birth unavailable" and record(env)["tier"] == "voice_verified"
+
+
+def test_a_later_start_with_a_pepper_fills_missing_hashes(tmp_path):
+    make_env(tmp_path, pepper=None)
+    env = make_env(tmp_path, pepper=PEPPER)
+    assert env.app.state.bank.execute("SELECT COUNT(dob_hash) FROM customers").fetchone() == (2,)
+    first = env.app.state.bank.execute("SELECT dob_hash FROM customers ORDER BY id").fetchall()
+    env2 = make_env(tmp_path, pepper=PEPPER)  # a third start changes nothing
+    assert env2.app.state.bank.execute("SELECT dob_hash FROM customers ORDER BY id").fetchall() == first
+
+
+def test_service_entry_point_refuses_without_a_pepper(monkeypatch):
+    from synapse.callstate.__main__ import make_app
+    monkeypatch.delenv("DOB_PEPPER", raising=False)
+    with pytest.raises(SystemExit, match="DOB_PEPPER"):
+        make_app()
+    monkeypatch.setenv("DOB_PEPPER", "short-secret-value")
+    with pytest.raises(SystemExit) as e:
+        make_app()
+    assert "short-secret-value" not in str(e.value)
+
+
+# ---- migration of an old file ----
+
+OLD_SCHEMA = [
+    "CREATE TABLE customers(id TEXT PRIMARY KEY, salt BLOB, pin_hash BLOB, failures INT DEFAULT 0)",
+    "CREATE TABLE cards(card_id TEXT PRIMARY KEY, customer_id TEXT, last4 TEXT, kind TEXT, status TEXT)",
+    """CREATE TABLE calls(id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT, worker_hash TEXT,
+    record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT, caller_seen INT, created_at REAL)""",
+]
+
+
+def test_old_schema_file_is_migrated_once(tmp_path):
+    db = tmp_path / "old.db"
+    con = sqlite3.connect(db)
+    for stmt in OLD_SCHEMA:
+        con.execute(stmt)
+    con.execute("INSERT INTO customers VALUES('C1001', x'01', x'02', 2)")
+    con.execute("INSERT INTO customers VALUES('C1002', x'03', x'04', 0)")
+    con.execute("INSERT INTO cards VALUES('CARD-1001-A','C1001','1111','debit','active')")
+    rec = json.dumps({"intent": "", "facts": {}, "done": [], "pending": [], "tier": "unverified", "active": "front_door",
+                      "hops": 0, "summary": ""})
+    con.execute("INSERT INTO calls VALUES('abc','call-abc','unverified',NULL,'kh','wh',?,NULL,NULL,1,0,0,1.0)", (rec,))
+    con.commit()
+    con.close()
+    db.chmod(0o600)
+
+    def open_app():
+        return create_app(dispatcher=NoDispatch(), audit_path=str(tmp_path / "a.jsonl"), state_db=str(db), dob_pepper=PEPPER)
+
+    app = open_app()
+    b = app.state.bank
+    cols = {r[1] for r in b.execute("PRAGMA table_info(customers)")}
+    assert {"dob_salt", "dob_hash", "voice_failures", "dob_failures", "voice_failure_at", "dob_failure_at"} <= cols
+    assert "voice_attempts" in {r[1] for r in b.execute("PRAGMA table_info(calls)")}
+    rows = b.execute("SELECT id,salt,pin_hash,failures,dob_salt,dob_hash,voice_failures FROM customers ORDER BY id").fetchall()
+    assert rows[0][:4] == ("C1001", b"\x01", b"\x02", 2) and rows[1][:4] == ("C1002", b"\x03", b"\x04", 0)
+    assert all(r[4] and r[5] and r[6] == 0 for r in rows)
+    assert _dob_hash(DOB, rows[0][4], PEPPER) == rows[0][5]
+    assert b.execute("SELECT COUNT(*) FROM cards").fetchone() == (1,)
+    assert app.state.calls["abc"]["voice_attempts"] == 0
+    before = b.execute("SELECT * FROM customers ORDER BY id").fetchall()
+    assert open_app().state.bank.execute("SELECT * FROM customers ORDER BY id").fetchall() == before  # a second open is a no-op
+
+
+# ---- logs, spans, audit ----
+
+def test_embedding_absent_from_audit_spans_and_logs(tmp_path, mem, caplog):
+    provider, exporter = mem
+    env = make_env(tmp_path, tracer_provider=provider)
+    emb = [0.123457, 0.234568, 0.345679, 0.456781, 0.567892, 0.678913] + [0.0] * 250
+    with caplog.at_level(logging.DEBUG):
+        post_voice(env, "C1001", emb)
+    seen = json.dumps(audit(env)) + caplog.text + json.dumps(
+        [[dict(s.attributes), [dict(e.attributes) for e in s.events]] for s in exporter.get_finished_spans()], default=str)
+    assert not any(p in seen for p in ("0.123457", "0.234568", "0.345679", "123457", "234568"))
+
+
+def test_dob_never_in_audit_record_spans_or_logs(tmp_path, mem, caplog):
+    provider, exporter = mem
+    env = make_env(tmp_path, tracer_provider=provider)
+    voice(env, "C1001", unit(0))
+    with caplog.at_level(logging.DEBUG):
+        dob(env, WRONG_DOB)
+        dob(env, DOB)
+    spans = json.dumps([[dict(s.attributes), [dict(e.attributes) for e in s.events]] for s in exporter.get_finished_spans()], default=str)
+    blobs = {"audit": env.audit_path.read_text(), "record": json.dumps(record(env)), "spans": spans, "log": caplog.text}
+    assert scan(blobs, dob_patterns(DEMO_DOBS["C1001"], strict=True)) == {}
+    assert WRONG_DOB not in "".join(blobs.values())
+    assert PEPPER not in "".join(blobs.values())
+
+
+# ---- reset, hang-up, handoff ----
+
+def test_reset_verification_returns_call_to_unverified(voiced):
+    assert act(voiced, "list_cards").status_code in (200, 403)
+    r = voiced.c.post(f"/calls/{voiced.id}/reset_verification", headers=voiced.auth)
+    assert r.status_code == 200
+    assert record(voiced)["tier"] == "unverified" and state(voiced) == {"state": "unverified"}
+    assert act(voiced, "list_cards").status_code == 403
+
+
+def test_reset_keeps_attempt_count(env):
+    voice(env, "C1001", unit(1))
+    voice(env, "C1001", unit(1))
+    env.c.post(f"/calls/{env.id}/reset_verification", headers=env.auth)
+    assert voice(env, "C1001", unit(1)).json() == {"verified": False, "attempts_left": 0}
+    assert voice(env, "C1001", unit(0)).status_code == 403
+
+
+def test_reset_refused_after_end(voiced):
+    voiced.c.post(f"/calls/{voiced.id}/end", headers=voiced.auth)
+    assert voiced.c.post(f"/calls/{voiced.id}/reset_verification", headers=voiced.auth).status_code == 409
+    assert state(voiced) == {"state": "ended", "customer_id": "C1001"}
+
+
+def test_hangup_keeps_customer_for_save_at_close(voiced):
+    voiced.c.post(f"/calls/{voiced.id}/end", headers=voiced.auth)
+    assert state(voiced) == {"state": "ended", "customer_id": "C1001"}
+
+
+def test_handoff_refused_when_tier_too_low(env):
+    r = handoff(env, "lost_card")
+    assert r.status_code == 403 and "tier too low: needs voice_verified" in r.json()["detail"]
+    assert record(env)["hops"] == 0
+    voice(env, "C1001", unit(0))
+    assert handoff(env, "lost_card").json() == {"allowed": True}
+
+
+def test_handoff_to_front_door_never_needs_a_tier(env):
+    from synapse.callstate.policy import handoff_refusal
+    from synapse.callmemory import CallMemory
+    assert handoff_refusal({"state": "unverified"}, CallMemory(active="lost_card"), "front_door", 6) is None
+
+
+# ---- identity table ----
+
+def test_route_permissions_for_the_voice_routes():
+    from synapse.tls.policies import CALLSTATE
+    for key in ("POST /calls/{call_id}/voice/verify", "POST /calls/{call_id}/dob",
+                "POST /calls/{call_id}/reset_verification", "DELETE /calls/{call_id}/voiceprint"):
+        assert CALLSTATE[key] == {"agent"}
+    assert CALLSTATE["POST /admin/customers/{customer_id}/forget"] == {"retention"}
+
+
+def test_every_voice_route_has_a_policy_row(env):
+    from synapse.tls.policies import CALLSTATE
+    mine = {f"{m} {r.path}" for r in env.app.routes for m in getattr(r, "methods", ()) or ()
+            if any(x in r.path for x in ("voice", "/dob", "reset_verification"))}
+    assert mine and mine <= CALLSTATE.keys()
+
+
+# ---- voice alone never reaches a bank action ----
+
+BANK_STATE_CHANGING = {"request_freeze", "confirm_freeze", "freeze_card"}
+
+
+def test_voice_alone_tier_vs_bank_actions(voiced):
+    """The matrix of what a voice match alone (voice_verified) may run, against the live service. Documents today's registry:
+    lost_card.tier is voice_verified, so every action is open. The expectation below is the CURRENT behaviour."""
+    handoff(voiced, "lost_card")
+    voiced.c.post(f"/calls/{voiced.id}/joined", json={"agent": "lost_card"}, headers=voiced.auth)
+    got = {"list_cards": act(voiced, "list_cards").status_code,
+           "request_freeze": act(voiced, "request_freeze", "card-1").status_code,
+           "confirm_freeze": act(voiced, "confirm_freeze", "card-1").status_code,
+           "freeze_card": act(voiced, "freeze_card", "card-1").status_code}
+    assert got == {"list_cards": 200, "request_freeze": 200, "confirm_freeze": 200, "freeze_card": 200}
+    assert {s.name: s.tier for s in SPECIALISTS} == {"lost_card": "voice_verified"}
+
+
+@pytest.mark.xfail(strict=True, reason="lead decision: the registry lets a voice match alone freeze a card (plan ruling 4)")
+def test_voice_alone_cannot_change_bank_state():
+    """Owner requirement: a voice match alone cannot reach a tier that allows a bank action. Fails today; strict, so the
+    marker must be removed when the registry gates the freeze actions at strong_verified."""
+    exposed = {a for s in SPECIALISTS if meets_tier("voice_verified", s.tier) for a in s.actions} & BANK_STATE_CHANGING
+    assert not exposed, f"voice_verified alone can run: {sorted(exposed)}"

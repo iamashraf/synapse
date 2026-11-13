@@ -80,7 +80,7 @@ def test_flush_runs_and_the_call_is_reported_closed_when_the_save_raises(monkeyp
 
 
 def test_front_door_hands_off_to_lost_card(tmp_path):
-    h = harness(tmp_path, responses=[call("I lost my debit card", "transfer", target="lost_card")])
+    h = harness(tmp_path, verified=True, responses=[call("I lost my debit card", "transfer", target="lost_card")])
     r = h.run("I lost my debit card")
     r.expect.contains_agent_handoff(new_agent_type=LostCard)
     assert h.record()["active"] == "lost_card" and h.record()["hops"] == 1
@@ -88,7 +88,7 @@ def test_front_door_hands_off_to_lost_card(tmp_path):
 
 
 def test_texts_before_a_handoff_are_the_turn_that_ended_in_it_not_the_greeting(tmp_path):
-    h = harness(tmp_path, responses=[call("I lost my debit card", "transfer", target="lost_card")])
+    h = harness(tmp_path, verified=True, responses=[call("I lost my debit card", "transfer", target="lost_card")])
     h.run("I lost my debit card")
     # the model said nothing, and the fixed transfer line is the new agent's: said after the handoff, by code
     assert GREETING in h.assistant_texts() and h.assistant_texts_before_handoff() == []
@@ -125,7 +125,9 @@ def test_the_new_agents_first_model_request_starts_while_the_transfer_line_plays
 @pytest.mark.parametrize("step,verified", [("line", False), ("line", True), ("keypad", False), ("reply", True)])
 def test_a_fault_in_any_speech_after_the_join_leaves_the_caller_with_the_new_agent_and_a_fixed_line(tmp_path, step, verified):
     # the transfer happened: the caller is with the specialist, so the fixed line asks what they need (never "did not happen")
-    h = harness(tmp_path, verified=verified, responses=[call("x", "transfer", target="lost_card")])
+    h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])
+    if not verified:
+        withdraw_at_join(h)
     real_say, real_reply = h.session.say, h.session.generate_reply
     target = {"line": transfer_line("lost_card"), "keypad": KEYPAD_ENTRY}.get(step)
 
@@ -159,14 +161,28 @@ def test_a_fault_in_the_fallback_line_too_leaves_the_session_standing(tmp_path):
     assert type(h.session.current_agent) is LostCard and h.record()["active"] == "lost_card"
 
 
+def withdraw_at_join(h):
+    """A caller cannot be handed to a specialist unverified (call-state refuses). The unverified entry that remains is a
+    verification withdrawn right after the request is allowed: reset it then, before the join reads the tier."""
+    real = h._real_client.request_handoff
+
+    async def request(to):
+        got = await real(to)
+        if got == {"allowed": True} and to != "front_door":
+            await h._real_client.reset_verification()
+        return got
+    h._real_client.request_handoff = request
+
+
 def _bank_actions(h):
     return [r["action"] for r in h.audit()] if h.audit_path.exists() else []
 
 
 def test_an_unverified_caller_reaching_the_specialist_hears_the_keypad_line_and_costs_no_model_round(tmp_path):
     # Task 7a item 2: the model could only call list_cards, be refused, and say the same thing: two rounds
-    h = harness(tmp_path, responses=[call("I lost my card", "transfer", target="lost_card"),
+    h = harness(tmp_path, verified=True, responses=[call("I lost my card", "transfer", target="lost_card"),
                                      say("done", "Thanks, I can see you are verified.")])
+    withdraw_at_join(h)
     h.run("I lost my card")
     assert h.assistant_texts()[1:] == [transfer_line("lost_card"), KEYPAD_ENTRY]  # said by code, in this order
     assert len(h.llm.requests) == 1  # the transfer decision only: no request on entry
@@ -204,7 +220,7 @@ def _verify_during(h, when):
 def test_a_caller_who_verifies_during_the_transfer_is_not_told_to_enter_their_details(tmp_path, when):
     # the tier read at the handoff is stale by the time the specialist enters; it is read again after the join and
     # after the transfer line has played
-    h = harness(tmp_path, audio=0.4, responses=[call("I lost my card", "transfer", target="lost_card"),
+    h = harness(tmp_path, verified=True, audio=0.4, responses=[call("I lost my card", "transfer", target="lost_card"),
                                                 say(CONTINUE, "I can help with that card.")])
     _verify_during(h, when)
     h.run("I lost my card")
@@ -214,7 +230,8 @@ def test_a_caller_who_verifies_during_the_transfer_is_not_told_to_enter_their_de
 
 
 def test_the_tier_re_read_that_fails_falls_back_to_the_earlier_one(tmp_path):
-    h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card")])
+    h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])
+    withdraw_at_join(h)
     real = h.deps.client.get_record
     calls_made = []
 
@@ -230,7 +247,8 @@ def test_the_tier_re_read_that_fails_falls_back_to_the_earlier_one(tmp_path):
 
 def test_after_the_keypad_line_the_first_request_after_verification_carries_the_request_and_the_note(tmp_path):
     # the caller said "I lost my card" before the transfer; they enter details, then speak: the specialist sees both
-    h = harness(tmp_path, responses=[call("I lost my card", "transfer", target="lost_card"), say("done", "Thanks.")])
+    h = harness(tmp_path, verified=True, responses=[call("I lost my card", "transfer", target="lost_card"), say("done", "Thanks.")])
+    withdraw_at_join(h)
     h.run("I lost my card")
     assert h.assistant_texts()[-1] == KEYPAD_ENTRY and len(h.llm.requests) == 1
     h.verify()
@@ -253,14 +271,15 @@ def test_a_verified_caller_reaching_the_specialist_is_answered_by_the_model_as_b
 
 
 def test_the_keypad_line_is_said_once_per_unverified_entry_and_not_on_a_hand_back(tmp_path):
-    h = harness(tmp_path, responses=[call("go", "transfer", target="lost_card"), call("back", "transfer", target="front_door")])
+    h = harness(tmp_path, verified=True, responses=[call("go", "transfer", target="lost_card"), call("back", "transfer", target="front_door")])
+    withdraw_at_join(h)
     h.run("go")
     h.run("back")
     assert h.assistant_texts().count(KEYPAD_ENTRY) == 1 and h.assistant_texts()[-1] == lines.BACK_AT_MENU
 
 
 def test_stop_at_handoff_ends_the_run_before_the_new_agents_first_model_call(tmp_path):
-    h = harness(tmp_path, stop_at_handoff=True, responses=[call("I lost my debit card", "transfer", target="lost_card"),
+    h = harness(tmp_path, verified=True, stop_at_handoff=True, responses=[call("I lost my debit card", "transfer", target="lost_card"),
                                                            say(CONTINUE, "I can help with that card.")])
     h.run("I lost my debit card")
     assert len(h.llm.requests) == 1 and "I can help with that card." not in h.assistant_texts()
@@ -268,7 +287,7 @@ def test_stop_at_handoff_ends_the_run_before_the_new_agents_first_model_call(tmp
 
 
 def test_agent_label_follows_the_handoff(tmp_path):
-    h = harness(tmp_path, responses=[call("I lost my debit card", "transfer", target="lost_card")])
+    h = harness(tmp_path, verified=True, responses=[call("I lost my debit card", "transfer", target="lost_card")])
     h.run("I lost my debit card")
     assert h.deps.client._http.headers["X-Synapse-Agent"] == "lost_card"
 
@@ -297,7 +316,7 @@ def test_hop_limit_refuses_ping_pong(tmp_path):
 
 
 def test_interrupted_handoff_changes_nothing_and_the_caller_hears_the_fixed_line(tmp_path):
-    h = harness(tmp_path, gate_handoff=True, responses=[call("I lost my debit card", "transfer", target="lost_card")])
+    h = harness(tmp_path, verified=True, gate_handoff=True, responses=[call("I lost my debit card", "transfer", target="lost_card")])
     h.run_interrupted("I lost my debit card")  # interrupt while request_handoff waits, then release
     assert type(h.session.current_agent) is FrontDoor and h.record()["active"] == "front_door"
     assert transfer_line("lost_card") not in h.assistant_texts()
@@ -431,7 +450,7 @@ def test_a_join_refused_after_the_pending_handoff_lapsed_is_requested_again_and_
 
 def test_a_join_refused_twice_goes_back_to_the_front_door_and_says_so(tmp_path, monkeypatch):
     label = job_userdata(monkeypatch)
-    h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card")])
+    h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])
     lapse_pending(h, 2)
     h.run("x")
     agree(h, "front_door")
@@ -451,7 +470,7 @@ def test_a_join_refused_twice_on_the_way_back_stays_with_the_specialist(tmp_path
 
 
 def test_a_join_that_cannot_reach_call_state_goes_back_and_says_so(tmp_path):
-    h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card")])
+    h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])
     h.deps.client.mark_joined = Down().mark_joined
     h.run("x")
     agree(h, "front_door")
@@ -459,7 +478,7 @@ def test_a_join_that_cannot_reach_call_state_goes_back_and_says_so(tmp_path):
 
 
 def test_after_a_failed_move_the_caller_can_ask_again(tmp_path):
-    h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card"), call("again", "transfer", target="lost_card")])
+    h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card"), call("again", "transfer", target="lost_card")])
     lapse_pending(h, 2)
     h.run("x")
     h.run("again")
@@ -467,7 +486,7 @@ def test_after_a_failed_move_the_caller_can_ask_again(tmp_path):
 
 
 def test_a_repeated_target_costs_no_second_hop(tmp_path):
-    h = harness(tmp_path, gate_handoff=True, responses=[call("x", "transfer", target="lost_card")])
+    h = harness(tmp_path, verified=True, gate_handoff=True, responses=[call("x", "transfer", target="lost_card")])
     h.run_interrupted("x")  # request counted and left pending
     assert h.record()["hops"] == 1
     r = h.runner.run(h.deps.client.request_handoff("lost_card"))  # the model asks again: the same request
@@ -489,7 +508,7 @@ def test_two_transfers_to_different_targets_in_one_turn_follow_the_first_only(tm
     from synapse import specialists
     other = specialists.Specialist("limits", "card limits", "synapse.workers.front_door:FrontDoor", "unverified", frozenset())
     monkeypatch.setattr(specialists, "SPECIALISTS", (*specialists.SPECIALISTS, other))
-    h = harness(tmp_path, responses=[calls("x", ("transfer", {"target": "lost_card"}), ("transfer", {"target": "limits"}))])
+    h = harness(tmp_path, verified=True, responses=[calls("x", ("transfer", {"target": "lost_card"}), ("transfer", {"target": "limits"}))])
     h.run("x")
     agree(h, "lost_card")
     assert h.assistant_texts().count(transfer_line("lost_card")) == 1 and transfer_line("limits") not in h.assistant_texts()
@@ -536,7 +555,7 @@ def test_the_claim_is_per_turn(tmp_path):
 @pytest.mark.parametrize("step", ["get_record", "handoff_context", "resolve"])
 def test_a_fault_at_any_step_of_a_handoff_ends_in_the_fixed_line_and_a_consistent_state(tmp_path, monkeypatch, step):
     from synapse.workers import base
-    h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card")])
+    h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])
 
     def boom(*a, **kw):
         raise RuntimeError("fault")

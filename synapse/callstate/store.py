@@ -14,7 +14,7 @@ from synapse.callmemory import CallMemory
 
 CALLS = """CREATE TABLE IF NOT EXISTS calls(
     id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT, worker_hash TEXT,
-    record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT, caller_seen INT, created_at REAL)"""
+    record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT, caller_seen INT, created_at REAL, voice_attempts INT DEFAULT 0)"""
 
 
 class Store:
@@ -27,6 +27,8 @@ class Store:
         for pragma in ("journal_mode=DELETE", "synchronous=FULL", "busy_timeout=5000"):
             self.conn.execute(f"PRAGMA {pragma}")
         self.conn.execute(CALLS)
+        if "voice_attempts" not in {r[1] for r in self.conn.execute("PRAGMA table_info(calls)")}:  # a file from before voice login
+            self.conn.execute("ALTER TABLE calls ADD COLUMN voice_attempts INT DEFAULT 0")
         self._tx = threading.RLock()  # one writer; the app's own lock already serialises, this guards direct use
 
     @contextmanager
@@ -47,16 +49,18 @@ class Store:
             pending = {"card_id": pending["card_id"], "confirmed_at": None}  # ruling 2: a confirmation is not durable
         ended = call["state"] == "ended"
         self.conn.execute(
-            "INSERT OR REPLACE INTO calls VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO calls(id,room,state,customer_id,keypad_hash,worker_hash,record,pending,pending_handoff,"
+            "dispatches,agent_seen,caller_seen,created_at,voice_attempts) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (call["id"], call["room"], call["state"], call["customer_id"], call["keypad_hash"], call["worker_hash"],
              call["record"].model_dump_json(), None if ended or not pending else json.dumps(pending),
              None if ended else call["pending_handoff"], call["dispatches"], int(call["agent_seen"]),
-             int(call["caller_seen"]), call["created_at"]))
+             int(call["caller_seen"]), call["created_at"], call.get("voice_attempts", 0)))
 
     def load_calls(self) -> dict[str, dict]:
         out = {}
-        for (cid, room, state, cust, kh, wh, rec, pend, ph, disp, a, c, created) in self.conn.execute(
-                "SELECT * FROM calls WHERE state != 'ended'").fetchall():
+        for (cid, room, state, cust, kh, wh, rec, pend, ph, disp, a, c, created, va) in self.conn.execute(
+                "SELECT id,room,state,customer_id,keypad_hash,worker_hash,record,pending,pending_handoff,dispatches,"
+                "agent_seen,caller_seen,created_at,voice_attempts FROM calls WHERE state != 'ended'").fetchall():
             handles = {}
             if cust:  # same order as verify builds them
                 ids = [r[0] for r in self.conn.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (cust,))]
@@ -65,5 +69,5 @@ class Store:
                         "worker_hash": wh, "record": CallMemory.model_validate_json(rec),
                         "pending": json.loads(pend) if pend else None, "pending_handoff": ph, "pending_at": 0.0,
                         "handles": handles, "dispatches": disp, "agent_seen": bool(a), "caller_seen": bool(c),
-                        "created_at": created}
+                        "created_at": created, "voice_attempts": va or 0}
         return out

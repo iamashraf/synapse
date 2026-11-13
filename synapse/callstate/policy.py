@@ -12,6 +12,8 @@ def handoff_refusal(call: dict, record: CallMemory, to: str, hop_limit: int) -> 
         return "unknown target"
     if to == record.active:
         return "already active"
+    if to != FRONT_DOOR and not meets_tier(record.tier, get(to).tier):
+        return f"tier too low: needs {get(to).tier}"
     if record.hops >= hop_limit:
         return "hop limit reached"
     return None

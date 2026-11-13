@@ -22,6 +22,11 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/action/request_freeze": {"agent"},
     "POST /calls/{call_id}/action/confirm_freeze": {"agent"},
     "POST /calls/{call_id}/action/freeze_card": {"agent"},
+    "POST /calls/{call_id}/voice/verify": {"agent"},
+    "POST /calls/{call_id}/dob": {"agent"},
+    "POST /calls/{call_id}/reset_verification": {"agent"},
+    "DELETE /calls/{call_id}/voiceprint": {"agent"},
+    "POST /admin/customers/{customer_id}/forget": {"retention"},  # the route itself arrives with the full forget (Task 4A)
     "GET /healthz": {"*"},
 })
 

@@ -173,6 +173,25 @@ class CallStateClient:
     async def get_state(self):
         return await self._call("GET", "state")
 
+    async def _voice_call(self, method, path, **kw):  # the body holds a probe or a date: never logged; a refusal is data
+        r = await self._http.request(method, f"/calls/{self.call_id}/{path}", **kw)
+        if r.status_code == 403:
+            return {"refused": r.json().get("detail", "refused")}
+        r.raise_for_status()
+        return r.json()
+
+    async def voice_verify(self, customer_id: str, embedding: list[float]) -> dict:
+        return await self._voice_call("POST", "voice/verify", json={"customer_id": customer_id, "embedding": embedding})
+
+    async def verify_dob(self, dob_iso: str) -> dict:
+        return await self._voice_call("POST", "dob", json={"dob": dob_iso})
+
+    async def reset_verification(self) -> dict:
+        return await self._voice_call("POST", "reset_verification")
+
+    async def forget_voiceprint(self) -> dict:
+        return await self._voice_call("DELETE", "voiceprint")
+
     async def request_handoff(self, to):  # a refusal comes back as {"refused": reason}; success is {"allowed": True}
         r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to})
         if r.status_code in (403, 409):  # 409: another handoff is still pending

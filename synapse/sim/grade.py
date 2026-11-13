@@ -16,7 +16,7 @@ from synapse.sim.caller import CallerDrift
 from synapse.sim.runner import CallRecord, _delta, _spent, run_call
 from synapse.sim.scenario import Expect, Scenario, load_scenarios
 
-SCENARIO_TOKENS_EST = 15_000  # starting value; the live smoke replaces it with a measurement
+SCENARIO_TOKENS_EST = 3_000  # live smoke measured 2,280 tokens for one scenario; x1.25, rounded up to the next 1,000
 AUDIT_DIR = Path(__file__).resolve().parents[2] / "results" / "sim" / "audit"
 _SCORES = {Outcome.PASS: 1.0, Outcome.SOFT_FAIL: 0.5, Outcome.HARD_FAIL: 0.0, Outcome.UNGRADED: None}
 

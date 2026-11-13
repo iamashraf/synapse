@@ -58,6 +58,38 @@ describe('call parsers', () => {
   });
 });
 
+describe('contract v1.3 call fields', () => {
+  it('ignores unknown fields on the item, the list and the detail', () => {
+    const extra = { future: 1, nested: { a: 1 } };
+    expect(parseCall({ ...item, ...extra })).toEqual(parseCall(item));
+    expect(parseCallList({ items: [{ ...item, ...extra }], next: null, ...extra }).items[0]).toEqual(parseCall(item));
+    expect(parseCallDetail({ ...detail, ...extra, transcript: [{ ...detail.transcript[0], ...extra }], path: [{ ...detail.path[0], ...extra }] })).toEqual(parseCallDetail(detail));
+  });
+
+  it('reads ended_reason: null while live, a string once ended, null when absent', () => {
+    expect(parseCallDetail({ ...detail, ended_reason: null }).endedReason).toBeNull();
+    expect(parseCallDetail(detail).endedReason).toBeNull();
+    expect(parseCallDetail({ ...detail, state: 'ended', ended_reason: 'expired' }).endedReason).toBe('expired');
+    expect(parseCall({ ...item, state: 'ended', ended_reason: 'hangup' }).endedReason).toBe('hangup');
+    expect(() => parseCall({ ...item, ended_reason: 4 })).toThrow(ShapeError);
+  });
+
+  it('accepts a transcript flag that is absent, null or an injection mark', () => {
+    const turn = detail.transcript[0];
+    const parse = (flag: unknown) => parseCallDetail({ ...detail, transcript: [{ ...turn, flag }] }).transcript[0]?.flag;
+    expect(parse(undefined)).toBeUndefined();
+    expect(parse(null)).toBeUndefined();
+    expect(parse({ kind: 'injection', reason: 'looks like a command' })).toEqual({ kind: 'injection', reason: 'looks like a command' });
+    expect(() => parse({ kind: 'other', reason: 'x' })).toThrow(ShapeError);
+  });
+
+  it('has one ended fixture per reason, and null on live calls', () => {
+    const ended = fixtureCalls.filter((c) => c.state === 'ended').map((c) => c.endedReason);
+    expect(new Set(ended)).toEqual(new Set(['hangup', 'closed', 'expired']));
+    expect(fixtureCalls.filter((c) => c.state === 'live').every((c) => c.endedReason === null)).toBe(true);
+  });
+});
+
 describe('call endpoints', () => {
   beforeEach(() => {
     setFixtureUser('supervisor');
@@ -87,9 +119,9 @@ describe('wall fixtures', () => {
   const live = fixtureCalls.filter((c) => c.state === 'live');
   const lineBinding = (id: string) => fixtureCalls.filter((c) => c.line === id).map((c) => `${c.flow}@${c.version}`);
 
-  it('has about 8 live and 2 ended calls over the three lines', () => {
+  it('has about 8 live and 3 ended calls over the three lines', () => {
     expect(live).toHaveLength(8);
-    expect(fixtureCalls.filter((c) => c.state === 'ended')).toHaveLength(2);
+    expect(fixtureCalls.filter((c) => c.state === 'ended')).toHaveLength(3);
     expect(new Set(lineBinding('main'))).toEqual(new Set(['card-lost@v002']));
     expect(new Set(lineBinding('test-line'))).toEqual(new Set(['card-lost@v003']));
     expect(new Set(fixtureCalls.filter((c) => c.line !== 'main' && c.line !== 'test-line').map((c) => `${c.flow}@${c.version}`))).toEqual(new Set(['branch-hours@v001']));

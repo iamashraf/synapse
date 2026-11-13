@@ -150,7 +150,7 @@ describe('LiveProvider', () => {
     await vi.waitFor(() => { expect(screen.getAllByRole('listitem')[0]?.textContent).toBe('new1 live'); });
     expect(screen.getAllByRole('listitem')[1]?.textContent).toBe('a210 live');
 
-    latest().emit('call.ended', '{"id":"a210","at":"2026-11-13T14:03:00Z"}');
+    latest().emit('call.ended', '{"id":"a210","at":"2026-11-13T14:03:00Z","reason":"hangup"}');
     await vi.waitFor(() => { expect(screen.getByText('a210 ended')).toBeTruthy(); });
   });
 

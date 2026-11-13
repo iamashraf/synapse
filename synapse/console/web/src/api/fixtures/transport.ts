@@ -83,6 +83,7 @@ let myPresence: PresenceAck['presence'] = 'ready';
 
 const routes: readonly Route[] = [
   route('GET', '/api/me', () => ({ status: 200, body: meWire(fixtureUsers[getFixtureUser()]) })),
+  route('GET', '/api/health', () => ({ status: 200, body: { ok: true, dev_banner: true } })),
   route('GET', '/api/me/stats', () => ({ status: 200, body: fixtureStats })),
   route('PUT', '/api/me/presence', ({ body }) => {
     const wanted = (body as { presence?: unknown } | undefined)?.presence;

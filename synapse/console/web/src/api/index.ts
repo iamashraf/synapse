@@ -26,6 +26,7 @@ export type {
   FlowSummary,
   FlowVersion,
   FlowVersionInfo,
+  Health,
   Line,
   LineList,
   LoginBody,

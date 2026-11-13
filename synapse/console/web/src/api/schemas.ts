@@ -49,6 +49,9 @@ const parseTraceId: Parser<string> = (value, path = '$') => {
   return text;
 };
 
+/** Why a call ended: `hangup`, `closed` or `expired`; any other string is kept and shown generically. Null while live or when absent. */
+const endedReason = field('ended_reason', (value, path = '$') => (value === undefined ? null : nullable(str)(value, path)));
+
 const callFields = {
   id: str,
   line: str,
@@ -64,6 +67,7 @@ const callFields = {
   startedAt: field('started_at', str),
   stepEnteredAt: field('step_entered_at', str),
   traceId: field('trace_id', nullable(parseTraceId)),
+  endedReason,
   /** Per-resource permission list (spec 6.2). `can()` reads this. */
   can: arrayOf(str),
 };
@@ -77,10 +81,13 @@ export const parseCallList = object({ items: arrayOf(parseCall), next: nullable(
 export const parseCallDetail = object({
   ...callFields,
   traceRef: field('trace_ref', nullable(str)),
-  transcript: arrayOf(object({ at: str, who: literal('caller', 'agent', 'system'), text: str })),
+  transcript: arrayOf(object({ at: str, who: literal('caller', 'agent', 'system'), text: str, flag: optional(object({ kind: literal('injection'), reason: str })) })),
   path: arrayOf(object({ step: str, event: str, at: str })),
   graphRef: field('graph_ref', object({ flow: str, version: str })),
 });
+
+/** GET /api/health: no auth. `dev_banner` is true on the plain-HTTP demo posture. */
+export const parseHealth = object({ ok: bool, devBanner: field('dev_banner', bool) });
 
 export const parseQueueList = object({
   queues: arrayOf(object({ id: str, name: str, waiting: num })),

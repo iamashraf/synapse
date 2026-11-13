@@ -152,7 +152,7 @@ describe('call detail', () => {
   it('shows Call ended when call.ended arrives', async () => {
     await open('a210');
     expect(screen.queryByText('Call ended')).toBeNull();
-    source.emit('call.ended', { id: 'a210', at: '2026-11-13T14:03:00Z' });
+    source.emit('call.ended', { id: 'a210', at: '2026-11-13T14:03:00Z', reason: 'hangup' });
     expect(await screen.findByText('Call ended')).toBeTruthy();
   });
 

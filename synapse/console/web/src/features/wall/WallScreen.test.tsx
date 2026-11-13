@@ -64,7 +64,7 @@ describe('live wall', () => {
     expect(first?.textContent).toContain('lost-card-agent');
     expect(first?.textContent).toContain('Verified');
     expect(within(tbl).getAllByText('Not verified').length).toBeGreaterThan(0);
-    expect(screen.getByText(/10 calls/)).toBeTruthy();
+    expect(screen.getByText(/11 calls/)).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Calls' })).toBeTruthy();
     expect(screen.getByText('Arrow keys move between rows. Enter opens detail.')).toBeTruthy();
     expect(screen.getByText(/Updated \d\d:\d\d:\d\d/)).toBeTruthy();
@@ -111,11 +111,11 @@ describe('live wall', () => {
 
   it('updates an ended call in place and filters by state', async () => {
     await openWall();
-    source.emit('call.ended', { id: 'b7c4', at: '2026-11-13T14:03:00Z' });
+    source.emit('call.ended', { id: 'b7c4', at: '2026-11-13T14:03:00Z', reason: 'hangup' });
     await waitFor(() => { expect(screen.getAllByText('Ended').length).toBeGreaterThan(1); });
     expect(rowIds()).toEqual(fixtureCalls.map((c) => c.id));
     await userEvent.click(screen.getByRole('button', { name: 'Ended' }));
-    expect(rowIds()).toEqual(['b7c4', 'g8c4', 'h9d5']);
+    expect(rowIds()).toEqual(['b7c4', 'g8c4', 'h9d5', 'i0e6']);
     await userEvent.click(screen.getByRole('button', { name: 'Live' }));
     expect(rowIds()).not.toContain('b7c4');
     expect(rowIds()).toHaveLength(7);

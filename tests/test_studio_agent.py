@@ -1,0 +1,151 @@
+import pytest
+from pydantic import ValidationError
+
+from synapse.studio.blocks import agent as ag
+from synapse.studio.blocks.tool import builtin_tooldefs
+
+TOOLS = builtin_tooldefs()
+
+
+def body(**kw):
+    d = dict(
+        name="card_replacement", title="Card replacement", purpose="Helps a caller replace a lost card.",
+        prompt={"role": "You help a caller replace a lost or stolen bank card.", "style": "Calm and brief.",
+                "tool_notes": {"list_cards": "Name a card by its type and last four digits."}},
+        grants=["list_cards", "request_freeze"], guardrail="g_one", policies=["p_one"], knowledge_tags=["cards"],
+        routing={"menu": "lost or stolen cards", "intents_yes": ["lost my card", "stolen card", "freeze my card",
+                                                                  "card was taken", "cannot find my card"],
+                 "intents_no": ["open an account", "check balance", "change address"], "queue": "cards_q"},
+        entry_tier="voice_verified", limits={"max_turns": 20}, voice={"speed": 1.0},
+        turn={"min_delay_s": 0.5, "interruptions": True}, model_role="voice.studio", scenarios=[])
+    return {**d, **kw}
+
+
+def mk(**kw):
+    return ag.AgentDef(**body(**kw))
+
+
+def directory(**kw):
+    d = dict(tools=TOOLS, guardrails={"g_one"}, policies={"p_one"}, agents={}, tags={"cards"}, queues={"cards_q"})
+    return ag.Directory(**{**d, **kw})
+
+
+def codes(a, d=None):
+    return {i.code for i in ag.validate_agent(a, d or directory())}
+
+
+def test_valid_card_replacement_agent():
+    assert ag.validate_agent(mk(), directory()) == []
+
+
+@pytest.mark.parametrize("name", ["front_door", "lost_card"])
+def test_name_reserved_front_door_builtin_and_clash(name):
+    assert "name_reserved" in codes(mk(name=name))
+    assert "name_reserved" in codes(mk(name="list_cards"))  # a tool id is another block's name
+
+
+@pytest.mark.parametrize("extra", [{"model": "x"}, {"system_sha256": "a"}, {"origin": "x"}])
+def test_extra_field_refused(extra):
+    with pytest.raises(ValidationError):
+        mk(**extra)
+    with pytest.raises(ValidationError):
+        ag.AgentDef(**body(prompt={"role": "r", "frozen": "x"}))
+
+
+def test_frozen_marker_in_role_refused():
+    with pytest.raises(ValidationError):
+        ag.AgentDef(**body(prompt={"role": "be nice <!-- frozen -->"}))
+
+
+def test_tool_note_for_ungranted_tool_refused():
+    a = mk(prompt={"role": "r", "tool_notes": {"recall_memory": "note"}})
+    assert "tool_note_not_granted" in codes(a)
+
+
+def test_role_naming_ungranted_tool_refused():
+    with pytest.raises(ValidationError):  # the schema refuses any registered tool name
+        mk(prompt={"role": "call recall_memory now"})
+    a = mk()
+    bad = a.model_copy(update={"prompt": ag.AgentPrompt.model_construct(role="call recall_memory now", style="", tool_notes={})})
+    assert "tool_name_in_text_not_granted" in codes(bad)
+
+
+def test_entry_tier_below_grants_refused():
+    assert "entry_tier_below_grants" in codes(mk(entry_tier="unverified"))
+
+
+def test_grant_codes_pass_through():
+    assert "grant_tool_unknown" in codes(mk(grants=["list_cards", "nope"]))
+    assert "grant_companion_missing" in codes(mk(grants=["request_freeze"]))
+
+
+def test_unknown_guardrail_policy_tag_queue_refused():
+    c = codes(mk(), directory(guardrails=set(), policies=set(), tags=set(), queues=set()))
+    assert {"guardrail_unknown", "policy_unknown", "tag_unknown", "queue_unknown"} <= c
+
+
+def other(yes):
+    return mk(name="other", routing={"menu": "other things", "intents_yes": yes,
+                                     "intents_no": ["a b", "c d", "e f"], "queue": "cards_q"})
+
+
+def test_intent_overlap_with_other_agent_refused():
+    o = other(["lost my card", "x one", "x two", "x three", "x four"])
+    assert "intent_overlap" in codes(mk(), directory(agents={"other": o}))
+    assert "intent_overlap" not in codes(mk(), directory(agents={"card_replacement": mk()}))  # itself is not another
+
+
+def test_intent_equal_to_own_negative_refused():
+    r = {"menu": "lost cards", "intents_yes": ["lost my card", "b b", "c c", "d d", "e e"],
+         "intents_no": ["lost my card", "f f", "g g"], "queue": "cards_q"}
+    assert "intent_overlap" in codes(mk(routing=r))
+
+
+def test_intent_duplicate():
+    r = {"menu": "lost cards", "intents_yes": ["lost my card", "lost my card", "c c", "d d", "e e"],
+         "intents_no": ["f f", "g g", "h h"], "queue": "cards_q"}
+    assert "intent_duplicate" in codes(mk(routing=r))
+
+
+def test_menu_charset_and_tool_name():
+    a = mk()
+    r = ag.Routing.model_construct(menu="Lost, cards!", intents_yes=a.routing.intents_yes,
+                                   intents_no=a.routing.intents_no, queue="cards_q")
+    assert "menu_charset" in codes(a.model_copy(update={"routing": r}))
+    r2 = r.model_copy(update={"menu": "list_cards"})
+    assert "menu_names_a_tool" in codes(a.model_copy(update={"routing": r2}))
+    r3 = r.model_copy(update={"menu": "request freeze"})  # the spoken form of a tool id counts too
+    assert "menu_names_a_tool" in codes(a.model_copy(update={"routing": r3}))
+    r4 = r.model_copy(update={"menu": "lost or stolen cards"})
+    assert not {"menu_names_a_tool", "menu_charset"} & codes(a.model_copy(update={"routing": r4}))
+    with pytest.raises(ValidationError):
+        mk(routing={**body()["routing"], "menu": "Lost Cards"})
+
+
+def test_model_role_must_be_a_studio_role():
+    assert "model_role_not_allowed" in codes(mk(model_role="voice.front_door"))
+
+
+@pytest.mark.parametrize("kw", [{"voice": {"speed": 0.89}}, {"voice": {"speed": 1.11}},
+                                {"turn": {"min_delay_s": 0.1, "interruptions": True}},
+                                {"turn": {"min_delay_s": 1.1, "interruptions": True}},
+                                {"limits": {"max_turns": 5}}, {"limits": {"max_turns": 41}}])
+def test_bounds_on_voice_turn_limits(kw):
+    with pytest.raises(ValidationError):
+        mk(**kw)
+
+
+def test_31_scenarios_refused():
+    s = [{"id": f"s{chr(97 + i % 26)}{chr(97 + i // 26)}", "turns": ["hello"], "expect": "greets"} for i in range(31)]
+    with pytest.raises(ValidationError):
+        mk(scenarios=s)
+    assert len(mk(scenarios=s[:30]).scenarios) == 30
+
+
+def test_validation_is_pure_and_reports_all_issues():
+    a = mk(entry_tier="unverified", name="front_door", model_role="x")
+    d = directory(guardrails=set())
+    before = a.model_dump()
+    first = ag.validate_agent(a, d)
+    assert first == ag.validate_agent(a, d) and a.model_dump() == before
+    assert {"name_reserved", "entry_tier_below_grants", "model_role_not_allowed", "guardrail_unknown"} <= {i.code for i in first}

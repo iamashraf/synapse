@@ -178,7 +178,9 @@ services:
       retries: 5
       start_period: 10s
 
-  # Staff console. Published on loopback; it binds 127.0.0.1 inside the container (see the report on whether that is reachable).
+  # Staff console. The host publish is 127.0.0.1:8900 only. It listens on 0.0.0.0 inside the container, so any other container on
+  # its network can reach it with a forged Host header: the session guard is the only barrier until the zone work (piece 18).
+  # Keep it on the callstate network only (not the agent's egress, not the Langfuse stores').
   console:
     <<: *hardened
     networks: [offline]

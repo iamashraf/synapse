@@ -177,3 +177,9 @@ def test_callstate_state_db_is_on_a_named_volume_and_the_root_stays_read_only():
     assert env("callstate")["STATE_DB"] == "/state/state.db"
     assert "callstate_state:/state" in d["volumes"]  # read-write: no ':ro'
     assert "callstate_state" in yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["volumes"]
+
+
+def test_console_is_published_on_exactly_loopback_8900_and_only_on_the_callstate_network():
+    d = svc("console")
+    assert d["ports"] == ["127.0.0.1:8900:8900/tcp"]  # never a bare 8900:8900
+    assert d["networks"] == svc("callstate")["networks"] == ["offline"]  # not egress, not lfdata

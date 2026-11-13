@@ -232,11 +232,12 @@ async def entrypoint(ctx: JobContext):
             t.add_done_callback(background.discard)
 
     humans = humans_enabled(os.environ)
-    first = FrontDoor(humans=humans)
+    kw = {"humans": True} if humans else {}  # off: construct exactly as before
+    first = FrontDoor(**kw)
     try:  # a job re-dispatched mid-call (another replica): call-state's active agent is the one to start with
         active = (await asyncio.wait_for(client.get_record(), RECORD_WAIT))["active"]
         if active != specialists.FRONT_DOOR:
-            first = resolve(active)(humans=humans)
+            first = resolve(active)(**kw)
     except Exception as e:  # the type only; the front door is the safe start
         log.warning("call %s: could not read the active agent: %s", call_id, type(e).__name__)
     await session.start(agent=first, room=ctx.room, room_options=room_options(call_id), **SESSION_START)

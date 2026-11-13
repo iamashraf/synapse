@@ -144,7 +144,11 @@ class SynapseAgent(Agent):
             pass
         guard_turn(new_message)
         await self._tell_verification(turn_ctx)
-        await gate(self.session.userdata, new_message.text_content or "")  # last: the turn is observed first
+        try:
+            deps = self.session.userdata
+        except RuntimeError:  # no session (a hook run alone): no mode to gate on
+            return
+        await gate(deps, new_message.text_content or "")  # last: the turn is observed first
 
     async def _tell_verification(self, turn_ctx) -> None:
         """The model cannot see the keypad: when call-state's tier differs from what this context was last told (a note

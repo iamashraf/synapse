@@ -1058,6 +1058,21 @@ def test_no_response_for_a_worker_carries_a_bank_card_id_or_a_pin(env):
     assert not any("CARD-" in t or "4821" in t for t in texts)
 
 
+def test_a_freeze_of_an_already_frozen_card_is_refused_and_audited(env):
+    c, _, audit = env
+    call = mk(c)
+    verify(c, call)
+    to_specialist(c, call)
+    confirm(c, call, "card-1")
+    assert act(c, call, "freeze_card", "card-1").status_code == 200
+    r = act(c, call, "request_freeze", "card-1")
+    assert r.status_code == 403 and r.json()["detail"] == "already frozen"
+    last = [json.loads(x) for x in audit.read_text().splitlines()][-1]
+    assert (last["action"], last["outcome"], last["reason"]) == ("request_freeze", "refused", "already frozen")
+    assert call_state(c, call)["pending"] is None and record(c, call)["pending"] == []
+    assert act(c, call, "request_freeze", "card-2").status_code == 200  # the other card is unaffected
+
+
 @pytest.mark.parametrize("handle", ["card-9", "CARD-1001-A", "card-1; drop", "", "card-3", "x" * 16])
 def test_unknown_or_foreign_handle_refused(env, handle):
     c, _, audit = env

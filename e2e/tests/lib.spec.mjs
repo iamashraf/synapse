@@ -121,7 +121,7 @@ test('callLimits refuses a malformed limit and resolves ${VAR:-default}', () => 
 });
 
 test('pickPlace cycles by least recent use', () => {
-  expect(PLACES).toHaveLength(16);
+  expect(PLACES).toHaveLength(24);
   expect(pickPlace([])).toBe('bakery');
   expect(pickPlace([{ ts: '2026-01-01T00:00:00Z', text: 'We talked about the Bakery.' }])).toBe('pharmacy');
   const all = PLACES.map((p, i) => ({ ts: `2026-01-${String(i + 2).padStart(2, '0')}T00:00:00Z`, text: `the ${p}` }));

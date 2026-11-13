@@ -24,6 +24,7 @@ NO_SUCH_AGENT = "No such agent. Use a name from your Tools section."
 # 5 s attempt timeout (agent.LLM_CONN), so the caller is told before the first attempt gives up; well over the 1.5 s
 # reply target plus a normal first token (under 1 s).
 FIRST_TOKEN_DEADLINE = 4.0
+DYNAMIC_ID = llm.chat_context.DYNAMIC_INSTRUCTIONS_MESSAGE_ID  # the library merges this message into the system prompt
 RECORD_WAIT = 1.5  # seconds a caller turn waits for the call record (loopback) before it goes on without the verification check
 
 
@@ -70,6 +71,8 @@ class SynapseAgent(Agent):
         MODEL_CLOSING and the session ends after it. Any spoken line resets the library's own count, so this
         streak is what applies the limit."""
         failures: LlmFailures = self.session.userdata.failures
+        log.info("call %s: model request, verification in the system text: %s", self.session.userdata.call_id,
+                 any(i.id == DYNAMIC_ID for i in chat_ctx.items))  # a boolean: whether the request carries the fact
         it = Agent.default.llm_node(self, chat_ctx, tools, model_settings).__aiter__()
         first = asyncio.ensure_future(it.__anext__())
         told = False
@@ -121,12 +124,21 @@ class SynapseAgent(Agent):
             return
         told = next((i.extra["tier"] for i in reversed(self._chat_ctx.items) if i.type == "message" and "tier" in i.extra),
                     "unverified")
-        if tier == told:
+        has_system = any(i.id == DYNAMIC_ID for i in self._chat_ctx.items)
+        if tier == told and (has_system or tier == "unverified"):
             return
-        note = llm.ChatMessage(role="system", content=[lines.verification_note(tier), lines.SYSTEM_LINES_NOTE],
-                               extra={"tier": tier})
-        turn_ctx.items.append(note)
-        self._chat_ctx.items.append(note)
+        if tier != told:  # the note in the conversation says what changed, right before the caller's question
+            note = llm.ChatMessage(role="system", content=[lines.verification_note(tier), lines.SYSTEM_LINES_NOTE],
+                                   extra={"tier": tier})
+            turn_ctx.items.append(note)
+            self._chat_ctx.items.append(note)
+        # the same fact in the system text of every request: the library merges this message into the top-level system
+        # prompt, where the model weighs it above an earlier refusal in the history (a mid-conversation system message
+        # reaches the model as an <instructions> block inside a user turn). Replaced, never added twice.
+        for ctx in (turn_ctx, self._chat_ctx):
+            ctx.items[:] = [i for i in ctx.items if i.id != DYNAMIC_ID]
+            at = next((n for n, i in enumerate(ctx.items) if i.type == "message" and i.role == "system"), -1) + 1
+            ctx.items.insert(at, llm.ChatMessage(id=DYNAMIC_ID, role="system", content=[lines.verification_note(tier)]))
 
     @staticmethod
     def checking(context: RunContext):

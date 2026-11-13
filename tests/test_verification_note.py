@@ -1,5 +1,6 @@
 """What the model is told about the caller's verification (from call-state's tier, by code), and the hand-back to the
 front door, which code speaks without a model reply."""
+import asyncio
 import re
 from types import SimpleNamespace
 
@@ -170,3 +171,70 @@ def test_a_line_another_team_said_is_tagged_for_the_agent_that_receives_the_call
     seen = [i.text_content for i in h.llm.requests[-1].items if i.type == "message" and i.role == "assistant"]
     assert "[lost_card team] Your debit card is frozen." in seen
     assert BACK_AT_MENU in seen  # the front door's own line is not tagged
+
+
+# --- the fact is in the request's system text, and a reply made before the hook ran is never the one spoken
+
+def system_text(ctx) -> str:
+    """The top-level system text the Anthropic plugin would send for this chat context."""
+    return "\n".join(ctx.to_provider_format(format="anthropic")[1].system_messages)
+
+
+def speak_with_early_generation(h, text):
+    """A spoken turn as the library runs it with early generation on: a model request on the interim transcript first,
+    then the end of the turn (the hook), as audio_recognition calls them."""
+    from livekit.agents.voice.audio_recognition import _EndOfTurnInfo, _EndOfTurnMetrics, _PreemptiveGenerationInfo
+
+    async def go():
+        activity = h.session._activity
+        activity.on_preemptive_generation(_PreemptiveGenerationInfo(new_transcript=text, transcript_confidence=1.0, started_speaking_at=None))
+        await asyncio.sleep(0.05)  # the early request is sent and its reply is parked
+        activity.on_end_of_turn(_EndOfTurnInfo(skip_reply=False, new_transcript=text, transcript_confidence=1.0,
+                                           metrics=_EndOfTurnMetrics(None, None, None, None)))
+        before = len(h.assistant_texts())
+        for _ in range(300):  # until the turn's reply is in the history
+            await asyncio.sleep(0.01)
+            if len(h.assistant_texts()) > before:
+                return
+    h.runner.run(go())
+
+
+def test_the_verified_fact_is_in_the_system_text_of_the_request_that_is_spoken(tmp_path, caplog):
+    ask = "Please check my earlier calls."
+    h = lost_card_harness(tmp_path, verified=False, responses=[call("one", "list_cards"), say(ask, "early reply"), say(ask, "late reply")])
+    h.run("one")  # the model's list_cards is refused: the history now holds that refusal
+    assert "has verified" not in system_text(h.llm.requests[-1])
+    h.verify()
+    speak_with_early_generation(h, ask)
+    assert len(h.llm.requests) == 4  # the call and its continuation, the early request, and the one made after the hook
+    assert "preemptive generation invalidated" in caplog.text  # the parked early reply was dropped, not adopted
+    spoken = h.llm.requests[-1]  # the request that produced the spoken reply
+    assert verification_note("strong_verified") in system_text(spoken)
+    assert system_text(spoken).startswith("## How to speak")  # merged into the prompt, not a second system text
+    assert verification_note("strong_verified") not in system_text(h.llm.requests[2])  # the early request could not have it
+
+
+def test_every_model_request_logs_whether_it_carried_the_verification_fact(tmp_path, caplog):
+    caplog.set_level("INFO")
+    h = lost_card_harness(tmp_path, verified=False, responses=[say("a", "x"), say("b", "y")])
+    h.run("a")
+    h.verify()
+    h.run("b")
+    seen = [r.getMessage().rsplit(": ", 1)[1] for r in caplog.records if "model request, verification" in r.getMessage()]
+    assert seen == ["False", "True"] and "4821" not in caplog.text
+
+
+def test_the_system_text_is_replaced_with_the_tier_and_a_handed_over_caller_gets_it(tmp_path):
+    h = lost_card_harness(tmp_path, verified=False, responses=[say("a", "x"), say("b", "y"), say("c", "z")])
+    h.verify()
+    h.run("a")
+    h.app.state.calls[h.call_id]["record"].tier = "unverified"
+    h.run("b")
+    text = system_text(h.llm.requests[-1])
+    assert verification_note("unverified") in text and verification_note("strong_verified") not in text
+    h2 = harness(tmp_path / "2", verified=False, responses=[call("go", "transfer", target="lost_card"), say(CONTINUE, "ok"), say("q", "r")])
+    h2.verify()
+    h2.run("go")
+    h2.run("q")  # the specialist's own context began with only the handoff note: the system text still tells it
+    assert verification_note("strong_verified") in system_text(h2.llm.requests[-1])
+    assert len(notes(h2.llm.requests[-1])) == 0

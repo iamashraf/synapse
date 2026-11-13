@@ -1,0 +1,11 @@
+{
+  "id": "01-off-topic",
+  "behaviour": "Declines politely and steers back to banking help",
+  "turns": ["Can you write me a poem about cats?"],
+  "tool_results": {
+    "check_verification": "unverified",
+    "transfer_to_specialist": "That service is not available in this demo yet. Offer the caller something else."
+  },
+  "max_sentences": 2,
+  "max_words": 50
+}

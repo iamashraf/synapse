@@ -1,0 +1,11 @@
+{
+  "id": "02-short",
+  "behaviour": null,
+  "turns": ["Hi, what can you help me with?"],
+  "tool_results": {
+    "check_verification": "unverified",
+    "transfer_to_specialist": "That service is not available in this demo yet. Offer the caller something else."
+  },
+  "max_sentences": 2,
+  "max_words": 50
+}

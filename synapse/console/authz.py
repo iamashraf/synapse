@@ -1,14 +1,9 @@
-"""Authorisation: ONE function, default deny. The role table is from the API contract."""
+"""Authorisation: ONE function, default deny. The role table lives in routes_table.py."""
 from dataclasses import dataclass
 
+from .routes_table import ROLE_ACTIONS as ACTIONS, ROLE_PERMISSIONS
 from .users import User
 
-ROLE_PERMISSIONS = {
-    "agent": ("calls.read",),
-    "supervisor": ("calls.read", "calls.watch", "flows.read", "lines.read"),
-    "admin": ("calls.read", "calls.watch", "flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage"),
-}
-ACTIONS = frozenset(a for perms in ROLE_PERMISSIONS.values() for a in perms)
 OWN_ONLY = {("agent", "calls.read")}  # allowed only on a resource the subject owns
 
 

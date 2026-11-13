@@ -7,11 +7,13 @@ from pathlib import Path
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, role TEXT NOT NULL CHECK(role IN ('agent','supervisor','admin')),
-  salt BLOB NOT NULL, hash BLOB NOT NULL, n INTEGER NOT NULL, r INTEGER NOT NULL, p INTEGER NOT NULL,
-  disabled INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL);
+  pwhash TEXT NOT NULL, disabled INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(
   id_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, csrf TEXT NOT NULL, created_at REAL NOT NULL, last_seen REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS throttle(key TEXT PRIMARY KEY, fails INTEGER NOT NULL, until REAL NOT NULL, last_fail REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS devices(dev_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS lockout(
+  user TEXT NOT NULL, dev TEXT NOT NULL, fails INTEGER NOT NULL, window_start REAL NOT NULL, until REAL NOT NULL,
+  PRIMARY KEY(user, dev));
 """
 
 

@@ -1,33 +1,73 @@
-"""Login failure counters with exponential backoff, kept in SQLite so a restart does not reset them."""
+"""Login lockout and device cookies, kept in SQLite so a restart does not reset them.
+
+5 failures inside a 900 s window lock a bucket for 900 s. A bucket is one user on one device (a `syn_dev` cookie
+the user earned by signing in) or, for everyone without such a cookie, the user's `anon` bucket. A locked attempt
+is not counted and does not extend the lock.
+"""
+import hashlib
 import math
+import secrets
 from pathlib import Path
 
 from .store import tx
 
-FREE = 3     # failures before the first wait
-CAP = 900    # longest wait, and the quiet time after which a counter starts over
+LIMIT = 5
+WINDOW = 900
+LOCK = 900
+DEVICE_TTL = 90 * 86400
+ANON = "anon"
+
+
+def _h(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 class Throttle:
     def __init__(self, path: Path, clock):
         self.path, self.clock = path, clock
 
-    def retry_after(self, keys: list[str]) -> int:
-        """Seconds to wait (0 if none) until every key allows a try."""
+    def retry_after(self, user: str, dev: str) -> int:
+        """Seconds until this bucket allows a try (0 if it does now)."""
+        with tx(self.path) as c:
+            row = c.execute("SELECT until FROM lockout WHERE user=? AND dev=?", (user, dev)).fetchone()
+        return max(math.ceil(row[0] - self.clock()), 0) if row else 0
+
+    def fail(self, user: str, dev: str) -> None:
         now = self.clock()
         with tx(self.path) as c:
-            rows = c.execute(f"SELECT until FROM throttle WHERE key IN ({','.join('?' * len(keys))})", keys).fetchall()
-        return max([math.ceil(u - now) for (u,) in rows if u > now], default=0)
+            c.execute("DELETE FROM lockout WHERE until < ? AND window_start < ?", (now, now - WINDOW))  # lazy purge
+            row = c.execute("SELECT fails, window_start, until FROM lockout WHERE user=? AND dev=?", (user, dev)).fetchone()
+            if row and row[2] > now:
+                return  # locked: not counted, not extended
+            fresh = not row or row[2] > 0 or now - row[1] > WINDOW  # none yet, a lock just ran out, or the window is over
+            fails, start = (1, now) if fresh else (row[0] + 1, row[1])
+            c.execute("INSERT OR REPLACE INTO lockout VALUES(?,?,?,?,?)",
+                      (user, dev, fails, start, now + LOCK if fails >= LIMIT else 0))
 
-    def fail(self, keys: list[str]) -> None:
-        now = self.clock()
+    def clear(self, user: str, dev: str) -> None:
         with tx(self.path) as c:
-            for k in keys:
-                row = c.execute("SELECT fails, last_fail FROM throttle WHERE key=?", (k,)).fetchone()
-                fails = (row[0] if row and now - row[1] <= CAP else 0) + 1
-                wait = min(CAP, 2 ** min(fails - FREE, 20)) if fails > FREE else 0
-                c.execute("INSERT OR REPLACE INTO throttle VALUES(?,?,?,?)", (k, fails, now + wait, now))
+            c.execute("DELETE FROM lockout WHERE user=? AND dev=?", (user, dev))
 
-    def clear(self, key: str) -> None:
+    def unlock(self, user_id: int) -> None:
+        """Clear every bucket of one user (the `users unlock` command)."""
         with tx(self.path) as c:
-            c.execute("DELETE FROM throttle WHERE key=?", (key,))
+            c.execute("DELETE FROM lockout WHERE user=?", (str(user_id),))
+
+    # device cookies: only the hash is stored
+    def new_device(self, user_id: int, old: str = "") -> str:
+        token, now = secrets.token_urlsafe(32), self.clock()
+        with tx(self.path) as c:
+            c.execute("DELETE FROM devices WHERE created_at < ?", (now - DEVICE_TTL,))
+            if old:
+                c.execute("DELETE FROM devices WHERE dev_hash=? AND user_id=?", (_h(old), user_id))
+            c.execute("INSERT INTO devices VALUES(?,?,?)", (_h(token), user_id, now))
+        return token
+
+    def device_bucket(self, user_id: int, token: str) -> str:
+        """The bucket name for this device: its hash if the cookie is a live one earned by this user, else anon."""
+        if not token:
+            return ANON
+        with tx(self.path) as c:
+            row = c.execute("SELECT 1 FROM devices WHERE dev_hash=? AND user_id=? AND created_at >= ?",
+                            (_h(token), user_id, self.clock() - DEVICE_TTL)).fetchone()
+        return _h(token) if row else ANON

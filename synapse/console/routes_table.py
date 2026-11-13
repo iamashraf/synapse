@@ -1,0 +1,22 @@
+"""The ONE route table: the role->action table, each /api route's required action, and the /api/me permission list.
+
+Action ids have exactly one dot. `require(action)` and `/api/me` read from here, and a test fails when a
+registered /api route is missing from ROUTES. A later policy adapter can turn each entry into a RouteSpec.
+Later tasks add their routes here, and add their actions to ROLE_PERMISSIONS.
+"""
+ROLE_PERMISSIONS = {
+    "agent": ("calls.read",),
+    "supervisor": ("calls.read", "calls.watch", "flows.read", "lines.read"),
+    "admin": ("calls.read", "calls.watch", "flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage"),
+}
+PUBLIC = frozenset({"health.read", "session.login"})                 # no session needed
+SIGNED_IN = frozenset({"session.logout", "session.read"})            # any signed-in user, no role check
+ROLE_ACTIONS = frozenset(a for perms in ROLE_PERMISSIONS.values() for a in perms)
+ALL_ACTIONS = ROLE_ACTIONS | PUBLIC | SIGNED_IN
+
+ROUTES = (  # (method, path, action)
+    ("GET", "/api/health", "health.read"),
+    ("POST", "/api/login", "session.login"),
+    ("POST", "/api/logout", "session.logout"),
+    ("GET", "/api/me", "session.read"),
+)

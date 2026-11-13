@@ -6,8 +6,9 @@ from pathlib import Path
 
 from .store import tx
 
-IDLE = 30 * 60
-ABSOLUTE = 12 * 3600
+IDLE = 15 * 60
+ABSOLUTE = 8 * 3600
+MAX_LIVE = 5  # per user; the oldest ends
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,9 @@ class Sessions:
             if replace:
                 c.execute("DELETE FROM sessions WHERE id_hash=?", (_h(replace),))
             c.execute("INSERT INTO sessions VALUES(?,?,?,?,?)", (_h(sid), user_id, csrf, now, now))
+            c.execute("DELETE FROM sessions WHERE user_id=? AND id_hash NOT IN "
+                      "(SELECT id_hash FROM sessions WHERE user_id=? ORDER BY created_at DESC, rowid DESC LIMIT ?)",
+                      (user_id, user_id, MAX_LIVE))
         return sid, csrf
 
     def lookup(self, sid: str) -> Session | None:

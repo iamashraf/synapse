@@ -83,3 +83,18 @@ def test_destroy_for_user(env):
     b, _ = s.create(2)
     s.destroy_user(1)
     assert s.lookup(a) is None and s.lookup(b)
+
+
+def test_timing_constants():
+    assert (IDLE, ABSOLUTE) == (15 * 60, 8 * 3600)
+
+
+def test_at_most_five_live_sessions_per_user_oldest_ends(env):
+    s, clock, _ = env
+    other, _ = s.create(2)
+    ids = []
+    for _ in range(6):
+        clock.t += 1
+        ids.append(s.create(1)[0])
+    assert s.lookup(ids[0]) is None  # the oldest ended
+    assert all(s.lookup(i) for i in ids[1:]) and s.lookup(other)

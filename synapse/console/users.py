@@ -1,4 +1,5 @@
-"""Staff users: scrypt-hashed passwords with a per-user salt, stored with their parameters."""
+"""Staff users: scrypt-hashed passwords with a per-user salt. The cost travels inside the hash string:
+scrypt$<log2 n>$<r>$<p>$<salt hex>$<hash hex>, so it can be raised later without breaking old hashes."""
 import hashlib
 import hmac
 import os
@@ -10,8 +11,10 @@ from .store import connect, tx
 
 PASSWORD_MIN, PASSWORD_MAX = 12, 256
 ROLES = ("agent", "supervisor", "admin")
-N, R, P = 2**14, 8, 1  # same cost as the bank PIN hash
+LOG_N, R, P = 15, 8, 1  # n = 2**15
+MAXMEM = 64 * 1024 * 1024  # OpenSSL's default 32 MiB refuses n=2**15, r=8
 SALT_BYTES = 16
+DISTINCT_MIN = 8
 
 
 @dataclass(frozen=True)
@@ -25,16 +28,33 @@ def fold(name: str) -> str:
     return name.strip().casefold()
 
 
-def _scrypt(password: str, salt: bytes, n: int = N, r: int = R, p: int = P) -> bytes:
-    return hashlib.scrypt(password.encode(), salt=salt, n=n, r=r, p=p, dklen=32)
+def make_hash(password: str, salt: bytes | None = None) -> str:
+    salt = salt or os.urandom(SALT_BYTES)
+    h = hashlib.scrypt(password.encode(), salt=salt, n=2**LOG_N, r=R, p=P, dklen=32, maxmem=MAXMEM)
+    return f"scrypt${LOG_N}${R}${P}${salt.hex()}${h.hex()}"
+
+
+def check_hash(stored: str, password: str) -> bool:
+    _, log_n, r, p, salt, want = stored.split("$")
+    got = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=2 ** int(log_n), r=int(r), p=int(p),
+                         dklen=32, maxmem=MAXMEM)
+    return hmac.compare_digest(got, bytes.fromhex(want))
+
+
+def check_password_rule(name: str, password: str) -> None:
+    if not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
+        raise ValueError(f"the password must be {PASSWORD_MIN} to {PASSWORD_MAX} characters")
+    if fold(name) in password.casefold():
+        raise ValueError("the password must not contain the username")
+    if len(set(password)) < DISTINCT_MIN:
+        raise ValueError(f"the password needs at least {DISTINCT_MIN} different characters")
 
 
 class Users:
     def __init__(self, path: Path):
         self.path = path
         self.compares = 0  # test hook: how many scrypt comparisons verify() has made
-        salt = os.urandom(SALT_BYTES)
-        self._dummy = (salt, _scrypt("not a real password", salt))
+        self._dummy = make_hash("not a real password")
 
     def raw(self, sql: str, args=()):
         from contextlib import closing
@@ -47,27 +67,28 @@ class Users:
             raise ValueError("the name must be 1 to 64 characters")
         if role not in ROLES:
             raise ValueError(f"the role must be one of {', '.join(ROLES)}")
-        if not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
-            raise ValueError(f"the password must be {PASSWORD_MIN} to {PASSWORD_MAX} characters")
-        salt = os.urandom(SALT_BYTES)
+        check_password_rule(name, password)
+        pwhash = make_hash(password)
         with tx(self.path) as c:
             if c.execute("SELECT 1 FROM users WHERE name=?", (name,)).fetchone():
                 raise ValueError("that user already exists")
-            cur = c.execute("INSERT INTO users(name, role, salt, hash, n, r, p, created_at) VALUES(?,?,?,?,?,?,?,?)",
-                            (name, role, salt, _scrypt(password, salt), N, R, P, time.time()))
+            cur = c.execute("INSERT INTO users(name, role, pwhash, created_at) VALUES(?,?,?,?)",
+                            (name, role, pwhash, time.time()))
             return User(cur.lastrowid, name, role)
 
+    def find(self, name: str) -> int | None:
+        rows = self.raw("SELECT id FROM users WHERE name=?", (fold(name),))
+        return rows[0][0] if rows else None
+
     def verify(self, name: str, password: str) -> User | None:
-        rows = self.raw("SELECT id, name, role, salt, hash, n, r, p, disabled FROM users WHERE name=?", (fold(name),))
+        rows = self.raw("SELECT id, name, role, pwhash, disabled FROM users WHERE name=?", (fold(name),))
         if rows:
-            uid, uname, role, salt, want, n, r, p, disabled = rows[0]
+            uid, uname, role, stored, disabled = rows[0]
         else:  # unknown user: do the same work against a dummy hash so timing does not show existence
             uid = uname = role = None
-            salt, want = self._dummy
-            n, r, p, disabled = N, R, P, 1
+            stored, disabled = self._dummy, 1
         self.compares += 1
-        got = _scrypt(password[:PASSWORD_MAX], salt, n, r, p)
-        ok = hmac.compare_digest(got, want) and len(password) <= PASSWORD_MAX
+        ok = check_hash(stored, password[:PASSWORD_MAX]) and len(password) <= PASSWORD_MAX
         return User(uid, uname, role) if ok and not disabled else None
 
     def get(self, uid: int) -> User | None:

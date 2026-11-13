@@ -9,6 +9,7 @@ from synapse.console.users import PASSWORD_MAX, PASSWORD_MIN, Users
 from synapse.console.store import init
 
 PW = "correct horse battery"
+LONG = "abcdefghijklmnopqrstuvwxyz0123456789" * 8
 
 
 @pytest.fixture
@@ -34,45 +35,61 @@ def test_add_verify_and_case_fold(users):
         users.add_user("alice", PW, "agent")  # duplicate after folding
 
 
-def test_per_user_salt_and_stored_params(users):
-    users.add_user("a", PW, "agent")
-    users.add_user("b", PW, "agent")
-    rows = users.raw("SELECT salt, hash, n, r, p FROM users ORDER BY id")
-    assert rows[0][0] != rows[1][0] and rows[0][1] != rows[1][1]
-    assert all(len(r[0]) == 16 and (r[2], r[3], r[4]) == (2**14, 8, 1) for r in rows)
+def test_per_user_salt_and_cost_inside_the_hash_string(users):
+    users.add_user("u01", PW, "agent")
+    users.add_user("u02", PW, "agent")
+    rows = [r[0].split("$") for r in users.raw("SELECT pwhash FROM users ORDER BY id")]
+    assert all(r[:4] == ["scrypt", "15", "8", "1"] and len(r) == 6 for r in rows)
+    assert rows[0][4] != rows[1][4] and rows[0][5] != rows[1][5]  # salt and hash differ
+    assert len(bytes.fromhex(rows[0][4])) == 16
+
+
+def test_cost_is_read_from_the_stored_string(users):
+    users.add_user("u01", PW, "agent")
+    (h,) = users.raw("SELECT pwhash FROM users")[0]
+    cheap = h.replace("scrypt$15$", "scrypt$12$")  # a different cost no longer matches
+    users.raw("UPDATE users SET pwhash=?", (cheap,))
+    assert users.verify("u01", PW) is None
+
+
+def test_password_must_not_contain_the_name_and_needs_distinct_characters(users):
+    for name, bad in (("carol", "my-CAROL-password"), ("u01", "abababababababab"), ("u01", "aaaaaaaaaaaa1234")):
+        with pytest.raises(ValueError):
+            users.add_user(name, bad, "agent")
+    users.add_user("u01", "abcdefgh1234", "agent")  # exactly 12 chars, 12 distinct
 
 
 def test_password_rules(users):
-    for bad in ("x" * (PASSWORD_MIN - 1), "x" * (PASSWORD_MAX + 1)):
+    for bad in (LONG[:PASSWORD_MIN - 1], LONG[:PASSWORD_MAX] + "x"):
         with pytest.raises(ValueError):
-            users.add_user("a", bad, "agent")
-    users.add_user("ok", "x" * PASSWORD_MIN, "agent")
-    users.add_user("ok2", "x" * PASSWORD_MAX, "agent")
+            users.add_user("u01", bad, "agent")
+    users.add_user("ok", LONG[:PASSWORD_MIN], "agent")
+    users.add_user("ok2", LONG[:PASSWORD_MAX], "agent")
     with pytest.raises(ValueError):
-        users.add_user("r", PW, "root")
+        users.add_user("u03", PW, "root")
 
 
 def test_unknown_user_still_runs_one_compare(users):
-    users.add_user("a", PW, "agent")
+    users.add_user("u01", PW, "agent")
     before = users.compares
     assert users.verify("nobody", PW) is None
     assert users.compares == before + 1
-    assert users.verify("a", "wrong password!!") is None
+    assert users.verify("u01", "wrong password!!") is None
     assert users.compares == before + 2
-    assert users.verify("a", "x" * (PASSWORD_MAX + 1)) is None  # over-long: no crash, still one compare
+    assert users.verify("u01", LONG[:PASSWORD_MAX] + "x") is None  # over-long: no crash, still one compare
     assert users.compares == before + 3
 
 
 def test_disabled_user_cannot_verify(users):
-    users.add_user("a", PW, "agent")
-    assert users.disable("a") and users.verify("a", PW) is None
+    users.add_user("u01", PW, "agent")
+    assert users.disable("u01") and users.verify("u01", PW) is None
     assert users.get(1) is None
     assert not users.disable("ghost")
 
 
 def test_list_has_names_and_roles_only(users):
-    users.add_user("a", PW, "agent")
-    assert users.list() == [("a", "agent", False)]
+    users.add_user("u01", PW, "agent")
+    assert users.list() == [("u01", "agent", False)]
 
 
 # CLI ---------------------------------------------------------------
@@ -93,25 +110,40 @@ def test_cli_add_list_disable(clienv, monkeypatch, capsys):
     assert cli.main(["users", "disable", "bob"]) == 0
 
 
+def test_cli_unlock_clears_the_users_buckets(clienv, monkeypatch, capsys):
+    answers = iter([PW, PW])
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
+    cli.main(["users", "add", "bob", "--role", "agent"])
+    from synapse.console.store import init
+    from synapse.console.throttle import Throttle
+    t = Throttle(init(clienv), lambda: 1000.0)
+    for _ in range(5):
+        t.fail("1", "anon")
+    assert t.retry_after("1", "anon") > 0
+    assert cli.main(["users", "unlock", "bob"]) == 0
+    assert t.retry_after("1", "anon") == 0
+    assert cli.main(["users", "unlock", "ghost"]) == 1
+
+
 def test_cli_password_mismatch_and_short(clienv, monkeypatch):
     answers = iter([PW, PW + "x"])
     monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
-    assert cli.main(["users", "add", "a", "--role", "agent"]) == 1
+    assert cli.main(["users", "add", "u01", "--role", "agent"]) == 1
     answers = iter(["short", "short"])
-    assert cli.main(["users", "add", "a", "--role", "agent"]) == 1
+    assert cli.main(["users", "add", "u01", "--role", "agent"]) == 1
 
 
 def test_cli_refuses_without_tty(clienv, monkeypatch):
     monkeypatch.setattr("sys.stdin", type("T", (), {"isatty": lambda s: False})())
     monkeypatch.setattr("getpass.getpass", lambda prompt="": pytest.fail("must not prompt"))
-    assert cli.main(["users", "add", "a", "--role", "agent"]) == 1
+    assert cli.main(["users", "add", "u01", "--role", "agent"]) == 1
 
 
 def test_cli_never_takes_password_from_argv_or_env(clienv, monkeypatch):
     monkeypatch.setenv("CONSOLE_PASSWORD", PW)
     with pytest.raises(SystemExit):
-        cli.main(["users", "add", "a", "--role", "agent", "--password", PW])
+        cli.main(["users", "add", "u01", "--role", "agent", "--password", PW])
     asked = []
     monkeypatch.setattr("getpass.getpass", lambda prompt="": asked.append(prompt) or "env-is-ignored-1")
-    assert cli.main(["users", "add", "a", "--role", "agent"]) == 0
+    assert cli.main(["users", "add", "u01", "--role", "agent"]) == 0
     assert len(asked) == 2

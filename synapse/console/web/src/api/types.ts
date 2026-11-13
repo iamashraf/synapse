@@ -4,7 +4,19 @@
  */
 import type { Infer } from './validate';
 import type {
+  FlowNode,
   parseCall,
+  parseCatalogue,
+  parseDraftAck,
+  parseFlowGraph,
+  parseFlowList,
+  parseFlowVersion,
+  parseIssue,
+  parseLine,
+  parseLineList,
+  parseLoginResult,
+  parsePublishResult,
+  parseValidation,
   parseCallList,
   parseMe,
   parseMyStats,
@@ -14,7 +26,8 @@ import type {
   parseTeam,
 } from './schemas';
 
-export type { Infer, Parser } from './validate';
+export type { Infer, JsonValue, Parser } from './validate';
+export type { FlowNode };
 
 /** Contract v1.2: the role names GET /api/me returns. */
 export type Role = Infer<typeof parseMe>['role'];
@@ -50,3 +63,35 @@ export type Team = Infer<typeof parseTeam>;
 
 export type Handler = CallSummary['handler'];
 export type Presence = PresenceAck['presence'];
+
+export type LoginResult = Infer<typeof parseLoginResult>;
+export type Catalogue = Infer<typeof parseCatalogue>;
+export type StepType = Catalogue['stepTypes'][number];
+export type StepField = StepType['fields'][number];
+export type FlowList = Infer<typeof parseFlowList>;
+export type FlowSummary = FlowList['items'][number];
+export type FlowVersionInfo = FlowSummary['versions'][number];
+export type FlowState = FlowVersionInfo['state'];
+export type FlowGraph = Infer<typeof parseFlowGraph>;
+export type FlowEdge = FlowGraph['edges'][number];
+export type FlowVersion = Infer<typeof parseFlowVersion>;
+export type FlowLayout = FlowVersion['layout'];
+export type FlowIssue = Infer<typeof parseIssue>;
+export type Validation = Infer<typeof parseValidation>;
+export type DraftAck = Infer<typeof parseDraftAck>;
+export type PublishResult = Infer<typeof parsePublishResult>;
+export type Line = Infer<typeof parseLine>;
+export type LineList = Infer<typeof parseLineList>;
+
+/** Request bodies. Top-level keys are snake_cased on the way out; graph and layout inner data are sent as they are. */
+export interface LoginBody { readonly username: string; readonly password: string }
+export interface DraftBody {
+  readonly graph: FlowGraph;
+  readonly layout?: NonNullable<FlowLayout>;
+  readonly base: { readonly version: string; readonly sha256: string } | null;
+}
+export interface BindBody {
+  readonly flow: string;
+  readonly version: string;
+  readonly expected: { readonly flow: string; readonly version: string };
+}

@@ -1,6 +1,9 @@
-import { parseCall, parseCallList, parseMe, parseMyStats, parsePresenceAck, parseQueueList, parseTeam } from './schemas';
-import type { PresenceAck } from './types';
-import type { Parser } from './validate';
+import {
+  parseCall, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseFlowVersion, parseLine, parseLineList,
+  parseLoginResult, parseMe, parseMyStats, parsePresenceAck, parsePublishResult, parseQueueList, parseTeam, parseValidation,
+} from './schemas';
+import type { BindBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
+import { nothing, type Parser } from './validate';
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -33,6 +36,8 @@ function endpoint<P extends string, Response, Body = never>(
  * schemas.ts, and make sure its method and path are in `routeCatalogue` (contract) or `foundationRoutes` below.
  */
 export const endpoints = {
+  login: endpoint<'/api/login', ReturnType<typeof parseLoginResult>, LoginBody>('login', 'POST', '/api/login', parseLoginResult),
+  logout: endpoint('logout', 'POST', '/api/logout', nothing),
   me: endpoint('me', 'GET', '/api/me', parseMe),
   myStats: endpoint('myStats', 'GET', '/api/me/stats', parseMyStats),
   setMyPresence: endpoint<'/api/me/presence', PresenceAck, { readonly presence: 'ready' | 'not_ready' }>(
@@ -45,6 +50,23 @@ export const endpoints = {
   calls: endpoint('calls', 'GET', '/api/calls', parseCallList),
   call: endpoint('call', 'GET', '/api/calls/{id}', parseCall),
   team: endpoint('team', 'GET', '/api/team', parseTeam),
+  catalogue: endpoint('catalogue', 'GET', '/api/catalogue', parseCatalogue),
+  flows: endpoint('flows', 'GET', '/api/flows', parseFlowList),
+  flowVersion: endpoint('flowVersion', 'GET', '/api/flows/{name}/versions/{version}', parseFlowVersion),
+  validateFlow: endpoint<'/api/flows/validate', ReturnType<typeof parseValidation>, { readonly graph: FlowGraph }>(
+    'validateFlow', 'POST', '/api/flows/validate', parseValidation,
+  ),
+  createDraft: endpoint<'/api/flows/{name}/drafts', ReturnType<typeof parseDraftAck>, DraftBody>(
+    'createDraft', 'POST', '/api/flows/{name}/drafts', parseDraftAck,
+  ),
+  publishVersion: endpoint<'/api/flows/{name}/versions/{version}/publish', ReturnType<typeof parsePublishResult>, { readonly sha256: string }>(
+    'publishVersion', 'POST', '/api/flows/{name}/versions/{version}/publish', parsePublishResult,
+  ),
+  rejectVersion: endpoint<'/api/flows/{name}/versions/{version}/reject', undefined, { readonly reason: string }>(
+    'rejectVersion', 'POST', '/api/flows/{name}/versions/{version}/reject', nothing,
+  ),
+  lines: endpoint('lines', 'GET', '/api/lines', parseLineList),
+  bindLine: endpoint<'/api/lines/{id}/bind', ReturnType<typeof parseLine>, BindBody>('bindLine', 'POST', '/api/lines/{id}/bind', parseLine),
 } as const;
 
 export interface Route {

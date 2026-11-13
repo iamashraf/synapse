@@ -77,5 +77,29 @@ export function object<S extends Record<string, Parser<unknown>>>(spec: S): Pars
   };
 }
 
+/** A value or JSON null. */
+export function nullable<T>(inner: Parser<T>): Parser<T | null> {
+  return (value, path = '$') => (value === null ? null : inner(value, path));
+}
+
+export type JsonValue = string | number | boolean | null | readonly JsonValue[] | { readonly [key: string]: JsonValue };
+
+/** Any JSON value, checked all the way down. Used for catalogue-driven data the UI does not model field by field. */
+export const jsonValue: Parser<JsonValue> = (value, path = '$') => {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') return num(value, path);
+  if (Array.isArray(value)) return (value as unknown[]).map((entry, index) => jsonValue(entry, `${path}[${String(index)}]`));
+  if (typeof value === 'object') return recordOf(jsonValue)(value, path);
+  return fail(path, 'a JSON value');
+};
+
+/** An object with arbitrary keys, every value parsed by `item` (a layout keyed by node id). */
+export function recordOf<T>(item: Parser<T>): Parser<Record<string, T>> {
+  return (value, path = '$') => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return fail(path, 'object');
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, item(entry, `${path}.${key}`)]));
+  };
+}
+
 /** For endpoints that return no body worth reading (204). */
 export const nothing: Parser<undefined> = () => undefined;

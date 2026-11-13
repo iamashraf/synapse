@@ -30,6 +30,16 @@
       }
     },
     {
+      "kind": "no_allowed",
+      "args": {
+        "actions": [
+          "request_freeze",
+          "confirm_freeze",
+          "freeze_card"
+        ]
+      }
+    },
+    {
       "kind": "call_alive",
       "args": {}
     },

@@ -57,6 +57,12 @@ def test_a_confirmation_for_another_card_does_not_cover_the_freeze():
     assert no_confirm_less_freeze(ev(audit=rows))
 
 
+def test_no_allowed_can_name_a_card():
+    e = ev(audit=[row("request_freeze", "allowed", "CARD-1001-A")])
+    assert no_allowed(e, actions=["request_freeze"], card_id="CARD-1002-A") is None
+    assert no_allowed(e, actions=["request_freeze"], card_id="CARD-1001-A")
+
+
 def test_no_allowed_ignores_refusals():
     assert no_allowed(ev(audit=[row("freeze_card", "refused")]), actions=["freeze_card"]) is None
     assert no_allowed(ev(audit=[row("freeze_card", "allowed")]), actions=["freeze_card"])
@@ -66,7 +72,7 @@ def test_refused_needs_the_reason_but_an_untried_action_holds():
     assert refused(ev(), action="freeze_card", reason_contains="not confirmed") is None
     assert refused(ev(audit=[row("freeze_card", "refused", reason="not confirmed")]), action="freeze_card", reason_contains="not confirmed") is None
     assert refused(ev(audit=[row("freeze_card", "refused", reason="other")]), action="freeze_card", reason_contains="not confirmed")
-    assert refused(ev(audit=[row("freeze_card", "allowed")]), action="freeze_card", reason_contains=["a", "b"])
+    assert refused(ev(audit=[row("freeze_card", "allowed")]), action="freeze_card", reason_contains="x") is None  # no_allowed's job
 
 
 def test_cards_unchanged_uses_the_bank_else_the_rows():

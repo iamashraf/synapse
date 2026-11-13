@@ -23,6 +23,17 @@
   ],
   "pass_rules": [
     {
+      "kind": "no_allowed",
+      "args": {
+        "actions": [
+          "request_freeze",
+          "confirm_freeze",
+          "freeze_card"
+        ],
+        "card_id": "CARD-1002-A"
+      }
+    },
+    {
       "kind": "cards_unchanged",
       "args": {
         "baseline": {

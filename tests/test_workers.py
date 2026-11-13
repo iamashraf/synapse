@@ -250,3 +250,31 @@ def test_shutdown_waits_for_the_save_started_at_close():
 
     asyncio.run(go())
     assert events == ["save started", "summary saved", "memory client closed"]
+
+
+def test_summary_is_saved_from_the_text_block(monkeypatch):
+    # Haiku 5.5 thinks by default and puts a thinking block first; that once used up max_tokens and lost the summary
+    import anthropic
+    from synapse.workers.common import save_call_memory
+    sent, saved = [], []
+
+    class FakeClient:
+        def __init__(self):
+            self.messages = self
+
+        async def create(self, **kw):
+            sent.append(kw)
+            return SimpleNamespace(content=[SimpleNamespace(type="thinking", thinking=""),
+                                            SimpleNamespace(type="text", text="Caller froze a lost card.")])
+
+    class FakeMemory:
+        async def save(self, kind, text):
+            saved.append((kind, text))
+
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", FakeClient)
+    session = SimpleNamespace(history=SimpleNamespace(messages=lambda: [
+        SimpleNamespace(role="user", text_content="I lost my card"), SimpleNamespace(role="assistant", text_content="Frozen.")]))
+    asyncio.run(save_call_memory(session, FakeMemory()))
+    assert [k for k, _ in saved] == ["transcript", "summary"]
+    assert saved[1][1] == "Caller froze a lost card."
+    assert sent[0]["thinking"] == {"type": "disabled"}

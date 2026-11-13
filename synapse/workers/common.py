@@ -141,10 +141,11 @@ async def save_call_memory(session, memory):
         import anthropic as anthropic_sdk
 
         r = await anthropic_sdk.AsyncAnthropic().messages.create(
-            model="claude-haiku-5-5", max_tokens=200,
+            # Haiku 5.5 thinks by default, which used up max_tokens before any text; a summary needs no thinking
+            model="claude-haiku-5-5", max_tokens=200, thinking={"type": "disabled"},
             messages=[{"role": "user", "content": "Summarise this bank call in two sentences: what the caller needed and "
                        "what was done. Facts only.\n" + quote_untrusted(transcript, "caller_speech")}])
-        await memory.save("summary", mask_output(r.content[0].text))
+        await memory.save("summary", mask_output(next(b.text for b in r.content if b.type == "text")))
     except Exception:
         pass  # the transcript is already saved
 

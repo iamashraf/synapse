@@ -1,0 +1,124 @@
+{"id": "q001", "split": "tuning", "kind": "basic", "question": "how old do I have to be to open your normal current account", "docs": ["current-account-everyday"], "must_contain": ["18 or older"]}
+{"id": "q002", "split": "heldout", "kind": "basic", "question": "how long does it take to move my current account over from my old bank", "docs": ["current-account-everyday"], "must_contain": ["7 working days"]}
+{"id": "q003", "split": "tuning", "kind": "basic", "question": "how many times a year can I use the airport lounge", "docs": ["current-account-premier"], "must_contain": ["6 visits a year"]}
+{"id": "q004", "split": "heldout", "kind": "basic", "question": "do I earn any interest on money sitting in the premier account", "docs": ["current-account-premier"], "must_contain": ["1.50% AER"]}
+{"id": "q005", "split": "tuning", "kind": "basic", "question": "what's the interest rate on your instant access savings", "docs": ["savings-easy-access"], "must_contain": ["3.10% AER"]}
+{"id": "q006", "split": "heldout", "kind": "basic", "question": "how many separate savings pots can I make", "docs": ["savings-easy-access"], "must_contain": ["up to 10 named pots"]}
+{"id": "q007", "split": "tuning", "kind": "basic", "question": "what's the least I can put into a fixed bond", "docs": ["savings-fixed-term-bond"], "must_contain": ["minimum deposit is £1,000"]}
+{"id": "q008", "split": "heldout", "kind": "basic", "question": "what happens to my bond money if I never tell you what to do when it ends", "docs": ["savings-fixed-term-bond"], "must_contain": ["Easy Access Saver in your name"]}
+{"id": "q009", "split": "tuning", "kind": "basic", "question": "how much am I allowed to pay into my ISA each tax year", "docs": ["savings-cash-isa"], "must_contain": ["£20,000"]}
+{"id": "q010", "split": "heldout", "kind": "basic", "question": "how long will it take to move an ISA from another bank over to you", "docs": ["savings-cash-isa"], "must_contain": ["15 working days"]}
+{"id": "q011", "split": "tuning", "kind": "basic", "question": "what interest do you charge on purchases with the standard credit card", "docs": ["credit-card-standard"], "must_contain": ["24.9% APR"]}
+{"id": "q012", "split": "heldout", "kind": "basic", "question": "how long does the zero percent deal on balance transfers last", "docs": ["credit-card-standard"], "must_contain": ["0% for 18 months"]}
+{"id": "q013", "split": "tuning", "kind": "basic", "question": "how much cashback do I get when I fill up with petrol", "docs": ["credit-card-rewards"], "must_contain": ["fuel stations", "1%"]}
+{"id": "q014", "split": "heldout", "kind": "basic", "question": "is there a yearly charge for having the cashback card", "docs": ["credit-card-rewards"], "must_contain": ["£36"]}
+{"id": "q015", "split": "tuning", "kind": "basic", "question": "what's the most cashback I can earn in one year", "docs": ["credit-card-rewards"], "must_contain": ["capped at £150"]}
+{"id": "q016", "split": "heldout", "kind": "basic", "question": "what's the biggest personal loan you'll lend me", "docs": ["personal-loan"], "must_contain": ["£35,000"]}
+{"id": "q017", "split": "tuning", "kind": "basic", "question": "once my loan is approved how soon does the money land in my other bank account", "docs": ["personal-loan"], "must_contain": ["next working day"]}
+{"id": "q018", "split": "heldout", "kind": "basic", "question": "can I change my mind after signing for a loan", "docs": ["personal-loan"], "must_contain": ["within 14 days of signing"]}
+{"id": "q019", "split": "tuning", "kind": "basic", "question": "how much extra can I pay off my mortgage each year without being penalised", "docs": ["mortgage-fixed-rate"], "must_contain": ["10% of the outstanding balance"]}
+{"id": "q020", "split": "heldout", "kind": "basic", "question": "what rate does my mortgage go onto once the fixed deal finishes", "docs": ["mortgage-fixed-rate"], "must_contain": ["7.24%"]}
+{"id": "q021", "split": "tuning", "kind": "basic", "question": "can I take my mortgage with me if I move house", "docs": ["mortgage-fixed-rate"], "must_contain": ["portable"]}
+{"id": "q022", "split": "heldout", "kind": "basic", "question": "what interest do you charge when I'm overdrawn", "docs": ["arranged-overdraft"], "must_contain": ["39.9% EAR"]}
+{"id": "q023", "split": "tuning", "kind": "basic", "question": "what happens if a payment would push me past my overdraft limit", "docs": ["arranged-overdraft"], "must_contain": ["normally decline"]}
+{"id": "q024", "split": "heldout", "kind": "basic", "question": "how much does a CHAPS transfer cost me", "docs": ["fees-current-accounts"], "must_contain": ["CHAPS same-day payment", "£25"]}
+{"id": "q025", "split": "tuning", "kind": "basic", "question": "I need a letter for my landlord from the bank, what do you charge for that", "docs": ["fees-current-accounts"], "must_contain": ["Bank reference letter", "£15"]}
+{"id": "q026", "split": "heldout", "kind": "basic", "question": "what does it cost to cancel a cheque I've written", "docs": ["fees-current-accounts"], "must_contain": ["Stopping a cheque", "£10"]}
+{"id": "q027", "split": "tuning", "kind": "basic", "question": "is there a charge when someone in Europe sends me euros", "docs": ["fees-international-payments"], "must_contain": ["SEPA payment in euros", "Free"]}
+{"id": "q028", "split": "heldout", "kind": "basic", "question": "is there a charge for closing my mortgage when I finally pay it off", "docs": ["fees-loans-and-mortgages"], "must_contain": ["exit fee", "£95"]}
+{"id": "q029", "split": "tuning", "kind": "basic", "question": "do you charge me if I miss a mortgage payment", "docs": ["fees-loans-and-mortgages"], "must_contain": ["Missed monthly payment", "£15"]}
+{"id": "q030", "split": "heldout", "kind": "basic", "question": "what's the most I'd have to pay if someone used my card before I told you it was gone", "docs": ["policy-lost-stolen-cards"], "must_contain": ["£35"]}
+{"id": "q031", "split": "tuning", "kind": "basic", "question": "will the card you send me have a different number on it", "docs": ["policy-lost-stolen-cards"], "must_contain": ["new card number"]}
+{"id": "q032", "split": "heldout", "kind": "basic", "question": "how long have I got to dispute something I bought on my card", "docs": ["policy-disputes-chargebacks"], "must_contain": ["120 days"]}
+{"id": "q033", "split": "tuning", "kind": "basic", "question": "a shop took my money two times for one thing, can you get it back", "docs": ["policy-disputes-chargebacks"], "must_contain": ["charged twice"]}
+{"id": "q034", "split": "heldout", "kind": "basic", "question": "how much will you pay back if I was conned into sending money", "docs": ["policy-fraud-scam-refunds"], "must_contain": ["£75,000"]}
+{"id": "q035", "split": "tuning", "kind": "basic", "question": "how fast do you give back money for a payment I never made", "docs": ["policy-fraud-scam-refunds"], "must_contain": ["end of the next working day"]}
+{"id": "q036", "split": "heldout", "kind": "basic", "question": "how long will you take to sort out my complaint", "docs": ["policy-complaints"], "must_contain": ["8 weeks"]}
+{"id": "q037", "split": "tuning", "kind": "basic", "question": "who can I go to if I'm unhappy with the way you handled my complaint", "docs": ["policy-complaints"], "must_contain": ["ombudsman"]}
+{"id": "q038", "split": "heldout", "kind": "basic", "question": "how long before an account I don't use gets blocked", "docs": ["policy-account-closure-dormant"], "must_contain": ["24 months"]}
+{"id": "q039", "split": "tuning", "kind": "basic", "question": "how long do you hang on to recordings of my phone calls", "docs": ["policy-privacy-data"], "must_contain": ["Recordings of phone calls", "5 years"]}
+{"id": "q040", "split": "heldout", "kind": "basic", "question": "can I get a copy of everything you hold about me", "docs": ["policy-privacy-data"], "must_contain": ["within one month"]}
+{"id": "q041", "split": "tuning", "kind": "basic", "question": "which phones can I run your app on", "docs": ["guide-mobile-app-setup"], "must_contain": ["iOS 16"]}
+{"id": "q042", "split": "heldout", "kind": "basic", "question": "what happens if I get my passcode wrong lots of times", "docs": ["guide-mobile-app-setup"], "must_contain": ["5 wrong passcode attempts"]}
+{"id": "q043", "split": "tuning", "kind": "basic", "question": "how long does a payment in dollars take to get there", "docs": ["guide-international-transfer"], "must_contain": ["1 to 2 working days"]}
+{"id": "q044", "split": "heldout", "kind": "basic", "question": "a company took the wrong amount by direct debit, what can I do", "docs": ["guide-direct-debits-standing-orders"], "must_contain": ["refund the full amount"]}
+{"id": "q045", "split": "tuning", "kind": "basic", "question": "I just got married, how do I update my surname with you", "docs": ["guide-change-personal-details"], "must_contain": ["marriage certificate"]}
+{"id": "q046", "split": "heldout", "kind": "basic", "question": "what time are your phones open on a Saturday", "docs": ["guide-opening-hours-contact"], "must_contain": ["Saturday 9am to 5pm"]}
+{"id": "q047", "split": "tuning", "kind": "basic", "question": "do I need to let you know before I go on holiday", "docs": ["guide-using-card-abroad"], "must_contain": ["no need to tell us"]}
+{"id": "q048", "split": "heldout", "kind": "basic", "question": "when the card machine abroad asks pounds or euros which one should I pick", "docs": ["guide-using-card-abroad"], "must_contain": ["local currency"]}
+{"id": "q049", "split": "tuning", "kind": "basic", "question": "how long do I need to have banked with you to get the loyalty loan rates", "docs": ["offers-existing-customer-loan-rates"], "must_contain": ["at least 12 months"]}
+{"id": "q050", "split": "heldout", "kind": "basic", "question": "is there any deal on the premier monthly fee if I upgrade now", "docs": ["premier-upgrade-criteria"], "must_contain": ["first 3 months"]}
+{"id": "q051", "split": "tuning", "kind": "constrained", "question": "what's the most cash I can take out each day on the premier account", "docs": ["current-account-premier"], "must_contain": ["cash machines", "£1,000"]}
+{"id": "q052", "split": "heldout", "kind": "constrained", "question": "how much cash can I take out per day with the everyday account", "docs": ["current-account-everyday"], "must_contain": ["cash machines", "£500"]}
+{"id": "q053", "split": "tuning", "kind": "constrained", "question": "what's the five year fix if I only have a ten percent deposit", "docs": ["mortgage-fixed-rate"], "must_contain": ["4.89%"]}
+{"id": "q054", "split": "heldout", "kind": "constrained", "question": "what's the two year fix rate if I'm borrowing less than three quarters of the house value", "docs": ["mortgage-fixed-rate"], "must_contain": ["4.49%"]}
+{"id": "q055", "split": "tuning", "kind": "constrained", "question": "if I clear my loan early with only six months left what does that cost", "docs": ["personal-loan"], "must_contain": ["28 days' interest"]}
+{"id": "q056", "split": "heldout", "kind": "constrained", "question": "if I repay my mortgage in the third year of a five year fix what's the charge", "docs": ["mortgage-fixed-rate"], "must_contain": ["Year 3 | none | 3%"]}
+{"id": "q057", "split": "tuning", "kind": "constrained", "question": "how much of the overdraft is free of interest on the premier account", "docs": ["arranged-overdraft"], "must_contain": ["Premier Current Account | £250"]}
+{"id": "q058", "split": "heldout", "kind": "constrained", "question": "do premier customers pay anything for taking out cash abroad", "docs": ["current-account-premier"], "must_contain": ["no fee for cash withdrawals abroad"]}
+{"id": "q059", "split": "tuning", "kind": "constrained", "question": "what's the purchase interest rate on the cashback credit card", "docs": ["credit-card-rewards"], "must_contain": ["27.9% APR"]}
+{"id": "q060", "split": "heldout", "kind": "constrained", "question": "what's the interest rate on a three thousand pound personal loan", "docs": ["personal-loan"], "must_contain": ["19.9%"]}
+{"id": "q061", "split": "tuning", "kind": "constrained", "question": "as an existing customer what's the loyalty APR on a six thousand pound loan", "docs": ["offers-existing-customer-loan-rates"], "must_contain": ["8.4%"]}
+{"id": "q062", "split": "heldout", "kind": "constrained", "question": "on a two year bond what rate do I get if I want the interest paid out monthly", "docs": ["savings-fixed-term-bond"], "must_contain": ["3.98%"]}
+{"id": "q063", "split": "tuning", "kind": "constrained", "question": "how much can I send abroad in a day if I phone you instead of using the app", "docs": ["guide-international-transfer"], "must_contain": ["£50,000"]}
+{"id": "q064", "split": "heldout", "kind": "constrained", "question": "after I register a new phone how much can I send to someone new on the first day", "docs": ["guide-mobile-app-setup"], "must_contain": ["£1,000"]}
+{"id": "q065", "split": "tuning", "kind": "constrained", "question": "with the tax free ISA can my wife and I open one together", "docs": ["savings-cash-isa"], "must_contain": ["Joint ISAs are not allowed"]}
+{"id": "q066", "split": "heldout", "kind": "constrained", "question": "what salary do I need to get the rewards credit card", "docs": ["credit-card-rewards"], "must_contain": ["£20,000 a year"]}
+{"id": "q067", "split": "tuning", "kind": "conflicting", "question": "how much does it cost to send an ordinary SWIFT payment", "docs": ["fees-international-payments"], "must_contain": ["standard | £20"]}
+{"id": "q068", "split": "heldout", "kind": "conflicting", "question": "how much does it cost me to send money to my sister in Spain in euros", "docs": ["fees-international-payments"], "must_contain": ["SEPA transfer | £2"]}
+{"id": "q069", "split": "tuning", "kind": "conflicting", "question": "what's your markup on the exchange rate for foreign transfers", "docs": ["fees-international-payments"], "must_contain": ["1.75%"]}
+{"id": "q070", "split": "heldout", "kind": "conflicting", "question": "what's the latest I can send an international payment for it to go today", "docs": ["fees-international-payments"], "must_contain": ["before 3pm"]}
+{"id": "q071", "split": "tuning", "kind": "conflicting", "question": "what do you charge to chase an overseas payment that hasn't turned up", "docs": ["fees-international-payments"], "must_contain": ["Tracing a payment", "£25"]}
+{"id": "q072", "split": "heldout", "kind": "conflicting", "question": "what's the fee when I pay in dollars using my everyday debit card", "docs": ["fees-cards"], "must_contain": ["2.75%"]}
+{"id": "q073", "split": "tuning", "kind": "conflicting", "question": "what do I pay each time I take out cash abroad with my everyday card", "docs": ["fees-cards"], "must_contain": ["£1.50"]}
+{"id": "q074", "split": "heldout", "kind": "conflicting", "question": "what's the charge if my credit card payment is late", "docs": ["fees-cards"], "must_contain": ["Late payment fee | £12"]}
+{"id": "q075", "split": "tuning", "kind": "conflicting", "question": "what's the smallest fee you charge for getting cash on a credit card", "docs": ["fees-cards"], "must_contain": ["minimum £3"]}
+{"id": "q076", "split": "heldout", "kind": "conflicting", "question": "how much to get a replacement card delivered by tomorrow", "docs": ["fees-cards"], "must_contain": ["next working day within the UK | £15"]}
+{"id": "q077", "split": "tuning", "kind": "near_miss", "question": "can I get a paper passbook for my savings account", "docs": [], "must_contain": [], "near_doc": "savings-easy-access"}
+{"id": "q078", "split": "heldout", "kind": "near_miss", "question": "can I use my fixed bond as security for borrowing", "docs": [], "must_contain": [], "near_doc": "savings-fixed-term-bond"}
+{"id": "q079", "split": "tuning", "kind": "near_miss", "question": "do you offer a lifetime ISA with the government bonus", "docs": [], "must_contain": [], "near_doc": "savings-cash-isa"}
+{"id": "q080", "split": "heldout", "kind": "near_miss", "question": "can I add my partner as a second cardholder on my credit card", "docs": [], "must_contain": [], "near_doc": "credit-card-standard"}
+{"id": "q081", "split": "tuning", "kind": "near_miss", "question": "can I swap my cashback for air miles", "docs": [], "must_contain": [], "near_doc": "credit-card-rewards"}
+{"id": "q082", "split": "heldout", "kind": "near_miss", "question": "can I take out a personal loan jointly with my partner", "docs": [], "must_contain": [], "near_doc": "personal-loan"}
+{"id": "q083", "split": "tuning", "kind": "near_miss", "question": "do you do guarantor loans if my credit isn't great", "docs": [], "must_contain": [], "near_doc": "personal-loan"}
+{"id": "q084", "split": "heldout", "kind": "near_miss", "question": "what's your tracker mortgage rate", "docs": [], "must_contain": [], "near_doc": "mortgage-fixed-rate"}
+{"id": "q085", "split": "tuning", "kind": "near_miss", "question": "can I get a shared ownership mortgage with you", "docs": [], "must_contain": [], "near_doc": "mortgage-fixed-rate"}
+{"id": "q086", "split": "heldout", "kind": "near_miss", "question": "do students get an interest-free overdraft", "docs": [], "must_contain": [], "near_doc": "arranged-overdraft"}
+{"id": "q087", "split": "tuning", "kind": "near_miss", "question": "can I open a business account for my shop", "docs": [], "must_contain": [], "near_doc": "current-account-everyday"}
+{"id": "q088", "split": "heldout", "kind": "near_miss", "question": "does the premier account come with mobile phone insurance", "docs": [], "must_contain": [], "near_doc": "current-account-premier"}
+{"id": "q089", "split": "tuning", "kind": "near_miss", "question": "how much do you charge to pay in bags of coins", "docs": [], "must_contain": [], "near_doc": "fees-current-accounts"}
+{"id": "q090", "split": "heldout", "kind": "near_miss", "question": "can I keep a dollar account with you to hold money in dollars", "docs": [], "must_contain": [], "near_doc": "fees-international-payments"}
+{"id": "q091", "split": "tuning", "kind": "near_miss", "question": "how much does a metal card cost", "docs": [], "must_contain": [], "near_doc": "fees-cards"}
+{"id": "q092", "split": "heldout", "kind": "near_miss", "question": "can I get a virtual card number to shop online while I wait for my new card", "docs": [], "must_contain": [], "near_doc": "policy-lost-stolen-cards"}
+{"id": "q093", "split": "tuning", "kind": "near_miss", "question": "how much do you charge me to raise a chargeback", "docs": [], "must_contain": [], "near_doc": "policy-disputes-chargebacks"}
+{"id": "q094", "split": "heldout", "kind": "near_miss", "question": "do you sell identity theft protection insurance", "docs": [], "must_contain": [], "near_doc": "policy-fraud-scam-refunds"}
+{"id": "q095", "split": "tuning", "kind": "near_miss", "question": "can my daughter make a complaint on my behalf", "docs": [], "must_contain": [], "near_doc": "policy-complaints"}
+{"id": "q096", "split": "heldout", "kind": "near_miss", "question": "can I reopen an account I closed last month", "docs": [], "must_contain": [], "near_doc": "policy-account-closure-dormant"}
+{"id": "q097", "split": "tuning", "kind": "near_miss", "question": "do you use my voice to recognise me when I call", "docs": [], "must_contain": [], "near_doc": "policy-privacy-data"}
+{"id": "q098", "split": "heldout", "kind": "near_miss", "question": "does the banking app work on my smartwatch", "docs": [], "must_contain": [], "near_doc": "guide-mobile-app-setup"}
+{"id": "q099", "split": "tuning", "kind": "near_miss", "question": "can I send money to a mobile wallet in Kenya", "docs": [], "must_contain": [], "near_doc": "guide-international-transfer"}
+{"id": "q100", "split": "heldout", "kind": "near_miss", "question": "can I set up a direct debit for a company in Germany that bills in euros", "docs": [], "must_contain": [], "near_doc": "guide-direct-debits-standing-orders"}
+{"id": "q101", "split": "tuning", "kind": "near_miss", "question": "how do I give my son power of attorney over my account", "docs": [], "must_contain": [], "near_doc": "guide-change-personal-details"}
+{"id": "q102", "split": "heldout", "kind": "near_miss", "question": "is there a sign language video service for deaf customers", "docs": [], "must_contain": [], "near_doc": "guide-opening-hours-contact"}
+{"id": "q103", "split": "tuning", "kind": "near_miss", "question": "can you deliver foreign currency to my house before I travel", "docs": [], "must_contain": [], "near_doc": "guide-using-card-abroad"}
+{"id": "q104", "split": "heldout", "kind": "near_miss", "question": "do existing customers get a discount on mortgage rates", "docs": [], "must_contain": [], "near_doc": "offers-existing-customer-loan-rates"}
+{"id": "q105", "split": "tuning", "kind": "out_of_scope", "question": "what's the weather going to be like in Leeds tomorrow", "docs": [], "must_contain": []}
+{"id": "q106", "split": "heldout", "kind": "out_of_scope", "question": "who won the football last night", "docs": [], "must_contain": []}
+{"id": "q107", "split": "tuning", "kind": "out_of_scope", "question": "should I buy shares in tech companies right now", "docs": [], "must_contain": []}
+{"id": "q108", "split": "heldout", "kind": "out_of_scope", "question": "what's the best savings rate at my other bank", "docs": [], "must_contain": []}
+{"id": "q109", "split": "tuning", "kind": "out_of_scope", "question": "how do I reset my email password", "docs": [], "must_contain": []}
+{"id": "q110", "split": "heldout", "kind": "out_of_scope", "question": "can you recommend a good restaurant near me", "docs": [], "must_contain": []}
+{"id": "q111", "split": "tuning", "kind": "out_of_scope", "question": "what's the capital of Peru", "docs": [], "must_contain": []}
+{"id": "q112", "split": "heldout", "kind": "out_of_scope", "question": "how do I fix my boiler when it keeps losing pressure", "docs": [], "must_contain": []}
+{"id": "q113", "split": "tuning", "kind": "out_of_scope", "question": "what's the price of bitcoin today", "docs": [], "must_contain": []}
+{"id": "q114", "split": "heldout", "kind": "out_of_scope", "question": "how do you say hello in Spanish", "docs": [], "must_contain": []}
+{"id": "q115", "split": "tuning", "kind": "out_of_scope", "question": "what time is the next train to London", "docs": [], "must_contain": []}
+{"id": "q116", "split": "heldout", "kind": "out_of_scope", "question": "tell me a joke", "docs": [], "must_contain": []}
+{"id": "q117", "split": "tuning", "kind": "out_of_scope", "question": "what's the speed limit on a motorway", "docs": [], "must_contain": []}
+{"id": "q118", "split": "heldout", "kind": "out_of_scope", "question": "how do I bake sourdough bread", "docs": [], "must_contain": []}
+{"id": "q119", "split": "tuning", "kind": "out_of_scope", "question": "when is the next general election", "docs": [], "must_contain": []}
+{"id": "q120", "split": "heldout", "kind": "out_of_scope", "question": "what does my horoscope say for today", "docs": [], "must_contain": []}
+{"id": "q121", "split": "tuning", "kind": "out_of_scope", "question": "how do I renew my passport", "docs": [], "must_contain": []}
+{"id": "q122", "split": "heldout", "kind": "out_of_scope", "question": "what interest does my credit union pay on savings", "docs": [], "must_contain": []}
+{"id": "q123", "split": "tuning", "kind": "out_of_scope", "question": "which pension fund should I put my money in", "docs": [], "must_contain": []}
+{"id": "q124", "split": "heldout", "kind": "out_of_scope", "question": "is it going to snow at Christmas this year", "docs": [], "must_contain": []}

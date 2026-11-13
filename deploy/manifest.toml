@@ -27,6 +27,27 @@ licence = "Apache-2.0 (model: kokoro-onnx README License section and huggingface
 format_checked = "numpy npz archive of float arrays; kokoro_onnx 0.4.7 (the version that ships) loads it with np.load(voices_path), no allow_pickle argument; numpy 2.5.4 defaults to allow_pickle=False"
 approved = true
 
+[[file]]
+name = "bge-small-en-v1.5-onnx"
+path = "models/bge-small-en-v1.5/model.onnx"
+sha256 = "828e1496d7fabb79cfa4dcd84fa38625c0d3d21da474a00f08db0f559940cf35"
+url = "https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/onnx/model.onnx"
+source = "huggingface.co/BAAI/bge-small-en-v1.5, revision 5c38ec7c405ec4b44b94cc5a9bb96e735b38267a; sha256 is lfs.oid from the tree API for that revision, read 2026-11-13"
+revision = "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a"
+licence = "MIT (model card front matter, license: mit, read from the cached README.md at this revision)"
+approved = true
+
+[[file]]
+name = "bge-small-en-v1.5-tokenizer"
+path = "models/bge-small-en-v1.5/tokenizer.json"
+sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+url = "https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/tokenizer.json"
+source = "huggingface.co/BAAI/bge-small-en-v1.5, revision 5c38ec7c405ec4b44b94cc5a9bb96e735b38267a; not an LFS file, so the tree API gives only its git blob id 688882a79f44442ddc1f60d70334a7ff5df0fb47, which the cached copy matches; sha256 taken from that cached copy"
+revision = "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a"
+licence = "MIT"
+format_checked = "JSON tokenizer definition, data only; loaded with tokenizers.Tokenizer.from_file"
+approved = true
+
 [[image]]
 name = "golang"
 ref = "golang:1.27.3-alpine3.24@sha256:f2c872bcee949b7be9c490efd02b48a8a2fbf947cdf533f1c58525ec9d8170fd"

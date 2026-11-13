@@ -76,7 +76,7 @@ def _check(ep: Entrypoints) -> None:
         raise ValueError("a number belongs to one line only")
 
 
-def _load(root: Path) -> Entrypoints:
+def _read_entrypoints(root: Path) -> Entrypoints:
     try:
         raw = json.loads(_path(root).read_bytes(), object_pairs_hook=no_duplicate_keys)
     except FileNotFoundError:
@@ -118,7 +118,7 @@ def _write(ep: Entrypoints, root: Path, audit: Callable[[], None]) -> None:
 def bind(line: str, flow: str, version: str, *, number: str | None, label: str, exposure: str, actor: str,
          channel: str, approval: str | None, now: Callable[[], datetime] = utcnow, root: Path = FLOWS_ROOT) -> None:
     sha = _require_bindable(root, flow, version)
-    ep = _load(root)
+    ep = _read_entrypoints(root)
     ep.lines[line] = Line(label=label, number=number, flow=flow, version=version, exposure=exposure)
     note = f"bind {line} to {flow}@{version}" + (f" (approval {approval})" if approval else "")
     _write(ep, root, lambda: store.append_audit(root, now=now, actor=actor, channel=channel, action="bind", flow=flow,
@@ -127,7 +127,7 @@ def bind(line: str, flow: str, version: str, *, number: str | None, label: str, 
 
 def unbind(line: str, *, actor: str, channel: str, approval: str | None = None,
            now: Callable[[], datetime] = utcnow, root: Path = FLOWS_ROOT) -> None:
-    ep = _load(root)
+    ep = _read_entrypoints(root)
     gone = ep.lines.pop(line, None)
     if gone is None:
         raise ValueError(f"line {line[:30]!r} is not bound")
@@ -142,7 +142,7 @@ def rebind(flow: str, from_version: str, to_version: str, *, actor: str, channel
     """Move every line of `flow` pinned to `from_version` to `to_version`: one write, one audit row per line.
     Returns the lines moved."""
     sha = _require_bindable(root, flow, to_version)
-    ep = _load(root)
+    ep = _read_entrypoints(root)
     moved = sorted(k for k, v in ep.lines.items() if (v.flow, v.version) == (flow, from_version))
     if not moved:
         return []
@@ -160,14 +160,14 @@ def rebind(flow: str, from_version: str, to_version: str, *, actor: str, channel
 
 def list_lines(root: Path = FLOWS_ROOT) -> list[dict]:
     return [{"id": k, "label": v.label, "number": v.number, "flow": v.flow, "version": v.version,
-             "exposure": v.exposure} for k, v in sorted(_load(root).lines.items())]
+             "exposure": v.exposure} for k, v in sorted(_read_entrypoints(root).lines.items())]
 
 
 def resolve_line(line_id: str | None, *, test: bool = False, root: Path = FLOWS_ROOT,
                  prompts_root: Path = PROMPTS_ROOT) -> Resolved:
     """The pinned version of a line, read and validated again. `None` is the default line. Unknown, unbound and
     test-only-without-`test` all raise LineUnavailable with the same message."""
-    ep = _load(root)
+    ep = _read_entrypoints(root)
     name = ep.default if line_id is None else line_id
     line = ep.lines.get(name)
     if line is None or (line.exposure == "test_only" and not test):
@@ -187,4 +187,4 @@ def resolve_line(line_id: str | None, *, test: bool = False, root: Path = FLOWS_
 
 def line_for_number(number: str, root: Path = FLOWS_ROOT) -> str | None:
     """The SIP seam: no route calls this yet. A test-only line is never reached by number."""
-    return next((k for k, v in _load(root).lines.items() if v.number == number and v.exposure == "public"), None)
+    return next((k for k, v in _read_entrypoints(root).lines.items() if v.number == number and v.exposure == "public"), None)

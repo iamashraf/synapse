@@ -195,6 +195,39 @@ class SynapseAgent(Agent):
                 log.warning("call %s: join as %s failed (try %d): %s", deps.call_id, self.label, attempt + 1, type(e).__name__)
         return False
 
+    async def _after_join(self, deps: CallDeps) -> None:
+        # the line is spoken here, not by the old agent's tool: the old agent's speech must finish before this agent
+        # starts (the library drains it), so a line spoken there delayed this agent's first model request by the
+        # length of the line. Here the request starts while the line plays; the reply is queued behind it. The line
+        # is also never spoken for a move that did not happen (the join comes first).
+        line = self.session.say(lines.transfer_line(self.label))
+        if self.label == specialists.FRONT_DOOR:  # a hand-back: the front door cannot act on the request, so code asks
+            self.session.say(lines.BACK_AT_MENU)  # what else is needed and the model answers the next turn only
+            return
+        if self._tier is not None and not specialists.meets_tier(self._tier, specialists.get(self.label).tier):
+            # the tier was read before the old agent's speech drained and before this line plays (seconds): the caller
+            # may have verified since. Say the line out first, then read the record again, so the keypad line is never
+            # said to a caller who has just entered their details
+            await line
+            self._tier = await self._tier_now(deps)
+            if specialists.meets_tier(self._tier, specialists.get(self.label).tier):
+                # the handoff note and instructions still say "not verified": say what is true before the model replies
+                await self._tell_verification(llm.ChatContext.empty())
+        if self._tier is not None and not specialists.meets_tier(self._tier, specialists.get(self.label).tier):
+            # the model could only call a tool that call-state refuses and then tell the caller to use the keypad:
+            # two model rounds for a fixed answer. Code says it, and the model answers the caller's next turn
+            self.session.say(lines.KEYPAD_ENTRY)
+        else:
+            self.session.generate_reply(instructions=lines.CONTINUE)
+
+    async def _tier_now(self, deps: CallDeps) -> str | None:
+        """The tier in call-state's record now: one bounded call on loopback; the earlier value when it cannot be read."""
+        try:
+            return (await asyncio.wait_for(deps.client.get_record(), RECORD_WAIT))["tier"]
+        except Exception as e:  # the type only
+            log.warning("call %s: could not re-read the tier: %s", deps.call_id, type(e).__name__)
+            return self._tier
+
     async def on_enter(self) -> None:
         deps: CallDeps = self.session.userdata
         for c in (deps.client, deps.memory):  # later requests carry this agent's name
@@ -210,19 +243,14 @@ class SynapseAgent(Agent):
             self.session.say(lines.GREETING)  # fixed line, no model call; the session starts only once the caller is in
             return
         if await self._join(deps):
-            # the line is spoken here, not by the old agent's tool: the old agent's speech must finish before this agent
-            # starts (the library drains it), so a line spoken there delayed this agent's first model request by the
-            # length of the line. Here the request starts while the line plays; the reply is queued behind it. The line
-            # is also never spoken for a move that did not happen (the join comes first).
-            self.session.say(lines.transfer_line(self.label))
-            if self.label == specialists.FRONT_DOOR:  # a hand-back: the front door cannot act on the request, so code asks
-                self.session.say(lines.BACK_AT_MENU)  # what else is needed and the model answers the next turn only
-            elif self._tier is not None and not specialists.meets_tier(self._tier, specialists.get(self.label).tier):
-                # the model could only call a tool that call-state refuses and then tell the caller to use the keypad:
-                # two model rounds for a fixed answer. Code says it, and the model answers the caller's next turn
-                self.session.say(lines.KEYPAD_ENTRY)
-            else:
-                self.session.generate_reply(instructions=lines.CONTINUE)
+            try:
+                await self._after_join(deps)
+            except Exception as e:  # the transfer happened: the caller is with this agent and must not be left in silence
+                log.warning("call %s: entry of %s failed: %s", deps.call_id, self.label, type(e).__name__)
+                try:
+                    self.session.say(lines.ENTRY_FAILED)
+                except Exception as e2:  # nothing more can be done from here
+                    log.warning("call %s: entry fallback line failed: %s", deps.call_id, type(e2).__name__)
             return
         label, ctx = self._previous  # the move did not happen: back to the agent call-state still holds
         self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True))

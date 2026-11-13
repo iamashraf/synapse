@@ -15,6 +15,7 @@ FREEZE_UNKNOWN = ("I can't tell whether your card was frozen. Please don't assum
                   "Check your card in the banking app, or ask me again in a moment.")
 KEYPAD_ENTRY = ("First I need to check who you are. Please enter your details on the on-screen keypad, "
                 "then say when you're done.")
+ENTRY_FAILED = "You're now with the right team. What do you need?"  # the transfer happened but its line could not be said
 BACK_AT_MENU = "You're back at the main menu. What else can I help you with?"
 FINISH_FIRST = "Let me finish this request first. Then I can transfer you."
 MODEL_TROUBLE = "Sorry, I'm having trouble getting an answer. Please give me a moment, or say that again."
@@ -71,6 +72,6 @@ def fixed_lines() -> tuple[str, ...]:
     included, in the order the text-to-speech cache is warmed. Lines with a variable part (the read-back) are not here.
     A new constant line is added here on purpose; a test checks that none is left out."""
     targets = [specialists.FRONT_DOOR, *sorted(specialists.names())]
-    return (GREETING, *(transfer_line(t) for t in targets), BACK_AT_MENU, KEYPAD_ENTRY, HOP_LIMIT, TRANSFER_NOT_POSSIBLE,
+    return (GREETING, *(transfer_line(t) for t in targets), BACK_AT_MENU, ENTRY_FAILED, KEYPAD_ENTRY, HOP_LIMIT, TRANSFER_NOT_POSSIBLE,
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, *FILLER)

@@ -111,12 +111,36 @@ def test_the_new_agents_first_model_request_starts_while_the_transfer_line_plays
     assert first[2] - ends[1] < 0.3  # and the reply follows the line without a gap
 
 
-def test_a_fault_in_the_new_agents_line_leaves_call_state_and_the_session_on_the_same_agent(tmp_path):
-    h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card")])
+@pytest.mark.parametrize("step,verified", [("line", False), ("line", True), ("keypad", False), ("reply", True)])
+def test_a_fault_in_any_speech_after_the_join_leaves_the_caller_with_the_new_agent_and_a_fixed_line(tmp_path, step, verified):
+    # the transfer happened: the caller is with the specialist, so the fixed line asks what they need (never "did not happen")
+    h = harness(tmp_path, verified=verified, responses=[call("x", "transfer", target="lost_card")])
+    real_say, real_reply = h.session.say, h.session.generate_reply
+    target = {"line": transfer_line("lost_card"), "keypad": KEYPAD_ENTRY}.get(step)
+
+    def failing_say(text, *a, **kw):
+        if text == target:
+            raise RuntimeError("fault")
+        return real_say(text, *a, **kw)
+
+    def failing_reply(*a, **kw):
+        if "instructions" in kw:  # the entry's reply; the harness's own caller turn goes through
+            raise RuntimeError("fault")
+        return real_reply(*a, **kw)
+    h.session.say = failing_say
+    if step == "reply":
+        h.session.generate_reply = failing_reply
+    h.run("x")
+    assert type(h.session.current_agent) is LostCard and h.record()["active"] == "lost_card"  # call-state and session agree
+    assert h.assistant_texts()[-1] == lines.ENTRY_FAILED and TRANSFER_DID_NOT_HAPPEN not in h.assistant_texts()
+
+
+def test_a_fault_in_the_fallback_line_too_leaves_the_session_standing(tmp_path):
+    h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])
     real = h.session.say
 
     def failing(text, *a, **kw):
-        if text == transfer_line("lost_card"):
+        if text in (transfer_line("lost_card"), lines.ENTRY_FAILED):
             raise RuntimeError("fault")
         return real(text, *a, **kw)
     h.session.say = failing
@@ -139,6 +163,74 @@ def test_an_unverified_caller_reaching_the_specialist_hears_the_keypad_line_and_
     h.verify()  # the caller enters their details, then speaks: the model answers that turn
     h.run("done")
     assert len(h.llm.requests) == 2 and h.assistant_texts()[-1] == "Thanks, I can see you are verified."
+
+
+def _verify_during(h, when):
+    """The caller's keypad verification lands at the moment `when` happens: "join" (the join request) or "line" (while the
+    transfer line plays)."""
+    async def verify():
+        r = await h.http.post(f"/calls/{h.call_id}/verify", headers={"X-Keypad-Token": h.keypad_token},
+                              json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"})
+        assert r.status_code == 200
+    if when == "join":
+        real = h.deps.client.mark_joined
+
+        async def joined(label):
+            await real(label)
+            await verify()
+        h.deps.client.mark_joined = joined
+    else:
+        real_say = h.session.say
+
+        def say(text, *a, **kw):
+            if text == transfer_line("lost_card"):
+                asyncio.get_running_loop().call_later(0.1, lambda: asyncio.ensure_future(verify()))
+            return real_say(text, *a, **kw)
+        h.session.say = say
+
+
+@pytest.mark.parametrize("when", ["join", "line"])
+def test_a_caller_who_verifies_during_the_transfer_is_not_told_to_enter_their_details(tmp_path, when):
+    # the tier read at the handoff is stale by the time the specialist enters; it is read again after the join and
+    # after the transfer line has played
+    h = harness(tmp_path, audio=0.4, responses=[call("I lost my card", "transfer", target="lost_card"),
+                                                say(CONTINUE, "I can help with that card.")])
+    _verify_during(h, when)
+    h.run("I lost my card")
+    assert KEYPAD_ENTRY not in h.assistant_texts() and h.assistant_texts()[-1] == "I can help with that card."
+    system = h.llm.requests[-1].get_by_id("lk.agent_task.instructions")
+    assert "HAS verified" in system.text_content  # and the model is told the truth, not the handoff note's "not verified"
+
+
+def test_the_tier_re_read_that_fails_falls_back_to_the_earlier_one(tmp_path):
+    h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card")])
+    real = h.deps.client.get_record
+    calls_made = []
+
+    async def flaky():
+        calls_made.append(1)
+        if len(calls_made) > 2:  # the turn hook and the tool read worked; the one after the join does not
+            raise RuntimeError("down")
+        return await real()
+    h.deps.client.get_record = flaky
+    h.run("x")
+    assert len(calls_made) >= 2 and h.assistant_texts()[-1] == KEYPAD_ENTRY
+
+
+def test_after_the_keypad_line_the_first_request_after_verification_carries_the_request_and_the_note(tmp_path):
+    # the caller said "I lost my card" before the transfer; they enter details, then speak: the specialist sees both
+    h = harness(tmp_path, responses=[call("I lost my card", "transfer", target="lost_card"), say("done", "Thanks.")])
+    h.run("I lost my card")
+    assert h.assistant_texts()[-1] == KEYPAD_ENTRY and len(h.llm.requests) == 1
+    h.verify()
+    h.run("done")
+    req = h.llm.requests[-1]
+    texts = [i.text_content for i in req.items if i.type == "message"]
+    assert any(t == "I lost my card" for t in texts)  # the earlier request, as the caller said it
+    note = next(t for t in texts if t and t.startswith("Handoff note"))
+    assert "front_door sent the caller to lost_card" in note
+    system = req.get_by_id("lk.agent_task.instructions").text_content
+    assert "HAS verified" in system  # the model is told the caller is verified now
 
 
 def test_a_verified_caller_reaching_the_specialist_is_answered_by_the_model_as_before(tmp_path):

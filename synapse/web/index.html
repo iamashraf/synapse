@@ -74,14 +74,14 @@
         info.seen.push([Date.now(), [...info.agents]]);
         for (const p of room.remoteParticipants.values()) { // an attribute set before this page saw the agent
           const a = p.attributes['synapse.agent'];
-          if (p.kind === ParticipantKind.AGENT && a && info.active.at(-1)?.[1] !== a) info.active.push([Date.now(), a]);
+          if (TEST && p.kind === ParticipantKind.AGENT && a && info.active.at(-1)?.[1] !== a) info.active.push([Date.now(), a]);
         }
       };
       room.on(RoomEvent.ParticipantConnected, seen);
       room.on(RoomEvent.ParticipantDisconnected, seen);
       room.on(RoomEvent.ParticipantAttributesChanged, (changed, p) => {
         if ('lk.agent.state' in changed) info.states.push([Date.now(), p.identity, changed['lk.agent.state']]);
-        if ('synapse.agent' in changed && changed['synapse.agent']) info.active.push([Date.now(), changed['synapse.agent']]);
+        if (TEST && 'synapse.agent' in changed && changed['synapse.agent']) info.active.push([Date.now(), changed['synapse.agent']]);
       });
       // the caller must hear the agent: play its audio (the tab is muted by the test runner)
       room.on(RoomEvent.TrackSubscribed, (track, _pub, p) => {

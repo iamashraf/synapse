@@ -40,7 +40,11 @@ IDENTITIES: dict[str, IdentitySpec] = {s.name: s for s in (
     _spec("ops", client=True),
     _spec("trace-relay", ("trace-relay",), server=True, client=True),
     _spec("retention", client=True),
-    _spec("console", ("console", "console.localhost"), server=True, client=True),
+    _spec("console", ("console", "console.localhost", "traces.localhost"), server=True, client=True),
+    _spec("owner-cli", client=True),
+    _spec("studio", ("studio",), server=True, client=True),
+    _spec("studio-runner", client=True),
+    _spec("studio-assistant", client=True),
 )}
 
 

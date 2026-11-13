@@ -1,8 +1,10 @@
 """Shared worker plumbing: call-state client, guarded tool results, session wiring."""
+import asyncio
 import json
 import math
 import os
 import re
+from collections.abc import Awaitable, Callable
 
 import httpx
 
@@ -17,6 +19,18 @@ LOAD_THRESHOLD = math.inf
 
 def no_load() -> float:
     return 0.0
+
+
+def once(fn: Callable[[], Awaitable[None]]) -> Callable[[], asyncio.Future]:
+    """Start fn() as a task on the first call; every call returns that same task, so awaiting it waits for the one run."""
+    task = None
+
+    def start() -> asyncio.Future:
+        nonlocal task
+        if task is None:
+            task = asyncio.ensure_future(fn())
+        return task
+    return start
 
 
 WITHHELD = "[content withheld: flagged as possible instructions]"

@@ -1,11 +1,10 @@
 """Lost-card specialist worker: bank tools are calls to the call-state service; memory recall goes to the memory service."""
-import asyncio
 import os
 
 from livekit.agents import Agent, AgentServer, JobContext, RunContext, StopResponse, cli, function_tool
 
 from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, build_session, format_memory,
-                                    guard_turn, is_yes, no_load, parse_metadata, prewarm, safe_tool_result,
+                                    guard_turn, is_yes, no_load, once, parse_metadata, prewarm, safe_tool_result,
                                     save_call_memory)
 
 # shortcut: plain HTTP on loopback; per-call worker token in dispatch metadata
@@ -112,20 +111,13 @@ async def entrypoint(ctx: JobContext):
     client, memory = CallStateClient(call_id, token), MemoryClient(call_id, token)
     session = build_session(ctx)
 
-    saved = []  # save once; the session closes when the caller leaves, long before the job shuts down
-
-    async def save():
-        if not saved:
-            saved.append(1)
-            await save_call_memory(session, memory)
-
-    tasks = set()
+    # save once: the session closes when the caller leaves and starts the save; shutdown waits for that same save
+    # (the summary takes a Claude request) before it closes the memory client
+    save = once(lambda: save_call_memory(session, memory))
 
     @session.on("close")
     def _(ev):
-        t = asyncio.create_task(save())
-        tasks.add(t)
-        t.add_done_callback(tasks.discard)
+        save()
 
     async def finish():
         await save()

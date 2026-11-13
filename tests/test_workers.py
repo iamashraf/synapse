@@ -220,3 +220,33 @@ def test_injected_card_data_is_withheld_and_no_action_runs(tmp_path):
     out, cards = run_call(tmp_path, s)
     assert out == WITHHELD
     assert all(x["status"] == "active" for x in cards["cards"])
+
+
+def test_shutdown_waits_for_the_save_started_at_close():
+    # the session closes when the caller leaves and starts the save; shutdown must wait for that same save
+    # (summary included) before it closes the memory client, and must not start a second one
+    from synapse.workers.common import once
+    events = []
+
+    async def go():
+        gate = asyncio.Event()
+
+        async def save():
+            events.append("save started")
+            await gate.wait()
+            events.append("summary saved")
+
+        start = once(save)
+        start()  # session close
+
+        async def finish():
+            await start()
+            events.append("memory client closed")
+
+        f = asyncio.create_task(finish())
+        await asyncio.sleep(0.01)
+        gate.set()
+        await f
+
+    asyncio.run(go())
+    assert events == ["save started", "summary saved", "memory client closed"]

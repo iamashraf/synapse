@@ -1,0 +1,297 @@
+"""Studio store: one SQLite file. Drafts are mutable with a revision; versions are immutable and hashed."""
+import base64
+import binascii
+import json
+import re
+import sqlite3
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Generic, TypeVar
+
+from synapse.studio.blocks.common import NAME, VERSION, canonical_json, version_sha
+from synapse.versioned import utcnow
+
+KINDS = ("tool", "guardrail", "policy", "template", "agent", "flow", "binding")
+STATES = ("candidate", "active", "retired", "rejected")
+MAX_BODY_BYTES = 64 * 1024
+MAX_PAGE = 100
+_CURSOR = re.compile(r"[A-Za-z0-9_-]{1,64}")
+T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class Draft:
+    kind: str
+    name: str
+    rev: int
+    body: dict
+    updated_by: str
+    updated_at: str
+    last_validation: dict | None
+
+
+@dataclass(frozen=True)
+class Version:
+    kind: str
+    name: str
+    version: str
+    parent: str | None
+    sha256: str
+    body: dict
+    locks: dict | None
+    compiled_sha256: str | None
+    state: str
+    retired_reason: str | None
+    disabled: bool
+    created_by: str
+    created_at: str
+
+
+@dataclass(frozen=True)
+class Page(Generic[T]):
+    items: tuple[T, ...]
+    next: str | None  # opaque cursor: base64 of the last sort key
+
+
+class RevConflict(Exception):
+    def __init__(self, current_rev: int):
+        super().__init__(f"stale revision, current is {current_rev}")
+        self.current_rev = current_rev
+
+
+class StoreError(Exception):
+    """code: not_found, exists, limit, immutable, state, invalid"""
+
+    def __init__(self, code: str, message: str = ""):
+        super().__init__(f"{code}: {message}" if message else code)
+        self.code = code
+
+
+def _schema_v1(db: sqlite3.Connection) -> None:
+    db.executescript((Path(__file__).with_name("schema.sql")).read_text())
+
+
+# Append-only. Entry N upgrades a database at schema_version N-1 to N; each runs inside one transaction at open.
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_schema_v1]
+
+
+def _j(data) -> str | None:
+    return None if data is None else canonical_json(data).decode()
+
+
+def _check(kind: str | None = None, name: str | None = None, version: str | None = None) -> None:
+    if kind is not None and kind not in KINDS:
+        raise StoreError("invalid", "kind")
+    if name is not None and not NAME.fullmatch(name):
+        raise StoreError("invalid", "name")
+    if version is not None and not VERSION.fullmatch(version):
+        raise StoreError("invalid", "version")
+
+
+def _body_text(body: dict) -> str:
+    if not isinstance(body, dict):
+        raise StoreError("invalid", "body")
+    text = canonical_json(body)
+    if len(text) > MAX_BODY_BYTES:
+        raise StoreError("limit", "body over 64 KiB")
+    return text.decode()
+
+
+def _cursor_key(after: str, pattern: re.Pattern) -> str:
+    try:
+        if not _CURSOR.fullmatch(after):
+            raise ValueError
+        key = base64.urlsafe_b64decode(after + "=" * (-len(after) % 4)).decode("ascii")
+    except (ValueError, binascii.Error):
+        raise StoreError("not_found", "cursor") from None
+    if not pattern.fullmatch(key):
+        raise StoreError("not_found", "cursor")
+    return key
+
+
+def _cursor(key: str) -> str:
+    return base64.urlsafe_b64encode(key.encode()).decode().rstrip("=")
+
+
+def _draft(r) -> Draft:
+    return Draft(r[0], r[1], r[2], json.loads(r[3]), r[4], r[5], json.loads(r[6]) if r[6] else None)
+
+
+def _version(r) -> Version:
+    return Version(r[0], r[1], r[2], r[3], r[4], json.loads(r[5]), json.loads(r[6]) if r[6] else None, r[7], r[8],
+                   r[9], bool(r[10]), r[11], r[12])
+
+
+_DRAFT_COLS = "kind, name, rev, body, updated_by, updated_at, last_validation"
+_VERSION_COLS = ("kind, name, version, parent, sha256, body, locks, compiled_sha256, state, retired_reason, disabled, "
+                 "created_by, created_at")
+
+
+class Store:
+    def __init__(self, path: Path, *, clock: Callable[[], datetime] = utcnow):
+        self._clock = clock
+        self._lock = threading.RLock()
+        self._db = sqlite3.connect(path, autocommit=True, check_same_thread=False)
+        self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.execute("PRAGMA foreign_keys=ON")
+        self._db.execute("PRAGMA busy_timeout=5000")
+        self._migrate()
+
+    def close(self) -> None:
+        self._db.close()
+
+    def _now(self) -> str:
+        return self._clock().isoformat()
+
+    def _migrate(self) -> None:
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                have = self._db.execute("SELECT 1 FROM sqlite_master WHERE name='meta'").fetchone()
+                row = self._db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() if have else None
+                applied = int(row[0]) if row else 0
+                if applied > len(MIGRATIONS):
+                    raise StoreError("state", f"database schema {applied} is newer than this code")
+                for n in range(applied, len(MIGRATIONS)):
+                    MIGRATIONS[n](self._db)
+                    self._db.execute("INSERT INTO meta VALUES ('schema_version', ?) "
+                                     "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(n + 1),))
+                self._db.execute("COMMIT")
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+
+    def _write(self, fn):
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                out = fn()
+                self._db.execute("COMMIT")
+                return out
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+
+    def _rev(self, kind: str, name: str) -> int | None:
+        r = self._db.execute("SELECT rev FROM drafts WHERE kind=? AND name=?", (kind, name)).fetchone()
+        return r[0] if r else None
+
+    def create_draft(self, kind: str, name: str, body: dict, *, actor: str) -> Draft:
+        _check(kind, name)
+        text = _body_text(body)
+
+        def go() -> Draft:
+            taken = self._db.execute("SELECT 1 FROM drafts WHERE kind=? AND name=? UNION ALL "
+                                     "SELECT 1 FROM versions WHERE kind=? AND name=?", (kind, name, kind, name)).fetchone()
+            if taken:
+                raise StoreError("exists", f"{kind} {name}")
+            self._db.execute(f"INSERT INTO drafts ({_DRAFT_COLS}) VALUES (?,?,1,?,?,?,NULL)",
+                             (kind, name, text, actor, self._now()))
+            return self.get_draft(kind, name)
+
+        return self._write(go)
+
+    def put_draft(self, kind: str, name: str, body: dict, *, expected_rev: int, actor: str) -> Draft:
+        _check(kind, name)
+        text = _body_text(body)
+
+        def go() -> Draft:
+            cur = self._rev(kind, name)
+            if cur is None:
+                raise StoreError("not_found", f"{kind} {name}")
+            if cur != expected_rev:
+                raise RevConflict(cur)
+            self._db.execute("UPDATE drafts SET rev=rev+1, body=?, updated_by=?, updated_at=?, last_validation=NULL "
+                             "WHERE kind=? AND name=?", (text, actor, self._now(), kind, name))
+            return self.get_draft(kind, name)
+
+        return self._write(go)
+
+    def get_draft(self, kind: str, name: str) -> Draft | None:
+        _check(kind, name)
+        with self._lock:
+            r = self._db.execute(f"SELECT {_DRAFT_COLS} FROM drafts WHERE kind=? AND name=?", (kind, name)).fetchone()
+        return _draft(r) if r else None
+
+    def delete_draft(self, kind: str, name: str, *, expected_rev: int, actor: str) -> None:
+        _check(kind, name)
+
+        def go() -> None:
+            cur = self._rev(kind, name)
+            if cur is None:
+                raise StoreError("not_found", f"{kind} {name}")
+            if cur != expected_rev:
+                raise RevConflict(cur)
+            self._db.execute("DELETE FROM drafts WHERE kind=? AND name=?", (kind, name))
+
+        self._write(go)
+
+    def _page(self, sql: str, args: tuple, after: str | None, limit: int, pattern: re.Pattern, key_col: str,
+              make) -> Page:
+        limit = max(1, min(MAX_PAGE, limit))
+        cond, extra = "", ()
+        if after is not None:
+            cond, extra = f" AND {key_col} > ?", (_cursor_key(after, pattern),)
+        with self._lock:
+            rows = self._db.execute(f"{sql}{cond} ORDER BY {key_col} LIMIT ?", (*args, *extra, limit + 1)).fetchall()
+        items = tuple(make(r) for r in rows[:limit])
+        more = len(rows) > limit
+        return Page(items, _cursor(getattr(items[-1], key_col)) if more else None)
+
+    def list_drafts(self, kind: str, *, after: str | None, limit: int) -> Page[Draft]:
+        _check(kind)
+        return self._page(f"SELECT {_DRAFT_COLS} FROM drafts WHERE kind=?", (kind,), after, limit, NAME, "name", _draft)
+
+    def add_version(self, kind: str, name: str, body: dict, *, parent: str | None, locks: dict | None,
+                    compiled_sha256: str | None, actor: str) -> Version:
+        _check(kind, name, parent)
+        text, locks_text = _body_text(body), _j(locks)
+        sha = version_sha(body, locks)
+
+        def go() -> Version:
+            n = self._db.execute("SELECT count(*) FROM versions WHERE kind=? AND name=?", (kind, name)).fetchone()[0] + 1
+            if n > 999:
+                raise StoreError("limit", "version v999 is the last")
+            ver = f"v{n:03d}"
+            self._db.execute(f"INSERT INTO versions ({_VERSION_COLS}) VALUES (?,?,?,?,?,?,?,?,'candidate',NULL,0,?,?)",
+                             (kind, name, ver, parent, sha, text, locks_text, compiled_sha256, actor, self._now()))
+            return self.get_version(kind, name, ver)
+
+        return self._write(go)
+
+    def get_version(self, kind: str, name: str, version: str) -> Version | None:
+        _check(kind, name, version)
+        with self._lock:
+            r = self._db.execute(f"SELECT {_VERSION_COLS} FROM versions WHERE kind=? AND name=? AND version=?",
+                                 (kind, name, version)).fetchone()
+        return _version(r) if r else None
+
+    def list_versions(self, kind: str, name: str, *, after: str | None, limit: int) -> Page[Version]:
+        _check(kind, name)
+        return self._page(f"SELECT {_VERSION_COLS} FROM versions WHERE kind=? AND name=?", (kind, name), after, limit,
+                          VERSION, "version", _version)
+
+    def active_version(self, kind: str, name: str) -> Version | None:
+        _check(kind, name)
+        with self._lock:
+            r = self._db.execute(f"SELECT {_VERSION_COLS} FROM versions WHERE kind=? AND name=? AND state='active'",
+                                 (kind, name)).fetchone()
+        return _version(r) if r else None
+
+    def all_active(self) -> list[Version]:
+        with self._lock:
+            rows = self._db.execute(f"SELECT {_VERSION_COLS} FROM versions WHERE state='active' ORDER BY kind, name").fetchall()
+        return [_version(r) for r in rows]
+
+    def meta_get(self, key: str) -> str | None:
+        with self._lock:
+            r = self._db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return r[0] if r else None
+
+    def meta_set(self, key: str, value: str) -> None:
+        with self._lock:
+            self._db.execute("INSERT INTO meta VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                             (key, value))

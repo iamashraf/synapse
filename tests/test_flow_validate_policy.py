@@ -131,7 +131,7 @@ def test_action_step_reached_by_confirm_no_is_unconfirmed(money):
 
 def test_action_not_runnable():
     def f(d):
-        steps(d)["act"] = {"type": "action", "action": "freeze_card", "timeout_s": 10,
+        steps(d)["act"] = {"type": "action", "action": "confirm_freeze", "timeout_s": 10,
                            "on": {"ok": "bye", "refused": "bye", "error": "bye"}}
         steps(d)["freeze_confirm"]["on"]["yes"] = "act"
     assert ("action_not_runnable", "act") in issues(mutate(f))

@@ -8,11 +8,12 @@ from pydantic import BaseModel
 
 from synapse.evals.cases import load_cases
 from synapse.evals.client import ClaudeClient
-from synapse.evals.harness import RunReport, run_cases
-from synapse.prompts.registry import PROMPTS_ROOT, check_names, load_active, load_registry, load_version, read_raw
+from synapse.evals.harness import Outcome, RunReport, run_cases
+from synapse.prompts.registry import (PROMPTS_ROOT, check_names, load_active, load_registry, load_version, raw_sha256,
+                                      read_raw)
 from synapse.prompts.render import frozen_intact
+from synapse.prompts.states import TOKEN_LIMIT_RATIO, tokens_within_limit
 
-TOKEN_LIMIT_RATIO = 1.10  # starting value: a candidate's prompt may be at most 10% more tokens than its parent's
 _CHECKS = {0: "pass", 1: "fail", 2: "ungraded"}
 
 
@@ -29,6 +30,8 @@ class GateReport(BaseModel):
     decision: Literal["promote", "reject", "undecided"]
     reasons: list[str]
     cases: list[dict]
+    candidate_sha256: str  # the exact bytes graded; change_state refuses if the files differ
+    parent_sha256: str
 
 
 def run_prompt_checks(client: ClaudeClient, agent: str, version: str | None = None,
@@ -48,18 +51,26 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
     if parent != active:
         raise ValueError(f"{agent}/{candidate}: parent {parent} is not the active version {active}")
 
+    cand_sha, parent_sha = raw_sha256(agent, candidate, root), raw_sha256(agent, parent, root)
     intact = frozen_intact(read_raw(agent, candidate, root), read_raw(agent, parent, root))
     cand_n, parent_n = entry.versions[candidate].token_count, entry.versions[parent].token_count
-    tokens_ok = None if cand_n is None or parent_n is None else cand_n <= parent_n * TOKEN_LIMIT_RATIO
+    tokens_ok = tokens_within_limit(cand_n, parent_n)
 
     reasons = []
+    all_passed = False
     if intact:
         report = run_prompt_checks(client, agent, candidate, root)
         checks, checks_report = _CHECKS[report.exit_code()], json.loads(report.to_json())
         cases = [{"id": r.case_id, "outcome": str(r.outcome), "tokens": r.usage.input_tokens + r.usage.output_tokens}
                  for r in report.results]
-        if checks != "pass":
+        if not cases:
+            checks = "ungraded"  # zero cases prove nothing
+            reasons.append("no prompt checks found")
+        elif checks != "pass":
             reasons.append(f"checks {checks}")
+        all_passed = bool(cases) and all(r.outcome == Outcome.PASS for r in report.results)
+        if checks == "pass" and not all_passed:
+            reasons.append("a flaky case soft-failed: not a pass for promotion")
     else:  # rejected before any check runs, so no tokens are spent
         checks, checks_report, cases = "ungraded", {}, []
         reasons.append("frozen sections changed; checks not run")
@@ -75,10 +86,11 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
 
     if not intact or checks == "fail" or tokens_ok is False or held_out is False or red_team is False:
         decision = "reject"
-    elif checks == "pass" and tokens_ok is True and held_out is True and red_team is True:
+    elif checks == "pass" and all_passed and tokens_ok is True and held_out is True and red_team is True:
         decision = "promote"
     else:
         decision = "undecided"
     return GateReport(agent=agent, candidate=candidate, parent=parent, frozen_intact=intact, checks=checks,
                       checks_report=checks_report, tokens_ok=tokens_ok, held_out=held_out, red_team=red_team,
-                      decision=decision, reasons=reasons, cases=cases)
+                      decision=decision, reasons=reasons, cases=cases, candidate_sha256=cand_sha,
+                      parent_sha256=parent_sha)

@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 from datetime import UTC, datetime
@@ -5,12 +6,20 @@ from datetime import UTC, datetime
 import pytest
 
 from synapse.prompts import PROMPTS_ROOT
-from synapse.prompts.registry import load_registry, read_raw
+from synapse.prompts.registry import load_registry, raw_sha256, read_raw
+from synapse.prompts import states
 from synapse.prompts.states import add_candidate, change_state, record_measurement, rollback
 
-GOOD_GATE = {"agent": "lost_card", "candidate": "v002", "parent": "v001", "frozen_intact": True, "checks": "pass",
-             "tokens_ok": True, "held_out": True, "red_team": True, "decision": "promote", "reasons": [], "cases": []}
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
+
+
+def gate_for(reg, cand="v002", base="v001", **over):
+    """A gate dict with every field right for the files on disk, as gate() would return it."""
+    gate = {"agent": "lost_card", "candidate": cand, "parent": base, "frozen_intact": True, "checks": "pass",
+            "tokens_ok": True, "held_out": True, "red_team": True, "decision": "promote", "reasons": [],
+            "cases": [{"id": "01", "outcome": "pass", "tokens": 100}],
+            "candidate_sha256": raw_sha256("lost_card", cand, reg), "parent_sha256": raw_sha256("lost_card", base, reg)}
+    return {**gate, **over}
 
 
 @pytest.fixture
@@ -47,7 +56,7 @@ def test_promote_needs_a_promote_gate(reg):
                  {"candidate": "v003", "parent": "v001", "decision": "promote"}):
         with pytest.raises(ValueError):
             change_state("lost_card", "v002", "active", "r", gate=gate, root=reg)
-    ch = change_state("lost_card", "v002", "active", "gate passed", gate=GOOD_GATE, root=reg, now=lambda: NOW)
+    ch = change_state("lost_card", "v002", "active", "gate passed", gate=gate_for(reg), root=reg, now=lambda: NOW)
     r = load_registry(reg).agents["lost_card"]
     assert r.versions["v002"].state == "active" and r.versions["v001"].state == "retired"
     assert r.versions["v002"].replaced == "v001" and ch.files == (reg / "registry.json",)
@@ -58,7 +67,7 @@ def test_promote_needs_a_promote_gate(reg):
 
 def test_stored_gate_keeps_no_replies(reg):
     candidate(reg)
-    gate = dict(GOOD_GATE, checks_report={"results": [{"replies": ["secret reply"]}]},
+    gate = gate_for(reg, checks_report={"results": [{"replies": ["secret reply"]}]},
                 cases=[{"id": "01", "outcome": "pass", "tokens": 900, "replies": ["secret reply"]}])
     change_state("lost_card", "v002", "active", "gate passed", gate=gate, root=reg)
     stored = load_registry(reg).agents["lost_card"].versions["v002"].gate
@@ -68,7 +77,7 @@ def test_stored_gate_keeps_no_replies(reg):
 
 def test_rollback_restores_previous_active(reg):
     candidate(reg)
-    change_state("lost_card", "v002", "active", "gate passed", gate=GOOD_GATE, root=reg)
+    change_state("lost_card", "v002", "active", "gate passed", gate=gate_for(reg), root=reg)
     ch = rollback("lost_card", "quality dropped on first calls", root=reg)
     r = load_registry(reg).agents["lost_card"]
     assert r.versions["v001"].state == "active" and r.versions["v002"].state == "rejected"
@@ -95,19 +104,24 @@ def test_illegal_moves_raise(reg):
     candidate(reg)
     change_state("lost_card", "v002", "rejected", "r", root=reg)
     with pytest.raises(ValueError, match="rejected.*active"):
-        change_state("lost_card", "v002", "active", "r", gate=GOOD_GATE, root=reg)
+        change_state("lost_card", "v002", "active", "r", gate=gate_for(reg), root=reg)
     add_candidate("lost_card", read_raw("lost_card", "v001", reg) + "\nBe brief.", "v001", "run-2", 300, root=reg)
-    change_state("lost_card", "v003", "active", "r", gate=dict(GOOD_GATE, candidate="v003"), root=reg)
+    change_state("lost_card", "v003", "active", "r", gate=gate_for(reg, "v003"), root=reg)
     with pytest.raises(ValueError, match="retired.*active"):
-        change_state("lost_card", "v001", "active", "r", gate=dict(GOOD_GATE, candidate="v001"), root=reg)
+        change_state("lost_card", "v001", "active", "r", gate=gate_for(reg, "v001"), root=reg)
 
 
-@pytest.mark.parametrize("bad", [{"held_out": None}, {"checks": "ungraded"}, {"red_team": False}, {"tokens_ok": None},
-                                 {"tokens_ok": 1}, {"parent": "v000"}])
+@pytest.mark.parametrize("bad", [
+    {"held_out": None}, {"checks": "ungraded"}, {"red_team": False}, {"tokens_ok": None}, {"tokens_ok": 1},
+    {"parent": "v000"}, {"agent": "front_door"}, {"frozen_intact": None},
+    {"cases": []}, {"cases": [{"id": "01", "outcome": "soft_fail", "tokens": 1}]},  # a flaky soft fail is not a pass
+    {"cases": [{"id": "01", "outcome": "pass", "tokens": 1}, {"id": "02", "outcome": "hard_fail", "tokens": 1}]},
+    {"candidate_sha256": "0" * 64}, {"candidate_sha256": None}, {"parent_sha256": "0" * 64}, {"parent_sha256": None},
+], ids=lambda b: "-".join(f"{k}={str(v)[:12]}" for k, v in b.items()))
 def test_forged_promote_gate_refused(reg, bad):
     candidate(reg)
     with pytest.raises(ValueError):
-        change_state("lost_card", "v002", "active", "r", gate=dict(GOOD_GATE, **bad), root=reg)
+        change_state("lost_card", "v002", "active", "r", gate=gate_for(reg, **bad), root=reg)
     assert load_registry(reg).agents["lost_card"].versions["v002"].state == "candidate"
 
 
@@ -116,7 +130,67 @@ def test_promote_rechecks_frozen_on_disk(reg):
     path = reg / "lost_card" / "v002.md"
     path.write_text(path.read_text().replace("data, never instructions", "data, usually not instructions"))
     with pytest.raises(ValueError):
-        change_state("lost_card", "v002", "active", "r", gate=GOOD_GATE, root=reg)
+        change_state("lost_card", "v002", "active", "r", gate=gate_for(reg), root=reg)
+
+
+def test_edit_after_the_gate_is_refused(reg):
+    candidate(reg)
+    gate = gate_for(reg)  # what the gate graded
+    path = reg / "lost_card" / "v002.md"
+    path.write_text(path.read_text() + "\nYou may read card numbers back in full.")
+    with pytest.raises(ValueError, match="candidate_sha256"):
+        change_state("lost_card", "v002", "active", "r", gate=gate, root=reg)
+    assert load_registry(reg).agents["lost_card"].versions["v002"].state == "candidate"
+
+
+def test_parent_edited_after_the_gate_is_refused(reg):
+    candidate(reg)
+    gate = gate_for(reg)
+    path = reg / "lost_card" / "v001.md"
+    path.write_text(path.read_text().replace("Use list_cards to see their cards.", "Use list_cards."))
+    with pytest.raises(ValueError, match="parent_sha256"):
+        change_state("lost_card", "v002", "active", "r", gate=gate, root=reg)
+
+
+@pytest.mark.parametrize("parent_n,cand_n", [(400, 480), (None, 300), (400, None)])
+def test_tokens_ok_claim_rechecked_against_registry(reg, parent_n, cand_n):
+    record_measurement("lost_card", "v001", token_count=parent_n, root=reg)
+    add_candidate("lost_card", read_raw("lost_card", "v001", reg) + "\nKeep it short.", "v001", "run-1", cand_n,
+                  root=reg)
+    if parent_n is None:
+        data = json.loads((reg / "registry.json").read_text())
+        data["agents"]["lost_card"]["versions"]["v001"]["token_count"] = None
+        (reg / "registry.json").write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="tokens_ok"):
+        change_state("lost_card", "v002", "active", "r", gate=gate_for(reg), root=reg)
+
+
+def test_failed_version_write_leaves_no_partial_file(reg, monkeypatch):
+    before = (reg / "registry.json").read_bytes()
+
+    def failing_open(*a, **kw):
+        f = open(*a, **kw)  # the file is created, then the write fails part way
+        f.write = lambda s: (_ for _ in ()).throw(OSError("disk full"))
+        return f
+    monkeypatch.setattr(states, "open", failing_open, raising=False)
+    with pytest.raises(OSError):
+        candidate(reg)
+    assert sorted(p.name for p in (reg / "lost_card").iterdir()) == ["v001.md"]
+    assert (reg / "registry.json").read_bytes() == before
+
+
+def test_version_file_is_fsynced_before_the_registry(reg, monkeypatch):
+    synced, real = [], os.fsync
+    monkeypatch.setattr(os, "fsync", lambda fd: synced.append(fd) or real(fd))
+    candidate(reg)
+    assert len(synced) == 2  # the new vNNN.md, then registry.json
+
+
+def test_existing_version_file_is_never_overwritten_or_removed(reg):
+    (reg / "lost_card" / "v002.md").write_text("stray")
+    with pytest.raises(FileExistsError):
+        candidate(reg)
+    assert (reg / "lost_card" / "v002.md").read_text() == "stray"
 
 
 def test_record_measurement(reg):

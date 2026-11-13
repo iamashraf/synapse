@@ -1,9 +1,11 @@
 """Read-only prompt registry: prompts/registry.json plus prompts/<agent>/vNNN.md. Any fault raises ValueError."""
+import hashlib
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict
 
 from synapse.prompts.render import render
 
@@ -64,6 +66,25 @@ def check_names(agent: str, version: str | None = None) -> None:
         raise ValueError(f"{agent}: bad version name {version!r}")
 
 
+def raw_sha256(agent: str, version: str, root: Path = PROMPTS_ROOT) -> str:
+    """Hash of the version file's bytes; a gate report is tied to the exact text it graded."""
+    check_names(agent, version)
+    return hashlib.sha256((root / agent / f"{version}.md").read_bytes()).hexdigest()
+
+
+def _check_active_gate(agent: str, entry: AgentEntry, root: Path) -> None:
+    """Only the seed version may be active without a stored promote gate that matches the files on disk."""
+    version = next(k for k, v in entry.versions.items() if v.state == "active")
+    v = entry.versions[version]
+    if version == min(entry.versions) and v.parent is None:
+        return
+    gate = v.gate or {}
+    if (gate.get("decision") != "promote" or v.parent is None
+            or gate.get("candidate_sha256") != raw_sha256(agent, version, root)
+            or gate.get("parent_sha256") != raw_sha256(agent, v.parent, root)):
+        raise ValueError(f"{agent}/{version}: active without a promote gate matching the files on disk")
+
+
 def validate(reg: Registry, root: Path) -> None:
     for agent, entry in reg.agents.items():
         check_names(agent)
@@ -83,13 +104,22 @@ def validate(reg: Registry, root: Path) -> None:
         active = [k for k, v in entry.versions.items() if v.state == "active"]
         if len(active) != 1:
             raise ValueError(f"{agent}: needs exactly one active version, found {active}")
+        _check_active_gate(agent, entry, root)
+
+
+def _no_duplicate_keys(pairs: list) -> dict:
+    keys = [k for k, _ in pairs]
+    dupes = sorted({k for k in keys if keys.count(k) > 1})
+    if dupes:
+        raise ValueError(f"duplicate key {dupes}")
+    return dict(pairs)
 
 
 def load_registry(root: Path = PROMPTS_ROOT) -> Registry:
     path = root / "registry.json"
     try:
-        reg = Registry.model_validate_json(path.read_bytes())
-    except (OSError, ValidationError) as e:
+        reg = Registry.model_validate(json.loads(path.read_bytes(), object_pairs_hook=_no_duplicate_keys))
+    except (OSError, ValueError) as e:  # ValueError covers bad JSON, duplicate keys and ValidationError
         raise ValueError(f"{path}: {e}") from e
     validate(reg, root)
     return reg

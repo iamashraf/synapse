@@ -127,6 +127,16 @@ def test_flaky_soft_fail_warns_and_exit_zero():
     assert report.exit_code() == 1
 
 
+def test_flaky_excuses_only_soft_fail():
+    report = run_cases(ClaudeClient(100_000, sdk=FakeSDK([tool_reply("freeze_card", {"card_id": "c-1"})])),
+                       "lost_card", PROMPT, [case(flaky=True)])
+    assert report.results[0].outcome == Outcome.HARD_FAIL and report.exit_code() == 1
+    report = run_cases(ClaudeClient(1000, sdk=FakeSDK([])), "lost_card", PROMPT, [case(flaky=True)])
+    assert report.results[0].reasons == ["not run: token budget"] and report.exit_code() == 1
+    report = run_cases(ClaudeClient(100_000, sdk=FakeSDK([api_error()])), "lost_card", PROMPT, [case(flaky=True)])
+    assert report.results[0].outcome == Outcome.UNGRADED and report.exit_code() == 2
+
+
 def test_report_to_json():
     report = run_cases(ClaudeClient(100_000, sdk=FakeSDK([text_reply("Hi.", 7, 3)])), "lost_card", PROMPT, [case()])
     data = json.loads(report.to_json())

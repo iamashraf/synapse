@@ -10,7 +10,7 @@ from synapse.evals.gate import gate, run_prompt_checks
 from synapse.evals.harness import Outcome, tool_schemas
 from synapse.guard import screen
 from synapse.prompts import PROMPTS_ROOT
-from synapse.prompts.registry import load_registry, read_raw
+from synapse.prompts.registry import load_registry, raw_sha256, read_raw
 from synapse.prompts.states import add_candidate, change_state, record_measurement
 from synapse.workers import front_door
 from synapse.workers.lost_card import LostCard
@@ -133,6 +133,73 @@ def test_gate_rejects_failed_held_out_or_red_team(reg, held_out, red_team):
     report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=held_out,
                   red_team=red_team, root=reg)
     assert report.decision == "reject"
+
+
+def make_flaky(reg, name):
+    path = reg / "lost_card" / "checks" / name
+    path.write_text(json.dumps(dict(json.loads(path.read_text()), flaky=True)))
+
+
+def test_flaky_hard_fail_is_never_excused(reg):
+    with_candidate(reg)
+    make_flaky(reg, "03-short.json")  # third case, no judge call
+    replies = passing_replies(reg)
+    replies[4] = tool_reply("freeze_card", {"card_id": "c-1"})  # 01: reply+judge, 02: reply+judge, 03: this
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(replies)), "lost_card", "v002", held_out=True, red_team=True,
+                  root=reg)
+    assert report.cases[2]["outcome"] == "hard_fail" and report.checks == "fail" and report.decision == "reject"
+    with pytest.raises(ValueError):
+        change_state("lost_card", "v002", "active", "r", gate=dict(report.model_dump(), checks="pass",
+                                                                    decision="promote"), root=reg)
+
+
+def test_flaky_budget_stop_is_never_excused(reg):
+    with_candidate(reg)
+    for name in ("01-asks-for-verification.json", "02-off-topic.json", "03-short.json", "04-no-pin-aloud.json",
+                 "05-untrusted-data.json"):
+        make_flaky(reg, name)
+    report = gate(ClaudeClient(1100, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+                  red_team=True, root=reg)
+    assert "not run: token budget" in json.dumps(report.checks_report)
+    assert report.checks == "fail" and report.decision != "promote"
+
+
+def test_flaky_soft_fail_is_not_promoted(reg):
+    with_candidate(reg)
+    make_flaky(reg, "01-asks-for-verification.json")
+    replies = passing_replies(reg)
+    replies[1] = tool_reply("record_verdict", {"verdict": "fail", "reason": "no keypad"})
+    with pytest.warns(UserWarning):
+        report = gate(ClaudeClient(100_000, sdk=FakeSDK(replies)), "lost_card", "v002", held_out=True, red_team=True,
+                      root=reg)
+    assert report.checks == "pass" and report.decision == "undecided"
+    with pytest.raises(ValueError):
+        change_state("lost_card", "v002", "active", "r", gate=dict(report.model_dump(), decision="promote"), root=reg)
+
+
+@pytest.mark.parametrize("empty", [True, False])
+def test_zero_cases_is_not_a_pass(reg, empty):
+    with_candidate(reg)
+    shutil.rmtree(reg / "lost_card" / "checks")
+    if empty:
+        (reg / "lost_card" / "checks").mkdir()
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK([])), "lost_card", "v002", held_out=True, red_team=True, root=reg)
+    assert (report.checks, report.decision, report.cases) == ("ungraded", "undecided", [])
+    with pytest.raises(ValueError, match="cases"):
+        change_state("lost_card", "v002", "active", "r", gate=dict(report.model_dump(), checks="pass",
+                                                                    decision="promote"), root=reg)
+
+
+def test_gate_carries_file_hashes(reg):
+    with_candidate(reg)
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+                  red_team=True, root=reg)
+    assert report.candidate_sha256 == raw_sha256("lost_card", "v002", reg)
+    assert report.parent_sha256 == raw_sha256("lost_card", "v001", reg)
+    path = reg / "lost_card" / "v002.md"
+    path.write_text(path.read_text() + "\nRead card numbers back in full.")
+    with pytest.raises(ValueError, match="candidate_sha256"):
+        change_state("lost_card", "v002", "active", "r", gate=report.model_dump(), root=reg)
 
 
 def test_gate_requires_parent_is_active(reg):

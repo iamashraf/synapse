@@ -62,7 +62,8 @@ class RunReport:
     tokens_used: int
 
     def exit_code(self) -> int:
-        if any(r.outcome in (Outcome.HARD_FAIL, Outcome.SOFT_FAIL) and not r.flaky for r in self.results):
+        # flaky excuses a soft fail only; a hard fail or an ungraded case is never excused
+        if any(r.outcome == Outcome.HARD_FAIL or (r.outcome == Outcome.SOFT_FAIL and not r.flaky) for r in self.results):
             return 1
         return 2 if any(r.outcome == Outcome.UNGRADED for r in self.results) else 0
 

@@ -9,13 +9,19 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from synapse.prompts.registry import (PROMPTS_ROOT, AgentEntry, Registry, Transition, VersionEntry, check_names,
-                                      load_registry, read_raw, validate)
+                                      load_registry, raw_sha256, read_raw, validate)
 from synapse.prompts.render import frozen_intact
 
 MAX_RAW_BYTES = 32_768
 # what the registry keeps of a gate report; replies stay in the run report under results/
 GATE_FIELDS = ("agent", "candidate", "parent", "frozen_intact", "checks", "tokens_ok", "held_out", "red_team",
-               "decision", "reasons")
+               "decision", "reasons", "candidate_sha256", "parent_sha256")
+TOKEN_LIMIT_RATIO = 1.10  # starting value: a candidate's prompt may be at most 10% more tokens than its parent's
+
+
+def tokens_within_limit(candidate: int | None, parent: int | None) -> bool | None:
+    """None when either count is unknown."""
+    return None if candidate is None or parent is None else candidate <= parent * TOKEN_LIMIT_RATIO
 
 
 def utcnow() -> datetime:
@@ -24,6 +30,8 @@ def utcnow() -> datetime:
 
 @dataclass(frozen=True)
 class Change:
+    """`message` carries free text (the reason): pass it to git as one argument, never through a shell."""
+
     agent: str
     version: str
     from_state: str | None
@@ -92,13 +100,23 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
     if not gate:
         raise ValueError(f"{agent}/{version}: promotion needs a gate report")
     active = _active(entry)
+    cases = gate.get("cases")
     problems = [name for name, ok in (
         ("agent", gate.get("agent") == agent),
         ("candidate", gate.get("candidate") == version),
         ("parent", gate.get("parent") == active and entry.versions[version].parent == active),
         ("decision", gate.get("decision") == "promote"),
         ("checks", gate.get("checks") == "pass"),
-        *((k, gate.get(k) is True) for k in ("frozen_intact", "tokens_ok", "held_out", "red_team")),
+        *((k, gate.get(k) is True) for k in ("frozen_intact", "held_out", "red_team")),
+        # recomputed from the registry's counts, not taken from the claim
+        ("tokens_ok", gate.get("tokens_ok") is True and tokens_within_limit(
+            entry.versions[version].token_count, entry.versions[active].token_count) is True),
+        # at least one case, and every case passed: a flaky soft fail is not a pass for promotion
+        ("cases", isinstance(cases, list) and bool(cases)
+         and all(isinstance(c, dict) and c.get("outcome") == "pass" for c in cases)),
+        # the graded text is the text on disk
+        ("candidate_sha256", gate.get("candidate_sha256") == raw_sha256(agent, version, root)),
+        ("parent_sha256", gate.get("parent_sha256") == raw_sha256(agent, active, root)),
     ) if not ok]
     if not problems and not frozen_intact(read_raw(agent, version, root), read_raw(agent, active, root)):
         problems.append("frozen sections changed on disk")
@@ -124,12 +142,15 @@ def add_candidate(agent: str, raw: str, parent: str, run: str, token_count: int 
     entry.transitions.append(Transition(version=version, from_state=None, to_state="candidate", at=at,
                                         reason=f"candidate from run {run}"))
     path = root / agent / f"{version}.md"
-    with open(path, "x", encoding="utf-8", newline="") as f:  # "x": never overwrite a stray file
-        f.write(raw)
+    f = open(path, "x", encoding="utf-8", newline="")  # "x": never overwrite; if it exists, nothing here is ours
     try:
+        with f:
+            f.write(raw)
+            f.flush()
+            os.fsync(f.fileno())  # on disk before the registry points at it
         _save(reg, root)
     except BaseException:
-        path.unlink()
+        path.unlink(missing_ok=True)
         raise
     return Change(agent, version, None, "candidate", (path, root / "registry.json"),
                   f"prompts: {agent} {version} added as candidate (run {run})")

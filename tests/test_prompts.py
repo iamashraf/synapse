@@ -4,7 +4,7 @@ import shutil
 import pytest
 
 from synapse.prompts import PROMPTS_ROOT, load_active
-from synapse.prompts.registry import load_registry, load_version, read_raw
+from synapse.prompts.registry import load_registry, load_version, raw_sha256, read_raw
 from synapse.prompts.render import frozen_intact, frozen_sections, render
 from synapse.workers import front_door, lost_card
 
@@ -100,6 +100,44 @@ def test_active_count_must_be_one(reg, state):
     shutil.copy(reg / "lost_card" / "v001.md", reg / "lost_card" / "v002.md")
     edit(reg, two)
     with pytest.raises(ValueError, match="lost_card"):
+        load_registry(reg)
+
+
+def hand_activate(reg, gate):
+    """A hand edit: v002 made active and v001 retired, with the given stored gate."""
+    shutil.copy(reg / "lost_card" / "v001.md", reg / "lost_card" / "v002.md")
+    def mutate(d):
+        v = d["agents"]["lost_card"]["versions"]
+        v["v002"] = dict(v["v001"], parent="v001", replaced="v001", gate=gate)
+        v["v001"]["state"] = "retired"
+    edit(reg, mutate)
+
+
+def test_hand_activated_version_without_promote_gate_raises(reg):
+    hand_activate(reg, None)
+    with pytest.raises(ValueError, match="lost_card/v002"):
+        load_registry(reg)
+
+
+@pytest.mark.parametrize("bad", [{"decision": "undecided"}, {"candidate_sha256": "0" * 64}, {"parent_sha256": None}])
+def test_hand_activated_version_with_wrong_gate_raises(reg, bad):
+    good = {"decision": "promote", "candidate_sha256": raw_sha256("lost_card", "v001", reg),
+            "parent_sha256": raw_sha256("lost_card", "v001", reg)}  # v002.md is a copy of v001.md
+    hand_activate(reg, {**good, **bad})
+    with pytest.raises(ValueError, match="lost_card/v002"):
+        load_registry(reg)
+
+
+def test_active_version_with_matching_promote_gate_loads(reg):
+    sha = raw_sha256("lost_card", "v001", reg)
+    hand_activate(reg, {"decision": "promote", "candidate_sha256": sha, "parent_sha256": sha})
+    assert load_active("lost_card", root=reg).version == "v002"
+
+
+def test_duplicate_keys_in_registry_raise(reg):
+    text = (reg / "registry.json").read_text()
+    (reg / "registry.json").write_text(text.replace('"state": "active"', '"state": "rejected", "state": "active"', 1))
+    with pytest.raises(ValueError, match="duplicate key"):
         load_registry(reg)
 
 

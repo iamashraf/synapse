@@ -169,5 +169,4 @@ def test_a_line_another_team_said_is_tagged_for_the_agent_that_receives_the_call
     h.run("next")
     seen = [i.text_content for i in h.llm.requests[-1].items if i.type == "message" and i.role == "assistant"]
     assert "[lost_card team] Your debit card is frozen." in seen
-    print(seen)
     assert BACK_AT_MENU in seen  # the front door's own line is not tagged

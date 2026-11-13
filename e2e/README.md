@@ -16,7 +16,7 @@ npm ci --ignore-scripts   # only when node_modules is missing
 npx playwright test
 ```
 
-A full run places 15 calls plus the extra accepted calls of the limit test (at most `perWindow - 9`): 4 spoken (1 lost-card, 3 memory recall) and 11 that only hear the greeting (1 keypad, 10 dispatch burst). Each spoken call makes several Claude requests. Do not add live calls without changing this line.
+A full run places 15 calls plus the limit test's calls (about `perWindow` minus the burst calls still in the window, plus 1 after the wait; at most 11 with the current 20 per 60 s): 4 spoken (1 lost-card, 3 memory recall) and 11 that only hear the greeting (1 keypad, 10 dispatch burst). The limit test's calls are never joined and are ended at once; each still makes the front door ask Claude for a greeting nobody hears (a known cost, fixed in piece 4). Each spoken call makes several Claude requests. Do not add live calls without changing this line.
 
 Projects, set in `playwright.config.mjs`:
 

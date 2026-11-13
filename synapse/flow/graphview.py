@@ -8,13 +8,14 @@ from synapse.flow.model import FlowDoc
 _HEADER = ("schema", "flow", "description", "start")
 _VIEW_KEYS = frozenset((*_HEADER, "nodes", "edges"))
 _EDGE_KEYS = frozenset(("from", "event", "to"))
+_EDGE_OPTIONAL = frozenset(("line",))
 
 
 def graph_view(doc: FlowDoc) -> dict:
     """JSON-safe. A node carries its id, type and every other step field, so nothing but `on` is lost."""
-    nodes = [{"id": sid, **step.model_dump(mode="json", exclude={"on"})} for sid, step in doc.steps.items()]
-    edges = [{"from": sid, "event": event, "to": target} for sid, step in doc.steps.items()
-             for event, target in step.on.items()]
+    nodes = [{"id": sid, **step.model_dump(mode="json", exclude={"on", "lines"})} for sid, step in doc.steps.items()]
+    edges = [{"from": sid, "event": event, "to": target, **({"line": step.lines[event]} if event in step.lines else {})}
+             for sid, step in doc.steps.items() for event, target in step.on.items()]
     return {"schema": doc.schema_, "flow": doc.flow, "description": doc.description, "start": doc.start,
             "nodes": nodes, "edges": edges}
 
@@ -31,18 +32,22 @@ def from_graph_view(view: dict) -> FlowDoc:
             raise FlowFormatError("graph_view: every node needs a string id")
         if node["id"] in steps:
             raise FlowFormatError("graph_view: duplicate node id")
-        if "on" in node:
-            raise FlowFormatError("graph_view: a node cannot hold on; its transitions are the edges")
+        if "on" in node or "lines" in node:
+            raise FlowFormatError("graph_view: a node cannot hold on or lines; its transitions are the edges")
         steps[node["id"]] = {**{k: v for k, v in node.items() if k != "id"}, "on": {}}
     for edge in edges:
-        if not isinstance(edge, dict) or set(edge) != _EDGE_KEYS:
-            raise FlowFormatError("graph_view: every edge must hold exactly from, event and to")
+        if not isinstance(edge, dict) or not _EDGE_KEYS <= set(edge) <= _EDGE_KEYS | _EDGE_OPTIONAL:
+            raise FlowFormatError("graph_view: every edge must hold from, event and to, and may hold line")
         src = steps.get(edge["from"]) if isinstance(edge["from"], str) else None
         if src is None:
             raise FlowFormatError("graph_view: an edge starts at a node that does not exist")
         if not isinstance(edge["event"], str) or edge["event"] in src["on"]:
             raise FlowFormatError("graph_view: an edge event must be a string, and one per node")
         src["on"][edge["event"]] = edge["to"]
+        if "line" in edge:
+            if not isinstance(edge["line"], str):
+                raise FlowFormatError("graph_view: an edge line must be a string")
+            src.setdefault("lines", {})[edge["event"]] = edge["line"]
     try:
         text = json.dumps({**{k: view[k] for k in _HEADER}, "steps": steps})
     except (TypeError, ValueError):

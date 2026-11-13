@@ -72,3 +72,17 @@ def due(doc: FlowDoc, pos: Position, now: float) -> str | None:
 
 def deadline_in(pos: Position, now: float) -> float:
     return max(0.0, pos.deadline_at - now)
+
+
+def start_line(doc: FlowDoc) -> str | None:
+    """The fixed line spoken when the call starts: the start step's entry_line."""
+    return getattr(_step(doc, doc.start), "entry_line", None)
+
+
+def entry_line(doc: FlowDoc, step_id: str, event: str) -> str | None:
+    """The fixed line spoken when `event` is taken from `step_id`. One rule: the edge's own line wins; when the edge
+    has none, the target step's entry_line (if it has one) is spoken instead. Never both."""
+    step = _step(doc, step_id)
+    if event not in step.on:
+        raise Refused("event_not_in_step")
+    return step.lines.get(event) or getattr(_step(doc, step.on[event]), "entry_line", None)

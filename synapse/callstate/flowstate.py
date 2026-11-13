@@ -1,0 +1,168 @@
+"""The flow part of a call record: the pinned document, the position and the trace. Plain JSON-safe data, so the
+store keeps it with the call and a restart gets it back. Every transition goes through `synapse.flow.machine`; this
+module adds the trace, the audit and the lazy clock. Callers hold call-state's lock and work inside `mutate`."""
+import json
+from dataclasses import asdict, replace
+from functools import lru_cache
+from typing import Callable
+
+from synapse.flow import loader, machine
+from synapse.flow.machine import Position, Refused
+from synapse.flow.model import ActionStep, AgentStep, FlowDoc, Step
+from synapse.flow.validate import validate_structure
+
+TRACE_CAP = 200
+PATH_LAST = 50
+WORKER_EVENTS = frozenset({"timeout", "max_turns", "ok", "refused", "error", "unclear", "no", "failed"})
+Audit = Callable[[str, str], None]  # (outcome, reason), already bound to the call
+
+
+def worker_deliverable(event: str) -> bool:
+    return event in WORKER_EVENTS or (event.startswith("choice_") and len(event) > len("choice_"))
+
+
+def new(resolved, now: float, wall: float) -> dict:
+    """The flow part for a call just pinned to `resolved` (a flow.lines.Resolved)."""
+    doc = json.loads(loader.canonical(resolved.doc))  # a copy: a later publish, rebind or rollback never reaches it
+    pos = machine.start(resolved.doc, now)
+    return {"line": resolved.line, "name": resolved.flow, "version": resolved.version, "sha256": resolved.sha256,
+            "doc": doc, "pos": asdict(pos), "last": None,
+            "trace": [{"step": pos.step, "event": "start", "at": int(wall)}]}
+
+
+@lru_cache(maxsize=64)
+def _parse(text: str) -> FlowDoc:
+    return loader.load_text(text, fmt="json")
+
+
+def doc_of(part: dict) -> FlowDoc:
+    return _parse(json.dumps(part["doc"], sort_keys=True, separators=(",", ":")))
+
+
+def position(part: dict) -> Position:
+    return Position(**part["pos"])
+
+
+def step_of(part: dict) -> Step:
+    return doc_of(part).steps[part["pos"]["step"]]
+
+
+def verified(part: dict | None) -> bool:
+    """A stored flow part that still is what it was pinned as: it parses, hashes to its recorded sha256, validates as a
+    graph and has a position inside it. Anything else is dropped, and the call then refuses every action."""
+    try:
+        doc = doc_of(part)
+        return (loader.sha256(doc) == part["sha256"] and not validate_structure(doc)
+                and position(part).step in doc.steps)
+    except Exception:  # damaged or hand-edited: not usable
+        return False
+
+
+def rearm(part: dict, now: float) -> None:
+    """After a restart the monotonic clock is new: the step's window starts again."""
+    part["pos"] = asdict(machine.rearm(doc_of(part), position(part), now))
+
+
+def _record(part: dict, pos: Position, event: str, from_step: str, from_seq: int, wall: float) -> None:
+    part["pos"] = asdict(pos)
+    part["last"] = {"from_step": from_step, "seq": from_seq, "event": event}
+    part["trace"] = [*part["trace"], {"step": pos.step, "event": event, "at": int(wall)}][-TRACE_CAP:]
+
+
+def enter(part: dict, event: str, now: float, wall: float, audit: Audit) -> Position:
+    """Apply `event` through the machine, trace and audit it. Raises Refused (audited, with the machine's reason)."""
+    before = position(part)
+    try:
+        pos = machine.apply(doc_of(part), before, event, now)
+    except Refused as e:
+        audit("refused", e.reason)
+        raise
+    _record(part, pos, event, before.step, before.transitions, wall)
+    audit("enter", pos.step)
+    return pos
+
+
+def due_event(part: dict, now: float) -> str | None:
+    """The event the clock owes the position: `timeout` where the step has one, `error` for an action step that has
+    not run in its time (it has no timeout edge)."""
+    doc, pos = doc_of(part), position(part)
+    if (event := machine.due(doc, pos, now)):
+        return event
+    step = doc.steps[pos.step]
+    return "error" if isinstance(step, ActionStep) and "error" in step.on and now >= pos.deadline_at else None
+
+
+def expire(part: dict | None, now: float, wall: float, audit: Audit) -> None:
+    """Lazy expiry: apply what the clock owes. A chain of expired steps is followed (bounded by the machine)."""
+    while part is not None and (event := due_event(part, now)):
+        try:
+            enter(part, event, now, wall, audit)
+        except Refused:
+            return
+
+
+def turn(part: dict, now: float, wall: float, audit: Audit) -> Position:
+    """Count a caller turn; a turn past the step's limit moves on `max_turns`."""
+    doc = doc_of(part)
+    moved, over = machine.turn(doc, position(part), now)
+    part["pos"] = asdict(moved)
+    return enter(part, over, now, wall, audit) if over else moved
+
+
+def entered(part: dict) -> Position:
+    pos = replace(position(part), effects_done=True)
+    part["pos"] = asdict(pos)
+    return pos
+
+
+def spoken(part: dict, interrupted: bool, chars: int, wall: float) -> None:
+    """What the caller heard of a reply: a count only, never text."""
+    entry = {"step": part["pos"]["step"], "event": "spoken", "interrupted": interrupted, "chars": chars, "at": int(wall)}
+    part["trace"] = [*part["trace"], entry][-TRACE_CAP:]
+
+
+def view(part: dict | None, now: float) -> dict | None:
+    """What a worker or the console reads. No document body and no token."""
+    if part is None:
+        return None
+    doc, pos = doc_of(part), position(part)
+    step = doc.steps[pos.step]
+    has_deadline = hasattr(step, "timeout_s")
+    return {"line": part["line"], "flow": part["name"], "version": part["version"], "sha256": part["sha256"],
+            "step": pos.step, "type": step.type, "deadline_in": machine.deadline_in(pos, now) if has_deadline else None,
+            "turns": pos.turns, "seq": pos.transitions, "effects_done": pos.effects_done,
+            "path": [dict(t) for t in part["trace"][-PATH_LAST:]]}
+
+
+def step_info(part: dict | None) -> dict | None:
+    """The current step as plain data for policy.flow_refusal; None when the call has no usable flow."""
+    if part is None:
+        return None
+    step = step_of(part)
+    info: dict = {"type": step.type}
+    if isinstance(step, AgentStep):
+        info["tools"] = list(step.tools)
+        info["handoffs"] = sorted(e.removeprefix("handoff_") for e in step.on if e.startswith("handoff_"))
+    elif step.type in ("confirm", "action"):
+        info["action"] = step.action
+    return info
+
+
+def continuing(info: dict, cat) -> frozenset[str]:
+    """What a confirm or action step waits for: the tool's own actions after the request (the yes and the run), or
+    the action step's own action."""
+    if info["type"] == "action":
+        return frozenset({info["action"]})
+    tool = cat.tool(info["action"])
+    return frozenset() if tool is None else tool.call_actions - {tool.name}
+
+
+def unconfirm(part: dict, now: float) -> None:
+    """The caller's yes is gone (a restart): a position past the confirmation goes back to the confirm step that led
+    to it, so the caller is asked again and the flow's own `yes` edge is taken once they say it."""
+    doc, pos = doc_of(part), position(part)
+    if not isinstance(doc.steps[pos.step], ActionStep):
+        return
+    back = next((sid for sid, s in doc.steps.items() if s.type == "confirm" and s.on.get("yes") == pos.step), None)
+    if back is not None:
+        part["pos"] = asdict(machine.rearm(doc, replace(pos, step=back, effects_done=False), now))

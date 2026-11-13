@@ -52,6 +52,9 @@ class _Node(BaseModel):
 
 class _Step(_Node):
     on: dict[EventId, StepId] = Field(default_factory=dict, max_length=_ON_CAP)
+    # the fixed line spoken by code when that edge is taken; left out of the canonical form while empty, so a flow
+    # without edge lines keeps the hash it was published with
+    lines: dict[EventId, LineId] = Field(default_factory=dict, max_length=_ON_CAP, exclude_if=lambda v: not v)
 
 
 class SayStep(_Step):

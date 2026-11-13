@@ -87,6 +87,8 @@ def validate_structure(doc: FlowDoc) -> list[Issue]:
                 add("target_missing", sid, f"event {event} goes to {target}, which is not a step")
             if not event_allowed(step, event):
                 add("event_not_allowed", sid, f"a {step.type} step cannot emit {event}")
+        for event in sorted(step.lines.keys() - step.on.keys()):
+            add("edge_line_no_edge", sid, f"a line is set for {event}, which is not an event of this step")
         for event in sorted(required_events(step) - step.on.keys()):
             add("event_missing", sid, f"a {step.type} step needs a target for {event}")
         if isinstance(step, CollectStep):
@@ -156,6 +158,12 @@ def validate_policy(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Pat
         for line in (getattr(step, "line", None), getattr(step, "entry_line", None), getattr(step, "prompt_line", None)):
             if line is not None and line not in cat.line_ids:
                 add("unknown_line", sid, f"line {line} is not a fixed line")
+        for event, line in step.lines.items():
+            built = cat.built_line(line)
+            if built is None and line not in cat.line_ids:
+                add("unknown_line", sid, f"edge line {line} on {event} is not a fixed or built line")
+            elif built is not None and not event.startswith(built.events):
+                add("built_line_misplaced", sid, f"{line} cannot be spoken on {event}")
         if step.type == "escalate":
             add("escalation_unavailable", sid, "escalate steps are not available yet")
         elif isinstance(step, CollectStep):

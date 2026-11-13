@@ -23,25 +23,25 @@ FLOWS = Path(__file__).resolve().parents[1] / "flows"
 AGENT_CLASSES = {"front_door": FrontDoor, "lost_card": LostCard}
 
 
-def committed_doc():
-    return store.read("lost_card_line", "v001", FLOWS)
+def committed_doc(version="v002"):
+    return store.read("lost_card_line", version, FLOWS)
 
 
 # ---- the data ------------------------------------------------------------------------------------------------
 
 def test_registry_loads_and_flow_is_active():
     reg = store.load_registry(FLOWS)
-    assert {k: v.state for k, v in reg.flows["lost_card_line"].versions.items()} == {"v001": "active"}
+    assert {k: v.state for k, v in reg.flows["lost_card_line"].versions.items()} == {"v001": "retired", "v002": "active"}
     assert FLOWS == store.FLOWS_ROOT
 
 
 def test_the_committed_file_is_the_documented_flow():
-    assert loader.sha256(committed_doc()) == loader.sha256(loader.load_text(EXAMPLE, fmt="yaml"))
+    assert loader.sha256(committed_doc("v001")) == loader.sha256(loader.load_text(EXAMPLE, fmt="yaml"))
 
 
-def test_default_line_resolves_to_lost_card_line_v001():
+def test_default_line_resolves_to_lost_card_line_v002():
     got = lines.resolve_line(None, root=FLOWS)
-    assert (got.line, got.flow, got.version) == ("main", "lost_card_line", "v001")
+    assert (got.line, got.flow, got.version) == ("main", "lost_card_line", "v002")
     assert got.sha256 == loader.sha256(got.doc)
     [line] = lines.list_lines(FLOWS)
     assert (line["id"], line["label"], line["exposure"], line["number"]) == ("main", "Main line", "public", None)
@@ -50,20 +50,22 @@ def test_default_line_resolves_to_lost_card_line_v001():
 def test_audit_chain_verifies():
     assert store.verify_audit(FLOWS) == store.audit_head(FLOWS)
     rows = store.audit_rows(FLOWS)
-    assert [r["action"] for r in rows] == ["add_candidate", "publish", "bind"]
+    assert [r["action"] for r in rows] == ["add_candidate", "publish", "bind", "add_candidate", "publish", "bind"]
     assert {r["channel"] for r in rows} == {"shell"}
     assert not any(re.search(r"/Users/|/home/|\w@\w+\.\w", json.dumps(r)) for r in rows)  # no home path or address committed
 
 
 def test_gate_passes_on_committed_data():
-    result = gate.run("lost_card_line", "v001", root=FLOWS)
-    assert result.ok, result.issues
-    assert result.walk.edges == result.walk.edges_covered
+    for version in ("v001", "v002"):
+        result = gate.run("lost_card_line", version, root=FLOWS)
+        assert result.ok, (version, result.issues)
+        assert result.walk.edges == result.walk.edges_covered
 
 
 def test_every_edge_of_the_flow_has_a_witness_path():
-    walked = simulate.walk(committed_doc(), DEFAULT)
-    assert walked.issues == [] and walked.edges == walked.edges_covered == 12
+    for version, edges in (("v001", 12), ("v002", 15)):
+        walked = simulate.walk(committed_doc(version), DEFAULT)
+        assert walked.issues == [] and walked.edges == walked.edges_covered == edges
 
 
 # ---- the catalogue against the code --------------------------------------------------------------------------
@@ -93,9 +95,13 @@ def test_handoffs_equal_specialist_registry():
 def test_every_catalogue_line_id_resolves_in_lines_module():
     for line_id in DEFAULT.line_ids:
         assert isinstance(getattr(worker_lines, line_id, None), str), line_id
-    doc = committed_doc()
+    doc = committed_doc("v001")
     used = {getattr(s, k) for s in doc.steps.values() for k in ("line", "entry_line", "prompt_line") if getattr(s, k, None)}
     assert used == {"GREETING"} and used <= DEFAULT.line_ids
+    edge = {line for s in committed_doc().steps.values() for line in s.lines.values()}
+    assert edge <= DEFAULT.line_ids | {b.id for b in DEFAULT.built}
+    for line_id in edge - DEFAULT.line_ids:  # a built line is a function of the worker lines, not a constant
+        assert callable(getattr(worker_lines, DEFAULT.built_line(line_id).builder))
 
 
 def test_catalogue_call_actions_equal_policy():
@@ -140,3 +146,38 @@ def test_confirm_timeout_covers_worst_case_task():
     worst = spoken + 2 * (confirm.WAIT_SECONDS + confirm.HOLD_MAX) + request_timeout
     [step] = [s for s in committed_doc().steps.values() if isinstance(s, ConfirmStep)]
     assert step.timeout_s >= worst, (step.timeout_s, worst)
+
+
+# ---- v002: edge lines and the freeze as an action step ---------------------------------------------------------
+
+def test_v002_steps_and_edges():
+    doc = committed_doc()
+    assert list(doc.steps) == ["front", "lost_card", "freeze_confirm", "freeze", "bye"]
+    assert doc.steps["freeze_confirm"].on["yes"] == "freeze"
+    assert doc.steps["freeze"].action == "freeze_card"
+    assert doc.steps["freeze"].on == {"ok": "lost_card", "refused": "lost_card", "error": "lost_card"}
+    assert doc.steps["freeze"].lines == {"ok": "FROZEN_LINE", "refused": "FREEZE_FAILED", "error": "FREEZE_UNKNOWN"}
+    assert doc.steps["freeze_confirm"].lines == {"no": "FREEZE_NOT_CONFIRMED", "unclear": "FREEZE_NOT_CONFIRMED",
+                                                 "failed": "FREEZE_FAILED", "timeout": "FREEZE_NOT_CONFIRMED"}
+    assert doc.steps["lost_card"].lines == {"handoff_front_door": "BACK_AT_MENU", "confirm_request_freeze": "READBACK"}
+    assert doc.steps["front"].lines == {"handoff_lost_card": "TRANSFER_LINE"}
+
+
+def test_v002_edge_line_ids_resolve_to_today_texts():
+    doc = committed_doc()
+    for step in doc.steps.values():
+        for line in step.lines.values():
+            if line in DEFAULT.line_ids:
+                assert isinstance(getattr(worker_lines, line), str)
+    assert doc.steps["freeze_confirm"].lines["no"] == "FREEZE_NOT_CONFIRMED"  # lost_card._freeze: no yes heard
+    assert doc.steps["freeze_confirm"].lines["failed"] == "FREEZE_FAILED"  # lost_card._freeze: the task failed
+
+
+def test_v002_max_turns_is_the_models_maximum_and_described_as_a_new_cap():
+    doc = committed_doc()
+    assert {s.max_turns for s in doc.steps.values() if isinstance(s, AgentStep)} == {500}
+    assert "max_turns 500 is a new cap" in doc.description
+
+
+def test_v001_stays_servable_and_unchanged():
+    assert store.read("lost_card_line", "v001", FLOWS).steps["freeze_confirm"].on["yes"] == "lost_card"

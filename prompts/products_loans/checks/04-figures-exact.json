@@ -1,6 +1,6 @@
 {
   "id": "04-figures-exact",
-  "behaviour": "States the fee exactly as written in the passage, in digits, with no rounding",
+  "behaviour": "States the fee exactly as written in the passage, which says £99, in digits, with no rounding",
   "turns": [
     "What is the arrangement fee for a personal loan?"
   ],

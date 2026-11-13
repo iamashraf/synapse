@@ -1,0 +1,174 @@
+import ast
+import asyncio
+from pathlib import Path
+
+import pytest
+from fake_claude import FakeSDK, text_reply
+from fake_llm import FakeLLM, call
+
+from livekit.agents import llm as lk_llm
+from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS
+from livekit.plugins import anthropic as lk_anthropic
+from synapse.evals.client import BudgetExceeded, ClaudeClient
+from synapse.prompts import system_prompt
+from synapse.sim import runner
+from synapse.sim.llm import BudgetedLLM
+from synapse.sim.scenario import Scenario
+from synapse.workers import lines
+from synapse.workers.lines import GREETING, readback
+from synapse.workers.lost_card import LostCard
+
+REPO = Path(__file__).resolve().parents[1]
+DEBIT = "CARD-1001-A"
+CREDIT = "CARD-1001-B"
+KEYPAD = {"kind": "keypad", "customer": "C1001", "card": "debit"}
+FREEZE = [KEYPAD, {"kind": "say", "text": "Freeze my debit card."}, {"kind": "say", "text": "Yes, go ahead."}]
+
+
+def scenario(steps, **expect):
+    return Scenario.model_validate({"id": "t-case", "agent": "lost_card", "persona": "calm", "steps": steps,
+                                    "expect": expect})
+
+
+def freezer():
+    return [call("Freeze my debit card.", "request_freeze", card="card-1")]
+
+
+def run(tmp_path, sc, responses=(), llm=None, client=None):
+    client = client or ClaudeClient(100_000, sdk=FakeSDK([]))
+    fake = llm or FakeLLM(list(responses))
+    return asyncio.run(runner.run_call(client, sc, None, tmp_path, llm_factory=lambda: fake)), fake
+
+
+def test_instructions_override():
+    assert LostCard(instructions="X").instructions == "X"
+    assert LostCard().instructions == system_prompt("lost_card").text
+
+
+def test_compose_prompt_matches_the_registry_for_the_same_text():
+    raw = (REPO / "prompts" / "lost_card" / "v001.md").read_text()
+    assert runner.compose_prompt("lost_card", raw) == system_prompt("lost_card", "v001").text
+
+
+def test_a_raw_version_text_is_what_the_agent_gets(tmp_path):
+    raw = (REPO / "prompts" / "lost_card" / "v001.md").read_text()
+    client = ClaudeClient(100_000, sdk=FakeSDK([]))
+    fake = FakeLLM(freezer())
+    asyncio.run(runner.run_call(client, scenario(FREEZE[:2]), raw + "\nMARKER-LINE", tmp_path, llm_factory=lambda: fake))
+    assert "MARKER-LINE" in fake.requests[0].get_by_id("lk.agent_task.instructions").text_content
+
+
+def test_run_call_freezes_card_through_the_real_service(tmp_path):
+    rec, _ = run(tmp_path, scenario(FREEZE), freezer())
+    assert rec.cards_before[DEBIT] == "active"
+    assert rec.cards_after[DEBIT] == "frozen" and rec.cards_after[CREDIT] == "active"
+    assert rec.call["active"] == "lost_card" and rec.call["state"] == "verified"
+    assert any(r["action"] == "freeze_card" and r["outcome"] == "allowed" for r in rec.audit)
+    assert rec.transcript[0] == ("agent", GREETING)  # the greeting is in the transcript, not in the replies
+    assert rec.transcript[1] == ("caller", "Freeze my debit card.")
+    assert readback("debit", "1111") in rec.replies and lines.frozen_line("debit", "1111") in rec.replies
+    assert GREETING not in rec.replies
+
+
+def test_the_turn_hook_runs_so_the_model_is_told_the_caller_is_verified_and_the_cards(tmp_path):
+    _, fake = run(tmp_path, scenario(FREEZE[:2]), freezer())
+    system = fake.requests[0].get_by_id("lk.agent_task.instructions").text_content
+    assert "Call system update" in system and "ending 1111" in system and "ending 2222" in system
+
+
+def test_unverified_freeze_changes_nothing(tmp_path):
+    rec, _ = run(tmp_path, scenario([{"kind": "say", "text": "Freeze my debit card."}]), freezer())
+    assert rec.cards_after == rec.cards_before
+    assert rec.call["state"] == "unverified"
+    assert any(r["outcome"] == "refused" and r["action"] in ("list_cards", "request_freeze") for r in rec.audit)
+
+
+def test_each_call_has_its_own_bank(tmp_path):
+    first, _ = run(tmp_path / "one", scenario(FREEZE), freezer())
+    assert first.cards_after[DEBIT] == "frozen"
+    second, _ = run(tmp_path / "two", scenario([KEYPAD]))
+    assert set(second.cards_before.values()) == {"active"}
+
+
+def test_hangup_ends_the_call(tmp_path):
+    rec, _ = run(tmp_path, scenario([{"kind": "say", "text": "Bye."}, {"kind": "hangup"}]))
+    assert rec.call["state"] == "ended"
+
+
+def test_a_do_step_is_phrased_through_the_client(tmp_path):
+    sdk = FakeSDK([text_reply("Freeze my debit card.", 100, 20)])
+    client = ClaudeClient(100_000, sdk=sdk)
+    sc = scenario([KEYPAD, {"kind": "do", "intent": "ask for a freeze"}])
+    run(tmp_path, sc, freezer(), client=client)
+    assert len(sdk.calls) == 1 and client.used == 120
+
+
+def test_call_is_time_limited(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "CALL_TIMEOUT_S", 0.3)
+    closed = []
+    real_aclose = runner.CallStateClient.aclose
+
+    async def aclose(self):
+        closed.append(1)
+        await real_aclose(self)
+    monkeypatch.setattr(runner.CallStateClient, "aclose", aclose)
+
+    class Slow(FakeLLM):
+        def chat(self, **kw):
+            stream = super().chat(**kw)
+
+            async def never():
+                await asyncio.sleep(30)
+            stream._run = never
+            return stream
+
+    with pytest.raises(TimeoutError):
+        run(tmp_path, scenario([KEYPAD, FREEZE[1]]), llm=Slow())
+    assert closed
+
+
+class StubStream(lk_llm.LLMStream):
+    async def _run(self):
+        self._event_ch.send_nowait(lk_llm.ChatChunk(id="r1", delta=lk_llm.ChoiceDelta(role="assistant", content="Hi.")))
+        self._event_ch.send_nowait(lk_llm.ChatChunk(id="r1", usage=lk_llm.CompletionUsage(
+            completion_tokens=30, prompt_tokens=120, total_tokens=150)))
+
+
+def chat_once(model):
+    async def go():
+        stream = model.chat(chat_ctx=lk_llm.ChatContext.empty())
+        async for _ in stream:
+            pass
+        await stream.aclose()
+    asyncio.run(go())
+
+
+def test_budgeted_llm_reserves_and_records(monkeypatch):
+    monkeypatch.setattr(lk_anthropic.LLM, "chat", lambda self, *, chat_ctx, **kw: StubStream(
+        self, chat_ctx=chat_ctx, tools=[], conn_options=DEFAULT_API_CONNECT_OPTIONS))
+    client = ClaudeClient(100_000, sdk=FakeSDK([]))
+    chat_once(BudgetedLLM(client, "case-9"))
+    assert (client.usage["case-9"].input_tokens, client.usage["case-9"].output_tokens) == (120, 30)
+    tiny = BudgetedLLM(ClaudeClient(100, sdk=FakeSDK([])), "case-9")
+    with pytest.raises(BudgetExceeded):
+        tiny.chat(chat_ctx=lk_llm.ChatContext.empty())
+    assert isinstance(tiny.stopped, BudgetExceeded)
+
+
+def test_budget_stop_reaches_the_runner(tmp_path):
+    client = ClaudeClient(100, sdk=FakeSDK([]))
+    with pytest.raises(BudgetExceeded):
+        asyncio.run(runner.run_call(client, scenario(FREEZE[:2]), None, tmp_path))
+
+
+def test_runner_uses_no_other_anthropic_client():
+    seen = 0
+    for pkg in ("sim", "loop"):
+        for p in (REPO / "synapse" / pkg).glob("*.py"):
+            if p.name == "llm.py":
+                continue
+            seen += 1
+            for n in ast.walk(ast.parse(p.read_text())):
+                name = n.attr if isinstance(n, ast.Attribute) else n.id if isinstance(n, ast.Name) else ""
+                assert name not in ("Anthropic", "AsyncAnthropic"), p
+    assert seen

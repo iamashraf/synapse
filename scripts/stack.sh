@@ -175,6 +175,7 @@ data_dir() {
 }
 
 reset() {
+  [ -d "$OUT" ] || { echo "nothing to reset: $OUT does not exist (the stack has never been started)"; return 0; }
   if [ "${1:-}" != --yes ]; then
     printf 'This stops the stack and deletes its call data (%s and %s) and the compose volumes. Continue? [y/N] ' "$OUT/callstate" "$OUT/memory"
     read -r answer || answer=""
@@ -193,10 +194,14 @@ reset() {
 
 status() { report; }
 
+stt_log() {
+  if [ -f "$OUT/stt.log" ]; then tail -n "$1" "$OUT/stt.log"; else echo "no Whisper log yet ($OUT/stt.log)"; fi
+}
+
 logs() {
   case "${1:-}" in
-    "") compose logs --no-color; echo "== whisper"; tail -n 50 "$OUT/stt.log" ;;
-    whisper) tail -n 200 "$OUT/stt.log" ;;
+    "") compose logs --no-color; echo "== whisper"; stt_log 50 ;;
+    whisper) stt_log 200 ;;
     *)
       case "$1" in livekit | tts | callstate | memory | front_door | lost_card) ;;
         *) echo "unknown service: $1 (livekit tts callstate memory front_door lost_card whisper)" >&2; exit 2 ;; esac

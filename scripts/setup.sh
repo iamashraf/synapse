@@ -11,6 +11,10 @@ export UV_PYTHON_DOWNLOADS=never
 for tool in uv podman node npm; do
   command -v "$tool" >/dev/null 2>&1 || { echo "$tool not found; install it first" >&2; exit 1; }
 done
+# the pyproject files pin uv (required-version); the stt build-dependency hash check depends on that version
+want="$(sed -n 's/^required-version = "==\(.*\)"$/\1/p' "$ROOT/pyproject.toml")"
+have="$(uv --version | cut -d' ' -f2)"
+[ -n "$want" ] && [ "$have" = "$want" ] || { echo "uv $want is required (found uv ${have:-unknown}); install that version" >&2; exit 1; }
 
 echo "== .venv (Synapse, from uv.lock)"
 uv sync --locked

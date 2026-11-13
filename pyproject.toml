@@ -98,6 +98,8 @@ dev = [
 ]
 
 [tool.uv]
+# uv refuses to run at any other version; build-dependency hashes (stt) rely on its preview behaviour
+required-version = "==0.13.5"
 package = false
 environments = [
     "sys_platform == 'darwin' and platform_machine == 'arm64'",

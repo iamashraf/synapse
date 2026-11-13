@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SAFE_SUFFIXES = {".safetensors", ".onnx"}
-KINDS = ("file", "image", "packages", "build")
+KINDS = ("file", "image", "packages", "build", "tool")
 
 
 def sha256_of(path: Path) -> str:

@@ -92,6 +92,7 @@ services:
       LIVEKIT_WS_URL: ws://127.0.0.1:9980
       CALLER_TRANSPORT: webrtc
       AUDIT_LOG: /data/audit.jsonl
+      ORT_DISABLE_TELEMETRY: "1"
       SDK_DIST: /sdk
     volumes:
       # each data service sees only its own folder (not the other's data, nor Whisper's pid and log files)
@@ -117,6 +118,7 @@ services:
       MEMORY_HOST: 0.0.0.0
       CALLSTATE_URL: http://callstate:8800
       MEMORY_DB: /data/memory.db
+      ORT_DISABLE_TELEMETRY: "1"
     volumes:
       - ../results/stack/memory:/data
     depends_on:

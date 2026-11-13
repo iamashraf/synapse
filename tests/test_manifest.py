@@ -185,3 +185,12 @@ def test_fetch_stops_at_size_cap(tmp_path):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_tool_entries_are_accepted_and_need_approval(tmp_path):
+    m = tmp_path / "m.toml"
+    m.write_text('[[tool]]\nname="uv"\nversion="0.13.5"\napproved=true\n')
+    assert run(m, "approved").returncode == 0
+    m.write_text('[[tool]]\nname="uv"\nversion="0.13.5"\n')
+    r = run(m, "approved")
+    assert r.returncode == 1 and "not approved: uv" in r.stdout

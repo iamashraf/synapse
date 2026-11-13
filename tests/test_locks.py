@@ -1,6 +1,7 @@
 """Each uv.lock is up to date with its pyproject.toml, and each image lock is an unedited export of its uv.lock."""
 import os
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -30,3 +31,24 @@ def test_image_lock_is_a_fresh_export(project: Path) -> None:
     r = uv(project, *EXPORT)
     assert r.returncode == 0, r.stderr
     assert IMAGE_LOCKS[project].read_text() == r.stdout, f"{IMAGE_LOCKS[project]} differs from a fresh uv export"
+
+
+def test_uv_version_is_pinned_in_every_project() -> None:
+    for project in PROJECTS:
+        uv_cfg = tomllib.loads((project / "pyproject.toml").read_text())["tool"]["uv"]
+        assert uv_cfg.get("required-version") == "==0.13.5", project
+
+
+def test_stt_build_dependencies_are_hash_checked() -> None:
+    # the tampered-hash sync itself needs the network; its output is saved evidence (task 7 report)
+    stt = ROOT / "deploy" / "stt"
+    uv_cfg = tomllib.loads((stt / "pyproject.toml").read_text())["tool"]["uv"]
+    assert uv_cfg.get("require-build-hashes") is True
+    assert "build-dependency-hashes" in uv_cfg.get("preview-features", [])
+    assert any(c.startswith("setuptools==") for c in uv_cfg.get("build-constraint-dependencies", []))
+    lock = tomllib.loads((stt / "uv.lock").read_text())
+    pinned = uv_cfg["build-constraint-dependencies"][0].split("==")[1]
+    setuptools = [p for p in lock["package"] if p["name"] == "setuptools" and p["version"] == pinned]
+    assert setuptools, "setuptools build pin is not in uv.lock"
+    hashes = [w["hash"] for w in setuptools[0].get("wheels", [])] + [setuptools[0].get("sdist", {}).get("hash", "")]
+    assert any(h.startswith("sha256:") for h in hashes)

@@ -67,7 +67,7 @@ approved = true
 name = "stt"
 project = "deploy/stt/pyproject.toml"
 lock = "deploy/stt/uv.lock"
-sync = "UV_PROJECT_ENVIRONMENT=$PWD/.venv-stt uv sync --locked --project deploy/stt"
+sync = "UV_PROJECT_ENVIRONMENT=\"$ROOT/.venv-stt\" uv sync --locked --project \"$ROOT/deploy/stt\"  (as scripts/setup.sh runs it; ROOT is the repo root)"
 build_hashes = "webrtcvad 2.0.10 is built from its sdist; its build dependency setuptools==80.10.2 (build-constraint-dependencies) must match the hash in deploy/stt/uv.lock (require-build-hashes, uv preview build-dependency-hashes)"
 index = "pypi.org, macOS arm64, 117 exact pins carried over from livekit-quic-spikes/moq/voice/requirements-audio.txt"
 approved = true
@@ -101,4 +101,11 @@ approved = true
 name = "apt"
 lock = "espeak-ng, libespeak-ng1, espeak-ng-data, ca-certificates"
 index = "deb.debian.org (trixie)"
+approved = true
+
+[[tool]]
+name = "uv"
+version = "0.13.5"
+source = "already installed on this Mac (Homebrew, /opt/homebrew/Cellar/uv/0.13.5); not downloaded by this project"
+why = "manages the three locked environments and exports the image locks; the stt build-dependency hash check uses its preview build-dependency-hashes, so every pyproject.toml sets required-version = \"==0.13.5\" and scripts/setup.sh checks it first"
 approved = true

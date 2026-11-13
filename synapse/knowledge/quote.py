@@ -14,7 +14,8 @@ class Formatted:
     withheld: list[str]
 
 
-def format_passages(passages: Sequence[dict]) -> Formatted:
+def format_passages(passages: Sequence[dict], start: int = 1) -> Formatted:
+    """Shown passages are numbered from `start`; a withheld passage takes no number."""
     shown: list[dict] = []
     withheld: list[str] = []
     blocks: list[str] = []
@@ -22,7 +23,7 @@ def format_passages(passages: Sequence[dict]) -> Formatted:
         if screen(f"{p['heading_path']}\n{p['text']}").flagged:
             withheld.append(p["passage_id"])
             continue
-        n = len(shown) + 1
+        n = start + len(shown)
         shown.append({**p, "n": n})
         blocks.append(quote_untrusted(f"[{n}] {p['heading_path']}\n{p['text']}", "tool_result"))
     if not shown:

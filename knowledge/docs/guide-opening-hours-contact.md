@@ -1,5 +1,7 @@
 ---
 audience: public
+approved_by: customer-operations
+effective_date: 2026-01-01
 ---
 # Opening hours and contact details
 

@@ -23,6 +23,9 @@ EVENTS_BY_TYPE: dict[str, frozenset[str]] = {
 # tool exist in an agent step. `choice_<label>` is required, one per option.
 PREFIXES_BY_TYPE: dict[str, tuple[str, ...]] = {"collect": ("choice_",), "agent": ("handoff_", "confirm_")}
 TERMINAL = frozenset({"end", "escalate"})
+# A collect label may not be any fixed event name: `unclear` is the classifier's fallback, so an option with that label
+# could not be told from it.
+RESERVED_LABELS = frozenset().union(*EVENTS_BY_TYPE.values())
 
 
 @dataclass(frozen=True)
@@ -86,6 +89,9 @@ def validate_structure(doc: FlowDoc) -> list[Issue]:
                 add("event_not_allowed", sid, f"a {step.type} step cannot emit {event}")
         for event in sorted(required_events(step) - step.on.keys()):
             add("event_missing", sid, f"a {step.type} step needs a target for {event}")
+        if isinstance(step, CollectStep):
+            for label in sorted(step.options.keys() & RESERVED_LABELS):
+                add("option_label_reserved", sid, f"option label {label} is a fixed event name")
         targets = set(step.on.values())
         if targets == {sid}:
             add("self_loop", sid, "every exit returns to this step")

@@ -157,3 +157,24 @@ def test_validation_is_pure():
 def test_event_table_covers_every_step_type():
     types = {t.model_fields["type"].annotation.__args__[0] for t in get_args(get_args(Step)[0])}
     assert types == set(EVENTS_BY_TYPE)
+
+
+def _menu_flow(labels: list[str]):
+    options = {label: [f"say {label.replace('_', ' ')}"] for label in labels}
+
+    def fn(d):
+        step = menu({**{f"choice_{label}": "bye" for label in labels}, "unclear": "bye", "timeout": "bye"})
+        step["options"] = options
+        steps(d)["menu"] = step
+        d["start"] = "menu"
+    return mutate(fn)
+
+
+def test_option_label_that_is_a_fixed_event_name_refused():
+    for label in ("unclear", "timeout", "yes", "max_turns"):
+        got = [i for i in validate_structure(_menu_flow([label, "card"])) if i.code == "option_label_reserved"]
+        assert [i.step for i in got] == ["menu"], label
+
+
+def test_ordinary_option_labels_pass():
+    assert "option_label_reserved" not in codes(_menu_flow(["card", "other"]))

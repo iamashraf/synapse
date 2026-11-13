@@ -420,3 +420,18 @@ def test_the_entrypoint_logs_a_metrics_line_per_message_and_counts_model_errors(
     user, assistant = [json.loads(r.getMessage()) for r in caplog.records if "turn_metrics" in r.getMessage()]
     assert "llm_retries" not in user and assistant["llm_retries"] == 1 and assistant["llm_errors"] == ["503"]
     assert "4821" not in caplog.text
+
+
+def test_the_voice_detector_waits_0_40_s_of_silence_and_the_confirmation_grace_is_a_separate_constant(monkeypatch):
+    import inspect
+
+    from synapse.workers import common, confirm
+    monkeypatch.setattr(common, "setup_tracing", lambda proc: None)
+    proc = SimpleNamespace(userdata={})
+    common.prewarm(proc)
+    opts = proc.userdata["vad"]._opts
+    assert common.VAD_MIN_SILENCE == 0.40 and opts.min_silence_duration == 0.40  # the library default is 0.55
+    assert opts.prefix_padding_duration == common.VAD_PREFIX_PADDING == 0.5  # unchanged
+    assert common.VAD_MIN_SILENCE != common.VAD_PREFIX_PADDING
+    assert "VAD_MIN_SILENCE" not in inspect.getsource(confirm)  # the grace window reads the padding only
+    assert confirm.VAD_PREFIX_PADDING == common.VAD_PREFIX_PADDING

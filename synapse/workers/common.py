@@ -315,6 +315,15 @@ async def flush_job(ctx) -> None:
 # confirmation task allows a yes that much before the end of its read-back.
 VAD_PREFIX_PADDING = 0.5  # seconds; the silero detector's own default, set here so it cannot drift unseen
 
+# Seconds of silence the voice detector waits before it reports the end of speech: the biggest single part of the
+# controllable reply delay. Measured in the saved runs: end of speech to end-of-turn decision was 0.75 to 0.87 s, of
+# which 0.55 s was this wait (the library default); the end-of-turn model and the 0.3 s endpointing floor added
+# 0.000 to 0.003 s. At 0.40 s every turn answers about 0.15 s sooner. The cost: a pause inside a sentence longer than
+# 0.40 s ends the speech segment early, and the fragments are transcribed on their own; the end-of-turn model is the
+# guard that keeps such a turn open. Not 0.35 s, which leaves less margin for a caller who pauses; 7c checks a paused
+# sentence live. The confirmation's grace window uses VAD_PREFIX_PADDING above, not this.
+VAD_MIN_SILENCE = 0.40
+
 TURN_METRIC_KEYS = ("transcription_delay", "end_of_turn_delay", "on_user_turn_completed_delay", "llm_node_ttft",
                     "tts_node_ttfb", "e2e_latency")
 
@@ -381,6 +390,6 @@ def prewarm(proc):
 
     load_prompts()
 
-    proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING)
+    proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING, min_silence_duration=VAD_MIN_SILENCE)
     local_inference.init_eot()  # the end-of-turn weights are inside the installed package: load them before the first call
     setup_tracing(proc)

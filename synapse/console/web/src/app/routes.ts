@@ -44,7 +44,7 @@ const appRoutes = [
   { path: '/knowledge/documents/:doc', title: 'Document', permission: 'document.approve', component: NotBuilt },
 
   // Flows and lines (the slice: supervisors read, admins edit)
-  { path: '/flows', title: 'Flows', permission: 'flows.read', component: NotBuilt },
+  { path: '/flows', title: 'Flows', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowsScreen')) },
   { path: '/flows/:name', title: 'Flow', permission: 'flows.read', component: NotBuilt },
   { path: '/lines', title: 'Lines', permission: 'lines.read', component: NotBuilt },
 

@@ -23,6 +23,25 @@ export function memoryRows() {
   return out.trim() ? JSON.parse(out) : [];
 }
 
+// Deletes the memory rows of one customer (the suite's own) and returns how many went. `mem` is itself an FTS5 table, so a plain
+// DELETE keeps its index consistent. The service holds the database open: 5 s busy timeout, and a lock past it throws.
+// Afterwards zero rows of that customer must remain and every other customer's count must be unchanged.
+export function clearSuiteMemory(customerId, db = `${STACK}/memory/memory.db`) {
+  if (!/^C\d{4}$/.test(customerId)) throw new Error(`not a customer id: ${customerId}`);
+  const sql = (q) => execFileSync('sqlite3', ['-cmd', '.timeout 5000', db, q], { encoding: 'utf8', timeout: 30000 }).trim();
+  const count = (where) => Number(sql(`SELECT count(*) FROM mem WHERE ${where}`));
+  const other = `customer_id <> '${customerId}'`, mine = `customer_id = '${customerId}'`; // the id matched the pattern above
+  try {
+    const before = { mine: count(mine), other: count(other) };
+    sql(`DELETE FROM mem WHERE ${mine}`);
+    const after = { mine: count(mine), other: count(other) };
+    if (after.mine !== 0 || after.other !== before.other) throw new Error(`memory not cleared cleanly: before ${JSON.stringify(before)}, after ${JSON.stringify(after)}`);
+    return before.mine;
+  } catch (e) {
+    throw new Error(`could not clear memory of ${customerId} (database locked or unreadable?): ${e.message}`);
+  }
+}
+
 // All container logs plus the tail of Whisper's log, as scripts/stack.sh logs prints them.
 export const stackLogs = () => run(`${ROOT}/scripts/stack.sh`, ['logs']);
 

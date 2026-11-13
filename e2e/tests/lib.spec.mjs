@@ -1,11 +1,11 @@
 // Checks of the suite's own helpers. They need no stack: run alone with `npx playwright test tests/lib.spec.mjs`.
 import { test, expect } from '@playwright/test';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { saysDebitFrozen, speechBounds, trimWav } from '../lib/caller.mjs';
-import { hasPin, intruderToken, lsof, redact, unexpectedDestinations } from '../lib/stack.mjs';
+import { clearSuiteMemory, hasPin, intruderToken, lsof, redact, unexpectedDestinations } from '../lib/stack.mjs';
 import { summaryText } from '../lib/summary-reporter.mjs';
 import { PLACES, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
@@ -434,4 +434,20 @@ test('gapAfterLine measures the silence from the span of a matching line to the 
   expect(gapAfterLine(audio, lines, /^Nothing/)).toBeNull();
   // both lines inside one stretch of audio: no silence between them
   expect(gapAfterLine([[1000, 'on'], [3000, 'off']], [[1900, 'a', 'Sure, x'], [2900, 'a', 'Next.']], /^Sure/)).toBe(0);
+});
+
+test('clearSuiteMemory deletes one customer\'s rows, keeps the others searchable and rejects a bad id', () => {
+  const dir = mkdtempSync(`${tmpdir()}/mem-`), db = `${dir}/memory.db`;
+  const sql = (q) => execFileSync('sqlite3', [db, q], { encoding: 'utf8' }).trim();
+  try {
+    sql("CREATE VIRTUAL TABLE mem USING fts5(text, customer_id UNINDEXED, kind UNINDEXED, ts UNINDEXED);"
+      + "INSERT INTO mem VALUES('bakery on Monday','C1002','summary','t'),('bakery on Friday','C1002','transcript','t'),('bakery on Sunday','C1001','summary','t');");
+    expect(clearSuiteMemory('C1002', db)).toBe(2);
+    expect(sql("SELECT count(*) FROM mem WHERE customer_id='C1002'")).toBe('0');
+    expect(sql("SELECT customer_id FROM mem WHERE mem MATCH 'bakery'")).toBe('C1001'); // the index lost the deleted rows only
+    expect(sql("SELECT count(*) FROM mem WHERE mem MATCH 'Monday'")).toBe('0');
+    expect(clearSuiteMemory('C1002', db)).toBe(0);
+    for (const bad of ["C1002' OR 1=1 --", 'c1002', 'C12', '', 'C10022']) expect(() => clearSuiteMemory(bad, db)).toThrow(/not a customer id/);
+    expect(sql('SELECT count(*) FROM mem')).toBe('1');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

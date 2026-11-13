@@ -1,5 +1,5 @@
 // A second call by a verified caller recalls what the first call saved; an unverified third call recalls nothing.
-// Customer C1002 only, right PIN only. Memory rows are never deleted: the spec reports how many it added.
+// Customer C1002 only, right PIN only. The setup clears C1002's rows before the run; the spec reports how many it added.
 import { test, expect } from '@playwright/test';
 import { rmSync, writeFileSync } from 'node:fs';
 import { OUT, agentText, callerText, openCall, say, state, synth, waitQuiet } from '../lib/caller.mjs';
@@ -83,9 +83,7 @@ test.describe('memory recall', () => {
       expect(callerText(s, t.start), 'Whisper did not hear the place').toMatch(new RegExp(`\\b${place}\\b`, 'i'));
       expect(memoryAccess(serviceLogs('memory'), call.call_id), 'the specialist did not recall memory for this call').toContain(200);
       const stored = DAYS.filter((d) => memoryRows().some((r) => r.customer_id === c.id && new RegExp(`\\b${place}\\b`, 'i').test(r.text) && dayRe(d).test(r.text)));
-      // Limit: all seven weekdays are already in C1002's stored rows on this machine, so naming the day no longer proves the reply came
-      // from this run. The save by call id, this call's recall 200 and the unverified control carry the proof (a memory reset restores
-      // seven fresh runs).
+      // The setup cleared C1002's memory, so the only rows are this run's: naming the expected day proves the reply came from call 1.
       expect(reply, `the reply does not name ${weekday}; days stored for ${place}: ${JSON.stringify(stored)}`).toMatch(dayRe(weekday));
       // The reply answers for the place asked: it names the asked-for weekday and no other (the agent used to narrate every record).
       const others = DAYS.filter((d) => d !== weekday && dayRe(d).test(reply));

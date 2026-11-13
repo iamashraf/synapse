@@ -33,6 +33,32 @@ if (typeof window.matchMedia !== 'function') {
   });
 }
 
+/**
+ * @xyflow/react (the flow canvas) needs ResizeObserver and DOMMatrixReadOnly, which jsdom lacks.
+ * Both are inert: jsdom has no layout, so the canvas gets its sizes from the nodes' own width and
+ * height and from the container size stubbed below.
+ */
+if (typeof globalThis.ResizeObserver !== 'function') {
+  globalThis.ResizeObserver = class {
+    observe = (): undefined => undefined;
+    unobserve = (): undefined => undefined;
+    disconnect = (): undefined => undefined;
+  };
+}
+if (typeof globalThis.DOMMatrixReadOnly !== 'function') {
+  globalThis.DOMMatrixReadOnly = class {
+    m22 = 1;
+    constructor(transform?: string) {
+      const scale = /scale\(([\d.]+)\)/.exec(transform ?? '');
+      this.m22 = scale?.[1] ? Number(scale[1]) : 1;
+    }
+  } as unknown as typeof DOMMatrixReadOnly;
+}
+Object.defineProperties(HTMLElement.prototype, {
+  offsetWidth: { configurable: true, get: () => 800 },
+  offsetHeight: { configurable: true, get: () => 600 },
+});
+
 beforeEach(() => {
   setFixtureLatency(0);
   setFixtureUser('agent');

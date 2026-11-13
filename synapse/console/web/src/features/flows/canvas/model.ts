@@ -43,9 +43,8 @@ export function autoLayout(graph: FlowGraph): Positions {
   if (known.has(graph.start)) {
     depth.set(graph.start, 0);
     order.push(graph.start);
-    for (let i = 0; i < order.length; i += 1) {
-      const current = order[i];
-      if (current === undefined) break;
+    // A for-of over an array sees items pushed while it runs, which is the BFS queue.
+    for (const current of order) {
       for (const edge of graph.edges) {
         if (edge.from !== current || !known.has(edge.to) || depth.has(edge.to)) continue;
         depth.set(edge.to, (depth.get(current) ?? 0) + 1);

@@ -160,12 +160,28 @@ describe('security in the browser (spec 6.4)', () => {
 
 // ---------------------------------------------------------------- the dependency list
 
+const isXyflow = (specifier: string) => specifier === '@xyflow/react' || specifier.startsWith('@xyflow/react/');
+const isCanvasFile = (path: string) => path.startsWith('/src/features/flows/canvas/');
+
 describe('hand-rolled by decision', () => {
   it('imports only react, react-dom, TanStack Query and the app itself at run time', () => {
     const allowed = new Set(['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', '@tanstack/react-query']);
     const external = appSources
       .filter(([path]) => !path.endsWith('.css'))
-      .flatMap(([path, source]) => importsOf(source).filter((s) => !s.startsWith('.') && !s.startsWith('@/') && !allowed.has(s)).map((s) => `${path}: ${s}`));
+      .flatMap(([path, source]) =>
+        importsOf(source)
+          .filter((s) => !s.startsWith('.') && !s.startsWith('@/') && !allowed.has(s) && !(isCanvasFile(path) && isXyflow(s)))
+          .map((s) => `${path}: ${s}`),
+      );
     expect(external).toEqual([]);
+  });
+
+  it('lets only the flow canvas folder import @xyflow/react, code or CSS', () => {
+    const outside = Object.entries(sources)
+      .filter(([path, source]) => !isCanvasFile(path) && importsOf(source).some(isXyflow))
+      .map(([path]) => path);
+    expect(outside.filter((path) => path !== '/src/architecture.test.ts')).toEqual([]);
+    expect(importsOf("import { x } from '@xyflow/react'; import '@xyflow/react/dist/style.css';").every(isXyflow)).toBe(true);
+    expect(Object.entries(sources).some(([path, source]) => isCanvasFile(path) && importsOf(source).some(isXyflow))).toBe(true);
   });
 });

@@ -24,6 +24,7 @@ MODEL_CLOSING = "Sorry, I'm having trouble on my side and can't continue this ca
 FILLER = ("Let me check that.", "Still working on it, thanks for waiting.")
 FILLER_DELAY = 0.6  # seconds of silence before the first filler
 FILLER_INTERVAL = 3.4  # seconds between fillers
+from synapse.workers.escalation_lines import ESCALATION, escalation_line  # noqa: F401  (re-exported)
 CONTINUE = "Answer the caller's latest request now. Do not ask them to repeat it."
 # Notes to the model, built by code: never spoken, never carrying anything the caller said or typed.
 SYSTEM_LINES_NOTE = ("Lines the system speaks (read-backs, transfer lines, outcome lines) appear in this conversation as "

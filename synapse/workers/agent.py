@@ -20,6 +20,7 @@ from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClien
                                     log_turn_metrics, no_load, once, parse_metadata, prewarm, report_caller_joined,
                                     report_closed, save_call_memory)
 from synapse.workers.front_door import FrontDoor
+from synapse.workers.waiting import DirectivePump
 
 log = logging.getLogger(__name__)
 
@@ -53,6 +54,21 @@ SESSION_START = {"record": False, "session_host": False}
 # call page asks for it) has not settled by then, could be heard as the caller and cut the greeting off. The end-to-end
 # suite runs with a muted fake microphone and cannot test echo; the owner places a call on a real speaker.
 AEC_WARMUP = 0.5
+
+
+def humans_enabled(env: Mapping[str, str]) -> bool:
+    """Callers may ask for a person (the request_human tool and the directive pump). Off unless ESCALATION_HUMANS=1."""
+    return env.get("ESCALATION_HUMANS") == "1"
+
+
+def fixed_line_say(session):
+    """The pump's voice: session.say, awaited, so it queues behind a line in progress. A failed say is logged, never raised."""
+    async def say(text: str) -> None:
+        try:
+            await session.say(text)
+        except Exception as e:
+            log.warning("could not speak a directive line: %s", type(e).__name__)
+    return say
 
 
 def turn_handling() -> TurnHandlingOptions:
@@ -215,14 +231,22 @@ async def entrypoint(ctx: JobContext):
             background.add(t)
             t.add_done_callback(background.discard)
 
-    first = FrontDoor()
+    humans = humans_enabled(os.environ)
+    first = FrontDoor(humans=humans)
     try:  # a job re-dispatched mid-call (another replica): call-state's active agent is the one to start with
         active = (await asyncio.wait_for(client.get_record(), RECORD_WAIT))["active"]
         if active != specialists.FRONT_DOOR:
-            first = resolve(active)()
+            first = resolve(active)(humans=humans)
     except Exception as e:  # the type only; the front door is the safe start
         log.warning("call %s: could not read the active agent: %s", call_id, type(e).__name__)
     await session.start(agent=first, room=ctx.room, room_options=room_options(call_id), **SESSION_START)
+    if humans:  # speaks call-state's directives and follows its mode; a new worker starts in the mode call-state reports
+        def on_mode(mode: str) -> None:
+            deps.mode = mode
+        deps.pump = DirectivePump(client, fixed_line_say(session), on_mode)
+        t = asyncio.create_task(deps.pump.run())
+        background.add(t)  # cancelled with the other background tasks at shutdown
+        t.add_done_callback(background.discard)
 
 
 async def _set_attribute(ctx: JobContext, agent_id: str) -> None:

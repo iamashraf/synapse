@@ -19,6 +19,8 @@ from synapse.prompts import system_prompt
 from synapse.workers import lines
 from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_turn
 from synapse.workers.handoff import handoff_context, handoff_reason
+from synapse.workers.human import make_request_human_tool
+from synapse.workers.waiting import gate
 
 log = logging.getLogger(__name__)
 NO_SUCH_AGENT = "No such agent. Use a name from your Tools section."
@@ -40,6 +42,8 @@ class CallDeps:
     freeze_lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # one freeze confirmation in flight per call
     failures: LlmFailures = field(default_factory=LlmFailures)  # this call's failed model attempts
     evidence: TurnEvidence = field(default_factory=TurnEvidence)  # this call's timings since the last assistant line
+    mode: str = "active"  # call-state's escalation mode for this call: active, waiting or passive
+    pump: object | None = None  # the DirectivePump, when one runs
 
 
 def timed_tool(fn):
@@ -74,15 +78,18 @@ class SynapseAgent(Agent):
 
     def __init__(self, *, chat_ctx: llm.ChatContext | None = None, by_handoff: bool = False,
                  instructions: str | None = None, previous: tuple[str, llm.ChatContext] | None = None,
-                 rejoin: bool = False, tier: str | None = None):
+                 rejoin: bool = False, tier: str | None = None, humans: bool = False):
         """by_handoff: entered by a transfer, so on_enter commits it; `previous` (label, context) is where the session
         returns if that cannot be committed. rejoin: that return; call-state still holds this agent, so no join.
-        tier: the caller's verification tier in call-state's record at the handoff."""
+        tier: the caller's verification tier in call-state's record at the handoff.
+        humans: add the request_human tool (a caller can ask for a person); off by default."""
         # instructions= lets a marked test (and piece 10) grade a candidate version without activating it
         # id= is the label, so the handoff item names the agent the registry and call-state know
         self._base_instructions = system_prompt(self.label).text if instructions is None else instructions
-        super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label)
+        super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label,
+                         tools=[make_request_human_tool()] if humans else None)
         self._by_handoff, self._previous, self._rejoin, self._tier = by_handoff, previous, rejoin, tier
+        self._humans = humans
         self._claim: str | None = None  # "transfer" or "action": what this turn has started
 
     async def llm_node(self, chat_ctx, tools, model_settings):
@@ -137,6 +144,7 @@ class SynapseAgent(Agent):
             pass
         guard_turn(new_message)
         await self._tell_verification(turn_ctx)
+        await gate(self.session.userdata, new_message.text_content or "")  # last: the turn is observed first
 
     async def _tell_verification(self, turn_ctx) -> None:
         """The model cannot see the keypad: when call-state's tier differs from what this context was last told (a note
@@ -266,7 +274,7 @@ class SynapseAgent(Agent):
                     log.warning("call %s: entry fallback line failed: %s", deps.call_id, type(e2).__name__)
             return
         label, ctx = self._previous  # the move did not happen: back to the agent call-state still holds
-        self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True))
+        self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True, humans=self._humans))
 
     @function_tool
     @timed_tool
@@ -293,7 +301,7 @@ class SynapseAgent(Agent):
                 if not context.speech_handle.interrupted:  # the framework discards an interrupted handoff
                     ctx = handoff_context(context.session.history, record, handoff_reason(self.label, target), target)
                     return resolve(target)(chat_ctx=ctx, by_handoff=True, previous=(self.label, self.chat_ctx.copy()),
-                                                 tier=record["tier"])
+                                                 tier=record["tier"], humans=self._humans)
         except Exception as e:  # any step: the caller hears one fixed line and the model says nothing more
             log.warning("call %s: handoff to %s failed: %s", context.userdata.call_id, target, type(e).__name__)
         context.session.say(line)

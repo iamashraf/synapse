@@ -7,7 +7,7 @@ from livekit.agents import Agent, AgentServer, JobContext, RunContext, cli, func
 
 from synapse.prompts import load_active
 from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, build_session, flush_job, guard_turn, no_load,
-                                    parse_metadata, prewarm, report_closed)
+                                    parse_metadata, prewarm, report_closed, announce_caller)
 
 # shortcut: plain HTTP on loopback to the call-state service; upgrade before leaving localhost
 # shortcut: per-call worker token arrives in dispatch metadata; no per-worker credentials yet
@@ -86,8 +86,11 @@ async def entrypoint(ctx: JobContext):
     call_id, token = parse_metadata(ctx)
     client = CallStateClient(call_id, token, agent="front_door")
     agent = FrontDoor(client, ctx)
+    watch = None
 
     async def finish():
+        if watch:
+            watch.cancel()
         async with AsyncExitStack() as after:  # runs last-pushed first, each one even if an earlier step raised
             after.push_async_callback(flush_job, ctx)
             after.push_async_callback(client.aclose)
@@ -97,6 +100,7 @@ async def entrypoint(ctx: JobContext):
     ctx.add_shutdown_callback(finish)
     session = build_session(ctx)
     await session.start(agent=agent, room=ctx.room)
+    watch = asyncio.create_task(announce_caller(ctx, client))
     session.generate_reply(instructions="Greet the caller and ask how you can help.")
 
 

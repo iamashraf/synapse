@@ -507,3 +507,60 @@ def test_a_worker_client_call_logs_no_url_at_info(caplog):
     with caplog.at_level("INFO"):
         asyncio.run(memory.recall("SECRETWORD"))
     assert "SECRETWORD" not in caplog.text
+
+
+def test_front_door_tells_call_state_when_the_caller_joins(monkeypatch):
+    events, shutdown, asked = [], [], []
+
+    class Client:
+        call_id = "c1"
+
+        async def caller_joined(self):
+            events.append("caller joined")
+
+        async def closed(self):
+            pass
+
+        async def aclose(self):
+            pass
+
+    class Session:
+        async def start(self, **kw):
+            pass
+
+        def generate_reply(self, **kw):
+            pass
+
+    async def wait_for_participant(identity=None):
+        asked.append(identity)
+
+    monkeypatch.setattr(front_door, "parse_metadata", lambda ctx: ("c1", "t"))
+    monkeypatch.setattr(front_door, "CallStateClient", lambda *a, **kw: Client())
+    monkeypatch.setattr(front_door, "build_session", lambda ctx: Session())
+    ctx = SimpleNamespace(room=None, proc=SimpleNamespace(userdata={}), add_shutdown_callback=shutdown.append,
+                          wait_for_participant=wait_for_participant)
+
+    async def run():
+        await front_door.entrypoint(ctx)
+        await asyncio.sleep(0.05)
+        await shutdown[0]()
+    asyncio.run(run())
+    assert asked == ["caller-c1"] and events == ["caller joined"]
+
+
+def test_announce_caller_retries_once_and_never_raises(caplog):
+    from synapse.workers.common import announce_caller
+    tries = []
+
+    class Client:
+        call_id = "c1"
+
+        async def caller_joined(self):
+            tries.append(1)
+            raise RuntimeError("down")
+
+    async def wait_for_participant(identity=None):
+        pass
+    with caplog.at_level("WARNING"):
+        asyncio.run(announce_caller(SimpleNamespace(wait_for_participant=wait_for_participant), Client()))
+    assert len(tries) == 2 and "could not report the caller joined" in caplog.text

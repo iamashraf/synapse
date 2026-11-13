@@ -88,6 +88,9 @@ class CallStateClient:
     async def mark_joined(self):
         return await self._call("POST", "joined")
 
+    async def caller_joined(self):  # the caller is in the room; an unjoined call loses its line when its room token expires
+        return await self._call("POST", "caller_joined")
+
     async def closed(self):  # the call is over for this worker; frees the call's line in call-state
         return await self._call("POST", "closed")
 
@@ -141,6 +144,23 @@ async def report_closed(client):
         await client.closed()
     except Exception as e:
         log.warning("call %s: could not report the end of the call: %s", client.call_id, type(e).__name__)
+
+
+async def announce_caller(ctx, client):
+    """When the caller joins the room, tell call-state. One retry; a failure is logged and never blocks the call."""
+    try:
+        await ctx.wait_for_participant(identity=f"caller-{client.call_id}")
+    except Exception as e:
+        log.warning("call %s: could not watch for the caller: %s", client.call_id, type(e).__name__)
+        return
+    for attempt in range(2):
+        try:
+            await client.caller_joined()
+            return
+        except Exception as e:
+            log.warning("call %s: could not report the caller joined (try %d): %s", client.call_id, attempt + 1, type(e).__name__)
+            if attempt == 0:
+                await asyncio.sleep(0.5)
 
 
 def guard_turn(message):

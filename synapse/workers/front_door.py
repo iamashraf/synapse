@@ -6,7 +6,7 @@ from livekit.agents import Agent, AgentServer, JobContext, RunContext, cli, func
 
 from synapse.prompts import load_active
 from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, build_session, guard_turn, no_load, parse_metadata,
-                                    prewarm)
+                                    prewarm, report_closed)
 
 # shortcut: plain HTTP on loopback to the call-state service; upgrade before leaving localhost
 # shortcut: per-call worker token arrives in dispatch metadata; no per-worker credentials yet
@@ -41,6 +41,7 @@ class FrontDoor(Agent):
     def __init__(self, client, ctx):
         super().__init__(instructions=INSTRUCTIONS)
         self._client, self._ctx = client, ctx
+        self.handed_off = False  # the call goes on with the specialist, so this worker must not report it closed
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
         guard_turn(new_message)
@@ -68,6 +69,7 @@ class FrontDoor(Agent):
         result = await run_handoff(self._client, target, lambda: inp.set_audio_enabled(False),
                                    lambda: inp.set_audio_enabled(True))
         if result == "left":
+            self.handed_off = True
             self._ctx.shutdown("handed off")
             return "Transferred."
         return result
@@ -82,9 +84,16 @@ server = AgentServer(host=os.environ.get("WORKER_HOST", "127.0.0.1"), port=int(o
 async def entrypoint(ctx: JobContext):
     call_id, token = parse_metadata(ctx)
     client = CallStateClient(call_id, token)
-    ctx.add_shutdown_callback(client.aclose)
+    agent = FrontDoor(client, ctx)
+
+    async def finish():
+        if not agent.handed_off:
+            await report_closed(client)
+        await client.aclose()
+
+    ctx.add_shutdown_callback(finish)
     session = build_session(ctx)
-    await session.start(agent=FrontDoor(client, ctx), room=ctx.room)
+    await session.start(agent=agent, room=ctx.room)
     session.generate_reply(instructions="Greet the caller and ask how you can help.")
 
 

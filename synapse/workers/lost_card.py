@@ -5,8 +5,8 @@ from livekit.agents import Agent, AgentServer, JobContext, RunContext, StopRespo
 
 from synapse.prompts import load_active
 from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, build_session, format_memory,
-                                    guard_turn, is_yes, no_load, once, parse_metadata, prewarm, safe_tool_result,
-                                    save_call_memory)
+                                    guard_turn, is_yes, no_load, once, parse_metadata, prewarm, report_closed,
+                                    safe_tool_result, save_call_memory)
 
 # shortcut: plain HTTP on loopback; per-call worker token in dispatch metadata
 # shortcut: no hand-back from the specialist to the front door yet
@@ -112,6 +112,7 @@ async def entrypoint(ctx: JobContext):
 
     async def finish():
         await save()
+        await report_closed(client)
         await client.aclose()
         await memory.aclose()
 

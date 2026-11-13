@@ -316,16 +316,29 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def freeze_card(call_id: str, body: ActionBody, authorization: str = Header("")):
         return run_action(call_id, "freeze_card", body, authorization)
 
+    def finish(call, action):
+        with lock:
+            call["state"] = "ended"
+            limiter.release(call["id"])
+            audit(call, action, "allowed")
+        return {"state": "ended"}
+
     @app.post("/calls/{call_id}/end")
     def end(call_id: str, authorization: str = Header(""), x_keypad_token: str = Header("")):
         # worker token or the browser's keypad token (hang-up) may end a call
         call = get_call(call_id)
         if not hmac.compare_digest(x_keypad_token.encode(), call["keypad_token"].encode()):
             worker_call(call_id, authorization)
-        call["state"] = "ended"
-        limiter.release(call_id)
-        audit(call, "end", "allowed")
-        return {"state": "ended"}
+        return finish(call, "end")
+
+    @app.post("/calls/{call_id}/closed")
+    def closed(call_id: str, authorization: str = Header("")):
+        # the worker reports the call is over, so an abandoned tab cannot hold a line; repeat reports change nothing
+        call = worker_call(call_id, authorization)
+        with lock:
+            if call["state"] == "ended":
+                return {"state": "ended"}
+            return finish(call, "closed")
 
     sdk = os.environ.get("SDK_DIST")
     if sdk and Path(sdk).is_dir():  # before the "/" mount, which would shadow it

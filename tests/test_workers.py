@@ -370,6 +370,9 @@ def test_lost_card_shutdown_awaits_the_one_save_started_at_close(monkeypatch):
             async def mark_joined(self):
                 pass
 
+            async def closed(self):
+                events.append(f"{self.name} reported closed")
+
             async def aclose(self):
                 events.append(f"{self.name} closed")
 
@@ -391,4 +394,62 @@ def test_lost_card_shutdown_awaits_the_one_save_started_at_close(monkeypatch):
         await finish
 
     asyncio.run(go())
-    assert events == ["save started", "save done", "callstate closed", "memory closed"]
+    assert events == ["save started", "save done", "callstate reported closed", "callstate closed", "memory closed"]
+
+
+def front_door_shutdown(monkeypatch, closed):
+    events, shutdown = [], []
+
+    class Client:
+        call_id = "c1"
+
+        async def closed(self):
+            events.append("reported closed")
+            closed()
+
+        async def aclose(self):
+            events.append("client closed")
+
+    class Session:
+        async def start(self, **kw):
+            pass
+
+        def generate_reply(self, **kw):
+            pass
+
+    monkeypatch.setattr(front_door, "parse_metadata", lambda ctx: ("c1", "t"))
+    monkeypatch.setattr(front_door, "CallStateClient", lambda *a: Client())
+    monkeypatch.setattr(front_door, "build_session", lambda ctx: Session())
+
+    async def go():
+        ctx = SimpleNamespace(room=None, add_shutdown_callback=shutdown.append)
+        await front_door.entrypoint(ctx)
+        return ctx
+
+    return events, shutdown, go
+
+
+def test_front_door_reports_the_call_closed_then_closes_its_client(monkeypatch):
+    events, shutdown, go = front_door_shutdown(monkeypatch, lambda: None)
+    asyncio.run(go())
+    asyncio.run(shutdown[0]())
+    assert events == ["reported closed", "client closed"]
+
+
+def test_front_door_does_not_report_closed_after_a_handoff(monkeypatch):
+    events, shutdown, go = front_door_shutdown(monkeypatch, lambda: None)
+    seen = {}
+    real = front_door.FrontDoor
+    monkeypatch.setattr(front_door, "FrontDoor", lambda *a: seen.setdefault("agent", real(*a)))
+    asyncio.run(go())
+    seen["agent"].handed_off = True  # what transfer_to_specialist sets once the specialist has joined
+    asyncio.run(shutdown[0]())
+    assert events == ["client closed"]
+
+
+def test_a_failed_closed_report_never_blocks_shutdown(monkeypatch, caplog):
+    events, shutdown, go = front_door_shutdown(monkeypatch, lambda: (_ for _ in ()).throw(RuntimeError("down")))
+    asyncio.run(go())
+    asyncio.run(shutdown[0]())
+    assert events == ["reported closed", "client closed"]
+    assert "could not report the end of the call" in caplog.text

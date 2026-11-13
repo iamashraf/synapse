@@ -447,6 +447,29 @@ def test_retry_after_never_exceeds_the_rate_window(tmp_path):
     assert int(c.post("/calls").headers["Retry-After"]) <= 60
 
 
+def test_worker_closed_frees_the_slot_and_is_audited_once(tmp_path):
+    c, _, audit = limited(tmp_path, rate=10, cap=1)
+    call = mk(c)
+    assert c.post("/calls").status_code == 429
+    for _ in range(2):  # a repeat report is harmless and writes no second row
+        r = c.post(f"/calls/{call['call_id']}/closed", headers=worker(call))
+        assert r.status_code == 200 and r.json() == {"state": "ended"}
+    assert c.post("/calls").status_code == 200
+    rows = [json.loads(x) for x in audit.read_text().splitlines()]
+    assert [r["action"] for r in rows if r["action"] == "closed"] == ["closed"]
+    assert c.app.state.calls[call["call_id"]]["state"] == "ended"
+
+
+def test_closed_needs_the_worker_token(tmp_path):
+    c, _, _ = limited(tmp_path, rate=10, cap=1)
+    call = mk(c)
+    url = f"/calls/{call['call_id']}/closed"
+    assert c.post(url).status_code == 403
+    assert c.post(url, headers={"Authorization": f"Bearer {call['keypad_token']}"}).status_code == 403
+    assert c.post(url, headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 403
+    assert c.post("/calls").status_code == 429  # nothing was freed
+
+
 def test_forwarded_header_does_not_change_the_client(tmp_path):
     c, _, _ = limited(tmp_path, rate=1)
     assert c.post("/calls", headers={"X-Forwarded-For": "1.1.1.1"}).status_code == 200

@@ -76,6 +76,9 @@ class CallStateClient:
     async def mark_joined(self):
         return await self._call("POST", "joined")
 
+    async def closed(self):  # the call is over for this worker; frees the call's line in call-state
+        return await self._call("POST", "closed")
+
     async def list_cards(self):
         return await self._action("list_cards", card_id="")
 
@@ -117,6 +120,14 @@ def is_yes(text) -> bool:
     words = re.findall(r"[a-z']+", (text or "").lower())
     return bool(words) and len(words) <= 4 and words[0] in {"yes", "yeah", "yep", "yup", "correct", "confirm"} \
         and not _NOT_YES & set(words)
+
+
+async def report_closed(client):
+    """At hang-up: tell call-state the call is over. A failure is logged and never blocks shutdown."""
+    try:
+        await client.closed()
+    except Exception as e:
+        log.warning("call %s: could not report the end of the call: %s", client.call_id, type(e).__name__)
 
 
 def guard_turn(message):

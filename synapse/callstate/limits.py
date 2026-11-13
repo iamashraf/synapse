@@ -15,6 +15,8 @@ class CallLimiter(Protocol):
 
     def admit(self, client: str, now: float, call_id: str) -> Refusal | None: ...  # records the call if admitted
     def release(self, call_id: str) -> None: ...  # call ended or creation failed; unknown ids are ignored
+    def mark_joined(self, call_id: str) -> None: ...  # the caller is in the room; unknown ids are ignored
+    def take_lapsed(self, now: float) -> list[str]: ...  # ids of calls that expired unjoined since the last call; each is returned once
 
 
 OVERFLOW = "\0overflow"  # shared key for every client that arrives while the table is full; no real address contains NUL
@@ -22,6 +24,9 @@ OVERFLOW = "\0overflow"  # shared key for every client that arrives while the ta
 
 class InMemoryCallLimiter:
     """Per-client sliding-window rate limit and live-call cap, plus a global live-call cap. Single process only.
+
+    A call nobody joined expires `token_ttl` seconds after admission (its room token is dead by then); a joined call
+    expires after `max_seconds`.
 
     When the client table is full, new clients share one overflow bucket with the same per-client limits, so memory
     stays bounded and known clients are unaffected.
@@ -32,13 +37,16 @@ class InMemoryCallLimiter:
     """
 
     def __init__(self, rate_limit: int, window: float, max_concurrent: int, max_seconds: float, max_clients: int,
-                 max_per_client: int):
+                 max_per_client: int, token_ttl: float | None = None):
         self.rate_limit, self.window, self.max_concurrent = rate_limit, window, max_concurrent
         self.max_seconds, self.max_clients, self.max_per_client = max_seconds, max_clients, max_per_client
+        self.token_ttl = max_seconds if token_ttl is None else min(token_ttl, max_seconds)  # unjoined calls never outlive joined ones
         self._lock = threading.Lock()
         self._clients: dict[str, list[float]] = {}  # admit times; dict order is least recently admitted first
         self._live: dict[str, tuple[float, str]] = {}  # call_id -> (admit time, client key); oldest first
         self._per_client: dict[str, int] = {}  # client key -> live calls
+        self._joined: set[str] = set()  # live calls whose caller is in the room
+        self._lapsed: list[str] = []  # calls that expired unjoined, until take_lapsed hands them over
 
     def admit(self, client: str, now: float, call_id: str) -> Refusal | None:
         with self._lock:
@@ -64,7 +72,19 @@ class InMemoryCallLimiter:
         with self._lock:
             self._drop(call_id)
 
+    def mark_joined(self, call_id: str) -> None:
+        with self._lock:
+            if call_id in self._live:
+                self._joined.add(call_id)
+
+    def take_lapsed(self, now: float) -> list[str]:
+        with self._lock:
+            self._expire(now)
+            lapsed, self._lapsed = self._lapsed, []
+            return lapsed
+
     def _drop(self, call_id: str) -> None:
+        self._joined.discard(call_id)
         entry = self._live.pop(call_id, None)
         if entry and self._per_client[entry[1]] == 1:
             del self._per_client[entry[1]]
@@ -72,8 +92,12 @@ class InMemoryCallLimiter:
             self._per_client[entry[1]] -= 1
 
     def _expire(self, now: float) -> None:
-        while self._live and next(iter(self._live.values()))[0] <= now - self.max_seconds:
-            self._drop(next(iter(self._live)))
+        for call_id, (admitted, _) in list(self._live.items()):  # not just the oldest: a younger unjoined call can be due first
+            joined = call_id in self._joined
+            if admitted <= now - (self.max_seconds if joined else self.token_ttl):
+                self._drop(call_id)
+                if not joined:
+                    self._lapsed.append(call_id)
         while self._clients and next(iter(self._clients.values()))[-1] <= now - self.window:
             del self._clients[next(iter(self._clients))]
 

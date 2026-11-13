@@ -141,3 +141,30 @@ def test_the_thread_test_fails_without_the_lock():
     lim = limiter(rate=1000, cap=10)
     lim._lock = NoLock()
     assert hammer(lim) > 10
+
+
+def test_a_call_nobody_joins_expires_after_the_token_ttl_but_a_joined_one_lasts_to_max_seconds():
+    lim = InMemoryCallLimiter(10, 60.0, 100, 1800.0, 100, 100, token_ttl=600.0)
+    lim.admit("a", 0.0, "unjoined")
+    lim.admit("a", 1.0, "joined")
+    lim.mark_joined("joined")
+    assert lim.take_lapsed(599.0) == []
+    assert lim.take_lapsed(600.0) == ["unjoined"]
+    assert lim.take_lapsed(601.0) == []  # handed over once
+    assert "joined" in lim._live
+    assert lim.take_lapsed(1801.0) == [] and "joined" not in lim._live  # the backstop frees it; only unjoined calls are reported
+
+
+def test_a_younger_unjoined_call_expires_before_an_older_joined_one():
+    lim = InMemoryCallLimiter(10, 60.0, 2, 1800.0, 100, 100, token_ttl=600.0)
+    lim.admit("a", 0.0, "old")
+    lim.mark_joined("old")
+    lim.admit("b", 100.0, "young")
+    assert lim.admit("c", 701.0, "new") is None  # the young one lapsed at 700, so a line is free
+    assert lim.take_lapsed(701.0) == ["young"]
+
+
+def test_the_token_ttl_never_outlasts_max_seconds():
+    lim = InMemoryCallLimiter(10, 60.0, 100, 100.0, 100, 100, token_ttl=600.0)
+    lim.admit("a", 0.0, "c")
+    assert lim.take_lapsed(100.0) == ["c"]

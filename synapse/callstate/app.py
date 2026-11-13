@@ -124,7 +124,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     # the call page is served by this app, so its origin is the loopback names and the port this service listens on
     allowed_origins = set(env_list("CALL_ALLOWED_ORIGINS", [f"http://{n}:{port}" for n in names], ORIGIN))
     allowed_hosts = {h.lower() for h in env_list("CALL_ALLOWED_HOSTS", [f"{n}:{port}" for n in names] + [f"[::1]:{port}"], HOST)}
-    limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client)
+    limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client, token_ttl)
 
     app = FastAPI()
     app.add_middleware(BodyLimit, limit=MAX_BODY)
@@ -191,6 +191,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise HTTPException(403, "bad token")
         return call
 
+    def reap():
+        """End the calls nobody joined within the room token's life; their line is already free, and a late join must not use them."""
+        for cid in limiter.take_lapsed(clock()):
+            if (call := calls.get(cid)) and call["state"] != "ended":
+                finish(call, "expired")
+
     @app.post("/calls")
     def create_call(request: Request):
         client = request.client.host if request.client else "unknown"
@@ -201,6 +207,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         cid = secrets.token_hex(16)
         while cid in calls:  # never overwrite a live call
             cid = secrets.token_hex(16)
+        reap()
         # the peer address only: nothing trusted sits in front, so X-Forwarded-For would be caller-controlled
         refusal = limiter.admit(client, clock(), cid)
         if refusal:  # before any call, token or dispatch exists
@@ -242,6 +249,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @app.post("/calls/{call_id}/verify")
     def verify(call_id: str, body: VerifyBody, x_keypad_token: str = Header("")):
         call = get_call(call_id)
+        reap()
         # shortcut: per-call bearer tokens over plain HTTP on loopback, not HTTPS or signed tickets; upgrade before leaving localhost
         if not hmac.compare_digest(x_keypad_token.encode(), call["keypad_token"].encode()):
             raise HTTPException(403, "bad token")
@@ -269,6 +277,20 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             call["state"], call["customer_id"] = "verified", body.customer_id
             audit(call, "verify", "allowed")
         return {"state": "verified"}
+
+    @app.post("/calls/{call_id}/caller_joined")
+    def caller_joined(call_id: str, authorization: str = Header("")):
+        # the worker reports the caller is in the room, so the call keeps its line for CALL_MAX_SECONDS, not CALL_TOKEN_TTL
+        call = worker_call(call_id, authorization)
+        reap()
+        with lock:
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            if not call.get("caller_joined"):  # repeat reports change nothing and are not audited again
+                call["caller_joined"] = True
+                limiter.mark_joined(call_id)
+                audit(call, "caller_joined", "allowed")
+        return {"joined": True}
 
     @app.get("/calls/{call_id}/state")
     def state(call_id: str, authorization: str = Header("")):

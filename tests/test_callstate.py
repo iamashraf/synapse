@@ -694,3 +694,62 @@ def test_create_call_ignores_a_body_that_names_a_room_an_agent_and_attributes(en
     assert claims["video"]["room"] == call["room"] and claims["sub"] == f"caller-{call['call_id']}"
     assert not claims.get("attributes") and not claims.get("metadata") and "roomConfig" not in claims
     assert "attacker" not in json.dumps(claims) and "admin" not in json.dumps(claims)
+
+
+class Clock:
+    t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def clocked(tmp_path):
+    clock = Clock()
+    c = page(create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), clock=clock))
+    return c, clock, tmp_path / "a.jsonl"
+
+
+def rows(audit):
+    return [json.loads(x) for x in audit.read_text().splitlines()]
+
+
+def test_caller_joined_needs_the_worker_token(tmp_path):
+    c, _, _ = clocked(tmp_path)
+    call = mk(c)
+    url = f"/calls/{call['call_id']}/caller_joined"
+    assert c.post(url).status_code == 403
+    assert c.post(url, headers={"Authorization": "Bearer nope"}).status_code == 403
+    assert c.post(url, headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 403  # the browser cannot claim it
+    assert c.post("/calls/unknown/caller_joined", headers=worker(call)).status_code == 404
+    assert c.post(url, headers=worker(call)).json() == {"joined": True}
+
+
+def test_caller_joined_is_idempotent_and_audited_once(tmp_path):
+    c, _, audit = clocked(tmp_path)
+    call = mk(c)
+    for _ in range(3):
+        assert c.post(f"/calls/{call['call_id']}/caller_joined", headers=worker(call)).status_code == 200
+    assert [r["action"] for r in rows(audit)].count("caller_joined") == 1
+
+
+def test_an_unjoined_call_is_ended_after_the_token_ttl_and_refuses_verify(tmp_path):
+    c, clock, audit = clocked(tmp_path)
+    call = mk(c)
+    clock.t += 599
+    assert verify(c, call).status_code == 200  # still inside the room token's life
+    call = mk(c)
+    clock.t += 601
+    assert verify(c, call).status_code == 409
+    assert c.app.state.calls[call["call_id"]]["state"] == "ended"
+    assert c.post(f"/calls/{call['call_id']}/caller_joined", headers=worker(call)).status_code == 409  # a late join cannot use it
+    assert ("expired", "allowed") in [(r["action"], r["outcome"]) for r in rows(audit) if r["call_id"] == call["call_id"]]
+
+
+def test_a_joined_call_keeps_its_line_past_the_token_ttl(tmp_path):
+    c, clock, _ = clocked(tmp_path)
+    call = mk(c)
+    c.post(f"/calls/{call['call_id']}/caller_joined", headers=worker(call))
+    clock.t += 1700
+    assert verify(c, call).status_code == 200
+    clock.t += 200  # past CALL_MAX_SECONDS: the line is freed (existing behaviour); the call is not ended by the backstop
+    assert c.post("/calls").status_code == 200

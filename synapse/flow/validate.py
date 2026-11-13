@@ -2,8 +2,12 @@
 not just the first. Pure: the document is never changed."""
 from collections import deque
 from dataclasses import dataclass
+from pathlib import Path
 
-from synapse.flow.model import MAX_EVENTS, CollectStep, FlowDoc, Step
+from synapse import specialists
+from synapse.flow.catalogue import DEFAULT, Catalogue
+from synapse.flow.model import MAX_EVENTS, ActionStep, AgentStep, CollectStep, ConfirmStep, FlowDoc, Step
+from synapse.prompts.registry import PROMPTS_ROOT, load_active
 
 # The events each step type must have a target for. Optional families are in PREFIXES_BY_TYPE.
 EVENTS_BY_TYPE: dict[str, frozenset[str]] = {
@@ -111,3 +115,111 @@ def validate_structure(doc: FlowDoc) -> list[Issue]:
         if sid in _reach(loose_edges[sid], loose_edges):
             add("cycle_unbounded", sid, "on a cycle of confirm and action steps with no agent, collect or say")
     return issues
+
+
+def _known_agent(name: str) -> bool:
+    return name == specialists.FRONT_DOOR or name in specialists.names()
+
+
+def _prompt_active(agent: str, root: Path, cache: dict[str, bool]) -> bool:
+    if agent not in cache:
+        try:
+            load_active(agent, root)
+            cache[agent] = True
+        except Exception:  # any registry fault (missing, no active version, hash mismatch) means not usable
+            cache[agent] = False
+    return cache[agent]
+
+
+def validate_policy(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Path = PROMPTS_ROOT) -> list[Issue]:
+    """What the flow may name and grant. It can only restrict: call-state still enforces policy when it runs."""
+    issues: list[Issue] = []
+
+    def add(code: str, step: str | None, message: str) -> None:
+        issues.append(Issue(code, step, message))
+
+    changing = specialists.STATE_CHANGING
+    prompts: dict[str, bool] = {}
+    incoming: dict[str, list[tuple[str, str]]] = {sid: [] for sid in doc.steps}
+    for sid, step in doc.steps.items():
+        for event, target in step.on.items():
+            if target in incoming:
+                incoming[target].append((sid, event))
+
+    for sid, step in doc.steps.items():
+        for line in (getattr(step, "line", None), getattr(step, "entry_line", None), getattr(step, "prompt_line", None)):
+            if line is not None and line not in cat.line_ids:
+                add("unknown_line", sid, f"line {line} is not a fixed line")
+        if step.type == "escalate":
+            add("escalation_unavailable", sid, "escalate steps are not available yet")
+        elif isinstance(step, CollectStep):
+            if step.slot == "verification":
+                add("kind_unsupported", sid, "collect kind verification is not available yet")
+        elif isinstance(step, AgentStep):
+            _agent_policy(doc, cat, sid, step, add, prompts, prompts_root)
+        elif isinstance(step, ConfirmStep):
+            _confirm_policy(doc, cat, sid, step, add)
+        elif isinstance(step, ActionStep):
+            if step.action not in cat.runnable_actions:
+                add("action_not_runnable", sid, f"{step.action} is not an action call-state can run in a step")
+            if step.action in changing:
+                entered = incoming[sid]
+                confirmed = {(src, ev) for src, ev in entered if doc.steps[src].type == "confirm" and ev == "yes"}
+                if doc.start == sid or any(e not in confirmed for e in entered):
+                    add("action_unconfirmed", sid, f"{step.action} changes state and is reachable without a confirmed yes")
+    return issues
+
+
+def _agent_policy(doc, cat, sid, step, add, prompts, prompts_root) -> None:
+    known = _known_agent(step.agent)
+    if not known:
+        add("unknown_agent", sid, f"agent {step.agent} is not the front door or a specialist")
+    elif not _prompt_active(step.agent, prompts_root, prompts):
+        add("agent_prompt_inactive", sid, f"agent {step.agent} has no usable active prompt")
+    allowed = specialists.allowed_actions(step.agent) if known else frozenset()
+    for name in step.tools:
+        tool = cat.tool(name)
+        if tool is None:
+            add("unknown_tool", sid, f"tool {name} is not in the catalogue")
+            continue
+        if step.agent not in tool.agents:
+            add("tool_not_for_agent", sid, f"tool {name} is not implemented for agent {step.agent}")
+        if known and not tool.call_actions <= allowed:
+            add("tool_not_in_policy", sid, f"policy does not allow {step.agent} to run {name}")
+        if tool.state_changing and f"confirm_{name}" not in step.on:
+            add("confirm_missing", sid, f"tool {name} changes state and needs a confirm_{name} event")
+    for event, target in step.on.items():
+        if event.startswith("confirm_"):
+            tool_name = event.removeprefix("confirm_")
+            dest = doc.steps.get(target)
+            if tool_name not in step.tools or not isinstance(dest, ConfirmStep) or dest.action != tool_name:
+                add("confirm_target_wrong", sid, f"{event} must lead to a confirm step for {tool_name}, and the step must grant it")
+        elif event.startswith("handoff_"):
+            to = event.removeprefix("handoff_")
+            dest = doc.steps.get(target)
+            if not _known_agent(to):
+                add("handoff_target_unknown", sid, f"{event}: {to} is not the front door or a specialist")
+            elif to == step.agent:
+                add("handoff_to_self", sid, f"{event} hands off to the same agent")
+            elif not isinstance(dest, AgentStep) or dest.agent != to:
+                add("handoff_target_wrong_agent", sid, f"{event} must lead to an agent step for {to}")
+
+
+def _confirm_policy(doc, cat, sid, step, add) -> None:
+    tool = cat.tool(step.action)
+    if tool is None:
+        add("unknown_tool", sid, f"tool {step.action} is not in the catalogue")
+        return
+    if not tool.state_changing:
+        add("confirm_target_wrong", sid, f"{step.action} does not change state, so it has nothing to confirm")
+    for event in ("yes", "no", "unclear", "failed"):
+        dest = doc.steps.get(step.on.get(event, ""))
+        back = isinstance(dest, AgentStep) and step.action in dest.tools
+        # a yes may also run the confirmed action itself, in an action step for one of the tool's actions
+        runs = event == "yes" and isinstance(dest, ActionStep) and dest.action in tool.call_actions
+        if dest is not None and not (back or runs):
+            add("confirm_not_returning", sid, f"{event} must lead to an agent step that grants {step.action}")
+
+
+def validate(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Path = PROMPTS_ROOT) -> Report:
+    return Report(tuple(validate_structure(doc)) + tuple(validate_policy(doc, cat, prompts_root=prompts_root)))

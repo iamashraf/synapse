@@ -148,7 +148,7 @@ Gaps from the synthesis's section c (no repo covers them well) and items from se
 | Context summary on a specialist handoff | c2 | Summary, spoken turns and a state note (0023) | planned for piece 4 |
 | Per-agent token totals and time | c3, g | Totals per agent must add up to the call total | planned for piece 5 |
 | Citation check on the voice path before speech | c4 | Structural marker check before speech; uncited answers replaced. Not claim-level on the voice path. Citation support per passage is judged in the eval | planned for piece 8 |
-| RAG eval gate with refusal metrics and a held-out threshold | c5 | Gate exits non-zero. Threshold tuned on held-out questions | planned for piece 8 |
+| RAG eval gate with refusal metrics and a held-out threshold | c5 | Gate exits non-zero. Threshold tuned on the tuning split and frozen before the held-out read | planned for piece 8 |
 | Anthropic-accurate token counting | c6 | Counts returned by Anthropic | planned for piece 5 |
 | Prompt cache hits measured across handoffs | c7 | Cache hits reported per agent | planned for piece 5 |
 | Voice-aware trace privacy | c8 | Secret utterances never reach a span. `lk.pii.*` for private attributes | planned for piece 2 |

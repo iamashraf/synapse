@@ -164,12 +164,39 @@ services:
       - ../results/stack/callstate:/data
       - callstate_state:/state
       - ${SDK_DIST:-${G}/client-sdk-js/dist}:/sdk:ro
+      - ../flows:/app/flows:ro  # the console is the only writer
     ports:
       - "127.0.0.1:8800:8800/tcp"
     depends_on:
       livekit: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8800/', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # Staff console. Published on loopback; it binds 127.0.0.1 inside the container (see the report on whether that is reachable).
+  console:
+    <<: *hardened
+    networks: [offline]
+    image: localhost/synapse-app:latest
+    command: ["python", "-m", "synapse.console", "serve", "--port", "8900"]
+    environment:
+      CONSOLE_CALLSTATE_URL: http://callstate:8800
+      CONSOLE_DATA_DIR: /data/console
+      CONSOLE_WEB_DIR: /app/web
+      # demo 1 only: plain HTTP on loopback. The product posture is HTTPS at https://console.localhost.
+      CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"
+    volumes:
+      - ../flows:/app/flows
+      - ../prompts:/app/prompts:ro
+    ports:
+      - "127.0.0.1:8900:8900/tcp"
+    depends_on:
+      callstate: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8900/api/health', timeout=3)"]
       interval: 5s
       timeout: 5s
       retries: 5

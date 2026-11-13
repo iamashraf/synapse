@@ -8,6 +8,12 @@ from synapse.providers.config import ConfigError
 MAX_SECRET_BYTES = 4096
 
 
+class SecretFileError(ConfigError):
+    def __init__(self, message: str, why: str):
+        super().__init__(message)
+        self.why = why  # the reason alone, for a caller that words its own message
+
+
 class Redacted:
     """A secret value. Every way of printing or pickling it hides it; reveal() is the one way out."""
     __slots__ = ("_v",)
@@ -40,8 +46,8 @@ class Redacted:
 def read_secret_file(path: str, *, entry: str) -> Redacted:
     """Refuses a missing, empty, oversize, symlinked or non-regular file, or one a group or other can access.
     The error names the entry and the path, never the content."""
-    def refuse(why: str) -> ConfigError:
-        return ConfigError(f"entry {entry}: key file {path}: {why}")
+    def refuse(why: str) -> SecretFileError:
+        return SecretFileError(f"entry {entry}: key file {path}: {why}", why)
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)  # NOFOLLOW: a symlink is refused, not read
     except OSError as e:

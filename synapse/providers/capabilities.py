@@ -1,0 +1,88 @@
+"""What an entry can do. Built in for Claude and OpenAI; an openai-compatible server has none until it is declared
+and probed. Never guess: undeclared means false."""
+import hashlib
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from synapse.providers.config import ProviderEntry
+
+# Copied from livekit-plugins-anthropic 1.8.11, plugins/anthropic/llm.py:50-55 (_NO_FORCED_TOOL_CHOICE_PATTERNS):
+# the plugin sends tool_choice "auto" instead of a forced choice for these models.
+NO_FORCED_TOOL = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-mythos-5-1")
+
+
+@dataclass(frozen=True)
+class Capabilities:
+    streaming: bool
+    tools: bool
+    forced_tool: bool
+    usage: str  # exact | estimated | none
+    token_count: str  # api | probe | none
+    caching: str  # ephemeral | automatic | none
+    context_window: int | None
+
+    def has(self, need: str) -> bool:
+        v = getattr(self, need)
+        return v in ("exact", "estimated", "api", "probe") if isinstance(v, str) else bool(v)
+
+
+def _builtin(entry: ProviderEntry) -> dict:
+    if entry.kind.startswith("anthropic"):
+        return dict(streaming=True, tools=True, forced_tool=not entry.model.startswith(NO_FORCED_TOOL),
+                    usage="exact", token_count="api", caching="ephemeral", context_window=None)
+    if entry.kind == "openai":
+        return dict(streaming=True, tools=True, forced_tool=True, usage="exact", token_count="probe",
+                    caching="automatic", context_window=None)
+    return dict(streaming=False, tools=False, forced_tool=False, usage="none", token_count="none",
+                caching="none", context_window=None)
+
+
+def effective(entry: ProviderEntry) -> Capabilities:
+    declared = entry.capabilities.model_dump(exclude_none=True)
+    return Capabilities(**{**_builtin(entry), **declared})
+
+
+def config_hash(entry: ProviderEntry) -> str:
+    """The probe record is valid only for this exact entry. The key file's path is not part of it."""
+    canon = json.dumps(entry.model_dump(exclude={"secret_file"}), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canon.encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class ProbeRecord:
+    entry: str
+    model: str
+    config_hash: str
+    probed_at: str
+    checks: dict = field(default_factory=dict)  # name -> True, False, or None when not tested
+    first_token_s: float | None = None
+    tokens_per_s: float | None = None
+    passed: bool = False
+
+
+def probe_path(entry_name: str, root: Path) -> Path:
+    return root / "results" / "providers" / f"{entry_name}.json"
+
+
+def _read_record(path: Path) -> ProbeRecord | None:
+    try:
+        return ProbeRecord(**json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def read_probe(entry_name: str, entry: ProviderEntry, root: Path) -> ProbeRecord | None:
+    """The record for this entry, only when it was made against the entry as configured now."""
+    rec = _read_record(probe_path(entry_name, root))
+    return rec if rec and rec.config_hash == config_hash(entry) else None
+
+
+def probe_state(entry_name: str, entry: ProviderEntry, root: Path) -> str:
+    """ok, failed, stale (a record for an older config) or none."""
+    rec = _read_record(probe_path(entry_name, root))
+    if rec is None:
+        return "none"
+    if rec.config_hash != config_hash(entry):
+        return "stale"
+    return "ok" if rec.passed else "failed"

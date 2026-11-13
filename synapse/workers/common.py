@@ -189,8 +189,8 @@ class CallStateClient:
     async def get_record(self):
         return await self._call("GET", "record")
 
-    async def caller_joined(self):  # the caller is in the room; an unjoined call loses its line when its room token expires
-        return await self._call("POST", "caller_joined")
+    async def caller_joined(self, sid):  # the caller is in the room; an unjoined call loses its line when its room token expires
+        return await self._call("POST", "caller_joined", json={"sid": sid})  # the sid tells call-state a different participant took the identity
 
     async def closed(self):  # the call is over for this worker; frees the call's line in call-state
         return await self._call("POST", "closed")
@@ -284,11 +284,11 @@ async def report_closed(client):
         log.warning("call %s: could not report the end of the call: %s", client.call_id, type(e).__name__)
 
 
-async def report_caller_joined(client):
-    """The caller is in the room: tell call-state. One retry; a failure is logged and never blocks the call."""
+async def report_caller_joined(client, sid):
+    """The caller (this LiveKit participant sid) is in the room: tell call-state. One retry; a failure is logged and never blocks the call."""
     for attempt in range(2):
         try:
-            await client.caller_joined()
+            await client.caller_joined(sid)
             return
         except Exception as e:
             log.warning("call %s: could not report the caller joined (try %d): %s", client.call_id, attempt + 1, type(e).__name__)

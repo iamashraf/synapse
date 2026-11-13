@@ -391,7 +391,22 @@ def test_the_call_is_reported_closed_even_when_the_session_cannot_start(monkeypa
 def test_the_worker_tells_call_state_when_the_caller_joins(monkeypatch):
     ctx = run_entry(monkeypatch)
     assert ctx.events.index("participant joined") < ctx.events.index("caller_joined")
-    assert ctx.client_calls.count("caller_joined") == 1
+    assert ctx.client_calls.count("caller_joined") == 1 and ctx.sids == ["PA_first"]
+
+
+def test_a_later_join_of_the_caller_identity_reports_its_new_sid(monkeypatch):
+    ctx = fake_job_ctx(monkeypatch)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        await asyncio.sleep(0.01)
+        (handler,) = ctx.room_handlers["participant_connected"]
+        handler(SimpleNamespace(identity="intruder", sid="PA_other"))  # not the caller: nothing reported
+        handler(SimpleNamespace(identity="caller-c1", sid="PA_second"))
+        await asyncio.sleep(0.01)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert ctx.sids == ["PA_first", "PA_second"]
 
 
 def test_a_handoff_publishes_the_active_agent_on_the_participant(monkeypatch):
@@ -420,11 +435,12 @@ def test_report_caller_joined_retries_once_and_never_raises(caplog):
     class Client:
         call_id = "c1"
 
-        async def caller_joined(self):
+        async def caller_joined(self, sid):
+            assert sid == "PA_1"
             tries.append(1)
             raise RuntimeError("down")
     with caplog.at_level("WARNING"):
-        asyncio.run(report_caller_joined(Client()))
+        asyncio.run(report_caller_joined(Client(), "PA_1"))
     assert len(tries) == 2 and "could not report the caller joined" in caplog.text
 
 

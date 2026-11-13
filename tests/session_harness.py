@@ -373,7 +373,9 @@ class FakeJobCtx:
         self.participant = participant
         self.job = SimpleNamespace(metadata=json.dumps({"call_id": "c1", "worker_token": "t"}))
         self.proc = SimpleNamespace(userdata={"vad": object()})
-        self.room = SimpleNamespace()
+        self.sids = []  # every sid the worker reported
+        self.room_handlers = {}
+        self.room = SimpleNamespace(on=lambda name: (lambda fn: self.room_handlers.setdefault(name, []).append(fn) or fn))
         self.add_shutdown_callback = self.shutdown_callbacks.append
 
     @property
@@ -384,7 +386,7 @@ class FakeJobCtx:
         self.shutdown_reason = reason
 
 
-def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1"), join_delay: float = 0.0,
+def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1", sid="PA_first"), join_delay: float = 0.0,
                  save_raises: bool = False, closed_raises: bool = False, start_raises: bool = False,
                  aclose_raises: bool = False, save_hangs: bool = False, closed_hangs: bool = False,
                  active: str | None = None):
@@ -415,9 +417,10 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
         def __init__(self, *a, **kw):
             pass
 
-        async def caller_joined(self):
+        async def caller_joined(self, sid):
             ctx.events.append("caller_joined")
             ctx.client_calls.append("caller_joined")
+            ctx.sids.append(sid)
 
         async def closed(self):
             ctx.events.append("closed")

@@ -232,3 +232,26 @@ def test_crash_after_commit_is_frozen_once_never_twice(tmp_path):
     again = action(b, call, "freeze_card")
     assert again.status_code == 403 and "not confirmed" in again.json()["detail"]  # nothing left to run
     assert record(b, call)["done"] == ["froze debit card"]  # one freeze in the record
+
+
+OLD_CALLS = """CREATE TABLE calls(
+    id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT, worker_hash TEXT,
+    record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT, caller_seen INT, created_at REAL)"""
+
+
+def test_an_old_database_without_caller_sid_is_migrated_and_keeps_its_calls(tmp_path):
+    from synapse.callmemory import CallMemory
+    path = tmp_path / "state.db"
+    con = sqlite3.connect(path)
+    con.execute(OLD_CALLS)
+    con.execute("INSERT INTO calls VALUES('old1','call-old1','unverified',NULL,'k','w',?,NULL,NULL,1,0,0,1.0)",
+                (CallMemory().model_dump_json(),))
+    con.commit(); con.close()
+    for _ in range(2):  # opening twice: the migration is idempotent
+        store = Store(str(path))
+        assert [r[1] for r in store.conn.execute("PRAGMA table_info(calls)")].count("caller_sid") == 1
+    call = store.load_calls()["old1"]
+    assert call["caller_sid"] is None
+    call["caller_sid"] = "PA_x"
+    store.save_call(call)
+    assert Store(str(path)).load_calls()["old1"]["caller_sid"] == "PA_x"

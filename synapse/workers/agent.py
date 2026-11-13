@@ -184,13 +184,22 @@ async def entrypoint(ctx: JobContext):
 
     # Nothing is spoken and no model is called until the caller is in the room: the session starts only after this.
     try:
-        await asyncio.wait_for(ctx.wait_for_participant(identity=f"caller-{call_id}"), CALLER_JOIN_TIMEOUT)
+        caller = await asyncio.wait_for(ctx.wait_for_participant(identity=f"caller-{call_id}"), CALLER_JOIN_TIMEOUT)
     except Exception as e:  # a timeout, or a room that cannot be joined
         log.warning("caller never joined call %s (%s)", call_id, type(e).__name__)
         ctx.shutdown("caller never joined")  # the shutdown callback above reports /closed
         return
-    joined = asyncio.create_task(report_caller_joined(client))
-    background.add(joined)
+    def report(sid):
+        task = asyncio.create_task(report_caller_joined(client, sid))
+        background.add(task)
+        task.add_done_callback(background.discard)
+
+    report(caller.sid)
+
+    @ctx.room.on("participant_connected")
+    def _(p):  # the same identity joining again (a new sid) is reported: call-state drops the old verification
+        if p.identity == f"caller-{call_id}" and p.sid != caller.sid:
+            report(p.sid)
 
     session = build_session(ctx.proc.userdata["vad"], deps)
     evidence.attach(session)

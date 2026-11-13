@@ -109,6 +109,10 @@ class JoinedBody(BaseModel):
     agent: str = Field(max_length=40)
 
 
+class CallerJoined(BaseModel):
+    sid: str = Field(min_length=1, max_length=64)  # the LiveKit participant sid the worker saw
+
+
 class ActionBody(BaseModel):
     # a per-call handle ("card-1"), checked against the call's own map, never the bank's card id; "" for list_cards
     card: str = Field("", max_length=64)  # wide enough that a probe is audited as an unknown card, not a 422
@@ -377,14 +381,33 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return {"state": "verified"}
 
     @app.post("/calls/{call_id}/caller_joined")
-    def caller_joined(call_id: str, authorization: str = Header("")):
+    def caller_joined(call_id: str, body: CallerJoined, authorization: str = Header("")):
         # the worker reports the caller is in the room, so the call keeps its line for CALL_MAX_SECONDS, not CALL_TOKEN_TTL
         call = worker_call(call_id, authorization)
         reap()
         with lock:
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
-            if not call.get("caller_joined"):  # repeat reports change nothing and are not audited again
+            old = call.get("caller_sid")
+            if old == body.sid:  # repeat reports change nothing and are not audited again
+                return {"joined": True}
+            work = copy.deepcopy(call)
+            work["caller_sid"] = body.sid
+            if old is not None:
+                # another participant took the caller's identity: what the first one proved is not theirs. The verify
+                # failure counters stay as they are, so a rejoin cannot clear a lock.
+                work.update(state="unverified", customer_id=None, handles={}, pending=None, pending_handoff=None, pending_at=0.0)
+                work["record"].tier = "unverified"
+            try:  # durable before it takes effect: a restart must not bring the old verification back
+                with store.tx():
+                    store.save_call(work)
+            except sqlite3.Error:
+                raise HTTPException(503, "state unavailable") from None
+            call.update(work)
+            if old is not None:
+                audit(call, "caller_rejoined", "allowed", "new participant; verification dropped")
+                return {"joined": True, "reverify": True}
+            if not call.get("caller_joined"):
                 call["caller_joined"] = True
                 limiter.mark_joined(call_id)
                 audit(call, "caller_joined", "allowed")

@@ -47,6 +47,7 @@ const appRoutes = [
   { path: '/flows', title: 'Flows', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowsScreen')) },
   { path: '/flows/:name', title: 'Flow', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowEditorScreen')) },
   { path: '/lines', title: 'Lines', permission: 'lines.read', component: NotBuilt },
+  { path: '/simulator', title: 'Caller simulator', permission: 'lines.read', component: lazy(() => import('@/features/simulator/SimulatorScreen')) },
 
   // Admin (separate chunk: gateway serves it only to sessions holding an admin permission)
   { path: '/admin/users', title: 'Users', permission: 'admin.users.manage', component: NotBuilt },

@@ -16,6 +16,7 @@ const statesNav: NavEntry = { id: 'states', label: 'Panel states', group: 'Tools
 
 const flowsNav: NavEntry = { id: 'flows', label: 'Flows', group: 'Flows', path: '/flows', icon: 'branch' };
 const linesNav: NavEntry = { id: 'lines', label: 'Lines', group: 'Flows', path: '/lines', icon: 'phone' };
+const simulatorNav: NavEntry = { id: 'simulator', label: 'Simulator', group: 'Flows', path: '/simulator', icon: 'phone' };
 const wallNav: NavEntry = { id: 'wall', label: 'Live wall', group: 'Work', path: '/wall', icon: 'activity' };
 
 /** Permissions follow the contract's role table (slice-api-contract.md, "Permissions by role"). */
@@ -36,7 +37,7 @@ export const fixtureUsers: Readonly<Record<FixtureUserKey, Me>> = {
     name: 'Sol Supervisor',
     role: 'supervisor',
     permissions: supervisorPermissions,
-    nav: [wallNav, flowsNav, linesNav, statesNav, settingsNav],
+    nav: [wallNav, flowsNav, linesNav, simulatorNav, statesNav, settingsNav],
     csrf: FIXTURE_CSRF,
     liveUpdates: true,
   },
@@ -45,7 +46,7 @@ export const fixtureUsers: Readonly<Record<FixtureUserKey, Me>> = {
     name: 'Ari Admin',
     role: 'admin',
     permissions: [...supervisorPermissions, 'flows.draft', 'flows.publish', 'lines.bind'],
-    nav: [wallNav, flowsNav, linesNav, statesNav, settingsNav],
+    nav: [wallNav, flowsNav, linesNav, simulatorNav, statesNav, settingsNav],
     csrf: FIXTURE_CSRF,
     liveUpdates: true,
   },

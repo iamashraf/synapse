@@ -1,0 +1,171 @@
+/**
+ * Rules that keep the console extensible (spec 6.2 and 6.4). They scan the source, so a feature
+ * author who breaks one finds out from `npm test`, with the file named.
+ */
+import { describe, expect, it } from 'vitest';
+import indexHtml from '../index.html?raw';
+import { cspHeader, cspMeta } from '../csp';
+
+const sources = import.meta.glob<string>('/src/**/*.{ts,tsx,css}', { query: '?raw', import: 'default', eager: true });
+
+const isTest = (path: string) => /\.test\.tsx?$/.test(path);
+const appSources = Object.entries(sources).filter(([path]) => !isTest(path) && !path.includes('/src/test/'));
+
+// ---------------------------------------------------------------- layering
+
+/** `/src/features/desk/x.tsx` is layer `features/desk`. `/src/ui/x.tsx` is `ui`. */
+export function layerOf(path: string): string {
+  const [first, second] = path.replace(/^\/?src\//, '').split('/');
+  if (first === 'features' || first === 'admin') return `${first}/${second ?? ''}`;
+  return first?.includes('.') ? 'root' : (first ?? 'root');
+}
+
+/** Turns an import specifier into a src-relative path, or undefined for a package. */
+export function resolveImport(fromPath: string, specifier: string): string | undefined {
+  if (specifier.startsWith('@/')) return `src/${specifier.slice(2)}`;
+  if (!specifier.startsWith('.')) return undefined;
+  const parts = fromPath.replace(/^\//, '').split('/').slice(0, -1);
+  for (const part of specifier.split('/')) {
+    if (part === '..') parts.pop();
+    else if (part !== '.') parts.push(part);
+  }
+  return parts.join('/');
+}
+
+function importsOf(source: string): string[] {
+  const found: string[] = [];
+  for (const match of source.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
+    if (match[1]) found.push(match[1]);
+  }
+  return found;
+}
+
+const SHARED = ['ui', 'api', 'live', 'auth'];
+
+/** What each layer may import. Features and admin pages never import each other. */
+export function allowedLayers(layer: string): readonly string[] | 'any' {
+  if (layer.startsWith('features/') || layer.startsWith('admin/')) return [...SHARED, layer];
+  switch (layer) {
+    case 'ui':
+      return ['ui'];
+    case 'api':
+      return ['api'];
+    case 'auth':
+      return ['auth', 'api', 'ui'];
+    case 'live':
+      return ['live', 'api', 'ui', 'auth'];
+    case 'styles':
+      return ['styles'];
+    default:
+      return 'any'; // app, root, test
+  }
+}
+
+export function layerViolations(path: string, source: string): string[] {
+  const own = layerOf(path);
+  const allowed = allowedLayers(own);
+  if (allowed === 'any') return [];
+  const extra = isTest(path) ? ['test'] : [];
+  const problems: string[] = [];
+  for (const specifier of importsOf(source)) {
+    const target = resolveImport(path, specifier);
+    if (target === undefined) continue;
+    const layer = layerOf(target);
+    if (layer === own || allowed.includes(layer) || extra.includes(layer)) continue;
+    problems.push(`${path} (${own}) imports ${specifier} (${layer})`);
+  }
+  return problems;
+}
+
+describe('layering (spec 6.2)', () => {
+  it('has no layer importing a layer it must not', () => {
+    const problems = Object.entries(sources).flatMap(([path, source]) => layerViolations(path, source));
+    expect(problems).toEqual([]);
+  });
+
+  describe('the checker itself', () => {
+    it('stops one feature importing another, by alias or by relative path', () => {
+      expect(layerViolations('/src/features/desk/Screen.tsx', "import { x } from '@/features/wall/thing';")).toHaveLength(1);
+      expect(layerViolations('/src/features/desk/Screen.tsx', "import { x } from '../wall/thing';")).toHaveLength(1);
+    });
+
+    it('lets a feature import ui, api, live, auth and itself', () => {
+      const source = "import a from '@/ui'; import b from '@/api'; import c from '@/live'; import d from '@/auth'; import e from './components/X';";
+      expect(layerViolations('/src/features/desk/Screen.tsx', source)).toEqual([]);
+    });
+
+    it('stops ui importing a feature, api, auth or app', () => {
+      for (const target of ['@/features/desk/X', '@/api', '@/auth', '@/app/App']) {
+        expect(layerViolations('/src/ui/Thing.tsx', `import x from '${target}';`), target).toHaveLength(1);
+      }
+    });
+
+    it('stops a feature importing app, and sees dynamic imports', () => {
+      expect(layerViolations('/src/features/desk/S.tsx', "import x from '@/app/App';")).toHaveLength(1);
+      expect(layerViolations('/src/features/desk/S.tsx', "const x = lazy(() => import('@/features/wall/Screen'));")).toHaveLength(1);
+    });
+  });
+});
+
+// ---------------------------------------------------------------- browser security (spec 6.4)
+
+function filesContaining(pattern: RegExp, files = appSources): string[] {
+  return files.filter(([, source]) => pattern.test(source)).map(([path]) => path);
+}
+
+describe('security in the browser (spec 6.4)', () => {
+  it('has no raw HTML sink anywhere in the source', () => {
+    const sinks = /dangerouslySetInnerHTML|\.innerHTML|\.outerHTML|insertAdjacentHTML|document\.write|createContextualFragment/;
+    expect(filesContaining(sinks)).toEqual([]);
+  });
+
+  it('has no eval or Function constructor', () => {
+    expect(filesContaining(/\beval\s*\(|new Function\s*\(/)).toEqual([]);
+  });
+
+  it('keeps localStorage to the theme and nothing else in storage', () => {
+    expect(filesContaining(/localStorage/)).toEqual(['/src/app/theme.tsx']);
+    expect(filesContaining(/sessionStorage|indexedDB|document\.cookie/)).toEqual([]);
+  });
+
+  it('opens external links only through ExternalLink, which sets rel', () => {
+    expect(filesContaining(/target\s*=\s*["'{]+_blank/)).toEqual(['/src/ui/ExternalLink.tsx']);
+    const link = sources['/src/ui/ExternalLink.tsx'];
+    expect(link).toContain('rel="noopener noreferrer"');
+  });
+
+  it('has an index.html with no inline script, inline style or event handler attribute', () => {
+    expect(indexHtml).not.toMatch(/<script(?![^>]*\ssrc=)[^>]*>/i);
+    expect(indexHtml).not.toMatch(/<style/i);
+    expect(indexHtml).not.toMatch(/\sstyle\s*=/i);
+    expect(indexHtml).not.toMatch(/\son\w+\s*=/i);
+  });
+
+  it('has a CSP with no unsafe directive, and the meta form leaves out frame-ancestors', () => {
+    for (const policy of [cspHeader, cspMeta]) {
+      expect(policy).toContain("default-src 'none'");
+      expect(policy).toContain("script-src 'self'");
+      expect(policy).toContain("style-src 'self'");
+      expect(policy).toContain("require-trusted-types-for 'script'");
+      expect(policy).not.toMatch(/unsafe-|\*|data:/);
+    }
+    expect(cspHeader).toContain("frame-ancestors 'none'");
+    expect(cspMeta).not.toContain('frame-ancestors');
+  });
+
+  it('renders caller and model text only through UntrustedText (it is the only <span class="untrusted">)', () => {
+    expect(filesContaining(/className="untrusted"/)).toEqual(['/src/ui/UntrustedText.tsx']);
+  });
+});
+
+// ---------------------------------------------------------------- the dependency list
+
+describe('hand-rolled by decision', () => {
+  it('imports only react, react-dom, TanStack Query and the app itself at run time', () => {
+    const allowed = new Set(['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', '@tanstack/react-query']);
+    const external = appSources
+      .filter(([path]) => !path.endsWith('.css'))
+      .flatMap(([path, source]) => importsOf(source).filter((s) => !s.startsWith('.') && !s.startsWith('@/') && !allowed.has(s)).map((s) => `${path}: ${s}`));
+    expect(external).toEqual([]);
+  });
+});

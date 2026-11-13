@@ -1,0 +1,120 @@
+import { Suspense, lazy, type ReactNode } from 'react';
+import type { NavEntry } from '@/api';
+import { useMe } from '@/auth';
+import { LiveBanner } from '@/live';
+import { Avatar, Icon, IconButton, Link, Segmented, iconNames, useRouter, type IconName } from '@/ui';
+import { useTheme } from './theme';
+import './AppShell.css';
+
+// Loaded only in fixture mode. The env check is spelled out so a normal build drops the chunk.
+const FixtureTools = import.meta.env.VITE_FIXTURES === '1' ? lazy(() => import('./FixtureTools')) : null;
+
+/** Named regions of the shell. A screen or a later feature fills a slot without rewriting the shell. */
+interface ShellSlots {
+  /** Global call bar: call id, timer, mute, hold. Sits under the top bar on every route. */
+  readonly callBar?: ReactNode;
+  /** Bell and anything else that lives at the right of the top bar. */
+  readonly notifications?: ReactNode;
+}
+
+function iconFor(name: string): IconName {
+  return iconNames.find((known) => known === name) ?? 'layers';
+}
+
+/** Groups keep the order the server sent them in. */
+function groupNav(entries: readonly NavEntry[]): readonly { group: string; items: NavEntry[] }[] {
+  const groups: { group: string; items: NavEntry[] }[] = [];
+  for (const entry of entries) {
+    const existing = groups.find((candidate) => candidate.group === entry.group);
+    if (existing) existing.items.push(entry);
+    else groups.push({ group: entry.group, items: [entry] });
+  }
+  return groups;
+}
+
+export function AppShell({ callBar, notifications, children }: ShellSlots & { readonly children: ReactNode }) {
+  const me = useMe();
+  const { path } = useRouter();
+  const { resolved, setTheme, density, setDensity } = useTheme();
+  const current = me.nav.find((entry) => path === entry.path || path.startsWith(`${entry.path}/`));
+
+  return (
+    <div className="app">
+      <a className="skip" href="#main">
+        Skip to content
+      </a>
+      <header className="top">
+        <div className="brand">
+          <span className="mark">
+            <Icon name="sliders" />
+          </span>
+          <span>Synapse</span>
+        </div>
+        <nav className="crumb sm" aria-label="Breadcrumb">
+          {current ? (
+            <>
+              {current.group} / <b>{current.label}</b>
+            </>
+          ) : (
+            <b>Synapse console</b>
+          )}
+        </nav>
+        <div className="top-end row g3">
+          {FixtureTools && (
+            <Suspense fallback={null}>
+              <FixtureTools />
+            </Suspense>
+          )}
+          <Segmented
+            label="Density"
+            value={density}
+            options={[
+              { value: 'comfortable', label: 'Comfortable' },
+              { value: 'compact', label: 'Compact' },
+            ]}
+            onChange={setDensity}
+          />
+          <IconButton
+            icon={resolved === 'dark' ? 'sun' : 'moon'}
+            label={resolved === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            onClick={() => {
+              setTheme(resolved === 'dark' ? 'light' : 'dark');
+            }}
+          />
+          {notifications}
+          <Avatar kind="person" name={me.name} presence="online" />
+        </div>
+      </header>
+
+      <aside className="side">
+        <nav aria-label="Main">
+          {groupNav(me.nav).map(({ group, items }) => (
+            <div key={group} className="nav-group">
+              <h4>{group}</h4>
+              {items.map((entry) => (
+                <Link key={entry.id} to={entry.path} className="nav">
+                  <Icon name={iconFor(entry.icon)} />
+                  <span>{entry.label}</span>
+                </Link>
+              ))}
+            </div>
+          ))}
+        </nav>
+      </aside>
+
+      {callBar !== undefined && <div className="callbar">{callBar}</div>}
+
+      <main className="main" id="main" tabIndex={-1}>
+        <div className="col g3">
+          <LiveBanner />
+          {children}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+/** The notifications slot: a bell. Offers and consults will fill it in (spec 4.1). */
+export function NotificationsBell() {
+  return <IconButton icon="bell" label="Notifications" />;
+}

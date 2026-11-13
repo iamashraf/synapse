@@ -13,11 +13,12 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from livekit import api
 from pydantic import BaseModel
 
-from .limits import CallLimiter, InMemoryCallLimiter, env_setting
+from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 
 TARGETS = {"lost_card", "balance", "dispute", "loans"}
 MAX_FAILURES = 3
@@ -113,9 +114,23 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     max_clients = env_setting("CALL_LIMIT_MAX_CLIENTS", "10000", int, 1)
     per_client = env_setting("MAX_CALLS_PER_CLIENT", "3", int, 1)
     token_ttl = env_setting("CALL_TOKEN_TTL", "600", float, 60, 3600)
+    port = env_setting("CALLSTATE_PORT", "8800", int, 1, 65535)
+    names = ["127.0.0.1", "localhost"]
+    # the call page is served by this app, so its origin is the loopback names and the port this service listens on
+    allowed_origins = set(env_list("CALL_ALLOWED_ORIGINS", [f"http://{n}:{port}" for n in names], ORIGIN))
+    allowed_hosts = {h.lower() for h in env_list("CALL_ALLOWED_HOSTS", [f"{n}:{port}" for n in names] + [f"[::1]:{port}"], HOST)}
     limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client)
 
     app = FastAPI()
+
+    @app.middleware("http")
+    async def only_known_hosts(request: Request, call_next):
+        # stops DNS rebinding: a rebound name reaches this service with its own Host. Starlette's TrustedHostMiddleware
+        # drops the port before comparing, so it cannot check the port; this compares the whole header.
+        if request.headers.get("host", "").lower() not in allowed_hosts:
+            return JSONResponse({"detail": "forbidden"}, status_code=403)
+        return await call_next(request)
+
     lock = threading.RLock()
     bank = sqlite3.connect(":memory:", check_same_thread=False)
     _seed(bank)
@@ -168,11 +183,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     @app.post("/calls")
     def create_call(request: Request):
+        client = request.client.host if request.client else "unknown"
+        # a cross-site page can POST here with no preflight, so only the call page's own origin may create a call
+        if request.headers.get("origin") not in allowed_origins:
+            audit_refusal(client, "origin")
+            raise HTTPException(403, "forbidden")
         cid = secrets.token_hex(16)
         while cid in calls:  # never overwrite a live call
             cid = secrets.token_hex(16)
         # the peer address only: nothing trusted sits in front, so X-Forwarded-For would be caller-controlled
-        client = request.client.host if request.client else "unknown"
         refusal = limiter.admit(client, clock(), cid)
         if refusal:  # before any call, token or dispatch exists
             audit_refusal(client, refusal.reason)

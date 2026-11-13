@@ -21,10 +21,10 @@ def run_call(tmp_path, scenario):
     async def go():
         app = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
         t = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=t, base_url="http://x") as http:
+        async with httpx.AsyncClient(transport=t, base_url="http://127.0.0.1:8800", headers={"Origin": "http://127.0.0.1:8800"}) as http:
             call = (await http.post("/calls")).json()
             tok = app.state.calls[call["call_id"]]["worker_token"]
-            client = CallStateClient(call["call_id"], tok, base_url="http://x", transport=t)
+            client = CallStateClient(call["call_id"], tok, base_url="http://127.0.0.1:8800", transport=t)
             try:
                 return await scenario(client, http, call)
             finally:

@@ -97,6 +97,9 @@ services:
       CALL_MAX_SECONDS: "1800"  # a call never ended frees its slot after this
       CALL_LIMIT_MAX_CLIENTS: "10000"
       CALL_TOKEN_TTL: "600"  # room token lifetime in seconds, 60 to 3600
+      CALL_ALLOWED_ORIGINS: "http://127.0.0.1:8800,http://localhost:8800"  # who may POST /calls: the call page's own origin
+      # Host values call-state answers to (anti DNS rebinding): the published loopback names, plus the service name the workers and memory use
+      CALL_ALLOWED_HOSTS: "127.0.0.1:8800,localhost:8800,[::1]:8800,callstate:8800"
       AUDIT_LOG: /data/audit.jsonl
       ORT_DISABLE_TELEMETRY: "1"
       SDK_DIST: /sdk

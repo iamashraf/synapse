@@ -20,12 +20,19 @@ class FakeDispatcher:
         self.calls.append((agent_name, room, metadata))
 
 
+ORIGIN = "http://127.0.0.1:8800"  # where the call page is served; the browser sends this Origin and Host itself
+
+
+def page(app, **kw):
+    return TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}, **kw)
+
+
 @pytest.fixture
 def env(tmp_path):
     audit = tmp_path / "audit.jsonl"
     disp = FakeDispatcher()
     app = create_app(dispatcher=disp, audit_path=str(audit), handoff_timeout=0.05)
-    return TestClient(app), disp, audit
+    return page(app), disp, audit
 
 
 def new_call(c):
@@ -295,7 +302,7 @@ def test_sdk_dist_served_read_only_and_safe(tmp_path, monkeypatch):
     (tmp_path / "a.js").write_text("x")
     (tmp_path.parent / "secret.txt").write_text("nope")
     monkeypatch.setenv("SDK_DIST", str(tmp_path))
-    c = TestClient(create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "au.jsonl")))
+    c = page(create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "au.jsonl")))
     assert c.get("/sdk/a.js").text == "x"
     assert c.get("/sdk/../secret.txt").status_code == 404
     assert c.get("/sdk/%2e%2e/secret.txt").status_code == 404
@@ -309,7 +316,7 @@ def test_transport_defaults_to_webrtc(env):
 
 def test_transport_moq_from_env(tmp_path, monkeypatch):
     monkeypatch.setenv("CALLER_TRANSPORT", "moq")
-    c = TestClient(create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl")))
+    c = page(create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl")))
     assert c.post("/calls").json()["livekit"]["transport"] == "moq"
 
 
@@ -378,7 +385,7 @@ def limited(tmp_path, rate=2, cap=100, dispatcher=None, per_client=100, clock=ti
     disp = dispatcher or FakeDispatcher()
     audit = tmp_path / "audit.jsonl"
     lim = InMemoryCallLimiter(rate, 60.0, cap, 1800.0, 100, per_client)
-    return TestClient(create_app(dispatcher=disp, audit_path=str(audit), limiter=lim, clock=clock)), disp, audit
+    return page(create_app(dispatcher=disp, audit_path=str(audit), limiter=lim, clock=clock)), disp, audit
 
 
 class Clock:
@@ -414,9 +421,9 @@ def test_refusal_bookkeeping_is_bounded(tmp_path, monkeypatch):
     audit = tmp_path / "a.jsonl"
     lim = InMemoryCallLimiter(10, 60.0, 1, 1800.0, 100, 100)
     app = create_app(dispatcher=FakeDispatcher(), audit_path=str(audit), limiter=lim)
-    TestClient(app, client=("10.0.0.0", 1)).post("/calls")  # takes the only line
+    page(app, client=("10.0.0.0", 1)).post("/calls")  # takes the only line
     for i in range(1, 6):
-        assert TestClient(app, client=(f"10.0.0.{i}", 1)).post("/calls").status_code == 429
+        assert page(app, client=(f"10.0.0.{i}", 1)).post("/calls").status_code == 429
     assert len(app.state.refusals) <= 3  # two clients, plus one shared key for the rest
     assert len(refusal_rows(audit)) == 3
 
@@ -559,7 +566,7 @@ def test_room_token_expires_within_ttl(env, tmp_path, monkeypatch):
     c, _, _ = env
     assert_token_lifetime(c, 600)  # default CALL_TOKEN_TTL
     monkeypatch.setenv("CALL_TOKEN_TTL", "120")
-    c = TestClient(create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "t.jsonl")))
+    c = page(create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "t.jsonl")))
     assert_token_lifetime(c, 120)
 
 
@@ -575,3 +582,58 @@ def test_bearer_token_is_accepted(env):
     c, _, _ = env
     call = mk(c)
     assert c.get(f"/calls/{call['call_id']}/state", headers=worker(call)).status_code == 200
+
+
+def bare(tmp_path, **kw):
+    """A client that sends no Origin, with whatever Host the test names."""
+    disp = FakeDispatcher()
+    app = create_app(dispatcher=disp, audit_path=str(tmp_path / "audit.jsonl"))
+    return TestClient(app, base_url="http://127.0.0.1:8800", **kw), disp, tmp_path / "audit.jsonl"
+
+
+@pytest.mark.parametrize("origin", [None, "http://evil.example", "http://127.0.0.1:9999", "null", "http://127.0.0.1:8800/"])
+def test_create_call_needs_an_allowed_origin(tmp_path, origin):
+    c, disp, audit = bare(tmp_path, headers={"Origin": origin} if origin else {})
+    r = c.post("/calls")
+    assert r.status_code == 403 and r.json() == {"detail": "forbidden"}
+    assert disp.calls == [] and c.app.state.calls == {} and "token" not in r.text  # nothing was created
+    assert [x["reason"] for x in refusal_rows(audit)] == ["origin"]
+
+
+@pytest.mark.parametrize("origin", ["http://127.0.0.1:8800", "http://localhost:8800"])
+def test_create_call_with_the_page_origin_is_admitted(tmp_path, origin):
+    c, _, _ = bare(tmp_path, headers={"Origin": origin})
+    assert c.post("/calls").status_code == 200
+
+
+def test_origin_is_checked_before_the_limiter(tmp_path):
+    c, _, _ = limited(tmp_path, rate=1)
+    c.post("/calls")  # the one admitted call
+    foreign = TestClient(c.app, base_url=ORIGIN, headers={"Origin": "http://evil.example"})
+    assert foreign.post("/calls").status_code == 403  # not 429
+
+
+def test_wrong_host_is_refused_on_every_route(tmp_path):
+    c, disp, _ = bare(tmp_path, headers={"Origin": ORIGIN, "Host": "rebind.example:8800"})
+    assert c.post("/calls").status_code == 403 and disp.calls == []
+    assert c.get("/calls/x/state").status_code == 403  # 403 for the host, not a 404 for the call
+    assert c.get("/").status_code == 403
+
+
+def test_other_service_names_need_an_explicit_allow(tmp_path, monkeypatch):
+    c, _, _ = bare(tmp_path, headers={"Host": "callstate:8800"})
+    assert c.get("/calls/x/state").status_code == 403
+    monkeypatch.setenv("CALL_ALLOWED_HOSTS", "127.0.0.1:8800,callstate:8800")
+    c, _, _ = bare(tmp_path, headers={"Host": "callstate:8800"})
+    assert c.get("/calls/x/state").status_code == 404  # passes the host check; the call does not exist
+
+
+@pytest.mark.parametrize("name,value", [
+    ("CALL_ALLOWED_ORIGINS", ""), ("CALL_ALLOWED_ORIGINS", "*"), ("CALL_ALLOWED_ORIGINS", "http://a.example/path"),
+    ("CALL_ALLOWED_ORIGINS", "a.example"), ("CALL_ALLOWED_HOSTS", ""), ("CALL_ALLOWED_HOSTS", "*"),
+    ("CALL_ALLOWED_HOSTS", "a.example/x"), ("CALL_ALLOWED_HOSTS", "a,,b"),
+])
+def test_bad_origin_or_host_setting_stops_startup(tmp_path, monkeypatch, name, value):
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValueError, match=name):
+        create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))

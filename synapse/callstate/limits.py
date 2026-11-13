@@ -1,5 +1,6 @@
 import math
 import os
+import re
 import threading
 from typing import NamedTuple, Protocol
 
@@ -88,3 +89,16 @@ def env_setting(name: str, default: str, kind: type, low: float, high: float = m
     if not ok:
         raise ValueError(f"{name} must be a {kind.__name__} from {low} to {high}")  # the raw value is not echoed
     return value
+
+
+def env_list(name: str, default: list[str], valid: re.Pattern) -> list[str]:
+    """Read a comma-separated list of exact values; an empty list or an entry that is not valid stops startup."""
+    raw = os.environ.get(name)
+    items = default if raw is None else raw.split(",")
+    if not items or not all(valid.fullmatch(i) for i in items):
+        raise ValueError(f"{name} must be a comma-separated list of exact values, none empty or wildcard")  # raw not echoed
+    return items
+
+
+ORIGIN = re.compile(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?|https?://\[[0-9A-Fa-f:]+\](:\d{1,5})?")
+HOST = re.compile(r"[A-Za-z0-9.\-]+(:\d{1,5})?|\[[0-9A-Fa-f:]+\](:\d{1,5})?")

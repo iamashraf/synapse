@@ -1,0 +1,126 @@
+import ast
+import dataclasses
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from synapse import specialists
+from synapse.escalation import store as store_mod
+from synapse.escalation.model import Escalation, Presence, Snapshot
+from synapse.escalation.store import EscalationStore, EscalationUnavailable
+
+SNAP = Snapshot(20, 180, 30, 120, ("cards",), 60, True)
+
+
+def conn_at(path):
+    return sqlite3.connect(path, isolation_level=None)
+
+
+def esc(eid="e1", call_id="c1", state="queued", **kw):
+    base = dict(eid=eid, call_id=call_id, kind="voice", qid="general", state=state, priority="normal",
+                trigger="caller_request", reason="asked_for_person", queued_at=900.0, offered_to=None,
+                offer_expires=None, owner=None, accepted_at=None, connect_deadline=None, live_at=None,
+                ended_at=None, outcome=None, declined_by=("a",), attachment={"k": 1}, snapshot=SNAP,
+                max_wait_at=1080.0, last_directive_at=None, media_lost_since=None)
+    base.update(kw)
+    return Escalation(**base)
+
+
+def pres(user="a", **kw):
+    base = dict(user=user, state="ready", reason=None, since=1.0, last_heartbeat=2.0, last_idle_at=None,
+                skills=("cards",), team="t1", display_name="Agent A", wrapup_until=None, wrapup_extended=False)
+    base.update(kw)
+    return Presence(**base)
+
+
+def test_starting_set_is_seeded_once(tmp_path):
+    p = tmp_path / "s.db"
+    s = EscalationStore(conn_at(p))
+    (q,) = s.queues()
+    assert (q.qid, q.skills, q.priority, q.ring_s, q.max_wait_s, q.sl_target_s, q.wrapup_s, q.hours, q.tz) == \
+        ("general", (), 0, 20, 180, 30, 120, "always", "UTC")
+    for name in {"front_door"} | set(specialists.names()):
+        assert s.queue_for(name).qid == "general"
+    assert s.setting("skill_fallback_s") == 60
+    s2 = EscalationStore(conn_at(p))  # second start: no reseed
+    assert len(s2.queues()) == 1
+    assert s2.conn.execute("SELECT COUNT(*) FROM schema_version").fetchone() == (1,)
+
+
+def test_rows_roundtrip_and_survive_reopening_the_file(tmp_path):
+    p = tmp_path / "s.db"
+    s = EscalationStore(conn_at(p))
+    e, pr = esc(), pres()
+    s.put(e)
+    s.put_presence(pr)
+    s.set_setting("skill_fallback_s", 90)
+    s.put(dataclasses.replace(e, state="offered", offered_to="a"))
+    s2 = EscalationStore(conn_at(p))
+    assert s2.get("e1") == dataclasses.replace(e, state="offered", offered_to="a")
+    assert s2.presence("a") == pr and s2.all_presence() == [pr]
+    assert s2.open_escalation_of("c1").eid == "e1"
+    assert s2.open_escalation_of("other") is None
+    assert s2.setting("skill_fallback_s") == 90
+    s2.put(esc("e2", "c2", state="returned"))
+    assert [x.eid for x in s2.all_open()] == ["e1"]
+    assert s2.open_escalation_of("c2") is None
+    assert s2.get("nope") is None and s2.presence("nope") is None
+
+
+def test_directives_get_a_per_call_sequence_and_purge_by_age():
+    s = EscalationStore(conn_at(":memory:"))
+    assert [s.add_directive("c1", "e1", "queued", 10.0), s.add_directive("c1", "e1", "reassure", 20.0),
+            s.add_directive("c2", "e2", "nobody", 30.0)] == [1, 2, 1]
+    assert [(d.seq, d.key) for d in s.directives_after("c1", 0)] == [(1, "queued"), (2, "reassure")]
+    assert [d.seq for d in s.directives_after("c1", 1)] == [2]
+    s.purge_directives(15.0)
+    assert [d.seq for d in s.directives_after("c1", 0)] == [2]
+
+
+def test_log_change_and_queue_replacement():
+    s = EscalationStore(conn_at(":memory:"))
+    s.log_change(5.0, "console", "ring_s", 20, 30, "routing_edit")
+    assert s.changes() == [(5.0, "console", "ring_s", 20, 30, "routing_edit")]
+    q = dataclasses.replace(s.queues()[0], qid="vip", skills=("cards",))
+    s.put_queues([q], {"front_door": "vip"})
+    assert [x.qid for x in s.queues()] == ["vip"] and s.queue_for("front_door").skills == ("cards",)
+    with pytest.raises(EscalationUnavailable):
+        s.queue_for("unmapped")
+
+
+def test_a_failed_write_raises_unavailable_and_changes_nothing():
+    s = EscalationStore(conn_at(":memory:"))
+    s.conn.execute("DROP TABLE directives")
+    with pytest.raises(EscalationUnavailable):
+        with s.tx():
+            s.put(esc())
+            s.add_directive("c1", "e1", "queued", 1.0)
+    assert s.get("e1") is None and not s.conn.in_transaction
+
+
+def test_tx_inside_an_outer_transaction_uses_a_savepoint():
+    s = EscalationStore(conn_at(":memory:"))
+    s.conn.execute("BEGIN")
+    with s.tx():
+        s.put(esc())
+    assert s.conn.in_transaction and s.get("e1") is not None  # inner release does not commit
+    with pytest.raises(RuntimeError):
+        with s.tx():
+            s.put(esc("e2", "c2"))
+            raise RuntimeError
+    assert s.get("e2") is None and s.get("e1") is not None  # only the inner work rolled back
+    s.conn.execute("ROLLBACK")
+    assert s.get("e1") is None  # the outer rollback undoes the escalation write
+
+
+def test_sql_is_parameterised():
+    tree = ast.parse(Path(store_mod.__file__).read_text())
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+             and n.func.attr in ("execute", "executemany", "executescript")]
+    assert calls
+    def literal(n):  # a string constant, or a choice between two
+        return (isinstance(n, ast.Constant) and isinstance(n.value, str)) or (
+            isinstance(n, ast.IfExp) and literal(n.body) and literal(n.orelse))
+    for c in calls:
+        assert literal(c.args[0]), ast.unparse(c)

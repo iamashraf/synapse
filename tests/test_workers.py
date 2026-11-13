@@ -343,7 +343,7 @@ def test_the_worker_reports_the_call_closed_once_then_closes_its_clients(monkeyp
     ctx = run_entry(monkeypatch)
     assert ctx.client_calls.count("closed") == 1
     tail = ctx.events[ctx.events.index("closed"):]
-    assert tail == ["closed", "aclose", "aclose", "flush_job"]
+    assert tail == ["closed", "save", "aclose", "aclose", "flush_job"]
 
 
 def test_a_failed_closed_report_never_blocks_shutdown(monkeypatch, caplog):
@@ -358,7 +358,8 @@ def test_a_failed_closed_report_never_blocks_shutdown(monkeypatch, caplog):
 
 
 def test_shutdown_awaits_the_one_save_started_at_close(monkeypatch):
-    # close starts the save, shutdown awaits that same save (the summary takes a Claude request), then reports closed
+    # the call is reported closed first; close started the save, and shutdown awaits that same save (the summary takes
+    # a Claude request) before it closes the clients
     ctx = fake_job_ctx(monkeypatch)
     gate_events = []
 
@@ -375,12 +376,12 @@ def test_shutdown_awaits_the_one_save_started_at_close(monkeypatch):
         await asyncio.sleep(0)
         finish = asyncio.create_task(run_shutdown(ctx))
         await asyncio.sleep(0.01)
-        assert gate_events == ["save started"] and "closed" not in ctx.events  # waiting for the save
+        assert gate_events == ["save started"] and "closed" in ctx.events and "aclose" not in ctx.events  # waiting for the save
         gate.set()
         await finish
     asyncio.run(go())
     assert gate_events == ["save started", "save done"]  # one save, not two
-    assert ctx.events[-4:] == ["closed", "aclose", "aclose", "flush_job"]
+    assert ctx.events[-3:] == ["aclose", "aclose", "flush_job"]
 
 
 def test_the_call_is_reported_closed_even_when_the_session_cannot_start(monkeypatch):
@@ -432,3 +433,82 @@ def test_report_caller_joined_retries_once_and_never_raises(caplog):
     with caplog.at_level("WARNING"):
         asyncio.run(report_caller_joined(Client()))
     assert len(tries) == 2 and "could not report the caller joined" in caplog.text
+
+
+# --- the caller's identity, and the shutdown time budget
+
+def test_another_participant_joining_first_starts_nothing(monkeypatch):
+    # the wait is for caller-<call id>: someone else in the room starts no session and costs no Claude request
+    ctx = fake_job_ctx(monkeypatch, participant=SimpleNamespace(identity="intruder"))
+    monkeypatch.setattr(agent, "CALLER_JOIN_TIMEOUT", 0.05)
+    asyncio.run(agent.entrypoint(ctx))
+    asyncio.run(run_shutdown(ctx))
+    assert "participant joined" not in ctx.events and ctx.session_started is False and ctx.llm_requests == 0
+    assert ctx.client_calls == ["closed"]
+
+
+def test_the_session_input_is_bound_to_the_callers_identity(monkeypatch):
+    ctx = fake_job_ctx(monkeypatch)
+    asyncio.run(agent.entrypoint(ctx))
+    assert ctx.start_kwargs["room_options"].participant_identity == "caller-c1"
+
+
+def test_the_shutdown_budget_fits_the_supervisors_window():
+    from synapse.workers.common import FLUSH_SECONDS
+    assert agent.CLOSED_BUDGET + agent.SAVE_BUDGET + FLUSH_SECONDS < agent.server._shutdown_process_timeout == 10.0
+
+
+def shutdown_with(monkeypatch, caplog, **kw):
+    ctx = fake_job_ctx(monkeypatch, **kw)
+    monkeypatch.setattr(agent, "SAVE_BUDGET", 0.1)
+    monkeypatch.setattr(agent, "CLOSED_BUDGET", 0.1)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        started = asyncio.get_running_loop().time()
+        await run_shutdown(ctx)
+        return asyncio.get_running_loop().time() - started
+    with caplog.at_level("WARNING"):
+        return ctx, asyncio.run(go())
+
+
+def test_a_hung_memory_save_is_cut_short_and_the_report_and_flush_still_happen(monkeypatch, caplog):
+    ctx, took = shutdown_with(monkeypatch, caplog, save_hangs=True)
+    assert took < 1 and ctx.flushed
+    assert ctx.events[ctx.events.index("closed"):] == ["closed", "save", "aclose", "aclose", "flush_job"]  # closed came first
+    assert "memory save cut short: TimeoutError" in caplog.text
+
+
+def test_a_hung_closed_report_is_cut_short_and_the_save_and_flush_still_happen(monkeypatch, caplog):
+    ctx, took = shutdown_with(monkeypatch, caplog, closed_hangs=True)
+    assert took < 1 and ctx.flushed and "save" in ctx.events
+    assert "closed report cut short: TimeoutError" in caplog.text
+
+
+# --- what the worker sends to memory is masked on the worker too
+
+def test_the_saved_transcript_and_summary_have_the_keypad_factors_masked(monkeypatch):
+    import anthropic
+
+    from synapse.workers.common import save_call_memory
+    saved = []
+
+    class FakeClient:
+        def __init__(self, **kw):
+            async def create(**kw):  # words that mask_output leaves alone and redact_keypad masks
+                return SimpleNamespace(content=[SimpleNamespace(type="text", text="PIN was seven three one nine.")])
+            self.messages = SimpleNamespace(create=create)
+
+    class Memory:
+        call_id = "c1"
+
+        async def save(self, kind, text):
+            saved.append((kind, text))
+
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", FakeClient)
+    session = SimpleNamespace(history=SimpleNamespace(messages=lambda: [
+        SimpleNamespace(role="user", text_content="my pin is four eight two one")]))
+    asyncio.run(save_call_memory(session, Memory()))
+    (_, transcript), (_, summary) = saved
+    assert "four eight" not in transcript and "[number withheld]" in transcript
+    assert "seven three" not in summary and "[number withheld]" in summary

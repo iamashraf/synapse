@@ -2,7 +2,7 @@ import asyncio
 import re
 
 import pytest
-from fake_llm import call, say
+from fake_llm import call, calls, say
 from session_harness import Boom, Down, fake_job_ctx, harness, lost_card_harness, run_shutdown
 
 from livekit.agents import llm
@@ -15,7 +15,7 @@ from synapse.workers.base import SynapseAgent, resolve
 from synapse.workers.common import WITHHELD
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.handoff import handoff_context
-from synapse.workers.lines import CONTINUE, GREETING, TRANSFER_FAILED, transfer_line
+from synapse.workers.lines import CONTINUE, GREETING, HOP_LIMIT, TRANSFER_DID_NOT_HAPPEN, TRANSFER_NOT_POSSIBLE, transfer_line
 from synapse.workers.lost_card import LostCard
 
 EMPTY = {"intent": "", "facts": {}, "done": [], "pending": [], "tier": "unverified", "active": "front_door", "hops": 0,
@@ -40,7 +40,7 @@ def test_no_greeting_before_caller_joins(monkeypatch):
     assert "save" not in ctx.events  # nothing was said, so there is nothing to save or summarise
 
 
-def test_the_session_starts_only_after_the_caller_joined_and_call_state_was_told(monkeypatch):
+def test_the_session_starts_only_after_the_caller_joined_and_the_join_report_runs_beside_it(monkeypatch):
     ctx = fake_job_ctx(monkeypatch, join_delay=0.05)
 
     async def go():
@@ -53,15 +53,15 @@ def test_the_session_starts_only_after_the_caller_joined_and_call_state_was_told
     assert ctx.llm_requests == 0 and "caller_joined" in ctx.events
 
 
-def test_shutdown_saves_then_reports_closed_then_flushes(monkeypatch):
+def test_shutdown_reports_closed_then_saves_then_flushes(monkeypatch):
     ctx = fake_job_ctx(monkeypatch)
 
     async def go():
         await agent.entrypoint(ctx)
         await run_shutdown(ctx)
     asyncio.run(go())
-    tail = ctx.events[ctx.events.index("save"):]
-    assert tail == ["save", "closed", "aclose", "aclose", "flush_job"]
+    tail = ctx.events[ctx.events.index("closed"):]
+    assert tail == ["closed", "save", "aclose", "aclose", "flush_job"]  # the memory service takes a save for an ended call
     assert ctx.client_calls.count("closed") == 1
 
 
@@ -73,8 +73,8 @@ def test_flush_runs_and_the_call_is_reported_closed_when_the_save_raises(monkeyp
         with pytest.raises(RuntimeError):
             await run_shutdown(ctx)
     asyncio.run(go())
-    tail = ctx.events[ctx.events.index("save"):]
-    assert tail == ["save", "closed", "aclose", "aclose", "flush_job"]
+    tail = ctx.events[ctx.events.index("closed"):]
+    assert tail == ["closed", "save", "aclose", "aclose", "flush_job"]
 
 
 def test_front_door_hands_off_to_lost_card(tmp_path):
@@ -122,21 +122,18 @@ def test_hop_limit_refuses_ping_pong(tmp_path):
     h = harness(tmp_path, hop_limit=2, responses=[
         call("go", "transfer", target="lost_card"),
         call(CONTINUE, "transfer", target="front_door"),
-        call(CONTINUE, "transfer", target="lost_card"),
-        say("Refused: hop limit reached. Keep helping the caller yourself.", "How else can I help?")])
+        call(CONTINUE, "transfer", target="lost_card")])
     h.run("go")
     assert h.record()["hops"] == 2 and type(h.session.current_agent) is FrontDoor
-    assert any(o.startswith("Refused: hop limit reached") for o in h.tool_outputs())
+    assert h.assistant_texts()[-1] == HOP_LIMIT and len(h.llm.requests) == 3  # the code's line; the model says nothing more
 
 
-def test_interrupted_handoff_changes_nothing(tmp_path):
+def test_interrupted_handoff_changes_nothing_and_the_caller_hears_the_fixed_line(tmp_path):
     h = harness(tmp_path, gate_handoff=True, responses=[call("I lost my debit card", "transfer", target="lost_card")])
-    out = h.run_interrupted("I lost my debit card")  # interrupt while request_handoff waits, then release
-    # the tool sees the interruption first and answers; the framework's own "the agent handoff was interrupted and did
-    # not happen" is the backstop for an interruption that lands after the tool returned an agent
-    assert out == TRANSFER_FAILED
+    h.run_interrupted("I lost my debit card")  # interrupt while request_handoff waits, then release
     assert type(h.session.current_agent) is FrontDoor and h.record()["active"] == "front_door"
     assert transfer_line("lost_card") not in h.assistant_texts()
+    assert h.assistant_texts()[-1] == TRANSFER_DID_NOT_HAPPEN and len(h.llm.requests) == 1
 
 
 @pytest.mark.parametrize("target", ["front_door", "balance", "lost-card"])
@@ -145,9 +142,11 @@ def test_bad_target_refused_without_service_call(tmp_path, target):
     assert "No such agent" in h.tool_output("x")
 
 
-def test_service_down_keeps_caller_with_current_agent(tmp_path):
+def test_service_down_keeps_caller_with_current_agent_and_says_the_fixed_line(tmp_path):
     h = harness(tmp_path, client=Down(), responses=[call("x", "transfer", target="lost_card")])
-    assert h.tool_output("x") == TRANSFER_FAILED and type(h.session.current_agent) is FrontDoor
+    h.run("x")
+    assert type(h.session.current_agent) is FrontDoor
+    assert h.assistant_texts()[-1] == TRANSFER_DID_NOT_HAPPEN and len(h.llm.requests) == 1
 
 
 def history_with(n, tool_calls=False, handoff=False):
@@ -213,35 +212,89 @@ def test_instructions_default_to_the_system_prompt_and_can_be_overridden():
     assert LostCard().instructions == system_prompt("lost_card").text and LostCard(instructions="X").instructions == "X"
 
 
-def test_a_handoff_refused_because_another_is_pending_is_told_to_the_model_not_the_caller(tmp_path):
-    h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card"),
-                                     say("Refused: handoff pending. Keep helping the caller yourself.", "One moment.")])
+def test_a_handoff_refused_because_another_is_pending_gets_the_fixed_line_and_no_model_reply(tmp_path):
+    h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card")])
     h.app.state.calls[h.call_id]["pending_handoff"], h.app.state.calls[h.call_id]["pending_at"] = "front_door", 1e12
     h.run("x")  # 409 from call-state, a different target than the pending one
-    assert "Refused: handoff pending. Keep helping the caller yourself." in h.tool_outputs()
-    assert type(h.session.current_agent) is FrontDoor and h.assistant_texts()[-1] == "One moment."
-    assert transfer_line("lost_card") not in h.assistant_texts()
+    assert type(h.session.current_agent) is FrontDoor and h.assistant_texts()[-1] == TRANSFER_NOT_POSSIBLE
+    assert len(h.llm.requests) == 1 and transfer_line("lost_card") not in h.assistant_texts()
 
 
-def test_a_join_that_call_state_refuses_says_the_fixed_apology_and_calls_no_model(tmp_path):
-    h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card")])
-    plain = h.deps.client.request_handoff
+def lapse_pending(h, times):
+    """Make the pending handoff lapse (call-state's HANDOFF_TIMEOUT) right after the first `times` requests."""
+    plain, left = h.deps.client.request_handoff, [times]
 
-    async def lapsing(to):  # the pending handoff lapses (HANDOFF_TIMEOUT) before the new agent joins
+    async def lapsing(to):
         r = await plain(to)
-        h.app.state.calls[h.call_id]["pending_handoff"] = None
+        if left[0] > 0:
+            left[0] -= 1
+            h.app.state.calls[h.call_id]["pending_handoff"] = None
         return r
     h.deps.client.request_handoff = lapsing
+
+
+def job_userdata(monkeypatch, call_id="c1"):
+    """A job whose process userdata the agents write their label into; returns what a span's agent label would read."""
+    import json
+    from types import SimpleNamespace
+
+    from synapse.workers import base
+    from synapse.workers.common import job_call
+    ctx = SimpleNamespace(job=SimpleNamespace(metadata=json.dumps({"call_id": call_id, "worker_token": "t"}), agent_name="agent"),
+                          proc=SimpleNamespace(userdata={}))
+    monkeypatch.setattr(base, "get_job_context", lambda required=True: ctx)
+    return lambda: job_call(ctx)[1]
+
+
+def agree(h, label):
+    """After any recovery the session's agent, call-state's active agent and the header are one."""
+    assert h.session.current_agent.label == h.record()["active"] == label
+    assert h.deps.client._http.headers["X-Synapse-Agent"] == label
+
+
+def test_a_join_refused_after_the_pending_handoff_lapsed_is_requested_again_and_joined(tmp_path):
+    h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card")])
+    lapse_pending(h, 1)  # the first request lapses before the join; the second holds
     h.run("x")
-    assert h.assistant_texts()[-1] == lines.SYSTEMS_DOWN and len(h.llm.requests) == 1  # the turn only
-    assert h.record()["active"] == "front_door"  # call-state never committed the move
+    agree(h, "lost_card")
+    assert type(h.session.current_agent) is LostCard and h.record()["hops"] == 2  # the fresh request counted a hop
+    assert len(h.llm.requests) == 2  # the turn and the new agent's first reply
 
 
-def test_a_join_that_cannot_reach_call_state_says_the_fixed_apology(tmp_path):
+def test_a_join_refused_twice_goes_back_to_the_front_door_and_says_so(tmp_path, monkeypatch):
+    label = job_userdata(monkeypatch)
+    h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card")])
+    lapse_pending(h, 2)
+    h.run("x")
+    agree(h, "front_door")
+    assert type(h.session.current_agent) is FrontDoor and label() == "front_door"
+    assert h.assistant_texts()[-1] == TRANSFER_DID_NOT_HAPPEN and len(h.llm.requests) == 1  # no model call
+
+
+def test_a_join_refused_twice_on_the_way_back_stays_with_the_specialist(tmp_path, monkeypatch):
+    label = job_userdata(monkeypatch)
+    h = lost_card_harness(tmp_path, responses=[call("back", "transfer", target="front_door")])
+    lapse_pending(h, 2)
+    h.run("back")
+    agree(h, "lost_card")
+    assert type(h.session.current_agent) is LostCard and label() == "lost_card"
+    assert h.assistant_texts()[-1] == TRANSFER_DID_NOT_HAPPEN and len(h.llm.requests) == 1
+
+
+def test_a_join_that_cannot_reach_call_state_goes_back_and_says_so(tmp_path):
     h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card")])
     h.deps.client.mark_joined = Down().mark_joined
     h.run("x")
-    assert h.assistant_texts()[-1] == lines.SYSTEMS_DOWN and len(h.llm.requests) == 1
+    agree(h, "front_door")
+    assert h.assistant_texts()[-1] == TRANSFER_DID_NOT_HAPPEN and len(h.llm.requests) == 1
+
+
+def test_after_a_failed_move_the_caller_can_ask_again(tmp_path):
+    h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card"), call("again", "transfer", target="lost_card")])
+    lapse_pending(h, 2)
+    h.run("x")
+    h.run("again")
+    agree(h, "lost_card")
 
 
 def test_a_repeated_target_costs_no_second_hop(tmp_path):
@@ -250,3 +303,119 @@ def test_a_repeated_target_costs_no_second_hop(tmp_path):
     assert h.record()["hops"] == 1
     r = h.runner.run(h.deps.client.request_handoff("lost_card"))  # the model asks again: the same request
     assert r == {"allowed": True} and h.record()["hops"] == 1
+
+
+# --- one transfer in flight, and one thing that changes state per turn
+
+def test_two_transfers_to_the_same_target_in_one_turn_speak_once_and_cost_one_hop(tmp_path):
+    h = harness(tmp_path, responses=[calls("x", ("transfer", {"target": "lost_card"}), ("transfer", {"target": "lost_card"}))])
+    h.run("x")
+    assert h.assistant_texts().count(transfer_line("lost_card")) == 1
+    agree(h, "lost_card")
+    assert h.record()["hops"] == 1 and len(h.llm.requests) == 2  # the turn, then the new agent's first reply only
+    assert [r["outcome"] for r in h.audit() if r["action"] == "handoff"] == ["allowed"]  # no second call to call-state
+
+
+def test_two_transfers_to_different_targets_in_one_turn_follow_the_first_only(tmp_path, monkeypatch):
+    from synapse import specialists
+    other = specialists.Specialist("limits", "card limits", "synapse.workers.front_door:FrontDoor", "unverified", frozenset())
+    monkeypatch.setattr(specialists, "SPECIALISTS", (*specialists.SPECIALISTS, other))
+    h = harness(tmp_path, responses=[calls("x", ("transfer", {"target": "lost_card"}), ("transfer", {"target": "limits"}))])
+    h.run("x")
+    agree(h, "lost_card")
+    assert h.assistant_texts().count(transfer_line("lost_card")) == 1 and transfer_line("limits") not in h.assistant_texts()
+    assert [r["outcome"] for r in h.audit() if r["action"] == "handoff"] == ["allowed"]
+
+
+def test_a_bank_request_first_in_a_turn_wins_and_the_transfer_is_told_to_wait(tmp_path):
+    h = lost_card_harness(tmp_path, responses=[calls("x", ("request_freeze", {"card": "card-1"}),
+                                                    ("transfer", {"target": "front_door"}))])
+    h.run("x")
+    agree(h, "lost_card")  # no handoff
+    texts = h.assistant_texts()
+    assert lines.FINISH_FIRST in texts and transfer_line("front_door") not in texts
+    assert any(t.startswith("I will freeze your debit card ending 1111") for t in texts)  # the read-back is spoken
+    assert h.record()["hops"] == 1 and len(h.llm.requests) == 1  # the one hop is the harness's own move to this agent
+
+
+def test_a_transfer_first_in_a_turn_wins_and_the_bank_request_is_not_made(tmp_path):
+    h = lost_card_harness(tmp_path, responses=[calls("x", ("transfer", {"target": "front_door"}),
+                                                    ("request_freeze", {"card": "card-1"}))])
+    h.run("x")
+    agree(h, "front_door")
+    assert "request_freeze" not in [r["action"] for r in h.audit()]  # call-state never saw the request: no pending confirmation
+    assert not any(t.startswith("I will freeze") for t in h.assistant_texts())
+    assert h.assistant_texts().count(transfer_line("front_door")) == 1
+
+
+def test_the_claim_is_per_turn(tmp_path):
+    # a transfer refused for a pending bank request in one turn is allowed in the next
+    h = lost_card_harness(tmp_path, responses=[calls("x", ("request_freeze", {"card": "card-1"}),
+                                                    ("transfer", {"target": "front_door"})),
+                                               call("no, send me back", "transfer", target="front_door")])
+    h.run("x")
+    h.run("no, send me back")
+    agree(h, "front_door")
+
+
+# --- every refusal and failure of a handoff ends in a fixed line and no model reply
+
+@pytest.mark.parametrize("step", ["get_record", "say", "handoff_context", "resolve"])
+def test_a_fault_at_any_step_of_a_handoff_ends_in_the_fixed_line_and_a_consistent_state(tmp_path, monkeypatch, step):
+    from synapse.workers import base
+    h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card")])
+
+    def boom(*a, **kw):
+        raise RuntimeError("fault")
+    if step == "get_record":
+        async def fail():
+            raise RuntimeError("fault")
+        h.deps.client.get_record = fail
+    elif step == "say":
+        real = h.session.say
+
+        def say_once_failing(text, *a, **kw):
+            if text == transfer_line("lost_card"):
+                raise RuntimeError("fault")
+            return real(text, *a, **kw)
+        h.session.say = say_once_failing
+    else:
+        monkeypatch.setattr(base, step, boom)
+    h.run("x")
+    assert h.assistant_texts()[-1] == TRANSFER_DID_NOT_HAPPEN and len(h.llm.requests) == 1
+    assert type(h.session.current_agent) is FrontDoor and h.record()["active"] == "front_door"
+    # the pending request lapses by itself; until then the same request is the same request: no second hop
+    assert h.runner.run(h.deps.client.request_handoff("lost_card")) == {"allowed": True} and h.record()["hops"] == 1
+
+
+def test_an_unknown_target_is_still_told_to_the_model(tmp_path):
+    h = harness(tmp_path, client=Boom(), responses=[call("x", "transfer", target="nowhere"), say(NO_SUCH, "One moment.")])
+    h.run("x")
+    assert h.assistant_texts()[-1] == "One moment."
+
+
+# --- tracing labels, tools and ids follow the agent
+
+def test_the_handoff_item_id_is_the_label_not_the_class_name():
+    class Oddly(SynapseAgent):
+        label = "lost_card"
+    assert Oddly().id == "lost_card" and FrontDoor().id == "front_door" and LostCard().id == "lost_card"
+
+
+def test_label_header_and_tools_follow_a_handoff_and_a_hand_back(tmp_path, monkeypatch):
+    label = job_userdata(monkeypatch)
+    h = harness(tmp_path, responses=[call("go", "transfer", target="lost_card"), call("back", "transfer", target="front_door")])
+    seen = [(label(), h.deps.client._http.headers["X-Synapse-Agent"], h.deps.memory is not None)]
+    assert seen == [("front_door", "front_door", True)]  # the job's label is written when the first agent enters
+    h.run("go")
+    assert (label(), h.deps.client._http.headers["X-Synapse-Agent"]) == ("lost_card", "lost_card")
+    h.run("back")
+    assert (label(), h.deps.client._http.headers["X-Synapse-Agent"]) == ("front_door", "front_door")
+    # each model call carries exactly the tools of the agent that made it: the turn "go" (front door), the specialist's
+    # first reply, the turn "back" (specialist), the front door's first reply after the hand-back
+    assert h.llm.tools == [FRONT_DOOR_TOOLS, LOST_CARD_TOOLS, LOST_CARD_TOOLS, FRONT_DOOR_TOOLS]
+
+
+FRONT_DOOR_TOOLS = ["check_verification", "transfer"]
+LOST_CARD_TOOLS = ["freeze_card", "list_cards", "recall_memory", "request_freeze", "transfer"]
+NO_SUCH = "No such agent. Use a name from your Tools section."

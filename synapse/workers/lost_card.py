@@ -46,6 +46,8 @@ class LostCard(SynapseAgent):
         Args:
             card: the card handle from list_cards, for example card-1
         """
+        if not self._claim_turn("action"):  # a transfer started this turn: nothing is asked or read back
+            raise StopResponse()
         try:
             r = await context.userdata.client.request_freeze(card)
         except Exception:
@@ -75,6 +77,8 @@ class LostCard(SynapseAgent):
         Args:
             card: the card handle from list_cards, for example card-1
         """
+        if not self._claim_turn("action"):
+            raise StopResponse()
         try:
             r = await context.userdata.client.freeze_card(card)
         except Exception:

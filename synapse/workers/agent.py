@@ -4,7 +4,7 @@ import logging
 import os
 from contextlib import AsyncExitStack
 
-from livekit.agents import AgentServer, AgentSession, JobContext, cli
+from livekit.agents import AgentServer, AgentSession, JobContext, cli, room_io
 
 from synapse import specialists
 from synapse.callstate.limits import env_setting
@@ -18,6 +18,10 @@ log = logging.getLogger(__name__)
 # shortcut: plain HTTP on loopback to the call-state and memory services; upgrade before leaving localhost
 # shortcut: per-call worker token arrives in dispatch metadata; no per-worker credentials yet
 CALLER_JOIN_TIMEOUT = env_setting("CALLER_JOIN_TIMEOUT", "60", float, 10, 600)  # seconds a dispatched call waits for its caller
+# The supervisor gives a job's shutdown 10 s (the SDK's shutdown_process_timeout). Worst case here: the closed report
+# 2 + the memory save 5 + the trace flush 2 = 9 s, so the report and the flush always fit; the clients close at once.
+CLOSED_BUDGET = 2.0
+SAVE_BUDGET = 5.0
 
 
 def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
@@ -52,18 +56,25 @@ async def entrypoint(ctx: JobContext):
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
     background: set[asyncio.Task] = set()
 
-    # Registered before anything can fail. Runs: save, report the call closed (frees its slot), close the clients,
-    # and last the trace flush, each step even when an earlier one raised.
+    async def bounded(what: str, budget: float, start) -> None:
+        try:
+            await asyncio.wait_for(start(), budget)
+        except TimeoutError as e:  # cut short: say which step, by type only
+            log.warning("call %s: %s cut short: %s", call_id, what, type(e).__name__)
+
+    # Registered before anything can fail. Runs: report the call closed (frees its slot; the memory service accepts
+    # a save for an ended call), save, close the clients, and last the trace flush, each step even when an earlier
+    # one raised and each bounded so the report and the flush fit the supervisor's window.
     async def finish():
         async with AsyncExitStack() as after:  # runs last-pushed first
             after.push_async_callback(flush_job, ctx)
             after.push_async_callback(memory.aclose)
             after.push_async_callback(client.aclose)
-            after.push_async_callback(report_closed, client)
+            if save:
+                after.push_async_callback(bounded, "memory save", SAVE_BUDGET, save)
+            after.push_async_callback(bounded, "closed report", CLOSED_BUDGET, lambda: report_closed(client))
             for t in background:
                 t.cancel()
-            if save:
-                await save()
 
     ctx.add_shutdown_callback(finish)
 
@@ -95,7 +106,9 @@ async def entrypoint(ctx: JobContext):
             background.add(t)
             t.add_done_callback(background.discard)
 
-    await session.start(agent=FrontDoor(), room=ctx.room)
+    # only the caller's identity is linked: without it the room input links the first participant that joins
+    await session.start(agent=FrontDoor(), room=ctx.room,
+                        room_options=room_io.RoomOptions(participant_identity=f"caller-{call_id}"))
 
 
 async def _set_attribute(ctx: JobContext, agent_id: str) -> None:

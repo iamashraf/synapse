@@ -162,5 +162,6 @@ Gaps from the synthesis's section c (no repo covers them well) and items from se
 | Downloads manifest with approval, digests and checksums | g | Decision 0015 | built |
 | Call memory record written by the service, not by a model | g | Typed, bounded, no secret fields; written from the actions the service runs (decision 0040) | built |
 | Two-step handoff with a hop limit | c2, g | The tool requests, the new agent's join commits; hops counted at the request, a pending request lapses (decision 0041) | built |
+| Recovery from a refused join, one transfer in flight, a fixed line for every handoff outcome | g | The session returns to the previous agent when a join fails twice; one claim per turn (transfer or bank request); refusals and failures are spoken by code, then the model's response stops (decision 0041) | built |
 | Per-call handles for bank ids | g | The model sees `card-1`; the service maps it per call (decision 0042) | built |
 | Keypad-factor redaction on write and on recall | g | Digit and number-word runs of 4 or more masked in customer memory (decision 0042) | built |

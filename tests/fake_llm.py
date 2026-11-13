@@ -38,6 +38,12 @@ def call(key: str, tool: str, **args: Any) -> Response:
     return Response(key, tool_calls=[FunctionToolCall(name=tool, arguments=json.dumps(args), call_id=f"call_{next(_ids)}")])
 
 
+def calls(key: str, *tool_calls: tuple[str, dict[str, Any]]) -> Response:
+    """When the last item's text is `key`, the model calls several tools in ONE turn, given as (tool, args) pairs."""
+    return Response(key, tool_calls=[FunctionToolCall(name=t, arguments=json.dumps(a), call_id=f"call_{next(_ids)}")
+                                     for t, a in tool_calls])
+
+
 class FakeLLM(LLM):
     def __init__(self, responses: list[Response] | None = None) -> None:
         super().__init__()
@@ -45,6 +51,7 @@ class FakeLLM(LLM):
         for r in responses or []:
             self._queues[r.key].append(r)
         self.requests: list[ChatContext] = []  # a copy of the chat context of every model call, in order
+        self.tools: list[list[str]] = []  # the names of the tools each of those calls was given, sorted
 
     def next_response(self, key: str) -> Response | None:
         q = self._queues.get(key)
@@ -61,6 +68,7 @@ class FakeLLM(LLM):
         extra_kwargs: NotGivenOr[dict[str, Any]] = NOT_GIVEN,
     ) -> LLMStream:
         self.requests.append(chat_ctx.copy())
+        self.tools.append(sorted(t.id for t in tools or []))
         return FakeLLMStream(self, chat_ctx=chat_ctx, tools=tools or [], conn_options=conn_options)
 
 

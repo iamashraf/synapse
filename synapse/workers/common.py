@@ -25,6 +25,7 @@ for _name in ("httpx", "httpcore"):
 # "no servers available" and drop the dispatch without retry (the 0.7 worker threshold alone did not cover this).
 # Set a real load_fnc and threshold when workers get their own hosts.
 LOAD_THRESHOLD = math.inf
+FLUSH_SECONDS = 2.0  # the trace flush at the end of a job
 
 
 def no_load() -> float:
@@ -261,7 +262,7 @@ async def flush_job(ctx) -> None:
     """Last line of a worker's single shutdown callback; without it the hang-up turn's spans are lost."""
     provider = ctx.proc.userdata.get("tracer_provider")
     if provider is not None:
-        await asyncio.to_thread(flush, provider, 2.0)
+        await asyncio.to_thread(flush, provider, FLUSH_SECONDS)
 
 
 def prewarm(proc):

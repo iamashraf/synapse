@@ -1,13 +1,15 @@
 """The base agent: one voice session, agents that hand off to each other inside it.
 
 The model chooses to call `transfer`; call-state decides (hop limit, pending handoff, known target); the next agent's
-on_enter commits the move. What the caller hears about a transfer is a fixed line from lines.py, never model text."""
+on_enter commits the move, and when it cannot, the session goes back to the previous agent. What the caller hears about
+a transfer, including every refusal and failure, is a fixed line from lines.py spoken by code; the model's response for
+that turn then stops. One thing changes state per turn: a transfer or a bank action, never both."""
 import importlib
 import logging
 from dataclasses import dataclass
 from typing import ClassVar
 
-from livekit.agents import Agent, RunContext, function_tool, get_job_context, llm
+from livekit.agents import Agent, RunContext, StopResponse, function_tool, get_job_context, llm
 
 from synapse import specialists
 from synapse.prompts import system_prompt
@@ -41,14 +43,39 @@ class SynapseAgent(Agent):
     label: ClassVar[str] = specialists.FRONT_DOOR  # the registry name; subclasses set their own
 
     def __init__(self, *, chat_ctx: llm.ChatContext | None = None, by_handoff: bool = False,
-                 instructions: str | None = None):
+                 instructions: str | None = None, previous: tuple[str, llm.ChatContext] | None = None,
+                 rejoin: bool = False):
+        """by_handoff: entered by a transfer, so on_enter commits it; `previous` (label, context) is where the session
+        returns if that cannot be committed. rejoin: that return; call-state still holds this agent, so no join."""
         # instructions= lets a marked test (and piece 10) grade a candidate version without activating it
+        # id= is the label, so the handoff item names the agent the registry and call-state know
         super().__init__(instructions=system_prompt(self.label).text if instructions is None else instructions,
-                         chat_ctx=chat_ctx)
-        self._by_handoff = by_handoff
+                         chat_ctx=chat_ctx, id=self.label)
+        self._by_handoff, self._previous, self._rejoin = by_handoff, previous, rejoin
+        self._claim: str | None = None  # "transfer" or "action": what this turn has started
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
+        self._claim = None
         guard_turn(new_message)
+
+    def _claim_turn(self, kind: str) -> bool:
+        """False when the other kind holds this turn. Synchronous, so tools running at once cannot both win."""
+        if self._claim not in (None, kind):
+            return False
+        self._claim = kind
+        return True
+
+    async def _join(self, deps: CallDeps) -> bool:
+        """Commit the handoff in call-state. A refusal (the pending request lapsed) gets one fresh request and one more try."""
+        for attempt in range(2):
+            try:
+                if attempt and "refused" in await deps.client.request_handoff(self.label):
+                    return False
+                await deps.client.mark_joined(self.label)
+                return True
+            except Exception as e:  # the type only, never the text
+                log.warning("call %s: join as %s failed (try %d): %s", deps.call_id, self.label, attempt + 1, type(e).__name__)
+        return False
 
     async def on_enter(self) -> None:
         deps: CallDeps = self.session.userdata
@@ -58,16 +85,17 @@ class SynapseAgent(Agent):
         if job := get_job_context(required=False):
             # one job per call and one process per job (the SDK default), so this value belongs to this call
             job.proc.userdata["synapse_agent"] = self.label
+        if self._rejoin:  # call-state never moved: this agent is still the active one
+            self.session.say(lines.TRANSFER_DID_NOT_HAPPEN)
+            return
         if not self._by_handoff:
             self.session.say(lines.GREETING)  # fixed line, no model call; the session starts only once the caller is in
             return
-        try:
-            await deps.client.mark_joined(self.label)  # commits the handoff in call-state
-        except Exception as e:  # a refusal (expired, nothing pending) or an outage: the type only, never the text
-            log.warning("call %s: join as %s failed: %s", deps.call_id, self.label, type(e).__name__)
-            self.session.say(lines.SYSTEMS_DOWN)
+        if await self._join(deps):
+            self.session.generate_reply(instructions=lines.CONTINUE)
             return
-        self.session.generate_reply(instructions=lines.CONTINUE)
+        label, ctx = self._previous  # the move did not happen: back to the agent call-state still holds
+        self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True))
 
     @function_tool
     async def transfer(self, context: RunContext[CallDeps], target: str) -> str | Agent:
@@ -78,21 +106,23 @@ class SynapseAgent(Agent):
         """
         if target == self.label or target not in specialists.names() | {specialists.FRONT_DOOR}:
             return NO_SUCH_AGENT  # no service call for a name the model made up
-        client = context.userdata.client
+        if self._claim == "transfer":  # a second transfer in one turn: the first is the only one, and says its own line
+            raise StopResponse()
+        if not self._claim_turn("transfer"):  # a bank request already started this turn
+            context.session.say(lines.FINISH_FIRST)
+            raise StopResponse()
+        client, line = context.userdata.client, lines.TRANSFER_DID_NOT_HAPPEN
         try:
             r = await client.request_handoff(target)
-        except Exception as e:
-            log.warning("call %s: handoff request failed: %s", context.userdata.call_id, type(e).__name__)
-            return lines.TRANSFER_FAILED
-        if "refused" in r:
-            return f"Refused: {r['refused']}. Keep helping the caller yourself."
-        try:
-            record = await client.get_record()
-        except Exception as e:
-            log.warning("call %s: could not read the call record: %s", context.userdata.call_id, type(e).__name__)
-            return lines.TRANSFER_FAILED
-        if context.speech_handle.interrupted:  # the framework discards an interrupted handoff; say nothing for it
-            return lines.TRANSFER_FAILED
-        context.session.say(lines.transfer_line(target))
-        ctx = handoff_context(context.session.history, record, handoff_reason(self.label, target))
-        return resolve(target)(chat_ctx=ctx, by_handoff=True)
+            if "refused" in r:
+                line = lines.refusal_line(r["refused"])
+            else:
+                record = await client.get_record()
+                if not context.speech_handle.interrupted:  # the framework discards an interrupted handoff
+                    context.session.say(lines.transfer_line(target))
+                    ctx = handoff_context(context.session.history, record, handoff_reason(self.label, target))
+                    return resolve(target)(chat_ctx=ctx, by_handoff=True, previous=(self.label, self.chat_ctx.copy()))
+        except Exception as e:  # any step: the caller hears one fixed line and the model says nothing more
+            log.warning("call %s: handoff to %s failed: %s", context.userdata.call_id, target, type(e).__name__)
+        context.session.say(line)
+        raise StopResponse()

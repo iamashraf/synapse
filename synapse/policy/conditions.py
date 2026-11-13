@@ -1,0 +1,126 @@
+"""The named conditions. Each is (Subject, Resource, Context) -> a refusal reason, or None.
+
+Handlers read their facts first (the card they looked up, the origin check, the limiter's answer) and pass them in
+`Resource.attrs`; call facts come from `Context.call`. The reasons are the text call-state has always answered with.
+A condition that needs call facts and finds none raises, and the engine denies with P-ERR."""
+from synapse.specialists import FRONT_DOOR, names
+
+from . import calls
+from .engine import condition
+from .model import CallFacts, Context, Resource, Subject
+
+
+def _call(ctx: Context) -> CallFacts:
+    if ctx.call is None:
+        raise LookupError("no call facts")
+    return ctx.call
+
+
+def _legacy_call(c: CallFacts) -> dict:
+    return {"state": c.state, "customer_id": c.customer_id, "pending_handoff": c.pending_handoff}
+
+
+@condition("origin_allowed")
+def origin_allowed(s: Subject, r: Resource, ctx: Context) -> str | None:
+    return None if r.attrs["origin_ok"] else "origin"
+
+
+@condition("admitted")
+def admitted(s: Subject, r: Resource, ctx: Context) -> str | None:
+    return r.attrs["admit_refusal"]  # the limiter's reason, read first as a fact: rate_limit, client_cap, concurrent_cap
+
+
+@condition("bound_to_call")
+def bound_to_call(s: Subject, r: Resource, ctx: Context) -> str | None:
+    if s.audience is None or s.bound_call is None or r.call_id is None or s.bound_call != r.call_id:
+        return "bad token"
+    return None
+
+
+@condition("audience_matches_identity")
+def audience_matches_identity(s: Subject, r: Resource, ctx: Context) -> str | None:
+    return None if s.audience is not None and s.audience == s.identity else "wrong audience"
+
+
+@condition("call_open")
+def call_open(s: Subject, r: Resource, ctx: Context) -> str | None:
+    return "call ended" if _call(ctx).state == "ended" else None
+
+
+@condition("no_other_customer")
+def no_other_customer(s: Subject, r: Resource, ctx: Context) -> str | None:
+    cust = _call(ctx).customer_id
+    return "already verified" if cust and cust != r.attrs["customer_id"] else None
+
+
+@condition("account_unlocked")
+def account_unlocked(s: Subject, r: Resource, ctx: Context) -> str | None:
+    return "account locked" if r.attrs["locked"] else None
+
+
+@condition("call_verified")
+def call_verified(s: Subject, r: Resource, ctx: Context) -> str | None:
+    state = _call(ctx).state
+    return None if state == "verified" else f"state is {state}"
+
+
+@condition("handoff_ok")
+def handoff_ok(s: Subject, r: Resource, ctx: Context) -> str | None:
+    c, to = _call(ctx), r.attrs["to"]
+    if c.pending_handoff == to:  # a repeat is the same request: no extra hop
+        return None
+    call = _legacy_call(c)
+    return calls.pending_refusal(call, to) or calls.handoff_refusal(call, c.record, to, ctx.limits["hop_limit"])
+
+
+@condition("joined_ok")
+def joined_ok(s: Subject, r: Resource, ctx: Context) -> str | None:
+    agent = r.attrs["agent"]
+    # an unknown name is never echoed into a reason; none can be pending, so it is always refused
+    return calls.joined_refusal(_legacy_call(_call(ctx)), agent if agent in names() | {FRONT_DOOR} else "unknown")
+
+
+@condition("action_allowed")
+def action_allowed(s: Subject, r: Resource, ctx: Context) -> str | None:
+    return calls.action_refusal(_call(ctx).record, r.attrs["name"])
+
+
+@condition("card_known")
+def card_known(s: Subject, r: Resource, ctx: Context) -> str | None:
+    if r.attrs["name"] == "list_cards":
+        return None
+    return "unknown card" if r.attrs["card_real"] is None else None
+
+
+@condition("card_owned")
+def card_owned(s: Subject, r: Resource, ctx: Context) -> str | None:
+    if r.attrs["name"] == "list_cards":
+        return None
+    owner = r.attrs["card_owner"]
+    return None if owner is not None and owner == _call(ctx).customer_id else "card does not belong to caller"
+
+
+@condition("pending_for_card")
+def pending_for_card(s: Subject, r: Resource, ctx: Context) -> str | None:
+    pending = _call(ctx).pending
+    return None if pending and pending["card_id"] == r.attrs["card_real"] else "no pending freeze for this card"
+
+
+@condition("confirmed_in_window")
+def confirmed_in_window(s: Subject, r: Resource, ctx: Context) -> str | None:
+    pending = _call(ctx).pending
+    ok = (pending and pending["card_id"] == r.attrs["card_real"] and pending["confirmed_at"] is not None
+          and ctx.now - pending["confirmed_at"] <= ctx.limits["confirm_ttl"])
+    return None if ok else "not confirmed"
+
+
+@condition("caller_verified")
+def caller_verified(s: Subject, r: Resource, ctx: Context) -> str | None:
+    c = _call(ctx)
+    ok_states = ("verified", "ended") if r.attrs.get("allow_ended") else ("verified",)  # a summary is saved at hang-up
+    return None if c.state in ok_states and c.customer_id else "caller not verified"
+
+
+@condition("call_not_ended")
+def call_not_ended(s: Subject, r: Resource, ctx: Context) -> str | None:
+    return "forbidden" if _call(ctx).state == "ended" else None

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { isApiError, type FlowVersionInfo } from '@/api';
-import { useMe } from '@/auth';
-import { EmptyState, ErrorState, ForbiddenState, Field, Icon, Link, PageHeader, Pill, Select, SkeletonRows, Tooltip, useParams, useRouter } from '@/ui';
+import { useCan, useMe } from '@/auth';
+import { ConfirmDialog, EmptyState, ErrorState, ForbiddenState, Field, Icon, Link, PageHeader, Pill, Select, SkeletonRows, Tooltip, useParams, useRouter } from '@/ui';
 import { FlowReadOnly } from './canvas';
+import { FlowEditable } from './editor/FlowEditable';
 import { newestFirst, shortSha, stateTone } from './format';
 import { messages } from './messages';
 import { useFlows } from './queries';
@@ -19,10 +20,15 @@ export default function FlowEditorScreen() {
   const { navigate, path } = useRouter();
   const me = useMe();
   const query = useFlows();
+  const can = useCan();
   const [chosen, setChosen] = useState(fromUrl);
+  const [dirty, setDirty] = useState(false);
+  // What the user asked for while edits are unsaved; it runs once they confirm.
+  const [pending, setPending] = useState<(() => void) | null>(null);
+  const leave = (action: () => void) => { if (dirty) setPending(() => action); else action(); };
 
   const back = (
-    <Link to="/flows" className="flows-editor-back">
+    <Link to="/flows" className="flows-editor-back" onClick={(event) => { if (dirty) { event.preventDefault(); leave(() => { navigate('/flows'); }); } }}>
       <Icon name="chevron-right" size="sm" />
       {messages.editor.back}
     </Link>
@@ -52,6 +58,10 @@ export default function FlowEditorScreen() {
     );
   }
 
+  const isLatest = newestFirst(flow.versions)[0]?.version === version;
+  const allowed = can('flows.draft', flow);
+  const editable = isLatest && allowed;
+  const reason = allowed ? messages.editor.readOnly.notLatest : messages.editor.readOnly.noPermission;
   return (
     <div className="flows-editor">
       {back}
@@ -66,8 +76,11 @@ export default function FlowEditorScreen() {
                   value={version}
                   aria-label={messages.editor.versionLabel}
                   onChange={(event) => {
-                    setChosen(event.target.value);
-                    navigate(`${path}?version=${encodeURIComponent(event.target.value)}`, { replace: true });
+                    const next = event.target.value;
+                    leave(() => {
+                      setChosen(next);
+                      navigate(`${path}?version=${encodeURIComponent(next)}`, { replace: true });
+                    });
                   }}
                 >
                   {newestFirst(flow.versions).map((v) => (
@@ -85,9 +98,25 @@ export default function FlowEditorScreen() {
       >
         {flow.description}
       </PageHeader>
-      <div className="flows-editor-stage">
-        <FlowReadOnly flow={name} version={version} currentStep={null} path={[]} />
-      </div>
+      {editable ? (
+        <FlowEditable flow={name} version={version} onDirtyChange={setDirty} />
+      ) : (
+        <>
+          <p className="flows-editor-reason">{reason}</p>
+          <div className="flows-editor-stage">
+            <FlowReadOnly flow={name} version={version} currentStep={null} path={[]} />
+          </div>
+        </>
+      )}
+      <ConfirmDialog
+        open={pending !== null}
+        title={messages.editor.leave.title}
+        consequence={messages.editor.leave.consequence}
+        confirmLabel={messages.editor.leave.confirm}
+        tone="danger"
+        onConfirm={() => { const run = pending; setPending(null); setDirty(false); run?.(); }}
+        onCancel={() => { setPending(null); }}
+      />
     </div>
   );
 }

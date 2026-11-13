@@ -217,8 +217,22 @@ describe('call detail', () => {
   });
 
   it('shows the step list when no flow view is given', async () => {
-    await open('a210');
-    const steps = screen.getByRole('list', { name: 'Steps' });
+    setFixtureUser('supervisor');
+    window.history.replaceState(null, '', '/wall/a210');
+    render(
+      <QueryClientProvider client={testQueryClient()}>
+        <RouterProvider>
+          <ToastProvider>
+            <LiveProvider enabled={false}>
+              <ParamsProvider pattern="/wall/:cid" params={{ cid: 'a210' }}>
+                <CallDetailScreen />
+              </ParamsProvider>
+            </LiveProvider>
+          </ToastProvider>
+        </RouterProvider>
+      </QueryClientProvider>,
+    );
+    const steps = await screen.findByRole('list', { name: 'Steps' });
     const items = within(steps).getAllByRole('listitem');
     expect(items.map((i) => i.textContent)).toEqual(['greet', 'ask_card', 'assist']);
     expect(items[2]?.getAttribute('aria-current')).toBe('step');

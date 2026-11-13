@@ -34,6 +34,9 @@
   const TEST = new URLSearchParams(location.search).has('test');
   const info = (window.__synapse = { quic: false, transport: null, agents: [], error: null, states: [], seen: [], lines: [] });
   let call = null, room = null;
+  // no DTX: a silent caller would send no audio packets, the server would score the caller LOST, and the SDK's full
+  // reconnect would end the agent session mid-call (seen in the end-to-end test)
+  const MIC = { dtx: false };
 
   const line = (who, text) => {
     const li = document.createElement('li');
@@ -84,7 +87,7 @@
       if (TEST) {
         const ac = new AudioContext(), dest = ac.createMediaStreamDestination();
         await ac.resume();
-        await room.localParticipant.publishTrack(dest.stream.getAudioTracks()[0], { source: Track.Source.Microphone });
+        await room.localParticipant.publishTrack(dest.stream.getAudioTracks()[0], { source: Track.Source.Microphone, ...MIC });
         window.__say = async (b64) => {
           const src = ac.createBufferSource();
           src.buffer = await ac.decodeAudioData(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer);
@@ -93,7 +96,7 @@
           await new Promise((done) => { src.onended = done; src.start(); });
           return [start, Date.now()];
         };
-      } else await room.localParticipant.setMicrophoneEnabled(true);
+      } else await room.localParticipant.setMicrophoneEnabled(true, undefined, MIC);
     } catch (e) { fail(e); }
   };
 

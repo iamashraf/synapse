@@ -73,12 +73,42 @@ def _is_handoff(item) -> bool:
     return item.type == "agent_handoff" and item.old_agent_id is not None
 
 
+# Seconds a pending confirmation is watched after a reply that left it waiting. Its own timers: the detector's
+# allowance before the end of the read-back is VAD_PREFIX_PADDING (0.5 s); nothing in confirm.py acts after an unclear
+# reply (the ask-again line only restarts the 20 s silence timer, which ends with nothing done). A stray freeze 0.4 s
+# or 1.5 s later (the cases tests inject) falls inside 2 s. The window runs on the loop's skipping clock (below).
+OBSERVE = 2.0
+
+
+class _SkippingLoop(asyncio.SelectorEventLoop):
+    """An event loop whose clock can skip ahead: while `skip` is set, a wait for the next timer advances the clock
+    to it instead of sleeping, so a 2 s observation window costs no real time and timers fire in their real order."""
+    skip = False
+    _skew = 0.0
+
+    def __init__(self):
+        super().__init__()
+        select = self._selector.select
+
+        def fast_select(timeout=None):
+            if self.skip and timeout:
+                if events := select(0):
+                    return events
+                self._skew += timeout
+                return []
+            return select(timeout)
+        self._selector.select = fast_select
+
+    def time(self):
+        return super().time() + self._skew
+
+
 class Harness:
     def __init__(self, tmp_path, *, responses, llm, start, active, verified, client, hop_limit, gate_handoff,
                  instructions, stop_at_handoff, fail_on, delay):
         self.fail_on = fail_on
         self.delay = delay
-        self.runner = asyncio.Runner()
+        self.runner = asyncio.Runner(loop_factory=_SkippingLoop)
         self.audit_path = tmp_path / "audit.jsonl"
         self.app = create_app(dispatcher=FakeDispatcher(), audit_path=str(self.audit_path), hop_limit=hop_limit)
         self.llm = llm if llm is not None else FakeLLM(responses)
@@ -183,14 +213,32 @@ class Harness:
         return self.runner.run(go())
 
     async def _settle_after_stop(self) -> None:
-        quiet = 0
-        for _ in range(300):
-            await asyncio.sleep(0.01)
-            # a confirmation left waiting for the caller is idle; one that has finished is still handing the call back
+        """Wait until the turn's consequences are finished. A confirmation still waiting for the caller after the reply
+        (an unclear reply, an ignored turn) must then show that it stays idle: nothing the session could schedule may
+        change the call-state audit log or the spoken lines for OBSERVE seconds."""
+        def state():
+            return (self.audit_path.read_text() if self.audit_path.exists() else "", len(self.says), len(self._items()))
+        while True:
+            quiet = 0
+            for _ in range(300):
+                await asyncio.sleep(0.01)
+                # a confirmation left waiting for the caller is idle; one that has finished is still handing the call back
+                agent = self.session.current_agent
+                busy = (isinstance(agent, AgentTask) and agent.done()) or self.session.current_speech is not None
+                quiet = 0 if busy else quiet + 1
+                if quiet >= 10:
+                    break
             agent = self.session.current_agent
-            busy = (isinstance(agent, AgentTask) and agent.done()) or self.session.current_speech is not None
-            quiet = 0 if busy else quiet + 1
-            if quiet >= 10:
+            if not (isinstance(agent, AgentTask) and not agent.done()):
+                return  # finished: the fast path
+            before = state()
+            loop = asyncio.get_running_loop()
+            loop.skip = True
+            try:
+                await asyncio.sleep(OBSERVE)
+            finally:
+                loop.skip = False
+            if state() == before:
                 return
 
     def run_interrupted(self, text: str) -> None:

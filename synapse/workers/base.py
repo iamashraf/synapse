@@ -10,7 +10,7 @@ import importlib
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from livekit.agents import Agent, RunContext, StopResponse, function_tool, get_job_context, llm
 
@@ -19,6 +19,10 @@ from synapse.prompts import system_prompt
 from synapse.workers import lines
 from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_turn
 from synapse.workers.handoff import handoff_context, handoff_reason
+from synapse.workers.output import MaskCheck, SentenceCheck, checked_text
+
+if TYPE_CHECKING:
+    from synapse.workers.knowledge import KnowledgeClient
 
 log = logging.getLogger(__name__)
 NO_SUCH_AGENT = "No such agent. Use a name from your Tools section."
@@ -40,6 +44,7 @@ class CallDeps:
     freeze_lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # one freeze confirmation in flight per call
     failures: LlmFailures = field(default_factory=LlmFailures)  # this call's failed model attempts
     evidence: TurnEvidence = field(default_factory=TurnEvidence)  # this call's timings since the last assistant line
+    knowledge: "KnowledgeClient | None" = None  # the knowledge service client; None when there is none (a knowledge agent then refuses)
 
 
 def timed_tool(fn):
@@ -87,6 +92,10 @@ class SynapseAgent(Agent):
         self._resumed = resumed
         self._claim: str | None = None  # "transfer" or "action": what this turn has started
 
+    def make_checks(self) -> list[SentenceCheck]:
+        """The checks on each sentence the model says, in order; new instances for every reply. Piece 8b adds its citation gate here."""
+        return [MaskCheck()]
+
     async def llm_node(self, chat_ctx, tools, model_settings):
         """The model call, with two fixed lines of ours in the same reply. No first token within the deadline: the
         caller hears MODEL_TROUBLE once and the model's answer follows if it arrives. The call fails before any token:
@@ -98,7 +107,8 @@ class SynapseAgent(Agent):
         system = chat_ctx.get_by_id(INSTRUCTIONS_ID)
         log.info("call %s: model request, verification in the system text: %s", self.session.userdata.call_id,
                  system is not None and "Call system update" in (system.text_content or ""))  # a boolean, never text
-        it = Agent.default.llm_node(self, chat_ctx, tools, model_settings).__aiter__()
+        # the model's text goes through the output check; the fixed lines yielded below do not (code built them)
+        it = checked_text(Agent.default.llm_node(self, chat_ctx, tools, model_settings), self.make_checks()).__aiter__()
         first = asyncio.ensure_future(it.__anext__())
         told = False
         try:
@@ -245,7 +255,7 @@ class SynapseAgent(Agent):
 
     async def on_enter(self) -> None:
         deps: CallDeps = self.session.userdata
-        for c in (deps.client, deps.memory):  # later requests carry this agent's name
+        for c in (deps.client, deps.memory, deps.knowledge):  # later requests carry this agent's name
             if c is not None:
                 c.set_agent(self.label)
         if job := get_job_context(required=False):

@@ -9,8 +9,9 @@ from typing import Literal, Protocol
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Query
 from opentelemetry.sdk.trace import TracerProvider
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from synapse.bodylimit import BodyLimit
 from synapse.tracing import AGENT_HEADER, inject_headers, make_provider, set_outcome, trace_requests
 
 
@@ -30,9 +31,14 @@ class HttpCallState:
         return r.json()
 
 
+# a 30-minute call is about 30 KB of transcript; 60,000 characters of up to 4 UTF-8 bytes each, plus JSON, fits in the body cap
+MAX_TEXT = 60_000
+MAX_BODY = 256 * 1024
+
+
 class SaveBody(BaseModel):
     kind: Literal["transcript", "summary"]
-    text: str
+    text: str = Field(max_length=MAX_TEXT)
 
 
 def _fts_query(q: str) -> str:
@@ -56,6 +62,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
                "(text, customer_id UNINDEXED, kind UNINDEXED, ts UNINDEXED)")
     lock = threading.RLock()
     app = FastAPI()
+    app.add_middleware(BodyLimit, limit=MAX_BODY)
     if provider := tracer_provider or make_provider("memory"):
         trace_requests(app, "memory", provider)
 

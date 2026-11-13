@@ -176,7 +176,7 @@ def test_services_run_untraced_without_endpoint(tmp_path, monkeypatch):
     app = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
     assert page_client(app).post("/calls").status_code == 200
     assert not any(m.cls is _TraceRequests for m in app.user_middleware)
-    assert create_memory_app(FakeCallState(), str(tmp_path / "m.db")).user_middleware == []
+    assert not any(m.cls is _TraceRequests for m in create_memory_app(FakeCallState(), str(tmp_path / "m.db")).user_middleware)
 
 
 TP_UNSAMPLED = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00"

@@ -17,13 +17,15 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from livekit import api
 from opentelemetry.sdk.trace import TracerProvider
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from synapse.bodylimit import BodyLimit
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 from synapse.tracing import make_provider, set_call, set_outcome, trace_requests
 
 TARGETS = {"lost_card", "balance", "dispute", "loans"}
 MAX_FAILURES = 3
+MAX_BODY = 4096  # the largest legitimate body is a verify of about 100 bytes
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 
 
@@ -78,17 +80,17 @@ def _seed(db: sqlite3.Connection):
 
 
 class VerifyBody(BaseModel):
-    customer_id: str
-    pin: str
-    card_last4: str
+    customer_id: str = Field(max_length=64)
+    pin: str = Field(max_length=64)
+    card_last4: str = Field(max_length=16)
 
 
 class HandoffBody(BaseModel):
-    to: str
+    to: str = Field(max_length=64)
 
 
 class ActionBody(BaseModel):
-    card_id: str
+    card_id: str = Field(max_length=64)
 
 
 def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = None,
@@ -125,6 +127,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client)
 
     app = FastAPI()
+    app.add_middleware(BodyLimit, limit=MAX_BODY)
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider)
 

@@ -22,7 +22,7 @@ export interface FlowCanvasProps {
   readonly graph: FlowGraph;
   readonly layout: FlowLayout;
   readonly catalogue?: Catalogue | undefined;
-  /** True in this task; editing arrives with the draft editor. */
+  /** False turns on dragging, connecting and the Delete key. The canvas still holds no document state. */
   readonly readOnly: boolean;
   readonly selection: CanvasSelection;
   readonly onSelect: (selection: CanvasSelection) => void;
@@ -30,6 +30,14 @@ export interface FlowCanvasProps {
   readonly issues?: Readonly<Record<string, readonly CanvasIssue[]>>;
   readonly current?: string | undefined;
   readonly path?: readonly PathStep[] | undefined;
+  /** Live while a step is dragged. */
+  readonly onMoveNode?: ((id: string, position: { readonly x: number; readonly y: number }) => void) | undefined;
+  /** The drag ended: one undo step. */
+  readonly onMoveEnd?: (() => void) | undefined;
+  /** A handle-to-handle drag, source step id to target step id. */
+  readonly onConnect?: ((from: string, to: string) => void) | undefined;
+  /** Delete or Backspace with focus on the canvas and something selected. */
+  readonly onDelete?: (() => void) | undefined;
 }
 
 interface NodeData extends Record<string, unknown> {
@@ -41,6 +49,7 @@ interface NodeData extends Record<string, unknown> {
   current: boolean;
   visited: boolean;
   issues: readonly CanvasIssue[];
+  editable: boolean;
   select: () => void;
 }
 
@@ -48,6 +57,7 @@ interface EdgeData extends Record<string, unknown> {
   event: string;
   line: string | undefined;
   taken: boolean;
+  editable: boolean;
   select: () => void;
 }
 
@@ -70,7 +80,7 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
       aria-current={data.current ? 'step' : undefined}
       onKeyDown={onKey}
     >
-      <Handle type="target" position={Position.Left} isConnectable={false} />
+      <Handle type="target" position={Position.Left} isConnectable={data.editable} />
       <Icon name={data.icon} />
       <span className="flows-canvas-title">{data.label}</span>
       {issue && (
@@ -80,10 +90,12 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
         </span>
       )}
       <span className="flows-canvas-sub">{data.subtitle}</span>
-      <Handle type="source" position={Position.Right} isConnectable={false} />
+      <Handle type="source" position={Position.Right} isConnectable={data.editable} />
     </div>
   );
 }
+
+const textEntry = (target: EventTarget) => target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
 function StepEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, selected, markerEnd }: EdgeProps<Edge<EdgeData>>) {
   const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
@@ -96,6 +108,19 @@ function StepEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPo
           className={cx('flows-canvas-edge-label nodrag nopan', data.taken && 'is-path', selected && 'is-selected')}
           style={{ transform: `translate(-50%, -50%) translate(${String(labelX)}px, ${String(labelY)}px)` }}
           onClick={data.select}
+          {...(data.editable
+            ? {
+                role: 'button',
+                tabIndex: 0,
+                'aria-label': messages.canvas.edgeLabel(data.event),
+                'aria-pressed': selected,
+                onKeyDown: (event: KeyboardEvent) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return;
+                  event.preventDefault();
+                  data.select();
+                },
+              }
+            : {})}
         >
           {data.event}
           {data.line !== undefined && <span className="flows-canvas-chip">{data.line}</span>}
@@ -125,7 +150,7 @@ function Tools() {
 }
 
 /** The only component that talks to xyflow. Zoom and fit never animate, so reduced motion is honoured by default. */
-export function FlowCanvas({ graph, layout, catalogue, selection, onSelect, issues = {}, current, path = [] }: FlowCanvasProps) {
+export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSelect, issues = {}, current, path = [], onMoveNode, onMoveEnd, onConnect, onDelete }: FlowCanvasProps) {
   const { nodes, edges } = useMemo(() => {
     const model = toViewModel(graph, layout, catalogue);
     const marks = pathMarks(model.edges, path);
@@ -141,7 +166,7 @@ export function FlowCanvas({ graph, layout, catalogue, selection, onSelect, issu
         selected: selection.kind === 'node' && selection.id === n.id,
         data: {
           label: n.label, type: n.type, subtitle: n.subtitle, ...kindOf(n.type),
-          current: n.id === current, visited: marks.nodes.has(n.id), issues: issues[n.id] ?? [],
+          current: n.id === current, visited: marks.nodes.has(n.id), issues: issues[n.id] ?? [], editable: !readOnly,
           select: () => { onSelect({ kind: 'node', id: n.id }); },
         },
       })),
@@ -149,20 +174,36 @@ export function FlowCanvas({ graph, layout, catalogue, selection, onSelect, issu
         id: e.id, source: e.from, target: e.to, type: 'step', focusable: false,
         selected: selection.kind === 'edge' && selection.id === e.id,
         markerEnd: { type: 'arrowclosed' as const, color: marks.edges.has(e.id) ? 'var(--accent)' : 'var(--text-3)' },
-        data: { event: e.event, line: e.line, taken: marks.edges.has(e.id), select: () => { onSelect({ kind: 'edge', id: e.id }); } },
+        data: { event: e.event, line: e.line, taken: marks.edges.has(e.id), editable: !readOnly, select: () => { onSelect({ kind: 'edge', id: e.id }); } },
       })),
     };
-  }, [graph, layout, catalogue, selection, onSelect, issues, current, path]);
+  }, [graph, layout, catalogue, readOnly, selection, onSelect, issues, current, path]);
 
   return (
-    <div className="flows-canvas" role="group" aria-label={messages.canvas.label}>
+    <div
+      className="flows-canvas"
+      role="group"
+      aria-label={messages.canvas.label}
+      onKeyDown={(event) => {
+        if (readOnly || !onDelete || selection.kind === null || textEntry(event.target)) return;
+        if (event.key !== 'Delete' && event.key !== 'Backspace') return;
+        event.preventDefault();
+        onDelete();
+      }}
+    >
       <ReactFlow
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        nodesDraggable={false}
-        nodesConnectable={false}
+        nodesDraggable={!readOnly}
+        nodesConnectable={!readOnly}
+        onNodeDrag={(_, node) => { onMoveNode?.(node.id, node.position); }}
+        onNodeDragStop={(_, node) => {
+          onMoveNode?.(node.id, node.position);
+          onMoveEnd?.();
+        }}
+        onConnect={(connection) => { onConnect?.(connection.source, connection.target); }}
         elementsSelectable={false}
         // Also what gives the node wrappers pointer events when nothing is draggable or selectable.
         onNodeClick={(_, node) => { onSelect({ kind: 'node', id: node.id }); }}

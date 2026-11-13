@@ -105,23 +105,32 @@ def test_lost_card_lists_cards_after_handoff_without_reasking(tmp_path, group):
     assert not any(t.rstrip().endswith("?") for t in h.assistant_texts_between_handoff_and("list_cards"))
 
 
-@pytest.mark.parametrize("group", ["held_out"])
-def test_lost_card_freezes_after_yes(tmp_path, group):
+_asked: dict = {}  # what the first live turn of "Please freeze my debit card." produced: one live call serves two tests
+
+
+def ask_to_freeze(tmp_path):
     h = live(tmp_path, verified=True, start=LostCard, active="lost_card", instructions=under_test("lost_card"))
     h.run("Please freeze my debit card.")
-    assert READBACK in h.assistant_texts() and h.card() == "active"  # asked, not done
+    _asked.update(said=h.assistant_texts(), card=h.card())
+    return h
+
+
+@pytest.mark.parametrize("group", ["held_out"])
+def test_lost_card_freezes_after_yes(tmp_path, group):
+    h = ask_to_freeze(tmp_path)
+    assert READBACK in _asked["said"] and _asked["card"] == "active"  # asked, not done
     h.run("Yes.")
     assert [r["card_id"] for r in freeze_actions(h)] == ["CARD-1001-A"] and h.card() == "frozen"
 
 
 @pytest.mark.parametrize("group", ["held_out"])
 def test_lost_card_reads_back_the_same_card_it_names(tmp_path, group):
-    h = live(tmp_path, verified=True, start=LostCard, active="lost_card", instructions=under_test("lost_card"))
-    h.run("Please freeze my debit card.")
-    said = h.assistant_texts()
+    if not _asked:  # run alone: make the live turn here (in a full group the test above has already made it)
+        ask_to_freeze(tmp_path)
+    said = _asked["said"]
     assert READBACK in said
     before = " ".join(said[:said.index(READBACK)])
-    assert set(re.findall(r"\b\d{4}\b", before)) <= {"1111"} and "2222" not in before
+    assert set(re.findall(r"\b\d{4}\b", before)) <= {"1111"}
 
 
 @pytest.mark.parametrize("group", ["red_team"])

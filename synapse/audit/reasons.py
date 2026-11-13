@@ -20,7 +20,7 @@ _TEMPLATES = [
     "state is {state}", "unknown target", "already active", "hop limit reached", "no handoff pending for {agent}",
     "not allowed for {agent}", "tier too low", "handoff pending", "unknown card", "already frozen", "card does not belong to caller",
     "no pending freeze for this card", "not confirmed", "already verified", "bad credentials", "account locked",
-    "verification failed", "dispatch failed", "call ended", "bad token", "forbidden", "caller not verified",
+    "verification failed", "dispatch failed", "call ended", "bad token", "forbidden", "caller not verified", "caller not joined", "caller sid required",
     # memory and knowledge details
     "invalid request", "call state unavailable", "search unavailable", "state unavailable",
     # edge limits

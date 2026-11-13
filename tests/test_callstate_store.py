@@ -33,14 +33,16 @@ def client(app):
 def mk(app):
     call = client(app).post("/calls").json()
     call["worker_token"] = app.state.calls[call["call_id"]]["worker_token"]
+    client(app).post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=worker(call))
     return call
 
 
-def worker(call):
-    return {"Authorization": f"Bearer {call['worker_token']}"}
+def worker(call, sid="PA_first"):
+    return {"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": sid}
 
 
 def verify(app, call, pin="4821", cid="C1001", last4="1111"):
+    client(app).post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=worker(call))
     return client(app).post(f"/calls/{call['call_id']}/verify", json={"customer_id": cid, "pin": pin, "card_last4": last4},
                             headers={"X-Keypad-Token": call["keypad_token"]})
 

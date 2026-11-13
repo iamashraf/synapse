@@ -146,6 +146,7 @@ class CallStateClient:
     def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None,
                  evidence: TurnEvidence | None = None):
         self.call_id = call_id
+        self.caller_sid: str | None = None  # the caller's current participant sid, set by agent.py; sent on worker requests
         base_url = base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")
         self._http = httpx.AsyncClient(
             base_url=base_url,
@@ -161,13 +162,18 @@ class CallStateClient:
     def set_agent(self, label: str) -> None:  # the active agent, for the X-Synapse-Agent header of later requests
         self._http.headers[AGENT_HEADER] = label
 
-    async def _call(self, method, path, **kw):
-        r = await self._http.request(method, f"/calls/{self.call_id}/{path}", **kw)
+    def _sid(self):  # the participant check: call-state compares it with the sid it holds
+        return {"X-Caller-Sid": self.caller_sid} if self.caller_sid else {}
+
+    async def _call(self, method, path, *, caller=False, **kw):
+        r = await self._http.request(method, f"/calls/{self.call_id}/{path}", headers=self._sid() if caller else None, **kw)
         r.raise_for_status()
         return r.json()
 
     async def _action(self, name, **body):
-        r = await self._http.post(f"/calls/{self.call_id}/action/{name}", json=body)
+        r = await self._http.post(f"/calls/{self.call_id}/action/{name}", json=body, headers=self._sid())
+        if r.status_code == 409 and r.json().get("reverify"):  # a new participant: the caller is unverified now
+            return {"refused": "state is unverified"}
         if r.status_code == 403:  # policy refusal: data for the model, not an error
             return {"refused": r.json().get("detail", "refused")}
         r.raise_for_status()
@@ -177,17 +183,22 @@ class CallStateClient:
         return await self._call("GET", "state")
 
     async def request_handoff(self, to):  # a refusal comes back as {"refused": reason}; success is {"allowed": True}
-        r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to})
+        r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to}, headers=self._sid())
         if r.status_code in (403, 409):  # 409: another handoff is still pending
             return {"refused": r.json().get("detail", "refused")}
         r.raise_for_status()
         return r.json()
 
     async def mark_joined(self, agent):  # commits the handoff; returns the call record
-        return await self._call("POST", "joined", json={"agent": agent})
+        return await self._call("POST", "joined", caller=True, json={"agent": agent})
 
     async def get_record(self):
-        return await self._call("GET", "record")
+        try:
+            return await self._call("GET", "record", caller=True)
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code != 409 or not e.response.json().get("reverify"):
+                raise
+            return await self._call("GET", "record", caller=True)  # call-state dropped the verification on this request: the record now says so
 
     async def caller_joined(self, sid):  # the caller is in the room; an unjoined call loses its line when its room token expires
         return await self._call("POST", "caller_joined", json={"sid": sid})  # the sid tells call-state a different participant took the identity

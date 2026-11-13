@@ -31,6 +31,8 @@ def run_call(tmp_path, scenario):
             tok = app.state.calls[call["call_id"]]["worker_token"]
             client = CallStateClient(call["call_id"], tok, agent="lost_card", base_url="http://127.0.0.1:8800", transport=t)
             try:
+                client.caller_sid = "PA_first"
+                await client.caller_joined("PA_first")  # verify needs a recorded participant
                 return await scenario(client, http, call)
             finally:
                 await client.aclose()
@@ -555,3 +557,62 @@ def test_recall_for_a_verified_caller_returns_entries():
     import httpx
     out = _recall(lambda req: httpx.Response(200, json={"entries": [{"ts": "2026-11-13T09:05:00+00:00", "kind": "summary", "text": "lost card at the bakery"}]}))
     assert "bakery" in out and "Refused" not in out
+
+
+# --- the caller's sid on worker requests
+
+def _recording_client(status=200, body=None):
+    import httpx
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path.rsplit("/", 1)[-1], request.headers.get("x-caller-sid")))
+        return httpx.Response(status, json=body if body is not None else {})
+    return CallStateClient("c1", "tok", agent="front_door", base_url="http://cs", transport=httpx.MockTransport(handler)), seen
+
+
+def test_the_caller_sid_is_sent_on_action_handoff_joined_and_record_only():
+    async def go():
+        c, seen = _recording_client()
+        c.caller_sid = "PA_x"
+        await c.get_state(); await c.closed(); await c.caller_joined("PA_x")
+        await c.get_record(); await c.mark_joined("lost_card"); await c.request_handoff("lost_card")
+        for fn in (c.list_cards, ):
+            await fn()
+        await c.request_freeze("card-1"); await c.confirm_freeze("card-1"); await c.freeze_card("card-1")
+        return seen
+    seen = asyncio.run(go())
+    assert [s for _, s, sid in seen if sid is None] == ["state", "closed", "caller_joined"]
+    assert [s for _, s, sid in seen if sid == "PA_x"] == ["record", "joined", "handoff", "list_cards", "request_freeze", "confirm_freeze", "freeze_card"]
+
+
+def test_a_reverify_answer_is_the_unverified_refusal_for_the_model():
+    async def go():
+        c, _ = _recording_client(409, {"detail": "reverify", "reverify": True})
+        return await c.list_cards()
+    assert asyncio.run(go()) == {"refused": "state is unverified"}
+
+
+def test_a_new_participant_sid_is_used_by_the_next_request_even_when_the_report_fails(monkeypatch):
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr("synapse.workers.common.asyncio.sleep", lambda s: real_sleep(0))
+    ctx = fake_job_ctx(monkeypatch)
+    ctx.failing_sids = {"PA_second"}
+
+    async def go():
+        await agent.entrypoint(ctx)
+        assert ctx.client.caller_sid == "PA_first"
+        (handler,) = ctx.room_handlers["participant_connected"]
+        handler(SimpleNamespace(identity="caller-c1", sid="PA_second"))
+        assert ctx.client.caller_sid == "PA_second"  # set before the report ran
+        await real_sleep(0.01)
+        assert ctx.client.caller_sid == "PA_second" and ctx.sids == ["PA_first"]  # and the failed report did not undo it
+        await run_shutdown(ctx)
+    asyncio.run(go())
+
+
+def test_a_record_read_that_meets_a_new_participant_is_read_again_and_says_unverified():
+    import httpx
+    answers = [httpx.Response(409, json={"detail": "reverify", "reverify": True}), httpx.Response(200, json={"tier": "unverified"})]
+    c = CallStateClient("c1", "tok", agent="front_door", base_url="http://cs", transport=httpx.MockTransport(lambda r: answers.pop(0)))
+    assert asyncio.run(c.get_record()) == {"tier": "unverified"}

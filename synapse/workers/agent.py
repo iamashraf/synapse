@@ -190,11 +190,13 @@ async def entrypoint(ctx: JobContext):
         ctx.shutdown("caller never joined")  # the shutdown callback above reports /closed
         return
     def report(sid):
+        client.caller_sid = sid  # set before the report, so later requests carry it even when the report fails
         task = asyncio.create_task(report_caller_joined(client, sid))
         background.add(task)
         task.add_done_callback(background.discard)
+        return task
 
-    report(caller.sid)
+    await report(caller.sid)  # the first join is recorded before anything else asks call-state
 
     @ctx.room.on("participant_connected")
     def _(p):  # the same identity joining again (a new sid) is reported: call-state drops the old verification

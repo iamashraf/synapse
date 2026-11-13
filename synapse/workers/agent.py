@@ -20,6 +20,7 @@ from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClien
                                     log_turn_metrics, no_load, once, parse_metadata, prewarm, report_caller_joined,
                                     report_closed, save_call_memory)
 from synapse.workers.front_door import FrontDoor
+from synapse.workers.verify import reset_on_rejoin
 
 log = logging.getLogger(__name__)
 
@@ -151,7 +152,7 @@ async def entrypoint(ctx: JobContext):
     evidence = TurnEvidence()  # the call's per-turn timings: the clients time their calls into it
     client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
     memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
-    deps = CallDeps(call_id, client, memory, evidence=evidence)
+    deps = CallDeps(call_id, client, memory, evidence=evidence, embedder=ctx.proc.userdata.get("embedder"))
     failures = deps.failures
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
     background: set[asyncio.Task] = set()
@@ -185,6 +186,7 @@ async def entrypoint(ctx: JobContext):
         log.warning("caller never joined call %s (%s)", call_id, type(e).__name__)
         ctx.shutdown("caller never joined")  # the shutdown callback above reports /closed
         return
+    reset_on_rejoin(ctx.room, deps)
     joined = asyncio.create_task(report_caller_joined(client))
     background.add(joined)
 

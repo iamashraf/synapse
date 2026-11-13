@@ -10,7 +10,7 @@ import importlib
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from livekit.agents import Agent, RunContext, StopResponse, function_tool, get_job_context, llm
 
@@ -20,6 +20,9 @@ from synapse.workers import lines
 from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_turn
 from synapse.workers.handoff import handoff_context, handoff_reason
 from synapse.workers.output import MaskCheck, SentenceCheck, checked_text
+
+if TYPE_CHECKING:
+    from synapse.voiceprint.embedder import Embedder
 
 log = logging.getLogger(__name__)
 NO_SUCH_AGENT = "No such agent. Use a name from your Tools section."
@@ -41,6 +44,7 @@ class CallDeps:
     freeze_lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # one freeze confirmation in flight per call
     failures: LlmFailures = field(default_factory=LlmFailures)  # this call's failed model attempts
     evidence: TurnEvidence = field(default_factory=TurnEvidence)  # this call's timings since the last assistant line
+    embedder: "Embedder | None" = None  # the voiceprint model, loaded once per process; None: voice verification is unavailable
 
 
 def timed_tool(fn):
@@ -288,6 +292,9 @@ class SynapseAgent(Agent):
         try:
             r = await client.request_handoff(target)
             if "refused" in r:
+                if r["refused"].startswith("tier too low"):  # the model can fix this one: verify, then ask again
+                    self._claim = None
+                    return lines.verify_first(r["refused"])
                 line = lines.refusal_line(r["refused"])
             else:
                 record = await client.get_record()

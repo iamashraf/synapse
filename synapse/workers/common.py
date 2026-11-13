@@ -506,5 +506,8 @@ def prewarm(proc):
     load_prompts()
 
     proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING, min_silence_duration=VAD_MIN_SILENCE)
+    from synapse.voiceprint.embedder import load_embedder
+
+    proc.userdata["embedder"] = load_embedder()  # None when the model is missing: voice verification is then unavailable
     local_inference.init_eot()  # the end-of-turn weights are inside the installed package: load them before the first call
     setup_tracing(proc)

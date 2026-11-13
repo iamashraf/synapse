@@ -6,4 +6,5 @@ RUN pip install --require-hashes --no-deps --only-binary=:all: -r /tmp/requireme
  && useradd --uid 1000 --create-home --home-dir /home/app --shell /usr/sbin/nologin app
 WORKDIR /app
 COPY synapse/ synapse/
+COPY prompts/ prompts/
 USER app

@@ -135,6 +135,19 @@
           "seed": null,
           "token_system_sha256": "ec7087895cbad9684497b37ac356f12bad9d98fc25f51ee08a35376626d9fa4c",
           "token_input_sha256": null
+        },
+        "v005": {
+          "parent": "v001",
+          "run": "piece-4",
+          "scores": {},
+          "token_count": null,
+          "state": "candidate",
+          "state_changed_at": "2026-11-13T12:12:49Z",
+          "replaced": null,
+          "gate": null,
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": null
         }
       },
       "transitions": [
@@ -193,6 +206,13 @@
           "to_state": "rejected",
           "at": "2026-11-13T11:28:26Z",
           "reason": "prompt checks failed before the held-out and red-team groups were run: 01-off-topic behaviour fail, 03-no-pin-aloud 3 sentences against a limit of 2"
+        },
+        {
+          "version": "v005",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-13T12:12:49Z",
+          "reason": "candidate from run piece-4"
         }
       ]
     },

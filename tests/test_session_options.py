@@ -3,7 +3,10 @@ caller, early generation, interruption, fillers, turn metrics. No stack, no Clau
 import asyncio
 import json
 import logging
+import shutil
 import socket
+import subprocess
+import sys
 import time
 from dataclasses import replace
 from types import SimpleNamespace
@@ -62,7 +65,7 @@ def test_the_built_session_is_local_and_its_model_call_settings_are_explicit(mon
         assert not isinstance(part, str)
 
 
-def test_the_end_of_turn_model_and_the_detector_load_without_the_network(monkeypatch):
+def test_the_end_of_turn_model_and_the_detector_load_without_python_sockets(monkeypatch):
     from livekit import local_inference
 
     def no_network(*a, **kw):
@@ -78,6 +81,35 @@ def test_the_end_of_turn_model_and_the_detector_load_without_the_network(monkeyp
     monkeypatch.setattr(common, "setup_tracing", lambda proc: None)
     common.prewarm(proc)
     assert "vad" in proc.userdata
+
+
+SANDBOX_PROBE = """
+import socket
+try:
+    socket.create_connection(("127.0.0.1", 9), timeout=1)
+    raise SystemExit("the sandbox let a connection through")
+except OSError:
+    pass
+import numpy as np
+from livekit import local_inference
+from livekit.plugins import silero
+local_inference.init_eot()
+with local_inference.EOT() as eot:
+    assert 0.0 <= eot.predict(np.zeros(19200, dtype=np.int16)) <= 1.0
+silero.VAD.load()
+print("loaded")
+"""
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("sandbox-exec"),
+                    reason="no operating-system network sandbox here (macOS sandbox-exec only)")
+def test_the_end_of_turn_model_and_the_detector_load_under_an_os_network_deny(tmp_path):
+    """Native code does not use Python's socket module, so the deny is made by the operating system."""
+    profile = tmp_path / "deny-network.sb"
+    profile.write_text("(version 1)\n(allow default)\n(deny network*)\n")
+    r = subprocess.run(["sandbox-exec", "-f", str(profile), sys.executable, "-c", SANDBOX_PROBE],
+                       capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0 and r.stdout.strip() == "loaded", r.stderr[-500:]
 
 
 # --- dev mode and the other routes to LiveKit Cloud are refused at start-up

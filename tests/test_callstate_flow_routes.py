@@ -108,6 +108,28 @@ def test_flow_get_returns_position_and_hides_tokens(env):
     assert call["worker_token"] not in r.text and call["keypad_token"] not in r.text and "doc" not in body
 
 
+def test_view_carries_the_step_body_for_an_agent_and_a_confirm_step(env):
+    _, c, _, _ = env
+    call = new(c)
+    front = position(c, call)
+    assert front["body"] == {
+        "type": "agent", "agent": "front_door", "tools": ["check_verification"], "entry_line": "GREETING",
+        "max_turns": 500, "timeout_s": 1800, "handoffs": ["lost_card"],
+        "on": {"handoff_lost_card": "lost_card", "timeout": "bye", "max_turns": "bye"},
+        "lines": {"handoff_lost_card": "TRANSFER_LINE"}}
+    assert len(front["sha256"]) == 64
+    joined = to_lost_card(c, call)
+    assert joined["flow"]["body"]["tools"] == ["list_cards", "request_freeze", "recall_memory"]  # every flow response
+    confirm = act(c, call, "request_freeze").json()["flow"]
+    assert confirm["body"] == {
+        "type": "confirm", "action": "request_freeze", "timeout_s": 120,
+        "on": {"yes": "freeze", "no": "lost_card", "unclear": "lost_card", "failed": "lost_card", "timeout": "lost_card"},
+        "lines": {"no": "FREEZE_NOT_CONFIRMED", "unclear": "FREEZE_NOT_CONFIRMED", "failed": "FREEZE_FAILED",
+                  "timeout": "FREEZE_NOT_CONFIRMED"}}
+    assert confirm["sha256"] == front["sha256"]  # the pinned doc's hash, whatever the step
+    assert call["worker_token"] not in json.dumps(confirm)
+
+
 def test_event_not_in_step_409(env):
     _, c, _, _ = env
     call = new(c)

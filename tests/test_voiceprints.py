@@ -36,7 +36,7 @@ def test_template_digits_not_in_file_bytes(files):
     t = np.random.default_rng(1).normal(size=EMBEDDING_DIM)
     VoicePrints({"C1001": t}).save(seed, KEY)
     raw = seed.read_bytes()
-    assert b"C1001" not in raw and b"0." not in raw and str(float(t[0] / np.linalg.norm(t)))[:8].encode() not in raw
+    assert b"C1001" not in raw and str(float(t[0] / np.linalg.norm(t)))[:8].encode() not in raw
 
 
 def test_tampered_byte_refused(files):

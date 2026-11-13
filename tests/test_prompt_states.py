@@ -8,7 +8,7 @@ import pytest
 from synapse.evals.cases import load_cases
 from synapse.prompts import PROMPTS_ROOT
 from synapse.prompts.registry import (compose, load_registry, raw_sha256, read_bytes, read_raw, read_shared,
-                                      system_sha256)
+                                      system_prompt, system_sha256)
 from synapse.prompts import states
 from synapse.prompts.states import add_candidate, change_state, record_measurement, record_seed, rollback
 
@@ -39,9 +39,17 @@ def reg(tmp_path):
     return root
 
 
+def measure(reg, version, count, agent="lost_card"):
+    """Record a count with the hash of the composed text it describes, as a person must."""
+    return record_measurement(agent, version, token_count=count, root=reg,
+                              token_system_sha256=system_sha256(system_prompt(agent, version, reg)))
+
+
 def candidate(reg):
-    return add_candidate("lost_card", read_raw("lost_card", "v001", reg) + "\nKeep it short.", "v001", "run-1", 300,
-                         root=reg, now=lambda: NOW)
+    ch = add_candidate("lost_card", read_raw("lost_card", "v001", reg) + "\nKeep it short.", "v001", "run-1", None,
+                       root=reg, now=lambda: NOW)
+    measure(reg, "v002", 300)
+    return ch
 
 
 def test_add_candidate_writes_file_and_entry(reg):
@@ -115,7 +123,8 @@ def test_illegal_moves_raise(reg):
     change_state("lost_card", "v002", "rejected", "r", root=reg)
     with pytest.raises(ValueError, match="rejected.*active"):
         change_state("lost_card", "v002", "active", "r", gate=gate_for(reg), root=reg)
-    add_candidate("lost_card", read_raw("lost_card", "v001", reg) + "\nBe brief.", "v001", "run-2", 300, root=reg)
+    add_candidate("lost_card", read_raw("lost_card", "v001", reg) + "\nBe brief.", "v001", "run-2", None, root=reg)
+    measure(reg, "v003", 300)
     change_state("lost_card", "v003", "active", "r", gate=gate_for(reg, "v003"), root=reg)
     with pytest.raises(ValueError, match="retired.*active"):
         change_state("lost_card", "v001", "active", "r", gate=gate_for(reg, "v001"), root=reg)
@@ -171,9 +180,11 @@ def test_parent_edited_after_the_gate_is_refused(reg):
 
 @pytest.mark.parametrize("parent_n,cand_n", [(400, 480), (None, 300), (400, None)])
 def test_tokens_ok_claim_rechecked_against_registry(reg, parent_n, cand_n):
-    record_measurement("lost_card", "v001", token_count=parent_n, root=reg)
-    add_candidate("lost_card", read_raw("lost_card", "v001", reg) + "\nKeep it short.", "v001", "run-1", cand_n,
-                  root=reg)
+    if parent_n is not None:
+        measure(reg, "v001", parent_n)
+    add_candidate("lost_card", read_raw("lost_card", "v001", reg) + "\nKeep it short.", "v001", "run-1", None, root=reg)
+    if cand_n is not None:
+        measure(reg, "v002", cand_n)
     if parent_n is None:
         data = json.loads((reg / "registry.json").read_text())
         data["agents"]["lost_card"]["versions"]["v001"]["token_count"] = None
@@ -199,7 +210,7 @@ def test_failed_version_write_leaves_no_partial_file(reg, monkeypatch):
 def test_version_file_is_fsynced_before_the_registry(reg, monkeypatch):
     synced, real = [], os.fsync
     monkeypatch.setattr(os, "fsync", lambda fd: synced.append(fd) or real(fd))
-    candidate(reg)
+    add_candidate("lost_card", read_raw("lost_card", "v001", reg) + "\nKeep it short.", "v001", "run-1", None, root=reg)
     assert len(synced) == 2  # the new vNNN.md, then registry.json
 
 
@@ -211,18 +222,25 @@ def test_existing_version_file_is_never_overwritten_or_removed(reg):
 
 
 def test_record_measurement(reg):
-    ch = record_measurement("lost_card", "v001", token_count=412, scores={"a": 0.5}, root=reg)
+    ch = record_measurement("lost_card", "v001", token_count=412, token_system_sha256="a" * 64, scores={"a": 0.5}, root=reg)
     record_measurement("lost_card", "v001", scores={"b": 1.0}, root=reg)
     v = load_registry(reg).agents["lost_card"].versions["v001"]
     assert (v.token_count, v.scores, v.state) == (412, {"a": 0.5, "b": 1.0}, "active")
     assert ch.files == (reg / "registry.json",) and ch.from_state == ch.to_state == "active"
 
 
+def test_record_measurement_refuses_a_count_without_the_text_hash(reg):
+    before = (reg / "registry.json").read_bytes()
+    with pytest.raises(ValueError, match="token_system_sha256"):
+        record_measurement("lost_card", "v001", token_count=412, root=reg)
+    assert (reg / "registry.json").read_bytes() == before  # the recorded hash is not cleared
+
+
 def test_failed_write_leaves_registry_unchanged(reg, monkeypatch):
     before = (reg / "registry.json").read_bytes()
     monkeypatch.setattr(os, "replace", lambda *a: (_ for _ in ()).throw(OSError("disk")))
     with pytest.raises(OSError):
-        record_measurement("lost_card", "v001", token_count=1, root=reg)
+        record_measurement("lost_card", "v001", token_count=1, token_system_sha256="a" * 64, root=reg)
     assert (reg / "registry.json").read_bytes() == before
     assert sorted(p.name for p in reg.iterdir() if p.is_file()) == ["registry.json", "shared.md"]
 

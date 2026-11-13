@@ -12,7 +12,8 @@ from synapse.evals.gate import gate, run_prompt_checks
 from synapse.evals.harness import Outcome, tool_schemas
 from synapse.guard import screen
 from synapse.prompts import PROMPTS_ROOT
-from synapse.prompts.registry import compose, load_registry, raw_sha256, read_raw, read_shared
+from synapse.prompts.registry import (compose, load_registry, raw_sha256, read_raw, read_shared, system_prompt,
+                                      system_sha256)
 from synapse.prompts.states import add_candidate, change_state, record_measurement
 from synapse.workers import front_door
 from synapse.workers.lost_card import LostCard
@@ -40,14 +41,22 @@ def passing_replies(root, agent="lost_card", judge=None):
     return out
 
 
+def measure(reg, version, count):
+    """Record a count with the hash of the composed text it describes, as a person must."""
+    if count is not None:
+        record_measurement("lost_card", version, token_count=count, root=reg,
+                           token_system_sha256=system_sha256(system_prompt("lost_card", version, reg)))
+
+
 def with_candidate(reg, parent_tokens=400, cand_tokens=420):
     if parent_tokens is None:  # record_measurement cannot clear a count, so edit the copy
         data = json.loads((reg / "registry.json").read_text())
         data["agents"]["lost_card"]["versions"]["v001"]["token_count"] = None
         (reg / "registry.json").write_text(json.dumps(data))
-    record_measurement("lost_card", "v001", token_count=parent_tokens, root=reg)
-    add_candidate("lost_card", read_raw("lost_card", "v001", reg) + "\nKeep it short.", "v001", "run-1", cand_tokens,
-                  root=reg)
+    measure(reg, "v001", parent_tokens)
+    change = add_candidate("lost_card", read_raw("lost_card", "v001", reg) + "\nKeep it short.", "v001", "run-1", None,
+                           root=reg)
+    measure(reg, change.version, cand_tokens)
 
 
 @pytest.mark.parametrize("agent,count", [("front_door", 4), ("lost_card", 5)])
@@ -119,6 +128,33 @@ def test_gate_rejects_token_growth(reg):
     report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
                   red_team=True, root=reg)
     assert (report.tokens_ok, report.decision) == (False, "reject")
+
+
+def set_hash(reg, version, value):
+    data = json.loads((reg / "registry.json").read_text())
+    data["agents"]["lost_card"]["versions"][version]["token_system_sha256"] = value
+    (reg / "registry.json").write_text(json.dumps(data))
+
+
+@pytest.mark.parametrize("version", ["v001", "v002"])
+@pytest.mark.parametrize("hash_", [None, "0" * 64])
+def test_gate_treats_a_count_of_other_text_as_unknown(reg, version, hash_):
+    with_candidate(reg)  # counts that would pass: 400 against 420
+    set_hash(reg, version, hash_)  # the recorded hash is missing, or belongs to different text
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+                  red_team=True, root=reg)
+    assert (report.tokens_ok, report.decision) == (None, "undecided")
+
+
+@pytest.mark.parametrize("version", ["v001", "v002"])
+def test_promotion_rechecks_that_a_count_describes_the_text(reg, version):
+    with_candidate(reg)
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+                  red_team=True, root=reg)
+    assert report.decision == "promote"
+    set_hash(reg, version, "0" * 64)  # the count is now of other text than the gate saw
+    with pytest.raises(ValueError, match="tokens_ok"):
+        change_state("lost_card", "v002", "active", "gate promote", gate=report.model_dump(), root=reg)
 
 
 @pytest.mark.parametrize("parent_tokens,cand_tokens", [(None, 420), (400, None)])

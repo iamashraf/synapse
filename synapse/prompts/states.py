@@ -28,6 +28,11 @@ def tokens_within_limit(candidate: int | None, parent: int | None) -> bool | Non
     return None if candidate is None or parent is None else candidate <= parent * TOKEN_LIMIT_RATIO
 
 
+def counted_tokens(version: VersionEntry, system: str) -> int | None:
+    """The recorded count when it was measured on the text with this system hash; else None (unknown)."""
+    return version.token_count if version.token_system_sha256 == system else None
+
+
 def utcnow() -> datetime:
     return datetime.now(UTC)
 
@@ -108,6 +113,8 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
     ids = [c.get("id") for c in cases if isinstance(c, dict)] if isinstance(cases, list) else []
     expected_ids = {c.id for c in load_cases(agent, root)}
     cand_bytes, parent_bytes = read_bytes(agent, version, root), read_bytes(agent, active, root)  # one read each
+    shared = read_shared(root)
+    composed, parent_composed = (compose(agent, v, b, shared, root) for v, b in ((version, cand_bytes), (active, parent_bytes)))
     problems = [name for name, ok in (
         ("agent", gate.get("agent") == agent),
         ("candidate", gate.get("candidate") == version),
@@ -117,7 +124,8 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
         *((k, gate.get(k) is True) for k in ("frozen_intact", "held_out", "red_team")),
         # recomputed from the registry's counts, not taken from the claim
         ("tokens_ok", gate.get("tokens_ok") is True and tokens_within_limit(
-            entry.versions[version].token_count, entry.versions[active].token_count) is True),
+            counted_tokens(entry.versions[version], system_sha256(composed)),
+            counted_tokens(entry.versions[active], system_sha256(parent_composed))) is True),
         # at least one case, and every case passed: a flaky soft fail is not a pass for promotion
         ("cases", isinstance(cases, list) and bool(cases)
          and all(isinstance(c, dict) and c.get("outcome") == "pass" for c in cases)),
@@ -128,8 +136,7 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
         ("candidate_sha256", gate.get("candidate_sha256") == sha256_hex(cand_bytes)),
         ("parent_sha256", gate.get("parent_sha256") == sha256_hex(parent_bytes)),
         # the graded text includes the shared rules: a shared.md edit after the gate voids it
-        ("system_sha256", gate.get("system_sha256") == system_sha256(compose(agent, version, cand_bytes,
-                                                                             read_shared(root), root))),
+        ("system_sha256", gate.get("system_sha256") == system_sha256(composed)),
     ) if not ok]
     if not problems and not frozen_intact(decode_raw(agent, version, cand_bytes, root),
                                           decode_raw(agent, active, parent_bytes, root)):
@@ -214,6 +221,8 @@ def record_measurement(agent: str, version: str, *, token_count: int | None = No
     entry = _entry(reg, agent)
     v = _version(entry, agent, version)
     if token_count is not None:
+        if token_system_sha256 is None:  # a count of unknown text would let the gate trust it, or clear the hash
+            raise ValueError(f"{agent}/{version}: a token count needs token_system_sha256, the hash of the text it describes")
         v.token_count = token_count
         v.token_system_sha256 = token_system_sha256  # which composed text the count describes
     v.scores.update(scores or {})

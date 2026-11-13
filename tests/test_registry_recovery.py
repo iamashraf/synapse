@@ -33,7 +33,7 @@ def test_recovery_cycle_after_shared_rules_change_under_a_gated_version(reg):
     stale = "active without a promote gate matching its system prompt"
     for refused in (lambda: rollback("lost_card", "r", root=reg),
                     lambda: add_candidate("lost_card", "x", "v001", "run", 1, root=reg),
-                    lambda: record_measurement("lost_card", "v002", token_count=1, root=reg),
+                    lambda: record_measurement("lost_card", "v002", token_count=1, token_system_sha256="a" * 64, root=reg),
                     lambda: gate(fake_client(reg), "lost_card", "v002", root=reg),
                     lambda: system_prompt("lost_card", root=reg)):
         with pytest.raises(ValueError, match=stale):
@@ -165,7 +165,7 @@ def test_a_stale_agent_does_not_stop_another_and_status_reports_both(reg):
     result = status(reg)
     assert result["front_door"] == "ok" and result["lost_card"].startswith("stale: lost_card/v001: seed changed")
     # a normal command on the healthy agent works
-    record_measurement("front_door", "v001", token_count=5, root=reg)
+    record_measurement("front_door", "v001", token_count=5, token_system_sha256="a" * 64, root=reg)
 
 
 # item 4: the served text is the text that was checked

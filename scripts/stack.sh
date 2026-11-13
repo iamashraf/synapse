@@ -1,19 +1,21 @@
 #!/bin/sh
-# Start, stop or show the Synapse stack: six containers (deploy/compose.yaml) plus native Whisper on 127.0.0.1:8711.
-# Usage: scripts/stack.sh up|down|status. Images are built separately by scripts/build_images.sh.
+# Start, stop, reset or inspect the Synapse stack: six containers (deploy/compose.yaml, compose project "synapse")
+# plus native Whisper on 127.0.0.1:8711. Images are built by scripts/build_images.sh; scripts/setup.sh does both.
+# Usage: scripts/stack.sh up | down | reset [--yes] | status | logs [service]
 set -eu
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 OUT="$ROOT/results/stack"
 ENV_FILE="$ROOT/.env"
 PIDFILE="$OUT/stt.pid"
+# Lists are spelled out in each loop below: call data folders "callstate memory" (one per service, mounted at /data;
+# reset deletes exactly these), the six compose services, and the five published ports.
 G="${G:-$HOME/github_space}"
 export G
-SERVICES=6
 cd "$ROOT"
 
 compose() { command podman compose --env-file "$ENV_FILE" -f "$ROOT/deploy/compose.yaml" "$@"; }
 
-running_containers() { command podman ps -q --filter label=com.docker.compose.project=synapse --filter status=running | wc -l | tr -d ' '; }
+project_containers() { command podman ps -aq --filter label=com.docker.compose.project=synapse 2>/dev/null | wc -l | tr -d ' '; }
 
 stt_pid() {
   # prints the Whisper pid only if the recorded process is alive and is the Whisper server
@@ -24,9 +26,45 @@ stt_pid() {
   echo "$pid"
 }
 
+stt_healthy() { curl -s -o /dev/null -m 2 http://127.0.0.1:8711/v1/models; }
+
 port_busy() {
   if [ "$2" = udp ]; then lsof -nP -iUDP:"$1" -t >/dev/null 2>&1
   else lsof -nP -iTCP:"$1" -sTCP:LISTEN -t >/dev/null 2>&1; fi
+}
+
+# "state health ports" for one compose service; "absent - -" when it has no container
+service_line() {
+  c="synapse-$1-1"
+  st="$(command podman inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$c" 2>/dev/null)" \
+    || { echo "absent - -"; return 0; }
+  ports="$(command podman port "$c" 2>/dev/null | sed 's/ -> /=/' | paste -sd, -)"
+  echo "$st ${ports:--}"
+}
+
+# prints one line per service; returns 0 only if every service is running and healthy
+report() {
+  ok=0
+  for s in livekit tts callstate memory front_door lost_card; do
+    line="$(service_line "$s")"
+    printf '%-11s %s\n' "$s" "$line"
+    case "$line" in "running healthy "*) ;; *) ok=1 ;; esac
+  done
+  if stt_pid >/dev/null && stt_healthy; then printf '%-11s %s\n' whisper "running healthy 8711/tcp=127.0.0.1:8711"
+  else printf '%-11s %s\n' whisper "stopped - -"; ok=1; fi
+  return "$ok"
+}
+
+make_env() {
+  # generate first, write only when both values are present, so a failed openssl leaves no .env
+  key="$(openssl rand -hex 8)" || key=""
+  secret="$(openssl rand -hex 32)" || secret=""
+  if [ "${#key}" -ne 16 ] || [ "${#secret}" -ne 64 ]; then
+    echo "could not generate the LiveKit key and secret (openssl failed); .env not written" >&2; exit 1
+  fi
+  (umask 077; printf 'LIVEKIT_API_KEY=API%s\nLIVEKIT_API_SECRET=%s\n' "$key" "$secret" > "$ENV_FILE.tmp")
+  mv "$ENV_FILE.tmp" "$ENV_FILE"
+  echo "created .env (mode 600)"
 }
 
 up() {
@@ -36,11 +74,17 @@ up() {
     command podman machine start
   fi
 
-  if [ "$(running_containers)" -ge "$SERVICES" ] && stt_pid >/dev/null; then
-    echo "stack already up: http://127.0.0.1:8800/"
-    exit 0
+  if report >/dev/null; then
+    echo "stack already up"; ready; exit 0
+  fi
+  # leftovers of an earlier up that failed partway hold our own ports; clear them before checking for strangers
+  if [ "$(project_containers)" -gt 0 ] && [ -f "$ENV_FILE" ]; then
+    echo "removing containers left by an incomplete start"
+    compose down
   fi
   for p in 8800/tcp 9980/tcp 9981/tcp 9982/udp 8711/tcp; do
+    # our own Whisper may already be serving 8711; reuse it
+    [ "$p" = 8711/tcp ] && stt_pid >/dev/null && continue
     if port_busy "${p%/*}" "${p#*/}"; then
       echo "port ${p} is in use by something else; free it (or run scripts/stack.sh down) and retry" >&2
       exit 1
@@ -52,12 +96,8 @@ up() {
       echo "image $img is missing: run scripts/build_images.sh" >&2; exit 1; }
   done
 
-  mkdir -p "$OUT"
-  if [ ! -f "$ENV_FILE" ]; then
-    (umask 077
-     printf 'LIVEKIT_API_KEY=API%s\nLIVEKIT_API_SECRET=%s\n' "$(openssl rand -hex 8)" "$(openssl rand -hex 32)" > "$ENV_FILE")
-    echo "created .env (mode 600)"
-  fi
+  mkdir -p "$OUT/callstate" "$OUT/memory"
+  [ -f "$ENV_FILE" ] || make_env
 
   "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved || { echo "manifest: unapproved entries" >&2; exit 1; }
   "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" files --strict || { echo "manifest: file check failed" >&2; exit 1; }
@@ -71,36 +111,108 @@ up() {
     echo "started Whisper (pid $(cat "$PIDFILE"), log $OUT/stt.log)"
   fi
   i=0
-  until curl -s -o /dev/null -m 2 http://127.0.0.1:8711/v1/models; do
+  until stt_healthy; do
     i=$((i + 1))
     [ "$i" -lt 120 ] || { echo "Whisper not answering on 127.0.0.1:8711, see $OUT/stt.log" >&2; exit 1; }
     sleep 1
   done
 
-  compose up -d --wait || { echo "compose up failed; see: command podman compose -f deploy/compose.yaml logs" >&2; exit 1; }
-  echo "Ready: http://127.0.0.1:8800/"
+  compose up -d --wait || { echo "compose up failed; see: scripts/stack.sh logs" >&2; exit 1; }
+  report || { echo "not every service is healthy" >&2; exit 1; }
+  ready
+}
+
+ready() {
+  echo "Call page: http://127.0.0.1:8800/"
+  case "$(service_line langfuse-web)" in running*) echo "Langfuse:  http://127.0.0.1:3000/" ;; esac
+  echo "Test customer: C1001, PIN 4821, card ending 1111"
 }
 
 down() {
-  compose down
+  rc=0
+  if [ ! -f "$ENV_FILE" ]; then
+    echo "no .env, so compose cannot stop the containers; stopping Whisper only" >&2; rc=1
+  elif ! compose down; then
+    echo "compose down failed (is the Podman VM running?); stopping Whisper anyway" >&2; rc=1
+  fi
   if pid="$(stt_pid)"; then
     kill "$pid"
     i=0
     while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 20 ]; do i=$((i + 1)); sleep 1; done
-    kill -0 "$pid" 2>/dev/null && kill -9 "$pid"
+    if kill -0 "$pid" 2>/dev/null; then kill -9 "$pid"; fi
     echo "stopped Whisper (pid $pid)"
   fi
   rm -f "$PIDFILE"
+
+  # done only when the five ports are free and no Synapse Whisper is left (gvproxy may take a moment to let go)
+  i=0
+  while :; do
+    busy=""
+    for p in 8800/tcp 9980/tcp 9981/tcp 9982/udp 8711/tcp; do port_busy "${p%/*}" "${p#*/}" && busy="$busy $p"; done
+    left="$(pgrep -f "$ROOT/.venv-stt/bin/python" || true)"
+    [ -z "$busy" ] && [ -z "$left" ] && break
+    i=$((i + 1))
+    if [ "$i" -ge 10 ]; then
+      [ -z "$busy" ] || echo "still in use:$busy" >&2
+      [ -z "$left" ] || echo "Synapse Whisper process still running: $left" >&2
+      return 1
+    fi
+    sleep 1
+  done
+  return "$rc"
 }
 
-status() {
-  compose ps
-  if pid="$(stt_pid)"; then echo "Whisper: running (pid $pid)"; else echo "Whisper: stopped"; fi
+# prints the resolved path of a data folder (empty if absent); fails unless it resolves inside this repo's results/stack
+data_dir() {
+  base="$(cd "$OUT" && pwd -P)"
+  [ "$base" = "$ROOT/results/stack" ] || { echo "refusing: $OUT resolves to $base, outside the repo" >&2; return 1; }
+  [ -e "$OUT/$1" ] || return 0
+  real="$(cd "$OUT/$1" && pwd -P)"
+  case "$real" in
+    "$base"/?*) echo "$real" ;;
+    *) echo "refusing to delete $OUT/$1: it resolves to $real, outside $base" >&2; return 1 ;;
+  esac
 }
 
-case "${1:-}" in
+reset() {
+  if [ "${1:-}" != --yes ]; then
+    printf 'This stops the stack and deletes its call data (%s and %s) and the compose volumes. Continue? [y/N] ' "$OUT/callstate" "$OUT/memory"
+    read -r answer || answer=""
+    case "$answer" in y | Y | yes) ;; *) echo "nothing changed"; return 0 ;; esac
+  fi
+  # check both folders before stopping or deleting anything
+  data_dir callstate >/dev/null && data_dir memory >/dev/null || { echo "reset refused; nothing changed" >&2; exit 1; }
+  down || { echo "down failed; nothing deleted" >&2; exit 1; }
+  compose down --volumes
+  for d in callstate memory; do
+    real="$(data_dir "$d")" || exit 1
+    if [ -n "$real" ]; then rm -rf -- "$real"; echo "removed $real"; fi
+  done
+  echo "reset done"
+}
+
+status() { report; }
+
+logs() {
+  case "${1:-}" in
+    "") compose logs --no-color; echo "== whisper"; tail -n 50 "$OUT/stt.log" ;;
+    whisper) tail -n 200 "$OUT/stt.log" ;;
+    *)
+      case "$1" in livekit | tts | callstate | memory | front_door | lost_card) ;;
+        *) echo "unknown service: $1 (livekit tts callstate memory front_door lost_card whisper)" >&2; exit 2 ;; esac
+      compose logs --no-color "$1" ;;
+  esac
+}
+
+usage() { echo "usage: $0 up | down | reset [--yes] | status | logs [service]" >&2; exit 2; }
+
+cmd="${1:-}"
+[ $# -gt 0 ] && shift
+case "$cmd" in
   up) up ;;
   down) down ;;
+  reset) reset "$@" ;;
   status) status ;;
-  *) echo "usage: $0 up|down|status" >&2; exit 2 ;;
+  logs) logs "$@" ;;
+  *) usage ;;
 esac

@@ -42,6 +42,8 @@ x-worker-env: &worker-env
   DRAIN_TIMEOUT: "120"
   # onnxruntime (Silero VAD) otherwise sends 1DS telemetry to events.data.microsoft.com
   ORT_DISABLE_TELEMETRY: "1"
+  # never fetch models from huggingface.co at run time
+  HF_HUB_OFFLINE: "1"
 
 services:
   livekit:
@@ -92,7 +94,8 @@ services:
       AUDIT_LOG: /data/audit.jsonl
       SDK_DIST: /sdk
     volumes:
-      - ../results/stack:/data
+      # each data service sees only its own folder (not the other's data, nor Whisper's pid and log files)
+      - ../results/stack/callstate:/data
       - ${SDK_DIST:-${G}/client-sdk-js/dist}:/sdk:ro
     ports:
       - "127.0.0.1:8800:8800/tcp"
@@ -115,7 +118,7 @@ services:
       CALLSTATE_URL: http://callstate:8800
       MEMORY_DB: /data/memory.db
     volumes:
-      - ../results/stack:/data
+      - ../results/stack/memory:/data
     depends_on:
       callstate: {condition: service_healthy}
     healthcheck:

@@ -1,0 +1,31 @@
+#!/bin/sh
+# One-time setup for a fresh clone; safe to run again. Creates the two locked uv environments (.venv for Synapse and
+# its tests, .venv-stt for Whisper), fetches and verifies model files, installs the e2e suite and builds the images.
+# Then start the stack with scripts/stack.sh up.
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+cd "$ROOT"
+# use an installed Python 3.14; never download an interpreter
+export UV_PYTHON_DOWNLOADS=never
+
+for tool in uv podman node npm; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "$tool not found; install it first" >&2; exit 1; }
+done
+
+echo "== .venv (Synapse, from uv.lock)"
+uv sync --locked
+echo "== .venv-stt (Whisper, from deploy/stt/uv.lock)"
+UV_PROJECT_ENVIRONMENT="$ROOT/.venv-stt" uv sync --locked --project "$ROOT/deploy/stt"
+
+echo "== model files"
+"$ROOT/.venv/bin/python" "$ROOT/scripts/fetch_models.py"
+"$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved
+"$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" files --strict
+
+echo "== e2e (npm, from e2e/package-lock.json, no install scripts)"
+(cd "$ROOT/e2e" && npm ci --ignore-scripts)
+
+echo "== images"
+"$ROOT/scripts/build_images.sh"
+
+echo "setup done; start the stack with scripts/stack.sh up"

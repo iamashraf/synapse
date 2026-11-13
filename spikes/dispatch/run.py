@@ -19,7 +19,9 @@ from synapse.callstate.app import create_app
 
 R = Path("results/spike-dispatch")
 URL = "ws://127.0.0.1:9980"
-KEY, SECRET = os.environ["LIVEKIT_API_KEY"], os.environ["LIVEKIT_API_SECRET"]  # must match the running server
+KEY, SECRET = os.environ.get("LIVEKIT_API_KEY"), os.environ.get("LIVEKIT_API_SECRET")  # must match the running server
+if not KEY or not SECRET:
+    sys.exit("set LIVEKIT_API_KEY and LIVEKIT_API_SECRET (the values in .env) before running this spike")
 ENV = {**os.environ, "LIVEKIT_URL": URL, "LIVEKIT_API_KEY": KEY, "LIVEKIT_API_SECRET": SECRET,
        "STT_URL": "http://127.0.0.1:8711/v1", "TTS_URL": "http://127.0.0.1:8712/v1",
        "CALLSTATE_URL": "http://127.0.0.1:8800"}

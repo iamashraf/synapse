@@ -110,6 +110,7 @@ def test_fetch_downloads_and_verifies(tmp_path):
         assert fetch(e, allow_loopback=True, root=tmp_path) is False
     finally:
         srv.shutdown()
+        srv.server_close()
 
 
 def test_fetch_deletes_partial_file_on_mismatch(tmp_path):
@@ -124,6 +125,7 @@ def test_fetch_deletes_partial_file_on_mismatch(tmp_path):
         assert list((tmp_path / "out").iterdir()) == []
     finally:
         srv.shutdown()
+        srv.server_close()
 
 
 def test_fetch_refuses_plain_http(tmp_path):
@@ -158,6 +160,7 @@ def test_fetch_refuses_redirect_to_non_https(tmp_path):
         assert not list(tmp_path.rglob("*.part"))
     finally:
         srv.shutdown()
+        srv.server_close()
 
 
 def test_fetch_refuses_path_outside_root(tmp_path):
@@ -181,3 +184,4 @@ def test_fetch_stops_at_size_cap(tmp_path):
         assert list((tmp_path / "out").iterdir()) == []
     finally:
         srv.shutdown()
+        srv.server_close()

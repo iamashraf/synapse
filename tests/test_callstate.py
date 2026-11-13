@@ -322,6 +322,15 @@ def test_missing_livekit_keys_stop_startup(tmp_path, monkeypatch):
             create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
 
 
+def test_empty_livekit_keys_stop_startup(tmp_path, monkeypatch):
+    # an empty value (e.g. "LIVEKIT_API_KEY=" in .env) must count as missing
+    for empty in ("LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"):
+        monkeypatch.setenv("LIVEKIT_API_KEY", "k"); monkeypatch.setenv("LIVEKIT_API_SECRET", "s" * 32)
+        monkeypatch.setenv(empty, "")
+        with pytest.raises(ValueError, match="must be set"):
+            create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
+
+
 def test_short_livekit_secret_rejected(tmp_path, monkeypatch):
     monkeypatch.setenv("LIVEKIT_API_KEY", "k"); monkeypatch.setenv("LIVEKIT_API_SECRET", "short")
     with pytest.raises(ValueError) as e:

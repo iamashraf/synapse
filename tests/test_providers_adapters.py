@@ -261,10 +261,16 @@ def test_bound_sdk_ignores_a_model_the_caller_passes():
     assert srv.requests[0]["model"] == "fake-model"
 
 
+def no_http(kw):
+    """The factory adds one argument, an http_client that blanks error bodies; it is checked once here and left out of the rest."""
+    assert type(kw["http_client"]).__name__.endswith("HttpxClient")
+    return {k: v for k, v in kw.items() if k != "http_client"}
+
+
 def test_anthropic_login_factory_passes_no_key_and_only_the_role_numbers(monkeypatch):
     seen = {}
-    monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: seen.setdefault("async", kw) and object())
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.setdefault("sync", kw) and object())
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: seen.setdefault("async", no_http(kw)) and object())
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.setdefault("sync", no_http(kw)) and object())
     reg = Providers(load_config(), env={})
     make_async_sdk("summariser", registry=reg)
     make_sdk("eval.judge", registry=reg)
@@ -276,7 +282,7 @@ def test_anthropic_login_factory_passes_no_key_and_only_the_role_numbers(monkeyp
 
 def test_anthropic_key_factory_passes_the_key_from_the_file(monkeypatch, tmp_path):
     seen = {}
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(kw) or object())
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(no_http(kw)) or object())
     key = tmp_path / "k"
     key.write_text("sk-SENTINEL\n")
     key.chmod(0o600)
@@ -296,6 +302,6 @@ def test_existing_fake_claude_still_drives_the_client():
 def test_no_environment_leaks_into_the_default_client(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-SENTINEL")  # make_sdk does not refuse (startup_check does); it passes no key
     seen = {}
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(kw) or object())
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(no_http(kw)) or object())
     make_sdk("eval.judge", registry=Providers(load_config(), env=os.environ))
     assert "api_key" not in seen

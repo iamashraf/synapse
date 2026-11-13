@@ -71,6 +71,9 @@ x-worker: &worker
   stop_grace_period: 130s
   volumes:
     - ${HOME}/.config/anthropic:/home/app/.config/anthropic:rw
+    # the model config and its probe records, read-only (python -m synapse.providers check --stack verifies this)
+    - ./providers.toml:/app/deploy/providers.toml:ro
+    - ../results/providers:/app/results/providers:ro
   depends_on:
     livekit: {condition: service_healthy}
     tts: {condition: service_healthy}

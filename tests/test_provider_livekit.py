@@ -46,10 +46,16 @@ async def drain(stream) -> str:
     return out
 
 
+def no_http(kw):
+    """The factory adds one argument, an http_client that blanks error bodies; it is checked once here and left out of the rest."""
+    assert type(kw["http_client"]).__name__.endswith("HttpxClient")
+    return {k: v for k, v in kw.items() if k != "http_client"}
+
+
 def capture(monkeypatch):
     seen = {"llm": [], "client": []}
     monkeypatch.setattr(lk_anthropic, "LLM", lambda **kw: seen["llm"].append(kw) or "LLM")
-    monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: seen["client"].append(kw) or "CLIENT")
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: seen["client"].append(no_http(kw)) or "CLIENT")
     return seen
 
 
@@ -209,7 +215,7 @@ def test_default_summary_client_kwargs_equal_todays_literal(monkeypatch):
 
     class FakeClient:
         def __init__(self, **kw):
-            made.append(kw)
+            made.append(no_http(kw))
             self.messages = self
 
         async def create(self, **kw):

@@ -92,6 +92,9 @@ Short names: agents = livekit/agents; examples = livekit-examples/python-agents-
 | Per-call metadata in dispatch, read by the worker | voizy `worker.py:123-132` (`parse_dispatch`, signed) | Apache-2.0 | code with attribution | Not signed. Carries a per-call worker token; call state is looked up server-side. Today it checks two required keys (commit 5971f7f, 2026-11-11); schema validation is in the design | built before the research, which corroborates it |
 | Constant-time token compare | shipvoice `internal_livekit.py:17-32` | MIT | code with attribution | `hmac.compare_digest` for keypad and worker tokens (commit 73ddd02, 2026-11-11) | built before the research, which corroborates it |
 | Non-root image, models fetched before copying code | agent-starter-python `Dockerfile:41-60` | MIT | code with attribution | Synapse and text-to-speech images run as a non-root user. The LiveKit image runs as uid 65532 (commit 70ccc2d) | built |
+| Provider registry with capability refusal | own design; ideas from agents `llm/fallback_adapter.py` (`FallbackAdapter`) | Apache-2.0 | used as a dependency | One TOML file and a role table; a role whose entry lacks a capability it needs is refused at start (decisions NNNN) | built |
+| Gate per model | own design | n/a | n/a | The prompt gate records the model; a role whose model the prompt was not gated for is refused (decision NNNN) | built |
+| Secret as a mode-600 file, never an env var | security spec C16 | n/a | n/a | Provider keys are read from a mode-600 file named by `secret_file`; no key variable is in compose (decision NNNN) | built |
 
 ## Observability
 

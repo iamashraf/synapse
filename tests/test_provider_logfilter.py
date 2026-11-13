@@ -110,3 +110,80 @@ def test_check_providers_installs_it():
     logging.getLogger("livekit.agents").filters[:] = []
     pw.check_providers(providers({"c": {"kind": "anthropic-login", "model": "claude-haiku-5-5"}}))
     assert any(isinstance(f, ErrorBodyFilter) for f in logging.getLogger("livekit.agents").filters)
+
+
+PLANTED = ("my card is 4111 1111 1111 1111 PLANTED-SPEECH", "4111 1111 1111 1111", "PLANTED-SPEECH")
+
+
+class FakeAnthropic400:
+    """Anthropic-shaped: every POST answers 400 with an error body that echoes planted caller text and a fake card number."""
+
+    def __enter__(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        body = json.dumps({"type": "error", "error": {"type": "invalid_request_error", "message": PLANTED[0]}}).encode()
+
+        class H(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("content-length", 0)))
+                self.send_response(400)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.base_url = f"http://127.0.0.1:{self.srv.server_port}"
+        return self
+
+    def __exit__(self, *exc):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
+@pytest.mark.parametrize("kind", ["anthropic-key", "anthropic-login"])
+def test_anthropic_error_body_is_in_no_log_no_exception_and_no_span(kind, tmp_path, monkeypatch, caplog, mem, livekit_tracer):
+    from livekit.agents.telemetry import tracer as lk_tracer
+
+    from synapse.providers.factory import make_sdk
+    provider, exporter = mem
+    lk_tracer.set_provider(provider)
+    caplog.set_level(logging.DEBUG)
+    key = tmp_path / "k"
+    key.write_text("sk-fake")
+    key.chmod(0o600)
+    seen, errors = [], []
+    with FakeAnthropic400() as srv:
+        entry = {"kind": kind, "model": "claude-haiku-5-5"}
+        if kind == "anthropic-key":
+            entry |= {"secret_file": str(key), "base_url": srv.base_url}
+        else:  # the login reads its profile; only the host is pointed at the fake
+            monkeypatch.setenv("ANTHROPIC_BASE_URL", srv.base_url)
+            monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-fake")  # the SDK needs some credential to send; the entry itself never reads it
+        reg = providers({"a": entry})
+
+        async def go():
+            try:
+                await drain(make_livekit_llm("voice", registry=reg).chat(chat_ctx=ctx(), conn_options=RETRIES))
+            except Exception as e:
+                seen.append(everything(e)), errors.append(e)
+            sdk = make_async_sdk("voice", registry=reg)
+            try:
+                await sdk.create(max_tokens=8, messages=[{"role": "user", "content": "hi"}])
+            except Exception as e:
+                seen.append(everything(e)), errors.append(e)
+            await sdk.close()
+        asyncio.run(go())
+        try:
+            make_sdk("voice", registry=reg).create(max_tokens=8, messages=[{"role": "user", "content": "hi"}])
+        except Exception as e:
+            seen.append(everything(e)), errors.append(e)
+    assert len(seen) == 3 and all(seen), [x[:80] for x in seen]
+    assert any("400" in x for x in seen), "the status code is kept"
+    text = "\n".join([*seen, caplog.text, spans_text(exporter), *(r.getMessage() for r in caplog.records)])
+    for planted in PLANTED:
+        assert planted not in text and planted.replace(" ", "") not in text
+    assert exporter.get_finished_spans(), "the model call spans were recorded, so the check above looked at something"

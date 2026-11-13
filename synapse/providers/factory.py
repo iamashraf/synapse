@@ -39,10 +39,14 @@ class BoundSDK:
         return await self._inner.list_models()
 
 
-def _anthropic_kwargs(r: Resolved) -> dict:
-    kw: dict[str, Any] = {}
+def _anthropic_kwargs(r: Resolved, *, is_async: bool = True) -> dict:
+    # the one added argument: a client whose error bodies are blanked where they arrive (_blank_error_body)
+    kw: dict[str, Any] = {"http_client": (anthropic.DefaultAsyncHttpxClient if is_async else anthropic.DefaultHttpxClient)(
+        event_hooks={"response": [_blank_error_body if is_async else _blank_error_body_sync]})}
     if r.kind == "anthropic-key":
         kw["api_key"] = read_secret_file(r.secret_file, entry=r.entry_name).reveal()
+    if r.base_url:  # only anthropic-key can have one (the config refuses it for the login)
+        kw["base_url"] = r.base_url
     if r.timeout_s is not None:
         kw["timeout"] = r.timeout_s
     if r.retries is not None:
@@ -53,7 +57,7 @@ def _anthropic_kwargs(r: Resolved) -> dict:
 def _build(r: Resolved, *, is_async: bool) -> BoundSDK:
     if r.kind.startswith("anthropic"):
         cls = anthropic.AsyncAnthropic if is_async else anthropic.Anthropic
-        return BoundSDK(cls(**_anthropic_kwargs(r)), r)
+        return BoundSDK(cls(**_anthropic_kwargs(r, is_async=is_async)), r)
     key = read_secret_file(r.secret_file, entry=r.entry_name) if r.secret_file else None
     return BoundSDK((AsyncOpenAICompatSDK if is_async else OpenAICompatSDK)(r, key), r)
 
@@ -84,6 +88,12 @@ async def _blank_error_body(response) -> None:
     if response.status_code >= 400:
         await response.aread()
         response._content = b"{}"  # shortcut: httpx keeps the body here; revisit if httpx2 renames it (a test checks)
+
+
+def _blank_error_body_sync(response) -> None:
+    if response.status_code >= 400:
+        response.read()
+        response._content = b"{}"  # same shortcut as _blank_error_body
 
 
 def _openai_client(r: Resolved, key) -> "openai.AsyncClient":

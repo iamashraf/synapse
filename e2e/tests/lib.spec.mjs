@@ -4,10 +4,10 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
-import { saysDebitFrozen, speechBounds, trimWav } from '../lib/caller.mjs';
+import { joinWavs, longestSilenceMs, saysDebitFrozen, speechBounds, trimWav } from '../lib/caller.mjs';
 import { clearSuiteMemory, hasPin, intruderToken, lsof, redact, unexpectedDestinations } from '../lib/stack.mjs';
 import { summaryText } from '../lib/summary-reporter.mjs';
-import { PLACES, REAL_AUDIO, callsPlaced, realAudioShortfalls, redactJson, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
+import { PLACES, REAL_AUDIO, boundMisses, freezeTurns, freezeWindow, modelTrips, parseTurnMetrics, callsPlaced, realAudioShortfalls, redactJson, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
 test('lsof keeps the lines of a status-1 exit and treats empty output as none', async () => {
   const fail = (stdout, status = 1) => () => { throw Object.assign(new Error('exit'), { status, stdout }); };
@@ -57,6 +57,53 @@ test('trimWav cuts trailing silence to 30 ms and keeps a valid header', () => {
   expect(trimmedMs).toBe(970);
   expect(buf.readUInt32LE(40)).toBe(2 * (tone + rate * 0.03));
   expect(buf.readUInt32LE(4)).toBe(buf.length - 8);
+});
+
+test('joinWavs puts a gap of silence between wavs and refuses wavs that do not match', () => {
+  const wavOf = (samples, rate = 1000) => {
+    const w = Buffer.alloc(44 + 2 * samples.length);
+    w.write('RIFF', 0); w.writeUInt32LE(w.length - 8, 4); w.write('WAVEfmt ', 8); w.writeUInt32LE(16, 16);
+    w.writeUInt16LE(1, 20); w.writeUInt16LE(1, 22); w.writeUInt32LE(rate, 24); w.writeUInt32LE(rate * 2, 28);
+    w.writeUInt16LE(2, 32); w.writeUInt16LE(16, 34); w.write('data', 36); w.writeUInt32LE(2 * samples.length, 40);
+    samples.forEach((x, i) => w.writeInt16LE(x, 44 + 2 * i));
+    return w;
+  };
+  const joined = joinWavs([wavOf([1000, 2000]), wavOf([3000]), wavOf([4000, 5000])], 3); // 3 ms at 1000 Hz = 3 samples
+  expect(joined.readUInt32LE(40)).toBe(2 * (2 + 3 + 1 + 3 + 2));
+  expect(joined.readUInt32LE(4)).toBe(joined.length - 8);
+  expect([...Array(11)].map((_, i) => joined.readInt16LE(44 + 2 * i))).toEqual([1000, 2000, 0, 0, 0, 3000, 0, 0, 0, 4000, 5000]);
+  expect(() => joinWavs([wavOf([1]), wavOf([1], 2000)], 3)).toThrow(/rate/);
+  expect(() => joinWavs([], 3)).toThrow();
+  expect(longestSilenceMs(joined)).toBe(3); // the two gaps; the quiet ends of the parts are loud samples here
+  expect(longestSilenceMs(wavOf([0, 0, 500, 0, 0, 0, 0, 500]))).toBe(4);
+});
+
+test('parseTurnMetrics, modelTrips and freezeTurns read the worker\'s evidence lines', () => {
+  const log = (m) => `agent-1  | ${JSON.stringify({ message: JSON.stringify({ event: 'turn_metrics', role: 'assistant', ...m }), level: 'INFO' })}`;
+  const lines = [log({ model_requests: 2, model_cancelled: 1, tool_s: { request_freeze: [0.1] }, call_s: { list_cards: [0.01], request_freeze: [0.01] } }),
+    'agent-1  | not json', 'agent-1  | ' + JSON.stringify({ message: 'something else' }),
+    log({ model_requests: 0, call_s: { confirm_freeze: [0.01], freeze_card: [0.01] } }), log({ model_requests: 1, call_s: {} })];
+  const metrics = parseTurnMetrics(lines);
+  expect(metrics.length).toBe(3);
+  const { readBack, outcome } = freezeTurns(metrics);
+  expect(modelTrips(readBack)).toBe(1); // two requests, one cancelled
+  expect(modelTrips(outcome)).toBe(0);
+  expect(freezeTurns(metrics.slice(2))).toEqual({ readBack: undefined, outcome: undefined });
+  // the window starts after the last caller turn: a transfer line that holds the specialist's request counts, an earlier turn does not
+  const m = (role, extra = {}) => ({ role, model_requests: 0, tool_s: {}, call_s: {}, ...extra });
+  const seq = [m('assistant', { model_requests: 5 }), m('user'), m('assistant', { model_requests: 2, tool_s: { transfer: [0.1] } }), m('assistant', { call_s: { request_freeze: [0.1] } })];
+  expect(freezeWindow(seq, seq[3])).toEqual({ trips: 2, tools: ['transfer'] });
+  expect(freezeWindow(seq, m('assistant'))).toBeNull();
+});
+
+test('boundMisses reports a kind whose median reply delay in the call is above its bound, and refuses a kind with no bound', () => {
+  const bounds = { content: 1000, handoff: 2000 };
+  const t = (kind, replyMs) => ({ kind, replyMs });
+  expect(boundMisses([t('content', 900), t('content', 1100), t('handoff', 2000)], bounds)).toEqual([]); // the median 1000 is at the bound, not above
+  expect(boundMisses([t('content', 1200), t('content', 1100), t('content', 100), t('handoff', 2001)], bounds))
+    .toEqual([{ kind: 'content', medianMs: 1100, bound: 1000, n: 3 }, { kind: 'handoff', medianMs: 2001, bound: 2000, n: 1 }]);
+  expect(boundMisses([{ kind: 'content', replyMs: null }, { kind: null, replyMs: 99999 }, { replyMs: 99999 }], bounds)).toEqual([]);
+  expect(() => boundMisses([t('other', 1)], bounds)).toThrow(/no bound/);
 });
 
 test('redact removes the PIN anywhere, both tokens plain and URL-encoded, and ice-pwd values', () => {

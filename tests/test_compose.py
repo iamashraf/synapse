@@ -167,3 +167,13 @@ def test_callstate_state_db_is_on_a_named_volume_and_the_root_stays_read_only():
     assert env("callstate")["STATE_DB"] == "/state/state.db"
     assert "callstate_state:/state" in d["volumes"]  # read-write: no ':ro'
     assert "callstate_state" in yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["volumes"]
+
+
+def test_tracing_env_on_the_three_tracing_services():
+    for s in ("callstate", "memory", "agent"):
+        e = env(s)
+        assert e["LANGFUSE_HOST"] == "http://langfuse-web:3000"
+        assert e["LANGFUSE_PUBLIC_KEY"].startswith("${LANGFUSE_PUBLIC_KEY:?") and e["LANGFUSE_SECRET_KEY"].startswith("${LANGFUSE_SECRET_KEY:?")
+        assert "offline" in svc(s)["networks"]  # langfuse-web is on offline
+    assert not any(k.startswith("OTEL_") for s in services().values() for k in s.get("environment", {}))
+    assert "LANGFUSE_HOST" not in env("knowledge") and "LANGFUSE_HOST" not in env("tts")

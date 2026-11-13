@@ -178,6 +178,9 @@ langfuse_port_ok() {
   return 1
 }
 
+# synapse-app carries the label synapse.src (scripts/app_src_id.sh at build time). Stale = the image has no label or an older one.
+app_image_stale() { [ -z "$1" ] || [ "$1" != "$2" ]; }
+
 up() {
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
   if ! command podman info >/dev/null 2>&1; then
@@ -209,6 +212,13 @@ up() {
     command podman image exists "localhost/$img:latest" || {
       echo "image $img is missing: run scripts/build_images.sh" >&2; exit 1; }
   done
+  # `up` never rebuilds on its own otherwise, so a worker could run older code than the tree; build (cached) only the app image
+  want="$("$ROOT/scripts/app_src_id.sh" "$ROOT")"
+  have="$(command podman image inspect --format '{{index .Labels "synapse.src"}}' localhost/synapse-app:latest 2>/dev/null || true)"
+  if app_image_stale "$have" "$want"; then
+    echo "rebuilding synapse-app: its source label (${have:-none}) is not the id of the code the image copies ($want)"
+    "$ROOT/scripts/build_images.sh" app || { echo "synapse-app build failed" >&2; exit 1; }
+  fi
   # the Langfuse images are pinned by digest in compose and pulled by scripts/setup.sh (pull_policy: never)
   for ref in $(sed -n 's/^    image: \(.*@sha256:[0-9a-f]*\)$/\1/p' "$ROOT/deploy/compose.yaml"); do
     command podman image exists "$ref" || { echo "image $ref is missing: run scripts/setup.sh" >&2; exit 1; }

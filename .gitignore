@@ -11,3 +11,5 @@ synapse/console/web/dist/
 .DS_Store
 .pki/
 data/console/
+synapse/console/web/dist/
+synapse/console/web/node_modules/

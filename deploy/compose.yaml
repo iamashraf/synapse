@@ -162,18 +162,51 @@ services:
       FLOWS_ROOT: /flows  # the declared call flows, read once and checked; call-state is the only service that sees them
       ORT_DISABLE_TELEMETRY: "1"
       SDK_DIST: /sdk
+      STAFF_TOKEN_FILE: /run/secrets/staff_token  # the file's path; one name on both sides (see the secrets block)
+    secrets: [staff_token]
     volumes:
       # each data service sees only its own folder (not the other's data, nor Whisper's pid and log files)
       - ../results/stack/callstate:/data
       - callstate_state:/state
       - ../flows:/flows:ro
       - ${SDK_DIST:-${G}/client-sdk-js/dist}:/sdk:ro
+      - ../flows:/app/flows:ro  # the console is the only writer
     ports:
       - "127.0.0.1:8800:8800/tcp"
     depends_on:
       livekit: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8800/', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # Staff console. Published on loopback; it binds 127.0.0.1 inside the container (see the report on whether that is reachable).
+  console:
+    <<: *hardened
+    networks: [offline]
+    image: localhost/synapse-app:latest
+    command: ["python", "-m", "synapse.console", "serve", "--port", "8900"]
+    environment:
+      STAFF_TOKEN_FILE: /run/secrets/staff_token  # the file's path; one name on both sides (see the secrets block)
+      CONSOLE_CALLSTATE_URL: http://callstate:8800
+      CONSOLE_DATA_DIR: /data/console
+      CONSOLE_WEB_DIR: /app/web
+      # demo 1 only: plain HTTP on loopback. The product posture is HTTPS at https://console.localhost.
+      CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"
+    secrets: [staff_token]
+    volumes:
+      - ../flows:/app/flows
+      - console_data:/data/console  # the code sets 700 on the folder and 600 on its files; see the Dockerfile note in the report
+      - ../prompts:/app/prompts:ro
+      - ../synapse/console/web/dist:/app/web:ro  # built on the host by scripts/stack.sh up
+    ports:
+      - "127.0.0.1:8900:8900/tcp"
+    depends_on:
+      callstate: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8900/api/health', timeout=3)"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -373,8 +406,14 @@ services:
       timeout: 10s
       retries: 10
 
+secrets:
+  # a random mode-600 file made by scripts/stack.sh up when absent; compose mounts it read-only at /run/secrets/staff_token
+  staff_token:
+    file: ../results/stack/staff_token
+
 volumes:
   callstate_state:
+  console_data:
   langfuse_postgres_data:
   langfuse_clickhouse_data:
   langfuse_clickhouse_logs:

@@ -123,6 +123,7 @@ class LostCard(SynapseAgent):
         try:
             async with self.checking(context):
                 entries = await context.userdata.memory.recall(query)
+            log.info("call %s: recall_memory returned %d entries", context.userdata.call_id, len(entries))  # a count only
             return format_memory(entries)
         except Exception:
             return "Earlier calls are not available right now."

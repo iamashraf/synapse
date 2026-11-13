@@ -191,11 +191,8 @@ def speak_with_early_generation(h, text):
         await asyncio.sleep(0.05)  # the early request is sent and its reply is parked
         activity.on_end_of_turn(_EndOfTurnInfo(skip_reply=False, new_transcript=text, transcript_confidence=1.0,
                                            metrics=_EndOfTurnMetrics(None, None, None, None)))
-        before = len(h.assistant_texts())
-        for _ in range(300):  # until the turn's reply is in the history
-            await asyncio.sleep(0.01)
-            if len(h.assistant_texts()) > before:
-                return
+        await activity._user_turn_completed_atask  # the hook has run: the early reply was dropped and a new one requested
+        await asyncio.sleep(0.05)  # (this harness has no audio output, so a reply's playout cannot be observed)
     h.runner.run(go())
 
 
@@ -209,6 +206,7 @@ def test_the_verified_fact_is_in_the_system_text_of_the_request_that_is_spoken(t
     assert len(h.llm.requests) == 4  # the call and its continuation, the early request, and the one made after the hook
     assert "preemptive generation invalidated" in caplog.text  # the parked early reply was dropped, not adopted
     spoken = h.llm.requests[-1]  # the request that produced the spoken reply
+    assert h.session._activity._preemptive_generation is None  # nothing parked is left to be adopted
     assert verification_note("strong_verified") in system_text(spoken)
     assert system_text(spoken).startswith("## How to speak")  # merged into the prompt, not a second system text
     assert verification_note("strong_verified") not in system_text(h.llm.requests[2])  # the early request could not have it
@@ -238,3 +236,10 @@ def test_the_system_text_is_replaced_with_the_tier_and_a_handed_over_caller_gets
     h2.run("q")  # the specialist's own context began with only the handoff note: the system text still tells it
     assert verification_note("strong_verified") in system_text(h2.llm.requests[-1])
     assert len(notes(h2.llm.requests[-1])) == 0
+
+
+def test_a_recall_logs_how_many_entries_came_back_and_never_what_they_said(tmp_path, caplog):
+    caplog.set_level("INFO")
+    h = lost_card_harness(tmp_path, verified=True, responses=[call("earlier", "recall_memory", query="aquarium"), say(safe_tool_result("No earlier calls found.", "memory"), "None.")])
+    h.run("earlier")
+    assert "recall_memory returned 0 entries" in caplog.text and "aquarium" not in caplog.text

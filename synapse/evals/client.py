@@ -22,6 +22,8 @@ class BudgetExceeded(Exception):
 class Usage:
     input_tokens: int = 0
     output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_creation_tokens: int = 0
 
 
 class ClaudeClient:
@@ -62,10 +64,15 @@ class ClaudeClient:
             raise BudgetExceeded(f"{self.used} of {self.budget_tokens} tokens used")
         r = self._call(self._sdk.messages.create, **{**kwargs, "model": self.model})
         u = self.usage.setdefault(case_id, Usage())
+        read = getattr(r.usage, "cache_read_input_tokens", 0) or 0
+        created = getattr(r.usage, "cache_creation_input_tokens", 0) or 0
         u.input_tokens += r.usage.input_tokens
+        u.cache_read_tokens += read
+        u.cache_creation_tokens += created
         u.output_tokens += r.usage.output_tokens
-        self.used += r.usage.input_tokens + r.usage.output_tokens
-        self._largest_input = max(self._largest_input, r.usage.input_tokens)
+        total_in = r.usage.input_tokens + read + created
+        self.used += total_in + r.usage.output_tokens
+        self._largest_input = max(self._largest_input, total_in)
         return r
 
     def count_tokens(self, system: str, tools: list[dict]) -> int:

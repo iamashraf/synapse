@@ -122,7 +122,7 @@ def test_evaluate_breaks_down_by_kind_and_flags_facts_in_other_documents(tmp_pat
     monkeypatch.setattr(search, "GATE_THRESHOLD", 1e-9)
     qs = [{**q("a", docs=["fees-a"], must=["£20"]), "question": "SWIFT sending costs"},
           {**q("b", docs=["cards-c"], must=["freeze"]), "question": "lost card"},
-          {**q("c", kind="out_of_scope"), "question": "football results"}]
+          {**q("c", kind="out_of_scope"), "question": "cinema listings"}]
     report = evaluate(index, qs)
     assert report["by_kind"]["basic"]["n"] == 2 and report["by_kind"]["out_of_scope"]["refused"] == 1.0
     assert report["by_kind"]["basic"]["misses_at_3"] == report["by_kind"]["basic"]["misses_answered_by_other_doc"] == []
@@ -142,7 +142,7 @@ def test_evaluate_reports_counts(tmp_path, monkeypatch):
     qs = [{**q("a", docs=["fees-a"], must=["£20"]), "question": "SWIFT costs"},
           {**q("b", docs=["cards-c"], must=["freeze"]), "question": "weather"},
           {**q("c", kind="near_miss"), "question": "lost card insurance"},
-          {**q("d", kind="out_of_scope"), "question": "football results"}]
+          {**q("d", kind="out_of_scope"), "question": "cinema listings"}]
     report = evaluate(Index.build(load_corpus(tmp_path, count_words)), qs)
     assert report["counts"] == {"recall_at_3": [1, 2], "false_refusal": [1, 2], "false_answer_near_miss": [1, 1],
                                 "false_answer_out_of_scope": [0, 1], "false_answer": [1, 2]}
@@ -276,7 +276,7 @@ def test_recorded_heldout_counts_add_up():
 
 
 def test_search_refuses_with_no_passages(real_index):
-    r = search.search(real_index, "who won the football last night", "unverified")
+    r = search.search(real_index, "what film is showing at the cinema tonight", "unverified")
     assert r.status == "not_in_context" and r.passages == []
 
 

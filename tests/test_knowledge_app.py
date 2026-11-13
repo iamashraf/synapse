@@ -65,7 +65,7 @@ def test_search_returns_numbered_passages(client):
 
 
 def test_unknown_question_not_in_context(client):
-    assert post(client, "u", "who won the football", "unverified").json() == {"status": "not_in_context", "gate_score": ANY, "passages": []}
+    assert post(client, "u", "what film is showing at the cinema tonight", "unverified").json() == {"status": "not_in_context", "gate_score": ANY, "passages": []}
 
 
 def test_punctuation_only_query_not_in_context(client):

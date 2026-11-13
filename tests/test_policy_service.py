@@ -373,3 +373,55 @@ def test_every_reason_the_library_and_the_guard_can_emit_is_a_registered_audit_r
                           rules=TABLE + (Rule("D", frozenset({"thing.write"}), effect="deny"),), actions=ACT).reason}
     assert {"allowed", "denied by rule", "unknown action"} <= emitted and all(registered(r) for r in emitted)
     assert registered("no policy decision")  # the guard's 500 detail
+
+
+def _parity_app():
+    from fastapi import WebSocket
+    from starlette.applications import Starlette
+    from starlette.routing import Mount, Route, WebSocketRoute
+    from starlette.staticfiles import StaticFiles
+
+    async def ok(request):
+        return None
+
+    async def ws(socket: WebSocket):
+        return None
+
+    sub = Starlette(routes=[Route("/x", ok)])
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_api_route("/a/{id}", ok, methods=["GET"])
+    app.add_api_route("/a/{id}", ok, methods=["POST", "DELETE"])
+    app.router.routes.append(WebSocketRoute("/ws", ws))
+    app.router.routes.append(Mount("/sub", app=sub))
+    app.router.routes.append(Mount("/", app=sub))
+    return app
+
+
+def test_route_keys_are_the_same_set_and_the_same_per_request_as_piece_15s_policy_middleware():
+    from synapse.tls.asgi import _route_key, check_policy
+    app = _parity_app()
+    from synapse.policy.service import _app_keys
+    check_policy(app, {k: frozenset() for k in _app_keys(app)})  # no missing entry, no stale entry
+    for scope in ({"type": "http", "method": "GET", "path": "/a/1"}, {"type": "http", "method": "POST", "path": "/a/1"},
+                  {"type": "http", "method": "GET", "path": "/sub/x"}, {"type": "websocket", "path": "/ws"}):
+        full = [r for r in app.routes if r.matches(scope)[0].name == "FULL"][0]
+        assert route_key(app, scope) == _route_key(full, scope)
+
+
+def test_an_outcome_row_with_no_earlier_decision_is_a_valid_p_err_row_on_the_real_chain(tmp_path):
+    chain = stubs.make_chain(tmp_path)
+    d = Decider("toy", chain=chain, strict_identity=False, rules=TABLE, actions=ACT)
+    req = Request({"type": "http", "headers": [], "state": {}})
+    d.outcome(req, Subject(identity="agent", listener="internal", audience="capability"), "thing.write", ok=False,
+              reason="dispatch failed")
+    [row] = stubs.rows(chain)
+    assert (row["kind"], row["rule_id"], row["decision"], row["reason"]) == ("outcome", "P-ERR", "error", "dispatch failed")
+    assert chain.degraded is False
+
+
+def test_the_stand_ins_are_not_in_use():
+    import synapse.audit.chain
+    import synapse.policy.engine
+    assert stubs.STUBBED is False
+    assert synapse.audit.chain.__file__.endswith("synapse/audit/chain.py")  # a stand-in module has no __file__
+    assert synapse.policy.engine.__file__.endswith("synapse/policy/engine.py")

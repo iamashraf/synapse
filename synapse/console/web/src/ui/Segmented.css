@@ -1,0 +1,16 @@
+.seg { display: inline-flex; border: var(--bw) solid var(--line-strong); border-radius: var(--r-1); overflow: hidden; }
+.seg button {
+  height: calc(var(--ctl-h) - var(--bw-2));
+  min-width: var(--target-min);
+  padding: 0 var(--s-3);
+  border: 0;
+  border-right: var(--bw) solid var(--line);
+  background: var(--bg-surface);
+  color: var(--text);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--bg-selected); font-weight: var(--fw-semibold); box-shadow: inset 0 calc(-1 * var(--bw-2)) 0 var(--accent); }
+.seg button:focus-visible { outline-offset: calc(-1 * var(--ring)); }

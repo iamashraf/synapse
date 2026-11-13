@@ -1,0 +1,34 @@
+"""A call's transcript lines: masked before they are stored, masked again when they are read. Pure: no I/O."""
+from collections.abc import Sequence
+
+from synapse.guard import mask_output
+
+MAX_LINES = 200
+MAX_TEXT = 500
+_WHO = ("caller", "agent")
+
+
+def mask(text: str, secrets: Sequence[str] = ()) -> str:
+    """Secrets first (a token with digits must not be half-masked), then PIN and card-number rules. Idempotent."""
+    for s in secrets:
+        if s:
+            text = text.replace(s, "[removed]")
+    return mask_output(text)
+
+
+def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets: Sequence[str] = ()) -> dict | None:
+    """Append one line, newest MAX_LINES kept. A seq at or below the last stored one is a repeat: nothing changes."""
+    if who not in _WHO:
+        raise ValueError("who must be caller or agent")
+    if not isinstance(seq, int) or isinstance(seq, bool) or seq < 0:
+        raise ValueError("seq must be an int >= 0")
+    if lines and seq <= lines[-1]["seq"]:
+        return None
+    line = {"seq": seq, "at": at, "who": who, "text": mask(text, secrets)[:MAX_TEXT]}  # cut after masking: a half number cannot leak
+    lines.append(line)
+    del lines[:-MAX_LINES]
+    return line
+
+
+def view(lines: list[dict], secrets: Sequence[str] = ()) -> list[dict]:
+    return [{"at": l["at"], "who": l["who"], "text": mask(l["text"], secrets)} for l in lines]

@@ -18,7 +18,9 @@ const ARGS = [
   // the page's test track is the mic; fake devices make sure a real one is never opened
   '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
   '--autoplay-policy=no-user-gesture-required',
-  // mDNS host candidates would listen on every interface; everything here is on loopback
+  // no mDNS candidates (they would add an mDNS listener), and loopback candidates allowed. Chromium still binds one
+  // WebRTC UDP socket per interface: observed on 127.0.0.1, [::1], the LAN IPv4 and the global IPv6 address
+  // (see chrome-sockets.txt). ICE servers are empty and media flows over loopback only.
   '--disable-features=WebRtcHideLocalIpsWithMdns', '--allow-loopback-in-peer-connection',
   '--disable-background-networking', '--disable-component-update', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
   '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',

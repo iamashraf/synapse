@@ -220,6 +220,24 @@ def test_silence_ends_the_confirmation_with_a_fixed_line(tmp_path, monkeypatch):
     assert h.card() == "active" and "confirm_freeze" not in h.allowed_actions()
 
 
+def test_a_fault_while_handling_the_answer_ends_the_confirmation_as_not_confirmed(tmp_path):
+    h = freezer(tmp_path)
+    h.run("freeze my debit card")
+
+    real = h.session._conversation_item_added
+
+    def broken(item):
+        if item.role == "user":  # the confirmation's own record of the caller's answer
+            raise RuntimeError("library changed")
+        real(item)
+    h.session._conversation_item_added = broken
+    h.run("yes")
+    h.runner.run(h._settle_after_stop())
+    assert FREEZE_NOT_CONFIRMED in h.assistant_texts() and h.card() == "active" and not in_task(h)
+    assert "confirm_freeze" not in h.allowed_actions()
+    consistent(h)
+
+
 def test_a_cut_off_readback_is_not_a_question_the_caller_heard(tmp_path):
     h = freezer(tmp_path)
     original = h.session.say

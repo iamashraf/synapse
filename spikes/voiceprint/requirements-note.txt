@@ -1,4 +1,4 @@
-Spike-only environment (not part of requirements.txt). Create with:
+Spike-only environment (not part of the Synapse uv project, pyproject.toml). Create with:
   uv venv --python 3.12 results/venv-voiceprint
   uv pip install --python results/venv-voiceprint/bin/python onnxruntime==1.31.1 numpy==2.5.4 av==19.0.2 kaldi-native-fbank==1.23.0
 Model weights (not committed), download into results/voiceprint/dl/:

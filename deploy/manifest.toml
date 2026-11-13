@@ -65,10 +65,11 @@ approved = true
 
 [[packages]]
 name = "stt"
-lock = "deploy/stt/requirements.lock"
-build_constraints = "deploy/stt/build-constraints.txt"
-sync = "uv pip sync --require-hashes --build-constraints deploy/stt/build-constraints.txt --python .venv-stt/bin/python deploy/stt/requirements.lock"
-index = "pypi.org, macOS arm64, from deploy/stt/requirements.in (livekit-quic-spikes/moq/voice/requirements-audio.txt)"
+project = "deploy/stt/pyproject.toml"
+lock = "deploy/stt/uv.lock"
+sync = "UV_PROJECT_ENVIRONMENT=$PWD/.venv-stt uv sync --locked --project deploy/stt"
+build_hashes = "webrtcvad 2.0.10 is built from its sdist; its build dependency setuptools==80.10.2 (build-constraint-dependencies) must match the hash in deploy/stt/uv.lock (require-build-hashes, uv preview build-dependency-hashes)"
+index = "pypi.org, macOS arm64, 117 exact pins carried over from livekit-quic-spikes/moq/voice/requirements-audio.txt"
 approved = true
 
 [[packages]]
@@ -79,14 +80,21 @@ approved = true
 
 [[packages]]
 name = "synapse"
-lock = "deploy/requirements.lock"
-index = "pypi.org, from requirements.txt"
+project = "pyproject.toml"
+lock = "uv.lock"
+sync = "uv sync --locked"
+export = "deploy/requirements.lock"
+export_command = "uv export --locked --no-dev --no-emit-project --format requirements-txt > deploy/requirements.lock"
+index = "pypi.org, macOS arm64 (.venv) and Linux arm64 (synapse-app image, pip --require-hashes); dev group: pytest"
 approved = true
 
 [[packages]]
 name = "tts"
-lock = "deploy/tts/requirements.lock"
-index = "pypi.org, kokoro-onnx==0.4.7 (0.6.1 declares Requires-Python <3.14; moved per the Python 3.14 rule) and its dependencies, from deploy/tts/requirements.in"
+project = "deploy/tts/pyproject.toml"
+lock = "deploy/tts/uv.lock"
+export = "deploy/tts/requirements.lock"
+export_command = "cd deploy/tts && uv export --locked --no-dev --no-emit-project --format requirements-txt > requirements.lock"
+index = "pypi.org, Linux arm64 (synapse-tts image, pip --require-hashes), kokoro-onnx==0.4.7 (0.6.1 declares Requires-Python <3.14; moved per the Python 3.14 rule) and its dependencies"
 approved = true
 
 [[packages]]

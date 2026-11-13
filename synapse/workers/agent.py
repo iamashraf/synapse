@@ -47,10 +47,11 @@ SESSION_START = {"record": False, "session_host": False}
 
 # Seconds from the agent's first speech during which the library replaces the caller's audio with silence, so the agent's
 # own voice is not heard as the caller before the browser's echo canceller settles. The library's default is 3.0 s, which
-# fills the whole greeting (about 2.9 s): a caller who talked over it was not heard at all. 0.5 s still covers the first
-# moments. Risk, not measurable here: on a real loudspeaker the first half second of the greeting could reach the
-# microphone before the browser's echo cancellation (the call page asks for it) has settled, and be heard as the caller.
-# The end-to-end suite runs with a muted fake microphone and cannot test echo; the owner tries a real speaker.
+# fills the whole greeting (about 2.9 s): a caller who talked over it was not heard at all. 0.5 s keeps the first moments
+# protected; what is newly exposed is everything from 0.5 s to the end of the greeting. Risk, not measurable here: on a
+# real loudspeaker the greeting's voice after 0.5 s reaches the microphone and, if the browser's echo cancellation (the
+# call page asks for it) has not settled by then, could be heard as the caller and cut the greeting off. The end-to-end
+# suite runs with a muted fake microphone and cannot test echo; the owner places a call on a real speaker.
 AEC_WARMUP = 0.5
 
 

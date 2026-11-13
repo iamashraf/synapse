@@ -146,3 +146,12 @@ def test_claude_marker_deselected_by_default(tmp_path):
     assert "1 deselected" in out, out
     out = subprocess.run(cmd + ["-m", "claude"], cwd=REPO, capture_output=True, text=True, timeout=60).stdout
     assert "::test_live" in out and "1 test collected" in out, out  # the file is outside rootdir, so the id is bare
+
+
+def test_budget_counts_cache_tokens():
+    from types import SimpleNamespace
+    reply = SimpleNamespace(usage=SimpleNamespace(input_tokens=100, cache_read_input_tokens=400,
+                                                  cache_creation_input_tokens=50, output_tokens=10))
+    c = ClaudeClient(10_000, sdk=FakeSDK([reply]))
+    c.create("x", model=MODEL, max_tokens=50, messages=[])
+    assert c.used == 560 and c.usage["x"].cache_read_tokens == 400 and c._largest_input == 550

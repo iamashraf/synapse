@@ -193,7 +193,8 @@ def test_report_to_json():
     report = run_cases(ClaudeClient(100_000, sdk=FakeSDK([text_reply("Hi.", 7, 3)])), "lost_card", PROMPT, [case()])
     data = json.loads(report.to_json())
     assert data["prompt_version"] == "lost_card/v001" and data["results"][0]["outcome"] == "pass"
-    assert data["results"][0]["usage"] == {"input_tokens": 7, "output_tokens": 3} and data["tokens_used"] == 10
+    assert data["results"][0]["usage"] == {"input_tokens": 7, "output_tokens": 3, "cache_read_tokens": 0,
+                                           "cache_creation_tokens": 0} and data["tokens_used"] == 10
 
 
 def claims(*cs):

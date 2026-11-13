@@ -10,7 +10,7 @@ import importlib
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from livekit.agents import Agent, RunContext, StopResponse, function_tool, get_job_context, llm
 
@@ -20,6 +20,9 @@ from synapse.workers import lines
 from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_turn
 from synapse.workers.handoff import handoff_context, handoff_reason
 from synapse.workers.output import MaskCheck, SentenceCheck, checked_text
+
+if TYPE_CHECKING:
+    from synapse.workers.knowledge import KnowledgeClient
 
 log = logging.getLogger(__name__)
 NO_SUCH_AGENT = "No such agent. Use a name from your Tools section."
@@ -41,6 +44,7 @@ class CallDeps:
     freeze_lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # one freeze confirmation in flight per call
     failures: LlmFailures = field(default_factory=LlmFailures)  # this call's failed model attempts
     evidence: TurnEvidence = field(default_factory=TurnEvidence)  # this call's timings since the last assistant line
+    knowledge: "KnowledgeClient | None" = None  # the knowledge service client; None when there is none (a knowledge agent then refuses)
 
 
 def timed_tool(fn):
@@ -244,7 +248,7 @@ class SynapseAgent(Agent):
 
     async def on_enter(self) -> None:
         deps: CallDeps = self.session.userdata
-        for c in (deps.client, deps.memory):  # later requests carry this agent's name
+        for c in (deps.client, deps.memory, deps.knowledge):  # later requests carry this agent's name
             if c is not None:
                 c.set_agent(self.label)
         if job := get_job_context(required=False):

@@ -20,6 +20,7 @@ from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClien
                                     log_turn_metrics, no_load, once, parse_metadata, prewarm, report_caller_joined,
                                     report_closed, save_call_memory)
 from synapse.workers.front_door import FrontDoor
+from synapse.workers.knowledge import KnowledgeClient
 
 log = logging.getLogger(__name__)
 
@@ -151,7 +152,8 @@ async def entrypoint(ctx: JobContext):
     evidence = TurnEvidence()  # the call's per-turn timings: the clients time their calls into it
     client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
     memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
-    deps = CallDeps(call_id, client, memory, evidence=evidence)
+    knowledge = KnowledgeClient(call_id, token, agent=specialists.FRONT_DOOR)  # KNOWLEDGE_URL, default http://127.0.0.1:8802
+    deps = CallDeps(call_id, client, memory, evidence=evidence, knowledge=knowledge)
     failures = deps.failures
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
     background: set[asyncio.Task] = set()
@@ -168,6 +170,7 @@ async def entrypoint(ctx: JobContext):
     async def finish():
         async with AsyncExitStack() as after:  # runs last-pushed first
             after.push_async_callback(flush_job, ctx)
+            after.push_async_callback(knowledge.aclose)
             after.push_async_callback(memory.aclose)
             after.push_async_callback(client.aclose)
             if save:

@@ -276,6 +276,53 @@ def test_an_action_step_that_never_runs_ends_on_its_error_edge(env):
     assert position(c, call)["step"] == "lost_card"
 
 
+def test_a_freeze_after_the_action_step_timed_out_is_refused(env):
+    app, c, clk, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "request_freeze"); act(c, call, "confirm_freeze")
+    clk.t += 31  # the action step's timeout_s is 30; the yes itself (120 s) is still fresh
+    assert position(c, call)["step"] == "lost_card"
+    r = act(c, call, "freeze_card")
+    assert (r.status_code, r.json()["detail"]) == (403, "not confirmed")
+    assert app.state.bank.execute("SELECT status FROM cards WHERE card_id='CARD-1001-A'").fetchone()[0] == "active"
+
+
+def test_a_freeze_after_the_action_step_was_abandoned_is_refused(env):
+    app, c, _, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "request_freeze"); act(c, call, "confirm_freeze")
+    assert act(c, call, "list_cards").status_code == 200  # a new request ends the waiting action step on `error`
+    assert act(c, call, "freeze_card").status_code == 403
+    assert app.state.bank.execute("SELECT status FROM cards WHERE card_id='CARD-1001-A'").fetchone()[0] == "active"
+
+
+def test_a_freeze_for_another_card_after_yes_is_refused(env):
+    app, c, _, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "list_cards")
+    act(c, call, "request_freeze", card="card-1"); act(c, call, "confirm_freeze", card="card-1")
+    r = act(c, call, "freeze_card", card="card-2")
+    assert r.status_code == 403
+    rows = dict(app.state.bank.execute("SELECT card_id,status FROM cards WHERE customer_id='C1001'").fetchall())
+    assert set(rows.values()) == {"active"}
+    assert position(c, call)["step"] == "lost_card"  # the refused run took the action step's `refused` edge
+
+
+def test_a_yes_at_the_confirm_timeout_edge_is_refused(env):
+    app, c, clk, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "request_freeze")
+    clk.t += 120  # freeze_confirm timeout_s is 120: the clock moves first, then the yes arrives
+    r = act(c, call, "confirm_freeze")
+    assert r.status_code == 403
+    assert app.state.calls[call["call_id"]]["pending"]["confirmed_at"] is None
+    assert act(c, call, "freeze_card").status_code == 403
+
+
 def test_a_new_request_ends_a_confirmation_that_was_never_reported(env):
     # until the worker reports outcomes itself, call-state takes the confirm step's own unclear edge
     _, c, _, _ = env

@@ -272,10 +272,18 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return lambda outcome, reason: (moved.append(reason) if quiet and outcome == "enter"
                                         else audit(call, "flow", outcome, reason))
 
+    def spend_yes_if_left(call, was_action):
+        """A yes buys one run of the action step: once the position has left that step without the run (timeout,
+        error, refusal) the yes is gone and the caller must confirm again."""
+        if was_action and call.get("pending") and not isinstance(flowstate.step_of(call["flow"]), ActionStep):
+            call["pending"]["confirmed_at"] = None
+
     def flow_expire(call):
         """Lazy expiry: the clock moves a position whose time is up, before any route reads or changes it."""
         if call.get("flow") is not None:
+            was_action = isinstance(flowstate.step_of(call["flow"]), ActionStep)
             flowstate.expire(call["flow"], clock(), time.time(), flow_audit(call))
+            spend_yes_if_left(call, was_action)
 
     def flow_view(call):
         return flowstate.view(call.get("flow"), clock())
@@ -288,6 +296,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 flowstate.enter(part, event, clock(), time.time(), flow_audit(call, quiet=True))
             except Refused:
                 pass  # audited by enter; the position stays
+            spend_yes_if_left(call, True)
 
     def flow_abandon(call, event):
         """A confirmation ends when the call moves on to something else. The worker says so itself once it reports
@@ -298,6 +307,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 flowstate.enter(part, event if kind == "confirm" else "error", clock(), time.time(), flow_audit(call, quiet=True))
             except Refused:
                 pass
+            spend_yes_if_left(call, kind == "action")
 
     def flow_move(call, event, refuse):
         """Apply an event that call-state itself owns; the action is refused (before it changes anything) when the

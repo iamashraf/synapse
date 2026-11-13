@@ -59,14 +59,18 @@ def mask_output(text: str) -> str:
 _ONES = r"(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)"
 _TEENS = r"(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)"
 _TENS = r"(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
-_ITEM = rf"(?:\d+|\b(?:{_TEENS}|{_TENS}(?:[\s-]+{_ONES})?|{_ONES})\b)"
+_REPEAT = rf"\b(?:double|triple)[\s-]+(?:\d\b|{_ONES}\b)"  # "double four" is two digits, "triple 7" three
+_ITEM = rf"(?:{_REPEAT}|\d+|\b(?:{_TEENS}|{_TENS}(?:[\s-]+{_ONES})?|{_ONES})\b)"
 _RUN = re.compile(rf"(?i){_ITEM}(?:[\s,.\-/]+{_ITEM})*")
 _ITEM_RE = re.compile(rf"(?i){_ITEM}")
+_REPEAT_RE = re.compile(rf"(?i){_REPEAT}")
 _ONES_RE = re.compile(rf"(?i)\b{_ONES}\b")
 
 
 def _weight(item: str) -> int:
     """How many digits an item stands for: "48" is 2, "twenty-one" is 2, "one" is 1."""
+    if item[0] in "dDtT" and _REPEAT_RE.match(item):
+        return 2 if item[0] in "dD" else 3
     return len(item) if item[0].isdigit() else 1 if _ONES_RE.fullmatch(item) else 2
 
 
@@ -80,8 +84,9 @@ def redact_keypad(text: str) -> str:
 
     It deliberately also masks what is not a code: a year, an amount, a 4-digit run of number words in a sentence
     ("one two three four people"). Failing safe costs a masked year; a missed factor costs a leaked one.
+    "double" or "triple" before one digit or digit word counts as 2 or 3 digits ("double four eight two").
     Not caught: digits split across two writes, digits with other words between them ("four, then eight, ..."),
-    homophones ("for", "to"), and "double" or "triple" forms."""
+    and homophones ("for", "to")."""
     text = "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
 
     def mask(m):

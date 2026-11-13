@@ -137,3 +137,21 @@ def test_redact_keypad_two_lines_of_one_save():
                                   "ten past two, then three", "version 1.2", "oh well, one two three"])
 def test_redact_keypad_leaves_prose_alone(text):
     assert redact_keypad(text) == text
+
+
+@pytest.mark.parametrize("text", [
+    "my pin is double four eight two",
+    "double 4 8 2",
+    "triple seven one",
+    "double four double eight",
+    "Double-four, eight, two",
+    "four eight double two",
+])
+def test_redact_keypad_masks_double_and_triple_forms(text):
+    assert "[number withheld]" in redact_keypad(text)
+
+
+def test_redact_keypad_keeps_double_and_triple_that_make_fewer_than_four_digits():
+    assert redact_keypad("a double room") == "a double room"
+    assert redact_keypad("triple seven") == "triple seven"
+    assert redact_keypad("double four") == "double four"

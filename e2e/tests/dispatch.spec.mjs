@@ -7,6 +7,7 @@ import { OUT, openCall } from '../lib/caller.mjs';
 import { audit, offLoopbackListeners } from '../lib/stack.mjs';
 import { callAgain, callLimits, hangUp, parsePorts, restartContainers, stackStatus, workerContainers } from '../lib/flow.mjs';
 import { execFileSync } from 'node:child_process';
+import { request } from 'node:http';
 
 const BURST = 10, MIN_GAP_MS = 2000, JOIN_MS = 15000;
 const CALLS = 'http://127.0.0.1:8800/calls';
@@ -17,7 +18,16 @@ const endCall = (c) => fetch(`http://127.0.0.1:8800/calls/${c.call_id}/end`, { m
 const LEFTOVER = 'if the server created that call it holds a line for up to the room token lifetime (CALL_TOKEN_TTL, 600 s) and its id is unknown';
 const burstPosts = []; // when each burst call was posted, for the limit test that follows
 
-test('every service is healthy and every published port is on loopback', () => {
+// GET / on the call-state port with the given Host header; node:http lets the header be set (fetch does not)
+const getWithHost = (host) => new Promise((resolve, reject) => {
+  const req = request({ host: '127.0.0.1', port: 8800, path: '/', headers: { Host: host }, timeout: 5000 }, (res) => {
+    let body = ''; res.on('data', (d) => { body += d; }); res.on('end', () => resolve({ status: res.statusCode, body }));
+  });
+  req.on('timeout', () => req.destroy(new Error('no answer in 5 s')));
+  req.on('error', reject).end();
+});
+
+test('every service is healthy and every published port is on loopback', async () => {
   const status = stackStatus();
   expect(status.ok, status.text).toBe(true);
   const ps = execFileSync('podman', ['ps', '--filter', 'label=com.docker.compose.project=synapse', '--format', '{{.Ports}}'], { encoding: 'utf8', timeout: 30000 });
@@ -28,6 +38,11 @@ test('every service is healthy and every published port is on loopback', () => {
     expect(ALLOWED).toContain(`${p.port}/${p.proto}`);
   }
   expect(offLoopbackListeners()).toEqual([]);
+  // DNS-rebinding guard: a Host that is not on the allow-list is refused; the allowed Host reaches the same health route
+  const bad = await getWithHost('evil.example:8800');
+  expect(bad.status).toBe(403);
+  expect(JSON.parse(bad.body)).toEqual({ detail: 'forbidden' });
+  expect((await getWithHost('127.0.0.1:8800')).status).toBe(200);
 });
 
 test('no dispatch is dropped right after the workers restart', async ({}, testInfo) => {

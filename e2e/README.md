@@ -57,6 +57,7 @@ The three spike runners (`spikes/smoke`, `spikes/dispatch`, `spikes/voice`) star
 | V1 voice: utterance transcribed, handoff, specialist greeted, unverified freeze refused, keypad verified, freeze allowed in order request, confirm, freeze, hang-up, memory saved, PIN not in memory, no PIN or token in logs | moved | Steps 1 to 11 of `tests/lost-card.spec.mjs` (piece 1 Task 5); bank state is read from audit rows with card ids, not from the bank. Last step: `tests/lost-card.spec.mjs` :: 10 no PIN or token in logs, audit or console |
 | New: refusal past the call limit, with audit reason (spikes had none) | moved | `tests/dispatch.spec.mjs` :: no create_call rate_limit refusal row in the audit |
 | New: a call create without an Origin header is refused (spikes had none) | moved | `tests/dispatch.spec.mjs` :: no Origin: refused before the rate limit |
+| New: a request with a Host that is not on the allow-list gets 403 forbidden, the allowed Host gets 200 (spikes had none) | moved | `tests/dispatch.spec.mjs` :: DNS-rebinding guard: a Host that is not on the allow-list is refused |
 | New: caller_joined audit row (spikes had none) | moved | `tests/keypad.spec.mjs` :: caller_joined |
 
 ## Output

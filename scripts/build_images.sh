@@ -1,9 +1,15 @@
 #!/bin/sh
 # Build the three Synapse images. Bases are pinned by digest in the Dockerfiles; see deploy/manifest.toml.
-# LiveKit builds from the sibling livekit-moq repo, with moqtransport (its go.mod replace target) as an extra context.
+# LiveKit builds from $LIVEKIT_SRC (default: the sibling livekit-moq-synapse worktree if present, else livekit-moq),
+# with moqtransport (its go.mod replace target) as an extra context.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 G="${G:-$HOME/github_space}"
+src="${LIVEKIT_SRC:-}"
+if [ -z "$src" ]; then
+  if [ -d "$G/livekit-moq-synapse" ]; then src="$G/livekit-moq-synapse"; else src="$G/livekit-moq"; fi
+fi
+echo "LiveKit source: $src at $(git -C "$src" rev-parse --short HEAD)"
 
 # The images install deploy/requirements.lock and deploy/tts/requirements.lock with pip --require-hashes (no uv in any
 # image). Both are exports of their uv.lock; refuse to build from a stale or hand-edited one.
@@ -17,4 +23,4 @@ check_export "$ROOT/deploy/tts" "$ROOT/deploy/tts/requirements.lock"
 command podman build -t synapse-app -f "$ROOT/deploy/synapse.Dockerfile" "$ROOT"
 command podman build -t synapse-tts -f "$ROOT/deploy/tts/Dockerfile" "$ROOT"
 command podman build -t synapse-livekit -f "$ROOT/deploy/livekit.Dockerfile" \
-  --build-context moqtransport="$G/moqtransport" "$G/livekit-moq"
+  --build-context moqtransport="$G/moqtransport" "$src"

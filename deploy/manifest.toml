@@ -53,8 +53,8 @@ approved = true
 
 [[build]]
 name = "livekit-server"
-context = "~/github_space/livekit-moq"
-source = "livekit-moq (local source) plus the sibling moqtransport (its go.mod replace target, passed as a build context via deploy/livekit.Dockerfile); Go modules from proxy.golang.org, verified by its go.sum"
+context = "~/github_space/livekit-moq-synapse"
+source = "livekit-moq-synapse, a git worktree of livekit-moq on branch synapse/bump-x-net at commit 7026763b (quic-moq plus golang.org/x/net v0.62.0; override with LIVEKIT_SRC) plus the sibling moqtransport (its go.mod replace target, passed as a build context via deploy/livekit.Dockerfile); Go modules from proxy.golang.org, verified by its go.sum"
 approved = true
 
 [[build]]

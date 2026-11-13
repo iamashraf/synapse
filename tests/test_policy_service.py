@@ -360,3 +360,16 @@ def test_peer_helper_sets_state_and_server_port():
 
 def test_listener_of_peer():
     assert listener_of_peer("browser") == "public" and listener_of_peer("agent") == "internal" and listener_of_peer(None) == "internal"
+
+
+def test_every_reason_the_library_and_the_guard_can_emit_is_a_registered_audit_reason():
+    from synapse.audit.reasons import registered
+    from synapse.policy.engine import authorize
+    from synapse.policy.model import Context
+    ctx = Context(now=0.0, wall=datetime.now(timezone.utc))
+    emitted = {authorize(Subject(identity="agent", listener="internal", audience="capability"), a, Resource("t"), ctx,
+                         rules=TABLE, actions=ACT).reason for a in ("thing.write", "nope.none")}
+    emitted |= {authorize(Subject(identity="agent", listener="public"), "thing.write", Resource("t"), ctx,
+                          rules=TABLE + (Rule("D", frozenset({"thing.write"}), effect="deny"),), actions=ACT).reason}
+    assert {"allowed", "denied by rule", "unknown action"} <= emitted and all(registered(r) for r in emitted)
+    assert registered("no policy decision")  # the guard's 500 detail

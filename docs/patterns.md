@@ -93,6 +93,7 @@ Short names: agents = livekit/agents; examples = livekit-examples/python-agents-
 | Per-call metadata in dispatch, read by the worker | voizy `worker.py:123-132` (`parse_dispatch`, signed) | Apache-2.0 | code with attribution | Not signed. Carries a per-call worker token; call state is looked up server-side. Today it checks two required keys (commit 5971f7f, 2026-11-11); schema validation is in the design | built before the research, which corroborates it |
 | Constant-time token compare | shipvoice `internal_livekit.py:17-32` | MIT | code with attribution | `hmac.compare_digest` for keypad and worker tokens (commit 73ddd02, 2026-11-11) | built before the research, which corroborates it |
 | Non-root image, models fetched before copying code | agent-starter-python `Dockerfile:41-60` | MIT | code with attribution | Synapse and text-to-speech images run as a non-root user. The LiveKit image runs as uid 65532 (commit 70ccc2d) | built |
+| Speaker-embedding model, hash-checked and loaded from bytes | wenet-e2e/wespeaker `voxceleb_resnet34_LM.onnx` (huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM, revision f0c48c2) | model CC-BY-4.0 (model card); code Apache-2.0 | model used unmodified, with credit | `synapse/voiceprint/embedder.py` reads the file once, checks SHA-256, loads those bytes with onnxruntime on CPU. A missing or wrong model gives keypad only (decision NNNN-voiceprint-library) | built (piece 11) |
 
 ## Observability
 

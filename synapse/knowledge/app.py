@@ -4,6 +4,7 @@ import logging
 import os
 import time
 import urllib.parse
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Literal, Protocol
 
@@ -17,6 +18,7 @@ from synapse.bodylimit import BodyLimit
 from synapse.knowledge import search
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
+from synapse.knowledge.trim import PASSAGE_TOKEN_CAP, trim_passage
 
 log = logging.getLogger("synapse.knowledge")
 MAX_BODY = 4096
@@ -109,22 +111,41 @@ def _tier(body_tier: str, state: str) -> str:
     return "verified" if body_tier == state_tier == "verified" else "unverified"
 
 
-def _build_index() -> Index:
+def response_body(result: search.SearchResult, query: str, count_tokens: Callable[[str], int], cap: int = PASSAGE_TOKEN_CAP) -> dict:
+    """The /search answer: each passage trimmed to `cap` tokens around the query."""
+    passages = []
+    for n, (p, s) in enumerate(result.passages, 1):
+        text = trim_passage(p.text, query, cap, count_tokens)
+        passages.append({"n": n, "passage_id": p.passage_id, "document": p.document, "heading_path": p.heading_path,
+                         "effective_date": p.effective_date, "superseded_by": p.superseded_by, "score": float(s),
+                         "text": text, "tokens": count_tokens(text)})
+    return {"status": result.status, "gate_score": result.gate_score, "passages": passages}
+
+
+def _build_index() -> tuple[Index, Callable[[str], int]]:
     docs = Path(os.environ.get("KNOWLEDGE_DOCS") or DEFAULT_DOCS)
     from synapse.knowledge.embed import BgeEmbedder, TokenCounter, model_dir   # a missing model file stops startup
     if search.needs_embedder():
         embedder = BgeEmbedder(model_dir())
-        return Index.build(load_corpus(docs, embedder.count_tokens), embedder)
-    return Index.build(load_corpus(docs, TokenCounter(model_dir()).count_tokens))
+        return Index.build(load_corpus(docs, embedder.count_tokens), embedder), embedder.count_tokens
+    counter = TokenCounter(model_dir())
+    return Index.build(load_corpus(docs, counter.count_tokens)), counter.count_tokens
 
 
-def create_app(index: Index | None = None, callstate: CallStateClient | None = None) -> FastAPI:
+def _word_count(text: str) -> int:
+    return len(text.split())
+
+
+def create_app(index: Index | None = None, callstate: CallStateClient | None = None,
+               count_tokens: Callable[[str], int] | None = None) -> FastAPI:
+    """`count_tokens` is the counter the index was built with; an index passed in without one is counted in words."""
     if index is None:
         start = time.perf_counter()
-        index = _build_index()
+        index, count_tokens = _build_index()
         log.info("index built passages=%d seconds=%.2f", len(index), time.perf_counter() - start)
     if not len(index):
         raise ValueError("index has no passages")
+    count_tokens = count_tokens or _word_count
     callstate = callstate or HttpCallState()
     app = FastAPI()
     app.add_middleware(BodyLimit, limit=MAX_BODY)
@@ -164,9 +185,6 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
             done(body.call_id, "search_error", started)
             return JSONResponse({"detail": "search unavailable"}, status_code=503)
         done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages])
-        return {"status": result.status, "gate_score": result.gate_score,
-                "passages": [{"n": n, "passage_id": p.passage_id, "document": p.document, "heading_path": p.heading_path,
-                              "superseded_by": p.superseded_by,
-                              "score": float(s), "text": p.text} for n, (p, s) in enumerate(result.passages, 1)]}
+        return response_body(result, body.query, count_tokens)
 
     return app

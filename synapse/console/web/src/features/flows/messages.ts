@@ -45,6 +45,7 @@ export const messages = {
     zoomOut: 'Zoom out',
     fit: 'Fit to view',
     nodeLabel: (label: string, type: string) => `${label}, ${type}`,
+    edgeLabel: (event: string) => `Connection: ${event}`,
     current: 'current step',
     visited: 'visited',
     issue: { error: 'error', warning: 'warning' },

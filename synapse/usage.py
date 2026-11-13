@@ -1,0 +1,158 @@
+"""Per-call token ledger: counts by agent label, cache hits, cost against a budget. Never holds message text."""
+import json
+import logging
+import math
+import os
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import Any
+
+from livekit.agents.metrics import LLMMetrics
+
+from synapse.evals.client import MODEL
+
+
+@dataclass(frozen=True)
+class ModelPrice:
+    """USD per million tokens."""
+    input: float
+    cache_read: float
+    cache_write: float
+    output: float
+
+
+# Source: Anthropic's published pricing table, checked by the controller (cached 2026-10-06). Base prices are for
+# prompts up to 100K tokens ($0.50 in / $2.50 out beyond); calls here stay far below that, so only the base tier is
+# priced. Cache read is 0.1x input, cache write 1.25x input. A model without a row is "unpriced", never free.
+PRICES: dict[str, ModelPrice] = {
+    "claude-haiku-5-5": ModelPrice(input=0.10, cache_read=0.01, cache_write=0.125, output=0.50),
+}
+
+
+def _budget() -> float:
+    raw = os.environ.get("CALL_COST_BUDGET_USD", "0.05")
+    try:
+        v = float(raw)
+    except ValueError:
+        raise ValueError(f"CALL_COST_BUDGET_USD must be a positive number, got {raw!r}") from None
+    if not (math.isfinite(v) and v > 0):
+        raise ValueError(f"CALL_COST_BUDGET_USD must be a positive number, got {raw!r}")
+    return v
+
+
+CALL_COST_BUDGET_USD: float = _budget()
+
+
+@dataclass
+class AgentUsage:
+    requests: int = 0
+    input: int = 0  # uncached input
+    cache_read: int = 0
+    cache_creation: int = 0
+    output: int = 0
+    peak_input: int = 0
+    cancelled: int = 0
+
+    @property
+    def total_input(self) -> int:
+        return self.input + self.cache_read + self.cache_creation
+
+    @property
+    def hit_rate(self) -> float:
+        return self.cache_read / self.total_input if self.total_input else 0.0
+
+
+def _n(v: Any) -> int:
+    return v if isinstance(v, int) and v > 0 else 0
+
+
+@dataclass
+class UsageLedger:
+    _agents: dict[str, AgentUsage] = field(default_factory=dict)
+    _models: dict[str, Counter] = field(default_factory=dict)  # agent -> model -> tokens by kind
+    _last: dict[str, int] = field(default_factory=dict)
+    counters: Counter = field(default_factory=Counter)
+
+    def record(self, agent: str, *, input: int, cache_read: int = 0, cache_creation: int = 0, output: int = 0,
+               model: str = MODEL, cancelled: bool = False) -> None:
+        input, cache_read, cache_creation, output = _n(input), _n(cache_read), _n(cache_creation), _n(output)
+        a = self._agents.setdefault(agent, AgentUsage())
+        a.requests += 1
+        a.input += input
+        a.cache_read += cache_read
+        a.cache_creation += cache_creation
+        a.output += output
+        a.cancelled += cancelled
+        total = input + cache_read + cache_creation
+        a.peak_input = max(a.peak_input, total)
+        self._last[agent] = total
+        m = self._models.setdefault(agent, {}).setdefault(model, Counter())
+        m.update(input=input, cache_read=cache_read, cache_creation=cache_creation, output=output)
+
+    def record_llm_metrics(self, agent: str, m: LLMMetrics, model: str = MODEL) -> None:
+        # the plugin sums uncached, cache-read and cache-creation input into prompt_tokens
+        fresh = max(0, _n(m.prompt_tokens) - _n(m.prompt_cached_tokens) - _n(m.cache_creation_tokens))
+        self.record(agent, input=fresh, cache_read=m.prompt_cached_tokens, cache_creation=m.cache_creation_tokens,
+                    output=m.completion_tokens, model=model, cancelled=bool(m.cancelled))
+
+    def record_sdk(self, agent: str, usage: Any, model: str = MODEL) -> None:
+        g = lambda k: getattr(usage, k, 0) or 0  # noqa: E731
+        self.record(agent, input=g("input_tokens"), cache_read=g("cache_read_input_tokens"),
+                    cache_creation=g("cache_creation_input_tokens"), output=g("output_tokens"), model=model)
+
+    def last_input(self, agent: str) -> int:
+        return self._last.get(agent, 0)
+
+    def agents(self) -> dict[str, AgentUsage]:
+        return dict(self._agents)
+
+    def total(self) -> AgentUsage:
+        t = AgentUsage()
+        for a in self._agents.values():
+            t.requests += a.requests
+            t.input += a.input
+            t.cache_read += a.cache_read
+            t.cache_creation += a.cache_creation
+            t.output += a.output
+            t.cancelled += a.cancelled
+            t.peak_input = max(t.peak_input, a.peak_input)
+        return t
+
+    def cost_usd(self, agent: str | None = None) -> float:
+        """Raises KeyError for a model with no price row: unpriced is not free."""
+        names = [agent] if agent is not None else list(self._models)
+        cost = 0.0
+        for name in names:
+            for model, c in self._models.get(name, {}).items():
+                p = PRICES[model]
+                cost += (c["input"] * p.input + c["cache_read"] * p.cache_read
+                         + c["cache_creation"] * p.cache_write + c["output"] * p.output) / 1_000_000
+        return cost
+
+    def count(self, name: str) -> None:
+        self.counters[name] += 1
+
+    def summary(self, budget_usd: float | None = None, framework: dict | None = None) -> dict:
+        budget = CALL_COST_BUDGET_USD if budget_usd is None else budget_usd
+
+        def row(u: AgentUsage, agent: str | None) -> dict:
+            try:
+                cost: float | None = self.cost_usd(agent)
+            except KeyError:
+                cost = None
+            return {"requests": u.requests, "input": u.input, "cache_read": u.cache_read,
+                    "cache_creation": u.cache_creation, "output": u.output, "peak_input": u.peak_input,
+                    "cancelled": u.cancelled, "hit_rate": round(u.hit_rate, 4), "cost_usd": cost}
+
+        total = row(self.total(), None)
+        cost = total["cost_usd"]
+        return {"event": "usage_summary", "agents": {k: row(v, k) for k, v in self._agents.items()},
+                "total": total, "framework": framework, "cost_usd": cost, "budget_usd": budget,
+                "exceeded": cost is None or cost > budget, "counters": dict(self.counters)}
+
+
+def log_usage_summary(ledger: UsageLedger, call_id: str, framework: dict | None, log: logging.Logger) -> dict:
+    s = ledger.summary(framework=framework)
+    payload = {"event": s["event"], "call_id": call_id, **{k: v for k, v in s.items() if k != "event"}}
+    log.info(json.dumps(payload))
+    return payload

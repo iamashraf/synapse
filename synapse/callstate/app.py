@@ -1,4 +1,5 @@
 import asyncio
+import copy
 import hashlib
 import hmac
 import json
@@ -8,6 +9,7 @@ import secrets
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Protocol
@@ -23,6 +25,7 @@ from pydantic import BaseModel, Field
 from synapse.bodylimit import BodyLimit
 from synapse.callmemory import CallMemory
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
+from .store import Store
 from .policy import action_refusal, handoff_refusal, joined_refusal, pending_refusal
 from synapse.specialists import FRONT_DOOR, get, names as specialist_names
 from synapse.tracing import make_provider, set_call, set_outcome, trace_requests
@@ -66,13 +69,16 @@ def _scrypt(pin: str, salt: bytes) -> bytes:
 
 
 def _seed(db: sqlite3.Connection):
-    db.executescript(
-        """CREATE TABLE customers(id TEXT PRIMARY KEY, salt BLOB, pin_hash BLOB, failures INT DEFAULT 0);
-           CREATE TABLE cards(card_id TEXT PRIMARY KEY, customer_id TEXT, last4 TEXT, kind TEXT, status TEXT);"""
-    )
+    db.execute("CREATE TABLE IF NOT EXISTS customers(id TEXT PRIMARY KEY, salt BLOB, pin_hash BLOB, failures INT DEFAULT 0)")
+    db.execute("CREATE TABLE IF NOT EXISTS cards(card_id TEXT PRIMARY KEY, customer_id TEXT, last4 TEXT, kind TEXT, status TEXT)")
+    if db.execute("SELECT COUNT(*) FROM customers").fetchone()[0]:  # a restart: the bank on disk is the bank
+        return
+    rows = []
     for cid, pin in [("C1001", "4821"), ("C1002", "7305")]:
         salt = secrets.token_bytes(16)
-        db.execute("INSERT INTO customers(id,salt,pin_hash) VALUES(?,?,?)", (cid, salt, _scrypt(pin, salt)))
+        rows.append((cid, salt, _scrypt(pin, salt)))
+    db.execute("BEGIN IMMEDIATE")
+    db.executemany("INSERT INTO customers(id,salt,pin_hash) VALUES(?,?,?)", rows)
     db.executemany(
         "INSERT INTO cards VALUES(?,?,?,?,?)",
         [
@@ -81,6 +87,7 @@ def _seed(db: sqlite3.Connection):
             ("CARD-1002-A", "C1002", "3333", "debit", "active"),
         ],
     )
+    db.execute("COMMIT")
 
 
 class VerifyBody(BaseModel):
@@ -102,10 +109,14 @@ class ActionBody(BaseModel):
     card: str = Field("", max_length=64)  # wide enough that a probe is audited as an unknown card, not a 422
 
 
+def token_ok(presented: str, stored_hash: str) -> bool:
+    return hmac.compare_digest(hashlib.sha256(presented.encode()).hexdigest(), stored_hash)
+
+
 def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = None,
                hop_limit: int | None = None, limiter: CallLimiter | None = None,
                clock: Callable[[], float] = time.monotonic,
-               tracer_provider: TracerProvider | None = None) -> FastAPI:
+               tracer_provider: TracerProvider | None = None, state_db: str | None = None) -> FastAPI:
     lk_key, lk_secret = os.environ.get("LIVEKIT_API_KEY"), os.environ.get("LIVEKIT_API_SECRET")
     if not lk_key or not lk_secret:
         raise ValueError("LIVEKIT_API_KEY and LIVEKIT_API_SECRET must be set")
@@ -157,9 +168,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return await call_next(request)
 
     lock = threading.RLock()
-    bank = sqlite3.connect(":memory:", check_same_thread=False)
+    store = Store(state_db or os.environ.get("STATE_DB", "results/state.db"))
+    bank = store.conn
     _seed(bank)
-    calls: dict[str, dict] = {}
+    calls: dict[str, dict] = store.load_calls()  # a cache of the store; the store is the record
+    for c in calls.values():  # a handoff that was waiting gets a fresh window: the old clock reading died with the process
+        c["pending_at"] = clock()
+    deferred: list[dict] | None = None  # audit rows held until the write that they describe has committed
     app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
 
     def audit(call, action, outcome, reason="", card_id=None, suppressed=0):
@@ -170,8 +185,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["card_id"] = card_id
         if suppressed:  # refusals folded into this row since the last one for the same client and reason
             row["suppressed"] = suppressed
+        if deferred is not None:
+            deferred.append(row)
+            return
+        write_rows([row])
+
+    def write_rows(rows):
         with lock, audit_path.open("a") as f:
-            f.write(json.dumps(row) + "\n")
+            f.writelines(json.dumps(r) + "\n" for r in rows)
 
     refusals: dict[tuple[str, str], list] = {}  # (client, reason) -> [window start, refusals folded since the last row]
     app.state.refusals = refusals  # exposed for tests
@@ -204,9 +225,37 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def worker_call(call_id, authorization):
         call = get_call(call_id)
         scheme, _, tok = (authorization or "").partition(" ")
-        if scheme != "Bearer" or not 1 <= len(tok) <= 256 or not hmac.compare_digest(tok.encode(), call["worker_token"].encode()):
+        if scheme != "Bearer" or not 1 <= len(tok) <= 256 or not token_ok(tok, call["worker_hash"]):
             raise HTTPException(403, "bad token")
         return call
+
+    @contextmanager
+    def mutate(call_id):
+        """Change a call and the bank in one transaction. The body works on a copy; the cache takes it only after the commit.
+
+        A deliberate refusal (HTTPException) keeps the changes made before it, as the in-memory service did (a failed PIN
+        counts, an expired handoff lapses). Any other error rolls everything back; a database error answers 503."""
+        nonlocal deferred
+        with lock:
+            before = calls[call_id]
+            work, deferred, refusal = copy.deepcopy(before), [], None
+            try:
+                with store.tx():
+                    try:
+                        yield work
+                    except HTTPException as e:
+                        refusal = e
+                    if work != before:
+                        store.save_call(work)
+            except sqlite3.Error:
+                set_outcome("refused", "state unavailable")
+                raise HTTPException(503, "state unavailable") from None
+            finally:
+                rows, deferred = deferred, None
+            calls[call_id] = work
+            write_rows(rows)
+            if refusal:
+                raise refusal
 
     def reap():
         """End the calls nobody joined within the room token's life; their line is already free, and a late join must not use them."""
@@ -238,14 +287,25 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise
 
     def start_call(cid):
+        keypad_token, worker_token = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
+        # the plain tokens live in this process's dict only; the store keeps their hashes
         call = {"id": cid, "room": f"call-{cid}", "state": "unverified", "customer_id": None,
-                "keypad_token": secrets.token_urlsafe(24), "worker_token": secrets.token_urlsafe(24),
-                "record": CallMemory(), "pending_handoff": None, "pending_at": 0.0, "handles": {}}  # handles: "card-1" -> bank card id, this call only
+                "keypad_token": keypad_token, "worker_token": worker_token,
+                "keypad_hash": hashlib.sha256(keypad_token.encode()).hexdigest(),
+                "worker_hash": hashlib.sha256(worker_token.encode()).hexdigest(),
+                "record": CallMemory(), "pending": None, "pending_handoff": None, "pending_at": 0.0,
+                "handles": {},  # "card-1" -> bank card id, this call only
+                "dispatches": 1, "agent_seen": False, "caller_seen": False, "created_at": time.time()}
         meta = json.dumps({"call_id": cid, "worker_token": call["worker_token"]})
         try:
             dispatcher.dispatch("agent", call["room"], meta)
         except Exception:
             raise HTTPException(502, "dispatch failed")  # call never registered, so nothing usable
+        try:
+            with lock, store.tx():
+                store.save_call(call)
+        except sqlite3.Error:
+            raise HTTPException(503, "state unavailable") from None
         calls[cid] = call
         set_call(cid)
         jwt = (api.AccessToken(lk_key, lk_secret)
@@ -268,9 +328,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         call = get_call(call_id)
         reap()
         # shortcut: per-call bearer tokens over plain HTTP on loopback, not HTTPS or signed tickets; upgrade before leaving localhost
-        if not hmac.compare_digest(x_keypad_token.encode(), call["keypad_token"].encode()):
+        if not token_ok(x_keypad_token, call["keypad_hash"]):
             raise HTTPException(403, "bad token")
-        with lock:  # end and closed take this lock too, so the state cannot change between this check and the assignment below
+        with mutate(call_id) as call:  # end and closed take the lock too, so the state cannot change between this check and the assignment below
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
             if call["customer_id"] and call["customer_id"] != body.customer_id:
@@ -339,7 +399,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @app.post("/calls/{call_id}/handoff")
     def handoff(call_id: str, body: HandoffBody, authorization: str = Header("")):
         call = worker_call(call_id, authorization)
-        with lock:  # the check and the change are one step, so a refusal changes nothing and the hop count cannot race
+        with mutate(call_id) as call:  # the check and the change are one step, so a refusal changes nothing and the hop count cannot race
             expire_handoff(call)
             if call["pending_handoff"] == body.to:  # a repeat is the same request: no extra hop
                 set_outcome("allowed")
@@ -355,8 +415,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     @app.post("/calls/{call_id}/joined")
     def joined(call_id: str, body: JoinedBody, authorization: str = Header("")):
-        call = worker_call(call_id, authorization)
-        with lock:
+        worker_call(call_id, authorization)
+        with mutate(call_id) as call:
             expire_handoff(call)
             # an unknown name is never echoed into the row or the answer; none can be pending, so it is always refused
             reason = joined_refusal(call, body.agent if body.agent in specialist_names() | {FRONT_DOOR} else "unknown")
@@ -371,8 +431,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return rec.model_dump()
 
     def run_action(call_id, name, body, authorization):
-        call = worker_call(call_id, authorization)
-        with lock:
+        worker_call(call_id, authorization)
+        with mutate(call_id) as call:
             # the handle map is per call, so another call's handle, a made-up one and the bank's own id all miss
             real = call["handles"].get(body.card)
             card = None if name == "list_cards" else (real or "unknown")  # the audit names a known bank card id, never model input
@@ -441,18 +501,18 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return run_action(call_id, "freeze_card", body, authorization)
 
     def finish(call, action):
-        with lock:
-            call["state"] = "ended"
-            call["pending_handoff"] = None  # a join after the end is refused
-            limiter.release(call["id"])
-            audit(call, action, "allowed")
+        with mutate(call["id"]) as c:
+            c["state"] = "ended"
+            c["pending_handoff"] = c["pending"] = None  # a join after the end is refused; a confirmation never outlives its call
+            audit(c, action, "allowed")
+        limiter.release(call["id"])  # not reached when the write failed, so the line stays with the call that still exists
         return {"state": "ended"}
 
     @app.post("/calls/{call_id}/end")
     def end(call_id: str, authorization: str = Header(""), x_keypad_token: str = Header("")):
         # worker token or the browser's keypad token (hang-up) may end a call
         call = get_call(call_id)
-        if not hmac.compare_digest(x_keypad_token.encode(), call["keypad_token"].encode()):
+        if not token_ok(x_keypad_token, call["keypad_hash"]):
             worker_call(call_id, authorization)
         return finish(call, "end")
 

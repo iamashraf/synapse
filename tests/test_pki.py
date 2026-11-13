@@ -1,0 +1,288 @@
+import ipaddress
+import ssl
+import stat
+import subprocess
+import sys
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from cryptography import x509
+from cryptography.x509.oid import ExtendedKeyUsageOID
+
+from scripts import pki
+from scripts.pki import main as pki_main
+from synapse.pki.local_ca import CAExistsError, LocalCA
+from synapse.pki.spec import BACKDATE, IDENTITIES, LEAF_LIFETIME, IdentitySpec, spiffe_id
+from synapse.pki.store import expiry, needs_renewal, write_identity
+from tests.tlsutil import NOW, issue_unchecked, tls_handshake, verify_with_stdlib
+
+ROOT = Path(__file__).resolve().parent.parent
+FOLDERS = [f"{s.name}-{r}" for s in IDENTITIES.values() for r in ("server", "client") if getattr(s, r)]
+
+
+@pytest.fixture
+def ca(tmp_path):
+    return LocalCA.create(tmp_path / "ca", NOW)
+
+
+@pytest.fixture
+def root(tmp_path, monkeypatch):
+    monkeypatch.setenv("SYNAPSE_PKI_DIR", str(tmp_path / ".pki"))
+    return tmp_path / ".pki"
+
+
+def certs(pem: bytes) -> list[x509.Certificate]:
+    return x509.load_pem_x509_certificates(pem)
+
+
+def leaf(root: Path, folder: str) -> x509.Certificate:
+    return certs((root / "live" / folder / "tls.crt").read_bytes())[0]
+
+
+def ski(cert: x509.Certificate) -> bytes:
+    return cert.extensions.get_extension_for_class(x509.SubjectKeyIdentifier).value.digest
+
+
+def aki(cert: x509.Certificate) -> bytes:
+    return cert.extensions.get_extension_for_class(x509.AuthorityKeyIdentifier).value.key_identifier
+
+
+def test_identities_match_the_plan_table():
+    assert list(IDENTITIES) == ["callstate", "memory", "knowledge", "tts", "stt", "agent", "livekit", "langfuse", "langfuse-redis",
+                                "langfuse-postgres", "langfuse-clickhouse", "langfuse-minio", "ops"]
+    assert [n for n, s in IDENTITIES.items() if s.public_trust] == ["agent"]
+    assert spiffe_id("agent") == "spiffe://synapse.internal/agent"
+    assert not IDENTITIES["agent"].server and not IDENTITIES["stt"].client and not IDENTITIES["ops"].server
+
+
+def test_create_refuses_existing_ca(tmp_path):
+    LocalCA.create(tmp_path / "ca", NOW)
+    with pytest.raises(CAExistsError):
+        LocalCA.create(tmp_path / "ca", NOW)
+
+
+def test_ca_is_constrained(ca):
+    c = x509.load_pem_x509_certificate(ca.bundle_pem(NOW))
+    bc = c.extensions.get_extension_for_class(x509.BasicConstraints)
+    assert bc.critical and bc.value.ca and bc.value.path_length == 0
+    ku = c.extensions.get_extension_for_class(x509.KeyUsage)
+    assert ku.critical and ku.value.key_cert_sign and ku.value.crl_sign
+    nc = c.extensions.get_extension_for_class(x509.NameConstraints)
+    assert nc.critical and x509.DNSName("callstate") in nc.value.permitted_subtrees
+    assert x509.IPAddress(ipaddress.ip_network("127.0.0.1/32")) in nc.value.permitted_subtrees
+    assert x509.DNSName("api.anthropic.com") not in nc.value.permitted_subtrees
+
+
+def test_server_leaf_names_eku_and_lifetime(ca):
+    i = ca.issue(IDENTITIES["callstate"], "server", NOW)
+    c = x509.load_pem_x509_certificate(i.cert_pem)
+    san = c.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    assert san.get_values_for_type(x509.DNSName) == ["callstate"]
+    assert san.get_values_for_type(x509.IPAddress) == [ipaddress.ip_address("127.0.0.1")]
+    assert san.get_values_for_type(x509.UniformResourceIdentifier) == ["spiffe://synapse.internal/callstate"]
+    assert list(c.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value) == [ExtendedKeyUsageOID.SERVER_AUTH]
+    assert c.not_valid_before_utc == NOW - BACKDATE and c.not_valid_after_utc == NOW + LEAF_LIFETIME
+    assert i.not_after == c.not_valid_after_utc
+
+
+def test_client_leaf_is_client_only(ca):
+    c = x509.load_pem_x509_certificate(ca.issue(IDENTITIES["agent"], "client", NOW).cert_pem)
+    assert list(c.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value) == [ExtendedKeyUsageOID.CLIENT_AUTH]
+
+
+def test_unknown_identity_or_role_refused(ca):
+    with pytest.raises(ValueError):
+        ca.issue(IdentitySpec("evil", dns=("api.anthropic.com",), server=True), "server", NOW)
+    with pytest.raises(ValueError):
+        ca.issue(IDENTITIES["agent"], "server", NOW)
+    with pytest.raises(ValueError):  # a known name with widened fields is not the known identity
+        ca.issue(IdentitySpec("memory", dns=("memory", "api.anthropic.com"), server=True, client=True), "server", NOW)
+
+
+def test_chain_verifies_with_stdlib_ssl(ca):
+    peer = tls_handshake(ca, server="callstate", client="agent", now=NOW, host="callstate")
+    assert ("URI", "spiffe://synapse.internal/agent") in peer["subjectAltName"]
+
+
+def test_constraints_block_public_names(ca):
+    rogue = issue_unchecked(ca, dns="api.anthropic.com")
+    with pytest.raises(ssl.SSLCertVerificationError):
+        verify_with_stdlib(rogue, ca.bundle_pem(NOW), host="api.anthropic.com")
+    ok = issue_unchecked(ca, dns="callstate")  # the same path with a permitted name verifies, so the refusal above is the constraint
+    verify_with_stdlib(ok, ca.bundle_pem(NOW), host="callstate")
+
+
+def test_files_and_folders_owner_only(ca, tmp_path):
+    write_identity(tmp_path / "live", "agent-client", ca.issue(IDENTITIES["agent"], "client", NOW))
+    d = tmp_path / "live" / "agent-client"
+    assert stat.S_IMODE(d.stat().st_mode) == 0o700
+    assert all(stat.S_IMODE((d / f).stat().st_mode) == 0o600 for f in ("tls.key", "tls.crt", "ca.crt"))
+    assert sorted(p.name for p in d.iterdir()) == ["ca.crt", "tls.crt", "tls.key"]
+
+
+def test_trust_extra_writes_trust_pem(ca, tmp_path):
+    i = ca.issue(IDENTITIES["agent"], "client", NOW)
+    write_identity(tmp_path / "live", "agent-client", i, trust_extra=b"EXTRA\n")
+    assert (tmp_path / "live" / "agent-client" / "trust.pem").read_bytes() == b"EXTRA\n" + i.ca_pem
+
+
+def test_expiry_and_needs_renewal_thresholds(ca, tmp_path):
+    live = tmp_path / "live"
+    i = ca.issue(IDENTITIES["agent"], "client", NOW)
+    write_identity(live, "agent-client", i)
+    assert expiry(live) == {"agent-client": NOW + LEAF_LIFETIME}
+    assert needs_renewal(live, "missing-client", NOW)
+    assert not needs_renewal(live, "agent-client", NOW + timedelta(hours=16))
+    assert needs_renewal(live, "agent-client", NOW + timedelta(hours=16, seconds=1))
+
+
+def test_renew_only_when_due(root):
+    assert pki_main(["init"], now=NOW) == 0
+    assert pki_main(["renew"], now=NOW) == 0
+    assert sorted(p.name for p in (root / "live").iterdir()) == sorted(FOLDERS)
+    files = sorted((root / "live").glob("*/*"))
+    before = {p: p.stat().st_mtime_ns for p in files}
+    assert pki_main(["renew"], now=NOW + timedelta(hours=16)) == 0
+    assert {p: p.stat().st_mtime_ns for p in files} == before
+    assert pki_main(["renew"], now=NOW + timedelta(hours=16, seconds=1)) == 0
+    after = {p: p.stat().st_mtime_ns for p in files}
+    for folder in FOLDERS:
+        assert after[root / "live" / folder / "tls.crt"] != before[root / "live" / folder / "tls.crt"], folder
+    assert (root / "live" / "agent-client" / "trust.pem").stat().st_size > (root / "live" / "agent-client" / "ca.crt").stat().st_size
+    assert not (root / "live" / "memory-client" / "trust.pem").exists()
+
+
+def test_renew_force_reissues_everything(root):
+    pki_main(["init"], now=NOW)
+    pki_main(["renew"], now=NOW)
+    old = {f: leaf(root, f).serial_number for f in FOLDERS}
+    pki_main(["renew", "--force"], now=NOW + timedelta(minutes=1))
+    assert all(leaf(root, f).serial_number != old[f] for f in FOLDERS)
+
+
+def test_init_twice(root, capsys):
+    assert pki_main(["init"], now=NOW) == 0
+    key = (root / "ca" / "ca.key").read_bytes()
+    assert pki_main(["init", "--if-absent"], now=NOW) == 0
+    assert (root / "ca" / "ca.key").read_bytes() == key
+    assert pki_main(["init"], now=NOW) == 1
+    assert "a CA already exists at" in capsys.readouterr().out
+
+
+def test_renew_without_ca_fails(root):
+    assert pki_main(["renew"], now=NOW) == 1
+
+
+def test_rollover_is_two_phase(root):
+    pki_main(["init"], now=NOW)
+    pki_main(["renew"], now=NOW)
+    old_ca = LocalCA.load(root / "ca")
+    old_leaf = old_ca.issue(IDENTITIES["callstate"], "server", NOW)  # still valid in real time
+    later = NOW + timedelta(days=61)
+
+    assert pki_main(["renew"], now=later) == 0  # phase 1: a second CA is trusted everywhere, nothing is issued by it yet
+    assert (root / "ca" / "next.crt").exists()
+    old_ski = ski(certs((root / "ca" / "ca.crt").read_bytes())[0])
+    for f in FOLDERS:
+        assert len(certs((root / "live" / f / "ca.crt").read_bytes())) == 2, f
+        assert aki(leaf(root, f)) == old_ski, f
+    assert (root / "live" / "agent-client" / "trust.pem").read_bytes().count(b"BEGIN CERTIFICATE") > 2  # public roots plus both local CAs
+
+    assert pki_main(["renew", "--switch-issuer"], now=later) == 0  # phase 2
+    new_ski = ski(certs((root / "ca" / "ca.crt").read_bytes())[0])
+    assert new_ski != old_ski and (root / "ca" / "previous.crt").exists() and not (root / "ca" / "next.crt").exists()
+    for f in FOLDERS:
+        assert aki(leaf(root, f)) == new_ski, f
+    verify_with_stdlib(old_leaf, LocalCA.load(root / "ca").bundle_pem(later), host="callstate")
+
+
+def test_switch_without_next_ca_fails(root):
+    pki_main(["init"], now=NOW)
+    assert pki_main(["renew", "--switch-issuer"], now=NOW) == 1
+
+
+def test_phase_one_alone_never_switches_issuer(root):
+    pki_main(["init"], now=NOW)
+    pki_main(["renew"], now=NOW + timedelta(days=61))
+    pki_main(["renew"], now=NOW + timedelta(days=61))
+    assert (root / "ca" / "next.crt").exists() and not (root / "ca" / "previous.crt").exists()
+
+
+def test_leaf_never_outlives_its_ca(ca):
+    ca_after = certs(ca.bundle_pem(NOW))[0].not_valid_after_utc
+    late = ca_after - timedelta(hours=2)
+    assert ca.issue(IDENTITIES["memory"], "server", late).not_after == ca_after
+    with pytest.raises(ValueError):
+        ca.issue(IDENTITIES["memory"], "server", ca_after)
+
+
+def test_leaf_subject_empty_and_san_critical(ca):
+    c = x509.load_pem_x509_certificate(ca.issue(IDENTITIES["memory"], "server", NOW).cert_pem)
+    assert len(c.subject) == 0
+    assert c.extensions.get_extension_for_class(x509.SubjectAlternativeName).critical
+    assert not c.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
+    assert 0 < c.serial_number < 2**128 and c.serial_number.bit_length() > 100
+
+
+def test_status_and_check(root, capsys):
+    assert pki_main(["status"], now=NOW) == 1  # no CA yet
+    pki_main(["init"], now=NOW)
+    pki_main(["renew"], now=NOW)
+    capsys.readouterr()
+    assert pki_main(["status"], now=NOW) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("ca expires ") and len(lines) == 1 + len(FOLDERS)
+    assert f"agent-client expires {(NOW + LEAF_LIFETIME).strftime('%Y-%m-%dT%H:%M:%SZ')} (24h left)" in lines
+    assert pki_main(["check"], now=NOW) == 0
+    assert pki_main(["check", "--min-hours", "25"], now=NOW) == 1
+    assert pki_main(["check"], now=NOW + timedelta(hours=24)) == 1  # expired
+
+
+def test_check_reports_missing_folder_and_pending_phase_two(root, capsys):
+    pki_main(["init"], now=NOW)
+    pki_main(["renew"], now=NOW)
+    (root / "live" / "ops-client" / "tls.crt").unlink()
+    capsys.readouterr()
+    assert pki_main(["check"], now=NOW) == 1
+    assert "ops-client" in capsys.readouterr().out
+    pki_main(["renew"], now=NOW + timedelta(days=61))
+    assert pki_main(["check"], now=NOW + timedelta(days=61)) == 0
+    assert pki_main(["check"], now=NOW + timedelta(days=84)) == 1  # old CA has under 7 days left and phase 2 is pending
+    assert "restart" in capsys.readouterr().out
+
+
+def test_watch_renews_by_wall_clock(root, capsys):
+    pki_main(["init"], now=NOW)
+    clock = [NOW]
+    steps = iter([60, 17 * 3600, 60, 60])  # the second sleep is a Mac asleep for 17 hours
+
+    def sleep(_: float) -> None:
+        clock[0] += timedelta(seconds=next(steps))
+
+    pki.watch(root, 3600, now_fn=lambda: clock[0], sleep_fn=sleep, iterations=4)
+    out = capsys.readouterr().out.splitlines()
+    assert sum(l.startswith("renewed ") for l in out) == 2 * len(FOLDERS)  # at start, then once on waking
+
+
+def test_cli_never_prints_keys(root, capsys):
+    for args in (["init"], ["renew"], ["status"], ["check"]):
+        pki_main(args, now=NOW)
+    out = capsys.readouterr()
+    assert "PRIVATE KEY" not in out.out + out.err
+
+
+def test_pki_dir_never_reaches_git_or_images():
+    assert subprocess.run(["git", "check-ignore", "-q", ".pki/x"], cwd=ROOT).returncode == 0
+    allowed = [l[1:] for l in (ROOT / ".containerignore").read_text().splitlines() if l.startswith("!")]
+    assert not any(a.startswith(".pki") for a in allowed)
+
+
+def test_pki_package_not_in_image_lock():
+    assert "cryptography" not in (ROOT / "deploy" / "requirements.lock").read_text()
+
+
+def test_spec_module_does_not_import_cryptography():
+    r = subprocess.run([sys.executable, "-S", "-c", "import synapse.pki.spec, sys; assert 'cryptography' not in sys.modules"], cwd=ROOT,
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr

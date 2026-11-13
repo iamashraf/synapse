@@ -8,3 +8,7 @@ export function useFlows(scenario?: Scenario) {
     ...(scenario === undefined ? {} : { retry: false }),
   });
 }
+
+export function useCatalogue() {
+  return useQuery(apiQuery(endpoints.catalogue));
+}

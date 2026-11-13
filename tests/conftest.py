@@ -7,6 +7,12 @@ def livekit_credentials(monkeypatch):
     monkeypatch.setenv("LIVEKIT_API_SECRET", "t" * 32)
 
 
+@pytest.fixture(autouse=True)
+def state_db(monkeypatch, tmp_path):
+    # each test gets its own call-state file; the default (results/state.db) would carry one test's bank into the next
+    monkeypatch.setenv("STATE_DB", str(tmp_path / "state.db"))
+
+
 @pytest.fixture
 def mem():
     from opentelemetry.sdk.trace import TracerProvider

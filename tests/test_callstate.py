@@ -647,3 +647,35 @@ def test_room_token_grants_only_what_the_call_page_uses(env):
     assert claims["video"] == {"roomJoin": True, "room": room, "canPublish": True, "canSubscribe": True,
                                "canPublishData": False, "canPublishSources": ["microphone"],
                                "canUpdateOwnMetadata": False}
+
+
+def while_ended_under_lock(c, call_id, request):
+    """Run request() in a thread that passes every check outside the lock, hold the lock while the call ends, release."""
+    import threading
+    out = {}
+    t = threading.Thread(target=lambda: out.update(r=request()))
+    with c.app.state.lock:
+        t.start()
+        time.sleep(0.3)  # the request is now waiting for the lock
+        c.app.state.calls[call_id]["state"] = "ended"  # what finish() does under the lock
+    t.join(10)
+    assert not t.is_alive()
+    return out["r"]
+
+
+def test_a_call_ended_while_verify_waits_stays_ended_and_unverified(env):
+    c, _, _ = env
+    call = mk(c)
+    r = while_ended_under_lock(c, call["call_id"], lambda: verify(c, call))
+    assert r.status_code == 409
+    stored = c.app.state.calls[call["call_id"]]
+    assert stored["state"] == "ended" and stored["customer_id"] is None
+
+
+def test_a_call_ended_while_an_action_waits_is_refused(env):
+    c, _, audit = env
+    call = mk(c)
+    verify(c, call)
+    r = while_ended_under_lock(c, call["call_id"], lambda: act(c, call, "list_cards", ""))
+    assert r.status_code == 403 and r.json()["detail"] == "state is ended"
+    assert json.loads(audit.read_text().splitlines()[-1])["outcome"] == "refused"

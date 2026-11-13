@@ -143,7 +143,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     bank = sqlite3.connect(":memory:", check_same_thread=False)
     _seed(bank)
     calls: dict[str, dict] = {}
-    app.state.bank, app.state.calls = bank, calls  # exposed for tests
+    app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
 
     def audit(call, action, outcome, reason="", card_id=None, suppressed=0):
         set_outcome(outcome, reason)
@@ -245,9 +245,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # shortcut: per-call bearer tokens over plain HTTP on loopback, not HTTPS or signed tickets; upgrade before leaving localhost
         if not hmac.compare_digest(x_keypad_token.encode(), call["keypad_token"].encode()):
             raise HTTPException(403, "bad token")
-        if call["state"] == "ended":
-            raise HTTPException(409, "call ended")
-        with lock:
+        with lock:  # end and closed take this lock too, so the state cannot change between this check and the assignment below
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
             row = bank.execute("SELECT salt,pin_hash,failures FROM customers WHERE id=?",
                                (body.customer_id,)).fetchone()
             if row is None:
@@ -266,8 +266,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, "verify", "refused", "bad credentials")
                 raise HTTPException(401, "verification failed")
             bank.execute("UPDATE customers SET failures=0 WHERE id=?", (body.customer_id,))
-        call["state"], call["customer_id"] = "verified", body.customer_id
-        audit(call, "verify", "allowed")
+            call["state"], call["customer_id"] = "verified", body.customer_id
+            audit(call, "verify", "allowed")
         return {"state": "verified"}
 
     @app.get("/calls/{call_id}/state")
@@ -328,10 +328,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             audit(call, name, "refused", reason, card)
             raise HTTPException(403, reason)
 
-        if call["state"] != "verified":  # ended or unverified
-            refuse(f"state is {call['state']}")
-        cust = call["customer_id"]
         with lock:
+            if call["state"] != "verified":  # ended or unverified; checked under the lock so an end cannot land after it
+                refuse(f"state is {call['state']}")
+            cust = call["customer_id"]
             if name == "list_cards":
                 rows = bank.execute("SELECT card_id,kind,status FROM cards WHERE customer_id=?", (cust,)).fetchall()
                 result = {"cards": [{"card_id": r[0], "kind": r[1], "status": r[2]} for r in rows]}

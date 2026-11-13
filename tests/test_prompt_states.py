@@ -10,7 +10,7 @@ from synapse.prompts import PROMPTS_ROOT
 from synapse.prompts.registry import (compose, load_registry, raw_sha256, read_bytes, read_raw, read_shared,
                                       system_prompt, system_sha256)
 from synapse.prompts import states
-from synapse.prompts.states import add_candidate, change_state, record_measurement, record_seed, rollback
+from synapse.prompts.states import add_candidate, change_state, record_measurement, record_seed, rollback, token_input_sha256
 
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
 CASE_IDS = [c.id for c in load_cases("lost_card")]
@@ -42,7 +42,7 @@ def reg(tmp_path):
 def measure(reg, version, count, agent="lost_card"):
     """Record a count with the hash of the composed text it describes, as a person must."""
     return record_measurement(agent, version, token_count=count, root=reg,
-                              token_system_sha256=system_sha256(system_prompt(agent, version, reg)))
+                              token_input_sha256=token_input_sha256(agent, system_prompt(agent, version, reg).text))
 
 
 def candidate(reg):
@@ -222,7 +222,7 @@ def test_existing_version_file_is_never_overwritten_or_removed(reg):
 
 
 def test_record_measurement(reg):
-    ch = record_measurement("lost_card", "v001", token_count=412, token_system_sha256="a" * 64, scores={"a": 0.5}, root=reg)
+    ch = record_measurement("lost_card", "v001", token_count=412, token_input_sha256="a" * 64, scores={"a": 0.5}, root=reg)
     record_measurement("lost_card", "v001", scores={"b": 1.0}, root=reg)
     v = load_registry(reg).agents["lost_card"].versions["v001"]
     assert (v.token_count, v.scores, v.state) == (412, {"a": 0.5, "b": 1.0}, "active")
@@ -231,7 +231,7 @@ def test_record_measurement(reg):
 
 def test_record_measurement_refuses_a_count_without_the_text_hash(reg):
     before = (reg / "registry.json").read_bytes()
-    with pytest.raises(ValueError, match="token_system_sha256"):
+    with pytest.raises(ValueError, match="token_input_sha256"):
         record_measurement("lost_card", "v001", token_count=412, root=reg)
     assert (reg / "registry.json").read_bytes() == before  # the recorded hash is not cleared
 
@@ -240,7 +240,7 @@ def test_failed_write_leaves_registry_unchanged(reg, monkeypatch):
     before = (reg / "registry.json").read_bytes()
     monkeypatch.setattr(os, "replace", lambda *a: (_ for _ in ()).throw(OSError("disk")))
     with pytest.raises(OSError):
-        record_measurement("lost_card", "v001", token_count=1, token_system_sha256="a" * 64, root=reg)
+        record_measurement("lost_card", "v001", token_count=1, token_input_sha256="a" * 64, root=reg)
     assert (reg / "registry.json").read_bytes() == before
     assert sorted(p.name for p in reg.iterdir() if p.is_file()) == ["registry.json", "shared.md"]
 

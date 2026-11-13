@@ -10,7 +10,7 @@ from synapse.evals.harness import tool_schemas
 from synapse.prompts import load_active, system_prompt
 from synapse.prompts.registry import compose, load_registry, read_bytes, read_shared, system_sha256
 from synapse.prompts.render import frozen_sections, render
-from synapse.prompts.states import change_state, record_seed
+from synapse.prompts.states import change_state, record_seed, token_input_sha256
 from test_prompts import hand_activate, good_gate, reg  # noqa: F401  (reg is a fixture)
 
 
@@ -147,18 +147,18 @@ def test_a_gated_version_cannot_be_re_recorded(reg):
         record_seed("lost_card", "test edit", root=reg)
 
 
-def test_a_recorded_token_count_describes_the_text_that_is_served():
-    """A count can never again describe different text than the composed prompt now served."""
+def test_a_recorded_token_count_describes_the_input_that_is_served():
+    """A count describes the system text, tool schemas and model in use now, for every active version."""
     for agent, entry in load_registry().agents.items():
         for version, v in entry.versions.items():
             if v.state == "active" and v.token_count is not None:
-                assert v.token_system_sha256 == system_sha256(system_prompt(agent, version)), f"{agent}/{version}"
+                assert v.token_input_sha256 == token_input_sha256(agent, system_prompt(agent, version).text), f"{agent}/{version}"
 
 
 def test_record_measurement_keeps_the_text_hash(reg):
     from synapse.prompts.states import record_measurement
-    record_measurement("lost_card", "v001", token_count=7, token_system_sha256="a" * 64, root=reg)
-    assert load_registry(reg).agents["lost_card"].versions["v001"].token_system_sha256 == "a" * 64
+    record_measurement("lost_card", "v001", token_count=7, token_input_sha256="a" * 64, root=reg)
+    assert load_registry(reg).agents["lost_card"].versions["v001"].token_input_sha256 == "a" * 64
 
 
 def test_a_rewrap_of_shared_rules_keeps_a_gated_version_loading_but_unloads_a_seed(reg):

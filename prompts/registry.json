@@ -18,7 +18,8 @@
             "version_frozen_sha256": "dc1c4ad5272c39218f69a16a61ec699b1da9018c38bdb1008d60059f58046045",
             "shared_frozen_sha256": "57dc2dedc50eb71f8d64a2688293dcd9f596ec6aa5127b4a51cab53d01603b8b"
           },
-          "token_system_sha256": "38e4a54c0ead325e1b093968edbcc1fea287c3d489120920f4364e65592bb888"
+          "token_system_sha256": null,
+          "token_input_sha256": "a769a024630708b9ccd46a01c45f6a540412ec6134a01ba0ee0c09cf7b940f3f"
         },
         "v002": {
           "parent": "v001",
@@ -68,7 +69,8 @@
             ]
           },
           "seed": null,
-          "token_system_sha256": "3f460c980d60a61cef3baa3b3dacf8d5e20cb5caa11cca7abb3baf62dac3ee9c"
+          "token_system_sha256": "3f460c980d60a61cef3baa3b3dacf8d5e20cb5caa11cca7abb3baf62dac3ee9c",
+          "token_input_sha256": null
         },
         "v003": {
           "parent": "v001",
@@ -80,7 +82,8 @@
           "replaced": null,
           "gate": null,
           "seed": null,
-          "token_system_sha256": "5902b4ec7b9ac97f617ea4b61051f063ce0acf795bf6f95f13e26a7fed8c03d4"
+          "token_system_sha256": "5902b4ec7b9ac97f617ea4b61051f063ce0acf795bf6f95f13e26a7fed8c03d4",
+          "token_input_sha256": null
         },
         "v004": {
           "parent": "v001",
@@ -130,7 +133,8 @@
             ]
           },
           "seed": null,
-          "token_system_sha256": "ec7087895cbad9684497b37ac356f12bad9d98fc25f51ee08a35376626d9fa4c"
+          "token_system_sha256": "ec7087895cbad9684497b37ac356f12bad9d98fc25f51ee08a35376626d9fa4c",
+          "token_input_sha256": null
         }
       },
       "transitions": [
@@ -198,7 +202,7 @@
           "parent": null,
           "run": "seed",
           "scores": {},
-          "token_count": 1082,
+          "token_count": 1206,
           "state": "active",
           "state_changed_at": "2026-11-13T01:11:48Z",
           "replaced": null,
@@ -210,7 +214,8 @@
             "version_frozen_sha256": "89eda0d0f762dfbed7ba636bec1af08d31ddcb4c602f79312921f777b1640265",
             "shared_frozen_sha256": "57dc2dedc50eb71f8d64a2688293dcd9f596ec6aa5127b4a51cab53d01603b8b"
           },
-          "token_system_sha256": "b49849080392e4174d1652a4df2f7e668213f49cb88ee56f7eb23451ccd01ccc"
+          "token_system_sha256": null,
+          "token_input_sha256": "fb075e983266447db7278a56e50a61b0676f27851904ee86b6db2317fbd3a10e"
         }
       },
       "transitions": [

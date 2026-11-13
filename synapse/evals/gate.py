@@ -63,10 +63,10 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
     cand_sha, parent_sha = sha256_hex(cand_bytes), sha256_hex(parent_bytes)
     intact = frozen_intact(decode_raw(agent, candidate, cand_bytes, root), decode_raw(agent, parent, parent_bytes, root))
     composed = compose(agent, candidate, cand_bytes, shared_bytes, root)
-    # a count counts only when it was measured on the text graded here: the composed texts' hashes must match
+    # a count counts only when it was measured on the text graded here, with today's tools and model
     parent_composed = compose(agent, parent, parent_bytes, shared_bytes, root)
-    cand_n = counted_tokens(entry.versions[candidate], system_sha256(composed))
-    parent_n = counted_tokens(entry.versions[parent], system_sha256(parent_composed))
+    cand_n = counted_tokens(entry.versions[candidate], agent, composed.text)
+    parent_n = counted_tokens(entry.versions[parent], agent, parent_composed.text)
     tokens_ok = tokens_within_limit(cand_n, parent_n)
 
     reasons = []
@@ -88,7 +88,7 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
         checks, checks_report, cases = "ungraded", {}, []
         reasons.append("frozen sections changed; checks not run")
     if tokens_ok is None:
-        reasons.append("tokens_ok unknown: a token count is missing or was measured on other text")
+        reasons.append("tokens_ok unknown: a token count is missing or was measured on other text, tools or model")
     elif not tokens_ok:
         reasons.append(f"tokens_ok false: {cand_n} tokens against {parent_n} x {TOKEN_LIMIT_RATIO}")
     for name, value in (("held_out", held_out), ("red_team", red_team)):

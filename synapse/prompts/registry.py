@@ -52,7 +52,8 @@ class VersionEntry(_Strict):
     replaced: str | None
     gate: dict | None
     seed: SeedRecord | None = None
-    token_system_sha256: str | None = None  # the composed text token_count was measured on, when recorded
+    token_system_sha256: str | None = None  # legacy: the system text alone. A count with only this is unknown
+    token_input_sha256: str | None = None  # what token_count counted: system text, tool schemas and model (states.py)
 
 
 class Transition(_Strict):

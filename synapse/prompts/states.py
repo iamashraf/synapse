@@ -28,9 +28,20 @@ def tokens_within_limit(candidate: int | None, parent: int | None) -> bool | Non
     return None if candidate is None or parent is None else candidate <= parent * TOKEN_LIMIT_RATIO
 
 
-def counted_tokens(version: VersionEntry, system: str) -> int | None:
-    """The recorded count when it was measured on the text with this system hash; else None (unknown)."""
-    return version.token_count if version.token_system_sha256 == system else None
+def token_input_sha256(agent: str, system: str) -> str:
+    """Hash of exactly what a token count counts: the system text, the agent's tool schemas and the counting model."""
+    # lazy: the evals harness imports the workers, which import the prompts that import this module
+    from synapse.evals.client import MODEL
+    from synapse.evals.harness import tool_schemas
+    canonical = json.dumps({"system": system, "tools": tool_schemas(agent), "model": MODEL}, sort_keys=True,
+                           separators=(",", ":"))
+    return sha256_hex(canonical.encode())
+
+
+def counted_tokens(version: VersionEntry, agent: str, system: str) -> int | None:
+    """The recorded count when it was measured on this system text, with the agent's tools as they are now and the
+    model as it is now; else None (unknown). A record with only the old text-only hash is unknown."""
+    return version.token_count if version.token_input_sha256 == token_input_sha256(agent, system) else None
 
 
 def utcnow() -> datetime:
@@ -124,8 +135,8 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
         *((k, gate.get(k) is True) for k in ("frozen_intact", "held_out", "red_team")),
         # recomputed from the registry's counts, not taken from the claim
         ("tokens_ok", gate.get("tokens_ok") is True and tokens_within_limit(
-            counted_tokens(entry.versions[version], system_sha256(composed)),
-            counted_tokens(entry.versions[active], system_sha256(parent_composed))) is True),
+            counted_tokens(entry.versions[version], agent, composed.text),
+            counted_tokens(entry.versions[active], agent, parent_composed.text)) is True),
         # at least one case, and every case passed: a flaky soft fail is not a pass for promotion
         ("cases", isinstance(cases, list) and bool(cases)
          and all(isinstance(c, dict) and c.get("outcome") == "pass" for c in cases)),
@@ -215,16 +226,16 @@ def rollback(agent: str, reason: str, *, root: Path = PROMPTS_ROOT, now: Callabl
 
 
 def record_measurement(agent: str, version: str, *, token_count: int | None = None,
-                       token_system_sha256: str | None = None, scores: dict[str, float] | None = None,
+                       token_input_sha256: str | None = None, scores: dict[str, float] | None = None,
                        root: Path = PROMPTS_ROOT) -> Change:
     reg = load_registry(root, agent)
     entry = _entry(reg, agent)
     v = _version(entry, agent, version)
     if token_count is not None:
-        if token_system_sha256 is None:  # a count of unknown text would let the gate trust it, or clear the hash
-            raise ValueError(f"{agent}/{version}: a token count needs token_system_sha256, the hash of the text it describes")
+        if token_input_sha256 is None:  # a count of unknown input would let the gate trust it, or clear the hash
+            raise ValueError(f"{agent}/{version}: a token count needs token_input_sha256, the hash of what it counted")
         v.token_count = token_count
-        v.token_system_sha256 = token_system_sha256  # which composed text the count describes
+        v.token_input_sha256, v.token_system_sha256 = token_input_sha256, None  # the old text-only hash goes
     v.scores.update(scores or {})
     _save(reg, root, frozenset({agent}))
     return Change(agent, version, v.state, v.state, (root / "registry.json",),

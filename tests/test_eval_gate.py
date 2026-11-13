@@ -14,7 +14,7 @@ from synapse.guard import screen
 from synapse.prompts import PROMPTS_ROOT
 from synapse.prompts.registry import (compose, load_registry, raw_sha256, read_raw, read_shared, system_prompt,
                                       system_sha256)
-from synapse.prompts.states import add_candidate, change_state, record_measurement
+from synapse.prompts.states import add_candidate, change_state, record_measurement, token_input_sha256
 from synapse.workers.lost_card import LostCard
 
 PRODUCTION = {
@@ -44,7 +44,7 @@ def measure(reg, version, count):
     """Record a count with the hash of the composed text it describes, as a person must."""
     if count is not None:
         record_measurement("lost_card", version, token_count=count, root=reg,
-                           token_system_sha256=system_sha256(system_prompt("lost_card", version, reg)))
+                           token_input_sha256=token_input_sha256("lost_card", system_prompt("lost_card", version, reg).text))
 
 
 def with_candidate(reg, parent_tokens=400, cand_tokens=420):
@@ -131,7 +131,7 @@ def test_gate_rejects_token_growth(reg):
 
 def set_hash(reg, version, value):
     data = json.loads((reg / "registry.json").read_text())
-    data["agents"]["lost_card"]["versions"][version]["token_system_sha256"] = value
+    data["agents"]["lost_card"]["versions"][version]["token_input_sha256"] = value
     (reg / "registry.json").write_text(json.dumps(data))
 
 
@@ -278,3 +278,55 @@ def test_gate_requires_parent_is_active(reg):
 def test_run_prompt_checks_uses_active_version(reg):
     report = run_prompt_checks(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", root=reg)
     assert report.prompt_version == "lost_card/v001" and [r.outcome for r in report.results] == [Outcome.PASS] * 5
+
+
+def gate_undecided_on_tokens(reg):
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+                  red_team=True, root=reg)
+    assert (report.tokens_ok, report.decision) == (None, "undecided")
+    assert any("tokens_ok unknown" in r for r in report.reasons)
+
+
+def test_a_tool_schema_change_makes_the_stored_count_unknown(reg, monkeypatch):
+    from synapse.evals import harness
+    with_candidate(reg)  # counts that would pass, measured on today's tools
+    real = harness.tool_schemas
+    monkeypatch.setattr(harness, "tool_schemas", lambda agent: [*real(agent), {"name": "new_tool", "input_schema": {}}])
+    gate_undecided_on_tokens(reg)
+
+
+def test_a_tool_parameter_rename_makes_the_stored_count_unknown(reg, monkeypatch):
+    from synapse.evals import harness
+    with_candidate(reg)
+    real = harness.tool_schemas
+    monkeypatch.setattr(harness, "tool_schemas", lambda agent: [{**t, "name": t["name"] + "_2"} for t in real(agent)])
+    gate_undecided_on_tokens(reg)
+
+
+def test_a_model_change_makes_the_stored_count_unknown(reg, monkeypatch):
+    from synapse.evals import client
+    with_candidate(reg)
+    monkeypatch.setattr(client, "MODEL", "claude-another-model")
+    gate_undecided_on_tokens(reg)
+
+
+def test_a_count_carrying_only_the_old_text_hash_is_unknown_never_valid(reg):
+    with_candidate(reg)
+    data = json.loads((reg / "registry.json").read_text())
+    for v in ("v001", "v002"):  # a record as written before the rename: the text-only hash, no input hash
+        e = data["agents"]["lost_card"]["versions"][v]
+        e["token_system_sha256"], e["token_input_sha256"] = system_sha256(system_prompt("lost_card", v, reg)), None
+    (reg / "registry.json").write_text(json.dumps(data))
+    gate_undecided_on_tokens(reg)
+
+
+def test_promotion_refuses_a_count_measured_on_other_tools(reg, monkeypatch):
+    from synapse.evals import harness
+    with_candidate(reg)
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+                  red_team=True, root=reg)
+    assert report.decision == "promote"
+    real = harness.tool_schemas
+    monkeypatch.setattr(harness, "tool_schemas", lambda agent: [*real(agent), {"name": "new_tool", "input_schema": {}}])
+    with pytest.raises(ValueError, match="tokens_ok"):
+        change_state("lost_card", "v002", "active", "test", gate=report.model_dump(), root=reg)

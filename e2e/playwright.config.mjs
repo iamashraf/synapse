@@ -1,0 +1,12 @@
+import { defineConfig } from '@playwright/test';
+
+// Tests call the running stack (scripts/stack.sh up), one at a time. Output goes under results/e2e/.
+// No traces, screenshots or videos: they would keep call tokens and keypad input.
+export default defineConfig({
+  testDir: 'tests',
+  workers: 1,
+  timeout: 5 * 60 * 1000,
+  outputDir: '../results/e2e/test-output',
+  reporter: [['list'], ['html', { outputFolder: '../results/e2e/report', open: 'never' }]],
+  use: { trace: 'off', screenshot: 'off', video: 'off' },
+});

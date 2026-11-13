@@ -1,0 +1,117 @@
+"""Client side of mutual TLS: a context that follows the certificate on disk, and httpx transports that follow the context."""
+import asyncio
+import logging
+import os
+import ssl
+import threading
+import time
+from pathlib import Path
+
+import httpx
+
+from synapse.tls.asgi import reload_interval
+from synapse.tls.files import TlsFolder, client_context
+
+log = logging.getLogger("synapse.tls")
+GRACE_SECONDS = 60.0  # every request has a timeout of 10 s or less, so a replaced transport has drained by then
+
+
+class ClientTls:
+    """The current client context. Rebuilt as a new object when the folder changes, checked at most every `interval` seconds."""
+
+    def __init__(self, folder: Path, *, interval: float | None = None) -> None:
+        self.folder = TlsFolder(folder)
+        self.interval = reload_interval() if interval is None else interval
+        self.version = 0
+        self._lock = threading.Lock()
+        self._fingerprint = self.folder.fingerprint()
+        self._refused: tuple | None = None
+        self._context = client_context(self.folder.path)  # a missing or unreadable folder stops startup with ValueError
+        self._checked = time.monotonic()
+
+    @classmethod
+    def from_env(cls) -> "ClientTls":
+        folder = os.environ.get("TLS_CLIENT_DIR")
+        if not folder:
+            raise ValueError("TLS_CLIENT_DIR is required")
+        return cls(Path(folder))
+
+    def context(self) -> ssl.SSLContext:
+        with self._lock:
+            if time.monotonic() - self._checked >= self.interval:
+                self._checked = time.monotonic()
+                self._reload()
+            return self._context
+
+    def _reload(self) -> None:
+        fingerprint = self.folder.fingerprint()
+        if fingerprint == self._fingerprint or fingerprint == self._refused:
+            return
+        try:
+            self._context = client_context(self.folder.path)
+        except ValueError as e:
+            self._refused = fingerprint
+            log.warning("tls reload refused for client %s: %s", self.folder.path.name, e)
+            return
+        self._fingerprint, self._refused = fingerprint, None
+        self.version += 1
+
+
+class RotatingTransport(httpx.BaseTransport):
+    def __init__(self, tls: ClientTls, *, grace: float = GRACE_SECONDS) -> None:
+        self._tls, self._grace = tls, grace
+        self._ctx = tls.context()
+        self._version = tls.version
+        self._inner = self._make(self._ctx)
+
+    @staticmethod
+    def _make(ctx: ssl.SSLContext) -> httpx.BaseTransport:
+        return httpx.HTTPTransport(verify=ctx)
+
+    def _current(self) -> httpx.BaseTransport:
+        ctx = self._tls.context()
+        if self._tls.version != self._version:
+            old, self._inner = self._inner, self._make(ctx)
+            self._version = self._tls.version
+            timer = threading.Timer(self._grace, old.close)
+            timer.daemon = True
+            timer.start()
+        return self._inner
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        return self._current().handle_request(request)
+
+    def close(self) -> None:
+        self._inner.close()
+
+
+class AsyncRotatingTransport(httpx.AsyncBaseTransport):
+    def __init__(self, tls: ClientTls, *, grace: float = GRACE_SECONDS) -> None:
+        self._tls, self._grace = tls, grace
+        self._ctx = tls.context()
+        self._version = tls.version
+        self._inner = self._make(self._ctx)
+        self._closing: set[asyncio.Task] = set()  # a task with no reference can be collected before it finishes
+
+    @staticmethod
+    def _make(ctx: ssl.SSLContext) -> httpx.AsyncBaseTransport:
+        return httpx.AsyncHTTPTransport(verify=ctx)
+
+    def _current(self) -> httpx.AsyncBaseTransport:
+        ctx = self._tls.context()
+        if self._tls.version != self._version:
+            old, self._inner = self._inner, self._make(ctx)
+            self._version = self._tls.version
+            asyncio.get_running_loop().call_later(self._grace, self._close_later, old)
+        return self._inner
+
+    def _close_later(self, old: httpx.AsyncBaseTransport) -> None:
+        task = asyncio.ensure_future(old.aclose())
+        self._closing.add(task)
+        task.add_done_callback(self._closing.discard)
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        return await self._current().handle_async_request(request)
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()

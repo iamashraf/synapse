@@ -1,12 +1,15 @@
 """Helpers for the TLS tests: in-memory handshakes and ready-made PKI folders. No network is used here."""
+import asyncio
 import ssl
 import tempfile
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from synapse.pki.local_ca import Issued, LocalCA
 from synapse.pki.spec import IDENTITIES, IdentitySpec
 from synapse.pki.store import write_identity
+from synapse.tls.asgi import serve_async
 
 # Real time, taken once: stdlib ssl checks validity against the system clock and cannot be told otherwise.
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
@@ -85,3 +88,36 @@ def make_pki(tmp_path: Path, now: datetime) -> LocalCA:
     write_identity(live, "agent-otherca-client", other.issue(IDENTITIES["agent"], "client", now))
     write_identity(live, "agent-expired-client", ca.issue(IDENTITIES["agent"], "client", now - timedelta(days=2)))
     return ca
+
+
+class LiveServer:
+    """synapse.tls.asgi.serve_async on 127.0.0.1 ports chosen by the OS, in a thread. Use as a context manager."""
+
+    def __init__(self, app, listeners, policy, *, complete: bool = True) -> None:
+        self.app, self.listeners, self.policy, self.complete = app, listeners, policy, complete
+        self.ports: dict[str, int] = {}
+        self._ready = threading.Event()
+        self._error: BaseException | None = None
+
+    def __enter__(self) -> "LiveServer":
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+        assert self._ready.wait(10), "server did not start in time"
+        if self._error is not None:
+            raise self._error
+        return self
+
+    def _run(self) -> None:
+        async def main() -> None:
+            self._loop, self._stop = asyncio.get_running_loop(), asyncio.Event()
+            await serve_async(self.app, self.listeners, self.policy, complete=self.complete, stop=self._stop,
+                              on_ready=lambda ports: (self.ports.update(ports), self._ready.set()))
+        try:
+            asyncio.run(main())
+        except BaseException as e:  # raised again by __enter__ if startup failed
+            self._error = e
+            self._ready.set()
+
+    def __exit__(self, *exc) -> None:
+        self._loop.call_soon_threadsafe(self._stop.set)
+        self._thread.join(10)

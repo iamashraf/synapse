@@ -60,6 +60,8 @@ approved = true
 [[packages]]
 name = "stt"
 lock = "deploy/stt/requirements.lock"
+build_constraints = "deploy/stt/build-constraints.txt"
+sync = "uv pip sync --require-hashes --build-constraints deploy/stt/build-constraints.txt --python .venv-stt/bin/python deploy/stt/requirements.lock"
 index = "pypi.org, macOS arm64, from deploy/stt/requirements.in (livekit-quic-spikes/moq/voice/requirements-audio.txt)"
 approved = true
 

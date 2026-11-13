@@ -72,7 +72,9 @@
         if (text.trim()) line(mine.includes(reader.info.attributes?.['lk.transcribed_track_id']) ? 'caller' : from.identity, text);
       });
       const lk = call.livekit;
-      await room.connect(lk.ws_url, call.token, transport === 'moq' ? { quic: { port: Number(lk.wt_port), certHash: lk.cert_hash, moq: true } } : undefined);
+      // no ICE servers: everything is on this machine, and the server's list would otherwise be used
+      await room.connect(lk.ws_url, call.token, { rtcConfig: { iceServers: [] },
+        ...(transport === 'moq' ? { quic: { port: Number(lk.wt_port), certHash: lk.cert_hash, moq: true } } : {}) });
       info.quic = !!room.engine.quic;
       flag('connected');
       seen();

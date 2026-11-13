@@ -6,3 +6,7 @@ rtc:
   use_external_ip: false
   # candidates advertise loopback: the browser on the Mac reaches the published 127.0.0.1 ports
   node_ip: 127.0.0.1
+  # Clients get stun:127.0.0.1:9982 instead of LiveKit's default Google STUN (an empty list falls back to it).
+  # Nothing is public: 127.0.0.1 is the browser's own Mac and each worker's own loopback. The server itself
+  # sends no STUN because node_ip is set and use_external_ip is false.
+  stun_servers: [127.0.0.1:9982]

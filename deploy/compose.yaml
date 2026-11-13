@@ -19,6 +19,8 @@ x-secrets: &livekit-secrets
 x-worker: &worker
   <<: *hardened
   image: localhost/synapse-app:latest
+  # egress for Anthropic's API and host.containers.internal (Whisper); not restricted to those destinations
+  networks: [offline, egress]
   # longer than DRAIN_TIMEOUT so a worker finishes its call before it is killed
   stop_grace_period: 130s
   volumes:
@@ -38,10 +40,13 @@ x-worker-env: &worker-env
   STT_URL: http://host.containers.internal:8711/v1
   WORKER_HOST: 0.0.0.0
   DRAIN_TIMEOUT: "120"
+  # onnxruntime (Silero VAD) otherwise sends 1DS telemetry to events.data.microsoft.com
+  ORT_DISABLE_TELEMETRY: "1"
 
 services:
   livekit:
     <<: *hardened
+    networks: [offline]
     image: localhost/synapse-livekit:latest
     command: ["--config", "/etc/livekit.yaml"]
     environment:
@@ -61,9 +66,11 @@ services:
 
   tts:
     <<: *hardened
+    networks: [offline]
     image: localhost/synapse-tts:latest
     environment:
       TTS_HOST: 0.0.0.0
+      ORT_DISABLE_TELEMETRY: "1"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8712/healthz', timeout=3)"]
       interval: 5s
@@ -73,6 +80,7 @@ services:
 
   callstate:
     <<: *hardened
+    networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.callstate"]
     environment:
@@ -99,6 +107,7 @@ services:
 
   memory:
     <<: *hardened
+    networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.memory"]
     environment:
@@ -142,3 +151,9 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
+
+networks:
+  # no outbound route; loopback-published ports still work on it under rootless Podman
+  offline:
+    internal: true
+  egress: {}

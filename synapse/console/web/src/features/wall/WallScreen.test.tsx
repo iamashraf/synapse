@@ -1,0 +1,189 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setTransport, type Transport } from '@/api';
+import { fixtureTransport } from '@/api/fixtures/transport';
+import { callList, fixtureCalls, wireCall, wireCallList } from '@/api/fixtures/data';
+import { setFixtureUser } from '@/api/fixtures/control';
+import type { EventSourceLike } from '@/live';
+import { renderApp } from '@/test/helpers';
+
+type Listener = (event: MessageEvent<string>) => void;
+class FakeSource implements EventSourceLike {
+  readonly listeners = new Map<string, Listener[]>();
+  addEventListener(type: string, listener: Listener): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+  close(): void { return undefined; }
+  emit(type: string, data: unknown = ''): void {
+    const event = new MessageEvent<string>(type, { data: typeof data === 'string' ? data : JSON.stringify(data) });
+    act(() => {
+      this.listeners.get(type)?.forEach((listener) => { listener(event); });
+    });
+  }
+}
+
+/** Answers /api/calls with `answer` (and records the asks); everything else comes from the fixtures. */
+function callsAnswer(answer: () => Response, asked: string[] = []): Transport {
+  return (req) => {
+    if (!req.url.startsWith('/api/calls')) return fixtureTransport(req);
+    asked.push(req.url);
+    return Promise.resolve(answer());
+  };
+}
+
+let source: FakeSource;
+async function openWall(role: 'supervisor' | 'agent' = 'supervisor') {
+  setFixtureUser(role);
+  source = new FakeSource();
+  renderApp('/wall', { createSource: () => source });
+  if (role === 'supervisor') await screen.findByRole('region', { name: 'Live calls' });
+}
+const template = () => {
+  const first = fixtureCalls[0];
+  if (!first) throw new Error('no fixture');
+  return first;
+};
+const started = (id: string, line = 'main') => { source.emit('call.started', wireCall({ ...template(), id, line, agent: null, state: 'live' })); };
+const table = () => within(screen.getByRole('region', { name: 'Live calls' })).getByRole('table');
+const rowIds = () => within(table()).getAllByRole('row').slice(1).map((row) => row.querySelector('[data-call-id]')?.textContent);
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('live wall', () => {
+  it('renders the fixture calls with the contract columns and the page header', async () => {
+    await openWall();
+    expect(screen.getByRole('heading', { level: 1, name: 'Live wall' })).toBeTruthy();
+    const tbl = table();
+    expect(within(tbl).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Call', 'Line', 'Flow', 'Step', 'Handled by', 'Time', 'Verification']);
+    expect(rowIds()).toEqual(fixtureCalls.map((c) => c.id));
+    const first = within(tbl).getAllByRole('row')[1];
+    expect(first?.textContent).toContain('card-lost@v002');
+    expect(first?.textContent).toContain('lost-card-agent');
+    expect(first?.textContent).toContain('Verified');
+    expect(within(tbl).getAllByText('Not verified').length).toBeGreaterThan(0);
+    expect(screen.getByText(/10 calls/)).toBeTruthy();
+    expect(screen.getByText(/Updated \d\d:\d\d:\d\d/)).toBeTruthy();
+  });
+
+  it('moves with arrow keys, Home and End, and opens a call with Enter', async () => {
+    await openWall();
+    const rows = within(table()).getAllByRole('row').slice(1);
+    rows[0]?.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(rows[1]);
+    await userEvent.keyboard('{End}');
+    expect(document.activeElement).toBe(rows.at(-1));
+    await userEvent.keyboard('{Home}');
+    expect(document.activeElement).toBe(rows[0]);
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(window.location.pathname).toBe('/wall/3f9a');
+  });
+
+  it('inserts a started call at the top without moving the focused or selected row', async () => {
+    await openWall();
+    const row = within(table()).getAllByRole('row')[3];
+    row?.focus();
+    started('n1');
+    await screen.findByText('n1');
+    expect(rowIds()[0]).toBe('n1');
+    expect(document.activeElement).toBe(row);
+    expect(row?.getAttribute('aria-current')).toBe('true');
+  });
+
+  it('holds new calls behind a "N new" chip while the user is scrolled down', async () => {
+    await openWall();
+    const scroller = screen.getByRole('region', { name: 'Live calls' });
+    Object.defineProperty(scroller, 'scrollTop', { configurable: true, writable: true, value: 120 });
+    started('n1');
+    started('n2');
+    const chip = await screen.findByRole('button', { name: 'Show 2 new calls' });
+    expect(chip.textContent).toBe('2 new');
+    expect(rowIds()).not.toContain('n1');
+    await userEvent.click(chip);
+    expect(rowIds().slice(0, 2)).toEqual(['n2', 'n1']);
+    expect(screen.queryByRole('button', { name: /new call/ })).toBeNull();
+  });
+
+  it('updates an ended call in place and filters by state', async () => {
+    await openWall();
+    source.emit('call.ended', { id: 'b7c4', at: '2026-11-13T14:03:00Z' });
+    await waitFor(() => { expect(screen.getAllByText('Ended').length).toBeGreaterThan(1); });
+    expect(rowIds()).toEqual(fixtureCalls.map((c) => c.id));
+    await userEvent.click(screen.getByRole('button', { name: 'Ended' }));
+    expect(rowIds()).toEqual(['b7c4', 'g8c4', 'h9d5']);
+    await userEvent.click(screen.getByRole('button', { name: 'Live' }));
+    expect(rowIds()).not.toContain('b7c4');
+    expect(rowIds()).toHaveLength(7);
+  });
+
+  it('shows the empty state', async () => {
+    setFixtureUser('supervisor');
+    setTransport(callsAnswer(() => new Response(JSON.stringify(wireCallList(callList([]))))));
+    renderApp('/wall');
+    expect(await screen.findByText('No live calls')).toBeTruthy();
+  });
+
+  it('shows the error state with a retry', async () => {
+    setFixtureUser('supervisor');
+    setTransport(callsAnswer(() => new Response('{}', { status: 500 })));
+    renderApp('/wall');
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not load live calls.');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('gives a role without calls.watch no data', async () => {
+    const requested: string[] = [];
+    setTransport(callsAnswer(() => new Response('{}', { status: 500 }), requested));
+    await openWall('agent');
+    expect(await screen.findByText('Not available')).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(requested.filter((url) => url.startsWith('/api/calls'))).toEqual([]);
+  });
+
+  it('shows the screen forbidden state when the API answers 403', async () => {
+    setFixtureUser('supervisor');
+    setTransport(callsAnswer(() => new Response('{}', { status: 403 })));
+    renderApp('/wall');
+    expect(await screen.findByText(/Live calls need the supervisor role/)).toBeTruthy();
+  });
+
+  it('dims the table and shows the last fresh time when the stream drops', async () => {
+    await openWall();
+    source.emit('open');
+    source.emit('error');
+    const region = await screen.findByRole('region', { name: 'Live calls' });
+    await waitFor(() => { expect(region.className).toContain('stale'); });
+    expect(screen.getByText(/Last fresh \d\d:\d\d:\d\d/)).toBeTruthy();
+  });
+
+  it('announces arrivals in one polite region at most once per 5 seconds', async () => {
+    await openWall();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const region = screen.getByRole('status', { name: 'Live call updates' });
+    expect(region.getAttribute('aria-live')).toBe('polite');
+    started('n1', 'cards');
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(region.textContent).toBe('New call n1 on cards');
+    started('n2');
+    started('n3');
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(region.textContent).toBe('New call n1 on cards');
+    await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+    expect(region.textContent).toBe('2 new calls');
+  });
+
+  it('fades a new row once, then clears the marker after 2.4 s', async () => {
+    await openWall();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    started('n1');
+    const marker = () => document.querySelector('.wall-fresh');
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(marker()?.textContent).toBe('n1');
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    expect(marker()).toBeNull();
+    fireEvent.scroll(screen.getByRole('region', { name: 'Live calls' }));
+  });
+});

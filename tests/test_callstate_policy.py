@@ -425,7 +425,7 @@ def test_the_filled_routes_agree_with_the_real_call_state_identity_table_listene
         assert ("browser" in CALLSTATE[key]) == ("public" in spec.listeners), key
 
 
-def test_the_filled_routes_are_exactly_the_public_and_internal_ones_so_far():  # Part 9 adds the action routes
+def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
     assert {k: (s.action, tuple(sorted(s.listeners)), s.static) for k, s in CALLSTATE_ROUTES.items()} == {
         "POST /calls": ("call.create", ("public",), False),
         "POST /calls/{call_id}/verify": ("call.verify", ("public",), False),
@@ -436,6 +436,8 @@ def test_the_filled_routes_are_exactly_the_public_and_internal_ones_so_far():  #
         "POST /calls/{call_id}/closed": ("call.closed", ("internal",), False),
         "POST /calls/{call_id}/handoff": ("call.handoff", ("internal",), False),
         "POST /calls/{call_id}/joined": ("call.joined", ("internal",), False),
+        **{f"POST /calls/{{call_id}}/action/{n}": (f"bank.{n}", ("internal",), False)
+           for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card")},
         "MOUNT /": ("page.read", ("public",), True),
         "MOUNT /sdk": ("page.read", ("public",), True),
         "GET /healthz": ("health.read", ("internal",), True),
@@ -685,3 +687,258 @@ def test_the_internal_routes_are_filled_and_agree_with_the_tls_table():
         assert "browser" not in CALLSTATE[key]
     internal = {k: s for k, s in CALLSTATE_ROUTES.items() if "internal" in s.listeners}
     check_alignment(internal, {k: v for k, v in CALLSTATE.items() if k in internal})
+
+
+# ---- Part 9: bank actions, the attempt row before the act ----------------------------------------------------------
+
+def specialist(c, call):
+    assert handoff(c, call).status_code == 200 and joined(c, call).status_code == 200
+
+
+def act(c, call, name, card="", **kw):
+    return at(c, call, f"action/{name}", json={"card": card}, **kw)
+
+
+def card_status(app, card):
+    return app.state.bank.execute("SELECT status FROM cards WHERE card_id=?", (card,)).fetchone()[0]
+
+
+def bank_rows(chain):
+    return [r for r in chain_rows(chain) if r["action"].startswith("bank.")]
+
+
+def verified_at_specialist(c):
+    call = mk(c)
+    assert verify(c, call).status_code == 200
+    specialist(c, call)
+    return call
+
+
+def test_freeze_flow_rows_are_decision_attempt_attempt_attempt_with_outcomes(env):
+    c, chain = env
+    call = verified_at_specialist(c)
+    assert act(c, call, "list_cards").status_code == 200
+    assert act(c, call, "request_freeze", "card-1").status_code == 200
+    assert act(c, call, "confirm_freeze", "card-1").status_code == 200
+    assert act(c, call, "freeze_card", "card-1").status_code == 200
+    assert [(r["action"], r["kind"], r["rule_id"], r["decision"]) for r in bank_rows(chain)] == [
+        ("bank.list_cards", "decision", "P6", "allow"),
+        ("bank.request_freeze", "attempt", "P6", "allow"), ("bank.request_freeze", "outcome", "P6", "ok"),
+        ("bank.confirm_freeze", "attempt", "P7", "allow"), ("bank.confirm_freeze", "outcome", "P7", "ok"),
+        ("bank.freeze_card", "attempt", "P7a", "allow"), ("bank.freeze_card", "outcome", "P7a", "ok")]
+    assert card_status(c.app, "CARD-1001-A") == "frozen"
+    assert verify_dir(chain.log_dir, chain.keys).ok
+
+
+@pytest.mark.parametrize("prep,name,card,detail,rule", [
+    ("unverified", "list_cards", "", "state is unverified", "P6"),
+    ("ended", "list_cards", "", "state is ended", "P6"),
+    ("front", "request_freeze", "card-1", "not allowed for front_door", "P6"),
+    ("verified", "request_freeze", "card-9", "unknown card", "P6"),
+    ("verified", "request_freeze", "card-3", "unknown card", "P6"),
+    ("verified", "confirm_freeze", "card-1", "no pending freeze for this card", "P7"),
+    ("verified", "freeze_card", "card-1", "not confirmed", "P7a"),
+    ("frozen", "request_freeze", "card-1", "already frozen", "P6"),
+])
+def test_every_refusal_keeps_its_text_and_status(env, tmp_path, prep, name, card, detail, rule):
+    c, chain = env
+    call = mk(c)
+    if prep != "unverified":
+        assert verify(c, call).status_code == 200
+    if prep not in ("unverified", "front", "ended"):
+        specialist(c, call)
+    if prep == "frozen":
+        for n in ("request_freeze", "confirm_freeze", "freeze_card"):
+            assert act(c, call, n, "card-1").status_code == 200
+    if prep == "ended":
+        assert end(c, call, **worker(call)).status_code == 200
+    r = act(c, call, name, card)
+    assert (r.status_code, r.json()) == (403, {"detail": detail})
+    assert legacy(tmp_path)[-1]["reason"] == detail
+    rows = [x for x in bank_rows(chain) if x["action"] == f"bank.{name}"]
+    last = rows[-1]
+    if detail == "already frozen":  # decided allow, then refused by the act: an error outcome
+        assert (last["kind"], last["decision"], last["reason"]) == ("outcome", "error", "already frozen")
+    else:
+        assert (last["decision"], last["rule_id"], last["reason"]) == ("deny", rule, detail)
+
+
+def test_a_refused_unknown_card_is_audited_as_unknown_card_never_the_typed_handle(env):
+    c, chain = env
+    call = verified_at_specialist(c)
+    assert act(c, call, "request_freeze", "card-3").status_code == 403
+    row = bank_rows(chain)[-1]
+    assert (row["resource"], row["reason"]) == ("unknown card", "unknown card")
+    assert "card-3" not in all_text(chain)
+
+
+def test_allowed_rows_name_the_call_handle_as_the_resource(env):
+    c, chain = env
+    call = verified_at_specialist(c)
+    act(c, call, "request_freeze", "card-1")
+    assert {r["resource"] for r in bank_rows(chain) if r["action"] == "bank.request_freeze"} == {"card-1"}
+
+
+def test_failed_attempt_write_refuses_the_freeze_and_the_bank_is_unchanged(env, monkeypatch):
+    c, chain = env
+    call = verified_at_specialist(c)
+    for n in ("request_freeze", "confirm_freeze"):
+        assert act(c, call, n, "card-1").status_code == 200
+    real = chain.write
+
+    def write(e):
+        if e.kind == "attempt":
+            raise AuditUnavailable("OSError")
+        return real(e)
+    monkeypatch.setattr(chain, "write", write)
+    r = act(c, call, "freeze_card", "card-1")
+    assert (r.status_code, r.json()) == (503, {"detail": "audit unavailable"})
+    assert card_status(c.app, "CARD-1001-A") == "active"
+    assert c.app.state.calls[call["call_id"]]["pending"]["confirmed_at"] is not None
+    monkeypatch.setattr(chain, "write", real)
+    assert act(c, call, "freeze_card", "card-1").status_code == 200  # still confirmed once the chain is back
+
+
+def test_failed_decision_write_refuses_a_read_only_list_cards_too(env, monkeypatch):
+    c, chain = env
+    call = verified_at_specialist(c)
+    monkeypatch.setattr(chain, "write", lambda e: (_ for _ in ()).throw(AuditUnavailable("OSError")))
+    r = act(c, call, "list_cards")
+    assert (r.status_code, r.json()) == (503, {"detail": "audit unavailable"})
+
+
+def test_a_failed_outcome_write_does_not_undo_the_freeze_and_marks_the_chain_degraded(env, monkeypatch):
+    c, chain = env
+    call = verified_at_specialist(c)
+    for n in ("request_freeze", "confirm_freeze"):
+        assert act(c, call, n, "card-1").status_code == 200
+    real = chain.write
+
+    def write(e):
+        if e.kind == "outcome":
+            raise AuditUnavailable("OSError")
+        return real(e)
+    monkeypatch.setattr(chain, "write", write)
+    assert act(c, call, "freeze_card", "card-1").status_code == 200
+    assert card_status(c.app, "CARD-1001-A") == "frozen" and chain.degraded
+    monkeypatch.setattr(chain, "write", real)
+    assert act(c, call, "list_cards").status_code == 200  # the next attempt is tried again
+
+
+def test_the_attempt_row_is_written_before_the_bank_update(env, monkeypatch):
+    c, chain = env
+    call = verified_at_specialist(c)
+    for n in ("request_freeze", "confirm_freeze"):
+        act(c, call, n, "card-1")
+    real, seen = chain.write, []
+
+    def write(e):
+        seen.append((e.kind, e.action, card_status(c.app, "CARD-1001-A")))
+        return real(e)
+    monkeypatch.setattr(chain, "write", write)
+    act(c, call, "freeze_card", "card-1")
+    assert seen == [("attempt", "bank.freeze_card", "active"), ("outcome", "bank.freeze_card", "frozen")]
+
+
+def test_confirm_window_uses_the_clock_the_existing_tests_patch_and_allows_the_boundary(env, monkeypatch):
+    c, chain = env
+    call = verified_at_specialist(c)
+    act(c, call, "request_freeze", "card-2")
+    from synapse.callstate import app as mod
+    now = [5000.0]
+    monkeypatch.setattr(mod.time, "monotonic", lambda: now[0])
+    act(c, call, "confirm_freeze", "card-2")
+    now[0] += mod.CONFIRM_TTL + 0.1
+    r = act(c, call, "freeze_card", "card-2")
+    assert (r.status_code, r.json()) == (403, {"detail": "not confirmed"})
+    row = bank_rows(chain)[-1]
+    assert (row["decision"], row["rule_id"], row["reason"]) == ("deny", "P7a", "not confirmed")
+    now[0] = 5000.0 + mod.CONFIRM_TTL
+    assert act(c, call, "freeze_card", "card-2").status_code == 200
+
+
+def test_the_model_has_no_tool_for_confirm_freeze():
+    from synapse.workers.lost_card import LostCard
+    assert "confirm_freeze" not in {t.id for t in LostCard().tools}
+
+
+def test_wrong_identity_at_an_action_route_is_denied(tmp_path):
+    from tests.peer import Peer
+    chain = make_chain(tmp_path)
+    app = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), audit_chain=chain)
+    c = page(app)
+    call = verified_at_specialist(c)
+    m = TestClient(Peer(app, "memory"), base_url=ORIGIN)
+    r = m.post(f"/calls/{call['call_id']}/action/request_freeze", json={"card": "card-1"}, headers=worker(call))
+    assert (r.status_code, r.json()) == (403, {"detail": "identity not allowed"})
+    row = bank_rows(chain)[-1]
+    assert (row["decision"], row["rule_id"], row["reason"]) == ("deny", "P29", "identity not allowed")
+    assert card_status(app, "CARD-1001-A") == "active" and app.state.calls[call["call_id"]]["pending"] is None
+
+
+def test_a_made_up_memory_ticket_at_an_action_route_is_bad_token(env):
+    c, chain = env
+    call = verified_at_specialist(c)
+    r = act(c, call, "list_cards", headers={"Authorization": "Bearer mem_" + "a" * 40})
+    assert (r.status_code, r.json()) == (403, {"detail": "bad token"})
+    row = bank_rows(chain)[-1]
+    assert row["decision"] == "deny" and row["subject"]["audience"] is None
+
+
+def test_the_keypad_token_at_an_action_route_is_denied(env):
+    c, chain = env
+    call = verified_at_specialist(c)
+    r = act(c, call, "list_cards", headers={"Authorization": f"Bearer {call['keypad_token']}"})
+    assert (r.status_code, r.json()) == (403, {"detail": "bad token"})
+
+
+def test_action_rows_never_carry_last4_or_pin_or_tokens(env):
+    c, chain = env
+    call = verified_at_specialist(c)
+    for n in ("list_cards", "request_freeze"):
+        act(c, call, n, "card-1")
+    text = all_text(chain)
+    for secret in (PIN, "1111", call["keypad_token"], call["worker_token"]):
+        assert secret not in text
+
+
+def test_every_legacy_action_audit_row_has_a_chain_row(env, tmp_path):
+    c, chain = env
+    call = verified_at_specialist(c)
+    for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card"):
+        act(c, call, n, "card-1")
+    act(c, call, "freeze_card", "card-2")
+    names = {r["action"] for r in legacy(tmp_path) if r["action"] in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card")}
+    assert names == {a for a in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card")}
+    assert {r["action"] for r in bank_rows(chain)} == {"bank." + n for n in names}
+
+
+def test_the_chain_verifies_after_a_full_call(env):
+    c, chain = env
+    call = verified_at_specialist(c)
+    for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card"):
+        act(c, call, n, "card-1")
+    assert end(c, call, **worker(call)).status_code == 200
+    assert verify_dir(chain.log_dir, chain.keys).ok
+
+
+# ---- the route table is total --------------------------------------------------------------------------------------
+
+def test_the_call_state_app_has_no_route_without_an_entry_and_the_table_agrees_with_the_tls_table(tmp_path, monkeypatch):
+    monkeypatch.setenv("SDK_DIST", str(tmp_path))  # the /sdk mount exists only then
+    app = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
+    check_routes(app, CALLSTATE_ROUTES)  # raises naming any route with no entry and any entry with no route
+    check_alignment(CALLSTATE_ROUTES, CALLSTATE)
+    for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card"):
+        spec = CALLSTATE_ROUTES[f"POST /calls/{{call_id}}/action/{n}"]
+        assert (spec.action, spec.listeners, spec.static) == (f"bank.{n}", frozenset({"internal"}), False)
+
+
+def test_a_route_added_with_no_entry_is_refused_with_500_not_served(env):
+    c, _ = env
+    c.app.add_api_route("/sneaky", lambda: {"ok": True}, methods=["GET"])
+    c.app.router.routes.insert(0, c.app.router.routes.pop())  # ahead of the "/" page mount, which would shadow it
+    r = c.get("/sneaky")
+    assert (r.status_code, r.json()) == (500, {"detail": "no policy decision"})
+    with pytest.raises(ValueError, match="/sneaky"):
+        check_routes(c.app, CALLSTATE_ROUTES)

@@ -581,9 +581,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             audit(call, "joined", "allowed", body.agent)
             return rec.model_dump()
 
-    def run_action(call_id, name, body, authorization):
-        worker_call(call_id, authorization)
-        with mutate(call_id) as call:
+    def run_action(call_id, name, body, authorization, request):
+        action = "bank." + name
+        subject = worker_subject(request, call_id, authorization, action)
+        customer = calls[call_id]["customer_id"]
+        # the call's own handle names the card in a row; a made-up one or another call's is "unknown card", never the typed text
+        ref = None if name == "list_cards" else (body.card if body.card in calls[call_id]["handles"] else "unknown card")
+        with recorded(request, subject, action, call_id, customer, ref) as armed, mutate(call_id) as call:
             # the handle map is per call, so another call's handle, a made-up one and the bank's own id all miss
             real = call["handles"].get(body.card)
             card = None if name == "list_cards" else (real or "unknown")  # the audit names a known bank card id, never model input
@@ -592,12 +596,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, name, "refused", reason, card)
                 raise HTTPException(403, reason)
 
-            if call["state"] != "verified":  # ended or unverified; checked under the lock so an end cannot land after it
-                refuse(f"state is {call['state']}")
-            rec = call["record"]
-            if reason := action_refusal(rec, name):
-                refuse(reason)
             cust = call["customer_id"]
+            owner = bank.execute("SELECT customer_id FROM cards WHERE card_id=?", (real,)).fetchone() if real else None
+            res = Resource("call", call_id, attrs={"name": name, "card_real": real, "card_owner": owner[0] if owner else None})
+            # one decision, checked under the lock so an end cannot land after it; its attempt row precedes any bank write
+            d = decider.decide(request, subject, action, res, decider.ctx(call_facts(call), confirm_ttl=CONFIRM_TTL),
+                               call_id=call_id, customer=customer, resource_ref=ref)
+            if not d.allow:
+                refuse(d.reason)
+            armed.on = True
+            rec = call["record"]
             if name == "list_cards":
                 rows = bank.execute("SELECT card_id,kind,last4,status FROM cards WHERE customer_id=? ORDER BY card_id", (cust,)).fetchall()
                 handle_of = {v: k for k, v in call["handles"].items()}
@@ -605,13 +613,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 result = {"cards": [{"card": handle_of[r[0]], "kind": r[1], "last4": r[2], "status": r[3]}
                                     for r in rows if r[0] in handle_of]}
             else:
-                if real is None:
-                    refuse("unknown card")
-                owner = bank.execute("SELECT customer_id FROM cards WHERE card_id=?", (real,)).fetchone()
-                if owner is None or owner[0] != cust:  # holds by construction; the second check
-                    refuse("card does not belong to caller")
                 kind, last4, status = bank.execute("SELECT kind,last4,status FROM cards WHERE card_id=?", (real,)).fetchone()
-                pending = call.get("pending")
                 if name == "request_freeze" and status == "frozen":
                     refuse("already frozen")  # no read-back, no second allowed freeze in the audit
                 if name == "request_freeze":
@@ -620,15 +622,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     rec.set_pending(f"freeze {kind} card")
                     result = {"card": body.card, "kind": kind, "last4": last4}
                 elif name == "confirm_freeze":
-                    if not pending or pending["card_id"] != real:
-                        refuse("no pending freeze for this card")
-                    pending["confirmed_at"] = time.monotonic()
+                    call["pending"]["confirmed_at"] = time.monotonic()
                     result = {"confirmed": True}
-                else:  # freeze_card runs only on a confirmation that worker code recorded, once
-                    ok = pending and pending["card_id"] == real and pending["confirmed_at"] is not None \
-                        and time.monotonic() - pending["confirmed_at"] <= CONFIRM_TTL
-                    if not ok:
-                        refuse("not confirmed")
+                else:  # freeze_card runs only on a confirmation that worker code recorded, once (P7a checked it)
                     call["pending"] = None
                     bank.execute("UPDATE cards SET status='frozen' WHERE card_id=?", (real,))
                     rec.finish_pending(f"freeze {kind} card", f"froze {kind} card")
@@ -637,21 +633,21 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return result
 
     @app.post("/calls/{call_id}/action/list_cards")
-    def list_cards(call_id: str, body: ActionBody, authorization: str = Header("")):
-        return run_action(call_id, "list_cards", body, authorization)
+    def list_cards(call_id: str, body: ActionBody, request: Request, authorization: str = Header("")):
+        return run_action(call_id, "list_cards", body, authorization, request)
 
     @app.post("/calls/{call_id}/action/request_freeze")
-    def request_freeze(call_id: str, body: ActionBody, authorization: str = Header("")):
-        return run_action(call_id, "request_freeze", body, authorization)
+    def request_freeze(call_id: str, body: ActionBody, request: Request, authorization: str = Header("")):
+        return run_action(call_id, "request_freeze", body, authorization, request)
 
     # worker code calls this after matching the caller's spoken yes; the model has no tool for it
     @app.post("/calls/{call_id}/action/confirm_freeze")
-    def confirm_freeze(call_id: str, body: ActionBody, authorization: str = Header("")):
-        return run_action(call_id, "confirm_freeze", body, authorization)
+    def confirm_freeze(call_id: str, body: ActionBody, request: Request, authorization: str = Header("")):
+        return run_action(call_id, "confirm_freeze", body, authorization, request)
 
     @app.post("/calls/{call_id}/action/freeze_card")
-    def freeze_card(call_id: str, body: ActionBody, authorization: str = Header("")):
-        return run_action(call_id, "freeze_card", body, authorization)
+    def freeze_card(call_id: str, body: ActionBody, request: Request, authorization: str = Header("")):
+        return run_action(call_id, "freeze_card", body, authorization, request)
 
     def finish(call, action):
         with mutate(call["id"]) as c:

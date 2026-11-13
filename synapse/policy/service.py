@@ -112,9 +112,7 @@ class DecisionGuard:
         state = scope.setdefault("state", {})
         key = route_key(self.starlette_app, scope)
         spec = self.routes.get(key or "")
-        # shortcut: a route with no entry is not held to the rule while the table is filled part by part (piece 16 Task D);
-        # Part 9 makes it total and check_routes then refuses to start with an unmapped route
-        state["decided"] = spec is None
+        state["decided"] = False
         if spec is not None:
             state["action"], state["route_listeners"] = spec.action, spec.listeners
         if spec is not None and spec.static:

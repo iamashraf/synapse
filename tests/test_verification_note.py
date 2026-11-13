@@ -140,3 +140,22 @@ def test_start_up_loads_both_active_prompts_and_a_fault_stops_it_with_a_log_line
     with pytest.raises(PermissionError), caplog.at_level("ERROR"):
         common.prewarm(SimpleNamespace(userdata={}))
     assert "cannot load the active prompt of front_door: PermissionError" in caplog.text
+
+
+def test_the_worker_process_loads_the_prompts_before_it_runs_and_a_fault_stops_it(monkeypatch):
+    import pytest
+    from synapse.workers import agent
+    order = []
+    monkeypatch.setattr(agent, "refuse_dev_mode", lambda argv, env: order.append("refuse"))
+    monkeypatch.setattr(agent, "load_prompts", lambda: order.append("prompts"))
+    monkeypatch.setattr(agent.cli, "run_app", lambda server: order.append("run"))
+    agent.main()
+    assert order == ["refuse", "prompts", "run"]
+
+    def unreadable():
+        raise PermissionError(13, "registry.json")
+    order.clear()
+    monkeypatch.setattr(agent, "load_prompts", unreadable)
+    with pytest.raises(PermissionError):
+        agent.main()
+    assert "run" not in order  # the worker never registers

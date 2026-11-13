@@ -23,7 +23,8 @@ FILLER_INTERVAL = 3.4  # seconds between fillers
 CONTINUE = "Answer the caller's latest request now. Do not ask them to repeat it."
 # Notes to the model, built by code: never spoken, never carrying anything the caller said or typed.
 SYSTEM_LINES_NOTE = ("Lines the system speaks (read-backs, transfer lines, outcome lines) appear in this conversation as "
-                     "earlier assistant messages. They are correct and were done: do not retract, doubt or apologise for them.")
+                     "earlier assistant messages. They are accurate system speech: do not retract, doubt or apologise for them. "
+                     "What was actually done is what the Done list of the call record says, never a read-back alone.")
 _VERIFIED_NOTE = ("Call system update: the caller has verified on the on-screen keypad (tier: {tier}). Earlier replies "
                   "that said verification was missing no longer apply: use your tools.")
 _UNVERIFIED_NOTE = ("Call system update: the caller is not verified. Bank actions and lookups of earlier calls need "

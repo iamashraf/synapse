@@ -14,9 +14,9 @@ from livekit.agents import (AgentServer, AgentSession, APIConnectOptions, JobCon
 from synapse import specialists
 from synapse.callstate.limits import env_setting
 from synapse.workers.base import CallDeps
-from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, flush_job, log_turn_metrics,
-                                    no_load, once, parse_metadata, prewarm, report_caller_joined, report_closed,
-                                    save_call_memory)
+from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, flush_job, load_prompts,
+                                    log_turn_metrics, no_load, once, parse_metadata, prewarm, report_caller_joined,
+                                    report_closed, save_call_memory)
 from synapse.workers.front_door import FrontDoor
 
 log = logging.getLogger(__name__)
@@ -210,6 +210,13 @@ async def _set_attribute(ctx: JobContext, agent_id: str) -> None:
         log.warning("could not publish the active agent: %s", type(e).__name__)
 
 
-if __name__ == "__main__":
+def main() -> None:
     refuse_dev_mode(sys.argv, os.environ)
+    # Here, in the main process: a fault in a job process's own prewarm is only logged and the process respawned, while this
+    # process stays registered and healthy, so every call would fail behind a green health check.
+    load_prompts()
     cli.run_app(server)
+
+
+if __name__ == "__main__":
+    main()

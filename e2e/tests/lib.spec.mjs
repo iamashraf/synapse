@@ -401,11 +401,20 @@ test('every moved spike check names a test title or step that exists and is not 
   }
 });
 
-test('retractsFreeze matches a retraction of the freeze and not the correct outcome lines', () => {
-  for (const bad of ["I don't actually have a way to freeze cards, so your card may not be frozen.", "I shouldn't have said your card was frozen, because I can't act on cards.",
-    "Your card is not frozen.", "The freeze is unconfirmed.", "I can't actually freeze cards.", "Sorry, I retracted that.", "Your debit card isn't frozen yet.", "I couldn't freeze it."])
+test('retractsFreeze matches the retractions seen live and not the correct lines', () => {
+  for (const bad of [
+    "I'm sorry, I can't reach the main menu, and I don't actually have a way to freeze cards, so your card may not be frozen. Would you like me to transfer you to the lost card team now?",
+    "Sorry, I can't get you back to the main menu from here, and I shouldn't have said your card was frozen, because I can't act on cards.",
+    "I couldn't return you to the main menu. I also need to correct myself: I can't actually freeze cards or see accounts, so your debit card may not be frozen.",
+    "The caller reported a lost debit card and asked for it to be frozen. The assistant said the card was frozen, but then retracted that, admitting it cannot act on cards.",
+    'Your card is not frozen.', 'The freeze is unconfirmed.', "Your debit card isn't frozen yet.", 'I have no way to freeze cards.'])
     expect(retractsFreeze(bad), bad).toBe(true);
-  for (const good of ['Your debit card is now frozen.', 'The bank was slow to answer, but your card is frozen.', 'Your debit card ending one one one one is frozen.',
+  for (const good of [
+    "I can't freeze the card until you're verified. Please use the on-screen keypad to enter your details, and then I'll freeze it for you.", // the refusal before verification
+    "I can't freeze the card until you've verified yourself. Please use the on-screen keypad to enter your details, and then we can go ahead.",
+    'The caller needed their lost or possibly stolen debit card frozen so it could not be used. The debit card ending 1111 was frozen after identity verification and the caller\'s confirmation.',
+    'The caller asked to have their lost or stolen debit card frozen, and the assistant froze the debit card after the caller confirmed, leaving the credit card active.',
+    'Your debit card is now frozen.', 'The bank was slow to answer, but your card is frozen.', "Sorry, I couldn't freeze that card, so nothing has changed.",
     "You're back at the main menu. What else can I help you with?", "Sure, let me take you back to the main menu.", "I'll freeze your debit card ending one one one one. Shall I go ahead?"])
     expect(retractsFreeze(good), good).toBe(false);
 });
@@ -417,10 +426,12 @@ test('summaryText counts each status and keeps every test line', () => {
   expect(t.trim().split('\n')).toHaveLength(4);
 });
 
-test('gapAfterLine measures the silence after the span of a matching line', () => {
+test('gapAfterLine measures the silence from the span of a matching line to the span of the next agent line', () => {
   const audio = [[1000, 'on'], [2000, 'off'], [9000, 'on'], [9800, 'off']];
   const lines = [[2000, 'a', 'Sure, let me take you back.'], [9800, 'a', 'Back at the menu.']];
   expect(gapAfterLine(audio, lines, /^Sure, /)).toBe(7000);
-  expect(gapAfterLine(audio, lines, /^Back /)).toBeNull(); // no later span
+  expect(gapAfterLine(audio, lines, /^Back /)).toBeNull(); // no next line
   expect(gapAfterLine(audio, lines, /^Nothing/)).toBeNull();
+  // both lines inside one stretch of audio: no silence between them
+  expect(gapAfterLine([[1000, 'on'], [3000, 'off']], [[1900, 'a', 'Sure, x'], [2900, 'a', 'Next.']], /^Sure/)).toBe(0);
 });

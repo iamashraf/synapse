@@ -2,7 +2,8 @@
 // microphone path is the person's: getUserMedia into the page's graph. The microphone in the first two tests is a stream that delivers
 // no frames at all (a MediaStreamDestination with nothing connected, 0 packets/s on its own), the worst case of a quiet room.
 // Then the same real page with Chrome's own fake capture device (a test tone), which proves the microphone is really connected into the
-// graph, and a negative control without the page's silent source, which proves the packets/s measurement can fail.
+// graph, and a negative control without the page's silent source (on the test page, which has no microphone), which proves the
+// packets/s measurement can fail.
 import { test, expect } from '@playwright/test';
 import { rmSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -11,7 +12,8 @@ import { audit, memoryRows, redact } from '../lib/stack.mjs';
 import { creds, endUnended, keypadVerify } from '../lib/flow.mjs';
 
 const SILENT_MIC = `navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream;`;
-// the control: the page's own silent source (a zero-offset ConstantSource) does nothing, so with a silent microphone nothing feeds the track
+// the control: the page's own silent source (a zero-offset ConstantSource) does nothing. On the test page (no microphone at all) nothing then
+// feeds the published track, the known-zero setup of the earlier 0 packets/s measurement
 const NO_SILENT_SOURCE = `AudioContext.prototype.createConstantSource = function () { return { offset: {}, connect() {}, start() {}, stop() {} }; };`;
 const GREETING = "Hello, you're through to Synapse Bank. How can I help today?";
 const WINDOW_MS = 25000;
@@ -107,13 +109,13 @@ test('the real page with Chrome\'s fake capture device (a test tone): the caller
   });
 });
 
-test('negative control: without the page\'s silent source a silent microphone sends 0 packets/s, so the measurement can fail', async () => {
-  await withRealCall({ init: `${SILENT_MIC}\n${NO_SILENT_SOURCE}` }, async ({ page }) => {
+test('negative control: without the page\'s silent source nothing feeds the track and 0 packets/s are sent, so the measurement can fail', async () => {
+  await withRealCall({ real: false, init: NO_SILENT_SOURCE }, async ({ page }) => {
     await sleep(3000);
     const a = await sent(page);
     await sleep(6000);
     const r = rates(a, await sent(page));
-    console.log(`control (no silent source, silent microphone): ${r.packetsPerS.toFixed(1)} packets/s over ${r.seconds.toFixed(1)} s`);
+    console.log(`control (no silent source, no microphone, the same sent() and rates() as the silent-microphone tests): ${r.packetsPerS.toFixed(1)} packets/s over ${r.seconds.toFixed(1)} s`);
     expect(r.packetsPerS, 'with nothing feeding the track, no audio packets are sent').toBe(0);
   });
 });

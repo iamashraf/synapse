@@ -112,10 +112,12 @@ class SynapseAgent(Agent):
         """The model cannot see the keypad: when call-state's tier differs from what this context was last told (a note
         carries it in `extra`), add one system note saying what is true now, to this turn's request and to the agent's
         context. Built from the tier alone; a failed read is logged and the turn goes on."""
+        deps = None
         try:
-            tier = (await asyncio.wait_for(self.session.userdata.client.get_record(), RECORD_WAIT))["tier"]
-        except Exception as e:  # the type only
-            log.warning("call %s: could not read the call record: %s", self.session.userdata.call_id, type(e).__name__)
+            deps = self.session.userdata
+            tier = (await asyncio.wait_for(deps.client.get_record(), RECORD_WAIT))["tier"]
+        except Exception as e:  # anything: this hook never stops the turn. The type only, never the text
+            log.warning("call %s: could not read the call record: %s", getattr(deps, "call_id", "?"), type(e).__name__)
             return
         told = next((i.extra["tier"] for i in reversed(self._chat_ctx.items) if i.type == "message" and "tier" in i.extra),
                     "unverified")

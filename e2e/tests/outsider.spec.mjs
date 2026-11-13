@@ -6,7 +6,7 @@ import { OUT, openCall, state, tryJoin } from '../lib/caller.mjs';
 import { audit } from '../lib/stack.mjs';
 import { callLimits, endUnended, serviceLogs } from '../lib/flow.mjs';
 
-test('a token edited to name another call\'s room is refused; a leaked caller token is the caller (recorded as a known limit)', async (_, testInfo) => {
+test('a token edited to name another call\'s room is refused; a leaked caller token is the caller (recorded as a known limit)', async ({}, testInfo) => {
   const { origin } = callLimits();
   const a = await openCall(), calls = [a.call];
   try {

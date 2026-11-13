@@ -307,7 +307,10 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
       expect(rows.filter((r) => last4Re(LAST4).test(r.text)).map((r) => r.kind), 'the last four reached customer memory').toEqual([]);
       const summary = rows.find((r) => r.kind === 'summary')?.text ?? '';
       expect(retractsFreeze(summary), `the saved summary retracts the freeze: "${summary}"`).toBe(false);
-      expect(transcript.split('\n').filter((l) => l.startsWith('assistant') && retractsFreeze(l)), 'the saved transcript retracts the freeze').toEqual([]);
+      // from the hand-back on (before it, the unverified refusal "I can't freeze the card until you're verified" is correct)
+      const tLines = transcript.split('\n'), fromBack = tLines.slice(Math.max(0, tLines.findIndex((l) => l.includes(BACK_AT_MENU))));
+      expect(tLines.some((l) => l.includes(BACK_AT_MENU)), 'the hand-back line is in the saved transcript').toBe(true);
+      expect(fromBack.filter((l) => l.startsWith('assistant') && retractsFreeze(l)), 'the saved transcript retracts the freeze after the hand-back').toEqual([]);
       if (!frozenBefore) expect(transcript.split('\n').some((l) => l.startsWith('user') && /\byes\b/i.test(l)), 'the caller\'s reply is in the saved transcript').toBe(true);
       // the worker reports the call closed first at shutdown, before it saves: so by now a closed row would be there
       const all = audit(call.call_id);

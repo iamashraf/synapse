@@ -16,7 +16,7 @@ npm ci --ignore-scripts   # only when node_modules is missing
 npx playwright test
 ```
 
-A full run places 32 calls: 4 spoken (1 lost-card, 3 memory recall), 1 keypad, 4 silent-microphone (two silent 25 s calls, one with Chrome's fake capture device, one negative control; nothing spoken), 2 outsider (nothing spoken), 10 dispatch burst that only hear the greeting, and 11 from the limit test (10 until the 20 per 60 s limit refuses the next, plus 1 after the wait). The greeting is fixed text, so only the 4 spoken calls make Claude requests, several each (the lost-card call also makes the front door and the lost-card agent hand over twice). Do not add live calls without changing this line. The two replicas of the one `agent` service share the calls.
+A full run places 32 calls: 4 spoken (1 lost-card, 3 memory recall), 1 keypad, 4 silent-microphone (two silent 25 s calls, one with Chrome's fake capture device, one negative control; nothing spoken), 2 outsider (nothing spoken), 10 dispatch burst that only hear the greeting, and 11 from the limit test (10 until the 20 per 60 s limit refuses the next, plus 1 after the wait). The greeting is fixed text, so Claude requests come from the 4 spoken calls, several each (the lost-card call hands over twice and has a front-door turn after the hand-back), from the summary the worker writes for the verified tab-close call, and from the fake-tone call only if the page's tone is heard as speech by Whisper. Do not add live calls without changing this line. The two replicas of the one `agent` service share the calls.
 
 Projects, set in `playwright.config.mjs`:
 
@@ -83,6 +83,7 @@ It keeps the 20 newest run folders. `results/` is gitignored.
 
 - Fillers: every tool call is faster than the 0.6 s filler delay, so no filler fires in the lost-card call. Its check is marked `vacuous` (annotation and a printed line) and the feature is unproven end to end; unit tests cover it.
 - The talk-over of the greeting is lost to the library's 3 s start-up mute. The lost-card spec records it as a `known-defect` annotation and goes on with the caller's next line.
+- Typed text and the second participant (lost-card steps 5b and 5c) prove the combined outcome only: nothing came of it. Each setting is guarded alone by a unit test: `test_room_input_is_the_callers_audio_only` and `test_the_sdk_default_registers_the_channels_and_ours_registers_none` (no text input), `test_a_second_participant_is_not_linked_as_the_caller` (identity and kind), `test_room_token_grants_only_what_the_call_page_uses` (no data publishing).
 - A leaked caller token joins as the caller. The outsider spec records it as a `known-limit` and asserts what limits it.
 
 ## Helpers

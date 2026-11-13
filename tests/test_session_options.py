@@ -298,14 +298,10 @@ def test_the_confirmation_never_parks_an_early_reply(tmp_path):
     assert h.runner.run(go()) is None
 
 
-def test_no_agent_with_early_generation_stops_a_response(monkeypatch):
+def test_no_agent_with_early_generation_stops_a_response():
     """Only the confirmation task (early generation off, above) stops responses; the agents the model talks to never do."""
     from synapse import specialists
-    from synapse.workers.base import SynapseAgent, resolve
-
-    async def no_session(self, turn_ctx):  # the verification read needs a running session; this test has none
-        return
-    monkeypatch.setattr(SynapseAgent, "_tell_verification", no_session)
+    from synapse.workers.base import resolve
 
     async def go():
         for name in specialists.names() | {specialists.FRONT_DOOR}:

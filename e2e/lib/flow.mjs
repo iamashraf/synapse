@@ -148,8 +148,10 @@ const workerTokenHits = (sources) => Object.entries(sources).flatMap(([src, text
   text.split('\n').flatMap((l, i) => (WORKER_TOKEN.test(l) ? [`worker_token value in ${src} line ${i + 1}`] : [])));
 
 // True when a line of the agent says the completed freeze did not happen or cannot be trusted (seen after a hand-back: "your card
-// may not be frozen", "I shouldn't have said your card was frozen"). The outcome lines ("Your debit card is frozen.") do not match.
-export const retractsFreeze = (text) => /may not (?:be|have been) frozen|(?:can'?t|cannot|can not|couldn'?t|unable to) (?:actually )?(?:freeze|act on)|don'?t (?:actually )?have (?:a way|the ability) to freeze|shouldn'?t have said|\bnot (?:been |yet |actually )?frozen|unconfirmed|retract|isn'?t (?:actually )?frozen/i.test(text);
+// may not be frozen", "I shouldn't have said your card was frozen"). The outcome lines ("Your debit card is frozen.") and the refusal
+// before verification ("I can't freeze the card until you're verified.") do not match; the patterns were checked against every saved C1001
+// transcript and summary and every run's agent lines.
+export const retractsFreeze = (text) => /may not (?:be|have been) frozen|(?:can'?t|cannot|can not|unable to) actually freeze|(?:can'?t|cannot|unable to) act on (?:your )?cards?|(?:don'?t|do not) (?:actually )?have (?:a|any) (?:way|ability) to freeze|no way to freeze|shouldn'?t have said|\bnot (?:been |yet |actually )?frozen|unconfirmed|retract|isn'?t (?:actually )?frozen/i.test(text);
 
 const SERVICES = ['livekit', 'tts', 'callstate', 'memory', 'knowledge', 'agent', 'whisper']; // scripts/stack.sh logs <name>
 const RUN_DIR = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ$/;
@@ -265,12 +267,15 @@ export function silenceUntil(audio, fromMs, untilMs) {
   return null; // no audio after untilMs
 }
 
-// The silence between the audio span that holds the first agent line matching `re` and the next span, in ms (null: no such line or no
-// later span). Lines are logged when they finish, so a line sits at the end of its own span.
+// The silence from the end of the audio span that holds the first agent line matching `re` to the start of the span that holds the next
+// agent line, in ms: 0 when both lines are in one span, null when there is no such line or no next line. Lines are logged when they
+// finish, so a line sits at the end of its own span.
 export function gapAfterLine(audio, lines, re) {
-  const spans = audioSpans(audio), line = lines.find(([, who, x]) => who !== 'caller' && re.test(x));
-  const i = line ? spans.findIndex(([on, off]) => line[0] >= on - 100 && line[0] <= off + 250) : -1;
-  return i >= 0 && spans[i + 1] ? spans[i + 1][0] - spans[i][1] : null;
+  const spans = audioSpans(audio), agent = lines.filter(([, who]) => who !== 'caller');
+  const at = agent.findIndex(([, , x]) => re.test(x));
+  const spanOf = (t) => spans.findIndex(([on, off]) => t >= on - 100 && t <= off + 250);
+  const i = at >= 0 ? spanOf(agent[at][0]) : -1, j = agent[at + 1] ? spanOf(agent[at + 1][0]) : -1;
+  return i < 0 || j < 0 ? null : i === j ? 0 : spans[j][0] - spans[i][1];
 }
 
 // A filler line must never share a stretch of agent audio with a fixed line (the greeting, the read-back, a transfer or outcome

@@ -64,10 +64,15 @@ def screen(text: str) -> ScreenResult:
     return ScreenResult(bool(reasons), reasons)
 
 
+def mask_digits(text: str) -> str:
+    """PIN digits and long digit runs starred, last four kept; digit words are left alone."""
+    text = patterns.PIN.sub(lambda m: m.group(1) + "*" * (len(m.group(0)) - len(m.group(1))), text)
+    return patterns.NUMBER.sub(lambda m: "*" * (len(m.group(0)) - 4) + m.group(0)[-4:], text)
+
+
 def mask_output(text: str) -> str:
     """The form for storage and traces: PIN digits and long digit runs starred (last four kept), digit words as "ending ..."."""
-    text = patterns.PIN.sub(lambda m: m.group(1) + "*" * (len(m.group(0)) - len(m.group(1))), text)
-    text = patterns.NUMBER.sub(lambda m: "*" * (len(m.group(0)) - 4) + m.group(0)[-4:], text)
+    text = mask_digits(text)
     return patterns.DIGIT_WORD_RUN.sub(lambda m: "ending " + patterns.last4_of_words(m.group(0)), text)
 
 

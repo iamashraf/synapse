@@ -271,7 +271,7 @@ test('saveRunEvidence copies this run\'s files and logs with the PIN blanked, fl
     mkdirSync(`${out}/runs/keep-me`, { recursive: true }); // not a run folder: never removed
     for (let i = 1; i <= 21; i++) mkdirSync(`${out}/runs/2026-01-${String(i).padStart(2, '0')}T00-00-00Z`);
     const { dir, hits } = saveRunEvidence(['4821'], { since: Date.now() - 60e3, out, now: new Date('2026-02-03T04:05:06.789Z'),
-      services: ['svc'], logOf: () => 'a\nmeta {"worker_token": "Zzz"}\nPIN 4821\n', rows: () => [{ action: 'create_call', outcome: 'allowed', ts: new Date().toISOString() }] });
+      services: ['svc'], logOf: () => 'a\nmeta {"worker_token": "Zzz"}\nPIN 4821\n', rows: () => [{ action: 'caller_joined', call_id: 'x', outcome: 'allowed', ts: new Date().toISOString() }] });
     expect(dir).toBe(`${out}/runs/2026-02-03T04-05-06Z`);
     expect(readdirSync(dir).sort()).toEqual(['calls-placed.txt', 'console.log', 'last-call.json', 'svc.log']);
     expect(readFileSync(`${dir}/console.log`, 'utf8')).toBe('log x[pin]y\n');
@@ -468,9 +468,9 @@ test('redactJson blanks the PIN in strings only: a number holding it stays, so t
   expect(redactJson('{"a": 1,', ['4821'])).toBeNull();
 });
 
-test('callsPlaced counts the allowed create_call rows since the run began, to the second', () => {
+test('callsPlaced counts the distinct calls with an allowed caller_joined row since the run began, to the second', () => {
   const t = Date.parse('2026-01-01T00:00:10.500Z');
-  const row = (ts, outcome = 'allowed', action = 'create_call') => ({ ts, action, outcome });
-  expect(callsPlaced([row('2026-01-01T00:00:09+00:00'), row('2026-01-01T00:00:10+00:00'), row('2026-01-01T00:00:12+00:00'),
-    row('2026-01-01T00:00:12+00:00', 'refused'), row('2026-01-01T00:00:12+00:00', 'allowed', 'verify')], t)).toBe(2);
+  const row = (ts, call_id, outcome = 'allowed', action = 'caller_joined') => ({ ts, call_id, action, outcome });
+  expect(callsPlaced([row('2026-01-01T00:00:09+00:00', 'a'), row('2026-01-01T00:00:10+00:00', 'b'), row('2026-01-01T00:00:12+00:00', 'c'),
+    row('2026-01-01T00:00:13+00:00', 'c'), row('2026-01-01T00:00:12+00:00', 'd', 'refused'), row('2026-01-01T00:00:12+00:00', 'e', 'allowed', 'verify')], t)).toBe(2);
 });

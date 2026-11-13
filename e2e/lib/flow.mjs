@@ -200,8 +200,9 @@ export function redactJson(text, pins) {
   return JSON.stringify(walk(data), null, 1);
 }
 
-// Calls this run placed: allowed create_call rows in the audit since `sinceMs` (rows have second resolution).
-export const callsPlaced = (rows, sinceMs) => rows.filter((r) => r.action === 'create_call' && r.outcome === 'allowed' && Date.parse(r.ts) >= Math.floor(sinceMs / 1000) * 1000).length;
+// Calls this run placed: distinct calls with an allowed caller_joined audit row since `sinceMs` (rows have second resolution).
+// An allowed POST /calls writes no audit row of its own (only refusals do), so a call nobody joined is not counted.
+export const callsPlaced = (rows, sinceMs) => new Set(rows.filter((r) => r.action === 'caller_joined' && r.outcome === 'allowed' && Date.parse(r.ts) >= Math.floor(sinceMs / 1000) * 1000).map((r) => r.call_id)).size;
 
 export async function callAgain(page) {
   await page.goto('http://127.0.0.1:8800/?test=1');

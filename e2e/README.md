@@ -67,7 +67,7 @@ Everything goes under `results/e2e/`:
 - `report/`: the HTML report, with the reply delays and the transcript attached.
 - `last-call.json`: the last spoken call's turns, agent states, active agent, agent audio spans, `turn_metrics` log lines and transcript.
 - `agent-network.txt`: every destination the `agent` containers connected to during the spoken call, and the names, ports and resolvers it was checked against. Each allowed destination is an exact `address:port` pair (LiveKit 9980, call-state 8800, memory 8801, text-to-speech 8712, the host's speech-to-text 8711, Anthropic 443); port 53 only to the container's own resolver; the old call-state address after the suite's bank reset (call-state's port, compose subnet only). The sockets are polled once a second, so a connection that opens and closes between two polls is not seen.
-- `calls-placed.txt` (in each run folder): how many `create_call` allowed rows the audit holds since the run began. JSON files in the folder are redacted inside strings only, and a file that is not valid JSON is not saved.
+- `calls-placed.txt` (in each run folder): how many calls the run placed: distinct calls with an allowed `caller_joined` audit row since it began (an allowed `POST /calls` writes no audit row, so a call nobody joined is not counted). JSON files in the folder are redacted inside strings only, and a file that is not valid JSON is not saved.
 - `console-silent-mic.log`: the browser console of the last silent-microphone call.
 - `outsider-displacement.log`: the LiveKit server's lines saying a leaked caller token removed the first holder.
 - `wav/`: the caller's lines, made once per run, with trailing silence cut.

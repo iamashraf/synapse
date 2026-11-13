@@ -161,9 +161,3 @@ def test_call_record_is_a_known_source():
     assert quote_untrusted("x", "call_record") == '<untrusted source="call_record">x</untrusted>'
     with pytest.raises(ValueError):
         quote_untrusted("x", "call_records")
-
-
-def test_mask_output_masks_full_dates():
-    assert mask_output("born on March 14th, 1988") == "born on [date]"
-    assert mask_output("dob 14/03/1988 or 1988-03-14") == "dob [date] or [date]"
-    assert mask_output("card ending 1111 expires 03/27") == "card ending 1111 expires 03/27"

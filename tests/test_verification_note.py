@@ -159,3 +159,15 @@ def test_the_worker_process_loads_the_prompts_before_it_runs_and_a_fault_stops_i
     with pytest.raises(PermissionError):
         agent.main()
     assert "run" not in order  # the worker never registers
+
+
+def test_a_line_another_team_said_is_tagged_for_the_agent_that_receives_the_call(tmp_path):
+    h = lost_card_harness(tmp_path, responses=[say("hello", "Your debit card is frozen."), call("back", "transfer", target="front_door"),
+                                               say("next", "Anything else?")])
+    h.run("hello")
+    h.run("back")
+    h.run("next")
+    seen = [i.text_content for i in h.llm.requests[-1].items if i.type == "message" and i.role == "assistant"]
+    assert "[lost_card team] Your debit card is frozen." in seen
+    print(seen)
+    assert BACK_AT_MENU in seen  # the front door's own line is not tagged

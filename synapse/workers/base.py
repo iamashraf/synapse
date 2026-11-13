@@ -201,7 +201,7 @@ class SynapseAgent(Agent):
                 record = await client.get_record()
                 if not context.speech_handle.interrupted:  # the framework discards an interrupted handoff
                     context.session.say(lines.transfer_line(target))
-                    ctx = handoff_context(context.session.history, record, handoff_reason(self.label, target))
+                    ctx = handoff_context(context.session.history, record, handoff_reason(self.label, target), target)
                     return resolve(target)(chat_ctx=ctx, by_handoff=True, previous=(self.label, self.chat_ctx.copy()))
         except Exception as e:  # any step: the caller hears one fixed line and the model says nothing more
             log.warning("call %s: handoff to %s failed: %s", context.userdata.call_id, target, type(e).__name__)

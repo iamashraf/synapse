@@ -28,10 +28,21 @@ def _quoted_facts(facts: dict[str, str]) -> str:
     return "; ".join(f"{k}: {safe_tool_result(v, 'call_record')}" for k, v in facts.items()) or "none"
 
 
-def handoff_context(history: llm.ChatContext, record: dict, reason: str, turns: int = HANDOFF_TURNS) -> llm.ChatContext:
+def handoff_context(history: llm.ChatContext, record: dict, reason: str, dst: str | None = None,
+                    turns: int = HANDOFF_TURNS) -> llm.ChatContext:
+    """dst: the agent the context is for; assistant lines said by any other agent are tagged \"[<agent> team]\"."""
+    speaker, who = None, {}  # message id -> the agent that was active when it was said
+    for i in history.items:
+        if i.type == "agent_handoff":
+            speaker = i.new_agent_id
+        elif i.type == "message":
+            who[i.id] = speaker
     ctx = history.copy(exclude_function_call=True, exclude_instructions=True, exclude_handoff=True,
                        exclude_config_update=True, exclude_empty_message=True)
     spoken = [i for i in ctx.items if i.type == "message" and i.role in ("user", "assistant")][-turns:]
+    # a line another team said is tagged, so the receiving agent does not take it for its own claim and retract it
+    spoken = [i.model_copy(update={"content": [f"[{who[i.id]} team] {i.text_content}"]})
+              if dst and i.role == "assistant" and who.get(i.id) not in (None, dst) and i.text_content else i for i in spoken]
     out = llm.ChatContext(spoken)
     summary = safe_tool_result(record["summary"], "call_record") if record["summary"] else "none yet"
     note = out.add_message(role="system", content="\n".join([

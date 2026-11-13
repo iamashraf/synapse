@@ -23,10 +23,13 @@ FILLER_INTERVAL = 3.4  # seconds between fillers
 CONTINUE = "Answer the caller's latest request now. Do not ask them to repeat it."
 # Notes to the model, built by code: never spoken, never carrying anything the caller said or typed.
 SYSTEM_LINES_NOTE = ("Lines the system speaks (read-backs, transfer lines, outcome lines) appear in this conversation as "
-                     "earlier assistant messages. They are accurate system speech: do not retract, doubt or apologise for them. "
-                     "What was actually done is what the Done list of the call record says, never a read-back alone.")
-_VERIFIED_NOTE = ("Call system update: the caller has verified on the on-screen keypad (tier: {tier}). Earlier replies "
-                  "that said verification was missing no longer apply: use your tools.")
+                     "earlier assistant messages and are accurate system speech: never retract or correct them. The Done list "
+                     "of the call record is final and true: anything listed there was completed, even though you have no tool "
+                     "for it yourself, and you never say it may not have happened. A read-back alone is not a completed action. "
+                     "Assistant messages that start with [<name> team] were said by that team, not by you.")
+_VERIFIED_NOTE = ("Call system update: the caller HAS verified on the on-screen keypad (tier: {tier}). This is a fact from the "
+                  "call system and overrides anything said earlier in this call about verification: do not say the caller is "
+                  "unverified and do not ask them to verify. Use your tools for what they ask.")
 _UNVERIFIED_NOTE = ("Call system update: the caller is not verified. Bank actions and lookups of earlier calls need "
                     "verification on the on-screen keypad first.")
 CARD_KINDS = ("debit", "credit")  # the kinds in the bank's seed data (synapse/callstate/app.py); code speaks only these

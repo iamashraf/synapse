@@ -11,7 +11,7 @@ def test_registry_lists_lost_card():
     assert s.tier == "voice_verified" and s.agent == "synapse.workers.lost_card:LostCard"
     assert allowed_actions("lost_card") == {"list_cards", "request_freeze", "confirm_freeze", "freeze_card"}
     assert allowed_actions(FRONT_DOOR) == frozenset()
-    assert "lost_card" in names()
+    assert names() == {"lost_card", "products_loans", "general_help"}
     with pytest.raises(KeyError):
         get("nope")
 
@@ -55,4 +55,3 @@ def test_registry_lists_the_knowledge_specialists():
         s = get(name)
         assert s.tier == "unverified" and s.actions == frozenset() and s.menu == menu
         assert allowed_actions(name) == frozenset() and issubclass(resolve(name), KnowledgeAgent)
-    assert {"products_loans", "general_help"} <= names()

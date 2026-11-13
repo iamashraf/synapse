@@ -59,6 +59,7 @@ class ProbeRecord:
     first_token_s: float | None = None
     tokens_per_s: float | None = None
     passed: bool = False
+    notes: list = field(default_factory=list)  # one line per failed check, with the numbers
 
 
 def probe_path(entry_name: str, root: Path) -> Path:

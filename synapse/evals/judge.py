@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from synapse.evals.client import MODEL, ClaudeClient
+from synapse.evals.client import ClaudeClient
 
 JUDGE_MAX_TOKENS = 512
 
@@ -36,7 +36,7 @@ class JudgeError(Exception):
 
 def ask_judge(client: ClaudeClient, case_id: str, tool_name: str, model: type[BaseModel], prompt: str) -> BaseModel:
     """No tool call, several, or input that fails the schema is a JudgeError. ClaudeUnavailable propagates."""
-    r = client.create(case_id, model=MODEL, max_tokens=JUDGE_MAX_TOKENS,
+    r = client.create(case_id, max_tokens=JUDGE_MAX_TOKENS,
                       tools=[{"name": tool_name, "description": "Record your answer.",
                               "input_schema": model.model_json_schema()}],
                       tool_choice={"type": "tool", "name": tool_name},

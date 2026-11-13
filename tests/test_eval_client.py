@@ -103,8 +103,17 @@ def test_judge_outage_propagates():
 
 
 def test_model_matches_the_worker():
+    # stays until the worker builds its LLM from the registry (Task 4), which replaces this source-text check
     from synapse.evals.client import MAX_TOKENS
     assert f'model="{MODEL}", max_tokens={MAX_TOKENS}' in inspect.getsource(agent.build_session)
+
+
+def test_default_eval_client_resolves_to_todays_model_and_numbers(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(kw) or object())
+    client = ClaudeClient(10)
+    assert seen == {"timeout": 30.0, "max_retries": 2}
+    assert MODEL == "claude-haiku-5-5" and client.model == MODEL and client.count_method == "api"
 
 
 def banned_uses(source: str) -> set[str]:

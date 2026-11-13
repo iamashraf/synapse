@@ -117,7 +117,12 @@ def test_the_end_of_turn_model_and_the_detector_load_under_an_os_network_deny(tm
 @pytest.mark.parametrize("argv,env", [
     (["agent", "dev"], {}), (["agent", "console"], {}), (["agent", "start"], {"LIVEKIT_DEV_MODE": "1"}),
     (["agent", "start"], {"LIVEKIT_DEV_MODE": "0"}), (["agent", "start", "--dev"], {}),
-    (["agent", "start"], {"LIVEKIT_REMOTE_EOT_URL": "wss://x.invalid"}),
+    (["agent", "start"], {"LIVEKIT_REMOTE_EOT_URL": "wss://x.invalid"}), (["agent", "start"], {"LIVEKIT_REMOTE_EOT_URL": ""}),
+    (["agent", "start", "--url", "wss://x.livekit.cloud"], {}), (["agent", "start", "--url=wss://x.livekit.cloud"], {}),
+    (["agent", "start", "--url", "wss://x.livekit.cloud"], {"LIVEKIT_URL": "ws://livekit:9980"}),  # the option wins
+    (["agent", "start"], {"LIVEKIT_URL": "ws://192.168.1.20:7880"}), (["agent", "start"], {"LIVEKIT_URL": "wss://lk.example.com"}),
+    (["agent", "start"], {"LIVEKIT_URL": "ws://livekit.evil.com:9980"}), (["agent", "start", "--url", "ws://10.0.0.5:7880"], {}),
+    (["agent", "connect", "--room", "r"], {}), (["agent", "download-files"], {}),
     (["agent", "start"], {"LIVEKIT_OBSERVABILITY_URL": "https://obs.invalid"}),
     (["agent", "start"], {"LIVEKIT_URL": "wss://proj.livekit.cloud"}),
     (["agent", "start"], {"LIVEKIT_URL": "wss://proj.livekit.run"})])
@@ -127,12 +132,34 @@ def test_cloud_routes_are_refused(argv, env):
     assert "LiveKit Cloud" in str(e.value)
 
 
+def test_the_refusal_of_a_remote_host_names_the_setting():
+    with pytest.raises(SystemExit, match="WORKER_LIVEKIT_HOSTS"):
+        refuse_dev_mode(["agent", "start"], {"LIVEKIT_URL": "ws://192.168.1.20:7880"})
+
+
+def test_the_allow_list_is_a_setting():
+    refuse_dev_mode(["agent", "start"], {"LIVEKIT_URL": "ws://lk.lab:7880", "WORKER_LIVEKIT_HOSTS": "LK.lab, localhost"})
+    with pytest.raises(SystemExit):  # the default names are no longer allowed once the setting replaces them
+        refuse_dev_mode(["agent", "start"], {"LIVEKIT_URL": "ws://livekit:9980", "WORKER_LIVEKIT_HOSTS": "lk.lab"})
+
+
+def test_the_compose_livekit_url_is_accepted():
+    import pathlib
+    import re
+    compose = (pathlib.Path(__file__).parent.parent / "deploy" / "compose.yaml").read_text()
+    urls = re.findall(r"^\s+LIVEKIT_URL: (ws://\S+)", compose, re.M)  # the worker's; the others are http://
+    assert urls == ["ws://livekit:9980"]
+    refuse_dev_mode(["agent", "start"], {"LIVEKIT_URL": urls[0]})
+    refuse_dev_mode(["agent", "start", "--url", urls[0]], {})
+
+
 def test_the_dev_refusal_message_is_the_documented_one():
     with pytest.raises(SystemExit, match="never runs in dev mode"):
         refuse_dev_mode(["agent", "dev"], {})
 
 
-@pytest.mark.parametrize("env", [{}, {"LIVEKIT_URL": "ws://livekit:7880"}, {"LIVEKIT_URL": "ws://127.0.0.1:7880"}])
+@pytest.mark.parametrize("env", [{}, {"LIVEKIT_URL": "ws://livekit:7880"}, {"LIVEKIT_URL": "ws://127.0.0.1:7880"},
+                                 {"LIVEKIT_URL": "ws://localhost:7880"}, {"LIVEKIT_URL": "ws://[::1]:7880"}])
 def test_start_is_allowed(env):
     refuse_dev_mode(["agent", "start"], env)
 

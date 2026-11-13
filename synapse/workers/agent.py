@@ -66,18 +66,45 @@ def room_options(call_id: str) -> room_io.RoomOptions:
         participant_identity=f"caller-{call_id}", participant_kinds=[rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD])
 
 
+# The only hosts the worker may send its API key and signed tokens to: the LiveKit server of the compose stack
+# (deploy/compose.yaml gives the worker LIVEKIT_URL=ws://livekit:9980) and this machine. Comma-separated names.
+LIVEKIT_HOSTS_SETTING = "WORKER_LIVEKIT_HOSTS"
+LIVEKIT_HOSTS_DEFAULT = "localhost,127.0.0.1,::1,livekit"
+
+
+def _livekit_url(argv: list[str], env: Mapping[str, str]) -> str:
+    """The URL the worker will use: `--url` wins over LIVEKIT_URL (cli/_legacy.py: option with envvar)."""
+    for i, a in enumerate(argv[1:], 1):
+        if a == "--url":
+            return argv[i + 1] if i + 1 < len(argv) else ""
+        if a.startswith("--url="):
+            return a[len("--url="):]
+    return env.get("LIVEKIT_URL", "")
+
+
 def refuse_dev_mode(argv: list[str], env: Mapping[str, str]) -> None:
-    """Exit at start-up on every route that makes the SDK use LiveKit Cloud. `dev` and `console` set
-    LIVEKIT_DEV_MODE (cli/_legacy.py:1665), which switches end-of-turn and interruption detection to the cloud and
-    sends a token signed with the API secret; LIVEKIT_REMOTE_EOT_URL does the same (utils/misc.py:58); a cloud
-    LIVEKIT_URL or LIVEKIT_OBSERVABILITY_URL makes each job set up cloud tracing (job.py:76)."""
+    """Exit at start-up on every route that makes the SDK use LiveKit Cloud or reach a host that is not ours. `dev` and
+    `console` set LIVEKIT_DEV_MODE (cli/_legacy.py:1665), which switches end-of-turn and interruption detection to the
+    cloud and sends a token signed with the API secret; LIVEKIT_REMOTE_EOT_URL does the same, and it counts when set
+    to an empty string (utils/misc.py is_hosted tests `is not None`); LIVEKIT_OBSERVABILITY_URL makes each job set up
+    cloud tracing (job.py:76); `connect` joins a room by URL and `download-files` fetches from the internet. The
+    LiveKit URL, from `--url` or the environment, must name a host of WORKER_LIVEKIT_HOSTS: no URL at all is left to
+    the SDK, which then fails to start. The host name is compared as written, not resolved."""
     if {"dev", "console", "--dev"} & set(argv[1:]) or env.get("LIVEKIT_DEV_MODE"):
         raise SystemExit("the agent worker never runs in dev mode: it would use LiveKit Cloud turn detection")
-    if env.get("LIVEKIT_REMOTE_EOT_URL"):
+    if {"connect", "download-files"} & set(argv[1:]):
+        raise SystemExit("the agent worker never runs `connect` or `download-files`: each reaches a host that is not "
+                         "the local stack (LiveKit Cloud or any remote host: a room by URL, the internet)")
+    if "LIVEKIT_REMOTE_EOT_URL" in env:
         raise SystemExit("LIVEKIT_REMOTE_EOT_URL must not be set: it would use LiveKit Cloud turn detection")
-    host = urlparse(env.get("LIVEKIT_URL", "")).hostname or ""
-    if env.get("LIVEKIT_OBSERVABILITY_URL") or host.endswith((".livekit.cloud", ".livekit.run")):
-        raise SystemExit("the agent worker must not use LiveKit Cloud: LIVEKIT_URL or LIVEKIT_OBSERVABILITY_URL points there")
+    if env.get("LIVEKIT_OBSERVABILITY_URL"):
+        raise SystemExit("the agent worker must not use LiveKit Cloud: LIVEKIT_OBSERVABILITY_URL is set")
+    url = _livekit_url(argv, env)
+    host = (urlparse(url).hostname or "").lower() if url else ""
+    allowed = {h.strip().lower() for h in env.get(LIVEKIT_HOSTS_SETTING, LIVEKIT_HOSTS_DEFAULT).split(",") if h.strip()}
+    if url and host not in allowed:
+        raise SystemExit(f"the agent worker must not use LiveKit Cloud or a remote host: its LiveKit URL has host {host!r}, "
+                         f"which is not in {LIVEKIT_HOSTS_SETTING} ({', '.join(sorted(allowed))})")
 
 
 def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:

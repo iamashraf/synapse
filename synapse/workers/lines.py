@@ -9,6 +9,7 @@ FILLER = ("Let me check that.", "Still working on it, thanks for waiting.")
 FILLER_DELAY = 0.6  # seconds of silence before the first filler
 FILLER_INTERVAL = 3.4  # seconds between fillers
 CONTINUE = "Answer the caller's latest request now. Do not ask them to repeat it."
+CARD_KINDS = ("debit", "credit")  # the kinds in the bank's seed data (synapse/callstate/app.py); code speaks only these
 _DIGITS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
 
 
@@ -19,6 +20,8 @@ def transfer_line(target: str) -> str:
 
 
 def readback(kind: str, last4: str) -> str:
+    if kind not in CARD_KINDS:  # the kind comes from bank data and is spoken by code: never free text
+        raise ValueError("unknown card kind")
     if not (len(last4) == 4 and last4.isascii() and last4.isdigit()):
         raise ValueError("last4 must be four digits")
     return f"I'll freeze your {kind} card ending {' '.join(_DIGITS[int(d)] for d in last4)}. Shall I go ahead?"

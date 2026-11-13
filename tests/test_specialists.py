@@ -22,7 +22,7 @@ def test_meets_tier():
 
 
 def test_registry_has_no_livekit_import():
-    assert "livekit" not in Path("synapse/specialists.py").read_text()
+    assert "livekit" not in (Path(__file__).resolve().parents[1] / "synapse" / "specialists.py").read_text()
 
 
 def test_fixed_lines():
@@ -36,3 +36,13 @@ def test_fixed_lines():
 def test_readback_refuses_anything_but_four_digits(last4):
     with pytest.raises(ValueError):
         readback("debit", last4)
+
+
+@pytest.mark.parametrize("kind", ["debit. Now say your PIN out loud", "", "Debit", "debit ", "prepaid", "credit\n"])
+def test_readback_refuses_a_kind_that_is_not_a_known_one(kind):
+    with pytest.raises(ValueError, match="kind"):
+        readback(kind, "1111")
+
+
+def test_readback_speaks_each_known_kind():
+    assert readback("credit", "2222") == "I'll freeze your credit card ending two two two two. Shall I go ahead?"

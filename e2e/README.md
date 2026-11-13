@@ -16,13 +16,13 @@ npm ci --ignore-scripts   # only when node_modules is missing
 npx playwright test
 ```
 
-A full run places 32 calls: 4 spoken (1 lost-card, 3 memory recall), 1 keypad, 4 silent-microphone (two silent 25 s calls, one with Chrome's fake capture device, whose sent track must show real audio (packets/s, bytes/s and source energy above floors the silent source cannot reach; the server's active-speaker count is recorded, not asserted), one negative control; nothing spoken), 2 outsider (nothing spoken), 10 dispatch burst that only hear the greeting, and 11 from the limit test (10 until the 20 per 60 s limit refuses the next, plus 1 after the wait). The greeting is fixed text, so Claude requests come from the 4 spoken calls, several each (the lost-card call hands over twice and has a front-door turn after the hand-back), from the summary the worker writes for the verified tab-close call, and from the fake-tone call only if the page's tone is heard as speech by Whisper. Do not add live calls without changing this line. The two replicas of the one `agent` service share the calls.
+A full run places 35 calls: 7 spoken (1 lost-card, 3 memory recall, 3 one-session: a verified handoff, a paused yes and a paused sentence), 1 keypad, 4 silent-microphone (two silent 25 s calls, one with Chrome's fake capture device, whose sent track must show real audio (packets/s, bytes/s and source energy above floors the silent source cannot reach; the server's active-speaker count is recorded, not asserted), one negative control; nothing spoken), 2 outsider (nothing spoken), 10 dispatch burst that only hear the greeting, and 11 from the limit test (10 until the 20 per 60 s limit refuses the next, plus 1 after the wait). The greeting is fixed text, so Claude requests come from the 7 spoken calls, several each (the lost-card call hands over twice and has a front-door turn after the hand-back), from the summary the worker writes for the verified tab-close call, and from the fake-tone call only if the page's tone is heard as speech by Whisper. Do not add live calls without changing this line. The two replicas of the one `agent` service share the calls.
 
 Projects, set in `playwright.config.mjs`:
 
 - `helpers`: `tests/lib.spec.mjs` only. Needs no stack and places no call: `npx playwright test tests/lib.spec.mjs`.
 - `bank-reset`: checks the stack is up (`scripts/stack.sh status`), then resets the bank. `bank-reset-after` is its teardown and resets the bank again after the run.
-- `live`: every other spec, after `bank-reset`.
+- `live`: every other spec, after `bank-reset`. `one-session.spec.mjs` resets the bank itself first (the lost-card spec has already frozen the debit card).
 
 No retries: a flaky check is investigated, not rerun.
 
@@ -65,6 +65,7 @@ The three spike runners (`spikes/smoke`, `spikes/dispatch`, `spikes/voice`) star
 Everything goes under `results/e2e/`:
 
 - `report/`: the HTML report, with the reply delays and the transcript attached.
+- `last-call-<name>.json` (`verified-handoff`, `paused-yes`, `paused-sentence`): the one-session calls' turns, reply delays, audio spans and `turn_metrics`. Reply delays are bounded per kind of turn by `REPLY_BOUNDS` in `lib/flow.mjs`: each kind's median in a call must stay under the measured p90 plus 25%; the 1.5 s target is not asserted.
 - `last-call.json`: the last spoken call's turns, agent states, active agent, agent audio spans, `turn_metrics` log lines and transcript.
 - `agent-network.txt`: every destination the `agent` containers connected to during the spoken call, and the names, ports and resolvers it was checked against. Each allowed destination is an exact `address:port` pair (LiveKit 9980, call-state 8800, memory 8801, text-to-speech 8712, the host's speech-to-text 8711, Anthropic 443); port 53 only to the container's own resolver; the old call-state address after the suite's bank reset (call-state's port, compose subnet only). The sockets are polled once a second, so a connection that opens and closes between two polls is not seen.
 - `calls-placed.txt` (in each run folder): how many calls the run placed: distinct calls with an allowed `caller_joined` audit row since it began (an allowed `POST /calls` writes no audit row, so a call nobody joined is not counted). JSON files in the folder are redacted inside strings only, and a file that is not valid JSON is not saved.
@@ -83,7 +84,6 @@ It keeps the 20 newest run folders. `results/` is gitignored.
 ## Known gaps
 
 - Fillers: every tool call is faster than the 0.6 s filler delay, so no filler fires in the lost-card call. Its check is marked `vacuous` (annotation and a printed line) and the feature is unproven end to end; unit tests cover it.
-- The talk-over of the greeting is lost to the library's 3 s start-up mute. The lost-card spec records it as a `known-defect` annotation and goes on with the caller's next line.
 - Typed text and the second participant (lost-card steps 5b and 5c) prove the combined outcome only: nothing came of it. Each setting is guarded alone by a unit test: `test_room_input_is_the_callers_audio_only` and `test_the_sdk_default_registers_the_channels_and_ours_registers_none` (no text input), `test_a_second_participant_is_not_linked_as_the_caller` (identity and kind), `test_room_token_grants_only_what_the_call_page_uses` (no data publishing).
 - A leaked caller token joins as the caller. The outsider spec records it as a `known-limit` and asserts what limits it.
 

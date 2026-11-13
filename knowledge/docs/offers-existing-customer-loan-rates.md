@@ -3,7 +3,7 @@ audience: verified
 ---
 # Existing customer loan offers
 
-This sheet sets out the personal loan rates and offers available only to existing Synapse Bank customers. Staff share these details only with callers whose identity has been verified, because the offer and any pre-approved amount are personal to the customer.
+This sheet sets out the personal loan rates and offers available only to existing Synapse Bank customers. The offers are personal to each customer and depend on their account history and any pre-approved amount.
 
 ## Loyalty loan rates
 

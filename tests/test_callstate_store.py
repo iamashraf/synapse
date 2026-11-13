@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import signal
 import sqlite3
 import stat
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from flow_registry_fixtures import v002_flows
 from synapse.callstate.app import create_app
+from synapse.callmemory import CallMemory
 from synapse.callstate.store import Store
 
 ORIGIN = "http://127.0.0.1:8800"
@@ -119,7 +121,7 @@ def test_tokens_stored_as_hashes_only(tmp_path):
     a = make_app(tmp_path); call = mk(a); verify(a, call)
     dump = "\n".join(sqlite3.connect(tmp_path / "state.db").iterdump())
     assert call["worker_token"] not in dump and call["keypad_token"] not in dump
-    assert "4821" not in dump  # the PIN is only ever a salted scrypt hash in the bank
+    assert not re.search(r"(?<![0-9A-Za-z])4821(?![0-9A-Za-z])", dump)  # the PIN is only ever a salted scrypt hash in the bank; a bare match, not 4821 inside random hex
 
 
 def test_old_tokens_work_after_restart(tmp_path):
@@ -235,3 +237,25 @@ def test_crash_after_commit_is_frozen_once_never_twice(tmp_path):
     again = action(b, call, "freeze_card")
     assert again.status_code == 403 and "not confirmed" in again.json()["detail"]  # nothing left to run
     assert record(b, call)["done"] == ["froze debit card"]  # one freeze in the record
+
+
+def test_a_file_from_before_flows_gets_the_flow_column_once(tmp_path):
+    db = tmp_path / "old.db"
+    old = sqlite3.connect(db)
+    old.execute("""CREATE TABLE calls(id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT,
+        worker_hash TEXT, record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT,
+        caller_seen INT, created_at REAL)""")
+    record = CallMemory().model_dump_json()
+    old.execute("INSERT INTO calls VALUES('c1','call-c1','unverified',NULL,'kh','wh',?,NULL,NULL,1,0,0,1.0)", (record,))
+    old.commit()
+    old.close()
+
+    def columns(s):
+        return [r[1] for r in s.conn.execute("PRAGMA table_info(calls)")]
+    s = Store(str(db))
+    assert columns(s).count("flow") == 1
+    row = s.load_calls()["c1"]
+    assert row["state"] == "unverified" and row["flow"] is None
+    s.conn.close()
+    again = Store(str(db))  # a second open is a no-op
+    assert columns(again).count("flow") == 1 and list(again.load_calls()) == ["c1"]

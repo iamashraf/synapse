@@ -7,8 +7,10 @@ import { describe, expect, it } from 'vitest';
 const files = import.meta.glob<string>('/src/**/*.{ts,tsx,css}', { query: '?raw', import: 'default', eager: true });
 const tokens = files['/src/styles/tokens.css'] ?? '';
 
+// Every file under src/ is scanned, tests included. Only tokens.css (the one allowed home) and this
+// file (which holds literals to prove the scan works) are left out.
 const candidates = Object.entries(files).filter(
-  ([path]) => path !== '/src/styles/tokens.css' && !/\.test\.tsx?$/.test(path) && !path.includes('/src/test/'),
+  ([path]) => path !== '/src/styles/tokens.css' && path !== '/src/styles/tokens.test.ts',
 );
 
 /** A hex colour, or rgb(), rgba(), hsl(), hsla(), hwb(), lab(), lch(), oklab(), oklch() or a bare named colour function. */

@@ -44,9 +44,4 @@ export default tseslint.config(
       'no-implied-eval': 'error',
     },
   },
-  {
-    // Tests may build DOM fixtures and read innerHTML to prove that text stayed inert.
-    files: ['**/*.test.{ts,tsx}', 'src/test/**'],
-    rules: { 'no-restricted-syntax': 'off' },
-  },
 );

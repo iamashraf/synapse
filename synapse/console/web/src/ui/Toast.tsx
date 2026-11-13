@@ -70,7 +70,8 @@ export function ToastProvider({ children }: { readonly children: ReactNode }) {
   // Escape dismisses the newest toast.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      // A dialog that handled Escape has prevented it: do not also clear a toast.
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
       setItems((current) => current.slice(0, -1));
     };
     document.addEventListener('keydown', onKey);

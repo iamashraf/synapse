@@ -1,6 +1,8 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
+import { Dialog } from './Dialog';
 import { Toast, ToastProvider, useToast } from './Toast';
 
 function Pusher({ tone }: { readonly tone: 'success' | 'danger' }) {
@@ -54,6 +56,35 @@ describe('Toast', () => {
     act(() => {
       vi.advanceTimersByTime(10_000);
     });
+    expect(screen.getByRole('alert')).toBeTruthy();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('does not lose an error toast when Escape closes a dialog', async () => {
+    function Both() {
+      const { push } = useToast();
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => { push({ tone: 'danger', title: 'Failed.' }); }}>
+            fail
+          </button>
+          <Dialog open={open} title="Confirm" onClose={() => { setOpen(false); }}>
+            <button type="button">ok</button>
+          </Dialog>
+        </>
+      );
+    }
+    render(
+      <ToastProvider>
+        <Both />
+      </ToastProvider>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'fail', hidden: true }));
+    screen.getByRole('button', { name: 'ok' }).focus();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByRole('alert')).toBeTruthy();
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('alert')).toBeNull();

@@ -49,7 +49,7 @@ def measure_tokens(client: ClaudeClient, agent: str, version: str, root: Path = 
 def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | None = None,
          red_team: bool | None = None, root: Path = PROMPTS_ROOT) -> GateReport:
     check_names(agent, candidate)
-    entry = load_registry(root).agents.get(agent)
+    entry = load_registry(root, agent).agents.get(agent)
     if entry is None or candidate not in entry.versions:
         raise ValueError(f"{agent}/{candidate}: not in the registry")
     parent = entry.versions[candidate].parent

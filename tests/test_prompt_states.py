@@ -164,7 +164,7 @@ def test_parent_edited_after_the_gate_is_refused(reg):
     gate = gate_for(reg)
     path = reg / "lost_card" / "v001.md"
     path.write_text(path.read_text().replace("Use list_cards to see their cards.", "Use list_cards."))
-    record_seed("lost_card", root=reg)  # the seed refuses to load after an edit until a person re-records it
+    record_seed("lost_card", "test edit", root=reg)  # the seed refuses to load after an edit until a person re-records it
     with pytest.raises(ValueError, match="parent_sha256"):
         change_state("lost_card", "v002", "active", "r", gate=gate, root=reg)
 

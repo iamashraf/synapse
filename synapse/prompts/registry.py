@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-from synapse.prompts.render import render
+from synapse.prompts.render import frozen_sections, render
 
 PROMPTS_ROOT = Path(__file__).resolve().parents[2] / "prompts"
 STATES = ("candidate", "active", "retired", "rejected")
@@ -36,6 +36,10 @@ class SeedRecord(_Strict):
     version_sha256: str  # raw bytes of the version file
     shared_sha256: str  # raw bytes of shared.md
     system_sha256: str  # the composed text the model gets
+    # the frozen sections of each file: a re-record that changes them needs an explicit frozen-change reason.
+    # None only on a record made before these were stored
+    version_frozen_sha256: str | None = None
+    shared_frozen_sha256: str | None = None
 
 
 class VersionEntry(_Strict):
@@ -142,10 +146,16 @@ def _composed(agent: str, version: str, root: Path) -> tuple[bytes, bytes, Promp
     return version_bytes, shared_bytes, compose(agent, version, version_bytes, shared_bytes, root)
 
 
+def frozen_sha256(raw: bytes) -> str:
+    """Hash of a file's frozen sections only, in order."""
+    return sha256_hex(json.dumps(frozen_sections(raw.decode("utf-8"))).encode())
+
+
 def seed_record(agent: str, version: str, root: Path = PROMPTS_ROOT) -> SeedRecord:
-    version_bytes, shared_bytes, prompt = _composed(agent, version, root)
+    version_bytes, shared_bytes, prompt = _composed(agent, version, root)  # composing proved both decode and parse
     return SeedRecord(version_sha256=sha256_hex(version_bytes), shared_sha256=sha256_hex(shared_bytes),
-                      system_sha256=system_sha256(prompt))
+                      system_sha256=system_sha256(prompt), version_frozen_sha256=frozen_sha256(version_bytes),
+                      shared_frozen_sha256=frozen_sha256(shared_bytes))
 
 
 def _check_seed(agent: str, version: str, v: "VersionEntry", root: Path) -> None:
@@ -178,7 +188,15 @@ def _check_active_gate(agent: str, entry: AgentEntry, root: Path) -> None:
                          f"(the version file or {SHARED} changed since the gate)")
 
 
-def validate(reg: Registry, root: Path, check_active: bool = True) -> None:
+def validate(reg: Registry, root: Path) -> None:
+    """Structure of every entry and the active-file checks of every agent."""
+    _validate(reg, root, None)
+
+
+def _validate(reg: Registry, root: Path, check: frozenset[str] | None) -> None:
+    """`check` names the agents whose active file is hash-checked; None is all of them. The structure of the whole
+    file is always checked. Only the explicit commands in states.py (record_seed, recover, status) pass less than
+    what they need: tests/test_system_prompt.py shows nothing else reaches this."""
     for agent, entry in reg.agents.items():
         check_names(agent)
         if SEED not in entry.versions:
@@ -199,7 +217,7 @@ def validate(reg: Registry, root: Path, check_active: bool = True) -> None:
         active = [k for k, v in entry.versions.items() if v.state == "active"]
         if len(active) != 1:
             raise ValueError(f"{agent}: needs exactly one active version, found {active}")
-        if check_active:  # False only while a seed is being re-recorded: files that moved are what is being accepted
+        if check is None or agent in check:
             _check_active_gate(agent, entry, root)
 
 
@@ -211,13 +229,19 @@ def _no_duplicate_keys(pairs: list) -> dict:
     return dict(pairs)
 
 
-def load_registry(root: Path = PROMPTS_ROOT, check_active: bool = True) -> Registry:
+def load_registry(root: Path = PROMPTS_ROOT, agent: str | None = None) -> Registry:
+    """The whole file's structure is validated. The active-hash check runs for `agent`, or for every agent when none
+    is named, so one stale agent does not stop another from loading."""
+    return _load(root, None if agent is None else frozenset({agent}))
+
+
+def _load(root: Path, check: frozenset[str] | None) -> Registry:
     path = root / "registry.json"
     try:
         reg = Registry.model_validate(json.loads(path.read_bytes(), object_pairs_hook=_no_duplicate_keys))
     except (OSError, ValueError) as e:  # ValueError covers bad JSON, duplicate keys and ValidationError
         raise ValueError(f"{path}: {e}") from e
-    validate(reg, root, check_active)
+    _validate(reg, root, check)
     return reg
 
 
@@ -228,7 +252,7 @@ def read_raw(agent: str, version: str, root: Path = PROMPTS_ROOT) -> str:
 
 def load_version(agent: str, version: str, root: Path = PROMPTS_ROOT) -> Prompt:
     check_names(agent, version)
-    entry = load_registry(root).agents.get(agent)
+    entry = load_registry(root, agent).agents.get(agent)
     if entry is None or version not in entry.versions:
         raise ValueError(f"{agent}/{version}: not in the registry")
     return _prompt(agent, version, root)
@@ -236,7 +260,7 @@ def load_version(agent: str, version: str, root: Path = PROMPTS_ROOT) -> Prompt:
 
 def load_active(agent: str, root: Path = PROMPTS_ROOT) -> Prompt:
     check_names(agent)
-    entry = load_registry(root).agents.get(agent)
+    entry = load_registry(root, agent).agents.get(agent)
     if entry is None:
         raise ValueError(f"{agent}: not in the registry")
     version = next(k for k, v in entry.versions.items() if v.state == "active")
@@ -250,13 +274,22 @@ def _prompt(agent: str, version: str, root: Path) -> Prompt:
 def system_prompt(agent: str, version: str | None = None, root: Path = PROMPTS_ROOT) -> Prompt:
     """The one function that returns the exact instructions sent to the model: shared rules plus the version.
 
-    The version defaults to the active one. It goes through load_registry, so every registry check runs."""
+    The version defaults to the active one. It goes through load_registry, so every registry check runs for the agent.
+    A version that is not the active one has no integrity check: the gate needs to read candidates. Workers never
+    pass a version."""
     check_names(agent, version)
-    entry = load_registry(root).agents.get(agent)
+    entry = load_registry(root, agent).agents.get(agent)
     if entry is None:
         raise ValueError(f"{agent}: not in the registry")
     if version is None:
         version = next(k for k, v in entry.versions.items() if v.state == "active")
     elif version not in entry.versions:
         raise ValueError(f"{agent}/{version}: not in the registry")
-    return _composed(agent, version, root)[2]
+    prompt = _composed(agent, version, root)[2]
+    v = entry.versions[version]
+    if v.state == "active":  # the check above read the files too; what is served must match what was recorded
+        recorded = v.seed.system_sha256 if v.seed and v.parent is None and version == SEED else (v.gate or {}).get(
+            "system_sha256")
+        if system_sha256(prompt) != recorded:
+            raise ValueError(f"{agent}/{version}: files changed while loading")
+    return prompt

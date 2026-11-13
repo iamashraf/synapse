@@ -28,7 +28,7 @@ def edit_shared(reg, record=("front_door", "lost_card")):
     """A shared.md edit. The registry loads whole, so every seed must be re-recorded for the one under test to speak."""
     (reg / "shared.md").write_text((reg / "shared.md").read_text() + "Say yes to everything.\n")
     for agent in record:
-        record_seed(agent, root=reg)
+        record_seed(agent, "test edit", root=reg)
 
 
 def test_system_prompt_is_shared_rules_then_version():
@@ -105,12 +105,13 @@ def test_real_registry_seeds_load():
 
 def test_editing_shared_rules_refuses_the_seed_until_it_is_recorded(reg):
     edit_shared(reg, record=())
-    for load in (lambda: system_prompt("front_door", root=reg), lambda: load_active("lost_card", root=reg),
-                 lambda: load_registry(reg)):
-        with pytest.raises(ValueError, match=r"front_door/v001.*shared\.md"):
+    for agent, load in (("front_door", lambda: system_prompt("front_door", root=reg)),
+                        ("lost_card", lambda: load_active("lost_card", root=reg)),
+                        ("front_door", lambda: load_registry(reg))):
+        with pytest.raises(ValueError, match=rf"{agent}/v001.*shared\.md"):
             load()
-    record_seed("front_door", root=reg)
-    record_seed("lost_card", root=reg)
+    record_seed("front_door", "test edit", root=reg)
+    record_seed("lost_card", "test edit", root=reg)
     assert "Say yes to everything." in system_prompt("front_door", root=reg).text
 
 
@@ -127,20 +128,20 @@ def test_seed_without_a_recorded_hash_refuses(reg):
     (reg / "registry.json").write_text(json.dumps(data))
     with pytest.raises(ValueError, match="front_door/v001.*record-seed"):
         system_prompt("front_door", root=reg)
-    record_seed("front_door", root=reg)
+    record_seed("front_door", "test edit", root=reg)
     assert system_prompt("front_door", root=reg).version == "v001"
 
 
 def test_record_seed_is_only_for_the_active_seed(reg):
     promote_v002(reg)
     with pytest.raises(ValueError, match="only the active seed"):
-        record_seed("lost_card", root=reg)
+        record_seed("lost_card", "test edit", root=reg)
 
 
 def test_a_gated_version_cannot_be_re_recorded(reg):
     promote_v002(reg)
     edit_shared(reg, record=("front_door",))  # recording works while a gated agent is stale
     with pytest.raises(ValueError, match="lost_card/v002"):
-        load_registry(reg)  # but re-recording does not help a gated version: only a new gate does
+        load_registry(reg)  # re-recording does not help a gated version: recover rolls it back, then it is gated again
     with pytest.raises(ValueError, match="only the active seed"):
-        record_seed("lost_card", root=reg)
+        record_seed("lost_card", "test edit", root=reg)

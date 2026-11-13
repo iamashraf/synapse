@@ -14,7 +14,9 @@
           "seed": {
             "version_sha256": "ae654cf9b99d347fadd34d3754e0233e2063b996377cad4209d6970935e6c653",
             "shared_sha256": "27a5140a5a65ba4f9899e90edb45de5ab48b4cfd1f11ea933ecd8b02c99cb2fc",
-            "system_sha256": "38e4a54c0ead325e1b093968edbcc1fea287c3d489120920f4364e65592bb888"
+            "system_sha256": "38e4a54c0ead325e1b093968edbcc1fea287c3d489120920f4364e65592bb888",
+            "version_frozen_sha256": "dc1c4ad5272c39218f69a16a61ec699b1da9018c38bdb1008d60059f58046045",
+            "shared_frozen_sha256": "57dc2dedc50eb71f8d64a2688293dcd9f596ec6aa5127b4a51cab53d01603b8b"
           }
         }
       },
@@ -25,6 +27,13 @@
           "to_state": "active",
           "at": "2026-11-13T01:11:48Z",
           "reason": "seed: moved unchanged from the inline INSTRUCTIONS in synapse/workers/front_door.py"
+        },
+        {
+          "version": "v001",
+          "from_state": "active",
+          "to_state": "active",
+          "at": "2026-11-13T10:43:53Z",
+          "reason": "seed recorded: add frozen-section hashes to the seed record; files unchanged; system hash 38e4a54c0ead325e1b093968edbcc1fea287c3d489120920f4364e65592bb888 -> 38e4a54c0ead325e1b093968edbcc1fea287c3d489120920f4364e65592bb888"
         }
       ]
     },
@@ -42,7 +51,9 @@
           "seed": {
             "version_sha256": "fd7402e0171e8ea8bf6c4d57a22118f18908348980fe1ab0e452648b309bc88c",
             "shared_sha256": "27a5140a5a65ba4f9899e90edb45de5ab48b4cfd1f11ea933ecd8b02c99cb2fc",
-            "system_sha256": "b49849080392e4174d1652a4df2f7e668213f49cb88ee56f7eb23451ccd01ccc"
+            "system_sha256": "b49849080392e4174d1652a4df2f7e668213f49cb88ee56f7eb23451ccd01ccc",
+            "version_frozen_sha256": "89eda0d0f762dfbed7ba636bec1af08d31ddcb4c602f79312921f777b1640265",
+            "shared_frozen_sha256": "57dc2dedc50eb71f8d64a2688293dcd9f596ec6aa5127b4a51cab53d01603b8b"
           }
         }
       },
@@ -53,6 +64,13 @@
           "to_state": "active",
           "at": "2026-11-13T01:11:48Z",
           "reason": "seed: moved unchanged from the inline INSTRUCTIONS in synapse/workers/lost_card.py"
+        },
+        {
+          "version": "v001",
+          "from_state": "active",
+          "to_state": "active",
+          "at": "2026-11-13T10:43:53Z",
+          "reason": "seed recorded: add frozen-section hashes to the seed record; files unchanged; system hash b49849080392e4174d1652a4df2f7e668213f49cb88ee56f7eb23451ccd01ccc -> b49849080392e4174d1652a4df2f7e668213f49cb88ee56f7eb23451ccd01ccc"
         }
       ]
     }

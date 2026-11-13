@@ -6,8 +6,11 @@
 import type { Method } from '../endpoints';
 import type { Transport, TransportRequest } from '../transport';
 import { fixtureLatency, getFixtureUser } from './control';
-import { callList, fixtureCalls, fixtureQueues, fixtureStats, fixtureTeam, fixtureUsers } from './data';
-import type { Me, PresenceAck } from '../types';
+import {
+  callList, fixtureCalls, fixtureCatalogue, fixtureFlowList, fixtureFlowVersion, fixtureLatest, fixtureLines, fixtureQueues,
+  fixtureStats, fixtureTeam, fixtureUsers, fixtureValidate,
+} from './data';
+import type { BindBody, DraftBody, FlowGraph, Me, PresenceAck } from '../types';
 
 interface Reply {
   readonly status: number;
@@ -45,9 +48,35 @@ function meWire({ id, name, role, liveUpdates, ...rest }: Me) {
 }
 
 /** The contract's error body. */
-function failure(status: number, code: string, message: string): Reply {
-  return { status, body: { error: { code, message, ref: 'e-7f31c2' } } };
+function failure(status: number, code: string, message: string, details?: Record<string, unknown>): Reply {
+  return { status, body: { error: { code, message, ref: 'e-7f31c2', ...(details === undefined ? {} : { details }) } } };
 }
+
+/** The contract's snake_case wire names for the UI types the fixtures hold. */
+const wireVersionInfo = <T extends { createdAt: string }>({ createdAt, ...rest }: T) => ({ ...rest, created_at: createdAt });
+const wireLine = <T extends { testOnly: boolean; boundAt: string }>({ testOnly, boundAt, ...rest }: T) => ({ ...rest, test_only: testOnly, bound_at: boundAt });
+const wireCatalogue = (c: typeof fixtureCatalogue) => ({
+  step_types: c.stepTypes,
+  agents: c.agents.map(({ promptVersion, ...rest }) => ({ ...rest, prompt_version: promptVersion })),
+  tools: c.tools.map(({ stateChanging, ...rest }) => ({ ...rest, state_changing: stateChanging })),
+  lines: c.lines,
+  limits: c.limits,
+});
+
+/** Per-user actions on a resource, from the permissions the signed-in fixture user holds. */
+const can = (permissions: readonly string[], ...actions: string[]) => actions.filter((a) => permissions.includes(a));
+
+/** Marker rule: a version whose sha contains "refuse", or one that was rejected, cannot be published or bound. */
+const refuseReasons = (name: string, version: string): string[] => {
+  const found = fixtureFlowVersion(name, version);
+  if (found === undefined) return [];
+  const reasons: string[] = [];
+  if (found.sha256.includes('refuse')) reasons.push('The gate checks failed for this version.');
+  if (found.state === 'rejected') reasons.push('This version was rejected.');
+  return reasons;
+};
+
+const nextVersion = (latest: string | undefined) => `v${String(Number(latest?.slice(1) ?? '0') + 1).padStart(3, '0')}`;
 
 /** Presence the agent set in this session. Reset by reloading. */
 let myPresence: PresenceAck['presence'] = 'ready';
@@ -70,6 +99,75 @@ const routes: readonly Route[] = [
     const found = fixtureCalls.find((call) => call.id === params['id']);
     return found ? { status: 200, body: found } : failure(404, 'not_found', 'There is no such call.');
   }, 'calls.watch'),
+  route('POST', '/api/login', ({ body }) => {
+    const { username, password } = (body ?? {}) as { username?: unknown; password?: unknown };
+    // Fake credentials: any non-empty pair signs in, except the pair that shows the failure.
+    if (typeof username !== 'string' || username === '' || typeof password !== 'string' || password === '' || password === 'wrong') {
+      return failure(401, 'invalid_credentials', 'Check your username and password.');
+    }
+    return { status: 204 };
+  }),
+  route('POST', '/api/logout', () => ({ status: 204 })),
+  route('GET', '/api/catalogue', ({ empty }) => ({
+    status: 200,
+    body: wireCatalogue(empty ? { ...fixtureCatalogue, stepTypes: [], agents: [], tools: [], lines: [] } : fixtureCatalogue),
+  }), 'flows.read'),
+  route('GET', '/api/flows', ({ empty, permissions }) => ({
+    status: 200,
+    body: {
+      items: empty ? [] : fixtureFlowList.items.map((f) => ({ ...f, versions: f.versions.map(wireVersionInfo), can: can(permissions, 'flows.read', 'flows.draft', 'flows.publish') })),
+      next: null,
+    },
+  }), 'flows.read'),
+  route('GET', '/api/flows/{name}/versions/{version}', ({ params, empty, permissions }) => {
+    const found = empty ? undefined : fixtureFlowVersion(params['name'] ?? '', params['version'] ?? '');
+    return found ? { status: 200, body: { ...found, can: can(permissions, 'flows.read', 'flows.draft', 'flows.publish') } } : failure(404, 'not_found', 'There is no such flow version.');
+  }, 'flows.read'),
+  route('POST', '/api/flows/validate', ({ body }) => {
+    const graph = (body as { graph?: FlowGraph } | undefined)?.graph;
+    return graph ? { status: 200, body: fixtureValidate(graph) } : failure(422, 'invalid_body', 'A graph is required.');
+  }, 'flows.draft'),
+  route('POST', '/api/flows/{name}/drafts', ({ params, body }) => {
+    const { graph, base } = (body ?? {}) as Partial<DraftBody>;
+    if (!graph) return failure(422, 'invalid_body', 'A graph is required.');
+    const latest = fixtureLatest(params['name'] ?? '');
+    if (base !== null && base !== undefined && base.version !== latest?.version) {
+      return failure(409, 'stale_base', 'A newer version exists. Reload before saving.');
+    }
+    const check = fixtureValidate(graph);
+    if (!check.ok) return failure(400, 'invalid_flow', 'The flow has errors.', { issues: check.issues });
+    return { status: 201, body: { version: nextVersion(latest?.version), state: 'candidate', sha256: 'd'.repeat(64) } };
+  }, 'flows.draft'),
+  route('POST', '/api/flows/{name}/versions/{version}/publish', ({ params }) => {
+    const name = params['name'] ?? '';
+    const version = params['version'] ?? '';
+    const found = fixtureFlowVersion(name, version);
+    if (!found) return failure(404, 'not_found', 'There is no such flow version.');
+    const reasons = refuseReasons(name, version);
+    if (reasons.length > 0) return failure(409, 'publish_refused', 'This version cannot be published.', { reasons });
+    const checks = ['Schema is valid', 'Every step type is in the catalogue', 'Every edge event is covered', 'Replay passes'].map((check) => ({ name: check, ok: true, detail: 'ok' }));
+    return { status: 200, body: { state: 'active', gate: { ok: true, checks } } };
+  }, 'flows.publish'),
+  route('POST', '/api/flows/{name}/versions/{version}/reject', ({ params }) =>
+    fixtureFlowVersion(params['name'] ?? '', params['version'] ?? '') ? { status: 200, body: {} } : failure(404, 'not_found', 'There is no such flow version.'),
+  'flows.publish'),
+  route('GET', '/api/lines', ({ empty, permissions }) => ({
+    status: 200,
+    body: { items: empty ? [] : fixtureLines.map((l) => ({ ...wireLine(l), can: can(permissions, 'lines.read', 'lines.bind') })), next: null },
+  }), 'lines.read'),
+  route('POST', '/api/lines/{id}/bind', ({ params, body, permissions }) => {
+    const line = fixtureLines.find((l) => l.id === params['id']);
+    if (!line) return failure(404, 'not_found', 'There is no such line.');
+    const { flow, version, expected } = (body ?? {}) as Partial<BindBody>;
+    if (flow === undefined || version === undefined || expected === undefined) return failure(422, 'invalid_body', 'Flow, version and expected are required.');
+    if (expected.flow !== line.flow || expected.version !== line.version) {
+      return failure(409, 'stale_binding', 'The line was bound to something else meanwhile.');
+    }
+    if (!fixtureFlowVersion(flow, version)) return failure(404, 'not_found', 'There is no such flow version.');
+    const reasons = refuseReasons(flow, version);
+    if (reasons.length > 0) return failure(409, 'bind_refused', 'This version cannot be bound.', { reasons });
+    return { status: 200, body: { ...wireLine({ ...line, flow, version }), can: can(permissions, 'lines.read', 'lines.bind') } };
+  }, 'lines.bind'),
   route('GET', '/api/team', ({ empty }) => ({ status: 200, body: empty ? { members: [] } : fixtureTeam }), 'calls.watch'),
 ];
 
@@ -92,7 +190,8 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 function respond({ status, body }: Reply): Response {
-  const text = body === undefined ? '' : JSON.stringify(body);
+  // A 204 has no body, and Response refuses one.
+  const text = body === undefined ? null : JSON.stringify(body);
   return new Response(text, { status, headers: { 'Content-Type': 'application/json' } });
 }
 

@@ -7,7 +7,7 @@ import type { Method } from '../endpoints';
 import type { Transport, TransportRequest } from '../transport';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
-  callList, fixtureCalls, fixtureCatalogue, fixtureFlowList, fixtureFlowVersion, fixtureLatest, fixtureLines, fixtureQueues,
+  callList, fixtureCallDetails, fixtureCalls, wireCallDetail, wireCallList, fixtureCatalogue, fixtureFlowList, fixtureFlowVersion, fixtureLatest, fixtureLines, fixtureQueues,
   fixtureStats, fixtureTeam, fixtureUsers, fixtureValidate,
 } from './data';
 import type { BindBody, DraftBody, FlowGraph, Me, PresenceAck } from '../types';
@@ -94,10 +94,10 @@ const routes: readonly Route[] = [
     status: 200,
     body: empty ? { queues: [] } : fixtureQueues,
   })),
-  route('GET', '/api/calls', ({ empty }) => ({ status: 200, body: callList(empty ? [] : fixtureCalls) }), 'calls.watch'),
+  route('GET', '/api/calls', ({ empty }) => ({ status: 200, body: wireCallList(callList(empty ? [] : fixtureCalls)) }), 'calls.watch'),
   route('GET', '/api/calls/{id}', ({ params }) => {
-    const found = fixtureCalls.find((call) => call.id === params['id']);
-    return found ? { status: 200, body: found } : failure(404, 'not_found', 'There is no such call.');
+    const found = fixtureCallDetails.find((call) => call.id === params['id']);
+    return found ? { status: 200, body: wireCallDetail(found) } : failure(404, 'not_found', 'There is no such call.');
   }, 'calls.watch'),
   route('POST', '/api/login', ({ body }) => {
     const { username, password } = (body ?? {}) as { username?: unknown; password?: unknown };

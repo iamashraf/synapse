@@ -4,15 +4,15 @@ import { useMe } from '@/auth';
 import { Button, EmptyState, ErrorState, ForbiddenState, Panel, Pill, SkeletonRows, Table, Timer, type Column } from '@/ui';
 import { useRecentCalls } from '../queries';
 
-const handlerTone = { ai: 'ai', human: 'human', locked: 'locked' } as const;
-
-type Row = CallSummary & { readonly elapsedSeconds: number };
+type Row = CallSummary & { readonly startedMs: number };
 
 const columns: readonly Column<Row>[] = [
   { id: 'id', header: 'Call', cell: (call) => <span className="mono">{call.id}</span>, sortValue: (call) => call.id },
-  { id: 'caller', header: 'Caller', cell: (call) => call.caller, sortValue: (call) => call.caller },
-  { id: 'handler', header: 'Handled by', cell: (call) => <Pill tone={handlerTone[call.handler.kind]}>{call.handler.name}</Pill> },
-  { id: 'time', header: 'Time', align: 'end', cell: (call) => <Timer seconds={call.elapsedSeconds} /> },
+  { id: 'line', header: 'Line', cell: (call) => call.line, sortValue: (call) => call.line },
+  { id: 'flow', header: 'Flow', cell: (call) => <span className="mono">{`${call.flow}@${call.version}`}</span> },
+  { id: 'step', header: 'Step', cell: (call) => call.step },
+  { id: 'tier', header: 'Tier', cell: (call) => <Pill tone={call.tier === 'verified' ? 'verified' : 'unverified'}>{call.tier}</Pill> },
+  { id: 'time', header: 'Time', align: 'end', cell: (call) => <Timer since={call.startedMs} />, sortValue: (call) => call.startedMs },
 ];
 
 interface RecentCallsPanelProps {
@@ -51,7 +51,7 @@ function PanelBody({ query }: { readonly query: ReturnType<typeof useRecentCalls
   };
 
   if (query.data) {
-    const { items, asOf } = query.data;
+    const { items } = query.data;
     if (items.length === 0) {
       return (
         <EmptyState
@@ -66,7 +66,7 @@ function PanelBody({ query }: { readonly query: ReturnType<typeof useRecentCalls
         </EmptyState>
       );
     }
-    const rows = items.map((call) => ({ ...call, elapsedSeconds: (asOf - call.startedAt) / 1000 }));
+    const rows = items.map((call) => ({ ...call, startedMs: Date.parse(call.startedAt) }));
     return <Table label="Recent calls" columns={columns} rows={rows} getRowId={(call) => call.id} />;
   }
 

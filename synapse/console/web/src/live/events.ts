@@ -8,8 +8,13 @@ import type { CallSummary, Presence } from '@/api';
 export type LiveEvent =
   | { readonly type: 'presence'; readonly userId: string; readonly presence: Presence }
   | { readonly type: 'queue.counts'; readonly queue: string; readonly waiting: number }
-  | { readonly type: 'call.upsert'; readonly call: CallSummary }
-  | { readonly type: 'call.ended'; readonly callId: string }
+  /** Contract v1.2 names these events but gives only call.step and call.transcript a payload. The rest are assumed: started carries the list item, ended `{id, at}`, flow.published `{flow, version}`, line.bound `{line, flow, version}`. */
+  | { readonly type: 'call.started'; readonly call: CallSummary }
+  | { readonly type: 'call.step'; readonly id: string; readonly step: string; readonly event: string; readonly at: string }
+  | { readonly type: 'call.transcript'; readonly id: string; readonly at: string; readonly who: 'caller' | 'agent' | 'system'; readonly text: string }
+  | { readonly type: 'call.ended'; readonly id: string; readonly at: string }
+  | { readonly type: 'flow.published'; readonly flow: string; readonly version: string }
+  | { readonly type: 'line.bound'; readonly line: string; readonly flow: string; readonly version: string }
   | { readonly type: 'offer'; readonly escalationId: string; readonly callId: string; readonly expiresAt: number }
   | { readonly type: 'banner'; readonly tone: 'info' | 'warning'; readonly message: string }
   /** The server's log no longer holds our last id. Refetch every snapshot query. */
@@ -21,8 +26,13 @@ const parsers: { readonly [T in LiveEventType]: Parser<Extract<LiveEvent, { type
   presence: (value, path) =>
     ({ type: 'presence', ...object({ userId: str, presence: literal('ready', 'not_ready', 'on_call', 'offline') })(value, path) }),
   'queue.counts': (value, path) => ({ type: 'queue.counts', ...object({ queue: str, waiting: num })(value, path) }),
-  'call.upsert': (value, path) => ({ type: 'call.upsert', ...object({ call: parseCall })(value, path) }),
-  'call.ended': (value, path) => ({ type: 'call.ended', ...object({ callId: str })(value, path) }),
+  'call.started': (value, path) => ({ type: 'call.started', call: parseCall(value, path) }),
+  'call.step': (value, path) => ({ type: 'call.step', ...object({ id: str, step: str, event: str, at: str })(value, path) }),
+  'call.transcript': (value, path) =>
+    ({ type: 'call.transcript', ...object({ id: str, at: str, who: literal('caller', 'agent', 'system'), text: str })(value, path) }),
+  'call.ended': (value, path) => ({ type: 'call.ended', ...object({ id: str, at: str })(value, path) }),
+  'flow.published': (value, path) => ({ type: 'flow.published', ...object({ flow: str, version: str })(value, path) }),
+  'line.bound': (value, path) => ({ type: 'line.bound', ...object({ line: str, flow: str, version: str })(value, path) }),
   offer: (value, path) =>
     ({ type: 'offer', ...object({ escalationId: str, callId: str, expiresAt: num })(value, path) }),
   banner: (value, path) =>

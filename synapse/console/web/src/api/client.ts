@@ -125,7 +125,7 @@ export async function sendRequest<Res>(
     // A POST must never be repeated, so there is no retry here. TanStack Query decides about GETs.
     response = await transmit({
       method: endpoint.method,
-      url: buildUrl(endpoint.path, options.params),
+      url: buildUrl(endpoint.path, options.params) + (endpoint.search === undefined ? '' : `?${endpoint.search}`),
       headers,
       body,
       signal,

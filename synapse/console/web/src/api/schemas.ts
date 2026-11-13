@@ -42,27 +42,44 @@ export const parsePresenceAck = object({
   presence: literal('ready', 'not_ready', 'on_call', 'offline'),
 });
 
-const parseHandler = object({
-  kind: literal('ai', 'human', 'locked'),
-  name: str,
-});
+/** A trace id is 32 lower-case hex characters, or null when the call has no trace. */
+const parseTraceId: Parser<string> = (value, path = '$') => {
+  const text = str(value, path);
+  if (!/^[0-9a-f]{32}$/.test(text)) throw new ShapeError(path, '32 hex characters');
+  return text;
+};
 
-export const parseCall = object({
+const callFields = {
   id: str,
-  /** Display name only, already masked by the gateway. */
-  caller: str,
   line: str,
-  handler: parseHandler,
-  startedAt: num,
-  verification: literal('none', 'level1', 'level2'),
+  flow: str,
+  version: str,
+  step: str,
+  stepType: field('step_type', str),
+  /** Null on a step that has no agent (a `say` step). The contract does not say; null is accepted. */
+  agent: nullable(str),
+  /** "unverified" | "verified" | any other tier the server names. */
+  tier: str,
+  state: literal('live', 'ended'),
+  startedAt: field('started_at', str),
+  stepEnteredAt: field('step_entered_at', str),
+  traceId: field('trace_id', nullable(parseTraceId)),
   /** Per-resource permission list (spec 6.2). `can()` reads this. */
   can: arrayOf(str),
-});
+};
 
-export const parseCallList = object({
-  items: arrayOf(parseCall),
-  /** When the server built this list (epoch ms). Data older than 2 s is shown timestamped. */
-  asOf: num,
+export const parseCall = object(callFields);
+
+/** GET /api/calls?state=live. `next` follows flows and lines. */
+export const parseCallList = object({ items: arrayOf(parseCall), next: nullable(str) });
+
+/** GET /api/calls/{id}: the item plus trace_ref, the masked transcript, the path taken and the graph it ran. */
+export const parseCallDetail = object({
+  ...callFields,
+  traceRef: field('trace_ref', nullable(str)),
+  transcript: arrayOf(object({ at: str, who: literal('caller', 'agent', 'system'), text: str })),
+  path: arrayOf(object({ step: str, event: str, at: str })),
+  graphRef: field('graph_ref', object({ flow: str, version: str })),
 });
 
 export const parseQueueList = object({

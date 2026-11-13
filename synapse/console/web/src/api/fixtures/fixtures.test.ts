@@ -54,7 +54,7 @@ describe('fixture API', () => {
     expect(await request(endpoints.setMyPresence, { body: { presence: 'not_ready' } })).toEqual({ presence: 'not_ready' });
     setFixtureUser('supervisor');
     await expect(request(endpoints.call, { params: { id: 'nope' } })).rejects.toMatchObject({ status: 404 });
-    expect((await request(endpoints.call, { params: { id: '3f9a' } })).handler.kind).toBe('human');
+    expect((await request(endpoints.call, { params: { id: 'a210' } })).id).toBe('a210');
   });
 
   it('holds only fake data: no email address, no secret-looking value', () => {

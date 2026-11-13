@@ -1,6 +1,29 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints } from '@/api';
+import type { CallDetail, CallSummary } from '@/api';
 import type { LiveEvent } from './events';
+
+/**
+ * Applies a change to one call in the list and, when it is cached, in its detail. `onItem` runs on
+ * both (a detail is an item plus more); `onDetail` only on the detail. An unknown call changes nothing.
+ */
+function updateCall(
+  queryClient: QueryClient,
+  id: string,
+  onItem?: <T extends CallSummary>(call: T) => T,
+  onDetail?: (detail: CallDetail) => CallDetail,
+): void {
+  if (onItem) {
+    queryClient.setQueryData(apiQuery(endpoints.calls).queryKey, (current) =>
+      current ? { ...current, items: current.items.map((item) => (item.id === id ? onItem(item) : item)) } : current,
+    );
+  }
+  queryClient.setQueryData(apiQuery(endpoints.call, { params: { id } }).queryKey, (current) => {
+    if (!current) return current;
+    const base = onItem ? onItem(current) : current;
+    return onDetail ? onDetail(base) : base;
+  });
+}
 
 /**
  * Live events write into the Query cache (spec 6.3), so screens read queries only.
@@ -9,20 +32,38 @@ import type { LiveEvent } from './events';
  */
 export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void {
   switch (event.type) {
-    case 'call.upsert':
+    case 'call.started':
       queryClient.setQueryData(apiQuery(endpoints.calls).queryKey, (current) => {
-        if (!current) return current;
-        const known = current.items.some((item) => item.id === event.call.id);
-        const items = known
-          ? current.items.map((item) => (item.id === event.call.id ? event.call : item))
-          : [event.call, ...current.items];
-        return { ...current, items };
+        if (!current || current.items.some((item) => item.id === event.call.id)) return current;
+        return { ...current, items: [event.call, ...current.items] };
+      });
+      return;
+    case 'call.step':
+      updateCall(queryClient, event.id, (call) => {
+        // Events can arrive out of order: only a newer step moves the call, but every step joins the path.
+        const newer = !(Date.parse(event.at) < Date.parse(call.stepEnteredAt));
+        return newer ? { ...call, step: event.step, stepEnteredAt: event.at } : call;
+      }, (detail) => {
+        const entry = { step: event.step, event: event.event, at: event.at };
+        const known = detail.path.some((p) => p.step === entry.step && p.event === entry.event && p.at === entry.at);
+        return known ? detail : { ...detail, path: [...detail.path, entry] };
+      });
+      return;
+    case 'call.transcript':
+      updateCall(queryClient, event.id, undefined, (detail) => {
+        const turn = { at: event.at, who: event.who, text: event.text };
+        const known = detail.transcript.some((t) => t.at === turn.at && t.who === turn.who && t.text === turn.text);
+        return known ? detail : { ...detail, transcript: [...detail.transcript, turn] };
       });
       return;
     case 'call.ended':
-      queryClient.setQueryData(apiQuery(endpoints.calls).queryKey, (current) =>
-        current ? { ...current, items: current.items.filter((item) => item.id !== event.callId) } : current,
-      );
+      updateCall(queryClient, event.id, (call) => (call.state === 'ended' ? call : { ...call, state: 'ended' }));
+      return;
+    case 'flow.published':
+      void queryClient.invalidateQueries({ queryKey: [endpoints.flows.key] });
+      return;
+    case 'line.bound':
+      void queryClient.invalidateQueries({ queryKey: [endpoints.lines.key] });
       return;
     case 'queue.counts':
       queryClient.setQueryData(apiQuery(endpoints.queue).queryKey, (current) =>

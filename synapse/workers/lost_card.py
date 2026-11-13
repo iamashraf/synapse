@@ -115,7 +115,8 @@ class LostCard(SynapseAgent):
 
     @function_tool
     async def recall_memory(self, context: RunContext[CallDeps], query: str) -> str:
-        """Search this caller's earlier calls. Works only once the caller is verified.
+        """Search this caller's earlier calls. Call it whenever the caller asks about an earlier call: the service checks who
+        the caller is and refuses when it must.
 
         Args:
             query: a few keywords

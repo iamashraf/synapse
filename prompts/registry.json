@@ -364,7 +364,7 @@
           "parent": "v001",
           "run": "piece-4",
           "scores": {},
-          "token_count": 1206,
+          "token_count": 1231,
           "state": "active",
           "state_changed_at": "2026-11-13T12:54:54Z",
           "replaced": "v001",
@@ -413,7 +413,7 @@
           },
           "seed": null,
           "token_system_sha256": null,
-          "token_input_sha256": "6ad7e22143ded40fecb826fc64ecaaf1062a1e19d5972e3ee20ccce4214f138a",
+          "token_input_sha256": "56187fc430208e0ccfd74952d86a97d56dcb6cc9700f6c0cf25fb6884fef3f62",
           "frozen_change": "freeze_card is no longer a model tool and request_freeze takes a per-call handle; the service performs the freeze after a spoken confirmation (piece 4)",
           "frozen_blocks": [
             1

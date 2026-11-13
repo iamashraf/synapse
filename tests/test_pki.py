@@ -1,6 +1,7 @@
 import ipaddress
 import ssl
 import stat
+import re
 import subprocess
 import sys
 from datetime import timedelta
@@ -278,8 +279,11 @@ def test_pki_dir_never_reaches_git_or_images():
     assert not any(a.startswith(".pki") for a in allowed)
 
 
-def test_pki_package_not_in_image_lock():
-    assert "cryptography" not in (ROOT / "deploy" / "requirements.lock").read_text()
+def test_cryptography_is_used_only_by_the_certificate_engine_and_the_sealed_store():
+    # owner approval 2026-11-13: the image lock holds it for the call-state sealed voiceprint store only
+    users = {str(p.relative_to(ROOT)) for p in (ROOT / "synapse").rglob("*.py")
+             if re.search(r"(?m)^\s*(import|from) cryptography", p.read_text())}
+    assert users == {"synapse/callstate/seal.py", "synapse/pki/local_ca.py", "synapse/pki/store.py"}
 
 
 def test_spec_module_does_not_import_cryptography():

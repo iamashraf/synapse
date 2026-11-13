@@ -1,0 +1,62 @@
+"""Sync Claude client for evals: the worker's model, a timeout, the SDK's bounded retry, a token budget per run."""
+from dataclasses import dataclass
+from typing import Any
+
+import anthropic
+
+MODEL = "claude-haiku-5-5"
+MAX_TOKENS = 1024
+TIMEOUT_S = 30.0
+RETRIES = 2
+
+
+class ClaudeUnavailable(Exception):
+    """A transient failure (connection, timeout, 429, 5xx) after the SDK's retries. The message is the class name."""
+
+
+class BudgetExceeded(Exception):
+    pass
+
+
+@dataclass
+class Usage:
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+class ClaudeClient:
+    def __init__(self, budget_tokens: int, sdk: Any = None):
+        self.budget_tokens = budget_tokens
+        # the SDK does the bounded retry with backoff; nothing here retries on top of it
+        self._sdk = sdk if sdk is not None else anthropic.Anthropic(timeout=TIMEOUT_S, max_retries=RETRIES)
+        self.usage: dict[str, Usage] = {}
+        self.used = 0
+        self._largest_input = 0
+
+    def _call(self, fn, **kwargs) -> Any:
+        try:
+            return fn(**kwargs)
+        except (anthropic.APIConnectionError, anthropic.RateLimitError, anthropic.InternalServerError) as e:
+            raise ClaudeUnavailable(type(e).__name__) from None  # never the response body
+        except anthropic.APIStatusError as e:
+            if e.status_code >= 500:
+                raise ClaudeUnavailable(type(e).__name__) from None
+            raise  # 4xx: a harness bug or a bad request stops the run; it is never an outage
+
+    def create(self, case_id: str, **kwargs) -> Any:
+        # shortcut: the reserve uses the largest input seen so far, so a call whose input grows past it can overshoot
+        # by that growth; reserve with count_tokens per call if a run must never pass the budget
+        if self.used + kwargs["max_tokens"] + self._largest_input > self.budget_tokens:
+            raise BudgetExceeded(f"{self.used} of {self.budget_tokens} tokens used")
+        r = self._call(self._sdk.messages.create, **kwargs)
+        u = self.usage.setdefault(case_id, Usage())
+        u.input_tokens += r.usage.input_tokens
+        u.output_tokens += r.usage.output_tokens
+        self.used += r.usage.input_tokens + r.usage.output_tokens
+        self._largest_input = max(self._largest_input, r.usage.input_tokens)
+        return r
+
+    def count_tokens(self, system: str, tools: list[dict]) -> int:
+        # the fixed user message keeps counts comparable between versions
+        return self._call(self._sdk.messages.count_tokens, model=MODEL, system=system, tools=tools,
+                          messages=[{"role": "user", "content": "Hello."}]).input_tokens

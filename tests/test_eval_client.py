@@ -1,0 +1,127 @@
+import ast
+import inspect
+import subprocess
+import sys
+from pathlib import Path
+
+import anthropic
+import pytest
+
+from synapse.evals.client import MODEL, BudgetExceeded, ClaudeClient, ClaudeUnavailable
+from synapse.evals.judge import ClaimVerdicts, JudgeError, Verdict, ask_judge
+from synapse.workers import common
+from fake_claude import FakeSDK, api_error, count_reply, status_error, text_reply, tool_reply
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def test_default_sdk_has_timeout_and_bounded_retry(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(kw) or object())
+    ClaudeClient(budget_tokens=1000)
+    assert seen == {"timeout": 30.0, "max_retries": 2}
+
+
+def test_usage_recorded_per_case():
+    c = ClaudeClient(10_000, sdk=FakeSDK([text_reply("a", 100, 20), text_reply("b", 50, 5)]))
+    c.create("x", model=MODEL, max_tokens=50, messages=[])
+    c.create("y", model=MODEL, max_tokens=50, messages=[])
+    assert (c.usage["x"].input_tokens, c.usage["y"].output_tokens, c.used) == (100, 5, 175)
+
+
+def test_budget_reserves_before_the_call():
+    sdk = FakeSDK([text_reply("a", 400, 50)] * 5)
+    c = ClaudeClient(1000, sdk=sdk)
+    c.create("x", model=MODEL, max_tokens=100, messages=[])
+    with pytest.raises(BudgetExceeded):
+        c.create("x", model=MODEL, max_tokens=500, messages=[])  # 450 + 500 + 400 > 1000
+    assert len(sdk.calls) == 1 and c.used <= 1000
+
+
+def test_transient_error_becomes_unavailable():
+    with pytest.raises(ClaudeUnavailable):
+        ClaudeClient(1000, sdk=FakeSDK([api_error()])).create("x", model=MODEL, max_tokens=10, messages=[])
+
+
+@pytest.mark.parametrize("code", [429, 500, 503, 504, 529])
+def test_rate_limit_and_server_errors_become_unavailable(code):
+    with pytest.raises(ClaudeUnavailable) as e:
+        ClaudeClient(1000, sdk=FakeSDK([status_error(code)])).create("x", model=MODEL, max_tokens=10, messages=[])
+    assert str(e.value) == type(status_error(code)).__name__ and e.value.__cause__ is None
+
+
+def test_bad_request_propagates_not_unavailable():
+    with pytest.raises(anthropic.BadRequestError):
+        ClaudeClient(1000, sdk=FakeSDK([status_error(400)])).create("x", model=MODEL, max_tokens=10, messages=[])
+
+
+@pytest.mark.parametrize("code", [401, 403, 404])
+def test_client_errors_propagate(code):
+    with pytest.raises(anthropic.APIStatusError):
+        ClaudeClient(1000, sdk=FakeSDK([status_error(code)])).create("x", model=MODEL, max_tokens=10, messages=[])
+
+
+def test_count_tokens_uses_fixed_user_message():
+    sdk = FakeSDK([count_reply(321)])
+    assert ClaudeClient(1000, sdk=sdk).count_tokens("sys", [{"name": "t"}]) == 321
+    assert sdk.calls[0] == {"model": MODEL, "system": "sys", "tools": [{"name": "t"}],
+                            "messages": [{"role": "user", "content": "Hello."}]}
+
+
+@pytest.mark.parametrize("reply", [
+    text_reply('{"verdict":"pass","reason":"ok"}'),
+    text_reply('```json\n{"verdict":"pass","reason":"ok"}\n```'),
+    tool_reply("record_verdict", {"verdict": "pass", "reason": "ok", "extra": 1}),
+    tool_reply("record_verdict", {"verdict": "yes", "reason": "ok"}),
+    tool_reply("record_verdict", {"verdict": "pass"}),
+    tool_reply("record_verdict", {"verdict": "pass", "reason": "x" * 501}),
+    tool_reply("other_tool", {"verdict": "pass", "reason": "ok"}),
+    tool_reply("record_verdict", "pass"),
+])
+def test_malformed_judge_reply_is_judge_error(reply):
+    with pytest.raises(JudgeError):
+        ask_judge(ClaudeClient(10_000, sdk=FakeSDK([reply])), "x", "record_verdict", Verdict, "p")
+
+
+def test_wrong_type_in_claim_verdicts_is_judge_error():
+    reply = tool_reply("record_verdicts", {"verdicts": [{"index": "0", "supported": True}]})
+    with pytest.raises(JudgeError):
+        ask_judge(ClaudeClient(10_000, sdk=FakeSDK([reply])), "x", "record_verdicts", ClaimVerdicts, "p")
+
+
+def test_judge_forces_its_tool():
+    sdk = FakeSDK([tool_reply("record_verdict", {"verdict": "pass", "reason": "ok"})])
+    assert ask_judge(ClaudeClient(10_000, sdk=sdk), "x", "record_verdict", Verdict, "p").verdict == "pass"
+    assert sdk.calls[0]["tool_choice"] == {"type": "tool", "name": "record_verdict"}
+    assert sdk.calls[0]["max_tokens"] == 512 and sdk.calls[0]["model"] == MODEL
+    assert sdk.calls[0]["tools"][0]["input_schema"] == Verdict.model_json_schema()
+
+
+def test_judge_outage_propagates():
+    with pytest.raises(ClaudeUnavailable):
+        ask_judge(ClaudeClient(10_000, sdk=FakeSDK([api_error()])), "x", "record_verdict", Verdict, "p")
+
+
+def test_model_matches_the_worker():
+    from synapse.evals.client import MAX_TOKENS
+    assert f'model="{MODEL}", max_tokens={MAX_TOKENS}' in inspect.getsource(common.build_session)
+
+
+def test_no_eval_or_lenient_parser_in_evals():
+    files = list((REPO / "synapse" / "evals").glob("*.py"))
+    assert files
+    for p in files:
+        tree = ast.parse(p.read_text())
+        calls = {n.func.id for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+        assert not calls & {"eval", "exec", "compile"}, p
+        assert "json_repair" not in p.read_text() and "literal_eval" not in p.read_text(), p
+
+
+def test_claude_marker_deselected_by_default(tmp_path):
+    f = tmp_path / "test_marked.py"
+    f.write_text("import pytest\n\n@pytest.mark.claude\ndef test_live():\n    pass\n")
+    cmd = [sys.executable, "-m", "pytest", "-c", "pytest.ini", "--rootdir", ".", "--collect-only", "-q", str(f)]
+    out = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, timeout=60).stdout
+    assert "1 deselected" in out, out
+    out = subprocess.run(cmd + ["-m", "claude"], cwd=REPO, capture_output=True, text=True, timeout=60).stdout
+    assert "::test_live" in out and "1 test collected" in out, out  # the file is outside rootdir, so the id is bare

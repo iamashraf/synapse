@@ -16,6 +16,14 @@ from .seal import open_sealed, seal
 
 DEFAULT_THRESHOLD = 0.5
 
+# fixed audit and refusal texts for the voice routes; one place, easy to move into a shared reasons module
+REASON_NO_MATCH = "no match"  # a wrong probe, an unenrolled or unknown customer and a locked customer all read the same
+REASON_TOO_MANY_ATTEMPTS = "too many attempts"  # the per-call cap; says nothing about any customer
+REASON_TIER_TOO_LOW = "tier too low"
+REASON_DOB_LOCKED = "date of birth locked"
+REASON_DOB_UNAVAILABLE = "date of birth unavailable"  # the service has no pepper, so no hash can exist
+REASON_CALL_ENDED = "call ended"
+
 
 def _owner_only(path: Path) -> None:
     if os.stat(path).st_mode & 0o077:

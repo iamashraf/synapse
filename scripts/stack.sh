@@ -1,5 +1,5 @@
 #!/bin/sh
-# Start, stop, reset or inspect the Synapse stack: six containers (deploy/compose.yaml, compose project "synapse")
+# Start, stop, reset or inspect the Synapse stack: seven containers (deploy/compose.yaml, compose project "synapse")
 # plus native Whisper on 127.0.0.1:8711. Images are built by scripts/build_images.sh; scripts/setup.sh does both.
 # Usage: scripts/stack.sh up | down | reset [--yes] | status | logs [service]
 set -eu
@@ -8,7 +8,7 @@ OUT="$ROOT/results/stack"
 ENV_FILE="$ROOT/.env"
 PIDFILE="$OUT/stt.pid"
 # Lists are spelled out in each loop below: call data folders "callstate memory" (one per service, mounted at /data;
-# reset deletes exactly these), the six compose services, and the five published ports.
+# reset deletes exactly these), the seven compose services, and the five published ports.
 G="${G:-$HOME/github_space}"
 export G
 cd "$ROOT"
@@ -45,7 +45,7 @@ service_line() {
 # prints one line per service; returns 0 only if every service is running and healthy
 report() {
   ok=0
-  for s in livekit tts callstate memory front_door lost_card; do
+  for s in livekit tts callstate memory knowledge front_door lost_card; do
     line="$(service_line "$s")"
     printf '%-11s %s\n' "$s" "$line"
     case "$line" in "running healthy "*) ;; *) ok=1 ;; esac

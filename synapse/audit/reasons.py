@@ -1,0 +1,53 @@
+"""The registry of audit reasons. A reason is a template; its only slots are an enum or a letters-and-underscore name,
+so no digit, token or free text can be written."""
+import logging
+import os
+import re
+
+log = logging.getLogger("synapse.audit")
+
+
+class AuditRefused(ValueError):
+    """The event cannot be written: a field fails its type or the secret scan. Subclasses ValueError so pydantic's
+    own validation errors and this one are caught by one except. Re-exported by synapse.audit.row."""
+
+
+SLOTS = {"state": "unverified|verified|ended", "agent": "[a-z_]{1,40}"}
+
+_TEMPLATES = [
+    "", "ok", "unregistered",
+    # call-state today
+    "state is {state}", "unknown target", "already active", "hop limit reached", "no handoff pending for {agent}",
+    "not allowed for {agent}", "tier too low", "handoff pending", "unknown card", "already frozen", "card does not belong to caller",
+    "no pending freeze for this card", "not confirmed", "already verified", "bad credentials", "account locked",
+    "verification failed", "dispatch failed", "call ended", "bad token", "forbidden", "caller not verified",
+    # memory and knowledge details
+    "invalid request", "call state unavailable", "search unavailable", "state unavailable",
+    # edge limits
+    "origin", "rate_limit", "client_cap", "concurrent_cap",
+    # library and chain
+    "wrong audience", "identity not allowed", "wrong listener", "role not allowed", "unknown action", "policy error",
+    "audit unavailable", "allowed", "denied by rule", "no policy decision", "missing credential", "chain broken", "listener mismatch",
+]
+
+
+def _compile(template: str) -> re.Pattern[str]:
+    parts = re.split(r"\{(\w+)\}", template)  # literal, slot, literal, ...
+    return re.compile("".join(f"(?:{SLOTS[p]})" if i % 2 else re.escape(p) for i, p in enumerate(parts)))
+
+
+REASONS: dict[str, re.Pattern[str]] = {t: _compile(t) for t in _TEMPLATES}
+
+
+def registered(reason: str) -> bool:
+    return any(p.fullmatch(reason) for p in REASONS.values())
+
+
+def check(reason: str) -> str:
+    """The reason itself if registered. Otherwise raise (AUDIT_STRICT=1, the tests) or return "unregistered"."""
+    if registered(reason):
+        return reason
+    if os.environ.get("AUDIT_STRICT") == "1":
+        raise AuditRefused("unregistered audit reason")
+    log.error("unregistered audit reason (length %d)", len(reason))  # the text itself may be anything: never logged
+    return "unregistered"

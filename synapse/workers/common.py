@@ -15,6 +15,8 @@ from livekit.agents.telemetry import set_tracer_provider, tracer
 from opentelemetry.trace import Status, StatusCode
 
 from synapse.guard import mask_output, quote_untrusted, redact_keypad, screen
+from synapse.tls.clients import async_transport
+from synapse.tls.files import public_context
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
 
 log = logging.getLogger(__name__)
@@ -144,11 +146,12 @@ class CallStateClient:
     def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None,
                  evidence: TurnEvidence | None = None):
         self.call_id = call_id
+        base_url = base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")
         self._http = httpx.AsyncClient(
-            base_url=base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800"),
+            base_url=base_url,
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
             event_hooks={"request": [_trace_headers, _timer_start], "response": [_timer(evidence)]},
-            transport=transport,
+            transport=transport or async_transport(base_url),
             timeout=5.0,
         )
 
@@ -210,11 +213,12 @@ class MemoryClient:
     def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None,
                  evidence: TurnEvidence | None = None):
         self.call_id = call_id
+        base_url = base_url or os.environ.get("MEMORY_URL", "http://127.0.0.1:8801")
         self._http = httpx.AsyncClient(
-            base_url=base_url or os.environ.get("MEMORY_URL", "http://127.0.0.1:8801"),
+            base_url=base_url,
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
             event_hooks={"request": [_trace_headers, _timer_start], "response": [_timer(evidence)]},
-            transport=transport, timeout=10.0)
+            transport=transport or async_transport(base_url), timeout=10.0)
 
     async def aclose(self):
         await self._http.aclose()
@@ -338,7 +342,8 @@ async def save_call_memory(session, memory):
                 "gen_ai.operation.name": "chat", "gen_ai.request.model": "claude-haiku-5-5"},
                 record_exception=False, set_status_on_exception=False) as span:
             try:
-                r = await anthropic_sdk.AsyncAnthropic(timeout=3.5, max_retries=1).messages.create(
+                r = await anthropic_sdk.AsyncAnthropic(
+                        timeout=3.5, max_retries=1, http_client=anthropic_sdk.DefaultAsyncHttpxClient(verify=public_context())).messages.create(
                     # Haiku 5.5 thinks by default, which used up max_tokens before any text; a summary needs no thinking
                     model="claude-haiku-5-5", max_tokens=200, thinking={"type": "disabled"},
                     messages=[{"role": "user", "content": "Summarise this bank call in two sentences: what the caller "

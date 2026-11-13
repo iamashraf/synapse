@@ -14,6 +14,8 @@ from livekit.agents import (AgentServer, AgentSession, APIConnectOptions, JobCon
 
 from synapse import specialists
 from synapse.callstate.limits import env_setting
+from synapse.tls.clients import openai_client
+from synapse.tls.files import public_context
 from synapse.workers import fixed_audio
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
 from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, TurnEvidence, flush_job, load_prompts,
@@ -125,11 +127,13 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
 
     return AgentSession(
         vad=vad,
-        stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local",
+        stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local", client=openai_client(os.environ["STT_URL"]),
                        model="mlx-community/whisper-large-v3-turbo-asr-fp16"),
         # the plugin insists on a key string even when given a client; the client's profile auth is what's used
         llm=anthropic.LLM(model="claude-haiku-5-5", max_tokens=1024,
-                          client=anthropic_sdk.AsyncAnthropic(max_retries=0), api_key="unused-profile-auth"),
+                          client=anthropic_sdk.AsyncAnthropic(
+                              max_retries=0, http_client=anthropic_sdk.DefaultAsyncHttpxClient(verify=public_context())),
+                          api_key="unused-profile-auth"),
         # one voice for every agent so the caller hears no change at handoff
         tts=fixed_audio.cached_tts(base_url=os.environ["TTS_URL"], api_key="local"),
         turn_handling=turn_handling(),

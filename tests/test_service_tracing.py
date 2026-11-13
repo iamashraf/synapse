@@ -161,14 +161,13 @@ def test_http_callstate_sends_agent_and_trace_headers(mem, monkeypatch):
     from synapse.memory.app import HttpCallState
     seen = {}
 
-    def fake_get(url, headers, timeout):
-        seen.update(headers)
-        return httpx.Response(200, json={"state": "verified"}, request=httpx.Request("GET", url))
-    monkeypatch.setattr(httpx, "get", fake_get)
+    def handler(request):
+        seen.update(request.headers)
+        return httpx.Response(200, json={"state": "verified"})
     provider, _ = mem
     with provider.get_tracer("t").start_as_current_span("s"):
-        HttpCallState().get_state("c1", "tok")
-    assert seen["X-Synapse-Agent"] == "memory" and "traceparent" in seen
+        HttpCallState(transport=httpx.MockTransport(handler)).get_state("c1", "tok")
+    assert seen["x-synapse-agent"] == "memory" and "traceparent" in seen
 
 
 def test_services_run_untraced_without_endpoint(tmp_path, monkeypatch):

@@ -18,6 +18,8 @@ CALLSTATE = _table({
     "GET /calls/{call_id}/record": {"agent"},
     "POST /calls/{call_id}/handoff": {"agent"},
     "POST /calls/{call_id}/joined": {"agent"},
+    "POST /calls/{call_id}/caller_joined": {"agent"},
+    "POST /calls/{call_id}/closed": {"agent"},
     "POST /calls/{call_id}/action/list_cards": {"agent"},
     "POST /calls/{call_id}/action/request_freeze": {"agent"},
     "POST /calls/{call_id}/action/confirm_freeze": {"agent"},

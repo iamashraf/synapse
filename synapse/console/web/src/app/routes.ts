@@ -30,7 +30,7 @@ const appRoutes = [
 
   // Live wall and team (supervisor)
   { path: '/wall', title: 'Live wall', permission: 'calls.watch', component: lazy(() => import('@/features/wall/WallScreen')) },
-  { path: '/wall/:cid', title: 'Call detail', permission: 'calls.watch', component: NotBuilt },
+  { path: '/wall/:cid', title: 'Call detail', permission: 'calls.watch', component: lazy(() => import('@/features/wall/CallDetailScreen')) },
   { path: '/team', title: 'Team', permission: 'calls.watch', component: NotBuilt },
 
   // Quality (own calls for agents, team for supervisors, read for auditors)

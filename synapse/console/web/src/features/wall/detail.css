@@ -1,0 +1,17 @@
+/* Call detail. Tokens only. */
+.detail { display: grid; gap: var(--s-4); }
+.detail.stale { opacity: .6; }
+.detail-head { gap: var(--s-3); flex-wrap: wrap; align-items: center; }
+.detail-cols { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+@media (max-width: 900px) { .detail-cols { grid-template-columns: minmax(0, 1fr); } }
+.detail-trace { gap: var(--s-2); align-items: center; flex-wrap: wrap; }
+.detail-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.detail-list li { display: flex; gap: var(--s-2); align-items: baseline; flex-wrap: wrap; }
+.detail-list li[aria-current="step"] { font-weight: 600; border-left: 3px solid var(--ai); padding-left: var(--s-2); }
+.detail-log { max-height: 60vh; overflow-y: auto; padding: var(--s-2); }
+.detail-log:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.detail-turns { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-3); font-size: 15px; line-height: 22px; }
+/* Every turn is untrusted: amber tint and a dashed spine. */
+.detail-turn { padding: var(--s-2) var(--s-3); background: var(--warning-bg); border-left: 3px dashed var(--warning); }
+.detail-turn header { display: flex; gap: var(--s-2); align-items: center; }
+.detail-newturns { position: sticky; bottom: 0; }

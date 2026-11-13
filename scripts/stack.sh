@@ -7,8 +7,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 OUT="$ROOT/results/stack"
 ENV_FILE="$ROOT/.env"
 PIDFILE="$OUT/stt.pid"
-# Lists are spelled out in each loop below: call data folders "callstate memory" (one per service, mounted at /data;
-# reset deletes exactly these), the seven compose services, and the five published ports.
+# The compose services are listed once, here. The call data folders "callstate memory" (mounted at /data; reset deletes
+# exactly these) and the five published ports are spelled out where used.
+SERVICES="livekit tts callstate memory knowledge front_door lost_card"
 G="${G:-$HOME/github_space}"
 export G
 cd "$ROOT"
@@ -45,7 +46,7 @@ service_line() {
 # prints one line per service; returns 0 only if every service is running and healthy
 report() {
   ok=0
-  for s in livekit tts callstate memory knowledge front_door lost_card; do
+  for s in $SERVICES; do
     line="$(service_line "$s")"
     printf '%-11s %s\n' "$s" "$line"
     case "$line" in "running healthy "*) ;; *) ok=1 ;; esac
@@ -203,8 +204,8 @@ logs() {
     "") compose logs --no-color; echo "== whisper"; stt_log 50 ;;
     whisper) stt_log 200 ;;
     *)
-      case "$1" in livekit | tts | callstate | memory | front_door | lost_card) ;;
-        *) echo "unknown service: $1 (livekit tts callstate memory front_door lost_card whisper)" >&2; exit 2 ;; esac
+      case " $SERVICES " in *" $1 "*) ;;
+        *) echo "unknown service: $1 ($SERVICES whisper)" >&2; exit 2 ;; esac
       compose logs --no-color "$1" ;;
   esac
 }

@@ -145,3 +145,17 @@ def test_a_gated_version_cannot_be_re_recorded(reg):
         load_registry(reg)  # re-recording does not help a gated version: recover rolls it back, then it is gated again
     with pytest.raises(ValueError, match="only the active seed"):
         record_seed("lost_card", "test edit", root=reg)
+
+
+def test_a_recorded_token_count_describes_the_text_that_is_served():
+    """A count can never again describe different text than the composed prompt now served."""
+    for agent, entry in load_registry().agents.items():
+        for version, v in entry.versions.items():
+            if v.state == "active" and v.token_count is not None:
+                assert v.token_system_sha256 == system_sha256(system_prompt(agent, version)), f"{agent}/{version}"
+
+
+def test_record_measurement_keeps_the_text_hash(reg):
+    from synapse.prompts.states import record_measurement
+    record_measurement("lost_card", "v001", token_count=7, token_system_sha256="a" * 64, root=reg)
+    assert load_registry(reg).agents["lost_card"].versions["v001"].token_system_sha256 == "a" * 64

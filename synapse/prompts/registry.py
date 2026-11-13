@@ -52,6 +52,7 @@ class VersionEntry(_Strict):
     replaced: str | None
     gate: dict | None
     seed: SeedRecord | None = None
+    token_system_sha256: str | None = None  # the composed text token_count was measured on, when recorded
 
 
 class Transition(_Strict):

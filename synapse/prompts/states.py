@@ -208,12 +208,14 @@ def rollback(agent: str, reason: str, *, root: Path = PROMPTS_ROOT, now: Callabl
 
 
 def record_measurement(agent: str, version: str, *, token_count: int | None = None,
-                       scores: dict[str, float] | None = None, root: Path = PROMPTS_ROOT) -> Change:
+                       token_system_sha256: str | None = None, scores: dict[str, float] | None = None,
+                       root: Path = PROMPTS_ROOT) -> Change:
     reg = load_registry(root, agent)
     entry = _entry(reg, agent)
     v = _version(entry, agent, version)
     if token_count is not None:
         v.token_count = token_count
+        v.token_system_sha256 = token_system_sha256  # which composed text the count describes
     v.scores.update(scores or {})
     _save(reg, root, frozenset({agent}))
     return Change(agent, version, v.state, v.state, (root / "registry.json",),

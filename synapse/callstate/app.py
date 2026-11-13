@@ -144,7 +144,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     @app.post("/calls")
     def create_call(request: Request):
-        cid = secrets.token_hex(4)
+        cid = secrets.token_hex(16)
+        while cid in calls:  # never overwrite a live call
+            cid = secrets.token_hex(16)
         # the peer address only: nothing trusted sits in front, so X-Forwarded-For would be caller-controlled
         refusal = limiter.admit(request.client.host if request.client else "unknown", time.monotonic(), cid)
         if refusal:  # before any call, token or dispatch exists

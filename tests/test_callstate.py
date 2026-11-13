@@ -1,5 +1,7 @@
 import base64
 import json
+import re
+import secrets
 import time
 from pathlib import Path
 
@@ -468,6 +470,20 @@ def test_closed_needs_the_worker_token(tmp_path):
     assert c.post(url, headers={"Authorization": f"Bearer {call['keypad_token']}"}).status_code == 403
     assert c.post(url, headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 403
     assert c.post("/calls").status_code == 429  # nothing was freed
+
+
+def test_call_ids_are_128_bit_and_a_taken_id_is_never_reused(tmp_path, monkeypatch):
+    c, _, _ = limited(tmp_path)
+    ids = iter(["a" * 32, "a" * 32, "b" * 32])
+    monkeypatch.setattr(secrets, "token_hex", lambda n: next(ids))
+    first, second = c.post("/calls").json(), c.post("/calls").json()
+    assert (first["call_id"], second["call_id"]) == ("a" * 32, "b" * 32)
+    assert first["room"] == "call-" + "a" * 32 and set(c.app.state.calls) == {"a" * 32, "b" * 32}
+
+
+def test_call_id_is_32_hex_characters(tmp_path):
+    c, _, _ = limited(tmp_path)
+    assert re.fullmatch(r"[0-9a-f]{32}", c.post("/calls").json()["call_id"])
 
 
 def test_forwarded_header_does_not_change_the_client(tmp_path):

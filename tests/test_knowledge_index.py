@@ -103,6 +103,18 @@ def test_no_documents_is_an_error(tmp_path, make):
         load_corpus(root, count_words)
 
 
+def test_passages_carry_superseded_by(tmp_path):
+    write(tmp_path, "fees", "public", "# Fees\n## A\nNow £2.")
+    (tmp_path / "fees-old.md").write_text("---\naudience: public\nsuperseded_by: fees\n---\n# Fees (old, superseded)\n## A\nWas £3.")
+    by_doc = {p.doc_id: p.superseded_by for p in load_corpus(tmp_path, count_words)}
+    assert by_doc == {"fees": None, "fees-old": "fees"}
+
+
+def test_real_corpus_superseded_editions():
+    old = {p.doc_id: p.superseded_by for p in load_corpus(DOCS, count_words) if p.superseded_by}
+    assert old == {"fees-cards-2025": "fees-cards", "fees-international-payments-2025": "fees-international-payments"}
+
+
 def test_real_corpus_labels_resolve():
     ps = load_corpus(DOCS, count_words)
     for q in answerable(questions()):   # every weak label has a passage, so no question is silently unlabelled

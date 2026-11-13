@@ -201,6 +201,7 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages])
         return {"status": result.status, "gate_score": result.gate_score,
                 "passages": [{"n": n, "passage_id": p.passage_id, "document": p.document, "heading_path": p.heading_path,
+                              "superseded_by": p.superseded_by,
                               "score": float(s), "text": p.text} for n, (p, s) in enumerate(result.passages, 1)]}
 
     return app

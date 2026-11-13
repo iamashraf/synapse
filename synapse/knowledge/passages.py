@@ -22,6 +22,7 @@ class Passage:
     heading_path: str
     audience: str
     text: str
+    superseded_by: str | None = None   # the current edition, when this passage comes from an old one
 
 
 @dataclass
@@ -166,6 +167,7 @@ def load_corpus(root: Path, count_tokens: Callable[[str], int], max_tokens: int 
         for heading_path, lines in sections:
             # overlap never crosses a section, because each section is chunked on its own
             for text in _chunk(_units(lines, count_tokens, max_tokens), count_tokens, max_tokens, overlap):
-                passages.append(Passage(f"{path.stem}#{ordinal}", path.stem, title, " > ".join(heading_path), meta["audience"], text))
+                passages.append(Passage(f"{path.stem}#{ordinal}", path.stem, title, " > ".join(heading_path), meta["audience"], text,
+                                        meta.get("superseded_by")))
                 ordinal += 1
     return passages

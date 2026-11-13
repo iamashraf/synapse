@@ -60,8 +60,18 @@ def test_search_returns_numbered_passages(client):
     r = post(client, "v", "how much is a SWIFT payment", "verified").json()
     assert r["status"] == "ok" and 1 <= len(r["passages"]) <= 3
     assert [p["n"] for p in r["passages"]] == list(range(1, len(r["passages"]) + 1))
-    assert set(r["passages"][0]) == {"n", "passage_id", "document", "heading_path", "score", "text"}
+    assert set(r["passages"][0]) == {"n", "passage_id", "document", "heading_path", "superseded_by", "score", "text"}
     assert r["passages"][0]["passage_id"] == "fees-x#0"
+
+
+def test_superseded_edition_is_labelled(tmp_path, monkeypatch):
+    write(tmp_path, "fees", "public", "# Fees\n## Abroad\nA SWIFT payment costs £20.")
+    (tmp_path / "fees-2025.md").write_text("---\naudience: public\nsuperseded_by: fees\n---\n# Fees (2025, superseded)\n## Abroad\n"
+                                           "A SWIFT payment cost £25.")
+    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
+    c = TestClient(create_app(index=Index.build(load_corpus(tmp_path, count_words), FakeEmbedder()), callstate=FakeCallState()))
+    labels = {p["passage_id"]: p["superseded_by"] for p in post(c, "u", "SWIFT payment", "unverified").json()["passages"]}
+    assert labels == {"fees#0": None, "fees-2025#0": "fees"}
 
 
 def test_unknown_question_not_in_context(client):

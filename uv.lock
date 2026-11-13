@@ -490,6 +490,17 @@ wheels = [
 ]
 
 [[package]]
+name = "kaldi-native-fbank"
+version = "1.23.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ce/60/79b2482457a92efec16a732ab741e1e9831448d1d55e4274312cefb93d90/kaldi_native_fbank-1.23.0.tar.gz", hash = "sha256:4bed304b289e0e43429081f98cd85636cb450c776ea098d89d324fb3c3bee7b8", size = 180342, upload-time = "2026-11-05T16:00:09.73Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/62/e4/efd386508574cec9d2bc9345a34556b521fb47f44a15a77780aacc55e6ad/kaldi_native_fbank-1.23.0-cp314-cp314-macosx_10_15_universal2.whl", hash = "sha256:9a2b3380e72bdafd323c18f84242954c8fb082e1363c9145781434ad0ec93863", size = 795821, upload-time = "2026-11-05T16:13:53.286Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/25/2fb0e0079d48d86cc6bcbfefc6b37696c4362b14b231249e45cc2f749645/kaldi_native_fbank-1.23.0-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:663918f6393ec46146eaa9f20010347d47adb36f1f7bafd8575997bb036098ef", size = 423444, upload-time = "2026-11-05T16:04:18.214Z" },
+    { url = "https://files.pythonhosted.org/packages/0d/63/aa2132cb5a3c7fbf4ef0a9693e27deadbd7d76a3f59468844b04e537bb2d/kaldi_native_fbank-1.23.0-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:8b0ad1a72d1e4d76b9d747634544f2e59eecf2e3a3990446bc7b3a36e70c82bb", size = 476545, upload-time = "2026-11-05T15:58:06.232Z" },
+]
+
+[[package]]
 name = "livekit"
 version = "1.2.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1172,6 +1183,7 @@ dependencies = [
     { name = "idna" },
     { name = "jiter" },
     { name = "json-repair" },
+    { name = "kaldi-native-fbank" },
     { name = "livekit" },
     { name = "livekit-agents" },
     { name = "livekit-api" },
@@ -1275,6 +1287,7 @@ requires-dist = [
     { name = "idna", specifier = "==3.20" },
     { name = "jiter", specifier = "==0.19.0" },
     { name = "json-repair", specifier = "==0.63.5" },
+    { name = "kaldi-native-fbank", specifier = "==1.23.0" },
     { name = "livekit", specifier = "==1.2.0" },
     { name = "livekit-agents", specifier = "==1.8.11" },
     { name = "livekit-api", specifier = "==1.2.2" },

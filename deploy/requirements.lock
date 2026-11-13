@@ -284,6 +284,12 @@ json-repair==0.63.5 ; (platform_machine == 'arm64' and sys_platform == 'darwin')
     # via
     #   livekit-agents
     #   synapse
+kaldi-native-fbank==1.23.0 ; (platform_machine == 'arm64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'linux') \
+    --hash=sha256:4bed304b289e0e43429081f98cd85636cb450c776ea098d89d324fb3c3bee7b8 \
+    --hash=sha256:663918f6393ec46146eaa9f20010347d47adb36f1f7bafd8575997bb036098ef \
+    --hash=sha256:8b0ad1a72d1e4d76b9d747634544f2e59eecf2e3a3990446bc7b3a36e70c82bb \
+    --hash=sha256:9a2b3380e72bdafd323c18f84242954c8fb082e1363c9145781434ad0ec93863
+    # via synapse
 livekit==1.2.0 ; (platform_machine == 'arm64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'linux') \
     --hash=sha256:08774b3ffe04491515e7ae3bf920051a0a1d40bf7e2f74a499cf9ef444c42e1f \
     --hash=sha256:a7ac564de20c54d532ff59ebb92d0018d088c96dc36a81d0e02be8b9efa7584c \

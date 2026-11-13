@@ -39,6 +39,7 @@ dependencies = [
     "idna==3.20",
     "jiter==0.19.0",
     "json-repair==0.63.5",
+    "kaldi-native-fbank==1.23.0",
     "livekit==1.2.0",
     "livekit-agents==1.8.11",
     "livekit-api==1.2.2",

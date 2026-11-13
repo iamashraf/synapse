@@ -126,6 +126,7 @@ class Harness:
         self.http = httpx.AsyncClient(transport=transport, base_url=BASE, headers={"Origin": BASE})
         call = (await self.http.post("/calls")).json()
         self.call_id = call["call_id"]
+        self.keypad_token = call["keypad_token"]
         real = CallStateClient(self.call_id, self.app.state.calls[self.call_id]["worker_token"], agent="front_door",
                                base_url=BASE, transport=transport)
         self._real_client = real
@@ -252,6 +253,14 @@ class Harness:
             self.gate.set()
             await interrupted
             await run
+        self.runner.run(go())
+
+    def verify(self) -> None:
+        """The caller enters their details on the keypad during the call (the keypad's own HTTP route)."""
+        async def go():
+            r = await self.http.post(f"/calls/{self.call_id}/verify", headers={"X-Keypad-Token": self.keypad_token},
+                                     json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"})
+            assert r.status_code == 200
         self.runner.run(go())
 
     # --- reading what happened

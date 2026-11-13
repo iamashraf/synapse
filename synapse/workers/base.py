@@ -24,6 +24,7 @@ NO_SUCH_AGENT = "No such agent. Use a name from your Tools section."
 # 5 s attempt timeout (agent.LLM_CONN), so the caller is told before the first attempt gives up; well over the 1.5 s
 # reply target plus a normal first token (under 1 s).
 FIRST_TOKEN_DEADLINE = 4.0
+RECORD_WAIT = 1.5  # seconds a caller turn waits for the call record (loopback) before it goes on without the verification check
 
 
 @dataclass
@@ -105,6 +106,25 @@ class SynapseAgent(Agent):
     async def on_user_turn_completed(self, turn_ctx, new_message):
         self._claim = None
         guard_turn(new_message)
+        await self._tell_verification(turn_ctx)
+
+    async def _tell_verification(self, turn_ctx) -> None:
+        """The model cannot see the keypad: when call-state's tier differs from what this context was last told (a note
+        carries it in `extra`), add one system note saying what is true now, to this turn's request and to the agent's
+        context. Built from the tier alone; a failed read is logged and the turn goes on."""
+        try:
+            tier = (await asyncio.wait_for(self.session.userdata.client.get_record(), RECORD_WAIT))["tier"]
+        except Exception as e:  # the type only
+            log.warning("call %s: could not read the call record: %s", self.session.userdata.call_id, type(e).__name__)
+            return
+        told = next((i.extra["tier"] for i in reversed(self._chat_ctx.items) if i.type == "message" and "tier" in i.extra),
+                    "unverified")
+        if tier == told:
+            return
+        note = llm.ChatMessage(role="system", content=[lines.verification_note(tier), lines.SYSTEM_LINES_NOTE],
+                               extra={"tier": tier})
+        turn_ctx.items.append(note)
+        self._chat_ctx.items.append(note)
 
     @staticmethod
     def checking(context: RunContext):
@@ -148,7 +168,10 @@ class SynapseAgent(Agent):
             self.session.say(lines.GREETING)  # fixed line, no model call; the session starts only once the caller is in
             return
         if await self._join(deps):
-            self.session.generate_reply(instructions=lines.CONTINUE)
+            if self.label == specialists.FRONT_DOOR:  # a hand-back: the front door cannot act on the request, so code asks
+                self.session.say(lines.BACK_AT_MENU)  # what else is needed and the model answers the next turn only
+            else:
+                self.session.generate_reply(instructions=lines.CONTINUE)
             return
         label, ctx = self._previous  # the move did not happen: back to the agent call-state still holds
         self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True))

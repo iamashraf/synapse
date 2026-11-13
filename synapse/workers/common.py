@@ -345,9 +345,25 @@ def log_turn_metrics(item, call_id: str, agent: str, failures: dict | None = Non
                                                   if k not in ("event", "call_id", "agent")}).end()
 
 
+def load_prompts() -> None:
+    """Read every agent's active prompt. A registry or permission fault stops the worker at start, with this line in
+    its log, not on the first call behind a healthy stack."""
+    from synapse import specialists
+    from synapse.prompts import system_prompt
+
+    for name in sorted(specialists.names() | {specialists.FRONT_DOOR}):
+        try:
+            system_prompt(name)
+        except Exception as e:
+            log.error("worker start-up: cannot load the active prompt of %s: %s", name, type(e).__name__)
+            raise
+
+
 def prewarm(proc):
     from livekit import local_inference
     from livekit.plugins import silero
+
+    load_prompts()
 
     proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING)
     local_inference.init_eot()  # the end-of-turn weights are inside the installed package: load them before the first call

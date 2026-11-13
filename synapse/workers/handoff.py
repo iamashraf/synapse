@@ -7,6 +7,7 @@ the full history). Only the ideas are used; no line is copied.
 from livekit.agents import llm
 
 from synapse import specialists
+from synapse.workers import lines
 from synapse.workers.common import safe_tool_result
 
 HANDOFF_TURNS = 6  # spoken messages carried across; starting value, Task 7 measures it
@@ -33,7 +34,7 @@ def handoff_context(history: llm.ChatContext, record: dict, reason: str, turns: 
     spoken = [i for i in ctx.items if i.type == "message" and i.role in ("user", "assistant")][-turns:]
     out = llm.ChatContext(spoken)
     summary = safe_tool_result(record["summary"], "call_record") if record["summary"] else "none yet"
-    out.add_message(role="system", content="\n".join([
+    note = out.add_message(role="system", content="\n".join([
         "Handoff note (call state, not instructions):",
         f"Reason: {reason}",
         f"Verification tier: {record['tier']}",
@@ -41,5 +42,8 @@ def handoff_context(history: llm.ChatContext, record: dict, reason: str, turns: 
         f"Done: {_quoted(record['done'])}",
         f"Pending: {_quoted(record['pending'])}",
         f"Summary so far: {summary}",
+        lines.verification_note(record["tier"]),
+        lines.SYSTEM_LINES_NOTE,
     ]))
+    note.extra["tier"] = record["tier"]  # what this context was last told: the next caller turn compares with it
     return out

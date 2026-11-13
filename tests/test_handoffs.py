@@ -120,13 +120,14 @@ def test_specialist_starts_from_built_context(tmp_path):  # no re-ask: plumbing
 
 
 def test_hop_limit_refuses_ping_pong(tmp_path):
-    # front door -> lost_card -> front_door -> lost_card (refused); CONTINUE answers are consumed in order
+    # front door -> lost_card -> front_door (the hand-back is spoken by code) -> lost_card (refused on the caller's next turn)
     h = harness(tmp_path, hop_limit=2, responses=[
         call("go", "transfer", target="lost_card"),
         call(CONTINUE, "transfer", target="front_door"),
-        call(CONTINUE, "transfer", target="lost_card")])
+        call("again", "transfer", target="lost_card")])
     h.run("go")
-    assert h.record()["hops"] == 2 and type(h.session.current_agent) is FrontDoor
+    assert h.record()["hops"] == 2 and type(h.session.current_agent) is FrontDoor and len(h.llm.requests) == 2
+    h.run("again")
     assert h.assistant_texts()[-1] == HOP_LIMIT and len(h.llm.requests) == 3  # the code's line; the model says nothing more
 
 
@@ -418,8 +419,8 @@ def test_label_header_and_tools_follow_a_handoff_and_a_hand_back(tmp_path, monke
     h.run("back")
     assert (label(), h.deps.client._http.headers["X-Synapse-Agent"]) == ("front_door", "front_door")
     # each model call carries exactly the tools of the agent that made it: the turn "go" (front door), the specialist's
-    # first reply, the turn "back" (specialist), the front door's first reply after the hand-back
-    assert h.llm.tools == [FRONT_DOOR_TOOLS, LOST_CARD_TOOLS, LOST_CARD_TOOLS, FRONT_DOOR_TOOLS]
+    # first reply, the turn "back" (specialist); the hand-back is spoken by code, so the front door makes no model call
+    assert h.llm.tools == [FRONT_DOOR_TOOLS, LOST_CARD_TOOLS, LOST_CARD_TOOLS]
 
 
 FRONT_DOOR_TOOLS = ["check_verification", "transfer"]

@@ -13,6 +13,7 @@ FREEZE_OTHER_DROPPED = "I haven't asked about your other card. Tell me if you st
 FREEZE_DONE_LATE = "The bank was slow to answer, but your card is frozen."
 FREEZE_UNKNOWN = ("I can't tell whether your card was frozen. Please don't assume either way. "
                   "Check your card in the banking app, or ask me again in a moment.")
+BACK_AT_MENU = "You're back at the main menu. What else can I help you with?"
 FINISH_FIRST = "Let me finish this request first. Then I can transfer you."
 MODEL_TROUBLE = "Sorry, I'm having trouble getting an answer. Please give me a moment, or say that again."
 MODEL_CLOSING = "Sorry, I'm having trouble on my side and can't continue this call. Please call back in a few minutes. Goodbye."
@@ -20,6 +21,13 @@ FILLER = ("Let me check that.", "Still working on it, thanks for waiting.")
 FILLER_DELAY = 0.6  # seconds of silence before the first filler
 FILLER_INTERVAL = 3.4  # seconds between fillers
 CONTINUE = "Answer the caller's latest request now. Do not ask them to repeat it."
+# Notes to the model, built by code: never spoken, never carrying anything the caller said or typed.
+SYSTEM_LINES_NOTE = ("Lines the system speaks (read-backs, transfer lines, outcome lines) appear in this conversation as "
+                     "earlier assistant messages. They are correct and were done: do not retract, doubt or apologise for them.")
+_VERIFIED_NOTE = ("Call system update: the caller has verified on the on-screen keypad (tier: {tier}). Earlier replies "
+                  "that said verification was missing no longer apply: use your tools.")
+_UNVERIFIED_NOTE = ("Call system update: the caller is not verified. Bank actions and lookups of earlier calls need "
+                    "verification on the on-screen keypad first.")
 CARD_KINDS = ("debit", "credit")  # the kinds in the bank's seed data (synapse/callstate/app.py); code speaks only these
 _DIGITS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
 
@@ -28,6 +36,11 @@ def transfer_line(target: str) -> str:
     if target == specialists.FRONT_DOOR:
         return "Sure, let me take you back to the main menu."
     return f"Sure, I'll put you through to the team for {specialists.get(target).menu}."
+
+
+def verification_note(tier: str) -> str:
+    """What is true now about the caller's verification, from call-state's tier only."""
+    return _UNVERIFIED_NOTE if tier == "unverified" else _VERIFIED_NOTE.format(tier=tier)
 
 
 def refusal_line(reason: str) -> str:

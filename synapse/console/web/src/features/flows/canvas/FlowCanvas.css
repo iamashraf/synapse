@@ -1,0 +1,62 @@
+.flows-canvas { position: relative; width: 100%; height: 100%; min-height: 0; background: var(--bg-app); }
+.flows-canvas .react-flow {
+  --xy-background-color: var(--bg-app);
+  --xy-background-pattern-color: var(--line-strong);
+  --xy-edge-stroke: var(--text-3);
+  --xy-edge-stroke-width: var(--bw);
+  --xy-edge-stroke-selected: var(--accent);
+  --xy-node-background-color: transparent;
+  font-family: var(--font-sans);
+}
+.flows-canvas .react-flow__node { padding: 0; border: 0; background: none; box-shadow: none; border-radius: var(--r-2); }
+.flows-canvas .react-flow__handle { width: var(--dot); height: var(--dot); min-width: 0; min-height: 0; background: var(--bg-surface); border: var(--bw-2) solid var(--text-2); }
+
+.flows-canvas-node {
+  --nk: var(--text-2);
+  width: 100%; height: 100%;
+  display: grid; grid-template-columns: var(--icon-lg) 1fr auto; grid-template-rows: auto auto;
+  align-content: center; column-gap: var(--s-2); row-gap: var(--bw-2);
+  padding: var(--s-1) var(--s-2) var(--s-1) var(--s-3);
+  background: var(--bg-surface); color: var(--text);
+  border: var(--bw) solid var(--line-strong); border-left: var(--spine) solid var(--nk); border-radius: var(--r-2);
+  cursor: pointer; box-sizing: border-box; text-align: left;
+}
+.flows-canvas-node:hover { background: var(--bg-hover); }
+.flows-canvas-node .ic { grid-row: 1 / 3; align-self: center; color: var(--nk); }
+.flows-canvas-title { grid-column: 2; font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flows-canvas-sub { grid-column: 2 / 4; font-size: var(--fs-xs); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flows-canvas-badge { grid-column: 3; grid-row: 1; display: inline-flex; color: var(--warning); }
+.flows-canvas-node.has-error { border: var(--bw-2) solid var(--danger); border-left-width: var(--spine); }
+.flows-canvas-node.has-error .flows-canvas-badge { color: var(--danger); }
+.flows-canvas-node.has-warning { border: var(--bw-2) solid var(--warning); border-left-width: var(--spine); }
+.flows-canvas-node.is-path { border-color: var(--accent); border-left-color: var(--nk); }
+.flows-canvas-node.is-selected { background: var(--bg-selected); outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
+.flows-canvas-node:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
+.flows-canvas-node.is-current { outline: var(--ring) solid var(--accent); outline-offset: var(--ring-offset); box-shadow: var(--shadow-pop); }
+
+.flows-canvas-kind-entry { --nk: var(--accent); }
+.flows-canvas-kind-neutral { --nk: var(--text-2); }
+.flows-canvas-kind-verify { --nk: var(--verified); }
+.flows-canvas-kind-agent { --nk: var(--ai); }
+.flows-canvas-kind-human { --nk: var(--human); }
+.flows-canvas-kind-tool { --nk: var(--live); }
+.flows-canvas-kind-guard { --nk: var(--locked); }
+
+.flows-canvas-edge.react-flow__edge-path { stroke: var(--text-3); stroke-width: var(--bw-2); }
+.flows-canvas-edge.is-path.react-flow__edge-path { stroke: var(--accent); stroke-width: var(--spine); }
+.flows-canvas-edge.is-selected.react-flow__edge-path { stroke: var(--accent); }
+.flows-canvas-edge-label {
+  position: absolute; display: inline-flex; align-items: center; gap: var(--s-1); pointer-events: all; cursor: pointer;
+  height: var(--count-h); padding: 0 var(--s-2); border-radius: var(--r-pill);
+  background: var(--bg-surface); border: var(--bw) solid var(--line-strong); color: var(--text);
+  font-size: var(--fs-2xs); white-space: nowrap;
+}
+.flows-canvas-edge-label.is-path { border-color: var(--accent); }
+.flows-canvas-edge-label.is-selected { border-color: var(--focus); background: var(--bg-selected); }
+.flows-canvas-chip { padding: 0 var(--s-1); border-radius: var(--r-1); background: var(--bg-sunken); color: var(--text-2); font-family: var(--font-mono); }
+
+.flows-canvas-tools {
+  position: absolute; left: var(--s-3); bottom: var(--s-3); z-index: 5;
+  display: flex; flex-direction: column; gap: var(--bw);
+  background: var(--bg-surface); border: var(--bw) solid var(--line); border-radius: var(--r-2);
+}

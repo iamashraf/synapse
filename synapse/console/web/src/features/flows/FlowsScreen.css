@@ -1,0 +1,6 @@
+.flows-stack { display: flex; flex-direction: column; gap: var(--gap); }
+.flows-toggle, .flows-sha {
+  display: inline-flex; align-items: center; gap: var(--s-1);
+  background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer;
+}
+.flows-toggle:hover, .flows-sha:hover { text-decoration: underline; }

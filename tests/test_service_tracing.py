@@ -305,3 +305,33 @@ def test_closed_is_traced_like_the_other_worker_routes(traced):
     assert s.attributes["synapse.outcome"] == "allowed"
     assert s.attributes["langfuse.session.id"] == call["call_id"]
     assert s.attributes["langfuse.observation.metadata.agent"] == "front_door"
+
+
+@pytest.mark.parametrize("which", ["callstate", "memory"])
+def test_app_started_through_serving_flushes_on_shutdown(tmp_path, mem, monkeypatch, which):
+    import threading
+    import time
+
+    import uvicorn
+
+    import synapse.tracing as tr
+    from synapse.serving import server_config
+    calls = []
+    monkeypatch.setattr(tr, "flush", lambda provider, timeout=2.0: calls.append((provider, timeout)) or True)
+    provider, _ = mem
+    app = (create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), tracer_provider=provider)
+           if which == "callstate" else create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
+    server = uvicorn.Server(server_config(app, "127.0.0.1", 0))  # ephemeral loopback port
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 10
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert server.started, "server did not start within 10 s"
+        assert calls == []
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+    assert not thread.is_alive()
+    assert calls == [(provider, 2.0)]

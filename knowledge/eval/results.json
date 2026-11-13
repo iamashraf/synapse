@@ -1,6 +1,6 @@
 {
-  "frozen_commit": "6a7bdf98f25131638fb4370974be2f054e758e5d",
-  "heldout_read": "once, 2026-11-12, after the frozen commit; must not be used for tuning again",
+  "commit": "6a7bdf98f25131638fb4370974be2f054e758e5d",
+  "heldout_read": "Held-out metrics were first computed by `scripts/eval_retrieval.py --split heldout` at commit 6a7bdf9, about 40 s after that commit, with the constants already final; this file is that run's output. By the implementer's command record no earlier run computed them: every pytest run that collected the held-out test before 6a7bdf9 deselected it with -k. The stale pytest 'lastfailed' entry for it comes from pytest marking every test of a module that once failed to import (reproduced in a scratch module), not from a run. From commit f8f053a until fix round 1 the default test suite recomputed held-out on every run. No threshold, method, question or document changed after any held-out output was seen. The held-out split must not be used for tuning again.",
   "gate_rule": "lowest tuning false-answer rate with tuning false refusal <= 0.10, ties to the lower threshold (owner, 2026-11-12)",
   "index_build_seconds": 2.33,
   "passages": 166,
@@ -131,5 +131,70 @@
   "missed": [
     "false_answer_out_of_scope",
     "false_answer_near_miss"
-  ]
+  ],
+  "counts": {
+    "derived": "added in fix round 1 from the recorded rates and the known denominators (each split has 38 answerable, 14 near-miss, 10 out-of-scope, 24 unanswerable questions); nothing was re-run. MRR is a mean, not a count.",
+    "tuning_recall_at_3": {
+      "keyword": [
+        22,
+        38
+      ],
+      "vector": [
+        35,
+        38
+      ],
+      "vector_noinstruct": [
+        35,
+        38
+      ],
+      "fused": [
+        37,
+        38
+      ],
+      "fused_noinstruct": [
+        36,
+        38
+      ]
+    },
+    "tuning_gate": {
+      "false_refusal": [
+        3,
+        38
+      ],
+      "false_answer_near_miss": [
+        6,
+        14
+      ],
+      "false_answer_out_of_scope": [
+        1,
+        10
+      ],
+      "false_answer": [
+        7,
+        24
+      ]
+    },
+    "heldout": {
+      "recall_at_3": [
+        34,
+        38
+      ],
+      "false_refusal": [
+        1,
+        38
+      ],
+      "false_answer_near_miss": [
+        11,
+        14
+      ],
+      "false_answer_out_of_scope": [
+        2,
+        10
+      ],
+      "false_answer": [
+        13,
+        24
+      ]
+    }
+  }
 }

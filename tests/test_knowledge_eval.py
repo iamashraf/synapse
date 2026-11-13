@@ -1,8 +1,12 @@
-"""Retrieval measurement. The held-out tests read the held-out split; the plan runs them only after tuning is frozen."""
+"""Retrieval measurement. Nothing here computes held-out results; tests/heldout_recompute.py does, only when run by name."""
+import json
+import re
+
 import pytest
 
-from scripts.eval_retrieval import (THRESHOLDS, all_gate_scores, choose_method, compare, evaluate, gate_metrics, is_relevant,
-                                    load_questions, retrieval_metrics, tune_gate)
+from scripts import eval_retrieval
+from scripts.eval_retrieval import (THRESHOLDS, all_gate_scores, choose_method, compare, evaluate, frozen_commit, gate_metrics, is_relevant,
+                                    load_questions, retrieval_metrics, tune_gate, wilson)
 from synapse.knowledge import search
 from synapse.knowledge.embed import BgeEmbedder, model_dir
 from synapse.knowledge.index import Index
@@ -129,6 +133,60 @@ def test_evaluate_breaks_down_by_kind_and_flags_facts_in_other_documents(tmp_pat
     assert report["p50_search_ms"] >= 0
 
 
+def test_evaluate_reports_counts(tmp_path, monkeypatch):
+    write(tmp_path, "fees-a", "public", "# Fees A\n## Abroad\nA SWIFT payment costs £20.")
+    write(tmp_path, "cards-c", "public", "# Cards\n## Lost\nFreeze a lost card in the app.")
+    monkeypatch.setattr(search, "METHOD", "keyword")
+    monkeypatch.setattr(search, "GATE_SIGNAL", "bm25_top")
+    monkeypatch.setattr(search, "GATE_THRESHOLD", 1e-9)
+    qs = [{**q("a", docs=["fees-a"], must=["£20"]), "question": "SWIFT costs"},
+          {**q("b", docs=["cards-c"], must=["freeze"]), "question": "weather"},
+          {**q("c", kind="near_miss"), "question": "lost card insurance"},
+          {**q("d", kind="out_of_scope"), "question": "football results"}]
+    report = evaluate(Index.build(load_corpus(tmp_path, count_words)), qs)
+    assert report["counts"] == {"recall_at_3": [1, 2], "false_refusal": [1, 2], "false_answer_near_miss": [1, 1],
+                                "false_answer_out_of_scope": [0, 1], "false_answer": [1, 2]}
+
+
+def test_wilson_interval():
+    lo, hi = wilson(34, 38)
+    assert (round(lo, 3), round(hi, 3)) == (0.759, 0.958)
+    assert wilson(0, 10)[0] == 0 and wilson(10, 10)[1] == pytest.approx(1)
+
+
+def _git_repo(path):
+    import subprocess
+    def git(*args):
+        subprocess.run(["git", *args], cwd=path, check=True, capture_output=True, timeout=30)
+    git("init", "-q")
+    (path / "f.txt").write_text("x")
+    git("add", "f.txt")
+    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "c")
+    return path
+
+
+def test_frozen_commit_records_head_of_a_clean_tree(tmp_path):
+    repo = _git_repo(tmp_path)
+    assert re.fullmatch(r"[0-9a-f]{40}", frozen_commit(repo))
+
+
+@pytest.mark.parametrize("change", ["modified", "untracked"])
+def test_frozen_commit_refuses_a_dirty_tree(tmp_path, change):
+    repo = _git_repo(tmp_path)
+    (repo / ("f.txt" if change == "modified" else "new.txt")).write_text("changed")
+    with pytest.raises(RuntimeError, match="uncommitted"):
+        frozen_commit(repo)
+
+
+def test_heldout_cli_refuses_a_dirty_tree_before_building(monkeypatch, capsys):
+    def dirty(cwd=None):
+        raise RuntimeError("uncommitted changes")
+    monkeypatch.setattr(eval_retrieval, "frozen_commit", dirty)
+    monkeypatch.setattr(eval_retrieval, "_build", lambda: pytest.fail("built the index on a dirty tree"))
+    assert eval_retrieval.main(["--split", "heldout"]) == 2
+    assert "uncommitted" in capsys.readouterr().out
+
+
 def test_tuning_functions_refuse_heldout_rows():
     with pytest.raises(ValueError):
         tune_gate({"cosine_top": {"a": .5}}, [q("a", split="heldout")], "fused")
@@ -167,16 +225,14 @@ def test_shipped_gate_is_lowest_false_answer_within_the_ceiling(real_index):
             assert g["false_answer"] >= chosen["false_answer"], threshold
 
 
-@pytest.fixture(scope="module")
-def heldout_report(real_index):
-    return evaluate(real_index, [x for x in load_questions() if x["split"] == "heldout"])
-
-
-# Held-out was read once, at frozen commit 6a7bdf9 (knowledge/eval/results.json). Two gate targets were missed;
-# they stay strict expected failures so the miss is reported on every run and a change that meets them is noticed.
+# The held-out numbers recorded in knowledge/eval/results.json were computed by the CLI at frozen commit 6a7bdf9
+# (the decision record says how the read happened). The default run checks the recorded values only and never
+# touches held-out rows; recomputing them is tests/heldout_recompute.py, run only when named explicitly.
+# The two missed targets stay strict expected failures so the miss is reported on every run.
+RESULTS = json.loads((DOCS.parent / "eval" / "results.json").read_text(encoding="utf-8"))
 MISSED = {
-    "false_answer_out_of_scope": "held-out miss at 6a7bdf9: out-of-scope not refused 0.200 > ceiling 0.10",
-    "false_answer_near_miss": "held-out miss at 6a7bdf9: near-miss not refused 0.786 > ceiling 0.50",
+    "false_answer_out_of_scope": "held-out miss at 6a7bdf9: out-of-scope not refused 0.200 (2 of 10) > ceiling 0.10",
+    "false_answer_near_miss": "held-out miss at 6a7bdf9: near-miss not refused 0.786 (11 of 14) > ceiling 0.50",
 }
 
 
@@ -185,12 +241,38 @@ MISSED = {
     pytest.param("false_answer_out_of_scope", .10, marks=pytest.mark.xfail(strict=True, reason=MISSED["false_answer_out_of_scope"])),
     pytest.param("false_answer_near_miss", .50, marks=pytest.mark.xfail(strict=True, reason=MISSED["false_answer_near_miss"])),
 ])
-def test_heldout_meets_thresholds(heldout_report, name, limit):
+def test_heldout_meets_thresholds(name, limit):
+    """The recorded held-out values against the targets."""
     assert THRESHOLDS[name] == limit
-    if name in ("recall_at_3", "mrr"):
-        assert heldout_report[name] >= limit, heldout_report
-    else:
-        assert heldout_report[name] <= limit, heldout_report
+    value = RESULTS["heldout"][name]
+    assert (value >= limit) if name in ("recall_at_3", "mrr") else (value <= limit), f"{name}={value:.3f}"
+
+
+def test_recorded_constants_are_the_shipped_constants():
+    assert RESULTS["constants"] == {"METHOD": search.METHOD, "QUERY_INSTRUCTION_ON": search.QUERY_INSTRUCTION_ON,
+                                    "GATE_SIGNAL": search.GATE_SIGNAL, "GATE_THRESHOLD": search.GATE_THRESHOLD}
+    assert RESULTS["constants"] == RESULTS["tuning"]["recommended"]
+    assert RESULTS["commit"] == "6a7bdf98f25131638fb4370974be2f054e758e5d"
+
+
+@pytest.mark.parametrize("part", ["tuning_gate", "heldout"])
+def test_recorded_counts_match_the_rates(part):
+    counts = RESULTS["counts"][part]
+    rates = RESULTS["heldout"] if part == "heldout" else RESULTS["tuning"]["gate_by_signal"][RESULTS["constants"]["GATE_SIGNAL"]]
+    for name, (k, n) in counts.items():
+        assert 0 <= k <= n and rates[name] == pytest.approx(k / n, abs=1e-9), name
+    assert counts["false_refusal"][1] == 38 and counts["false_answer_near_miss"][1] == 14 and counts["false_answer_out_of_scope"][1] == 10
+
+
+def test_recorded_heldout_counts_add_up():
+    h = RESULTS["heldout"]
+    kinds = h["by_kind"]
+    assert sum(k["n"] for k in kinds.values()) == h["n"] == 62
+    assert sum(kinds[k]["n"] for k in ("basic", "constrained", "conflicting")) == RESULTS["counts"]["heldout"]["recall_at_3"][1]
+    recalled = sum(round(kinds[k]["recall_at_3"] * kinds[k]["n"]) for k in ("basic", "constrained", "conflicting"))
+    assert recalled == RESULTS["counts"]["heldout"]["recall_at_3"][0]
+    assert round((1 - kinds["near_miss"]["refused"]) * 14) == RESULTS["counts"]["heldout"]["false_answer_near_miss"][0]
+    assert round((1 - kinds["out_of_scope"]["refused"]) * 10) == RESULTS["counts"]["heldout"]["false_answer_out_of_scope"][0]
 
 
 def test_search_refuses_with_no_passages(real_index):

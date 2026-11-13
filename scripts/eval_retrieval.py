@@ -8,6 +8,7 @@ Weak relevance labels and the metrics follow policy-rag's run_eval.py (ideas onl
 import argparse
 import json
 import statistics
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -177,7 +178,37 @@ def evaluate(index: Index, qs: list[dict]) -> dict:
         search.search(index, q["question"], TIER)
         timings.append((time.perf_counter() - start) * 1000)
     report["p50_search_ms"] = round(statistics.median(timings), 2)
+    report["counts"] = {"recall_at_3": [round(report["recall_at_3"] * len(_answerable(qs))), len(_answerable(qs))],
+                        **gate_counts(scores, qs, search.GATE_THRESHOLD)}
     return report
+
+
+def gate_counts(scores: dict[str, float], qs: list[dict], threshold: float) -> dict[str, list[int]]:
+    """gate_metrics as [count, denominator] pairs, so every published rate carries its sample size."""
+    groups = {"false_refusal": [q for q in qs if q["kind"] not in UNANSWERABLE],
+              "false_answer_near_miss": [q for q in qs if q["kind"] == "near_miss"],
+              "false_answer_out_of_scope": [q for q in qs if q["kind"] == "out_of_scope"],
+              "false_answer": [q for q in qs if q["kind"] in UNANSWERABLE]}
+    hit = {"false_refusal": lambda s: s < threshold}
+    return {name: [sum(hit.get(name, lambda s: s >= threshold)(scores[q["id"]]) for q in group), len(group)]
+            for name, group in groups.items()}
+
+
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% Wilson score interval for k successes in n trials."""
+    p = k / n
+    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / (1 + z * z / n)
+    return max(0.0, centre - half), min(1.0, centre + half)
+
+
+def frozen_commit(cwd: Path = ROOT) -> str:
+    """HEAD of a clean working tree; raises on uncommitted or untracked changes, so a result always names its code."""
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True, timeout=30).stdout.strip()
+    if git("status", "--porcelain"):
+        raise RuntimeError("refusing to measure held-out: the working tree has uncommitted changes")
+    return git("rev-parse", "HEAD")
 
 
 def misses(report: dict) -> list[str]:
@@ -193,7 +224,7 @@ def tuning_run(index: Index, qs: list[dict]) -> dict:
     gate = {}
     for s in scores:
         if (b := _best_threshold(scores[s], tuning)) is not None:
-            gate[s] = {"threshold": b[1], **gate_metrics(scores[s], tuning, b[1])}
+            gate[s] = {"threshold": b[1], **gate_metrics(scores[s], tuning, b[1]), "counts": gate_counts(scores[s], tuning, b[1])}
     return {"comparison": comparison, "gate_by_signal": gate,
             "recommended": {"METHOD": method, "QUERY_INSTRUCTION_ON": instruct, "GATE_SIGNAL": signal, "GATE_THRESHOLD": threshold}}
 
@@ -211,6 +242,13 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--split", choices=("tuning", "heldout"), required=True)
     parser.add_argument("--json", type=Path)
     args = parser.parse_args(argv)
+    commit = None
+    if args.split == "heldout":
+        try:
+            commit = frozen_commit()
+        except RuntimeError as err:
+            print(err)
+            return 2
     index, build_seconds = _build()
     qs = load_questions()
     tuning = tuning_run(index, qs)
@@ -227,7 +265,7 @@ def main(argv: list[str]) -> int:
         current = {"METHOD": search.METHOD, "QUERY_INSTRUCTION_ON": search.QUERY_INSTRUCTION_ON,
                    "GATE_SIGNAL": search.GATE_SIGNAL, "GATE_THRESHOLD": search.GATE_THRESHOLD}
         report = evaluate(index, [q for q in qs if q["split"] == "heldout"])
-        out.update({"constants": current, "heldout": report, "thresholds": THRESHOLDS, "missed": misses(report)})
+        out.update({"commit": commit, "constants": current, "heldout": report, "thresholds": THRESHOLDS, "missed": misses(report)})
         print("constants:", json.dumps(current))
         print(json.dumps(report, indent=2))
         print("missed:", out["missed"] or "none")

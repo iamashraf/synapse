@@ -39,6 +39,10 @@ def passing_replies(root, agent="lost_card", judge=None):
 
 
 def with_candidate(reg, parent_tokens=400, cand_tokens=420):
+    if parent_tokens is None:  # record_measurement cannot clear a count, so edit the copy
+        data = json.loads((reg / "registry.json").read_text())
+        data["agents"]["lost_card"]["versions"]["v001"]["token_count"] = None
+        (reg / "registry.json").write_text(json.dumps(data))
     record_measurement("lost_card", "v001", token_count=parent_tokens, root=reg)
     add_candidate("lost_card", read_raw("lost_card", "v001", reg) + "\nKeep it short.", "v001", "run-1", cand_tokens,
                   root=reg)

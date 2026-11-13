@@ -160,3 +160,7 @@ Gaps from the synthesis's section c (no repo covers them well) and items from se
 | Supervisor limited to a fixed list of interventions | g | Decision 0022 | planned for piece 9 |
 | Worker redispatch that resumes from a running summary in call state | g | Second replica takes the job and reads state | planned for piece 6 |
 | Downloads manifest with approval, digests and checksums | g | Decision 0015 | built |
+| Call memory record written by the service, not by a model | g | Typed, bounded, no secret fields; written from the actions the service runs (decision 0040) | built |
+| Two-step handoff with a hop limit | c2, g | The tool requests, the new agent's join commits; hops counted at the request, a pending request lapses (decision 0041) | built |
+| Per-call handles for bank ids | g | The model sees `card-1`; the service maps it per call (decision 0042) | built |
+| Keypad-factor redaction on write and on recall | g | Digit and number-word runs of 4 or more masked in customer memory (decision 0042) | built |

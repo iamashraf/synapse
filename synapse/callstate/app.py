@@ -9,7 +9,7 @@ import secrets
 import sqlite3
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Protocol
@@ -26,6 +26,7 @@ from synapse.bodylimit import BodyLimit
 from synapse.callmemory import CallMemory
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 from .store import Store
+from .watcher import AgentWatcher, LiveKitRoomLister, RoomLister
 from .policy import action_refusal, handoff_refusal, joined_refusal, pending_refusal
 from synapse.specialists import FRONT_DOOR, get, names as specialist_names
 from synapse.tracing import make_provider, set_call, set_outcome, trace_requests
@@ -61,7 +62,19 @@ class LiveKitDispatcher:
             finally:
                 await lk.aclose()
 
-        asyncio.run(go())  # called from a threadpool worker, so no running loop here
+        asyncio.run(asyncio.wait_for(go(), 3.0))  # called from a threadpool worker, so no running loop here
+
+
+def dispatch_with_retry(dispatcher, agent_name, room, metadata, *, attempts=3, sleeps=(0.3, 0.9), sleep=time.sleep) -> None:
+    """Dispatch, retrying after each failure. `metadata` is a string or a function called once per attempt, so a caller can
+    give every attempt its own token. Raises the last error after the final attempt."""
+    for i in range(attempts):
+        try:
+            return dispatcher.dispatch(agent_name, room, metadata() if callable(metadata) else metadata)
+        except Exception:
+            if i == attempts - 1:
+                raise
+            sleep(sleeps[i])
 
 
 def _scrypt(pin: str, salt: bytes) -> bytes:
@@ -116,7 +129,8 @@ def token_ok(presented: str, stored_hash: str) -> bool:
 def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = None,
                hop_limit: int | None = None, limiter: CallLimiter | None = None,
                clock: Callable[[], float] = time.monotonic,
-               tracer_provider: TracerProvider | None = None, state_db: str | None = None) -> FastAPI:
+               tracer_provider: TracerProvider | None = None, state_db: str | None = None,
+               lister: RoomLister | None = None, watch: bool = True, dispatch_sleep: Callable[[float], None] = time.sleep) -> FastAPI:
     lk_key, lk_secret = os.environ.get("LIVEKIT_API_KEY"), os.environ.get("LIVEKIT_API_SECRET")
     if not lk_key or not lk_secret:
         raise ValueError("LIVEKIT_API_KEY and LIVEKIT_API_SECRET must be set")
@@ -149,7 +163,20 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     allowed_hosts = {h.lower() for h in env_list("CALL_ALLOWED_HOSTS", [f"{n}:{port}" for n in names] + [f"[::1]:{port}"], HOST)}
     limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client, token_ttl)
 
-    app = FastAPI()
+    lister = lister or LiveKitRoomLister(lk_key, lk_secret)
+
+    @asynccontextmanager
+    async def lifespan(_):
+        task = asyncio.create_task(app.state.watcher.run()) if watch else None
+        try:
+            yield
+        finally:
+            if task:
+                task.cancel()
+            if hasattr(lister, "aclose"):
+                await lister.aclose()
+
+    app = FastAPI(lifespan=lifespan)
     app.add_middleware(BodyLimit, limit=MAX_BODY)
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider)
@@ -176,6 +203,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         c["pending_at"] = clock()
     deferred: list[dict] | None = None  # audit rows held until the write that they describe has committed
     app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
+    # the limiter forgets a restart, so refill it from the stored calls, oldest first; each keeps its remaining life
+    for c in calls.values():
+        limiter.restore(c["id"], c["client"], clock() - max(0.0, time.time() - c["created_at"]), c["caller_joined"])
 
     def audit(call, action, outcome, reason="", card_id=None, suppressed=0):
         set_outcome(outcome, reason)
@@ -281,32 +311,57 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             retry = str(max(1, math.ceil(min(refusal.retry_after, window))))  # a call-cap wait can be up to CALL_MAX_SECONDS; callers retry sooner
             raise HTTPException(429, REFUSED[refusal.reason], headers={"Retry-After": retry})
         try:
-            return start_call(cid)
+            return start_call(cid, client)
         except Exception:
             limiter.release(cid)
             raise
 
-    def start_call(cid):
-        keypad_token, worker_token = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
-        # the plain tokens live in this process's dict only; the store keeps their hashes
+    def dispatch_call(cid, resume):
+        """Dispatch the agent, a fresh worker token per attempt: an attempt that timed out may still have created its
+        dispatch, so only the token of the attempt that returned is ever stored. Returns that token."""
+        used = []
+
+        def meta():
+            used.append(secrets.token_urlsafe(24))
+            return json.dumps({"call_id": cid, "worker_token": used[-1], "resume": resume})
+
+        dispatch_with_retry(dispatcher, "agent", f"call-{cid}", meta, sleep=dispatch_sleep)
+        return used[-1]
+
+    def set_worker(c, token):
+        c["worker_token"], c["worker_hash"] = token, hashlib.sha256(token.encode()).hexdigest()
+
+    def start_call(cid, client):
+        keypad_token = secrets.token_urlsafe(24)
+        # the plain tokens live in this process's dict only; the store keeps their hashes. Until a dispatch returns, the
+        # worker hash is of a token nobody holds
         call = {"id": cid, "room": f"call-{cid}", "state": "unverified", "customer_id": None,
-                "keypad_token": keypad_token, "worker_token": worker_token,
+                "keypad_token": keypad_token, "worker_token": None,
                 "keypad_hash": hashlib.sha256(keypad_token.encode()).hexdigest(),
-                "worker_hash": hashlib.sha256(worker_token.encode()).hexdigest(),
+                "worker_hash": hashlib.sha256(secrets.token_bytes(24)).hexdigest(),
                 "record": CallMemory(), "pending": None, "pending_handoff": None, "pending_at": 0.0,
                 "handles": {},  # "card-1" -> bank card id, this call only
-                "dispatches": 1, "agent_seen": False, "caller_seen": False, "created_at": time.time()}
-        meta = json.dumps({"call_id": cid, "worker_token": call["worker_token"]})
-        try:
-            dispatcher.dispatch("agent", call["room"], meta)
-        except Exception:
-            raise HTTPException(502, "dispatch failed")  # call never registered, so nothing usable
-        try:
+                "dispatches": 1, "agent_seen": False, "caller_seen": False, "caller_joined": False,
+                "client": client, "created_at": time.time()}
+        try:  # save first: a crash after the dispatch must not leave a worker for a call nobody stored
             with lock, store.tx():
                 store.save_call(call)
         except sqlite3.Error:
             raise HTTPException(503, "state unavailable") from None
         calls[cid] = call
+        try:
+            token = dispatch_call(cid, False)
+            with mutate(cid) as c:
+                set_worker(c, token)
+        except Exception:
+            with lock:
+                calls.pop(cid, None)
+                try:
+                    with store.tx():
+                        store.delete_call(cid)
+                except sqlite3.Error:
+                    pass  # the row stays and the reaper ends it after token_ttl
+            raise HTTPException(502, "dispatch failed")
         set_call(cid)
         jwt = (api.AccessToken(lk_key, lk_secret)
                .with_identity(f"caller-{cid}")
@@ -320,7 +375,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # worker_token stays server-side; workers get it only in dispatch metadata
         lk = {"ws_url": os.environ.get("LIVEKIT_WS_URL"), "wt_port": os.environ.get("LIVEKIT_WT_PORT"),
               "cert_hash": os.environ.get("LIVEKIT_WT_CERT_HASH"), "transport": transport}
-        return {"call_id": cid, "room": call["room"], "token": jwt, "keypad_token": call["keypad_token"],
+        return {"call_id": cid, "room": call["room"], "token": jwt, "keypad_token": keypad_token,
                 "livekit": lk}
 
     @app.post("/calls/{call_id}/verify")
@@ -367,13 +422,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # the worker reports the caller is in the room, so the call keeps its line for CALL_MAX_SECONDS, not CALL_TOKEN_TTL
         call = worker_call(call_id, authorization)
         reap()
-        with lock:
-            if call["state"] == "ended":
+        first = False
+        with mutate(call_id) as c:
+            if c["state"] == "ended":
                 raise HTTPException(409, "call ended")
-            if not call.get("caller_joined"):  # repeat reports change nothing and are not audited again
-                call["caller_joined"] = True
-                limiter.mark_joined(call_id)
-                audit(call, "caller_joined", "allowed")
+            if not c["caller_joined"]:  # repeat reports change nothing and are not audited again
+                c["caller_joined"] = first = True
+                audit(c, "caller_joined", "allowed")
+        if first:
+            limiter.mark_joined(call_id)
         return {"joined": True}
 
     @app.get("/calls/{call_id}/state")
@@ -500,11 +557,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def freeze_card(call_id: str, body: ActionBody, authorization: str = Header("")):
         return run_action(call_id, "freeze_card", body, authorization)
 
-    def finish(call, action):
+    def finish(call, action, reason=""):
         with mutate(call["id"]) as c:
             c["state"] = "ended"
             c["pending_handoff"] = c["pending"] = None  # a join after the end is refused; a confirmation never outlives its call
-            audit(c, action, "allowed")
+            audit(c, action, "allowed", reason)
         limiter.release(call["id"])  # not reached when the write failed, so the line stays with the call that still exists
         return {"state": "ended"}
 
@@ -524,6 +581,38 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if call["state"] == "ended":
                 return {"state": "ended"}
             return finish(call, "closed")
+
+    def redispatch(call_id, resume):
+        """Send a new agent. The new token's hash replaces the old one, so a stale worker is fenced out, and what the dead
+        worker heard is void: its confirmation, and a handoff it was waiting on. Returns False when no dispatch got through."""
+        call = calls.get(call_id)
+        if not call or call["state"] == "ended":
+            return True
+        try:
+            token = dispatch_call(call_id, resume)
+        except Exception:
+            with lock:
+                audit(call, "redispatch", "refused", "dispatch failed")
+            return False
+        with mutate(call_id) as c:
+            if c["state"] == "ended":
+                return True
+            c["dispatches"] += 1
+            c["agent_seen"] = c["agent_seen"] or resume
+            set_worker(c, token)
+            if c["pending"]:
+                c["pending"]["confirmed_at"] = None
+            if c["pending_handoff"]:  # its hop stays counted
+                audit(c, "handoff", "expired", c["pending_handoff"])
+                c["pending_handoff"] = None
+            audit(c, "redispatch", "allowed", str(c["dispatches"]))
+        return True
+
+    def end_call(call_id, reason):
+        if (call := calls.get(call_id)) and call["state"] != "ended":
+            finish(call, "end", reason)
+
+    app.state.watcher = AgentWatcher(app.state, lister, redispatch, end_call, clock=clock)
 
     sdk = os.environ.get("SDK_DIST")
     if sdk and Path(sdk).is_dir():  # before the "/" mount, which would shadow it

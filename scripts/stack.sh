@@ -1,5 +1,5 @@
 #!/bin/sh
-# Start, stop, reset or inspect the Synapse stack: seven containers (deploy/compose.yaml, compose project "synapse")
+# Start, stop, reset or inspect the Synapse stack: eight containers (agent runs two replicas) (deploy/compose.yaml, compose project "synapse")
 # plus native Whisper on 127.0.0.1:8711. Images are built by scripts/build_images.sh; scripts/setup.sh does both.
 # Usage: scripts/stack.sh up | down | reset [--yes] | status | logs [service]
 set -eu
@@ -9,7 +9,8 @@ ENV_FILE="$ROOT/.env"
 PIDFILE="$OUT/stt.pid"
 # The compose services are listed once, here. The call data folders "callstate memory" (mounted at /data; reset deletes
 # exactly these) and the five published ports are spelled out where used.
-SERVICES="livekit tts callstate memory knowledge front_door lost_card"
+SERVICES="livekit tts callstate memory knowledge agent"
+REPLICAS="agent-1 agent-2" # the containers of the one service that has replicas
 G="${G:-$HOME/github_space}"
 export G
 cd "$ROOT"
@@ -36,7 +37,7 @@ port_busy() {
 
 # "state health ports" for one compose service; "absent - -" when it has no container
 service_line() {
-  c="synapse-$1-1"
+  c="synapse-$1"
   st="$(command podman inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$c" 2>/dev/null)" \
     || { echo "absent - -"; return 0; }
   ports="$(command podman port "$c" 2>/dev/null | sed 's/ -> /=/' | paste -sd, -)"
@@ -47,9 +48,13 @@ service_line() {
 report() {
   ok=0
   for s in $SERVICES; do
-    line="$(service_line "$s")"
-    printf '%-11s %s\n' "$s" "$line"
-    case "$line" in "running healthy "*) ;; *) ok=1 ;; esac
+    case "$s" in agent) names="$REPLICAS" ;; *) names="$s" ;; esac
+    for n in $names; do
+      case "$s" in agent) c="$n" ;; *) c="$n-1" ;; esac
+      line="$(service_line "$c")"
+      printf '%-11s %s\n' "$n" "$line"
+      case "$line" in "running healthy "*) ;; *) ok=1 ;; esac
+    done
   done
   if stt_pid >/dev/null && stt_healthy; then printf '%-11s %s\n' whisper "running healthy 8711/tcp=127.0.0.1:8711"
   else printf '%-11s %s\n' whisper "stopped - -"; ok=1; fi
@@ -125,7 +130,7 @@ up() {
 
 ready() {
   echo "Call page: http://127.0.0.1:8800/"
-  case "$(service_line langfuse-web)" in running*) echo "Langfuse:  http://127.0.0.1:3000/" ;; esac
+  case "$(service_line langfuse-web-1)" in running*) echo "Langfuse:  http://127.0.0.1:3000/" ;; esac
   echo "Test customer: C1001, PIN 4821, card ending 1111"
 }
 

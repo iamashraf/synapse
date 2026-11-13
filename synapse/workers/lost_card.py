@@ -101,6 +101,9 @@ class LostCard(SynapseAgent):
                 r = await client.request_freeze(card)
         except Exception:
             return "Cannot reach the bank right now. Tell the caller you cannot help at the moment."
+        if r.get("refused") == "already frozen":  # said by code, as the other freeze lines are; the model says no more
+            context.session.say(lines.FREEZE_ALREADY)
+            raise StopResponse()
         if "refused" in r:
             return self._refusal(r)
         kind, last4 = r["kind"], r["last4"]

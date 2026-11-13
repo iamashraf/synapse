@@ -28,28 +28,38 @@ def model_dir() -> Path:
     return Path(os.environ.get("KNOWLEDGE_MODEL_DIR") or DEFAULT_DIR)
 
 
-class BgeEmbedder:
+def _require(path: Path) -> str:
+    if not path.is_file():
+        raise FileNotFoundError(f"{path} is missing; run scripts/fetch_models.py")
+    return str(path)
+
+
+class TokenCounter:
+    """The model's token count for chunking, from tokenizer.json alone: no truncation, no padding, no special tokens."""
+
     def __init__(self, model_dir: Path):
-        model_dir = Path(model_dir)
-        for name in ("model.onnx", "tokenizer.json"):
-            if not (model_dir / name).is_file():
-                raise FileNotFoundError(f"{model_dir / name} is missing; run scripts/fetch_models.py")
-        tokenizer_file = str(model_dir / "tokenizer.json")
-        self._tokenizer = Tokenizer.from_file(tokenizer_file)
-        self._tokenizer.enable_truncation(MAX_LENGTH)
-        self._tokenizer.enable_padding(pad_id=self._tokenizer.token_to_id("[PAD]"), pad_token="[PAD]")
-        self._counter = Tokenizer.from_file(tokenizer_file)   # no truncation, no padding: counts long texts in full
+        self._counter = Tokenizer.from_file(_require(Path(model_dir) / "tokenizer.json"))
         self._counter.no_truncation()
         self._counter.no_padding()
-        ort.disable_telemetry_events()
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = THREADS
-        self._session = ort.InferenceSession(str(model_dir / "model.onnx"), options, providers=["CPUExecutionProvider"])
-        self._inputs = {i.name for i in self._session.get_inputs()}
-        self.dim = int(self._session.get_outputs()[0].shape[-1])
 
     def count_tokens(self, text: str) -> int:
         return len(self._counter.encode(text, add_special_tokens=False).ids)
+
+
+class BgeEmbedder(TokenCounter):
+    def __init__(self, model_dir: Path):
+        model_dir = Path(model_dir)
+        model_file = _require(model_dir / "model.onnx")
+        super().__init__(model_dir)
+        self._tokenizer = Tokenizer.from_file(_require(model_dir / "tokenizer.json"))
+        self._tokenizer.enable_truncation(MAX_LENGTH)
+        self._tokenizer.enable_padding(pad_id=self._tokenizer.token_to_id("[PAD]"), pad_token="[PAD]")
+        ort.disable_telemetry_events()
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = THREADS
+        self._session = ort.InferenceSession(model_file, options, providers=["CPUExecutionProvider"])
+        self._inputs = {i.name for i in self._session.get_inputs()}
+        self.dim = int(self._session.get_outputs()[0].shape[-1])
 
     def embed(self, texts: list[str], *, query: bool = False) -> np.ndarray:
         if query:

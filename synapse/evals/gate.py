@@ -7,14 +7,36 @@ from typing import Literal
 from pydantic import BaseModel
 
 from synapse.evals.cases import load_cases
-from synapse.evals.client import ClaudeClient
-from synapse.evals.harness import Outcome, RunReport, run_cases, tool_schemas
+from synapse.evals.client import ClaudeClient, Usage
+from synapse.evals.harness import CaseResult, Outcome, RunReport, run_case, run_cases, tool_schemas
 from synapse.prompts.registry import (PROMPTS_ROOT, check_names, compose, decode_raw, load_registry, read_bytes,
                                       read_shared, sha256_hex, system_prompt, system_sha256)
 from synapse.prompts.render import frozen_intact
 from synapse.prompts.states import TOKEN_LIMIT_RATIO, counted_tokens, frozen_change_ok, tokens_within_limit
 
 _CHECKS = {0: "pass", 1: "fail", 2: "ungraded"}
+RESAMPLES = 2  # extra runs of a case whose first run soft-failed (decision 0050)
+
+
+def resample(client: ClaudeClient, case, system: str, tools: list[dict], first: CaseResult) -> CaseResult:
+    """A soft fail (a judge verdict) is run again, up to RESAMPLES more times; the case passes with two of three passing
+    samples. A hard fail on any sample is final, and so is an outage (ungraded: never a pass). Every sample is recorded.
+    A flaky case keeps its own rule and is not run again."""
+    if first.outcome != Outcome.SOFT_FAIL or first.flaky:
+        return first
+    runs = [first]
+    while len(runs) < 1 + RESAMPLES:
+        runs.append(run_case(client, case, system, tools))
+        if runs[-1].outcome in (Outcome.HARD_FAIL, Outcome.UNGRADED):
+            break
+        if sum(r.outcome == Outcome.PASS for r in runs) >= 2 or sum(r.outcome == Outcome.SOFT_FAIL for r in runs) >= 2:
+            break
+    last = runs[-1]
+    passed = sum(r.outcome == Outcome.PASS for r in runs) >= 2
+    final = last if (passed or last.outcome != Outcome.SOFT_FAIL) else first
+    usage = Usage(sum(r.usage.input_tokens for r in runs), sum(r.usage.output_tokens for r in runs))
+    return CaseResult(final.case_id, final.outcome, final.reasons, final.replies, final.scores, usage, final.flaky,
+                      final.notes, [{"outcome": str(r.outcome), "reasons": r.reasons, "replies": r.replies} for r in runs])
 
 
 class GateReport(BaseModel):
@@ -77,9 +99,14 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
     reasons = []
     all_passed = False
     if intact or approved:
-        report = run_cases(client, agent, composed, load_cases(agent, root))
+        cases_in = load_cases(agent, root)
+        report = run_cases(client, agent, composed, cases_in)
+        by_id, tools = {c.id: c for c in cases_in}, tool_schemas(agent)
+        report.results = [resample(client, by_id[r.case_id], composed.text, tools, r) if r.case_id in by_id else r
+                          for r in report.results]
         checks, checks_report = _CHECKS[report.exit_code()], json.loads(report.to_json())
-        cases = [{"id": r.case_id, "outcome": str(r.outcome), "tokens": r.usage.input_tokens + r.usage.output_tokens}
+        cases = [{"id": r.case_id, "outcome": str(r.outcome), "tokens": r.usage.input_tokens + r.usage.output_tokens,
+                  "samples": r.samples}
                  for r in report.results]
         if not cases:
             checks = "ungraded"  # zero cases prove nothing

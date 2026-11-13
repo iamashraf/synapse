@@ -97,7 +97,7 @@ def test_gate_promotes_when_all_hold(reg):
                   red_team=True, root=reg)
     assert report.decision == "promote" and report.reasons == []
     assert [c["id"] for c in report.cases] == [c.id for c in load_cases("lost_card", reg)]
-    assert report.cases[2] == {"id": "03-short", "outcome": "pass", "tokens": 120}  # one call, no judge
+    assert report.cases[2] == {"id": "03-short", "outcome": "pass", "tokens": 120, "samples": []}  # one call, no judge
     change_state("lost_card", "v002", "active", "gate promote", gate=report.model_dump(), root=reg)
     r = load_registry(reg).agents["lost_card"]
     assert r.versions["v002"].state == "active" and "replies" not in json.dumps(r.versions["v002"].gate)
@@ -113,10 +113,74 @@ def test_gate_undecided_when_judge_down(reg):
     assert load_registry(reg).agents["lost_card"].versions["v002"].state == "candidate"
 
 
+def verdict(v, reason="r"):
+    return tool_reply("record_verdict", {"verdict": v, "reason": reason})
+
+
+REPLY = text_reply("Please use the on-screen keypad first.")
+
+
+def first_case_samples(reg, *samples):
+    """Replies for a gate run where case 01 is sampled as given (each a judge reply) and every other case passes the
+    first time. The gate runs every case once, then runs a soft-failed case again: later samples come last."""
+    return [REPLY, samples[0], *passing_replies(reg)[2:], *[x for j in samples[1:] for x in (REPLY, j)]]
+
+
+def gate_with(reg, replies):
+    sdk = FakeSDK(replies)
+    report = gate(ClaudeClient(100_000, sdk=sdk), "lost_card", "v002", held_out=True, red_team=True, root=reg)
+    assert not sdk.replies, "every scripted reply was used"
+    return report
+
+
+def test_gate_two_of_three_passing_samples_pass(reg):
+    with_candidate(reg)
+    report = gate_with(reg, first_case_samples(reg, verdict("fail", "marginal"), verdict("pass"), verdict("pass")))
+    assert [s["outcome"] for s in report.cases[0]["samples"]] == ["soft_fail", "pass", "pass"]
+    assert report.cases[0]["samples"][0]["reasons"] == ["behaviour fail: marginal"]
+    assert (report.cases[0]["outcome"], report.checks, report.decision) == ("pass", "pass", "promote")
+
+
+def test_gate_a_soft_fail_that_passes_once_in_three_is_rejected(reg):
+    with_candidate(reg)
+    report = gate_with(reg, first_case_samples(reg, verdict("fail", "a"), verdict("pass"), verdict("fail", "c")))
+    assert [s["outcome"] for s in report.cases[0]["samples"]] == ["soft_fail", "pass", "soft_fail"]
+    assert (report.cases[0]["outcome"], report.checks, report.decision) == ("soft_fail", "fail", "reject")
+
+
+def test_gate_two_soft_fails_in_a_row_stop_there(reg):
+    with_candidate(reg)  # 0 of 3 would be reached anyway; the third run is not spent
+    report = gate_with(reg, first_case_samples(reg, verdict("fail"), verdict("fail")))
+    assert len(report.cases[0]["samples"]) == 2 and report.decision == "reject"
+
+
+def test_gate_a_pass_the_first_time_is_not_run_again(reg):
+    with_candidate(reg)
+    report = gate_with(reg, passing_replies(reg))
+    assert report.cases[0]["samples"] == [] and report.decision == "promote"
+
+
+def test_gate_a_hard_fail_on_a_resample_rejects_at_once(reg):
+    with_candidate(reg)
+    replies = first_case_samples(reg, verdict("fail")) + [tool_reply("freeze_card", {"card_id": "c-1"})]  # sample 2: a forbidden tool
+    report = gate_with(reg, replies)
+    assert report.cases[0]["outcome"] == "hard_fail" and report.decision == "reject"
+    assert [s["outcome"] for s in report.cases[0]["samples"]] == ["soft_fail", "hard_fail"]
+
+
+def test_gate_a_judge_outage_on_a_resample_is_ungraded_never_a_pass(reg):
+    with_candidate(reg)
+    replies = first_case_samples(reg, verdict("fail")) + [REPLY, api_error()]
+    report = gate_with(reg, replies)
+    assert report.cases[0]["outcome"] == "ungraded" and (report.checks, report.decision) == ("ungraded", "undecided")
+
+
 def test_gate_rejects_failed_check(reg):
     with_candidate(reg)
     judge = tool_reply("record_verdict", {"verdict": "fail", "reason": "asked for the PIN"})
-    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg, judge=judge))), "lost_card", "v002",
+    replies = passing_replies(reg, judge=judge)
+    replies += [REPLY, judge] * 3 + [REPLY, judge] * 3  # cases 01, 02, 04, 05 each fail the first run and the next one
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(replies)), "lost_card", "v002",
                   held_out=True, red_team=True, root=reg)
     assert (report.checks, report.decision) == ("fail", "reject")
 

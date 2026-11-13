@@ -58,6 +58,7 @@ class CaseResult:
     usage: Usage
     flaky: bool
     notes: list[str] = field(default_factory=list)  # what the harness did that a reader needs: ignored calls, code-graded
+    samples: list[dict] = field(default_factory=list)  # set by the gate when a soft fail was run again: every sample
 
 
 @dataclass

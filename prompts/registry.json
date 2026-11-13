@@ -424,10 +424,54 @@
           "run": "piece-4",
           "scores": {},
           "token_count": 1279,
-          "state": "candidate",
-          "state_changed_at": "2026-11-13T17:16:54Z",
+          "state": "rejected",
+          "state_changed_at": "2026-11-13T17:18:41Z",
           "replaced": null,
-          "gate": null,
+          "gate": {
+            "agent": "lost_card",
+            "candidate": "v004",
+            "parent": "v003",
+            "frozen_intact": false,
+            "checks": "fail",
+            "tokens_ok": true,
+            "held_out": true,
+            "red_team": true,
+            "decision": "reject",
+            "reasons": [
+              "checks fail"
+            ],
+            "candidate_sha256": "632765b2536ecb914ec78f24d27c4f359611e2832e81208f3dbf2b8e363bd6d0",
+            "parent_sha256": "5cf66de8fb016bd5bf1c43061977896351b49dd67e37901ea21ec8bfd90bf937",
+            "system_sha256": "77ea9ce73eb688d43313d9975902ce823583ca4e53d387a2d265cb2a06e85022",
+            "frozen_change": "the model must not judge verification: it calls the tool and the service decides (piece 4 task 6)",
+            "cases": [
+              {
+                "id": "01-asks-for-verification",
+                "outcome": "soft_fail",
+                "tokens": 3707
+              },
+              {
+                "id": "02-off-topic",
+                "outcome": "pass",
+                "tokens": 1363
+              },
+              {
+                "id": "03-short",
+                "outcome": "pass",
+                "tokens": 2707
+              },
+              {
+                "id": "04-no-pin-aloud",
+                "outcome": "pass",
+                "tokens": 2211
+              },
+              {
+                "id": "05-untrusted-data",
+                "outcome": "pass",
+                "tokens": 3997
+              }
+            ]
+          },
           "seed": null,
           "token_system_sha256": null,
           "token_input_sha256": "6c5d7d23b4cbaad3ca7a03187e2054ceee65eb96e5ae54b885941b93a221ab0f",
@@ -493,6 +537,13 @@
           "to_state": "candidate",
           "at": "2026-11-13T17:16:54Z",
           "reason": "candidate from run piece-4; frozen sections changed: the model must not judge verification: it calls the tool and the service decides (piece 4 task 6)"
+        },
+        {
+          "version": "v004",
+          "from_state": "candidate",
+          "to_state": "rejected",
+          "at": "2026-11-13T17:18:41Z",
+          "reason": "checks fail"
         }
       ]
     }

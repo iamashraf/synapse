@@ -33,7 +33,7 @@
   // non-secret observations for tests: transport and ids only
   // ?test=1 (test runner only): the caller's mic is the call's WebAudio destination and window.__say(wavBase64) plays a wav into it; nothing reaches a speaker
   const TEST = new URLSearchParams(location.search).has('test');
-  const info = (window.__synapse = { quic: false, transport: null, agents: [], error: null, states: [], seen: [], lines: [], active: [], audio: [] });
+  const info = (window.__synapse = { quic: false, transport: null, agents: [], error: null, states: [], seen: [], lines: [], active: [], audio: [], heard: [] });
   let call = null, room = null, mic = null, ac = null;
 
   const line = (who, text) => {
@@ -55,6 +55,12 @@
     }, 20);
   };
   const fail = (e) => { info.error = String(e?.message ?? e); line('error', info.error); };
+  // the call is over or never got going: stop the microphone and unhook the agent's audio from the page
+  const release = () => {
+    mic?.getTracks().forEach((t) => t.stop());
+    mic = null;
+    $('agent-audio').querySelectorAll('audio').forEach((a) => { a.srcObject = null; a.remove(); });
+  };
 
   $('call').onclick = async () => {
     $('call').disabled = true;
@@ -89,7 +95,9 @@
         $('agent-audio').append(track.attach());
         if (TEST && p.kind === ParticipantKind.AGENT) probe(track);
       });
-      room.on(RoomEvent.Disconnected, () => flag('connected', false));
+      // the server's own speaker detection named this caller: their audio reached the server above silence (observation only)
+      room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => { if (speakers.some((p) => p.isLocal)) info.heard.push(Date.now()); });
+      room.on(RoomEvent.Disconnected, () => { flag('connected', false); release(); });
       room.registerTextStreamHandler('lk.transcription', async (reader, from) => {
         const text = await reader.readAll();
         // user speech comes back as a transcription of the caller's own track
@@ -132,7 +140,15 @@
         // proves the agent ignores typed text: the page can send it, the agent must not answer it
         window.__chat = (text) => room.localParticipant.sendText(text, { topic: 'lk.chat' });
       }
-    } catch (e) { fail(e); }
+    } catch (e) {
+      // a denied microphone gets a plain message; the call is ended, so it does not hold a line with nobody to talk to
+      if (e?.name === 'NotAllowedError') line('error', 'The microphone is blocked. Allow it for this page, then press Call again.');
+      fail(e);
+      if (call) fetch(`/calls/${call.call_id}/end`, { method: 'POST', headers: { 'X-Keypad-Token': call.keypad_token } }).catch(() => {});
+      await room?.disconnect();
+      release();
+      $('call').disabled = false;
+    }
   };
 
   $('verify').onclick = async () => {
@@ -151,7 +167,7 @@
     $('keypad').disabled = true;
     try { await fetch(`/calls/${call.call_id}/end`, { method: 'POST', headers: { 'X-Keypad-Token': call.keypad_token } }); } catch (e) { fail(e); }
     await room?.disconnect();
-    mic?.getTracks().forEach((t) => t.stop());
+    release();
     flag('connected', false);
     flag('agent', false);
     info.ended = true;

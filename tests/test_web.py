@@ -21,7 +21,36 @@ def test_real_and_test_calls_publish_the_same_graph():
     assert "mic?.getTracks().forEach((t) => t.stop())" in PAGE  # the real microphone is released at hang-up
 
 
+def _block(text: str, start: str) -> str:
+    """The text of the braces that open at `start` (a string ending in "{"), found by counting braces."""
+    i = text.index(start) + len(start)
+    depth, j = 1, i
+    while depth:
+        depth += {"{": 1, "}": -1}.get(text[j], 0)
+        j += 1
+    return text[i:j - 1]
+
+
 def test_chat_hook_only_in_test_mode():
-    test_branch = PAGE.split("if (TEST) {", 1)[1]
-    assert "window.__chat = " in test_branch
-    assert PAGE.count("__chat") == 1
+    # the hook is inside the block that runs only when TEST is set, by braces and not by where the text sits in the file
+    block = _block(PAGE, "if (TEST) {\n        window.__say")
+    assert "window.__chat = " in block
+    outside = PAGE.replace(block, "")
+    assert "__chat" not in outside and "lk.chat" not in outside
+    assert "const TEST = new URLSearchParams(location.search).has('test');" in PAGE
+
+
+def test_the_microphone_and_the_agent_audio_are_released_when_the_call_ends_or_fails():
+    release = _block(PAGE, "const release = () => {")
+    assert "mic?.getTracks().forEach((t) => t.stop())" in release and "srcObject = null" in release
+    assert _block(PAGE, "$('hangup').onclick = async () => {").count("release();") == 1
+    assert "release();" in _block(PAGE, "} catch (e) {\n      // a denied microphone")  # a failed start
+    assert "release();" in _block(PAGE, "room.on(RoomEvent.Disconnected, () => {")
+
+
+def test_a_denied_microphone_shows_a_plain_message():
+    assert "e?.name === 'NotAllowedError'" in PAGE and "The microphone is blocked." in PAGE
+
+
+def test_the_page_records_when_the_server_names_the_caller_an_active_speaker():
+    assert "RoomEvent.ActiveSpeakersChanged" in PAGE and "speakers.some((p) => p.isLocal)" in PAGE and "heard: []" in PAGE

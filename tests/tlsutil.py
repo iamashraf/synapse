@@ -121,3 +121,12 @@ class LiveServer:
     def __exit__(self, *exc) -> None:
         self._loop.call_soon_threadsafe(self._stop.set)
         self._thread.join(10)
+
+
+def raw_ctx(live: Path, folder: str | None) -> ssl.SSLContext:
+    """A client context that does not go through client_context(), so it can present an expired or foreign certificate."""
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.load_verify_locations(cafile=str(live / "agent-client" / "ca.crt"))
+    if folder:
+        ctx.load_cert_chain(live / folder / "tls.crt", live / folder / "tls.key")
+    return ctx

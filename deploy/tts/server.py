@@ -1,20 +1,33 @@
-"""Local Kokoro text-to-speech server speaking the OpenAI /v1/audio/speech shape. No outbound connections."""
+"""Local Kokoro text-to-speech server speaking the OpenAI /v1/audio/speech shape. No outbound connections.
+
+Served over mutual TLS: a client needs a certificate from the local CA, and its identity must be allowed for the route.
+"""
 import io
 import json
+import logging
 import os
+import socket
+import ssl
 import threading
 import wave
 from collections.abc import Collection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import numpy as np
+
+from synapse.tls.files import TlsFolder, server_context
+from synapse.tls.identity import allowed, peer_identity
+from synapse.tls.policies import TTS
 
 MODEL_DIR = os.environ.get("TTS_MODEL_DIR", "/models")
 HOST, PORT = os.environ.get("TTS_HOST", "0.0.0.0"), int(os.environ.get("TTS_PORT", "8712"))
 DEFAULT_VOICE = "af_heart"
 MAX_CHARS, MAX_BODY = 4096, 65536
 synth_lock = threading.Lock()  # one synthesis at a time: the phonemizer is not safe to run concurrently
+HANDSHAKE_TIMEOUT = 10.0
 kokoro = None  # set by load_model(); importing this module never loads it
+log = logging.getLogger("tts")
 
 
 def parse_request(body: bytes, voices: Collection[str]) -> tuple[str, str, str, float]:
@@ -68,8 +81,20 @@ class Handler(BaseHTTPRequestHandler):
     def _error(self, status: int, message: str) -> None:
         self._send(status, json.dumps({"error": message}).encode())
 
+    def _refuse_unless_allowed(self, method: str, path: str) -> bool:
+        """Deny by default, before any header or body is read. Returns True if the request was refused."""
+        peer = peer_identity(self.request.getpeercert())
+        if allowed(TTS, f"{method} {path}", peer):
+            return False
+        log.warning("refused %s %s %s", peer, method, path)
+        self.close_connection = True
+        self._error(403, "identity not allowed")
+        return True
+
     def do_GET(self) -> None:
         path = self.path.split("?", 1)[0]
+        if self._refuse_unless_allowed("GET", path):
+            return
         if path == "/healthz":
             ok = kokoro is not None
             self._send(200 if ok else 503, json.dumps({"status": "ok" if ok else "loading"}).encode())
@@ -79,6 +104,8 @@ class Handler(BaseHTTPRequestHandler):
             self._error(404, "not found")
 
     def do_POST(self) -> None:
+        if self._refuse_unless_allowed("POST", self.path.split("?", 1)[0]):
+            return
         if self.path != "/v1/audio/speech":
             return self._error(404, "not found")
         if "Transfer-Encoding" in self.headers:
@@ -115,6 +142,65 @@ def load_model() -> None:
                     espeak_config=EspeakConfig(data_path=os.environ.get("ESPEAK_DATA_PATH")))
 
 
-if __name__ == "__main__":
+class _Accepted:
+    """A connection accepted with the TLS context that was current at that moment."""
+
+    def __init__(self, sock: socket.socket, ctx: ssl.SSLContext) -> None:
+        self.sock, self.ctx = sock, ctx
+
+
+class TlsServer(ThreadingHTTPServer):
+    """Wraps each connection in its handler thread, so a slow handshake never blocks accept. A reloader thread swaps in a
+    new, validated context object when the certificate files change; it never changes a context a handshake may be using."""
+
+    def __init__(self, address: tuple[str, int], tls_dir: Path, reload_seconds: float) -> None:
+        self.tls_dir = Path(tls_dir)
+        self.context = server_context(self.tls_dir, require_client_cert=True)  # a bad folder stops startup with ValueError
+        self._stop = threading.Event()
+        self._reloader = threading.Thread(target=self._reload_forever, args=(reload_seconds,), daemon=True)
+        super().__init__(address, Handler)
+        self._reloader.start()
+
+    def _reload_forever(self, interval: float) -> None:
+        folder = TlsFolder(self.tls_dir)
+        loaded, refused = folder.fingerprint(), None
+        while not self._stop.wait(interval):
+            current = folder.fingerprint()
+            if current in (loaded, refused):
+                continue
+            try:
+                self.context = server_context(self.tls_dir, require_client_cert=True)
+                loaded, refused = current, None
+            except ValueError as e:
+                refused = current
+                log.warning("tls reload refused: %s", e)
+
+    def get_request(self):
+        sock, address = super().get_request()
+        return _Accepted(sock, self.context), address
+
+    def process_request_thread(self, request: _Accepted, client_address) -> None:
+        try:
+            request.sock.settimeout(HANDSHAKE_TIMEOUT)
+            tls_sock = request.ctx.wrap_socket(request.sock, server_side=True)
+        except (ssl.SSLError, OSError):
+            self.shutdown_request(request.sock)  # no certificate, a foreign one, or a plain-HTTP client
+            return
+        super().process_request_thread(tls_sock, client_address)
+
+    def server_close(self) -> None:
+        self._stop.set()
+        super().server_close()
+
+
+def main() -> None:
+    tls_dir = os.environ.get("TLS_SERVER_DIR")
+    if not tls_dir:
+        raise SystemExit("TLS_SERVER_DIR is required")
+    server = TlsServer((HOST, PORT), Path(tls_dir), float(os.environ.get("TLS_RELOAD_SECONDS", "30")))  # fails fast on a bad TLS folder
     load_model()
-    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

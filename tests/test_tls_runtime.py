@@ -22,7 +22,7 @@ from synapse.tls.client import AsyncRotatingTransport, ClientTls, RotatingTransp
 from synapse.tls.files import TlsFolder, client_context, public_context, server_context
 from synapse.tls.identity import allowed, peer_identity
 from synapse.tls.policies import CALLSTATE, KNOWLEDGE, MEMORY, STT, TTS
-from tests.tlsutil import NOW, LiveServer, make_pki
+from tests.tlsutil import NOW, LiveServer, make_pki, raw_ctx
 
 ROOT = Path(__file__).resolve().parent.parent
 POLICY = {k: frozenset(v) for k, v in {
@@ -55,15 +55,6 @@ def make_app() -> tuple[FastAPI, list[int]]:
         return {"n": len(await request.body())}
 
     return app, calls
-
-
-def raw_ctx(live: Path, folder: str | None) -> ssl.SSLContext:
-    """A client context that does not go through client_context(), so it can present an expired or foreign certificate."""
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    ctx.load_verify_locations(cafile=str(live / "agent-client" / "ca.crt"))
-    if folder:
-        ctx.load_cert_chain(live / folder / "tls.crt", live / folder / "tls.key")
-    return ctx
 
 
 class Srv:
@@ -464,3 +455,40 @@ def test_signal_stops_both_listeners(tmp_path, sig):
         if p.poll() is None:
             p.kill()
             p.wait()
+
+
+# the Whisper launcher
+
+def stub_mlx_app() -> FastAPI:
+    """The routes of mlx_audio.server that matter here, each answering 200 if it is ever reached."""
+    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+    app.get("/")(lambda: {})
+    app.get("/v1/models")(lambda: {"data": []})
+    app.post("/v1/models")(lambda: {})
+    app.delete("/v1/models")(lambda: {})
+    app.post("/v1/audio/speech")(lambda: {})
+    app.post("/v1/audio/transcriptions")(lambda: {"text": "hi"})
+    return app
+
+
+def test_stt_wrapper_denies_unlisted_mlx_routes(tmp_path):
+    from synapse.tls.serve_stt import build_app
+    make_pki(tmp_path, NOW)
+    live = tmp_path / "live"
+    app = build_app(stub_mlx_app())
+    listener = Listener("stt", "127.0.0.1", 0, live / "stt-server", True)
+    routes = [("GET", "/"), ("GET", "/v1/models"), ("POST", "/v1/models"), ("DELETE", "/v1/models"),
+              ("POST", "/v1/audio/speech"), ("POST", "/v1/audio/transcriptions")]
+    expected = {
+        "agent-client": {("GET", "/v1/models"), ("POST", "/v1/audio/transcriptions")},
+        "ops-client": {("GET", "/v1/models")},
+    }
+    with LiveServer(app, [listener], STT, complete=False) as server:
+        for client, ok in expected.items():
+            with httpx.Client(verify=raw_ctx(live, client), timeout=10) as c:
+                for method, path in routes:
+                    r = c.request(method, f"https://127.0.0.1:{server.ports['stt']}{path}", extensions={"sni_hostname": "host.containers.internal"})
+                    assert r.status_code == (200 if (method, path) in ok else 403), (client, method, path, r.status_code)
+        with pytest.raises(httpx.TransportError):  # no certificate, no handshake
+            with httpx.Client(verify=raw_ctx(live, None), timeout=10) as c:
+                c.get(f"https://127.0.0.1:{server.ports['stt']}/v1/models", extensions={"sni_hostname": "host.containers.internal"})

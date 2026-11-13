@@ -12,6 +12,7 @@ from pathlib import Path
 import httpx
 
 from livekit import rtc
+from synapse.tls.clients import sync_transport
 from synapse.workers.lines import STT_DOWN_TEXT, TTS_DOWN_TEXT
 
 log = logging.getLogger(__name__)
@@ -76,13 +77,13 @@ def _get(var: str, path: Callable[[str], str]) -> Callable[[], None]:
         base = os.environ.get(var, "")
         if not base:
             raise RuntimeError(f"{var} is not set")
-        httpx.get(path(base.rstrip("/")), timeout=PROBE_TIMEOUT).raise_for_status()
+        url = path(base.rstrip("/"))
+        with httpx.Client(transport=sync_transport(url), timeout=PROBE_TIMEOUT) as c:  # None for plain http
+            c.get(url).raise_for_status()
     return probe
 
 
 def default_probes() -> dict[str, Callable[[], None]]:
-    # shortcut: plain GET with no client certificate, like the worker's other calls to these services (none use
-    # synapse.tls yet); when the stack runs mutual TLS the probes need the client context from synapse.tls.client
     return {"stt": _get("STT_URL", lambda b: f"{b}/models"),
             "tts": _get("TTS_URL", lambda b: f"{b.removesuffix('/v1')}/healthz")}
 

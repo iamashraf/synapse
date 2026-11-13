@@ -197,7 +197,12 @@ def test_default_probes_unset_env_is_a_failure_not_a_crash(monkeypatch):
 
 def test_default_probes_use_the_real_paths(monkeypatch):
     seen = []
-    monkeypatch.setattr(httpx, "get", lambda url, **kw: seen.append((url, kw["timeout"])) or httpx.Response(200, request=httpx.Request("GET", url)))
+    real = httpx.Client
+
+    def client(**kw):  # a plain-http url gets no transport; the request itself is answered here
+        assert kw["transport"] is None
+        return real(transport=httpx.MockTransport(lambda r: seen.append((str(r.url), kw["timeout"])) or httpx.Response(200)), timeout=kw["timeout"])
+    monkeypatch.setattr(httpx, "Client", client)
     monkeypatch.setenv("STT_URL", "http://stt:8000/v1")
     monkeypatch.setenv("TTS_URL", "http://tts:8001/v1")
     for p in faults.default_probes().values():

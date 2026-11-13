@@ -76,10 +76,10 @@ def test_hand_activated_gated_version_loads_through_system_prompt(reg):
     assert system_prompt("lost_card", root=reg).version == "v002"
 
 
-def test_measure_tokens_counts_composed_text_and_tools():
+def test_measure_tokens_counts_composed_text_and_tools(reg):
     sdk = FakeSDK([count_reply(321)])
-    assert measure_tokens(ClaudeClient(1000, sdk=sdk), "front_door", "v001") == 321
-    assert sdk.calls[0]["system"] == system_prompt("front_door", "v001").text
+    assert measure_tokens(ClaudeClient(1000, sdk=sdk), "front_door", "v001", reg) == 321
+    assert sdk.calls[0]["system"] == system_prompt("front_door", "v001", reg).text
     assert sdk.calls[0]["tools"] == tool_schemas("front_door")
 
 
@@ -97,10 +97,10 @@ def test_bad_shared_file_raises_naming_it(reg, content):
 
 # seed versions are guarded too
 
-def test_real_registry_seeds_load():
-    for agent in ("front_door", "lost_card"):
-        assert load_registry().agents[agent].versions["v001"].seed is not None
-        system_prompt(agent)
+def test_real_registry_active_versions_load():
+    for agent, entry in load_registry().agents.items():
+        active = [k for k, v in entry.versions.items() if v.state == "active"]
+        assert len(active) == 1 and system_prompt(agent).version == active[0]
 
 
 def test_editing_shared_rules_refuses_the_seed_until_it_is_recorded(reg):

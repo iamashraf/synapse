@@ -4,6 +4,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from registry_fixture import build_fixture_registry
 from fake_claude import FakeSDK, api_error, text_reply, tool_reply
 
 from synapse.evals.cases import load_cases
@@ -11,7 +12,6 @@ from synapse.evals.client import ClaudeClient
 from synapse.evals.gate import gate, run_prompt_checks
 from synapse.evals.harness import Outcome, tool_schemas
 from synapse.guard import screen
-from synapse.prompts import PROMPTS_ROOT
 from synapse.prompts.registry import (compose, load_registry, raw_sha256, read_raw, read_shared, system_prompt,
                                       system_sha256)
 from synapse.prompts.states import add_candidate, change_state, record_measurement, token_input_sha256
@@ -26,9 +26,7 @@ PRODUCTION = {
 
 @pytest.fixture
 def reg(tmp_path):
-    root = tmp_path / "prompts"
-    shutil.copytree(PROMPTS_ROOT, root)
-    return root
+    return build_fixture_registry(tmp_path / "prompts")
 
 
 def passing_replies(root, agent="lost_card", judge=None):

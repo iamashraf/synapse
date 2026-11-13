@@ -1,12 +1,11 @@
 import json
 import os
-import shutil
 from datetime import UTC, datetime
 
 import pytest
+from registry_fixture import build_fixture_registry
 
 from synapse.evals.cases import load_cases
-from synapse.prompts import PROMPTS_ROOT
 from synapse.prompts.registry import (compose, load_registry, raw_sha256, read_bytes, read_raw, read_shared,
                                       system_prompt, system_sha256)
 from synapse.prompts import states
@@ -34,9 +33,7 @@ def gate_for(reg, cand="v002", base="v001", **over):
 
 @pytest.fixture
 def reg(tmp_path):
-    root = tmp_path / "prompts"
-    shutil.copytree(PROMPTS_ROOT, root)
-    return root
+    return build_fixture_registry(tmp_path / "prompts")
 
 
 def measure(reg, version, count, agent="lost_card"):

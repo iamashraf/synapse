@@ -4,7 +4,9 @@ Built the way agent.build_session builds the worker's model. The only Anthropic 
 import anthropic as anthropic_sdk
 
 from livekit.plugins import anthropic
-from synapse.evals.client import MAX_TOKENS, MODEL, RETRIES, TIMEOUT_S, BudgetExceeded, ClaudeClient
+from synapse.evals.client import MAX_TOKENS, MODEL, BudgetExceeded, ClaudeClient
+
+TIMEOUT_S, RETRIES = 30.0, 2  # evals.client no longer exports them; swap for llm-wiring's make_livekit_llm once merged
 
 
 class BudgetedLLM(anthropic.LLM):

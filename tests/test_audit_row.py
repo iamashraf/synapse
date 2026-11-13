@@ -1,0 +1,136 @@
+import ast
+from pathlib import Path
+
+import pytest
+
+from synapse.audit.reasons import check as check_reason
+from synapse.audit.reasons import registered
+from synapse.audit.row import AuditEvent, AuditRefused, AuditRow, SubjectRef, scan
+
+ROOT = Path(__file__).resolve().parent.parent
+GOOD = dict(kind="decision", action="call.verify", decision="deny", rule_id="P2", reason="account locked",
+            subject=SubjectRef(identity="browser", listener="public", audience="caller", user=None, role=None),
+            call_id="a" * 32, customer="C1001")
+
+
+def test_a_good_event_builds():
+    AuditEvent(**GOOD)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("reason", "pin 4821"), ("reason", "card 4111 1111 1111 1111"), ("reason", "Bearer abc"),
+    ("reason", "state is 1234"), ("reason", "free text the model wrote"),
+    ("resource", "1111"), ("resource", "4821"), ("resource", "card-1; DROP"),
+    ("call_id", "a" * 31), ("customer", "4821"), ("action", "Call.Verify"), ("rule_id", "p2"),
+    ("customer", "C12345678"), ("suppressed", -1), ("policy", "abc"), ("kind", "note"), ("decision", "maybe"),
+])
+def test_forbidden_values_cannot_be_typed(field, value):  # the negative test for "no secret in a row"
+    with pytest.raises(ValueError):
+        AuditEvent(**{**GOOD, field: value})
+
+
+def test_a_row_type_cannot_carry_free_text():
+    with pytest.raises(ValueError):
+        AuditEvent(**GOOD, detail="anything")
+    with pytest.raises(ValueError):
+        SubjectRef(note="anything")
+    names = set(AuditEvent.model_fields) | set(AuditRow.model_fields) | set(SubjectRef.model_fields)
+    assert not {"detail", "message", "text", "note", "body", "headers"} & names
+    # every string field carries a pattern or an enum in the schema (reason is pinned by the registry validator)
+    def pinned(prop):
+        alts = prop.get("anyOf", [prop])
+        return all(x.get("type") != "string" or "pattern" in x or "enum" in x for x in alts)
+    bare = [n for m in (AuditRow, SubjectRef) for n, p in m.model_json_schema()["properties"].items()
+            if n != "reason" and not pinned(p)]
+    assert bare == []
+
+
+@pytest.mark.parametrize("value", ["1234", "4111111111111111", "4111 1111 1111 1111", "4111-1111-1111-1111"])
+def test_a_pin_or_card_shaped_value_is_rejected_in_every_string_field(value):
+    for field in ("reason", "resource", "action", "customer", "call_id"):
+        with pytest.raises(ValueError):
+            AuditEvent(**{**GOOD, field: value})
+
+
+def test_subject_ref_has_no_token_field():
+    assert not {"token", "authorization", "keypad_token", "worker_token"} & set(SubjectRef.model_fields)
+    with pytest.raises(ValueError):
+        SubjectRef(identity="agent", listener="internal", audience="capability", user="x" * 65, role=None)
+
+
+def test_scan_rejects_a_digit_run_a_bearer_and_a_token_shaped_run():
+    # these values pass the field types only because the test builds the event with model_construct (no validation)
+    for field, value in (("reason", "4111 1111 1111 1111"), ("reason", "Bearer q"), ("resource", "A" * 24)):
+        with pytest.raises(AuditRefused):
+            scan(AuditEvent.model_construct(**{**GOOD, field: value}))
+
+
+def test_scan_looks_at_subject_values_too():
+    bad = SubjectRef.model_construct(identity="4111111111111111", listener=None, audience=None, user=None, role=None)
+    with pytest.raises(AuditRefused):
+        scan(AuditEvent.model_construct(**{**GOOD, "subject": bad}))
+
+
+def test_scan_accepts_a_good_event_and_ignores_call_id_and_policy():
+    scan(AuditEvent(**GOOD))  # call_id is 32 hex chars: it is not scanned as a token
+    scan(AuditEvent(**{**GOOD, "policy": "f" * 64}))
+
+
+def test_unregistered_reason_raises_in_strict_mode_and_is_replaced_in_production(monkeypatch):
+    with pytest.raises(AuditRefused):
+        check_reason("something new")
+    monkeypatch.delenv("AUDIT_STRICT")
+    assert check_reason("something new") == "unregistered"
+    assert AuditEvent(**{**GOOD, "reason": "pin 4821"}).reason == "unregistered"  # replaced, not written
+
+
+def test_template_slots_allow_no_digit():
+    assert registered("state is ended") and registered("not allowed for lost_card")
+    assert not registered("state is 1") and not registered("not allowed for agent7")
+
+
+def _literals(node: ast.AST) -> list[str]:
+    """String literals in a reason position, f-strings with each slot replaced by a sample."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value]
+    if isinstance(node, ast.JoinedStr):
+        out = []
+        for sample in ("verified", "lost_card"):
+            out.append("".join(p.value if isinstance(p, ast.Constant) else sample for p in node.values))
+        return out
+    return []
+
+
+def _reason_literals(path: Path) -> list[tuple[str, int, list[str]]]:
+    found = []
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Call):
+            name = getattr(node.func, "id", getattr(node.func, "attr", ""))
+            args = []
+            if name in ("refuse", "audit_refusal"):
+                args = node.args[-1:]
+            elif name == "audit" and len(node.args) >= 4:
+                args = [node.args[3]]
+            elif name == "HTTPException" and len(node.args) >= 2:
+                args = [node.args[1]]
+            for a in args:
+                if lits := _literals(a):
+                    found.append((str(path), a.lineno, lits))
+        elif isinstance(node, ast.Dict):
+            for k, v in zip(node.keys, node.values):
+                if isinstance(k, ast.Constant) and k.value == "detail" and (lits := _literals(v)):
+                    found.append((str(path), v.lineno, lits))
+        elif isinstance(node, ast.Return) and node.value is not None and path.name == "policy.py":
+            if lits := _literals(node.value):  # the rule functions return their refusal reason
+                found.append((str(path), node.lineno, lits))
+    return found
+
+
+def test_every_reason_literal_in_the_services_is_registered():
+    files = []
+    for d in ("callstate", "memory", "knowledge", "policy"):
+        files += sorted((ROOT / "synapse" / d).glob("**/*.py")) if (ROOT / "synapse" / d).is_dir() else []
+    seen = [x for f in files for x in _reason_literals(f)]
+    assert len(seen) > 20  # the scan really finds the callers
+    missing = [(p, line, lits) for p, line, lits in seen if not any(registered(s) for s in lits)]
+    assert not missing

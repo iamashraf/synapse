@@ -35,3 +35,8 @@ def close_session_harnesses():
 
     if "session_harness" in sys.modules:  # only tests that built a harness pay for closing it
         sys.modules["session_harness"].close_all()
+
+
+@pytest.fixture(autouse=True)
+def audit_strict(monkeypatch):
+    monkeypatch.setenv("AUDIT_STRICT", "1")

@@ -679,3 +679,18 @@ def test_a_call_ended_while_an_action_waits_is_refused(env):
     r = while_ended_under_lock(c, call["call_id"], lambda: act(c, call, "list_cards", ""))
     assert r.status_code == 403 and r.json()["detail"] == "state is ended"
     assert json.loads(audit.read_text().splitlines()[-1])["outcome"] == "refused"
+
+
+def test_create_call_ignores_a_body_that_names_a_room_an_agent_and_attributes(env):
+    c, disp, _ = env
+    body = {"room": "attacker-room", "agent": "lost_card", "agent_name": "lost_card", "identity": "admin",
+            "attributes": {"role": "admin"}, "metadata": "x", "worker_token": "mine"}
+    call = c.post("/calls", json=body).json()
+    assert call["room"] == f"call-{call['call_id']}"
+    name, room, meta = disp.calls[0]
+    assert (name, room) == ("front_door", call["room"])
+    assert "attacker" not in meta and "mine" not in meta and "admin" not in meta
+    claims = json.loads(base64.urlsafe_b64decode(call["token"].split(".")[1] + "=="))
+    assert claims["video"]["room"] == call["room"] and claims["sub"] == f"caller-{call['call_id']}"
+    assert not claims.get("attributes") and not claims.get("metadata") and "roomConfig" not in claims
+    assert "attacker" not in json.dumps(claims) and "admin" not in json.dumps(claims)

@@ -259,7 +259,7 @@ def test_summary_is_saved_from_the_text_block(monkeypatch):
     sent, saved = [], []
 
     class FakeClient:
-        def __init__(self):
+        def __init__(self, **kw):
             self.messages = self
 
         async def create(self, **kw):
@@ -268,6 +268,8 @@ def test_summary_is_saved_from_the_text_block(monkeypatch):
                                             SimpleNamespace(type="text", text="Caller froze a lost card.")])
 
     class FakeMemory:
+        call_id = "c1"
+
         async def save(self, kind, text):
             saved.append((kind, text))
 
@@ -278,3 +280,56 @@ def test_summary_is_saved_from_the_text_block(monkeypatch):
     assert [k for k, _ in saved] == ["transcript", "summary"]
     assert saved[1][1] == "Caller froze a lost card."
     assert sent[0]["thinking"] == {"type": "disabled"}
+
+
+def run_summary(monkeypatch, create):
+    """save_call_memory with a fake Claude client whose create() is given; returns (client kwargs, saved rows)."""
+    import anthropic
+    from synapse.workers.common import save_call_memory
+    made, saved = [], []
+
+    class FakeClient:
+        def __init__(self, **kw):
+            made.append(kw)
+            self.messages = SimpleNamespace(create=create)
+
+    class FakeMemory:
+        call_id = "c1"
+
+        async def save(self, kind, text):
+            saved.append((kind, text))
+
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", FakeClient)
+    session = SimpleNamespace(history=SimpleNamespace(messages=lambda: [SimpleNamespace(role="user", text_content="secret words")]))
+    asyncio.run(save_call_memory(session, FakeMemory()))
+    return made, saved
+
+
+def test_summary_call_has_a_timeout_that_fits_the_shutdown_window(monkeypatch):
+    async def create(**kw):
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text="ok")])
+    made, _ = run_summary(monkeypatch, create)
+    t, retries = made[0]["timeout"], made[0]["max_retries"]
+    assert t * (retries + 1) <= 8  # leaves room in the worker's 10 s shutdown window for the memory save
+
+
+def test_summary_without_text_block_is_logged_and_transcript_kept(monkeypatch, caplog):
+    async def create(**kw):
+        return SimpleNamespace(content=[SimpleNamespace(type="thinking", thinking="")])
+    with caplog.at_level("WARNING"):
+        _, saved = run_summary(monkeypatch, create)
+    assert [k for k, _ in saved] == ["transcript"]
+    assert "summary not saved for call c1: reply had no text block" in caplog.text
+    assert "secret words" not in caplog.text
+
+
+def test_summary_timeout_is_logged_and_transcript_kept(monkeypatch, caplog):
+    import anthropic
+    import httpx
+
+    async def create(**kw):
+        raise anthropic.APITimeoutError(request=httpx.Request("POST", "http://x"))
+    with caplog.at_level("WARNING"):
+        _, saved = run_summary(monkeypatch, create)
+    assert [k for k, _ in saved] == ["transcript"]
+    assert "summary not saved for call c1: APITimeoutError" in caplog.text

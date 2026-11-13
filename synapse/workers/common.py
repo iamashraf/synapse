@@ -1,6 +1,7 @@
 """Shared worker plumbing: call-state client, guarded tool results, session wiring."""
 import asyncio
 import json
+import logging
 import math
 import os
 import re
@@ -9,6 +10,8 @@ from collections.abc import Awaitable, Callable
 import httpx
 
 from synapse.guard import mask_output, quote_untrusted, screen
+
+log = logging.getLogger(__name__)
 
 # shortcut: workers report zero load and never "full". By default they report whole-machine CPU, and the server
 # (target_load 0.7) gives a worker at or above that no job affinity, so a dev laptop's CPU spikes made it answer
@@ -140,14 +143,19 @@ async def save_call_memory(session, memory):
     try:
         import anthropic as anthropic_sdk
 
-        r = await anthropic_sdk.AsyncAnthropic().messages.create(
+        # two tries of 3.5 s fit the worker's 10 s shutdown window with room left for the memory save
+        r = await anthropic_sdk.AsyncAnthropic(timeout=3.5, max_retries=1).messages.create(
             # Haiku 5.5 thinks by default, which used up max_tokens before any text; a summary needs no thinking
             model="claude-haiku-5-5", max_tokens=200, thinking={"type": "disabled"},
             messages=[{"role": "user", "content": "Summarise this bank call in two sentences: what the caller needed and "
                        "what was done. Facts only.\n" + quote_untrusted(transcript, "caller_speech")}])
-        await memory.save("summary", mask_output(next(b.text for b in r.content if b.type == "text")))
-    except Exception:
-        pass  # the transcript is already saved
+        text = next((b.text for b in r.content if b.type == "text"), None)
+        if text is None:
+            log.warning("summary not saved for call %s: reply had no text block", memory.call_id)
+            return
+        await memory.save("summary", mask_output(text))
+    except Exception as e:  # the transcript is already saved; log the type only, never content
+        log.warning("summary not saved for call %s: %s", memory.call_id, type(e).__name__)
 
 
 def safe_tool_result(text: str, source: str = "tool_result") -> str:

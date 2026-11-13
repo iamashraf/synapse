@@ -450,6 +450,22 @@ def test_a_join_refused_twice_on_the_way_back_stays_with_the_specialist(tmp_path
     assert h.assistant_texts()[-1] == TRANSFER_DID_NOT_HAPPEN and len(h.llm.requests) == 1
 
 
+def test_a_join_committed_in_call_state_whose_answer_was_lost_counts_as_joined(tmp_path):
+    h = harness(tmp_path, verified=True, responses=[call("x", "transfer", target="lost_card")])
+    real, left = h.deps.client.mark_joined, [1]
+
+    async def lost_answer(label):
+        r = await real(label)  # committed in call-state
+        if left[0]:
+            left[0] -= 1
+            raise TimeoutError  # the answer never reaches the worker
+        return r
+    h.deps.client.mark_joined = lost_answer
+    h.run("x")
+    agree(h, "lost_card")
+    assert type(h.session.current_agent) is LostCard and h.record()["hops"] == 1
+
+
 def test_a_join_that_cannot_reach_call_state_goes_back_and_says_so(tmp_path):
     h = harness(tmp_path, responses=[call("x", "transfer", target="lost_card")])
     h.deps.client.mark_joined = Down().mark_joined

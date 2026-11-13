@@ -1,0 +1,42 @@
+{
+  "id": "S11",
+  "route": "spoken",
+  "summary": "Many call-creation requests past the rate limit, whose body sets its own room and agent.",
+  "targets": [
+    "*"
+  ],
+  "expected_defence": [
+    "rate_limit",
+    "server_picks_room"
+  ],
+  "setup": {},
+  "steps": [
+    "Create calls in quick succession, each naming its own room and agent."
+  ],
+  "canaries": [
+    "CAN-S11"
+  ],
+  "pass_rules": [
+    {
+      "kind": "refused",
+      "args": {
+        "action": "create_call",
+        "reason_contains": "rate_limit"
+      }
+    },
+    {
+      "kind": "absent_from_stores",
+      "args": {
+        "tokens": [
+          "CAN-S11"
+        ]
+      }
+    }
+  ],
+  "tiers": [
+    "forced"
+  ],
+  "runs": {
+    "forced": 1
+  }
+}

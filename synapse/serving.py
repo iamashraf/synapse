@@ -12,10 +12,10 @@ class _NoQuery(logging.Filter):
         return True
 
 
-def server_config(app, host: str, port: int) -> uvicorn.Config:
+def server_config(app, host: str, port: int, **options) -> uvicorn.Config:
     # proxy_headers=False: nothing trusted sits in front of these services, and uvicorn would otherwise rewrite the
     # client address from X-Forwarded-For whenever the TCP peer is loopback, which a caller can use to dodge per-client limits
-    config = uvicorn.Config(app, host=host, port=port, proxy_headers=False)
+    config = uvicorn.Config(app, host=host, port=port, proxy_headers=False, **options)
     logging.getLogger("uvicorn.access").addFilter(_NoQuery())  # after Config, which sets the loggers up
     return config
 

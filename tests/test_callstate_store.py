@@ -1,0 +1,234 @@
+import json
+import os
+import signal
+import sqlite3
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from synapse.callstate.app import create_app
+from synapse.callstate.store import Store
+
+ORIGIN = "http://127.0.0.1:8800"
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class FakeDispatcher:
+    def dispatch(self, agent_name, room, metadata):
+        pass
+
+
+def make_app(tmp_path):  # a new app on the same file is a restart
+    return create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "audit.jsonl"), state_db=str(tmp_path / "state.db"))
+
+
+def client(app):
+    return TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+
+
+def mk(app):
+    call = client(app).post("/calls").json()
+    call["worker_token"] = app.state.calls[call["call_id"]]["worker_token"]
+    return call
+
+
+def worker(call):
+    return {"Authorization": f"Bearer {call['worker_token']}"}
+
+
+def verify(app, call, pin="4821", cid="C1001", last4="1111"):
+    return client(app).post(f"/calls/{call['call_id']}/verify", json={"customer_id": cid, "pin": pin, "card_last4": last4},
+                            headers={"X-Keypad-Token": call["keypad_token"]})
+
+
+def action(app, call, name, card="card-1"):
+    return client(app).post(f"/calls/{call['call_id']}/action/{name}", json={"card": card}, headers=worker(call))
+
+
+def to_lost_card(app, call):
+    c = client(app)
+    assert verify(app, call).status_code == 200
+    assert c.post(f"/calls/{call['call_id']}/handoff", json={"to": "lost_card"}, headers=worker(call)).status_code == 200
+    assert c.post(f"/calls/{call['call_id']}/joined", json={"agent": "lost_card"}, headers=worker(call)).status_code == 200
+
+
+def record(app, call):
+    return client(app).get(f"/calls/{call['call_id']}/record", headers=worker(call)).json()
+
+
+def status(app, card):
+    return app.state.bank.execute("SELECT status FROM cards WHERE card_id=?", (card,)).fetchone()[0]
+
+
+def test_restart_keeps_calls(tmp_path):
+    a = make_app(tmp_path); call = mk(a); verify(a, call)
+    b = make_app(tmp_path)
+    assert client(b).get(f"/calls/{call['call_id']}/state", headers=worker(call)).json()["state"] == "verified"
+
+
+def test_restart_keeps_bank(tmp_path):
+    a = make_app(tmp_path); call = mk(a); to_lost_card(a, call)
+    for step in ("request_freeze", "confirm_freeze", "freeze_card"):
+        assert action(a, call, step).status_code == 200
+    b = make_app(tmp_path)
+    assert status(b, "CARD-1001-A") == "frozen"
+    assert b.state.bank.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == 2  # seeded once, not again
+
+
+def test_restart_keeps_lockout(tmp_path):
+    a = make_app(tmp_path)
+    for _ in range(3):
+        assert verify(a, mk(a), pin="0000").status_code == 401
+    b = make_app(tmp_path)
+    r = verify(b, mk(b))
+    assert r.status_code == 403 and r.json()["detail"] == "account locked"
+
+
+def test_restart_keeps_record_and_tier(tmp_path):
+    a = make_app(tmp_path); call = mk(a); to_lost_card(a, call); action(a, call, "request_freeze")
+    r = record(make_app(tmp_path), call)
+    assert r["active"] == "lost_card" and r["tier"] == "strong_verified" and r["pending"] == ["freeze debit card"] and r["hops"] == 1
+
+
+def test_restart_drops_confirmation(tmp_path):
+    a = make_app(tmp_path); call = mk(a); to_lost_card(a, call)
+    action(a, call, "request_freeze"); assert action(a, call, "confirm_freeze").status_code == 200
+    b = make_app(tmp_path)
+    r = action(b, call, "freeze_card")
+    assert r.status_code == 403 and "not confirmed" in r.json()["detail"] and status(b, "CARD-1001-A") == "active"
+    assert action(b, call, "confirm_freeze").status_code == 200  # the pending freeze survived: the caller says yes again
+    assert action(b, call, "freeze_card").status_code == 200
+
+
+def test_restart_keeps_pending_handoff_and_rebuilds_handles(tmp_path):
+    a = make_app(tmp_path); call = mk(a); verify(a, call)
+    client(a).post(f"/calls/{call['call_id']}/handoff", json={"to": "lost_card"}, headers=worker(call))
+    b = make_app(tmp_path)
+    assert b.state.calls[call["call_id"]]["pending_handoff"] == "lost_card"
+    assert client(b).post(f"/calls/{call['call_id']}/joined", json={"agent": "lost_card"}, headers=worker(call)).status_code == 200
+    assert action(b, call, "list_cards", "").json()["cards"][0]["card"] == "card-1"
+
+
+def test_tokens_stored_as_hashes_only(tmp_path):
+    a = make_app(tmp_path); call = mk(a); verify(a, call)
+    dump = "\n".join(sqlite3.connect(tmp_path / "state.db").iterdump())
+    assert call["worker_token"] not in dump and call["keypad_token"] not in dump
+    assert "4821" not in dump  # the PIN is only ever a salted scrypt hash in the bank
+
+
+def test_old_tokens_work_after_restart(tmp_path):
+    a = make_app(tmp_path); call = mk(a)
+    b = make_app(tmp_path)
+    assert call["call_id"] in b.state.calls and "worker_token" not in b.state.calls[call["call_id"]]
+    assert verify(b, call).status_code == 200
+    assert client(b).get(f"/calls/{call['call_id']}/state", headers=worker(call)).status_code == 200
+    assert client(b).get(f"/calls/{call['call_id']}/state", headers={"Authorization": "Bearer nope"}).status_code == 403
+
+
+def test_ended_call_not_reloaded(tmp_path):
+    a = make_app(tmp_path); call = mk(a); to_lost_card(a, call); action(a, call, "request_freeze")
+    assert client(a).post(f"/calls/{call['call_id']}/end", headers=worker(call)).status_code == 200
+    row = sqlite3.connect(tmp_path / "state.db").execute("SELECT state, pending, pending_handoff FROM calls").fetchone()
+    assert row == ("ended", None, None)  # a confirmation never outlives its call
+    assert call["call_id"] not in make_app(tmp_path).state.calls
+
+
+def test_failed_write_refuses_and_changes_nothing(tmp_path, monkeypatch):
+    a = make_app(tmp_path); call = mk(a); to_lost_card(a, call)
+    action(a, call, "request_freeze"); action(a, call, "confirm_freeze")
+    real = Store.save_call
+
+    def boom(self, c):
+        raise sqlite3.OperationalError("disk full")
+    monkeypatch.setattr(Store, "save_call", boom)
+    r = action(a, call, "freeze_card")
+    assert r.status_code == 503 and r.json() == {"detail": "state unavailable"}
+    assert status(a, "CARD-1001-A") == "active"  # the bank update rolled back with the call row
+    assert '"action": "freeze_card"' not in (tmp_path / "audit.jsonl").read_text()  # nothing is audited as done
+    monkeypatch.setattr(Store, "save_call", real)
+    assert action(a, call, "freeze_card").status_code == 200  # the confirmation was not consumed by the failure
+    assert status(a, "CARD-1001-A") == "frozen"
+
+
+def test_failed_create_is_503_and_registers_nothing(tmp_path, monkeypatch):
+    a = make_app(tmp_path)
+
+    def boom(self, c):
+        raise sqlite3.OperationalError("disk full")
+    monkeypatch.setattr(Store, "save_call", boom)
+    r = client(a).post("/calls")
+    assert r.status_code == 503 and not a.state.calls
+
+
+def test_store_file_is_owner_only(tmp_path):
+    a = make_app(tmp_path); mk(a)
+    assert stat.S_IMODE(os.stat(tmp_path / "state.db").st_mode) == 0o600
+
+
+def test_sigkill_mid_write_leaves_a_valid_database(tmp_path):
+    db = tmp_path / "kill.db"
+    script = ("import sys\nfrom synapse.callstate.store import Store\nfrom synapse.callmemory import CallMemory\n"
+              "s = Store(sys.argv[1]); i = 0\nprint('ready', flush=True)\n"
+              "while True:\n    i += 1\n    c = {'id': f'c{i}', 'room': 'r', 'state': 'unverified', 'customer_id': None, 'keypad_hash': 'k', "
+              "'worker_hash': 'w', 'record': CallMemory(), 'pending': None, 'pending_handoff': None, 'dispatches': 1, "
+              "'agent_seen': False, 'caller_seen': False, 'created_at': 0.0}\n"
+              "    with s.tx():\n        s.save_call(c)\n")
+    p = subprocess.Popen([sys.executable, "-c", script, str(db)], stdout=subprocess.PIPE, env={**os.environ, "PYTHONPATH": str(ROOT)})
+    try:
+        assert p.stdout.readline().strip() == b"ready"
+        time.sleep(0.3)
+    finally:
+        os.kill(p.pid, signal.SIGKILL)  # by PID only
+        p.wait(timeout=10)
+    s = Store(str(db))
+    assert s.conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    assert len(s.load_calls()) >= 1
+
+
+def crash(tmp_path, stop):
+    r = subprocess.run([sys.executable, str(ROOT / "tests" / "crash_child.py"), str(tmp_path / "state.db"), stop],
+                       capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "PYTHONPATH": str(ROOT), "LIVEKIT_API_KEY": "k", "LIVEKIT_API_SECRET": "s" * 32})
+    assert r.returncode == 9, r.stderr
+    lines = r.stdout.splitlines()
+    return {**json.loads(lines[0]), "died": "mid-transaction" if "dying mid-transaction" in lines else ""}
+
+
+def test_crash_after_request_keeps_the_pending_freeze_only(tmp_path):
+    call = crash(tmp_path, "request")
+    b = make_app(tmp_path)
+    assert status(b, "CARD-1001-A") == "active" and record(b, call)["pending"] == ["freeze debit card"]
+    assert action(b, call, "freeze_card").status_code == 403  # no confirmation yet
+
+
+def test_crash_after_confirm_needs_a_new_confirmation(tmp_path):
+    call = crash(tmp_path, "confirm")
+    b = make_app(tmp_path)
+    assert action(b, call, "freeze_card").status_code == 403 and status(b, "CARD-1001-A") == "active"
+
+
+def test_crash_between_bank_update_and_commit_leaves_the_card_active_and_the_freeze_pending(tmp_path):
+    call = crash(tmp_path, "mid_tx")  # the card row and the call row were both written, neither committed
+    assert call["died"] == "mid-transaction"  # the freeze really reached its write; this is not a refusal
+    b = make_app(tmp_path)
+    assert status(b, "CARD-1001-A") == "active"
+    r = record(b, call)
+    assert r["pending"] == ["freeze debit card"] and r["done"] == []
+    assert action(b, call, "freeze_card").status_code == 403  # the confirmation died with the process
+    assert action(b, call, "confirm_freeze").status_code == 200 and action(b, call, "freeze_card").status_code == 200
+    assert status(b, "CARD-1001-A") == "frozen"
+
+
+def test_crash_after_commit_is_frozen_once_never_twice(tmp_path):
+    call = crash(tmp_path, "post_commit")  # frozen and committed, the caller never heard
+    b = make_app(tmp_path)
+    assert status(b, "CARD-1001-A") == "frozen"
+    r = record(b, call)
+    assert r["pending"] == [] and r["done"] == ["froze debit card"]
+    again = action(b, call, "freeze_card")
+    assert again.status_code == 403 and "not confirmed" in again.json()["detail"]  # nothing left to run
+    assert record(b, call)["done"] == ["froze debit card"]  # one freeze in the record

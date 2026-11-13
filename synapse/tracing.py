@@ -18,7 +18,7 @@ from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor, TracerPr
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
 from opentelemetry.trace import SpanKind, Status
 
-from synapse.guard import mask_output
+from synapse.guard import _ITEM_RE, _RUN, _weight, mask_output
 
 AGENT_KEY = "langfuse.observation.metadata.agent"
 AGENT_HEADER = "X-Synapse-Agent"
@@ -58,6 +58,24 @@ class CallSpanProcessor(SpanProcessor):
         span.set_attributes(attrs)
 
 
+def mask_text(text: str) -> str:
+    """mask_output plus spoken digit words: a run of 8 or more digits in words ("four zero one one ...") is masked
+    like the digits, keeping the last four digits' worth of words. Only runs that contain a word are touched here;
+    digit runs and dates are mask_output's, so an ISO date survives."""
+    text = mask_output(text)
+
+    def mask(m: re.Match) -> str:
+        items = list(_ITEM_RE.finditer(m.group()))
+        if sum(_weight(i.group()) for i in items) < 8 or not any(not i.group()[0].isdigit() for i in items):
+            return m.group()
+        keep, start = 0, len(items)
+        while start and keep + _weight(items[start - 1].group()) <= 4:
+            start -= 1
+            keep += _weight(items[start].group())
+        return "[number masked]" + (" " + m.group()[items[start].start():] if start < len(items) else "")
+    return _RUN.sub(mask, text)
+
+
 def _is_content(key: str) -> bool:
     return key in CONTENT_KEYS or is_pii_attribute(key)
 
@@ -66,11 +84,11 @@ def _mask_status(status: Status) -> Status:
     # an exception text can quote the caller; OTel and LiveKit put it in the status description
     if not status.description:
         return status
-    return Status(status.status_code, mask_output(status.description))
+    return Status(status.status_code, mask_text(status.description))
 
 
 def _mask(attrs: Mapping | None) -> dict:
-    return {k: mask_output(v) if isinstance(v, str) and _is_content(k) else v for k, v in (attrs or {}).items()}
+    return {k: mask_text(v) if isinstance(v, str) and _is_content(k) else v for k, v in (attrs or {}).items()}
 
 
 class MaskingExporter(SpanExporter):

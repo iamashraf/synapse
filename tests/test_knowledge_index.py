@@ -2,12 +2,13 @@ import re
 
 import pytest
 
-from knowledge_fakes import FakeEmbedder, count_words, fake_passages, last_sentence, shared_tail, write
+from knowledge_fakes import FakeEmbedder, count_words, fake_passages, last_sentence, passage_digest, shared_tail, write
 from synapse.knowledge.index import TIER_AUDIENCES, Index, rrf
 from synapse.knowledge.passages import load_corpus
 from test_knowledge_corpus import DOCS, answerable
 from test_knowledge_corpus import load as questions
 
+DIGEST_8A = "07d051e15b5c224ae37d3deb7d39b98fc9164d7d0fb45bd288343e4d98c7fb2d"
 SECRET = "loyalty rate of 4.9 percent for existing customers"
 
 
@@ -82,9 +83,32 @@ def test_numbered_list_items_stay_whole(tmp_path):
     assert load_corpus(tmp_path, count_words)[0].text == "1. Open the app. Choose Register.\n2. Enter the code."
 
 
-@pytest.mark.parametrize("bad", ["# T\n## S\nx", "---\naudience: staff\n---\n# T", "---\naudience: public\ncolour: red\n---\n# T",
-                                 "---\naudience: public\n---\n## No title", "---\naudience: public\nsuperseded_by: nope\n---\n# T",
-                                 "---\naudience: public\n---\n# T\n# Second title", "---\n---\n# T"])
+@pytest.mark.parametrize("bad", ["---\naudience: public\neffective_date: 2026-01-01\n---\n# T\n## S\nx",
+                                 "---\naudience: public\napproved_by: compliance\n---\n# T\n## S\nx",
+                                 "---\naudience: public\napproved_by: compliance\neffective_date: 2026-13-01\n---\n# T\n## S\nx",
+                                 "---\naudience: public\napproved_by: Bad Name!\neffective_date: 2026-01-01\n---\n# T\n## S\nx"])
+def test_unapproved_document_refused(tmp_path, bad):
+    (tmp_path / "doc.md").write_text(bad)
+    with pytest.raises(ValueError, match="doc.md"):
+        load_corpus(tmp_path, count_words)
+
+
+def test_passages_carry_effective_date_and_approver():
+    ps = load_corpus(DOCS, count_words)
+    old = [p for p in ps if p.doc_id == "fees-cards-2025"]
+    assert old and all(p.effective_date == "2025-01-01" and p.superseded_by == "fees-cards" for p in old)
+    assert all(p.approved_by and p.effective_date for p in ps)
+
+
+def test_front_matter_change_leaves_passage_text_unchanged():
+    # id and text hash of the 8a corpus, recorded before the approval keys were added to the documents
+    assert passage_digest(load_corpus(DOCS, count_words)) == DIGEST_8A
+
+
+OK = "approved_by: compliance\neffective_date: 2026-01-01\n"
+@pytest.mark.parametrize("bad", ["# T\n## S\nx", f"---\naudience: staff\n{OK}---\n# T", f"---\naudience: public\ncolour: red\n{OK}---\n# T",
+                                 f"---\naudience: public\n{OK}---\n## No title", f"---\naudience: public\nsuperseded_by: nope\n{OK}---\n# T",
+                                 f"---\naudience: public\n{OK}---\n# T\n# Second title", "---\n---\n# T"])
 def test_malformed_document_names_file(tmp_path, bad):
     write(tmp_path, "good", "public", "# Good\n## S\nFine.")
     (tmp_path / "broken.md").write_text(bad)
@@ -105,7 +129,7 @@ def test_no_documents_is_an_error(tmp_path, make):
 
 def test_passages_carry_superseded_by(tmp_path):
     write(tmp_path, "fees", "public", "# Fees\n## A\nNow £2.")
-    (tmp_path / "fees-old.md").write_text("---\naudience: public\nsuperseded_by: fees\n---\n# Fees (old, superseded)\n## A\nWas £3.")
+    (tmp_path / "fees-old.md").write_text("---\naudience: public\nsuperseded_by: fees\napproved_by: compliance\neffective_date: 2026-01-01\n---\n# Fees (old, superseded)\n## A\nWas £3.")
     by_doc = {p.doc_id: p.superseded_by for p in load_corpus(tmp_path, count_words)}
     assert by_doc == {"fees": None, "fees-old": "fees"}
 

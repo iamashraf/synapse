@@ -18,9 +18,10 @@ from .audit import AuditWriter, JsonlAudit
 from .auth import Ctx, NoSecondFactor, SecondFactor, build_router
 from .sessions import Sessions
 from .store import init
-from .throttle import Throttle
+from .throttle import RateLimit, Throttle
 from .users import Users
 from .errors import ApiError
+from .flows_api import FlowsConfig, build_router as build_flows_router
 
 MAX_BODY = 1024 * 1024  # the API carries JSON documents, nothing large
 
@@ -110,8 +111,10 @@ def _static_file(web_dir: Path | None, rel: str) -> Path | None:
 
 def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = (), max_body: int = MAX_BODY,
                data_dir: Path | None = None, clock=time.time, insecure_loopback_cookies: bool = False,
-               audit: AuditWriter | None = None, second_factor: SecondFactor | None = None) -> FastAPI:
+               audit: AuditWriter | None = None, second_factor: SecondFactor | None = None,
+               flows: FlowsConfig | None = None) -> FastAPI:
     """data_dir holds users, sessions and the audit file; without it the staff routes are not mounted.
+    flows (the flow and prompt roots and the publish_event, adopt and reload seams) mounts the catalogue, flow and line routes.
     insecure_loopback_cookies drops the cookie's Secure flag: only for HTTP on a loopback address."""
     app = FastAPI(title="Synapse console", docs_url=None, redoc_url=None, openapi_url=None)
     errors.install(app, secure)
@@ -129,8 +132,11 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         app.state.ctx = Ctx(Users(db), Sessions(db, clock), Throttle(db, clock),
                             audit or JsonlAudit(Path(data_dir) / "audit.jsonl", clock),
                             second_factor or NoSecondFactor(), secure_cookie=not insecure_loopback_cookies,
+                            limiter=RateLimit(clock),
                             origins=frozenset(("http://" if insecure_loopback_cookies else "https://") + h for h in hosts))
         app.include_router(build_router())
+        if flows is not None:
+            app.include_router(build_flows_router(flows))
     for r in routers:
         app.include_router(r)
 

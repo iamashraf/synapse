@@ -4,6 +4,7 @@ import hmac
 import json
 import logging
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -17,7 +18,7 @@ from .authz import authorize, nav, permissions
 from .routes_table import ROLE_ACTIONS, SIGNED_IN
 from .errors import ApiError, error_response
 from .sessions import Sessions
-from .throttle import ANON, Throttle
+from .throttle import ANON, RateLimit, Throttle
 from .users import User, Users, fold
 
 log = logging.getLogger("synapse.console")
@@ -47,6 +48,7 @@ class Ctx:
     second_factor: SecondFactor
     secure_cookie: bool
     origins: frozenset = frozenset()  # exact Origin values a login may come from
+    limiter: RateLimit = field(default_factory=lambda: RateLimit(time.time))  # state-changing requests, per session
     slots: threading.BoundedSemaphore = field(default_factory=lambda: threading.BoundedSemaphore(SCRYPT_SLOTS))
 
     @property
@@ -92,6 +94,9 @@ def require(action: str):
             if not hmac.compare_digest(sent.encode(), s.csrf.encode()):
                 audit(ctx, user.id, "csrf", request.url.path, "denied", "csrf_invalid")
                 raise ApiError(403, "csrf_invalid", "The request could not be verified. Reload the page and try again.")
+            if not ctx.limiter.allow(sid):
+                audit(ctx, user.id, action, request.url.path, "denied", "rate_limit")
+                raise ApiError(429, "rate_limited", "Too many requests. Try again in a minute.", headers={"Retry-After": "60"})
         if action in ROLE_ACTIONS:
             d = authorize(user, action)
             if not d.allowed:

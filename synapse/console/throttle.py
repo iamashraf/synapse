@@ -7,6 +7,8 @@ is not counted and does not extend the lock.
 import hashlib
 import math
 import secrets
+import threading
+from collections import deque
 from pathlib import Path
 
 from .store import tx
@@ -71,3 +73,29 @@ class Throttle:
             row = c.execute("SELECT 1 FROM devices WHERE dev_hash=? AND user_id=? AND created_at >= ?",
                             (_h(token), user_id, self.clock() - DEVICE_TTL)).fetchone()
         return _h(token) if row else ANON
+
+
+class RateLimit:
+    """At most `limit` hits per `window` seconds per key, in memory (a restart forgets it), at most `cap` keys."""
+
+    def __init__(self, clock, limit: int = 30, window: int = 60, cap: int = 10_000):
+        self.clock, self.limit, self.window, self.cap = clock, limit, window, cap
+        self._hits: dict[str, deque] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, key: str) -> bool:
+        now = self.clock()
+        with self._lock:
+            q = self._hits.get(key)
+            if q is None:
+                if len(self._hits) >= self.cap:
+                    self._hits = {k: v for k, v in self._hits.items() if v and v[-1] > now - self.window}
+                    while len(self._hits) >= self.cap:  # still full of live keys: the oldest key goes
+                        del self._hits[next(iter(self._hits))]
+                q = self._hits[key] = deque()
+            while q and q[0] <= now - self.window:
+                q.popleft()
+            if len(q) >= self.limit:
+                return False
+            q.append(now)
+            return True

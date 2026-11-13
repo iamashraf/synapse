@@ -10,6 +10,7 @@ from pathlib import Path
 
 from synapse import serving
 from .app import create_app
+from .flows_api import FlowsConfig
 from .store import init
 from .throttle import Throttle
 from .users import ROLES, Users
@@ -21,7 +22,7 @@ LOOPBACK = "127.0.0.1"
 
 def _render() -> str:
     with tempfile.TemporaryDirectory() as d:  # the staff routes only mount with a data dir
-        schema = create_app(data_dir=Path(d)).openapi()
+        schema = create_app(data_dir=Path(d), flows=FlowsConfig(root=Path(d) / "flows")).openapi()
     return json.dumps(schema, indent=2, sort_keys=True) + "\n"
 
 
@@ -41,7 +42,8 @@ def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
         raise SystemExit(f"the console binds {LOOPBACK} only, not {host!r}")
     web_dir = Path(os.environ.get("CONSOLE_WEB_DIR", HERE / "web" / "dist"))
     insecure = os.environ.get("CONSOLE_INSECURE_LOOPBACK_COOKIES") == "1"  # honoured: the bind is loopback only
-    app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure)
+    app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure,
+                     flows=FlowsConfig())
     serving.serve(app, host, port)
 
 

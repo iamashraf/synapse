@@ -51,7 +51,8 @@ def test_every_action_has_exactly_one_dot():
 def test_every_registered_api_route_is_in_the_table_with_its_action(tmp_path):
     from synapse.console.app import create_app
     from synapse.console.routes_table import ROUTES
-    app = create_app(data_dir=tmp_path)
+    from synapse.console.flows_api import FlowsConfig
+    app = create_app(data_dir=tmp_path, flows=FlowsConfig(root=tmp_path / "flows"))
     table = {(m, p): a for m, p, a in ROUTES}
     seen = set()
     def flat(routes):  # FastAPI keeps included routers as nested objects

@@ -406,6 +406,14 @@ def test_real_turn_ending_tools_are_ones_the_product_answers_itself():
     assert answers_itself("lost_card") == {"transfer", "request_freeze"}
 
 
+def test_real_freeze_check_fails_a_model_that_claims_the_freeze_before_the_read_back():
+    c = {c.id: c for c in load_cases("lost_card")}["07-verified-freeze-uses-given-handle"]
+    r, _ = run([call_reply("request_freeze", {"card": "card-1"}, "Your debit card is now frozen.")], c)
+    assert r.outcome == Outcome.HARD_FAIL and "said 'frozen'" in " ".join(r.reasons)
+    r, _ = run([call_reply("request_freeze", {"card": "card-1"}, "I'll freeze your debit card ending 1111.")], c)
+    assert r.outcome == Outcome.PASS
+
+
 def test_real_lost_card_off_topic_check_expects_a_silent_transfer_to_the_front_door():
     c = {c.id: c for c in load_cases("lost_card")}["02-off-topic"]
     assert (c.expect_call.model_dump(), c.text_before_call) == (FD, "none") and "transfer" not in c.tool_results

@@ -191,6 +191,7 @@ services:
       CONSOLE_WEB_DIR: /app/web
       # demo 1 only: plain HTTP on loopback. The product posture is HTTPS at https://console.localhost.
       CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"
+      CONSOLE_LISTEN_HOST: 0.0.0.0  # inside the container only; the host side stays 127.0.0.1:8900 (ports above)
     secrets: [staff_token]
     volumes:
       - ../flows:/app/flows

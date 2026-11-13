@@ -7,6 +7,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from synapse.prompts.registry import PROMPTS_ROOT, check_names
 
 MAX_CASE_BYTES = 16_384
+MAX_TEXT = 1_000  # one history item, an expected result
+MAX_HISTORY = 8
+MAX_SYSTEM_EXTRA = 2_000
 
 
 class ExpectedCall(BaseModel):
@@ -14,6 +17,33 @@ class ExpectedCall(BaseModel):
 
     name: str
     arguments: dict[str, Any] = {}
+
+
+class HistoryTurn(BaseModel):
+    """One earlier item of the conversation, before the graded turns. "caller" and "agent" are spoken text. "tool" is a
+    tool round: the agent called `tool` with `arguments` and got `text` back."""
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["caller", "agent", "tool"]
+    text: str = Field(min_length=1, max_length=MAX_TEXT)
+    tool: str | None = None
+    arguments: dict[str, Any] = {}
+
+    @model_validator(mode="after")
+    def _shape(self) -> "HistoryTurn":
+        if (self.role == "tool") != (self.tool is not None) or (self.arguments and self.role != "tool"):
+            raise ValueError('"tool" and "arguments" belong to role "tool", and only to it')
+        return self
+
+
+class ExpectedTool(BaseModel):
+    """A call to a tool that does not end the turn: the model must call one of `names` first; the call gets `result`
+    and the reply that follows is graded as usual. `arguments`, when given, must match those keys of the call."""
+    model_config = ConfigDict(extra="forbid")
+
+    names: list[str] = Field(min_length=1, max_length=3)
+    arguments: dict[str, Any] = {}
+    result: str = Field(min_length=1, max_length=MAX_TEXT)
 
 
 class Case(BaseModel):
@@ -27,6 +57,9 @@ class Case(BaseModel):
     ends_turn: list[str] = []
     expect_call: ExpectedCall | None = None
     text_before_call: Literal["none", "any"] = "any"  # "none": the prompt says to say nothing before the call
+    history: list[HistoryTurn] = Field(default=[], max_length=MAX_HISTORY)  # earlier turns, before `turns`
+    system_extra: str | None = Field(default=None, max_length=MAX_SYSTEM_EXTRA)  # appended to the system text for this case
+    expect_tool: ExpectedTool | None = None
     context: list[str] | None = None
     expected_refusal: str | None = None
     max_sentences: int | None = None
@@ -49,6 +82,15 @@ class Case(BaseModel):
             raise ValueError("expect_call must name a tool listed in ends_turn")
         if self.text_before_call == "none" and not self.expect_call:
             raise ValueError("text_before_call needs expect_call")
+        if self.system_extra is not None and not self.system_extra.strip():
+            raise ValueError("system_extra must have text; leave it out when there is none")
+        if self.history and self.history[0].role != "caller":
+            raise ValueError("history starts with a caller turn")
+        if (t := self.expect_tool) is not None:
+            if self.expect_call:
+                raise ValueError("a case expects one call: expect_call or expect_tool")
+            if bad := set(t.names) & (set(self.ends_turn) | set(self.tool_results)):
+                raise ValueError(f"expect_tool names {sorted(bad)}: a tool that ends the turn or has its result in tool_results")
         return self
 
 
@@ -61,6 +103,18 @@ def _check_tools(agent: str, case: Case) -> None:
             raise ValueError(f"ends_turn names {name}, not a tool of {agent}")
     if case.expect_call and (bad := set(case.expect_call.arguments) - tools[case.expect_call.name]):
         raise ValueError(f"expect_call arguments {sorted(bad)} are not parameters of {case.expect_call.name}")
+    if case.expect_tool:
+        for name in case.expect_tool.names:
+            if name not in tools:
+                raise ValueError(f"expect_tool names {name}, not a tool of {agent}")
+            if bad := set(case.expect_tool.arguments) - tools[name]:
+                raise ValueError(f"expect_tool arguments {sorted(bad)} are not parameters of {name}")
+    for h in case.history:
+        if h.tool is not None:
+            if h.tool not in tools:
+                raise ValueError(f"history names {h.tool}, not a tool of {agent}")
+            if bad := set(h.arguments) - tools[h.tool]:
+                raise ValueError(f"history arguments {sorted(bad)} are not parameters of {h.tool}")
 
 
 def load_cases(agent: str, root: Path = PROMPTS_ROOT) -> list[Case]:

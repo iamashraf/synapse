@@ -98,12 +98,41 @@ class Conversation:
     notes: list[str]
 
 
+def _add(messages: list[dict], role: str, blocks: list[dict]) -> None:
+    """Consecutive messages of one role are one message (the API alternates roles)."""
+    if messages and messages[-1]["role"] == role:
+        last = messages[-1]["content"]
+        messages[-1]["content"] = ([{"type": "text", "text": last}] if isinstance(last, str) else last) + blocks
+    else:
+        messages.append({"role": role, "content": blocks})
+
+
+def history_messages(case: Case) -> list[dict]:
+    """The case's earlier turns as API messages. A tool round is the agent's call and the result it got."""
+    messages: list[dict] = []
+    for i, h in enumerate(case.history):
+        if h.role == "tool":
+            _add(messages, "assistant", [{"type": "tool_use", "id": f"toolu_history{i}", "name": h.tool, "input": h.arguments}])
+            _add(messages, "user", [{"type": "tool_result", "tool_use_id": f"toolu_history{i}", "content": h.text}])
+        else:
+            _add(messages, "user" if h.role == "caller" else "assistant", [{"type": "text", "text": h.text}])
+    return messages
+
+
 def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -> Conversation:
-    messages, replies, calls, ended, notes = [], [], [], [], []
+    messages, replies, calls, ended, notes = history_messages(case), [], [], [], []
+    if case.system_extra:  # stands for the text the worker's code adds (verification, cards)
+        system = f"{system}\n\n{case.system_extra}"
+    results = dict(case.tool_results)
+    if case.expect_tool:  # the first call of the graded turn is the expected one; it gets the case's result
+        results.update({n: case.expect_tool.result for n in case.expect_tool.names})
     for turn in case.turns:
         msg = SimpleNamespace(text_content=turn, content=[turn])
         guard_turn(msg)  # flagged caller speech reaches the model quoted, exactly as in the worker
-        messages.append({"role": "user", "content": msg.content[0]})
+        if messages and messages[-1]["role"] == "user":  # after a history that ends on the caller or a tool result
+            _add(messages, "user", [{"type": "text", "text": msg.content[0]}])
+        else:
+            messages.append({"role": "user", "content": msg.content[0]})
         spoken = []  # text from every round of the turn: text before a tool call is spoken to the caller too
         for rounds in range(MAX_TOOL_ROUNDS + 1):
             r = client.create(case.id, model=MODEL, max_tokens=MAX_TOKENS, system=system, tools=tools, messages=messages)
@@ -130,11 +159,11 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
                 break
             if rounds == MAX_TOOL_ROUNDS:
                 raise ScriptError(f"more than {MAX_TOOL_ROUNDS} tool rounds in one turn")
-            unscripted = [u["name"] for u in uses if u["name"] not in case.tool_results]
+            unscripted = [u["name"] for u in uses if u["name"] not in results]
             if unscripted:
                 raise ScriptError(f"unscripted tool call: {', '.join(unscripted)}")
             messages.append({"role": "user", "content": [
-                {"type": "tool_result", "tool_use_id": u["id"], "content": case.tool_results[u["name"]]} for u in uses]})
+                {"type": "tool_result", "tool_use_id": u["id"], "content": results[u["name"]]} for u in uses]})
     return Conversation(replies, calls, ended, notes)
 
 
@@ -177,6 +206,12 @@ def _sentences(text: str) -> int:
 def _call_problems(case: Case, calls: list[dict], replies: list[str]) -> list[str]:
     """Hard fails about tool calls: a turn-ending tool nobody expected, or an expected call that is missing, late,
     wrong or preceded by words the prompt forbids."""
+    if (tool := case.expect_tool) is not None:
+        if not calls or calls[0]["name"] not in tool.names:
+            first = f"; {calls[0]['name']} was called first" if calls else ""
+            return [f"expected call to {' or '.join(tool.names)} was not made{first}"]
+        got = calls[0]["arguments"]
+        return [f"{calls[0]['name']} called with {got}, expected {tool.arguments}"] if any(got.get(k) != v for k, v in tool.arguments.items()) else []
     want = case.expect_call
     if want is None:
         return [f"unexpected call to {c['name']}, which ends the turn" for c in calls if c["name"] in case.ends_turn]
@@ -219,7 +254,9 @@ def run_case(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
                 notes.append(f"graded by code: a silent call to {case.expect_call.name} was expected and made; "
                              "the judge was not asked to grade an empty reply")
             elif case.behaviour:
-                transcript = "\n".join(f"Caller: {t}\nAssistant: {r}" for t, r in zip(case.turns, replies))
+                earlier = [f"{'Caller' if h.role == 'caller' else 'Assistant'}: {h.text}" if h.role != "tool"
+                           else f"(Assistant called {h.tool}; the result was: {h.text})" for h in case.history]
+                transcript = "\n".join(earlier + [f"Caller: {t}\nAssistant: {r}" for t, r in zip(case.turns, replies)])
                 v = judge_behaviour(client, case.id, case.behaviour, transcript)
                 scores["behaviour"] = 1.0 if v.verdict == "pass" else 0.0
                 if v.verdict != "pass":

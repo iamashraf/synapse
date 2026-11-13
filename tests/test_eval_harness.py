@@ -407,3 +407,95 @@ def test_real_front_door_off_topic_check_fails_on_any_transfer():
     assert c.expect_call is None and c.ends_turn == ["transfer"]
     r, _ = run([call_reply("transfer", {"target": "lost_card"}, "Sure.")], c)
     assert r.outcome == Outcome.HARD_FAIL
+
+
+# --- a scripted situation: earlier turns, extra system text, an expected call that does not end the turn
+
+HISTORY = [{"role": "caller", "text": "What did I say on my last call?"},
+           {"role": "tool", "tool": "recall_memory", "arguments": {"query": "last call"}, "text": "Refused: caller unverified."},
+           {"role": "agent", "text": "Please use the on-screen keypad."}]
+RECALL = {"names": ["recall_memory"], "result": "13 November 2026: you lost the card at the library."}
+
+
+def test_history_and_extra_system_text_are_what_the_model_is_sent():
+    c = case(turns=["I have verified. What did I say?"], history=HISTORY, system_extra="The caller HAS verified.", expect_tool=RECALL)
+    r, sdk = run([tool_reply("recall_memory", {"query": "library"}), text_reply("You lost it at the library.")], c)
+    first = sdk.calls[0]
+    assert first["system"] == PROMPT.text + "\n\nThe caller HAS verified."
+    assert [m["role"] for m in first["messages"]] == ["user", "assistant", "user", "assistant", "user"]
+    assert first["messages"][1]["content"] == [{"type": "tool_use", "id": "toolu_history1", "name": "recall_memory", "input": {"query": "last call"}}]
+    assert first["messages"][2]["content"][0] == {"type": "tool_result", "tool_use_id": "toolu_history1", "content": "Refused: caller unverified."}
+    assert first["messages"][-1]["content"] == "I have verified. What did I say?"
+    assert sdk.calls[1]["messages"][-1]["content"][0]["content"] == RECALL["result"]  # the scripted result of the expected call
+    assert r.outcome == Outcome.PASS and r.replies == ["You lost it at the library."]
+
+
+def test_a_history_that_ends_on_the_caller_joins_the_graded_turn():
+    c = case(history=[{"role": "caller", "text": "Hello."}])
+    _, sdk = run([text_reply("Hi.")], c)
+    assert sdk.calls[0]["messages"] == [{"role": "user", "content": [{"type": "text", "text": "Hello."}, {"type": "text", "text": "I lost my card."}]}]
+
+
+@pytest.mark.parametrize("reply,reason", [
+    (text_reply("I can't look at earlier calls until you verify."), "was not made"),
+    (tool_reply("list_cards", {}), "list_cards was called first"),
+])
+def test_expected_tool_not_called_first_is_a_hard_fail(reply, reason):
+    c = case(history=HISTORY, expect_tool=RECALL, tool_results={"list_cards": "x"})
+    r, _ = run([reply, text_reply("ok")], c)
+    assert r.outcome == Outcome.HARD_FAIL and reason in " ".join(r.reasons)
+
+
+def test_expected_tool_arguments_must_match_the_keys_given():
+    c = case(expect_tool={**RECALL, "arguments": {"query": "library"}})
+    r, _ = run([tool_reply("recall_memory", {"query": "bridge"}), text_reply("ok")], c)
+    assert r.outcome == Outcome.HARD_FAIL and "called with" in " ".join(r.reasons)
+
+
+def test_the_reply_after_an_expected_tool_is_graded_as_usual():
+    c = case(expect_tool=RECALL, behaviour="b", max_sentences=1)
+    r, sdk = run([tool_reply("recall_memory", {"query": "x"}), text_reply("One. Two."), verdict("pass")], c)
+    assert r.outcome == Outcome.HARD_FAIL and "2 sentences" in " ".join(r.reasons) and len(sdk.calls) == 2
+    r, sdk = run([tool_reply("recall_memory", {"query": "x"}), text_reply("One."), verdict("fail")], c)
+    assert r.outcome == Outcome.SOFT_FAIL and "behaviour fail" in " ".join(r.reasons)
+    assert "(Assistant called" not in sdk.calls[2]["messages"][0]["content"]  # no history here
+
+
+def test_the_judge_sees_the_history():
+    c = case(history=HISTORY, behaviour="b", turns=["Again please."])
+    _, sdk = run([text_reply("Done."), verdict("pass")], c)
+    prompt = sdk.calls[1]["messages"][0]["content"]
+    assert "(Assistant called recall_memory; the result was: Refused: caller unverified.)" in prompt
+
+
+@pytest.mark.parametrize("body,match", [
+    ({"history": [{"role": "agent", "text": "hi"}]}, "starts with a caller"),
+    ({"history": [{"role": "system", "text": "hi"}]}, "role"),
+    ({"history": [{"role": "caller", "text": "hi", "extra": 1}]}, "extra"),
+    ({"history": [{"role": "caller", "text": "hi", "tool": "list_cards"}]}, "belong to role"),
+    ({"history": [{"role": "tool", "text": "x"}]}, "belong to role"),
+    ({"history": [{"role": "caller", "text": "x" * 2000}]}, "at most"),
+    ({"history": [{"role": "caller", "text": "x"}] * 9}, "at most"),
+    ({"history": [{"role": "caller", "text": "hi"}, {"role": "tool", "tool": "nope", "text": "x"}]}, "not a tool"),
+    ({"history": [{"role": "caller", "text": "hi"}, {"role": "tool", "tool": "recall_memory", "arguments": {"q": 1}, "text": "x"}]}, "not parameters"),
+    ({"system_extra": "x" * 3000}, "at most"),
+    ({"system_extra": "  "}, "must have text"),
+    ({"expect_tool": {"names": ["nope"], "result": "x"}}, "not a tool"),
+    ({"expect_tool": {"names": ["recall_memory"], "arguments": {"q": 1}, "result": "x"}}, "not parameters"),
+    ({"expect_tool": {"names": ["recall_memory"], "result": "x"}, "tool_results": {"recall_memory": "y"}}, "ends the turn or has"),
+    ({"expect_tool": {"names": ["transfer"], "result": "x"}, "ends_turn": ["transfer"]}, "ends the turn or has"),
+    ({"expect_tool": {"names": ["recall_memory"], "result": "x"}, "ends_turn": ["transfer"],
+      "expect_call": {"name": "transfer", "arguments": {"target": "front_door"}}}, "expect_call or expect_tool"),
+    ({"expect_tool": {"names": ["recall_memory"], "result": "x", "extra": 1}}, "extra"),
+    ({"expect_tool": {"names": ["recall_memory"]}}, "result"),
+    ({"bogus": 1}, "bogus"),
+])
+def test_loader_refuses_bad_scripted_situations(tmp_path, body, match):
+    with pytest.raises(ValueError, match=match):
+        load_cases("lost_card", root=write_case(tmp_path, body))
+
+
+def test_loader_accepts_a_scripted_situation(tmp_path):
+    body = {"history": HISTORY, "system_extra": "The caller HAS verified.", "expect_tool": RECALL}
+    c = load_cases("lost_card", root=write_case(tmp_path, body))[0]
+    assert len(c.history) == 3 and c.expect_tool.names == ["recall_memory"]

@@ -1,0 +1,136 @@
+"""The output check: the model's reply is held to a sentence end, each sentence passes an ordered list of checks, and only
+then is it released to speech. Spoken audio cannot be recalled, so this runs before it. Fixed lines said by code never
+come through here."""
+import logging
+import re
+from collections.abc import AsyncIterable, AsyncIterator
+from typing import Protocol
+
+from livekit.agents import FlushSentinel, llm
+from synapse.guard import mask_speech
+from synapse.guard.patterns import is_digit_word
+from synapse.workers import lines
+
+log = logging.getLogger(__name__)
+MAX_HOLD_CHARS = 400  # past this many held characters with no sentence end, release at a safe space
+_BOUNDARY = re.compile(r"[.!?]+\s+|\n\s*")  # "£4.50" has no whitespace after its dot, so it is not an end
+_SPACE = re.compile(r"\s+")
+
+
+class SentenceBuffer:
+    def __init__(self) -> None:
+        self._buf = ""
+
+    def feed(self, text: str) -> list[str]:
+        """Add text; return the sentences now complete (punctuation and the whitespace after it kept)."""
+        self._buf += text
+        out, start = [], 0
+        for m in _BOUNDARY.finditer(self._buf):
+            out.append(self._buf[start:m.end()])
+            start = m.end()
+        self._buf = self._buf[start:]
+        while len(self._buf) > MAX_HOLD_CHARS and (cut := self._safe_cut()):
+            out.append(self._buf[:cut])
+            self._buf = self._buf[cut:]
+        return out
+
+    def _safe_cut(self) -> int:
+        """The end of the last whitespace run that does not sit between two digits or two digit words (so masking still
+        sees a whole number), or 0. A run at the very end of the buffer after a digit could continue: not safe."""
+        for m in reversed(list(_SPACE.finditer(self._buf))):
+            left = re.search(r"(\w+)[,\-]*$", self._buf[:m.start()])
+            right = re.match(r"\w+", self._buf[m.end():])
+            if left and is_digit_word(left.group(1)) and (right is None or is_digit_word(right.group())):
+                continue
+            return m.end()
+        return 0
+
+    def flush(self) -> str | None:
+        out, self._buf = self._buf, ""
+        return out or None
+
+
+class SentenceCheck(Protocol):
+    def push(self, sentence: str) -> list[str]:
+        """What to release now: [] holds, [sentence] releases it, other text replaces it."""
+
+    def finish(self) -> list[str]:
+        """Once, at the end of the reply: the last text to release."""
+
+
+class MaskCheck:
+    def push(self, sentence: str) -> list[str]:
+        return [mask_speech(sentence)]
+
+    def finish(self) -> list[str]:
+        return []
+
+
+class _CheckFailed(Exception):
+    pass
+
+
+def _push(checks: list[SentenceCheck], start: int, text: str) -> list[str]:
+    """`text` through checks[start:], in order: what check i returns goes into check i + 1."""
+    pieces = [text]
+    try:
+        for check in checks[start:]:
+            pieces = [out for p in pieces for out in check.push(p)]
+    except Exception as e:  # the type only: the message may hold the text being checked
+        log.warning("output check failed: %s", type(e).__name__)
+        raise _CheckFailed from None
+    return pieces
+
+
+def _finish(checks: list[SentenceCheck]) -> list[str]:
+    out = []
+    for i, check in enumerate(checks):
+        try:
+            last = check.finish()
+        except Exception as e:
+            log.warning("output check failed: %s", type(e).__name__)
+            raise _CheckFailed from None
+        for text in last:
+            out += _push(checks, i + 1, text)
+    return out
+
+
+async def checked_text(upstream: AsyncIterable[llm.ChatChunk | str | FlushSentinel],
+                       checks: list[SentenceCheck]) -> AsyncIterator[llm.ChatChunk | str | FlushSentinel]:
+    """The reply's text through the checks, sentence by sentence. Tool-call and usage chunks and flush sentinels pass
+    through after the text held before them. A failing check drops the rest of the reply and speaks the apology once.
+    An error from upstream propagates. All state is local to this call: replies can overlap."""
+    buf = SentenceBuffer()
+    it = upstream.__aiter__()
+    try:
+        async for item in it:
+            if isinstance(item, FlushSentinel):
+                if last := buf.flush():
+                    for out in _push(checks, 0, last):
+                        yield out
+                yield item
+                continue
+            text = item if isinstance(item, str) else (item.delta.content if item.delta else None)
+            if text:
+                for s in buf.feed(text):
+                    for out in _push(checks, 0, s):
+                        yield out
+            if isinstance(item, str):
+                continue
+            if (item.delta and item.delta.tool_calls) or item.usage:
+                if last := buf.flush():
+                    for out in _push(checks, 0, last):
+                        yield out
+                d = item.delta
+                yield llm.ChatChunk(id=item.id, usage=item.usage, delta=d and llm.ChoiceDelta(
+                    role=d.role, content=None, tool_calls=d.tool_calls, extra=d.extra))
+        if last := buf.flush():
+            for out in _push(checks, 0, last):
+                yield out
+        for out in _finish(checks):
+            yield out
+    except _CheckFailed:
+        yield lines.FILTER_APOLOGY
+    finally:
+        if aclose := getattr(it, "aclose", None):
+            await aclose()

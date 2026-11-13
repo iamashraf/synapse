@@ -22,7 +22,7 @@ _TEMPLATES = [
     "no pending freeze for this card", "not confirmed", "already verified", "bad credentials", "account locked",
     "verification failed", "dispatch failed", "call ended", "bad token", "forbidden", "caller not verified",
     # memory and knowledge details
-    "invalid request", "call state unavailable", "search unavailable",
+    "invalid request", "call state unavailable", "search unavailable", "state unavailable",
     # edge limits
     "origin", "rate_limit", "client_cap", "concurrent_cap",
     # library and chain

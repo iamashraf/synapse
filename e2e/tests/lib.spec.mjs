@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { saysDebitFrozen, trimWav } from '../lib/caller.mjs';
 import { hasPin, lsof, redact } from '../lib/stack.mjs';
-import { PLACES, callLimits, creds, memoryAccess, parsePorts, pickPlace, pickWeekday, restartContainers, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
+import { PLACES, callLimits, creds, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, restartContainers, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
 test('lsof keeps the lines of a status-1 exit and treats empty output as none', async () => {
   const fail = (stdout, status = 1) => () => { throw Object.assign(new Error('exit'), { status, stdout }); };
@@ -129,14 +129,22 @@ test('pickPlace cycles by least recent use', () => {
   expect(pickPlace([{ ts: '2026-01-01T00:00:00Z', text: 'two bakeries' }])).toBe('bakery');
 });
 
-test('pickWeekday avoids days already named for that place', () => {
+test('pickWeekday avoids days named in any row', () => {
   const r = (ts, text) => ({ ts: `2026-01-0${ts}T00:00:00Z`, text });
-  expect(pickWeekday([r(1, 'bakery on Monday'), r(2, 'the bakery, tuesday')], 'bakery')).toBe('Wednesday');
-  expect(pickWeekday([r(1, 'library on Monday')], 'bakery')).toBe('Monday');
+  expect(pickWeekday([r(1, 'bakery on Monday'), r(2, 'the library, tuesday')])).toBe('Wednesday');
+  expect(pickWeekday([r(1, 'library on Monday')])).toBe('Tuesday'); // another place's row counts
   const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   // every day named; Thursday's row is dated 2025, the others 2026, so Thursday is the oldest mention
-  const rows = days.map((d, i) => (d === 'Thursday' ? { ts: '2025-12-01T00:00:00Z', text: `bakery ${d}` } : r(i + 1, `bakery ${d}`)));
-  expect(pickWeekday(rows, 'bakery')).toBe('Thursday');
+  const rows = days.map((d, i) => (d === 'Thursday' ? { ts: '2025-12-01T00:00:00Z', text: `bakery ${d}` } : r(i + 1, `library ${d}`)));
+  expect(pickWeekday(rows)).toBe('Thursday');
+});
+
+test('namesOnlyDay passes only a reply that names the expected weekday and no other', () => {
+  expect(namesOnlyDay('It was on monday.', 'Monday')).toBe(true);
+  expect(namesOnlyDay('Monday, and again on Monday.', 'Monday')).toBe(true);
+  expect(namesOnlyDay('A Monday call and a Tuesday call.', 'Monday')).toBe(false);
+  expect(namesOnlyDay('It was Tuesday.', 'Monday')).toBe(false);
+  expect(namesOnlyDay('I found nothing.', 'Monday')).toBe(false);
 });
 
 test('secretHits names what leaked and never the value', () => {
@@ -184,13 +192,11 @@ test('stackStatus reports a spawn failure instead of an empty message', () => {
   expect(s.text).toContain('ENOENT');
 });
 
-test('pickPlace and pickWeekday never throw and match the place literally', () => {
+test('pickPlace and pickWeekday never throw', () => {
   expect(pickPlace(undefined)).toBe('bakery');
   expect(pickPlace('x')).toBe('bakery');
-  expect(pickWeekday(null, 'bakery')).toBe('Monday');
-  const rows = [{ ts: '2026-01-01T00:00:00Z', text: 'bakery on Monday' }];
-  expect(pickWeekday(rows, 'bak.ry')).toBe('Monday');
-  expect(pickWeekday(rows, 'bakery')).toBe('Tuesday');
+  expect(pickWeekday(null)).toBe('Monday');
+  expect(pickWeekday('x')).toBe('Monday');
 });
 
 test('secretHits matches lower-case percent-encoding and rejects an empty token', () => {

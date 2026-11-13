@@ -93,8 +93,8 @@ export function memoryAccess(logText, callId, method = 'GET') {
   return logText.split('\n').map((l) => l.match(re)?.[1]).filter(Boolean).map(Number);
 }
 
-export const PLACES = ['bakery', 'pharmacy', 'library', 'cinema', 'museum', 'garage', 'stadium', 'airport', 'florist', 'bookshop',
-  'barber', 'butcher', 'theatre', 'harbour', 'aquarium', 'orchard'];
+export const PLACES = ['bakery', 'pharmacy', 'library', 'cinema', 'museum', 'garage', 'stadium', 'airport', 'florist', 'laundry',
+  'barber', 'butcher', 'lighthouse', 'playground', 'aquarium', 'orchard']; // one spelling each, so Whisper's text matches
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const mentions = (text, word) => new RegExp(`\\b${esc(word)}\\b`, 'i').test(String(text ?? ''));
 const when = (r) => Date.parse(r?.ts) || 0;
@@ -105,10 +105,10 @@ function leastRecent(candidates, rows) {
 }
 const list = (rows) => (Array.isArray(rows) ? rows : []);
 export const pickPlace = (rows) => leastRecent(PLACES, list(rows));
-export function pickWeekday(rows, place) {
-  const about = list(rows).filter((r) => mentions(r?.text, place));
-  return leastRecent(DAYS, about);
-}
+// the weekday least recently named in any of the customer's rows (a day named nowhere comes first)
+export const pickWeekday = (rows) => leastRecent(DAYS, list(rows));
+// true when text names `day` and no other weekday (whole words, any case)
+export const namesOnlyDay = (text, day) => mentions(text, day) && DAYS.every((d) => d === day || !mentions(text, d));
 
 const defaultSources = () => ({ 'container logs': stackLogs(), 'audit log': readFileSync(`${STACK}/callstate/audit.jsonl`, 'utf8'),
   ...Object.fromEntries(Object.entries(stackLogFiles()).map(([f, t]) => [`results/stack/${f}`, t])) });

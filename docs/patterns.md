@@ -165,3 +165,6 @@ Gaps from the synthesis's section c (no repo covers them well) and items from se
 | Recovery from a refused join, one transfer in flight, a fixed line for every handoff outcome | g | The session returns to the previous agent when a join fails twice; one claim per turn (transfer or bank request); refusals and failures are spoken by code, then the model's response stops (decision 0041) | built |
 | Per-call handles for bank ids | g | The model sees `card-1`; the service maps it per call (decision 0042) | built |
 | Keypad-factor redaction on write and on recall | g | Digit and number-word runs of 4 or more masked in customer memory (decision 0042) | built |
+| One agent worker, one session per call, replicas for capacity | g | One `agent` service with two replicas; the front door and the specialists hand off inside the session (decision 0047) | built |
+| A microphone that keeps sending packets in a quiet room | g | One WebAudio graph for real and test calls: a silent source and the microphone feed one published track, so the server never scores a silent caller lost (decision 0047) | built |
+| The model told what code knows about the caller | g | Call-state's verification tier is added to the model's context as a fixed note when it changes; the next agent's handoff note carries it; a hand-back to the front door is a fixed line with no model reply | built |

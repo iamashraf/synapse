@@ -10,7 +10,9 @@ PIDFILE="$OUT/stt.pid"
 # The compose services are listed once, here. The call data folders "callstate memory" (mounted at /data; reset deletes
 # exactly these) and the five published ports are spelled out where used.
 SERVICES="livekit tts callstate memory knowledge agent"
-REPLICAS="agent-1 agent-2" # the containers of the one service that has replicas
+# the containers of the one service that has replicas: agent-1 .. agent-N, N from `deploy.replicas` in compose
+N="$(sed -n '/^  agent:/,/^  [a-z]/s/.*replicas: *\([0-9][0-9]*\).*/\1/p' "$ROOT/deploy/compose.yaml" | head -1)"
+REPLICAS="$(seq 1 "${N:?no deploy.replicas for agent in deploy/compose.yaml}" | sed 's/^/agent-/' | paste -sd' ' -)"
 G="${G:-$HOME/github_space}"
 export G
 cd "$ROOT"

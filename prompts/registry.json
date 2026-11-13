@@ -479,6 +479,25 @@
           "frozen_blocks": [
             2
           ]
+        },
+        "v005": {
+          "parent": "v003",
+          "run": "piece-4",
+          "scores": {},
+          "token_count": 1281,
+          "state": "candidate",
+          "state_changed_at": "2026-11-13T20:16:43Z",
+          "replaced": null,
+          "gate": null,
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": "a32af0a2547c5feef00ce70f9a03fdae944e8fd1479c57704e5b03340d33a57a",
+          "frozen_change": "the system tells the model the caller's verification and cards and speaks the freeze result; the model no longer judges verification (piece 4 task 7b)",
+          "frozen_blocks": [
+            0,
+            1,
+            2
+          ]
         }
       },
       "transitions": [
@@ -544,6 +563,13 @@
           "to_state": "rejected",
           "at": "2026-11-13T17:18:41Z",
           "reason": "checks fail"
+        },
+        {
+          "version": "v005",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-13T20:16:43Z",
+          "reason": "candidate from run piece-4; frozen sections changed: the system tells the model the caller's verification and cards and speaks the freeze result; the model no longer judges verification (piece 4 task 7b)"
         }
       ]
     }

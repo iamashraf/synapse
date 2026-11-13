@@ -11,8 +11,8 @@ from synapse.tracing import _TraceRequests
 ORIGIN = "http://127.0.0.1:8800"  # the call page's origin: POST /calls needs it as Origin, every route needs it as Host
 
 
-def page_client(app, **kw):
-    return TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}, **kw)
+def page_client(app, headers=None):
+    return TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN, **(headers or {})})
 
 
 class FakeCallState:
@@ -262,3 +262,46 @@ def test_shutdown_flushes_the_provider(tmp_path, mem, monkeypatch, which):
     with (page_client(app) if which == "callstate" else TestClient(app)):
         assert calls == []
     assert calls == [(provider, 2.0)]
+
+
+def test_forbidden_host_is_refused_before_any_span(traced):
+    c, exp, _ = traced
+    bad = page_client(c.app, headers={"Origin": ORIGIN, "Host": "rebind.example:8800", "X-Synapse-Agent": "lost_card"})
+    assert bad.post("/calls").status_code == 403
+    assert bad.get("/calls/" + "a" * 32 + "/state", headers={"Authorization": "Bearer x"}).status_code == 403
+    assert spans(exp) == ()
+
+
+def test_origin_refusal_span_has_the_audit_reason(traced, tmp_path):
+    c, exp, _ = traced
+    foreign = page_client(c.app, headers={"Origin": "http://evil.example"})
+    assert foreign.post("/calls").status_code == 403
+    assert foreign.post("/calls").status_code == 403  # folded into the first audit row, still a refused span
+    rows = [json.loads(line) for line in (tmp_path / "a.jsonl").read_text().splitlines()]
+    assert [r["reason"] for r in rows] == ["origin"]
+    for s in by_route(exp, "/calls"):
+        assert s.attributes["synapse.outcome"] == "refused" and s.attributes["synapse.refusal_reason"] == "origin"
+
+
+def test_rate_limit_refusal_span_has_the_audit_reason(tmp_path, mem, monkeypatch):
+    monkeypatch.setenv("CALL_RATE_LIMIT", "1")
+    provider, exp = mem
+    app = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), tracer_provider=provider)
+    c = page_client(app)
+    assert c.post("/calls").status_code == 200 and c.post("/calls").status_code == 429
+    reason = json.loads((tmp_path / "a.jsonl").read_text().splitlines()[-1])["reason"]
+    s = by_route(exp, "/calls")[1]
+    assert s.attributes["synapse.outcome"] == "refused" and s.attributes["synapse.refusal_reason"] == reason
+
+
+def test_closed_is_traced_like_the_other_worker_routes(traced):
+    c, exp, app = traced
+    call = c.post("/calls").json()
+    tok = app.state.calls[call["call_id"]]["worker_token"]
+    assert c.post(f"/calls/{call['call_id']}/closed",
+                  headers={"Authorization": f"Bearer {tok}", "X-Synapse-Agent": "front_door"}).status_code == 200
+    s = by_route(exp, "/calls/{call_id}/closed")[0]
+    assert s.name == "callstate POST /calls/{call_id}/closed"
+    assert s.attributes["synapse.outcome"] == "allowed"
+    assert s.attributes["langfuse.session.id"] == call["call_id"]
+    assert s.attributes["langfuse.observation.metadata.agent"] == "front_door"

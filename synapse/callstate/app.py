@@ -161,6 +161,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
         Refusals inside a window are counted and carried by the next row for that key. A count whose key never
         refuses again is dropped with its entry. The table is bounded: past max_clients keys, new clients share one key."""
+        set_outcome("refused", reason)  # also when the audit row is folded into an earlier one
         now = clock()
         with lock:
             while len(refusals) >= max_clients and next(iter(refusals.values()))[0] <= now - window:

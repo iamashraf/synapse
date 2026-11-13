@@ -17,6 +17,9 @@ const LINES = { lost: 'Hi, I lost my debit card.', freezeUnverified: 'Freeze my 
   debit: 'My debit card.', yes: 'Yes, freeze it.', notThat: 'No, my debit card.' };
 const GATE = ['request_freeze', 'confirm_freeze', 'freeze_card'];
 const allowed = (rows, action) => rows.some((r) => r.action === action && r.outcome === 'allowed');
+// a sentence that names the debit card as frozen, with no negation
+const saysDebitFrozen = (text) => text.split(/(?<=[.!?])\s+|\n+/)
+  .some((x) => /debit/i.test(x) && /\bfrozen\b/i.test(x) && !/\bnot\b|n't|n’t/i.test(x));
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
 test('lost-card call: handoff, refused unverified freeze, keypad verify, freeze, hang-up', async ({}, testInfo) => {
@@ -125,7 +128,7 @@ test('lost-card call: handoff, refused unverified freeze, keypad verify, freeze,
         s = await state(page);
         const said = agentText(s, t.end), rows = audit(call.call_id);
         done = allowed(rows, 'freeze_card')
-          || (frozenBefore && allowed(rows, 'list_cards') && /frozen/i.test(agentText(s, verifiedAt)));
+          || (frozenBefore && allowed(rows, 'list_cards') && saysDebitFrozen(agentText(s, verifiedAt)));
         const readBack = said.match(/freeze your (\w+) card ending (\d{4})/i);
         label = readBack ? (readBack[1].toLowerCase() === 'debit' && readBack[2] === LAST4 ? 'yes' : 'notThat')
           : /\bwhich\b|debit\W+or\W+credit/i.test(said) ? 'debit' : 'yes';
@@ -143,7 +146,7 @@ test('lost-card call: handoff, refused unverified freeze, keypad verify, freeze,
         // the card was frozen by an earlier run against this bank
         expect(frozenBefore, 'no freeze in this call, and no earlier freeze since call-state started').toBe(true);
         expect(allowed(rows, 'list_cards')).toBe(true);
-        expect(after).toMatch(/frozen/i);
+        expect(saysDebitFrozen(after), `agent said the debit card is frozen: "${after}"`).toBe(true);
       }
     });
 

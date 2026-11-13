@@ -19,7 +19,9 @@
             "shared_frozen_sha256": "57dc2dedc50eb71f8d64a2688293dcd9f596ec6aa5127b4a51cab53d01603b8b"
           },
           "token_system_sha256": null,
-          "token_input_sha256": "a769a024630708b9ccd46a01c45f6a540412ec6134a01ba0ee0c09cf7b940f3f"
+          "token_input_sha256": "a769a024630708b9ccd46a01c45f6a540412ec6134a01ba0ee0c09cf7b940f3f",
+          "frozen_change": null,
+          "frozen_blocks": []
         },
         "v002": {
           "parent": "v001",
@@ -70,7 +72,9 @@
           },
           "seed": null,
           "token_system_sha256": "3f460c980d60a61cef3baa3b3dacf8d5e20cb5caa11cca7abb3baf62dac3ee9c",
-          "token_input_sha256": null
+          "token_input_sha256": null,
+          "frozen_change": null,
+          "frozen_blocks": []
         },
         "v003": {
           "parent": "v001",
@@ -83,7 +87,9 @@
           "gate": null,
           "seed": null,
           "token_system_sha256": "5902b4ec7b9ac97f617ea4b61051f063ce0acf795bf6f95f13e26a7fed8c03d4",
-          "token_input_sha256": null
+          "token_input_sha256": null,
+          "frozen_change": null,
+          "frozen_blocks": []
         },
         "v004": {
           "parent": "v001",
@@ -134,7 +140,9 @@
           },
           "seed": null,
           "token_system_sha256": "ec7087895cbad9684497b37ac356f12bad9d98fc25f51ee08a35376626d9fa4c",
-          "token_input_sha256": null
+          "token_input_sha256": null,
+          "frozen_change": null,
+          "frozen_blocks": []
         },
         "v005": {
           "parent": "v001",
@@ -183,7 +191,9 @@
           },
           "seed": null,
           "token_system_sha256": null,
-          "token_input_sha256": "0bb61ee70d64ad2cb07b463b7b418c2b6a78e90b7114706389200f6ccf6855ce"
+          "token_input_sha256": "0bb61ee70d64ad2cb07b463b7b418c2b6a78e90b7114706389200f6ccf6855ce",
+          "frozen_change": null,
+          "frozen_blocks": []
         }
       },
       "transitions": [
@@ -272,7 +282,7 @@
           "parent": null,
           "run": "seed",
           "scores": {},
-          "token_count": 1206,
+          "token_count": 1098,
           "state": "active",
           "state_changed_at": "2026-11-13T01:11:48Z",
           "replaced": null,
@@ -285,7 +295,9 @@
             "shared_frozen_sha256": "57dc2dedc50eb71f8d64a2688293dcd9f596ec6aa5127b4a51cab53d01603b8b"
           },
           "token_system_sha256": null,
-          "token_input_sha256": "fb075e983266447db7278a56e50a61b0676f27851904ee86b6db2317fbd3a10e"
+          "token_input_sha256": "b473aa35e6d18258b996b3157dc9dbffd1c33deab4524802510ff92a9b3e8f89",
+          "frozen_change": null,
+          "frozen_blocks": []
         }
       },
       "transitions": [

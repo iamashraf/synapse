@@ -25,7 +25,7 @@ def signed_in(p: Presence, now: float) -> bool:
 
 
 def expire_heartbeat(p: Presence, now: float) -> Presence | None:
-    if now - p.last_heartbeat <= HEARTBEAT_TTL:
+    if now - p.last_heartbeat < HEARTBEAT_TTL:
         return None
     if p.state in ("ready", "wrap_up") or (p.state == "not_ready" and p.reason != "connection_lost"):
         return replace(p, state="not_ready", reason="connection_lost", since=now)

@@ -105,7 +105,8 @@ export function memoryAccess(logText, callId, method = 'GET') {
 }
 
 export const PLACES = ['bakery', 'pharmacy', 'library', 'cinema', 'museum', 'garage', 'stadium', 'airport', 'florist', 'laundry',
-  'barber', 'butcher', 'lighthouse', 'playground', 'aquarium', 'orchard']; // one spelling each, so Whisper's text matches
+  'barber', 'butcher', 'lighthouse', 'playground', 'aquarium', 'orchard',
+  'harbor', 'fountain', 'carousel', 'greenhouse', 'windmill', 'bridge', 'market', 'castle']; // one spelling each, so Whisper's text matches. A place already in C1002's rows may come back with another day and the recall then (rightly) names both: add fresh places when none is left
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const mentions = (text, word) => new RegExp(`\\b${esc(word)}\\b`, 'i').test(String(text ?? ''));
 const when = (r) => Date.parse(r?.ts) || 0;

@@ -33,6 +33,7 @@ class ClaudeClient:
         self._sdk = sdk if sdk is not None else make_sdk(role)
         self.usage: dict[str, Usage] = {}
         self.used = 0
+        self.requests = 0  # every request sent to the model, counting token counts and retries' first try
         self._largest_input = 0
 
     @property
@@ -45,6 +46,7 @@ class ClaudeClient:
         return getattr(self._sdk, "count_method", "api")
 
     def _call(self, fn, **kwargs) -> Any:
+        self.requests += 1
         try:
             return fn(**kwargs)
         except (ModelUnavailable, ModelRejected):

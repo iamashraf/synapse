@@ -18,7 +18,7 @@ _TEMPLATES = [
     "", "ok", "unregistered",
     # call-state today
     "state is {state}", "unknown target", "already active", "hop limit reached", "no handoff pending for {agent}",
-    "not allowed for {agent}", "tier too low", "handoff pending", "unknown card", "card does not belong to caller",
+    "not allowed for {agent}", "tier too low", "handoff pending", "unknown card", "already frozen", "card does not belong to caller",
     "no pending freeze for this card", "not confirmed", "already verified", "bad credentials", "account locked",
     "verification failed", "dispatch failed", "call ended", "bad token", "forbidden", "caller not verified",
     # memory and knowledge details

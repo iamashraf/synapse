@@ -130,7 +130,7 @@ export const parseFlowList = object({
 });
 
 /** A step: `id` and `type` plus whatever fields the catalogue gives that type. */
-export type FlowNode = { readonly id: string; readonly type: string } & { readonly [field: string]: JsonValue };
+export type FlowNode = { readonly id: string; readonly type: string } & Readonly<Record<string, JsonValue>>;
 
 const parseFlowNode: Parser<FlowNode> = (value, path = '$') => {
   const record = recordOf(jsonValue)(value, path);

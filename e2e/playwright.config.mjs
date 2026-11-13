@@ -8,7 +8,7 @@ export default defineConfig({
   timeout: 5 * 60 * 1000,
   retries: 0,
   outputDir: '../results/e2e/test-output',
-  reporter: [['list'], ['html', { outputFolder: '../results/e2e/report', open: 'never' }]],
+  reporter: [['list'], ['./lib/summary-reporter.mjs'], ['html', { outputFolder: '../results/e2e/report', open: 'never' }]],
   use: { trace: 'off', screenshot: 'off', video: 'off' },
   projects: [
     { name: 'helpers', testMatch: '**/lib.spec.mjs' },

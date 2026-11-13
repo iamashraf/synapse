@@ -38,8 +38,8 @@ test.describe('memory recall', () => {
     weekday = pickWeekday(rows);
     callStart = Math.floor(Date.now() / 1000) * 1000;
     wav = Object.fromEntries(Object.entries({ lost: 'Hi, I lost my debit card.', where: `I lost it at the ${place} on ${weekday}.`,
-      // the keypad is out of band: the model cannot see that the caller verified, so a caller who wants memory checked says they did
-      ask: `I have entered my details on the keypad. Please check my earlier calls. Which day did I lose my card at the ${place}?` }).map(([k, t]) => [k, synth(t)]));
+      // natural wording: the worker tells the model the caller verified on the keypad, so the caller does not have to say so
+      ask: `Please check my earlier calls. Which day did I lose my card at the ${place}?` }).map(([k, t]) => [k, synth(t)]));
     console.log(`memory spec: place ${place}, weekday ${weekday}`);
   });
 

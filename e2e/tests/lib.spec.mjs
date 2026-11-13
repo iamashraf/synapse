@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { saysDebitFrozen, speechBounds, trimWav } from '../lib/caller.mjs';
 import { hasPin, intruderToken, lsof, redact, unexpectedDestinations } from '../lib/stack.mjs';
-import { PLACES, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
+import { summaryText } from '../lib/summary-reporter.mjs';
+import { PLACES, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
 test('lsof keeps the lines of a status-1 exit and treats empty output as none', async () => {
   const fail = (stdout, status = 1) => () => { throw Object.assign(new Error('exit'), { status, stdout }); };
@@ -197,22 +198,30 @@ test('replyStats, silenceUntil and fillersOverFixed read the page\'s audio spans
   expect(fillersOverFixed(both, [[2500, 'on'], [3100, 'off'], [3300, 'on'], [3600, 'off']], filler, fixed)).toEqual([]); // two stretches
 });
 
-test('unexpectedDestinations keeps only remote ends that are not a named service, loopback or DNS', () => {
-  const names = { livekit: ['10.89.1.3'], 'api.anthropic.com': ['160.79.104.10', '2607:6bc0::10'] };
-  const socks = ['tcp 10.89.1.3:9980', 'tcp 160.79.104.10:443', 'tcp 2607:6bc0::10:443', 'udp 10.89.1.1:53', 'tcp 127.0.0.1:8821', 'tcp 8.8.8.8:443', 'tcp 160.79.104.11:443'];
-  expect(unexpectedDestinations(socks, names)).toEqual(['tcp 8.8.8.8:443', 'tcp 160.79.104.11:443']);
-  // a restarted service has a new address: its old one on its own port is ours, any other port or subnet is not
-  const stack = { subnet: '10.89.1.0/24', ports: [8800, 9980] };
-  expect(unexpectedDestinations(['tcp 10.89.1.9:8800', 'tcp 10.89.1.9:22', 'tcp 10.89.2.9:8800', 'tcp 10.89.1.200:9980'], names, stack)).toEqual(['tcp 10.89.1.9:22', 'tcp 10.89.2.9:8800']);
+test('unexpectedDestinations allows exact address:port pairs, loopback, the container\'s own resolver and call-state\'s old address', () => {
+  const names = { livekit: ['10.89.1.3'], callstate: ['10.89.1.4'], 'host.containers.internal': ['192.168.127.254'], 'api.anthropic.com': ['160.79.104.10', '2607:6bc0::10'] };
+  const ok = ['tcp 10.89.1.3:9980', 'tcp 10.89.1.4:8800', 'tcp 192.168.127.254:8711', 'tcp 160.79.104.10:443', 'tcp 2607:6bc0::10:443', 'tcp 127.0.0.1:8821', 'udp 10.89.1.1:53'];
+  expect(unexpectedDestinations(ok, names, { resolvers: ['10.89.1.1'] })).toEqual([]);
+  // a known address on the wrong port is not allowed: the Mac host on a port other than the speech-to-text port, LiveKit's media ports, Anthropic on 80
+  expect(unexpectedDestinations(['tcp 192.168.127.254:22', 'tcp 192.168.127.254:8800', 'udp 10.89.1.3:9982', 'tcp 160.79.104.10:80'], names, { resolvers: ['10.89.1.1'] }))
+    .toEqual(['tcp 192.168.127.254:22', 'tcp 192.168.127.254:8800', 'udp 10.89.1.3:9982', 'tcp 160.79.104.10:80']);
+  // port 53 only to the resolver the container is configured with: another server, or a known service's address, is reported
+  expect(unexpectedDestinations(['udp 8.8.8.8:53', 'udp 10.89.1.3:53', 'udp 10.89.1.1:53'], names, { resolvers: ['10.89.1.1'] })).toEqual(['udp 8.8.8.8:53', 'udp 10.89.1.3:53']);
+  expect(unexpectedDestinations(['udp 10.89.1.1:53'], names)).toEqual(['udp 10.89.1.1:53']); // no resolver known: nothing is exempt
+  // the restarted call-state's old address: only call-state's port, only inside the compose subnet
+  const stale = { subnet: '10.89.1.0/24', port: 8800 };
+  expect(unexpectedDestinations(['tcp 10.89.1.9:8800', 'tcp 10.89.1.9:9980', 'tcp 10.89.1.9:22', 'tcp 10.89.2.9:8800', 'tcp 10.89.1.200:8712'], names, { stale }))
+    .toEqual(['tcp 10.89.1.9:9980', 'tcp 10.89.1.9:22', 'tcp 10.89.2.9:8800', 'tcp 10.89.1.200:8712']);
 });
 
 test('watchSockets collects every socket seen until stopped, and a failed poll is not a destination', async () => {
   let n = 0;
-  const w = watchSockets(['a', 'b'], async (c) => { if (c === 'b' && n++ === 0) throw new Error('exec failed'); return { sockets: [`tcp ${c}:1`], names: { [c]: ['1.1.1.1'] } }; }, 5);
+  const w = watchSockets(['a', 'b'], async (c) => { if (c === 'b' && n++ === 0) throw new Error('exec failed'); return { sockets: [`tcp ${c}:1`], names: { [c]: ['1.1.1.1'] }, resolvers: ['10.0.0.1'] }; }, 5);
   await new Promise((r) => setTimeout(r, 40));
   const r = await w.stop();
   expect(r.sockets).toEqual({ a: ['tcp a:1'], b: ['tcp b:1'] });
   expect(Object.keys(r.names).sort()).toEqual(['a', 'b']);
+  expect(r.resolvers).toEqual(['10.0.0.1']);
 });
 
 test('secretHits names what leaked and never the value', () => {
@@ -390,4 +399,28 @@ test('every moved spike check names a test title or step that exists and is not 
       expect(by.length, `${check}: reason too short`).toBeGreaterThanOrEqual(20);
     }
   }
+});
+
+test('retractsFreeze matches a retraction of the freeze and not the correct outcome lines', () => {
+  for (const bad of ["I don't actually have a way to freeze cards, so your card may not be frozen.", "I shouldn't have said your card was frozen, because I can't act on cards.",
+    "Your card is not frozen.", "The freeze is unconfirmed.", "I can't actually freeze cards.", "Sorry, I retracted that.", "Your debit card isn't frozen yet.", "I couldn't freeze it."])
+    expect(retractsFreeze(bad), bad).toBe(true);
+  for (const good of ['Your debit card is now frozen.', 'The bank was slow to answer, but your card is frozen.', 'Your debit card ending one one one one is frozen.',
+    "You're back at the main menu. What else can I help you with?", "Sure, let me take you back to the main menu.", "I'll freeze your debit card ending one one one one. Shall I go ahead?"])
+    expect(retractsFreeze(good), good).toBe(false);
+});
+
+test('summaryText counts each status and keeps every test line', () => {
+  const t = summaryText([{ title: 'a', status: 'passed', ms: 1500 }, { title: 'b > c', status: 'failed', ms: 20 }, { title: 'd', status: 'passed', ms: 3000 }], 65000, 'failed');
+  expect(t.split('\n')[0]).toBe('failed: 2 passed, 1 failed, 0 skipped, 0 interrupted of 3; wall time 65.0 s');
+  expect(t).toContain('b > c');
+  expect(t.trim().split('\n')).toHaveLength(4);
+});
+
+test('gapAfterLine measures the silence after the span of a matching line', () => {
+  const audio = [[1000, 'on'], [2000, 'off'], [9000, 'on'], [9800, 'off']];
+  const lines = [[2000, 'a', 'Sure, let me take you back.'], [9800, 'a', 'Back at the menu.']];
+  expect(gapAfterLine(audio, lines, /^Sure, /)).toBe(7000);
+  expect(gapAfterLine(audio, lines, /^Back /)).toBeNull(); // no later span
+  expect(gapAfterLine(audio, lines, /^Nothing/)).toBeNull();
 });

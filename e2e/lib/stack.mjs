@@ -106,7 +106,7 @@ const INTRUDER = 'import sys, datetime\nfrom livekit import api\n'
 export const intruderToken = (room) => run(`${ROOT}/.venv/bin/python`, ['-c', INTRUDER, room, `${ROOT}/.env`]).trim();
 
 // Runs inside an agent container (python is there; nothing is installed): every TCP and UDP socket of its network namespace
-// that has a remote end (any state but LISTEN, so attempts and closing connections count too) as "proto ip:port", and the addresses of the names the worker legitimately uses.
+// that has a remote end (any state but LISTEN, so attempts and closing connections count too) as "proto ip:port", the addresses of the names the worker legitimately uses and the container's configured resolvers.
 const SOCKETS = 'import json, socket, ipaddress\n'
   + 'def ip(h):\n b = bytes.fromhex(h)\n if len(b) == 4: return str(ipaddress.IPv4Address(b[::-1]))\n'
   + ' a = ipaddress.IPv6Address(b"".join(b[i:i + 4][::-1] for i in range(0, 16, 4)))\n return str(a.ipv4_mapped or a)\n'
@@ -118,28 +118,37 @@ const SOCKETS = 'import json, socket, ipaddress\n'
   + 'names = {}\n'
   + 'for n in ("livekit", "callstate", "memory", "tts", "host.containers.internal", "api.anthropic.com"):\n'
   + ' try: names[n] = sorted({r[4][0] for r in socket.getaddrinfo(n, None)})\n except Exception: names[n] = []\n'
-  + 'print(json.dumps({"sockets": sorted(set(out)), "names": names}))';
+  + 'res = [l.split()[1] for l in open("/etc/resolv.conf").read().splitlines() if l.startswith("nameserver")]\n'
+  + 'print(json.dumps({"sockets": sorted(set(out)), "names": names, "resolvers": res}))';
 export async function agentSockets(container) {
   const { stdout } = await promisify(execFile)('podman', ['exec', container, 'python', '-c', SOCKETS], { encoding: 'utf8', timeout: 30000 });
   return JSON.parse(stdout);
 }
 
-// Remote ends not named by `names` ({ name: [addresses] }). Not reported: loopback, the DNS resolver (port 53), and a stack service on
-// its own port at another address of the compose network (`stack` = { subnet: '10.89.1.0/24', ports: [8800, ...] }): a container that
-// restarted since the worker connected, which the worker still holds an old connection to. Each is "proto ip:port".
-export function unexpectedDestinations(sockets, names, stack = null) {
-  const known = new Set(Object.values(names).flat());
+// The agent worker's only network destinations, as exact "address:port" pairs once the names are resolved: LiveKit's signalling
+// port, call-state, memory, text-to-speech, the host's speech-to-text port and Anthropic on 443. A name's address on any other
+// port is not allowed (the worker reaching the Mac host on a port other than speech-to-text's is a finding).
+export const AGENT_DESTINATIONS = { livekit: [9980], callstate: [8800], memory: [8801], tts: [8712], 'host.containers.internal': [8711], 'api.anthropic.com': [443] };
+
+// Remote ends of `sockets` ("proto ip:port") that are not an allowed address:port pair (`allowed` = { name: [ports] }, addresses from
+// `names` = { name: [addresses] }). Not reported: loopback (the worker's own health check and its media on its own loopback),
+// DNS to one of the container's own `resolvers` (port 53, other servers are reported), and `stale`: call-state's port at another
+// address of the compose network ({ subnet: '10.89.1.0/24', port: 8800 }). That one exists because the suite restarts the call-state
+// container to reset the bank, and a worker started earlier still holds a connection to the old address until it next uses it.
+// A poll once a second cannot see a connection that opens and closes between two polls.
+export function unexpectedDestinations(sockets, names, { allowed = AGENT_DESTINATIONS, resolvers = [], stale = null } = {}) {
+  const pairs = new Set(Object.entries(allowed).flatMap(([n, ports]) => (names[n] ?? []).flatMap((ip) => ports.map((p) => `${ip}:${p}`))));
   const inNet = (ip) => {
-    if (!stack) return false;
-    const [base, bits] = stack.subnet.split('/'), n = (x) => x.split('.').reduce((a, b) => a * 256 + Number(b), 0);
+    if (!stale) return false;
+    const [base, bits] = stale.subnet.split('/'), n = (x) => x.split('.').reduce((a, b) => a * 256 + Number(b), 0);
     return /^\d+\.\d+\.\d+\.\d+$/.test(ip) && Math.floor(n(ip) / 2 ** (32 - bits)) === Math.floor(n(base) / 2 ** (32 - bits));
   };
   return sockets.filter((x) => {
     const [, a] = x.split(' '), at = a.lastIndexOf(':'), ip = a.slice(0, at), port = Number(a.slice(at + 1));
-    return !a.startsWith('127.') && !known.has(ip) && port !== 53 && !(inNet(ip) && stack.ports.includes(port));
+    return !(a.startsWith('127.') || ip === '::1' || pairs.has(a) || (port === 53 && resolvers.includes(ip)) || (stale && port === stale.port && inNet(ip)));
   });
 }
 
-// The compose network the services share, as `stack` for unexpectedDestinations: its subnet and the ports of the stack's services.
+// The compose network the services share, as `stale` for unexpectedDestinations: its subnet and call-state's port.
 export const stackNetwork = () => ({ subnet: run('podman', ['network', 'inspect', 'synapse_offline', '--format', '{{range .Subnets}}{{.Subnet}} {{end}}']).trim().split(' ').find((x) => /^\d+\.\d+\.\d+\.\d+\//.test(x)),
-  ports: [8800, 8801, 8802, 8712, 9980] });
+  port: AGENT_DESTINATIONS.callstate[0] });

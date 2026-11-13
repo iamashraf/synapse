@@ -16,7 +16,7 @@ npm ci --ignore-scripts   # only when node_modules is missing
 npx playwright test
 ```
 
-A full run places 30 calls: 4 spoken (1 lost-card, 3 memory recall), 1 keypad, 2 silent-microphone (25 s each, nothing spoken), 2 outsider (nothing spoken), 10 dispatch burst that only hear the greeting, and 11 from the limit test (10 until the 20 per 60 s limit refuses the next, plus 1 after the wait). The greeting is fixed text, so only the 4 spoken calls make Claude requests, several each (the lost-card call also makes the front door and the lost-card agent hand over twice). Do not add live calls without changing this line. The two replicas of the one `agent` service share the calls.
+A full run places 32 calls: 4 spoken (1 lost-card, 3 memory recall), 1 keypad, 4 silent-microphone (two silent 25 s calls, one with Chrome's fake capture device, one negative control; nothing spoken), 2 outsider (nothing spoken), 10 dispatch burst that only hear the greeting, and 11 from the limit test (10 until the 20 per 60 s limit refuses the next, plus 1 after the wait). The greeting is fixed text, so only the 4 spoken calls make Claude requests, several each (the lost-card call also makes the front door and the lost-card agent hand over twice). Do not add live calls without changing this line. The two replicas of the one `agent` service share the calls.
 
 Projects, set in `playwright.config.mjs`:
 
@@ -30,7 +30,7 @@ No retries: a flaky check is investigated, not rerun.
 
 - The bank lives in the memory of `synapse-callstate-1`. The suite resets it before and after the live specs by restarting that container. The audit file is kept.
 - Memory rows are never deleted. `C1002` memory belongs to the memory spec.
-- The memory spec picks the place and weekday least recently used in `C1002`'s rows. On this machine all seven weekdays are already in `C1002`'s stored rows, so naming the expected day no longer proves the reply came from this run. The call-id save, this call's recall `200` and the unverified control call are what hold. A memory reset restores seven fresh runs. The recall call must name the asked-for day and no other (`namesOnlyDay`, a hard assertion since piece 4). The caller says they entered their details on the keypad, because the model cannot see keypad verification; the unverified control call says the same and must still be refused by the service.
+- The memory spec picks the place and weekday least recently used in `C1002`'s rows. On this machine all seven weekdays are already in `C1002`'s stored rows, so naming the expected day no longer proves the reply came from this run. The call-id save, this call's recall `200` and the unverified control call are what hold. A memory reset restores seven fresh runs. The recall call must name the asked-for day and no other (`namesOnlyDay`, a hard assertion since piece 4). The caller asks in plain words ("Please check my earlier calls") with no mention of the keypad: the worker tells the model the caller verified. The unverified control call says the same words and must still be refused by the service.
 - `scripts/stack.sh reset --yes` then `up` is the only full clean-up. It also wipes every volume.
 
 ## Retired spike checks
@@ -66,8 +66,9 @@ Everything goes under `results/e2e/`:
 
 - `report/`: the HTML report, with the reply delays and the transcript attached.
 - `last-call.json`: the last spoken call's turns, agent states, active agent, agent audio spans, `turn_metrics` log lines and transcript.
-- `agent-network.txt`: every destination the two `agent` containers connected to during the spoken call, and the names it was checked against.
+- `agent-network.txt`: every destination the `agent` containers connected to during the spoken call, and the names, ports and resolvers it was checked against. Each allowed destination is an exact `address:port` pair (LiveKit 9980, call-state 8800, memory 8801, text-to-speech 8712, the host's speech-to-text 8711, Anthropic 443); port 53 only to the container's own resolver; the old call-state address after the suite's bank reset (call-state's port, compose subnet only). The sockets are polled once a second, so a connection that opens and closes between two polls is not seen.
 - `console-silent-mic.log`: the browser console of the last silent-microphone call.
+- `outsider-displacement.log`: the LiveKit server's lines saying a leaked caller token removed the first holder.
 - `wav/`: the caller's lines, made once per run, with trailing silence cut.
 - `console.log`: the browser console, with the PIN, call tokens and ICE passwords blanked out.
 - `chrome-sockets.txt`: the browser's sockets during the call.
@@ -75,7 +76,14 @@ Everything goes under `results/e2e/`:
 The throwaway Chromium profile is scanned for secrets, then deleted at the end of each run.
 
 After the bank reset, the teardown copies this run's files above and `scripts/stack.sh logs <service>` for every service (PINs blanked) to `results/e2e/runs/<UTC time>/`, and fails if the copy holds a PIN or a `worker_token` value.
+The run's summary (counts, wall time, each test's status) is written to `playwright-summary.txt` in that folder when the run ends.
 It keeps the 20 newest run folders. `results/` is gitignored.
+
+## Known gaps
+
+- Fillers: every tool call is faster than the 0.6 s filler delay, so no filler fires in the lost-card call. Its check is marked `vacuous` (annotation and a printed line) and the feature is unproven end to end; unit tests cover it.
+- The talk-over of the greeting is lost to the library's 3 s start-up mute. The lost-card spec records it as a `known-defect` annotation and goes on with the caller's next line.
+- A leaked caller token joins as the caller. The outsider spec records it as a `known-limit` and asserts what limits it.
 
 ## Helpers
 

@@ -37,7 +37,7 @@ export const serviceLogs = (service) => execFileSync(`${ROOT}/scripts/stack.sh`,
 
 export const composeContainers = () =>
   podman(['ps', '--filter', 'label=com.docker.compose.project=synapse', '--format', '{{.Names}}'], 30000).split('\n').filter(Boolean);
-export const workerContainers = () => composeContainers().filter((n) => /-(front_door|lost_card|agent)-\d+$/.test(n));
+export const workerContainers = () => composeContainers().filter((n) => /-agent-\d+$/.test(n));
 
 export const podmanHealth = (name, timeout = 30000) => podman(['inspect', '--format', '{{.State.Health.Status}}', name], timeout).trim();
 export const podmanStarted = (name, timeout = 30000) => Number(podman(['inspect', '--format', '{{.State.StartedAt.Unix}}', name], timeout).trim());
@@ -147,6 +147,10 @@ export function secretHits({ pin, tokens, profile, consoleLines }, sources = def
 const workerTokenHits = (sources) => Object.entries(sources).flatMap(([src, text]) =>
   text.split('\n').flatMap((l, i) => (WORKER_TOKEN.test(l) ? [`worker_token value in ${src} line ${i + 1}`] : [])));
 
+// True when a line of the agent says the completed freeze did not happen or cannot be trusted (seen after a hand-back: "your card
+// may not be frozen", "I shouldn't have said your card was frozen"). The outcome lines ("Your debit card is frozen.") do not match.
+export const retractsFreeze = (text) => /may not (?:be|have been) frozen|(?:can'?t|cannot|can not|couldn'?t|unable to) (?:actually )?(?:freeze|act on)|don'?t (?:actually )?have (?:a way|the ability) to freeze|shouldn'?t have said|\bnot (?:been |yet |actually )?frozen|unconfirmed|retract|isn'?t (?:actually )?frozen/i.test(text);
+
 const SERVICES = ['livekit', 'tts', 'callstate', 'memory', 'knowledge', 'agent', 'whisper']; // scripts/stack.sh logs <name>
 const RUN_DIR = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ$/;
 
@@ -157,7 +161,7 @@ export function saveRunEvidence(pins, { since, out = OUT, now = new Date(), logO
   const raw = {};
   for (const f of readdirSync(out)) {
     const p = `${out}/${f}`;
-    if (/^(console\.log|chrome-sockets\.txt|agent-network\.txt|console-silent-mic\.log|last-call.*\.json)$/.test(f) && statSync(p).mtimeMs >= since) raw[f] = readFileSync(p, 'utf8');
+    if (/^(console\.log|chrome-sockets\.txt|agent-network\.txt|console-silent-mic\.log|outsider-displacement\.log|last-call.*\.json)$/.test(f) && statSync(p).mtimeMs >= since) raw[f] = readFileSync(p, 'utf8');
   }
   for (const name of services) raw[`${name}.log`] = logOf(name);
   const saved = Object.fromEntries(Object.entries(raw).map(([f, t]) => [f, pins.reduce((x, pin) => redact(x, pin, []), t)]));
@@ -261,6 +265,14 @@ export function silenceUntil(audio, fromMs, untilMs) {
   return null; // no audio after untilMs
 }
 
+// The silence between the audio span that holds the first agent line matching `re` and the next span, in ms (null: no such line or no
+// later span). Lines are logged when they finish, so a line sits at the end of its own span.
+export function gapAfterLine(audio, lines, re) {
+  const spans = audioSpans(audio), line = lines.find(([, who, x]) => who !== 'caller' && re.test(x));
+  const i = line ? spans.findIndex(([on, off]) => line[0] >= on - 100 && line[0] <= off + 250) : -1;
+  return i >= 0 && spans[i + 1] ? spans[i + 1][0] - spans[i][1] : null;
+}
+
 // A filler line must never share a stretch of agent audio with a fixed line (the greeting, the read-back, a transfer or outcome
 // line): returns the filler lines logged inside the audio span of a fixed line. Lines are logged when they finish, so a line sits at
 // the end of its own span.
@@ -271,17 +283,17 @@ export function fillersOverFixed(lines, audio, fillers, fixed) {
     fixed.some((f) => (typeof f === 'string' ? y === f : f.test(y))) && spanOf(u) >= 0 && spanOf(u) === spanOf(t)));
 }
 
-// Polls an agent container's connected sockets every `every` ms until stop() is called; returns { stop() -> { sockets, names } }.
+// Polls an agent container's connected sockets every `every` ms until stop() is called; returns { stop() -> { sockets, names, resolvers } }.
 export function watchSockets(containers, sockets, every = 1000) {
-  const seen = {}, names = {};
+  const seen = {}, names = {}, resolvers = new Set();
   let live = true;
   const loop = (async () => {
     while (live) {
       await Promise.all(containers.map(async (c) => {
-        try { const r = await sockets(c); (seen[c] ??= new Set()); r.sockets.forEach((x) => seen[c].add(x)); Object.assign(names, r.names); } catch { /* a missed poll is not a destination */ }
+        try { const r = await sockets(c); (seen[c] ??= new Set()); r.sockets.forEach((x) => seen[c].add(x)); Object.assign(names, r.names); (r.resolvers ?? []).forEach((x) => resolvers.add(x)); } catch { /* a missed poll is not a destination */ }
       }));
       await sleep(every);
     }
   })();
-  return { stop: async () => { live = false; await loop; return { sockets: Object.fromEntries(Object.entries(seen).map(([c, v]) => [c, [...v].sort()])), names }; } };
+  return { stop: async () => { live = false; await loop; return { sockets: Object.fromEntries(Object.entries(seen).map(([c, v]) => [c, [...v].sort()])), names, resolvers: [...resolvers] }; } };
 }

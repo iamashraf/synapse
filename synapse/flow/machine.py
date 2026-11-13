@@ -56,6 +56,11 @@ def apply(doc: FlowDoc, pos: Position, event: str, now: float) -> Position:
     return Position(target, now, _deadline(_step(doc, target), now), 0, pos.transitions + 1, False)
 
 
+def rearm(doc: FlowDoc, pos: Position, now: float) -> Position:
+    """The same position with a fresh window: after a restart, when the clock has begun again."""
+    return replace(pos, entered_at=now, deadline_at=_deadline(_step(doc, pos.step), now))
+
+
 def turn(doc: FlowDoc, pos: Position, now: float) -> tuple[Position, str | None]:
     """A caller turn: counts it and restarts the step's timeout. The second item is "max_turns" once the count
     passes the step's limit; the caller then applies that event."""

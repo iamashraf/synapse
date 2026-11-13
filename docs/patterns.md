@@ -68,10 +68,10 @@ Short names: agents = livekit/agents; examples = livekit-examples/python-agents-
 
 | Pattern | Source | Licence | Reuse | How Synapse uses or changes it | Status |
 |---|---|---|---|---|---|
-| Faithfulness in two calls: extract claims, check each | ragas `metrics/_faithfulness.py:182-214` | Apache-2.0 | code with attribution | Re-implemented with a Claude judge and JSON output | planned for piece 8 |
-| Score under threshold fails; `flaky` warns and repeats | deepeval `evaluate/evaluate.py:85-206` | Apache-2.0 | code with attribution | Plain pytest. An empty answer scores 0 unless a refusal is expected | planned for piece 8 |
-| A correct refusal counts as grounded | trulens `templates/rag.py:42-100` | MIT | code with attribution | Rule in the judge | planned for piece 8 |
-| Four outcomes: hard, ungraded, soft, pass | simulator `suite.py:28-110` | MIT | code with attribution | A judge outage is ungraded, never a pass | planned for piece 8 |
+| Faithfulness in two calls: extract claims, check each | ragas `metrics/_faithfulness.py:182-214` | Apache-2.0 | code with attribution | Re-implemented with a Claude judge and JSON output | built (piece 5a) |
+| Score under threshold fails; `flaky` warns and repeats | deepeval `evaluate/evaluate.py:85-206` | Apache-2.0 | code with attribution | Plain pytest. An empty answer scores 0 unless a refusal is expected | built (piece 5a) |
+| A correct refusal counts as grounded | trulens `templates/rag.py:42-100` | MIT | code with attribution | Rule in the judge | built (piece 5a) |
+| Four outcomes: hard, ungraded, soft, pass | simulator `suite.py:28-110` | MIT | code with attribution | A judge outage is ungraded, never a pass | built (piece 5a) |
 | Retrieval metrics with abstention and false abstention | policy-rag `run_eval.py` | no LICENSE file | ideas only | Gate exits non-zero. policy-rag's always returns 0 (`:165`) | planned for piece 8 |
 | Scripted caller steps; the model only phrases | simulator `caller_contract/dsl.py:1-65`, `validator.py` | MIT | code with attribution | Claude phrases; Synapse's own caller speaks through text-to-speech | planned for piece 10 |
 | Grade on final state, not only a judge | agents `examples/hotel_receptionist/agent.py:76-114` | Apache-2.0 | code with attribution | Graded on call state and bank state | planned for piece 10 |

@@ -1,6 +1,29 @@
 """Test helpers for the knowledge service. Test-only; nothing in synapse/ imports this."""
+import hashlib
 import re
 from pathlib import Path
+
+import numpy as np
+
+from synapse.knowledge.passages import Passage
+
+
+class FakeEmbedder:
+    """Hashed bag of words, 64 dimensions, L2-normalised: the Embedder signature with no model."""
+
+    dim = 64
+
+    def embed(self, texts: list[str], *, query: bool = False) -> np.ndarray:
+        out = np.zeros((len(texts), self.dim), dtype=np.float32)
+        for row, text in enumerate(texts):
+            for word in re.findall(r"\w+", text.lower()):
+                out[row, int.from_bytes(hashlib.md5(word.encode()).digest()[:4], "little") % self.dim] += 1.0
+        norms = np.linalg.norm(out, axis=1, keepdims=True)
+        return out / np.where(norms == 0, 1, norms)
+
+
+def fake_passages(n: int) -> list[Passage]:
+    return [Passage(f"d#{i}", "d", "D", "D", "public", f"text {i}") for i in range(n)]
 
 
 def count_words(text: str) -> int:

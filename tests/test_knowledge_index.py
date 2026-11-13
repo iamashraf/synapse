@@ -2,8 +2,8 @@ import re
 
 import pytest
 
-from knowledge_fakes import count_words, last_sentence, shared_tail, write
-from synapse.knowledge.index import TIER_AUDIENCES, Index
+from knowledge_fakes import FakeEmbedder, count_words, fake_passages, last_sentence, shared_tail, write
+from synapse.knowledge.index import TIER_AUDIENCES, Index, rrf
 from synapse.knowledge.passages import load_corpus
 from test_knowledge_corpus import DOCS, answerable
 from test_knowledge_corpus import load as questions
@@ -134,6 +134,59 @@ def test_fts_syntax_is_plain_text(index, q):
 
 def test_operator_words_are_searched_as_words(index):
     assert index.keyword("NEAR AND fees", "unverified")[0][0].doc_id == "fees-x"
+
+
+@pytest.fixture
+def fake_index(tmp_path):
+    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
+    write(tmp_path, "savings-x", "public", "# Savings\n## Rates\nOur savings rate for new customers is 3 percent.")
+    write(tmp_path, "offers-x", "verified", f"# Loyalty offers\n## Loans\nWe offer a {SECRET} on loans.")
+    return Index.build(load_corpus(tmp_path, count_words), FakeEmbedder())
+
+
+@pytest.fixture
+def keyword_only_index(tmp_path):
+    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
+    return Index.build(load_corpus(tmp_path, count_words))
+
+
+def test_rrf_order():
+    a, b, c = fake_passages(3)
+    assert [p for p, _ in rrf([[(a, 9), (b, 5)], [(b, .9), (c, .8)]])] == [b, a, c]
+    assert rrf([[(a, 9)], [(a, .9)]])[0][1] == pytest.approx(2 / 61)
+    assert rrf([[(a, 9)], []], k=10)[0][1] == pytest.approx(1 / 11)
+
+
+def test_vector_respects_audience(fake_index):
+    assert all(p.audience == "public" for p, _ in fake_index.vector("loyalty rate existing customers", "unverified"))
+    assert fake_index.vector(SECRET, "verified")[0][0].audience == "verified"
+
+
+def test_vector_scores_are_cosine_descending(fake_index):
+    hits = fake_index.vector("SWIFT payment", "verified")
+    assert hits[0][0].doc_id == "fees-x" and hits[0][1] <= 1.0 + 1e-6
+    assert [s for _, s in hits] == sorted((s for _, s in hits), reverse=True)
+    assert len(fake_index.vector("SWIFT payment", "verified", n=1)) == 1
+
+
+def test_fused_combines_both_lists(fake_index):
+    hits = fake_index.fused("SWIFT payment", "unverified")
+    assert hits[0][0].doc_id == "fees-x" and all(p.audience == "public" for p, _ in hits)
+    with pytest.raises(ValueError):
+        fake_index.fused("x", "admin")
+
+
+def test_vectors_round_trip_through_sqlite(fake_index):
+    with fake_index._lock:
+        rows = fake_index._db.execute("SELECT count(*), sum(length(v)) FROM vec").fetchone()
+    assert rows == (3, 3 * 64 * 4)
+
+
+def test_vector_without_embedder_raises(keyword_only_index):
+    with pytest.raises(RuntimeError):
+        keyword_only_index.vector("x", "unverified")
+    with pytest.raises(RuntimeError):
+        keyword_only_index.fused("x", "unverified")
 
 
 def test_nothing_searchable_returns_empty(index):

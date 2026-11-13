@@ -13,6 +13,7 @@ from livekit.agents import (AgentServer, AgentSession, APIConnectOptions, JobCon
 
 from synapse import specialists
 from synapse.callstate.limits import env_setting
+from synapse.workers import fixed_audio
 from synapse.workers.base import CallDeps
 from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, flush_job, load_prompts,
                                     log_turn_metrics, no_load, once, parse_metadata, prewarm, report_caller_joined,
@@ -119,8 +120,7 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
         llm=anthropic.LLM(model="claude-haiku-5-5", max_tokens=1024,
                           client=anthropic_sdk.AsyncAnthropic(max_retries=0), api_key="unused-profile-auth"),
         # one voice for every agent so the caller hears no change at handoff
-        tts=openai.TTS(base_url=os.environ["TTS_URL"], api_key="local", model="kokoro", voice="af_heart",
-                       response_format="wav"),
+        tts=fixed_audio.cached_tts(base_url=os.environ["TTS_URL"], api_key="local"),
         turn_handling=turn_handling(),
         conn_options=SessionConnectOptions(llm_conn_options=LLM_CONN),
         userdata=deps,
@@ -215,6 +215,9 @@ def main() -> None:
     # Here, in the main process: a fault in a job process's own prewarm is only logged and the process respawned, while this
     # process stays registered and healthy, so every call would fail behind a green health check.
     load_prompts()
+    # the fixed lines are synthesised once, here, before any call; each call's process loads them (fixed_audio.py)
+    fixed_audio.choose_directory()
+    fixed_audio.warm(os.environ.get("TTS_URL", ""))
     cli.run_app(server)
 
 

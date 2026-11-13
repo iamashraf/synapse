@@ -64,3 +64,13 @@ def readback(kind: str, last4: str) -> str:
 
 def filler(step: int) -> str | None:
     return FILLER[step] if 0 <= step < len(FILLER) else None
+
+
+def fixed_lines() -> tuple[str, ...]:
+    """Every line of constant text that code speaks (or the model's fixed lines inside a reply), the transfer lines
+    included, in the order the text-to-speech cache is warmed. Lines with a variable part (the read-back) are not here.
+    A new constant line is added here on purpose; a test checks that none is left out."""
+    targets = [specialists.FRONT_DOOR, *sorted(specialists.names())]
+    return (GREETING, *(transfer_line(t) for t in targets), BACK_AT_MENU, KEYPAD_ENTRY, HOP_LIMIT, TRANSFER_NOT_POSSIBLE,
+            TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
+            FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, *FILLER)

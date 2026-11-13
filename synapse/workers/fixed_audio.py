@@ -1,0 +1,143 @@
+"""Constant lines, synthesised once and replayed: the greeting, the transfer lines, the outcome lines and the rest of
+`lines.fixed_lines()` cost Kokoro 0.3 to 1.0 s each time they are spoken, and the words never change.
+
+The cache sits inside the text-to-speech object, under the library's own sentence splitting, so it serves every route a
+fixed line takes (`session.say`, a filler, a line the model's reply starts with) and the text kept in the history and the
+transcript is exactly the text spoken. A sentence is replayed only when its exact text and the voice settings match one
+of the fixed sentences; any other text, such as the read-back of a card, is synthesised live as before.
+
+Warm-up runs once in the worker's main process (`warm`), which writes each sentence's audio to a private directory;
+the job processes, one per call, load from it on first use. So no call ever waits behind warm-up requests on the
+text-to-speech service's one-at-a-time lock. With no directory, or the service down, every line is synthesised live."""
+import hashlib
+import json
+import logging
+import os
+import tempfile
+from pathlib import Path
+
+import httpx
+
+from synapse.workers import lines
+
+log = logging.getLogger(__name__)
+
+# One voice for every agent, so the caller hears no change at a handoff: the session's text-to-speech is built from
+# this, and the cache keys on it.
+VOICE = {"model": "kokoro", "voice": "af_heart", "response_format": "wav"}
+SAMPLE_RATE, SPEED = 24000, 1.0  # the openai plugin's defaults, named so a key cannot drift from what is requested
+DIR_SETTING = "FIXED_AUDIO_DIR"
+WARM_TIMEOUT = 15.0  # seconds for one synthesis request at warm-up
+
+_memory: dict[str, bytes] = {}  # key -> the service's WAV answer; only ever holds keys of fixed sentences
+
+
+def sentences() -> tuple[str, ...]:
+    """The text the text-to-speech service is asked for when a fixed line is spoken: the library splits a reply
+    into sentences with this tokenizer and sends each one stripped."""
+    from livekit.agents import tokenize
+
+    tokenizer = tokenize.blingfire.SentenceTokenizer(retain_format=True)
+    found = (s.strip() for line in lines.fixed_lines() for s in tokenizer.tokenize(line))
+    return tuple(dict.fromkeys(s for s in found if s))
+
+
+def key(text: str, *, model: str, voice: str, response_format: str, sample_rate: int, speed: float) -> str:
+    return hashlib.sha256(json.dumps([text, model, voice, response_format, sample_rate, speed]).encode()).hexdigest()
+
+
+def _fixed_key(text: str) -> str:
+    return key(text, **VOICE, sample_rate=SAMPLE_RATE, speed=SPEED)
+
+
+def fixed_keys() -> dict[str, str]:
+    """key -> sentence, for every fixed sentence under the session's voice settings. The cache never holds more."""
+    return {_fixed_key(s): s for s in sentences()}
+
+
+def directory() -> Path | None:
+    d = os.environ.get(DIR_SETTING)
+    return Path(d) if d else None
+
+
+def lookup(k: str) -> bytes | None:
+    """The cached audio for a key: from memory, else from the warm-up directory on first use. Keys that are not fixed
+    sentences are never stored, so the cache is bounded by the fixed set."""
+    if (body := _memory.get(k)) is not None:
+        return body
+    d = directory()
+    if d is None or k not in fixed_keys():
+        return None
+    try:
+        body = (d / f"{k}.wav").read_bytes()
+    except OSError:
+        return None
+    if not body.startswith(b"RIFF"):  # a file the service did not write: never played
+        return None
+    _memory[k] = body
+    return body
+
+
+def warm(base_url: str, api_key: str = "local", *, transport=None) -> int:
+    """Synthesise every fixed sentence not yet on disk and write it to the warm-up directory. Returns how many were
+    written. The first failure is logged once (its type only) and ends the run: the worker still starts and the lines
+    are synthesised live."""
+    d = directory()
+    if d is None:
+        return 0
+    d.mkdir(mode=0o700, parents=True, exist_ok=True)
+    written = 0
+    try:
+        with httpx.Client(base_url=base_url, headers={"Authorization": f"Bearer {api_key}"}, timeout=WARM_TIMEOUT,
+                          transport=transport) as http:
+            for k, text in fixed_keys().items():
+                if (d / f"{k}.wav").exists():
+                    continue
+                r = http.post("/audio/speech", json={"input": text, "speed": SPEED, **VOICE})
+                r.raise_for_status()
+                if not r.content.startswith(b"RIFF"):
+                    raise ValueError("the service did not answer with a WAV")
+                tmp = d / f"{k}.part"
+                tmp.write_bytes(r.content)
+                os.replace(tmp, d / f"{k}.wav")  # a job process never sees half a file
+                written += 1
+    except Exception as e:
+        log.warning("fixed lines: warm-up stopped after %d of %d (%s); the rest are synthesised live",
+                    written, len(fixed_keys()), type(e).__name__)
+    return written
+
+
+def choose_directory() -> None:
+    """In the worker's main process: a private directory for this container, inherited by the job processes."""
+    if DIR_SETTING not in os.environ:
+        os.environ[DIR_SETTING] = tempfile.mkdtemp(prefix="synapse-fixed-audio-")  # mode 0700
+
+
+def cached_tts(**kw):
+    """The session's text-to-speech: the openai plugin's, replaying a fixed sentence's audio instead of asking the
+    service again. Imported here, not at module level, as the plugin registers itself on import."""
+    from livekit.agents import tts
+    from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS
+    from livekit.plugins import openai
+
+    class Replay(tts.ChunkedStream):
+        def __init__(self, *, body: bytes, **kw):
+            super().__init__(**kw)
+            self._body = body
+
+        async def _run(self, output_emitter: tts.AudioEmitter) -> None:
+            output_emitter.initialize(request_id="fixed-line", sample_rate=self._tts.sample_rate, num_channels=1,
+                                      mime_type="audio/wav")
+            output_emitter.push(self._body)
+            output_emitter.flush()
+
+    class CachedTTS(openai.TTS):
+        def synthesize(self, text, *, conn_options=DEFAULT_API_CONNECT_OPTIONS):
+            o = self._opts
+            body = lookup(key(text, model=o.model, voice=o.voice, response_format=o.response_format,
+                              sample_rate=self.sample_rate, speed=o.speed))
+            if body is None:
+                return super().synthesize(text, conn_options=conn_options)
+            return Replay(body=body, tts=self, input_text=text, conn_options=conn_options)
+
+    return CachedTTS(**VOICE, sample_rate=SAMPLE_RATE, speed=SPEED, **kw)

@@ -26,6 +26,7 @@ Short names: agents = livekit/agents; examples = livekit-examples/python-agents-
 | Pending value as proof of consent | AIReceptionist `agent.py:1841-1948` | AGPL-3.0 | ideas only | Request, spoken read-back, strict yes, confirm, act (decided 2026-11-10) | built before the research, which corroborates it |
 | Filler line when a tool is slow | voizy `tools.py:72-84` (600 ms, "still working" at 4 s) | Apache-2.0 | code with attribution | Starts from those values, tuned on real calls | planned for piece 4 |
 | Overlap a handoff line with the next agent's first model request | agents `voice/agent_activity.py:3649,3790` (a reply's inference starts before the reply is authorised to play) | Apache-2.0 | ideas only | The transfer line is the new agent's own first `say`, queued ahead of its `generate_reply`, so the request runs while the line plays (decision 0049). Built before the research found it, from the measured silence | built |
+| Constant lines synthesised once and replayed | agents `voice/agent_activity.py:1743-1760` (`say(audio=...)` plays pre-made audio) | Apache-2.0 | ideas only | A cache inside the text-to-speech object under the library's sentence splitting, so fillers and the model-trouble line use it too; warmed once in the main process into a private directory (decision 0049) | built |
 
 ## Guardrails
 

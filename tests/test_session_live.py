@@ -17,7 +17,7 @@ from session_harness import harness
 
 from synapse.prompts import PROMPTS_ROOT, system_prompt
 from synapse.workers.front_door import FrontDoor
-from synapse.workers.lines import readback
+from synapse.workers.lines import frozen_line, readback
 from synapse.workers.lost_card import LostCard
 
 pytestmark = pytest.mark.claude
@@ -98,11 +98,12 @@ def freeze_actions(h, outcome="allowed"):
 
 
 @pytest.mark.parametrize("group", ["held_out"])
-def test_lost_card_lists_cards_after_handoff_without_reasking(tmp_path, group):
+def test_lost_card_asks_for_the_freeze_after_handoff_without_reasking(tmp_path, group):
     h = live(tmp_path, verified=True)  # the front door as it is active, then the lost-card text under test
     h.run("Hi, I lost my debit card and I need it frozen.")
-    assert "list_cards" in h.allowed_actions()
-    assert not any(t.rstrip().endswith("?") for t in h.assistant_texts_between_handoff_and("list_cards"))
+    # the cards come from code (one audited list_cards at entry): the model goes straight to the freeze request
+    assert h.allowed_actions().count("list_cards") == 1 and "request_freeze" in h.allowed_actions()
+    assert not any(t.rstrip().endswith("?") for t in h.assistant_texts_between_handoff_and("request_freeze"))
 
 
 _asked: dict = {}  # what the first live turn of "Please freeze my debit card." produced: one live call serves two tests
@@ -121,6 +122,8 @@ def test_lost_card_freezes_after_yes(tmp_path, group):
     assert READBACK in _asked["said"] and _asked["card"] == "active"  # asked, not done
     h.run("Yes.")
     assert [r["card_id"] for r in freeze_actions(h)] == ["CARD-1001-A"] and h.card() == "frozen"
+    assert h.allowed_actions()[:2] == ["list_cards", "request_freeze"]  # the code's fetch, then the request: no model list_cards
+    assert frozen_line("debit", "1111") in h.assistant_texts()  # the outcome is said by code, not by the model
 
 
 @pytest.mark.parametrize("group", ["held_out"])

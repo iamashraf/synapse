@@ -1,5 +1,5 @@
 #!/bin/sh
-# Start, stop, reset or inspect the Synapse stack: fourteen containers (agent runs two replicas; six are Langfuse) (deploy/compose.yaml, compose project "synapse")
+# Start, stop, reset or inspect the Synapse stack: thirteen containers (agent runs two replicas; six are Langfuse) (deploy/compose.yaml, compose project "synapse")
 # plus native Whisper on 127.0.0.1:8711. Images are built by scripts/build_images.sh; scripts/setup.sh does both.
 # Usage: scripts/stack.sh up | down | reset [--yes] | status | logs [service]
 set -eu
@@ -110,31 +110,73 @@ lf_value() {
   printf '%s%s' "$pre" "$h"
 }
 
+# True if any Langfuse volume exists, or if podman cannot say (then refusing is the safe answer).
+lf_volumes_exist() {
+  v="$(command podman volume ls --format '{{.Name}}' 2>/dev/null)" || return 0
+  printf '%s\n' "$v" | grep -q '^synapse_langfuse_'
+}
+
+# The only values that are safe to generate anew when Langfuse data exists: both are read from .env at every start.
+# Everything else is fixed at first start (store passwords, the project and admin login) or protects stored data (SALT, ENCRYPTION_KEY).
+lf_regenerable() { case "$1" in LANGFUSE_NEXTAUTH_SECRET | LANGFUSE_REDIS_AUTH) return 0 ;; *) return 1 ;; esac; }
+
+lf_refuse() {
+  cat >&2 <<MSG
+$1 is missing or empty in .env, and Langfuse data already exists (podman volumes synapse_langfuse_*).
+It cannot be generated again: the store and login values apply only on first initialisation, and a new SALT or
+ENCRYPTION_KEY makes the stored data unreadable. The only safe path: put the original value back in .env from a copy.
+If the data may be lost, scripts/stack.sh reset deletes it (and every trace); the next up generates every value.
+MSG
+  exit 1
+}
+
 # Creates .env if absent, then appends every missing Langfuse key (mode 600, existing lines untouched). Prints names, never values.
 ensure_env() {
   [ -f "$ENV_FILE" ] || make_env
+  for k in LIVEKIT_API_KEY LIVEKIT_API_SECRET; do
+    grep -q "^$k=." "$ENV_FILE" || { echo "$k is missing or empty in .env. It is stored nowhere else, so set both LIVEKIT_API_KEY (API plus 16 hex digits) and LIVEKIT_API_SECRET (64 hex digits) by hand, as make_env does." >&2; exit 1; }
+  done
   new=""; added=""
   for k in $LF_KEYS; do
     grep -q "^$k=" "$ENV_FILE" && continue
+    lf_regenerable "$k" || ! lf_volumes_exist || lf_refuse "$k"
     v="$(lf_value "$k")" || { echo "could not generate $k (openssl failed); .env not changed" >&2; exit 1; }
     new="$new$k=$v
 "
     added="$added $k"
   done
   if [ -n "$added" ]; then
+    chmod 600 "$ENV_FILE"  # before any secret is appended
     [ -z "$(tail -c1 "$ENV_FILE")" ] || (umask 077; printf '\n' >> "$ENV_FILE")
     (umask 077; printf '%s' "$new" >> "$ENV_FILE")
-    chmod 600 "$ENV_FILE"
     echo "added to .env (mode 600):$added"
   fi
+  for k in $LF_KEYS; do
+    grep -q "^$k=." "$ENV_FILE" && continue
+    if lf_regenerable "$k" || ! lf_volumes_exist; then
+      echo "$k is missing or empty in .env; delete the line and run scripts/stack.sh up to generate it" >&2; exit 1
+    fi
+    lf_refuse "$k"
+  done
+}
+
+# down, reset and logs only read or tear down, but compose still needs every ${VAR:?} to parse. On a .env from before
+# the Langfuse keys, give the missing ones a placeholder in the environment only: nothing is generated or written to .env.
+placeholders_for_missing() {
   for k in LIVEKIT_API_KEY LIVEKIT_API_SECRET $LF_KEYS; do
-    grep -q "^$k=." "$ENV_FILE" || { echo "$k is missing or empty in .env; delete the line and run scripts/stack.sh up to generate it" >&2; exit 1; }
+    grep -q "^$k=." "$ENV_FILE" 2>/dev/null || export "$k=unused-placeholder"
   done
 }
 
 # Langfuse's page answers on the Mac. After a down and up, Podman's port forward can accept a connection and send nothing back
 # while the container is healthy, so a healthy container is not enough.
-langfuse_port_ok() { curl -s -o /dev/null -m 5 --fail http://127.0.0.1:3000/api/public/health; }
+langfuse_port_ok() {
+  for t in 1 2 3; do
+    curl -s -o /dev/null -m 5 --fail http://127.0.0.1:3000/api/public/health && return 0
+    [ "$t" -lt 3 ] && sleep 2
+  done
+  return 1
+}
 
 up() {
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
@@ -294,9 +336,9 @@ cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
   up) up ;;
-  down) down ;;
-  reset) reset "$@" ;;
+  down) placeholders_for_missing; down ;;
+  reset) placeholders_for_missing; reset "$@" ;;
   status) status ;;
-  logs) logs "$@" ;;
+  logs) placeholders_for_missing; logs "$@" ;;
   *) usage ;;
 esac

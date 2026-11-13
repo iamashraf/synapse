@@ -7,13 +7,22 @@ from pathlib import Path
 STACK = Path(__file__).resolve().parents[1] / "scripts" / "stack.sh"
 
 
-def run(tmp_path):
+def stub_podman(tmp_path, volumes: str) -> str:
+    # a fake podman on PATH: `volume ls` prints the given names; ensure_env asks nothing else
+    d = tmp_path / "bin"
+    d.mkdir(exist_ok=True)
+    (d / "podman").write_text(f"#!/bin/sh\nprintf '%s' '{volumes}'\n")
+    (d / "podman").chmod(0o755)
+    return f"{d}:{os.environ['PATH']}"
+
+
+def run(tmp_path, volumes=""):
     # the functions only, taken from stack.sh between LF_KEYS and langfuse_port_ok (sourcing the whole script would run a command)
     text = STACK.read_text()
     keys = next(line for line in text.splitlines() if line.startswith("LF_KEYS="))
     body = text[text.index("make_env() {"):text.index("# Langfuse's page answers")]
     script = f'ENV_FILE="{tmp_path}/.env"\n{keys}\n{body}\nensure_env\n'
-    return subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30)
+    return subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30, env={**os.environ, "PATH": stub_podman(tmp_path, volumes)})
 
 
 def test_a_piece_1_env_gains_every_langfuse_key_and_keeps_its_lines(tmp_path):
@@ -40,6 +49,83 @@ def test_an_empty_value_stops_and_names_the_variable_only(tmp_path):
     env.write_text(env.read_text().replace(next(line for line in env.read_text().splitlines() if line.startswith("LANGFUSE_REDIS_AUTH=")), "LANGFUSE_REDIS_AUTH="))
     r = run(tmp_path)
     assert r.returncode != 0 and "LANGFUSE_REDIS_AUTH is missing or empty" in r.stderr
+
+
+VOLS = "synapse_langfuse_postgres_data\\nsynapse_langfuse_minio_data\\n"
+
+
+def full_env(tmp_path, drop):
+    assert run(tmp_path).returncode == 0
+    env = tmp_path / ".env"
+    env.write_text("".join(line + "\n" for line in env.read_text().splitlines() if not line.startswith(drop)))
+    return env
+
+
+def test_a_missing_salt_is_not_regenerated_when_langfuse_volumes_exist(tmp_path):
+    env = full_env(tmp_path, "LANGFUSE_SALT=")
+    before = env.read_text()
+    r = run(tmp_path, VOLS)
+    assert r.returncode != 0 and "LANGFUSE_SALT" in r.stderr and "unreadable" in r.stderr and "original value" in r.stderr
+    assert env.read_text() == before  # nothing written
+    assert run(tmp_path).returncode == 0 and "LANGFUSE_SALT=" in env.read_text()  # no volumes: generated
+
+
+def test_an_empty_encryption_key_with_volumes_is_refused_not_told_to_delete(tmp_path):
+    env = full_env(tmp_path, "LANGFUSE_ENCRYPTION_KEY=")
+    env.write_text(env.read_text() + "LANGFUSE_ENCRYPTION_KEY=\n")
+    r = run(tmp_path, VOLS)
+    assert r.returncode != 0 and "delete the line" not in r.stderr and "unreadable" in r.stderr
+    assert "delete the line" in run(tmp_path).stderr  # no volumes: the old advice is right
+
+
+def test_the_redis_and_session_values_are_still_generated_with_volumes(tmp_path):
+    env = full_env(tmp_path, "LANGFUSE_REDIS_AUTH=")
+    r = run(tmp_path, VOLS)
+    assert r.returncode == 0 and "LANGFUSE_REDIS_AUTH=" in env.read_text()
+
+
+def test_a_missing_livekit_key_is_told_to_be_set_by_hand(tmp_path):
+    (tmp_path / ".env").write_text("LIVEKIT_API_KEY=APIabc\n")
+    r = run(tmp_path)
+    assert r.returncode != 0 and "LIVEKIT_API_SECRET" in r.stderr and "by hand" in r.stderr and "delete the line" not in r.stderr
+
+
+def test_the_mode_is_tightened_before_a_secret_is_appended():
+    body = STACK.read_text()
+    body = body[body.index("ensure_env() {"):body.index("placeholders_for_missing() {")]
+    assert body.index('chmod 600 "$ENV_FILE"') < body.index("printf '%s' \"$new\"")
+
+
+# --- Task 4 fix round, item 4: down, reset and logs parse the compose file on a .env from before the Langfuse keys
+
+def compose_parse(tmp_path, with_placeholders):
+    text = STACK.read_text()
+    fn = lambda name: text[text.index(name + "() {"):text.index("\n}\n", text.index(name + "() {")) + 3]
+    keys = next(line for line in text.splitlines() if line.startswith("LF_KEYS="))
+    script = f'ROOT="{STACK.parents[1]}"\nENV_FILE="{tmp_path}/.env"\n{keys}\n{fn("compose")}\n{fn("placeholders_for_missing")}\n'
+    script += "placeholders_for_missing\n" if with_placeholders else ""
+    return subprocess.run(["sh", "-c", script + "compose config -q"], capture_output=True, text=True, timeout=60, cwd=tmp_path)
+
+
+def test_compose_parses_on_a_piece_1_env_only_with_the_placeholders(tmp_path):
+    import shutil
+    import pytest
+    if not shutil.which("podman"):
+        pytest.skip("no podman")
+    env = tmp_path / ".env"
+    env.write_text("LIVEKIT_API_KEY=APIabc\nLIVEKIT_API_SECRET=" + "s" * 64 + "\n")
+    before = env.read_text()
+    assert compose_parse(tmp_path, False).returncode != 0  # the ${VAR:?} guard fires without them
+    r = compose_parse(tmp_path, True)
+    assert r.returncode == 0, r.stderr
+    assert env.read_text() == before  # nothing generated or written
+
+
+def test_down_reset_and_logs_use_the_placeholders_and_up_does_not():
+    disp = STACK.read_text().split('case "$cmd" in')[1]
+    for c in ("down", "reset", "logs"):
+        assert f"{c}) placeholders_for_missing;" in disp
+    assert "up) up ;;" in disp
 
 
 # --- Task 7a item 5: Whisper is warmed after it reports healthy

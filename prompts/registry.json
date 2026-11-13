@@ -140,14 +140,14 @@
           "parent": "v001",
           "run": "piece-4",
           "scores": {},
-          "token_count": null,
+          "token_count": 873,
           "state": "candidate",
           "state_changed_at": "2026-11-13T12:12:49Z",
           "replaced": null,
           "gate": null,
           "seed": null,
           "token_system_sha256": null,
-          "token_input_sha256": null
+          "token_input_sha256": "0bb61ee70d64ad2cb07b463b7b418c2b6a78e90b7114706389200f6ccf6855ce"
         }
       },
       "transitions": [

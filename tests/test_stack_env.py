@@ -125,7 +125,7 @@ def test_down_reset_and_logs_use_the_placeholders_and_up_does_not():
     disp = STACK.read_text().split('case "$cmd" in')[1]
     for c in ("down", "reset", "logs"):
         assert f"{c}) placeholders_for_missing;" in disp
-    assert "up) up ;;" in disp
+    assert 'up) up "$@" ;;' in disp  # up passes its flag on
 
 
 # --- Task 7a item 5: Whisper is warmed after it reports healthy

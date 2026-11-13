@@ -6,16 +6,32 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-import policy_service_stubs as stubs
 from peer import Peer
 
-stubs.ensure()  # real policy library and audit chain when merged, stand-ins until then
+import json
 
-from synapse.audit.chain import AuditUnavailable  # noqa: E402
-from synapse.policy.model import ActionSpec, Decision, Resource, Rule, Subject  # noqa: E402
-from synapse.policy.routes import RouteSpec  # noqa: E402
-from synapse.policy.service import (Decider, DecisionGuard, ListenerGate, check_alignment, check_routes,  # noqa: E402
+from synapse.audit.chain import AuditUnavailable, Chain
+from synapse.audit.keys import KeyRing, keygen
+from synapse.policy.model import ActionSpec, Decision, Resource, Rule, Subject
+from synapse.policy.routes import RouteSpec
+from synapse.policy.service import (Decider, DecisionGuard, ListenerGate, check_alignment, check_routes,
                                     event_from_decision, listener_of_peer, route_key)
+
+
+def make_chain(tmp_path):
+    """A real Chain with a fresh key."""
+    keys = tmp_path / "keys"
+    keygen(keys)
+    chain = Chain("toy", tmp_path / "log", KeyRing(keys))
+    chain.open()
+    return chain
+
+
+def rows(chain) -> list[dict]:
+    """The rows written so far, without the chain's own system rows."""
+    every = [json.loads(line) for f in sorted(chain.log_dir.glob("audit-*.jsonl")) for line in f.read_text().splitlines()]
+    return [r for r in every if r["kind"] != "system"]
+
 
 PUBLIC, INTERNAL = frozenset({"public"}), frozenset({"internal"})
 BOTH = PUBLIC | INTERNAL
@@ -62,7 +78,7 @@ class Toy:
             if not dec.allow:
                 raise HTTPException(403, "forbidden")
             self.handled += 1
-            self.seen = [r["kind"] for r in stubs.rows(d.chain)] if d.chain is not None else []
+            self.seen = [r["kind"] for r in rows(d.chain)] if d.chain is not None else []
             d.outcome(request, s, "thing.write", ok=True, call_id=CALL)
             return {"ok": True}
 
@@ -86,7 +102,7 @@ class Toy:
 
 
 def build(tmp_path, *, strict=False, chain=True, port=INTERNAL_PORT, peer="agent", gate=True):
-    ch = stubs.make_chain(tmp_path) if chain else None
+    ch = make_chain(tmp_path) if chain else None
     decider = Decider("toy", chain=ch, strict_identity=strict, rules=TABLE, actions=ACT)
     toy = Toy(decider)
     inner = DecisionGuard(toy.app, toy.app, ROUTES, decider)
@@ -140,7 +156,7 @@ def test_static_route_is_decided_by_the_guard_and_not_audited_on_allow(tmp_path)
     t, chain, client = build(tmp_path, port=PUBLIC_PORT, peer="browser")
     r = client.get("/page")
     assert r.status_code == 200 and r.json() == {"page": True}
-    assert stubs.rows(chain) == []  # page.read is audit_allow=False
+    assert rows(chain) == []  # page.read is audit_allow=False
 
 
 def test_static_route_denied_on_the_wrong_listener_is_refused(tmp_path):
@@ -194,7 +210,7 @@ def test_strict_decider_without_a_peer_is_401(tmp_path):
 def test_strict_decider_without_a_peer_writes_a_deny_row_before_the_401(tmp_path):
     _, chain, client = build(tmp_path, strict=True, peer=None, gate=False)
     assert client.post("/things/1").status_code == 401
-    [row] = stubs.rows(chain)
+    [row] = rows(chain)
     assert (row["kind"], row["decision"], row["rule_id"], row["reason"]) == ("decision", "deny", "P29", "identity not allowed")
     assert row["subject"]["identity"] is None and row["action"] == "thing.write"
 
@@ -229,7 +245,7 @@ def test_attempt_row_is_written_before_the_handler_body_runs(toy):
     t, chain, client = toy
     assert client.post("/things/1").status_code == 200
     assert t.seen == ["attempt"]  # the only row when the body started
-    assert [r["kind"] for r in stubs.rows(chain)] == ["attempt", "outcome"]
+    assert [r["kind"] for r in rows(chain)] == ["attempt", "outcome"]
 
 
 def test_audit_unavailable_refuses_a_state_changing_action_and_the_handler_body_never_runs(toy, monkeypatch):
@@ -281,16 +297,16 @@ def test_every_decision_row_carries_the_policy_hash_and_the_rule_id(toy):
     t, chain, client = toy
     client.post("/things/1")
     client.get("/secret", headers={"x-aud": "memory"})
-    rows = stubs.rows(chain)
-    assert [r["rule_id"] for r in rows if r["kind"] != "decision"] == ["PT1", "PT1"]
-    for r in rows:
+    written = rows(chain)
+    assert [r["rule_id"] for r in written if r["kind"] != "decision"] == ["PT1", "PT1"]
+    for r in written:
         assert len(r["policy"]) == 64 and r["rule_id"]
-    assert rows[-1]["decision"] == "deny" and rows[-1]["rule_id"] == "P29"
+    assert written[-1]["decision"] == "deny" and written[-1]["rule_id"] == "P29"
 
 
 def test_health_is_not_audited_on_allow(tmp_path):
     t, chain, client = build(tmp_path)
-    assert client.get("/healthz").status_code == 200 and stubs.rows(chain) == []
+    assert client.get("/healthz").status_code == 200 and rows(chain) == []
 
 
 def test_no_chain_writes_nothing_and_still_decides(tmp_path):
@@ -409,12 +425,12 @@ def test_route_keys_are_the_same_set_and_the_same_per_request_as_piece_15s_polic
 
 
 def test_an_outcome_row_with_no_earlier_decision_is_a_valid_p_err_row_on_the_real_chain(tmp_path):
-    chain = stubs.make_chain(tmp_path)
+    chain = make_chain(tmp_path)
     d = Decider("toy", chain=chain, strict_identity=False, rules=TABLE, actions=ACT)
     req = Request({"type": "http", "headers": [], "state": {}})
     d.outcome(req, Subject(identity="agent", listener="internal", audience="capability"), "thing.write", ok=False,
               reason="dispatch failed")
-    [row] = stubs.rows(chain)
+    [row] = rows(chain)
     assert (row["kind"], row["rule_id"], row["decision"], row["reason"]) == ("outcome", "P-ERR", "error", "dispatch failed")
     assert chain.degraded is False
 
@@ -422,6 +438,5 @@ def test_an_outcome_row_with_no_earlier_decision_is_a_valid_p_err_row_on_the_rea
 def test_the_stand_ins_are_not_in_use():
     import synapse.audit.chain
     import synapse.policy.engine
-    assert stubs.STUBBED is False
     assert synapse.audit.chain.__file__.endswith("synapse/audit/chain.py")  # a stand-in module has no __file__
     assert synapse.policy.engine.__file__.endswith("synapse/policy/engine.py")

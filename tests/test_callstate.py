@@ -372,10 +372,10 @@ def test_unknown_card_id_is_not_copied_into_the_audit_log(env):
     assert (row["action"], row["outcome"], row["card_id"]) == ("request_freeze", "refused", "unknown")
 
 
-def limited(tmp_path, rate=2, cap=100, dispatcher=None):
+def limited(tmp_path, rate=2, cap=100, dispatcher=None, per_client=100):
     disp = dispatcher or FakeDispatcher()
     audit = tmp_path / "audit.jsonl"
-    lim = InMemoryCallLimiter(rate, 60.0, cap, 1800.0, 100)
+    lim = InMemoryCallLimiter(rate, 60.0, cap, 1800.0, 100, per_client)
     return TestClient(create_app(dispatcher=disp, audit_path=str(audit), limiter=lim)), disp, audit
 
 
@@ -433,6 +433,20 @@ def test_refusal_is_audited(tmp_path, reason, kw):
     assert "testclient" not in audit.read_text()
 
 
+def test_client_cap_is_429_too_many_calls_and_audited(tmp_path):
+    c, _, audit = limited(tmp_path, rate=10, per_client=1)
+    c.post("/calls")
+    r = c.post("/calls")
+    assert r.status_code == 429 and r.json() == {"detail": "too many calls"}
+    assert json.loads(audit.read_text().splitlines()[-1])["reason"] == "client_cap"
+
+
+def test_retry_after_never_exceeds_the_rate_window(tmp_path):
+    c, _, _ = limited(tmp_path, rate=10, cap=1)  # the call-cap wait is 1800 s, the window is 60 s
+    c.post("/calls")
+    assert int(c.post("/calls").headers["Retry-After"]) <= 60
+
+
 def test_forwarded_header_does_not_change_the_client(tmp_path):
     c, _, _ = limited(tmp_path, rate=1)
     assert c.post("/calls", headers={"X-Forwarded-For": "1.1.1.1"}).status_code == 200
@@ -441,7 +455,7 @@ def test_forwarded_header_does_not_change_the_client(tmp_path):
 
 @pytest.mark.parametrize("name,value", [
     ("CALL_RATE_LIMIT", "0"), ("CALL_RATE_LIMIT", "x"), ("CALL_RATE_WINDOW", "0"), ("CALL_RATE_WINDOW", "nan"),
-    ("MAX_CONCURRENT_CALLS", "0"), ("CALL_MAX_SECONDS", "-1"), ("CALL_LIMIT_MAX_CLIENTS", "1.5"),
+    ("MAX_CONCURRENT_CALLS", "0"), ("MAX_CALLS_PER_CLIENT", "0"), ("CALL_MAX_SECONDS", "-1"), ("CALL_LIMIT_MAX_CLIENTS", "1.5"),
     ("CALL_TOKEN_TTL", "59"), ("CALL_TOKEN_TTL", "3601"), ("CALL_TOKEN_TTL", ""),
 ])
 def test_bad_limit_setting_stops_startup(tmp_path, monkeypatch, name, value):
@@ -450,19 +464,24 @@ def test_bad_limit_setting_stops_startup(tmp_path, monkeypatch, name, value):
         create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
 
 
-def room_token_lifetime(client):
-    before = time.time()
+def room_token_claims(client):
     payload = client.post("/calls").json()["token"].split(".")[1]
-    claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-    return claims["exp"] - before
+    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+
+
+def assert_token_lifetime(client, ttl):
+    before = time.time()
+    exp = room_token_claims(client)["exp"]
+    after = time.time()
+    assert before + ttl - 1 <= exp <= after + ttl  # LiveKit truncates exp to whole seconds
 
 
 def test_room_token_expires_within_ttl(env, tmp_path, monkeypatch):
     c, _, _ = env
-    assert 595 <= room_token_lifetime(c) <= 600  # default CALL_TOKEN_TTL
+    assert_token_lifetime(c, 600)  # default CALL_TOKEN_TTL
     monkeypatch.setenv("CALL_TOKEN_TTL", "120")
     c = TestClient(create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "t.jsonl")))
-    assert 115 <= room_token_lifetime(c) <= 120
+    assert_token_lifetime(c, 120)
 
 
 def test_bare_token_is_refused(env):

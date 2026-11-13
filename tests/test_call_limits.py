@@ -1,10 +1,11 @@
 import threading
+import time
 
 from synapse.callstate.limits import InMemoryCallLimiter, Refusal
 
 
-def limiter(rate=3, window=60.0, cap=100, max_seconds=1800.0, max_clients=10000):
-    return InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients)
+def limiter(rate=3, window=60.0, cap=100, max_seconds=1800.0, max_clients=10000, per_client=100):
+    return InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client)
 
 
 def test_rate_limit_admits_up_to_limit_then_refuses():
@@ -63,14 +64,39 @@ def test_stale_call_frees_its_slot_after_max_seconds():
     assert lim.admit("b", 100.0, "c1") is None
 
 
-def test_client_table_is_bounded_and_fails_closed():
-    lim = limiter(max_clients=2)
+def test_client_at_its_live_call_cap_is_refused_and_others_are_not():
+    lim = limiter(per_client=2, max_seconds=100.0)
+    assert [lim.admit("a", float(i), f"c{i}") for i in range(2)] == [None, None]
+    assert lim.admit("a", 2.0, "c2") == Refusal("client_cap", 98.0)  # frees when its oldest call hits max_seconds
+    assert lim.admit("b", 2.0, "c3") is None
+    lim.release("c0")
+    assert lim.admit("a", 3.0, "c2") is None
+
+
+def test_full_client_table_sends_new_clients_to_one_shared_overflow_bucket():
+    lim = limiter(rate=2, max_clients=2)
     assert lim.admit("a", 0.0, "c0") is None
     assert lim.admit("b", 1.0, "c1") is None
-    assert lim.admit("c", 2.0, "c2").reason == "rate_limit"  # new client refused when full
-    assert lim.admit("a", 3.0, "c3") is None  # a known client still works
-    assert lim.admit("c", 61.0, "c2") is None  # a's and b's windows are empty, so there is room
-    assert len(lim._clients) <= 2
+    assert lim.admit("c", 2.0, "c2") is None  # overflow bucket: new clients share it
+    assert lim.admit("d", 3.0, "c3") is None
+    assert lim.admit("e", 4.0, "c4").reason == "rate_limit"  # the shared bucket holds the normal per-client rate
+    assert lim.admit("a", 5.0, "c5") is None  # a known client is unaffected
+    assert len(lim._clients) == 3  # two known clients plus the overflow bucket, however many callers arrive
+
+
+def test_overflow_bucket_has_the_per_client_live_cap():
+    lim = limiter(max_clients=1, per_client=1)
+    assert lim.admit("a", 0.0, "c0") is None
+    assert lim.admit("x", 1.0, "c1") is None
+    assert lim.admit("y", 2.0, "c2").reason == "client_cap"
+
+
+def test_overflow_bucket_frees_when_idle_and_the_table_recovers():
+    lim = limiter(max_clients=1)
+    lim.admit("a", 0.0, "c0")
+    lim.admit("x", 1.0, "c1")
+    assert lim.admit("y", 61.0, "c2") is None  # every window has emptied, so y is a real client again
+    assert list(lim._clients) == ["y"]
 
 
 def test_idle_client_state_is_dropped():
@@ -81,14 +107,37 @@ def test_idle_client_state_is_dropped():
     assert list(lim._clients) == ["late"]
 
 
-def test_admit_is_thread_safe():
-    lim = limiter(rate=10, cap=1000)
+class SlowLive(dict):
+    """A live-call table whose size check yields, so threads interleave between the cap check and the record."""
+
+    def __len__(self):
+        n = super().__len__()
+        time.sleep(0.002)  # the caller now holds a stale size
+        return n
+
+
+class NoLock:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def hammer(lim, threads=40):
+    lim._live = SlowLive()
     results = []
+    ts = [threading.Thread(target=lambda i=i: results.append(lim.admit(f"k{i}", 0.0, f"c{i}"))) for i in range(threads)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    return results.count(None)
 
-    def go(i):
-        results.append(lim.admit("a", 0.0, f"c{i}"))
 
-    threads = [threading.Thread(target=go, args=(i,)) for i in range(200)]
-    [t.start() for t in threads]
-    [t.join() for t in threads]
-    assert results.count(None) == 10
+def test_admit_is_thread_safe():
+    assert hammer(limiter(rate=1000, cap=10)) == 10
+
+
+def test_the_thread_test_fails_without_the_lock():
+    lim = limiter(rate=1000, cap=10)
+    lim._lock = NoLock()
+    assert hammer(lim) > 10

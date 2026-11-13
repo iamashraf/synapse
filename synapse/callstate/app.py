@@ -24,7 +24,7 @@ MAX_FAILURES = 3
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 
 
-REFUSED = {"rate_limit": "too many calls", "concurrent_cap": "all lines are busy"}
+REFUSED = {"rate_limit": "too many calls", "client_cap": "too many calls", "concurrent_cap": "all lines are busy"}
 
 
 class Dispatcher(Protocol):
@@ -110,8 +110,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     cap = env_setting("MAX_CONCURRENT_CALLS", "12", int, 1)
     max_seconds = env_setting("CALL_MAX_SECONDS", "1800", float, 0)
     max_clients = env_setting("CALL_LIMIT_MAX_CLIENTS", "10000", int, 1)
+    per_client = env_setting("MAX_CALLS_PER_CLIENT", "3", int, 1)
     token_ttl = env_setting("CALL_TOKEN_TTL", "600", float, 60, 3600)
-    limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients)
+    limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client)
 
     app = FastAPI()
     lock = threading.RLock()
@@ -148,7 +149,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         refusal = limiter.admit(request.client.host if request.client else "unknown", time.monotonic(), cid)
         if refusal:  # before any call, token or dispatch exists
             audit({"id": None, "customer_id": None}, "create_call", "refused", refusal.reason)
-            retry = str(max(1, math.ceil(refusal.retry_after)))
+            retry = str(max(1, math.ceil(min(refusal.retry_after, window))))  # a call-cap wait can be up to CALL_MAX_SECONDS; callers retry sooner
             raise HTTPException(429, REFUSED[refusal.reason], headers={"Retry-After": retry})
         try:
             return start_call(cid)

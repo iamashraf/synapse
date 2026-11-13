@@ -5,9 +5,9 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, 
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { joinWavs, longestSilenceMs, saysDebitFrozen, speechBounds, trimWav } from '../lib/caller.mjs';
-import { clearSuiteMemory, hasPin, intruderToken, lsof, redact, unexpectedDestinations } from '../lib/stack.mjs';
+import { AGENT_DESTINATIONS, SOCKETS, clearSuiteMemory, bankSince, hasPin, intruderToken, lsof, redact, testResetToken, unexpectedDestinations } from '../lib/stack.mjs';
 import { summaryText } from '../lib/summary-reporter.mjs';
-import { PLACES, REAL_AUDIO, boundMisses, freezeTurns, freezeWindow, modelTrips, parseTurnMetrics, callsPlaced, realAudioShortfalls, redactJson, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
+import { PLACES, REAL_AUDIO, boundMisses, freezeTurns, freezeWindow, modelTrips, parseTurnMetrics, callsPlaced, realAudioShortfalls, redactJson, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, resetBank, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
 test('lsof keeps the lines of a status-1 exit and treats empty output as none', async () => {
   const fail = (stdout, status = 1) => () => { throw Object.assign(new Error('exit'), { status, stdout }); };
@@ -243,6 +243,10 @@ test('replyStats, silenceUntil and fillersOverFixed read the page\'s audio spans
   const both = [[3000, 'a', 'Let me check that.'], [3400, 'a', 'Sure, here.']];
   expect(fillersOverFixed(both, [[2500, 'on'], [3600, 'off']], filler, fixed)).toEqual([[3000, 'a', 'Let me check that.']]); // one stretch of audio
   expect(fillersOverFixed(both, [[2500, 'on'], [3100, 'off'], [3300, 'on'], [3600, 'off']], filler, fixed)).toEqual([]); // two stretches
+});
+
+test('the names the in-container probe resolves cover every name in AGENT_DESTINATIONS', () => {
+  for (const n of Object.keys(AGENT_DESTINATIONS)) expect(SOCKETS, n).toContain(`"${n}"`);
 });
 
 test('unexpectedDestinations allows exact address:port pairs, loopback, the container\'s own resolver and call-state\'s old address', () => {
@@ -531,4 +535,38 @@ test('callsPlaced counts the distinct calls with an allowed caller_joined row si
   const row = (ts, call_id, outcome = 'allowed', action = 'caller_joined') => ({ ts, call_id, action, outcome });
   expect(callsPlaced([row('2026-01-01T00:00:09+00:00', 'a'), row('2026-01-01T00:00:10+00:00', 'b'), row('2026-01-01T00:00:12+00:00', 'c'),
     row('2026-01-01T00:00:13+00:00', 'c'), row('2026-01-01T00:00:12+00:00', 'd', 'refused'), row('2026-01-01T00:00:12+00:00', 'e', 'allowed', 'verify')], t)).toBe(2);
+});
+
+test('resetBank posts the token as a header and says how to start the stack on a 404', async () => {
+  const secret = 'fake-reset-token-' + 'z'.repeat(20);
+  const seen = [];
+  const post = (status) => async (url, init) => { seen.push({ url, headers: init.headers, method: init.method }); return { status, ok: status === 200 }; };
+  await resetBank({ token: () => secret, post: post(200) });
+  expect(seen[0]).toMatchObject({ url: 'http://127.0.0.1:8800/test/reset_bank', method: 'POST', headers: { 'X-Test-Reset-Token': secret } });
+  const e404 = await resetBank({ token: () => secret, post: post(404) }).catch((e) => e);
+  expect(e404.message).toBe('start the stack with scripts/stack.sh up --test');
+  const e403 = await resetBank({ token: () => secret, post: post(403) }).catch((e) => e);
+  expect(e403.message).toContain('403');
+  expect(e403.message + e404.message).not.toContain(secret);
+});
+
+test('testResetToken reads only its own line and never puts the value in an error', () => {
+  const dir = mkdtempSync(`${tmpdir()}/env-`), file = `${dir}/.env`;
+  try {
+    writeFileSync(file, 'LIVEKIT_API_SECRET=other-fake-secret\nTEST_RESET_TOKEN=fake-reset-token-abc\n');
+    expect(testResetToken(file)).toBe('fake-reset-token-abc');
+    writeFileSync(file, 'LIVEKIT_API_SECRET=other-fake-secret\nTEST_RESET_TOKEN=\n');
+    const err = (() => { try { testResetToken(file); } catch (e) { return e; } })();
+    expect(err.message).toContain('up --test');
+    expect(err.message).not.toContain('other-fake-secret');
+    expect(() => testResetToken(`${dir}/absent`)).toThrow(/up --test/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('bankSince is the later of the container start and the last bank reset row', () => {
+  const rows = [{ action: 'bank reset', ts: '2026-01-01T00:00:10+00:00' }, { action: 'freeze_card', ts: '2026-01-01T00:00:20+00:00' }, { action: 'bank reset', ts: '2026-01-01T00:00:30+00:00' }];
+  const t = (s) => Date.parse(s) / 1000;
+  expect(bankSince(rows, 5)).toBe(t('2026-01-01T00:00:30+00:00'));
+  expect(bankSince(rows, t('2026-01-01T00:01:00+00:00'))).toBe(t('2026-01-01T00:01:00+00:00'));
+  expect(bankSince([], 7)).toBe(7);
 });

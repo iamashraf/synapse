@@ -15,7 +15,7 @@ from livekit.agents import (AgentServer, AgentSession, APIConnectOptions, JobCon
 from synapse import specialists
 from synapse.callstate.limits import env_setting
 from synapse.workers import fixed_audio
-from synapse.workers.base import CallDeps
+from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
 from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, TurnEvidence, flush_job, load_prompts,
                                     log_turn_metrics, no_load, once, parse_metadata, prewarm, report_caller_joined,
                                     report_closed, save_call_memory)
@@ -218,7 +218,14 @@ async def entrypoint(ctx: JobContext):
             background.add(t)
             t.add_done_callback(background.discard)
 
-    await session.start(agent=FrontDoor(), room=ctx.room, room_options=room_options(call_id), **SESSION_START)
+    first = FrontDoor()
+    try:  # a job re-dispatched mid-call (another replica): call-state's active agent is the one to start with
+        active = (await asyncio.wait_for(client.get_record(), RECORD_WAIT))["active"]
+        if active != specialists.FRONT_DOOR:
+            first = resolve(active)()
+    except Exception as e:  # the type only; the front door is the safe start
+        log.warning("call %s: could not read the active agent: %s", call_id, type(e).__name__)
+    await session.start(agent=first, room=ctx.room, room_options=room_options(call_id), **SESSION_START)
 
 
 async def _set_attribute(ctx: JobContext, agent_id: str) -> None:

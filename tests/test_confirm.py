@@ -220,6 +220,24 @@ def test_silence_ends_the_confirmation_with_a_fixed_line(tmp_path, monkeypatch):
     assert h.card() == "active" and "confirm_freeze" not in h.allowed_actions()
 
 
+def test_a_fault_while_handling_the_answer_ends_the_confirmation_as_not_confirmed(tmp_path):
+    h = freezer(tmp_path)
+    h.run("freeze my debit card")
+
+    real = h.session._conversation_item_added
+
+    def broken(item):
+        if item.role == "user":  # the confirmation's own record of the caller's answer
+            raise RuntimeError("library changed")
+        real(item)
+    h.session._conversation_item_added = broken
+    h.run("yes")
+    h.runner.run(h._settle_after_stop())
+    assert FREEZE_NOT_CONFIRMED in h.assistant_texts() and h.card() == "active" and not in_task(h)
+    assert "confirm_freeze" not in h.allowed_actions()
+    consistent(h)
+
+
 def test_a_cut_off_readback_is_not_a_question_the_caller_heard(tmp_path):
     h = freezer(tmp_path)
     original = h.session.say
@@ -669,6 +687,39 @@ def test_a_freeze_whose_status_cannot_be_read_says_not_to_assume(tmp_path):
     assert lines.FREEZE_UNKNOWN in h.assistant_texts()
     assert FREEZE_FAILED not in h.assistant_texts() and lines.FREEZE_DONE_LATE not in h.assistant_texts()
     consistent(h)
+
+
+def test_a_card_that_is_already_frozen_gets_a_fixed_line_and_no_read_back(tmp_path):
+    h = lost_card_harness(tmp_path, responses=[call("freeze my debit card", "request_freeze", card="card-1"),
+                                               call("again", "request_freeze", card="card-1")])
+    h.run("freeze my debit card")
+    h.run("yes")
+    assert h.card() == "frozen"
+    n, freezes = len(h.llm.requests), h.allowed_actions().count("freeze_card")
+    h.run("again")
+    assert h.assistant_texts()[-1] == lines.FREEZE_ALREADY and not in_task(h)
+    assert len(h.llm.requests) == n + 1  # the model's own turn only: no reply after the refusal
+    assert h.allowed_actions().count("freeze_card") == freezes == 1 and h.allowed_actions().count("request_freeze") == 1
+    assert lines.readback("debit", "1111") not in h.assistant_texts()[h.assistant_texts().index(lines.FREEZE_ALREADY):]
+    assert lines.FREEZE_ALREADY in lines.fixed_lines()
+    consistent(h)
+
+
+def test_after_an_unknown_freeze_outcome_the_cards_are_fetched_again_for_the_next_turn(tmp_path):
+    from test_card_facts import system_text
+    h = lost_card_harness(tmp_path, responses=[call("freeze my debit card", "request_freeze", card="card-1"), say("next", "Ok.")])
+    slow_freeze(h, True)
+    real = h.deps.client.list_cards
+
+    async def down():
+        raise httpx.ConnectError("down")
+    h.run("freeze my debit card")  # the cards were fetched at this turn: "active"
+    h.deps.client.list_cards = down
+    h.run("yes")
+    assert lines.FREEZE_UNKNOWN in h.assistant_texts()
+    h.deps.client.list_cards = real
+    h.run("next")
+    assert "card-1: debit card ending 1111, frozen" in system_text(h.llm.requests[-1])
 
 
 def test_the_status_read_is_bounded(tmp_path, monkeypatch):

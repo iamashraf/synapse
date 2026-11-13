@@ -58,11 +58,17 @@ class CallSpanProcessor(SpanProcessor):
         span.set_attributes(attrs)
 
 
+_WORD = r"(?:zero|one|two|three|four|five|six|seven|eight|nine)"
+# the last four of a card as the code writes them: "card ending 1111" and the read-back "card ending one one one one"
+_LAST4 = re.compile(rf"(\bending\s+)(?:\d{{4}}(?!\d)|{_WORD}(?:[\s,.-]+{_WORD}){{3}}\b)", re.I)
+
+
 def mask_text(text: str) -> str:
     """mask_digits plus spoken digit words: a run of 8 or more digits in words ("four zero one one ...") is masked
     like the digits, keeping the last four digits' worth of words. Only runs that contain a word are touched here;
-    digit runs and dates are mask_output's, so an ISO date survives."""
-    text = mask_digits(text)
+    digit runs and dates are mask_digits', so an ISO date survives. A card's last four after "ending" are masked in both
+    forms the code writes (the model still sees them; only the export is masked)."""
+    text = _LAST4.sub(r"\1[last four masked]", mask_digits(text))
 
     def mask(m: re.Match) -> str:
         items = list(_ITEM_RE.finditer(m.group()))

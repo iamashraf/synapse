@@ -1,0 +1,144 @@
+# Synapse stack. Start and stop it with scripts/stack.sh, which passes the repo's .env as --env-file and exports G.
+# Published ports bind 127.0.0.1 only. Whisper runs natively on the Mac (127.0.0.1:8711), reached via host.containers.internal.
+name: synapse
+
+x-hardened: &hardened
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges]
+  pull_policy: never
+
+x-secrets: &livekit-secrets
+  LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?LIVEKIT_API_KEY missing from .env; run scripts/stack.sh up}
+  LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET missing from .env; run scripts/stack.sh up}
+
+# No userns_mode: on the libkrun VM, virtiofs shows host bind mounts as owned by the container's uid 1000, so it can
+# write results/stack and ~/.config/anthropic as is. keep-id is not needed and would map uid 1000 to the VM user.
+x-worker: &worker
+  <<: *hardened
+  image: localhost/synapse-app:latest
+  # longer than DRAIN_TIMEOUT so a worker finishes its call before it is killed
+  stop_grace_period: 130s
+  volumes:
+    - ${HOME}/.config/anthropic:/home/app/.config/anthropic:rw
+  depends_on:
+    livekit: {condition: service_healthy}
+    tts: {condition: service_healthy}
+    callstate: {condition: service_healthy}
+    memory: {condition: service_healthy}
+
+x-worker-env: &worker-env
+  <<: *livekit-secrets
+  LIVEKIT_URL: ws://livekit:9980
+  CALLSTATE_URL: http://callstate:8800
+  MEMORY_URL: http://memory:8801
+  TTS_URL: http://tts:8712/v1
+  STT_URL: http://host.containers.internal:8711/v1
+  WORKER_HOST: 0.0.0.0
+  DRAIN_TIMEOUT: "120"
+
+services:
+  livekit:
+    <<: *hardened
+    image: localhost/synapse-livekit:latest
+    command: ["--config", "/etc/livekit.yaml"]
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?LIVEKIT_API_KEY missing from .env}: ${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET missing from .env}"
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "127.0.0.1:9980:9980/tcp"
+      - "127.0.0.1:9981:9981/tcp"
+      - "127.0.0.1:9982:9982/udp"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9980/"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  tts:
+    <<: *hardened
+    image: localhost/synapse-tts:latest
+    environment:
+      TTS_HOST: 0.0.0.0
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8712/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  callstate:
+    <<: *hardened
+    image: localhost/synapse-app:latest
+    command: ["python", "-m", "synapse.callstate"]
+    environment:
+      <<: *livekit-secrets
+      CALLSTATE_HOST: 0.0.0.0
+      LIVEKIT_URL: http://livekit:9980
+      LIVEKIT_WS_URL: ws://127.0.0.1:9980
+      CALLER_TRANSPORT: webrtc
+      AUDIT_LOG: /data/audit.jsonl
+      SDK_DIST: /sdk
+    volumes:
+      - ../results/stack:/data
+      - ${SDK_DIST:-${G}/client-sdk-js/dist}:/sdk:ro
+    ports:
+      - "127.0.0.1:8800:8800/tcp"
+    depends_on:
+      livekit: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8800/', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  memory:
+    <<: *hardened
+    image: localhost/synapse-app:latest
+    command: ["python", "-m", "synapse.memory"]
+    environment:
+      MEMORY_HOST: 0.0.0.0
+      CALLSTATE_URL: http://callstate:8800
+      MEMORY_DB: /data/memory.db
+    volumes:
+      - ../results/stack:/data
+    depends_on:
+      callstate: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8801/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  front_door:
+    <<: *worker
+    command: ["python", "-m", "synapse.workers.front_door", "start"]
+    environment:
+      <<: *worker-env
+      WORKER_PORT: "8821"
+    healthcheck:
+      # the worker answers 503 until it has registered with LiveKit
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8821/', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  lost_card:
+    <<: *worker
+    command: ["python", "-m", "synapse.workers.lost_card", "start"]
+    environment:
+      <<: *worker-env
+      WORKER_PORT: "8822"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8822/', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 60s

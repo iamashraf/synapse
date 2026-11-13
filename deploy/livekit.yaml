@@ -1,0 +1,8 @@
+# LiveKit server for the compose stack. Keys come from LIVEKIT_KEYS (set from .env in compose.yaml).
+port: 9980
+rtc:
+  tcp_port: 9981
+  udp_port: 9982
+  use_external_ip: false
+  # candidates advertise loopback: the browser on the Mac reaches the published 127.0.0.1 ports
+  node_ip: 127.0.0.1

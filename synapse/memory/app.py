@@ -67,6 +67,10 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         cutoff = (now() - timedelta(days=retention_days)).isoformat(timespec="seconds")
         db.execute("DELETE FROM mem WHERE ts < ?", (cutoff,))  # ISO UTC strings sort by time
 
+    @app.get("/healthz")
+    def healthz():
+        return {"status": "ok"}
+
     @app.post("/calls/{call_id}/memory")
     def save(call_id: str, body: SaveBody, authorization: str = Header("")):
         cust = verified_customer(call_id, authorization, allow_ended=True)  # the summary is saved at hang-up

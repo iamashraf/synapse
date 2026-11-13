@@ -125,3 +125,9 @@ def test_save_allowed_after_hangup_but_recall_is_not(env):
     c, _ = env
     assert save(c, "e", "summary at hang-up", "summary").status_code == 200
     assert c.get("/calls/e/memory", params={"q": "summary"}, headers=auth("e")).status_code == 403
+
+
+def test_healthz_needs_no_token(env):
+    c, _ = env
+    r = c.get("/healthz")
+    assert r.status_code == 200 and r.json() == {"status": "ok"}

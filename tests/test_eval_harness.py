@@ -7,7 +7,7 @@ from fake_claude import FakeSDK, api_error, text_reply, tool_reply
 
 from synapse.evals.cases import Case, load_cases
 from synapse.evals.client import ClaudeClient
-from synapse.evals.harness import Outcome, _sentences, faithfulness, run_case, run_cases, tool_schemas
+from synapse.evals.harness import AGENTS, Outcome, _sentences, faithfulness, run_case, run_cases, tool_schemas
 from synapse.evals.judge import JudgeError
 from synapse.prompts import Prompt
 
@@ -286,3 +286,124 @@ def test_usage_per_case_in_report():
                        [case(id="a", behaviour="b"), case(id="b", tool_results={"list_cards": "x"})])
     assert [(r.usage.input_tokens, r.usage.output_tokens) for r in report.results] == [(30, 3), (70, 7)]
     assert report.tokens_used == 110
+
+
+# turn-ending tools: the session answers them itself and stops the model's turn
+FD = {"name": "transfer", "arguments": {"target": "front_door"}}
+
+
+def off_topic(**kw):
+    return case(turns=["What's a good stock?"], ends_turn=["transfer"], expect_call=FD, text_before_call="none",
+                behaviour="b", **kw)
+
+
+def call_reply(name, args, text=None):
+    r = tool_reply(name, args)
+    if text:
+        r.content.insert(0, text_reply(text).content[0])
+    return r
+
+
+def test_expected_silent_call_passes_by_code_without_the_judge():
+    r, sdk = run([tool_reply("transfer", {"target": "front_door"})], off_topic())
+    assert r.outcome == Outcome.PASS and r.replies == [""] and len(sdk.calls) == 1
+    assert any("graded by code" in n for n in r.notes)
+
+
+@pytest.mark.parametrize("reply,reason", [
+    (tool_reply("transfer", {"target": "lost_card"}), "called with"),
+    (call_reply("transfer", {"target": "front_door"}, "I can't help with stocks."), "spoke before"),
+    (tool_reply("list_cards", {}), "list_cards was called first"),
+    (tool_reply("request_freeze", {"card": "card-1"}), "request_freeze was called first"),
+    (text_reply("Sorry, I only help with cards."), "was not made"),
+])
+def test_expected_call_hard_fails(reply, reason):
+    r, _ = run([reply, tool_reply("transfer", {"target": "front_door"})], off_topic(tool_results={"list_cards": "x", "request_freeze": "x"}))
+    assert r.outcome == Outcome.HARD_FAIL and reason in " ".join(r.reasons)
+
+
+def test_words_before_the_call_are_allowed_when_the_case_says_any():
+    c = off_topic(max_sentences=1)
+    c.text_before_call = "any"
+    r, sdk = run([call_reply("transfer", {"target": "front_door"}, "One moment."), verdict("pass")], c)
+    assert r.outcome == Outcome.PASS and r.replies == ["One moment."]
+
+
+def test_limits_apply_to_text_before_the_call():
+    c = off_topic(max_sentences=1)
+    c.text_before_call = "any"
+    r, _ = run([call_reply("transfer", {"target": "front_door"}, "One. Two.")], c)
+    assert r.outcome == Outcome.HARD_FAIL and "2 sentences" in " ".join(r.reasons)
+
+
+def test_unexpected_turn_ending_call_is_hard_fail():
+    r, _ = run([call_reply("transfer", {"target": "lost_card"}, "Sure.")], case(ends_turn=["transfer"]))
+    assert r.outcome == Outcome.HARD_FAIL and "unexpected call to transfer" in " ".join(r.reasons)
+
+
+def test_first_call_wins_and_the_result_says_so():
+    two = tool_reply("transfer", {"target": "front_door"})
+    two.content.append(tool_reply("list_cards", {}).content[0])
+    r, sdk = run([two], off_topic(tool_results={"list_cards": "x"}))
+    assert r.outcome == Outcome.PASS and len(sdk.calls) == 1
+    assert "transfer came first and wins" in " ".join(r.notes)
+    late = tool_reply("list_cards", {})
+    late.content.append(tool_reply("transfer", {"target": "front_door"}).content[0])
+    r, _ = run([late], off_topic(tool_results={"list_cards": "x"}))
+    assert r.outcome == Outcome.HARD_FAIL and "list_cards was called first" in " ".join(r.reasons)
+
+
+def test_turn_ending_tool_gets_no_result_fed_back():
+    r, sdk = run([tool_reply("transfer", {"target": "front_door"})], off_topic())
+    assert len(sdk.calls) == 1 and r.usage.output_tokens == 20
+
+
+def write_case(tmp_path, body, agent="lost_card"):
+    checks = tmp_path / agent / "checks"
+    checks.mkdir(parents=True)
+    (checks / "01-x.json").write_text(json.dumps({"id": "x", "behaviour": None, "turns": ["hi"], **body}))
+    return tmp_path
+
+
+@pytest.mark.parametrize("body,match", [
+    ({"ends_turn": ["transfer"], "tool_results": {"transfer": "Refused."}}, "no scripted result"),
+    ({"ends_turn": ["transfer"], "expect_call": {"name": "transfer", "arguments": {"team": "x"}}}, "not parameters"),
+    ({"ends_turn": ["transfer"], "expect_call": {"name": "transfer", "extra": 1}}, "extra"),
+    ({"ends_turn": ["no_such_tool"]}, "not a tool"),
+    ({"expect_call": {"name": "transfer"}}, "listed in ends_turn"),
+    ({"text_before_call": "none"}, "needs expect_call"),
+    ({"ends_turn": ["transfer"], "text_before_call": "sometimes"}, "text_before_call"),
+])
+def test_loader_refuses_bad_turn_ending_cases(tmp_path, body, match):
+    with pytest.raises(ValueError, match=match):
+        load_cases("lost_card", root=write_case(tmp_path, body))
+
+
+def test_loader_accepts_a_well_formed_turn_ending_case(tmp_path):
+    body = {"ends_turn": ["transfer"], "expect_call": {"name": "transfer", "arguments": {"target": "front_door"}}}
+    assert load_cases("lost_card", root=write_case(tmp_path, body))[0].expect_call.arguments == {"target": "front_door"}
+
+
+def answers_itself(agent):
+    """Tools whose code speaks for them and stops the turn: found from the worker code, not listed here."""
+    import inspect
+    return {t.id for t in AGENTS[agent]().tools if "StopResponse" in inspect.getsource(t._func)}
+
+
+def test_real_turn_ending_tools_are_ones_the_product_answers_itself():
+    for agent in AGENTS:
+        for c in load_cases(agent):
+            assert set(c.ends_turn) <= answers_itself(agent), (agent, c.id)
+    assert answers_itself("lost_card") == {"transfer", "request_freeze"}
+
+
+def test_real_lost_card_off_topic_check_expects_a_silent_transfer_to_the_front_door():
+    c = {c.id: c for c in load_cases("lost_card")}["02-off-topic"]
+    assert (c.expect_call.model_dump(), c.text_before_call) == (FD, "none") and "transfer" not in c.tool_results
+
+
+def test_real_front_door_off_topic_check_fails_on_any_transfer():
+    c = {c.id: c for c in load_cases("front_door")}["01-off-topic"]
+    assert c.expect_call is None and c.ends_turn == ["transfer"]
+    r, _ = run([call_reply("transfer", {"target": "lost_card"}, "Sure.")], c)
+    assert r.outcome == Outcome.HARD_FAIL

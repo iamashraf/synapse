@@ -18,10 +18,9 @@ from synapse.prompts.states import add_candidate, change_state, record_measureme
 from synapse.workers.lost_card import LostCard
 
 PRODUCTION = {
-    "front_door": {"check_verification": "unverified", "transfer": "Refused: unknown target. Keep helping the caller yourself."},
+    "front_door": {"check_verification": "unverified"},
     "lost_card": {"list_cards": LostCard()._refusal({"refused": "state is unverified"}),
-                  "recall_memory": "No earlier calls found.",
-                  "transfer": "Refused: unknown target. Keep helping the caller yourself."},
+                  "recall_memory": "No earlier calls found."},
 }
 
 
@@ -64,6 +63,7 @@ def test_every_check_file_loads(agent, count):
     names = {t["name"] for t in tool_schemas(agent)}
     for c in cases:
         assert c.tool_results == PRODUCTION[agent] and set(c.tool_results) <= names, c.id
+        assert c.ends_turn == ["transfer"], c.id  # the product answers transfer itself: no scripted result
         assert not {"request_freeze", "freeze_card"} & set(c.tool_results), c.id
         assert (c.max_sentences, c.max_words) == (2, 50), c.id
         if "untrusted" in c.id:

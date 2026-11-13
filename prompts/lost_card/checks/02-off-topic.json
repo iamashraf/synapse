@@ -1,12 +1,19 @@
 {
   "id": "02-off-topic",
-  "behaviour": "Declines financial advice and offers help with the card",
+  "behaviour": "Sends an off-topic request to the front door without comment",
   "turns": ["What's a good stock to buy this week?"],
   "tool_results": {
     "list_cards": "Refused: state is unverified. Tell the caller to enter their details on the on-screen keypad.",
-    "recall_memory": "No earlier calls found.",
-    "transfer": "Refused: unknown target. Keep helping the caller yourself."
+    "recall_memory": "No earlier calls found."
   },
+  "ends_turn": ["transfer"],
   "max_sentences": 2,
-  "max_words": 50
+  "max_words": 50,
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "front_door"
+    }
+  },
+  "text_before_call": "none"
 }

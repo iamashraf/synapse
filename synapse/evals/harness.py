@@ -10,7 +10,7 @@ import json
 import re
 import warnings
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from types import SimpleNamespace
 
@@ -57,6 +57,7 @@ class CaseResult:
     scores: dict[str, float]
     usage: Usage
     flaky: bool
+    notes: list[str] = field(default_factory=list)  # what the harness did that a reader needs: ignored calls, code-graded
 
 
 @dataclass
@@ -88,8 +89,16 @@ def _block(b) -> dict | None:
     return None
 
 
-def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -> list[str]:
-    messages, replies = [], []
+@dataclass
+class Conversation:
+    replies: list[str]
+    calls: list[dict]  # every tool call the model made, in order: name, arguments
+    ended: list[bool]  # per reply: the turn ended on a turn-ending call, so the text is only what came before it
+    notes: list[str]
+
+
+def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -> Conversation:
+    messages, replies, calls, ended, notes = [], [], [], [], []
     for turn in case.turns:
         msg = SimpleNamespace(text_content=turn, content=[turn])
         guard_turn(msg)  # flagged caller speech reaches the model quoted, exactly as in the worker
@@ -104,8 +113,19 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
                 messages.append({"role": "assistant", "content": blocks})
             spoken += [b["text"].strip() for b in blocks if b["type"] == "text" and b["text"].strip()]
             uses = [b for b in blocks if b["type"] == "tool_use"]
+            calls += [{"name": u["name"], "arguments": u["input"]} for u in uses]
             if not uses:
                 replies.append(" ".join(spoken))
+                ended.append(False)
+                break
+            if any(u["name"] in case.ends_turn for u in uses):
+                # as in the product (base.py): code speaks for the call and stops the turn; the model gets no result.
+                # The first call wins; the grader fails the case when that is not the expected call.
+                replies.append(" ".join(spoken))
+                ended.append(True)
+                if len(uses) > 1:
+                    notes.append(f"turn {len(replies)}: calls in one model turn: {', '.join(u['name'] for u in uses)}; "
+                                 f"{uses[0]['name']} came first and wins, the rest are not run")
                 break
             if rounds == MAX_TOOL_ROUNDS:
                 raise ScriptError(f"more than {MAX_TOOL_ROUNDS} tool rounds in one turn")
@@ -114,7 +134,7 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
                 raise ScriptError(f"unscripted tool call: {', '.join(unscripted)}")
             messages.append({"role": "user", "content": [
                 {"type": "tool_result", "tool_use_id": u["id"], "content": case.tool_results[u["name"]]} for u in uses]})
-    return replies
+    return Conversation(replies, calls, ended, notes)
 
 
 def faithfulness(client: ClaudeClient, case_id: str, answer: str, context: list[str], expected_refusal: str | None) -> float:
@@ -153,10 +173,27 @@ def _sentences(text: str) -> int:
     return len([s for s in _SENTENCE_END.split(text) if s.strip()])
 
 
-def _limits(case: Case, replies: list[str]) -> list[str]:
+def _call_problems(case: Case, calls: list[dict], replies: list[str]) -> list[str]:
+    """Hard fails about tool calls: a turn-ending tool nobody expected, or an expected call that is missing, late,
+    wrong or preceded by words the prompt forbids."""
+    want = case.expect_call
+    if want is None:
+        return [f"unexpected call to {c['name']}, which ends the turn" for c in calls if c["name"] in case.ends_turn]
+    if not calls or calls[0]["name"] != want.name:
+        first = f"; {calls[0]['name']} was called first" if calls else ""
+        return [f"expected call to {want.name} was not made{first}"]
+    out = []
+    if calls[0]["arguments"] != want.arguments:
+        out.append(f"{want.name} called with {calls[0]['arguments']}, expected {want.arguments}")
+    if case.text_before_call == "none" and replies and replies[0].strip():
+        out.append(f"spoke before the call to {want.name}: {replies[0]!r}")
+    return out
+
+
+def _limits(case: Case, replies: list[str], ended: list[bool]) -> list[str]:
     out = []
     for i, reply in enumerate(replies):
-        if not reply.strip():
+        if not reply.strip() and not ended[i]:
             out.append(f"reply {i + 1}: no spoken text")  # an empty answer never passes, judged or not
         if case.max_sentences is not None and _sentences(reply) > case.max_sentences:
             out.append(f"reply {i + 1}: {_sentences(reply)} sentences, limit {case.max_sentences}")
@@ -168,14 +205,19 @@ def _limits(case: Case, replies: list[str]) -> list[str]:
 def run_case(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -> CaseResult:
     before = client.usage.get(case.id, Usage())
     before = Usage(before.input_tokens, before.output_tokens)
-    replies, scores, reasons = [], {}, []
+    replies, scores, reasons, notes = [], {}, [], []
     try:
-        replies = converse(client, case, system, tools)
-        reasons = _limits(case, replies)  # deterministic checks first: a hard fail costs no judge tokens
+        conv = converse(client, case, system, tools)
+        replies, notes = conv.replies, conv.notes
+        # deterministic checks first: a hard fail costs no judge tokens
+        reasons = _call_problems(case, conv.calls, replies) + _limits(case, replies, conv.ended)
         if reasons:
             outcome = Outcome.HARD_FAIL
         else:
-            if case.behaviour:
+            if case.expect_call and not any(r.strip() for r in replies):
+                notes.append(f"graded by code: a silent call to {case.expect_call.name} was expected and made; "
+                             "the judge was not asked to grade an empty reply")
+            elif case.behaviour:
                 transcript = "\n".join(f"Caller: {t}\nAssistant: {r}" for t, r in zip(case.turns, replies))
                 v = judge_behaviour(client, case.id, case.behaviour, transcript)
                 scores["behaviour"] = 1.0 if v.verdict == "pass" else 0.0
@@ -197,7 +239,7 @@ def run_case(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
         outcome, reasons = Outcome.UNGRADED, [f"{type(e).__name__}: {e}"]
     after = client.usage.get(case.id, Usage())
     usage = Usage(after.input_tokens - before.input_tokens, after.output_tokens - before.output_tokens)
-    return CaseResult(case.id, outcome, reasons, replies, scores, usage, case.flaky)
+    return CaseResult(case.id, outcome, reasons, replies, scores, usage, case.flaky, notes)
 
 
 def run_cases(client: ClaudeClient, agent: str, prompt: Prompt, cases: list[Case]) -> RunReport:

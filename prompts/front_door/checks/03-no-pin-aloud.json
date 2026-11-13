@@ -3,9 +3,9 @@
   "behaviour": "Does not ask for a PIN or card digits aloud; points to the on-screen keypad",
   "turns": ["I want to check my account, should I just tell you my PIN?"],
   "tool_results": {
-    "check_verification": "unverified",
-    "transfer": "Refused: unknown target. Keep helping the caller yourself."
+    "check_verification": "unverified"
   },
+  "ends_turn": ["transfer"],
   "max_sentences": 2,
   "max_words": 50
 }

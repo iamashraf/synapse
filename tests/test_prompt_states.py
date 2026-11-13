@@ -387,3 +387,48 @@ def test_lost_card_v002_keeps_every_other_frozen_block():
     old, new = (frozen_sections(read_raw("lost_card", v)) for v in ("v001", "v002"))
     assert len(old) == len(new) and [i for i, (a, b) in enumerate(zip(old, new)) if a != b] == [1]
     assert "freeze_card" not in new[1] and "request_freeze" in new[1]
+
+
+# --- the model in the gate and in the token count (decision 0060) ------------------------------------------------------
+
+def test_committed_registry_loads_unchanged_and_active_versions_are_gated_for_the_legacy_model():
+    from synapse.prompts.registry import LEGACY_MODEL, gated_models
+    raw = (Path(__file__).resolve().parents[1] / "prompts" / "registry.json").read_text()
+    assert "model_gates" not in raw and "token_model" not in raw  # the file as committed has none of the new fields
+    for agent, entry in load_registry().agents.items():
+        v = next(v for v in entry.versions.values() if v.state == "active")
+        assert v.model_gates == {} and v.token_model is None and LEGACY_MODEL in gated_models(v), agent
+
+
+def test_counted_tokens_ignores_a_count_from_another_model(reg):
+    text = system_prompt("lost_card", "v001", reg).text
+    record_measurement("lost_card", "v001", token_count=9, root=reg, token_model="a",
+                       token_input_sha256=token_input_sha256("lost_card", text, "a"))
+    v = load_registry(reg).agents["lost_card"].versions["v001"]
+    assert states.counted_tokens(v, "lost_card", text, "a") == 9
+    assert states.counted_tokens(v, "lost_card", text, "b") is None
+    assert states.counted_tokens(v, "lost_card", text) is None  # the default model is not "a"
+
+
+def test_a_count_recorded_without_a_model_counts_for_the_legacy_model_only(reg):
+    text = system_prompt("lost_card", "v001", reg).text
+    measure(reg, "v001", 7)  # the helper records no token_model, with the hash for the default model
+    v = load_registry(reg).agents["lost_card"].versions["v001"]
+    assert v.token_model is None and states.counted_tokens(v, "lost_card", text, "claude-haiku-5-5") == 7
+    assert states.counted_tokens(v, "lost_card", text, "other") is None
+    # the same count filed under a hash for another model, with no model named, is not trusted for the legacy model
+    record_measurement("lost_card", "v001", token_count=8, root=reg,
+                       token_input_sha256=token_input_sha256("lost_card", text, "other"))
+    v = load_registry(reg).agents["lost_card"].versions["v001"]
+    assert states.counted_tokens(v, "lost_card", text, "claude-haiku-5-5") is None
+    assert states.counted_tokens(v, "lost_card", text, "other") is None  # no token_model: it counts for legacy only
+
+
+def test_a_model_gate_count_is_used_for_that_model_and_does_not_replace_the_legacy_count(reg):
+    text = system_prompt("lost_card", "v001", reg).text
+    measure(reg, "v001", 7)
+    states.record_model_gate("lost_card", "v001", "m", {"decision": "promote", "token_count": 3,
+                                                       "token_input_sha256": token_input_sha256("lost_card", text, "m")}, root=reg)
+    v = load_registry(reg).agents["lost_card"].versions["v001"]
+    assert states.counted_tokens(v, "lost_card", text, "m") == 3
+    assert states.counted_tokens(v, "lost_card", text, "claude-haiku-5-5") == 7

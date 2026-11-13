@@ -7,6 +7,7 @@ import logging
 from synapse import specialists
 from synapse.providers.config import load_config
 from synapse.providers.factory import make_async_sdk
+from synapse.providers.logfilter import install as install_log_filter
 from synapse.providers.registry import Providers, StartReport
 from synapse.workers import lines
 
@@ -24,6 +25,7 @@ def check_providers(registry: Providers | None = None) -> StartReport:
     """Run at worker start (the main process and each job process). Logs one line per role, names only. The front
     door's voice role not ok raises RoleUnavailable (the worker does not register); any other role is recorded and its
     callers get a fixed line when they need it. A broken providers file raises ConfigError naming the rule."""
+    install_log_filter()  # livekit's own retry warning must not log a provider's error body (caller speech)
     reg = registry or Providers(load_config())
     report = check_roles(reg)
     own = [r for r in reg.cfg.roles if r.startswith("voice.")]

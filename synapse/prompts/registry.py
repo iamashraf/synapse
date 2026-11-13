@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from synapse.providers.legacy import LEGACY_MODEL  # noqa: F401  (re-exported)
 from synapse.prompts.render import frozen_sections, render
 
 PROMPTS_ROOT = Path(__file__).resolve().parents[2] / "prompts"
@@ -58,6 +59,9 @@ class VersionEntry(_Strict):
     # which frozen blocks (0-based) may. The gate checks both; every other frozen block must still equal the parent's
     frozen_change: str | None = None
     frozen_blocks: list[int] = []
+    token_model: str | None = None  # the model token_count was measured on; None means LEGACY_MODEL (a pre-4c record)
+    # per model, the verdict of a gate run on that model (decision, checks, token count, hashes, when): see regate
+    model_gates: dict[str, dict] = {}
 
 
 class Transition(_Strict):
@@ -86,6 +90,20 @@ def check_names(agent: str, version: str | None = None) -> None:
 
 
 SEED = "v001"
+
+
+def gated_models(v: VersionEntry) -> set[str]:
+    """The model ids this version has been gated for: every promote verdict in model_gates, the model of its own
+    promote gate (a gate written before reports carried the model counts for LEGACY_MODEL), and LEGACY_MODEL for a
+    recorded seed, because a person accepted that text on that model."""
+    out = {m for m, g in v.model_gates.items() if g.get("decision") == "promote"}
+    if v.gate and v.gate.get("decision") == "promote":
+        out.add(v.gate.get("model") or LEGACY_MODEL)
+    elif v.seed is not None and v.parent is None:
+        out.add(LEGACY_MODEL)
+    # shortcut: a model is its configured name only; a re-pulled local tag under the same name is not detected,
+    # so re-run regate after pulling a new build
+    return out
 
 
 def read_bytes(agent: str, version: str, root: Path = PROMPTS_ROOT) -> bytes:

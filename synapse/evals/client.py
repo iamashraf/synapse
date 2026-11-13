@@ -41,9 +41,16 @@ class ClaudeClient:
         self._largest_input = 0
 
     @property
+    def resolved(self):
+        return getattr(self._sdk, "resolved", None)
+
+    @property
     def model(self) -> str:
-        resolved = getattr(self._sdk, "resolved", None)
-        return resolved.model if resolved else MODEL
+        return self.resolved.model if self.resolved else MODEL
+
+    def _target(self, kwargs: dict) -> Any:
+        """The SDK this call goes to. One here; regate's client sends the judge's forced-tool calls to another."""
+        return self._sdk
 
     @property
     def count_method(self) -> str:
@@ -67,7 +74,7 @@ class ClaudeClient:
         # so. Reserve with count_tokens per call if a run must never pass the budget
         if self.used + kwargs["max_tokens"] + self._largest_input > self.budget_tokens:
             raise BudgetExceeded(f"{self.used} of {self.budget_tokens} tokens used")
-        r = self._call(self._sdk.messages.create, **{**kwargs, "model": self.model})
+        r = self._call(self._target(kwargs).messages.create, **{**kwargs, "model": self.model})
         u = self.usage.setdefault(case_id, Usage())
         read = getattr(r.usage, "cache_read_input_tokens", 0) or 0
         created = getattr(r.usage, "cache_creation_input_tokens", 0) or 0

@@ -513,7 +513,8 @@ def openai_providers(srv, root, *, roles=None, extra=None, **entry):
     base = {"kind": "openai-compatible", "model": "fake-model", "base_url": srv.base_url, "capabilities": caps}
     cfg = ProvidersConfig.model_validate({"default": "fake", "roles": roles or {}, "providers": {
         "fake": {**base, **entry}, **{k: {**base, **v} for k, v in (extra or {}).items()}}})
-    p = Providers(cfg, env={}, root=root)
+    from synapse import specialists  # these sessions test the call path, not the prompt gate: fake-model has none (Task 5)
+    p = Providers(cfg, env={"SYNAPSE_UNGATED_AGENTS": ",".join(sorted(specialists.names() | {specialists.FRONT_DOOR}))}, root=root)
     script = list(srv.script)
     srv.script[:] = []  # the probe gets the server's plain-model answers
     assert run_probe("fake", p, root=root).passed

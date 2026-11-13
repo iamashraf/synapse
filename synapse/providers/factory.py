@@ -5,6 +5,7 @@ from typing import Any
 
 import anthropic
 import httpx2
+import openai
 
 from synapse.providers.adapters import AsyncOpenAICompatSDK, OpenAICompatSDK
 from synapse.providers.config import load_config
@@ -61,8 +62,10 @@ def _registry(registry: Providers | None) -> Providers:
     return registry or Providers(load_config())
 
 
-def make_sdk(role: str, *, agent: str | None = None, registry: Providers | None = None) -> BoundSDK:
-    return _build(_registry(registry).resolve(role, agent), is_async=False)
+def make_sdk(role: str, *, agent: str | None = None, registry: Providers | None = None,
+             entry: str | None = None) -> BoundSDK:
+    """`entry` names an entry other than the role's own (regate grades an entry that is not serving yet)."""
+    return _build(_registry(registry).resolve(role, agent, entry=entry), is_async=False)
 
 
 def make_async_sdk(role: str, *, agent: str | None = None, registry: Providers | None = None) -> BoundSDK:
@@ -73,6 +76,24 @@ def make_client(role: str, *, budget_tokens: int, agent: str | None = None, regi
     from synapse.evals.client import ClaudeClient  # lazy: the client imports this module
     return ClaudeClient(budget_tokens, sdk=make_sdk(role, agent=agent, registry=registry), role=role)
 
+
+
+async def _blank_error_body(response) -> None:
+    """A provider's error body can carry the request, which is the caller's speech, and livekit puts the error text in
+    its logs, its spans and the exception it raises. The body is dropped where it arrives, so none of those has it."""
+    if response.status_code >= 400:
+        await response.aread()
+        response._content = b"{}"  # shortcut: httpx keeps the body here; revisit if httpx2 renames it (a test checks)
+
+
+def _openai_client(r: Resolved, key) -> "openai.AsyncClient":
+    """What livekit's openai LLM builds for itself, with the error-body hook added (same pool limits, redirects)."""
+    return openai.AsyncClient(
+        api_key=key.reveal() if key else "local", base_url=r.base_url or "https://api.openai.com/v1", max_retries=r.retries or 0,
+        http_client=httpx2.AsyncClient(
+            timeout=httpx2.Timeout(r.timeout_s or 30.0, connect=r.connect_timeout_s), follow_redirects=True,
+            limits=httpx2.Limits(max_connections=50, max_keepalive_connections=50, keepalive_expiry=120),
+            event_hooks={"response": [_blank_error_body]}))
 
 
 def _livekit_one(r: Resolved, caching: bool):
@@ -89,7 +110,7 @@ def _livekit_one(r: Resolved, caching: bool):
     return lk_openai.LLM(
         model=r.model, api_key=key.reveal() if key else "local", base_url=r.base_url or "https://api.openai.com/v1",
         timeout=httpx2.Timeout(r.timeout_s or 30.0, connect=r.connect_timeout_s), max_retries=r.retries or 0,
-        _strict_tool_schema=not compat, **({"prompt_cache_breakpoints": False} if compat else {}))
+        client=_openai_client(r, key), _strict_tool_schema=not compat, **({"prompt_cache_breakpoints": False} if compat else {}))
 
 
 def make_livekit_llm(role: str, *, agent: str | None = None, registry: Providers | None = None, caching: bool = False,

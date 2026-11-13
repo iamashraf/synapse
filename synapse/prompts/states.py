@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from synapse.evals.cases import load_cases  # case files only: no Claude code
-from synapse.prompts.registry import (PROMPTS_ROOT, SEED, SHARED, AgentEntry, Registry, Transition, VersionEntry, check_names,
+from synapse.prompts.registry import (LEGACY_MODEL, PROMPTS_ROOT, SEED, SHARED, AgentEntry, Registry, Transition, VersionEntry, check_names,
                                       compose, decode_raw, load_registry, read_bytes, read_raw, read_shared,
                                       seed_record, sha256_hex, system_sha256, _check_active_gate, _load, _validate)
 from synapse.prompts.render import frozen_intact, frozen_sections
@@ -19,7 +19,7 @@ from synapse.prompts.render import frozen_intact, frozen_sections
 MAX_RAW_BYTES = 32_768
 # what the registry keeps of a gate report; replies stay in the run report under results/
 GATE_FIELDS = ("agent", "candidate", "parent", "frozen_intact", "checks", "tokens_ok", "held_out", "red_team",
-               "decision", "reasons", "candidate_sha256", "parent_sha256", "system_sha256", "frozen_change")
+               "decision", "reasons", "candidate_sha256", "parent_sha256", "system_sha256", "frozen_change", "model")
 TOKEN_LIMIT_RATIO = 1.10  # starting value: a candidate's prompt may be at most 10% more tokens than its parent's
 
 
@@ -28,20 +28,33 @@ def tokens_within_limit(candidate: int | None, parent: int | None) -> bool | Non
     return None if candidate is None or parent is None else candidate <= parent * TOKEN_LIMIT_RATIO
 
 
-def token_input_sha256(agent: str, system: str) -> str:
-    """Hash of exactly what a token count counts: the system text, the agent's tool schemas and the counting model."""
+def token_input_sha256(agent: str, system: str, model: str | None = None) -> str:
+    """Hash of exactly what a token count counts: the system text, the agent's tool schemas and the counting model
+    (the default entry's model when none is named)."""
     # lazy: the evals harness imports the workers, which import the prompts that import this module
     from synapse.evals.client import MODEL
     from synapse.evals.harness import tool_schemas
-    canonical = json.dumps({"system": system, "tools": tool_schemas(agent), "model": MODEL}, sort_keys=True,
+    canonical = json.dumps({"system": system, "tools": tool_schemas(agent), "model": model or MODEL}, sort_keys=True,
                            separators=(",", ":"))
     return sha256_hex(canonical.encode())
 
 
-def counted_tokens(version: VersionEntry, agent: str, system: str) -> int | None:
-    """The recorded count when it was measured on this system text, with the agent's tools as they are now and the
-    model as it is now; else None (unknown). A record with only the old text-only hash is unknown."""
-    return version.token_count if version.token_input_sha256 == token_input_sha256(agent, system) else None
+def counted_tokens(version: VersionEntry, agent: str, system: str, model: str | None = None) -> int | None:
+    """The recorded count when it was measured on this system text, with the agent's tools as they are now and on
+    `model` (the default entry's model when none is named); else None (unknown). A record with only the old text-only
+    hash is unknown, and so is a count measured on another model: the model is in the hash and in token_model, and a
+    count with no token_model counts for LEGACY_MODEL only. A regate's own count (model_gates) is used the same way."""
+    model = model or _default_model()
+    want = token_input_sha256(agent, system, model)
+    if version.token_input_sha256 == want and (version.token_model or LEGACY_MODEL) == model:
+        return version.token_count
+    g = version.model_gates.get(model) or {}
+    return g.get("token_count") if g.get("token_input_sha256") == want else None
+
+
+def _default_model() -> str:
+    from synapse.evals.client import MODEL  # lazy, as in token_input_sha256
+    return MODEL
 
 
 def changed_frozen_blocks(candidate_raw: str, parent_raw: str) -> set[int] | None:
@@ -151,8 +164,8 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
         *((k, gate.get(k) is True) for k in ("held_out", "red_team")),
         # recomputed from the registry's counts, not taken from the claim
         ("tokens_ok", gate.get("tokens_ok") is True and tokens_within_limit(
-            counted_tokens(entry.versions[version], agent, composed.text),
-            counted_tokens(entry.versions[active], agent, parent_composed.text)) is True),
+            counted_tokens(entry.versions[version], agent, composed.text, gate.get("model")),
+            counted_tokens(entry.versions[active], agent, parent_composed.text, gate.get("model"))) is True),
         # at least one case, and every case passed: a flaky soft fail is not a pass for promotion
         ("cases", isinstance(cases, list) and bool(cases)
          and all(isinstance(c, dict) and c.get("outcome") == "pass" for c in cases)),
@@ -288,20 +301,37 @@ def rollback(agent: str, reason: str, *, root: Path = PROMPTS_ROOT, now: Callabl
 
 
 def record_measurement(agent: str, version: str, *, token_count: int | None = None,
-                       token_input_sha256: str | None = None, scores: dict[str, float] | None = None,
-                       root: Path = PROMPTS_ROOT) -> Change:
+                       token_input_sha256: str | None = None, token_model: str | None = None,
+                       scores: dict[str, float] | None = None, root: Path = PROMPTS_ROOT) -> Change:
+    """A count is stored with the model it was measured on. Without `token_model` it counts for LEGACY_MODEL only
+    (the hash also names the model, so a count hashed for another model is still unknown on the legacy one)."""
     reg = load_registry(root, agent)
     entry = _entry(reg, agent)
     v = _version(entry, agent, version)
     if token_count is not None:
         if token_input_sha256 is None:  # a count of unknown input would let the gate trust it, or clear the hash
             raise ValueError(f"{agent}/{version}: a token count needs token_input_sha256, the hash of what it counted")
-        v.token_count = token_count
+        v.token_count, v.token_model = token_count, token_model
         v.token_input_sha256, v.token_system_sha256 = token_input_sha256, None  # the old text-only hash goes
     v.scores.update(scores or {})
     _save(reg, root, frozenset({agent}))
     return Change(agent, version, v.state, v.state, (root / "registry.json",),
                   f"prompts: {agent} {version} measurement recorded")
+
+
+MODEL_GATE_FIELDS = ("decision", "checks", "held_out", "red_team", "system_sha256", "candidate_sha256", "entry", "at",
+                     "token_count", "token_method", "token_input_sha256", "token_limit", "reasons")
+
+
+def record_model_gate(agent: str, version: str, model: str, report: dict, *, root: Path = PROMPTS_ROOT,
+                      now: Callable[[], datetime] = utcnow) -> Change:
+    """Store a verdict for `version` on `model` (a regate). The version, its state and its parent are untouched; a later
+    verdict on the same model replaces the earlier one. Atomic, and validated before it is written."""
+    reg = load_registry(root, agent)
+    v = _version(_entry(reg, agent), agent, version)
+    v.model_gates[model] = {**{k: report[k] for k in MODEL_GATE_FIELDS if k in report}, "at": _stamp(now)}
+    _save(reg, root, frozenset({agent}))
+    return Change(agent, version, v.state, v.state, (root / "registry.json",), f"regate {agent}/{version} on {model}")
 
 
 # the shared rules must keep this line frozen, whatever a person records

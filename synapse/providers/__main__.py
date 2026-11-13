@@ -11,7 +11,8 @@ from synapse.specialists import FRONT_DOOR, names
 def _line(row: dict) -> str:
     leaves = "yes" if row["data_leaves_machine"] else "no"
     return (f"{row['role']:<22} {row['entry']:<14} {row['kind']:<17} {row['model']:<24} "
-            f"data leaves machine: {leaves}  probe: {row['probe']}")
+            f"data leaves machine: {leaves}  probe: {row['probe']}"
+            + (f"  prompt: {row['prompt']}" if "prompt" in row else ""))
 
 
 def main(argv: list[str] | None = None, providers: Providers | None = None) -> int:

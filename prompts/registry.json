@@ -303,14 +303,14 @@
           "parent": "v001",
           "run": "piece-4",
           "scores": {},
-          "token_count": null,
+          "token_count": 1197,
           "state": "candidate",
           "state_changed_at": "2026-11-13T12:41:04Z",
           "replaced": null,
           "gate": null,
           "seed": null,
           "token_system_sha256": null,
-          "token_input_sha256": null,
+          "token_input_sha256": "34bc663af0f1166ede58306173300e882f1b0bdff3d3dc89248e2f5f088bdaef",
           "frozen_change": "freeze_card is no longer a model tool and request_freeze takes a per-call handle; the service performs the freeze after a spoken confirmation (piece 4)",
           "frozen_blocks": [
             1

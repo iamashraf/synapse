@@ -216,7 +216,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         jwt = (api.AccessToken(lk_key, lk_secret)
                .with_identity(f"caller-{cid}")
                .with_ttl(timedelta(seconds=token_ttl))
-               .with_grants(api.VideoGrants(room_join=True, room=call["room"]))
+               # exactly what the call page does: join this room, publish the microphone, hear the agent. It sends no data
+               # over LiveKit (the keypad uses HTTP), so no data publishing, metadata, admin, list or record rights.
+               .with_grants(api.VideoGrants(room_join=True, room=call["room"], can_publish=True, can_subscribe=True,
+                                            can_publish_data=False, can_publish_sources=["microphone"],
+                                            can_update_own_metadata=False))
                .to_jwt())
         # worker_token stays server-side; workers get it only in dispatch metadata
         lk = {"ws_url": os.environ.get("LIVEKIT_WS_URL"), "wt_port": os.environ.get("LIVEKIT_WT_PORT"),

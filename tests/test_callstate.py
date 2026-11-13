@@ -637,3 +637,13 @@ def test_bad_origin_or_host_setting_stops_startup(tmp_path, monkeypatch, name, v
     monkeypatch.setenv(name, value)
     with pytest.raises(ValueError, match=name):
         create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
+
+
+def test_room_token_grants_only_what_the_call_page_uses(env):
+    c, _, _ = env
+    claims = room_token_claims(c)
+    room = claims["video"]["room"]
+    assert room.startswith("call-")
+    assert claims["video"] == {"roomJoin": True, "room": room, "canPublish": True, "canSubscribe": True,
+                               "canPublishData": False, "canPublishSources": ["microphone"],
+                               "canUpdateOwnMetadata": False}

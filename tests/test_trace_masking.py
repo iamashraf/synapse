@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from fake_llm import call, say
 from opentelemetry import trace
@@ -91,3 +93,27 @@ def test_spoken_card_number_keeps_the_last_four_words():
                                   "one two three four five six seven"])
 def test_short_runs_survive(text):
     assert mask_text(text) == text
+
+
+@pytest.mark.parametrize("text,masked", [
+    ("debit card ending 1111, active", "debit card ending [last four masked], active"),
+    ("the card ending one one one one.", "the card ending [last four masked]."),
+    ("ending one, one two-three", "ending [last four masked]"),
+])
+def test_card_last_four_after_ending_is_masked_in_both_forms(text, masked):
+    assert mask_text(text) == masked
+
+
+@pytest.mark.parametrize("text", ["on 13 November at 1111", "pin one two", "ending soon, one two three", "ending 12345 units"])
+def test_other_numbers_and_words_near_ending_survive(text):
+    assert mask_text(text) == text
+
+
+def test_the_cards_note_and_a_read_back_export_without_the_last_four(tmp_path, provider):
+    h = harness(tmp_path, start=LostCard, active="lost_card", verified=True,
+                responses=[say("which cards do I have?", "Your debit card ending one one one one is active.")])
+    h.run("which cards do I have?")
+    provider.force_flush()
+    text = exported_text(provider.inner.get_finished_spans())
+    assert "debit card" in text and "Your debit card ending" in text  # content still exported
+    assert not re.search(r"ending (1111|2222|one one one one|two two two two)", text)

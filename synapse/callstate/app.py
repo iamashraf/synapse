@@ -473,8 +473,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 owner = bank.execute("SELECT customer_id FROM cards WHERE card_id=?", (real,)).fetchone()
                 if owner is None or owner[0] != cust:  # holds by construction; the second check
                     refuse("card does not belong to caller")
-                kind, last4 = bank.execute("SELECT kind,last4 FROM cards WHERE card_id=?", (real,)).fetchone()
+                kind, last4, status = bank.execute("SELECT kind,last4,status FROM cards WHERE card_id=?", (real,)).fetchone()
                 pending = call.get("pending")
+                if name == "request_freeze" and status == "frozen":
+                    refuse("already frozen")  # no read-back, no second allowed freeze in the audit
                 if name == "request_freeze":
                     call["pending"] = {"card_id": real, "confirmed_at": None}
                     rec.set_fact("card", f"{kind} card")

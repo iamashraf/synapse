@@ -57,7 +57,7 @@ describe('live wall', () => {
     await openWall();
     expect(screen.getByRole('heading', { level: 1, name: 'Live wall' })).toBeTruthy();
     const tbl = table();
-    expect(within(tbl).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Call', 'Line', 'Flow', 'Step', 'Handled by', 'Time', 'Verification']);
+    expect(within(tbl).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Call', 'Line', 'Flow', 'Step', 'Handled by', 'Time', 'In step', 'Verification']);
     expect(rowIds()).toEqual(fixtureCalls.map((c) => c.id));
     const first = within(tbl).getAllByRole('row')[1];
     expect(first?.textContent).toContain('card-lost@v002');
@@ -65,6 +65,8 @@ describe('live wall', () => {
     expect(first?.textContent).toContain('Verified');
     expect(within(tbl).getAllByText('Not verified').length).toBeGreaterThan(0);
     expect(screen.getByText(/10 calls/)).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Calls' })).toBeTruthy();
+    expect(screen.getByText('Arrow keys move between rows. Enter opens detail.')).toBeTruthy();
     expect(screen.getByText(/Updated \d\d:\d\d:\d\d/)).toBeTruthy();
   });
 

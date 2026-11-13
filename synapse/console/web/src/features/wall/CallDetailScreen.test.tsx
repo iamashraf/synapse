@@ -58,6 +58,26 @@ describe('call detail', () => {
     expect(turns()[1]?.textContent).toContain('Written by the AI');
   });
 
+  it('labels the facts, names the AI turns "AI" and marks no current step once ended', async () => {
+    await open('g8c4');
+    const facts = screen.getByRole('region', { name: /^Call g8c4/ });
+    for (const label of ['Line', 'Flow', 'Step', 'Handled by', 'Time', 'Verification']) expect(within(facts).getByText(label)).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Path taken' })).queryAllByRole('listitem').some((i) => i.getAttribute('aria-current') === 'step')).toBe(false);
+    expect(screen.queryByText('Agent')).toBeNull();
+  });
+
+  it('toasts when the clipboard is missing', async () => {
+    await open('a210');
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    try {
+      await userEvent.click(screen.getByRole('button', { name: 'Copy trace ref' }));
+      expect(await screen.findByText(/Could not copy/)).toBeTruthy();
+    } finally {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+    }
+  });
+
   it('says "No trace yet" when there is no trace and never links a trace', async () => {
     await open('d5f1');
     expect(screen.getByText('No trace yet')).toBeTruthy();

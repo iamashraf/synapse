@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { isApiError, type CallDetail } from '@/api';
 import { useLiveState } from '@/live';
 import {
@@ -14,6 +14,7 @@ import {
   PanelErrorBoundary,
   Pill,
   SkeletonRows,
+  Tabs,
   Timer,
   UntrustedText,
   cx,
@@ -21,6 +22,7 @@ import {
   useToast,
   type IconName,
 } from '@/ui';
+import { formatClock as clock } from './clock';
 import { detailMessages as m } from './messages';
 import { useCallDetail } from './queries';
 import './detail.css';
@@ -41,7 +43,19 @@ interface CallDetailScreenProps {
   readonly flowView?: (props: FlowViewProps) => ReactNode;
 }
 
-const clock = (iso: string) => iso.slice(11, 19);
+/** Below this width the three panels share one tab strip (design language 5). */
+const narrowQuery = '(max-width: 1100px)';
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia(narrowQuery).matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const list = window.matchMedia(narrowQuery);
+    const on = () => { setNarrow(list.matches); };
+    list.addEventListener('change', on);
+    return () => { list.removeEventListener('change', on); };
+  }, []);
+  return narrow;
+}
 
 function Copy({ what, text }: { readonly what: string; readonly text: string }) {
   const toast = useToast();
@@ -50,7 +64,9 @@ function Copy({ what, text }: { readonly what: string; readonly text: string }) 
       icon="copy"
       label={m.copy(what)}
       onClick={() => {
-        void navigator.clipboard.writeText(text).then(() => { toast.push({ tone: 'success', title: m.copied(what) }); });
+        const failed = () => { toast.push({ tone: 'danger', title: m.copyFailed }); };
+        if (typeof navigator.clipboard === 'undefined') failed();
+        else navigator.clipboard.writeText(text).then(() => { toast.push({ tone: 'success', title: m.copied(what) }); }, failed);
       }}
     />
   );
@@ -58,11 +74,13 @@ function Copy({ what, text }: { readonly what: string; readonly text: string }) 
 
 function Trace({ label, what, value }: { readonly label: string; readonly what: string; readonly value: string }) {
   return (
-    <div className="row detail-trace">
-      <span className="xs muted">{label}</span>
-      <span className="mono">{value}</span>
-      <Copy what={what} text={value} />
-    </div>
+    <>
+      <dt>{label}</dt>
+      <dd className="row detail-trace">
+        <span className="mono">{value}</span>
+        <Copy what={what} text={value} />
+      </dd>
+    </>
   );
 }
 
@@ -118,7 +136,7 @@ function Transcript({ turns }: { readonly turns: readonly Turn[] }) {
         ) : (
           <ol className="detail-turns">
             {turns.map((turn, index) => (
-              <li key={`${turn.at}-${String(index)}`} className="detail-turn">
+              <li key={`${turn.at}-${String(index)}`} className={cx('detail-turn', turn.who === 'agent' ? 'ai' : turn.who === 'system' && 'system')}>
                 <header>
                   <Icon name={turnIcon[turn.who]} size="sm" />
                   <b>{m.who[turn.who]}</b>
@@ -135,55 +153,101 @@ function Transcript({ turns }: { readonly turns: readonly Turn[] }) {
   );
 }
 
+function Fact({ label, children }: { readonly label: string; readonly children: ReactNode }) {
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </>
+  );
+}
+
 function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailScreenProps) {
+  const narrow = useNarrow();
   const ended = call.state === 'ended';
-  const currentIndex = call.path.map((p) => p.step).lastIndexOf(call.step);
+  // An ended call has no current step: no mark in the path, none on the canvas.
+  const currentStep = ended ? null : call.step;
+  const currentIndex = ended ? -1 : call.path.map((p) => p.step).lastIndexOf(call.step);
   const started = Date.parse(call.startedAt);
   const entered = Date.parse(call.stepEnteredAt);
+
+  const facts = (
+    <Panel title={m.factsTitle(call.id)}>
+      <dl className="kv">
+        <Fact label={m.facts.state}>{ended ? <Pill tone="unverified" icon="phone-off">{m.endedPill}</Pill> : <Pill tone="live">{m.live}</Pill>}</Fact>
+        <Fact label={m.facts.verification}>
+          {call.tier === 'verified' ? <Pill tone="verified">{m.verified}</Pill> : call.tier === 'unverified' ? <Pill tone="unverified" icon="lock">{m.notVerified}</Pill> : <Pill tone="unverified" icon="info"><UntrustedText text={call.tier} /></Pill>}
+        </Fact>
+        <Fact label={m.facts.line}><UntrustedText text={call.line} /></Fact>
+        <Fact label={m.facts.flow}><span className="mono"><UntrustedText text={`${call.flow}@${call.version}`} /></span></Fact>
+        <Fact label={m.facts.step}>{currentStep === null ? <span className="muted">{m.none}</span> : <span className="mono"><UntrustedText text={currentStep} /></span>}</Fact>
+        <Fact label={m.facts.handledBy}>{call.agent === null ? <span className="muted">{m.noAgent}</span> : <Pill tone="ai"><UntrustedText text={call.agent} /></Pill>}</Fact>
+        <Fact label={m.facts.time}>{ended ? <Timer seconds={(entered - started) / 1000} /> : <Timer since={started} />}</Fact>
+        {!ended && <Fact label={m.facts.inStep}><Timer since={entered} /></Fact>}
+        {call.traceId !== null && <Trace label={m.facts.traceId} what={m.traceId} value={call.traceId} />}
+        {call.traceRef !== null && <Trace label={m.facts.traceRef} what={m.traceRef} value={call.traceRef} />}
+        {call.traceId === null && call.traceRef === null && <Fact label={m.facts.trace}><span className="muted">{m.noTrace}</span></Fact>}
+      </dl>
+    </Panel>
+  );
+
+  const path = (
+    <Panel title={m.pathTitle}>
+      <ol className="detail-list" aria-label={m.pathLabel}>
+        {call.path.map((entry, index) => (
+          <li key={`${entry.at}-${String(index)}`} aria-current={index === currentIndex ? 'step' : undefined}>
+            <time className="mono xs muted" dateTime={entry.at}>{clock(entry.at)}</time>
+            <span className="detail-step mono">{entry.step}</span>
+            <span className="xs muted">{entry.event}</span>
+            {index === currentIndex && call.agent !== null && <span className="xs"><UntrustedText text={call.agent} /></span>}
+          </li>
+        ))}
+      </ol>
+    </Panel>
+  );
+
+  const flow = (
+    <Panel title={m.flowTitle}>
+      {flowView ? (
+        flowView({ flow: call.graphRef.flow, version: call.graphRef.version, currentStep, path: call.path })
+      ) : (
+        <ol className="detail-list" aria-label={m.stepsLabel}>
+          {[...new Set(call.path.map((p) => p.step))].map((step) => (
+            <li key={step} aria-current={step === currentStep ? 'step' : undefined} className="mono">{step}</li>
+          ))}
+        </ol>
+      )}
+    </Panel>
+  );
+
+  const transcript = (
+    <Panel title={m.transcriptTitle}>
+      <Transcript turns={call.transcript} />
+    </Panel>
+  );
+
   return (
     <>
       {ended && <Banner tone="unverified" title={m.ended}>{m.endedBody}</Banner>}
-      <div className="row detail-head">
-        {call.tier === 'verified' ? <Pill tone="verified">{m.verified}</Pill> : call.tier === 'unverified' ? <Pill tone="unverified" icon="lock">{m.notVerified}</Pill> : <Pill tone="unverified" icon="info"><UntrustedText text={call.tier} /></Pill>}
-        {ended ? <Pill tone="unverified" icon="phone-off">Ended</Pill> : <Pill tone="live">{m.live}</Pill>}
-        <span><UntrustedText text={call.line} /></span>
-        <span className="mono"><UntrustedText text={`${call.flow}@${call.version}`} /></span>
-        {call.agent === null ? <span className="muted">{m.noAgent}</span> : <Pill tone="ai"><UntrustedText text={call.agent} /></Pill>}
-        {ended ? <Timer seconds={(entered - started) / 1000} /> : <><Timer since={started} /> <span className="xs muted">in step <Timer since={entered} /></span></>}
-      </div>
-      {call.traceId === null && call.traceRef === null && <span className="muted">{m.noTrace}</span>}
-      {call.traceId !== null && <Trace label="Trace id" what={m.traceId} value={call.traceId} />}
-      {call.traceRef !== null && <Trace label="Trace ref" what={m.traceRef} value={call.traceRef} />}
-      <div className="detail-cols">
-        <div className="detail">
-          <Panel title={m.pathTitle}>
-            <ol className="detail-list" aria-label={m.pathLabel}>
-              {call.path.map((entry, index) => (
-                <li key={`${entry.at}-${String(index)}`} aria-current={index === currentIndex ? 'step' : undefined}>
-                  <time className="mono xs muted" dateTime={entry.at}>{clock(entry.at)}</time>
-                  <span className="detail-step mono">{entry.step}</span>
-                  <span className="xs muted">{entry.event}</span>
-                  {index === currentIndex && call.agent !== null && <span className="xs"><UntrustedText text={call.agent} /></span>}
-                </li>
-              ))}
-            </ol>
-          </Panel>
-          <Panel title={m.flowTitle}>
-            {flowView ? (
-              flowView({ flow: call.graphRef.flow, version: call.graphRef.version, currentStep: call.step, path: call.path })
-            ) : (
-              <ol className="detail-list" aria-label={m.stepsLabel}>
-                {[...new Set(call.path.map((p) => p.step))].map((step) => (
-                  <li key={step} aria-current={step === call.step ? 'step' : undefined} className="mono">{step}</li>
-                ))}
-              </ol>
-            )}
-          </Panel>
-        </div>
-        <Panel title={m.transcriptTitle}>
-          <Transcript turns={call.transcript} />
-        </Panel>
-      </div>
+      {facts}
+      {narrow ? (
+        <Tabs
+          label={m.tabsLabel}
+          tabs={[
+            { id: 'flow', label: m.flowTitle, content: flow },
+            { id: 'path', label: m.pathTitle, content: path },
+            { id: 'transcript', label: m.transcriptTitle, content: transcript },
+          ]}
+        />
+      ) : (
+        <>
+          {flow}
+          <div className="detail-cols">
+            {path}
+            {transcript}
+          </div>
+        </>
+      )}
     </>
   );
 }
@@ -193,12 +257,15 @@ export default function CallDetailScreen({ flowView }: CallDetailScreenProps) {
   const query = useCallDetail(cid);
   const live = useLiveState();
   const error = query.error;
+  const heading = useRef<HTMLHeadingElement>(null);
+  // The route changed under the user: land on the page title, not on a vanished row.
+  useEffect(() => { heading.current?.focus(); }, [cid]);
 
   return (
     <div className={cx('detail', live.status === 'reconnecting' && 'stale')}>
       <Link to="/wall">{m.back}</Link>
       <div className="row detail-head">
-        <h1 className="mono">{cid}</h1>
+        <h1 ref={heading} tabIndex={-1} className="mono">{cid}</h1>
         <Copy what={m.callId} text={cid} />
       </div>
       <PanelErrorBoundary what="the call">

@@ -2,11 +2,13 @@ import { useCallback, useRef, useState, type KeyboardEvent } from 'react';
 import { isApiError, type CallSummary } from '@/api';
 import { useLiveState } from '@/live';
 import {
+  Badge,
   Button,
   EmptyState,
   ErrorState,
   ForbiddenState,
   PageHeader,
+  Panel,
   PanelErrorBoundary,
   Pill,
   Segmented,
@@ -18,7 +20,9 @@ import {
   href,
   useRouter,
   type Column,
+  type SortState,
 } from '@/ui';
+import { formatClock as clock } from './clock';
 import { messages } from './messages';
 import { useWallCalls } from './queries';
 import { useWallRows } from './useWallRows';
@@ -27,7 +31,6 @@ import './wall.css';
 type Filter = keyof typeof messages.filters;
 const filterOptions = (Object.keys(messages.filters) as Filter[]).map((value) => ({ value, label: messages.filters[value] }));
 
-const clock = (epochMs: number) => new Date(epochMs).toISOString().slice(11, 19);
 const dash = <span className="muted">{messages.none}</span>;
 
 function Verification({ tier }: { readonly tier: string }) {
@@ -52,38 +55,41 @@ function columns(fresh: ReadonlySet<string>): readonly Column<CallSummary>[] {
         </span>
       ),
     },
-    { id: 'line', header: messages.columns.line, cell: (call) => <UntrustedText text={call.line} /> },
-    { id: 'flow', header: messages.columns.flow, cell: (call) => <span className="mono"><UntrustedText text={`${call.flow}@${call.version}`} /></span> },
+    { id: 'line', header: messages.columns.line, cell: (call) => <span title={call.line}><UntrustedText text={call.line} /></span> },
+    { id: 'flow', header: messages.columns.flow, cell: (call) => <span className="mono" title={`${call.flow}@${call.version}`}><UntrustedText text={`${call.flow}@${call.version}`} /></span> },
     {
       id: 'step',
       header: messages.columns.step,
       cell: (call) => (
-        <>
+        <span title={`${call.step} (${call.stepType})`}>
           <UntrustedText text={call.step} /> <span className="xs muted"><UntrustedText text={call.stepType} /></span>
-        </>
+        </span>
       ),
     },
     {
       id: 'agent',
       header: messages.columns.handledBy,
-      cell: (call) => (call.agent === null ? dash : <Pill tone="ai"><UntrustedText text={call.agent} /></Pill>),
+      cell: (call) => (call.agent === null ? dash : <span title={call.agent}><Pill tone="ai"><UntrustedText text={call.agent} /></Pill></span>),
     },
     {
       id: 'time',
       header: messages.columns.time,
       align: 'end',
       cell: (call) => {
-        const started = Date.parse(call.startedAt);
-        const entered = Date.parse(call.stepEnteredAt);
         // shortcut: the list has no end time, so an ended call shows its length up to its last step.
         return call.state === 'ended' ? (
-          <Timer seconds={(entered - started) / 1000} />
+          <span title={messages.endedTitle}><Timer seconds={(Date.parse(call.stepEnteredAt) - Date.parse(call.startedAt)) / 1000} /></span>
         ) : (
-          <>
-            <Timer since={started} /> <span className="xs muted">{messages.inStep} <Timer since={entered} /></span>
-          </>
+          <Timer since={Date.parse(call.startedAt)} />
         );
       },
+    },
+    {
+      id: 'inStep',
+      header: messages.columns.inStep,
+      align: 'end',
+      sortValue: (call) => (call.state === 'ended' ? -1 : Date.parse(call.stepEnteredAt)),
+      cell: (call) => (call.state === 'ended' ? dash : <span className="mono" title={messages.inStepTitle}><Timer since={Date.parse(call.stepEnteredAt)} /></span>),
     },
     { id: 'tier', header: messages.columns.verification, cell: (call) => <Verification tier={call.tier} /> },
   ];
@@ -96,6 +102,8 @@ export default function WallScreen() {
   const body = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState<Filter>('all');
   const [selectedId, setSelectedId] = useState<string>();
+  // Sorting only on the user's click; live inserts never re-sort.
+  const [sort, setSort] = useState<SortState | null>(null);
 
   const scroller = () => body.current?.querySelector<HTMLElement>('[role="region"]');
   const isScrolled = useCallback(() => (scroller()?.scrollTop ?? 0) > 0, []);
@@ -122,7 +130,7 @@ export default function WallScreen() {
     <>
       <PageHeader
         title={messages.title}
-        actions={<Segmented label={messages.filterLabel} value={filter} options={filterOptions} onChange={setFilter} />}
+        actions={query.data ? <Segmented label={messages.filterLabel} value={filter} options={filterOptions} onChange={setFilter} /> : undefined}
       >
         {[
           query.data ? messages.count(query.data.items.length) : undefined,
@@ -131,8 +139,10 @@ export default function WallScreen() {
           .filter((part) => part !== undefined)
           .join(' · ')}
       </PageHeader>
-      <div className="sr" role="status" aria-live="polite" aria-label="Live call updates">{announcement}</div>
+      <div className="sr" role="status" aria-live="polite" aria-label={messages.liveUpdates}>{announcement}</div>
       <PanelErrorBoundary what="the live calls">
+        <Panel title={messages.panelTitle} headingLevel={2} body="flat" actions={shown ? <Badge count={shown.length} /> : undefined} footer={<span className="xs muted">{messages.hint}</span>}>
+        <div className="wall-wrap">
         {heldCount > 0 && (
           <div className="wall-chip">
             <Button size="sm" aria-label={messages.newChipLabel(heldCount)} onClick={jumpToNew}>
@@ -160,6 +170,7 @@ export default function WallScreen() {
               getRowId={(call) => call.id}
               spine={(call) => (call.state === 'live' ? 'ai' : undefined)}
               {...(selectedId === undefined ? {} : { selectedId })}
+              sorting={{ state: sort, onChange: setSort }}
               stale={stale}
               onActivate={(call) => {
                 navigate(href('/wall/:cid', { cid: call.id }));
@@ -186,6 +197,8 @@ export default function WallScreen() {
             <SkeletonRows label={messages.loading} />
           )}
         </div>
+        </div>
+        </Panel>
       </PanelErrorBoundary>
     </>
   );

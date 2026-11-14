@@ -9,10 +9,9 @@ from synapse.studio.blocks.common import canonical_json
 ALLOWED: Mapping[tuple[str, str], tuple[str, ...]] = {
     ("candidate", "active"): ("activate",),
     ("candidate", "rejected"): ("reject",),
-    ("active", "retired"): ("supersede", "retire", "rollback_out"),
-    ("retired", "active"): ("rollback_in",),
+    ("active", "retired"): ("supersede", "retire"),
 }
-R0_OPS = frozenset({"retire", "rollback_out", "rollback_in", "disable", "unbind"})
+R0_OPS = frozenset({"retire", "disable", "unbind"})
 OPS = (*(op for ops in ALLOWED.values() for op in ops), "disable", "bind", "rebind", "unbind")
 Risk = Literal["R0", "R1"]
 _AGENT_FIELDS = ("grants", "knowledge_tags", "entry_tier", "guardrail", "policies")

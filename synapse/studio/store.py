@@ -398,15 +398,6 @@ class Store:
             self._db.execute("UPDATE versions SET disabled=1 WHERE kind=? AND name=? AND version=?", (kind, name, version))
         return self.get_version(kind, name, version)
 
-    def previous_retired(self, kind: str, name: str, before: str) -> Version | None:
-        """The newest version below `before` that was superseded and is not disabled: what a rollback restores."""
-        _check(kind, name, before)
-        with self._lock:
-            r = self._db.execute(f"SELECT {_VERSION_COLS} FROM versions WHERE kind=? AND name=? AND version<? AND "
-                                 "state='retired' AND retired_reason='superseded' AND disabled=0 "
-                                 "ORDER BY version DESC LIMIT 1", (kind, name, before)).fetchone()
-        return _version(r) if r else None
-
     def put_gate(self, kind: str, name: str, version: str, *, status: str, version_sha: str, report_sha: str,
                  report: dict, catalogue_sha256: str | None, floor_sha256: str | None, packs_sha256: str | None) -> None:
         _check(kind, name, version)

@@ -40,7 +40,7 @@ class Actor:
 
 class Refused(Exception):
     """code: state, hash, gate_missing, gate_failed, gate_stale, approval, shared_impact_unseen, revalidate, lock_stale,
-    invalid, self_approval, not_permitted, no_previous, lock_unresolved (a lock the bundle writer would refuse), in_use
+    invalid, self_approval, not_permitted, lock_unresolved (a lock the bundle writer would refuse), in_use
     (retire of a block an active agent uses; `issues` lists the agents). `missing` carries the approval codes; `issues` the block issues."""
 
     def __init__(self, code: str, *, missing: tuple[str, ...] = (), issues: tuple[BlockIssue, ...] = ()):
@@ -108,14 +108,6 @@ class Studio:
 
     def _expect(self, v: Version, state: str) -> None:
         if v.state != state:
-            raise Refused("state")
-
-    def _rollback_target(self, v: Version) -> bool:
-        """A version that was active, was superseded and is not disabled: the only thing a rollback may restore."""
-        return v.state == "retired" and v.retired_reason == "superseded" and not v.disabled
-
-    def _approvable(self, v: Version) -> None:
-        if v.state != "candidate" and not self._rollback_target(v):
             raise Refused("state")
 
     def _intact(self, v: Version) -> None:
@@ -212,7 +204,7 @@ class Studio:
 
     def approve(self, kind: str, name: str, version: str, *, subject: Actor) -> Requirement:
         def go(v: Version) -> Requirement:
-            self._approvable(v)
+            self._expect(v, "candidate")
             if subject.channel != "browser":
                 raise Refused("not_permitted")
             self._intact(v)
@@ -228,7 +220,7 @@ class Studio:
 
     def cosign(self, kind: str, name: str, version: str, *, sha: str, subject: Actor) -> Requirement:
         def go(v: Version) -> Requirement:
-            self._approvable(v)
+            self._expect(v, "candidate")
             if subject.channel != "shell" or self.owner is None or subject.user != self.owner:
                 raise Refused("not_permitted")
             if sha != v.sha256:
@@ -267,7 +259,7 @@ class Studio:
         return self._version_run("studio.activate", kind, name, version, subject, go, "activated")
 
     def _checks(self, v: Version, actor: str) -> None:
-        """Everything an activation or a rollback must pass, in this order; raises Refused."""
+        """Everything an activation must pass, in this order; raises Refused."""
         self._intact(v)
         g = self._gate(v)
         req = self._requirement(v, g)
@@ -323,28 +315,15 @@ class Studio:
             if not (cur and (cur.version, cur.sha256) == (ver, sha) or builtin and builtin[0].sha256 == sha):
                 raise Refused("lock_stale")
 
-    def rollback(self, kind: str, name: str, version: str, *, reason_code: str, subject: Actor) -> Version:
-        """Restores `version`, which must be an earlier superseded one. It runs the activation checks, so it needs a
-        current approval row that names that version (approve it first); a looser target than today's needs the R1 rule."""
-        _reason_code(reason_code)
-        _check(kind, name, version)
-        cur = self.store.active_version(kind, name)
-
-        def go() -> Version:
-            now = self.store.active_version(kind, name)
-            if now is None:
-                raise Refused("state")
-            prev = self.store.get_version(kind, name, version)
-            if prev is None or not self._rollback_target(prev) or prev.version >= now.version:
-                raise Refused("no_previous")
-            self._checks(prev, subject.user)
-            self._move(now, "retired", "rollback_out", subject.user, "rolled_back")
-            out = self._move(prev, "active", "rollback_in", subject.user, reason_code)
-            self.store.meta_incr("desired_seq")
-            return out
-
-        return self._run("studio.rollback", _ref(kind, name, cur.version if cur else None), cur.sha256 if cur else None,
-                         subject, go, "rolled back")
+    def rollback_candidate(self, kind: str, name: str, from_version: str, *, subject: Actor) -> Version:
+        """Rollback is a new candidate from an older version's body and locks, through the normal draft, gate and
+        approval path. Nothing restores an old version in place; the watcher only kills."""
+        old = self._get(kind, name, from_version)
+        d = self.store.get_draft(kind, name)
+        if d is None:
+            raise StoreError("not_found", f"{kind} {name}")
+        d = self.store.put_draft(kind, name, old.body, expected_rev=d.rev, actor=subject.user)
+        return self.submit(kind, name, expected_rev=d.rev, locks=old.locks, subject=subject)
 
     def _users(self, kind: str, name: str) -> list[str]:
         """Active agents that name this tool (grants), guardrail or policy: retiring it would break their bundle."""

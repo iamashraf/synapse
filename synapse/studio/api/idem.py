@@ -1,4 +1,4 @@
-"""Idempotency-Key on submit, approve, activate and rollback. Kept 24 hours, scoped to the staff user and the route."""
+"""Idempotency-Key on submit, approve and activate. Kept 24 hours, scoped to the staff user and the route."""
 import hashlib
 import json
 import uuid

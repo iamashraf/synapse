@@ -36,7 +36,7 @@ YES = {
     "studio.read": {"admin", "studio_designer", "supervisor", "auditor", "operator", "engineer"},
     "studio.draft": {"admin", "studio_designer"}, "studio.submit": {"admin", "studio_designer"},
     "studio.approve": {"admin"}, "studio.reject": {"admin"}, "studio.activate": {"admin"},
-    "studio.rollback": {"admin"}, "studio.retire": {"admin"}, "studio.disable": {"admin", "supervisor"},
+    "studio.retire": {"admin"}, "studio.disable": {"admin", "supervisor"},
     "studio.kill_switch": {"admin"}, "studio.bind": {"admin", "studio_designer"},
     "studio.assistant_use": {"admin", "studio_designer"}, "studio.audit_read": {"admin", "auditor"},
     "studio.gate_report": set(), "studio.cosign": set(),
@@ -53,8 +53,8 @@ def test_permission_cell(action, role):
             else d.reason == "identity not allowed"
 
 
-def test_designer_cannot_approve_activate_rollback_disable_kill():
-    for a in ("studio.approve", "studio.reject", "studio.activate", "studio.rollback", "studio.disable", "studio.kill_switch", "studio.bind_x"):
+def test_designer_cannot_approve_activate_disable_kill():
+    for a in ("studio.approve", "studio.reject", "studio.activate", "studio.disable", "studio.kill_switch", "studio.bind_x"):
         assert not decide(staff("studio_designer"), a).allow
 
 
@@ -84,12 +84,11 @@ def test_owner_cli_only_cosign():
     assert {a for a in pr.STUDIO_ACTIONS if machine("owner-cli", a).allow} == {"studio.cosign"}
 
 
-def test_watcher_system_actor_may_only_roll_back():
-    assert {a for a in pr.STUDIO_ACTIONS if machine("studio-watch", a).allow} == {"studio.rollback"}
-    assert not machine("studio-watch", "studio.rollback", reason_code="free text").allow
+def test_watcher_system_actor_holds_no_studio_permission():  # it kills through the kill switch file, it does not roll back
+    assert {a for a in pr.STUDIO_ACTIONS if machine("studio-watch", a).allow} == set()
 
 
-@pytest.mark.parametrize("action", ["studio.approve", "studio.activate", "studio.rollback", "studio.retire", "studio.disable",
+@pytest.mark.parametrize("action", ["studio.approve", "studio.activate", "studio.retire", "studio.disable",
                                     "studio.kill_switch"])
 def test_step_up_old_denies_each_step_up_action(action):
     assert decide(staff("admin", "ann", T - 301), action).reason == "step-up required"

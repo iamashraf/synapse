@@ -29,8 +29,7 @@ STUDIO_RULES: tuple[Rule, ...] = (
     _staff("P34", {"studio.approve", "studio.reject"}, {A}, "stepup_fresh", "approver_eligible", "impact_seen"),
     Rule("P35", F({"studio.cosign"}), listeners=INTERNAL, identities=F({"owner-cli"})),
     _staff("P36", {"studio.activate"}, {A}, "stepup_fresh"),
-    _staff("P37", {"studio.rollback", "studio.retire"}, {A}, "stepup_fresh", "reason_code_valid"),
-    Rule("P37W", F({"studio.rollback"}), listeners=INTERNAL, identities=F({"studio-watch"}), conditions=("reason_code_valid",)),
+    _staff("P37", {"studio.retire"}, {A}, "stepup_fresh", "reason_code_valid"),
     _staff("P38", {"studio.disable"}, {A, S}, "stepup_fresh", "reason_code_valid"),
     _staff("P39", {"studio.kill_switch"}, {A}, "stepup_fresh", "reason_code_valid"),
     _staff("P40", {"studio.bind"}, {A, D}, "draft_owner_or_admin"),
@@ -38,7 +37,7 @@ STUDIO_RULES: tuple[Rule, ...] = (
     _staff("P42", {"studio.audit_read"}, {A, U}),
 )
 _CHANGING = {"studio.draft", "studio.submit", "studio.gate_report", "studio.approve", "studio.reject", "studio.cosign",
-             "studio.activate", "studio.rollback", "studio.retire", "studio.disable", "studio.kill_switch", "studio.bind"}
+             "studio.activate", "studio.retire", "studio.disable", "studio.kill_switch", "studio.bind"}
 STUDIO_ACTIONS: dict[str, ActionSpec] = {
     a: ActionSpec(state_changing=a in _CHANGING) for a in sorted({a for r in STUDIO_RULES for a in r.actions})}
 

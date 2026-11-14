@@ -257,53 +257,6 @@ def _two_versions(env):
     env.s.activate("template", "t_one", env.ready(env.candidate()).version, subject=ALICE)
 
 
-def test_rollback_restores_previous(env):
-    _two_versions(env)
-    out = env.s.rollback("template", "t_one", "v001", reason_code="bad_reply", subject=ALICE)
-    assert out.version == "v001" and out.state == "active"
-    cur = env.store.get_version("template", "t_one", "v002")
-    assert (cur.state, cur.retired_reason) == ("retired", "rolled_back")
-    refused("no_previous", lambda: env.s.rollback("template", "t_one", "v001", reason_code="again", subject=ALICE))
-
-
-def rb(env, version="v001", who=ALICE):
-    return lambda: env.s.rollback("template", "t_one", version, reason_code="x", subject=who)
-
-
-def test_rollback_to_a_version_failing_revalidation_is_refused(env):
-    _two_versions(env)
-    env.issues["template"] = [BlockIssue("bad", "title", "no")]
-    refused("revalidate", rb(env))
-    assert env.store.active_version("template", "t_one").version == "v002"
-
-
-def test_rollback_to_a_version_whose_gate_is_stale_is_refused(env):
-    _two_versions(env)
-    env.active = replace(env.active, packs_sha256="0" * 64)
-    refused("gate_stale", rb(env))
-    assert env.store.active_version("template", "t_one").version == "v002"
-
-
-def test_rollback_needs_an_approval_that_names_the_target(env):
-    _two_versions(env)
-    env.s.clock = lambda: NOW + 1000  # the approval rows from v001's own activation are now stale
-    assert refused("approval", rb(env)).missing == ("fresh_stepup",)
-    env.s.approve("template", "t_one", "v001", subject=Actor("alice", "admin", "browser", NOW + 990))
-    assert rb(env)().version == "v001"
-
-
-def test_rollback_target_must_be_an_earlier_superseded_version(env):
-    _two_versions(env)
-    refused("no_previous", rb(env, "v002"))  # the active one
-    refused("no_previous", rb(env, "v009"))
-
-
-def test_rollback_without_previous_refused(env):
-    env.live()
-    refused("no_previous", lambda: env.s.rollback("template", "t_one", "v001", reason_code="x", subject=ALICE))
-    refused("state", lambda: env.s.rollback("template", "nothing", "v001", reason_code="x", subject=ALICE))
-
-
 def test_retire_active_version(env):
     v = env.live()
     out = env.s.retire(v.kind, v.name, v.version, reason_code="old", subject=ALICE)
@@ -343,12 +296,6 @@ def test_disable_sets_flag_and_never_unsets(env):
     env.s.retire(v.kind, v.name, v.version, reason_code="done", subject=ALICE)
     assert env.store.get_version(v.kind, v.name, v.version).disabled
     refused("state", lambda: env.s.disable(v.kind, v.name, v.version, reason_code="x", subject=ALICE))
-
-
-def test_rollback_skips_a_disabled_version(env):
-    _two_versions(env)
-    env.store.set_disabled("template", "t_one", "v001")
-    refused("no_previous", lambda: env.s.rollback("template", "t_one", "v001", reason_code="x", subject=ALICE))
 
 
 def test_kill_switch_toggles_meta_and_bumps_desired_seq(env):
@@ -499,3 +446,11 @@ def test_a_supersede_that_breaks_an_active_agent_otherwise_is_refused_in_use(env
     v2 = env.ready(env.candidate("tool", "t_one", {**TOOL, "title": "two"}), approvers=(BOB,))
     e = refused("in_use", act(env, v2))
     assert [i.path for i in e.issues] == ["agent:a_one"] and env.store.active_version("tool", "t_one").version == "v001"
+
+
+def test_rollback_candidate_is_a_new_candidate_from_the_old_body_and_goes_the_normal_way(env):
+    _two_versions(env)
+    v = env.s.rollback_candidate("template", "t_one", "v001", subject=ALICE)
+    assert (v.version, v.state, v.body) == ("v003", "candidate", BODY)
+    assert env.store.active_version("template", "t_one").version == "v002"  # nothing is restored in place
+    refused("gate_missing", act(env, v))

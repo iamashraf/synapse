@@ -11,8 +11,7 @@ def test_allowed_pairs_exactly():
     assert dict(ALLOWED) == {
         ("candidate", "active"): ("activate",),
         ("candidate", "rejected"): ("reject",),
-        ("active", "retired"): ("supersede", "retire", "rollback_out"),
-        ("retired", "active"): ("rollback_in",),
+        ("active", "retired"): ("supersede", "retire"),
     }
     assert {(a, b) for a, b in itertools.product(STATES, STATES) if can(a, b)} == set(ALLOWED)
 
@@ -105,8 +104,8 @@ def test_risk_flow_change_is_r1():
 
 @pytest.mark.parametrize("kind,body", [("agent", AGENT), ("flow", FLOW), ("tool", TOOL), ("guardrail", GUARD),
                                        ("policy", POL), ("binding", {})])
-def test_risk_rollback_and_retire_are_r0(kind, body):
-    for op in ("retire", "rollback_out", "rollback_in", "disable"):
+def test_risk_retire_and_disable_are_r0(kind, body):
+    for op in ("retire", "disable"):
         assert risk_of(kind, None, body, op=op) == "R0"
         assert risk_of(kind, body, {}, op=op) == "R0"
 

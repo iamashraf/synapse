@@ -777,10 +777,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if (body.from_step, body.seq) != (pos.step, pos.transitions):
                 audit(call, "flow", "refused", "stale position")
                 raise HTTPException(409, "stale position")
+            was_action = isinstance(flowstate.step_of(part), ActionStep)
             try:
                 flowstate.enter(part, body.event, clock(), time.time(), flow_audit(call))
             except Refused as e:
                 raise HTTPException(409, e.reason) from None
+            spend_yes_if_left(call, was_action)  # leaving the action step without its run spends the yes
         return flow_change(call_id, authorization, change)
 
     @app.post("/calls/{call_id}/flow/turn")

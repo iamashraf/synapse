@@ -61,7 +61,8 @@ def test_policy_action_refusal_for_a_voice_caller(monkeypatch, action, block, on
 
 class FakeCallState:
     def get_state(self, call_id, token, caller_sid=""):
-        return {"state": "verified", "customer_id": "C1001", "tier": "voice_verified"}
+        return {"state": "verified", "customer_id": "C1001", "tier": "voice_verified",
+                **({"voice_as_strong": True} if specialists.voice_as_strong() else {})}  # as call-state answers with its own flag on
 
 
 @pytest.mark.parametrize("on", [False, True])

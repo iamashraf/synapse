@@ -64,7 +64,7 @@ from synapse.flow.machine import Refused
 from synapse.flow.model import EVENT_ID, STEP_ID, ActionStep
 from synapse.flow.store import FLOWS_ROOT
 from synapse.prompts.registry import PROMPTS_ROOT
-from synapse.specialists import FRONT_DOOR, admitted_by_flag, action_tier, entry_tier, get, meets_tier, names as specialist_names, tier_ok
+from synapse.specialists import FRONT_DOOR, voice_as_strong, admitted_by_flag, action_tier, entry_tier, get, meets_tier, names as specialist_names, tier_ok
 from synapse.tracing import CALL_AUTHED, make_provider, set_call, set_outcome, trace_requests
 
 log = logging.getLogger("synapse.callstate")
@@ -1531,6 +1531,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with mutate(call_id) as call:  # memory and knowledge forward the worker's sid, so a thief's request cannot read "verified"
             check_caller(call, x_caller_sid, read=True)
             out = {"state": call["state"], "tier": call["record"].tier}
+            if voice_as_strong():  # memory and knowledge honour the demo switch only when this service has it on too
+                out["voice_as_strong"] = True
             if call["customer_id"]:  # kept after hang-up so the summary can still be saved
                 out["customer_id"] = call["customer_id"]
             return out

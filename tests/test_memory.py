@@ -23,12 +23,13 @@ class FakeCallState:
             "v": ("tok-v", "verified", "C1001"),
         }
         self.tiers = {"v": "voice_verified"}  # every other call is strong_verified
+        self.extra = {}  # keys call-state adds to every state answer
 
     def get_state(self, call_id, token, caller_sid=""):
         tok, state, cust = self.calls.get(call_id, (None, None, None))
         if token != tok:
             raise PermissionError
-        return {"state": state, "customer_id": cust, "tier": self.tiers.get(call_id, "strong_verified")}
+        return {"state": state, "customer_id": cust, "tier": self.tiers.get(call_id, "strong_verified"), **self.extra}
 
 
 class Clock:
@@ -455,3 +456,23 @@ def test_memory_delete_is_idempotent_and_audited_without_content(tmp_path, staff
 def test_memory_delete_rejects_a_bad_customer_id(tmp_path):
     c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock()))
     assert c.delete("/customers/" + "x" * 100 + "/memory").status_code == 422
+
+
+def test_a_state_answer_with_no_tier_is_refused_recall(tmp_path):
+    class NoTier(FakeCallState):
+        def get_state(self, *a, **kw):
+            return {k: v for k, v in super().get_state(*a, **kw).items() if k != "tier"}
+    c = TestClient(create_app(NoTier(), str(tmp_path / "m.db"), now=Clock()))
+    assert save(c, "a", "x").status_code == 200
+    assert recall(c, "a", "x").status_code == 403
+
+
+def test_memory_flag_on_does_not_open_recall_unless_call_state_says_its_flag_is_on(tmp_path, monkeypatch):
+    monkeypatch.setenv("SYNAPSE_VOICE_AS_STRONG", "1")  # memory's own switch is on
+    cs = FakeCallState()
+    c = TestClient(create_app(cs, str(tmp_path / "m.db"), now=Clock()))
+    assert recall(c, "v", "x").status_code == 403  # call-state (its flag off) says nothing: refuse, do not decide alone
+    cs.extra = {"voice_as_strong": True}
+    assert recall(c, "v", "x").status_code == 200  # both agree: the demo switch works
+    monkeypatch.delenv("SYNAPSE_VOICE_AS_STRONG")
+    assert recall(c, "v", "x").status_code == 403  # call-state on, memory off: refused too

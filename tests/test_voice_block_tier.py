@@ -148,3 +148,41 @@ def test_a_voice_verified_caller_is_refused_a_replacement_order_and_the_readback
     h.run("No")
     h.run("order a new one")
     assert h.app.state.bank.execute("SELECT COUNT(*) FROM card_orders").fetchone()[0] == 0
+
+
+class ViaCallState:
+    """The memory service's view of a real call-state app: the same GET /state the HTTP client makes."""
+    def __init__(self, env):
+        self.env = env
+
+    def get_state(self, call_id, token, caller_sid=""):
+        r = self.env.c.get(f"/calls/{call_id}/state", headers={"Authorization": f"Bearer {token}", "X-Caller-Sid": caller_sid})
+        if r.status_code in (401, 403, 404, 409):
+            raise PermissionError
+        return r.json()
+
+
+def memory_client(env, tmp_path):
+    from fastapi.testclient import TestClient
+    from synapse.memory.app import create_app
+    return TestClient(create_app(ViaCallState(env), str(tmp_path / "m.db")))
+
+
+def test_memory_route_with_a_real_voice_verified_call(tmp_path, on):
+    env = make_env(tmp_path)
+    assert voice(env, "C1001", unit(0)).json() == {"verified": True}
+    m = memory_client(env, tmp_path)
+    url, hdr = f"/calls/{env.id}/memory", {"Authorization": env.auth["Authorization"], "X-Caller-Sid": "PA_first"}
+    assert m.post(url, json={"kind": "summary", "text": "x"}, headers=hdr).status_code == 200  # saving is not tier-gated
+    r = m.get(url, headers=hdr)
+    assert r.status_code == 403 and r.json()["detail"] == "caller not verified"
+    assert dob(env, DOB).status_code == 200
+    assert m.get(url, headers=hdr).status_code == 200
+
+
+def test_the_state_answer_carries_the_demo_switch_only_when_it_is_on(tmp_path, monkeypatch):
+    env = make_env(tmp_path)
+    monkeypatch.delenv("SYNAPSE_VOICE_AS_STRONG", raising=False)
+    assert "voice_as_strong" not in state(env)
+    monkeypatch.setenv("SYNAPSE_VOICE_AS_STRONG", "1")
+    assert state(env)["voice_as_strong"] is True

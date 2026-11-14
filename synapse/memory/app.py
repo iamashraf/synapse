@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from synapse.bodylimit import BodyLimit
 from synapse.callstate.staff_auth import read_token
 from synapse.guard import redact_keypad
-from synapse.specialists import tier_ok
+from synapse.specialists import meets_tier, min_tier, tier_ok
 from synapse.tls.clients import sync_transport
 from synapse.tracing import AGENT_HEADER, inject_headers, make_provider, set_outcome, trace_requests
 
@@ -98,7 +98,10 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         if st.get("state") not in ("verified", "ended" if allow_ended else "verified") or not st.get("customer_id"):
             set_outcome("refused", "caller not verified")
             raise HTTPException(403, "caller not verified")
-        if strong and not tier_ok(st.get("tier", "unverified"), "memory.recall"):  # a voice match alone does not open earlier calls
+        # a voice match alone does not open earlier calls. The demo switch counts only when call-state says its own is on too:
+        # two services reading one env var must not disagree into an open door (the answer carries voice_as_strong then)
+        have = st.get("tier", "unverified")
+        if strong and not (tier_ok(have, "memory.recall") if st.get("voice_as_strong") is True else meets_tier(have, min_tier("memory.recall"))):
             set_outcome("refused", "tier too low")
             raise HTTPException(403, "caller not verified")
         return st["customer_id"]

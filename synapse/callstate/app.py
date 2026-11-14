@@ -835,8 +835,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 decider.outcome(request, subject, action, ok=False, reason=getattr(e, "detail", ""), call_id=call_id, customer=customer,
                                 resource_ref=resource_ref)
             raise
-        if armed.on and decider.actions[action].state_changing:
-            decider.outcome(request, subject, action, ok=True, call_id=call_id, customer=customer, resource_ref=resource_ref)
+        if armed.on and decider.actions[action].state_changing:  # an act that answered but did not finish sets act_failed to say why
+            failed = request.scope.get("state", {}).get("act_failed")
+            decider.outcome(request, subject, action, ok=not failed, reason=failed or "", call_id=call_id, customer=customer,
+                            resource_ref=resource_ref)
 
     def worker_gate(action, lapse=False):
         """A dependency: authenticate the worker, decide `action` on the call's facts, and record the outcome of the route
@@ -1291,24 +1293,32 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @app.post("/admin/customers/{customer_id}/dob_unlock")
     def admin_dob_unlock(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header("")):
         # the mTLS route policy names the staff identity; this handler also checks the credential, whatever the transport
-        staff_check(x_staff_token)
-        with lock, store.tx():  # the same lock and transaction as a call's mutate: a rollback there cannot undo the unlock
-            was = dob_locked(customer_id)
-            if was:  # a refused unlock changes nothing: the failure log still counts toward a later lock
-                bank.execute("UPDATE customers SET dob_locked_at=NULL WHERE id=?", (customer_id,))
-                bank.execute("DELETE FROM dob_failure_log WHERE customer_id=?", (customer_id,))
-        audit({"id": None, "customer_id": customer_id}, "dob_unlock", "allowed" if was else "refused",
-              "unlocked" if was else "was not locked", actor=request.scope.get("state", {}).get("peer") or "admin")
-        return {"unlocked": was}
+        with recorded(request, subject_of(request, None), "staff.dob_unlock", None, customer_id) as armed:
+            armed.on = True  # the decision allowed it; a bad token is an error outcome
+            staff_check(x_staff_token)
+            with lock, store.tx():  # the same lock and transaction as a call's mutate: a rollback there cannot undo the unlock
+                was = dob_locked(customer_id)
+                if was:  # a refused unlock changes nothing: the failure log still counts toward a later lock
+                    bank.execute("UPDATE customers SET dob_locked_at=NULL WHERE id=?", (customer_id,))
+                    bank.execute("DELETE FROM dob_failure_log WHERE customer_id=?", (customer_id,))
+            audit({"id": None, "customer_id": customer_id}, "dob_unlock", "allowed" if was else "refused",
+                  "unlocked" if was else "was not locked", actor=request.scope.get("state", {}).get("peer") or "admin")
+            if not was:
+                request.scope.setdefault("state", {})["act_failed"] = "was not locked"
+            return {"unlocked": was}
 
     @app.post("/admin/customers/{customer_id}/forget")
     def admin_forget(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header("")):
         # the mTLS route policy names the staff identity; this handler also checks the credential, whatever the transport
-        staff_check(x_staff_token)
-        result, reason = forget_customer(customer_id)
-        audit({"id": None, "customer_id": customer_id}, "forget_me", "allowed" if result["done"] else "refused", reason,
-              actor=request.scope.get("state", {}).get("peer") or "admin")
-        return result
+        with recorded(request, subject_of(request, None), "staff.customer_forget", None, customer_id) as armed:
+            armed.on = True  # the decision allowed it; a bad token is an error outcome
+            staff_check(x_staff_token)
+            result, reason = forget_customer(customer_id)
+            audit({"id": None, "customer_id": customer_id}, "forget_me", "allowed" if result["done"] else "refused", reason,
+                  actor=request.scope.get("state", {}).get("peer") or "admin")
+            if not result["done"]:
+                request.scope.setdefault("state", {})["act_failed"] = reason
+            return result
 
     @app.post("/calls/{call_id}/caller_joined")
     def caller_joined(call_id: str, body: CallerJoined, _gate=worker_gate("call.caller_joined", lapse=True)):

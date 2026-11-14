@@ -19,6 +19,7 @@ from voiceprint_fakes import FakeEmbedder
 
 from livekit.agents import llm
 from synapse.callstate.app import http_memory_delete
+from test_callstate_policy import chain_rows, make_chain
 from synapse.memory.app import create_app as create_memory
 from synapse.callstate.voiceprints import VoicePrints
 from synapse.tls.asgi import PolicyMiddleware
@@ -379,6 +380,28 @@ def test_an_unusable_tls_client_folder_does_not_stop_startup_and_the_first_delet
     staff = TestClient(as_peer(e.app, CALLSTATE, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN})
     assert staff.post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": False, "remaining": ["memory"]}
     assert "C1001" in e.vp._t  # nothing past the memory step ran
+
+
+def chained(tmp_path, mem):
+    """A keypad-verified call whose app writes the audit chain, and the chain."""
+    e = make_env(tmp_path, memory_delete=mem, audit_chain=make_chain(tmp_path))
+    assert keypad(e).status_code == 200
+    return e, e.app.state.chain
+
+
+def test_admin_forget_and_dob_unlock_write_chain_outcome_rows_without_secrets(tmp_path, mem):
+    e, chain = chained(tmp_path, mem)
+    c = TestClient(as_peer(e.app, CALLSTATE, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    mem.down = 2
+    c.post("/admin/customers/C1001/forget", headers=STAFF)
+    c.post("/admin/customers/C1001/forget", headers=STAFF)
+    c.post("/admin/customers/C1001/dob_unlock", headers=STAFF)  # not locked: refused
+    e.app.state.bank.execute("UPDATE customers SET dob_locked_at=1 WHERE id='C1001'")
+    c.post("/admin/customers/C1001/dob_unlock", headers=STAFF)
+    rows = lambda a: [(r["decision"], r["reason"], r["customer"], r["subject"]["identity"]) for r in chain_rows(chain, kind="outcome", action=a)]
+    assert rows("staff.customer_forget") == [("error", "partial: memory", "C1001", "retention"), ("ok", "", "C1001", "retention")]
+    assert rows("staff.dob_unlock") == [("error", "was not locked", "C1001", "retention"), ("ok", "", "C1001", "retention")]
+    assert STAFF["X-Staff-Token"] not in "".join(f.read_text() for f in chain.log_dir.glob("audit-*.jsonl"))
 
 
 def test_unlock_of_a_customer_who_is_not_locked_changes_nothing(env_strong):

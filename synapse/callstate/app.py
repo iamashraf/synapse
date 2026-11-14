@@ -1294,8 +1294,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         staff_check(x_staff_token)
         with lock, store.tx():  # the same lock and transaction as a call's mutate: a rollback there cannot undo the unlock
             was = dob_locked(customer_id)
-            bank.execute("UPDATE customers SET dob_locked_at=NULL WHERE id=?", (customer_id,))
-            bank.execute("DELETE FROM dob_failure_log WHERE customer_id=?", (customer_id,))
+            if was:  # a refused unlock changes nothing: the failure log still counts toward a later lock
+                bank.execute("UPDATE customers SET dob_locked_at=NULL WHERE id=?", (customer_id,))
+                bank.execute("DELETE FROM dob_failure_log WHERE customer_id=?", (customer_id,))
         audit({"id": None, "customer_id": customer_id}, "dob_unlock", "allowed" if was else "refused",
               "unlocked" if was else "was not locked", actor=request.scope.get("state", {}).get("peer") or "admin")
         return {"unlocked": was}

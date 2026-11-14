@@ -5,6 +5,7 @@ over HTTP. Text the caller said or a template digit must never reach the audit l
 import asyncio
 import functools
 import json
+import time
 
 import httpx
 import pytest
@@ -378,3 +379,11 @@ def test_an_unusable_tls_client_folder_does_not_stop_startup_and_the_first_delet
     staff = TestClient(as_peer(e.app, CALLSTATE, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN})
     assert staff.post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": False, "remaining": ["memory"]}
     assert "C1001" in e.vp._t  # nothing past the memory step ran
+
+
+def test_unlock_of_a_customer_who_is_not_locked_changes_nothing(env_strong):
+    bank = env_strong.app.state.bank
+    bank.execute("INSERT INTO dob_failure_log VALUES('C1001','x',?)", (time.time(),))
+    c = TestClient(as_peer(env_strong.app, CALLSTATE, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    assert c.post("/admin/customers/C1001/dob_unlock", headers=STAFF).json() == {"unlocked": False}
+    assert bank.execute("SELECT COUNT(*) FROM dob_failure_log WHERE customer_id='C1001'").fetchone()[0] == 1

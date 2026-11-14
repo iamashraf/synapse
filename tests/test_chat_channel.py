@@ -1,0 +1,72 @@
+"""Worker chat text mode: the channel comes from dispatch metadata only; chat words and no audio; the same safety."""
+import asyncio
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from synapse.workers import lines
+from synapse.workers.agent import room_options
+from synapse.workers.common import parse_channel
+from synapse.workers.confirm import ConfirmedAction
+from tests.fake_llm import call
+from tests.session_harness import lost_card_harness
+
+
+def ctx(meta):
+    return SimpleNamespace(job=SimpleNamespace(metadata=meta))
+
+
+@pytest.mark.parametrize("meta,want", [
+    (json.dumps({"call_id": "c", "worker_token": "t", "channel": "chat"}), "chat"),
+    (json.dumps({"channel": "chat+voice"}), "chat+voice"),
+    (json.dumps({"channel": "voice"}), "voice"),
+    (json.dumps({"call_id": "c"}), "voice"),
+    (json.dumps({"channel": "video"}), "voice"),
+    (json.dumps({"channel": ["chat"]}), "voice"),
+    ("not json", "voice"), ("", "voice"), (None, "voice"), ("[]", "voice")])
+def test_parse_channel(meta, want):
+    assert parse_channel(ctx(meta)) == want
+
+
+def test_chat_lines_differ_and_are_written():
+    chat, voice = lines.for_channel("chat"), lines.for_channel("voice")
+    assert lines.for_channel("chat+voice") is voice and voice is lines
+    assert chat.readback("debit", "1111") == "I'll freeze your debit card ending 1111. Shall I go ahead?"
+    assert chat.readback("debit", "1111") != voice.readback("debit", "1111")
+    for text in (chat.KEYPAD_ENTRY, chat.MODEL_TROUBLE, chat.MODEL_CLOSING, chat.readback("debit", "1111"), chat.frozen_line("debit", "1111")):
+        assert not any(w in text.lower() for w in (" say", "hear", "call back", "calling"))
+    with pytest.raises(ValueError):
+        chat.readback("debit", "11x1")
+    assert chat.FREEZE_FAILED == voice.FREEZE_FAILED
+
+
+def test_room_options_chat_is_text_only_and_voice_unchanged():
+    o = room_options("c1", "chat")
+    assert o.get_text_input_options() is not None and o.audio_input is False and o.audio_output is False
+    assert room_options("c1") == room_options("c1", "voice") == room_options("c1", "chat+voice")
+    assert room_options("c1").get_text_input_options() is None
+
+
+def test_confirm_endpointing_only_for_audio():
+    def th(channel):
+        async def make():  # an AgentTask needs a running loop
+            t = ConfirmedAction("r", None, None, decide=None, ask_again="a", channel=channel)
+            return t._turn_handling if hasattr(t, "_turn_handling") else t.turn_handling
+        return asyncio.run(make())
+    assert "endpointing" in str(th("voice")) and "endpointing" in str(th("chat+voice"))
+    assert "endpointing" not in str(th("chat"))
+
+
+def test_lost_card_flow_in_text_mode(tmp_path):
+    h = lost_card_harness(tmp_path, channel="chat",
+                          responses=[call("freeze my debit card", "request_freeze", card="card-1")])
+    h.run("freeze my debit card")
+    assert h.card() == "active"  # nothing frozen before the yes
+    h.run("Yes please")
+    assert lines.CHAT.readback("debit", "1111") in h.assistant_texts()
+    assert [a for a in h.allowed_actions() if a in ("request_freeze", "confirm_freeze", "freeze_card")] == \
+        ["request_freeze", "confirm_freeze", "freeze_card"]
+    assert h.card("card-1") == "frozen" and lines.CHAT.frozen_line("debit", "1111") in h.assistant_texts()
+    assert lines.CHAT.PROMPT_NOTE in h.session.current_agent.instructions
+    assert h.speaker is None  # no audio output anywhere

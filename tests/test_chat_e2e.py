@@ -150,8 +150,6 @@ def test_planted_secrets_appear_nowhere(chat, caplog):
         assert "4539" not in body and "0343" not in body and "6467" not in body
 
 
-@pytest.mark.xfail(strict=True, reason="GAP: record (callstate/app.py:1103) and transcript (transcript_routes.py:67) call "
-                   "check_caller, which answers 409 'caller not joined' on a chat call, where no participant ever joins")
 def test_chat_call_needs_no_participant_sid_for_record_or_transcript(tmp_path):
     c = Chat(tmp_path, bind_sid=False)
     try:

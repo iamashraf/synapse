@@ -22,6 +22,7 @@ def money(monkeypatch):
     """A catalogue with one more runnable, state-changing action, and a policy that lets lost_card run it."""
     monkeypatch.setattr(specialists, "SPECIALISTS", (replace(
         specialists.SPECIALISTS[0], actions=specialists.SPECIALISTS[0].actions | {"move_money"}),))
+    monkeypatch.setattr(specialists, "STATE_CHANGING", specialists.STATE_CHANGING | {"move_money"})
     return Catalogue(tools=DEFAULT.tools + (Tool("move_money", frozenset({"lost_card"}), frozenset({"move_money"})),),
                      line_ids=DEFAULT.line_ids, runnable_actions=DEFAULT.runnable_actions | {"move_money"})
 
@@ -234,8 +235,8 @@ def test_validate_matches_its_two_halves():
 
 def test_every_action_outside_state_changing_is_read_only():
     for tool in DEFAULT.tools:
-        for action in tool.call_actions & specialists.READ_ONLY:
-            assert action == "list_cards", (tool.name, action)
+        for action in tool.call_actions - specialists.STATE_CHANGING:
+            assert not tool.state_changing, (tool.name, action)
     assert not {f.name for f in dataclasses.fields(Tool)} & {"read_only", "state_changing"}
     assert [t.name for t in DEFAULT.tools if t.state_changing] == ["request_freeze"]
 
@@ -243,18 +244,5 @@ def test_every_action_outside_state_changing_is_read_only():
 def test_state_changing_matches_what_call_state_may_run():
     # every action the specialists may run is either state-changing or runnable read-only in the catalogue
     for name in specialists.names():
-        for action in specialists.allowed_actions(name) & specialists.READ_ONLY:
+        for action in specialists.allowed_actions(name) - specialists.STATE_CHANGING:
             assert any(action in t.call_actions for t in DEFAULT.tools)
-
-
-def test_read_only_is_an_explicit_short_list_and_everything_else_changes_state():
-    assert specialists.READ_ONLY == {"list_cards"}
-    assert specialists.state_changing("move_money") and not specialists.state_changing("list_cards")
-    every = set().union(*(s.actions for s in specialists.SPECIALISTS), *(t.call_actions for t in DEFAULT.tools))
-    assert all(specialists.state_changing(a) for a in every - {"list_cards"})
-
-
-def test_a_tool_is_read_only_only_if_every_action_it_runs_is():
-    tool = lambda *acts: Tool("t", frozenset({"lost_card"}), frozenset(acts))  # noqa: E731
-    assert tool("list_cards", "move_money").state_changing and tool("move_money").state_changing
-    assert not tool("list_cards").state_changing and not tool().state_changing

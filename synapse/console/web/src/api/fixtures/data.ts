@@ -125,7 +125,7 @@ const wallCalls: readonly WallCall[] = [
     transcript: [turn(290, 'caller', 'Please block my card.'), turn(10, 'system', 'Step block started.')],
     path: [visit(295, 'greet', 'start'), visit(10, 'block', 'yes')] },
   { id: 'd5f1', line: 'test-line', flow: 'card-lost', version: 'v003', step: 'handoff', stepType: 'escalate', agent: null, startedAgo: 90, enteredAgo: 30,
-    transcript: [turn(80, 'caller', 'Let me talk to a person.')], path: [visit(85, 'greet', 'start'), visit(30, 'handoff', 'failed')] },
+    transcript: [turn(80, 'caller', 'Let me talk to a person.'), turn(60, 'person', 'Sure, I will take it from here.')], path: [visit(85, 'greet', 'start'), visit(30, 'handoff', 'failed')] },
   { id: 'e6a2', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_04', stepType: 'collect', agent: null, startedAgo: 150, enteredAgo: 25,
     transcript: [turn(140, 'agent', 'Hours question 1.'), turn(120, 'caller', 'The north branch.')], path: [visit(145, 'step_01', 'start'), visit(25, 'step_04', 'done')] },
   { id: 'f7b3', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_01', stepType: 'say', agent: null, startedAgo: 12, enteredAgo: 12 },

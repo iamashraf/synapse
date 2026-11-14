@@ -19,6 +19,14 @@ const detail = {
   graph_ref: { flow: 'card-lost', version: 'v002' },
 };
 
+describe('call parser: speakers', () => {
+  it('accepts who person and still rejects an unknown speaker', () => {
+    const withWho = (who: string) => ({ ...detail, transcript: [{ at: null, who, text: 'hi' }] });
+    expect(parseCallDetail(withWho('person')).transcript[0]?.who).toBe('person');
+    expect(() => parseCallDetail(withWho('staff'))).toThrow(ShapeError);
+  });
+});
+
 describe('call parsers: nulls from the gateway', () => {
   it('accepts a null line, flow and version on an item and a detail; a number is still a failure', () => {
     const nulls = { line: null, flow: null, version: null };

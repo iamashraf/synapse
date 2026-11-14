@@ -32,12 +32,17 @@ test('demo-1 preflight: login, wall, masked detail, ended', async () => {
 
     // 1b the session survives a reload over plain http (the cookie is not Secure on loopback)
     const surv = 'session survives over plain http';
+    const seen = [];
+    page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') seen.push(m.text().replace(/\?\S*/g, '').slice(0, 120)); });
+    page.on('pageerror', (e) => seen.push(`page error: ${String(e).slice(0, 120)}`));
     await page.reload();
     const me = await api('/api/me');
     const who = me.status() === 200 ? (await me.json()).user?.name : null;
-    const stillIn = (await page.getByLabel(/password/i).count()) === 0;
+    await page.waitForFunction(() => { const t = document.body.innerText; return t.length > 20 && !/loading your session/i.test(t); }, null, { timeout: 15000 }).catch(() => {});
+    const shell = await page.locator('body').innerText();
+    const stillIn = shell.length > 20 && (await page.getByLabel(/password/i).count()) === 0 && !/could not load your session|loading your session|sign in to synapse/i.test(shell);
     if (who === user && stillIn) add(surv, 'PASS');
-    else add(surv, 'FAIL', `GET /api/me status ${me.status()}, signed-in screen ${stillIn}`);
+    else add(surv, 'FAIL', `GET /api/me status ${me.status()}, signed-in app shown ${stillIn}, page text ${shell.length} chars${/could not load your session/i.test(shell) ? ' (says it could not load the session)' : ''}; ${seen.slice(0, 3).join(' | ')}`);
 
     // 2 wall
     const wall = 'wall shows a row for the call', detail = 'detail shows the step and a masked transcript line', ended = 'call shows as ended with a reason';

@@ -179,21 +179,21 @@ def play_call(c: httpx.Client, base: str, handoff: Path, report: Report, staff_t
     return out
 
 
-def run_playwright(web: dict, report: Report, root: Path) -> None:
+def run_playwright(web: dict, report: Report, root: Path, spec: str = "preflight.spec.mjs", timeout: int = 180) -> None:
     """Runs the separate preflight config; the spec writes one JSON row per step to RESULT."""
     e2e = REPO / "e2e"
     link = e2e / "node_modules"
-    result = root / "playwright.json"
+    result = root / (spec + ".json")
     npx = shutil.which("npx")
     if not link.exists() or not npx:
         report.add("browser steps", "FAIL", "e2e/node_modules or npx is missing")
         return
     try:
-        subprocess.run([npx, "playwright", "test", "-c", "playwright.preflight.config.mjs"], cwd=e2e, timeout=180, check=False,
+        subprocess.run([npx, "playwright", "test", "-c", "playwright.preflight.config.mjs", spec], cwd=e2e, timeout=timeout, check=False,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-                       env={**os.environ, **web, "PREFLIGHT_RESULT": str(result), "PREFLIGHT_BASE": GW})
+                       env={**os.environ, **web, "PREFLIGHT_RESULT": str(result), "PREFLIGHT_PAGES_RESULT": str(result), "PREFLIGHT_BASE": GW})
     except subprocess.TimeoutExpired:
-        report.add("browser steps", "FAIL", "timed out after 180 s")
+        report.add("browser steps", "FAIL", f"timed out after {timeout} s")
     rows = json.loads(result.read_text()) if result.exists() else []
     if not rows:
         report.add("browser steps", "FAIL", "the browser run left no result")
@@ -235,8 +235,13 @@ def main(argv=None) -> int:
             report.add("wrong host refused", "PASS" if ok else "FAIL", "" if ok else f"status {wrong.status_code}")
             with httpx.Client(base_url=CS, timeout=10) as c:
                 call = play_call(c, CS, w.handoff, report, token)
-            run_playwright({"PREFLIGHT_USER": name, "PREFLIGHT_PASSWORD": password, "PREFLIGHT_CALL_ID": call.get("id", ""),
-                            "PREFLIGHT_CARD": CARD, "PREFLIGHT_PIN": PIN}, report, w.root)
+            with httpx.Client(base_url=CS, timeout=10) as c:  # a second call, left live, for the live detail page
+                live = c.post("/calls", headers={"Origin": CS}, json={"line": "main"})
+            web = {"PREFLIGHT_USER": name, "PREFLIGHT_PASSWORD": password, "PREFLIGHT_CALL_ID": call.get("id", ""),
+                   "PREFLIGHT_LIVE_ID": live.json().get("call_id", "") if live.status_code == 200 else "",
+                   "PREFLIGHT_CARD": CARD, "PREFLIGHT_PIN": PIN}
+            run_playwright(web, report, w.root)
+            run_playwright(web, report, w.root, "preflight-pages.spec.mjs", 300)
         except Exception as e:  # a real failure of the script itself: name the type only
             report.add("preflight", "FAIL", type(e).__name__)
         finally:

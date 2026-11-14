@@ -4,7 +4,7 @@ import { defineConfig } from '@playwright/test';
 // No stack, no bank reset, no audio. No traces, screenshots or videos: they would keep session cookies and the planted values.
 export default defineConfig({
   testDir: 'tests',
-  testMatch: '**/preflight.spec.mjs',
+  testMatch: '**/preflight*.spec.mjs',
   workers: 1,
   timeout: 2 * 60 * 1000,
   retries: 0,

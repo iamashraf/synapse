@@ -30,7 +30,7 @@ from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, en
 from . import flowstate
 from .flowsnap import Flows
 from .store import Store
-from . import feed, flow_admin, staff, transcript_routes
+from . import feed, flow_admin, staff, staff_state, transcript_routes
 from .ctx import Ctx
 from .policy import action_refusal, flow_handoff_refusal, flow_refusal, handoff_refusal, joined_refusal, pending_refusal
 from synapse.flow.catalogue import DEFAULT as FLOW_CATALOGUE
@@ -862,7 +862,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
               wall=lambda: time.time())
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx = ctx  # exposed for tests
-    for module in (transcript_routes, staff, feed):  # before the "/" mount, which would shadow them
+    for module in (transcript_routes, staff, staff_state, feed):  # before the "/" mount, which would shadow them
         # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
         app.router.routes.extend(module.router(ctx).routes)
     app.router.routes.extend(flow_admin.router(ctx, flows).routes)

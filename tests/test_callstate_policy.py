@@ -524,7 +524,8 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "POST /calls/{call_id}/handoff": ("call.handoff", ("internal",), False),
         "POST /calls/{call_id}/joined": ("call.joined", ("internal",), False),
         **{f"POST /calls/{{call_id}}/action/{n}": (f"bank.{n}", ("internal",), False)
-           for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card")},
+           for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card", "get_balance", "list_transactions",
+                     "open_dispute", "order_card")},
         **{f"GET /calls/{{call_id}}/{n}": (a, ("internal",), False)
            for n, a in (("flow", "call.flow_read"), ("flow/graph", "call.flow_graph_read"))},
         **{f"POST /calls/{{call_id}}/{n}": (a, ("internal",), False)

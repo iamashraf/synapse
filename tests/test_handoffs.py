@@ -600,3 +600,20 @@ def test_label_header_and_tools_follow_a_handoff_and_a_hand_back(tmp_path, monke
 FRONT_DOOR_TOOLS = ["check_verification", "transfer"]
 LOST_CARD_TOOLS = ["list_cards", "recall_memory", "request_freeze", "transfer"]
 NO_SUCH = "No such agent. Use a name from your Tools section."
+
+
+def test_shutdown_flushes_the_last_answer_record_before_the_trace_flush(monkeypatch):
+    from synapse.workers.knowledge import KnowledgeAgent
+    ctx = fake_job_ctx(monkeypatch)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        current = object.__new__(KnowledgeAgent)
+
+        async def flush_answer():
+            ctx.events.append("answer_flush")
+        current.flush_answer = flush_answer
+        ctx.session.current_agent = current
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert ctx.events.index("answer_flush") < ctx.events.index("flush_job")

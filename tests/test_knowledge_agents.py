@@ -9,7 +9,7 @@ import logging
 
 import httpx
 import pytest
-from fake_llm import Response, call, say
+from fake_llm import FakeLLM, Response, call, say
 from knowledge_fakes import FakeEmbedder, count_words, psg, write
 from session_harness import harness
 
@@ -49,13 +49,23 @@ QC, QP = "What does card use abroad cost now", "What did card use abroad cost in
 class FakeKnowledge:
     """A knowledge service on a mock transport: records (query, tier) of each request."""
 
-    def __init__(self, results: dict[str, dict] | None = None, fail: bool = False, default: dict | None = None):
+    def __init__(self, results: dict[str, dict] | None = None, fail: bool = False, default: dict | None = None,
+                 fail_records: bool = False):
         self.results, self.fail, self.default = results or {}, fail, default or NOT_IN_CONTEXT
+        self.fail_records = fail_records
+        self.records: list[dict] = []   # every POST /answers body
+        self.record_requests: list[httpx.Request] = []
         self.calls: list[tuple[str, str]] = []
         self.requests: list[httpx.Request] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
+        if request.url.path == "/answers":
+            self.record_requests.append(request)
+            if self.fail_records:
+                raise httpx.ConnectError("down")
+            self.records.append(body)
+            return httpx.Response(200, json={"stored": True})
         self.requests.append(request)
         self.calls.append((body["query"], body["tier"]))
         return httpx.Response(503) if self.fail else httpx.Response(200, json=self.results.get(body["query"], self.default))
@@ -89,7 +99,9 @@ def knowledge_log() -> list[dict]:
     return out
 
 
-def kharness(tmp_path, *, knowledge=None, responses=(), start=ProductsLoans, active="products_loans", **kw):
+def kharness(tmp_path, *, knowledge=None, responses=(), start=ProductsLoans, active="products_loans", usage=None, **kw):
+    if usage is not None:
+        kw["llm"] = FakeLLM(list(responses), usage=usage)
     fk = knowledge if isinstance(knowledge, FakeKnowledge) else FakeKnowledge(knowledge)
     h = harness(tmp_path, responses=responses, start=start, active=active, **kw)
     h.deps.knowledge = fk.client(h.call_id, active)
@@ -352,3 +364,113 @@ def test_call_id_goes_in_and_comes_out_on_log_span_and_request(tmp_path, livekit
     assert list(span.attributes["synapse.knowledge.passages"]) == ["fees-international-payments#2"]
     assert request.headers["traceparent"].split("-")[1] == f"{span.context.trace_id:032x}"  # the service's spans join this trace
     assert "SWIFT" not in json.dumps(dict(span.attributes))
+
+
+# --- answer records
+
+def test_reply_posts_record_with_checks_and_tokens(tmp_path):
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15 [1].")], usage=(120, 30))
+    h.run(Q)
+    h.close()
+    r = h.knowledge.records[0]
+    assert r["status"] == "cited" and r["checks"]["citation"] == "pass" and r["tokens"]["output"] == 30
+    assert r["tokens"]["input"] == 120 and r["cited"] == ["fees-international-payments#2"] and r["model_calls"] == 1
+    assert r["call_id"] == h.call_id and r["agent"] == "products_loans" and r["question"] == Q
+    assert r["passages"][0]["passage_id"] == "fees-international-payments#2" and r["passages"][0]["n"] == 1
+    assert r["spoken"].startswith("A SWIFT payment costs £15") and r["total_ms"] >= 0 and len(r["answer_id"]) == 32
+    assert set(r["checks"]) == {"citation", "figures", "advice", "currency"} and r["escalation_eid"] is None
+    assert len(h.knowledge.records) == 1
+
+
+def test_failed_check_is_recorded(tmp_path):  # forced fake: a model that skips its citation
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15.")])
+    h.run(Q)
+    h.close()
+    r = h.knowledge.records[0]
+    assert r["status"] == "replaced" and r["failures"] == ["uncited"] and r["checks"]["citation"] == "fail"
+    assert r["checks"]["figures"] == "pass" and r["cited"] == []
+
+
+@pytest.mark.parametrize("question,status", [("who won the football last night", "refused_in_code"), (Q, "unavailable")])
+def test_fixed_line_record_has_no_model_tokens_and_checks_not_run(tmp_path, question, status):
+    fk = FakeKnowledge({question: NOT_IN_CONTEXT}) if status == "refused_in_code" else FakeKnowledge({}, fail=True)
+    h = kharness(tmp_path, knowledge=fk, usage=(5, 5))
+    h.run(question)
+    h.close()
+    r = h.knowledge.records[0]
+    assert r["status"] == status and r["tokens"] == {"input": 0, "cache_read": 0, "cache_creation": 0, "output": 0}
+    assert set(r["checks"].values()) == {"not_run"} and r["model_calls"] == 0 and r["passages"] == []
+
+
+def test_ack_record(tmp_path):
+    h = kharness(tmp_path)
+    h.run("ok thanks")
+    h.close()
+    r = h.knowledge.records[0]
+    assert r["status"] == "ack" and set(r["checks"].values()) == {"not_run"}
+
+
+def test_each_reply_is_one_record_posted_by_the_next_reply_or_exit(tmp_path):
+    h = kharness(tmp_path, knowledge={Q: SWIFT, Q2: ok(CARD_NOW)},
+                 responses=[say(Q, "A SWIFT payment costs £15 [1]."), say(Q2, "Card use abroad costs 2.75% [2].")], usage=(10, 4))
+    h.run(Q)
+    assert h.knowledge.records == []          # posted when the next reply starts, or at exit
+    h.run(Q2)
+    assert len(h.knowledge.records) == 1 and h.knowledge.records[0]["question"] == Q
+    h.close()
+    assert [r["question"] for r in h.knowledge.records] == [Q, Q2]
+    assert len({r["answer_id"] for r in h.knowledge.records}) == 2
+    assert [r["tokens"]["output"] for r in h.knowledge.records] == [4, 4]   # each reply's own tokens
+
+
+def test_currency_check_fails_only_for_a_superseded_passage_on_a_current_question():
+    old, new = {"superseded_by": "fees-cards"}, {"superseded_by": None}
+    assert knowledge.currency_check([old], past=False) == "fail"
+    assert knowledge.currency_check([old], past=True) == "pass" and knowledge.currency_check([new], past=False) == "pass"
+
+
+def test_current_question_records_no_superseded_passage(tmp_path):
+    h = kharness(tmp_path, knowledge={QC: ok(CARD_NOW, CARD_2025)}, responses=[say(QC, "Card use abroad costs 2.75% [1].")])
+    h.run(QC)
+    h.close()
+    r = h.knowledge.records[0]
+    assert r["checks"]["currency"] == "pass" and [p["passage_id"] for p in r["passages"]] == ["fees-cards#1"]
+
+
+def test_post_failure_does_not_break_reply(tmp_path):
+    h = kharness(tmp_path, knowledge=FakeKnowledge({Q: SWIFT}, fail_records=True), responses=[say(Q, "A SWIFT payment costs £15 [1].")])
+    h.run(Q)
+    h.close()
+    assert h.assistant_texts()[-1].startswith("A SWIFT payment costs £15.")
+    assert len(h.knowledge.record_requests) == 2          # one retry on a transport error
+    assert "answer record not stored: ConnectError" in CAPLOG.text and "£15" not in CAPLOG.text
+
+
+def test_record_request_carries_token_agent_and_the_trace_id(tmp_path, livekit_tracer, mem):
+    from livekit.agents.telemetry import set_tracer_provider
+    provider, exp = mem
+    set_tracer_provider(provider, allow_pii=True)
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15 [1].")])
+    h.run(Q)
+    h.close()
+    req = h.knowledge.record_requests[0]
+    assert req.headers["authorization"] == "Bearer tok" and req.headers["x-synapse-agent"] == "products_loans"
+    span = next(s for s in exp.get_finished_spans() if s.name == "knowledge_answer")
+    assert h.knowledge.records[0]["trace_id"] == f"{span.context.trace_id:032x}"
+    assert h.knowledge.records[0]["call_id"] == h.call_id
+
+
+def test_question_is_masked_before_it_leaves_the_worker(tmp_path):
+    q = "my card 4111 1111 1111 1111 pin 4821 what does a swift payment cost"
+    h = kharness(tmp_path, knowledge={q: SWIFT}, responses=[say(q, "A SWIFT payment costs £15 [1].")])
+    h.run(q)
+    h.close()
+    sent = json.dumps(h.knowledge.records) + CAPLOG.text
+    assert h.knowledge.records and "4111 1111 1111 1111" not in sent and "4821" not in sent
+
+
+def test_log_line_has_tokens_and_timings(tmp_path):
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15 [1].")], usage=(7, 3))
+    h.run(Q)
+    line = h.knowledge_log()[-1]
+    assert set(line["tokens"]) == {"input", "cache_read", "cache_creation", "output"} and line["total_ms"] >= 0 and "first_text_ms" in line

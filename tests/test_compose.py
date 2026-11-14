@@ -184,3 +184,15 @@ def test_callstate_test_posture_defaults_to_off_and_the_token_is_never_written_h
     assert e["SYNAPSE_TEST_POSTURE"] == "${SYNAPSE_TEST_POSTURE:-}"  # empty unless scripts/stack.sh up --test sets it
     assert e["TEST_RESET_TOKEN"] == "${TEST_RESET_TOKEN:-}"
     assert not any("TEST_POSTURE" in str(s.get("environment", {})) for n, s in services().items() if n != "callstate")
+
+
+def test_knowledge_answer_db_is_on_a_named_volume_and_the_root_stays_read_only():
+    d = svc("knowledge")
+    assert d["read_only"] is True and d["cap_drop"] == ["ALL"] and d["tmpfs"] == ["/tmp"] and d["security_opt"] == ["no-new-privileges"]
+    assert env("knowledge")["KNOWLEDGE_DB"] == "/data/answers.db"
+    assert "knowledge-data:/data" in d["volumes"]  # read-write: no ':ro'
+    assert "knowledge-data" in yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["volumes"]
+
+
+def test_image_creates_the_knowledge_data_folder_owned_by_the_app_user():  # a named volume copies the folder's owner on first use
+    assert re.search(r"mkdir /state /data && chown app /state /data", (ROOT / "deploy" / "synapse.Dockerfile").read_text())

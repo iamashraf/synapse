@@ -6,15 +6,19 @@ import asyncio
 import json
 import logging
 import os
-from datetime import date
+import time
+import uuid
+from datetime import UTC, date, datetime
 
 import httpx
 from livekit.agents import RunContext, StopResponse, function_tool, llm
 from livekit.agents.telemetry import tracer
+from opentelemetry import trace
 
 from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, OLD_SEARCH, SEARCH_LIMIT, Sources, asks_about_past,
                                        asks_for_advice, is_ack, search_query, search_result_text, select_current, worth_searching)
 from synapse.knowledge.check import KnowledgeCheck
+from synapse.guard import mask_output
 from synapse.knowledge.quote import Formatted
 from synapse.tracing import AGENT_HEADER
 from synapse.workers import lines
@@ -27,6 +31,8 @@ TIMEOUT = 2.5  # seconds for one search request
 RETRY_AFTER = 0.2  # seconds before the one retry
 MAX_PASSAGES = 3
 MAX_ANSWER_BYTES = 65536
+RECORD_TIMEOUT = 2.0  # seconds for one answer-record POST
+NO_CHECK = {"citation": "not_run", "figures": "not_run", "advice": "not_run", "currency": "not_run"}
 PASSAGE_KEYS = ("passage_id", "document", "heading_path", "effective_date", "superseded_by", "text")
 BLOCK_ID = "knowledge-block:"  # id prefix of the passage message this agent adds to a reply's context
 NOT_IN_CONTEXT, UNAVAILABLE = "not_in_context", "unavailable"
@@ -60,6 +66,22 @@ class KnowledgeClient:
     def set_agent(self, label: str) -> None:
         self._http.headers[AGENT_HEADER] = label
 
+    async def record(self, r: dict) -> None:
+        """Post one answer record. Never raises: a record that cannot be stored is logged and the reply is unharmed.
+        One retry on a transport error, which is safe because the service adds each answer_id once."""
+        try:
+            for attempt in range(2):
+                try:
+                    resp = await self._http.post("/answers", json=r, timeout=RECORD_TIMEOUT)
+                    break
+                except httpx.TransportError:
+                    if attempt:
+                        raise
+            if resp.status_code != 200:
+                log.warning("call %s: answer record not stored: status %d", self.call_id, resp.status_code)
+        except Exception as e:  # the type only
+            log.warning("call %s: answer record not stored: %s", self.call_id, type(e).__name__)
+
     async def search(self, query: str) -> dict:
         """The service's answer, checked. The tier asked for is always verified: the service lowers it to the caller's
         real tier from call state. One retry on a transport error only (a search is read-only)."""
@@ -92,6 +114,22 @@ class KnowledgeClient:
         return data
 
 
+def currency_check(shown, past: bool) -> str:
+    """A superseded passage shown for a question that did not ask about the past is a failure (8b keeps it from happening)."""
+    return "fail" if not past and any(p.get("superseded_by") for p in shown) else "pass"
+
+
+def checks_for(status: str, failures, shown, past: bool) -> dict[str, str]:
+    if status in ("refused_in_code", "ack", UNAVAILABLE):
+        return dict(NO_CHECK)
+    return {"citation": "fail" if "uncited" in failures else "pass", "figures": "fail" if "figures" in failures else "pass",
+            "advice": "fail" if "advice" in failures else "pass", "currency": currency_check(shown, past)}
+
+
+def _no_tokens() -> dict[str, int]:
+    return {"input": 0, "cache_read": 0, "cache_creation": 0, "output": 0}
+
+
 class KnowledgeAgent(SynapseAgent):
     def __init__(self, **kw):
         super().__init__(**kw)
@@ -102,6 +140,71 @@ class KnowledgeAgent(SynapseAgent):
         self._block: llm.ChatMessage | None = None  # the current reply's passage message
         self._refusal = lines.knowledge_refusal()
         self._searches = self._model_calls = 0
+        self._asked = ""  # the caller's words for the reply being answered, before any quoting
+        self._began: float | None = None  # monotonic time the reply began
+        self._first: float | None = None  # ... and when its first text was produced
+        self._tokens = _no_tokens()  # the model's use in the current reply; the open record holds this same dict
+        self._open: dict | None = None  # the finished reply's record, posted when the next reply starts or the agent exits
+        self._flushing: set[asyncio.Task] = set()
+        self._metrics_from = None
+        self._deps: CallDeps | None = None  # kept: the session is gone when the shutdown callback flushes
+
+    # --- answer records
+
+    def _metric(self, ev) -> None:
+        if getattr(ev, "type", "") != "llm_metrics":
+            return
+        t = self._tokens
+        t["input"] += max(0, ev.prompt_tokens - ev.prompt_cached_tokens - ev.cache_creation_tokens)
+        t["cache_read"] += ev.prompt_cached_tokens
+        t["cache_creation"] += ev.cache_creation_tokens
+        t["output"] += ev.completion_tokens
+
+    async def on_enter(self) -> None:
+        self._deps = self.session.userdata
+        model = self.session.llm
+        if hasattr(model, "on"):
+            model.on("metrics_collected", self._metric)
+            self._metrics_from = model
+        await super().on_enter()
+
+    async def on_exit(self) -> None:
+        if self._metrics_from is not None:
+            self._metrics_from.off("metrics_collected", self._metric)
+            self._metrics_from = None
+        await self.flush_answer()
+        await super().on_exit()
+
+    def _take(self) -> dict | None:
+        rec, self._open = self._open, None
+        if rec is not None:
+            self._tokens = _no_tokens()  # the next reply counts its own
+        return rec
+
+    def _flush_soon(self) -> None:
+        """The next reply is starting: post the last record in the background so the reply is not held up."""
+        if (rec := self._take()) is not None:
+            task = asyncio.create_task(self._post(rec))
+            self._flushing.add(task)
+            task.add_done_callback(self._flushing.discard)
+
+    async def flush_answer(self) -> None:
+        rec = self._take()
+        if self._flushing:
+            await asyncio.gather(*self._flushing, return_exceptions=True)
+        if rec is not None:
+            await self._post(rec)
+
+    async def _post(self, rec: dict) -> None:
+        try:
+            if self._deps is not None and self._deps.knowledge is not None:
+                await self._deps.knowledge.record(rec)
+        except Exception as e:  # the type only
+            log.warning("call %s: answer record not stored: %s", rec["call_id"], type(e).__name__)
+
+    def _begin(self) -> None:
+        if self._began is None:
+            self._began = time.monotonic()
 
     # --- retrieval
 
@@ -145,11 +248,13 @@ class KnowledgeAgent(SynapseAgent):
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
         raw = new_message.text_content or ""  # before the guard may quote it: the search and the checks use the caller's words
+        self._flush_soon()
+        self._began, self._first, self._asked = time.monotonic(), None, raw
         await super().on_user_turn_completed(turn_ctx, new_message)
         self._refusal, self._searches, self._model_calls = lines.knowledge_refusal(), 0, 0
         if is_ack(raw):
             self.session.say(lines.ACK_LINE)
-            self._record("ack")
+            self._record("ack", spoken=lines.ACK_LINE)
             raise StopResponse()
         if asks_for_advice(raw):
             self.session.say(lines.ADVICE_DISCLOSURE)
@@ -157,8 +262,9 @@ class KnowledgeAgent(SynapseAgent):
             return
         result = await self._look_up(new_message.id, {raw, new_message.text_content or ""}, raw)
         if result in (NOT_IN_CONTEXT, UNAVAILABLE):
-            self.session.say(self._say_fixed(result))
-            self._record("refused_in_code" if result == NOT_IN_CONTEXT else UNAVAILABLE)
+            line = self._say_fixed(result)
+            self.session.say(line)
+            self._record("refused_in_code" if result == NOT_IN_CONTEXT else UNAVAILABLE, spoken=line)
             raise StopResponse()
         if isinstance(result, Formatted):
             turn_ctx.insert(self._passage_message(new_message.id, result, new_message.created_at - 1e-6))
@@ -184,6 +290,8 @@ class KnowledgeAgent(SynapseAgent):
                 ctx.items[i] = ctx.items[i].model_copy(update={"output": OLD_SEARCH})
         question = ctx.items[at] if at is not None else None
         if not (chat_ctx.items and chat_ctx.items[-1].type == "function_call_output"):  # a new reply, not a tool round
+            self._flush_soon()
+            self._begin()
             self._searches = self._model_calls = 0
             self._refusal, self._question = lines.knowledge_refusal(), (question.text_content or "") if question else ""
             stored = self._stored(question)
@@ -194,9 +302,10 @@ class KnowledgeAgent(SynapseAgent):
             else:
                 result = None
             self._started = True
+            self._asked = self._asked or self._question
             if isinstance(result, str):
                 line = self._say_fixed(result)
-                self._record("refused_in_code" if result == NOT_IN_CONTEXT else UNAVAILABLE)
+                self._record("refused_in_code" if result == NOT_IN_CONTEXT else UNAVAILABLE, spoken=line)
                 yield line
                 return
             self.sources.new_reply({p["n"]: p for p in result.shown} if result else {})
@@ -209,20 +318,41 @@ class KnowledgeAgent(SynapseAgent):
         stream = self._model_stream(ctx, tools, model_settings, [check, MaskCheck()])
         try:
             async for chunk in stream:
+                self._first = self._first or time.monotonic()
                 yield chunk
         finally:
             await stream.aclose()
         if (o := check.outcome).status != "tool_step":
-            self._record(o.status, o.cited, o.documents, o.failures)
+            self._record(o.status, o.cited, o.documents, o.failures, spoken=o.spoken, shown=list(self.sources.reply.values()))
 
-    def _record(self, status: str, passages=(), documents=(), failures=()) -> None:
-        """One log line and one span per finished reply: ids, counts and kinds only, never the caller's or the model's text."""
+    def _record(self, status: str, passages=(), documents=(), failures=(), *, spoken: str = "", shown=()) -> None:
+        """One log line and one span per finished reply, and the answer record to post: the log and the span carry ids,
+        counts and kinds only, never the caller's or the model's text. The record's question is masked here and again on store."""
         deps: CallDeps = self.session.userdata
+        now = time.monotonic()
+        began = self._began if self._began is not None else now
+        total_ms, first_ms = int((now - began) * 1000), int(((self._first or now) - began) * 1000)
+        self._began = self._first = None
         line = {"event": "knowledge_turn", "call_id": deps.call_id, "agent": self.label, "status": status,
                 "passages": list(passages), "documents": list(documents), "failures": list(failures),
-                "model_calls": self._model_calls}
+                "model_calls": self._model_calls, "tokens": dict(self._tokens), "first_text_ms": first_ms, "total_ms": total_ms}
         log.info(json.dumps(line))
-        tracer.start_span("knowledge_answer", attributes={f"synapse.knowledge.{k}": v for k, v in line.items() if k != "event"}).end()
+        span = trace.get_current_span().get_span_context()
+        trace_id = f"{span.trace_id:032x}" if span.is_valid else None
+        flat = {k: v for k, v in line.items() if k not in ("event", "tokens")} | {f"tokens_{k}": v for k, v in self._tokens.items()}
+        tracer.start_span("knowledge_answer", attributes={f"synapse.knowledge.{k}": v for k, v in flat.items()}).end()
+        modelled = status in ("cited", "replaced", "partial")
+        past = asks_about_past(self._asked, date.today())
+        shown = list(shown)[:6] if modelled else []
+        self._open = {
+            "answer_id": uuid.uuid4().hex, "call_id": deps.call_id, "trace_id": trace_id, "agent": self.label,
+            "question": mask_output(self._asked)[:300],
+            "passages": [{k: p[k] for k in ("passage_id", "n", "document", "effective_date", "superseded_by")} for p in shown],
+            "cited": list(passages)[:6], "spoken": mask_output(spoken)[:2000], "status": status, "failures": list(failures)[:10],
+            "checks": checks_for(status, failures, shown, past), "model_calls": self._model_calls, "tokens": self._tokens,
+            "first_text_ms": first_ms, "total_ms": total_ms, "escalation_eid": None,
+            "created_at": datetime.now(UTC).isoformat(timespec="seconds")}
+        self._asked = ""
 
     # --- the tool
 

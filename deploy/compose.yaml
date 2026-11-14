@@ -210,12 +210,14 @@ services:
       CALLSTATE_URL: http://callstate:8800
       KNOWLEDGE_DOCS: /app/knowledge/docs
       KNOWLEDGE_MODEL_DIR: /app/models/bge-small-en-v1.5
+      KNOWLEDGE_DB: /data/answers.db
       ORT_DISABLE_TELEMETRY: "1"
       HF_HUB_OFFLINE: "1"
       TOKENIZERS_PARALLELISM: "false"
     volumes:
       - ../knowledge/docs:/app/knowledge/docs:ro
       - ../models/bge-small-en-v1.5:/app/models/bge-small-en-v1.5:ro
+      - knowledge-data:/data
     depends_on:
       callstate: {condition: service_healthy}
     healthcheck:
@@ -373,6 +375,7 @@ services:
 
 volumes:
   callstate_state:
+  knowledge-data:
   langfuse_postgres_data:
   langfuse_clickhouse_data:
   langfuse_clickhouse_logs:

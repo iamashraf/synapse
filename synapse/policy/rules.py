@@ -60,7 +60,7 @@ RULES: tuple[Rule, ...] = (
     # The call reads may write one system flow row (lazy expiry), flows_reload writes one flow_store/reloaded row and changes no call
     Rule("P30", F({"staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload"}),
          listeners=INTERNAL, identities=F({"console"})),
-    Rule("P31", F({"staff.call_state_read"}), listeners=INTERNAL, identities=F({"console", "owner-cli", "e2e"})),
+    Rule("P31", F({"staff.call_state_read"}), listeners=INTERNAL, identities=F({"console", "e2e"})),
     Rule("P28", F({"staff.manage"}), effect="deny"),
 )
 

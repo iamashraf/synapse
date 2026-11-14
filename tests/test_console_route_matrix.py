@@ -13,8 +13,8 @@ COMBOS = [("superuser",), ("admin",), ("supervisor",), ("agent",), ("admin", "su
 PATH_FILL = {"{id}": "1", "{name}": "x", "{version}": "v001", "{line_id}": "x", "{call_id}": "x"}
 
 
-def fill(p):
-    for k, v in PATH_FILL.items():
+def fill(p, uid="1"):
+    for k, v in {**PATH_FILL, "{id}": uid}.items():
         p = p.replace(k, v)
     return p
 
@@ -52,7 +52,7 @@ def test_route_by_role_combination(mw, combo, m, p, a):
     c = mw.s[combo]
     if a == "session.logout":
         return  # ends the session: covered by the logout test
-    path = fill(p)
+    path = fill(p, str(mw.t["admin" if combo == ("superuser",) else "agent"]))  # a target the actor controls (superuser reaches admins only)
     if allowed(combo, a):
         if p == "/api/events":
             return  # an open stream never returns: the 403/401 sides below and the SSE tests cover it

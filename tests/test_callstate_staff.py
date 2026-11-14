@@ -50,7 +50,8 @@ def build(tmp_path, calls, token=STAFF, mode=0o600, monkeypatch=None, wall=None)
         return {"step": "s1", "type": "agent" if c["id"] != "c-menu" else "menu", "deadline_in": 12.5} if c["flow"] else None
 
     ctx = Ctx(store=None, mutate=None, worker_call=None, fresh=fresh, fresh_all=lambda: list(by_id.values()),
-              flow_view=flow_view, audit=lambda *a: audits.append(a), wall=wall or (lambda: T0))
+              flow_view=flow_view, audit=lambda *a: audits.append(a), wall=wall or (lambda: T0),
+              gate=None, check_caller=None)
     app = FastAPI()
     app.include_router(router(ctx))
     return TestClient(app), audits

@@ -33,13 +33,13 @@ def _new(c, joined=False):
     call = c.post("/calls").json()
     call["worker_token"] = c.app.state.calls[call["call_id"]]["worker_token"]
     if joined:
-        r = c.post(f"/calls/{call['call_id']}/caller_joined", headers=_w(call))
+        r = c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=_w(call))
         assert r.status_code == 200
     return call
 
 
 def _w(call):
-    return {"Authorization": f"Bearer {call['worker_token']}"}
+    return {"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": "PA_first"}
 
 
 def _state(c, call):

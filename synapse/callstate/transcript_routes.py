@@ -19,9 +19,11 @@ def router(ctx: Ctx) -> APIRouter:
     r = APIRouter()
 
     @r.post("/calls/{call_id}/transcript", status_code=204)
-    def transcript(call_id: str, body: LineBody, authorization: str = Header("")):
+    def transcript(call_id: str, body: LineBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                   _gate=ctx.gate("call.transcript_write")):
         ctx.worker_call(call_id, authorization)
         with ctx.mutate(call_id) as call:
+            ctx.check_caller(call, x_caller_sid)
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
             at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

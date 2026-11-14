@@ -45,6 +45,7 @@ def new(c, app, verify=True):
     call = c.post("/calls").json()
     call["worker_token"] = app.state.calls[call["call_id"]]["worker_token"]
     if verify:
+        c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=w(call))
         r = c.post(f"/calls/{call['call_id']}/verify", json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"},
                    headers={"X-Keypad-Token": call["keypad_token"]})
         assert r.status_code == 200
@@ -52,7 +53,7 @@ def new(c, app, verify=True):
 
 
 def w(call):
-    return {"Authorization": f"Bearer {call['worker_token']}"}
+    return {"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": "PA_first"}
 
 
 def post(c, call, tail, body=None):

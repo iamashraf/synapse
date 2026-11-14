@@ -45,11 +45,12 @@ def build(tmp_path, monkeypatch, staff=True, provider=None, **kw):
 def new(c, app, **headers):
     call = c.post("/calls", headers=headers).json()
     call["worker_token"] = app.state.calls[call["call_id"]]["worker_token"]
+    assert c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=w(call)).status_code == 200
     return call
 
 
 def w(call):
-    return {"Authorization": f"Bearer {call['worker_token']}"}
+    return {"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": "PA_first"}
 
 
 # task 1: call fields

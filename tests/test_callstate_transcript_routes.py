@@ -1,7 +1,7 @@
 from contextlib import contextmanager
 
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
@@ -27,7 +27,8 @@ def make(state="active"):
         return call
 
     ctx = Ctx(store=None, mutate=mutate, worker_call=worker_call, fresh=None, fresh_all=None, flow_view=None,
-              audit=lambda *a: None, wall=lambda: NOW)
+              audit=lambda *a: None, wall=lambda: NOW,
+              gate=lambda action: Depends(lambda: None), check_caller=lambda *a, **k: None)
     app = FastAPI()
 
     @app.exception_handler(RequestValidationError)

@@ -39,8 +39,8 @@ def audit_rows(tmp):
     return [json.loads(x) for x in (tmp / "audit.jsonl").read_text().splitlines()]
 
 
-def w(call):
-    return {"Authorization": f"Bearer {call['worker_token']}"}
+def w(call, sid="PA_first"):
+    return {"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": sid}
 
 
 def url(call, tail=""):
@@ -50,6 +50,7 @@ def url(call, tail=""):
 def new(c, verified=True):
     call = c.post("/calls").json()
     call["worker_token"] = c.app.state.calls[call["call_id"]]["worker_token"]
+    assert c.post(url(call, "/caller_joined"), json={"sid": "PA_first"}, headers=w(call)).status_code == 200
     if verified:
         r = c.post(url(call, "/verify"), json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"},
                    headers={"X-Keypad-Token": call["keypad_token"]})

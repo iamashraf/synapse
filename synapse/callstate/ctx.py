@@ -25,3 +25,7 @@ class Ctx:
     # (call snapshot or None, action, outcome, reason) -> one audit row for the call (call id and trace id attached).
     audit: Callable[[dict | None, str, str, str], None]
     wall: Callable[[], float]  # wall-clock seconds (time.time); tests inject a fixed one
+    # (action) -> the FastAPI dependency that authenticates the worker and decides `action` (create_app's worker_gate).
+    gate: Callable[[str], Any]
+    # (call, sid, read=False) -> None, or HTTPException: the participant check, called first inside a `mutate` block.
+    check_caller: Callable[..., None]

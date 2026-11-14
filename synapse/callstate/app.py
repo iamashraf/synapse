@@ -995,9 +995,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                        flow: bool = False):
         return run_action(call_id, "freeze_card", body, authorization, request, x_caller_sid, flow)
 
-    def flow_read(call_id, authorization):
-        """The call as the flow routes read it: expired first, then no call left behind that cannot be read."""
-        call = worker_call(call_id, authorization)
+    def flow_read(call_id, authorization, sid, read):
+        """The call as the flow routes read it: the participant check (as /record and /handoff do), expired first, then no
+        call left behind that cannot be read. A read (`read`) is refused on another sid; a report binds the new participant."""
+        worker_call(call_id, authorization)
+        with mutate(call_id) as c:
+            check_caller(c, sid, read=read)
+        call = calls[call_id]
         flush_loads()
         if call.get("flow") is not None and flowstate.due_event(call["flow"], clock()):
             with mutate(call_id) as c:
@@ -1008,22 +1012,24 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return call
 
     @app.get("/calls/{call_id}/flow")
-    def flow_position(call_id: str, authorization: str = Header("")):
-        call = flow_read(call_id, authorization)
+    def flow_position(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                      _gate=worker_gate("call.flow_read")):
+        call = flow_read(call_id, authorization, x_caller_sid, True)
         with lock:
             return flow_view(calls[call["id"]])
 
     @app.get("/calls/{call_id}/flow/graph")
-    def flow_graph(call_id: str, authorization: str = Header("")):
+    def flow_graph(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                   _gate=worker_gate("call.flow_graph_read")):
         """For the console: where the call is, drawn on the pinned flow's graph."""
-        call = flow_read(call_id, authorization)
+        call = flow_read(call_id, authorization, x_caller_sid, True)
         with lock:
             call = calls[call["id"]]
             return {"position": flow_view(call), "graph": graph_view(flowstate.doc_of(call["flow"]))}
 
-    def flow_change(call_id, authorization, change):
+    def flow_change(call_id, authorization, sid, change):
         """One locked, stored change of the position: expire, check the call is live, then `change(call)`."""
-        flow_read(call_id, authorization)
+        flow_read(call_id, authorization, sid, False)
         with mutate(call_id) as call:
             flow_expire(call)
             if call["state"] == "ended":
@@ -1032,7 +1038,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return flow_view(call)
 
     @app.post("/calls/{call_id}/flow/event")
-    def flow_event(call_id: str, body: FlowEventBody, authorization: str = Header("")):
+    def flow_event(call_id: str, body: FlowEventBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                   _gate=worker_gate("call.flow_event")):
         def change(call, part):
             # call-state settles an action step itself (flow_settle after the real run): the worker never reports its outcome
             action_outcome = isinstance(flowstate.step_of(part), ActionStep) and body.event in ("ok", "refused", "error")
@@ -1051,38 +1058,42 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             except Refused as e:
                 raise HTTPException(409, e.reason) from None
             spend_yes_if_left(call, was_action)  # leaving the action step without its run spends the yes
-        return flow_change(call_id, authorization, change)
+        return flow_change(call_id, authorization, x_caller_sid, change)
 
     @app.post("/calls/{call_id}/flow/hold", status_code=204)
-    def flow_hold(call_id: str, body: FlowHoldBody, authorization: str = Header("")):
+    def flow_hold(call_id: str, body: FlowHoldBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                  _gate=worker_gate("call.flow_hold")):
         """The worker's engine put the call on hold. One audit row, nothing else changes. Call-state does not count
         holds or enforce hold_limit: the engine does, and only reports it here."""
-        call = flow_read(call_id, authorization)
+        call = flow_read(call_id, authorization, x_caller_sid, False)
         with lock:
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
             audit(call, "flow", "hold", body.reason)
 
     @app.post("/calls/{call_id}/flow/turn")
-    def flow_turn(call_id: str, authorization: str = Header("")):
-        return flow_change(call_id, authorization,
+    def flow_turn(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                  _gate=worker_gate("call.flow_turn")):
+        return flow_change(call_id, authorization, x_caller_sid,
                            lambda call, part: flowstate.turn(part, clock(), time.time(), flow_audit(call)))
 
     @app.post("/calls/{call_id}/flow/entered")
-    def flow_entered(call_id: str, body: FlowStepBody, authorization: str = Header("")):
+    def flow_entered(call_id: str, body: FlowStepBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                     _gate=worker_gate("call.flow_entered")):
         def change(call, part):
             if body.step != part["pos"]["step"]:
                 raise HTTPException(409, "not the current step")
             flowstate.entered(part)
-        return flow_change(call_id, authorization, change)
+        return flow_change(call_id, authorization, x_caller_sid, change)
 
     @app.post("/calls/{call_id}/flow/spoken")
-    def flow_spoken(call_id: str, body: FlowSpokenBody, authorization: str = Header("")):
+    def flow_spoken(call_id: str, body: FlowSpokenBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                    _gate=worker_gate("call.flow_spoken")):
         def change(call, part):
             if body.step != part["pos"]["step"]:
                 raise HTTPException(409, "not the current step")
             flowstate.spoken(part, body.interrupted, body.chars, time.time())
-        return flow_change(call_id, authorization, change)
+        return flow_change(call_id, authorization, x_caller_sid, change)
 
     def finish(call, action, reason):
         if reason not in ENDED_REASONS:
@@ -1148,7 +1159,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         log.warning("staff routes are served without TLS: loopback and the shared staff token are the only protection")
     ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh,
               fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit,
-              wall=lambda: time.time())
+              wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller)
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx = ctx  # exposed for tests
     for module in (transcript_routes, staff, staff_state, feed):  # before the "/" mount, which would shadow them

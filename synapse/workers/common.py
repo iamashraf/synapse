@@ -222,14 +222,15 @@ class CallStateClient:
     async def transcript(self, who, text) -> bool:  # one spoken line for the live view; never raises
         seq, self._line_seq = self._line_seq, self._line_seq + 1  # a failed send leaves a gap, which the server accepts
         try:
-            r = await self._http.post(f"/calls/{self.call_id}/transcript", json={"who": who, "text": text[:2000], "seq": seq})
+            r = await self._http.post(f"/calls/{self.call_id}/transcript", json={"who": who, "text": text[:2000], "seq": seq},
+                                      headers=self._sid())
         except Exception:
             return False
         return r.status_code == 204
 
     async def flow_hold(self, reason) -> bool:  # tell call-state the flow engine put the call on hold; never raises
         try:
-            r = await self._http.post(f"/calls/{self.call_id}/flow/hold", json={"reason": reason})
+            r = await self._http.post(f"/calls/{self.call_id}/flow/hold", json={"reason": reason}, headers=self._sid())
         except Exception:
             return False
         return r.status_code == 204
@@ -275,7 +276,7 @@ class CallStateClient:
     # event was not due, so the engine re-reads it
     async def _flow(self, method, path, **kw):
         try:
-            return await self._call(method, path, **kw)
+            return await self._call(method, path, caller=True, **kw)  # call-state checks the participant on every flow route
         except httpx.HTTPStatusError as e:
             if e.response.status_code in (403, 409):
                 return {"refused": e.response.json().get("detail", "refused"), "status": e.response.status_code}

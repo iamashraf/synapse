@@ -34,7 +34,7 @@ def _client(tmp_path, monkeypatch, mode="ok"):
     store = Store(str(tmp_path / "s.db"))
     nope = lambda *a, **k: None  # noqa: E731
     ctx = Ctx(store=store, mutate=nope, worker_call=nope, fresh=nope, fresh_all=nope, flow_view=nope, audit=nope,
-              wall=lambda: 0.0)
+              wall=lambda: 0.0, gate=nope, check_caller=nope)
     app = FastAPI()
     app.include_router(router(ctx))
     return TestClient(app), store

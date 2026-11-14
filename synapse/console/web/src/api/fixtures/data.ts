@@ -9,7 +9,10 @@ import type {
 } from '../types';
 import type { FixtureUserKey } from './control';
 
-const FIXTURE_CSRF = 'fixture-csrf-token';
+/** The build guard (scripts/check-dist.mjs) fails if this string reaches dist/. */
+export const FIXTURE_DATA_MARKER = 'synapse-fixture-data-v1';
+
+const FIXTURE_CSRF = `fixture-csrf-token:${FIXTURE_DATA_MARKER}`;
 
 const settingsNav: NavEntry = { id: 'settings', label: 'Settings', group: 'Account', path: '/settings', icon: 'sliders' };
 const statesNav: NavEntry = { id: 'states', label: 'Panel states', group: 'Tools', path: '/states', icon: 'layers' };

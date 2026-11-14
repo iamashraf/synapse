@@ -44,7 +44,8 @@ RULES: tuple[Rule, ...] = (
     Rule("P5b", F({"call.joined"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call", "joined_ok")),
     Rule("P5c", F({"call.caller_joined"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call", "call_open")),
-    Rule("P6", F(BANK - CONFIRMS - RUNS), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS),
+    Rule("P6", F(BANK - CONFIRMS - RUNS), listeners=INTERNAL, identities=AGENT, audiences=CAP,
+         conditions=P6_CONDITIONS + ("action_available",)),
     Rule("P7", F(BANK & CONFIRMS), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("pending_for_card",)),
     # not P7's pending_for_card first: today's freeze_card answers "not confirmed" when nothing is pending, and
     # confirmed_in_window already checks that a freeze is pending for this card

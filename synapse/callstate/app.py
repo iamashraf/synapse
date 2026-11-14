@@ -1323,12 +1323,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 # the decision and its row stand. The flow's refusal comes after the shared conditions (state, agent, tier, card)
                 # and before the confirmation conditions (P7/P7a), as it did before the policy library: a step that does
                 # not grant the action is "not in this step", not "no pending freeze" or "not confirmed"
-                if d.reason in ("no pending freeze for this card", "not confirmed") and call.get("flow") is not None \
+                if d.reason in ("no pending freeze for this card", "no pending order for this card", "not confirmed") and call.get("flow") is not None \
                         and (why := flow_refusal(flowstate.step_info(call["flow"]), name, FLOW_CATALOGUE)):
                     refuse(why)
                 refuse(d.reason)
-            if name == "open_dispute":  # off until disputes get their own confirmation: refused for every caller, nothing written
-                refuse("not available")
             armed.on = True
             rec = call["record"]
             info = flowstate.step_info(call.get("flow"))
@@ -1348,9 +1346,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                            for i, r in enumerate(rows, 1)]}
             elif name == "list_cards":
                 rows = bank.execute("SELECT card_id,kind,last4,status FROM cards WHERE customer_id=? ORDER BY card_id", (cust,)).fetchall()
+                ordered = {r[0] for r in bank.execute("SELECT card_id FROM card_orders WHERE customer_id=?", (cust,))}
                 handle_of = {v: k for k, v in call["handles"].items()}
                 # the last 4 is a keypad factor: it is given only here, after verification, and never stored (rec holds kind and status)
-                result = {"cards": [{"card": handle_of[r[0]], "kind": r[1], "last4": r[2], "status": r[3]}
+                result = {"cards": [{"card": handle_of[r[0]], "kind": r[1], "last4": r[2], "status": r[3], "ordered": r[0] in ordered}
                                     for r in rows if r[0] in handle_of]}
             else:
                 kind, last4, status = bank.execute("SELECT kind,last4,status FROM cards WHERE card_id=?", (real,)).fetchone()

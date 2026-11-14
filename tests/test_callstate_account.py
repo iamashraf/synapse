@@ -96,7 +96,7 @@ def test_a_freeze_yes_does_not_authorise_an_order(env):
     c, _, _ = env
     call = ready(c)
     assert post(c, call, "request_freeze", card="card-1").status_code == 200
-    assert refused(post(c, call, "confirm_order_card", card="card-1"), "no pending order for this card")
+    assert refused(post(c, call, "confirm_order_card", card="card-1"), "not in this step")  # the freeze's confirm step waits
     assert post(c, call, "confirm_freeze", card="card-1").status_code == 200
     assert refused(post(c, call, "order_card", card="card-1"))
     assert orders(c) == []

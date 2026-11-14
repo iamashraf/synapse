@@ -844,6 +844,25 @@ def test_freeze_flow_rows_are_decision_attempt_attempt_attempt_with_outcomes(env
     assert verify_dir(chain.log_dir, chain.keys).ok
 
 
+def test_order_rows_are_attempts_with_outcomes_and_open_dispute_is_one_deny(env):
+    c, chain = env
+    call = verified_at_specialist(c)
+    for n in ("request_order_card", "confirm_order_card", "order_card"):
+        assert act(c, call, n, "card-1").status_code == 200
+    assert act(c, call, "order_card", "card-1").status_code == 403  # the replay
+    assert act(c, call, "open_dispute").status_code == 403
+    rows = bank_rows(chain)
+    assert [(r["action"], r["kind"], r["rule_id"], r["decision"]) for r in rows] == [
+        ("bank.request_order_card", "attempt", "P6", "allow"), ("bank.request_order_card", "outcome", "P6", "ok"),
+        ("bank.confirm_order_card", "attempt", "P7", "allow"), ("bank.confirm_order_card", "outcome", "P7", "ok"),
+        ("bank.order_card", "attempt", "P7a", "allow"), ("bank.order_card", "outcome", "P7a", "ok"),
+        ("bank.order_card", "decision", "P7a", "deny"), ("bank.open_dispute", "decision", "P6", "deny")]
+    assert [r["reason"] for r in rows[-2:]] == ["not confirmed", "not available"]
+    assert c.app.state.bank.execute("SELECT COUNT(*) FROM card_orders").fetchone()[0] == 1
+    assert c.app.state.bank.execute("SELECT COUNT(*) FROM disputes").fetchone()[0] == 0
+    assert verify_dir(chain.log_dir, chain.keys).ok
+
+
 @pytest.mark.parametrize("prep,name,card,detail,rule", [
     ("unverified", "list_cards", "", "state is unverified", "P6"),
     ("ended", "list_cards", "", "state is ended", "P6"),
@@ -853,6 +872,11 @@ def test_freeze_flow_rows_are_decision_attempt_attempt_attempt_with_outcomes(env
     ("verified", "confirm_freeze", "card-1", "no pending freeze for this card", "P7"),
     ("verified", "freeze_card", "card-1", "not confirmed", "P7a"),
     ("frozen", "request_freeze", "card-1", "already frozen", "P6"),
+    ("verified", "confirm_order_card", "card-1", "no pending order for this card", "P7"),
+    ("verified", "order_card", "card-1", "not confirmed", "P7a"),
+    ("verified", "open_dispute", "", "not available", "P6"),
+    ("ordered", "request_order_card", "card-1", "already ordered", "P6"),
+    ("closed", "request_order_card", "card-1", "card not eligible", "P6"),
 ])
 def test_every_refusal_keeps_its_text_and_status(env, tmp_path, prep, name, card, detail, rule):
     c, chain = env
@@ -864,6 +888,11 @@ def test_every_refusal_keeps_its_text_and_status(env, tmp_path, prep, name, card
     if prep == "frozen":
         for n in ("request_freeze", "confirm_freeze", "freeze_card"):
             assert act(c, call, n, "card-1").status_code == 200
+    if prep == "ordered":
+        for n in ("request_order_card", "confirm_order_card", "order_card"):
+            assert act(c, call, n, "card-1").status_code == 200
+    if prep == "closed":
+        c.app.state.bank.execute("UPDATE cards SET status='closed' WHERE card_id='CARD-1001-A'")
     if prep == "ended":
         assert end(c, call, **worker(call)).status_code == 200
     r = act(c, call, name, card)
@@ -871,8 +900,8 @@ def test_every_refusal_keeps_its_text_and_status(env, tmp_path, prep, name, card
     assert legacy(tmp_path)[-1]["reason"] == detail
     rows = [x for x in bank_rows(chain) if x["action"] == f"bank.{name}"]
     last = rows[-1]
-    if detail == "already frozen":  # decided allow, then refused by the act: an error outcome
-        assert (last["kind"], last["decision"], last["reason"]) == ("outcome", "error", "already frozen")
+    if detail in ("already frozen", "already ordered", "card not eligible"):  # decided allow, then refused by the act: an error outcome
+        assert (last["kind"], last["decision"], last["reason"]) == ("outcome", "error", detail)
     else:
         assert (last["decision"], last["rule_id"], last["reason"]) == ("deny", rule, detail)
 

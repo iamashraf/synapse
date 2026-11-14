@@ -119,6 +119,10 @@ def order_done(kind: str, last4: str) -> str:
     return f"Done. A replacement for your {_card_words(kind, last4)} is on its way."
 
 
+def order_unknown() -> str:
+    return "I can't tell whether the replacement was ordered. Please check in the banking app, or ask me again in a moment."
+
+
 def frozen_line(kind: str, last4: str) -> str:
     """What the caller hears once the bank has frozen the card: said by code, not by the model."""
     return f"Done. Your {_card_words(kind, last4)} is now frozen."

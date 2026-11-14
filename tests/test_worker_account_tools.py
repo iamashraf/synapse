@@ -129,3 +129,21 @@ def test_order_end_to_end_through_call_state(tmp_path):
     assert h.app.state.bank.execute("SELECT COUNT(*) FROM card_orders").fetchone()[0] == 1  # the second ask: already ordered
     assert lines.order_done("debit", "1111") in h.assistant_texts()
     assert h.app.state.calls[h.call_id]["pending"] is None
+
+
+@pytest.mark.parametrize("ordered,line", [(True, lines.order_done("debit", "1111")), (False, lines.action_failed()),
+                                          (None, lines.order_unknown())])
+def test_an_order_that_times_out_after_the_yes_says_what_the_bank_says(agent, monkeypatch, ordered, line):
+    class Late(Client):
+        async def order_card(self, card):
+            raise TimeoutError
+
+        async def list_cards(self):
+            if ordered is None:
+                raise TimeoutError
+            return {"cards": [{**CARDS["cards"][0], "ordered": ordered}]}
+    c, said = ctx(Late())
+    yes(monkeypatch)
+    with contextlib.suppress(StopResponse):
+        call(agent, "order_replacement_card", c, "card-1")
+    assert said == [line]

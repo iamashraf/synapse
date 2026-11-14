@@ -88,6 +88,14 @@ def action_allowed(s: Subject, r: Resource, ctx: Context) -> str | None:
 CARDLESS = {"list_cards", "get_balance", "list_transactions", "open_dispute"}  # actions that name no card; open_dispute names a transaction, which call-state checks
 
 
+OFF = {"open_dispute"}  # registry actions refused for every caller until they have a confirmation of their own
+
+
+@condition("action_available")
+def action_available(s: Subject, r: Resource, ctx: Context) -> str | None:
+    return "not available" if r.attrs["name"] in OFF else None
+
+
 @condition("card_known")
 def card_known(s: Subject, r: Resource, ctx: Context) -> str | None:
     if r.attrs["name"] in CARDLESS:

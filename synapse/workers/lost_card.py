@@ -166,6 +166,15 @@ class LostCard(AccountTools, SynapseAgent):
                     await confirm_over_without_engine(client, over)
 
     @staticmethod
+    async def _ordered(client, card: str) -> bool | None:
+        """Whether the card has an order, through list_cards; None when it cannot be read in STATUS_WAIT seconds."""
+        try:
+            r = await asyncio.wait_for(client.list_cards(), STATUS_WAIT)
+            return next(c["ordered"] for c in r["cards"] if c["card"] == card)
+        except Exception:
+            return None
+
+    @staticmethod
     async def _status(client, card: str) -> str | None:
         """The card's status through the existing list_cards path (verified, audited, under call-state's lock); None
         when it cannot be read in STATUS_WAIT seconds."""
@@ -233,8 +242,13 @@ class LostCard(AccountTools, SynapseAgent):
                 text = lines.order_readback(kind, last4)
                 if engine is not None:
                     engine.entered_after(text)
-                outcome = await ConfirmedAction(text, lambda: seen(client.confirm_order_card(card, **fl)),
-                                                lambda: seen(client.order_card(card, **fl)),
+                async def order():
+                    try:
+                        return await seen(client.order_card(card, **fl))
+                    except Exception as e:  # a timeout or lost connection: the bank may have ordered it. Ask it, once.
+                        log.warning("call %s: order request failed: %s", context.userdata.call_id, type(e).__name__)
+                        return {"late": await self._ordered(client, card)}
+                outcome = await ConfirmedAction(text, lambda: seen(client.confirm_order_card(card, **fl)), order,
                                                 decide=lambda t: answer(t, kind, last4), ask_again=lines.action_ask_again())
             except Exception as e:  # no read-back, or the task failed or was cancelled: nothing was ordered
                 log.warning("call %s: order confirmation failed: %s", context.userdata.call_id, type(e).__name__)
@@ -244,7 +258,11 @@ class LostCard(AccountTools, SynapseAgent):
                 over = "no" if outcome.decided else "unclear"
                 context.session.say(lines.action_not_confirmed())
                 raise StopResponse()
-            if "refused" in outcome.result:
+            late = outcome.result.get("late", "ran")
+            if late is None:  # the request timed out after a yes and the bank could not be asked: say so, not "failed"
+                context.session.say(lines.order_unknown())
+                raise StopResponse()
+            if "refused" in outcome.result or late is False:
                 context.session.say(lines.action_failed())
                 raise StopResponse()
             over = None

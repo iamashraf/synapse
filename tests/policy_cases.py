@@ -199,6 +199,8 @@ for rule, act in (("P7", "confirm_freeze"), ("P7a", "freeze_card")):
 bank_case("P7a", "freeze_card not confirmed", "freeze_card", allow=False, reason="not confirmed", pending=PENDING_UNCONFIRMED)
 bank_case("P7a", "freeze_card confirmed 121 s ago", "freeze_card", allow=False, reason="not confirmed", pending=PENDING_STALE)
 bank_case("P7a", "freeze_card confirmed 120.0 s ago", "freeze_card", allow=True, pending=PENDING_FRESH)
+bank_case("P6", "open_dispute is not available", "open_dispute", allow=False, reason="not available", card="")
+bank_case("P6", "open_dispute not available even with a card", "open_dispute", allow=False, reason="not available")
 # the order shares the freeze's record: each needs a record naming its own action, for this card, confirmed in the window
 bank_case("P7", "confirm_order_card no pending order", "confirm_order_card", allow=False, reason="no pending order for this card")
 bank_case("P7", "confirm_order_card on a pending freeze", "confirm_order_card", allow=False, reason="no pending order for this card", pending=PENDING_UNCONFIRMED)

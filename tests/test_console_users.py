@@ -147,3 +147,49 @@ def test_cli_never_takes_password_from_argv_or_env(clienv, monkeypatch):
     monkeypatch.setattr("getpass.getpass", lambda prompt="": asked.append(prompt) or "env-is-ignored-1")
     assert cli.main(["users", "add", "u01", "--role", "agent"]) == 0
     assert len(asked) == 2
+
+
+def test_cli_disable_of_the_last_superuser_exits_cleanly_with_a_message(clienv, monkeypatch, capsys):
+    import json
+    answers = iter([PW, PW])
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
+    assert cli.main(["users", "add", "root", "--role", "superuser"]) == 0
+    capsys.readouterr()
+    assert cli.main(["users", "disable", "root"]) == 1  # no traceback: a return code
+    cap = capsys.readouterr()
+    assert "last active superuser" in cap.err and "Traceback" not in cap.err and "disabled" not in cap.out
+    rows = [json.loads(l) for l in (clienv / "audit.jsonl").read_text().splitlines()]
+    assert [(r["action"], r["outcome"], r["reason"]) for r in rows if r["action"] == "users.disable"] == [
+        ("users.disable", "attempt", "ok"), ("users.disable", "refused", "last_superuser")]
+    from synapse.console.store import init
+    from synapse.console.users import Users
+    assert Users(init(clienv)).count_active("superuser") == 1
+
+
+def _rows(clienv):
+    import json
+    return [json.loads(l) for l in (clienv / "audit.jsonl").read_text().splitlines()]
+
+
+def test_cli_a_failed_change_writes_a_failure_row_without_its_message(clienv, monkeypatch, capsys):
+    answers = iter([PW, PW])
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
+    assert cli.main(["users", "add", "bob", "--role", "agent"]) == 0
+    monkeypatch.setattr(Users, "disable", lambda *a: (_ for _ in ()).throw(RuntimeError("secret detail")))
+    with pytest.raises(RuntimeError):
+        cli.main(["users", "disable", "bob"])
+    assert [(r["outcome"], r["reason"]) for r in _rows(clienv) if r["action"] == "users.disable"] == [("attempt", "ok"), ("failure", "change_failed")]
+    assert "secret detail" not in (clienv / "audit.jsonl").read_text()
+
+
+def test_cli_reset_password_failure_leaves_no_one_time_password_on_file(clienv, monkeypatch, capsys, tmp_path):
+    from synapse import seedfile
+    answers = iter([PW, PW])
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
+    assert cli.main(["users", "add", "bob", "--role", "agent"]) == 0
+    monkeypatch.setattr(Users, "set_password", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
+    out = tmp_path / "reset.md"
+    assert cli.main(["users", "reset-password", "bob", "--out", str(out)]) == 3
+    assert "reset" not in seedfile.read_section_names(out) and "RuntimeError" in capsys.readouterr().err
+    assert [(r["outcome"], r["reason"]) for r in _rows(clienv) if r["action"] == "users.reset"] == [("attempt", "ok"), ("failure", "change_failed")]
+    assert Users(init(clienv)).verify("bob", PW)  # the old password still works

@@ -12,13 +12,15 @@ import './Transcript.css';
 /** Structural, so ui/ needs nothing from the api layer. */
 export interface Turn {
   readonly at: string | null;
-  readonly who: 'caller' | 'agent' | 'system' | null;
+  readonly who: 'caller' | 'agent' | 'system' | 'person' | 'other' | null;
   readonly text: string | null;
+  /** The caller cut this line off (contract v1.6c). */
+  readonly truncated?: boolean | undefined;
 }
 
 type Who = NonNullable<Turn['who']> | 'unknown';
-const turnIcon: Readonly<Record<Who, IconName>> = { caller: 'user', agent: 'bot', system: 'info', unknown: 'info' };
-const turnSource: Readonly<Record<Who, string>> = { caller: m.callerSaid, agent: m.agentWrote, system: m.systemSaid, unknown: m.systemSaid };
+const turnIcon: Readonly<Record<Who, IconName>> = { caller: 'user', agent: 'bot', person: 'user', other: 'info', system: 'info', unknown: 'info' };
+const turnSource: Readonly<Record<Who, string>> = { caller: m.callerSaid, agent: m.agentWrote, person: m.personSaid, other: m.systemSaid, system: m.systemSaid, unknown: m.systemSaid };
 
 export function Transcript({ turns }: { readonly turns: readonly Turn[] }) {
   const log = useRef<HTMLDivElement>(null);
@@ -71,7 +73,7 @@ export function Transcript({ turns }: { readonly turns: readonly Turn[] }) {
             {turns.map((turn, index) => {
               const who: Who = turn.who ?? 'unknown'; // a null speaker is shown as an Unknown system line
               return (
-                <li key={`${turn.at ?? ''}-${String(index)}`} data-testid={transcriptTestIds.turn} data-who={who} className={cx('transcript-turn', who === 'agent' ? 'ai' : who !== 'caller' && 'system')}>
+                <li key={`${turn.at ?? ''}-${String(index)}`} data-testid={transcriptTestIds.turn} data-who={who} className={cx('transcript-turn', who === 'agent' || who === 'person' ? 'ai' : who !== 'caller' && 'system')}>
                   <header>
                     <Icon name={turnIcon[who]} size="sm" />
                     <b>{m.who[who]}</b>
@@ -79,6 +81,7 @@ export function Transcript({ turns }: { readonly turns: readonly Turn[] }) {
                     <span className="xs muted">{turnSource[who]}</span>
                   </header>
                   {turn.text === null ? <span className="muted">{m.removed}</span> : <UntrustedText text={turn.text} />}
+                  {turn.truncated === true && <span className="xs muted" data-testid={transcriptTestIds.cut}>… {m.interrupted}</span>}
                 </li>
               );
             })}

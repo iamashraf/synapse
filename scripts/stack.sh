@@ -19,7 +19,13 @@ G="${G:-$HOME/github_space}"
 export G
 cd "$ROOT"
 
-compose() { command podman compose --env-file "$ENV_FILE" -f "$ROOT/deploy/compose.yaml" "$@"; }
+# STACK_DEMO=1 layers deploy/compose.demo.yaml (SYNAPSE_DEMO_SEED=1 for console and callstate) on every compose call; default off
+compose() {
+  [ "${STACK_DEMO:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo.yaml" "$@"
+  command podman compose --env-file "$ENV_FILE" -f "$ROOT/deploy/compose.yaml" "$@"
+}
+
+demo_banner() { [ "${STACK_DEMO:-0}" = 1 ] && echo "DEMO MODE: STACK_DEMO=1, demo accounts and /demo/simulator are ON (compose.demo.yaml layered)" >&2; return 0; }
 
 project_containers() { command podman ps -aq --filter label=com.docker.compose.project=synapse 2>/dev/null | wc -l | tr -d ' '; }
 
@@ -241,6 +247,7 @@ check_console_cookies() {
 }
 
 up() {
+  demo_banner
   check_console_cookies
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
   if ! command podman info >/dev/null 2>&1; then
@@ -405,7 +412,7 @@ reset() {
   echo "reset done"
 }
 
-status() { report; }
+status() { demo_banner; report; }
 
 stt_log() {
   if [ -f "$OUT/stt.log" ]; then tail -n "$1" "$OUT/stt.log"; else echo "no Whisper log yet ($OUT/stt.log)"; fi
@@ -477,7 +484,11 @@ seed() {
   echo "seed ok"
 }
 
-usage() { echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service] | seed" >&2; exit 64; }
+usage() {
+  echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service] | seed" >&2
+  echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
+  exit 64
+}
 
 cmd="${1:-}"
 [ $# -gt 0 ] && shift

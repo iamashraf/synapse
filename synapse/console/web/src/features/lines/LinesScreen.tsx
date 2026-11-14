@@ -59,7 +59,7 @@ function LinesPanel({ scenario }: { readonly scenario?: Scenario }) {
         header: '',
         cell: (line) => (
           <Can action="lines.bind" resource={line}>
-            <Button size="sm" aria-label={messages.changeLabel(line.label)} {...(flows.data === undefined ? { disabledReason: messages.loadingVersions } : {})} onClick={() => { setDialog((d) => ({ id: line.id, open: true, n: (d?.n ?? 0) + 1 })); }}>
+            <Button size="sm" aria-label={messages.changeLabel(line.label)} {...(flows.data === undefined ? { disabledReason: flows.isError ? messages.versionsUnavailable : messages.loadingVersions } : {})} onClick={() => { setDialog((d) => ({ id: line.id, open: true, n: (d?.n ?? 0) + 1 })); }}>
               {messages.change}
             </Button>
           </Can>
@@ -69,6 +69,9 @@ function LinesPanel({ scenario }: { readonly scenario?: Scenario }) {
     const chosen = dialog && lines.find((l) => l.id === dialog.id);
     return (
       <>
+        {flows.isError && (
+          <ErrorState title={messages.versionsError.title} onRetry={() => { void flows.refetch(); }}>{messages.versionsError.body}</ErrorState>
+        )}
         <Panel title={messages.title} body="flat">
           <Table label={messages.tableLabel} columns={columns} rows={lines} getRowId={(line) => line.id} stale={stale} />
         </Panel>

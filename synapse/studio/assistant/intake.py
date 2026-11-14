@@ -6,7 +6,7 @@ from typing import Annotated
 
 from pydantic import Field, StringConstraints, ValidationError
 
-from synapse.guard import redact_keypad, screen
+from synapse.guard import mask_display, redact_keypad, screen
 from synapse.studio.api.errors import ApiError
 from synapse.studio.blocks.common import Strict
 
@@ -38,9 +38,12 @@ class Part:
 
 @dataclass(frozen=True)
 class IntakeResult:
-    text: str
+    text: str  # masked (guard.mask_display): what is stored and what the model reads
     flagged: bool
     attachments: tuple[Part, ...]
+
+    def payload(self) -> dict:
+        return {"text": self.text, "attachments": [{"name": a.name, "text": a.text} for a in self.attachments]}
 
 
 def parse_message(raw: object) -> UserMessage:
@@ -63,8 +66,9 @@ def _secret(text: str) -> bool:
 
 
 def intake(msg: UserMessage) -> IntakeResult:
-    """Raises ApiError(400, secret_in_message) with nothing of the text in it."""
+    """Raises ApiError(400, secret_in_message) with nothing of the text in it. What passes is masked by the shared chain
+    (mask_display), so a number the block rules miss ("4_8_2_1", "four eight two one") never reaches the model or the store."""
     if any(_secret(t) for t in (msg.text, *(a.text for a in msg.attachments))):
         raise ApiError(400, "secret_in_message")
-    return IntakeResult(msg.text, screen(msg.text).flagged,
-                        tuple(Part(a.name, a.text, screen(a.text).flagged) for a in msg.attachments))
+    return IntakeResult(mask_display(msg.text), screen(msg.text).flagged,
+                        tuple(Part(a.name, mask_display(a.text), screen(a.text).flagged) for a in msg.attachments))

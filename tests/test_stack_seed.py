@@ -180,3 +180,41 @@ def test_roster_command_runs_under_umask_077(tmp_path):
     root, path = setup(tmp_path)
     run(root, path)
     assert "umask 077; exec python -m synapse.console seed --out" in (tmp_path / "podman.log").read_text()
+
+
+def test_stack_demo_layers_compose_demo_yaml_on_every_compose_call_and_is_off_by_default(tmp_path):
+    b = tmp_path / "bin"
+    b.mkdir()
+    stub(b, "podman", 'printf "%s\\n" "$*"')
+    text = STACK.read_text()
+    fn = text[text.index("compose() {"):text.index("project_containers() {")]
+
+    def args(demo):
+        env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}"}
+        env.pop("STACK_DEMO", None)
+        if demo is not None:
+            env["STACK_DEMO"] = demo
+        r = subprocess.run(["sh", "-c", f'set -eu\nROOT=/r\nENV_FILE=/r/.env\n{fn}\ncompose up -d --wait\n'], capture_output=True, text=True, timeout=10, env=env)
+        assert r.returncode == 0, r.stderr
+        return r.stdout.strip()
+
+    base = "compose --env-file /r/.env -f /r/deploy/compose.yaml"
+    assert args(None) == args("0") == f"{base} up -d --wait"
+    assert args("1") == f"{base} -f /r/deploy/compose.demo.yaml up -d --wait"
+
+
+def test_stack_demo_banner_only_when_exactly_1(tmp_path):
+    text = STACK.read_text()
+    fn = text[text.index("demo_banner() {"):text.index("project_containers() {")]
+
+    def err(demo):
+        env = {k: v for k, v in os.environ.items() if k != "STACK_DEMO"}
+        if demo is not None:
+            env["STACK_DEMO"] = demo
+        r = subprocess.run(["sh", "-c", f"set -eu\n{fn}\ndemo_banner\n"], capture_output=True, text=True, timeout=10, env=env)
+        assert r.returncode == 0 and r.stdout == ""
+        return r.stderr
+
+    assert err("1").startswith("DEMO MODE: STACK_DEMO=1, demo accounts and /demo/simulator are ON")
+    assert err(None) == err("0") == err("true") == ""
+    assert "  demo_banner\n" in text and "status() { demo_banner;" in text

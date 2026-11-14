@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useRecentUsernames } from '@/auth';
 import { apiQuery, endpoints, isApiError, request } from '@/api';
 import { Banner, Button, Field, Input } from '@/ui';
 import { messages } from './messages';
@@ -21,6 +22,7 @@ interface LoginScreenProps {
 export default function LoginScreen({ onSignedIn, sessionEnded = false }: LoginScreenProps) {
   // A failed health call shows nothing extra: it must never block sign-in.
   const health = useQuery({ ...apiQuery(endpoints.health), retry: false });
+  const { names, remember, forget } = useRecentUsernames();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [touched, setTouched] = useState({ username: false, password: false });
@@ -52,13 +54,16 @@ export default function LoginScreen({ onSignedIn, sessionEnded = false }: LoginS
       const result = await request(endpoints.login, { body: { username: username.trim(), password } });
       setPassword('');
       if (result.kind === 'second_factor') setFailure({ kind: 'secondFactor' });
-      else if ((await onSignedIn()) === false) setFailure({ kind: 'sessionLost' });
+      else {
+        remember(username);
+        if ((await onSignedIn()) === false) setFailure({ kind: 'sessionLost' });
+      }
     } catch (error) {
       setPassword('');
       if (isApiError(error) && error.status === 429) setFailure({ kind: 'tooMany' });
       else if (isApiError(error) && (error.kind === 'network' || error.kind === 'timeout')) {
         setFailure({ kind: 'network', ...(error.ref !== undefined && { ref: error.ref }) });
-      } else if (isApiError(error) && ((error.status ?? 0) >= 500 || error.code === 'host_not_allowed')) setFailure({ kind: 'server' });
+      } else if (isApiError(error) && ((error.status ?? 0) >= 500 || error.code === 'host_not_allowed')) setFailure({ kind: 'server', ...(error.ref !== undefined && { ref: error.ref }) });
       else setFailure({ kind: 'invalid' });
     } finally {
       posting.current = false;
@@ -77,7 +82,7 @@ export default function LoginScreen({ onSignedIn, sessionEnded = false }: LoginS
           <h1>{messages.title}</h1>
           {health.data?.devBanner === true && (
             <div data-testid={loginTestIds.devBanner}>
-              <Banner tone="warning" title={messages.devBanner.title}>{messages.devBanner.body} {messages.devBanner.openAt} {window.location.origin}. {messages.devBanner.exact}</Banner>
+              <Banner tone="warning" title={messages.devBanner.title}>{messages.devBanner.body(window.location.origin)}</Banner>
             </div>
           )}
           {sessionEnded && <Banner tone="warning" title={messages.sessionEnded} />}
@@ -97,11 +102,14 @@ export default function LoginScreen({ onSignedIn, sessionEnded = false }: LoginS
                 data-testid={loginTestIds.username}
                 value={username}
                 autoComplete="username"
+                list="recent-usernames"
                 onChange={(event) => { setUsername(event.target.value); }}
                 onBlur={() => { setTouched((previous) => ({ ...previous, username: true })); }}
               />
             )}
           </Field>
+          <datalist id="recent-usernames">{names.map((n) => <option key={n} value={n} />)}</datalist>
+          {names.length > 0 && <Button type="button" variant="quiet" onClick={forget}>{messages.clearRecent}</Button>}
           <Field label={messages.password} {...(passwordError && { error: passwordError })}>
             {(control) => (
               <Input

@@ -21,6 +21,11 @@ describe('UntrustedText', () => {
     expect(container.textContent).toContain('&lt;b&gt;');
   });
 
+  it('lets a heading shorten the spoken prefix without dropping it', () => {
+    render(<UntrustedText text="Main line" srLabel="Untrusted line name: " />);
+    expect(screen.getByText('Main line').textContent).toBe('Untrusted line name: Main line');
+  });
+
   it('tells screen readers it is untrusted before reading it', () => {
     render(<UntrustedText text="hello" />);
     expect(screen.getByText('hello').textContent).toBe('Untrusted text: hello');

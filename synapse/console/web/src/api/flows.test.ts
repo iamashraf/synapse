@@ -90,7 +90,13 @@ describe('flows', () => {
   it('parses validation, draft and publish results', () => {
     expect(parseValidation({ ok: false, issues: [{ code: 'c', severity: 'warning', step: 'a', message: 'm' }], coverage: { edges: 2, covered: 1 } }).issues[0]?.step).toBe('a');
     expect(parseDraftAck({ version: 'v002', state: 'candidate', sha256: 's' }).version).toBe('v002');
-    expect(parsePublishResult({ state: 'active', gate: { ok: true, checks: [{ name: 'n', ok: true, detail: 'd' }] } }).gate.checks).toHaveLength(1);
+    expect(parsePublishResult({ state: 'active', gate: { ok: true, checks: [{ name: 'n', ok: true, detail: 'd' }] } }).gate?.checks).toHaveLength(1);
+    expect(parsePublishResult({ state: 'active', gate: { ok: true, checks: [] } }).reload).toBeUndefined();
+    expect(parsePublishResult({ reload: 'pending' })).toEqual({ reload: 'pending' });
+    expect(parsePublishResult({ state: 'active' }).gate).toBeUndefined();
+    expect(() => parsePublishResult({ state: 'active', gate: { ok: 'yes', checks: [] } })).toThrow();
+    expect(() => parsePublishResult({ state: 'draft' })).toThrow();
+    expect(parsePublishResult({ state: 'active', reload: 'pending', gate: { ok: true, checks: [] } }).reload).toBe('pending');
   });
 
   it('accepts the integer schema the gateway sends and sends it back unchanged', () => {
@@ -133,5 +139,16 @@ describe('error helpers', () => {
     expect(reasonsOf(http(409, 'bind_refused', { reasons: ['r'] }))).toEqual(['r']);
     expect(reasonsOf(http(409, 'bind_refused', { reasons: [1] }))).toBeUndefined();
     expect(reasonsOf(http(409, 'bind_refused'))).toBeUndefined();
+  });
+});
+
+describe('flows_busy wire shapes', () => {
+  it.each([
+    [{ error: { code: 'flows_busy' } }],
+    [{ error: { reason: 'flows_busy' } }],
+    [{ reason: 'flows_busy' }],
+  ])('reads %j as code flows_busy', async (body) => {
+    const { httpError } = await import('./client');
+    expect(httpError('x', 409, body).code).toBe('flows_busy');
   });
 });

@@ -3,7 +3,7 @@ results and document excerpts are quoted as untrusted data; the quote escapes < 
 import json
 from typing import Any
 
-from synapse.guard import PREAMBLE, quote_untrusted, screen
+from synapse.guard import PREAMBLE, mask_display, quote_untrusted, screen
 from synapse.studio.assistant.intake import IntakeResult, UserMessage
 
 MAX_RESULT_BYTES = 12 * 1024
@@ -28,7 +28,7 @@ def _walk(value: Any, path: str, free: bool, flagged: list[str]) -> Any:
 
 
 def render_user_turn(msg: UserMessage, flags: IntakeResult) -> list[dict]:
-    blocks = [{"type": "text", "text": msg.text}]
+    blocks = [{"type": "text", "text": flags.text}]  # the masked text, never msg.text
     for part in flags.attachments:
         quoted = quote_untrusted(part.text, "admin_paste")
         head = '<untrusted source="admin_paste">'
@@ -45,7 +45,8 @@ def render_tool_result(tool: str, data: Any) -> str:
         data = dict(data)
         excerpts = data.pop("excerpts", [])
         out = _walk(data, "", False, flagged)
-        out["excerpts"] = [quote_untrusted(str(e)[:300], "document_excerpt") for e in list(excerpts)[:3]]
+        # excerpts are read-only, so masking is safe; definition bodies are not masked (draft.propose writes them back)
+        out["excerpts"] = [quote_untrusted(mask_display(str(e)[:300]), "document_excerpt") for e in list(excerpts)[:3]]
     else:
         out = _walk(data, "", False, flagged)
     if flagged:

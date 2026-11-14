@@ -1,12 +1,12 @@
 """Demo-1 failure paths: what the supervisor wall sees when things go wrong.
 
-The staff/gateway surface is not built on this branch, so those cases are strict xfails written to the contract
-(notes/sdd/tracks/slice-api-contract.md v1.3). They flip to a hard failure when the surface lands.
-The world comes from tests/contract_world.py.
+Written to the slice API contract (notes/sdd/tracks/slice-api-contract.md, v1.4). The gateway and call-state
+surfaces are merged, so every case runs for real. The world comes from tests/contract_world.py.
 """
 import json
 import logging
 import time
+from collections import deque
 
 import pytest
 from fastapi.testclient import TestClient
@@ -72,35 +72,53 @@ def test_staff_token_missing_or_wrong_is_refused_and_never_leaked(sent, caplog, 
             assert secret not in r.text and secret not in caplog.text
 
 
-@pytest.mark.xfail(strict=True, reason="no GET /api/events SSE route or event ids on this branch")
+REPLAY = {"Last-Event-ID": "0"}  # a stream with no resume id only carries what happens after it opens
+
+
+def _events_of(tap, n):
+    """Wait for n events (the hub is polled by hand, so they are already in the ring) and check the stream answered 200."""
+    frames = tap.wait(n, timeout=5.0)
+    assert tap.status == 200
+    return [f for f in frames if "event" in f]
+
+
+def _run_call(w):
+    """A whole call, polled after each step so each step is its own hub event."""
+    call = w.start_call()
+    w.poll()
+    w.move_to_lost_card(call)
+    w.poll()
+    w.transcript(call, "caller", "I lost my card")
+    w.poll()
+    w.end(call)
+    w.poll()
+
+
 @pytest.mark.parametrize("how", ["header", "query"])
 def test_sse_resume_loses_and_duplicates_nothing(how, tmp_path, monkeypatch):
     w = _world(tmp_path, monkeypatch=monkeypatch)
-    tap = Tap(w.session())
-    call = w.start_call()
-    w.move_to_lost_card(call)
-    first = _events(tap, 2)
-    tap.stop()
-    cut = first[1]["id"]  # drop the stream after the second event
-    w.transcript(call, "caller", "I lost my card")  # missing: call-state has no POST /transcript
+    _run_call(w)
+    whole = Tap(w.session(), headers=REPLAY)
+    every = [int(e["id"]) for e in _events_of(whole, 4)]
+    whole.stop()
+    assert len(every) >= 4
+    cut = every[1]  # the first stream drops after the second event
     gw = w.session()
-    again = Tap(gw, headers={"Last-Event-ID": cut}) if how == "header" else Tap(gw, path=f"/api/events?last_event_id={cut}")
-    resumed = _events(again, 1)
+    again = Tap(gw, headers={"Last-Event-ID": str(cut)}) if how == "header" else Tap(gw, path=f"/api/events?last_event_id={cut}")
+    resumed = [int(e["id"]) for e in _events_of(again, len(every) - 2)]
     again.stop()
-    ids = [int(e["id"]) for e in first + resumed]
-    assert resumed[0]["id"] != cut
-    assert len(ids) == len(set(ids))  # none duplicated
-    assert ids == sorted(ids)  # none lost or reordered
+    assert resumed == every[2:]  # nothing lost, nothing repeated, same order
+    assert cut not in resumed
 
 
-@pytest.mark.xfail(strict=True, reason="no GET /api/events SSE route or event ids on this branch")
 def test_sse_resume_from_an_id_older_than_the_buffer_gets_reset(tmp_path, monkeypatch):
     w = _world(tmp_path, monkeypatch=monkeypatch)
-    _events(Tap(w.session()), 0)  # the stream exists before the buffer is overrun
-    for _ in range(2000):
+    w.gw.state.hub.ring = deque(maxlen=3)  # the console's ring_size (CallsConfig) is not a build_world arg: shrink the live ring
+    for _ in range(5):
         w.start_call()
+        w.poll()
     tap = Tap(w.session(), headers={"Last-Event-ID": "1"})
-    events = _events(tap, 1)
+    events = _events_of(tap, 1)
     tap.stop()
     assert events[0]["event"] == "reset"
 
@@ -116,18 +134,22 @@ def test_stream_ends_with_no_data_after_the_session_expires(tmp_path, monkeypatc
     assert not events or events[-1]["event"] != "call.started"
 
 
-@pytest.mark.xfail(strict=True, reason="no GET /api/events SSE route on this branch")
 def test_two_supervisors_watching_one_call_get_the_same_events_in_order(tmp_path, monkeypatch):
     w = _world(tmp_path, monkeypatch=monkeypatch)
     a, b = Tap(w.session()), Tap(w.session())
-    call = w.start_call()
-    w.move_to_lost_card(call)
-    w.end(call)
-    ea, eb = _events(a, 3), _events(b, 3)
+    for t in (a, b):  # both are subscribed before anything happens
+        for _ in range(100):
+            if hasattr(t, "status"):
+                break
+            time.sleep(0.05)
+    time.sleep(0.3)
+    _run_call(w)
+    ea, eb = _events_of(a, 4), _events_of(b, 4)
     a.stop()
     b.stop()
-    assert ea and ea == eb
+    assert len(ea) >= 4 and ea == eb
     assert [e["event"] for e in ea if e["event"].startswith("call.")][-1] == "call.ended"
+    assert [int(e["id"]) for e in ea] == sorted({int(e["id"]) for e in ea})
 
 
 # ---- real call-state tests ------------------------------------------------------------------------------------

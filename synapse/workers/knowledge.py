@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from collections.abc import Callable
@@ -18,14 +19,14 @@ from opentelemetry import trace
 
 from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, OLD_SEARCH, SEARCH_LIMIT, Sources, asks_about_past,
                                        asks_for_advice, is_ack, search_query, search_result_text, select_current, worth_searching)
-from synapse.guard import mask_output, redact_keypad
+from synapse.guard import mask_display
 from synapse.knowledge.check import KnowledgeCheck
 from synapse.knowledge.escalation import AttachedPassage, KnowledgeAttachment, offer_trigger, regulated_topic
 from synapse.knowledge.quote import Formatted
 from synapse.tracing import AGENT_HEADER
 from synapse.workers import lines
 from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
-from synapse.workers.common import _trace_headers, answer as yes_or_no
+from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers
 from synapse.workers.output import MaskCheck
 
 log = logging.getLogger(__name__)
@@ -136,6 +137,14 @@ def _no_tokens() -> dict[str, int]:
     return {"input": 0, "cache_read": 0, "cache_creation": 0, "output": 0}
 
 
+_YES = {"yes", "yeah", "yep", "yes please", "yeah please", "yes pass it on", "pass it on", "please do", "yes please do", "sure", "sure please",
+        "okay yes", "ok yes", "yes okay", "yes ok"}   # exactly these, whatever the case or punctuation; nothing else is a yes to a human offer
+
+
+def _is_yes(text: str) -> bool:
+    return " ".join(re.findall(r"[a-z]+", text.lower().replace("\u2019", "'"))) in _YES
+
+
 class KnowledgeAgent(SynapseAgent):
     def __init__(self, **kw):
         super().__init__(**kw)
@@ -156,7 +165,9 @@ class KnowledgeAgent(SynapseAgent):
         self._deps: CallDeps | None = None  # kept: the session is gone when the shutdown callback flushes
         self._gate: float | None = None  # the reply's highest search gate score, and whether any search was thin (the offer's inputs)
         self._low = False
-        self._pending: tuple[str, str, dict] | None = None  # (trigger, reason, attachment) of the offer just spoken, until the next turn
+        self._pending: tuple[str, str, dict, object] | None = None  # (trigger, reason, attachment, speech) of the offer, until the next turn
+        self._offer_ended = 0.0  # wall clock when the offer's speech finished playing
+        self._speech = None  # the handle of the fixed line the hook just said
         self._escalation_note: str | None = None  # "lapsed", logged on the next reply's line
 
     # --- answer records
@@ -223,38 +234,55 @@ class KnowledgeAgent(SynapseAgent):
             self._gate = float(g) if self._gate is None else max(self._gate, float(g))
         self._low = self._low or body.get("low_confidence") is True
 
+    def _can_escalate(self) -> bool:
+        """Offer a human only when this call's client can hand one the call (call-state's gets `escalate` in piece 22)."""
+        return callable(getattr(self.session.userdata.client, "escalate", None))
+
     def _refusal_line(self) -> str:
-        """The refusal with the human offer after it; the service-down line is not offered a human for."""
-        return self._refusal if self._refusal == lines.KNOWLEDGE_DOWN else self._refusal + " " + lines.HUMAN_OFFER
+        """The refusal with the human offer after it; the service-down line, or a call that cannot escalate, gets no offer."""
+        return self._refusal if self._refusal == lines.KNOWLEDGE_DOWN or not self._can_escalate() else self._refusal + " " + lines.HUMAN_OFFER
 
     def _arm_offer(self, aid: str, status: str, passages, shown, spoken: str) -> str | None:
         """Keep the offer for the caller's next turn when this reply spoke one. The trigger comes from the status, the
-        caller's words and the searches; the offer counts only if its line was in what was said."""
+        caller's words and the searches; the offer counts only if its line was in what was said. It is answerable only
+        once its speech has finished playing: the turn after it checks that (see _answer_offer)."""
+        speech, self._speech = self._speech or self.session.current_speech, None
+        if speech is None or not self._can_escalate():
+            return None
         topic = regulated_topic(self._asked)
         trigger = offer_trigger(status, topic, self._low)
         line = {"regulated_topic": lines.REGULATED_OFFER, "knowledge_refused": lines.HUMAN_OFFER, "low_confidence": lines.HUMAN_OFFER}.get(trigger)
         if line is None or line not in spoken:
             return None
-        fields = dict(question=mask_output(redact_keypad(self._asked))[:300], agent=self.label, answer_id=aid, status=status,
+        fields = dict(question=mask_display(self._asked)[:300], agent=self.label, answer_id=aid, status=status,
                       gate_score=self._gate, cited=list(passages)[:6])
         keys = ("passage_id", "document", "heading_path", "effective_date")
         try:
             att = KnowledgeAttachment(**fields, passages=[AttachedPassage(**{k: p[k] for k in keys}, text=p["text"][:1200]) for p in list(shown)[:6]])
         except ValueError:  # a passage too long for the shared 12 KB cap: the human still gets the question and the ids
             att = KnowledgeAttachment(**fields, passages=[])
-        self._pending = (trigger, topic or trigger, att.model_dump())
+        self._pending = (trigger, topic or trigger, att.model_dump(), speech)
+        speech.add_done_callback(self._offer_done)
         return "offered"
 
-    async def _answer_offer(self, raw: str) -> None:
-        """The caller's turn after an offer: a plain yes escalates and ends the turn; anything else lets the offer lapse."""
+    def _offer_done(self, speech) -> None:
+        self._offer_ended = time.time()
+
+    async def _answer_offer(self, new_message: llm.ChatMessage) -> None:
+        """The caller's turn after an offer: a plain yes escalates and ends the turn; anything else lets the offer lapse.
+        A turn heard before the offer finished playing (or that began before its end, less the detector's prefix padding,
+        as in confirm.py) is not an answer to it, whatever it says."""
         pending, self._pending = self._pending, None
         if pending is None:
             return
-        if yes_or_no(raw, "", "") != "yes":
+        trigger, reason, attachment, speech = pending
+        started = (new_message.metrics or {}).get("started_speaking_at")
+        heard = speech.done() and not speech.interrupted \
+            and not (started is not None and started < self._offer_ended - VAD_PREFIX_PADDING)
+        if not heard or not _is_yes(new_message.text_content or ""):
             self._escalation_note = "lapsed"
             return
         deps: CallDeps = self.session.userdata
-        trigger, reason, attachment = pending
         try:
             reply = await deps.client.escalate(trigger, reason, attachment)
             state, eid = reply.get("state"), reply.get("eid")
@@ -320,7 +348,7 @@ class KnowledgeAgent(SynapseAgent):
         raw = new_message.text_content or ""  # before the guard may quote it: the search and the checks use the caller's words
         self._began, self._first, self._asked = time.monotonic(), None, raw
         await super().on_user_turn_completed(turn_ctx, new_message)
-        await self._answer_offer(raw)  # before the flush: a yes links the escalation to the record still waiting to be posted
+        await self._answer_offer(new_message)  # before the flush: a yes links the escalation to the record still waiting to be posted
         self._flush_soon()
         self._reset_draft()
         self._refusal, self._searches, self._model_calls = lines.knowledge_refusal(), 0, 0
@@ -335,7 +363,7 @@ class KnowledgeAgent(SynapseAgent):
         result = await self._look_up(new_message.id, {raw, new_message.text_content or ""}, raw)
         if result in (NOT_IN_CONTEXT, UNAVAILABLE):
             line = self._say_fixed(result)
-            self.session.say(line)
+            self._speech = self.session.say(line)
             self._record("refused_in_code" if result == NOT_IN_CONTEXT else UNAVAILABLE, spoken=line)
             raise StopResponse()
         if isinstance(result, Formatted):
@@ -386,7 +414,7 @@ class KnowledgeAgent(SynapseAgent):
             self._block = self._passage_message(question.id, result) if result and question else None
         if self._block is not None and at is not None and ctx.get_by_id(self._block.id) is None:
             ctx.items.insert(at, self._block)
-        after = lines.REGULATED_OFFER if regulated_topic(self._question) else lines.HUMAN_OFFER if self._low else None
+        after = None if not self._can_escalate() else lines.REGULATED_OFFER if regulated_topic(self._question) else lines.HUMAN_OFFER if self._low else None
         check = KnowledgeCheck(self.sources.reply, refusal=self._refusal_line(), partial=lines.PARTIAL_LINE,
                                disclosure=lines.ADVICE_DISCLOSURE, source=lines.source_line, after_answer=after)
         self._model_calls += 1
@@ -426,9 +454,9 @@ class KnowledgeAgent(SynapseAgent):
         shown = list(shown)[:6] if modelled else []
         self._open = {
             "answer_id": aid, "call_id": deps.call_id, "trace_id": trace_id, "agent": self.label,
-            "question": mask_output(self._asked)[:300],
+            "question": mask_display(self._asked)[:300],
             "passages": [{k: p[k] for k in ("passage_id", "n", "document", "effective_date", "superseded_by")} for p in shown],
-            "cited": list(passages)[:6], "spoken": mask_output(spoken)[:2000], "status": status, "failures": list(failures)[:10],
+            "cited": list(passages)[:6], "spoken": mask_display(spoken)[:2000], "status": status, "failures": list(failures)[:10],
             "checks": checks_for(status, failures, shown, past), "model_calls": self._model_calls, "tokens": self._tokens,
             "first_text_ms": first_ms, "total_ms": total_ms, "escalation_eid": None,
             "created_at": datetime.now(UTC).isoformat(timespec="seconds")}

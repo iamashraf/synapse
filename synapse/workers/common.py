@@ -14,7 +14,7 @@ from livekit.agents import get_job_context
 from livekit.agents.telemetry import set_tracer_provider, tracer
 from opentelemetry.trace import Status, StatusCode
 
-from synapse.guard import mask_output, quote_untrusted, redact_keypad, screen
+from synapse.guard import mask_display, quote_untrusted, screen
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
 
 log = logging.getLogger(__name__)
@@ -324,7 +324,7 @@ async def save_call_memory(session, memory):
     if not lines:
         return
     # keypad factors first (a spoken card last 4 or PIN), then card numbers; the memory service masks again on write
-    transcript = mask_output(redact_keypad("\n".join(lines)))
+    transcript = mask_display("\n".join(lines))
     try:
         await memory.save("transcript", transcript)
     except Exception:
@@ -354,7 +354,7 @@ async def save_call_memory(session, memory):
         if text is None:
             log.warning("summary not saved for call %s: reply had no text block", memory.call_id)
             return
-        await memory.save("summary", mask_output(redact_keypad(text)))
+        await memory.save("summary", mask_display(text))
     except Exception as e:  # the transcript is already saved; log the type only, never content
         log.warning("summary not saved for call %s: %s", memory.call_id, type(e).__name__)
 

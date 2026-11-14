@@ -631,3 +631,164 @@ def test_knowledge_down_makes_no_offer(tmp_path):
     assert HUMAN_OFFER not in h.assistant_texts()[-1]
     h.run("yes")
     assert h.escalations() == []
+
+
+# --- fixes from the review of 5da230b (rag-fixes)
+
+def _leaks(blob: str) -> list[str]:
+    planted = ["four eight two one", "4 8 2 1", "4-8-2-1", "4111 1111 1111 1111", "abcdef0123456789abcdef", "9f8e7d6c5b4a3210", "tok_live"]
+    return [p for p in planted if p in blob] + (["48213"] if re.search(r"(?<![0-9a-f])48213(?![0-9a-f])", blob) else [])
+
+
+PLANT = ("my pin is four eight two one, also 4 8 2 1 and 4-8-2-1, card 4111 1111 1111 1111, Bearer abcdef0123456789abcdef, "
+         "tok_live_9f8e7d6c5b4a3210, cust_48213, do you offer pet insurance")
+
+
+def test_no_writer_of_caller_or_model_text_keeps_a_planted_secret(tmp_path, monkeypatch, capsys):
+    """Every writer of a caller question or a model answer, fed spoken PINs, a spaced and a dashed PIN, an NBSP card, a bearer token,
+    a tok_live token and a customer id, on the fake harness. Writers covered: the worker's answer record (question, spoken), the
+    escalation attachment, AnswerLog.add and its database bytes (WAL included), AnswerLog.review's note, the reviewer CLI's list output,
+    the tuning export file (AnswerLog.export_reviewed and `review export`), the eval run's AnswerResult question and case_record
+    (what `--json` writes), and every log line the worker emits."""
+    from fake_claude import text_reply
+    from test_eval_answers import SEARCH, TODAY, fake_client
+    from test_eval_answers import Q as EvalQ
+
+    from synapse.evals import answers
+    from synapse.knowledge import review
+    from synapse.knowledge.answerlog import AnswerLog, AnswerRecord
+
+    h = kharness(tmp_path, knowledge={PLANT: NOT_IN_CONTEXT, Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15 [1]. Your pin is four eight two one, tok_live_9f8e7d6c5b4a3210 and cust_48213.")])
+    h.run(PLANT); h.run("yes")
+    h.run(Q)
+    h.close()
+    assert len(h.knowledge.records) == 2 and h.escalations()
+    db = tmp_path / "k" / "answers.db"
+    log = AnswerLog(db)
+    for rec in h.knowledge.records:
+        log.add(AnswerRecord(**rec))
+        log.review(rec["answer_id"], "correct", "rev.one", PLANT)
+    out = tmp_path / "tuning.jsonl"
+    log.export_reviewed(out, [])
+    monkeypatch.setenv("KNOWLEDGE_DB", str(db))
+    assert review.main(["list"]) == 0 and review.main(["export", "--out", str(tmp_path / "cli.jsonl"), "--heldout", str(out)]) == 0
+    cli_list = capsys.readouterr().out
+    q = EvalQ("a010", "basic", PLANT[:290])
+    result = answers.answer_question(fake_client([text_reply("A SWIFT payment costs £15 [1].")]), q, SEARCH, TODAY)
+    written = {
+        "worker records": json.dumps(h.knowledge.records), "attachment": json.dumps(h.escalations()), "logs": CAPLOG.text,
+        "answers.db and WAL": b"".join(p.read_bytes() for p in sorted(db.parent.glob("answers.db*"))).decode("latin-1"),
+        "review list": cli_list, "export": out.read_text(encoding="utf-8"), "cli export": (tmp_path / "cli.jsonl").read_text(encoding="utf-8"),
+        "eval result": result.question, "case record": json.dumps(answers.case_record(result, "r" * 32))}
+    assert {name: _leaks(blob) for name, blob in written.items() if _leaks(blob)} == {}
+
+
+def _talk_over(h, first: str, second: str, second_started=None):
+    """The caller's `second` turn arrives 0.2 s into the reply to `first` (each sentence of the fake voice takes longer)."""
+    from livekit.agents import StopResponse
+
+    async def go():
+        agent = h.session.current_agent
+        run = None
+        try:
+            await agent.on_user_turn_completed(h.session.history.copy(), llm.ChatMessage(role="user", content=[first]))
+            run = h.session.run(user_input=first)
+        except StopResponse:
+            pass
+        await asyncio.sleep(0.2)
+        assert h.session.current_speech is not None and not h.session.current_speech.done()
+        msg = llm.ChatMessage(role="user", content=[second])
+        try:
+            await agent.on_user_turn_completed(h.session.history.copy(), msg)
+        except StopResponse:
+            pass
+        if run is not None:
+            await run
+        await h._settle_after_stop()
+    h.runner.run(go())
+
+
+def test_a_yes_spoken_while_the_offer_is_still_playing_is_not_an_answer(tmp_path, placement):
+    h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}, audio=1.5)
+    _talk_over(h, U, "yes please")
+    assert h.escalations() == [] and ESCALATION_NOTED not in h.assistant_texts()
+    h.run("yes")   # the offer lapsed with that turn: a later yes does not revive it
+    assert h.escalations() == []
+
+
+def test_a_yes_after_the_offer_finished_escalates_once(tmp_path, placement):
+    h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}, audio=0.3)
+    h.run(U); h.run("yes"); h.run("yes")
+    assert len(h.escalations()) == 1 and h.assistant_texts()[-2] == ESCALATION_NOTED
+
+
+def test_a_yes_that_began_before_the_offer_ended_is_dropped(tmp_path):
+    import time
+    h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}); h.run(U)
+    msg = llm.ChatMessage(role="user", content=["yes"])
+    msg.metrics = {"started_speaking_at": time.time() - 5.0}
+    h.runner.run(h.session.current_agent.on_user_turn_completed(h.session.history.copy(), msg))
+    assert h.escalations() == []
+
+
+@pytest.mark.parametrize("said", ["okay thank you", "yes freeze the card", "yes but how much is it", "yes freeze the card please", "thanks", "ok"])
+def test_only_a_plain_yes_escalates(tmp_path, said):
+    h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}, responses=[say(said, "Noted.")]); h.run(U)
+    try:
+        h.run(said)
+    except Exception:
+        pass   # what follows an ordinary turn is not the point here
+    assert h.escalations() == []
+
+
+@pytest.mark.parametrize("said", ["yes", "Yes.", "Yes, please!", "yes please", "Yes pass it on", "please do", "SURE", "okay yes", "OK, yes"])
+def test_a_plain_yes_in_any_case_escalates(tmp_path, said):
+    h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}); h.run(U); h.run(said)
+    assert len(h.escalations()) == 1
+
+
+def test_a_client_without_escalate_gets_the_plain_refusal_and_no_offer(tmp_path, placement):
+    h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT})
+    h.deps.client = h._real_client   # call-state's own client: no `escalate` until piece 22
+    h.run(U)
+    assert h.assistant_texts()[-1] == knowledge_refusal() and HUMAN_OFFER not in h.assistant_texts()[-1]
+    h.run("yes")
+    assert ESCALATION_FAILED not in h.assistant_texts() and ESCALATION_NOTED not in h.assistant_texts()
+
+
+def test_model_text_alone_never_escalates(tmp_path, placement):
+    said = "A SWIFT payment costs £15 [1]. I will escalate this and pass this to our team. " + HUMAN_OFFER
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, said)])
+    h.run(Q)
+    assert h.session.current_agent._pending is None
+    h.run("yes")
+    assert h.escalations() == []
+
+
+def test_an_oversized_attachment_is_sent_without_its_passages(tmp_path):
+    """The service returns three passages at most, but a model that searches twice can show six: 6 x 1,200 multibyte characters
+    pass each passage's own cap and break the shared 12 KB cap. The human still gets the question and the ids."""
+    from types import SimpleNamespace
+    h = kharness(tmp_path)
+    agent = h.session.current_agent
+    agent._asked, agent._low, agent._gate = Q, True, 0.9
+    agent._speech = SimpleNamespace(add_done_callback=lambda cb: None)
+    shown = [{"passage_id": f"fees-x#{i}", "document": "Fees", "heading_path": "Fees > X", "effective_date": "2026-01-01", "text": "£" * 1200}
+             for i in range(6)]
+    assert agent._arm_offer("a" * 32, "cited", [s["passage_id"] for s in shown], shown, "It costs £15. " + HUMAN_OFFER) == "offered"
+    att = agent._pending[2]
+    assert att["passages"] == [] and att["question"] == Q and att["answer_id"] == "a" * 32 and len(att["cited"]) == 6
+
+
+def test_an_offer_that_was_not_spoken_cannot_be_accepted(tmp_path):
+    """The search tool fails, so the fixed service-down line is spoken, no offer; the status is still a refusal, so only the
+    'its line was in what was said' check keeps a later yes from escalating."""
+    knowledge.PLACEMENT, was = "llm_node", knowledge.PLACEMENT
+    try:
+        h = kharness(tmp_path, knowledge=FakeKnowledge(fail=True), responses=[call("ISA rate?", "search_knowledge", query="isa rate"), say("x", "I think it is 3%.")])
+        h.run("ISA rate?")
+        assert HUMAN_OFFER not in h.assistant_texts()[-1]
+        h.run("yes")
+    finally:
+        knowledge.PLACEMENT = was
+    assert h.escalations() == []

@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
-from synapse.guard import mask_output
+from synapse.guard import mask_display
 
 log = logging.getLogger("synapse.knowledge")
 Check = Literal["pass", "fail", "not_run"]
@@ -90,7 +90,7 @@ class AnswerLog:
             db.close()
 
     def add(self, r: AnswerRecord) -> bool:
-        r = r.model_copy(update={"question": mask_output(r.question)[:300], "spoken": mask_output(r.spoken)[:2000]})
+        r = r.model_copy(update={"question": mask_display(r.question)[:300], "spoken": mask_display(r.spoken)[:2000]})
         with self._db() as db:
             cur = db.execute("INSERT OR IGNORE INTO answers (answer_id, call_id, created_at, body) VALUES (?, ?, ?, ?)",
                              (r.answer_id, r.call_id, r.created_at, r.model_dump_json()))
@@ -128,7 +128,7 @@ class AnswerLog:
             if db.execute("SELECT 1 FROM answers WHERE answer_id = ?", (answer_id,)).fetchone() is None:
                 raise KeyError(answer_id)
             db.execute("INSERT INTO reviews (answer_id, verdict, reviewer, note, reviewed_at) VALUES (?, ?, ?, ?, ?)",
-                       (answer_id, verdict, reviewer, mask_output(note), datetime.now(UTC).isoformat(timespec="seconds")))
+                       (answer_id, verdict, reviewer, mask_display(note), datetime.now(UTC).isoformat(timespec="seconds")))
         log.info("answer_log review answer_id=%s verdict=%s", answer_id, verdict)
 
     def purge(self, days: int = 90) -> int:
@@ -152,7 +152,8 @@ class AnswerLog:
             grams = {tuple(w[i:i + k]) for i in range(len(w) - k + 1)}
             if k and any(tuple(h[i:i + k]) in grams for h in held for i in range(len(h) - k + 1)):
                 continue
-            rows.append({"question": a["question"], "verdict": a["review"]["verdict"], "answer_id": a["answer_id"],
+            rows.append({"question": mask_display(a["question"]),   # rows stored before a masker was added are masked again on the way out
+                         "verdict": a["review"]["verdict"], "answer_id": a["answer_id"],
                          "cited_docs": list(dict.fromkeys(p["document"] for p in a["passages"] if p["passage_id"] in a["cited"]))})
         Path(out).write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
         return len(rows)

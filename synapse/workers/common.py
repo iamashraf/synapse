@@ -28,6 +28,49 @@ log = logging.getLogger(__name__)
 for _name in ("httpx", "httpcore", "httpx2", "httpcore2", "anthropic", "openai"):
     logging.getLogger(_name).setLevel(logging.WARNING)
 
+def _mask_value(v):
+    if isinstance(v, dict):
+        return {k: _mask_value(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple, set)):
+        return [_mask_value(x) for x in v]
+    if v is None or isinstance(v, (bool, int, float)):
+        return v
+    return mask_display(v if isinstance(v, str) else str(v))  # the JSON encoder would str() it anyway
+
+
+class MaskPiiExtras(logging.Filter):
+    """livekit logs raw caller text as `lk.pii.*` extras (WARNING: lk.pii.user_input); mask each with the house masker
+    before any handler formats it. Never raises and never drops a record."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            for k in [k for k in record.__dict__ if isinstance(k, str) and k.startswith("lk.pii.")]:
+                try:
+                    record.__dict__[k] = _mask_value(record.__dict__[k])
+                except Exception:
+                    record.__dict__[k] = "[withheld]"
+        except Exception:
+            pass
+        return True
+
+
+_PII_FILTER = MaskPiiExtras()
+
+
+def install_pii_filter() -> None:
+    """Attach to the loggers livekit logs through (a logger's filter runs only for records logged on it, and `start` adds its
+    root handler later, so the logger is the stable point) and to any root handler already present. Idempotent."""
+    for name in ("livekit.agents", "dtmf-inputs"):
+        lg = logging.getLogger(name)
+        if _PII_FILTER not in lg.filters:
+            lg.addFilter(_PII_FILTER)
+    for h in logging.getLogger().handlers:
+        if _PII_FILTER not in h.filters:
+            h.addFilter(_PII_FILTER)
+
+
+install_pii_filter()  # at import: the job processes import this module too, and they log the caller's turns
+
 FLUSH_SECONDS = 2.0  # the trace flush at the end of a job
 
 

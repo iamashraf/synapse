@@ -224,7 +224,7 @@ class World:
     def cs_as(self, peer):
         return self._client(self.cs, CS_ORIGIN, peer)  # peer None: a connection with no identity
 
-    def session(self, name="alice", password=PW):
+    def session(self, name="sue", password=PW):  # sue is the supervisor: admin has no calls.* (set-up only)
         """A new gateway client, logged in; `.h` is the CSRF header."""
         c = self._client(self.gw, GW_ORIGIN)
         assert c.post("/api/login", json={"username": name, "password": password}).status_code == 204
@@ -361,5 +361,6 @@ def build_world(tmp_path, *, transport=None, clock=None, staff_secret=DEFAULT_ST
     w.console.headers["X-Staff-Token"] = staff_secret  # the gateway's call-state client, until it has a real one
     w.transport = transport
     w.add_admin()
+    w.add_admin("sue", role="supervisor")
     w.poll()  # the first poll only sets the cursor to now: events after it reach the stream
     return w

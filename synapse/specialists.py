@@ -56,6 +56,39 @@ def voice_block() -> bool:
     return os.environ.get("SYNAPSE_VOICE_ENROL") == "1"
 
 
+# The one place that says what each action needs: key -> (minimum tier, may SYNAPSE_VOICE_AS_STRONG satisfy it).
+# The block step is voice_verified only while voice_block() is on. Enrolment and forget destroy or create the voice factor
+# itself, so they are judged on the tier the call really recorded.
+BLOCK = ("list_cards", "request_freeze", "confirm_freeze", "freeze_card")
+MIN_TIER: dict[str, tuple[str, bool]] = {
+    **dict.fromkeys(BLOCK, ("voice_verified", True)),
+    **dict.fromkeys(("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card", "order_card",
+                     "memory.recall", "card.last4", "handoff", "verify"), ("strong_verified", True)),
+    **dict.fromkeys(("voice.enrol", "forget_me", "forget_voiceprint"), ("strong_verified", False)),
+}
+
+
+def voice_as_strong() -> bool:
+    """Demo switch: a voice_verified caller satisfies a strong_verified requirement the table marks overridable."""
+    return os.environ.get("SYNAPSE_VOICE_AS_STRONG") == "1"
+
+
+def min_tier(key: str) -> str:
+    need = MIN_TIER[key][0]
+    return need if need != "voice_verified" or voice_block() else "strong_verified"
+
+
+def tier_ok(have: str, key: str, need: str | None = None) -> bool:
+    """Whether `have` meets `key`'s requirement (`need` replaces the table's for a per-specialist entry or action)."""
+    need = need or min_tier(key)
+    return meets_tier(have, need) or (MIN_TIER.get(key, ("", False))[1] and need == "strong_verified" and have == "voice_verified" and voice_as_strong())
+
+
+def admitted_by_flag(have: str, key: str, need: str | None = None) -> bool:
+    """True when `have` passes only because of the demo switch."""
+    return tier_ok(have, key, need) and not meets_tier(have, need or min_tier(key))
+
+
 def entry_tier(name: str) -> str:
     """The tier needed to be handed to `name`."""
     s = get(name)
@@ -64,8 +97,7 @@ def entry_tier(name: str) -> str:
 
 def action_tier(name: str, action: str) -> str:
     """The tier needed to run `action` as `name`."""
-    s = get(name)
-    return "voice_verified" if voice_block() and action in s.voice_actions else s.tier
+    return min_tier(action) if action in MIN_TIER else get(name).tier
 
 
 def meets_tier(have: str, need: str) -> bool:

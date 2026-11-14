@@ -64,7 +64,7 @@ from synapse.flow.machine import Refused
 from synapse.flow.model import EVENT_ID, STEP_ID, ActionStep
 from synapse.flow.store import FLOWS_ROOT
 from synapse.prompts.registry import PROMPTS_ROOT
-from synapse.specialists import FRONT_DOOR, get, meets_tier, names as specialist_names
+from synapse.specialists import FRONT_DOOR, admitted_by_flag, action_tier, entry_tier, get, meets_tier, names as specialist_names, tier_ok
 from synapse.tracing import CALL_AUTHED, make_provider, set_call, set_outcome, trace_requests
 
 log = logging.getLogger("synapse.callstate")
@@ -667,7 +667,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     store.secrets_of = lambda cid: (calls[cid].get("keypad_token") or "", calls[cid].get("worker_token") or "") if cid in calls else ()
     app.state.finish = lambda *a: finish(*a)  # exposed for tests
 
-    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None):
+    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, admitted_by=None):
         set_outcome(outcome, reason)
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
                "customer_id": call["customer_id"], "action": action, "outcome": outcome, "reason": reason}
@@ -679,6 +679,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["size"] = size
         if actor:  # a staff identity acting outside any call
             row["actor"] = actor
+        if admitted_by:  # SYNAPSE_VOICE_AS_STRONG let a voice_verified caller past a strong_verified requirement
+            row["admitted_by"] = admitted_by
         if suppressed:  # refusals folded into this row since the last one for the same client and reason
             row["suppressed"] = suppressed
         if moved and action != "flow":  # the step this action moved the call to rides on the action's own row
@@ -1361,7 +1363,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             kill_code(call_id)
             rec = call["record"]
             call["state"], call["customer_id"] = "verified", cid
-            if not meets_tier(rec.tier, "strong_verified"):
+            if rec.tier != "strong_verified":
                 rec.tier = "strong_verified"
             ids = [r[0] for r in bank.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (cid,))]
             call["handles"] = {f"card-{i}": card_id for i, card_id in enumerate(ids, 1)}
@@ -1391,7 +1393,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 raise HTTPException(409, REASON_CALL_ENDED)
             check_caller(call, x_caller_sid)
             cid = call["customer_id"]
-            if not cid or not meets_tier(call["record"].tier, "strong_verified"):
+            if not cid or not tier_ok(call["record"].tier, "voice.enrol"):
                 audit(call, "voice_enrol", "refused", REASON_TIER_TOO_LOW)
                 raise HTTPException(403, REASON_TIER_TOO_LOW)
             if not body.consent:
@@ -1426,7 +1428,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if call["state"] == "ended":
                 raise HTTPException(409, REASON_CALL_ENDED)
             check_caller(call, x_caller_sid)
-            if not call["customer_id"] or not meets_tier(call["record"].tier, "strong_verified"):
+            if not call["customer_id"] or not tier_ok(call["record"].tier, "forget_voiceprint"):
                 audit(call, "forget_voiceprint", "refused", REASON_TIER_TOO_LOW)
                 raise HTTPException(403, REASON_TIER_TOO_LOW)
             deleted = voiceprints.delete(call["customer_id"])
@@ -1460,7 +1462,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if call["state"] == "ended":
                 raise HTTPException(409, REASON_CALL_ENDED)
             check_caller(call, x_caller_sid)
-            if not call["customer_id"] or not meets_tier(call["record"].tier, "strong_verified"):
+            if not call["customer_id"] or not tier_ok(call["record"].tier, "forget_me"):
                 audit(call, "forget_me", "refused", REASON_TIER_TOO_LOW)  # it destroys data: a voice match alone is not enough
                 raise HTTPException(403, REASON_TIER_TOO_LOW)
             snapshot = {"id": call["id"], "customer_id": call["customer_id"]}
@@ -1580,7 +1582,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 raise HTTPException(403, reason)
             call["record"].hops += 1  # counted at the request, so repeated interrupted attempts reach the limit
             call["pending_handoff"], call["pending_at"] = body.to, clock()
-            audit(call, "handoff", "allowed", body.to)
+            audit(call, "handoff", "allowed", body.to,
+                  admitted_by="voice_only" if body.to != FRONT_DOOR and admitted_by_flag(call["record"].tier, "handoff", entry_tier(body.to)) else None)
         return {"allowed": True}
 
     @app.post("/calls/{call_id}/joined")
@@ -1659,7 +1662,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if reason := flow_refusal(info, name, FLOW_CATALOGUE):  # extra, never instead of the library's decision
                 refuse(reason)
             def shown(last4):  # a keypad factor: below strong_verified (a voice match) the caller sees it masked
-                return last4 if meets_tier(rec.tier, "strong_verified") else "****"
+                return last4 if tier_ok(rec.tier, "card.last4") else "****"
             if name == "get_balance":
                 (cents,) = bank.execute("SELECT COALESCE(SUM(balance_cents),0) FROM accounts WHERE customer_id=?", (cust,)).fetchone()
                 result = {"balance": f"{cents / 100:,.2f}"}
@@ -1716,7 +1719,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     rec.finish_pending(f"freeze {kind} card", f"froze {kind} card")
                     result = {"card": body.card, "status": "frozen"}
                     flow_settle(call, name, "ok")
-            audit(call, name, "allowed", card_id=card)
+            audit(call, name, "allowed", card_id=card,
+                  admitted_by="voice_only" if admitted_by_flag(rec.tier, name, action_tier(rec.active, name)) else None)
             if flow and name not in READS:
                 result = {**result, "flow": flow_view(call)}
         return result

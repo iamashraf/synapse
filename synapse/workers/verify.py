@@ -213,7 +213,7 @@ class CallerVoiceTask(_Step):
             return await self._end("failed", lines.VOICE_FAILED)
         r = await self._deps.client.voice_verify(cid, vec.tolist())
         if r.get("verified"):
-            await self._end("ok", lines.VOICE_OK)
+            await self._end("ok", lines.voice_ok())
         elif r.get("attempts_left", 0) > 0:  # the same line whatever the cause: unknown, not enrolled, wrong voice
             self.session.say(lines.VOICE_RETRY)
         else:
@@ -292,7 +292,7 @@ async def offer_enrolment(deps: "CallDeps", session, *, tier: str | None = None)
     from synapse.workers.confirm import ConfirmedAction
     try:
         rec = await deps.client.get_record()
-        if not specialists.meets_tier(rec["tier"], "strong_verified") or rec.get("voice_enrolled") is not False:
+        if not specialists.tier_ok(rec["tier"], "voice.enrol") or rec.get("voice_enrolled") is not False:
             return
 
         async def nothing() -> dict:
@@ -337,7 +337,7 @@ class DateOfBirthTask(_Step):
         except Exception as e:
             log.warning("verification step failed: %s", type(e).__name__)
             return await self._end("failed", lines.SYSTEMS_DOWN)
-        if tier == "strong_verified" or not specialists.meets_tier(tier, "voice_verified"):
+        if specialists.tier_ok(tier, "verify", "strong_verified") or not specialists.meets_tier(tier, "voice_verified"):
             self.complete(StepResult("skipped"))
         elif rec.get("dob_locked"):  # locked until staff unlock: the date is not asked for, so nothing is guessed at
             await self._end("failed", lines.DOB_FAILED)
@@ -386,10 +386,10 @@ async def run_verification(deps: "CallDeps", level: Literal["voice", "strong"]) 
             return None
 
     have = await tier()
-    if have is not None and not specialists.meets_tier(have, need):
+    if have is not None and not specialists.tier_ok(have, "verify", need):
         try:
             await build_verification(deps, strong=level == "strong", voice=not specialists.meets_tier(have, "voice_verified"))
         except Exception as e:  # a step that raised leaves the tier as it was
             log.warning("verification group failed: %s", type(e).__name__)
         have = await tier()
-    return f"verified: {have}" if have is not None and specialists.meets_tier(have, need) else _NOT_VERIFIED
+    return f"verified: {have}" if have is not None and specialists.tier_ok(have, "verify", need) else _NOT_VERIFIED

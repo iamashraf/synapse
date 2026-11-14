@@ -67,6 +67,7 @@ ASK_CUSTOMER_ID = "To verify you by voice, please say your customer I D."
 REASK_ID = "Sorry, I didn't catch that. Please say your customer I D again."
 VOICE_RETRY = "That didn't match. Please say your customer I D once more."
 VOICE_OK = "Thanks, you're verified."
+VOICE_OK_AS_STRONG = "We have confirmed it is you."  # with SYNAPSE_VOICE_AS_STRONG on, a voice match is all the caller is asked for
 VOICE_FAILED = "I couldn't verify you by voice. You can enter your details on the keypad on the page."
 ENROL_ASK = "Would you like me to recognise your voice next time?"
 ENROL_ASK_AGAIN = "Sorry, I need a plain yes or no. Would you like me to recognise your voice next time?"
@@ -94,6 +95,10 @@ def transfer_line(target: str) -> str:
     if target == specialists.FRONT_DOOR:
         return "Sure, let me take you back to the main menu."
     return f"Sure, I'll put you through to the team for {specialists.get(target).menu}."
+
+
+def voice_ok() -> str:
+    return VOICE_OK_AS_STRONG if specialists.voice_as_strong() else VOICE_OK
 
 
 def verification_note(tier: str) -> str:
@@ -216,7 +221,7 @@ def fixed_lines() -> tuple[str, ...]:
     return (GREETING, *(transfer_line(t) for t in targets), BACK_AT_MENU, ENTRY_FAILED, KEYPAD_ENTRY, HOP_LIMIT, TRANSFER_NOT_POSSIBLE,
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, RESUME_FAILED, STT_DOWN_TEXT, LAPSE,
-            FILTER_APOLOGY, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK,
+            FILTER_APOLOGY, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK, VOICE_OK_AS_STRONG,
             VOICE_FAILED, ENROL_ASK, ENROL_ASK_AGAIN, ENROL_SPEAK, ENROL_NEXT, ENROL_MORE, ENROL_CAPTURED, ENROL_OK, ENROL_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, ACK_LINE, MODEL_UNAVAILABLE,
             ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, *FILLER)
 

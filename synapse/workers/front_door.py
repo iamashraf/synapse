@@ -58,7 +58,7 @@ class FrontDoor(SynapseAgent):
             tier = (await deps.client.get_record())["tier"]
         except Exception:
             tier = "unverified"  # cannot read the tier: refuse
-        if not specialists.meets_tier(tier, "strong_verified"):  # code decides, from call-state's tier, never the model
+        if not specialists.tier_ok(tier, "forget_me"):  # code decides, from call-state's tier, never the model
             context.session.say(lines.FORGET_REFUSED)
             return ToolResult("not verified enough", reply_required=False)
 

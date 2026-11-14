@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from synapse.bodylimit import BodyLimit
 from synapse.callstate.staff_auth import read_token
 from synapse.guard import redact_keypad
-from synapse.specialists import meets_tier
+from synapse.specialists import tier_ok
 from synapse.tls.clients import sync_transport
 from synapse.tracing import AGENT_HEADER, inject_headers, make_provider, set_outcome, trace_requests
 
@@ -98,7 +98,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         if st.get("state") not in ("verified", "ended" if allow_ended else "verified") or not st.get("customer_id"):
             set_outcome("refused", "caller not verified")
             raise HTTPException(403, "caller not verified")
-        if strong and not meets_tier(st.get("tier", "unverified"), "strong_verified"):  # a voice match alone does not open earlier calls
+        if strong and not tier_ok(st.get("tier", "unverified"), "memory.recall"):  # a voice match alone does not open earlier calls
             set_outcome("refused", "tier too low")
             raise HTTPException(403, "caller not verified")
         return st["customer_id"]

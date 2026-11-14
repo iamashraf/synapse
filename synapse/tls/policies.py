@@ -44,6 +44,7 @@ CALLSTATE = _table({
     "GET /calls/{call_id}/chat/inbound": {"agent"},
     "POST /calls/{call_id}/chat/inbound/ack": {"agent"},
     "POST /calls/{call_id}/voice-leg": {"browser"},
+    "GET /calls/{call_id}/chat/stream": {"browser"},
     "GET /staff/bank/counts": {"e2e"},
     "GET /staff/calls": {"console"},
     "GET /staff/calls/{call_id}": {"console"},
@@ -64,6 +65,7 @@ CALLSTATE = _table({
         "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline", "POST /staff/escalations/{eid}/say",
         "POST /staff/escalations/media")},
     "GET /healthz": {"*"},
+    "GET /demo/simulator": {"console"},  # demo seed only; policy_for drops it while the route is absent
     "POST /test/reset_bank": {"e2e"},  # test posture only; policy_for drops it while the route is absent
 })
 

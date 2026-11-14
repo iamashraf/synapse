@@ -163,6 +163,14 @@ def test_call_record_is_a_known_source():
         quote_untrusted("x", "call_records")
 
 
+def test_pinned_quote_sources_set_includes_new_names():
+    from synapse.guard import SOURCES
+    assert {"admin_text", "admin_paste", "studio_definition", "document_excerpt"} <= SOURCES
+    assert quote_untrusted("a < b", "admin_paste") == '<untrusted source="admin_paste">a &lt; b</untrusted>'
+    with pytest.raises(ValueError):
+        quote_untrusted("x", "admin_secret")
+
+
 @pytest.mark.parametrize("sep", ["–", "—", "‒", "‑", "‐", "−", "－", " ", " ", " ", "　"])
 @pytest.mark.parametrize("make", [lambda s: f"my pin is 4{s}8{s}2{s}1", lambda s: f"card 4111{s}1111{s}1111{s}1111",
                                   lambda s: f"pin four{s}eight{s}two{s}one", lambda s: f"ending 1{s}1{s}1{s}1"])

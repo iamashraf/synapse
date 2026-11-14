@@ -1,10 +1,11 @@
 import ast
+import re
 from pathlib import Path
 
 import pytest
 
 from synapse.audit.reasons import check as check_reason
-from synapse.audit.reasons import registered
+from synapse.audit.reasons import REASONS, registered
 from synapse.audit.row import AuditEvent, AuditRefused, AuditRow, SubjectRef, scan
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -157,3 +158,58 @@ def test_esc_resource_refuses_everything_else(value):
 @pytest.mark.parametrize("reason", ESC_REASONS)
 def test_escalation_reasons_are_registered(reason):
     assert registered(reason) and check_reason(reason) == reason
+
+
+# ---- optional ref and sha (piece 32) ------------------------------------------------------------------------
+
+NEW_REASONS = ["created", "updated", "submitted", "validation failed", "gate passed", "gate failed", "approved",
+               "rejected", "activated", "superseded", "rolled back", "retired", "disabled", "kill switch on",
+               "kill switch off", "published", "publish failed", "bound", "rebound", "unbound",
+               "self approval refused", "second approver required", "cosign required", "stale hash", "stale revision",
+               "step-up required", "not permitted"]
+
+
+def test_ref_and_sha_are_optional_and_left_out_of_the_json_when_none():
+    e = AuditEvent(**GOOD)
+    assert e.ref is None and e.sha is None
+    assert "ref" not in e.model_dump(mode="json") and "sha" not in e.model_dump(mode="json")
+    assert "ref" not in e.model_dump_json()
+    e2 = AuditEvent(**GOOD, ref="block:alpha@v002", sha="f" * 64)
+    d = e2.model_dump(mode="json")
+    assert d["ref"] == "block:alpha@v002" and d["sha"] == "f" * 64
+
+
+@pytest.mark.parametrize("ref", ["block:alpha", "flow:a_b-c/d", "binding:x@v001", "bundle:b", "policy:p@v999"])
+def test_good_refs(ref):
+    AuditEvent(**GOOD, ref=ref)
+
+
+@pytest.mark.parametrize("ref", ["block:../etc/passwd", "block:a b", "block: a", "agent:x", "block:A", "block:", "block:a@v1",
+                                 "block:a@v0001", "block:a.b", "block:/a", "block:" + "a" * 65, "x", "block:a\n"])
+def test_ref_pattern_refuses_path_traversal_and_spaces(ref):
+    with pytest.raises(ValueError):
+        AuditEvent(**GOOD, ref=ref)
+
+
+@pytest.mark.parametrize("sha", ["f" * 63, "F" * 64, "g" * 64, "f" * 65])
+def test_sha_must_be_64_lower_hex(sha):
+    with pytest.raises(ValueError):
+        AuditEvent(**GOOD, sha=sha)
+
+
+def test_scan_refuses_secret_shaped_ref():
+    for ref in ("block:a1b2c3d4e5f6a1b2c3d4e5f6a1b2", "block:x-12345678", "block:x-1234-5678"):
+        with pytest.raises(AuditRefused):
+            scan(AuditEvent.model_construct(**{**GOOD, "ref": ref}))
+    scan(AuditEvent(**GOOD, ref="block:" + "a_" * 16 + "@v001"))  # a long letters-only name is a name, not a token
+    scan(AuditEvent(**GOOD, ref="flow:lost_card_replacement_and_follow_up@v012"))
+
+
+def test_every_new_reason_registered_and_slotless():
+    assert len(NEW_REASONS) == 27
+    for r in NEW_REASONS:
+        assert registered(r) and check_reason(r) == r
+        assert "{" not in "".join(p.pattern for k, p in REASONS.items() if k == r)
+        assert REASONS[r].pattern == re.escape(r)  # a fixed text: no slot
+        assert AuditEvent(**{**GOOD, "reason": r}).reason == r
+    assert not registered("created twice")

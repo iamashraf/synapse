@@ -30,4 +30,7 @@ class Ctx:
     gate: Callable[..., Any]  # also takes lapse= and attrs= (call_id -> resource facts for the action's conditions)
     # (call, sid, read=False) -> None, or HTTPException: the participant check, called first inside a `mutate` block.
     check_caller: Callable[..., None]
+    # (action) -> the FastAPI dependency for a call's browser caller: 404 unknown id (ended calls included), 403 bad token or
+    # denied, else the keypad-token decision on the call's facts. Order: 404, then 403.
+    caller_gate: Callable[[str], Any] | None = None
     clock: Callable[[], float] = time.monotonic  # for rate windows; create_app passes its injectable clock

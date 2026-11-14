@@ -47,6 +47,7 @@ from . import flowstate
 from .flowsnap import Flows
 from .store import Store
 from . import chat_routes, feed, flow_admin, staff, staff_escalation, staff_state, transcript_routes
+from .staff_auth import staff_auth
 from .ctx import Ctx
 from .voiceprints import (DEFAULT_THRESHOLD, REASON_CALL_ENDED, REASON_DOB_LOCKED, REASON_DOB_UNAVAILABLE, REASON_NO_MATCH,
                           REASON_TIER_TOO_LOW, REASON_TOO_MANY_ATTEMPTS, VoicePrints)
@@ -169,21 +170,23 @@ def _seed(db: sqlite3.Connection):
     db.execute("COMMIT")
 
 
+SEED_PINS = [("C1001", "4821"), ("C1002", "7305")]
+SEED_CARDS = [
+    ("CARD-1001-A", "C1001", "1111", "debit", "active"),
+    ("CARD-1001-B", "C1001", "2222", "credit", "active"),
+    ("CARD-1002-A", "C1002", "3333", "debit", "active"),
+]
+DEMO_CALLERS = {"C1001": "Marta Lindqvist", "C1002": "Daniel Osei"}  # the demo simulator's names for the seed customers
+
+
 def _insert_seed(db: sqlite3.Connection):
     """The bank's seed rows, inside the caller's transaction: a fresh database and the test reset share them."""
     rows = []
-    for cid, pin in [("C1001", "4821"), ("C1002", "7305")]:
+    for cid, pin in SEED_PINS:
         salt = secrets.token_bytes(16)
         rows.append((cid, salt, _scrypt(pin, salt)))
     db.executemany("INSERT INTO customers(id,salt,pin_hash) VALUES(?,?,?)", rows)
-    db.executemany(
-        "INSERT INTO cards VALUES(?,?,?,?,?)",
-        [
-            ("CARD-1001-A", "C1001", "1111", "debit", "active"),
-            ("CARD-1001-B", "C1001", "2222", "credit", "active"),
-            ("CARD-1002-A", "C1002", "3333", "debit", "active"),
-        ],
-    )
+    db.executemany("INSERT INTO cards VALUES(?,?,?,?,?)", SEED_CARDS)
 
 
 class Reverify(HTTPException):
@@ -308,12 +311,14 @@ def token_ok(presented: str, stored_hash: str) -> bool:
 RESERVED_ROWS = {"POST /admin/customers/{customer_id}/forget"}  # a policy row ahead of its route (full forget, Task 4A)
 
 
+FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator"}  # rows whose route exists only behind an env flag
+
+
 def policy_for(app) -> dict:
     """The shared table, minus a MOUNT entry for a mount this app does not have (no SDK_DIST) and the test-posture route when absent."""
     mounts = {f"MOUNT {r.path or '/'}" for r in app.routes if type(r).__name__ == "Mount"}
-    posture = "POST /test/reset_bank" in app.state.routes
     return {k: v for k, v in policies.CALLSTATE.items()
-            if (not k.startswith("MOUNT ") or k in mounts) and (k != "POST /test/reset_bank" or posture)
+            if (not k.startswith("MOUNT ") or k in mounts) and (k not in FLAG_ROWS or k in app.state.routes)
             and (k not in ESCALATION_ROUTES or k in app.state.routes) and k not in RESERVED_ROWS}
 
 
@@ -387,6 +392,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     allowed_hosts = {h.lower() for h in env_list("CALL_ALLOWED_HOSTS", hosts, HOST)}
     # test posture: one switch, read once here, so no request can change it. Without it the reset route does not exist.
     test_posture = os.environ.get("SYNAPSE_TEST_POSTURE") == "1"
+    demo_seed = os.environ.get("SYNAPSE_DEMO_SEED") == "1"  # likewise: without it /demo/simulator does not exist
     reset_token = os.environ.get("TEST_RESET_TOKEN", "")
     if test_posture and len(reset_token) < 32:
         raise ValueError("TEST_RESET_TOKEN must be set to at least 32 characters when SYNAPSE_TEST_POSTURE=1")
@@ -427,7 +433,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.decider, app.state.chain = decider, audit_chain  # exposed for tests
-    routes = {**CALLSTATE_ROUTES, **(ESCALATION_ROUTES if os.environ.get("ESCALATION_HUMANS") == "1" else {}), **({"POST /test/reset_bank": RouteSpec("test.reset_bank", frozenset({"internal"}), static=True)} if test_posture else {})}
+    routes = {**CALLSTATE_ROUTES, **(ESCALATION_ROUTES if os.environ.get("ESCALATION_HUMANS") == "1" else {}), **({"POST /test/reset_bank": RouteSpec("test.reset_bank", frozenset({"internal"}), static=True)} if test_posture else {}),
+              **({"GET /demo/simulator": RouteSpec("staff.demo_simulator", frozenset({"internal"}), static=True)} if demo_seed else {})}
     app.state.routes = routes  # the shared table plus the posture route only while it exists
     app.add_middleware(DecisionGuard, starlette_app=app, routes=routes, decider=decider)
     app.add_middleware(BodyLimit, limit=MAX_BODY, wide=(VOICE_ROUTE, MAX_VOICE_BODY),
@@ -709,6 +716,22 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 armed.on = True
                 yield
         return Depends(gate)
+    def caller_gate(action):
+        """A dependency: the call's browser caller (keypad token) is decided for `action` on the call's facts. An ended call
+        evicted from memory is read from the store, so its stream can still replay."""
+        def gate(call_id: str, request: Request, x_keypad_token: str = Header("")):
+            call = calls.get(call_id) or store.get_ended(call_id)
+            if call is None:
+                raise HTTPException(404)
+            audience = "caller" if token_ok(x_keypad_token, call["keypad_hash"]) else None
+            subject = subject_of(request, audience, call_id)
+            with lock:
+                d = decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(call_facts(call)),
+                                   call_id=call_id, customer=call["customer_id"])
+            if not d.allow:
+                deny(d, authed=audience is not None)
+        return Depends(gate)
+
     def refuse_oversize(call_id, size, authorization):
         """An oversized transcript body is audited (call id and size, never the text) only for the call's own worker;
         any other caller gets the plain 413 and leaves no row and no table entry."""
@@ -1517,7 +1540,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     if not (os.environ.get("TLS_SERVER_DIR") or os.environ.get("TLS_CLIENT_DIR")):
         log.warning("staff routes are served without TLS: loopback and the shared staff token are the only protection")
     ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh,
-              fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit,
+              fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit, caller_gate=caller_gate,
               wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock)
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx = ctx  # exposed for tests
@@ -1551,10 +1574,21 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 refusals.clear()
                 audit({"id": None, "customer_id": None}, "bank reset", "allowed", "ok")
             return {"reset": True}
-    else:
+
+    if demo_seed:
+        @app.get("/demo/simulator")
+        def demo_simulator(_=Depends(staff_auth(ctx))):
+            """Demo seed only, console identity plus the staff token: who the simulator may call as. Names, ids and card endings; never a PIN or a date of birth."""
+            last4 = {}
+            for _card, cid, l4, *_ in SEED_CARDS:
+                last4.setdefault(cid, l4)
+            return {"callers": [{"name": n, "customer_id": cid, "card_last4": last4[cid]} for cid, n in DEMO_CALLERS.items()]}
+
+    absent = {p for p, on in (("/test/reset_bank", test_posture), ("/demo/simulator", demo_seed)) if not on}
+    if absent:
         @app.exception_handler(405)
         async def not_here(request: Request, exc):  # the call page's static mount answers 405 to a POST: here that path is simply absent
-            if request.url.path == "/test/reset_bank":
+            if request.url.path in absent:
                 return await http_exception_handler(request, StarletteHTTPException(404))  # the framework's own 404 body: no reason text of ours
             return await http_exception_handler(request, exc)
 

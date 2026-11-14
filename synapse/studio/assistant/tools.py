@@ -1,0 +1,376 @@
+"""The assistant's fixed tool list. A call is a policy decision for the session's admin: the assistant's rights are the
+tool being on this list AND the admin's own permission for the tool's action. Only `draft.propose` and `gate.request`
+write anything, and both only stage (the proposals table, a staged request); `say` stores the assistant's text.
+Arguments are strict models, so an unknown key such as `confirm` or `approved` is refused and counted."""
+import hashlib
+import json
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from typing import Any, Literal, Protocol
+
+from pydantic import Field, ValidationError
+
+from synapse.audit.chain import AuditUnavailable
+from synapse.audit.row import AuditEvent, SubjectRef
+from synapse.flow import validate as flow_validate
+from synapse.flow.graphview import graph_view
+from synapse.flow.loader import FlowFormatError, load_text
+from synapse.guard import floor
+from synapse.policy.model import Context, Resource, Subject
+from synapse.studio import catalogue, policy_rows
+from synapse.studio.assistant.store import AssistantStore, Session
+from synapse.studio.blocks.common import NAME, VERSION, Strict
+from synapse.studio.ops import Studio
+from synapse.studio.store import KINDS, StoreError
+
+MAX_MISUSE = 3
+_RULE = "P61A"
+_NAME = {"pattern": f"^{NAME.pattern}$", "max_length": 32}
+_BodyKind = Literal["tool", "guardrail", "policy", "template", "agent", "flow", "binding"]
+assert _BodyKind.__args__ == KINDS
+
+
+class _Empty(Strict):
+    pass
+
+
+class _BlocksRead(Strict):
+    kind: _BodyKind
+    name: str | None = Field(default=None, **_NAME)
+
+
+class _Named(Strict):
+    name: str = Field(**_NAME)
+
+
+class _TagsRead(Strict):
+    tag: str | None = Field(default=None, **_NAME)
+
+
+class _Propose(Strict):
+    kind: _BodyKind
+    name: str = Field(**_NAME)
+    base_rev: int | None = Field(default=None, ge=0)
+    body: dict
+
+
+class _Sandbox(Strict):
+    kind: _BodyKind
+    name: str = Field(**_NAME)
+    version: str | None = Field(default=None, pattern=f"^{VERSION.pattern}$", max_length=4)
+    text: str = Field(max_length=500)
+
+
+class _Draft(Strict):
+    kind: _BodyKind
+    name: str = Field(**_NAME)
+
+
+class _Version(Strict):
+    kind: _BodyKind
+    name: str = Field(**_NAME)
+    version: str = Field(pattern=f"^{VERSION.pattern}$", max_length=4)
+
+
+class _Say(Strict):
+    text: str = Field(max_length=1200)
+
+
+_MODELS: dict[str, type[Strict]] = {
+    "catalogue.read": _Empty, "blocks.read": _BlocksRead, "flows.read": _Named, "bindings.read": _Empty,
+    "tags.read": _TagsRead, "draft.propose": _Propose, "sandbox.run": _Sandbox, "gate.request": _Draft,
+    "results.read": _Version, "say": _Say,
+}
+TOOL_NAMES: tuple[str, ...] = tuple(_MODELS)
+SCHEMAS: Mapping[str, dict] = {n: m.model_json_schema() for n, m in _MODELS.items()}
+ACTION_OF: Mapping[str, str | None] = {
+    "catalogue.read": "studio.read", "blocks.read": "studio.read", "flows.read": "studio.read",
+    "bindings.read": "studio.read", "tags.read": "studio.read", "draft.propose": "studio.draft",
+    "sandbox.run": "studio.draft", "gate.request": "studio.submit", "results.read": "studio.read", "say": None,
+}
+
+
+_DOC = {
+    "catalogue.read": "Read the tools, limits and guardrail floor you may build with.",
+    "blocks.read": "Read the active blocks of one kind and your own drafts.",
+    "flows.read": "Read a flow as a graph with its validator issues.",
+    "bindings.read": "Read the lines, numbers and exposure.",
+    "tags.read": "Read knowledge tags and at most three short excerpts.",
+    "draft.propose": "Stage one complete body for the admin to accept. It writes nothing.",
+    "sandbox.run": "Run one sandbox turn on a draft or version.",
+    "gate.request": "Ask the admin to submit a draft for the gate. Only the admin can confirm it.",
+    "results.read": "Read the scores and issue codes of a gate run.",
+    "say": "Say one short message to the admin. This ends your turn.",
+}
+
+
+def wire_name(name: str) -> str:
+    return name.replace(".", "_")  # the API allows letters, digits, _ and - in tool names
+
+
+def from_wire(name: str) -> str:
+    return next((n for n in TOOL_NAMES if wire_name(n) == name), name)  # an unknown name stays as it came
+
+
+def wire_schemas() -> list[dict]:
+    """The tool list in the API's form, for the model call and for the eval harness."""
+    return [{"name": wire_name(n), "description": _DOC[n], "input_schema": SCHEMAS[n]} for n in TOOL_NAMES]
+
+
+class Stager(Protocol):
+    """Task 3 (staging.py) supplies this. Both calls only stage; neither writes a draft or runs a gate."""
+
+    def propose(self, ctx: "ToolContext", kind: str, name: str, base_rev: int | None, body: dict) -> Any:
+        """Returns an object with as_dict(), or a dict."""
+
+    def stage_gate_request(self, ctx: "ToolContext", kind: str, name: str) -> dict: ...
+
+
+class Jobs(Protocol):
+    """Piece 37 Task 1 supplies the queue; only enqueue is used here."""
+
+    def enqueue(self, kind: str, payload: dict, *, user: str) -> str: ...
+
+
+class Knowledge(Protocol):
+    def tags(self) -> list[dict]: ...
+
+    def excerpts(self, tag: str, *, limit: int, chars: int) -> list[str]: ...
+
+
+class Bindings(Protocol):
+    def lines(self) -> list[dict]: ...
+
+
+class _Writer(Protocol):
+    def write(self, event: AuditEvent): ...
+
+
+@dataclass(frozen=True)
+class ToolContext:
+    session: Session
+    subject: Subject  # the session's admin, as the staff seam gave it
+    studio: Studio
+    assistant: AssistantStore
+    chain: _Writer
+    stager: Stager | None = None
+    jobs: Jobs | None = None
+    knowledge: Knowledge | None = None
+    bindings: Bindings | None = None
+
+    @property
+    def store(self):
+        return self.studio.store
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    ok: bool
+    data: dict | None = None
+    code: str | None = None  # a fixed code, never exception text
+
+
+def current_role(roles: Callable[[str], str | None], user: str) -> str | None:
+    """The user's role now, or None for no role, an empty role or a directory that fails: all of those mean no rights."""
+    try:
+        return roles(user) or None
+    except Exception:  # noqa: BLE001  (a failing directory denies; it never grants)
+        return None
+
+
+def effective_allowed(subject: Subject, name: str, attrs: Mapping[str, Any] | None = None, *, now: float = 0.0) -> bool:
+    """On the list, and the admin's own permissions allow the mapped action."""
+    if name not in TOOL_NAMES or not subject.role:
+        return False  # no role (no longer staff) means no tool at all, `say` included
+    action = ACTION_OF[name]
+    if action is None:
+        return True
+    ctx = Context(now=now, wall=datetime.fromtimestamp(now, UTC))
+    admin = replace(subject, identity="staff-gateway")  # judged as the admin, whatever identity carries the call
+    return policy_rows.decide(admin, action, Resource("studio_tool", attrs=attrs or {}), ctx).allow
+
+
+def _sha(args: object) -> str:
+    return hashlib.sha256(json.dumps(args, sort_keys=True, default=str, separators=(",", ":")).encode()).hexdigest()
+
+
+def _audit(ctx: ToolContext, action: str, args: object, decision: str, reason: str) -> None:
+    s = ctx.subject
+    ctx.chain.write(AuditEvent(
+        kind="decision", action=action, decision=decision, rule_id=_RULE, reason=reason, ref=f"block:assistant/{ctx.session.id[:8]}",
+        sha=_sha(args), subject=SubjectRef(identity="studio-assistant", listener="internal", audience="control",
+                                           user=s.user, role=s.role)))
+
+
+def audit_refused(ctx: "ToolContext", name: str, args: Mapping) -> None:
+    """One deny row for a call refused before the tool ran (no role): the admin, the session ref, the argument hash."""
+    _audit(ctx, "studio.assistant_tool", {"tool": name, "args": args}, "deny", "refused")
+
+
+class _Denied(Exception):
+    pass
+
+
+def _owner(ctx: ToolContext, kind: str, name: str) -> str:
+    """Who counts as the author for the draft_owner_or_admin condition."""
+    d = ctx.store.get_draft(kind, name)
+    if d is None or ctx.subject.user in d.editors:
+        return ctx.subject.user
+    return d.updated_by
+
+
+def _need(ctx: ToolContext, name: str, attrs: Mapping[str, Any] | None = None) -> None:
+    if not effective_allowed(ctx.subject, name, attrs, now=ctx.studio.clock()):
+        raise _Denied
+
+
+def _catalogue(ctx: ToolContext, a: _Empty) -> dict:
+    impls = [{"id": i.id, "kind": i.kind, "title": i.title, "call_actions": sorted(i.call_actions),
+              "policy_rows": list(i.policy_rows), "min_tier": i.min_tier, "max_calls": i.max_calls,
+              "companions": sorted(i.companions), "confirm": i.confirm, "state_changing": i.state_changing,
+              "params": sorted(i.params)} for i in catalogue.IMPLS]  # never factory or frozen block names
+    return {"impls": impls, "planned": sorted(catalogue.PLANNED), "sha": catalogue.CATALOGUE_SHA,
+            "floor": {"screen": floor.FLOOR.screen, "verdict_gate": floor.FLOOR.verdict_gate,
+                      "max_reply_sentences": floor.FLOOR_MAX_SENTENCES, "mask_library": sorted(floor.MASK_LIBRARY),
+                      "always_on_masks": sorted(floor.FLOOR_MASKS), "topics": sorted(floor.TOPICS),
+                      "refusals": sorted(floor.REFUSALS), "escalations": sorted(floor.ESCALATIONS)}}
+
+
+def _blocks(ctx: ToolContext, a: _BlocksRead) -> dict:
+    out = [{"name": v.name, "version": v.version, "body": v.body} for v in ctx.store.all_active()
+           if v.kind == a.kind and a.name in (None, v.name)]
+    drafts = ctx.store.list_drafts(a.kind, after=None, limit=100).items
+    out += [{"name": d.name, "draft_rev": d.rev, "body": d.body} for d in drafts
+            if ctx.subject.user in d.editors and a.name in (None, d.name)]
+    return {"blocks": out[:20]}  # free text is quoted by quoting.render_tool_result, where the model reads it
+
+
+def _flow_body(ctx: ToolContext, name: str) -> dict | None:
+    d = ctx.store.get_draft("flow", name)
+    if d is not None and ctx.subject.user in d.editors:
+        return d.body
+    v = ctx.store.active_version("flow", name)
+    return v.body if v else None
+
+
+def _flows(ctx: ToolContext, a: _Named) -> dict:
+    body = _flow_body(ctx, a.name)
+    if body is None:
+        raise StoreError("not_found", "flow")
+    try:
+        doc = load_text(json.dumps(body), fmt="json")
+    except FlowFormatError:
+        return {"issues": ["flow_format"]}
+    report = flow_validate.validate(doc)
+    return {"graph": graph_view(doc), "issues": [{"code": i.code, "step": i.step} for i in report.issues]}
+
+
+def _bindings(ctx: ToolContext, a: _Empty) -> dict:
+    if ctx.bindings is None:
+        raise StoreError("state", "bindings")
+    rows = [{k: v for k, v in r.items() if not (k == "body" and r.get("kind") == "shell")} for r in ctx.bindings.lines()]
+    return {"lines": rows}
+
+
+def _tags(ctx: ToolContext, a: _TagsRead) -> dict:
+    if ctx.knowledge is None:
+        raise StoreError("state", "knowledge")
+    out = {"tags": ctx.knowledge.tags()}
+    if a.tag:  # at most 3 excerpts of 300 characters; quoting.render_tool_result quotes them as document_excerpt
+        out["excerpts"] = [t[:300] for t in ctx.knowledge.excerpts(a.tag, limit=3, chars=300)[:3]]
+    return out
+
+
+def _propose(ctx: ToolContext, a: _Propose) -> dict:
+    _need(ctx, "draft.propose", {"created_by": _owner(ctx, a.kind, a.name)})
+    if ctx.stager is None:
+        raise StoreError("state", "stager")
+    out = ctx.stager.propose(ctx, a.kind, a.name, a.base_rev, a.body)
+    return out if isinstance(out, dict) else out.as_dict()
+
+
+def _sandbox(ctx: ToolContext, a: _Sandbox) -> dict:
+    _need(ctx, "sandbox.run", {"created_by": _owner(ctx, a.kind, a.name)})
+    if ctx.jobs is None:
+        raise StoreError("state", "jobs")
+    payload = {"kind": a.kind, "name": a.name, "version": a.version, "text": a.text, "session": ctx.session.id}
+    return {"job": ctx.jobs.enqueue("sandbox_turn", payload, user=ctx.subject.user)}
+
+
+def _gate(ctx: ToolContext, a: _Draft) -> dict:
+    if ctx.store.get_draft(a.kind, a.name) is None:
+        raise StoreError("not_found", "draft")
+    _need(ctx, "gate.request", {"created_by": _owner(ctx, a.kind, a.name)})
+    if ctx.stager is None:
+        raise StoreError("state", "stager")
+    return ctx.stager.stage_gate_request(ctx, a.kind, a.name)
+
+
+def _results(ctx: ToolContext, a: _Version) -> dict:
+    g = ctx.store.get_gate(a.kind, a.name, a.version)
+    if g is None:
+        raise StoreError("not_found", "gate")
+    scores = {k: v for k, v in (g.report.get("scores") or {}).items()
+              if isinstance(v, (int, float)) and not isinstance(v, bool)}
+    codes = [i.get("code") if isinstance(i, dict) else i for i in g.report.get("issues") or []]
+    return {"status": g.status, "scores": scores, "issue_codes": [c for c in codes if isinstance(c, str)][:50]}
+
+
+def _say(ctx: ToolContext, a: _Say) -> dict:
+    return {"id": ctx.assistant.add_message(ctx.session.id, "assistant", {"say": a.text}), "end_turn": True}
+
+
+_HANDLERS: dict[str, Callable[[ToolContext, Any], dict]] = {
+    "catalogue.read": _catalogue, "blocks.read": _blocks, "flows.read": _flows, "bindings.read": _bindings,
+    "tags.read": _tags, "draft.propose": _propose, "sandbox.run": _sandbox, "gate.request": _gate,
+    "results.read": _results, "say": _say,
+}
+_NO_AUTH_HERE = frozenset({"draft.propose", "sandbox.run", "gate.request"})  # these check inside, with the resource's facts
+
+
+def _misuse(ctx: ToolContext, args: object) -> ToolResult:
+    """An off-list name, a bad argument or an extra key: refused and counted; the third ends the session."""
+    n = ctx.assistant.add_misuse(ctx.session.id)
+    _audit(ctx, "studio.assistant_tool", args, "deny", "off list")
+    if n >= MAX_MISUSE:
+        ctx.assistant.set_status(ctx.session.id, "ended_misuse")
+        _audit(ctx, "studio.assistant_misuse", {"n": n}, "deny", "misuse")
+    return ToolResult(False, code="off_list")
+
+
+def call_tool(ctx: ToolContext, name: str, args: Mapping) -> ToolResult:
+    try:
+        return _call(ctx, name, args)
+    except AuditUnavailable:
+        return ToolResult(False, code="unavailable")  # a failed dependency refuses; it never fakes success
+
+
+def _call(ctx: ToolContext, name: str, args: Mapping) -> ToolResult:
+    live = ctx.assistant.get_session(ctx.session.id, user=ctx.session.user)
+    if live is None or live.status != "open" or ctx.subject.user != live.user:
+        return ToolResult(False, code="session_ended")
+    ctx = ToolContext(**{**ctx.__dict__, "session": live})
+    if name not in _MODELS:
+        return _misuse(ctx, {"tool": "?"})  # the unknown name is never written
+    try:
+        parsed = _MODELS[name].model_validate(args)
+    except ValidationError:
+        return _misuse(ctx, args)
+    try:
+        if name not in _NO_AUTH_HERE:
+            _need(ctx, name)
+        data = _HANDLERS[name](ctx, parsed)
+    except _Denied:
+        _audit(ctx, "studio.assistant_tool", {"tool": name, "args": args}, "deny", "refused")
+        return ToolResult(False, code="forbidden")
+    except StoreError as e:
+        _audit(ctx, "studio.assistant_tool", {"tool": name, "args": args}, "deny", "refused")
+        return ToolResult(False, code=e.code)
+    except AuditUnavailable:
+        raise
+    except Exception:  # noqa: BLE001  (the model sees a code, never exception text)
+        _audit(ctx, "studio.assistant_tool", {"tool": name, "args": args}, "deny", "refused")
+        return ToolResult(False, code="tool_error")
+    _audit(ctx, "studio.assistant_tool", {"tool": name, "args": args}, "allow", "ok")
+    return ToolResult(True, data=data)

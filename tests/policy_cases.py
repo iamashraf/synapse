@@ -114,6 +114,10 @@ add("P3v", "caller adds a voice leg", BROWSER_CALLER, "call.voice_leg", call_res
 add("P3v", "voice leg of another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.voice_leg", call_res(), OPEN, False, reason="bad token")
 add("P3v", "voice leg with no token", BROWSER_ANON, "call.voice_leg", call_res(), OPEN, False, "P29", "wrong audience")
 add("P3v", "voice leg after the end", BROWSER_CALLER, "call.voice_leg", call_res(), ENDED, False, reason="call ended")
+add("P3s", "caller reads the chat stream", BROWSER_CALLER, "call.chat_stream", call_res(), OPEN, True)
+add("P3s", "caller replays an ended call", BROWSER_CALLER, "call.chat_stream", call_res(), ENDED, True)
+add("P3s", "stream of another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.chat_stream", call_res(), OPEN, False, reason="bad token")
+add("P3s", "stream with no token", BROWSER_ANON, "call.chat_stream", call_res(), OPEN, False, "P29", "wrong audience")
 add("P3a", "memory cannot close", MEMORY_CAP, "call.closed", call_res(), OPEN, False, "P29", "identity not allowed")
 
 # P4 reads

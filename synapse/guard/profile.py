@@ -1,0 +1,54 @@
+"""The effective guardrail profile: the stricter of the floor and a stored profile, per control. A profile can only add."""
+from dataclasses import replace
+from typing import Iterable
+
+from synapse.guard import masks
+from synapse.guard.floor import GATE_ORDER, SCREEN_ORDER, Profile
+
+
+def effective(floor: Profile, profile: Profile) -> Profile:
+    return Profile(
+        screen=max(floor.screen, profile.screen, key=SCREEN_ORDER.index),
+        verdict_gate=max(floor.verdict_gate, profile.verdict_gate, key=GATE_ORDER.index),
+        extra_masks=floor.extra_masks | profile.extra_masks,
+        blocked_topics=floor.blocked_topics | profile.blocked_topics,
+        refusal=profile.refusal,
+        max_reply_sentences=min(floor.max_reply_sentences, profile.max_reply_sentences),
+        escalate_on=floor.escalate_on | profile.escalate_on,
+    )
+
+
+def at_least_as_strict(a: Profile, b: Profile) -> bool:
+    """The refusal id is not ordered, so it is not compared."""
+    return (SCREEN_ORDER.index(a.screen) >= SCREEN_ORDER.index(b.screen)
+            and GATE_ORDER.index(a.verdict_gate) >= GATE_ORDER.index(b.verdict_gate)
+            and a.extra_masks >= b.extra_masks and a.blocked_topics >= b.blocked_topics
+            and a.escalate_on >= b.escalate_on and a.max_reply_sentences <= b.max_reply_sentences)
+
+
+class MaxSentencesCheck:
+    """Piece 7 sentence check: releases the first N sentences and drops the rest."""
+
+    def __init__(self, n: int):
+        self._left = n
+
+    def push(self, sentence: str) -> list[str]:
+        if self._left <= 0:
+            return []
+        self._left -= 1
+        return [sentence]
+
+    def finish(self) -> list[str]:
+        return []
+
+
+class ExtraMaskCheck:
+    def __init__(self, ids: Iterable[str]):
+        self._ids = tuple(ids)
+        masks.apply_masks("", self._ids)  # an unknown id fails here, not mid-call
+
+    def push(self, sentence: str) -> list[str]:
+        return [masks.apply_masks(sentence, self._ids)]
+
+    def finish(self) -> list[str]:
+        return []

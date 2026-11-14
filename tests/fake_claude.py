@@ -1,5 +1,7 @@
 """A scripted stand-in for anthropic.Anthropic: replies are returned (or raised) in order; calls are recorded."""
+import asyncio
 import copy
+from dataclasses import dataclass
 from types import SimpleNamespace
 
 import anthropic
@@ -57,3 +59,23 @@ def api_error():
 
 def status_error(code):
     return _STATUS[code](f"status {code}", response=httpx2.Response(code, request=_REQUEST), body=None)
+
+
+@dataclass
+class Delay:
+    """A reply that arrives after `seconds`."""
+    seconds: float
+    reply: object
+
+
+class AsyncFakeSDK(FakeSDK):
+    """A scripted stand-in for anthropic.AsyncAnthropic: messages.create is a coroutine."""
+
+    async def create(self, **kw):
+        reply = self._next(kw)
+        if isinstance(reply, Delay):
+            await asyncio.sleep(reply.seconds)
+            reply = reply.reply
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply

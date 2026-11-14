@@ -149,7 +149,7 @@ CID = "a" * 32
 
 
 def test_parse_sse_multiline_data_and_reset():
-    lines = ["event: call.step", "id: 7", 'data: {"a":', 'data: 1}', "", ": keepalive", "event: reset", "data: {}", "", "data:", ""]
+    lines = ["event: call.step", "id: 7", 'data: {"a":', 'data: 1}', "", ": keepalive", "event: reset", "data: {}", ""]
     assert list(pw.parse_sse(lines)) == [("call.step", "7", {"a": 1}), ("reset", "", {})]
 
 

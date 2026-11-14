@@ -80,6 +80,8 @@ export function useCaller() {
         append({ from: 'system', icon: 'headset', text: messages.person.passed, at: event.at });
         append({ from: 'system', icon: 'headset', ...(event.name ? { name: event.name } : {}), text: messages.person.joinedLine(!!event.name), at: event.at });
         break;
+      case 'personLeft': append({ from: 'system', icon: 'headset', text: messages.person.left, at: event.at }); break;
+      case 'voiceLeg': append({ from: 'system', icon: 'phone', text: messages.call.voiceConnected, at: event.at }); break;
       case 'ended': finish(event.reason); break;
     }
   }, [append, finish]);

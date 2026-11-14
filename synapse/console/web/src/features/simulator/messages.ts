@@ -75,6 +75,7 @@ export const messages = {
     calling: (who: string) => `Calling as ${who}`,
     watch: 'Watch this call on the Live wall',
     startedAsChat: 'Started as a chat',
+    voiceConnected: 'Voice call connected',
     switchedLine: 'You switched from chat to a call',
     withAi: 'You are talking to an AI',
     thread: 'What you and the AI said',
@@ -116,6 +117,7 @@ export const messages = {
     /** The contract sends no staff name, so `name` is usually absent. */
     joined: (name?: ReactNode) => (name ? frag('You are chatting with ', name, ', a person') : 'A person joined'),
     pill: 'With a person',
+    left: 'The person has left. The assistant is back.',
     passed: 'You are being passed to a person',
     joinedLine: (named: boolean) => (named ? ', a person, joined' : 'A person joined'),
     tookOverBy: (name: ReactNode, at: string) => (name ? frag(name, ` took over from the AI at ${at}.`) : `They took over from the AI at ${at}.`),

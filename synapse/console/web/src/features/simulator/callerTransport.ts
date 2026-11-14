@@ -20,6 +20,8 @@ export type CallerEvent =
   | { readonly type: 'progress'; readonly step: number }
   | { readonly type: 'message'; readonly message: CallerMessage }
   | { readonly type: 'personJoined'; readonly name?: string; readonly at: number }
+  | { readonly type: 'personLeft'; readonly at: number }
+  | { readonly type: 'voiceLeg'; readonly at: number }
   | { readonly type: 'typing'; readonly on: boolean }
   | { readonly type: 'ended'; readonly reason: EndReason };
 

@@ -351,6 +351,15 @@ describe('caller page: chat', () => {
     expect(banner.querySelector('.untrusted')?.textContent).toContain('<i>Sam</i> Okafor');
   });
 
+  it('shows system lines when the person leaves and when the voice leg connects', async () => {
+    const f = fake();
+    await startChat(f);
+    f.emit({ type: 'personLeft', at: 2_000 });
+    f.emit({ type: 'voiceLeg', at: 3_000 });
+    expect(screen.getByText('The person has left. The assistant is back.')).toBeTruthy();
+    expect(screen.getByText('Voice call connected')).toBeTruthy();
+  });
+
   it('says just "a person" when the stream sends no name', async () => {
     const f = fake();
     const u = await startChat(f);

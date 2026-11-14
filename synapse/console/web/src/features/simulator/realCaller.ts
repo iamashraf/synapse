@@ -12,9 +12,10 @@ const ROLES: Readonly<Record<string, Sender>> = { caller: 'you', assistant: 'ai'
 const REASONS: ReadonlySet<string> = new Set<EndReason>(['hangup', 'closed', 'expired', 'lost']);
 const notWired = (what: string) => Promise.reject(Object.assign(new TransportError('service'), { message: `not wired: ${what} needs livekit-client` }));
 
-/** Plain-words failure for a refused request. 409 and 422 carry the server's fixed line. */
+/** Plain-words failure for a refused request. 409 and 422 show the server's `detail` line. */
 async function refusal(res: Response): Promise<TransportError> {
-  const line = (await res.text().catch(() => '')).trim().slice(0, 300) || undefined;
+  const { detail } = (await res.json().catch(() => ({}))) as { detail?: unknown };
+  const line = typeof detail === 'string' ? detail.trim().slice(0, 300) || undefined : undefined;
   if (res.status === 401 || res.status === 403) return new TransportError('signedout');
   if (res.status === 404) return new TransportError('session');
   if (res.status === 409) return new TransportError('session', undefined, line);
@@ -85,11 +86,13 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
       const { seq, text, ts } = data;
       if (!from || typeof seq !== 'number' || typeof text !== 'string' || seq <= lastSeq) return;
       lastSeq = seq;
-      const at = typeof ts === 'number' ? ts : Date.parse(String(ts));
+      const at = Date.parse(String(ts));
       emit({ type: 'message', message: { id: `s${String(seq)}`, from, text, at: Number.isNaN(at) ? Date.now() : at } });
     } else if (name === 'state') {
-      // ai, person_left and voice_leg have no page event yet; unknown states are ignored.
+      // `ai` has no page event; unknown states are ignored.
       if (data.state === 'person_joined') emit({ type: 'personJoined', at: Date.now() });
+      else if (data.state === 'person_left') emit({ type: 'personLeft', at: Date.now() });
+      else if (data.state === 'voice_leg') emit({ type: 'voiceLeg', at: Date.now() });
       else if (data.state === 'ended') finish(typeof data.reason === 'string' && REASONS.has(data.reason) ? (data.reason as EndReason) : 'closed');
     }
   };
@@ -134,10 +137,9 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
     async verify(input) {
       if (!callId) throw new TransportError('session');
       const res = await call(callerEndpoints.verify(callId), input).catch(() => { throw new TransportError('service'); });
-      if (res.status === 401 || res.status === 403 || res.status === 422) return { ok: false };
-      if (!res.ok) throw await refusal(res);
-      const body = (await res.json().catch(() => ({}))) as { ok?: unknown; verified?: unknown };
-      return { ok: body.ok !== false && body.verified !== false };
+      // Any non-200 is the uniform cannot-verify answer.
+      const body = res.status === 200 ? ((await res.json().catch(() => ({}))) as { state?: unknown }) : {};
+      return { ok: body.state === 'verified' };
     },
     mute: () => notWired('the microphone'),
     async hangup() {

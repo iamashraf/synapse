@@ -9,7 +9,7 @@ const enc = new TextEncoder();
 const sseResponse = (chunks: string[]) =>
   new Response(new ReadableStream({ start(c) { chunks.forEach((x) => { c.enqueue(enc.encode(x)); }); c.close(); } }), { status: 200 });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-const msg = (seq: number, role: string, text: string) => `id: ${String(seq)}\nevent: message\ndata: ${JSON.stringify({ seq, role, text, ts: 1000 + seq })}\n\n`;
+const msg = (seq: number, role: string, text: string) => `id: ${String(seq)}\nevent: message\ndata: ${JSON.stringify({ seq, role, text, ts: `2026-11-14T10:00:0${String(seq)}Z` })}\n\n`;
 
 function setup(handler: Handler, opts: { maxRetries?: number } = {}) {
   const requests: { url: string; init: RequestInit }[] = [];
@@ -49,9 +49,10 @@ describe('real caller: chat', () => {
       return t.send('x').then(() => undefined, (e: unknown) => e as TransportError);
     };
     expect((await fail(404))?.kind).toBe('session');
-    expect(await fail(409, 'This chat has ended.')).toMatchObject({ kind: 'session', line: 'This chat has ended.' });
-    expect(await fail(422, 'Use the secure field.')).toMatchObject({ kind: 'service', line: 'Use the secure field.' });
-    expect(await fail(429)).toMatchObject({ kind: 'service', line: undefined, limit: 'rate' });
+    expect(await fail(409, JSON.stringify({ detail: 'This chat has ended.' }))).toMatchObject({ kind: 'session', line: 'This chat has ended.' });
+    expect(await fail(422, JSON.stringify({ detail: 'Use the secure field.' }))).toMatchObject({ kind: 'service', line: 'Use the secure field.' });
+    expect(await fail(409, 'not json')).toMatchObject({ kind: 'session', line: undefined });
+    expect(await fail(429, JSON.stringify({ detail: 'slow down' }))).toMatchObject({ kind: 'service', line: undefined, limit: 'rate' });
     expect(await fail(413)).toMatchObject({ kind: 'service', limit: 'size' });
     expect((await fail(500))?.limit).toBeUndefined();
   });
@@ -63,15 +64,25 @@ describe('real caller: chat', () => {
       msg(4, 'person', 'yo').slice(0, 20), msg(4, 'person', 'yo').slice(20),
       'event: state\ndata: {"state":"mystery","channel":"chat"}\n\n',
       'event: state\r\ndata: {"state":"person_joined","channel":"chat"}\r\n\r\n',
+      'event: state\ndata: {"state":"person_left","channel":"chat"}\n\n',
+      'event: state\ndata: {"state":"voice_leg","channel":"chat+voice"}\n\n',
       msg(2, 'assistant', 'dup'),
       'event: state\ndata: {"state":"ended","channel":"chat"}\n\n',
     ]));
     await t.create('chat', 'l', 'c');
     await settle();
     expect(events.map((e) => (e.type === 'message' ? `${e.message.from}:${e.message.id}:${e.message.text}` : e.type))).toEqual([
-      'you:s1:hi', 'ai:s2:hello', 'person:s4:yo', 'personJoined', 'ended',
+      'you:s1:hi', 'ai:s2:hello', 'person:s4:yo', 'personJoined', 'personLeft', 'voiceLeg', 'ended',
     ]);
     expect(events.at(-1)).toEqual({ type: 'ended', reason: 'closed' });
+  });
+
+  it('reads the message time as an RFC3339 string and carries the ended reason', async () => {
+    const { t, events } = setup((url) => created(url) ?? sseResponse([msg(1, 'assistant', 'one'), 'event: state\ndata: {"state":"ended","channel":"chat","reason":"expired"}\n\n']));
+    await t.create('chat', 'l', 'c');
+    await settle();
+    expect(events[0]).toMatchObject({ type: 'message', message: { at: Date.parse('2026-11-14T10:00:01Z') } });
+    expect(events.at(-1)).toEqual({ type: 'ended', reason: 'expired' });
   });
 
   it('resumes with Last-Event-ID after a drop, then ends as lost after the retries', async () => {
@@ -90,12 +101,17 @@ describe('real caller: chat', () => {
   });
 
   it('ends the call on hangup and verifies through the verify route with the token', async () => {
-    const { t, requests } = setup((url) => created(url) ?? (url.endsWith('/verify') ? json({ ok: true }) : url.endsWith('/end') ? json({}) : new Promise<Response>(() => undefined)));
+    let verifyRes = (): Response => json({ state: 'verified' });
+    const { t, requests } = setup((url) => created(url) ?? (url.endsWith('/verify') ? verifyRes() : url.endsWith('/end') ? json({}) : new Promise<Response>(() => undefined)));
     await t.create('chat', 'l', 'c');
     expect(await t.verify({ pin: '1234' })).toEqual({ ok: true });
     const v = requests.find((r) => r.url === '/calls/c1/verify');
     expect(header(v?.init ?? {}, 'X-Keypad-Token')).toBe('tok');
     expect(JSON.parse(bodyOf(v))).toEqual({ pin: '1234' });
+    for (const res of [() => json({ state: 'locked' }), () => json({}, 401), () => json({}, 500), () => json({ state: 'verified' }, 201)]) {
+      verifyRes = res;
+      expect(await t.verify({ pin: '1' })).toEqual({ ok: false });
+    }
     await t.hangup();
     expect(requests.some((r) => r.url === '/calls/c1/end' && r.init.method === 'POST')).toBe(true);
   });

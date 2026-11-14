@@ -177,7 +177,6 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
 
     @app.delete("/calls/{call_id}/memory")
     def forget(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header("")):
-        # decision (ADR 0066 addendum): forget is deliberately NOT tier-gated, so any verified caller, a voice match included, can erase
         cust = verified_customer(call_id, authorization, x_caller_sid)
         with lock:
             n = db.execute("DELETE FROM mem WHERE customer_id=?", (cust,)).rowcount

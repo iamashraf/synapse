@@ -64,7 +64,8 @@ describe('call parsers: nulls from the gateway', () => {
     });
     expect(parsed.path).toEqual([{ step: null, event: null, at: null }]);
     expect(parsed.transcript[0]).toMatchObject({ at: null, who: null, text: null });
-    expect(() => parseCallDetail({ ...detail, transcript: [{ at: 'x', who: 'bot', text: 'x' }] })).toThrow(ShapeError);
+    expect(() => parseCallDetail({ ...detail, transcript: [{ at: 'x', who: 7, text: 'x' }] })).toThrow(ShapeError);
+    expect(parseCallDetail({ ...detail, transcript: [{ at: 'x', who: 'bot', text: 'x' }] }).transcript[0]?.who).toBe('other');
   });
 });
 
@@ -100,7 +101,8 @@ describe('call parsers', () => {
     expect(parsed.transcript[0]?.who).toBe('caller');
     expect(parsed.path[0]?.event).toBe('start');
     const bad = (patch: Record<string, unknown>) => () => parseCallDetail({ ...detail, ...patch });
-    expect(bad({ transcript: [{ at: 't', who: 'bot', text: 'x' }] })).toThrow(ShapeError);
+    expect(bad({ transcript: [{ at: 't', who: 7, text: 'x' }] })).toThrow(ShapeError);
+    expect(bad({ transcript: [{ at: 't', text: 'x' }] })).toThrow(ShapeError);
     expect(bad({ path: [{ step: 'a' }] })).toThrow(ShapeError);
     expect(bad({ graph_ref: { flow: 'f' } })).toThrow(ShapeError);
     expect(bad({ trace_ref: 5 })).toThrow(ShapeError);

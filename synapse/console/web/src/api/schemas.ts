@@ -55,13 +55,13 @@ const parseTraceId: Parser<string> = (value, path = '$') => {
   return text;
 };
 
-/** Why a call ended: `hangup`, `closed` or `expired`; any other string is kept and shown generically. Null while live or when absent. */
 /** A speaker this console does not know shows as 'other' and never fails the parse; a non-string still does. */
 export const speaker: Parser<'caller' | 'agent' | 'system' | 'person' | 'other'> = (value, path = '$') => {
   const s = str(value, path);
   return s === 'caller' || s === 'agent' || s === 'system' || s === 'person' ? s : 'other';
 };
 
+/** Why a call ended: `hangup`, `closed` or `expired`; any other string is kept and shown generically. Null while live or when absent. */
 const endedReason = field('ended_reason', (value, path = '$') => (value === undefined ? null : nullable(str)(value, path)));
 
 const callFields = {

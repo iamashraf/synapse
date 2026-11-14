@@ -409,3 +409,23 @@ def test_only_the_200_most_recent_ended_calls_are_listed_after_a_restart(tmp_pat
     app2, _, _ = build(tmp_path, monkeypatch)
     got = {x["id"] for x in app2.state.ctx.fresh_all()}
     assert got == set(ids[1:])
+
+
+# the feed masks on read, like the detail
+
+def test_the_feed_masks_stored_transcript_text_on_read(tmp_path, monkeypatch):
+    app, c, _ = build(tmp_path, monkeypatch)
+    row = lambda text, kind="call.transcript": {"call_id": "c1", "trace_id": None, "at": "2026-01-01T00:00:00Z",
+                                                "kind": kind, "data": {"who": "caller", "text": text}}
+    app.state.store.add_events([row("my pin is 4821 and card 4111111111111111"), row("hello there"),
+                                row(f"token {STAFF} end")])
+    items = c.get("/staff/events?after=0", headers=H).json()["items"]
+    texts = [i["data"]["text"] for i in items]
+    assert texts[1] == "hello there"
+    assert not any(ch.isdigit() for ch in texts[0]) and STAFF not in texts[2]
+
+
+def test_the_ended_reason_sets_are_exactly_the_three_values():
+    from synapse.callstate import app as app_mod, store
+    assert app_mod.ENDED_REASONS == {"hangup", "closed", "expired"}
+    assert set(store.END_REASONS) == {"hangup", "closed", "expired"}

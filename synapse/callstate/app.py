@@ -47,7 +47,6 @@ from synapse.tracing import make_provider, set_call, set_outcome, trace_requests
 log = logging.getLogger("synapse.callstate")
 MAX_FAILURES = 3
 ENDED_REASONS = frozenset({"hangup", "closed", "expired"})  # closed: the staff routes return it unmasked
-TRACE_ID = re.compile(r"[0-9a-f]{32}")
 MAX_BODY = 4096  # the largest legitimate body is a verify of about 100 bytes
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # piece 16 moves these off the public listener
@@ -469,8 +468,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def trace_id_now():
         ctx = trace.get_current_span().get_span_context()
-        tid = format(ctx.trace_id, "032x") if ctx.is_valid else None
-        return tid if tid and TRACE_ID.fullmatch(tid) else None
+        return format(ctx.trace_id, "032x") if ctx.is_valid else None
 
     def start_call(cid, body=None):
         # the line decides the flow, from the verified copy in memory. Nothing is dispatched for a refused call

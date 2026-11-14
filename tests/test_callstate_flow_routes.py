@@ -333,6 +333,21 @@ def test_a_freeze_for_another_card_after_yes_is_refused(env):
     assert position(c, call)["step"] == "lost_card"  # the refused run took the action step's `refused` edge
 
 
+def test_confirm_freeze_for_another_card_than_the_pending_one_is_refused(env):
+    app, c, _, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "request_freeze", card="card-1")
+    pending = dict(app.state.calls[call["call_id"]]["pending"])
+    before = position(c, call)
+    r = act(c, call, "confirm_freeze", card="card-2")
+    assert r.status_code == 403
+    assert app.state.calls[call["call_id"]]["pending"] == pending and pending["confirmed_at"] is None
+    assert position(c, call) == before
+    rows = dict(app.state.bank.execute("SELECT card_id,status FROM cards WHERE customer_id='C1001'").fetchall())
+    assert set(rows.values()) == {"active"}
+
+
 def test_a_yes_at_the_confirm_timeout_edge_is_refused(env):
     app, c, clk, _ = env
     call = new(c)

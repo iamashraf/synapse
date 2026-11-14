@@ -9,6 +9,12 @@ describe('saveProblem', () => {
     expect(saveProblem(http(409, 'stale_base'))).toMatchObject({ kind: 'stale', ref: 'e-1' });
   });
 
+  it('maps flows_busy to a retry sentence, not stale', () => {
+    const problem = saveProblem(http(409, 'flows_busy'));
+    expect(problem.kind).toBe('other');
+    expect(`${problem.title} ${problem.body}`).toMatch(/Someone else is changing the flows.*Try again in a moment.*edits are still here/);
+  });
+
   it.each([400, 409])('maps a %i invalid_flow to its issues', (status) => {
     const issues = [{ code: 'c', severity: 'error', message: 'm' }];
     expect(saveProblem(http(status, 'invalid_flow', { issues }))).toMatchObject({ kind: 'invalid', issues });

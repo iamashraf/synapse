@@ -3,14 +3,18 @@ and the whole set verifies. A bad edit keeps the last verified copy of the same 
 to another version. With no verified copy at all (a cold start with bad files) every line is unavailable."""
 import hashlib
 import os
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from synapse.flow import lines, store
-from synapse.flow.lock import flow_lock
+from synapse.flow.lock import TIMEOUT, LockTimeout, flow_lock
 from synapse.flow.lines import LineUnavailable, Resolved
 from synapse.prompts.registry import PROMPTS_ROOT
+
+FLOWS_LOCK_WAIT = 2.0  # seconds a new call waits for the flows lock before serving the old set
+RELOAD_WAIT = TIMEOUT  # the staff reload is the staff's own request: it may wait the full lock timeout
 
 Audit = Callable[[str, str, str], None]  # (action, outcome, reason)
 
@@ -74,13 +78,31 @@ class Flows:
         if self.snapshot:
             audit("flow_store", "loaded", self.snapshot.head)
 
-    def _attempt(self) -> tuple[Snapshot | None, str]:
-        """Load and hash the set under one shared lock: the hash names exactly the files that were verified."""
-        with flow_lock(self.root, shared=True):
-            return load(self.root, self.prompts_root), set_sha(self.root)
+    def _attempt(self, wait: float = RELOAD_WAIT) -> tuple[Snapshot | None, str]:
+        """Read every file's bytes once, under one shared lock, into a private copy; hash that copy and verify that
+        same copy. The hash therefore names exactly the set that is served, whatever a writer does afterwards
+        (the lock does not reach across the ro VM mount, so it cannot be what guarantees this)."""
+        with tempfile.TemporaryDirectory(prefix="flows-") as tmp:
+            copy = Path(tmp)
+            with flow_lock(self.root, shared=True, timeout=wait):
+                for p in _files(self.root):
+                    try:
+                        data = p.read_bytes()
+                    except OSError:
+                        continue
+                    dest = copy / p.relative_to(self.root)
+                    dest.parent.mkdir(exist_ok=True)
+                    dest.write_bytes(data)
+            return load(copy, self.prompts_root), set_sha(copy)
 
-    def _reload(self) -> bool:
-        fresh, sha = self._attempt()
+    def _reload(self, wait: float) -> bool:
+        try:
+            fresh, sha = self._attempt(wait)
+        except LockTimeout:
+            self._stamp = None  # never equal to a real stamp: the next check tries again
+            self._verified = False  # the last verified copy keeps serving
+            self._audit("flow_store", "refused", "lock busy")
+            return False
         if fresh is None:
             self._verified = False
             self._audit("flow_store", "refused", "integrity")  # the last verified copy keeps serving
@@ -90,18 +112,18 @@ class Flows:
         return True
 
     def check_reload(self) -> None:
-        stamp = _stamp(self.root)
+        stamp = _stamp(self.root)  # taken before the read: a write during it changes the next stamp
         if stamp == self._stamp:
             return
         self._stamp = stamp  # a set that fails is tried again only when it changes again
-        self._reload()
+        self._reload(FLOWS_LOCK_WAIT)
 
     def reload_now(self) -> bool:
         """Re-verify by content, not by stat: only a set whose hash differs from the adopted one is loaded."""
         self._stamp = _stamp(self.root)
         if self._verified and set_sha(self.root) == self._sha:
             return True
-        return self._reload()
+        return self._reload(RELOAD_WAIT)
 
     def adopted(self) -> dict:
         snap = self.snapshot

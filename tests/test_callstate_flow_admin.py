@@ -2,6 +2,8 @@
 import json
 import os
 import shutil
+import threading
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -138,3 +140,65 @@ def test_every_reload_writes_one_audit_row_with_the_set_sha_prefix_and_no_token(
     last = rows()[-1]
     assert (last["action"], last["outcome"], last["reason"], last["call_id"]) == ("flow_store", "reloaded", sha[:12], None)
     assert STAFF not in audit.read_text()
+
+
+def test_the_stored_hash_names_the_set_that_is_served_when_a_writer_lands_after_the_load(tmp_path, monkeypatch):
+    from synapse.callstate import flowsnap
+    app, c, root, prompts = make(tmp_path, monkeypatch)
+    flows = app.state.flows
+    add(root, prompts, EXAMPLE_V2)
+    publish(root, prompts, "v002")
+    old_sha, real = set_sha(root), flowsnap.load
+
+    (root / ".lock").unlink(missing_ok=True)  # as on the ro VM mount: no lock between the reader and the host's writer
+
+    def load_then_a_writer_lands(r, *a, **kw):  # the writer finishes after the set was read, before anything else is
+        snap = real(r, *a, **kw)
+        w = threading.Thread(target=bind, args=(root, "late", "v002"))
+        w.start()
+        w.join()
+        return snap
+    monkeypatch.setattr(flowsnap, "load", load_then_a_writer_lands)
+    first = c.post("/staff/flows/reload", headers=H).json()
+    monkeypatch.setattr(flowsnap, "load", real)
+    assert "late" not in first["lines"] and first["set_sha"] == old_sha != set_sha(root)  # the hash names what is served
+    c.post("/calls")  # the stamp changed after the attempt began: the next call finds the new set
+    assert "late" in c.get("/staff/flows/adopted", headers=H).json()["lines"] and flows.adopted()["set_sha"] == set_sha(root)
+
+
+def hold_lock(root):
+    from synapse.flow.lock import flow_lock
+    held, release = threading.Event(), threading.Event()
+
+    def run():
+        with flow_lock(root):
+            held.set()
+            release.wait(30)
+    t = threading.Thread(target=run)
+    t.start()
+    assert held.wait(5)
+    return release, t
+
+
+def test_a_busy_lock_does_not_stall_calls_and_the_reload_route_says_not_verified(tmp_path, monkeypatch):
+    from synapse.callstate import flowsnap
+    app, c, root, _ = make(tmp_path, monkeypatch)
+    monkeypatch.setattr(flowsnap, "FLOWS_LOCK_WAIT", 0.3)
+    old = c.get("/staff/flows/adopted", headers=H).json()
+    release, t = hold_lock(root)
+    try:
+        os.utime(root / "registry.json", None)  # a new stamp: the next call tries a reload
+        t0 = time.monotonic()
+        assert c.post("/calls").status_code == 200 and time.monotonic() - t0 < 2  # served from the old set
+        assert app.state.flows.adopted()["verified"] is False
+        os.utime(root / "registry.json", None)
+        assert c.post("/calls").status_code == 200  # the stamp was not remembered as tried: it tries again, still busy
+        assert [r for r in map(json.loads, (tmp_path / "audit.jsonl").read_text().splitlines())
+                if r["action"] == "flow_store" and r["reason"] == "lock busy"].__len__() == 2
+        monkeypatch.setattr(flowsnap, "RELOAD_WAIT", 0.3)  # the staff's own request waits longer (30 s) than a call does
+        r = c.post("/staff/flows/reload", headers=H)
+        assert r.status_code == 200 and r.json()["verified"] is False and r.json()["lines"] == old["lines"]
+    finally:
+        release.set()
+        t.join()
+    assert c.post("/staff/flows/reload", headers=H).json()["verified"] is True

@@ -23,7 +23,7 @@ import httpx
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))  # run as a script
-from scripts.preflight_wire import Wire, capture_sse, fetch, sse_live, sse_resume, sse_summary, wrong_password_login  # noqa: E402
+from scripts.preflight_wire import Wire, capture_sse, fetch, fetch_flows, sse_live, sse_resume, sse_summary, wrong_password_login  # noqa: E402
 CS_PORT, GW_PORT = 8911, 8900
 CS, GW = f"http://127.0.0.1:{CS_PORT}", f"http://127.0.0.1:{GW_PORT}"
 CARD, PIN = "4111111111111111", "4821"  # planted fakes, the same as e2e/tests/demo-1.spec.mjs
@@ -327,6 +327,9 @@ def main(argv=None) -> int:
                 report.add("wire login", "PASS" if login.status_code == 204 else "FAIL", f"status {login.status_code}")
                 fetch(gw, wire, report, "me", "/api/me")
                 fetch(gw, wire, report, "health", "/api/health")
+                fetch_flows(gw, wire, report)
+                fetch(gw, wire, report, "lines", "/api/lines")
+                fetch(gw, wire, report, "catalogue", "/api/catalogue")
                 wrong_password_login(gw, wire, report, name, GW, secrets.token_hex)
                 sse_thread = threading.Thread(target=capture_sse, args=(gw, wire, report, stop_sse), kwargs={"seen": seen, "seconds": 90}, daemon=True)
                 sse_thread.start()

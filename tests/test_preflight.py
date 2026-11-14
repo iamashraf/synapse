@@ -354,3 +354,52 @@ def test_sse_live_fails_when_everything_arrives_after_end():
     rep = preflight.Report()
     pw.sse_live(rep, seen, CID)
     assert rep.rows[0][1] == "FAIL" and "call.step@+0.2s" in rep.rows[0][2]
+
+
+def _flows_client(seen, versions=("v002", "v001", "v003")):
+    def h(q):
+        seen.append(q.url.path)
+        if q.url.path == "/api/flows":
+            return httpx.Response(200, json={"items": [{"name": "empty", "versions": []}, {"name": "main_flow", "versions": [{"version": v} for v in versions]}]})
+        if q.url.path == "/api/flows/main_flow":
+            return httpx.Response(404, json={"error": {"code": "not_found"}})
+        return httpx.Response(200, json={"ok": q.url.path})
+    return httpx.Client(transport=httpx.MockTransport(h), base_url="http://x")
+
+
+def test_flow_names_are_validated(tmp_path):
+    w = pw.Wire(tmp_path / "w", [])
+    assert w.file_name("flow", "main_flow") == "flow-main_flow.json"
+    assert w.file_name("flowver", "main_flow:v003") == "flow-main_flow-v003.json"
+    assert [w.file_name(k, "") for k in ("flows", "lines", "catalogue")] == ["flows.json", "lines.json", "catalogue.json"]
+    for kind, key in (("flow", "../x"), ("flow", "Main"), ("flow", "a-b"), ("flow", "a" * 42), ("flowver", "main:v1"), ("flowver", "main:v0001"), ("flowver", "../x:v001"), ("flowver", "main")):
+        try:
+            w.file_name(kind, key)
+        except ValueError:
+            continue
+        raise AssertionError((kind, key))
+
+
+def test_fetch_flows_oldest_newest_and_404_skip(tmp_path, capsys):
+    seen, w, r = [], pw.Wire(tmp_path / "w", []), preflight.Report()
+    pw.fetch_flows(_flows_client(seen), w, r)
+    assert sorted(p.name for p in (tmp_path / "w").iterdir()) == ["flow-main_flow-v001.json", "flow-main_flow-v003.json", "flows.json"]
+    assert "NOT YET: wire flow-main_flow.json" in capsys.readouterr().out
+    assert "/api/flows/main_flow/versions/v002" not in seen
+
+
+def test_fetch_flows_single_version_fetched_once(tmp_path):
+    seen, w = [], pw.Wire(tmp_path / "w", [])
+    pw.fetch_flows(_flows_client(seen, ("v001",)), w, preflight.Report())
+    assert seen.count("/api/flows/main_flow/versions/v001") == 1
+
+
+def test_flow_body_with_secret_is_refused(tmp_path):
+    w, r = pw.Wire(tmp_path / "w", ["sekret"]), preflight.Report()
+    c = httpx.Client(transport=httpx.MockTransport(lambda q: httpx.Response(200, json={"x": "sekret"})), base_url="http://x")
+    try:
+        pw.fetch(c, w, r, "catalogue", "/api/catalogue")
+        raise AssertionError
+    except ValueError:
+        pass
+    assert list((tmp_path / "w").iterdir()) == []

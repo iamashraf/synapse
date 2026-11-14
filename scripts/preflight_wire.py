@@ -12,7 +12,9 @@ import httpx
 
 NAME = re.compile(r"^[a-z][a-z0-9._-]{0,40}$")
 HEX32 = re.compile(r"^[0-9a-f]{32}$")
-FIXED = {"me", "health", "calls"}
+FIXED = {"me", "health", "calls", "flows", "lines", "catalogue"}
+FLOW = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
+VERSION = re.compile(r"^v[0-9]{3}$")
 
 
 class Wire:
@@ -27,6 +29,10 @@ class Wire:
             return f"{kind}.json"
         if kind == "call" and HEX32.match(key):
             return f"call-{key}.json"
+        if kind == "flow" and FLOW.match(key):
+            return f"flow-{key}.json"
+        if kind == "flowver" and re.fullmatch(r"([a-z][a-z0-9_]{0,40}):(v[0-9]{3})", key):
+            return f"flow-{key.replace(':', '-')}.json"
         if kind == "sse" and NAME.match(key):
             return f"sse-{key}.json"
         if kind == "error" and re.fullmatch(r"[1-5]\d\d-[a-z][a-z0-9_.-]{0,40}", key):
@@ -72,13 +78,32 @@ def fetch(c: httpx.Client, wire: Wire, report, kind: str, path: str, key: str = 
         save_error(wire, r)
         report.add(f"wire {name}", "FAIL", f"status {r.status_code}")
         return None
-    body = r.json()
+    try:
+        body = r.json()
+    except ValueError:  # e.g. an HTML fallback page where the route is absent
+        report.add(f"wire {name}", "FAIL", f"status {r.status_code}, body is not JSON")
+        return None
     if kind == "me" and "csrf" in body:
         wire.secrets.append(str(body["csrf"]))  # a later body that echoes it is refused
         body = {**body, "csrf": "x"}
     wire.save(kind, key, body)
     report.add(f"wire {name}", "PASS")
     return body
+
+
+def fetch_flows(c: httpx.Client, wire: Wire, report) -> None:
+    """flows.json, then the first flow that has versions (flow-<name>.json) and its oldest and newest version."""
+    body = fetch(c, wire, report, "flows", "/api/flows")
+    items = body.get("items", []) if isinstance(body, dict) else []
+    for f in items:
+        name = f.get("name", "")
+        vers = sorted(v.get("version", "") for v in f.get("versions", []))
+        if FLOW.match(name) and vers:
+            fetch(c, wire, report, "flow", f"/api/flows/{name}", name)
+            for v in dict.fromkeys((vers[0], vers[-1])):  # one fetch when oldest == newest
+                if VERSION.match(v):
+                    fetch(c, wire, report, "flowver", f"/api/flows/{name}/versions/{v}", f"{name}:{v}")
+            return
 
 
 def wrong_password_login(c: httpx.Client, wire: Wire, report, name: str, origin: str, token) -> None:

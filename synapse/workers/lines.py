@@ -200,9 +200,10 @@ CHAT.MODEL_TROUBLE = "Sorry, I'm having trouble getting an answer. Please give m
 CHAT.MODEL_CLOSING = "Sorry, I'm having trouble on my side and can't continue this chat. Please try again in a few minutes."
 CHAT.readback = lambda kind, last4: f"I'll freeze your {_chat_card(kind, last4)}. Shall I go ahead?"
 CHAT.frozen_line = lambda kind, last4: f"Done. Your {_chat_card(kind, last4)} is now frozen."
-# written only: the passages the answer cited (a valid [n] of this reply's own search results), by number and heading
+# written only: the headings of the passages the answer cited (a valid [n] of this reply's own search results), in n
+# order, each once. No numbers: the check strips the markers from the answer the caller sees
 CHAT.source_line = lambda passages: source_line(passages) + "\nSources: " + ", ".join(
-    f"[{p['n']}] {p['heading_path']}" for p in sorted(passages, key=lambda p: p["n"]))
+    dict.fromkeys(p["heading_path"] for p in sorted(passages, key=lambda p: p["n"])))
 
 # Added by code to the prompt of a chat call (not a registry section: the registry's frozen text and hashes are untouched).
 _CHAT_PROMPT_NOTE = ("Channel: this is a written chat, not a phone call. Reply in short written text. Do not use spoken-style "

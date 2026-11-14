@@ -176,8 +176,10 @@ def test_chat_answer_ends_with_the_cited_sources_by_number_and_heading(tmp_path,
                  responses=[call(Q, "search_knowledge", query="premier swift fee"),
                             say(tool_out(PREMIER_P, start=2), "A SWIFT payment costs £15 [1]. Premier ones are free [2].")])
     h.run(Q)
-    assert h.assistant_texts()[-1].endswith("effective 1 January 2026.\nSources: [1] International payment fees > SWIFT, "
-                                            "[2] H")
+    assert h.assistant_texts()[-1].endswith("effective 1 January 2026.\nSources: International payment fees > SWIFT, H")
+    from synapse.workers.lines import CHAT
+    same = [{**SWIFT_P, "n": 3, "heading_path": "A"}, {**PREMIER_P, "n": 1, "heading_path": "B"}, {**ISA_P, "n": 2, "heading_path": "A"}]
+    assert CHAT.source_line(same).endswith("\nSources: B, A")  # in n order, a shared heading once
 
 
 def test_chat_refusal_and_voice_answer_have_no_sources_line(tmp_path, placement):

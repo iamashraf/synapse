@@ -18,6 +18,7 @@ sleep = asyncio.sleep  # a name of this module, so a test can run the timer on a
 RETRY_FLOOR = 0.5  # seconds before a timer that call-state answered "not due" tries again
 SPOKEN_WAIT = 1.0  # seconds deliver() waits at most for the report of a reply that started and is not yet reported
 LAPSE_EVENTS = ("timeout", "max_turns")  # an `end` step reached by one of these, with no line of its own, says LAPSE first
+HOLD_REASONS = ("graph_mismatch", "agent_mismatch")  # the closed list: 10b (graph vs call-state), 11 (agent vs step)
 NO_PROGRESS_LIMIT = 3  # firings in a row that moved nothing: the timer stops (call-state's own clock still applies)
 
 
@@ -199,6 +200,8 @@ class DirectEngine:
     async def hold(self, reason: str) -> None:
         """The graph and call-state disagree: stay on this step. The first time the caller hears the trouble line;
         the second time the call ends. The reason code is logged; call-state has no audit route for it yet."""
+        if reason not in HOLD_REASONS:  # never a step id or free text in a log or an audit row
+            raise ValueError("unknown hold reason")
         self.holds += 1
         log.warning("call %s: flow hold %d: %s", self.client.call_id, self.holds, reason)
         self._trace("hold", reason)

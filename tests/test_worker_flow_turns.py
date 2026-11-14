@@ -1,6 +1,7 @@
 """Task 9: talk-over, silence, change of mind and confirmation outcomes through the direct engine. Fakes only: the real
 call-state app in process (tests/session_harness.py), the scripted model, the fake audio, and the engine's fake clock."""
 import asyncio
+import logging
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -699,5 +700,35 @@ def test_an_end_reached_by_another_event_has_no_lapse_line(clock):
         await e.observed({**d("bye", seq=2), "path": [{"step": "front", "event": "handoff_lost_card", "at": 0}]})
         await tick(10)
         assert e.session.said == [] and e.session.shut == [{"drain": True}]
+        await e.aclose()
+    asyncio.run(go())
+
+
+# --- hold: the entry points Task 10b (graph_mismatch) and Task 11 (agent_mismatch) call
+
+@pytest.mark.parametrize("first, second", [("graph_mismatch", "agent_mismatch"), ("agent_mismatch", "agent_mismatch")])
+def test_two_holds_of_any_reason_end_the_call_and_each_logs_its_code_with_the_call_id(clock, caplog, first, second):
+    async def go():
+        e, c = engine()
+        await e.start()
+        with caplog.at_level(logging.WARNING):
+            await e.hold(first)
+            assert e.session.said == [lines.MODEL_TROUBLE] and e.session.shut == []
+            await e.hold(second)
+        assert e.session.said == [lines.MODEL_TROUBLE, lines.MODEL_CLOSING] and e.session.shut == [{"drain": True}]
+        logged = [r.getMessage() for r in caplog.records if "flow hold" in r.getMessage()]
+        assert len(logged) == 2 and all(CALL in m for m in logged) and first in logged[0] and second in logged[1]
+        assert [x for x in c.calls if x[0] == "event"] == []  # a hold stays on the step: nothing is posted
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_a_hold_reason_is_from_the_closed_list_never_a_step_id_or_text(clock):
+    async def go():
+        e, _ = engine()
+        await e.start()
+        with pytest.raises(ValueError):
+            await e.hold("lost_card")
+        assert e.holds == 0 and e.session.said == []
         await e.aclose()
     asyncio.run(go())

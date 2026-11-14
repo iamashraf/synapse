@@ -88,7 +88,7 @@ def test_spoken_card_number_is_withheld_whole():
     assert mask_text(f"card {CARD[3]} now") == "card [number withheld] now"
 
 
-@pytest.mark.parametrize("text", ["code 12", "pin one two", "call me in 2 days about 3 cards", "ten", "one two three"])
+@pytest.mark.parametrize("text", ["code 12", "step one two", "call me in 2 days about 3 cards", "ten", "one two three"])
 def test_short_runs_survive(text):
     assert mask_text(text) == text
 
@@ -102,7 +102,7 @@ def test_card_last_four_after_ending_is_masked_in_both_forms(text, masked):
     assert mask_text(text) == masked
 
 
-@pytest.mark.parametrize("text", ["on 13 November at 11", "pin one two", "ending soon, one two three", "ending 12 units"])
+@pytest.mark.parametrize("text", ["on 13 November at 11", "step one two", "ending soon, one two three", "ending 12 units"])
 def test_other_numbers_and_words_near_ending_survive(text):
     assert mask_text(text) == text
 

@@ -16,10 +16,11 @@ from synapse import specialists
 from synapse.callstate.limits import env_setting
 from synapse.providers.factory import make_livekit_llm
 from synapse.tls.clients import openai_client
-from synapse.workers import fixed_audio
+from synapse.workers import fixed_audio, lines
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
+from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, flush_job, load_prompts,
-                                    log_turn_metrics, once, parse_job_meta, prewarm, report_caller_joined,
+                                    channel_of, log_turn_metrics, once, parse_channel, parse_job_meta, prewarm, report_caller_joined,
                                     report_closed, retry_first_report, save_call_memory)
 from synapse.workers.faults import (TTS_DOWN_WAV, DependencyHealth, default_probes, install_fault_handlers,
                                     load_fixed_audio)
@@ -81,13 +82,27 @@ def turn_handling() -> TurnHandlingOptions:
     )
 
 
-def room_options(call_id: str) -> room_io.RoomOptions:
+def room_options(call_id: str, channel: str = "voice") -> room_io.RoomOptions:
     """The only input is the audio of the caller whose token POST /calls made. No typed text (the default would
     accept `lk.chat` messages as turns), no video, no other kind of participant, no pre-connect audio buffer (the
-    default handler takes a buffer from any participant), no noise-cancellation service (the default is none)."""
+    default handler takes a buffer from any participant), no noise-cancellation service (the default is none).
+    Channel "chat" is the exception: typed text in. Its audio input and output exist but entrypoint starts them
+    disabled, so a later switch to chat+voice only enables them (the STT and TTS plugins are built either way)."""
     return room_io.RoomOptions(
-        text_input=False, audio_input=room_io.AudioInputOptions(pre_connect_audio=False), video_input=False,
+        text_input=channel == "chat", audio_input=room_io.AudioInputOptions(pre_connect_audio=False), video_input=False,
         participant_identity=f"caller-{call_id}", participant_kinds=[rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD])
+
+
+def switch_to_voice(session, deps: CallDeps, raw) -> None:
+    """Room metadata set by call-state's voice leg (server-side; a client cannot write it): only chat -> chat+voice is
+    honoured, once. It enables audio on the same session; anything else, and a repeat, does nothing. A bank action
+    still needs a fresh classified yes to its own read-back: nothing here touches that."""
+    if deps.channel != "chat" or channel_of(raw) != "chat+voice":
+        return
+    deps.channel = "chat+voice"
+    deps.lines = lines.for_channel(deps.channel)
+    session.input.set_audio_enabled(True)
+    session.output.set_audio_enabled(True)
 
 
 # The only hosts the worker may send its API key and signed tokens to: the LiveKit server of the compose stack
@@ -177,6 +192,7 @@ async def entrypoint(ctx: JobContext):
     refuse_dev_mode(sys.argv, os.environ)  # also covers a worker started by another route than __main__ below
     meta = parse_job_meta(ctx)
     call_id, token = meta.call_id, meta.worker_token
+    channel = parse_channel(ctx)
     adopt_call_trace(ctx)  # the call's trace becomes the parent of every span this job starts
     evidence = TurnEvidence()  # the call's per-turn timings: the clients time their calls into it
     client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
@@ -184,7 +200,7 @@ async def entrypoint(ctx: JobContext):
     knowledge = KnowledgeClient(call_id, token, agent=specialists.FRONT_DOOR,  # KNOWLEDGE_URL, default http://127.0.0.1:8802
                                 caller_sid=lambda: client.caller_sid)
     deps = CallDeps(call_id, client, memory, evidence=evidence, knowledge=knowledge,
-                    provider_report=ctx.proc.userdata.get("providers"))
+                    provider_report=ctx.proc.userdata.get("providers"), channel=channel)
     failures = deps.failures
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
     background: set[asyncio.Task] = set()
@@ -271,11 +287,13 @@ async def entrypoint(ctx: JobContext):
     first = FrontDoor()
     if deps.engine is not None:  # the flow's position names the first agent; a redispatch lands on its own step
         first = deps.engine.first_agent or first
+    consumed = 0  # last acked chat inbound id; a missing field or an unreadable record starts at 0
     before = None  # a task: what the call said before the line dropped
     if meta.resume:
         try:
             record = await fetch_record(client)
             first = resumed_agent(record)
+            consumed = int(record.get("chat_consumed") or 0)
             before = asyncio.ensure_future(full_transcript(memory, "", True))
             t = asyncio.create_task(_set_attribute(ctx, record["active"]))
             background.add(t)
@@ -285,7 +303,8 @@ async def entrypoint(ctx: JobContext):
             first = ResumeFailed()
     else:
         try:  # a job re-dispatched mid-call (another replica): call-state's active agent is the one to start with
-            active = (await asyncio.wait_for(client.get_record(), RECORD_WAIT))["active"]
+            rec = await asyncio.wait_for(client.get_record(), RECORD_WAIT)
+            active, consumed = rec["active"], int(rec.get("chat_consumed") or 0)
             if active != specialists.FRONT_DOOR:
                 if deps.engine is None:  # with a flow the position decides
                     first = resolve(active)()
@@ -347,10 +366,24 @@ async def entrypoint(ctx: JobContext):
             t.add_done_callback(background.discard)
 
     down = not await reachable()  # the chosen model's server does not answer and no fallback is set: say so, end the call
+    if channel == "chat":  # the room IO is built with audio; it stays off until the room metadata says chat+voice
+        session.input.set_audio_enabled(False)
+        session.output.set_audio_enabled(False)
+        ctx.room.on("room_metadata_changed", lambda raw: switch_to_voice(session, deps, raw))
     await session.start(agent=Agent(instructions="") if down else first, room=ctx.room,
-                        room_options=room_options(call_id), **SESSION_START)
+                        room_options=room_options(call_id, channel), **SESSION_START)
     if down:
         await say_unavailable_and_end(session, ctx)
+        return
+
+    if channel != "voice":  # typed caller text is read for chat and chat+voice only
+        def post(who: str, text: str) -> bool:
+            try:
+                transcript.put_nowait((who, text[:TRANSCRIPT_CHARS]))
+                return True
+            except asyncio.QueueFull:
+                return False
+        background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed).run()))
 
 
 def _running() -> bool:

@@ -275,6 +275,18 @@ class CallStateClient:
 
     async def forget_voiceprint(self) -> dict:
         return await self._voice_call("DELETE", "voiceprint")
+    async def chat_inbound(self, after: int, wait: int = 25) -> list[dict]:  # long-poll: typed caller text, ascending by id
+        r = await self._http.get(f"/calls/{self.call_id}/chat/inbound", params={"after": after, "wait": wait},
+                                 timeout=wait + 5.0)  # above the server's wait
+        r.raise_for_status()
+        return r.json()
+
+    async def ack_chat(self, upto: int) -> None:  # the id whose transcript line is queued; monotonic and idempotent server-side
+        r = await self._http.post(f"/calls/{self.call_id}/chat/inbound/ack", json={"upto": upto})
+        if r.status_code in (404, 409):  # unknown or ended call: the reader carries on
+            log.warning("chat ack %s: status %s", upto, r.status_code)
+            return
+        r.raise_for_status()
 
     async def request_handoff(self, to):  # a refusal comes back as {"refused": reason}; success is {"allowed": True}
         r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to}, headers=self._sid())
@@ -585,6 +597,22 @@ def adopt_call_trace(ctx) -> None:
     tp = parse_traceparent(ctx)
     if tp and format(trace.get_current_span().get_span_context().trace_id, "032x") != tp[3:35]:
         otel_context.attach(propagate.extract({"traceparent": tp}))
+CHANNELS = ("voice", "chat", "chat+voice")
+
+
+def channel_of(raw) -> str:
+    """The channel named by a metadata JSON string; voice when it is missing, malformed or not one of CHANNELS."""
+    try:
+        channel = json.loads(raw)["channel"]
+    except (ValueError, KeyError, TypeError):
+        return "voice"
+    return channel if channel in CHANNELS else "voice"
+
+
+def parse_channel(ctx) -> str:
+    """The call's channel from the dispatch metadata only (set by call-state, never by the client); voice when it is
+    missing or not one of CHANNELS."""
+    return channel_of(ctx.job.metadata)
 
 
 def job_call(ctx) -> tuple[str, str] | None:

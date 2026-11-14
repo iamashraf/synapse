@@ -142,7 +142,7 @@ class _SkippingLoop(asyncio.SelectorEventLoop):
 
 class Harness:
     def __init__(self, tmp_path, *, responses, llm, start, active, verified, client, hop_limit, gate_handoff,
-                 instructions, stop_at_handoff, fail_on, delay, audio, tts, engine=False, flows_root=None, providers=None):
+                 instructions, stop_at_handoff, fail_on, delay, audio, tts, engine=False, flows_root=None, providers=None, channel="voice"):
         self.providers = providers
         self.fail_on = fail_on
         self.engine_on, self.engine = engine, None  # a DirectEngine on the call's flow (the start agent is then the flow's)
@@ -150,6 +150,7 @@ class Harness:
         self.tts = tts
         self.delay = delay
         self.runner = asyncio.Runner(loop_factory=_SkippingLoop)
+        self.channel = channel
         self.audit_path = tmp_path / "audit.jsonl"
         self.app = create_app(dispatcher=FakeDispatcher(), audit_path=str(self.audit_path), hop_limit=hop_limit,
                               flows_root=flows_root or main_line_flows())
@@ -206,7 +207,8 @@ class Harness:
             from synapse.workers.flow_direct import DirectEngine
             from synapse.workers.flow_steps import StepRealiser
             self.engine = DirectEngine(client or real, realiser=StepRealiser(client or real))
-        self.deps = CallDeps(self.call_id, client or real, FakeMemory(), evidence=self.evidence, engine=self.engine)
+        self.deps = CallDeps(self.call_id, client or real, FakeMemory(), evidence=self.evidence, engine=self.engine,
+                         channel=self.channel)
         if self.providers is not None:  # the worker's start-up check, as prewarm stores it
             self.deps.provider_report = check_roles(self.providers)
             if self.llm is None:  # the session model comes from the registry, as build_session builds it
@@ -413,7 +415,7 @@ class Harness:
 
 def harness(tmp_path, *, responses=(), llm=None, start=FrontDoor, active="front_door", verified=False, client=None,
             hop_limit=6, gate_handoff=False, instructions=None, stop_at_handoff=False, fail_on=None,
-            delay=None, audio=0.0, tts=None, engine=False, flows_root=None, providers=None) -> Harness:
+            delay=None, audio=0.0, tts=None, engine=False, flows_root=None, providers=None, channel="voice") -> Harness:
     """`instructions` applies to the start agent only. `stop_at_handoff=True` makes the model unavailable from the
     moment the handoff item appears, so a run ends before the new agent's first model call. `delay` maps a call-state
     method to the seconds it takes to answer. `audio` > 0 gives the session a fake voice and speaker (tests/fake_audio.py):
@@ -423,7 +425,7 @@ def harness(tmp_path, *, responses=(), llm=None, start=FrontDoor, active="front_
     return Harness(tmp_path, responses=list(responses), llm=llm, start=start, active=active, verified=verified,
                    client=client, hop_limit=hop_limit, gate_handoff=gate_handoff, instructions=instructions,
                    stop_at_handoff=stop_at_handoff, fail_on=fail_on, delay=delay or {}, audio=audio, tts=tts, engine=engine,
-                   flows_root=flows_root, providers=providers)
+                   flows_root=flows_root, providers=providers, channel=channel)
 
 
 def lost_card_harness(tmp_path, **kw) -> Harness:
@@ -453,7 +455,10 @@ class FakeJobCtx:
         self.failing_sids = set()
         self.client = None  # the worker's call-state client (a fake)
         self.room_handlers = {}
-        self.room = SimpleNamespace(on=lambda name: (lambda fn: self.room_handlers.setdefault(name, []).append(fn) or fn))
+        def on(name, fn=None):  # a decorator or a direct registration, as the SDK's emitter takes both
+            add = lambda f: self.room_handlers.setdefault(name, []).append(f) or f
+            return add(fn) if fn else add
+        self.room = SimpleNamespace(on=on)
         self.add_shutdown_callback = self.shutdown_callbacks.append
 
     @property
@@ -469,7 +474,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
                  aclose_raises: bool = False, save_hangs: bool = False, closed_hangs: bool = False,
                  metadata: dict | None = None, state: int | dict = {"state": "unverified"}, record: dict | Exception | None = None,
                  checkpoint_text: str | None = None, checkpoint_hangs: bool = False, active: str | None = None,
-                 flow: dict | None = None):
+                 flow: dict | None = None, consumed: int | None = None):
     """A JobContext stand-in and fakes for everything agent.entrypoint builds, installed with monkeypatch.
 
     participant=None means the caller never joins; any other participant joins, but wait_for_participant returns it only
@@ -526,7 +531,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
             if isinstance(record, Exception):
                 raise record
             if record is None and active is not None:
-                return {"active": active}
+                return {"active": active, **({} if consumed is None else {"chat_consumed": consumed})}
             return record
 
         async def checkpoint(self, text):
@@ -555,6 +560,8 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
     class Session:
         def __init__(self):
             self.handlers = {}
+            self.input = SimpleNamespace(audio_enabled=True, set_audio_enabled=lambda v: setattr(self.input, "audio_enabled", v))
+            self.output = SimpleNamespace(audio_enabled=True, set_audio_enabled=lambda v: setattr(self.output, "audio_enabled", v))
 
         def on(self, name):
             def reg(fn):

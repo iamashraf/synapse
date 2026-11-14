@@ -8,12 +8,14 @@ from typing import Protocol
 from urllib.parse import urlsplit
 
 from synapse.providers.capabilities import Capabilities, effective, probe_state, read_probe
-from synapse.providers.config import REPO_ROOT, Prices, ProviderEntry, ProvidersConfig
+from synapse.providers.config import REPO_ROOT, ConfigError, Prices, ProviderEntry, ProvidersConfig
 from synapse.providers.roles import ROLES, parent_role, role_def, role_names_valid
 from synapse.providers.secrets import SecretFileError, read_secret_file
 
 LOCAL_HOSTS = frozenset({"localhost", "host.containers.internal", "host.docker.internal"})
 LOGIN_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+ANTHROPIC_URL = "https://api.anthropic.com"
+ANTHROPIC_ENV = "ANTHROPIC_BASE_URL"
 DEFAULT_HOSTS = {"anthropic-login": "api.anthropic.com", "anthropic-key": "api.anthropic.com",
                  "openai": "api.openai.com"}
 
@@ -143,6 +145,26 @@ class Providers:
             max_tokens_param=e.max_tokens_param or ("max_completion_tokens" if e.kind == "openai" else "max_tokens"),
             price_spec=e.prices, fallback=tuple(next((b.fallback for b in bindings if b.fallback), ())))
 
+    def _foreign_base_url_in_env(self) -> bool:
+        """ANTHROPIC_BASE_URL redirects the SDK, with the login token or key. It is accepted only when unset or empty,
+        exactly the Anthropic default (a trailing slash tolerated), or exactly a base_url the providers file declares on
+        an anthropic entry. Any other spelling (case, port, userinfo, path, query, spaces, a lookalike host) is refused:
+        the comparison is on the whole string, nothing is parsed or normalised."""
+        url = self.env.get(ANTHROPIC_ENV)
+        if not url:
+            return False
+        def one(u: str) -> str:
+            return u[:-1] if u.endswith("/") else u
+        ok = {ANTHROPIC_URL, *(one(e.base_url) for e in self.cfg.providers.values()
+                               if e.kind.startswith("anthropic") and e.base_url)}
+        return one(url) not in ok
+
+    def require_clean_anthropic_env(self, r: Resolved) -> None:
+        """The same rule as startup_check, for every caller that builds a client (the factory calls this)."""
+        if r.kind.startswith("anthropic") and self._foreign_base_url_in_env():
+            raise ConfigError(f"entry {r.entry_name} talks to Anthropic but {ANTHROPIC_ENV} is set to an address the "
+                              f"providers file does not declare; unset it or declare it as the base_url of an anthropic-key entry")
+
     # --- start-up check -------------------------------------------------------------------------------------------
 
     def _entry_problem(self, role: str, name: str, *, egress: EgressView | None) -> str | None:
@@ -155,6 +177,9 @@ class Providers:
                 if var in self.env:
                     return (f"role {role}: entry {name} uses the login but {var} is set; "
                             f"unset it or use kind anthropic-key")
+        if e.kind.startswith("anthropic") and self._foreign_base_url_in_env():
+            return (f"role {role}: entry {name} talks to Anthropic but {ANTHROPIC_ENV} is set to an address the "
+                    f"providers file does not declare; unset it or declare it as the base_url of an anthropic-key entry")
         if e.secret_file:
             try:
                 read_secret_file(e.secret_file, entry=name)

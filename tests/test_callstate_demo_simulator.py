@@ -64,3 +64,16 @@ def test_the_route_and_its_policy_row_exist_only_with_the_flag(tmp_path, monkeyp
         assert ("GET /demo/simulator" in a.state.routes) == ("GET /demo/simulator" in policy_for(a)) == (flag == "1")
         check_routes(a, a.state.routes)
         check_alignment(a.state.routes, policy_for(a))
+
+
+def test_a_browser_peer_is_refused_for_the_simulator_through_the_policy_middleware(tmp_path, monkeypatch):
+    from tests.test_callstate_staff_wiring import peer_client
+    f = tmp_path / "staff"
+    f.write_text(STAFF + "\n")
+    os.chmod(f, 0o600)
+    monkeypatch.setenv("STAFF_TOKEN_FILE", str(f))
+    monkeypatch.setenv("SYNAPSE_DEMO_SEED", "1")
+    app = make_app(tmp_path)
+    r = peer_client(app, "browser").get("/demo/simulator", headers={"X-Staff-Token": STAFF})
+    assert r.status_code == 403 and "C100" not in r.text
+    assert peer_client(app, "console").get("/demo/simulator", headers={"X-Staff-Token": STAFF}).status_code == 200

@@ -10,6 +10,15 @@ export const seqNum: Parser<number> = (value, path = '$') => {
   throw new ShapeError(path, 'non-negative integer');
 };
 
+/** A line's seq off the wire (REST or live): a bad one reads as missing, so the line is never lost for it. The cut event's seq stays strict (`seqNum`). */
+export const lenientSeq: Parser<number | undefined> = (value, path = '$') => {
+  try {
+    return optional(seqNum)(value, path);
+  } catch {
+    return undefined;
+  }
+};
+
 export const ROLES = ['agent', 'supervisor', 'admin'] as const;
 
 export const parseNavEntry = object({
@@ -112,7 +121,7 @@ export const parseCallList: Parser<{ items: Infer<typeof parseCall>[]; next: str
 export const parseCallDetail = object({
   ...callFields,
   traceRef: field('trace_ref', nullable(str)),
-  transcript: arrayOf(object({ at: nullable(str), who: nullable(speaker), text: nullable(str), seq: optional(seqNum), final: optional(bool), channel: optional(str), truncated: optional(bool), flag: optional(object({ kind: literal('injection'), reason: str })) })),
+  transcript: arrayOf(object({ at: nullable(str), who: nullable(speaker), text: nullable(str), seq: lenientSeq, final: optional(bool), channel: optional(str), truncated: optional(bool), flag: optional(object({ kind: literal('injection'), reason: str })) })),
   path: arrayOf(object({ step: nullable(str), event: nullable(str), at: nullable(str) })),
   graphRef: field('graph_ref', nullable(object({ flow: nullable(str), version: nullable(str) }))),
 });

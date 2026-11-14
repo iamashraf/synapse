@@ -183,10 +183,10 @@ describe('call events: cache', () => {
       expect(mustParse('call.transcript', { id: 'a', at: AT, who: 'agent', text: 'hi', seq: 4, final: true, channel: 'chat+voice' }))
         .toEqual({ type: 'call.transcript', id: 'a', at: AT, who: 'agent', text: 'hi', seq: 4, final: true, channel: 'chat+voice' });
       expect(mustParse('call.transcript', { id: 'a', at: AT, who: 'agent', text: 'hi' })).toEqual({ type: 'call.transcript', id: 'a', at: AT, who: 'agent', text: 'hi' });
-      expect(parseLiveEvent('call.transcript', JSON.stringify({ id: 'a', at: AT, who: 'agent', text: 'hi', seq: 1.5 }))).toBeUndefined();
-      // An invalid seq on a line is a parse error like the other strict fields; null still means missing.
-      expect(parseLiveEvent('call.transcript', JSON.stringify({ id: 'a', at: AT, who: 'agent', text: 'hi', seq: 1e20 }))).toBeUndefined();
-      expect(parseLiveEvent('call.transcript', JSON.stringify({ id: 'a', at: AT, who: 'agent', text: 'hi', seq: -1 }))).toBeUndefined();
+      // A bad seq on a line is read as missing: the line is never lost for it. Only the cut's seq is strict.
+      for (const seq of [1.5, 1e20, -1, '3']) {
+        expect(mustParse('call.transcript', { id: 'a', at: AT, who: 'agent', text: 'hi', seq })).toEqual({ type: 'call.transcript', id: 'a', at: AT, who: 'agent', text: 'hi' });
+      }
       expect(parseLiveEvent('call.transcript', JSON.stringify({ id: 'a', at: AT, who: 'agent', text: 'hi', final: 'yes' }))).toBeUndefined();
     });
 
@@ -240,6 +240,45 @@ describe('call events: cache', () => {
       applyLiveEvent(client, line(14, 'fetched two', 'agent', '31'));
       applyLiveEvent(client, cut(14));
       expect(turns().find((t) => t.text === 'fetched two')).toMatchObject({ seq: 14, truncated: true });
+    });
+
+    it('a fetched copy with a different seq is not deduped onto: the live line is appended', () => {
+      const fetched = { at: AT, who: 'agent' as const, text: 'same words', seq: 4 };
+      client.setQueryData(detailKey('a210'), (d) => (d ? { ...d, transcript: [...d.transcript, fetched] } : d));
+      applyLiveEvent(client, line(5, 'same words', 'agent', '40'));
+      expect(turns().filter((t) => t.text === 'same words').map((t) => t.seq)).toEqual([4, 5]);
+    });
+
+    it('a live line dedupes onto an already truncated fetched copy and it stays marked once', () => {
+      const fetched = { at: AT, who: 'agent' as const, text: 'cut copy', seq: 6, truncated: true };
+      client.setQueryData(detailKey('a210'), (d) => (d ? { ...d, transcript: [...d.transcript, fetched] } : d));
+      applyLiveEvent(client, line(6, 'cut copy', 'agent', '41'));
+      expect(turns().filter((t) => t.text === 'cut copy')).toEqual([fetched]);
+    });
+
+    it('an interim that dedupes onto a fetched copy neither marks it nor consumes the pending cut', () => {
+      const fetched = { at: AT, who: 'agent' as const, text: 'interim words' };
+      client.setQueryData(detailKey('a210'), (d) => (d ? { ...d, transcript: [...d.transcript, fetched] } : d));
+      applyLiveEvent(client, cut(8));
+      applyLiveEvent(client, { ...line(8, 'interim words', 'agent', '42'), final: false } as LiveEvent);
+      expect(turns().find((t) => t.text === 'interim words')?.truncated).toBeUndefined();
+      applyLiveEvent(client, { ...line(8, 'interim words final'), final: true } as LiveEvent);
+      expect(turns().find((t) => t.text === 'interim words final')?.truncated).toBe(true);
+    });
+
+    it('known gap: after a refetch a REST copy with truncated keeps the mark, one without loses it', () => {
+      applyLiveEvent(client, line(70, 'marked live'));
+      applyLiveEvent(client, cut(70));
+      expect(turns().find((t) => t.seq === 70)?.truncated).toBe(true);
+      const refetch = (copy: { text: string; truncated?: boolean }) =>
+        client.setQueryData(detailKey('a210'), (d) => (d ? { ...d, transcript: [{ at: AT, who: 'agent' as const, ...copy }] } : d));
+      refetch({ text: 'marked live', truncated: true });
+      expect(turns()[0]?.truncated).toBe(true);
+      refetch({ text: 'marked live' });
+      expect(turns()[0]?.truncated).toBeUndefined();
+      // ...and a later live cut cannot find a REST line that has no seq.
+      applyLiveEvent(client, cut(70));
+      expect(turns()[0]?.truncated).toBeUndefined();
     });
 
     it('a fetched line carrying seq 9 is marked by a cut seq 9; a fetched truncated line stays marked', () => {

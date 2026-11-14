@@ -52,7 +52,7 @@ class FrontDoor(SynapseAgent):
     @function_tool
     @timed_tool
     async def forget_me(self, context: RunContext[CallDeps]) -> str | ToolResult:
-        """Call when the caller asks to delete their saved data."""
+        """Call when the caller asks to delete their saved data or their voice profile: "forget me", "forget my voice", "delete my voiceprint", "stop recognising my voice". It deletes both, after a spoken yes."""
         deps = context.userdata
         try:
             tier = (await deps.client.get_record())["tier"]

@@ -92,6 +92,10 @@ describe('flows', () => {
     expect(parseDraftAck({ version: 'v002', state: 'candidate', sha256: 's' }).version).toBe('v002');
     expect(parsePublishResult({ state: 'active', gate: { ok: true, checks: [{ name: 'n', ok: true, detail: 'd' }] } }).gate.checks).toHaveLength(1);
     expect(parsePublishResult({ state: 'active', gate: { ok: true, checks: [] } }).reload).toBeUndefined();
+    expect(parsePublishResult({ reload: 'pending' })).toEqual({ reload: 'pending' });
+    expect(parsePublishResult({ state: 'active' }).gate).toBeUndefined();
+    expect(() => parsePublishResult({ state: 'active', gate: { ok: 'yes', checks: [] } })).toThrow();
+    expect(() => parsePublishResult({ state: 'draft' })).toThrow();
     expect(parsePublishResult({ state: 'active', reload: 'pending', gate: { ok: true, checks: [] } }).reload).toBe('pending');
   });
 

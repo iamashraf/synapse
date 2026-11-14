@@ -88,16 +88,16 @@ export function PublishControls({ flow, info, dirty }: Props) {
       </Dialog>
       <Dialog open={result !== null} onClose={() => { setResult(null); }} title={result?.reload === 'pending' ? m.reloadPendingTitle : m.resultTitle(version)}>
         <DialogBody>
-          {result?.gate.checks.length === 0 && <p>{m.noChecks}</p>}
-          <ul aria-label={m.checksLabel}>
-            {result?.gate.checks.map((check, i) => (
+          {(result?.gate?.checks.length ?? 0) === 0 && <p>{m.noChecks}</p>}
+          {result?.gate !== undefined && result.gate.checks.length > 0 && <ul aria-label={m.checksLabel}>
+            {result.gate.checks.map((check, i) => (
               <li key={`${String(i)}-${check.name}`}>
                 <Icon name={check.ok ? 'check' : 'x'} /> <UntrustedText text={check.name} /> <b>{check.ok ? m.passed : m.failed}</b>
                 {check.detail !== '' && check.detail !== 'ok' && <> <UntrustedText text={check.detail} /></>}
               </li>
             ))}
-          </ul>
-          {result?.gate.ok === false && <p>{m.gateFailed}</p>}
+          </ul>}
+          {result?.gate?.ok === false && <p>{m.gateFailed}</p>}
         </DialogBody>
         <DialogFooter>
           <Button variant="primary" onClick={() => { setResult(null); }}>{m.close}</Button>

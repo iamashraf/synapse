@@ -49,7 +49,7 @@ export function BindDialog({ open, line, flows, onClose }: Props) {
   const pickFlow = (next: string) => {
     setFlow(next);
     const newest = [...(flows.find((f) => f.name === next)?.versions ?? [])].sort((a, b) => numeric(b.version, a.version))[0];
-    setVersion(newest?.version ?? '');
+    setVersion(next === line.flow ? line.version : newest?.version ?? '');
     setProblem(null);
   };
   return (

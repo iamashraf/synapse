@@ -221,9 +221,10 @@ export const parseValidation = object({
 export const parseDraftAck = object({ version: str, state: literal('candidate'), sha256: str });
 
 export const parsePublishResult = object({
-  state: literal('active'),
+  // A committed publish must never read as failed: state and gate may be absent (contract v1.6i), wrong types still fail.
+  state: optional(literal('active')),
   reload: optional(str),
-  gate: object({ ok: bool, checks: arrayOf(object({ name: str, ok: bool, detail: str })) }),
+  gate: optional(object({ ok: bool, checks: arrayOf(object({ name: str, ok: bool, detail: str })) })),
 });
 
 export const parseLine = object({

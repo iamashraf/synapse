@@ -43,6 +43,18 @@ describe('publish, reject and compare', () => {
     const done = await screen.findByRole('dialog', { name: 'Published v3' });
     expect(within(done).getByText('No gate checks were returned.')).toBeTruthy();
     expect(within(done).queryByText(/did not pass/)).toBeNull();
+    expect(within(done).queryByRole('list', { name: 'Gate checks' })).toBeNull();
+  });
+
+  it.each([[{ reload: 'pending' }, 'Published, call-state has not reloaded yet'], [{ reload: 'weird-server-string' }, 'Published v3']])('renders a publish answer %j with no gate and no empty checks list', async (body, title) => {
+    await open('admin', '/flows/card-lost?version=v003');
+    setTransport(async (req) => (/\/publish$/.test(req.url) ? new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }) : fixtureTransport(req)));
+    await userEvent.click(await screen.findByRole('button', { name: 'Publish v3' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Publish v3' }));
+    const done = await screen.findByRole('dialog', { name: title });
+    expect(within(done).getByText('No gate checks were returned.')).toBeTruthy();
+    expect(within(done).queryByRole('list', { name: 'Gate checks' })).toBeNull();
+    expect(within(done).queryByText(/weird-server-string/)).toBeNull();
   });
 
   it('says why a refused publish was refused, in words, and changes nothing', async () => {

@@ -165,4 +165,22 @@ describe('phone numbers page', () => {
     expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Version' }).value).toBe('v002');
     expect(within(dialog).getByRole('option', { name: 'v2 (not in the list, current)' })).toBeTruthy();
   });
+
+  it('restores the current version when the unlisted flow is picked again', async () => {
+    setFixtureUser('admin');
+    setTransport(async (req) => {
+      const res = await fixtureTransport(req);
+      if (!req.url.endsWith('/api/flows')) return res;
+      const body = (await res.json()) as { items: { name: string }[] };
+      return new Response(JSON.stringify({ ...body, items: body.items.filter((f) => f.name !== 'card-lost') }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    renderApp('/phone-numbers');
+    const dialog = await change('Main line');
+    const flow = within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Flow' });
+    const other = Array.from(flow.options).find((o) => o.value !== 'card-lost')?.value ?? '';
+    await userEvent.selectOptions(flow, other);
+    await userEvent.selectOptions(flow, 'card-lost');
+    expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Version' }).value).toBe('v002');
+    expect(within(dialog).getByRole('button', { name: 'Switch to card-lost v2' })).toBeTruthy();
+  });
 });

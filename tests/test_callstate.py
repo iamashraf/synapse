@@ -244,7 +244,7 @@ def test_create_call_dispatches_agent_without_leaking_token(env):
     name, room, meta = disp.calls[0]
     token = c.app.state.calls[call["call_id"]]["worker_token"]
     assert (name, room) == ("agent", call["room"])
-    assert json.loads(meta) == {"call_id": call["call_id"], "worker_token": token, "resume": False}
+    assert json.loads(meta) == {"call_id": call["call_id"], "worker_token": token, "resume": False, "channel": "voice"}
     assert token not in r.text
 
 

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
-from synapse.callstate.store import END_REASONS
+from synapse.callstate.store import CHANNELS, END_REASONS
 from synapse.callstate.transcript import view
 
 PATH_LAST = 50
@@ -28,8 +28,8 @@ def _moves(call: dict) -> list[dict]:
 
 
 def channel_of(call: dict) -> str:
-    """A closed set: anything but "chat" is voice, so free text never reaches the surface."""
-    return "chat" if call.get("channel") == "chat" else "voice"
+    """A closed set: anything outside it is voice, so free text never reaches the surface."""
+    return c if (c := call.get("channel")) in CHANNELS else "voice"
 
 
 def _item(ctx: Ctx, call: dict) -> dict:

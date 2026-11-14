@@ -45,8 +45,8 @@ def test_post_final_defaults_true_and_can_be_false(tmp_path, monkeypatch):
     t = c.get(f"/staff/calls/{call['call_id']}", headers=H).json()["transcript"]
     assert [x["final"] for x in t] == [False, True]
     ev = [e["data"] for e in feed(c) if e["kind"] == "call.transcript"]
-    assert ev == [{"who": "caller", "text": "my card is", "seq": 0, "final": False},
-                  {"who": "agent", "text": "done", "seq": 1, "final": True}]
+    assert ev == [{"who": "caller", "text": "my card is", "seq": 0, "final": False, "channel": "voice"},
+                  {"who": "agent", "text": "done", "seq": 1, "final": True, "channel": "voice"}]
 
 
 def test_card_number_split_over_three_patches_is_never_unmasked(tmp_path, monkeypatch):
@@ -128,7 +128,7 @@ def test_updates_replace_each_other_but_not_the_first_event(tmp_path, monkeypatc
     items = feed(c)
     ups = [e for e in items if e["kind"] == "call.transcript_update"]
     assert [(e["data"]["seq"], e["data"]["text"]) for e in ups] == [(0, "my card is gone"), (1, "other line")]
-    assert ups[0]["data"] == {"who": "caller", "seq": 0, "text": "my card is gone", "final": False}
+    assert ups[0]["data"] == {"who": "caller", "seq": 0, "text": "my card is gone", "final": False, "channel": "voice"}
     assert len([e for e in items if e["kind"] == "call.transcript"]) == 2
     assert [e["seq"] for e in items] == sorted({e["seq"] for e in items})
 

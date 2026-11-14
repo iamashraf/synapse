@@ -225,6 +225,7 @@ class EntryBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
     line: str | None = Field(None, max_length=24, pattern=r"^[a-z][a-z0-9_]{0,23}$")
     test: bool = False
+    channel: Literal["voice", "chat"] = "voice"  # chat+voice only comes from the voice-leg route
 
     @model_validator(mode="before")
     @classmethod
@@ -717,7 +718,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     if work != before:
                         wall = time.time()
                         store.add_events([{"call_id": call_id, "trace_id": work.get("trace_id"), "at": rfc3339(wall),
-                                           "kind": k, "data": d, **({"replaces": "seq"} if k == "call.transcript_update" else {})}
+                                           "kind": k, "data": {**d, "channel": work.get("channel", "voice")}, **({"replaces": "seq"} if k == "call.transcript_update" else {})}
                                           for k, d in new_events(before, work)])
                         store.save_call(work)
             except sqlite3.Error:
@@ -809,7 +810,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             used.append(secrets.token_urlsafe(24))
             with mutate(cid) as c:
                 set_worker(c, used[-1])
-            m = {"call_id": cid, "worker_token": used[-1], "resume": resume}
+            m = {"call_id": cid, "worker_token": used[-1], "resume": resume, "channel": calls[cid].get("channel", "voice")}
             if (t := stored_trace(cid)) and all(t):  # the worker parents its session span here: one trace per call
                 m["traceparent"] = f"00-{t[0]}-{t[1]}-01"
             return json.dumps(m)
@@ -855,11 +856,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 "flow": flow,  # pinned for the life of the call: a later publish, rebind or rollback never reaches it
                 "dispatches": 1, "voice_attempts": 0, "agent_seen": False, "caller_seen": False, "caller_joined": False,
                 "client": client, "created_at": time.time(),
+                "channel": body.channel if body else "voice",
                 "transcript": [], "trace_id": trace_id, "trace_span": trace_span, "ended_reason": None, "ended_at": None}  # the last two are memory only
         try:  # save first: a crash after the dispatch must not leave a worker for a call nobody stored
             with lock, store.tx():
                 store.add_events([{"call_id": cid, "trace_id": call["trace_id"], "at": rfc3339(call["created_at"]),
-                                   "kind": "call.started", "data": {"channel": "voice", "line": flow["line"], "flow": flow["name"],
+                                   "kind": "call.started", "data": {"channel": call["channel"], "line": flow["line"], "flow": flow["name"],
                                                                      "version": flow["version"]}}])
                 store.save_call(call)
         except sqlite3.Error:

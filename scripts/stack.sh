@@ -410,7 +410,43 @@ logs() {
   esac
 }
 
-usage() { echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service]" >&2; exit 2; }
+# seed: verify the bank and knowledge data, load the demo roster. Never resets, downloads or writes a database.
+# 60s (SEED_WAIT_SECS) in total for the services to answer; exit 2 on not-ready, 1 on a failure, 0 when all is loaded or present.
+seed_ready() {
+  case "$1" in
+    callstate) curl -sf -o /dev/null -m 2 http://127.0.0.1:8800/ ;;
+    console) curl -sf -o /dev/null -m 2 http://127.0.0.1:8900/api/health ;;
+    *) case "$(service_line "$1-1")" in "running healthy "*) return 0 ;; *) return 1 ;; esac ;;  # memory, knowledge, tts publish no host port
+  esac
+}
+
+seed() {
+  end=$(( $(date +%s) + ${SEED_WAIT_SECS:-60} ))
+  for s in callstate console memory knowledge tts; do
+    until seed_ready "$s"; do
+      [ "$(date +%s)" -lt "$end" ] || { echo "seed FAILED: $s not ready"; exit 2; }
+      sleep 1
+    done
+  done
+  # shortcut: no read route for customers or cards exists (only the destructive /test/reset_bank), so the bank is not counted
+  echo "bank: not verified (no read route; data comes from the callstate store seed)"
+  docs="$(ls "$ROOT"/knowledge/docs/*.md 2>/dev/null | wc -l | tr -d ' ')"
+  [ "$docs" -gt 0 ] || { echo "seed FAILED: no knowledge docs"; exit 1; }
+  [ -d "$ROOT/models/bge-small-en-v1.5" ] || { echo "seed FAILED: knowledge model missing, run scripts/fetch_models.py"; exit 1; }
+  echo "knowledge: already present $docs"
+  p="$(command podman exec synapse-knowledge-1 python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8802/healthz', timeout=3).read().decode())" 2>/dev/null | sed -n 's/.*"passages": *\([0-9][0-9]*\).*/\1/p')"
+  [ -z "$p" ] || echo "knowledge: passages $p"
+  mkdir -p "$ROOT/secrets"
+  git -C "$ROOT" check-ignore -q secrets/demo-roster.md || { echo "seed FAILED: secrets/ not gitignored"; exit 1; }
+  # all output discarded: the roster holds credentials
+  python -m synapse.console seed --out "$ROOT/secrets/demo-roster.md" >/dev/null 2>&1 || { echo "seed FAILED: roster seed exited $?"; exit 1; }
+  mode="$(stat -c %a "$ROOT/secrets/demo-roster.md" 2>/dev/null || stat -f %Lp "$ROOT/secrets/demo-roster.md")"
+  [ "$mode" = 600 ] || { echo "seed FAILED: roster file mode is $mode, not 600"; exit 1; }
+  echo "roster: ok (counts are not reported: the command's output is discarded)"
+  echo "seed ok"
+}
+
+usage() { echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service] | seed" >&2; exit 2; }
 
 cmd="${1:-}"
 [ $# -gt 0 ] && shift
@@ -419,6 +455,7 @@ case "$cmd" in
   down) placeholders_for_missing; ensure_staff_token; down ;;
   reset) placeholders_for_missing; ensure_staff_token; reset "$@" ;;
   status) status ;;
+  seed) seed ;;
   logs) placeholders_for_missing; ensure_staff_token; logs "$@" ;;
   *) usage ;;
 esac

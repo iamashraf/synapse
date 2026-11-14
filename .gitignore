@@ -14,3 +14,4 @@ data/console/
 synapse/console/web/dist/
 synapse/console/web/node_modules/
 flows/.lock
+secrets/

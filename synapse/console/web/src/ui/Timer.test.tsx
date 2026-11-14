@@ -38,4 +38,31 @@ describe('Timer', () => {
     });
     expect(screen.getByText('00:05')).toBeTruthy();
   });
+
+  it('runs one interval for many timers and clears it when the last one goes', () => {
+    vi.useFakeTimers();
+    const view = render(<><Timer since={0} now={() => 0} /><Timer since={0} now={() => 0} /><Timer since={0} now={() => 0} /></>);
+    expect(vi.getTimerCount()).toBe(1);
+    view.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('holds its value while frozen and catches up when released', () => {
+    vi.useFakeTimers();
+    let clock = 0;
+    const now = () => clock;
+    const view = render(<Timer since={0} now={now} frozen />);
+    act(() => {
+      clock += 5000;
+      vi.advanceTimersByTime(5000);
+    });
+    expect(screen.getByText('00:00')).toBeTruthy();
+    expect(vi.getTimerCount()).toBe(0);
+    view.rerender(<Timer since={0} now={now} />);
+    act(() => {
+      clock += 1000;
+      vi.advanceTimersByTime(1000);
+    });
+    expect(screen.getByText('00:06')).toBeTruthy();
+  });
 });

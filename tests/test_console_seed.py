@@ -346,3 +346,67 @@ def test_an_old_data_dir_gains_the_demo_and_team_owner_columns_once(tmp_path):
     cols = lambda t: [r[1] for r in sqlite3.connect(d / "console.sqlite3").execute(f"PRAGMA table_info({t})")]
     assert "demo" in cols("users") and "supervisor_user_id" in cols("teams")
     assert Users(d / "console.sqlite3").raw("SELECT demo FROM users")[0][0] == 0
+
+
+def test_serve_applies_the_seed_posture_check_including_production(env, monkeypatch, capsys):
+    run(env)
+    monkeypatch.setattr(cli.serving, "serve", lambda *a, **k: pytest.fail("served outside the demo posture"))
+    monkeypatch.setenv("CONSOLE_WEB_DIR", str(env))
+    for var, val in (("SYNAPSE_ENV", "prod"), ("SYNAPSE_ENV", "Production"), ("SYNAPSE_DEMO_SEED", "0")):
+        monkeypatch.setenv(var, val)
+        with pytest.raises(SystemExit) as e:
+            cli.run_serve()
+        assert e.value.code == 2 and var in capsys.readouterr().err
+        monkeypatch.setenv("SYNAPSE_DEMO_SEED", "1")
+        monkeypatch.delenv("SYNAPSE_ENV", raising=False)
+
+
+def test_enable_of_a_demo_account_is_refused_outside_the_demo_posture(env, monkeypatch):
+    run(env)
+    run(env, "--forget")
+    u = users(env)
+    owner_pw = usersmod.generate_password("owner")
+    u.add_user("owner", owner_pw, "admin")  # an admin controls agents
+    plain = u.add_user("plain", usersmod.generate_password("plain"), "agent")
+    u.disable(plain.id)
+    c = client(env)
+    assert login(c, "owner", owner_pw).status_code == 204
+    h = {"X-CSRF-Token": c.get("/api/me").json()["csrf"]}
+    demo = u.find("demo-agent-1")
+    monkeypatch.setenv("SYNAPSE_ENV", "prod")
+    r = c.post(f"/api/users/{demo}/enable", headers=h)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "demo_posture" and u.status(demo) == "disabled"
+    assert (audit_rows(env)[-1]["outcome"], audit_rows(env)[-1]["reason"]) == ("refused", "demo_posture")
+    assert c.post(f"/api/users/{plain.id}/enable", headers=h).status_code == 200  # a non-demo account is not affected
+    monkeypatch.delenv("SYNAPSE_ENV")
+    assert c.post(f"/api/users/{demo}/enable", headers=h).status_code == 200 and u.status(demo) == "active"
+
+
+@pytest.mark.parametrize("fail_at", [1, 3])
+def test_a_failed_rotate_leaves_the_roster_holding_the_secrets_in_effect(env, monkeypatch, capsys, fail_at):
+    run(env)
+    before, first = (env / "roster.md").read_text(), roster(env)
+    real, calls = usersmod.Users.set_password, []
+
+    def flaky(self, *a, **k):
+        calls.append(1)
+        if len(calls) == fail_at:
+            raise sqlite3.OperationalError("disk I/O error")
+        return real(self, *a, **k)
+    monkeypatch.setattr(usersmod.Users, "set_password", flaky)
+    capsys.readouterr()
+    assert run(env, "--rotate") == 3
+    err = capsys.readouterr().err
+    assert "OperationalError" in err and "disk I/O" not in err and "run the same command again" in err
+    after, u = roster(env), users(env)
+    if fail_at == 1:
+        assert (env / "roster.md").read_text() == before  # nothing changed: the old roster is intact
+    for n in ACTIVE:  # every password in the roster is the one in effect
+        assert u.verify(n, after[n]["password"]), n
+    assert after["demo-admin-1"]["password"] != first["demo-admin-1"]["password"] or fail_at == 1
+    rows = audit_rows(env)
+    assert [(r["outcome"], r["reason"]) for r in rows if r["outcome"] == "failure"] == [("failure", "change_failed")]
+    text = json.dumps(rows)
+    assert not any(s in text or s[:4] in text for s in set(secrets_of(env)) | {v["password"] for v in first.values() if v["password"]})
+    monkeypatch.setattr(usersmod.Users, "set_password", real)
+    assert run(env, "--rotate") == 0

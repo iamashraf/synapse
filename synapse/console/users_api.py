@@ -13,6 +13,7 @@ from . import authz
 from .auth import Subject, _ctx, audit, require
 from .errors import ApiError
 from .masking import check_models, safe
+from .seed import posture
 from .users import ROLES, LastSuperuser, User
 
 NAME = re.compile(r"[a-z0-9._-]{3,32}")
@@ -213,6 +214,9 @@ def build_router() -> APIRouter:
     @r.post("/{id}/enable", response_model=UserOne)
     def enable(id: str, request: Request, who: Subject = Depends(require("users.disable"))):
         ctx, t, res = change(request, who, id, "users.enable", None)
+        if posture() and t.id in {i for i, _, _ in ctx.users.demo_accounts()}:  # its password is in a file: only in the demo posture
+            audit(ctx, who.user.staff_id, "users.enable", res, "refused", "demo_posture")
+            raise ApiError(409, "demo_posture", "A demo account can only be enabled in the demo posture.")
         ctx.users.enable(t.id)
         _done(ctx, who, "users.enable", res, "user_enabled")
         return {"user": _one(ctx, who.user, t.id)}

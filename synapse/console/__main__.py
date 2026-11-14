@@ -88,10 +88,13 @@ def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
     configure_logging()
     web_dir = Path(os.environ.get("CONSOLE_WEB_DIR", HERE / "web" / "dist"))
     insecure = os.environ.get("CONSOLE_INSECURE_LOOPBACK_COOKIES") == "1"  # plain-HTTP cookies: safe only because the host-side publish is 127.0.0.1 and the Host check holds
-    if not insecure or os.environ.get("SYNAPSE_REQUIRE_TLS") == "1":
+    from .seed import posture
+    blame = posture()
+    if blame:
         n = Users(init(data_dir())).demo_enabled_count()
         if n:  # demo accounts have passwords in a file: never behind a real posture
-            print(f"refused to start: {n} enabled demo account(s) exist but CONSOLE_INSECURE_LOOPBACK_COOKIES is not 1 (or TLS is required); run seed --forget", file=sys.stderr)
+            print(f"refused to start: {n} enabled demo account(s) exist outside the demo posture (SYNAPSE_DEMO_SEED=1, "
+                  f"CONSOLE_INSECURE_LOOPBACK_COOKIES=1, no TLS, not prod); check {blame}, or run seed --forget", file=sys.stderr)
             raise SystemExit(2)
     app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure,
                      flows=FlowsConfig(), calls=calls_config(), port=port,
@@ -117,9 +120,19 @@ def reset_password(users: Users, name: str, out: Path) -> int:
     try:
         seedfile.write_section(out, "reset", [(name, name, pw)])
     except (seedfile.SeedFileError, OSError) as e:
+        _failed(users, uid, "users.reset")
         print(f"refused: {e}", file=sys.stderr)
         return 2
-    users.set_password(uid, pw, must_change=True)  # ends the user's sessions
+    try:
+        users.set_password(uid, pw, must_change=True)  # ends the user's sessions
+    except Exception as e:
+        try:
+            seedfile.remove_section(out, "reset")  # the file must not claim a password that is not in effect
+        except (seedfile.SeedFileError, OSError):
+            print(f"the one-time password in {out} is NOT in effect: delete it", file=sys.stderr)
+        _failed(users, uid, "users.reset")
+        print(f"reset stopped: {type(e).__name__}; the old password still applies", file=sys.stderr)
+        return 3
     Throttle(users.path, time.time).unlock(uid)
     print(f"one-time password file: {out}")
     return _audit(users, uid, "users.reset", "password_reset")
@@ -139,6 +152,14 @@ def _attempt(users: Users, uid: int | None, action: str) -> bool:
         print(f"refused: the audit row could not be written ({type(e).__name__}); nothing was changed", file=sys.stderr)
         return False
     return True
+
+
+def _failed(users: Users, uid: int | None, action: str) -> None:
+    """The outcome row when the change itself raised: a closed reason code, never the exception's text."""
+    try:
+        _row(users, uid, action, "failure", "change_failed")
+    except Exception:
+        pass  # the attempt row is on file; the caller's message and exit code carry the rest
 
 
 def _audit(users: Users, uid: int, action: str, reason: str) -> int:
@@ -165,7 +186,11 @@ def run_users(a) -> int:
             return 1
         if not _attempt(users, uid, "users.unlock"):
             return 3
-        Throttle(users.path, time.time).unlock(uid)
+        try:
+            Throttle(users.path, time.time).unlock(uid)
+        except Exception:
+            _failed(users, uid, "users.unlock")
+            raise
         print("unlocked")
         return _audit(users, uid, "users.unlock", "ok")
     if a.users_cmd == "reset-password":
@@ -186,6 +211,9 @@ def run_users(a) -> int:
                 pass  # the attempt row is already on file; the refusal below is what the owner needs
             print("refused: the last active superuser cannot be disabled", file=sys.stderr)
             return 1
+        except Exception:
+            _failed(users, uid, "users.disable")
+            raise
         print("disabled")
         return _audit(users, uid, "users.disable", "user_disabled")
     if not sys.stdin.isatty():
@@ -201,8 +229,12 @@ def run_users(a) -> int:
         roles = [x.strip() for x in a.roles.split(",")] if a.roles else None
         u = users.add_user(a.name, first, a.role or (roles or [""])[0], roles=roles)
     except ValueError as e:
+        _failed(users, None, "users.create")
         print(str(e), file=sys.stderr)
         return 1
+    except Exception:
+        _failed(users, None, "users.create")
+        raise
     print("user added")
     return _audit(users, u.id, "users.create", "user_created")
 

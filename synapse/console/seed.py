@@ -1,7 +1,8 @@
 """python -m synapse.console seed [--rotate] [--forget] [--out ROSTER]: the demo roster of console users.
 
 Passwords and invite codes are random and go ONLY into the mode-0600 roster file (default secrets/demo-roster.md, written
-through synapse.seedfile). The roster is written FIRST; accounts are made after it is safely on disk. Output is the roster
+through synapse.seedfile). The roster is written FIRST, holding only the secrets already in effect; it gets each new
+secret only once that account's change is made, so a failed run leaves it true. Output is the roster
 path, counts, user names and staff ids: never a password, an invite code, part of one or a hash. Refuses outside the
 plain-HTTP demo posture.
 """
@@ -33,8 +34,13 @@ ADOPT = ("demo-agent-1", "demo-agent-2", "demo-agent-3")  # 8986f83 names that t
 ACTOR = "seed"
 
 
-def _posture() -> str | None:
-    """The environment variable to blame when the posture is wrong, else None."""
+def posture() -> str | None:
+    """The environment variable to blame when the demo posture is wrong, else None. The one check for seed, serve and enable.
+
+    shortcut: this reads the calling process's own environment, so `seed` run with demo variables against the data dir
+    of a server started without them is not caught here (serve refuses at its next start); upgrade by recording the
+    posture in the data dir when serve starts and checking that.
+    """
     env = os.environ
     for var in ("SYNAPSE_DEMO_SEED", "CONSOLE_INSECURE_LOOPBACK_COOKIES"):
         if env.get(var) != "1":
@@ -70,7 +76,7 @@ class _Acts:
     """An audit row pair (attempt, then outcome) around each seed change; the actor is `seed`."""
 
     def __init__(self, users: Users, audit):
-        self.users, self.audit = users, audit
+        self.users, self.audit, self.done = users, audit, set()
 
     def res(self, name: str) -> str:
         uid = self.users.find(name)
@@ -78,7 +84,15 @@ class _Acts:
 
     def do(self, action: str, name: str, fn, reason: str):
         self.audit.write(ACTOR, action, self.res(name), "attempt", reason="ok")
-        out = fn()
+        try:
+            out = fn()
+        except Exception:
+            try:
+                self.audit.write(ACTOR, action, self.res(name), "failure", reason="change_failed")  # a closed code: never the exception's text
+            except Exception:
+                pass  # the attempt row is on file; the caller reports the error
+            raise
+        self.done.add(name)  # made, even if the success row below fails
         self.audit.write(ACTOR, action, self.res(name), "success", reason=reason)
         return out
 
@@ -105,7 +119,7 @@ def _forget(roster: Path, users: Users, audit) -> int:
 
 
 def run(out: Path | str | None, *, reset: bool, forget: bool, data_dir: Path) -> int:
-    blame = _posture()
+    blame = posture()
     if blame:
         print(f"refused: the demo seed needs the plain-HTTP demo posture; check {blame}", file=sys.stderr)
         return 2
@@ -120,7 +134,7 @@ def run(out: Path | str | None, *, reset: bool, forget: bool, data_dir: Path) ->
         print(f"refused: {e}", file=sys.stderr)
         return 2
     except Exception as e:  # an audit row or a database write failed: say which kind, never what was in it
-        print(f"seed stopped: {type(e).__name__}; run it again (or with --rotate) to finish", file=sys.stderr)
+        print(f"seed stopped: {type(e).__name__}; run the same command again to finish", file=sys.stderr)
         return 3
 
 
@@ -151,8 +165,34 @@ def _seed(roster: Path, default: bool, rotate: bool, users: Users, audit) -> int
                 secrets_by_name[name] = old[name]
         else:
             secrets_by_name[name] = ("", new_invite_code()) if invited else (generate_password(name), "")
-    seedfile.write_text_0600(roster, _render(users, secrets_by_name))  # the file FIRST
     acts, now = _Acts(users, audit), time.time()
+
+    def held() -> dict:  # what each account holds now: its new secret only once its change is made
+        return {n: secrets_by_name.get(n, ("", "")) if plan[n] == "existing" or n in acts.done
+                else (old or {}).get(n, ("", "")) if plan[n] == "rotated" else ("", "") for n in plan}
+    seedfile.write_text_0600(roster, _render(users, held()))  # the file FIRST: a write that fails stops before any change
+    try:
+        _apply(acts, users, plan, secrets_by_name, marked, now)
+        final = _render(users, secrets_by_name)
+        if final != seedfile.read_text(roster):  # new secrets, and staff ids and teams of accounts that did not exist at the first write
+            seedfile.write_text_0600(roster, final)
+    except Exception as e:  # say which kind, never what was in it
+        try:
+            seedfile.write_text_0600(roster, _render(users, held()))
+        except Exception:
+            print(f"seed stopped: {type(e).__name__}; the roster could not be brought up to date: run seed --rotate", file=sys.stderr)
+            return 3
+        print(f"seed stopped: {type(e).__name__}; the roster holds the secrets in effect now; run the same command again to finish", file=sys.stderr)
+        return 3
+    counts = {s: sum(1 for v in plan.values() if v == s) for s in ("created", "existing", "rotated", "adopted")}
+    for name, _ in ACTIVE + INVITED:
+        print(f"{plan[name]}: {name} {users.get_any(users.find(name)).staff_id}")
+    print(f"created {counts['created'] + counts['adopted']}, existing {counts['existing']}, rotated {counts['rotated']}, invited {len(INVITED)}")
+    print(f"roster file: {roster}")
+    return 0
+
+
+def _apply(acts: _Acts, users: Users, plan: dict, secrets_by_name: dict, marked: set, now: float) -> None:
     for name, roles in ACTIVE + INVITED:
         state, (pw, code), invited = plan[name], secrets_by_name.get(name, ("", "")), (name, roles) in INVITED
         if state == "existing":
@@ -186,12 +226,3 @@ def _seed(roster: Path, default: bool, rotate: bool, users: Users, audit) -> int
             users.assign_team(uid, teams[tname])
     for name in OLD:
         _disable(acts, users, name)
-    final = _render(users, secrets_by_name)
-    if final != seedfile.read_text(roster):  # staff ids and teams of accounts that did not exist at the first write
-        seedfile.write_text_0600(roster, final)
-    counts = {s: sum(1 for v in plan.values() if v == s) for s in ("created", "existing", "rotated", "adopted")}
-    for name, _ in ACTIVE + INVITED:
-        print(f"{plan[name]}: {name} {users.get_any(users.find(name)).staff_id}")
-    print(f"created {counts['created'] + counts['adopted']}, existing {counts['existing']}, rotated {counts['rotated']}, invited {len(INVITED)}")
-    print(f"roster file: {roster}")
-    return 0

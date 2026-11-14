@@ -10,6 +10,8 @@ from pathlib import Path
 
 from synapse import serving
 from .app import create_app
+from .calls_api import CallsConfig
+from .callstate_client import HttpCallState
 from .flows_api import FlowsConfig
 from .store import init
 from .throttle import Throttle
@@ -37,13 +39,18 @@ def openapi_check(path: Path = None) -> bool:
     return path.is_file() and path.read_text() == _render()
 
 
+def calls_config() -> CallsConfig | None:
+    url = os.environ.get("CONSOLE_CALLSTATE_URL")
+    return CallsConfig(client=HttpCallState(url)) if url else None
+
+
 def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
     if host != LOOPBACK:
         raise SystemExit(f"the console binds {LOOPBACK} only, not {host!r}")
     web_dir = Path(os.environ.get("CONSOLE_WEB_DIR", HERE / "web" / "dist"))
     insecure = os.environ.get("CONSOLE_INSECURE_LOOPBACK_COOKIES") == "1"  # honoured: the bind is loopback only
     app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure,
-                     flows=FlowsConfig())
+                     flows=FlowsConfig(), calls=calls_config())
     serving.serve(app, host, port)
 
 

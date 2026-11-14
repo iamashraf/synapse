@@ -1,0 +1,210 @@
+"""Call-state client and the /api/calls routes: shape, role, ids, outage, masking, traceability."""
+import asyncio
+import json
+import logging
+
+import httpx
+import pytest
+
+from console_fixtures import CALL, CALL2, PLANTED, TRACE, Env, calls_env
+from synapse.console.callstate_client import CallStateDown, HttpCallState
+
+ITEM = {"id", "line", "flow", "version", "step", "step_type", "agent", "tier", "state", "started_at", "step_entered_at",
+        "trace_id", "can"}
+DETAIL = ITEM | {"trace_ref", "transcript", "path", "graph_ref", "ended_reason"}
+
+
+# ---- the client ---------------------------------------------------------------------------------------------------
+
+def client(handler):
+    return HttpCallState("http://cs.test", httpx.AsyncClient(base_url="http://cs.test", transport=httpx.MockTransport(handler)))
+
+
+def test_client_calls_the_staff_routes_and_parses_json():
+    seen = []
+
+    def handler(req):
+        seen.append((req.method, req.url.path, dict(req.url.params)))
+        if req.url.path == "/staff/calls/" + CALL2:
+            return httpx.Response(404, json={"error": {}})
+        return httpx.Response(200, json={"items": [], "next": 7, "gap": False, "verified": True})
+    cs = client(handler)
+    assert asyncio.run(cs.list_calls("ended", 5)) == []
+    assert asyncio.run(cs.get_call(CALL2)) is None
+    assert asyncio.run(cs.events(3, 50))["next"] == 7
+    asyncio.run(cs.reload_flows())
+    asyncio.run(cs.adopted())
+    assert seen == [("GET", "/staff/calls", {"state": "ended", "limit": "5"}), ("GET", "/staff/calls/" + CALL2, {}),
+                    ("GET", "/staff/events", {"after": "3", "limit": "50"}), ("POST", "/staff/flows/reload", {}),
+                    ("GET", "/staff/flows/adopted", {})]
+
+
+@pytest.mark.parametrize("answer", [httpx.Response(500, text="boom pin 1234"), httpx.Response(403, json={}),
+                                    httpx.Response(200, text="<html>not json"), httpx.Response(200, json=[1, 2])])
+def test_client_maps_every_failure_to_callstate_down(answer):
+    with pytest.raises(CallStateDown) as e:
+        asyncio.run(client(lambda req: answer).list_calls("live"))
+    assert "1234" not in str(e.value)
+
+
+def test_client_maps_transport_errors_and_timeouts():
+    def refuse(req):
+        raise httpx.ConnectError("no route to pin 1234")
+    with pytest.raises(CallStateDown) as e:
+        asyncio.run(client(refuse).events(None))
+    assert "1234" not in str(e.value)
+    t = HttpCallState("http://cs.test").client.timeout
+    assert (t.connect, t.read) == (2.0, 5.0)
+
+
+def test_client_forwards_the_current_trace(mem):
+    provider, _ = mem
+    seen = []
+    cs = client(lambda req: seen.append(req.headers.get("traceparent")) or httpx.Response(200, json={"items": []}))
+    with provider.get_tracer("t").start_as_current_span("s") as span:
+        asyncio.run(cs.list_calls("live"))
+    assert seen[0].split("-")[1] == format(span.get_span_context().trace_id, "032x")
+
+
+# ---- routes -------------------------------------------------------------------------------------------------------
+
+def test_list_shape_states_and_can(tmp_path):
+    env = calls_env(tmp_path)
+    env.cs.scenario(CALL)
+    env.cs.start(CALL2)
+    live, ended, both = (env.sup.get(f"/api/calls?state={s}").json() for s in ("live", "ended", "all"))
+    assert live["next"] is None and [i["id"] for i in live["items"]] == [CALL2] and [i["id"] for i in ended["items"]] == [CALL]
+    assert len(both["items"]) == 2 and set(live["items"][0]) == ITEM
+    assert env.sup.get("/api/calls").json() == live  # live is the default
+    assert live["items"][0]["can"] == ["calls.watch"] and live["items"][0]["trace_id"] == TRACE
+    assert env.agent.get("/api/calls?state=bogus").status_code == 422
+
+
+def test_an_agent_sees_no_calls_because_call_state_carries_no_owner(tmp_path):
+    env = calls_env(tmp_path)
+    env.cs.start(CALL)
+    r = env.agent.get("/api/calls")
+    assert r.status_code == 200 and r.json() == {"items": [], "next": None}
+    assert env.agent.get(f"/api/calls/{CALL}").status_code == 404 and env.cs.requests == []
+
+
+def test_detail_shape_and_trace_ref(tmp_path):
+    env = calls_env(tmp_path)
+    env.cs.scenario(CALL)
+    env.cs.start(CALL2, trace_id=None)
+    d = env.sup.get(f"/api/calls/{CALL}").json()
+    assert set(d) == DETAIL and d["trace_ref"] == "trace:" + TRACE and d["trace_id"] == TRACE
+    assert d["transcript"][0].keys() == {"at", "who", "text", "flag"} and d["transcript"][0]["flag"] is None
+    assert d["path"][0] == {"step": "verify", "event": "caller_ready", "at": "2026-11-13T16:31:30Z"}
+    assert d["graph_ref"] == {"flow": "lost_card_line", "version": "v001"} and d["ended_reason"] == "hangup" and d["state"] == "ended"
+    u = env.sup.get(f"/api/calls/{CALL2}").json()
+    assert u["trace_id"] is None and u["trace_ref"] is None and u["ended_reason"] is None
+
+
+def test_unknown_call_is_the_same_404_as_any_other(tmp_path):
+    env = calls_env(tmp_path)
+    a, b = env.sup.get(f"/api/calls/{CALL}"), env.sup.get("/api/nothing")
+    assert a.status_code == b.status_code == 404
+    strip = lambda r: {k: v for k, v in r.json()["error"].items() if k != "ref"}
+    assert strip(a) == strip(b)
+
+
+@pytest.mark.parametrize("bad", ["../etc", "A" * 32, "g" * 32, "abc", "a" * 31, "a" * 33, "%2e%2e%2fx", CALL + "%0a", "a" * 32 + "/x"])
+def test_a_bad_call_id_never_reaches_call_state(tmp_path, bad):
+    env = calls_env(tmp_path)
+    assert env.sup.get(f"/api/calls/{bad}").status_code == 404
+    assert env.cs.requests == []
+
+
+def test_outage_is_503_audited_and_never_cached_or_allowed(tmp_path):
+    env = calls_env(tmp_path)
+    env.cs.start(CALL)
+    assert env.sup.get(f"/api/calls/{CALL}").status_code == 200
+    env.cs.down = True
+    for url in ("/api/calls", f"/api/calls/{CALL}"):
+        r = env.sup.get(url)
+        assert r.status_code == 503 and r.json()["error"]["code"] == "dependency_down" and "1234" not in r.text
+    row = env.audit.rows[-1]
+    assert (row["action"], row["reason"], row["call_id"], row["actor"]) == ("calls.read", "upstream_down", CALL, env.sup.id)
+    env.cs.down = False
+    assert env.sup.get(f"/api/calls/{CALL}").status_code == 200
+
+
+def test_garbage_from_call_state_is_a_503_not_a_500(tmp_path):
+    env = calls_env(tmp_path)
+    env.cs.start(CALL)
+    env.cs.calls[CALL]["id"] = "not-hex"
+    r = env.sup.get("/api/calls?state=all")
+    assert r.status_code == 503 and r.json()["error"]["code"] == "dependency_down"
+
+
+def test_without_a_call_state_the_routes_answer_503(tmp_path):
+    env = Env(tmp_path)
+    for url in ("/api/calls", f"/api/calls/{CALL}"):
+        r = env.sup.get(url)
+        assert r.status_code == 503 and r.json()["error"]["code"] == "dependency_down"
+
+
+def test_guard_on_every_calls_route(tmp_path):
+    env = calls_env(tmp_path)
+    anon = env.session("alice")
+    anon.cookies.clear()
+    for url in ("/api/calls", f"/api/calls/{CALL}", "/api/events"):
+        assert anon.get(url).status_code == 401
+    assert env.cs.requests == []
+
+
+def test_planted_values_appear_nowhere(tmp_path, caplog):
+    caplog.set_level(logging.DEBUG)
+    env = calls_env(tmp_path)
+    env.cs.scenario(CALL)
+    env.cs.calls[CALL].update(agent=f"x {PLANTED[3]}", step=f"s {PLANTED[0]} 4929 3847 5566 7788")
+    texts = [env.sup.get("/api/calls?state=all").text, env.sup.get(f"/api/calls/{CALL}").text]
+    env.cs.down = True
+    texts += [env.sup.get("/api/calls").text, env.sup.get(f"/api/calls/{CALL}").text]
+    texts += [caplog.text, json.dumps(env.audit.rows)]
+    for t in texts:
+        for bad in PLANTED:
+            assert bad not in t, bad
+
+
+def test_call_id_is_traceable_in_response_log_and_upstream_trace(tmp_path, caplog):
+    caplog.set_level(logging.INFO)
+    env = calls_env(tmp_path)
+    env.cs.start(CALL)
+    tp = f"00-{TRACE}-00f067aa0ba902b7-01"
+    r = env.sup.get(f"/api/calls/{CALL}", headers={"traceparent": tp})
+    assert r.json()["id"] == CALL
+    lines = [json.loads(rec.message) for rec in caplog.records if rec.message.startswith("{")]
+    assert any(l.get("call_id") == CALL for l in lines)
+    assert env.cs.traceparents[-1].split("-")[1] == TRACE
+
+
+def test_audit_reason_set_knows_upstream_down():
+    from synapse.console.audit import REASONS
+    assert "upstream_down" in REASONS
+
+
+def test_sessions_peek_reads_without_touching_last_seen(tmp_path):
+    env = Env(tmp_path)
+    ctx = env.app.state.ctx
+    sid = env.sup.cookies.get(ctx.cookie_name)
+    env.clock.t += 14 * 60
+    assert ctx.sessions.peek(sid) is True
+    env.clock.t += 2 * 60  # 16 min after login: a lookup in between would have kept it alive; peek must not
+    assert ctx.sessions.peek(sid) is False and ctx.sessions.peek("nope") is False
+
+
+def test_serve_builds_calls_from_the_environment(monkeypatch):
+    from synapse.console import __main__ as m
+    monkeypatch.delenv("CONSOLE_CALLSTATE_URL", raising=False)
+    assert m.calls_config() is None
+    monkeypatch.setenv("CONSOLE_CALLSTATE_URL", "http://127.0.0.1:8803")
+    cfg = m.calls_config()
+    assert isinstance(cfg.client, HttpCallState) and str(cfg.client.client.base_url).startswith("http://127.0.0.1:8803")
+
+
+def test_the_route_table_lists_the_calls_routes():
+    from synapse.console.routes_table import ROUTES
+    assert {("GET", "/api/calls", "calls.read"), ("GET", "/api/calls/{call_id}", "calls.read"),
+            ("GET", "/api/events", "calls.read")} <= set(ROUTES)

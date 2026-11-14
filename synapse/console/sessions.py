@@ -51,6 +51,14 @@ class Sessions:
                 c.execute("UPDATE sessions SET last_seen=? WHERE id_hash=?", (now, _h(sid)))
         return Session(*row) if row else None
 
+    def peek(self, sid: str) -> bool:
+        """Is the session still valid? Unlike lookup it does not refresh last_seen, so an open stream cannot keep it alive."""
+        now = self.clock()
+        with tx(self.path) as c:
+            row = c.execute("SELECT 1 FROM sessions WHERE id_hash=? AND last_seen>=? AND created_at>=?",
+                            (_h(sid), now - IDLE, now - ABSOLUTE)).fetchone()
+        return row is not None
+
     def destroy(self, sid: str) -> None:
         with tx(self.path) as c:
             c.execute("DELETE FROM sessions WHERE id_hash=?", (_h(sid),))

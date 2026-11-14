@@ -28,6 +28,9 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/flows/{name}/versions/{version}/reject", "flows.publish"),
     ("GET", "/api/lines", "lines.read"),
     ("POST", "/api/lines/{line_id}/bind", "lines.bind"),
+    ("GET", "/api/calls", "calls.read"),
+    ("GET", "/api/calls/{call_id}", "calls.read"),
+    ("GET", "/api/events", "calls.read"),
 )
 
 # What /api/me offers each role as navigation: (id, label, group, icon, action the role must hold). The path is /<id>.

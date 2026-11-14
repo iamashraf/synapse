@@ -30,11 +30,11 @@ describe('flows list', () => {
     const rows = within(table).getAllByRole('row');
     expect(rows).toHaveLength(1 + fixtureFlowList.items.length);
     const card = within(rowOf(rows, 'card-lost'));
-    expect(card.getByText('active v002')).toBeTruthy();
+    expect(card.getByText('Published v2')).toBeTruthy();
     expect(card.getByText('Block a lost card and order a replacement.')).toBeTruthy();
     const branch = within(rowOf(rows, 'branch-hours'));
-    expect(branch.getByText('no active version')).toBeTruthy();
-    expect(branch.getByText('candidate')).toBeTruthy();
+    expect(branch.getByText('Not published')).toBeTruthy();
+    expect(branch.getByText('Draft')).toBeTruthy();
   });
 
   it('shows version history newest first with a short sha, the full sha in the tooltip and an Open link', async () => {
@@ -46,14 +46,14 @@ describe('flows list', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     const history = await screen.findByRole('table', { name: 'Versions of card-lost' });
     const versions = within(history).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0]?.textContent);
-    expect(versions).toEqual(['v003', 'v002', 'v001']);
+    expect(versions).toEqual(['v3', 'v2', 'v1']);
     const full = fixtureFlowList.items[0]?.versions[1]?.sha256 ?? '';
-    const copy = within(history).getByRole('button', { name: 'Copy full SHA-256 of v002' });
+    const copy = within(history).getByRole('button', { name: 'Copy full SHA-256 of v2' });
     expect(copy.textContent).toBe(full.slice(0, 8));
     expect(within(history).getByText(full)).toBeTruthy();
-    const open = within(history).getByRole('link', { name: 'Open card-lost v002' });
+    const open = within(history).getByRole('link', { name: 'Open card-lost v2' });
     expect(open.getAttribute('href')).toBe('/flows/card-lost?version=v002');
-    expect(within(history).getByText('retired')).toBeTruthy();
+    expect(within(history).getByText('Retired')).toBeTruthy();
   });
 
   it('copies the full sha', async () => {
@@ -62,7 +62,7 @@ describe('flows list', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     renderApp('/flows');
     await userEvent.click(await cardLost());
-    await userEvent.click(await screen.findByRole('button', { name: 'Copy full SHA-256 of v002' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Copy full SHA-256 of v2' }));
     expect(writeText).toHaveBeenCalledWith(fixtureFlowList.items[0]?.versions[1]?.sha256);
     expect(await screen.findByText('Copied.')).toBeTruthy();
   });
@@ -119,7 +119,7 @@ describe('flows list', () => {
     setFixtureUser('supervisor');
     flowsScenario('forbidden');
     renderApp('/flows');
-    expect(await screen.findByText(/Call flows need the supervisor role/)).toBeTruthy();
+    expect(await screen.findByText(/The call flows page needs a supervisor or an administrator/)).toBeTruthy();
   });
 
   it('shows a loading skeleton while the request is pending', async () => {

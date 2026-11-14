@@ -76,3 +76,4 @@
 }
 /* FlowReadOnly sits in a parent with no height of its own (call detail), so it brings one. */
 .flows-canvas-frame { height: 36rem; min-height: 24rem; }
+.flows-canvas-frame.is-compact { height: 22rem; min-height: 16rem; }

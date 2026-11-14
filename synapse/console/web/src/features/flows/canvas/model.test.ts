@@ -20,7 +20,7 @@ describe('toViewModel', () => {
     expect(model.nodes).toHaveLength(8);
     expect(model.edges).toHaveLength(10);
     const greet = model.nodes.find((x) => x.id === 'greet');
-    expect(greet).toMatchObject({ label: 'Hello, you have reached the…', subtitle: 'say', x: 0, y: 0 });
+    expect(greet).toMatchObject({ label: 'Hello, you have reached the…', subtitle: 'Say', x: 0, y: 0 });
     expect(model.nodes.find((x) => x.id === 'handoff')).toMatchObject({ x: 1600, y: 110 });
     expect(model.edges[2]).toEqual({ id: 'ask_card:failed:handoff', from: 'ask_card', to: 'handoff', event: 'failed', line: 'sorry-again' });
   });
@@ -136,7 +136,7 @@ describe('neighbour', () => {
 });
 
 describe('startWindow', () => {
-  const at = (id: string, x: number, y = 0) => ({ id, type: 'say', label: id, subtitle: 'say', x, y });
+  const at = (id: string, x: number, y = 0) => ({ id, type: 'say', label: id, subtitle: 'Say', x, y });
   const row = [at('a', 0), at('b', 320), at('c', 640), at('d', 960), at('e', 1280), at('f', 1600)];
   it('is undefined when everything fits at the minimum zoom', () => {
     expect(startWindow(row, 'a', 2400, 600)).toBeUndefined();

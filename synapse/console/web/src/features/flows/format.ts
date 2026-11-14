@@ -1,12 +1,9 @@
 import type { FlowState, FlowSummary, FlowVersionInfo } from '@/api';
-import type { Tone } from '@/ui';
+import { formatDateTime, type Tone } from '@/ui';
 
-const when = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
-
-/** UTC, so two staff in two time zones read the same time. */
+/** The viewer's local time. Text that is not a date is shown as it came. */
 export function formatWhen(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : when.format(date);
+  return Number.isNaN(new Date(iso).getTime()) ? iso : formatDateTime(iso);
 }
 
 export const shortSha = (sha: string): string => sha.slice(0, 8);

@@ -1,6 +1,6 @@
 /** Flow graph to canvas view model. Pure: no xyflow, no React, so it is unit-tested on its own. */
 import type { Catalogue, FlowGraph, FlowLayout } from '@/api';
-import type { IconName } from '@/ui';
+import { stepTypeLabel, type IconName } from '@/ui';
 
 export const NODE_W = 176;
 /** From FlowCanvas.css: 2x8 padding + 2x18 title lines + 2 gap + 16 subtitle + 2x2 border. */
@@ -122,7 +122,7 @@ export function toViewModel(graph: FlowGraph, layout: FlowLayout, catalogue?: Ca
   return {
     nodes: graph.nodes.map((node) => {
       const at = saved[node.id] ?? fallback[node.id] ?? { x: 0, y: 0 };
-      return { id: node.id, type: node.type, label: textOf(node, catalogue) ?? node.id, subtitle: node.type, x: at.x, y: at.y };
+      return { id: node.id, type: node.type, label: textOf(node, catalogue) ?? node.id, subtitle: stepTypeLabel(node.type), x: at.x, y: at.y };
     }),
     edges,
   };

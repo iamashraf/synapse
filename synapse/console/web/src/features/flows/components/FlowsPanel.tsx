@@ -1,8 +1,8 @@
 import { useId, useState, type ReactNode } from 'react';
-import { isApiError, type FlowSummary, type Scenario } from '@/api';
-import { useMe } from '@/auth';
+import { isApiError, type FlowSummary, type Role, type Scenario } from '@/api';
+import { roleName, rolesFor, useMe } from '@/auth';
 import { isLiveStale, useLiveState } from '@/live';
-import { Button, EmptyState, ErrorState, ForbiddenState, Icon, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, UntrustedText, type Column } from '@/ui';
+import { Button, EmptyState, ErrorState, ForbiddenNotice, Icon, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, UntrustedText, flowStateLabel, formatVersion, type Column } from '@/ui';
 import { formatWhen, latestVersion, stateTone } from '../format';
 import { messages } from '../messages';
 import { useFlows } from '../queries';
@@ -56,7 +56,7 @@ export function FlowsPanel({ scenario }: { readonly scenario?: Scenario }) {
           flow.active === null ? (
             <Pill tone="unverified">{messages.noActive}</Pill>
           ) : (
-            <Pill tone="verified">{messages.active(flow.active)}</Pill>
+            <Pill tone="verified">{messages.active(formatVersion(flow.active))}</Pill>
           ),
       },
       { id: 'versions', header: messages.columns.versions, align: 'end', cell: (flow) => flow.versions.length },
@@ -65,7 +65,7 @@ export function FlowsPanel({ scenario }: { readonly scenario?: Scenario }) {
         header: messages.columns.latest,
         cell: (flow) => {
           const latest = latestVersion(flow);
-          return latest ? <Pill tone={stateTone[latest.state]}>{messages.state[latest.state]}</Pill> : null;
+          return latest ? <Pill tone={stateTone[latest.state]}>{flowStateLabel(latest.state)}</Pill> : null;
         },
       },
       { id: 'changed', header: messages.columns.changed, cell: (flow) => formatWhen(latestVersion(flow)?.createdAt ?? '') },
@@ -91,8 +91,8 @@ export function FlowsPanel({ scenario }: { readonly scenario?: Scenario }) {
   return <SkeletonRows label={messages.loading} />;
 }
 
-function failure(error: unknown, role: string, retry: () => void): ReactNode {
-  if (isApiError(error) && error.forbidden) return <ForbiddenState>{messages.forbidden(role)}</ForbiddenState>;
+function failure(error: unknown, role: Role, retry: () => void): ReactNode {
+  if (isApiError(error) && error.forbidden) return <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('flows.read')} yours={roleName(role)} />;
   return (
     <ErrorState title={messages.error.title} onRetry={retry} reference={isApiError(error) ? error.ref : undefined}>
       {messages.error.body}

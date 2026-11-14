@@ -2,7 +2,7 @@ import { Background, BackgroundVariant, Handle, Position, ReactFlow, useNodesIni
 import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath } from '@xyflow/react';
 import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
 import type { Catalogue, FlowGraph, FlowLayout } from '@/api';
-import { cx, Icon, IconButton } from '@/ui';
+import { cx, Icon, IconButton, stepTypeLabel } from '@/ui';
 import { messages } from '../messages';
 import { FIT, kindOf, NODE_H, NODE_W, neighbour, pathMarks, startWindow, toViewModel, type Direction, type PathStep, type ViewNode } from './model';
 import '@xyflow/react/dist/style.css';
@@ -80,7 +80,7 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
       className={cx('flows-canvas-node', `flows-canvas-kind-${data.group}`, selected && 'is-selected', data.current && 'is-current', data.visited && 'is-path', issue && `has-${issue}`)}
       tabIndex={data.tabStop ? 0 : -1}
       role="button"
-      aria-label={messages.canvas.nodeLabel(data.label, data.type)}
+      aria-label={messages.canvas.nodeLabel(data.label, stepTypeLabel(data.type))}
       aria-pressed={selected}
       aria-current={data.current ? 'step' : undefined}
       onKeyDown={onKey}

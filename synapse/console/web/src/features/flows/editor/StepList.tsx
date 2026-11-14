@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Catalogue, FlowGraph } from '@/api';
-import { Button, Field, Icon, Select } from '@/ui';
+import { Button, Field, Icon, Select, stepTypeLabel } from '@/ui';
 import { edgeIds, kindOf, type CanvasIssue } from '../canvas';
 import { messages } from '../messages';
 import type { Selection } from './state';
@@ -76,7 +76,7 @@ export function StepList({ graph, catalogue, selection, onSelect, onDelete, onCo
       const e = graph.edges[keys.indexOf(row.selection.id)];
       return e ? m.edge(e.event, e.to) : row.selection.id;
     }
-    return m.step(row.selection.id, graph.nodes.find((n) => n.id === row.selection.id)?.type ?? '');
+    return m.step(row.selection.id, stepTypeLabel(graph.nodes.find((n) => n.id === row.selection.id)?.type ?? ''));
   };
   const selected = selection.kind === 'node' ? graph.nodes.find((n) => n.id === selection.id) : undefined;
 

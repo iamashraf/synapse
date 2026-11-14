@@ -1,5 +1,5 @@
 import type { FlowSummary, FlowVersionInfo } from '@/api';
-import { Link, Panel, Pill, Table, Tooltip, UntrustedText, href, useToast, type Column } from '@/ui';
+import { Link, Panel, Pill, Table, Tooltip, UntrustedText, flowStateLabel, formatVersion, href, useToast, type Column } from '@/ui';
 import { formatWhen, newestFirst, shortSha, stateTone } from '../format';
 import { messages } from '../messages';
 
@@ -14,14 +14,14 @@ export function VersionHistory({ flow, id }: { readonly flow: FlowSummary; reado
   };
 
   const columns: readonly Column<FlowVersionInfo>[] = [
-    { id: 'version', header: messages.history.version, cell: (v) => <span className="mono">{v.version}</span> },
-    { id: 'state', header: messages.history.state, cell: (v) => <Pill tone={stateTone[v.state]}>{messages.state[v.state]}</Pill> },
+    { id: 'version', header: messages.history.version, cell: (v) => <span className="mono" title={v.version}>{formatVersion(v.version)}</span> },
+    { id: 'state', header: messages.history.state, cell: (v) => <Pill tone={stateTone[v.state]}>{flowStateLabel(v.state)}</Pill> },
     {
       id: 'sha',
       header: messages.history.sha,
       cell: (v) => (
         <Tooltip text={v.sha256}>
-          <button type="button" className="flows-sha mono" aria-label={messages.history.copyLabel(v.version)} onClick={() => { copy(v.sha256); }}>
+          <button type="button" className="flows-sha mono" aria-label={messages.history.copyLabel(formatVersion(v.version))} onClick={() => { copy(v.sha256); }}>
             {shortSha(v.sha256)}
           </button>
         </Tooltip>
@@ -33,7 +33,7 @@ export function VersionHistory({ flow, id }: { readonly flow: FlowSummary; reado
       id: 'open',
       header: '',
       cell: (v) => (
-        <Link to={`${href('/flows/:name', { name: flow.name })}?version=${encodeURIComponent(v.version)}`} aria-label={messages.history.openLabel(flow.name, v.version)}>
+        <Link to={`${href('/flows/:name', { name: flow.name })}?version=${encodeURIComponent(v.version)}`} aria-label={messages.history.openLabel(flow.name, formatVersion(v.version))}>
           {messages.history.open}
         </Link>
       ),

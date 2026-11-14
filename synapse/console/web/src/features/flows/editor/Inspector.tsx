@@ -1,5 +1,5 @@
 import type { Catalogue, FlowGraph, JsonValue } from '@/api';
-import { Button, Icon, Pill, SkeletonRows, UntrustedText } from '@/ui';
+import { Button, Icon, Pill, SkeletonRows, UntrustedText, stepTypeLabel } from '@/ui';
 import { edgeIds, kindOf, type CanvasIssue } from '../canvas';
 import { messages } from '../messages';
 import { EdgeControls } from './EdgeControls';
@@ -81,7 +81,7 @@ export function Inspector({ graph, catalogue, selection, select, issues, edit, r
       <>
         <header className="flows-inspector-head">
           <Icon name={kindOf(n.type).icon} />
-          <div><h3 className="flows-inspector-title">{n.id}</h3><p className="flows-inspector-sub">{n.type}{isStart ? ` (${m.isStart})` : ''}</p></div>
+          <div><h3 className="flows-inspector-title">{n.id}</h3><p className="flows-inspector-sub">{stepTypeLabel(n.type)}{isStart ? ` (${m.isStart})` : ''}</p></div>
           {mine && <Validity issues={mine} />}
         </header>
         {mine && mine.length > 0 && <ul className="flows-inspector-issues" aria-label={m.issues}>{mine.map((i) => <li key={i.message}>{m.issueLine(i.severity)} <UntrustedText text={i.message} /></li>)}</ul>}

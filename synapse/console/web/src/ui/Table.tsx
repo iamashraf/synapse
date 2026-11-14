@@ -55,6 +55,8 @@ interface TableProps<Row> {
   readonly rowAttrs?: (row: Row) => Readonly<Record<`data-${string}`, string>>;
   /** Disconnected: data dims to 60 percent. */
   readonly stale?: boolean;
+  /** Keeps the first column in view while the table scrolls sideways. Default false. */
+  readonly stickyFirstColumn?: boolean;
 }
 
 export function Table<Row>({
@@ -69,6 +71,7 @@ export function Table<Row>({
   spine,
   rowAttrs,
   stale = false,
+  stickyFirstColumn = false,
 }: TableProps<Row>) {
   // The row that holds the one tab stop: the last focused, else the selected, else the first.
   const [focusedId, setFocusedId] = useState<string>();
@@ -107,7 +110,7 @@ export function Table<Row>({
 
   return (
     // Scroll wrapper: focusable so keyboard users can scroll it. The table carries the name.
-    <div className={cx('tblwrap', stale && 'stale')} tabIndex={0}>
+    <div className={cx('tblwrap', stale && 'stale', stickyFirstColumn && 'sticky-first')} tabIndex={0}>
       <table className="tbl" aria-label={label}>
         <thead>
           <tr>

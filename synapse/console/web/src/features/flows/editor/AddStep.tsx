@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Button, EmptyState, ErrorState, Icon, SkeletonRows } from '@/ui';
+import { Button, EmptyState, ErrorState, Icon, SkeletonRows, stepTypeLabel } from '@/ui';
 import { kindOf } from '../canvas';
 import { messages } from '../messages';
 import { useCatalogue } from '../queries';
@@ -51,11 +51,11 @@ export function AddStep({ onAdd }: { readonly onAdd: (type: string) => void }) {
         role="menuitem"
         tabIndex={-1}
         className={`flows-addstep-item flows-canvas-kind-${kindOf(t.type).group}`}
-        aria-label={text.add(t.type)}
+        aria-label={text.add(stepTypeLabel(t.type))}
         onClick={() => { onAdd(t.type); close(); }}
       >
         <Icon name={kindOf(t.type).icon} />
-        {t.type}
+        {stepTypeLabel(t.type)}
       </button>
     ));
   }

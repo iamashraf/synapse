@@ -167,7 +167,7 @@ describe('Inspector connections', () => {
     expect(p.getAllByRole('group').length).toBe(2);
     await userEvent.click(p.getByRole('button', { name: 'Delete edge ok to bye' }));
     expect(graphOut().edges).toHaveLength(1);
-    await userEvent.click(within(screen.getByRole('tree')).getByText('bye, end'));
+    await userEvent.click(within(screen.getByRole('tree')).getByText('bye, End'));
     expect(within(panel()).getByText('choice_a from greet')).toBeTruthy();
     await userEvent.click(within(panel()).getByRole('button', { name: 'Make start step' }));
     expect(graphOut().start).toBe('bye');
@@ -203,8 +203,8 @@ describe('StepList', () => {
 
   it('lists the start step first with its outgoing edges beneath', () => {
     render(<Harness graph={sayGraph()} catalogue={real} />);
-    expect(rows().map((r) => r.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('greet, say')]));
-    expect(rows()[0]?.textContent).toContain('greet, say');
+    expect(rows().map((r) => r.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('greet, Say')]));
+    expect(rows()[0]?.textContent).toContain('greet, Say');
     expect(rows()[0]?.textContent).toContain('start');
     expect(rows()[1]?.textContent).toBe('ok to bye');
     expect(rows()[1]?.getAttribute('aria-level')).toBe('2');
@@ -233,7 +233,7 @@ describe('StepList', () => {
 
   it('connects a step to another with a chosen event', async () => {
     render(<Harness graph={sayGraph()} catalogue={real} />);
-    await userEvent.click(within(screen.getByRole('tree')).getByText('greet, say'));
+    await userEvent.click(within(screen.getByRole('tree')).getByText('greet, Say'));
     await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
     const form = screen.getByRole('form', { name: 'Connect this step' });
     expect(within(within(form).getByRole('combobox', { name: 'Event' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['timeout']);

@@ -6,7 +6,7 @@ import { fixtureTransport } from '@/api/fixtures/transport';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { renderApp } from '@/test/helpers';
 
-const nodes = () => screen.getAllByRole('button', { name: /, (say|collect|agent|confirm|action|end|escalate)$/ });
+const nodes = () => screen.getAllByRole('button', { name: /, (Say|Collect|AI|Confirm|Action|End|Hand to a person)$/ });
 const open = async (user: 'admin' | 'supervisor' = 'admin', path = '/flows/card-lost?version=v003') => {
   setFixtureUser(user);
   renderApp(path);
@@ -14,7 +14,7 @@ const open = async (user: 'admin' | 'supervisor' = 'admin', path = '/flows/card-
 };
 const addSay = async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Add step' }));
-  await userEvent.click(await screen.findByRole('menuitem', { name: 'Add say step' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Add step: Say' }));
 };
 const steps = () => userEvent.click(screen.getByRole('button', { name: 'Steps' }));
 const status = () => screen.getByRole('status', { hidden: true });
@@ -32,7 +32,7 @@ describe('flow editing', () => {
     await open('supervisor');
     expect(screen.queryByRole('toolbar', { name: 'Editing' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add step' })).toBeNull();
-    expect(screen.getByText('No permission')).toBeTruthy();
+    expect(screen.getByText('View only. Editing flows needs an administrator.')).toBeTruthy();
   });
 
   it('is read only on an older version', async () => {
@@ -43,7 +43,7 @@ describe('flow editing', () => {
 
   it('opens the latest version from the read-only notice', async () => {
     await open('admin', '/flows/card-lost?version=v001');
-    await userEvent.click(screen.getByRole('button', { name: 'Open latest (v003)' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Open latest (v3)' }));
     expect(await screen.findByRole('toolbar', { name: 'Editing' })).toBeTruthy();
     expect(window.location.search).toBe('?version=v003');
   });
@@ -71,7 +71,7 @@ describe('flow editing', () => {
     await open();
     const before = nodes().length;
     await addSay();
-    const added = screen.getByRole('button', { name: 'say-1, say' });
+    const added = screen.getByRole('button', { name: 'say-1, Say' });
     act(() => { added.focus(); });
     fireEvent.keyDown(added, { key: 'Delete' });
     expect(nodes()).toHaveLength(before);
@@ -110,7 +110,7 @@ describe('flow editing', () => {
   it('shows the new step on the canvas by its id', async () => {
     await open();
     await addSay();
-    expect(nodes().some((n) => n.getAttribute('aria-label') === 'say-1, say')).toBe(true);
+    expect(nodes().some((n) => n.getAttribute('aria-label') === 'say-1, Say')).toBe(true);
   });
 
   it('shows palette loading and error states', async () => {
@@ -135,14 +135,14 @@ describe('flow editing', () => {
     await open();
     await steps();
     const tree = screen.getByRole('tree', { name: 'Steps' });
-    await userEvent.click(within(tree).getByText('ask_card, collect'));
+    await userEvent.click(within(tree).getByText('ask_card, Collect'));
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('complementary', { name: 'Step settings' })).toBeTruthy();
     expect(nodes().filter((n) => n.getAttribute('aria-pressed') === 'true')).toHaveLength(1);
     fireEvent.click(nodes()[0] ?? document.body);
     expect(screen.getByRole('complementary', { name: 'Step settings' })).toBeTruthy(); // the canvas switches to Settings
     await steps();
-    expect(within(screen.getByRole('tree', { name: 'Steps' })).getAllByRole('treeitem').find((r) => r.getAttribute('aria-selected') === 'true')?.textContent).toContain('greet, say');
+    expect(within(screen.getByRole('tree', { name: 'Steps' })).getAllByRole('treeitem').find((r) => r.getAttribute('aria-selected') === 'true')?.textContent).toContain('greet, Say');
     await userEvent.click(within(screen.getByRole('tree', { name: 'Steps' })).getByText('done to ask_card'));
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('complementary', { name: 'Edge settings' })).toBeTruthy();
@@ -151,7 +151,7 @@ describe('flow editing', () => {
   it('edits a step field from the settings and shows it as unsaved', async () => {
     await open();
     await steps();
-    await userEvent.click(within(screen.getByRole('tree', { name: 'Steps' })).getByText('greet, say'));
+    await userEvent.click(within(screen.getByRole('tree', { name: 'Steps' })).getByText('greet, Say'));
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     const text = within(screen.getByRole('complementary', { name: 'Step settings' })).getByRole('textbox', { name: 'text' });
     await userEvent.clear(text);
@@ -163,11 +163,11 @@ describe('flow editing', () => {
   it('gives a supervisor the list and the settings, read only, with the reason', async () => {
     await open('supervisor');
     await steps();
-    await userEvent.click(within(screen.getByRole('tree', { name: 'Steps' })).getByText('greet, say'));
+    await userEvent.click(within(screen.getByRole('tree', { name: 'Steps' })).getByText('greet, Say'));
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     const panel = screen.getByRole('complementary', { name: 'Step settings' });
     expect(within(panel).getByRole<HTMLInputElement>('textbox', { name: 'text' }).disabled).toBe(true);
-    expect(within(panel).getAllByText('Settings are read only. No permission').length).toBeGreaterThan(0);
+    expect(within(panel).getAllByText('Settings are read only. View only. Editing flows needs an administrator.').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
     expect(screen.queryByText('Unsaved changes')).toBeNull();
   });

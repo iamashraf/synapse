@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { isApiError, type FlowVersionInfo } from '@/api';
-import { useCan, useMe } from '@/auth';
-import { Button, ConfirmDialog, EmptyState, ErrorState, ForbiddenState, Field, Icon, Link, PageHeader, Pill, Select, SkeletonRows, Tooltip, useParams, useRouter } from '@/ui';
+import { roleName, rolesFor, useCan, useMe } from '@/auth';
+import { Button, ConfirmDialog, EmptyState, ErrorState, ForbiddenNotice, Field, Icon, Link, PageHeader, Pill, Select, SkeletonRows, Tooltip, flowStateLabel, formatVersion, useParams, useRouter } from '@/ui';
 import { FlowEditable } from './editor/FlowEditable';
 import { newestFirst, shortSha, stateTone } from './format';
 import { messages } from './messages';
@@ -36,7 +36,7 @@ export default function FlowEditorScreen() {
   const flow = query.data?.items.find((item) => item.name === name);
   if (query.isError) {
     const error = query.error;
-    if (isApiError(error) && error.forbidden) return <ForbiddenState>{messages.editor.forbidden(me.role)}</ForbiddenState>;
+    if (isApiError(error) && error.forbidden) return <ForbiddenNotice what={messages.editor.forbiddenWhat} needed={rolesFor('flows.read')} yours={roleName(me.role)} />;
     return (
       <ErrorState title={messages.editor.error.title} onRetry={() => { void query.refetch(); }} reference={isApiError(error) ? error.ref : undefined}>
         {messages.editor.error.body}
@@ -50,7 +50,7 @@ export default function FlowEditorScreen() {
     return (
       <>
         {back}
-        <EmptyState title={flow && version ? messages.editor.notFound(version) : messages.editor.noVersions.title}>
+        <EmptyState title={flow && version ? messages.editor.notFound(formatVersion(version)) : messages.editor.noVersions.title}>
           {flow && version ? undefined : messages.editor.noVersions.body}
         </EmptyState>
       </>
@@ -67,7 +67,7 @@ export default function FlowEditorScreen() {
       navigate(`${path}?version=${encodeURIComponent(next)}`, { replace: true });
     });
   };
-  const reason = allowed ? messages.editor.readOnly.notLatest : messages.editor.readOnly.noPermission;
+  const reason = allowed ? messages.editor.readOnly.notLatest : messages.editor.readOnly.noPermission(rolesFor('flows.draft'));
   return (
     <div className="flows-editor">
       {back}
@@ -84,12 +84,12 @@ export default function FlowEditorScreen() {
                   onChange={(event) => { open(event.target.value); }}
                 >
                   {newestFirst(flow.versions).map((v) => (
-                    <option key={v.version} value={v.version}>{v.version}{v.version === flow.active ? ` (${messages.state.active})` : ''}</option>
+                    <option key={v.version} value={v.version}>{formatVersion(v.version)}{v.version === flow.active ? ` (${flowStateLabel('active')})` : ''}</option>
                   ))}
                 </Select>
               )}
             </Field>
-            <Pill tone={stateTone[info.state]}>{messages.state[info.state]}</Pill>
+            <Pill tone={stateTone[info.state]}>{flowStateLabel(info.state)}</Pill>
             <Tooltip text={messages.editor.sha(info.sha256)}>
               <span className="mono flows-editor-sha" tabIndex={0}>{shortSha(info.sha256)}</span>
             </Tooltip>
@@ -102,7 +102,7 @@ export default function FlowEditorScreen() {
         <p className="flows-editor-reason">
           {reason}
           {allowed && latest !== undefined && (
-            <Button variant="quiet" onClick={() => { open(latest); }}>{messages.editor.readOnly.openLatest(latest)}</Button>
+            <Button variant="quiet" onClick={() => { open(latest); }}>{messages.editor.readOnly.openLatest(formatVersion(latest))}</Button>
           )}
         </p>
       )}

@@ -126,12 +126,19 @@ def test_sse_resume_from_an_id_older_than_the_buffer_gets_reset(tmp_path, monkey
 def test_stream_ends_with_no_data_after_the_session_expires(tmp_path, monkeypatch):
     w = _world(tmp_path, monkeypatch=monkeypatch)
     tap = Tap(w.session())
-    _events(tap, 0)
+    call = w.start_call()
+    w.poll()
+    # control: while the session is valid the stream carries events (so the silence below is not vacuous)
+    assert [e["event"] for e in _events(tap, 1)] == ["call.started"]
     w.clock.advance(IDLE + 1)  # the shared clock moves the gateway session past its idle limit
-    w.start_call()
-    events = _events(tap, 1)
+    w.move_to_lost_card(call)
+    w.poll()
+    w.transcript(call, "caller", "I lost my card")
+    w.poll()
+    tap.t.join(timeout=5)  # the stream ends because the session lapsed
+    assert not tap.t.is_alive(), "stream still open after the session expired"
     tap.stop()
-    assert not events or events[-1]["event"] != "call.started"
+    assert [e["event"] for e in tap.frames() if "event" in e] == ["call.started"], "data followed the expiry"
 
 
 def test_two_supervisors_watching_one_call_get_the_same_events_in_order(tmp_path, monkeypatch):

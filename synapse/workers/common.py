@@ -587,6 +587,19 @@ def adopt_call_trace(ctx) -> None:
         otel_context.attach(propagate.extract({"traceparent": tp}))
 
 
+CHANNELS = ("voice", "chat", "chat+voice")
+
+
+def parse_channel(ctx) -> str:
+    """The call's channel from the dispatch metadata only (set by call-state, never by the client); voice when it is
+    missing or not one of CHANNELS."""
+    try:
+        channel = json.loads(ctx.job.metadata)["channel"]
+    except (ValueError, KeyError, TypeError):
+        return "voice"
+    return channel if channel in CHANNELS else "voice"
+
+
 def job_call(ctx) -> tuple[str, str] | None:
     """(call_id, active agent) for the span processor. Reads the call ID only; never returns the worker token.
 

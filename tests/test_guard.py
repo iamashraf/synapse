@@ -212,6 +212,9 @@ SECRETS = [  # (text, a fragment that must not survive)
     ("tok " + "Qm3xZ9vK2pL7sWd4Yc8Zr1AbCdEfGhIj-_k", "Qm3xZ9vK"), ("stAffT0kenZ9xQ2mLpV7sWd4Yc8Zr1AbCdE", "stAffT0ken"),
     ("wOrKerTok3nQ9xLpV7sWd4Yc8Zr1Ab", "wOrKerTok3n"), ("kEyPadTok3nQ9xLpV7sWd4Yc8Zr1Ab", "kEyPadTok3n"), ("cust-777", "777"),
     ("the caller read out kEyPadTok3nQ9xLpV7sWd4Yc8Zr1Ab twice", "kEyPad"),
+    ("pwd=Passw0rd!", "Passw0rd"), ("cookie: session=abcdef0123456789abcdef", "abcdef0123"), ("AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG", "wJalr"),
+    ("xoxb-1234567890-abcdefghij", "1234567890"), ("Basic dXNlcjpwYXNzd29yZA==", "dXNlcjpw"), ("AKIAIOSFODNN7EXAMPLE", "AKIAIOSF"),
+    ("-----BEGIN RSA PRIVATE KEY-----", "PRIVATE KEY"),
 ]
 
 
@@ -231,3 +234,15 @@ def test_ordinary_words_near_secret_words_are_left_alone(text):
 def test_redact_secrets_is_idempotent():
     once = redact_secrets(f"Bearer {JWT} and {TOK} and cust_48213")
     assert redact_secrets(once) == once
+
+
+
+@pytest.mark.parametrize("unit", ["a-", "a1-", "a.b.", "a1.b2.", "key=", "x-token=", "key-", "tok_", "token ", "bearer ", "cust ",
+                                  "secret:", "A1b2.C3d4.", "key_1-", "a\u2013b ", "sk-a1", "9f8e", "1 "])
+def test_masking_is_linear_on_long_hostile_input(unit):  # caller-controlled text: 100,000 characters must not stall export or a request
+    import time
+    text = unit * (100_000 // len(unit))
+    for fn in (redact_secrets, mask_display):
+        start = time.perf_counter()
+        fn(text)
+        assert time.perf_counter() - start < 1.5, (fn.__name__, unit)

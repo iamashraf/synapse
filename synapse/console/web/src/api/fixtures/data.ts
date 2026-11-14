@@ -339,16 +339,37 @@ const fixtureFlows: Readonly<Record<string, { readonly description: string; read
 
 export const fixtureFlowNames = Object.keys(fixtureFlows);
 
-export const fixtureFlowList: FlowList = {
-  items: Object.entries(fixtureFlows).map(([name, flow]) => ({
-    name,
-    description: flow.description,
-    active: flow.versions.find((v) => v.state === 'active')?.version ?? null,
-    versions: flow.versions.map(({ version, state, sha256, createdAt, by }) => ({ version, state, sha256, createdAt, by })),
-    can: ['flows.read'],
-  })),
+/** Drafts saved in this session (POST /api/flows/{name}/drafts), so the saved version can be opened. Reset by reloading or by tests. */
+let savedDrafts: Readonly<Record<string, readonly Stored[]>> = {};
+export const resetFixtureDrafts = (): void => { savedDrafts = {}; };
+const versionsOf = (name: string): readonly Stored[] => [...(fixtureFlows[name]?.versions ?? []), ...(savedDrafts[name] ?? [])];
+
+/** Saves a draft as the next version of a flow, new flows included. */
+export function fixtureSaveDraft(name: string, graph: FlowGraph, layout: FlowLayout): { readonly version: string; readonly sha256: string } {
+  const last = versionsOf(name).at(-1)?.version;
+  const version = `v${String(Number(last?.slice(1) ?? '0') + 1).padStart(3, '0')}`;
+  const sha256 = fakeSha(`${name}-${version}`);
+  savedDrafts = { ...savedDrafts, [name]: [...(savedDrafts[name] ?? []), stored(version, 'candidate', sha256, new Date().toISOString(), graph, layout)] };
+  return { version, sha256 };
+}
+
+const listOf = (names: readonly string[]): FlowList => ({
+  items: names.map((name) => {
+    const versions = versionsOf(name);
+    return {
+      name,
+      description: fixtureFlows[name]?.description ?? '',
+      active: versions.find((v) => v.state === 'active')?.version ?? null,
+      versions: versions.map(({ version, state, sha256, createdAt, by }) => ({ version, state, sha256, createdAt, by })),
+      can: ['flows.read'],
+    };
+  }),
   next: null,
-};
+});
+
+export const fixtureFlowList: FlowList = listOf(fixtureFlowNames);
+/** The list including drafts saved in this session. */
+export const currentFlowList = (): FlowList => listOf([...fixtureFlowNames, ...Object.keys(savedDrafts).filter((n) => !(n in fixtureFlows))]);
 
 export function fixtureGraph(name: string, version?: string): FlowGraph {
   const versions = fixtureFlows[name]?.versions ?? [];
@@ -358,14 +379,14 @@ export function fixtureGraph(name: string, version?: string): FlowGraph {
 }
 
 export function fixtureFlowVersion(name: string, version: string): FlowVersion | undefined {
-  const found = fixtureFlows[name]?.versions.find((v) => v.version === version);
+  const found = versionsOf(name).find((v) => v.version === version);
   if (!found) return undefined;
   return { name, version, state: found.state, sha256: found.sha256, graph: found.graph, layout: found.layout, can: ['flows.read'] };
 }
 
 /** Next version name for a draft, and the latest one a draft must be based on. */
 export function fixtureLatest(name: string): { readonly version: string; readonly sha256: string } | undefined {
-  const last = fixtureFlows[name]?.versions.at(-1);
+  const last = versionsOf(name).at(-1);
   return last && { version: last.version, sha256: last.sha256 };
 }
 

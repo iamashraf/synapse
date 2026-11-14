@@ -82,6 +82,24 @@ describe('flow fixtures', () => {
     expect(issuesOf(invalid)?.[0]).toMatchObject({ severity: 'error', step: 'x' });
   });
 
+  it('a saved draft is listed and readable, and the next save must base on it', async () => {
+    const graph = fixtureGraph('card-lost');
+    const params = { name: 'card-lost' };
+    const ack = await request(endpoints.createDraft, { params, body: { graph, base: { version: 'v003', sha256: 'x' } } });
+    expect(ack.version).toBe('v004');
+    const list = await request(endpoints.flows);
+    expect(list.items.find((f) => f.name === 'card-lost')?.versions.map((v) => v.version)).toContain('v004');
+    expect((await request(endpoints.flowVersion, { params: { ...params, version: 'v004' } })).sha256).toBe(ack.sha256);
+    expect(staleBase(await catchError(request(endpoints.createDraft, { params, body: { graph, base: { version: 'v003', sha256: 'x' } } })))).toBe(true);
+  });
+
+  it('the unavailable scenario answers 503 not_configured on the save and validate routes', async () => {
+    const graph = fixtureGraph('card-lost');
+    const saved = await catchError(request(endpoints.createDraft, { params: { name: 'card-lost' }, body: { graph, base: null }, scenario: 'unavailable' }));
+    expect(saved).toMatchObject({ status: 503, code: 'not_configured' });
+    expect(await catchError(request(endpoints.validateFlow, { body: { graph }, scenario: 'unavailable' }))).toMatchObject({ status: 503 });
+  });
+
   it('publish: gate with 4 ok checks, publish_refused with reasons for the marked version, reject ok', async () => {
     const ok = await request(endpoints.publishVersion, { params: { name: 'card-lost', version: 'v003' }, body: { sha256: 'x' } });
     expect(ok.gate.checks).toHaveLength(4);

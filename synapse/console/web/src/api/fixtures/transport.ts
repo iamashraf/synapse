@@ -7,7 +7,7 @@ import type { Method } from '../endpoints';
 import type { Transport, TransportRequest } from '../transport';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
-  callList, fixtureCallDetails, fixtureCalls, wireCallDetail, wireCallList, fixtureCatalogue, fixtureFlowList, fixtureFlowVersion, fixtureLatest, fixtureLines, fixtureQueues,
+  callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, wireCallDetail, wireCallList, fixtureCatalogue, fixtureFlowVersion, fixtureLatest, fixtureLines, fixtureQueues,
   fixtureStats, fixtureTeam, fixtureUsers, fixtureValidate,
 } from './data';
 import type { BindBody, DraftBody, FlowGraph, Me, PresenceAck } from '../types';
@@ -76,7 +76,6 @@ const refuseReasons = (name: string, version: string): string[] => {
   return reasons;
 };
 
-const nextVersion = (latest: string | undefined) => `v${String(Number(latest?.slice(1) ?? '0') + 1).padStart(3, '0')}`;
 
 /** Presence the agent set in this session. Reset by reloading. */
 let myPresence: PresenceAck['presence'] = 'ready';
@@ -116,7 +115,7 @@ const routes: readonly Route[] = [
   route('GET', '/api/flows', ({ empty, permissions }) => ({
     status: 200,
     body: {
-      items: empty ? [] : fixtureFlowList.items.map((f) => ({ ...f, versions: f.versions.map(wireVersionInfo), can: can(permissions, 'flows.read', 'flows.draft', 'flows.publish') })),
+      items: empty ? [] : currentFlowList().items.map((f) => ({ ...f, versions: f.versions.map(wireVersionInfo), can: can(permissions, 'flows.read', 'flows.draft', 'flows.publish') })),
       next: null,
     },
   }), 'flows.read'),
@@ -129,7 +128,7 @@ const routes: readonly Route[] = [
     return graph ? { status: 200, body: fixtureValidate(graph) } : failure(422, 'invalid_body', 'A graph is required.');
   }, 'flows.draft'),
   route('POST', '/api/flows/{name}/drafts', ({ params, body }) => {
-    const { graph, base } = (body ?? {}) as Partial<DraftBody>;
+    const { graph, base, layout } = (body ?? {}) as Partial<DraftBody>;
     if (!graph) return failure(422, 'invalid_body', 'A graph is required.');
     const latest = fixtureLatest(params['name'] ?? '');
     if (base !== null && base !== undefined && base.version !== latest?.version) {
@@ -137,7 +136,8 @@ const routes: readonly Route[] = [
     }
     const check = fixtureValidate(graph);
     if (!check.ok) return failure(400, 'invalid_flow', 'The flow has errors.', { issues: check.issues });
-    return { status: 201, body: { version: nextVersion(latest?.version), state: 'candidate', sha256: 'd'.repeat(64) } };
+    const saved = fixtureSaveDraft(params['name'] ?? '', graph, layout ?? null);
+    return { status: 201, body: { ...saved, state: 'candidate' } };
   }, 'flows.draft'),
   route('POST', '/api/flows/{name}/versions/{version}/publish', ({ params }) => {
     const name = params['name'] ?? '';
@@ -201,6 +201,7 @@ function handle(request: TransportRequest): Reply {
   if (request.scenario === 'error') {
     return failure(500, 'internal', 'Fixture failure');
   }
+  if (request.scenario === 'unavailable') return failure(503, 'not_configured', 'The service is not configured.');
   if (request.scenario === 'forbidden') return failure(403, 'forbidden', 'Your role cannot do this.');
 
   for (const candidate of routes) {

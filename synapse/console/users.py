@@ -76,6 +76,19 @@ class Users:
                             (name, role, pwhash, time.time()))
             return User(cur.lastrowid, name, role)
 
+    def set_password(self, name: str, password: str) -> bool:
+        """Change a password through the same rule and hash as add_user, and end that user's sessions."""
+        name = fold(name)
+        check_password_rule(name, password)
+        pwhash = make_hash(password)
+        with tx(self.path) as c:
+            row = c.execute("SELECT id FROM users WHERE name=?", (name,)).fetchone()
+            if not row:
+                return False
+            c.execute("UPDATE users SET pwhash=? WHERE id=?", (pwhash, row[0]))
+            c.execute("DELETE FROM sessions WHERE user_id=?", (row[0],))
+            return True
+
     def find(self, name: str) -> int | None:
         rows = self.raw("SELECT id FROM users WHERE name=?", (fold(name),))
         return rows[0][0] if rows else None

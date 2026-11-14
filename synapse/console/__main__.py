@@ -102,6 +102,10 @@ def main(argv: list[str]) -> int:
     s.add_argument("--port", type=int, default=8900)
     o = sub.add_parser("openapi")
     o.add_argument("--check", action="store_true")
+    sd = sub.add_parser("seed")
+    sd.add_argument("--out", required=True)
+    sd.add_argument("--reset-passwords", action="store_true")
+    sd.add_argument("--forget", action="store_true")
     u = sub.add_parser("users").add_subparsers(dest="users_cmd", required=True)
     add = u.add_parser("add")
     add.add_argument("name")
@@ -110,6 +114,9 @@ def main(argv: list[str]) -> int:
     u.add_parser("disable").add_argument("name")
     u.add_parser("unlock").add_argument("name")
     a = ap.parse_args(argv)
+    if a.cmd == "seed":
+        from . import seed
+        return seed.run(Path(a.out), reset=a.reset_passwords, forget=a.forget, data_dir=data_dir())
     if a.cmd == "users":
         return run_users(a)
     if a.cmd == "serve":

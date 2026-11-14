@@ -44,6 +44,7 @@ class CallDeps:
     freeze_lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # one freeze confirmation in flight per call
     failures: LlmFailures = field(default_factory=LlmFailures)  # this call's failed model attempts
     evidence: TurnEvidence = field(default_factory=TurnEvidence)  # this call's timings since the last assistant line
+    forgotten: bool = False  # the caller's data was deleted on this call: nothing of it is saved at hang-up
     embedder: "Embedder | None" = None  # the voiceprint model, loaded once per process; None: voice verification is unavailable
 
 

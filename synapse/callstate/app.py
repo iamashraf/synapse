@@ -16,7 +16,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Protocol
 
-from fastapi import FastAPI, Header, HTTPException, Request
+import httpx
+from fastapi import FastAPI, Header, HTTPException, Path as PathParam, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -123,6 +124,22 @@ def _seed(db: sqlite3.Connection):
     db.execute("COMMIT")
 
 
+def http_memory_delete(base_url: str | None = None, transport: httpx.BaseTransport | None = None) -> Callable[[str], int]:
+    """Delete one customer's saved memory through the memory service; returns the row count, raises on any failure.
+    Over mutual TLS when TLS_CLIENT_DIR names this service's client identity (piece 15), as the stack runs it."""
+    base_url = base_url or os.environ.get("MEMORY_URL", "http://127.0.0.1:8801")
+    if transport is None and os.environ.get("TLS_CLIENT_DIR"):
+        from synapse.tls.client import ClientTls, RotatingTransport
+        transport = RotatingTransport(ClientTls.from_env())
+    client = httpx.Client(base_url=base_url, transport=transport, timeout=5.0)
+
+    def delete(customer_id: str) -> int:
+        r = client.delete(f"/customers/{customer_id}/memory")
+        r.raise_for_status()
+        return int(r.json()["deleted"])
+    return delete
+
+
 class VerifyBody(BaseModel):
     customer_id: str = Field(max_length=64)
     pin: str = Field(max_length=64)
@@ -167,7 +184,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                clock: Callable[[], float] = time.monotonic,
                tracer_provider: TracerProvider | None = None, state_db: str | None = None,
                voiceprints: VoicePrints | None = None, voice_threshold: float | None = None,
-               dob_pepper: str | None = None) -> FastAPI:
+               dob_pepper: str | None = None, memory_delete: Callable[[str], int] | None = None) -> FastAPI:
     lk_key, lk_secret = os.environ.get("LIVEKIT_API_KEY"), os.environ.get("LIVEKIT_API_SECRET")
     if not lk_key or not lk_secret:
         raise ValueError("LIVEKIT_API_KEY and LIVEKIT_API_SECRET must be set")
@@ -197,6 +214,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 voiceprints = VoicePrints.load(Path(seed), os.environ.get("VOICEPRINT_KEY_FILE"))
             except Exception as e:
                 log.error("voiceprint seed refused: %s", type(e).__name__)
+
+    memory_delete = memory_delete or http_memory_delete()
 
     transport = os.environ.get("CALLER_TRANSPORT", "webrtc")
     if transport not in ("webrtc", "moq"):
@@ -245,12 +264,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     deferred: list[dict] | None = None  # audit rows held until the write that they describe has committed
     app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
 
-    def audit(call, action, outcome, reason="", card_id=None, suppressed=0):
+    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, actor=None):
         set_outcome(outcome, reason)
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
                "customer_id": call["customer_id"], "action": action, "outcome": outcome, "reason": reason}
         if card_id is not None:  # the bank's internal card id, never a card number
             row["card_id"] = card_id
+        if actor:  # a staff identity acting outside any call
+            row["actor"] = actor
         if suppressed:  # refusals folded into this row since the last one for the same client and reason
             row["suppressed"] = suppressed
         if deferred is not None:
@@ -527,6 +548,45 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             deleted = voiceprints.delete(call["customer_id"])
             audit(call, "forget_voiceprint", "allowed")
         return {"deleted": deleted}
+
+    def forget_customer(cid):
+        """Memory first, then the voiceprint (the caller's way back in): a failure leaves everything after it in place.
+        Every step is idempotent, so a retry repeats only what remains. Returns the answer and the audit reason."""
+        deleted = None
+        for _ in range(2):  # one retry
+            try:
+                deleted = memory_delete(cid)
+                break
+            except Exception as e:  # the type only: never the text
+                log.warning("forget: memory delete failed: %s", type(e).__name__)
+        if deleted is None:
+            return {"done": False, "remaining": ["memory"]}, "partial: memory"
+        try:
+            had_voiceprint = voiceprints.delete(cid)
+        except Exception as e:
+            log.warning("forget: voiceprint delete failed: %s", type(e).__name__)
+            return {"done": False, "remaining": ["voiceprint"]}, "partial: voiceprint"
+        return {"done": True}, f"memory={deleted} voiceprint={had_voiceprint}"
+
+    @app.post("/calls/{call_id}/forget")
+    def forget_me(call_id: str, authorization: str = Header("")):
+        worker_call(call_id, authorization)
+        with mutate(call_id) as call:
+            if not call["customer_id"] or not meets_tier(call["record"].tier, "strong_verified"):
+                audit(call, "forget_me", "refused", REASON_TIER_TOO_LOW)  # it destroys data: a voice match alone is not enough
+                raise HTTPException(403, REASON_TIER_TOO_LOW)
+            snapshot = {"id": call["id"], "customer_id": call["customer_id"]}
+        result, reason = forget_customer(snapshot["customer_id"])  # outside the lock: it waits on another service
+        audit(snapshot, "forget_me", "allowed" if result["done"] else "refused", reason)
+        return result
+
+    @app.post("/admin/customers/{customer_id}/forget")
+    def admin_forget(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None):
+        # who may call this (the staff identity) is the mutual-TLS route policy's job; the audit names the identity it saw
+        result, reason = forget_customer(customer_id)
+        audit({"id": None, "customer_id": customer_id}, "forget_me", "allowed" if result["done"] else "refused", reason,
+              actor=request.scope.get("state", {}).get("peer") or "admin")
+        return result
 
     @app.post("/calls/{call_id}/caller_joined")
     def caller_joined(call_id: str, authorization: str = Header("")):

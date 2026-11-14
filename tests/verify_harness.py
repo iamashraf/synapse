@@ -114,12 +114,13 @@ class Host(FrontDoor):
 
 
 class VerifyHarness:
-    def __init__(self, tmp_path, *, embedder, enrolled, tier, client):
+    def __init__(self, tmp_path, *, embedder, enrolled, tier, client, memory_delete=None):
         self.tmp_path, self.embedder, self.tier, self._client = tmp_path, embedder, tier, client
         self.audit_path = tmp_path / "audit.jsonl"
-        self.app = create_app(dispatcher=Dispatcher(), audit_path=str(self.audit_path), voiceprints=VoicePrints(enrolled),
-                              dob_pepper=PEPPER, state_db=str(tmp_path / "state.db"))
-        self.enrolled, self.host, self.ready = enrolled, None, False
+        self.app = create_app(dispatcher=Dispatcher(), audit_path=str(self.audit_path), voiceprints=(vp := VoicePrints(enrolled)),
+                              dob_pepper=PEPPER, state_db=str(tmp_path / "state.db"),
+                              **({"memory_delete": memory_delete} if memory_delete else {}))
+        self.vp, self.enrolled, self.host, self.ready = vp, enrolled, None, False
         self.spy = Spy(client)  # the inner client is the real one unless `client` is given; set on the first run
         self.deps = CallDeps("pending", self.spy, FakeMemory(), embedder=embedder)  # tasks are built from it before the call exists
 
@@ -169,5 +170,6 @@ class VerifyHarness:
         return [json.loads(line) for line in self.audit_path.read_text().splitlines()]
 
 
-def verify_harness(tmp_path, *, embedder, enrolled: dict[str, np.ndarray], tier="unverified", client=None) -> VerifyHarness:
-    return VerifyHarness(tmp_path, embedder=embedder, enrolled=enrolled, tier=tier, client=client)
+def verify_harness(tmp_path, *, embedder, enrolled: dict[str, np.ndarray], tier="unverified", client=None,
+                   memory_delete=None) -> VerifyHarness:
+    return VerifyHarness(tmp_path, embedder=embedder, enrolled=enrolled, tier=tier, client=client, memory_delete=memory_delete)

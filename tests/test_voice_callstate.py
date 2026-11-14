@@ -40,10 +40,11 @@ def unit(i):
     return v
 
 
-def make_env(tmp_path, voiceprints="default", threshold=0.5, pepper=PEPPER, clock=None, tracer_provider=None, name="a"):
+def make_env(tmp_path, voiceprints="default", threshold=0.5, pepper=PEPPER, clock=None, tracer_provider=None, name="a", **extra):
     if voiceprints == "default":
         voiceprints = VoicePrints({"C1001": unit(0)})
     kw = {"clock": clock} if clock else {}
+    kw |= extra
     app = create_app(dispatcher=NoDispatch(), audit_path=str(tmp_path / f"{name}.jsonl"), voiceprints=voiceprints,
                      voice_threshold=threshold, dob_pepper=pepper, tracer_provider=tracer_provider,
                      state_db=str(tmp_path / f"{name}.db"),

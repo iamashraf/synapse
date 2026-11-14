@@ -1,9 +1,12 @@
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
 from synapse.memory.app import create_app
+from synapse.tls.asgi import PolicyMiddleware
+from synapse.tls.policies import MEMORY
 
 T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
@@ -206,3 +209,49 @@ def test_recall_ties_on_the_same_second_put_the_later_row_first(env):
     save(c, "a", "aquarium first")
     save(c, "a", "aquarium second")
     assert [e["text"] for e in recall(c, "a", "aquarium").json()["entries"]] == ["aquarium second", "aquarium first"]
+
+
+# forget me: delete by customer, for call-state and the staff identity only (the route policy enforces who)
+
+def audit_rows(tmp_path):
+    return [json.loads(line) for line in (tmp_path / "audit.jsonl").read_text().splitlines()]
+
+
+def as_peer(app, peer):
+    guard = PolicyMiddleware(app, MEMORY)
+
+    async def asgi(scope, receive, send):
+        if scope["type"] == "http":
+            scope = {**scope, "state": {"peer": peer}}
+        await guard(scope, receive, send)
+    return asgi
+
+
+def test_memory_delete_endpoint_needs_callstate_or_staff_identity(tmp_path):
+    app = create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock())
+    seed = TestClient(app)
+    save(seed, "a", "I lost my card")
+    for peer in ("agent", "browser", "knowledge", None):
+        assert TestClient(as_peer(app, peer)).delete("/customers/C1001/memory").status_code == 403
+    assert len(recall(seed, "a").json()["entries"]) == 1
+    for peer in ("callstate", "retention"):
+        assert TestClient(as_peer(app, peer)).delete("/customers/C1001/memory").status_code == 200
+
+
+def test_memory_delete_is_idempotent_and_audited_without_content(tmp_path):
+    app = create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock())
+    c = TestClient(app)
+    save(c, "a", "I lost my card in Paris")
+    save(c, "a", "second", "summary")
+    save(c, "b", "other customer")
+    assert c.delete("/customers/C1001/memory").json() == {"deleted": 2}
+    assert c.delete("/customers/C1001/memory").json() == {"deleted": 0}
+    assert recall(c, "a").json()["entries"] == [] and len(recall(c, "b").json()["entries"]) == 1
+    rows = audit_rows(tmp_path)
+    assert [(r["action"], r["customer_id"], r["deleted"]) for r in rows] == [("forget_customer", "C1001", 2), ("forget_customer", "C1001", 0)]
+    assert "Paris" not in (tmp_path / "audit.jsonl").read_text()
+
+
+def test_memory_delete_rejects_a_bad_customer_id(tmp_path):
+    c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock()))
+    assert c.delete("/customers/" + "x" * 100 + "/memory").status_code == 422

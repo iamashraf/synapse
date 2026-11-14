@@ -192,6 +192,9 @@ class CallStateClient:
     async def forget_voiceprint(self) -> dict:
         return await self._voice_call("DELETE", "voiceprint")
 
+    async def forget_me(self) -> dict:  # {"done": bool, "remaining": [...]} or {"refused": reason}
+        return await self._voice_call("POST", "forget")
+
     async def request_handoff(self, to):  # a refusal comes back as {"refused": reason}; success is {"allowed": True}
         r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to})
         if r.status_code in (403, 409):  # 409: another handoff is still pending
@@ -339,6 +342,8 @@ def format_memory(entries) -> str:
 
 async def save_call_memory(session, memory):
     """At hang-up: save the masked transcript and a short summary. A failure never blocks shutdown."""
+    if getattr(session.userdata, "forgotten", False):  # the caller had their data deleted: this call is not saved either
+        return
     lines = [f"{m.role}: {m.text_content}" for m in session.history.messages() if m.text_content]
     if not lines:
         return

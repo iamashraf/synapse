@@ -48,6 +48,11 @@ DOB_REASK = "Sorry, I didn't catch that. Please say your date of birth again."
 DOB_RETRY = "That didn't match. Please try your date of birth once more."
 DOB_FAILED = "I couldn't confirm your date of birth, so I can't continue with that request."
 DOB_OK = "Thank you."
+FORGET_READBACK = "I'll delete your saved call history and your voice profile. This can't be undone. Shall I go ahead?"
+FORGET_OK = "Done. Your call history and voice profile are deleted."
+FORGET_PARTIAL = "Part of that didn't finish, so some data is still there. Please ask me to try again."
+FORGET_REFUSED = "I can only do that once you are fully verified."
+FORGET_ASK_AGAIN = "Sorry, I need a plain yes or no. Shall I delete it?"
 CARD_STATUSES = ("active", "frozen")  # the statuses in the bank's seed data
 CARD_KINDS = ("debit", "credit")  # the kinds in the bank's seed data (synapse/callstate/app.py); code speaks only these
 
@@ -124,4 +129,4 @@ def fixed_lines() -> tuple[str, ...]:
     return (GREETING, *(transfer_line(t) for t in targets), BACK_AT_MENU, ENTRY_FAILED, KEYPAD_ENTRY, HOP_LIMIT, TRANSFER_NOT_POSSIBLE,
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, FILTER_APOLOGY, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK,
-            VOICE_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, *FILLER)
+            VOICE_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, *FILLER)

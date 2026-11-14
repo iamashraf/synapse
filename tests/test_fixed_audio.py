@@ -151,14 +151,13 @@ def test_the_key_names_the_voice_settings():
     assert fixed_audio.key("Hello!", **base) != k
 
 
-def test_the_voice_the_session_uses_is_the_voice_the_cache_is_keyed_on(monkeypatch):
+def test_the_voice_the_session_uses_is_the_voice_the_cache_is_keyed_on(monkeypatch, no_llm_prewarm):
     import asyncio
 
     from synapse.workers import agent
     monkeypatch.setenv("STT_URL", "http://127.0.0.1:1/v1")
     monkeypatch.setenv("TTS_URL", "http://127.0.0.1:2/v1")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
-    monkeypatch.setattr("livekit.plugins.anthropic.LLM._prewarm_impl", lambda self: asyncio.sleep(0))  # the plugin would list models at api.anthropic.com
 
     async def build():
         return agent.build_session(None, None)

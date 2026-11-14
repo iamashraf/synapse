@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { OUT, ROOT, say, waitQuiet } from './caller.mjs';
-import { STACK, audit, hasPin, redact, stackLogFiles, stackLogs } from './stack.mjs';
+import { STACK, audit, hasPin, redact, stackLogFiles, stackLogs, testResetToken } from './stack.mjs';
 
 const podman = (args, timeout) => execFileSync('podman', args, { encoding: 'utf8', timeout });
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -29,7 +29,7 @@ export async function endUnended(calls, { rows = audit, end = endCall } = {}) {
 }
 
 export function stackStatus(script = `${ROOT}/scripts/stack.sh`) {
-  const r = spawnSync(script, ['status'], { encoding: 'utf8', timeout: 30000 });
+  const r = spawnSync(script, ['status'], { encoding: 'utf8', timeout: 120000 });
   return { ok: r.status === 0, text: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? `\n${r.error.message}` : ''}` };
 }
 
@@ -63,8 +63,13 @@ export async function restartContainers(names, d = {}) {
   for (const n of names) restart(n);
   await waitHealthy(names, timeoutMs, (n, t) => (started(n, t) > before[n] ? health(n, t) : 'not restarted yet'));
 }
-// The bank is in this container's memory, so a restart returns it to seed data.
-export const resetBank = () => restartContainers(['synapse-callstate-1']);
+// The bank is durable (a restart keeps it), so the test posture's route puts it back to seed data. A 404 means the stack runs
+// the product posture, where the route does not exist. The token goes into one header and into no message.
+export async function resetBank({ token = testResetToken, post = fetch } = {}) {
+  const r = await post('http://127.0.0.1:8800/test/reset_bank', { method: 'POST', headers: { 'X-Test-Reset-Token': token() }, signal: AbortSignal.timeout(10000) });
+  if (r.status === 404) throw new Error('start the stack with scripts/stack.sh up --test');
+  if (!r.ok) throw new Error(`bank reset refused: HTTP ${r.status}`);
+}
 
 // The call-creation limits (and the handoff timeout) the call-state service enforces: the compose `callstate` environment, else the defaults in app.py.
 // Throws naming a setting found in neither. `origin` is an allowed Origin for POST /calls.
@@ -311,6 +316,51 @@ export function gapAfterLine(audio, lines, re) {
   // is in it, so there is no silence (the logged time and the span end differ by up to 250 ms, as in spanOf above)
   if (i === j || agent[at][0] < spans[i][1] - 250) return 0;
   return spans[i + 1][0] - spans[i][1];
+}
+
+// The worker's turn_metrics log lines (as `scripts/stack.sh logs agent` prints them: JSON whose "message" is the metrics JSON) as objects, in order.
+export const parseTurnMetrics = (logLines) => logLines.flatMap((l) => {
+  try { const m = JSON.parse(JSON.parse(l.slice(l.indexOf('{'))).message); return m.event === 'turn_metrics' ? [m] : []; } catch { return []; }
+});
+
+// Model requests that ran to the end in an assistant line's evidence (a cancelled one, such as a preemptive reply thrown away, is not a round trip).
+export const modelTrips = (m) => (m.model_requests ?? 0) - (m.model_cancelled ?? 0);
+
+// The two assistant lines of one freeze, from the evidence they carry: the read-back's (the request_freeze call to call-state ran in it)
+// and the outcome's (the freeze_card call). undefined when that line is not there (a freeze that was not confirmed has no outcome).
+export function freezeTurns(metrics) {
+  const assistant = metrics.filter((m) => m.role === 'assistant');
+  return { readBack: assistant.find((m) => m.call_s?.request_freeze), outcome: assistant.find((m) => m.call_s?.freeze_card) };
+}
+
+// The model work done for a freeze's read-back: the assistant lines after the last caller turn before the read-back, up to and
+// including it. { trips, tools }: model requests that ran to the end, and the names of the model's tools in them. A request that starts
+// while an earlier line is still being spoken (the specialist's first one, during the transfer line) is counted on the earlier line.
+export function freezeWindow(metrics, readBack) {
+  const end = metrics.indexOf(readBack);
+  if (end < 0) return null;
+  const from = metrics.slice(0, end).findLastIndex((m) => m.role === 'user') + 1;
+  const window = metrics.slice(from, end + 1).filter((m) => m.role === 'assistant');
+  return { trips: window.reduce((n, m) => n + modelTrips(m), 0), tools: [...new Set(window.flatMap((m) => Object.keys(m.tool_s ?? {})))] };
+}
+
+// Regression bounds on the reply delay in ms, per kind of turn: the measured p90 plus 25%, rounded up to 10 ms. Measured in 8 call runs of
+// the suite on 2026-11-13 after Tasks 7a and 7b (Task 7c report: n, p90 and the baseline beside each): greeting n=16 p90 208 ms,
+// content n=11 p90 4194, tool n=3 p90 6476, handoff n=6 p90 3052, handoff-verified n=8 p90 3068, freeze n=3 p90 5462, confirm n=7 p90 2824,
+// confirm-unclear n=4 p90 2810. These guard against a regression; they are not the 1.5 s target, which this stack does not reach.
+export const REPLY_BOUNDS = { greeting: 260, content: 5250, tool: 8100, handoff: 3820, 'handoff-verified': 3840, freeze: 6830, confirm: 3530, 'confirm-unclear': 3520 };
+
+// The kinds of turn whose median reply delay in one call is above its bound: [{ kind, medianMs, bound, n }]. The median per call, not each
+// turn: the p90 of the turns the bounds come from is itself below some of them (a model reply took 5.8 s against a content p90 of
+// 4.2 s), so a bound on every single turn would fail on the data it was made from. A turn without a kind or a reply is not counted.
+export function boundMisses(perTurn, bounds = REPLY_BOUNDS) {
+  const by = {};
+  for (const t of perTurn) if (t.kind && t.replyMs != null) (by[t.kind] ??= []).push(t.replyMs);
+  return Object.entries(by).flatMap(([kind, ms]) => {
+    if (!(kind in bounds)) throw new Error(`boundMisses: no bound for the kind "${kind}"`);
+    const s = [...ms].sort((a, b) => a - b), m = s.length >> 1, medianMs = s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+    return medianMs > bounds[kind] ? [{ kind, medianMs, bound: bounds[kind], n: ms.length }] : [];
+  });
 }
 
 // A filler line must never share a stretch of agent audio with a fixed line (the greeting, the read-back, a transfer or outcome

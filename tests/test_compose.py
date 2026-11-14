@@ -161,9 +161,26 @@ def test_the_login_host_is_the_published_and_printed_host():
     assert env("langfuse-worker")["NEXTAUTH_URL"] == env("langfuse-web")["NEXTAUTH_URL"]
 
 
+def test_tracing_env_on_the_three_tracing_services():
+    for s in ("callstate", "memory", "agent"):
+        e = env(s)
+        assert e["LANGFUSE_HOST"] == "http://langfuse-web:3000"
+        assert e["LANGFUSE_PUBLIC_KEY"].startswith("${LANGFUSE_PUBLIC_KEY:?") and e["LANGFUSE_SECRET_KEY"].startswith("${LANGFUSE_SECRET_KEY:?")
+        assert "offline" in svc(s)["networks"]  # langfuse-web is on offline
+    assert not any(k.startswith("OTEL_") for s in services().values() for k in s.get("environment", {}))
+    assert "LANGFUSE_HOST" not in env("knowledge") and "LANGFUSE_HOST" not in env("tts")
+
+
 def test_callstate_state_db_is_on_a_named_volume_and_the_root_stays_read_only():
     d = svc("callstate")
     assert d["read_only"] is True
     assert env("callstate")["STATE_DB"] == "/state/state.db"
     assert "callstate_state:/state" in d["volumes"]  # read-write: no ':ro'
     assert "callstate_state" in yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["volumes"]
+
+
+def test_callstate_test_posture_defaults_to_off_and_the_token_is_never_written_here():
+    e = env("callstate")
+    assert e["SYNAPSE_TEST_POSTURE"] == "${SYNAPSE_TEST_POSTURE:-}"  # empty unless scripts/stack.sh up --test sets it
+    assert e["TEST_RESET_TOKEN"] == "${TEST_RESET_TOKEN:-}"
+    assert not any("TEST_POSTURE" in str(s.get("environment", {})) for n, s in services().items() if n != "callstate")

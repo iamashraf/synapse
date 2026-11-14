@@ -62,6 +62,13 @@ x-secrets: &livekit-secrets
 
 # No userns_mode: on the libkrun VM, virtiofs shows host bind mounts as owned by the container's uid 1000, so it can
 # write results/stack and ~/.config/anthropic as is. keep-id is not needed and would map uid 1000 to the VM user.
+# Tracing: spans go to Langfuse over the offline network. Tracing is off when LANGFUSE_HOST is unset; no service waits for Langfuse.
+# The keys sit in these containers until the write-only trace relay (piece 18, limit L7).
+x-tracing: &tracing
+  LANGFUSE_HOST: http://langfuse-web:3000
+  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?LANGFUSE_PUBLIC_KEY missing from .env; run scripts/stack.sh up}
+  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?LANGFUSE_SECRET_KEY missing from .env; run scripts/stack.sh up}
+
 x-worker: &worker
   <<: *hardened
   image: localhost/synapse-app:latest
@@ -81,7 +88,7 @@ x-worker: &worker
     memory: {condition: service_healthy}
 
 x-worker-env: &worker-env
-  <<: *livekit-secrets
+  <<: [*livekit-secrets, *tracing]
   LIVEKIT_URL: ws://livekit:9980
   CALLSTATE_URL: http://callstate:8800
   MEMORY_URL: http://memory:8801
@@ -135,7 +142,7 @@ services:
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.callstate"]
     environment:
-      <<: *livekit-secrets
+      <<: [*livekit-secrets, *tracing]
       CALLSTATE_HOST: 0.0.0.0
       LIVEKIT_URL: http://livekit:9980
       LIVEKIT_WS_URL: ws://127.0.0.1:9980
@@ -152,6 +159,8 @@ services:
       # Host values call-state answers to (anti DNS rebinding): the published loopback names, plus the service name the workers and memory use
       CALL_ALLOWED_HOSTS: "127.0.0.1:8800,localhost:8800,[::1]:8800,callstate:8800"
       AUDIT_LOG: /data/audit.jsonl
+      SYNAPSE_TEST_POSTURE: ${SYNAPSE_TEST_POSTURE:-}  # "1" only for scripts/stack.sh up --test: it adds POST /test/reset_bank
+      TEST_RESET_TOKEN: ${TEST_RESET_TOKEN:-}  # that route's credential; unused in the product posture
       STATE_DB: /state/state.db  # the durable call state: the one writable place besides /data and /tmp
       ORT_DISABLE_TELEMETRY: "1"
       SDK_DIST: /sdk
@@ -177,6 +186,7 @@ services:
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.memory"]
     environment:
+      <<: *tracing
       MEMORY_HOST: 0.0.0.0
       CALLSTATE_URL: http://callstate:8800
       MEMORY_DB: /data/memory.db

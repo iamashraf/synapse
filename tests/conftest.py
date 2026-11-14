@@ -87,3 +87,12 @@ def no_outside_network(request, monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", connect)
     monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+
+@pytest.fixture
+def no_llm_prewarm(monkeypatch):
+    """The anthropic plugin's LLM warms its connection (a request to the provider) when a session is built; tests that
+    build a real session must not send it."""
+    async def nothing(self):
+        return None
+    monkeypatch.setattr("livekit.plugins.anthropic.LLM._prewarm_impl", nothing)

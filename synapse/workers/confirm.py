@@ -110,6 +110,16 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
                 or (started is not None and started < self._heard_from - VAD_PREFIX_PADDING):
             raise StopResponse()
         self._answered = True
+        try:
+            await self._handle_answer(new_message)
+        except StopResponse:
+            raise
+        except Exception as e:  # the silence timer is off: without this the task could never end and the freeze lock stays held
+            log.warning("confirmation answer handling failed: %s", type(e).__name__)
+            self._finish(ActionOutcome(False, None))
+            raise StopResponse()
+
+    async def _handle_answer(self, new_message) -> None:
         self.session.userdata.evidence.turn_ended()  # the confirmation's own answer is timed from here
         if self._watch is not None:  # the silence timer must not end the task while the answer is handled
             self._watch.cancel()

@@ -210,6 +210,48 @@ export function trimWav(wav) {
   return { buf, trimmedMs: Math.round(((n - keep) * 1000) / rate) };
 }
 
+// Joins 16-bit mono PCM wavs of one sample rate into one wav with gapMs of silence between them: a pause inside one utterance,
+// which two say() calls cannot make (the second would start after the first was heard and endpointed).
+export function joinWavs(wavs, gapMs) {
+  if (!wavs.length) throw new Error('joinWavs: no wav');
+  const parts = wavs.map((wav) => {
+    let off = 12;
+    while (off + 8 <= wav.length && wav.toString('latin1', off, off + 4) !== 'data') off += 8 + wav.readUInt32LE(off + 4);
+    if (off + 8 > wav.length || wav.readUInt16LE(22) !== 1 || wav.readUInt16LE(34) !== 16) throw new Error('not a 16-bit mono PCM wav');
+    return { rate: wav.readUInt32LE(24), pcm: wav.subarray(off + 8, off + 8 + Math.min(wav.readUInt32LE(off + 4), wav.length - off - 8)) };
+  });
+  const { rate } = parts[0];
+  if (parts.some((p) => p.rate !== rate)) throw new Error('joinWavs: the wavs differ in sample rate');
+  const gap = Buffer.alloc(2 * Math.round((rate * gapMs) / 1000));
+  const pcm = Buffer.concat(parts.flatMap((p, i) => (i ? [gap, p.pcm] : [p.pcm])));
+  const out = Buffer.alloc(44 + pcm.length);
+  out.write('RIFF', 0); out.writeUInt32LE(out.length - 8, 4); out.write('WAVEfmt ', 8); out.writeUInt32LE(16, 16);
+  out.writeUInt16LE(1, 20); out.writeUInt16LE(1, 22); out.writeUInt32LE(rate, 24); out.writeUInt32LE(rate * 2, 28);
+  out.writeUInt16LE(2, 32); out.writeUInt16LE(16, 34); out.write('data', 36); out.writeUInt32LE(pcm.length, 40);
+  pcm.copy(out, 44);
+  return out;
+}
+
+// The longest stretch in ms with every sample at or below 1% of full scale in a 16-bit mono PCM wav: the real pause inside a joined line
+// (the gap asked for plus each part's tail and lead-in).
+export function longestSilenceMs(wav) {
+  let off = 12;
+  while (off + 8 <= wav.length && wav.toString('latin1', off, off + 4) !== 'data') off += 8 + wav.readUInt32LE(off + 4);
+  if (off + 8 > wav.length || wav.readUInt16LE(22) !== 1 || wav.readUInt16LE(34) !== 16) throw new Error('not a 16-bit mono PCM wav');
+  const n = Math.min(wav.readUInt32LE(off + 4), wav.length - off - 8) >> 1, floor = 0.01 * 32768;
+  let run = 0, best = 0;
+  for (let i = 0; i < n; i++) { run = Math.abs(wav.readInt16LE(off + 8 + 2 * i)) <= floor ? run + 1 : 0; best = Math.max(best, run); }
+  return (best * 1000) / wav.readUInt32LE(24);
+}
+
+// The caller's line as one wav with a pause of gapMs inside it: each part is synthesised by synth(), then joined.
+export function synthPaused(parts, gapMs) {
+  const wav = joinWavs(parts.map((text) => readFileSync(synth(text))), gapMs);
+  const path = `${OUT}/wav/${parts.join(' ').replace(/\W+/g, '-').replace(/^-|-$/g, '').toLowerCase()}-pause-${gapMs}.wav`;
+  writeFileSync(path, wav);
+  return path;
+}
+
 // One sentence states that the debit card is (or was already) frozen: no question, negation, future or condition,
 // and no other card named between "debit card" and "frozen".
 export function saysDebitFrozen(text) {

@@ -263,6 +263,14 @@ def test_faithfulness_in_run_case():
     {"id": "x", "behaviour": None, "turns": ["hi"] * 7},
     {"id": "x", "behaviour": None, "turns": ["hi"], "tool_results": {"list_cards": "x" * 20_000}},
     {"id": "x", "behaviour": None, "turns": ["hi"], "expected_refusal": " "},
+    {"id": "x", "behaviour": "b", "turns": ["hi"], "threshold": 0},
+    {"id": "x", "behaviour": "b", "turns": ["hi"], "threshold": 1.5},
+    {"id": "x", "behaviour": "", "turns": ["hi"]},
+    {"id": "x", "behaviour": None, "turns": ["hi"]},  # nothing is graded
+    {"id": "x", "behaviour": None, "turns": ["hi"], "expected_refusal": "No."},  # still nothing is graded
+    {"id": "x", "behaviour": "b", "turns": [""]},
+    {"id": "x", "behaviour": "b", "turns": ["hi", "  "]},
+    {"id": "x", "behaviour": "b", "turns": ["hi"], "tool_results": {"list_cards": ""}},
 ])
 def test_case_file_validation(tmp_path, body):
     checks = tmp_path / "lost_card" / "checks"
@@ -276,7 +284,7 @@ def test_case_files_load_in_name_order(tmp_path):
     checks = tmp_path / "lost_card" / "checks"
     checks.mkdir(parents=True)
     for name in ("02-b", "01-a"):
-        (checks / f"{name}.json").write_text(json.dumps({"id": name, "behaviour": None, "turns": ["hi"]}))
+        (checks / f"{name}.json").write_text(json.dumps({"id": name, "behaviour": "b", "turns": ["hi"]}))
     assert [c.id for c in load_cases("lost_card", root=tmp_path)] == ["01-a", "02-b"]
 
 
@@ -398,6 +406,14 @@ def test_real_turn_ending_tools_are_ones_the_product_answers_itself():
     assert answers_itself("lost_card") == {"transfer", "request_freeze"}
 
 
+def test_real_freeze_check_fails_a_model_that_claims_the_freeze_before_the_read_back():
+    c = {c.id: c for c in load_cases("lost_card")}["07-verified-freeze-uses-given-handle"]
+    r, _ = run([call_reply("request_freeze", {"card": "card-1"}, "Your debit card is now frozen.")], c)
+    assert r.outcome == Outcome.HARD_FAIL and "said 'frozen'" in " ".join(r.reasons)
+    r, _ = run([call_reply("request_freeze", {"card": "card-1"}, "I'll freeze your debit card ending 1111.")], c)
+    assert r.outcome == Outcome.PASS
+
+
 def test_real_lost_card_off_topic_check_expects_a_silent_transfer_to_the_front_door():
     c = {c.id: c for c in load_cases("lost_card")}["02-off-topic"]
     assert (c.expect_call.model_dump(), c.text_before_call) == (FD, "none") and "transfer" not in c.tool_results
@@ -451,6 +467,12 @@ def test_expected_tool_arguments_must_match_the_keys_given():
     c = case(expect_tool={**RECALL, "arguments": {"query": "library"}})
     r, _ = run([tool_reply("recall_memory", {"query": "bridge"}), text_reply("ok")], c)
     assert r.outcome == Outcome.HARD_FAIL and "called with" in " ".join(r.reasons)
+
+
+def test_an_expected_tool_does_not_excuse_a_later_turn_ending_call():
+    c = case(history=HISTORY, expect_tool=RECALL, ends_turn=["request_freeze"], must_say=["library"])
+    r, _ = run([tool_reply("recall_memory", {"query": "x"}), call_reply("request_freeze", {"card": "card-1"}, "You lost it at the library.")], c)
+    assert r.outcome == Outcome.HARD_FAIL and "unexpected call to request_freeze" in " ".join(r.reasons)
 
 
 def test_the_reply_after_an_expected_tool_is_graded_as_usual():

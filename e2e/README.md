@@ -4,7 +4,7 @@ Playwright tests that place spoken calls against the running stack. A muted Chro
 
 ## Needs
 
-- The stack running: `scripts/stack.sh up` from the repo root.
+- The stack running in the test posture: `scripts/stack.sh up --test` from the repo root (plain `up` is the product posture, which has no bank-reset route, and the suite then stops with "start the stack with scripts/stack.sh up --test"). `--test` also generates `TEST_RESET_TOKEN` into `.env` when absent; a plain `up` afterwards recreates call-state without the posture. `up` rebuilds `synapse-app` (cached) when its `synapse.src` label differs from `scripts/app_src_id.sh`, the hash of the files the Dockerfile copies, uncommitted edits included, and prints one line saying so. It builds only; it removes no image. The other two images still need `scripts/build_images.sh`.
 - Node and `sqlite3` on the Mac.
 - Playwright's Chromium build 1254 in `~/Library/Caches/ms-playwright`.
 
@@ -16,19 +16,19 @@ npm ci --ignore-scripts   # only when node_modules is missing
 npx playwright test
 ```
 
-A full run places 32 calls: 4 spoken (1 lost-card, 3 memory recall), 1 keypad, 4 silent-microphone (two silent 25 s calls, one with Chrome's fake capture device, whose sent track must show real audio (packets/s, bytes/s and source energy above floors the silent source cannot reach; the server's active-speaker count is recorded, not asserted), one negative control; nothing spoken), 2 outsider (nothing spoken), 10 dispatch burst that only hear the greeting, and 11 from the limit test (10 until the 20 per 60 s limit refuses the next, plus 1 after the wait). The greeting is fixed text, so Claude requests come from the 4 spoken calls, several each (the lost-card call hands over twice and has a front-door turn after the hand-back), from the summary the worker writes for the verified tab-close call, and from the fake-tone call only if the page's tone is heard as speech by Whisper. Do not add live calls without changing this line. The two replicas of the one `agent` service share the calls.
+A full run places 35 calls: 7 spoken (1 lost-card, 3 memory recall, 3 one-session: a verified handoff, a paused yes and a paused sentence), 1 keypad, 4 silent-microphone (two silent 25 s calls, one with Chrome's fake capture device, whose sent track must show real audio (packets/s, bytes/s and source energy above floors the silent source cannot reach; the server's active-speaker count is recorded, not asserted), one negative control; nothing spoken), 2 outsider (nothing spoken), 10 dispatch burst that only hear the greeting, and 11 from the limit test (10 until the 20 per 60 s limit refuses the next, plus 1 after the wait). The greeting is fixed text, so Claude requests come from the 7 spoken calls, several each (the lost-card call hands over twice and has a front-door turn after the hand-back), from the summary the worker writes for the verified tab-close call, and from the fake-tone call only if the page's tone is heard as speech by Whisper. Do not add live calls without changing this line. The two replicas of the one `agent` service share the calls.
 
 Projects, set in `playwright.config.mjs`:
 
 - `helpers`: `tests/lib.spec.mjs` only. Needs no stack and places no call: `npx playwright test tests/lib.spec.mjs`.
-- `bank-reset`: checks the stack is up (`scripts/stack.sh status`), then resets the bank. `bank-reset-after` is its teardown and resets the bank again after the run.
-- `live`: every other spec, after `bank-reset`.
+- `bank-reset`: checks the stack is up (`scripts/stack.sh status`), then resets the bank through `POST /test/reset_bank`. `bank-reset-after` is its teardown and resets the bank again after the run.
+- `live`: every other spec, after `bank-reset`. `one-session.spec.mjs` resets the bank itself first (the lost-card spec has already frozen the debit card).
 
 No retries: a flaky check is investigated, not rerun.
 
 ## State
 
-- The bank lives in the memory of `synapse-callstate-1`. The suite resets it before and after the live specs by restarting that container. The audit file is kept.
+- The bank is durable (SQLite in call-state's `/state` volume): a restart keeps it. The suite resets it before and after the live specs with `POST /test/reset_bank` (header `X-Test-Reset-Token`, read from `.env` by the helper, never printed), which exists only in the test posture. The reset also ends every call and writes one `bank reset` audit row. The audit file and memory are kept.
 - The suite clears the memory rows of its own customer `C1002` at the start of each run (the setup test deletes them from the memory database with the host's `sqlite3`, 5 s busy timeout, and checks that none remain and that other customers' row counts are unchanged; it prints how many it cleared). It never touches another customer's memory. `mem` is an FTS5 table, so a plain `DELETE` keeps its index right. The teardown leaves the rows: the next run's setup clears them.
 - The memory spec picks the place and weekday least recently used in `C1002`'s rows. After the clear, the only `C1002` rows are this run's, so the reply naming the expected day and no other (`namesOnlyDay`, a hard assertion) is a full proof that it came from this run's call 1. The call-id save, this call's recall `200` and the unverified control call hold as before. The caller asks in plain words ("Please check my earlier calls") with no mention of the keypad: the worker tells the model the caller verified. The unverified control call says the same words and must still be refused by the service.
 - `scripts/stack.sh reset --yes` then `up` is the only full clean-up. It also wipes every volume.
@@ -65,8 +65,9 @@ The three spike runners (`spikes/smoke`, `spikes/dispatch`, `spikes/voice`) star
 Everything goes under `results/e2e/`:
 
 - `report/`: the HTML report, with the reply delays and the transcript attached.
+- `last-call-<name>.json` (`verified-handoff`, `paused-yes`, `paused-sentence`): the one-session calls' turns, reply delays, audio spans and `turn_metrics`. Reply delays are bounded per kind of turn by `REPLY_BOUNDS` in `lib/flow.mjs`: each kind's median in a call must stay under the measured p90 plus 25%; the 1.5 s target is not asserted.
 - `last-call.json`: the last spoken call's turns, agent states, active agent, agent audio spans, `turn_metrics` log lines and transcript.
-- `agent-network.txt`: every destination the `agent` containers connected to during the spoken call, and the names, ports and resolvers it was checked against. Each allowed destination is an exact `address:port` pair (LiveKit 9980, call-state 8800, memory 8801, text-to-speech 8712, the host's speech-to-text 8711, Anthropic 443); port 53 only to the container's own resolver; the old call-state address after the suite's bank reset (call-state's port, compose subnet only). The sockets are polled once a second, so a connection that opens and closes between two polls is not seen.
+- `agent-network.txt`: every destination the `agent` containers connected to during the spoken call, and the names, ports and resolvers it was checked against. Each allowed destination is an exact `address:port` pair (LiveKit 9980, call-state 8800, memory 8801, text-to-speech 8712, the host's speech-to-text 8711, Anthropic 443); port 53 only to the container's own resolver; a call-state address from before a call-state restart (call-state's port, compose subnet only). The sockets are polled once a second, so a connection that opens and closes between two polls is not seen.
 - `calls-placed.txt` (in each run folder): how many calls the run placed: distinct calls with an allowed `caller_joined` audit row since it began (an allowed `POST /calls` writes no audit row, so a call nobody joined is not counted). JSON files in the folder are redacted inside strings only, and a file that is not valid JSON is not saved.
 - `console-silent-mic.log`: the browser console of the last silent-microphone call.
 - `outsider-displacement.log`: the LiveKit server's lines saying a leaked caller token removed the first holder.
@@ -83,7 +84,6 @@ It keeps the 20 newest run folders. `results/` is gitignored.
 ## Known gaps
 
 - Fillers: every tool call is faster than the 0.6 s filler delay, so no filler fires in the lost-card call. Its check is marked `vacuous` (annotation and a printed line) and the feature is unproven end to end; unit tests cover it.
-- The talk-over of the greeting is lost to the library's 3 s start-up mute. The lost-card spec records it as a `known-defect` annotation and goes on with the caller's next line.
 - Typed text and the second participant (lost-card steps 5b and 5c) prove the combined outcome only: nothing came of it. Each setting is guarded alone by a unit test: `test_room_input_is_the_callers_audio_only` and `test_the_sdk_default_registers_the_channels_and_ours_registers_none` (no text input), `test_a_second_participant_is_not_linked_as_the_caller` (identity and kind), `test_room_token_grants_only_what_the_call_page_uses` (no data publishing).
 - A leaked caller token joins as the caller. The outsider spec records it as a `known-limit` and asserts what limits it.
 

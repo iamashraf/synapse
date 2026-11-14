@@ -6,8 +6,8 @@ import { test, expect } from '@playwright/test';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ROOT, OUT, agentText, callerText, descendants, intrude, openCall, say, saysDebitFrozen, speechBounds, state, synth, waitQuiet } from '../lib/caller.mjs';
-import { AGENT_DESTINATIONS, agentSockets, audit, callstateStarted, hasPin, intruderToken, memoryRows, offLoopbackListeners, redact, socketLines, stackListeners, stackNetwork, unexpectedDestinations } from '../lib/stack.mjs';
-import { callLimits, endUnended, fillersOverFixed, gapAfterLine, keypadVerify, last4Re, replyStats, retractsFreeze, secretHits, serviceLogs, silenceUntil, watchSockets, workerContainers } from '../lib/flow.mjs';
+import { AGENT_DESTINATIONS, agentSockets, audit, bankSince, callstateStarted, hasPin, intruderToken, memoryRows, offLoopbackListeners, redact, socketLines, stackListeners, stackNetwork, unexpectedDestinations } from '../lib/stack.mjs';
+import { boundMisses, callLimits, endUnended, fillersOverFixed, freezeTurns, freezeWindow, gapAfterLine, keypadVerify, last4Re, modelTrips, parseTurnMetrics, replyStats, retractsFreeze, secretHits, serviceLogs, silenceUntil, watchSockets, workerContainers } from '../lib/flow.mjs';
 
 // keypad values come from the call-state seed data at run time; never printed
 const seed = readFileSync(`${ROOT}/synapse/callstate/app.py`, 'utf8');
@@ -18,13 +18,23 @@ const lineSrc = readFileSync(`${ROOT}/synapse/workers/lines.py`, 'utf8');
 const GREETING = lineSrc.match(/^GREETING = "([^"]*)"/m)[1];
 const FILLER = [...lineSrc.match(/^FILLER = \(([^)]*)\)/m)[1].matchAll(/"([^"]*)"/g)].map((m) => m[1]);
 const BACK_AT_MENU = lineSrc.match(/^BACK_AT_MENU = "([^"]*)"/m)[1];
-const FIXED = [GREETING, BACK_AT_MENU, /^I'll freeze your /, /^Sure, /, /^Okay, I haven't frozen/, /^Sorry, /, /^I haven't asked about/, /^The bank was slow/, /^I can't tell whether/];
+// every line code speaks: the greeting, hand-back, read-back, transfer lines, the keypad line, the outcome line "Done. Your ... is now frozen."
+// and the fixed freeze lines (not confirmed, ask again, other card dropped, late, unknown, the transfer-entry fallback)
+const FIXED = [GREETING, BACK_AT_MENU, /^I'll freeze your /, /^Sure, /, /^Okay, I haven't frozen/, /^Sorry, /, /^I haven't asked about/, /^The bank was slow/, /^I can't tell whether/,
+  /^First I need to check who you are/, /^Done\. Your /, /^You're now with the right team/];
+// The greeting must stop within this many ms of the caller's speech beginning over it. Measured on 4 calls after Tasks 7a and 7b: 505, 545,
+// 546 and 565 ms (p90 about 560); the bound is the p90 plus 25%, rounded up to 10 ms. The design's target is 0.5 s: the measured stop
+// is 5 to 65 ms over it (0.25 s of voice before the library interrupts, plus transport and the 20 ms poll).
+const STOP_OVER_MS = 710;
 const BACK = 'Thanks, take me back to the main menu.';
 const DIGIT = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
 
 // over: said 1 s into the greeting; nothing depends on it being heard. lost: the request, said once the greeting is over.
 const LINES = { over: 'Hello, can you hear me?', lost: 'Hi, I lost my debit card.', freezeUnverified: 'Freeze my card.', freeze: 'Please freeze my card.',
   debit: 'My debit card.', yes: 'Yes, freeze it.', notThat: 'No, my debit card.', intruder: 'Freeze my credit card.', back: BACK, thanks: 'Thanks, that is all for now.' };
+// what each turn is, for the reply-delay table: a reply of plain text, a tool call (a model request that ends in a tool), a handoff, the turn
+// whose reply is the read-back, the caller's yes (the outcome line)
+const KIND = { over: 'content', lost: 'handoff', freezeUnverified: 'tool', freeze: 'freeze', yes: 'confirm', back: 'handoff', thanks: 'content' };
 const GATE = ['request_freeze', 'confirm_freeze', 'freeze_card'];
 const allowed = (rows, action) => rows.some((r) => r.action === action && r.outcome === 'allowed');
 // the first agent line after this call's first allowed list_cards (audit time is whole seconds, so strictly after
@@ -41,10 +51,11 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
   const note = (name, evidence) => console.log(`${name}: ${evidence}`);
   const wav = Object.fromEntries(Object.entries(LINES).map(([k, text]) => [k, synth(text)]));
   const bounds = Object.fromEntries(Object.entries(wav).map(([k, w]) => [k, speechBounds(w)]));
-  // the bank lives in the call-state container's memory: a call since it started may already have frozen the debit card
-  const bankSince = callstateStarted();
-  const frozenBefore = audit().some((r) => r.action === 'freeze_card' && r.outcome === 'allowed' && r.card_id === DEBIT
-    && Date.parse(r.ts) / 1000 >= bankSince);
+  // the bank is durable: a call since the last bank reset (or a fresh database) may already have frozen the debit card
+  const rows = audit();
+  const since = bankSince(rows, callstateStarted());
+  const frozenBefore = rows.some((r) => r.action === 'freeze_card' && r.outcome === 'allowed' && r.card_id === DEBIT
+    && Date.parse(r.ts) / 1000 >= since);
   const callStart = Math.floor(Date.now() / 1000) * 1000;
 
   const { context, page, call, consoleLines, pid, profile } = await openCall();
@@ -54,7 +65,7 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
   const chromeSockets = (when) => `${when}:\n${socketLines(descendants(pid)).join('\n')}\n`;
   const turns = [];
   const speak = async (label) => { const t = { label, ...(await say(page, wav[label])) }; t.speechStart = t.start + bounds[label].onsetMs; t.speechEnd = t.start + bounds[label].offsetMs; turns.push(t); return t; };
-  let handbackGapMs, handoffGapMs, overGreeting, s, tOver, t1, verifiedAt, handoffAt, yesTurn, beforeYes, p0, p0At, sent1, sockets = '';
+  let handbackGapMs, handoffGapMs, overGreeting, overStopMs, s, tOver, t1, verifiedAt, handoffAt, yesTurn, beforeYes, p0, p0At, sent1, sockets = '';
   try {
   try {
     await test.step('1 caller connected over WebRTC with no ICE servers', async () => {
@@ -94,17 +105,19 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
       expect(sayAt - greetOn, 'the caller must start 1000 ms after the greeting began (step 1 took too long)').toBeLessThan(1500);
     });
 
-    await test.step('3 the line over the greeting: heard or not, recorded', async () => {
-      // KNOWN DEFECT (owned by the next task): the SDK mutes the caller's audio to speech-to-text for the first 3 s the agent speaks
-      // (the echo warm-up) and the greeting is about 3 s long, so a line that starts 1 s into it is lost. It is recorded here, once,
-      // and the call goes on with the caller's next line in the next step. Nothing is said again.
+    await test.step('3 the caller speaks over the greeting: it is heard and the greeting is cut', async () => {
+      // The talk-over is a hard assertion now (it was a recorded known defect while the library's 3 s start-up mute of the caller's
+      // audio dropped the line). The worker sets that mute to 0.5 s (agent.AEC_WARMUP), so a line started 1 s into the greeting is heard.
       overGreeting = await page.waitForFunction((since) => window.__synapse.lines.some(([t, w]) => w === 'caller' && t > since), tOver.start, { timeout: 8000 }).then(() => true, () => false);
       s = await state(page);
-      const stopped = s.audio.some(([t, v]) => v === 'off' && t > tOver.speechStart && t < tOver.speechStart + 1500);
-      const what = `the line over the greeting was heard as "${callerText(s, tOver.start)}"; heard: ${overGreeting}; greeting stopped early: ${stopped}`;
-      note('3', what);
-      testInfo.annotations.push({ type: 'known-defect', description: `${what}. The library's 3 s start-up mute of the caller's audio; owned by the next task.` });
-      await waitQuiet(page, overGreeting ? tOver.end : 0); // heard: the front door answers it; lost: the greeting is over
+      const off = s.audio.find(([t, v]) => v === 'off' && t > tOver.speechStart)?.[0];
+      overStopMs = off == null ? null : off - tOver.speechStart;
+      note('3', `the line over the greeting was heard as "${callerText(s, tOver.start)}"; heard: ${overGreeting}; the greeting's audio stopped ${overStopMs} ms after the caller's speech began`);
+      expect(overGreeting, 'the line spoken over the greeting was heard').toBe(true);
+      expect(callerText(s, tOver.start)).toMatch(/hear/i);
+      expect(overStopMs, 'the greeting stopped').not.toBeNull();
+      expect(overStopMs, `the greeting's audio stopped ${overStopMs} ms after the caller began to speak over it`).toBeLessThanOrEqual(STOP_OVER_MS);
+      await waitQuiet(page, tOver.end); // the front door answers it
     });
 
     await test.step('3b the caller\'s request, after the greeting, transcribed', async () => {
@@ -114,7 +127,9 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
       const heard = callerText(s, t1.start);
       const firstAgent = s.lines.find(([, w]) => w !== 'caller');
       note('3b', `Whisper heard: "${heard}"; first agent line: "${firstAgent?.[2]}"`);
-      expect(firstAgent?.[2], 'the first agent line on the page').toBe(GREETING);
+      // the page logs what was said of the greeting up to the cut, so the first line is the fixed text up to a word, never the model's
+      expect(firstAgent?.[2], 'the first agent line on the page is the start of the fixed greeting').toBeTruthy();
+      expect(GREETING.startsWith(firstAgent[2]), `"${firstAgent[2]}" is the start of the greeting`).toBe(true);
       expect(heard).toMatch(/lost/i);
       expect(heard).toMatch(/card/i);
     });
@@ -312,10 +327,30 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
       expect(tLines.some((l) => l.includes(BACK_AT_MENU)), 'the hand-back line is in the saved transcript').toBe(true);
       expect(fromBack.filter((l) => l.startsWith('assistant') && retractsFreeze(l)), 'the saved transcript retracts the freeze after the hand-back').toEqual([]);
       if (!frozenBefore) expect(transcript.split('\n').some((l) => l.startsWith('user') && /\byes\b/i.test(l)), 'the caller\'s reply is in the saved transcript').toBe(true);
+      if (!frozenBefore) expect(tLines.some((l) => l.startsWith('assistant') && /Done\. Your debit card ending .* is now frozen/.test(l)), 'the code-spoken outcome line is in the saved transcript').toBe(true);
       // the worker reports the call closed first at shutdown, before it saves: so by now a closed row would be there
       const all = audit(call.call_id);
       expect(all.filter((r) => r.action === 'end').map((r) => r.outcome)).toEqual(['allowed']);
       expect(all.filter((r) => r.action === 'closed')).toEqual([]);
+    });
+
+    await test.step('9c the freeze turn: the outcome is spoken by code and no model request follows the yes', async () => {
+      const metrics = parseTurnMetrics(turnMetrics(call.call_id)), { readBack, outcome } = freezeTurns(metrics);
+      const outcomeLine = s.lines.find(([, w, x]) => w !== 'caller' && /^Done\. Your debit card ending /.test(x));
+      const summary = (m) => m && { trips: modelTrips(m), tools: Object.keys(m.tool_s), calls: m.call_s };
+      note('9c', `read-back turn ${JSON.stringify(summary(readBack))}; outcome turn ${JSON.stringify(summary(outcome))}; outcome line "${outcomeLine?.[2]}"`);
+      if (!frozenBefore) {
+        expect(outcome, 'the outcome line has its own turn evidence').toBeTruthy();
+        expect(modelTrips(outcome), 'model round trips between the yes and the outcome line').toBe(0);
+        expect(outcome.tool_s.list_cards, 'no model list_cards after the yes').toBeUndefined();
+        expect(outcomeLine?.[2], 'the code-spoken outcome line, with the digits the read-back gave').toMatch(new RegExp(`^Done\\. Your debit card ending (?:${last4Re(LAST4).source}) is now frozen\\.$`, 'i'));
+        expect(readBack, 'the read-back has its own turn evidence').toBeTruthy();
+        // The design: the cards come with the verification fact, so the model's one request ends in request_freeze. After a keypad
+        // verify in mid-call the model was seen to call list_cards first anyway (see the report); recorded, not asserted here.
+        const work = freezeWindow(metrics, readBack);
+        if (work.tools.includes('list_cards') || work.trips !== 1)
+          testInfo.annotations.push({ type: 'defect', description: `read-back turn after a mid-call keypad verify: ${work.trips} model round trips, tools ${JSON.stringify(work.tools)}` });
+      }
     });
 
     await test.step('9b the agent\'s network destinations are all ours', async () => {
@@ -371,10 +406,11 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
   // delays, measured and reported only
   // a line spoken over the greeting that the agent never heard has no reply to measure
   const answered = turns.filter((t) => overGreeting || t !== turns[0]);
-  const perTurn = answered.map((t) => ({ label: t.label, ...replyStats(s.audio, s.lines, t.speechEnd, FILLER) }));
+  const perTurn = answered.map((t) => ({ label: t.label, kind: KIND[t.label], ...replyStats(s.audio, s.lines, t.speechEnd, FILLER) }));
   const reply = perTurn.filter((t) => t.replyMs != null).map((t) => t.replyMs);
   const first = s.audio.find(([, v]) => v === 'on')?.[0];
-  const delays = { perTurn, medianReplyMs: reply.length ? median(reply) : null, worstReplyMs: reply.length ? Math.max(...reply) : null,
+  const joined = s.seen.find(([, a]) => a.length > 0)?.[0];
+  const delays = { greetingMs: joined && first ? first - joined : null, perTurn, medianReplyMs: reply.length ? median(reply) : null, worstReplyMs: reply.length ? Math.max(...reply) : null,
     handoffSilenceMs: handoffAt ? silenceUntil(s.audio, t1.speechEnd, handoffAt) : null, overGreetingHeard: overGreeting,
     transferLineToNextLineMs: { handoff: handoffGapMs, handback: handbackGapMs },
     interruptionStopMs: ((off) => (off ? off - turns[0].speechStart : null))(s.audio.find(([t, v]) => v === 'off' && t > turns[0].speechStart)?.[0]),
@@ -383,8 +419,11 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
   const transcript = s.lines.map(([t, who, x]) => `${new Date(t).toISOString().slice(11, 23)} ${who}: ${x}`).join('\n');
   writeFileSync(`${OUT}/last-call.json`, JSON.stringify({ call_id: call.call_id, delays, turns, lines: s.lines, states: s.states, seen: s.seen,
     active: s.active, audio: s.audio, turnMetrics: metrics }, null, 1));
+  const misses = boundMisses([{ kind: 'greeting', replyMs: delays.greetingMs }, ...perTurn]);
   console.log(`DELAYS ${JSON.stringify(delays)}\nTURN_METRICS\n${metrics.join('\n')}\nTRANSCRIPT\n${transcript}`);
   await testInfo.attach('delays', { body: JSON.stringify(delays, null, 1), contentType: 'application/json' });
   await testInfo.attach('turn_metrics', { body: metrics.join('\n'), contentType: 'text/plain' });
   await testInfo.attach('transcript', { body: transcript, contentType: 'text/plain' });
+  // after the evidence is saved, so a miss leaves its numbers behind
+  expect(misses, 'reply delay above the regression bound for its kind (REPLY_BOUNDS in lib/flow.mjs)').toEqual([]);
 });

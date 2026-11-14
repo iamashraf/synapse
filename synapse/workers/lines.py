@@ -11,6 +11,7 @@ FREEZE_FAILED = "Sorry, I couldn't freeze that card, so nothing has changed."
 FREEZE_ASK_AGAIN = "Sorry, I need a plain yes or no. Shall I freeze it?"
 FREEZE_OTHER_DROPPED = "I haven't asked about your other card. Tell me if you still want it frozen."
 FREEZE_DONE_LATE = "The bank was slow to answer, but your card is frozen."
+FREEZE_ALREADY = "That card is already frozen."
 FREEZE_UNKNOWN = ("I can't tell whether your card was frozen. Please don't assume either way. "
                   "Check your card in the banking app, or ask me again in a moment.")
 KEYPAD_ENTRY = ("First I need to check who you are. Please enter your details on the on-screen keypad, "
@@ -106,4 +107,5 @@ def fixed_lines() -> tuple[str, ...]:
     targets = [specialists.FRONT_DOOR, *sorted(specialists.names())]
     return (GREETING, *(transfer_line(t) for t in targets), BACK_AT_MENU, ENTRY_FAILED, KEYPAD_ENTRY, HOP_LIMIT, TRANSFER_NOT_POSSIBLE,
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
-            FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, MODEL_UNAVAILABLE, *FILLER)
+            FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, MODEL_UNAVAILABLE,
+            *FILLER)

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Start, stop, reset or inspect the Synapse stack: thirteen containers (agent runs two replicas; six are Langfuse) (deploy/compose.yaml, compose project "synapse")
 # plus native Whisper on 127.0.0.1:8711. Images are built by scripts/build_images.sh; scripts/setup.sh does both.
-# Usage: scripts/stack.sh up | down | reset [--yes] | status | logs [service]
+# Usage: scripts/stack.sh up [--test] | down | reset [--yes] | status | logs [service]
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 OUT="$ROOT/results/stack"
@@ -160,6 +160,19 @@ ensure_env() {
   done
 }
 
+# up --test only: the secret for call-state's POST /test/reset_bank, generated into .env when absent (mode 600). Never printed.
+ensure_test_token() {
+  if grep -q "^TEST_RESET_TOKEN=." "$ENV_FILE"; then return 0; fi
+  if grep -q "^TEST_RESET_TOKEN=" "$ENV_FILE"; then
+    echo "TEST_RESET_TOKEN is empty in .env; delete the line and run scripts/stack.sh up --test to generate it" >&2; exit 1
+  fi
+  v="$(openssl rand -hex 24)" || { echo "could not generate TEST_RESET_TOKEN (openssl failed); .env not changed" >&2; exit 1; }
+  chmod 600 "$ENV_FILE"
+  [ -z "$(tail -c1 "$ENV_FILE")" ] || (umask 077; printf '\n' >> "$ENV_FILE")
+  (umask 077; printf 'TEST_RESET_TOKEN=%s\n' "$v" >> "$ENV_FILE")
+  echo "added to .env (mode 600): TEST_RESET_TOKEN"
+}
+
 # down, reset and logs only read or tear down, but compose still needs every ${VAR:?} to parse. On a .env from before
 # the Langfuse keys, give the missing ones a placeholder in the environment only: nothing is generated or written to .env.
 placeholders_for_missing() {
@@ -178,6 +191,14 @@ langfuse_port_ok() {
   return 1
 }
 
+# synapse-app carries the label synapse.src (scripts/app_src_id.sh at build time). Stale = the image has no label or an older one.
+app_image_stale() { [ -z "$1" ] || [ "$1" != "$2" ]; }
+# sets want (the id of the code the image copies) and have (the label of the image on this machine)
+app_image_ids() {
+  want="$("$ROOT/scripts/app_src_id.sh" "$ROOT")"
+  have="$(command podman image inspect --format '{{index .Labels "synapse.src"}}' localhost/synapse-app:latest 2>/dev/null || true)"
+}
+
 up() {
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
   if ! command podman info >/dev/null 2>&1; then
@@ -187,7 +208,21 @@ up() {
 
   # first: compose needs every key in .env, even to remove leftovers
   ensure_env
+  # the posture comes from the command line only, never from .env: a plain `up` after `up --test` runs the product posture
+  case "${1:-}" in
+    --test) ensure_test_token; export SYNAPSE_TEST_POSTURE=1 ;;
+    "") export SYNAPSE_TEST_POSTURE= ;;
+    *) usage ;;
+  esac
   if report >/dev/null; then
+    # recreating call-state alone onto a newer image would leave the workers on older code: refuse, a down then up rebuilds
+    app_image_ids
+    if app_image_stale "$have" "$want"; then
+      echo "the stack is up on a stale synapse-app image (label ${have:-none}, code $want): run scripts/stack.sh down, then up" >&2
+      exit 1
+    fi
+    # compose recreates call-state only if its posture changed
+    compose up -d --no-deps --wait callstate || { echo "compose up failed; see: scripts/stack.sh logs" >&2; exit 1; }
     langfuse_port_ok || { echo "Langfuse is healthy in its container but 127.0.0.1:3000 does not answer (Podman's port forward is stuck); run: scripts/stack.sh down, then up" >&2; exit 1; }
     echo "stack already up"; ready; exit 0
   fi
@@ -209,6 +244,12 @@ up() {
     command podman image exists "localhost/$img:latest" || {
       echo "image $img is missing: run scripts/build_images.sh" >&2; exit 1; }
   done
+  # `up` never rebuilds on its own otherwise, so a worker could run older code than the tree; build (cached) only the app image
+  app_image_ids
+  if app_image_stale "$have" "$want"; then
+    echo "rebuilding synapse-app: its source label (${have:-none}) is not the id of the code the image copies ($want)"
+    "$ROOT/scripts/build_images.sh" app || { echo "synapse-app build failed" >&2; exit 1; }
+  fi
   # the Langfuse images are pinned by digest in compose and pulled by scripts/setup.sh (pull_policy: never)
   for ref in $(sed -n 's/^    image: \(.*@sha256:[0-9a-f]*\)$/\1/p' "$ROOT/deploy/compose.yaml"); do
     command podman image exists "$ref" || { echo "image $ref is missing: run scripts/setup.sh" >&2; exit 1; }
@@ -333,12 +374,12 @@ logs() {
   esac
 }
 
-usage() { echo "usage: $0 up | down | reset [--yes] | status | logs [service]" >&2; exit 2; }
+usage() { echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service]" >&2; exit 2; }
 
 cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
-  up) up ;;
+  up) up "$@" ;;
   down) placeholders_for_missing; down ;;
   reset) placeholders_for_missing; reset "$@" ;;
   status) status ;;

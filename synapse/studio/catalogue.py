@@ -50,7 +50,7 @@ IMPLS: tuple[Impl, ...] = (
          F(), None, ("go_by_tool_result",), F({"citation_gate", "quote_and_screen"}),
          "synapse.workers.tools.knowledge:make_search_knowledge", F(), None),
     Impl("request_freeze", "bank_action", "Freeze a lost card", F({"request_freeze", "confirm_freeze", "freeze_card"}),
-         ("bank.request_freeze", "bank.confirm_freeze", "bank.freeze_card"), "voice_verified", 2, F({"list_cards"}), "readback",
+         ("bank.request_freeze", "bank.confirm_freeze", "bank.freeze_card"), "strong_verified", 2, F({"list_cards"}), "readback",
          ("freeze_flow",), F({"confirmation", "output_mask", "policy_ownership"}),
          "synapse.workers.tools.freeze:make_request_freeze", F(), "request_freeze"),
 )

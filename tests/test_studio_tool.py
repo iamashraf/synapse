@@ -88,12 +88,17 @@ def grants(entry, *names):
 
 
 def test_grant_needs_companion():
-    assert "companion_missing" in grants("voice_verified", "request_freeze")
-    assert grants("voice_verified", "list_cards", "request_freeze") == set()
+    assert "companion_missing" in grants("strong_verified", "request_freeze")
+    assert grants("strong_verified", "list_cards", "request_freeze") == set()
 
 
 def test_grant_state_changing_to_low_entry_tier_refused():
     assert "entry_tier_below_tool" in grants("unverified", "list_cards", "request_freeze")
+
+
+def test_voice_verified_agent_cannot_grant_request_freeze():  # call-state runs lost_card actions at strong_verified only
+    assert cat.get("request_freeze").min_tier == "strong_verified"
+    assert "entry_tier_below_tool" in grants("voice_verified", "list_cards", "request_freeze")
 
 
 def test_unknown_grant_refused():

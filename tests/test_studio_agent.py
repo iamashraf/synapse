@@ -16,7 +16,7 @@ def body(**kw):
         routing={"menu": "lost or stolen cards", "intents_yes": ["lost my card", "stolen card", "freeze my card",
                                                                   "card was taken", "cannot find my card"],
                  "intents_no": ["open an account", "check balance", "change address"], "queue": "cards_q"},
-        entry_tier="voice_verified", limits={"max_turns": 20}, voice={"speed": 1.0},
+        entry_tier="strong_verified", limits={"max_turns": 20}, voice={"speed": 1.0},
         turn={"min_delay_s": 0.5, "interruptions": True}, model_role="voice.studio", scenarios=[])
     return {**d, **kw}
 

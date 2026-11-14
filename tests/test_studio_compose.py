@@ -30,7 +30,7 @@ def test_frozen_blocks_come_from_the_library_in_grant_order():
     out = c.compose_studio(a, TOOLS)
     want = [c.FROZEN_LIBRARY[i] for i in ("verify_via_keypad", "go_by_tool_result", "keypad_note", "freeze_flow", *c.CLOSING)]
     assert frozen_sections(out.raw) == want
-    a2 = mk(grants=["request_freeze", "list_cards"], entry_tier="voice_verified")
+    a2 = mk(grants=["request_freeze", "list_cards"], entry_tier="strong_verified")
     assert frozen_sections(c.compose_studio(a2, TOOLS).raw)[0] == c.FROZEN_LIBRARY["freeze_flow"]
 
 

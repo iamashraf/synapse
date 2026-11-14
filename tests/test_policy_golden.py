@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from synapse.callmemory import CallMemory
-from synapse.policy import calls
+from synapse.policy import calls, conditions  # noqa: F401  (conditions registers CONDITIONS)
 from synapse.policy.engine import CONDITIONS, authorize
 from synapse.policy.model import Resource
 from tests.policy_cases import (AGENT_CAP, BROWSER_ANON, BROWSER_CALLER, CALL_ID, NOW, OWNERS, HANDLES, call_res, ctx, facts)

@@ -68,7 +68,8 @@ def test_purge_deletes_sessions_messages_proposals_older_than_30_days_and_keeps_
     a, st, clock = env
     old = a.create_session("alice", "admin")
     a.add_message(old.id, "admin", {"text": "x"})
-    st._db.execute("INSERT INTO assistant_proposals VALUES ('p1', ?, 'agent', 'a', NULL, '{}', '{}', 'R0', 'staged', '[]', 'x')",
+    st._db.execute("INSERT INTO assistant_proposals (id, session, kind, name, body, diff, risk, status, issues, created_at) "
+                   "VALUES ('p1', ?, 'agent', 'a', '{}', '{}', 'R0', 'staged', '[]', 'x')",
                    (old.id,))
     clock.t += timedelta(days=31)
     new = a.create_session("alice", "admin")
@@ -108,3 +109,16 @@ def test_migration_opens_a_database_made_by_the_previous_migration(tmp_path):
     assert st._db.execute("SELECT proposed_by FROM drafts").fetchone() == (None,)
     AssistantStore(st).create_session("alice", "admin")
     st.close()
+
+
+def test_idle_session_expires_and_does_not_count_as_open(env):
+    a, _, clock = env
+    old = [a.create_session("alice", "admin") for _ in range(3)]
+    clock.t += timedelta(hours=9)
+    assert a.get_session(old[0].id, user="alice").status == "expired"
+    a.create_session("alice", "admin")  # the three idle ones no longer fill the limit
+    live = a.create_session("bob", "admin")
+    clock.t += timedelta(hours=7)
+    a.add_message(live.id, "admin", {"text": "still here"})  # activity refreshes the idle clock
+    clock.t += timedelta(hours=7)
+    assert a.get_session(live.id, user="bob").status == "open"

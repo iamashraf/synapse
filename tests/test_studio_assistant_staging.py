@@ -1,3 +1,6 @@
+import threading
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from flow_fixtures import example_data
@@ -13,7 +16,7 @@ from synapse.studio.assistant.tools import ToolContext, call_tool
 from synapse.studio.audit import StudioAudit
 from synapse.studio.blocks.common import BlockIssue
 from synapse.studio.ops import Studio
-from synapse.studio.store import KINDS, Store, StoreError
+from synapse.studio.store import KINDS, RevConflict, Store, StoreError
 
 NOW = 10_000.0
 ALICE = Subject("staff-gateway", "internal", user="alice", role="admin")
@@ -26,9 +29,11 @@ class Chain:
     service = "studio"
 
     def __init__(self):
-        self.events = []
+        self.events, self.down = [], False
 
     def write(self, event):
+        if self.down:
+            raise AuditUnavailable("OSError")
         scan(event)
         self.events.append(event)
 
@@ -40,10 +45,19 @@ def validate(body, active):
     return out
 
 
+class Clock:
+    def __init__(self):
+        self.t = datetime(2026, 11, 13, tzinfo=UTC)
+
+    def __call__(self):
+        return self.t
+
+
 class Env:
     def __init__(self, tmp_path):
-        self.store, self.chain = Store(tmp_path / "s.db"), Chain()
-        self.assistant = AssistantStore(self.store)
+        self.clock = Clock()
+        self.store, self.chain = Store(tmp_path / "s.db", clock=self.clock), Chain()
+        self.assistant = AssistantStore(self.store, clock=self.clock)
         self.studio = Studio(self.store, StudioAudit(self.chain), {k: validate for k in KINDS}, lambda: frozenset(),
                              builtin_activeset, owner_os_user="user", clock=lambda: NOW)
         self.staging = Staging(self.studio, self.assistant, self.chain)
@@ -71,7 +85,7 @@ def env(tmp_path):
 def test_propose_valid_agent_stages_with_diff_and_risk(env):
     p = env.staging.propose(env.ctx(), "agent", "card_agent", None, BODY)
     assert p.status == "staged" and p.risk == "R1" and p.risk_raising  # a new agent is R1
-    assert {c["path"] for c in p.diff["changes"]} == set(BODY)
+    assert {c["path"][0] for c in p.diff["changes"]} == set(BODY)
     assert env.rows("assistant_proposals", "status='staged'") == 1
     assert env.store.get_draft("agent", "card_agent") is None  # staging writes no draft
 
@@ -129,14 +143,14 @@ def test_proposal_body_is_a_full_body_not_a_patch(env):
 
 def test_accept_subset_applies_only_those_changes(env):
     p = new(env)
-    ids = {c["path"]: c["id"] for c in p.diff["changes"]}
+    ids = {c["path"][0]: c["id"] for c in p.diff["changes"]}
     d = env.staging.accept(ALICE, p.id, [ids["title"], ids["c"]], if_match_rev=0)
     assert d.body == {"title": "t", "c": 3}
 
 
 def test_accept_subset_producing_invalid_body_400_nothing_written(env):
     p = new(env)
-    ids = {c["path"]: c["id"] for c in p.diff["changes"]}
+    ids = {c["path"][0]: c["id"] for c in p.diff["changes"]}
     with pytest.raises(ApiError) as e:
         env.staging.accept(ALICE, p.id, [ids["a"]], if_match_rev=0)  # "a" without "b"
     assert (e.value.status, e.value.code) == (400, "validation_failed") and e.value.issues
@@ -252,12 +266,13 @@ def test_diff_is_structural_with_stable_ids_and_apply_takes_a_subset():
     base = {"title": "t", "prompt": {"role": "r", "style": "s"}, "grants": ["a"], "gone": 1}
     new = {"title": "t", "prompt": {"role": "r2", "style": "s", "extra": "e"}, "grants": ["a", "b"], "added": {"k": 1}}
     changes = diff_bodies(base, new)["changes"]
-    got = {c["path"]: (c["op"], c["before"], c["after"]) for c in changes}
-    assert got == {"added": ("add", None, {"k": 1}), "gone": ("remove", 1, None), "grants": ("replace", ["a"], ["a", "b"]),
-                   "prompt.extra": ("add", None, "e"), "prompt.role": ("replace", "r", "r2")}
+    got = {tuple(c["path"]): (c["op"], c["before"], c["after"]) for c in changes}
+    assert got == {("added",): ("add", None, {"k": 1}), ("gone",): ("remove", 1, None),
+                   ("grants",): ("replace", ["a"], ["a", "b"]), ("prompt", "extra"): ("add", None, "e"),
+                   ("prompt", "role"): ("replace", "r", "r2")}
     assert [c["id"] for c in changes] == [f"c{i}" for i in range(5)] and diff_bodies(base, new) == {"changes": changes}
-    ids = {c["path"]: c["id"] for c in changes}
-    out = apply_changes(base, changes, [ids["prompt.role"], ids["gone"]])
+    ids = {tuple(c["path"]): c["id"] for c in changes}
+    out = apply_changes(base, changes, [ids[("prompt", "role")], ids[("gone",)]])
     assert out == {"title": "t", "prompt": {"role": "r2", "style": "s"}, "grants": ["a"]} and base["gone"] == 1  # base untouched
     assert apply_changes(base, changes, list(ids.values())) == new
     assert diff_bodies(new, new) == {"changes": []}
@@ -270,3 +285,177 @@ def test_flow_proposal_runs_static_flow_gate_and_returns_walk(env):
     p = env.staging.propose(env.ctx(), "flow", "lost_card_flow", None, example_data())
     assert p.status == "staged" and p.diff["walk"]["edges"] == p.diff["walk"]["edges_covered"] > 0
     assert p.diff["walk"]["issues"] == []
+
+
+def test_dotted_key_is_not_a_nested_path():
+    base = {"a.b": 1, "a": {"b": 1}}
+    new = {"a.b": 2, "a": {"b": 3}}
+    changes = diff_bodies(base, new)["changes"]
+    assert sorted(tuple(c["path"]) for c in changes) == [("a", "b"), ("a.b",)]
+    only = next(c["id"] for c in changes if c["path"] == ["a.b"])
+    assert apply_changes(base, changes, [only]) == {"a.b": 2, "a": {"b": 1}}  # the other key is untouched
+
+
+def _stale_base_setup(env):
+    p = env.staging.propose(env.ctx(), "template", "t_one", None, {"title": "y"})
+    return p
+
+
+def test_accept_refuses_when_the_active_base_changed_since_propose(env):
+    env.active("template", "t_one", {"title": "x"})
+    p = _stale_base_setup(env)
+    env.store.add_version("template", "t_one", {"title": "z"}, parent="v001", locks=None, compiled_sha256=None, actor="carol", editors=("carol",))
+    env.store.set_state("template", "t_one", "v001", "retired", "superseded")
+    env.store.set_state("template", "t_one", "v002", "active", None)
+    with pytest.raises(ApiError) as e:
+        env.staging.accept(ALICE, p.id, ["c0"], if_match_rev=0)
+    assert (e.value.status, e.value.code) == (409, "stale_hash") and env.store.get_draft("template", "t_one") is None
+    # no base at propose time, an active version at accept time
+    q = env.staging.propose(env.ctx(), "template", "t_two", None, {"title": "y"})
+    env.active("template", "t_two", {"title": "w"})
+    with pytest.raises(ApiError) as e:
+        env.staging.accept(ALICE, q.id, ["c0"], if_match_rev=0)
+    assert e.value.code == "stale_hash"
+
+
+@pytest.mark.parametrize("status", ["closed", "ended_misuse", "limit", "expired"])
+def test_accept_and_confirm_refused_when_the_session_is_not_open(env, status):
+    ctx = env.ctx()
+    p = env.staging.propose(ctx, "template", "t_one", None, {"title": "y"})
+    env.store.create_draft("agent", "card_agent", {"title": "x"}, actor="alice")
+    req = env.staging.stage_gate_request(ctx, "agent", "card_agent")
+    env.assistant.set_status(ctx.session.id, status)
+    with pytest.raises(ApiError) as e:
+        env.staging.accept(ALICE, p.id, ["c0"], if_match_rev=0)
+    assert (e.value.status, e.value.code) == (409, "state_conflict")
+    with pytest.raises(ApiError) as e:
+        env.staging.confirm_gate_request(ALICE, req["id"])
+    assert e.value.status == 409
+    assert env.store.get_draft("template", "t_one") is None
+    assert env.store.list_versions("agent", "card_agent", after=None, limit=5).items == ()
+
+
+def test_expired_proposal_and_request_are_refused(env):
+    ctx = env.ctx()
+    p = env.staging.propose(ctx, "template", "t_one", None, {"title": "y"})
+    env.store.create_draft("agent", "card_agent", {"title": "x"}, actor="alice")
+    req = env.staging.stage_gate_request(ctx, "agent", "card_agent")
+    env.clock.t += timedelta(hours=5)  # past the proposal's four hours, inside the session's idle limit
+    for call in (lambda: env.staging.accept(ALICE, p.id, ["c0"], if_match_rev=0),
+                 lambda: env.staging.confirm_gate_request(ALICE, req["id"])):
+        with pytest.raises(ApiError) as e:
+            call()
+        assert (e.value.status, e.value.code) == (410, "proposal_expired")
+    assert env.store.get_draft("template", "t_one") is None
+
+
+def test_idle_session_expires_and_its_proposals_cannot_be_accepted(env):
+    ctx = env.ctx()
+    p = env.staging.propose(ctx, "template", "t_one", None, {"title": "y"})
+    env.clock.t += timedelta(hours=9)
+    assert env.assistant.get_session(ctx.session.id, user="alice").status == "expired"
+    with pytest.raises(ApiError) as e:
+        env.staging.accept(ALICE, p.id, ["c0"], if_match_rev=0)
+    assert e.value.status == 409
+
+
+def test_accept_by_the_assistant_identity_is_refused_and_double_accept_is_409(env):
+    p = env.staging.propose(env.ctx(), "template", "t_one", None, {"title": "y"})
+    for call in (lambda: env.staging.accept(ASSISTANT, p.id, ["c0"], if_match_rev=0), lambda: env.staging.reject(ASSISTANT, p.id)):
+        with pytest.raises(ApiError) as e:
+            call()
+        assert e.value.status == 403
+    assert env.store.get_draft("template", "t_one") is None and env.rows("assistant_proposals", "status='staged'") == 1
+    env.staging.accept(ALICE, p.id, ["c0"], if_match_rev=0)
+    with pytest.raises(ApiError) as e:
+        env.staging.accept(ALICE, p.id, ["c0"], if_match_rev=0)
+    assert e.value.status == 409 and env.store.get_draft("template", "t_one").rev == 1
+
+
+def test_audit_attempt_rows_come_before_the_draft_write(env):
+    p = env.staging.propose(env.ctx(), "template", "t_one", None, {"title": "y"})
+    env.chain.down = True
+    with pytest.raises(ApiError) as e:
+        env.staging.accept(ALICE, p.id, ["c0"], if_match_rev=0)
+    assert e.value.status == 503 and env.store.get_draft("template", "t_one") is None  # no attempt row, no change
+    assert env.rows("assistant_proposals", "status='staged'") == 1
+    env.chain.down = False
+    env.staging.accept(ALICE, p.id, ["c0"], if_match_rev=0)
+    rows = [(e.action, e.kind) for e in env.chain.events if e.action in ("studio.draft_save", "studio.assistant_accept")]
+    assert rows == [("studio.assistant_accept", "attempt"), ("studio.draft_save", "attempt"), ("studio.draft_save", "outcome"),
+                    ("studio.assistant_accept", "outcome")]
+
+
+def test_fix_round_limit_holds_under_concurrent_proposals(env):
+    ctx, bar, errors = env.ctx(), threading.Barrier(5), []
+    real = env.staging._validate
+
+    def slow(kind, body):
+        bar.wait(timeout=10)  # every thread is past any early check before the first insert
+        return real(kind, body)
+
+    env.staging._validate = slow
+
+    def go():
+        try:
+            env.staging.propose(ctx, "agent", "card_agent", None, {"bad": 1})
+        except StoreError as e:
+            errors.append(e.code)
+
+    ts = [threading.Thread(target=go) for _ in range(5)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert env.rows("assistant_proposals", "status='invalid'") == 3 and errors == ["limit", "limit"]
+
+
+def test_concurrent_confirm_submits_once(env):
+    env.store.create_draft("agent", "card_agent", {"title": "x"}, actor="alice")
+    req = env.staging.stage_gate_request(env.ctx(), "agent", "card_agent")
+    out = []
+
+    def go():
+        try:
+            out.append(env.staging.confirm_gate_request(ALICE, req["id"])["version"])
+        except ApiError as e:
+            out.append(e.status)
+
+    ts = [threading.Thread(target=go) for _ in range(2)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert sorted(map(str, out)) == ["409", "v001"]
+    assert len(env.store.list_versions("agent", "card_agent", after=None, limit=5).items) == 1
+
+
+def test_failed_submit_releases_the_request(env, monkeypatch):
+    env.store.create_draft("agent", "card_agent", {"title": "x"}, actor="alice")
+    req = env.staging.stage_gate_request(env.ctx(), "agent", "card_agent")
+
+    def conflict(*a, **k):
+        raise RevConflict(7)
+
+    monkeypatch.setattr(env.studio, "submit", conflict)
+    with pytest.raises(ApiError) as e:
+        env.staging.confirm_gate_request(ALICE, req["id"])
+    assert (e.value.status, e.value.extra["current_rev"]) == (412, 7)
+    assert env.rows("assistant_gate_requests", "status='staged'") == 1  # the admin can click again
+    monkeypatch.undo()
+    assert env.staging.confirm_gate_request(ALICE, req["id"])["version"] == "v001"
+
+
+def test_risk_is_recomputed_on_the_body_actually_applied(env):
+    old = {"title": "t", "grants": ["list_cards"]}
+    env.store.create_draft("agent", "card_agent", old, actor="alice")  # a draft of a block that has an active version
+    env.active("agent", "card_agent", old)
+    p = env.staging.propose(env.ctx(), "agent", "card_agent", 1, {"title": "t2", "grants": ["list_cards", "request_freeze"]})
+    assert p.risk == "R1"
+    ids = {c["path"][0]: c["id"] for c in p.diff["changes"]}
+    env.staging.accept(ALICE, p.id, [ids["title"]], if_match_rev=1)  # only the wording
+    assert env.staging.proposals(ALICE, p.session, p.id)[0]["risk"] == "R0"
+
+
+def test_risk_of_a_full_accept_stays_r1(env):
+    env.store.create_draft("agent", "card_agent", {"title": "t", "grants": ["list_cards"]}, actor="alice")
+    env.active("agent", "card_agent", {"title": "t", "grants": ["list_cards"]})
+    p = env.staging.propose(env.ctx(), "agent", "card_agent", 1, {"title": "t2", "grants": ["list_cards", "request_freeze"]})
+    env.staging.accept(ALICE, p.id, [c["id"] for c in p.diff["changes"]], if_match_rev=1)
+    assert env.staging.proposals(ALICE, p.session, p.id)[0]["risk"] == "R1"

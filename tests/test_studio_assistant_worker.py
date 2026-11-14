@@ -71,6 +71,16 @@ class Clock:
         return self.t
 
 
+class FakeJobs:
+    def enqueue(self, kind, payload, *, user):
+        return "j1"
+
+
+class Spy:
+    def __init__(self):
+        self.ctx = None
+
+
 class Env:
     def __init__(self, tmp_path, user="alice"):
         self.store, self.chain, self.clock = Store(tmp_path / "s.db"), Chain(), Clock()
@@ -78,7 +88,9 @@ class Env:
         self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS}, lambda: frozenset(),
                              builtin_activeset, owner_os_user="user", clock=lambda: 10_000.0)
         self.staging = Staging(self.studio, self.assistant, self.chain)
-        self.port = LocalPort(self.studio, self.assistant, self.chain, self.staging)
+        self.roles = {"alice": "admin"}
+        self.spy = Spy()
+        self.port = LocalPort(self.studio, self.assistant, self.chain, self.staging, roles=self.roles.get, jobs=FakeJobs())
         self.session = self.assistant.create_session(user, "admin")
         self.limits = AssistantLimits()
 
@@ -139,6 +151,8 @@ def test_loop_stops_at_each_cap(env, cap):
     m = Model([model])
     r = env.turn(m)
     assert r.status == "limit" and env.says()[-1] == {"say": CAP_MESSAGE, "code": "limit"} and env.status() == "limit"
+    if cap == "wall":  # the clock ran out during the model call: its tool call is not made
+        assert [m for m in env.assistant.messages(env.session.id).items if m["role"] == "tool"] == []
     assert len(m.inputs) == {"tool_calls": 8, "mid_turn_tokens": 1, "wall": 1}.get(cap, 0)
 
 
@@ -251,3 +265,28 @@ def _sdk_with(err):
     s = FakeSDK([err])
     s.resolved = SimpleNamespace(model=SONNET)
     return s
+
+
+def test_tool_calls_run_as_the_assistant_identity_with_the_admins_rights(env):
+    class Stager:
+        def propose(self, ctx, kind, name, base_rev, body):
+            env.spy.ctx = ctx
+            return {"status": "staged"}
+
+    port = LocalPort(env.studio, env.assistant, env.chain, Stager(), roles=env.roles.get)
+    r = port.call_tool(env.session.id, "draft.propose", {"kind": "template", "name": "t_one", "body": {"title": "x"}})
+    assert r.ok and env.spy.ctx.subject.identity == "studio-assistant"
+    assert (env.spy.ctx.subject.user, env.spy.ctx.subject.role) == ("alice", "admin")
+
+
+def test_demoted_admin_loses_write_tools_at_once(env):
+    env.store.create_draft("agent", "a", {"title": "x"}, actor="alice")
+    sid = env.session.id
+    calls = {"draft.propose": {"kind": "template", "name": "t_one", "body": {"title": "x"}},
+             "gate.request": {"kind": "agent", "name": "a"}, "sandbox.run": {"kind": "agent", "name": "a", "text": "hi"}}
+    assert all(env.port.call_tool(sid, t, a).ok for t, a in calls.items())
+    env.roles["alice"] = "auditor"  # demoted between two tool calls of one turn
+    assert {t: env.port.call_tool(sid, t, a).code for t, a in calls.items()} == dict.fromkeys(calls, "forbidden")
+    assert env.port.call_tool(sid, "catalogue.read", {}).ok  # an auditor still reads
+    env.roles["alice"] = None  # no longer staff
+    assert all(not env.port.call_tool(sid, t, a).ok for t, a in calls.items())

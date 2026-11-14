@@ -189,7 +189,9 @@ def test_assistant_identity_has_only_tool_route_rows():
     assert allowed == {"studio.read", "studio.assistant_use", "health.read"}  # health is open to any identity
     other = Resource("studio_tool", attrs={"session_user": "bob"})
     assert not any(policy_rows.decide(s, a, other, ctx).allow for a in policy_rows.ACTIONS if a != "health.read")
-    assert not effective_allowed(Subject("studio-assistant", "internal", user="alice", role="admin"), "draft.propose")
+    # the carrier identity does not matter: a tool call is judged by the session admin's own role
+    assert effective_allowed(Subject("studio-assistant", "internal", user="alice", role="admin"), "draft.propose")
+    assert not effective_allowed(Subject("studio-assistant", "internal", user="alice", role="auditor"), "draft.propose")
 
 
 def test_sandbox_run_enqueues_job_for_the_sessions_admin(env):

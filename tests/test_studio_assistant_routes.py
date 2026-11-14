@@ -50,13 +50,14 @@ class Env:
     def __init__(self, tmp_path, monkeypatch):
         monkeypatch.setattr(staff, "TEST_ENABLED", True)
         self.clock, self.chain, self.turns = Clock(), Chain(), Turns()
+        self.assistant_roles = {"alice": "admin", "bob": "admin"}
         self.store = Store(tmp_path / "s.db", clock=self.clock)
         self.assistant = AssistantStore(self.store, clock=self.clock)
         self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS}, lambda: frozenset(),
                              builtin_activeset, owner_os_user="user", clock=lambda: NOW)
         self.staging = Staging(self.studio, self.assistant, self.chain)
-        svc = A.AssistantServices(self.assistant, self.staging, LocalPort(self.studio, self.assistant, self.chain, self.staging),
-                                  self.turns)
+        svc = A.AssistantServices(self.assistant, self.staging, LocalPort(self.studio, self.assistant, self.chain, self.staging, roles=self.assistant_roles.get),
+                                  self.turns, self.assistant_roles.get)
         decider = R.studio_decider(self.chain, wall=lambda: WALL)
         app = R.build_app(self.studio, None, staff.TestStaff(), decider=decider, routes=R.ROUTES,
                           handlers=R.HANDLERS, ports={80: "internal"}, assistant=svc)
@@ -135,7 +136,7 @@ def test_proposal_route_marks_come_from_code(env):
     p = staged(env, sid, {"title": "x", "grants": ["request_freeze"]}, name="card_agent", kind="agent")
     got = env.call("GET", f"/sessions/{sid}/proposals/{p.id}").json()
     assert (got["risk"], got["risk_raising"], got["class"], got["status"]) == ("R1", True, "R1", "staged")
-    assert {c["path"] for c in got["diff"]["changes"]} == {"title", "grants"}
+    assert {c["path"][0] for c in got["diff"]["changes"]} == {"title", "grants"}
     assert env.call("GET", f"/sessions/{sid}/proposals/{p.id}", BOB).status_code == 404
     other = env.session()
     assert env.call("GET", f"/sessions/{other}/proposals/{p.id}").status_code == 404  # right owner, wrong session
@@ -144,7 +145,7 @@ def test_proposal_route_marks_come_from_code(env):
 def test_accept_route_applies_selected_changes(env):
     sid = env.session()
     p = staged(env, sid)
-    keep = next(c["id"] for c in p.diff["changes"] if c["path"] == "title")
+    keep = next(c["id"] for c in p.diff["changes"] if c["path"] == ["title"])
     r = env.call("POST", f"/sessions/{sid}/proposals/{p.id}/accept", json={"change_ids": [keep], "if_match_rev": 0})
     assert r.status_code == 200 and env.store.get_draft("template", "t_new").body == {"title": "t"}
     assert env.call("POST", f"/sessions/{sid}/proposals/{p.id}/accept", BOB,
@@ -247,3 +248,17 @@ def test_retention_deletes_old_sessions(env):
     assert env.assistant.purge_if_due(now=env.clock.t) == 1
     assert env.call("GET", f"/sessions/{sid}").status_code == 404
     assert env.store._db.execute("SELECT count(*) FROM assistant_messages").fetchone()[0] == 0
+
+
+test_pasted_secret_blocks_message_and_stores_nothing = test_message_blocked_by_secret_scan_400_nothing_stored  # the plan's row name
+
+
+def test_tool_route_uses_the_admins_current_role(env):
+    sid = env.session()
+    env.turns.live.add(sid)
+    env.assistant_roles["alice"] = "auditor"
+    body = {"session": sid, "args": {"kind": "agent", "name": "a", "body": {"title": "x"}}}
+    r = env.call("POST", "/tools/draft.propose", None, peer="studio-assistant", json=body)
+    assert r.status_code == 200 and r.json()["code"] == "forbidden"  # demoted: no write tool
+    env.assistant_roles["alice"] = None
+    assert env.call("POST", "/tools/catalogue.read", None, peer="studio-assistant", json={"session": sid, "args": {}}).status_code == 403

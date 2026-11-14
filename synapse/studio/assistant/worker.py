@@ -79,8 +79,10 @@ class Port(Protocol):
 
 
 class LocalPort:
-    def __init__(self, studio, assistant: AssistantStore, chain, stager, **services: Any):
+    def __init__(self, studio, assistant: AssistantStore, chain, stager, *, roles: Callable[[str], str | None], **services: Any):
+        """`roles` gives a user's role now (the staff directory, piece 19); None when the user is no longer staff."""
         self.studio, self.assistant, self.chain, self.stager, self.services = studio, assistant, chain, stager, services
+        self.roles = roles
 
     def session(self, sid):
         return self.assistant.session(sid)
@@ -105,7 +107,8 @@ class LocalPort:
 
     def call_tool(self, sid, name, args):
         s = self.assistant.session(sid)
-        ctx = ToolContext(s, Subject("staff-gateway", "internal", user=s.user, role=s.role), self.studio, self.assistant,
+        # the call is the assistant's; its rights are the session admin's role as it is now, not as it was at session start
+        ctx = ToolContext(s, Subject(IDENTITY, "internal", user=s.user, role=self.roles(s.user)), self.studio, self.assistant,
                           self.chain, stager=self.stager, **self.services)
         return tools.call_tool(ctx, name, args)
 
@@ -161,6 +164,8 @@ def run_turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimit
             return stop("unavailable", DOWN_MESSAGE, "unavailable")  # nothing is retried; staged work from earlier calls stands
         tokens += reply.tokens
         port.add_usage(sid, reply.tokens, 0)
+        if clock() - start >= limits.wall_s:
+            return stop("limit", CAP_MESSAGE, "limit")  # out of time during the model call: its tool call is not made
         res = port.call_tool(sid, reply.tool, reply.args)
         if reply.tool == "say":
             return TurnResult("said" if res.ok else "ended", calls, tokens)

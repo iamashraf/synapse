@@ -2,6 +2,7 @@
 The studio never imports the worker or a model client: with the assistant container down, only these routes answer 503.
 Reply is imported inside each handler because routes.py imports this module while it is still being defined."""
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Protocol
 
@@ -35,6 +36,7 @@ class AssistantServices:
     staging: Staging
     port: Any  # a worker.Port in process (LocalPort); calls a tool as the session's admin
     turns: Turns
+    roles: Callable[[str], str | None]  # a user's role now; None when no longer staff
 
 
 class AcceptBody(Strict):
@@ -196,7 +198,10 @@ def tool(call):
         raise ApiError(404, "not_found")
     if not svc.turns.running(s.id):
         raise ApiError(409, "state_conflict")  # only the worker that holds this session's job may call
-    call.subject = replace(call.subject, user=s.user, role=s.role)  # the rights are the session admin's, through the intersection
+    role = svc.roles(s.user)
+    if role is None:
+        raise ApiError(403, "forbidden")  # the admin is no longer staff
+    call.subject = replace(call.subject, user=s.user, role=role)  # the admin's role now, through the intersection
     call.authorize({"session_user": s.user})
     res = svc.port.call_tool(s.id, from_wire(call.path["tool"]), body.args)
     return Reply({"ok": res.ok, "data": res.data, "code": res.code})

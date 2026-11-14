@@ -3,12 +3,13 @@ validators and the same revision check a human save uses. A gate request is stag
 Risk comes from lifecycle.risk_of over the bodies, never from anything the assistant says."""
 import json
 import secrets
+from datetime import datetime, timedelta
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from synapse import specialists
-from synapse.audit.row import AuditEvent, SubjectRef
+from synapse.audit.row import SubjectRef
 from synapse.flow import simulate
 from synapse.flow.loader import FlowFormatError, load_text
 from synapse.policy.model import Subject
@@ -18,32 +19,35 @@ from synapse.studio.assistant.store import AssistantStore
 from synapse.studio.assistant.tools import ToolContext, effective_allowed
 from synapse.studio.blocks.common import BlockIssue, canonical_json, version_sha
 from synapse.studio.blocks.tool import builtin_tooldefs
+from synapse.studio.audit import StudioUnavailable
 from synapse.studio.ops import Actor, Refused, Studio, _ref
 from synapse.studio.store import MAX_BODY_BYTES, Draft, RevConflict, StoreError
 
 MAX_FIX_ROUNDS = 3
+PROPOSAL_TTL = timedelta(hours=4)  # shorter than the session idle limit, so a stale proposal is refused as expired
 GATEWAY = "staff-gateway"
 Status = Literal["staged", "accepted", "rejected", "invalid"]
 
 
-def _walk(base: dict, new: dict, prefix: str, out: list[dict]) -> None:
+def _walk(base: dict, new: dict, prefix: list[str], out: list[dict]) -> None:
     for k in sorted(base.keys() | new.keys()):
-        path = f"{prefix}{k}"
+        path = [*prefix, k]  # a list, so a key that holds a dot is one key
         if k not in base:
             out.append({"path": path, "op": "add", "before": None, "after": new[k]})
         elif k not in new:
             out.append({"path": path, "op": "remove", "before": base[k], "after": None})
         elif isinstance(base[k], dict) and isinstance(new[k], dict):
-            _walk(base[k], new[k], path + ".", out)
+            _walk(base[k], new[k], path, out)
         elif base[k] != new[k]:  # a list or a scalar changes as one unit
             out.append({"path": path, "op": "replace", "before": base[k], "after": new[k]})
 
 
 def diff_bodies(base: dict, new: dict) -> dict:
     """The structural difference of two bodies: one change per differing key, nested dicts walked, lists and scalars whole.
-    Ids are c0, c1, ... in path order, so the same two bodies always give the same ids. Pure code: nothing a model says."""
+    A path is a list of keys. Ids are c0, c1, ... in path order, so the same two bodies always give the same ids.
+    Pure code: nothing a model says."""
     changes: list[dict] = []
-    _walk(base, new, "", changes)
+    _walk(base, new, [], changes)
     return {"changes": [{"id": f"c{i}", **c} for i, c in enumerate(changes)]}
 
 
@@ -55,7 +59,9 @@ def apply_changes(base: dict, changes: Sequence[dict], change_ids: Sequence[str]
     out = json.loads(json.dumps(base))
     for cid in change_ids:
         c = known[cid]
-        *parents, leaf = c["path"].split(".")
+        if not c["path"]:
+            raise ValueError("path")
+        *parents, leaf = c["path"]
         node = out
         for k in parents:
             node = node.setdefault(k, {})
@@ -101,16 +107,17 @@ class Staging:
 
     # -- the assistant's side: stages only
 
-    def _base(self, kind: str, name: str, base_rev: int | None) -> dict:
+    def _base(self, kind: str, name: str, base_rev: int | None) -> tuple[dict, str]:
+        """The body a proposal is measured against, and its sha: the draft at base_rev, else the active version, else empty."""
         if base_rev is not None:
             d = self.store.get_draft(kind, name)
             if d is None:
                 raise StoreError("not_found", "draft")
             if d.rev != base_rev:
                 raise ApiError(412, "stale_revision", current_rev=d.rev)
-            return d.body
+            return d.body, version_sha(d.body)
         v = self.store.active_version(kind, name)
-        return v.body if v else {}
+        return (v.body, v.sha256) if v else ({}, "none")
 
     def _validate(self, kind: str, body: dict) -> list[BlockIssue]:
         check = self.studio.validators.get(kind)
@@ -123,13 +130,7 @@ class Staging:
             raise StoreError("invalid", "built-in")
         if len(canonical_json(body)) > MAX_BODY_BYTES:
             raise StoreError("limit", "body over 64 KiB")
-        db = self.store._db
-        with self.store._lock:
-            rounds = db.execute("SELECT count(*) FROM assistant_proposals WHERE session=? AND kind=? AND name=? "
-                                "AND status='invalid'", (ctx.session.id, kind, name)).fetchone()[0]
-        if rounds >= MAX_FIX_ROUNDS:
-            raise StoreError("limit", "fix rounds")
-        base = self._base(kind, name, base_rev)
+        base, base_sha = self._base(kind, name, base_rev)
         issues = self._validate(kind, body)
         diff = diff_bodies(base, body)
         if kind == "flow" and not issues:
@@ -138,11 +139,20 @@ class Staging:
         risk = lifecycle.risk_of(kind, active.body if active else None, body)
         status: Status = "invalid" if issues else "staged"
         pid = "p" + secrets.token_hex(8)
-        with self.store._lock:
+        now = self.store._clock()
+
+        def insert() -> None:  # the fix-round count and the insert are one transaction: concurrent calls cannot both pass
+            db = self.store._db
+            rounds = db.execute("SELECT count(*) FROM assistant_proposals WHERE session=? AND kind=? AND name=? "
+                                "AND status='invalid'", (ctx.session.id, kind, name)).fetchone()[0]
+            if rounds >= MAX_FIX_ROUNDS:
+                raise StoreError("limit", "fix rounds")
             db.execute("INSERT INTO assistant_proposals (id, session, kind, name, base_rev, body, diff, risk, status, issues, "
-                       "created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                       "created_at, base_sha, expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                        (pid, ctx.session.id, kind, name, base_rev, canonical_json(body).decode(), canonical_json(diff).decode(),
-                        risk, status, _issues_json(issues), self.store._now()))
+                        risk, status, _issues_json(issues), now.isoformat(), base_sha, (now + PROPOSAL_TTL).isoformat()))
+
+        self.store.transaction(insert)
         return Proposal(pid, ctx.session.id, kind, name, base_rev, diff, risk, status, tuple(issues))
 
     def _walk(self, body: dict) -> dict:
@@ -160,9 +170,10 @@ class Staging:
             raise StoreError("not_found", "draft")
         rid, sha = "r" + secrets.token_hex(8), version_sha(d.body)
         with self.store._lock:
+            now = self.store._clock()
             self.store._db.execute("INSERT INTO assistant_gate_requests (id, session, kind, name, rev, draft_sha, status, "
-                                   "created_at) VALUES (?,?,?,?,?,?,'staged',?)",
-                                   (rid, ctx.session.id, kind, name, d.rev, sha, self.store._now()))
+                                   "created_at, expires_at) VALUES (?,?,?,?,?,?,'staged',?,?)",
+                                   (rid, ctx.session.id, kind, name, d.rev, sha, now.isoformat(), (now + PROPOSAL_TTL).isoformat()))
         return {"id": rid, "status": "staged", "rev": d.rev, "draft_sha": sha}
 
     # -- the admin's side
@@ -180,10 +191,13 @@ class Staging:
         if subject.identity != GATEWAY:
             raise ApiError(403, "forbidden")  # the assistant's identity never accepts or confirms
 
-    def _audit(self, subject: Subject, action: str, ref: str, sha: str, reason: str, rule: str) -> None:
-        self.chain.write(AuditEvent(kind="outcome", action=action, decision="ok", rule_id=rule, reason=reason, ref=ref, sha=sha,
-                                    subject=SubjectRef(identity=subject.identity, listener="internal", audience="control",
-                                                       user=subject.user, role=subject.role)))
+    def _live(self, sid: str, expires_at: str) -> None:
+        """An accept or a confirm needs an open session and an unexpired row."""
+        sess = self.assistant.session(sid)
+        if sess is None or sess.status != "open":
+            raise ApiError(409, "state_conflict")
+        if datetime.fromisoformat(expires_at) <= self.store._clock():
+            raise ApiError(410, "proposal_expired")
 
     def in_session(self, table: str, rid: str, sid: str, subject: Subject) -> bool:
         """True when the row is in this session and the session is the admin's own."""
@@ -205,18 +219,26 @@ class Staging:
 
     def accept(self, subject: Subject, proposal_id: str, change_ids: list[str], *, if_match_rev: int) -> Draft:
         self._admin_only(subject)
-        kind, name, base_rev, diff_text, status, sid = self._row(
-            "assistant_proposals", "t.kind, t.name, t.base_rev, t.diff, t.status, t.session", proposal_id, subject)
+        kind, name, base_rev, base_sha, diff_text, status, sid, expires = self._row(
+            "assistant_proposals", "t.kind, t.name, t.base_rev, t.base_sha, t.diff, t.status, t.session, t.expires_at",
+            proposal_id, subject)
         if status != "staged":
             raise ApiError(409, "state_conflict")
+        self._live(sid, expires)
         diff = json.loads(diff_text)
         d = self.store.get_draft(kind, name)
         owner = subject.user if d is None or subject.user in d.editors else d.updated_by
         if not effective_allowed(subject, "draft.propose", {"created_by": owner}, now=self.studio.clock()):
             raise ApiError(403, "forbidden")
-        if base_rev is not None and (d is None or d.rev != base_rev or if_match_rev != base_rev):
-            raise ApiError(412, "stale_revision", current_rev=d.rev if d else 0)
-        base = d.body if base_rev is not None else (self.store.active_version(kind, name) or _Empty).body
+        active = self.store.active_version(kind, name)
+        if base_rev is not None:
+            if d is None or d.rev != base_rev or if_match_rev != base_rev:
+                raise ApiError(412, "stale_revision", current_rev=d.rev if d else 0)
+            base, current = d.body, version_sha(d.body)
+        else:  # a new draft from the active version: it must still be the version the admin was shown
+            base, current = (active.body, active.sha256) if active else ({}, "none")
+        if current != base_sha:
+            raise ApiError(409, "stale_hash")
         try:
             body = apply_changes(base, diff["changes"], change_ids)
         except ValueError:
@@ -224,6 +246,7 @@ class Staging:
         issues = self._validate(kind, body)
         if issues:
             raise ApiError(400, "validation_failed", tuple(issues))
+        risk = lifecycle.risk_of(kind, active.body if active else None, body)  # of the body actually applied, a subset or not
 
         def write() -> Draft:
             if base_rev is None:
@@ -231,20 +254,30 @@ class Staging:
             else:
                 saved = self.store.put_draft(kind, name, body, expected_rev=base_rev, actor=subject.user)
             self.store._db.execute("UPDATE drafts SET proposed_by=? WHERE kind=? AND name=?", (sid, kind, name))
-            self.store._db.execute("UPDATE assistant_proposals SET status='accepted' WHERE id=?", (proposal_id,))
+            if not self.store._db.execute("UPDATE assistant_proposals SET status='accepted', risk=? WHERE id=? AND status='staged'",
+                                          (risk, proposal_id)).rowcount:
+                raise ApiError(409, "state_conflict")  # a second accept got there first: nothing of this one is kept
             return saved
 
-        try:
-            saved = self.store.transaction(write)
+        who = SubjectRef(identity="studio", listener="internal", audience="control", user=subject.user, role=subject.role)
+        ref, audit = _ref(kind, name, None), self.studio.audit
+        try:  # attempt rows first, outcome rows after, as ops does: no attempt row, no change
+            with audit.audited("studio.assistant_accept", ref=ref, sha=version_sha(diff), subject=who, rule_id="P41"):
+                with audit.audited("studio.draft_save", ref=ref, sha=version_sha(body), subject=who, rule_id="P31") as out:
+                    try:
+                        saved = self.store.transaction(write)
+                    except RevConflict:
+                        out.refused("P31", "stale revision")
+                        raise
+                    out.ok("created" if base_rev is None else "updated")
         except RevConflict as e:
             raise ApiError(412, "stale_revision", current_rev=e.current_rev) from None
         except StoreError as e:
             if e.code == "exists":
                 raise ApiError(409, "state_conflict") from None
             raise
-        ref = _ref(kind, name, None)
-        self._audit(subject, "studio.draft_save", ref, version_sha(body), "created" if base_rev is None else "updated", "P31")
-        self._audit(subject, "studio.assistant_accept", ref, version_sha(diff), "ok", "P41")
+        except StudioUnavailable:
+            raise ApiError(503, "studio_unavailable") from None
         return saved
 
     def reject(self, subject: Subject, proposal_id: str) -> None:
@@ -259,10 +292,11 @@ class Staging:
         """The admin's confirm click: submits the staged draft through ops.submit as the admin (never the assistant).
         The gate run, the approvals and the activation stay with the runner and staff."""
         self._admin_only(subject)
-        kind, name, rev, sha, status = self._row("assistant_gate_requests", "t.kind, t.name, t.rev, t.draft_sha, t.status",
-                                                 request_id, subject)
+        kind, name, rev, sha, status, sid, expires = self._row(
+            "assistant_gate_requests", "t.kind, t.name, t.rev, t.draft_sha, t.status, t.session, t.expires_at", request_id, subject)
         if status != "staged":
             raise ApiError(409, "state_conflict")
+        self._live(sid, expires)
         d = self.store.get_draft(kind, name)
         if d is None or d.rev != rev or version_sha(d.body) != sha:
             raise ApiError(409, "stale_hash")  # the draft is not what the admin was shown

@@ -12,6 +12,7 @@ from synapse.studio.store import MAX_BODY_BYTES, MAX_PAGE, Page, Store, StoreErr
 
 MAX_OPEN = 3
 RETENTION_DAYS = 30
+IDLE = timedelta(hours=8)  # an open session with no message or model call for this long expires
 _PURGED_KEY = "assistant_purged_at"
 _COLS = "id, user, role, status, turns, tokens, created_at, last_at"
 
@@ -37,8 +38,14 @@ class AssistantStore:
     def _now(self) -> str:
         return self._clock().isoformat()
 
+    def _expire_idle(self) -> None:
+        cut = (self._clock() - IDLE).isoformat()
+        with self._s._lock:
+            self._s._db.execute("UPDATE assistant_sessions SET status='expired' WHERE status='open' AND last_at < ?", (cut,))
+
     def create_session(self, user: str, role: str) -> Session:
         def go() -> Session:
+            self._expire_idle()
             n = self._s._db.execute("SELECT count(*) FROM assistant_sessions WHERE user=? AND status='open'",
                                     (user,)).fetchone()[0]
             if n >= MAX_OPEN:
@@ -51,6 +58,7 @@ class AssistantStore:
         return self._s._write(go)
 
     def _get(self, sid: str) -> Session | None:
+        self._expire_idle()
         with self._s._lock:
             r = self._s._db.execute(f"SELECT {_COLS} FROM assistant_sessions WHERE id=?", (sid,)).fetchone()
         return Session(*r) if r else None
@@ -69,6 +77,7 @@ class AssistantStore:
                 raise StoreError("not_found", "session")
             cur = self._s._db.execute("INSERT INTO assistant_messages (session, role, payload, at) VALUES (?,?,?,?)",
                                       (sid, role, text.decode(), self._now()))
+            self._s._db.execute("UPDATE assistant_sessions SET last_at=? WHERE id=?", (self._now(), sid))
             return cur.lastrowid
 
         return self._s._write(go)

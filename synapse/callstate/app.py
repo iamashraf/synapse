@@ -934,6 +934,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             d = decider.decide(request, subject, action, res, decider.ctx(call_facts(call), confirm_ttl=CONFIRM_TTL),
                                call_id=call_id, customer=customer, resource_ref=ref)
             if not d.allow:
+                # the decision and its row stand. The flow's refusal comes after the shared conditions (state, agent, tier, card)
+                # and before the confirmation conditions (P7/P7a), as it did before the policy library: a step that does
+                # not grant the action is "not in this step", not "no pending freeze" or "not confirmed"
+                if d.reason in ("no pending freeze for this card", "not confirmed") and call.get("flow") is not None \
+                        and (why := flow_refusal(flowstate.step_info(call["flow"]), name, FLOW_CATALOGUE)):
+                    refuse(why)
                 refuse(d.reason)
             armed.on = True
             rec = call["record"]

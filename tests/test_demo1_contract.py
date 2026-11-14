@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from contract_world import (CALL_DETAIL, CALL_ITEM, CARD, ERROR, ME, PLANTED, PLANTED_TEXT, PIN, SSE_DATA, TOKEN, must, sse)
+from contract_world import (GW_ORIGIN, CALL_DETAIL, CALL_ITEM, CARD, ERROR, ME, PLANTED, PLANTED_TEXT, PIN, SSE_DATA, TOKEN, must, sse)
 from synapse.tls.policies import CALLSTATE
 
 GATEWAY = "gateway synapse-42: no GET /api/calls, /api/calls/{id}, /api/events and no call-state client in synapse/console"
@@ -36,7 +36,7 @@ def live(gw, world):
 def test_admin_logs_in_and_me_has_the_v13_shape(world):
     gw = world.session()
     me = gw.get("/api/me").json()
-    must(me, ME, world.notes)
+    must(me, {**ME, "user": {**ME["user"], "id": (int, str)}}, world.notes)  # the id is a string only from v1.4: see the v1.4 test
     assert me["user"]["role"] == "admin"
     assert {"calls.read", "calls.watch"} <= set(me["permissions"])
     assert me["live_updates"] is True and me["csrf"]
@@ -177,12 +177,14 @@ def test_ended_call_has_state_reason_and_leaves_the_live_list(world):
 
 # 7. who may call what ------------------------------------------------------------------------------------------------
 
+@pytest.mark.parametrize("path", ["/staff/calls", "/staff/calls/{id}", "/staff/events"])
 @pytest.mark.parametrize("peer", [None, "browser", "agent", "memory", "knowledge"])
-def test_callstate_staff_routes_refuse_everyone_but_console(world, peer):
+def test_callstate_staff_routes_refuse_everyone_but_console(world, peer, path):
+    path = path.format(id=world.start_call()["call_id"])
     c = world.cs_as(peer)
-    c.headers["X-Staff-Token"] = world.staff_secret  # the right token does not help the wrong identity
-    assert c.get("/staff/calls").status_code == 403
-    assert world.console.get("/staff/calls").status_code == 200
+    c.headers["X-Staff-Token"] = world.staff_secret  # a valid token does not help the wrong identity
+    assert c.get(path).status_code == 403
+    assert world.console.get(path).status_code == 200
 
 
 def test_the_policy_table_gives_console_no_worker_or_browser_route():
@@ -285,3 +287,34 @@ def test_the_staff_token_is_in_no_body_frame_log_or_audit_row(world, caplog):
     assert world.cs_as("console").get("/staff/calls").status_code == 403  # also the refusal path
     seen = "\n".join(world.bodies) + json.dumps(world.audit_rows()) + "\n".join(r.getMessage() for r in caplog.records)
     assert DEFAULT_STAFF_SECRET not in seen
+
+
+# 10. contract v1.4 ----------------------------------------------------------------------------------------------------
+
+G4C = pytest.mark.xfail(strict=True, reason="gateway synapse-42: G4c delta (contract v1.4) not landed")
+
+
+@G4C
+def test_v14_every_id_on_the_wire_is_a_json_string(world):
+    gw = world.session()
+    call = world.start_call()
+    ids = [("me.user.id", gw.me["user"]["id"])]
+    ids += [(f"calls[{i}].{k}", v) for i, c in enumerate(gw.get("/api/calls?state=live").json()["items"]) for k, v in c.items() if k == "id"]
+    ids += [("detail.id", gw.get(f"/api/calls/{call['call_id']}").json()["id"])]
+    ids += [(f"lines[{i}].id", l["id"]) for i, l in enumerate(gw.get("/api/lines").json()["items"])]
+    assert len(ids) > 3
+    assert [k for k, v in ids if not isinstance(v, str)] == []
+
+
+@G4C
+def test_v14_me_nav_calls_path_is_wall(world):
+    nav = world.session().me["nav"]
+    assert next(n for n in nav if n["id"] == "calls")["path"] == "/wall"
+
+
+# assumed: dev_banner is a string (the banner text) or null (no banner); the contract names the key, not its type
+@G4C
+def test_v14_health_has_ok_and_dev_banner_without_a_session(world):
+    r = world._client(world.gw, GW_ORIGIN).get("/api/health")
+    assert r.status_code == 200
+    must(r.json(), {"ok": bool, "dev_banner": (str, type(None))}, world.notes)

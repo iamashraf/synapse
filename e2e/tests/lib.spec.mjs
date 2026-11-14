@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { joinWavs, longestSilenceMs, saysDebitFrozen, speechBounds, trimWav } from '../lib/caller.mjs';
 import { AGENT_DESTINATIONS, SOCKETS, clearSuiteMemory, bankSince, hasPin, intruderToken, lsof, redact, testResetToken, unexpectedDestinations } from '../lib/stack.mjs';
+import { leaks, parseSse } from '../lib/console.mjs';
 import { summaryText } from '../lib/summary-reporter.mjs';
 import { PLACES, REAL_AUDIO, boundMisses, freezeTurns, freezeWindow, modelTrips, parseTurnMetrics, callsPlaced, realAudioShortfalls, redactJson, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, resetBank, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
@@ -569,4 +570,17 @@ test('bankSince is the later of the container start and the last bank reset row'
   expect(bankSince(rows, 5)).toBe(t('2026-01-01T00:00:30+00:00'));
   expect(bankSince(rows, t('2026-01-01T00:01:00+00:00'))).toBe(t('2026-01-01T00:01:00+00:00'));
   expect(bankSince([], 7)).toBe(7);
+});
+
+test('parseSse reads ids, events and JSON data, skips pings and the retry line, and keeps an unfinished block as the rest', () => {
+  const text = 'retry: 2000\n\n: ping\n\nid: 1\nevent: call.step\ndata: {"id":"a","step":"s"}\n\nid: 2\nevent: call.ended\ndata: {"id":"a",';
+  const { events, rest } = parseSse(text);
+  expect(events).toEqual([{ id: '1', event: 'call.step', data: { id: 'a', step: 's' } }]);
+  expect(rest).toBe('id: 2\nevent: call.ended\ndata: {"id":"a",');
+});
+
+test('leaks names the planted PIN, card number and tokens, and a hex id that merely contains the PIN digits is not a leak', () => {
+  const planted = { pin: '4821', card: '4111111111111111', tokens: ['tok-0123456789abcdef-xyz'] };
+  expect(leaks('{"id":"ab48214cde","step":"verify"}', planted)).toEqual([]);
+  expect(leaks('my pin is 4821 and 4111 1111-1111 1111 with tok-0123456789abcdef-xyz', planted)).toEqual(['pin', 'card number', 'token 1']);
 });

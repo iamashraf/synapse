@@ -191,3 +191,9 @@ def test_only_callstate_mounts_flows_and_read_only():
     assert {n: m for n, m in mounts.items() if m} == {"callstate": ["../flows:/flows:ro"]}
     assert env("callstate")["FLOWS_ROOT"] == "/flows"
     assert not any("FLOWS_ROOT" in env(n) for n in services() if n != "callstate")
+
+
+def test_console_is_published_on_exactly_loopback_8900_and_only_on_the_callstate_network():
+    d = svc("console")
+    assert d["ports"] == ["127.0.0.1:8900:8900/tcp"]  # never a bare 8900:8900
+    assert d["networks"] == svc("callstate")["networks"] == ["offline"]  # not egress, not lfdata

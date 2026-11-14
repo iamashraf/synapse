@@ -109,8 +109,9 @@ class EventHub:
             loop.call_soon_threadsafe(self._deliver, ev)
         else:
             self._deliver(ev)
-        if kind in CALL_KINDS:
-            log.info(json.dumps({"event": "call_event", "call_id": data.get("id"), "kind": kind, "event_id": ev.id}))
+        # ids only, never content
+        log.info(json.dumps({"event": "hub_emit", "kind": kind, "call_id": data.get("id") if kind in CALL_KINDS else None,
+                             "event_id": ev.id}))
         return ev.id
 
     def _deliver(self, ev: Event) -> None:

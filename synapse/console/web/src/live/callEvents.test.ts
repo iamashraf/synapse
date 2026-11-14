@@ -151,6 +151,51 @@ describe('call events: cache', () => {
     expect(detail('a210')?.transcript.at(-1)).toEqual({ at: AT, who: 'caller', text: 'yes please' });
   });
 
+  describe('call.transcript dedupe', () => {
+    const turns = () => detail('a210')?.transcript ?? [];
+    const say = (eventId?: string, text = 'yes', at = AT): LiveEvent => ({ type: 'call.transcript', id: 'a210', at, who: 'caller', text, ...(eventId ? { eventId } : {}) });
+
+    it('a live event with a new id that matches a fetched turn is shown once', () => {
+      const t = turns()[0];
+      if (!t) throw new Error('fixture has no turn');
+      const before = turns().length;
+      applyLiveEvent(client, { type: 'call.transcript', id: 'a210', at: t.at, who: t.who, text: t.text, eventId: '1' });
+      expect(turns()).toHaveLength(before);
+    });
+
+    it('then a second identical live event with another id is kept (a repeated yes)', () => {
+      const t = turns()[0];
+      if (!t) throw new Error('fixture has no turn');
+      const before = turns().length;
+      const dup = { type: 'call.transcript', id: 'a210', at: t.at, who: t.who, text: t.text } as const;
+      applyLiveEvent(client, { ...dup, eventId: '1' });
+      applyLiveEvent(client, { ...dup, eventId: '2' });
+      expect(turns()).toHaveLength(before + 1);
+    });
+
+    it('the same id twice is applied once', () => {
+      const before = turns().length;
+      applyLiveEvent(client, say('7'));
+      applyLiveEvent(client, say('7'));
+      expect(turns()).toHaveLength(before + 1);
+    });
+
+    it('without an id identical lines dedupe', () => {
+      const before = turns().length;
+      applyLiveEvent(client, say());
+      applyLiveEvent(client, say());
+      expect(turns()).toHaveLength(before + 1);
+    });
+
+    it('keeps arrival order', () => {
+      const before = turns().length;
+      applyLiveEvent(client, say('1', 'a'));
+      applyLiveEvent(client, say('2', 'b'));
+      applyLiveEvent(client, say('3', 'a'));
+      expect(turns().slice(before).map((t) => t.text)).toEqual(['a', 'b', 'a']);
+    });
+  });
+
   it('call.ended sets state ended in the list and the detail', () => {
     expect(detail('a210')?.endedReason).toBeNull();
     applyLiveEvent(client, { type: 'call.ended', id: 'a210', at: AT, reason: 'expired' });

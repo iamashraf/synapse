@@ -6,6 +6,7 @@ The gateway has no call-state client in demo-1 yet: when it grows one (a base UR
 into it in build_world(). Until then the tests that need the gateway's call routes fail on the missing route and are xfail.
 """
 import json
+import os
 import re
 import threading
 from dataclasses import dataclass, field
@@ -236,6 +237,10 @@ class World:
         return self.worker.post(f"/calls/{call['call_id']}/transcript", json={"who": who, "text": text},
                                 headers={"Authorization": f"Bearer {call['worker_token']}"})
 
+    def audit_rows(self):
+        p = self.audit_path
+        return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
+
     def end(self, call):
         return self.browser.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]})
 
@@ -253,15 +258,20 @@ class Clock:
         self.t += seconds
 
 
-DEFAULT_STAFF_SECRET = "staff-secret-for-contract-tests-0123456789"
+DEFAULT_STAFF_SECRET = "stAffT0kenContractTests9xQ2mLpV7sWd4Yc8"  # 32+ characters: call-state refuses a shorter token
+USE_DEFAULT = object()
 
 
-def build_world(tmp_path, *, transport=None, clock=None, staff_secret=DEFAULT_STAFF_SECRET) -> World:
+def build_world(tmp_path, *, transport=None, clock=None, staff_secret=DEFAULT_STAFF_SECRET, staff_token_file=USE_DEFAULT,
+                monkeypatch=None) -> World:
     """The real gateway over the real call-state, in memory.
 
     transport: replaces the in-memory ASGI transport between gateway and call-state (a test passes one that raises or hangs).
     clock: a callable, or an object with advance(seconds); given to both apps. Default: a fresh Clock.
-    staff_secret: what the gateway presents to call-state; a test may pass a wrong or empty one.
+    staff_secret: what the gateway presents as X-Staff-Token; a test may pass a wrong or empty one.
+    staff_token_file: the token call-state holds in its mode-600 STAFF_TOKEN_FILE (default: DEFAULT_STAFF_SECRET); a short
+    string gives a short file, None gives no file (call-state answers 503 on /staff/*).
+    monkeypatch: sets STAFF_TOKEN_FILE through it when given (use the `world` fixture), else in os.environ.
     The gateway has no call-state client in demo-1 yet, so these three are held on the World (`w.transport`, `w.clock`,
     `w.staff_secret`) for the wiring to read once it exists."""
     clock = clock or Clock()
@@ -270,14 +280,25 @@ def build_world(tmp_path, *, transport=None, clock=None, staff_secret=DEFAULT_ST
     publish(root, prompts, "v001")  # the flow of demo-1, bound from the command line
     lines.bind("main", "lost_card_line", "v001", number=None, label="main", exposure="public", actor=ACTOR,
                channel=CHANNEL, approval=None, now=_flow_clock, root=root)
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    token = DEFAULT_STAFF_SECRET if staff_token_file is USE_DEFAULT else staff_token_file
+    path = tmp_path / "staff-token"
+    if token is not None:
+        path.write_text(token)
+        path.chmod(0o600)
+    if monkeypatch:
+        monkeypatch.setenv("STAFF_TOKEN_FILE", str(path))
+    else:
+        os.environ["STAFF_TOKEN_FILE"] = str(path)
     disp = Dispatcher()
     cs = callstate_app(dispatcher=disp, audit_path=str(tmp_path / "audit.jsonl"), flows_root=root, prompts_root=prompts,
                        clock=clock, limiter=InMemoryCallLimiter(1000, 60.0, 1000, 1800.0, 100, 1000, 600.0))
     gw = console_app(data_dir=tmp_path / "console", insecure_loopback_cookies=True, clock=clock,
                      flows=FlowsConfig(root=root, prompts_root=prompts))
     w = World(root, prompts, disp, cs, gw, [])
-    w.clock, w.staff_secret = clock, staff_secret
+    w.clock, w.staff_secret, w.staff_token_file, w.audit_path = clock, staff_secret, path, tmp_path / "audit.jsonl"
     w.browser, w.worker, w.console = w.cs_as("browser"), w.cs_as("agent"), w.cs_as("console")
+    w.console.headers["X-Staff-Token"] = staff_secret  # the gateway's call-state client, until it has a real one
     w.transport = transport or httpx.ASGITransport(app=Peer(cs, "console"))
     # wire the gateway to call-state here once it has a client seam; see the module docstring
     w.add_admin()

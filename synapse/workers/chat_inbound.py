@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable
 from typing import Protocol
 
 from livekit.agents import StopResponse, llm
+from synapse.guard import mask_display
 
 log = logging.getLogger("synapse.workers.chat")
 WAIT = 25  # long-poll seconds; the client's timeout must be above it
@@ -50,7 +51,8 @@ class ChatReader:
             return
         self._seen.add(eid)
         sess = self._session
-        msg = llm.ChatMessage(role="user", content=[str(ev["text"])])
+        # masked here too (call-state already masks what it stores): the hook's StopResponse path posts this text as it is
+        msg = llm.ChatMessage(role="user", content=[mask_display(str(ev["text"]))])
         # bound to this message's id, not a shared slot: an audio turn committed while the hook awaits stays voice
         self._source.typed_ids.add(msg.id)
         recorded = asyncio.Event()  # the session recorded this turn: the house listener queues its transcript line

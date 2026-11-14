@@ -16,6 +16,7 @@ from synapse import specialists
 from synapse.callstate.limits import env_setting
 from synapse.workers import fixed_audio
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
+from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, TurnEvidence, flush_job, load_prompts,
                                     log_turn_metrics, no_load, once, parse_channel, parse_metadata, prewarm, report_caller_joined,
                                     report_closed, save_call_memory)
@@ -251,6 +252,15 @@ async def entrypoint(ctx: JobContext):
     except Exception as e:  # the type only; the front door is the safe start
         log.warning("call %s: could not read the active agent: %s", call_id, type(e).__name__)
     await session.start(agent=first, room=ctx.room, room_options=room_options(call_id, channel), **SESSION_START)
+
+    if channel != "voice":  # typed caller text is read for chat and chat+voice only
+        def post(who: str, text: str) -> bool:
+            try:
+                transcript.put_nowait((who, text[:TRANSCRIPT_CHARS]))
+                return True
+            except asyncio.QueueFull:
+                return False
+        background.add(asyncio.create_task(ChatReader(client, session, post).run()))
 
 
 async def _set_attribute(ctx: JobContext, agent_id: str) -> None:

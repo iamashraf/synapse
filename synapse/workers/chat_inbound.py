@@ -1,0 +1,77 @@
+"""The chat inbound reader: typed caller text from the gateway (already masked) into the live session.
+
+One event at a time, in id order. Each goes through the agent's own on_user_turn_completed first (generate_reply does
+not run it): the untrusted-text quoting, and, when a confirmation is open, the code yes/no classifier. A turn the hook
+stops (a confirmation answer, an ignored turn) ends there; any other becomes a model reply the way livekit's own text
+path does it. Nothing here can act on the bank: only a ConfirmedAction's classified yes does."""
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from typing import Protocol
+
+from livekit.agents import StopResponse, llm
+
+log = logging.getLogger("synapse.workers.chat")
+WAIT = 25  # long-poll seconds; the client's timeout must be above it
+ITEM_WAIT = 10.0  # how long to wait for the session to record the caller's turn (which queues its transcript line)
+STOPPED_WAIT = 2.0
+
+
+class InboundSource(Protocol):
+    async def chat_inbound(self, after: int, wait: int) -> list[dict]: ...
+
+
+class ChatReader:
+    """cursor: the last inbound event id whose transcript line is queued (inbound ids are their own id space, not
+    transcript seq). A restarted reader starts from the cursor its predecessor confirmed."""
+
+    def __init__(self, source: InboundSource, session, post: Callable[[str, str], bool], cursor: int = 0,
+                 item_wait: float = ITEM_WAIT):
+        self._source, self._session, self._post, self.cursor, self._item_wait = source, session, post, cursor, item_wait
+        self._seen: set[int] = set()  # fed but not confirmed (the item never showed): never fed twice
+
+    async def run(self) -> None:
+        while True:
+            try:
+                events = await self._source.chat_inbound(self.cursor, WAIT)
+            except Exception as e:  # the type only; the poll is retried
+                log.warning("chat inbound poll failed: %s", type(e).__name__)
+                await asyncio.sleep(1)
+                continue
+            for ev in sorted(events, key=lambda e: e["id"]):
+                await self.handle(ev)
+
+    async def handle(self, ev: dict) -> None:
+        eid = ev["id"]
+        if eid <= self.cursor or eid in self._seen:
+            return
+        self._seen.add(eid)
+        sess = self._session
+        msg = llm.ChatMessage(role="user", content=[str(ev["text"])])
+        recorded = asyncio.Event()  # the session recorded this turn: the house listener queues its transcript line
+
+        def on_item(e):
+            if e.item.type == "message" and e.item.role == "user":
+                recorded.set()
+        sess.on("conversation_item_added", on_item)
+        try:
+            stopped = False
+            try:  # outside the claim: a confirmation reads user_state, which a claim pins to "speaking"
+                await sess.current_agent.on_user_turn_completed(sess.history.copy(), msg)
+            except StopResponse:
+                stopped = True
+            if not stopped:
+                async with sess._claim_user_turn():
+                    await sess.interrupt()
+                    sess.generate_reply(user_input=msg.text_content)
+            try:
+                await asyncio.wait_for(recorded.wait(), STOPPED_WAIT if stopped else self._item_wait)
+            except TimeoutError:
+                if not stopped:
+                    log.warning("chat inbound %s: turn not recorded; cursor held", eid)
+                    return
+                self._post("caller", msg.text_content or "")  # ignored by code, recorded by nobody else
+        finally:
+            sess.off("conversation_item_added", on_item)
+        self.cursor = eid
+        self._seen.discard(eid)

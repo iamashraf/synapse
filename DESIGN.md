@@ -150,7 +150,7 @@ Source: `synapse/console/web/src/styles/tokens.css`, `base.css`, `ui/*.css`, `ap
 
 The DL calls the character a switchboard ledger: a quiet, well-lit ledger for people who watch live work, closer to a trading blotter than a marketing dashboard. Neutral green-grey ground, white panels with hairlines, and colour reserved for meaning: who is on the call (AI violet, person teal), how far the caller is verified (green, grey), and what needs attention (orange live, amber warning, red danger, plum guard lock).
 
-Density is Operate-mode: 14 px body, 36 px rows, 32 px controls, 16 px panel padding; compact drops to 28 px rows and controls and 12 px padding. The live wall always uses compact rows. Expression lives in precise details (the 3 px state spine, a 2 px focus ring, tabular numbers), not in decoration. A theme is one token file, so the look can change without touching components.
+Density is Operate-mode: 14 px body, 36 px rows, 32 px controls, 16 px panel padding; compact drops to 28 px rows and controls and 12 px padding. The live wall uses 32 px rows (see Table). Expression lives in precise details (the 3 px state spine, a 2 px focus ring, tabular numbers), not in decoration. A theme is one token file, so the look can change without touching components.
 
 **Key Characteristics:**
 - Flat by default; borders, not shadows, separate surfaces.
@@ -258,7 +258,7 @@ Small, engineered corners: 4 px controls, 6 px panels and dialogs, full pill for
 - **Shape:** 4 px radius, 32 px high (28 compact), 12 px padding, 14 px medium text, 1 px strong-hairline border, 24 px minimum width.
 - **Primary:** Signal Blue fill, `--on-accent` text; one per screen and per dialog.
 - **Default / Quiet:** white or transparent; hover tints to Hover grey, press to Sunken.
-- **Small and icon:** small is 24 px high at 13 px; icon is square at the control height.
+- **Small, row actions and icon:** small and row actions (Use this, Dismiss, Fix line, Copy detail ids) are 32 px high at 13 px, a comfortable target; icon is square at the control height. `--target-min` is 32 px for the same reason.
 - **Danger:** red outline and text, solid red only inside a confirm. Sensitive (amber tint with a 3 px spine) for audited actions.
 - **Disabled:** dashed border, transparent, Ink 3, with a visible reason beside it.
 - **Loading:** a 12 px spinner appended, `aria-busy`, second click ignored.
@@ -270,7 +270,7 @@ Status pill: 20 px high, full radius, tint background, coloured text and outline
 White, 1 px hairline, 6 px radius; header 40 px min (36 compact) with its title at 14 px; 16 px (12 compact) body padding; optional footer with a top hairline.
 
 ### Tables
-36 px rows (28 compact; always 28 on the live wall), 13 px text, 24 px sunken sticky header, hover tint, one tab stop with arrow-key rows, selected row in selection tint, optional 3 px spine, optional sticky first column, ellipsis truncation with the full text in the cell title. Stale tables dim to 60 percent.
+36 px rows (28 compact; 32 on the live wall, because a row is a target), 13 px text, 24 px sunken sticky header, hover tint, one tab stop with arrow-key rows, selected row in selection tint, optional 3 px spine, optional sticky first column, ellipsis truncation with the full text in the cell title. Stale tables dim to 60 percent.
 
 ### Navigation
 Left nav sections, in order: My work, Monitor, Set up, People. Each person sees only the entries `/api/me` sends. Fixture mode adds an Account section (Settings) and a Tools section (Panel states). Items are 32 px; the current item has the selected tint and a 3 px blue marker. Top bar holds the brand, breadcrumb (section / page), density toggle, theme, notifications, sign out and avatar. Crumb, nav and h1 should share one route name.

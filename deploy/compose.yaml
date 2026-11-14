@@ -78,6 +78,9 @@ x-worker: &worker
   stop_grace_period: 130s
   volumes:
     - ${HOME}/.config/anthropic:/home/app/.config/anthropic:rw
+    # the model config and its probe records, read-only (python -m synapse.providers check --stack verifies this)
+    - ./providers.toml:/app/deploy/providers.toml:ro
+    - ../results/providers:/app/results/providers:ro
   depends_on:
     livekit: {condition: service_healthy}
     tts: {condition: service_healthy}
@@ -101,6 +104,8 @@ x-worker-env: &worker-env
 services:
   livekit:
     <<: *hardened
+    cpus: 1
+    mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-livekit:latest
     command: ["--config", "/etc/livekit.yaml"]
@@ -121,6 +126,8 @@ services:
 
   tts:
     <<: *hardened
+    cpus: 1
+    mem_limit: 2g
     networks: [offline]
     image: localhost/synapse-tts:latest
     environment:
@@ -135,6 +142,8 @@ services:
 
   callstate:
     <<: *hardened
+    cpus: 0.5
+    mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.callstate"]
@@ -156,6 +165,8 @@ services:
       # Host values call-state answers to (anti DNS rebinding): the published loopback names, plus the service name the workers and memory use
       CALL_ALLOWED_HOSTS: "127.0.0.1:8800,localhost:8800,[::1]:8800,callstate:8800"
       AUDIT_LOG: /data/audit.jsonl
+      AUDIT_DIR: /audit  # the hash-chained audit log, call-state's own named volume (it writes /audit/callstate)
+      AUDIT_KEY_DIR: /run/audit-keys  # the MAC key folder, read-only; made by scripts/stack.sh ensure_audit_key
       SYNAPSE_TEST_POSTURE: ${SYNAPSE_TEST_POSTURE:-}  # "1" only for scripts/stack.sh up --test: it adds POST /test/reset_bank
       TEST_RESET_TOKEN: ${TEST_RESET_TOKEN:-}  # that route's credential; unused in the product posture
       STATE_DB: /state/state.db  # the durable call state: the one writable place besides /data and /tmp
@@ -168,6 +179,8 @@ services:
       # each data service sees only its own folder (not the other's data, nor Whisper's pid and log files)
       - ../results/stack/callstate:/data
       - callstate_state:/state
+      - callstate-audit:/audit
+      - ../.secrets/audit/callstate:/run/audit-keys:ro
       - ../flows:/flows:ro
       - ${SDK_DIST:-${G}/client-sdk-js/dist}:/sdk:ro
       - ../flows:/app/flows:ro  # the console is the only writer
@@ -187,6 +200,8 @@ services:
   # Keep it on the callstate network only (not the agent's egress, not the Langfuse stores').
   console:
     <<: *hardened
+    cpus: 0.5
+    mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.console", "serve", "--port", "8900"]
@@ -217,6 +232,8 @@ services:
 
   memory:
     <<: *hardened
+    cpus: 0.5
+    mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.memory"]
@@ -239,6 +256,8 @@ services:
 
   knowledge:
     <<: *hardened
+    cpus: 1
+    mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.knowledge"]
@@ -248,12 +267,14 @@ services:
       CALLSTATE_URL: http://callstate:8800
       KNOWLEDGE_DOCS: /app/knowledge/docs
       KNOWLEDGE_MODEL_DIR: /app/models/bge-small-en-v1.5
+      KNOWLEDGE_DB: /data/answers.db
       ORT_DISABLE_TELEMETRY: "1"
       HF_HUB_OFFLINE: "1"
       TOKENIZERS_PARALLELISM: "false"
     volumes:
       - ../knowledge/docs:/app/knowledge/docs:ro
       - ../models/bge-small-en-v1.5:/app/models/bge-small-en-v1.5:ro
+      - knowledge-data:/data
     depends_on:
       callstate: {condition: service_healthy}
     healthcheck:
@@ -266,6 +287,8 @@ services:
   # one worker, two replicas: each call is one voice session (front door and specialists inside it)
   agent:
     <<: *worker
+    cpus: 0.5
+    mem_limit: 1g
     command: ["python", "-m", "synapse.workers.agent", "start"]  # never `dev`: the worker refuses it
     deploy: {replicas: 2}
     environment:
@@ -283,6 +306,8 @@ services:
   # Synapse service joins. Web and worker also join offline so Synapse services can send spans to http://langfuse-web:3000.
   langfuse-web:
     <<: *langfuse-app
+    cpus: 0.25
+    mem_limit: 1g
     image: docker.io/langfuse/langfuse@sha256:ab20d54ee3304ffc9f73965d9dde665eed64111ae32fca96b7449fc90d246bbe
     networks: [offline, lfdata]
     environment:
@@ -314,6 +339,8 @@ services:
   # waits for web to be healthy: web runs the database migrations first, and a worker that starts earlier logs errors about missing columns
   langfuse-worker:
     <<: *langfuse-app
+    cpus: 0.25
+    mem_limit: 1g
     image: docker.io/langfuse/langfuse-worker@sha256:35e1ff6578a7d43458bf45c92eb46fcefa753967008d58bd98c961a09b1b3f03
     networks: [offline, lfdata]
     environment: *langfuse-env
@@ -331,6 +358,8 @@ services:
 
   langfuse-postgres:
     <<: *hardened
+    cpus: 0.25
+    mem_limit: 512m
     image: cgr.dev/chainguard/postgres@sha256:69ae93d5150b50f20b5fa5d13914e33f04aa54a30edecf936788af663ee4f867
     networks: [lfdata]
     user: "70:70"
@@ -352,6 +381,8 @@ services:
 
   langfuse-clickhouse:
     <<: *hardened
+    cpus: 1
+    mem_limit: 2g
     image: docker.io/clickhouse/clickhouse-server@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a
     networks: [lfdata]
     user: "101:101"
@@ -374,6 +405,8 @@ services:
 
   langfuse-minio:
     <<: *hardened
+    cpus: 0.25
+    mem_limit: 512m
     image: cgr.dev/chainguard/minio@sha256:96b6cf3e14084d3427ec46de10c2873af61b945ad9272eec266cfc8df551cba5
     networks: [lfdata]
     user: "65532:65532"
@@ -394,6 +427,8 @@ services:
 
   langfuse-redis:
     <<: *hardened
+    cpus: 0.25
+    mem_limit: 256m
     image: docker.io/library/redis@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
     networks: [lfdata]
     user: "999:1000"
@@ -416,6 +451,8 @@ secrets:
 
 volumes:
   callstate_state:
+  knowledge-data:
+  callstate-audit:
   console_data:
   langfuse_postgres_data:
   langfuse_clickhouse_data:

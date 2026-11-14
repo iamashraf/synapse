@@ -34,7 +34,8 @@
   display: grid;
   place-items: center;
 }
-.crumb { color: var(--text-2); }
+.crumb { color: var(--text-2); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+h1, h2, h3 { overflow-wrap: anywhere; }
 .crumb b { color: var(--text); font-weight: var(--fw-semibold); }
 
 .side {

@@ -4,12 +4,17 @@ from typing import Any
 
 import anthropic
 
-from synapse.providers.config import load_config
+from synapse.providers.config import ConfigError, load_config
 from synapse.providers.errors import ModelRejected, ModelUnavailable
 from synapse.providers.factory import make_sdk
 
-_cfg = load_config()
-MODEL = _cfg.providers[_cfg.default].model  # the default entry's model; the sdk's own entry wins when it has one
+try:
+    _cfg = load_config()
+    MODEL = _cfg.providers[_cfg.default].model  # the default entry's model; the sdk's own entry wins when it has one
+except ConfigError:
+    # A broken providers file must not crash every module that imports MODEL. It stops where a client is built
+    # (make_sdk) and at worker start-up (check_providers), each raising the ConfigError that names the rule.
+    MODEL = "unconfigured"
 MAX_TOKENS = 1024
 ClaudeUnavailable = ModelUnavailable  # the name callers already catch
 
@@ -33,18 +38,27 @@ class ClaudeClient:
         self._sdk = sdk if sdk is not None else make_sdk(role)
         self.usage: dict[str, Usage] = {}
         self.used = 0
+        self.requests = 0  # every request sent to the model, counting token counts and retries' first try
         self._largest_input = 0
 
     @property
+    def resolved(self):
+        return getattr(self._sdk, "resolved", None)
+
+    @property
     def model(self) -> str:
-        resolved = getattr(self._sdk, "resolved", None)
-        return resolved.model if resolved else MODEL
+        return self.resolved.model if self.resolved else MODEL
+
+    def _target(self, kwargs: dict) -> Any:
+        """The SDK this call goes to. One here; regate's client sends the judge's forced-tool calls to another."""
+        return self._sdk
 
     @property
     def count_method(self) -> str:
         return getattr(self._sdk, "count_method", "api")
 
     def _call(self, fn, **kwargs) -> Any:
+        self.requests += 1
         try:
             return fn(**kwargs)
         except (ModelUnavailable, ModelRejected):
@@ -62,7 +76,7 @@ class ClaudeClient:
         # so. Reserve with count_tokens per call if a run must never pass the budget
         if self.used + kwargs["max_tokens"] + self._largest_input > self.budget_tokens:
             raise BudgetExceeded(f"{self.used} of {self.budget_tokens} tokens used")
-        r = self._call(self._sdk.messages.create, **{**kwargs, "model": self.model})
+        r = self._call(self._target(kwargs).messages.create, **{**kwargs, "model": self.model})
         u = self.usage.setdefault(case_id, Usage())
         read = getattr(r.usage, "cache_read_input_tokens", 0) or 0
         created = getattr(r.usage, "cache_creation_input_tokens", 0) or 0

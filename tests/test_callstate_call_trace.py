@@ -1,0 +1,260 @@
+"""One trace per call: every request for a call joins the trace of its creation request."""
+import json
+import sqlite3
+
+import pytest
+
+from synapse.callstate.store import Store
+from fastapi.testclient import TestClient
+
+from synapse.callstate.app import create_app
+from tests.test_callstate_staff_wiring import ORIGIN, STAFF
+
+FORGED = "0af7651916cd43dd8448eb211c80319c"
+FORGED_TP = f"00-{FORGED}-b7ad6b7169203331-01"
+
+
+class Capture:
+    def __init__(self):
+        self.metas = []
+
+    def dispatch(self, agent_name, room, metadata):
+        self.metas.append(json.loads(metadata))
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch, mem):
+    provider, exp = mem
+    cap = Capture()
+    f = tmp_path / "staff"
+    f.write_text(STAFF + "\n")
+    f.chmod(0o600)
+    monkeypatch.setenv("STAFF_TOKEN_FILE", str(f))
+    app = create_app(dispatcher=cap, audit_path=str(tmp_path / "audit.jsonl"), tracer_provider=provider)
+    return app, TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}), exp, cap
+
+
+def test_every_request_of_a_call_shares_its_creation_trace(env):
+    app, c, exp, cap = env
+    call = c.post("/calls").json()
+    cid, call_obj = call["call_id"], app.state.calls[call["call_id"]]
+    tid, sid = call_obj["trace_id"], call_obj["trace_span"]
+    assert len(tid) == 32 and len(sid) == 16
+    wk = {"Authorization": f"Bearer {call_obj['worker_token']}", "X-Caller-Sid": "PA_first"}
+    assert c.post(f"/calls/{cid}/caller_joined", json={"sid": "PA_first"}, headers=wk).status_code == 200
+    assert c.post(f"/calls/{cid}/transcript", json={"who": "caller", "text": "hi", "seq": 0}, headers=wk).status_code == 204
+    assert c.get(f"/staff/calls/{cid}", headers={"X-Staff-Token": STAFF}).json()["trace_id"] == tid
+    assert c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
+    assert c.post(f"/calls/{cid}/closed", headers=wk).status_code == 200
+    spans = exp.get_finished_spans()
+    assert len(spans) == 6 and {format(s.context.trace_id, "032x") for s in spans} == {tid}
+    for s in spans:
+        if "end" in s.name or "closed" in s.name or "transcript" in s.name or "staff" in s.name:
+            assert format(s.parent.span_id, "016x") == sid
+    roots = [s for s in spans if s.parent is None]
+    assert [s.name for s in roots] == ["callstate POST /calls"] and format(roots[0].context.span_id, "016x") == sid
+
+
+def test_dispatch_metadata_carries_the_call_trace(env):
+    app, c, _, cap = env
+    cid = c.post("/calls").json()["call_id"]
+    call = app.state.calls[cid]
+    assert cap.metas[0]["traceparent"] == f"00-{call['trace_id']}-{call['trace_span']}-01"
+    assert set(cap.metas[0]) == {"call_id", "worker_token", "resume", "channel", "traceparent"}
+
+
+def test_a_header_never_moves_a_call_route_out_of_the_calls_trace(env):
+    app, c, exp, _ = env  # the worker joins through the dispatch metadata, not a header
+    call = c.post("/calls").json()
+    wk = app.state.calls[call["call_id"]]["worker_token"]
+    c.post(f"/calls/{call['call_id']}/transcript", json={"who": "caller", "text": "hi", "seq": 0},
+           headers={"Authorization": f"Bearer {wk}", "traceparent": FORGED_TP})
+    s = [s for s in exp.get_finished_spans() if "transcript" in s.name][0]
+    assert format(s.context.trace_id, "032x") == app.state.calls[call["call_id"]]["trace_id"]
+    assert [format(l.context.trace_id, "032x") for l in s.links] == [FORGED]  # the claim is kept as a link only
+
+
+def test_call_a_token_with_call_b_trace_writes_nothing_into_b(env):
+    app, c, exp, _ = env
+    a, b = c.post("/calls").json(), c.post("/calls").json()
+    tb = app.state.calls[b["call_id"]]["trace_id"]
+    wk = app.state.calls[a["call_id"]]["worker_token"]
+    c.post(f"/calls/{a['call_id']}/closed", headers={"Authorization": f"Bearer {wk}", "traceparent": f"00-{tb}-b7ad6b7169203331-01"})
+    s = [s for s in exp.get_finished_spans() if s.name.endswith("/closed")][0]
+    assert format(s.context.trace_id, "032x") == app.state.calls[a["call_id"]]["trace_id"] != tb
+
+
+@pytest.mark.parametrize("flags", ["01", "00"])
+def test_creation_ignores_any_traceparent_even_with_a_junk_bearer(env, flags):
+    app, c, exp, cap = env
+    r = c.post("/calls", headers={"Authorization": "Bearer x", "traceparent": f"00-{FORGED}-b7ad6b7169203331-{flags}"})
+    call = app.state.calls[r.json()["call_id"]]
+    assert call["trace_id"] != FORGED and cap.metas[0]["traceparent"].endswith("-01")
+    root = [s for s in exp.get_finished_spans() if s.name == "callstate POST /calls"][0]
+    assert root.parent is None and format(root.context.trace_id, "032x") == call["trace_id"]
+    assert call["trace_span"] == format(root.context.span_id, "016x")
+
+
+def test_a_staff_read_is_labelled_console_not_caller(env):
+    app, c, exp, _ = env
+    cid = c.post("/calls").json()["call_id"]
+    c.get(f"/staff/calls/{cid}", headers={"X-Staff-Token": STAFF})
+    s = [s for s in exp.get_finished_spans() if "staff" in s.name][0]
+    assert s.attributes["langfuse.observation.metadata.agent"] == "console"
+
+
+def test_a_corrupt_stored_value_or_a_failing_lookup_gives_a_fresh_root_and_the_request_succeeds(env):
+    app, c, exp, _ = env
+    call = c.post("/calls").json()
+    stored = app.state.calls[call["call_id"]]
+    stored["trace_span"] = "zz"
+    assert c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
+    s = [s for s in exp.get_finished_spans() if s.name.endswith("/end")][0]
+    assert format(s.context.trace_id, "032x") == stored["trace_id"]  # a good trace id with a bad span: joins under a fresh span
+    stored["trace_id"] = "nothex"
+    other = c.post("/calls").json()
+    app.state.store.trace_of = lambda cid: 1 / 0
+    assert c.get(f"/calls/{'b' * 32}/state").status_code in (403, 404, 422)  # the lookup raised: still answered
+    assert c.post(f"/calls/{call['call_id']}/closed").status_code in (403, 409)
+    assert other["call_id"]
+
+
+def test_an_old_row_with_no_span_joins_its_trace_under_a_fresh_span(env):
+    app, c, exp, _ = env
+    call = c.post("/calls").json()
+    stored = app.state.calls[call["call_id"]]
+    stored["trace_span"] = None
+    c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]})
+    s = [s for s in exp.get_finished_spans() if s.name.endswith("/end")][0]
+    assert format(s.context.trace_id, "032x") == stored["trace_id"] and s.parent is not None
+
+
+def test_an_ended_call_after_a_restart_still_joins_its_trace(tmp_path, monkeypatch, mem):
+    provider, exp = mem
+    f = tmp_path / "staff"
+    f.write_text(STAFF + "\n")
+    f.chmod(0o600)
+    monkeypatch.setenv("STAFF_TOKEN_FILE", str(f))
+    mk = lambda: create_app(dispatcher=Capture(), audit_path=str(tmp_path / "audit.jsonl"), tracer_provider=provider,
+                            state_db=str(tmp_path / "s.db"))
+    app = mk()
+    c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+    call = c.post("/calls").json()
+    tid = app.state.calls[call["call_id"]]["trace_id"]
+    c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]})
+    app2 = mk()
+    c2 = TestClient(app2, base_url=ORIGIN, headers={"Origin": ORIGIN})
+    assert call["call_id"] not in app2.state.calls
+    c2.get(f"/staff/calls/{call['call_id']}", headers={"X-Staff-Token": STAFF})
+    s = [s for s in exp.get_finished_spans() if "staff" in s.name][-1]
+    assert format(s.context.trace_id, "032x") == tid
+
+
+def test_an_unknown_call_id_costs_no_row_decode(env, monkeypatch):
+    app, c, exp, _ = env
+    monkeypatch.setattr(type(app.state.store), "_calls", lambda *a, **k: 1 / 0)
+    assert c.post(f"/calls/{'c' * 32}/end").status_code in (403, 404)
+
+
+def test_without_a_tracer_provider_the_metadata_has_no_traceparent(tmp_path, monkeypatch):
+    cap = Capture()
+    monkeypatch.delenv("LANGFUSE_HOST", raising=False)
+    app = create_app(dispatcher=cap, audit_path=str(tmp_path / "audit.jsonl"))
+    TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}).post("/calls")
+    assert set(cap.metas[0]) == {"call_id", "worker_token", "resume", "channel"}
+
+
+def test_forged_traceparent_without_bearer_is_ignored(env):
+    app, c, exp, _ = env
+    call = c.post("/calls").json()
+    c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"], "traceparent": FORGED_TP})
+    s = [s for s in exp.get_finished_spans() if s.name.endswith("/end")][0]
+    assert format(s.context.trace_id, "032x") == app.state.calls[call["call_id"]]["trace_id"] != FORGED
+
+
+@pytest.mark.parametrize("path", [f"/calls/{'a' * 32}/state", "/calls/not-hex/state", "/staff/calls", f"/staff/calls/{'a' * 32}"])
+def test_without_a_stored_trace_a_header_is_never_adopted(env, path):
+    _, c, exp, _ = env
+    c.get(path, headers={"Authorization": "Bearer x", "X-Staff-Token": STAFF, "traceparent": FORGED_TP})
+    assert all(s.parent is None and format(s.context.trace_id, "032x") != FORGED for s in exp.get_finished_spans())
+
+
+def test_an_old_call_without_a_stored_trace_never_adopts_a_header(env):
+    app, c, exp, _ = env
+    call = c.post("/calls").json()
+    app.state.calls[call["call_id"]]["trace_id"] = None
+    c.post(f"/calls/{call['call_id']}/closed", headers={"Authorization": "Bearer x", "traceparent": FORGED_TP})
+    s = [s for s in exp.get_finished_spans() if s.name.endswith("/closed")][0]
+    assert s.parent is None and format(s.context.trace_id, "032x") != FORGED
+
+
+def test_the_sampled_flag_comes_from_the_creation_span(tmp_path, monkeypatch):
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from opentelemetry.sdk.trace.sampling import ALWAYS_OFF, ALWAYS_ON
+    seen = {}
+    for name, sampler in (("on", ALWAYS_ON), ("off", ALWAYS_OFF)):
+        exp, cap = InMemorySpanExporter(), Capture()
+        provider = TracerProvider(sampler=sampler)
+        provider.add_span_processor(SimpleSpanProcessor(exp))
+        app = create_app(dispatcher=cap, audit_path=str(tmp_path / f"{name}.jsonl"), tracer_provider=provider,
+                         state_db=str(tmp_path / f"{name}.db"))
+        c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+        call = c.post("/calls").json()
+        c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]})
+        seen[name] = (app.state.calls[call["call_id"]], cap.metas[0], len(exp.get_finished_spans()))
+    stored, meta, n = seen["on"]
+    assert stored["trace_id"] and meta["traceparent"].endswith("-01") and n == 2
+    stored, meta, n = seen["off"]  # nothing was sampled: no stored trace, no traceparent for the worker, nothing exported
+    assert stored["trace_id"] is None and stored["trace_span"] is None and "traceparent" not in meta and n == 0
+
+
+def test_span_id_survives_a_restart(tmp_path):
+    db = str(tmp_path / "s.db")
+    s = Store(db)
+    from tests.test_callstate_ended import call
+    s.save_call(call("c1") | {"trace_id": "a" * 32, "trace_span": "b" * 16})
+    assert Store(db).load_calls()["c1"]["trace_span"] == "b" * 16
+
+
+def test_old_schema_gains_trace_span(tmp_path):
+    db = tmp_path / "old.db"
+    old = sqlite3.connect(db)
+    old.execute("CREATE TABLE calls(id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT, "
+                "worker_hash TEXT, record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT, "
+                "caller_seen INT, created_at REAL, flow TEXT, transcript TEXT NOT NULL DEFAULT '[]', trace_id TEXT, "
+                "ended_reason TEXT, ended_at REAL)")
+    old.commit()
+    old.close()
+    s = Store(str(db))
+    assert [r[1] for r in s.conn.execute("PRAGMA table_info(calls)")].count("trace_span") == 1
+
+
+def test_an_anonymous_request_never_lands_a_span_in_the_calls_trace(env):  # mutation: parent chosen before the status must fail
+    app, c, exp, _ = env
+    call = c.post("/calls").json()
+    tid = app.state.calls[call["call_id"]]["trace_id"]
+    r = c.get(f"/calls/{call['call_id']}/state", headers={"traceparent": FORGED_TP})
+    assert r.status_code in (401, 403)
+    s = [s for s in exp.get_finished_spans() if s.name.endswith("/state")][0]
+    assert format(s.context.trace_id, "032x") != tid and s.parent is None
+    assert s.attributes["http.response.status_code"] == r.status_code and s.attributes["synapse.outcome"] == "refused"
+
+
+def test_an_authenticated_refusal_stays_in_the_calls_trace_but_a_wrong_call_token_does_not(env):
+    app, c, exp, _ = env
+    a, b = c.post("/calls").json(), c.post("/calls").json()
+    cid, tid = a["call_id"], app.state.calls[a["call_id"]]["trace_id"]
+    wk = {"Authorization": f"Bearer {app.state.calls[cid]['worker_token']}", "X-Caller-Sid": "PA_first"}
+    assert c.post(f"/calls/{cid}/caller_joined", json={"sid": "PA_first"}, headers=wk).status_code == 200
+    wrong = {"Authorization": f"Bearer {app.state.calls[b['call_id']]['worker_token']}"}
+    assert c.patch(f"/calls/{cid}/transcript/99", json={"text": "x", "final": False}, headers=wk).status_code == 404  # authenticated, refused
+    assert c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": a["keypad_token"]}).status_code == 200
+    assert c.post(f"/calls/{cid}/transcript", json={"who": "caller", "text": "hi", "seq": 0}, headers=wk).status_code == 409  # ended: 409
+    assert c.get(f"/calls/{cid}/state", headers=wrong).status_code == 403  # a token of another call
+    spans = exp.get_finished_spans()
+    refused = [s for s in spans if s.attributes.get("http.response.status_code") in (404, 409) and s.attributes["http.route"].startswith("/calls/{call_id}/transcript")]
+    assert len(refused) == 2 and all(format(s.context.trace_id, "032x") == tid for s in refused)
+    bad = [s for s in spans if s.attributes.get("http.response.status_code") == 403][0]
+    assert format(bad.context.trace_id, "032x") != tid and bad.parent is None

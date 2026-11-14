@@ -1,0 +1,85 @@
+"""The knowledge client: request body and headers, failure mapping, one retry on a transport error."""
+import asyncio
+import json
+
+import httpx
+import pytest
+from knowledge_fakes import psg
+
+from synapse.workers import knowledge
+from synapse.workers.knowledge import KnowledgeClient, KnowledgeUnavailable
+
+SWIFT_P = psg("fees-international-payments#2", text="A SWIFT payment costs £15.", document="International payment fees")
+SWIFT = {"status": "ok", "gate_score": 0.9, "passages": [{**SWIFT_P, "n": 1}]}
+
+
+def mock(reply: httpx.Response) -> httpx.MockTransport:
+    return httpx.MockTransport(lambda request: reply)
+
+
+@pytest.mark.parametrize("reply,exc", [
+    (httpx.Response(403), KnowledgeUnavailable), (httpx.Response(503), KnowledgeUnavailable),
+    (httpx.Response(200, text="nope"), KnowledgeUnavailable), (httpx.Response(200, json={"status": "maybe"}), KnowledgeUnavailable),
+    (httpx.Response(200, json={"status": "ok", "passages": [SWIFT_P] * 4}), KnowledgeUnavailable),
+    (httpx.Response(200, json={"status": "ok", "passages": [{"passage_id": "x"}]}), KnowledgeUnavailable),
+    (httpx.Response(422, json={}), ValueError)])
+def test_client_maps_failures(reply, exc):
+    async def go():
+        await KnowledgeClient("c1", "tok", agent="products_loans", base_url="http://k", transport=mock(reply)).search("fees")
+    with pytest.raises(exc):
+        asyncio.run(go())
+
+
+class FlakyTransport(httpx.AsyncBaseTransport):
+    def __init__(self, fail_times: int, then: httpx.Response):
+        self.fail_times, self.then, self.attempts = fail_times, then, 0
+
+    async def handle_async_request(self, request):
+        self.attempts += 1
+        if self.attempts <= self.fail_times:
+            raise httpx.ConnectError("down")
+        return self.then
+
+
+def test_client_retries_once_on_transport_error(monkeypatch):
+    monkeypatch.setattr(knowledge, "RETRY_AFTER", 0)
+    t = FlakyTransport(1, httpx.Response(200, json=SWIFT))
+    client = KnowledgeClient("c1", "tok", agent="a", base_url="http://k", transport=t)
+    assert asyncio.run(client.search("fees"))["status"] == "ok" and t.attempts == 2
+    t = FlakyTransport(2, httpx.Response(200, json=SWIFT))
+    with pytest.raises(KnowledgeUnavailable):
+        asyncio.run(KnowledgeClient("c1", "tok", agent="a", base_url="http://k", transport=t).search("fees"))
+    assert t.attempts == 2
+
+
+def test_request_carries_the_call_id_agent_token_tier_and_the_trace(mem):
+    provider, _ = mem
+    seen = []
+
+    def handle(request):
+        seen.append(request)
+        return httpx.Response(200, json=SWIFT)
+    client = KnowledgeClient("c1", "tok", agent="products_loans", base_url="http://k", transport=httpx.MockTransport(handle))
+    with provider.get_tracer("t").start_as_current_span("turn") as span:
+        asyncio.run(client.search("fees"))
+    r = seen[0]
+    assert r.url.path == "/search" and json.loads(r.content) == {"call_id": "c1", "query": "fees", "tier": "verified"}
+    assert r.headers["authorization"] == "Bearer tok" and r.headers["x-synapse-agent"] == "products_loans"
+    assert r.headers["traceparent"].split("-")[1] == f"{span.get_span_context().trace_id:032x}"
+    client.set_agent("general_help")
+    asyncio.run(client.search("fees"))
+    assert seen[1].headers["x-synapse-agent"] == "general_help"
+
+
+def test_caller_sid_is_sent_on_every_request_when_there_is_one():  # call-state refuses /state without the right sid
+    seen, sid = [], {"v": ""}
+
+    def handle(request):
+        seen.append(request.headers.get("x-caller-sid"))
+        return httpx.Response(200, json=SWIFT)
+    client = KnowledgeClient("c1", "tok", agent="products_loans", base_url="http://k", transport=httpx.MockTransport(handle),
+                             caller_sid=lambda: sid["v"])
+    asyncio.run(client.search("fees"))
+    sid["v"] = "PA_x1"
+    asyncio.run(client.search("fees"))
+    assert seen == [None, "PA_x1"]

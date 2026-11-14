@@ -4,6 +4,7 @@ Each such module offers `router(ctx: Ctx) -> APIRouter`; create_app includes it 
 into app.py: it uses only these members, so it can be built and tested with a fake Ctx."""
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -25,3 +26,11 @@ class Ctx:
     # (call snapshot or None, action, outcome, reason) -> one audit row for the call (call id and trace id attached).
     audit: Callable[[dict | None, str, str, str], None]
     wall: Callable[[], float]  # wall-clock seconds (time.time); tests inject a fixed one
+    # (action) -> the FastAPI dependency that authenticates the worker and decides `action` (create_app's worker_gate).
+    gate: Callable[[str], Any]
+    # (call, sid, read=False) -> None, or HTTPException: the participant check, called first inside a `mutate` block.
+    check_caller: Callable[..., None]
+    # (action) -> the FastAPI dependency for a call's browser caller: 404 unknown id (ended calls included), 403 bad token or
+    # denied, else the keypad-token decision on the call's facts. Order: 404, then 403.
+    caller_gate: Callable[[str], Any] | None = None
+    clock: Callable[[], float] = time.monotonic  # for rate windows; create_app passes its injectable clock

@@ -173,6 +173,14 @@ ensure_test_token() {
   echo "added to .env (mode 600): TEST_RESET_TOKEN"
 }
 
+# The MAC key of call-state's hash-chained audit log: one 32-byte key, created once, owner-only, git-ignored (.secrets/),
+# mounted read-only at /run/audit-keys (deploy/compose.yaml). Never overwritten, never printed.
+AUDIT_KEYS="${AUDIT_KEYS:-$ROOT/.secrets/audit/callstate}"
+ensure_audit_key() {
+  "$ROOT/.venv/bin/python" "$ROOT/scripts/audit_verify.py" keygen --key-dir "$AUDIT_KEYS" --if-absent >/dev/null \
+    || { echo "could not create the audit key (AUDIT_KEY_DIR source folder)" >&2; exit 1; }
+}
+
 # down, reset and logs only read or tear down, but compose still needs every ${VAR:?} to parse. On a .env from before
 # the Langfuse keys, give the missing ones a placeholder in the environment only: nothing is generated or written to .env.
 placeholders_for_missing() {
@@ -242,6 +250,7 @@ up() {
 
   # first: compose needs every key in .env, even to remove leftovers
   ensure_env
+  ensure_audit_key
   ensure_staff_token
   ensure_flows_lock
   # the posture comes from the command line only, never from .env: a plain `up` after `up --test` runs the product posture
@@ -291,8 +300,11 @@ up() {
     command podman image exists "$ref" || { echo "image $ref is missing: run scripts/setup.sh" >&2; exit 1; }
   done
 
-  mkdir -p "$OUT/callstate" "$OUT/memory"
+  mkdir -p "$OUT/callstate" "$OUT/memory" "$ROOT/results/providers"
   build_console_web
+
+  # the model providers against compose: egress hosts, key-file mounts, read-only config. It only reports; EGRESS_ALLOW is the owner's to edit.
+  "$ROOT/.venv/bin/python" -m synapse.providers check --stack || { echo "provider stack check failed (above); nothing started" >&2; exit 1; }
 
   "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved || { echo "manifest: unapproved entries" >&2; exit 1; }
   "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" files --strict || { echo "manifest: file check failed" >&2; exit 1; }
@@ -410,7 +422,62 @@ logs() {
   esac
 }
 
-usage() { echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service]" >&2; exit 2; }
+# seed: verify the bank and knowledge data, load the demo roster. Never resets or downloads; the script writes no database itself.
+# 60s (SEED_WAIT_SECS) in total for the services to answer; exit 2 on not-ready, 1 on a failure, 0 when all is loaded or present.
+seed_ready() {
+  case "$1" in
+    callstate) curl -sf -o /dev/null -m 2 http://127.0.0.1:8800/ ;;
+    console) curl -sf -o /dev/null -m 2 http://127.0.0.1:8900/api/health ;;
+    *) case "$(service_line "$1-1")" in "running healthy "*) return 0 ;; *) return 1 ;; esac ;;  # memory, knowledge, tts publish no host port
+  esac
+}
+
+seed() {
+  end=$(( $(date +%s) + ${SEED_WAIT_SECS:-60} ))
+  for s in callstate console memory knowledge tts; do
+    until seed_ready "$s"; do
+      [ "$(date +%s)" -lt "$end" ] || { echo "seed FAILED: $s not ready"; exit 2; }
+      sleep 1
+    done
+  done
+  # the token reaches curl on stdin only (header name, then the file), never as an argument, so `sh -x` cannot show it
+  out="$({ printf 'X-Staff-Token: '; cat "$OUT/staff_token" 2>/dev/null; } | curl -s -m 5 -w '\n%{http_code}' -H @- http://127.0.0.1:8800/staff/bank/counts 2>/dev/null)" || out=""
+  code="$(printf '%s\n' "$out" | tail -n 1)"
+  case "$code" in
+    200) ;;
+    403 | 503) echo "seed FAILED: bank auth (HTTP $code)"; exit 1 ;;
+    "" | 000) echo "seed FAILED: bank check failed (no response)"; exit 1 ;;
+    *) echo "seed FAILED: bank check failed (HTTP $code)"; exit 1 ;;
+  esac
+  set -- $(printf '%s\n' "$out" | sed -n 's/.*"customers": *\([0-9][0-9]*\).*"cards": *\([0-9][0-9]*\).*/\1 \2/p')
+  [ "${1:-0}" -gt 0 ] && [ "${2:-0}" -gt 0 ] || { echo "seed FAILED: bank empty"; exit 1; }
+  echo "bank: already present $1 customers, $2 cards"
+  docs="$(ls "$ROOT"/knowledge/docs/*.md 2>/dev/null | wc -l | tr -d ' ')"
+  [ "$docs" -gt 0 ] || { echo "seed FAILED: no knowledge docs"; exit 1; }
+  [ -d "$ROOT/models/bge-small-en-v1.5" ] || { echo "seed FAILED: knowledge model missing, run scripts/fetch_models.py"; exit 1; }
+  echo "knowledge: already present $docs"
+  p="$(command podman exec synapse-knowledge-1 python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8802/healthz', timeout=3).read().decode())" 2>/dev/null | sed -n 's/.*"passages": *\([0-9][0-9]*\).*/\1/p')"
+  [ -z "$p" ] || echo "knowledge: passages $p"
+  mkdir -m 700 -p "$ROOT/secrets" && chmod 700 "$ROOT/secrets"  # mkdir -m leaves an existing directory as it was
+  git -C "$ROOT" check-ignore -q secrets/demo-roster.md || { echo "seed FAILED: secrets/ not gitignored"; exit 1; }
+  # The roster command runs in the console container (it writes the console user DB and audit file through its own path; this
+  # script writes no database). Its output is discarded: the roster holds credentials. The container copy goes on every exit.
+  c=synapse-console-1 rf=/tmp/demo-roster.md host="$ROOT/secrets/demo-roster.md"
+  trap 'command podman exec "$c" rm -f "$rf" >/dev/null 2>&1' EXIT
+  rc=0
+  command podman exec -e SYNAPSE_DEMO_SEED=1 -e CONSOLE_INSECURE_LOOPBACK_COOKIES=1 "$c" sh -c 'umask 077; exec python -m synapse.console seed --out "$0"' "$rf" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || { echo "seed FAILED: roster seed exited $rc"; exit 1; }
+  # cp makes the file with the container's mode: copy under umask 077 into the 0700 directory, then fix and check the mode
+  (umask 077; command podman cp "$c:$rf" "$host" >/dev/null 2>&1) || { rm -f "$host"; echo "seed FAILED: roster copy failed"; exit 1; }
+  [ -f "$host" ] || { echo "seed FAILED: roster file not created"; exit 1; }
+  chmod 600 "$host" || { rm -f "$host"; echo "seed FAILED: roster file chmod failed"; exit 1; }
+  mode="$(stat -c %a "$host" 2>/dev/null || stat -f %Lp "$host")"
+  [ "$mode" = 600 ] || { rm -f "$host"; echo "seed FAILED: roster file mode is $mode, not 600"; exit 1; }
+  echo "roster: ok (counts are not reported: the command's output is discarded)"
+  echo "seed ok"
+}
+
+usage() { echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service] | seed" >&2; exit 64; }
 
 cmd="${1:-}"
 [ $# -gt 0 ] && shift
@@ -419,6 +486,7 @@ case "$cmd" in
   down) placeholders_for_missing; ensure_staff_token; down ;;
   reset) placeholders_for_missing; ensure_staff_token; reset "$@" ;;
   status) status ;;
+  seed) seed ;;
   logs) placeholders_for_missing; ensure_staff_token; logs "$@" ;;
   *) usage ;;
 esac

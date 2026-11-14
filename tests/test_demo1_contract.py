@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from contract_world import (GW_ORIGIN, CALL_DETAIL, CALL_ITEM, CARD, ERROR, ME, PLANTED, PLANTED_TEXT, PIN, SSE_DATA, TOKEN, must, sse)
+from contract_world import (GW_ORIGIN, CALL_DETAIL, CALL_ITEM, CARD, ERROR, ME, PLANTED, PLANTED_TEXT, PIN, SID, SSE_DATA, TOKEN, must, sse)
 from synapse.tls.policies import CALLSTATE
 
 GATEWAY = "gateway synapse-42: no GET /api/calls, /api/calls/{id}, /api/events and no call-state client in synapse/console"
@@ -66,7 +66,7 @@ def test_started_call_is_listed_live_with_every_field(world):
 def test_worker_handoff_moves_the_position_in_call_state(world):
     call = world.start_call()
     world.move_to_lost_card(call)
-    flow = world.worker.get(f"/calls/{call['call_id']}/flow", headers={"Authorization": f"Bearer {call['worker_token']}"}).json()
+    flow = world.worker.get(f"/calls/{call['call_id']}/flow", headers={"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": SID}).json()
     assert flow["step"] == "lost_card"
     assert flow["path"][-1]["event"] == "handoff_lost_card"
 

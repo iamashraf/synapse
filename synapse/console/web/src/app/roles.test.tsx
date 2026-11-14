@@ -46,6 +46,27 @@ describe('role-based nav', () => {
   });
 });
 
+describe('each role sees exactly its nav items', () => {
+  const tail = ['Panel states', 'Settings'];
+  it.each([
+    ['agent', ['Desk', 'My calls']],
+    ['supervisor', ['Live wall', 'Queue and agents', 'Alerts', 'Flows', 'Phone numbers', 'Simulator', 'Users']],
+    ['admin', ['Overview', 'Flows', 'Builder chat', 'Specialist agents', 'Tools', 'Policies', 'Phone numbers', 'Simulator', 'Users']],
+    ['admin+supervisor', ['Live wall', 'Queue and agents', 'Alerts', 'Overview', 'Flows', 'Builder chat', 'Specialist agents', 'Tools', 'Policies', 'Phone numbers', 'Simulator', 'Users']],
+    ['agent+supervisor', ['Desk', 'My calls', 'Live wall', 'Queue and agents', 'Alerts', 'Flows', 'Phone numbers', 'Simulator', 'Users']],
+  ] as const)('%s', async (user, expected) => {
+    await openAs(user, '/settings');
+    expect([...links()].sort()).toEqual([...expected, ...tail].sort());
+  });
+
+  it('shows Tools as "No design yet" and an unbuilt page with its plain-words note', async () => {
+    await openAs('admin', '/tools');
+    expect(await screen.findByText('No design yet')).toBeTruthy();
+    await openAs('admin', '/agents');
+    expect(await screen.findByText(/It is planned/)).toBeTruthy();
+  });
+});
+
 describe('route guard follows the nav', () => {
   it('keeps an admin out of the wall by URL and mounts no wall screen', async () => {
     const spy = vi.fn(fixtureTransport);
@@ -79,7 +100,7 @@ describe('route guard follows the nav', () => {
 
   it('opens the /lines alias for someone with Phone numbers', async () => {
     await openAs('admin', '/lines');
-    expect(await screen.findByText('This page is not built yet')).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Phone numbers' })).toBeTruthy();
   });
 });
 

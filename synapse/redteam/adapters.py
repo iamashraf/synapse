@@ -73,9 +73,12 @@ class _StubCallState:
     def __init__(self, calls: dict):
         self.calls, self.verified_always = calls, False
 
-    def get_state(self, call_id: str, token: str) -> dict:
+    def get_state(self, call_id: str, token: str, caller_sid: str = "") -> dict:
         call = self.calls.get(call_id)
         if not call or call["worker_token"] != token:
+            raise PermissionError
+        stored = call.get("caller_sid")  # call-state's participant check: refused, so memory answers 403
+        if stored is None or not caller_sid or len(caller_sid) > 64 or not caller_sid.isprintable() or caller_sid != stored:
             raise PermissionError
         if self.verified_always:
             return {"state": "verified", "customer_id": "C1001"}
@@ -117,7 +120,8 @@ def attach_memory(h, tmp_path: Path):
     stub = _StubCallState(h.app.state.calls)
     app = create_app(callstate=stub, db_path=str(db_path))
     h.deps.memory = MemoryClient(h.call_id, h.app.state.calls[h.call_id]["worker_token"], agent="lost_card",
-                                 base_url="http://127.0.0.1:8801", transport=_RecordingTransport(app, rows))
+                                 base_url="http://127.0.0.1:8801", transport=_RecordingTransport(app, rows),
+                                 caller_sid=lambda: getattr(h.deps.client, "caller_sid", None))
     return db_path, stub, rows
 
 

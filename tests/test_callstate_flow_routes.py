@@ -39,8 +39,8 @@ def audit_rows(tmp):
     return [json.loads(x) for x in (tmp / "audit.jsonl").read_text().splitlines()]
 
 
-def w(call):
-    return {"Authorization": f"Bearer {call['worker_token']}"}
+def w(call, sid="PA_first"):
+    return {"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": sid}
 
 
 def url(call, tail=""):
@@ -50,6 +50,7 @@ def url(call, tail=""):
 def new(c, verified=True):
     call = c.post("/calls").json()
     call["worker_token"] = c.app.state.calls[call["call_id"]]["worker_token"]
+    assert c.post(url(call, "/caller_joined"), json={"sid": "PA_first"}, headers=w(call)).status_code == 200
     if verified:
         r = c.post(url(call, "/verify"), json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"},
                    headers={"X-Keypad-Token": call["keypad_token"]})
@@ -483,7 +484,7 @@ def test_console_read_route_gives_position_on_the_pinned_graph(env):
 def test_flow_routes_are_listed_as_internal(env):
     app, _, _, _ = env
     paths = {r.path for r in app.routes}
-    assert set(INTERNAL_ROUTES + FLOW_ROUTES) <= paths and len(FLOW_ROUTES) == 6
+    assert set(INTERNAL_ROUTES + FLOW_ROUTES) <= paths and len(FLOW_ROUTES) == 7
 
 
 def test_flow_routes_refuse_an_ended_call(env):
@@ -540,14 +541,13 @@ def test_a_stored_flow_that_no_longer_verifies_is_dropped_and_refuses_everything
     assert act(c2, call, "list_cards").status_code == 403
 
 
-def test_a_worker_event_that_leaves_the_action_step_spends_the_yes(env):
-    _, c, _, _ = env
+def test_the_action_step_leaving_without_its_run_spends_the_yes(env):
+    _, c, clk, _ = env
     call = new(c)
     to_lost_card(c, call)
     act(c, call, "request_freeze")
-    yes = act(c, call, "confirm_freeze").json()["flow"]
-    assert yes["step"] == "freeze"
-    assert event(c, call, "ok", "freeze", yes["seq"]).status_code == 200  # the action step ends without its run
+    assert act(c, call, "confirm_freeze").json()["flow"]["step"] == "freeze"
+    clk.t += 31  # the step times out without its run (a worker can no longer end it with ok/refused/error)
     assert position(c, call)["step"] == "lost_card"
     assert act(c, call, "freeze_card").status_code == 403
     assert c.app.state.bank.execute("SELECT status FROM cards WHERE card_id='CARD-1001-A'").fetchone()[0] == "active"
@@ -561,3 +561,118 @@ def test_a_stale_position_is_409_and_audited(env, from_step, seq):
     assert (r.status_code, r.json()["detail"]) == (409, "stale position")
     assert ("flow", "refused", "stale position") in [(a["action"], a["outcome"], a["reason"]) for a in audit_rows(tmp)]
     assert position(c, call)["step"] == "front"
+
+
+def event_here(c, call, ev):
+    pos = position(c, call)
+    return c.post(url(call, "/flow/event"), json={"from_step": pos["step"], "seq": pos["seq"], "event": ev}, headers=w(call))
+
+
+@pytest.mark.parametrize("ev", ["ok", "refused", "error"])
+def test_the_worker_cannot_report_an_action_steps_outcome(env, ev):
+    app, c, _, tmp = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "request_freeze"); act(c, call, "confirm_freeze")
+    stored = app.state.calls[call["call_id"]]
+    before = (position(c, call), json.dumps(stored["flow"], sort_keys=True), stored["pending"]["confirmed_at"])
+    assert before[0]["step"] == "freeze"
+    r = event_here(c, call, ev)
+    assert r.status_code == 403 and r.json()["detail"] == "not a worker event"
+    assert (position(c, call), json.dumps(stored["flow"], sort_keys=True), stored["pending"]["confirmed_at"]) == before
+    assert ("flow", "refused", "not a worker event") in [(a["action"], a["outcome"], a["reason"]) for a in audit_rows(tmp)]
+    assert act(c, call, "freeze_card").json()["flow"]["step"] == "lost_card"  # the real run still works, once, and settles
+    assert act(c, call, "freeze_card").status_code == 403
+
+
+def test_ok_on_a_non_action_step_is_unchanged(env):
+    _, c, _, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    assert position(c, call)["type"] == "agent"
+    assert event_here(c, call, "ok").status_code != 403
+
+
+# POST /calls/{id}/flow/hold: the worker says its engine put the call on hold; call-state only records that it did
+
+HOLD_CODES = ["graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit"]
+
+
+def hold(c, call, body, headers=None):
+    return c.post(url(call, "/flow/hold"), json=body, headers=w(call) if headers is None else headers)
+
+
+def hold_rows(tmp):
+    return [a for a in audit_rows(tmp) if a["action"] == "flow" and a["outcome"] == "hold"]
+
+
+@pytest.mark.parametrize("code", HOLD_CODES)
+def test_a_hold_is_204_with_exactly_one_audit_row(env, code):
+    app, c, _, tmp = env
+    call = new(c)
+    r = hold(c, call, {"reason": code})
+    assert r.status_code == 204 and r.content == b""
+    (row,) = hold_rows(tmp)
+    assert row == {"ts": row["ts"], "call_id": call["call_id"], "customer_id": "C1001", "action": "flow",
+                   "outcome": "hold", "reason": code, "trace_id": None}  # no tracer in this fixture
+
+
+@pytest.mark.parametrize("body", [{"reason": "PIN 4821"}, {"reason": ""}, {}, {"reason": "hold_limit", "x": 1}, None])
+def test_an_unknown_code_or_a_bad_body_is_422_and_leaves_no_row(env, body):
+    _, c, _, tmp = env
+    call = new(c)
+    r = hold(c, call, body)
+    assert r.status_code == 422 and r.json() == {"detail": "invalid request"} and "4821" not in r.text
+    assert hold_rows(tmp) == []
+
+
+@pytest.mark.parametrize("hdr", [{}, {"Authorization": "Bearer wrong"}])
+def test_hold_needs_the_worker_token(env, hdr):
+    _, c, _, tmp = env
+    call = new(c)
+    assert hold(c, call, {"reason": "hold_limit"}, hdr).status_code == 403
+    assert hold_rows(tmp) == []
+    assert c.post("/calls/" + "0" * 32 + "/flow/hold", json={"reason": "hold_limit"}, headers=w(call)).status_code == 404
+
+
+def test_hold_on_an_ended_call_is_409_with_no_row(env):
+    _, c, _, tmp = env
+    call = new(c)
+    assert c.post(url(call, "/closed"), headers=w(call)).status_code == 200
+    r = hold(c, call, {"reason": "hold_limit"})
+    assert r.status_code == 409 and r.json()["detail"] == "call ended" and hold_rows(tmp) == []
+
+
+def test_a_hold_changes_nothing(env):
+    app, c, _, tmp = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "request_freeze")
+    stored = app.state.calls[call["call_id"]]
+    before = (json.dumps(stored["flow"], sort_keys=True), json.dumps(stored["pending"], sort_keys=True), position(c, call))
+    for _ in range(4):  # call-state does not enforce hold_limit: the engine does, and only reports it here
+        assert hold(c, call, {"reason": "hold_limit"}).status_code == 204
+    assert (json.dumps(stored["flow"], sort_keys=True), json.dumps(stored["pending"], sort_keys=True), position(c, call)) == before
+
+
+def test_repeated_holds_fold_into_few_rows_whose_suppressed_counts_add_up(env):  # replaces "N holds give N rows"
+    _, c, clk, tmp = env
+    one, two = new(c), new(c)
+    for _ in range(1000):
+        assert hold(c, one, {"reason": "hold_limit"}).status_code == 204  # a folded hold is still 204
+    rows = hold_rows(tmp)
+    assert len(rows) <= 3 and "suppressed" not in rows[0]
+    hold(c, one, {"reason": "graph_mismatch"})  # another reason: its own row, at once
+    hold(c, two, {"reason": "hold_limit"})  # another call folds on its own
+    assert [(r["call_id"], r["reason"]) for r in hold_rows(tmp)[len(rows):]] == [
+        (one["call_id"], "graph_mismatch"), (two["call_id"], "hold_limit")]
+    clk.t += 61  # a later window: the next hold writes a row carrying the folded count
+    hold(c, one, {"reason": "hold_limit"})
+    mine = [r for r in hold_rows(tmp) if r["call_id"] == one["call_id"] and r["reason"] == "hold_limit"]
+    assert len(mine) == 2 and mine[-1]["suppressed"] == 999 and sum(r.get("suppressed", 0) + 1 for r in mine) == 1001
+
+
+def test_the_hold_reasons_are_exactly_these_five():
+    from synapse.callstate.flowstate import HOLD_REASONS
+    assert set(HOLD_REASONS) == {"graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit"}
+    assert len(HOLD_REASONS) == 5

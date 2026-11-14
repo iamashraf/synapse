@@ -57,6 +57,7 @@ def test_the_built_session_is_local_and_its_model_call_settings_are_explicit(mon
     async def build():
         return agent.build_session(None, SimpleNamespace())
     s = asyncio.run(build())
+    assert no_llm_prewarm, "the plugin's warm-up ran, and this fixture took it"
     assert s.conn_options.llm_conn_options == LLM_CONN == agent.APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=5.0)
     assert s.llm._client.max_retries == 0  # the vendor client does not retry on top of the framework
     assert s._interruption_detection == "vad" and s.options.interruption["min_duration"] == 0.25
@@ -453,6 +454,7 @@ def test_the_echo_warm_up_is_set_explicitly_to_half_a_second(monkeypatch, no_llm
     async def build():
         return agent.build_session(None, SimpleNamespace())
     s = asyncio.run(build())
+    assert no_llm_prewarm, "the plugin's warm-up ran, and this fixture took it"
     assert agent.AEC_WARMUP == 0.5 and s.options.aec_warmup_duration == 0.5  # the library default is 3.0
     # only an explicit value survives the caller's track linking: an unset one is put back to 3.0 s there
     assert s._aec_warmup_duration_explicit is True and s._aec_warmup_remaining == 0.5

@@ -23,7 +23,7 @@ class FakeCallState:
         self.calls = {"v": ("tok-v", "verified"), "vv": ("tok-vv", "voice_verified"), "u": ("tok-u", "unverified"),
                       "e": ("tok-e", "ended"), "w": ("tok-w", "something_new")}
 
-    def get_state(self, call_id: str, token: str) -> dict:
+    def get_state(self, call_id: str, token: str, caller_sid="") -> dict:
         if call_id == "x":
             raise ConnectionError
         tok, state = self.calls.get(call_id, ("", ""))
@@ -91,7 +91,7 @@ def test_superseded_edition_is_labelled(tmp_path, monkeypatch):
 
 
 def test_unknown_question_not_in_context(client):
-    assert post(client, "u", "what film is showing at the cinema tonight", "unverified").json() == {"status": "not_in_context", "gate_score": ANY, "passages": []}
+    assert post(client, "u", "what film is showing at the cinema tonight", "unverified").json() == {"status": "not_in_context", "gate_score": ANY, "passages": [], "low_confidence": False}
 
 
 def test_punctuation_only_query_not_in_context(client):
@@ -346,3 +346,33 @@ def test_one_search_embeds_the_query_once(tmp_path, monkeypatch):
     monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
     assert search.search(index, "SWIFT payment fee", "unverified").status == "ok"
     assert seen == [["SWIFT payment fee"]]
+
+
+@pytest.mark.parametrize("status,score,low", [("ok", search.GATE_THRESHOLD + 0.01, True), ("ok", search.GATE_THRESHOLD + search.LOW_CONFIDENCE_MARGIN + 0.01, False),
+                                              ("not_in_context", search.GATE_THRESHOLD - 0.1, False)])
+def test_low_confidence_is_a_thin_pass_only(status, score, low):
+    from synapse.knowledge.app import response_body
+    assert search.LOW_CONFIDENCE_MARGIN == 0.05
+    assert response_body(search.SearchResult(status, score, []), "q", count_words)["low_confidence"] is low
+
+
+def _http_app(tmp_path, transport):
+    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15 and arrives in two days.")
+    return TestClient(create_app(index=Index.build(load_corpus(tmp_path, count_words), FakeEmbedder()), callstate=HttpCallState("http://callstate", transport=transport)))
+
+
+def test_the_workers_sid_header_is_forwarded_unchanged_to_call_state(tmp_path):
+    transport, calls = _transport(fail=0)
+    c = _http_app(tmp_path, transport)
+    body = {"call_id": "v", "query": "fees", "tier": "unverified"}
+    c.post("/search", json=body, headers={"Authorization": "Bearer tok", "X-Caller-Sid": "PA_first"})
+    c.post("/search", json=body, headers={"Authorization": "Bearer tok"})  # missing: not refused here, call-state decides
+    assert [r.headers.get("x-caller-sid") for r in calls] == ["PA_first", None]
+
+
+@pytest.mark.parametrize("status,answer", [(403, 403), (409, 503)])
+def test_call_state_refusing_the_sid_means_no_search(tmp_path, status, answer):
+    transport, _ = _transport(fail=9, status=status)
+    c = _http_app(tmp_path, transport)
+    r = c.post("/search", json={"call_id": "v", "query": "fees", "tier": "verified"}, headers={"Authorization": "Bearer tok", "X-Caller-Sid": "PA_x"})
+    assert r.status_code == answer

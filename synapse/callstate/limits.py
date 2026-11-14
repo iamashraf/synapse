@@ -17,6 +17,7 @@ class CallLimiter(Protocol):
     def release(self, call_id: str) -> None: ...  # call ended or creation failed; unknown ids are ignored
     def mark_joined(self, call_id: str) -> None: ...  # the caller is in the room; unknown ids are ignored
     def clear(self) -> None: ...  # forget every call and every client's history (test posture reset only)
+    def restore(self, call_id: str, client: str, admitted: float, joined: bool) -> None: ...  # a call reloaded after a restart
     def take_lapsed(self, now: float) -> list[str]: ...  # ids of calls that expired (unjoined past the token life, or joined past max seconds) since the last call; each is returned once
 
 
@@ -72,6 +73,19 @@ class InMemoryCallLimiter:
     def release(self, call_id: str) -> None:
         with self._lock:
             self._drop(call_id)
+
+    def restore(self, call_id: str, client: str, admitted: float, joined: bool) -> None:
+        """Re-register a call reloaded after a restart, so the live caps and its remaining life carry over.
+
+        The rate-window history is not restored: it is short-lived and not stored, so a restart forgives recent admits.
+        Call in created order, since the oldest live call sets the retry hint."""
+        with self._lock:
+            known = len(self._clients) - (OVERFLOW in self._clients)
+            key = client if client in self._clients or known < self.max_clients else OVERFLOW
+            self._live[call_id] = (admitted, key)
+            self._per_client[key] = self._per_client.get(key, 0) + 1
+            if joined:
+                self._joined.add(call_id)
 
     def mark_joined(self, call_id: str) -> None:
         with self._lock:

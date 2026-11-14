@@ -26,6 +26,7 @@ const queueNav = nav('queue', 'Queue and agents', 'Monitor', '/queue', 'users');
 const alertsNav = nav('alerts', 'Alerts', 'Monitor', '/alerts', 'bell');
 const overviewNav = nav('overview', 'Overview', 'Set up', '/overview', 'layers');
 const flowsNav = nav('flows', 'Flows', 'Set up', '/flows', 'branch');
+const builderNav = nav('builder', 'Builder chat', 'Set up', '/builder', 'sparkle');
 const agentsNav = nav('agents', 'Specialist agents', 'Set up', '/agents', 'layers');
 const toolsNav = nav('tools', 'Tools', 'Set up', '/tools', 'sliders');
 const policiesNav = nav('policies', 'Policies', 'Set up', '/policies', 'layers');
@@ -40,7 +41,7 @@ const supervisorPermissions = ['calls.read', 'calls.watch', 'flows.read', 'lines
 const adminPermissions = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'admin.users.manage'];
 
 const supervisorNav = [wallNav, queueNav, alertsNav, flowsNav, linesNav, simulatorNav];
-const adminNav = [overviewNav, flowsNav, agentsNav, toolsNav, policiesNav, linesNav, simulatorNav];
+const adminNav = [overviewNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, linesNav, simulatorNav];
 const tail = [statesNav, settingsNav];
 const person = (id: string, name: string, roles: readonly Role[], permissions: readonly string[], entries: readonly NavEntry[]): Me => ({
   id,
@@ -59,7 +60,7 @@ export const fixtureUsers: Readonly<Record<FixtureUserKey, Me>> = {
   supervisor: person('u-sup-1', 'Sol Supervisor', ['supervisor'], supervisorPermissions, [...supervisorNav, teamNav]),
   admin: person('u-admin-1', 'Ari Admin', ['admin'], adminPermissions, [...adminNav, peopleNav]),
   'admin+supervisor': person('u-both-1', 'Noor Haddad', ['admin', 'supervisor'], [...supervisorPermissions, ...adminPermissions],
-    [wallNav, queueNav, alertsNav, overviewNav, flowsNav, agentsNav, toolsNav, policiesNav, linesNav, simulatorNav, peopleNav]),
+    [wallNav, queueNav, alertsNav, overviewNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, linesNav, simulatorNav, peopleNav]),
   'agent+supervisor': person('u-both-2', 'Dev Patel', ['agent', 'supervisor'], supervisorPermissions,
     [deskNav, myCallsNav, wallNav, queueNav, alertsNav, flowsNav, linesNav, simulatorNav, teamNav]),
 };
@@ -128,7 +129,7 @@ const wallCalls: readonly WallCall[] = [
     transcript: [turn(290, 'caller', 'Please block my card.'), turn(10, 'system', 'Step block started.')],
     path: [visit(295, 'greet', 'start'), visit(10, 'block', 'yes')] },
   { id: 'd5f1', line: 'test-line', flow: 'card-lost', version: 'v003', step: 'handoff', stepType: 'escalate', agent: null, startedAgo: 90, enteredAgo: 30,
-    transcript: [turn(80, 'caller', 'Let me talk to a person.')], path: [visit(85, 'greet', 'start'), visit(30, 'handoff', 'failed')] },
+    transcript: [turn(80, 'caller', 'Let me talk to a person.'), turn(60, 'person', 'Sure, I will take it from here.')], path: [visit(85, 'greet', 'start'), visit(30, 'handoff', 'failed')] },
   { id: 'e6a2', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_04', stepType: 'collect', agent: null, startedAgo: 150, enteredAgo: 25,
     transcript: [turn(140, 'agent', 'Hours question 1.'), turn(120, 'caller', 'The north branch.')], path: [visit(145, 'step_01', 'start'), visit(25, 'step_04', 'done')] },
   { id: 'k1c7', channel: 'chat', line: 'main', flow: 'card-lost', version: 'v002', step: 'ask_card', stepType: 'collect', agent: null, startedAgo: 60, enteredAgo: 20,
@@ -370,16 +371,67 @@ const fixtureFlows: Readonly<Record<string, { readonly description: string; read
 
 export const fixtureFlowNames = Object.keys(fixtureFlows);
 
-export const fixtureFlowList: FlowList = {
-  items: Object.entries(fixtureFlows).map(([name, flow]) => ({
-    name,
-    description: flow.description,
-    active: flow.versions.find((v) => v.state === 'active')?.version ?? null,
-    versions: flow.versions.map(({ version, state, sha256, createdAt, by }) => ({ version, state, sha256, createdAt, by })),
-    can: ['flows.read'],
-  })),
+/** Drafts saved in this session (POST /api/flows/{name}/drafts), so the saved version can be opened. Reset by reloading or by tests. */
+let savedDrafts: Readonly<Record<string, readonly Stored[]>> = {};
+/** State changes made in this session by publish and reject, keyed `name@version`; a publish retires the old published version. */
+let stateChanges: Readonly<Record<string, FlowState>> = {};
+/** Line bindings made in this session, keyed by line id. */
+let rebound: Readonly<Record<string, Pick<Line, 'flow' | 'version' | 'boundAt' | 'by'>>> = {};
+export const resetFixtureDrafts = (): void => { savedDrafts = {}; stateChanges = {}; rebound = {}; };
+const versionsOf = (name: string): readonly Stored[] =>
+  [...(fixtureFlows[name]?.versions ?? []), ...(savedDrafts[name] ?? [])].map((v) => ({ ...v, state: stateChanges[`${name}@${v.version}`] ?? v.state }));
+
+/** Publishing makes the version active and the previously active one retired. */
+export function fixturePublish(name: string, version: string): void {
+  const changes: Record<string, FlowState> = {};
+  for (const v of versionsOf(name)) if (v.state === 'active') changes[`${name}@${v.version}`] = 'retired';
+  stateChanges = { ...stateChanges, ...changes, [`${name}@${version}`]: 'active' };
+}
+export const fixtureReject = (name: string, version: string): void => { stateChanges = { ...stateChanges, [`${name}@${version}`]: 'rejected' }; };
+export function fixtureBind(id: string, flow: string, version: string): void {
+  rebound = { ...rebound, [id]: { flow, version, boundAt: new Date().toISOString(), by: 'Ari Admin' } };
+}
+
+/** Saves a draft as the next version of a flow, new flows included. */
+export function fixtureSaveDraft(name: string, graph: FlowGraph, layout: FlowLayout): { readonly version: string; readonly sha256: string } {
+  const last = versionsOf(name).at(-1)?.version;
+  const version = `v${String(Number(last?.slice(1) ?? '0') + 1).padStart(3, '0')}`;
+  const sha256 = fakeSha(`${name}-${version}`);
+  savedDrafts = { ...savedDrafts, [name]: [...(savedDrafts[name] ?? []), stored(version, 'candidate', sha256, new Date().toISOString(), graph, layout)] };
+  return { version, sha256 };
+}
+
+const baseLines: readonly Line[] = [
+  { id: 'main', label: 'Main line', number: '+1 555 0100', flow: 'card-lost', version: 'v002', testOnly: false, boundAt: T(8, 10), by: 'Ari Admin', can: ['lines.read'] },
+  { id: 'test-line', label: 'Test line', number: '+1 555 0101', flow: 'card-lost', version: 'v003', testOnly: true, boundAt: T(12, 11), by: 'Ari Admin', can: ['lines.read'] },
+  { id: 'branch', label: 'Branch line', number: '+1 555 0102', flow: 'branch-hours', version: 'v001', testOnly: false, boundAt: T(11, 15), by: 'Ari Admin', can: ['lines.read'] },
+  // long-text
+  { id: 'long-line', label: 'Lost and stolen card reporting, blocking and replacement ordering line for premium customers', number: '+1 555 0103', flow: 'long-names', version: 'v001', testOnly: true, boundAt: T(13, 8), by: 'Ari Admin', can: ['lines.read'] },
+  { id: 'de-line', label: 'Kreditkartenverlustmeldungsannahmelinie', number: '+1 555 0104', flow: 'long-names', version: 'v001', testOnly: true, boundAt: T(13, 8), by: 'Ari Admin', can: ['lines.read'] },
+];
+
+/** The lines as bound now, including bindings made in this session. */
+export const currentLines = (): readonly Line[] => baseLines.map((l) => ({ ...l, ...rebound[l.id] }));
+export const fixtureLines: readonly Line[] = baseLines;
+
+const listOf = (names: readonly string[]): FlowList => ({
+  items: names.map((name) => {
+    const versions = versionsOf(name);
+    return {
+      name,
+      description: fixtureFlows[name]?.description ?? '',
+      active: versions.find((v) => v.state === 'active')?.version ?? null,
+      versions: versions.map(({ version, state, sha256, createdAt, by }) => ({ version, state, sha256, createdAt, by })),
+      bindings: currentLines().filter((l) => l.flow === name).map(({ id, version, testOnly }) => ({ line: id, version, testOnly })),
+      can: ['flows.read'],
+    };
+  }),
   next: null,
-};
+});
+
+export const fixtureFlowList: FlowList = listOf(fixtureFlowNames);
+/** The list including drafts saved in this session. */
+export const currentFlowList = (): FlowList => listOf([...fixtureFlowNames, ...Object.keys(savedDrafts).filter((n) => !(n in fixtureFlows))]);
 
 export function fixtureGraph(name: string, version?: string): FlowGraph {
   const versions = fixtureFlows[name]?.versions ?? [];
@@ -389,14 +441,14 @@ export function fixtureGraph(name: string, version?: string): FlowGraph {
 }
 
 export function fixtureFlowVersion(name: string, version: string): FlowVersion | undefined {
-  const found = fixtureFlows[name]?.versions.find((v) => v.version === version);
+  const found = versionsOf(name).find((v) => v.version === version);
   if (!found) return undefined;
   return { name, version, state: found.state, sha256: found.sha256, graph: found.graph, layout: found.layout, can: ['flows.read'] };
 }
 
 /** Next version name for a draft, and the latest one a draft must be based on. */
 export function fixtureLatest(name: string): { readonly version: string; readonly sha256: string } | undefined {
-  const last = fixtureFlows[name]?.versions.at(-1);
+  const last = versionsOf(name).at(-1);
   return last && { version: last.version, sha256: last.sha256 };
 }
 
@@ -409,7 +461,7 @@ export function fixtureValidate(graph: FlowGraph): Validation {
   const types = new Map(fixtureCatalogue.stepTypes.map((t) => [t.type, t]));
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   for (const n of graph.nodes) {
-    if (n.type === 'action' && n['tool'] === undefined) {
+    if (n.type === 'action' && (n['tool'] === undefined || n['tool'] === '')) {
       issues.push({ code: 'missing_field', severity: 'error', step: n.id, message: `Step ${n.id} needs a tool.` });
     }
   }
@@ -430,12 +482,3 @@ export function fixtureValidate(graph: FlowGraph): Validation {
   }
   return { ok: !issues.some((i) => i.severity === 'error'), issues, coverage: { edges: graph.edges.length, covered } };
 }
-
-export const fixtureLines: readonly Line[] = [
-  { id: 'main', label: 'Main line', number: '+1 555 0100', flow: 'card-lost', version: 'v002', testOnly: false, boundAt: T(8, 10), by: 'Ari Admin', can: ['lines.read'] },
-  { id: 'test-line', label: 'Test line', number: '+1 555 0101', flow: 'card-lost', version: 'v003', testOnly: true, boundAt: T(12, 11), by: 'Ari Admin', can: ['lines.read'] },
-  { id: 'branch', label: 'Branch line', number: '+1 555 0102', flow: 'branch-hours', version: 'v001', testOnly: false, boundAt: T(11, 15), by: 'Ari Admin', can: ['lines.read'] },
-  // long-text
-  { id: 'long-line', label: 'Lost and stolen card reporting, blocking and replacement ordering line for premium customers', number: '+1 555 0103', flow: 'long-names', version: 'v001', testOnly: true, boundAt: T(13, 8), by: 'Ari Admin', can: ['lines.read'] },
-  { id: 'de-line', label: 'Kreditkartenverlustmeldungsannahmelinie', number: '+1 555 0104', flow: 'card-lost', version: 'v002', testOnly: true, boundAt: T(13, 8), by: 'Ari Admin', can: ['lines.read'] },
-];

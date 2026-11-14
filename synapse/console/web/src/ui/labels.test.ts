@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flowStateLabel, formatVersion, stepTypeLabel, tierLabel } from './labels';
+import { flowStateLabel, formatVersion, refusalLabel, stepTypeLabel, tierLabel } from './labels';
 
 describe('labels', () => {
   it('names flow states', () => {
@@ -21,5 +21,9 @@ describe('labels', () => {
     expect(formatVersion('v000')).toBe('v0');
     expect(formatVersion('draft')).toBe('draft');
     expect(formatVersion('v1a')).toBe('v1a');
+  });
+  it('names refusal reasons in words and never shows an unknown code', () => {
+    expect(refusalLabel('version_rejected')).toBe('This version was rejected.');
+    expect(refusalLabel('some_new_code')).not.toContain('some_new_code');
   });
 });

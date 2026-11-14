@@ -1,0 +1,94 @@
+"""The production rule table, as data. Rows marked legacy are removed by piece 16 Part 15, after the proofs pass."""
+from functools import lru_cache
+from pathlib import Path
+
+from synapse.specialists import SPECIALISTS
+
+from . import conditions as _conditions  # noqa: F401  (registers the conditions the rows name)
+from .engine import check_rules, policy_sha256 as _sha
+from .model import ActionSpec, Rule
+
+F = frozenset
+BANK = {"bank." + a for s in SPECIALISTS for a in s.actions}  # a new registry action gets its rule row automatically
+CONFIRM, FREEZE = "bank.confirm_freeze", "bank.freeze_card"
+INTERNAL, PUBLIC = F({"internal"}), F({"public"})
+AGENT, CAP = F({"agent"}), F({"capability"})
+SUBJECT_READERS = F({"memory", "knowledge"})
+P6_CONDITIONS = ("bound_to_call", "call_verified", "action_allowed", "card_known", "card_owned")
+VERIFIED_CALLER = ("bound_to_call", "caller_verified")
+MEMORY_ACTIONS, KNOWLEDGE_ACTIONS = F({"memory.recall", "memory.save"}), F({"knowledge.search"})
+
+RULES: tuple[Rule, ...] = (
+    Rule("P0a", F({"page.read"}), listeners=PUBLIC),
+    Rule("P0b", F({"health.read"}), listeners=INTERNAL, identities=F({"*"})),
+    Rule("P0c", F({"test.reset_bank"}), listeners=INTERNAL, identities=F({"e2e"})),  # the e2e helper only; the route exists only in the test posture
+    Rule("P1", F({"call.create"}), listeners=PUBLIC, identities=F({"browser"}), conditions=("origin_allowed", "admitted")),
+    Rule("P2", F({"call.verify"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}),
+         conditions=("bound_to_call", "call_open", "no_other_customer", "account_unlocked")),
+    Rule("P3", F({"call.end"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}), conditions=("bound_to_call",)),
+    Rule("P3v", F({"call.voice_leg"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}),
+         conditions=("bound_to_call", "call_open")),  # a chat caller adds a voice leg; the route refuses a call that is not chat
+    Rule("P3s", F({"call.chat_stream"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}),
+         conditions=("bound_to_call",)),  # the chat caller reads its own call's stream; no call_open: an ended call replays, then closes
+    Rule("P3a", F({"call.end", "call.closed"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
+    Rule("P4", F({"call.read_state", "call.read_record"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
+         conditions=("bound_to_call",)),
+    Rule("P4L", F({"call.read_state"}), listeners=INTERNAL, identities=SUBJECT_READERS, audiences=CAP,
+         conditions=("bound_to_call",), legacy=True),
+    Rule("P4s", F({"call.read_subject"}), listeners=INTERNAL, identities=SUBJECT_READERS, audiences=SUBJECT_READERS,
+         conditions=("bound_to_call", "audience_matches_identity")),
+    Rule("P5", F({"call.handoff"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call", "handoff_ok")),
+    Rule("P5b", F({"call.joined"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call", "joined_ok")),
+    Rule("P5c", F({"call.caller_joined"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
+         conditions=("bound_to_call", "call_open")),
+    Rule("P6", F(BANK - {CONFIRM, FREEZE}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS),
+    Rule("P7", F(BANK & {CONFIRM}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("pending_for_card",)),
+    # not P7's pending_for_card first: today's freeze_card answers "not confirmed" when nothing is pending, and
+    # confirmed_in_window already checks that a freeze is pending for this card
+    Rule("P7a", F(BANK & {FREEZE}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("confirmed_in_window",)),
+    Rule("P8", MEMORY_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
+    Rule("P8L", MEMORY_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=VERIFIED_CALLER, legacy=True),
+    Rule("P9", F({"memory.forget"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
+    Rule("P9L", F({"memory.forget"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=VERIFIED_CALLER, legacy=True),
+    Rule("P10", KNOWLEDGE_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=F({"knowledge"}),
+         conditions=("bound_to_call", "call_not_ended")),
+    Rule("P10L", KNOWLEDGE_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=CAP,
+         conditions=("bound_to_call", "call_not_ended"), legacy=True),
+    # voice login: the worker's routes (the route refuses an ended call or too low a tier itself)
+    Rule("P5v", F({"call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint"}),
+         listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
+    # flow reads: a read that may write one system flow row (lazy expiry moves a position the clock owes), as /record does
+    Rule("P4f", F({"call.flow_read", "call.flow_graph_read", "call.chat_read"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
+         conditions=("bound_to_call",)),
+    # the worker's writes of the position, one audit row (hold) or the transcript; the route refuses an ended call itself
+    Rule("P5f", F({"call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold",
+                   "call.transcript_write", "call.chat_ack"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
+    # staff routes: the console's identity only (X-Staff-Token is checked by call-state, outside the library); no call binding.
+    # The call reads may write one system flow row (lazy expiry), flows_reload writes one flow_store/reloaded row and changes no call
+    Rule("P30", F({"staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload",
+                   "staff.demo_simulator"}),  # the last: the demo seed's caller list, route present only with SYNAPSE_DEMO_SEED=1
+
+         listeners=INTERNAL, identities=F({"console"})),
+    Rule("P31", F({"staff.call_state_read"}), listeners=INTERNAL, identities=F({"console", "e2e"})),
+    Rule("P32", F({"staff.bank_counts"}), listeners=INTERNAL, identities=F({"e2e"})),  # stack.sh seed: counts only, no PII
+    Rule("P28", F({"staff.manage"}), effect="deny"),
+)
+
+_SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff", "call.joined", "call.caller_joined",
+          "memory.save", "memory.forget",
+          "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.voice_leg",
+          "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
+          "staff.flows_reload"}
+ACTIONS: dict[str, ActionSpec] = {
+    a: ActionSpec(state_changing=a in _SAVES or (a.startswith("bank.") and a != "bank.list_cards"),
+                  audit_allow=a not in ("health.read", "page.read"))
+    for a in sorted({a for r in RULES for a in r.actions})
+}
+check_rules(RULES, ACTIONS)
+
+
+@lru_cache(maxsize=1)
+def policy_sha256() -> str:
+    """The rule table, the action table and the bytes of the code the rules run."""
+    here = Path(__file__).parent
+    return _sha(RULES, ACTIONS, b"".join((here / n).read_bytes() for n in ("conditions.py", "calls.py")))

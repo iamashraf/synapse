@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { joinWavs, longestSilenceMs, saysDebitFrozen, speechBounds, trimWav } from '../lib/caller.mjs';
 import { AGENT_DESTINATIONS, SOCKETS, clearSuiteMemory, bankSince, hasPin, intruderToken, lsof, redact, testResetToken, unexpectedDestinations } from '../lib/stack.mjs';
-import { leaks, parseSse } from '../lib/console.mjs';
+import { leaks, parseSse, streamingProblems } from '../lib/console.mjs';
 import { summaryText } from '../lib/summary-reporter.mjs';
 import { PLACES, REAL_AUDIO, boundMisses, freezeTurns, freezeWindow, modelTrips, parseTurnMetrics, callsPlaced, realAudioShortfalls, redactJson, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, resetBank, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
@@ -604,4 +604,12 @@ test('leaks names the planted PIN, card number and tokens, and a hex id that mer
   const planted = { pin: '4821', card: '4111111111111111', tokens: ['tok-0123456789abcdef-xyz'] };
   expect(leaks('{"id":"ab48214cde","step":"verify"}', planted)).toEqual([]);
   expect(leaks('my pin is 4821 and 4111 1111-1111 1111 with tok-0123456789abcdef-xyz', planted)).toEqual(['pin', 'card number', 'token 1']);
+});
+
+test('streamingProblems flags batched events, a late page, and a line that never showed; a spread, prompt stream has none', () => {
+  const ok = streamingProblems([1000, 7000, 13000], [1500, 7400, 13900]);
+  expect(ok).toEqual([]);
+  expect(streamingProblems([1000, 1200, 1400], [1500, 1700, 1900])).toEqual([expect.stringContaining('batched')]);
+  expect(streamingProblems([1000, 9000, 17000], [1500, 14000, undefined])).toEqual([expect.stringContaining('line 2 showed 5000 ms'), expect.stringContaining('line 3 never showed')]);
+  expect(streamingProblems([1000], [1200])).toEqual([expect.stringContaining('fewer than two')]);
 });

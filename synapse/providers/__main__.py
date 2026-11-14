@@ -1,4 +1,4 @@
-"""python -m synapse.providers status [--json] | check [--roles a,b]"""
+"""python -m synapse.providers status [--json] | probe ENTRY | check [--roles a,b] [--stack]"""
 import argparse
 import json
 import sys
@@ -11,7 +11,8 @@ from synapse.specialists import FRONT_DOOR, names
 def _line(row: dict) -> str:
     leaves = "yes" if row["data_leaves_machine"] else "no"
     return (f"{row['role']:<22} {row['entry']:<14} {row['kind']:<17} {row['model']:<24} "
-            f"data leaves machine: {leaves}  probe: {row['probe']}")
+            f"data leaves machine: {leaves}  probe: {row['probe']}"
+            + (f"  prompt: {row['prompt']}" if "prompt" in row else ""))
 
 
 def main(argv: list[str] | None = None, providers: Providers | None = None) -> int:
@@ -22,6 +23,7 @@ def main(argv: list[str] | None = None, providers: Providers | None = None) -> i
     sub.add_parser("probe").add_argument("entry")
     ck = sub.add_parser("check")
     ck.add_argument("--roles", default="")
+    ck.add_argument("--stack", action="store_true", help="check deploy/compose.yaml against the config instead")
     a = ap.parse_args(argv)
     try:
         p = providers or Providers(load_config())
@@ -46,6 +48,16 @@ def main(argv: list[str] | None = None, providers: Providers | None = None) -> i
             print(f"  {note}")
         return 0 if rec.passed else 1
     roles = [r for r in a.roles.split(",") if r] or p.all_roles()
+    if a.stack:
+        from synapse.providers import stackcheck  # lazy: it imports the egress proxy
+        try:
+            found = stackcheck.check_stack(p.cfg, stackcheck.COMPOSE, roles)
+        except (OSError, ValueError, KeyError) as e:
+            print(f"cannot check the stack: {e}")
+            return 1
+        for line in found:
+            print(f"STACK {line}")
+        return 1 if found else 0
     report = p.startup_check(roles, agents=names() | {FRONT_DOOR} if not a.roles else ())
     for note in report.notes:
         print(f"note: {note}")

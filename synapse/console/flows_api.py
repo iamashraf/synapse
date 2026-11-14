@@ -25,6 +25,7 @@ from synapse.flow import lines, loader, model, simulate, store, validate as flow
 from synapse.flow.catalogue import DEFAULT
 from synapse.flow.graphview import from_graph_view, graph_view
 from synapse.flow.loader import FlowFormatError
+from synapse.flow.lock import LockTimeout
 from synapse.prompts.registry import PROMPTS_ROOT, load_active
 from synapse.versioned import write_atomic
 from synapse.workers import lines as spoken
@@ -335,6 +336,19 @@ def _store_errors():
     except store.FlowRegistryError as e:
         log.error(json.dumps({"event": "flow_store_unreadable", "error_type": type(e).__name__}))
         raise ApiError(503, "dependency_down", "The flow store cannot be read right now.") from None
+    except LockTimeout:  # one lock file: a publish, another writer or call-state may hold it, so no Retry-After
+        raise ApiError(409, "flows_busy", "The flows are being changed by someone else. Try again in a moment.") from None
+
+
+@contextmanager
+def _close_attempt(ctx, who: Subject, action: str, resource: str):
+    """After an "attempt" audit row: a busy flows lock (409 flows_busy) closes it with a refused row."""
+    try:
+        yield
+    except ApiError as e:
+        if e.code == "flows_busy":
+            audit(ctx, who.user.id, action, resource, "refused", "flows_busy")
+        raise
 
 
 def _names(flow: str, version: str | None = None) -> None:
@@ -505,7 +519,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
             audit(ctx, who.user.id, action, f"{name}@new", "attempt", "ok")
             text = json.dumps(doc.model_dump(mode="json"), indent=2)  # step order is kept: it is the canvas order
             try:
-                with _store_errors():
+                with _close_attempt(ctx, who, action, f"{name}@new"), _store_errors():
                     change = store.add_candidate(name, text, fmt="json", actor=_actor(who), channel=CHANNEL,
                                                  root=cfg.root, prompts_root=cfg.prompts_root)
             except store.PublishRefused as e:
@@ -533,7 +547,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                               "The version is not the one you reviewed.")
             audit(ctx, who.user.id, action, res, "attempt", "ok")
             try:
-                with _store_errors():
+                with _close_attempt(ctx, who, action, res), _store_errors():
                     store.publish(name, version, actor=_actor(who), channel=CHANNEL, approval=None,
                                   reason="published from the console", root=cfg.root, prompts_root=cfg.prompts_root)
             except store.PublishRefused as e:
@@ -567,7 +581,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
             _version_or_404(cfg, name, version)
             audit(ctx, who.user.id, action, res, "attempt", "ok")
             try:
-                with _store_errors():
+                with _close_attempt(ctx, who, action, res), _store_errors():
                     store.reject(name, version, reason, actor=_actor(who), channel=CHANNEL, root=cfg.root)
             except store.PublishRefused as e:
                 raise _refuse(who, request, action, res, "publish_refused", 409, "publish_refused",
@@ -625,7 +639,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                     raise ApiError(503, "dependency_down", "The binding could not be put back.") from None
 
             try:
-                with _store_errors():
+                with _close_attempt(ctx, who, action, res), _store_errors():
                     bind_to(body.flow, body.version)
             except ValueError:
                 raise _refuse(who, request, action, res, "bind_refused", 409, "bind_refused",
@@ -645,9 +659,16 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 raise _refuse(who, request, action, res, "bind_refused", 409, "bind_refused",
                               "Call-state did not take the binding, so it was put back.", {"reasons": [reason]})
             audit(ctx, who.user.id, action, res, "success", "ok")
-            with _store_errors():
-                item = next(e for e in lines.list_lines(cfg.root) if e["id"] == line_id)
-                out = line_item(item, store.audit_rows(cfg.root), who)
+            try:
+                with _store_errors():
+                    item = next(e for e in lines.list_lines(cfg.root) if e["id"] == line_id)
+                    out = line_item(item, store.audit_rows(cfg.root), who)
+            except ApiError as e:
+                if e.code != "flows_busy":
+                    raise
+                # the bind is committed: answer from what we hold (stamp unknown) rather than report a failure
+                out = line_item({**current, "flow": body.flow, "version": body.version}, [], who)
+                out["by"] = _actor(who)
         _emit(cfg, "line.bound", {"line": line_id, "flow": body.flow, "version": body.version})
         return out
 

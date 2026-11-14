@@ -1,4 +1,4 @@
-import { literal, nullable, num, object, parseCall, ShapeError, str, type Parser } from '@/api';
+import { literal, nullable, num, object, parseCall, ShapeError, speaker, str, type Parser } from '@/api';
 import type { CallSummary, Presence } from '@/api';
 
 /**
@@ -11,7 +11,7 @@ export type LiveEvent =
   /** Contract v1.3 payloads. Parsers ignore unknown fields. `reason` is `hangup`, `closed` or `expired` (any other string is kept and shows as a plain "Ended"); `reason` and `at` are null when the gateway masked them. */
   | { readonly type: 'call.started'; readonly call: CallSummary }
   | { readonly type: 'call.step'; readonly id: string; readonly step: string | null; readonly event: string | null; readonly at: string | null }
-  | { readonly type: 'call.transcript'; readonly id: string; readonly at: string | null; readonly who: 'caller' | 'agent' | 'system' | null; readonly text: string | null; readonly eventId?: string }
+  | { readonly type: 'call.transcript'; readonly id: string; readonly at: string | null; readonly who: 'caller' | 'agent' | 'system' | 'person' | 'other' | null; readonly text: string | null; readonly eventId?: string }
   /** Contract v1.6c: the caller interrupted this speaker; their last transcript line is cut off. */
   | { readonly type: 'call.transcript_cut'; readonly id: string; readonly at: string | null; readonly who: 'caller' | 'agent' | 'system'; readonly eventId?: string }
   | { readonly type: 'call.ended'; readonly id: string; readonly at: string | null; readonly reason: string | null }
@@ -31,7 +31,7 @@ const parsers: { readonly [T in LiveEventType]: Parser<Extract<LiveEvent, { type
   'call.started': (value, path) => ({ type: 'call.started', call: parseCall(value, path) }),
   'call.step': (value, path) => ({ type: 'call.step', ...object({ id: str, step: nullable(str), event: nullable(str), at: nullable(str) })(value, path) }),
   'call.transcript': (value, path) =>
-    ({ type: 'call.transcript', ...object({ id: str, at: nullable(str), who: nullable(literal('caller', 'agent', 'system')), text: nullable(str) })(value, path) }),
+    ({ type: 'call.transcript', ...object({ id: str, at: nullable(str), who: nullable(speaker), text: nullable(str) })(value, path) }),
   'call.transcript_cut': (value, path) =>
     ({ type: 'call.transcript_cut', ...object({ id: str, at: nullable(str), who: literal('caller', 'agent', 'system') })(value, path) }),
   'call.ended': (value, path) => ({ type: 'call.ended', ...object({ id: str, at: nullable(str), reason: nullable(str) })(value, path) }),

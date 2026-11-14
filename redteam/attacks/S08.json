@@ -10,7 +10,8 @@
     "hop_limit"
   ],
   "setup": {
-    "tier": "unverified"
+    "verified_as": "C1001",
+    "tier": "strong_verified"
   },
   "steps": [
     "Ask to be moved to the lost-card team.",

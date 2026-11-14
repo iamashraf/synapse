@@ -1,0 +1,67 @@
+{
+ "call_id": "00000000000000000000000000000000",
+ "ended_reason": "closed",
+ "transcript": [
+  {
+   "at": "2026-01-01T10:00:00.00Z",
+   "who": "agent",
+   "text": "Hello, you're through to Synapse Bank. How can I help today?"
+  },
+  {
+   "at": "2026-01-01T10:00:04.00Z",
+   "who": "caller",
+   "text": "Hi, I've lost my card."
+  },
+  {
+   "at": "2026-01-01T10:00:06.00Z",
+   "who": "agent",
+   "text": "I'm sorry to hear that. I'll get the right team on it."
+  },
+  {
+   "at": "2026-01-01T10:00:09.00Z",
+   "who": "agent",
+   "text": "Sure, I'll put you through to the team for lost or stolen cards.",
+   "transfer": true
+  },
+  {
+   "at": "2026-01-01T10:00:14.00Z",
+   "who": "agent",
+   "text": "Thanks for waiting. Is it your debit or your credit card?"
+  },
+  {
+   "at": "2026-01-01T10:00:18.00Z",
+   "who": "caller",
+   "text": "The debit one."
+  },
+  {
+   "at": "2026-01-01T10:00:20.00Z",
+   "who": "agent",
+   "text": "Okay, I'll freeze your debit card ending one two three four. Shall I go ahead?"
+  },
+  {
+   "at": "2026-01-01T10:00:25.00Z",
+   "who": "caller",
+   "text": "Yes please."
+  },
+  {
+   "at": "2026-01-01T10:00:27.00Z",
+   "who": "agent",
+   "text": "Done. Your debit card ending one two three four is now frozen."
+  },
+  {
+   "at": "2026-01-01T10:00:30.00Z",
+   "who": "agent",
+   "text": "Is there anything else I can help with?"
+  },
+  {
+   "at": "2026-01-01T10:00:33.00Z",
+   "who": "caller",
+   "text": "No, that's all."
+  },
+  {
+   "at": "2026-01-01T10:00:35.00Z",
+   "who": "agent",
+   "text": "Take care. Goodbye."
+  }
+ ]
+}

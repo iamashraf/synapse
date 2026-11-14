@@ -200,7 +200,7 @@ def test_acceptance_a_whole_call_over_one_stream_masked(tmp_path, caplog):
     for text in (r.text, detail, listing, caplog.text, json.dumps(env.audit.rows)):
         for bad in PLANTED:
             assert bad not in text, bad
-    assert any(CALL in rec.message and "call_event" in rec.message for rec in caplog.records)
+    assert any(CALL in rec.message and "hub_emit" in rec.message for rec in caplog.records)
 
 
 def test_headers_retry_first_and_pings(tmp_path):
@@ -406,3 +406,17 @@ def test_planted_tokens_never_appear_on_list_detail_stream_logs_or_audit(tmp_pat
     assert lst.json()["items"][0]["agent"] is None and lst.json()["items"][0]["step"] is None
     spoken = next(g for g in parse(stream) if g["event"] == "call.transcript")
     assert "[token]" in spoken["data"]["text"] and "[customer]" in spoken["data"]["text"]
+
+
+def test_hub_emit_log_line_carries_ids_and_never_content(tmp_path, caplog):
+    caplog.set_level(logging.INFO)
+    env = calls_env(tmp_path)
+    poll(env)
+    env.cs.start(CALL)
+    env.cs.say(CALL, "caller", "my pin is 4821 and so on")
+    poll(env)
+    env.app.state.hub.publish("line.bound", {"line": "main", "flow": "f", "version": "v001"})
+    rows = [json.loads(r.message) for r in caplog.records if r.message.startswith('{"event": "hub_emit"')]
+    assert [(r["kind"], r["call_id"]) for r in rows] == [("call.started", CALL), ("call.transcript", CALL), ("line.bound", None)]
+    assert all(set(r) == {"event", "kind", "call_id", "event_id"} for r in rows)
+    assert "4821" not in caplog.text and "so on" not in caplog.text

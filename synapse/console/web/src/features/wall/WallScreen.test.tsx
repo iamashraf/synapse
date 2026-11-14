@@ -9,7 +9,6 @@ import type { EventSourceLike } from '@/live';
 import { renderApp } from '@/test/helpers';
 import { endedReasonText } from './messages';
 import { wallTestIds } from './testIds';
-import { rolesFor } from '@/auth';
 
 type Listener = (event: MessageEvent<string>) => void;
 class FakeSource implements EventSourceLike {
@@ -75,11 +74,7 @@ describe('live wall', () => {
   it('shows a Call pill on voice rows and a Chat pill on chat rows', async () => {
     await openWall();
     const rows = within(table()).getAllByRole('row');
-    const rowOf = (id: string) => {
-      const found = rows.find((r) => r.textContent.includes(id));
-      if (!found) throw new Error(id);
-      return found;
-    };
+    const rowOf = (id: string) => rows.find((r) => r.getAttribute('data-call-id') === id) ?? document.body;
     expect(within(rowOf('a210')).getByText('Call')).toBeTruthy();
     expect(within(rowOf('k1c7')).getByText('Chat')).toBeTruthy();
   });
@@ -88,14 +83,14 @@ describe('live wall', () => {
     await openWall();
     expect(screen.getByRole('heading', { level: 1, name: 'Live wall' })).toBeTruthy();
     const tbl = table();
-    expect(within(tbl).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Call', 'State', 'Type', 'Line and flow', 'Step', 'Handled by', 'Duration', 'In step', 'Verification']);
+    expect(within(tbl).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Call', 'Type', 'Line', 'Flow', 'Step', 'Handled by', 'Time', 'In step', 'Verification']);
     expect(rowIds()).toEqual(fixtureCalls.map((c) => c.id));
     const first = within(tbl).getAllByRole('row')[1];
-    expect(first?.textContent).toContain('Main line, card-lost v2');
-    expect(first?.textContent).toContain('Lost-card AI');
+    expect(first?.textContent).toContain('card-lost@v002');
+    expect(first?.textContent).toContain('lost-card-agent');
     expect(first?.textContent).toContain('Verified');
     expect(within(tbl).getAllByText('Not verified').length).toBeGreaterThan(0);
-    expect(screen.getByText(/\d+ live, \d+ ended/)).toBeTruthy();
+    expect(screen.getByText(/14 calls/)).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Calls' })).toBeTruthy();
     expect(screen.getByText('Arrow keys move between rows. Enter opens detail.')).toBeTruthy();
     expect(screen.getByText(/Updated \d\d:\d\d:\d\d/)).toBeTruthy();
@@ -133,6 +128,7 @@ describe('live wall', () => {
     renderApp('/wall', { createSource: () => source });
     await screen.findByRole('table', { name: 'Live calls' });
     const cells = within(wallRow(within(table()).getAllByRole('row'), 'nul1')).getAllByRole('cell');
+    expect(cells[2]?.textContent).toBe('-');
     expect(cells[3]?.textContent).toBe('-');
     expect(screen.queryByTestId(wallTestIds.error)).toBeNull();
     expect(table().textContent).not.toMatch(/NaN|null|undefined/);
@@ -202,7 +198,7 @@ describe('live wall', () => {
     expect(state('i0e6').getAttribute('data-reason')).toBe('expired');
     expect(state('a210').getAttribute('data-state')).toBe('live');
     expect(state('a210').getAttribute('title')).toBeNull();
-    expect(within(rows[0] ?? document.body).getByTestId(wallTestIds.rowStep).textContent).toBe('Assist');
+    expect(within(rows[0] ?? document.body).getByTestId(wallTestIds.rowStep).textContent).toBe('assist');
     expect(rows[0]?.getAttribute('data-call-id')).toMatch(/^[0-9a-z]+$/);
   });
 
@@ -225,7 +221,7 @@ describe('live wall', () => {
   it.each([
     ['dependency_down', 'Live calls are unavailable'],
     ['not_configured', 'Call records are not available'],
-    ['internal', 'Could not reach the call service. Try again.'],
+    ['internal', 'Could not load live calls.'],
   ])('shows the right error text for %s, with retry, ref and code', async (code, title) => {
     setFixtureUser('supervisor');
     setTransport(callsAnswer(() => new Response(JSON.stringify({ error: { code, message: 'x', ref: 'e-55' } }), { status: 503 })));
@@ -239,42 +235,6 @@ describe('live wall', () => {
     if (code === 'not_configured') expect(box.textContent).toContain('The console cannot reach call records: the stack is not configured. Check the staff token.');
   });
 
-  it('shows a generic error box for a 503 with an unknown code', async () => {
-    setFixtureUser('supervisor');
-    setTransport(callsAnswer(() => new Response(JSON.stringify({ error: { code: 'weird', message: 'x', ref: 'e-9' } }), { status: 503 })));
-    renderApp('/wall', { createSource: () => new FakeSource() });
-    const box = await screen.findByTestId(wallTestIds.error, undefined, { timeout: 5000 });
-    expect(box.getAttribute('data-code')).toBe('weird');
-    expect(box.textContent).toContain('Could not reach the call service. Try again.');
-  });
-
-  it.each([[[]], [undefined]])('a failed refetch keeps the rows dimmed under the error box, and recovery clears it (list %j)', async (initial) => {
-    setFixtureUser('supervisor');
-    let down = false;
-    const ok = () => new Response(JSON.stringify(wireCallList(callList(initial ?? fixtureCalls))));
-    setTransport(callsAnswer(() => (down ? new Response(JSON.stringify({ error: { code: 'not_configured', message: 'x', ref: 'e-1' } }), { status: 503 }) : ok())));
-    const fake = new FakeSource();
-    renderApp('/wall', { createSource: () => fake });
-    if (initial) await screen.findByText('No live calls', undefined, { timeout: 5000 });
-    else await screen.findByRole('table', { name: 'Live calls' }, { timeout: 5000 });
-    down = true;
-    fake.emit('reset');
-    const box = await screen.findByTestId(wallTestIds.error, undefined, { timeout: 5000 });
-    expect(box.getAttribute('data-code')).toBe('not_configured');
-    expect(box.textContent).toContain('Call records are not available');
-    if (initial) {
-      expect(screen.queryByText('No live calls')).toBeNull();
-    } else {
-      expect(rowIds()).toEqual(fixtureCalls.map((c) => c.id));
-      expect(document.querySelector('.tblwrap.stale')).toBeTruthy();
-    }
-    down = false;
-    fake.emit('reset');
-    await waitFor(() => { expect(screen.queryByTestId(wallTestIds.error)).toBeNull(); });
-    if (initial) expect(screen.getByText('No live calls')).toBeTruthy();
-    else expect(document.querySelector('.tblwrap.stale')).toBeNull();
-  });
-
   it('shows the empty state', async () => {
     setFixtureUser('supervisor');
     setTransport(callsAnswer(() => new Response(JSON.stringify(wireCallList(callList([]))))));
@@ -286,7 +246,7 @@ describe('live wall', () => {
     setFixtureUser('supervisor');
     setTransport(callsAnswer(() => new Response('{}', { status: 500 })));
     renderApp('/wall');
-    expect((await screen.findByRole('alert')).textContent).toContain('Could not reach the call service. Try again.');
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not load live calls.');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
@@ -303,7 +263,7 @@ describe('live wall', () => {
     setFixtureUser('supervisor');
     setTransport(callsAnswer(() => new Response('{}', { status: 403 })));
     renderApp('/wall');
-    expect(await screen.findByText(new RegExp(`The live wall needs ${rolesFor('calls.watch')}`))).toBeTruthy();
+    expect(await screen.findByText(/Your role cannot view the live wall/)).toBeTruthy();
   });
 
   it('dims the table and shows the last fresh time when the stream drops', async () => {

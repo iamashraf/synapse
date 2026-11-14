@@ -18,7 +18,7 @@ def page_client(app, headers=None):
 class FakeCallState:
     calls = {"abcdef01abcdef01abcdef01abcdef01": ("tok-a", "verified", "C1001"), "abcdef02abcdef02abcdef02abcdef02": ("tok-u", "unverified", None)}
 
-    def get_state(self, call_id, token):
+    def get_state(self, call_id, token, caller_sid=""):
         tok, state, cust = self.calls.get(call_id, (None, None, None))
         if token != tok:
             raise PermissionError
@@ -46,6 +46,7 @@ def by_route(exp, route):
 
 
 def verify(c, call, pin="4821", cid="C1001", last4="1111"):
+    c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers={"Authorization": f"Bearer {c.app.state.calls[call['call_id']]['worker_token']}"})
     return c.post(f"/calls/{call['call_id']}/verify", json={"customer_id": cid, "pin": pin, "card_last4": last4},
                   headers={"X-Keypad-Token": call["keypad_token"]})
 
@@ -59,16 +60,17 @@ def test_create_call_span_has_session(traced):
     assert s.name == "callstate POST /calls"
 
 
-def test_refused_action_records_reason_and_agent(traced):
+def test_refused_action_records_reason_and_no_label_from_the_header(traced):
     c, exp, app = traced
     call = c.post("/calls").json()
     tok = app.state.calls[call["call_id"]]["worker_token"]
+    c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers={"Authorization": f"Bearer {tok}"})
     c.post(f"/calls/{call['call_id']}/action/list_cards", json={"card": ""},
-           headers={"Authorization": f"Bearer {tok}", "X-Synapse-Agent": "lost_card"})
+           headers={"Authorization": f"Bearer {tok}", "X-Synapse-Agent": "lost_card", "X-Caller-Sid": "PA_first"})
     s = by_route(exp, "/calls/{call_id}/action/list_cards")[0]
     assert s.attributes["synapse.outcome"] == "refused"
     assert s.attributes["synapse.refusal_reason"] == "state is unverified"
-    assert s.attributes["langfuse.observation.metadata.agent"] == "lost_card"
+    assert "langfuse.observation.metadata.agent" not in s.attributes  # X-Synapse-Agent is forgeable: it never labels a span
     assert s.attributes["http.response.status_code"] == 403
     assert s.name == "callstate POST /calls/{call_id}/action/list_cards"
 
@@ -90,20 +92,15 @@ def test_unaudited_4xx_is_refused_with_http_status(traced):
 
 
 @pytest.mark.parametrize("value", ["Lost Card!", "x" * 33, "../etc"])
-def test_bad_agent_header_recorded_as_unknown(traced, value):
+def test_agent_header_value_never_reaches_the_span(traced, value):
     c, exp, app = traced
     call = c.post("/calls").json()
     tok = app.state.calls[call["call_id"]]["worker_token"]
     c.get(f"/calls/{call['call_id']}/state", headers={"Authorization": f"Bearer {tok}", "X-Synapse-Agent": value})
     found = by_route(exp, "/calls/{call_id}/state")
     assert len(found) == 1
-    assert found[0].attributes["langfuse.observation.metadata.agent"] == "unknown"
+    assert "langfuse.observation.metadata.agent" not in found[0].attributes
     assert value not in json.dumps(dict(found[0].attributes))
-
-
-def test_newline_agent_header_is_unknown():
-    from synapse.tracing import _agent
-    assert _agent({"headers": [(b"x-synapse-agent", b"lost_card\nfoo")]}) == "unknown"
 
 
 def test_health_and_static_not_traced(traced):
@@ -113,22 +110,14 @@ def test_health_and_static_not_traced(traced):
     assert len(spans(exp)) == 0  # get_finished_spans returns a tuple
 
 
-def test_parent_trace_is_continued(traced):
-    c, exp, _ = traced
-    tp = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
-    c.post("/calls", headers={"traceparent": tp, "Authorization": "Bearer x"})
-    s = by_route(exp, "/calls")[0]
-    assert format(s.context.trace_id, "032x") == "0af7651916cd43dd8448eb211c80319c"
-    assert format(s.parent.span_id, "016x") == "b7ad6b7169203331"
-
-
 def test_no_secret_in_service_spans(traced):
     c, exp, app = traced
     call = c.post("/calls").json()
     cid = call["call_id"]
     tok = app.state.calls[cid]["worker_token"]
     assert verify(c, call).status_code == 200
-    c.post(f"/calls/{cid}/action/request_freeze", json={"card": "card-1"}, headers={"Authorization": f"Bearer {tok}"})
+    c.post(f"/calls/{cid}/action/request_freeze", json={"card": "card-1"},
+           headers={"Authorization": f"Bearer {tok}", "X-Caller-Sid": "PA_first"})
     blob = json.dumps([{"n": s.name, "a": dict(s.attributes), "e": [dict(e.attributes) for e in s.events],
                         "st": s.status.description} for s in spans(exp)])
     secrets = {"pin": "4821", "keypad_token": call["keypad_token"], "worker_token": tok, "room_token": call["token"],
@@ -144,7 +133,7 @@ def test_memory_refusal_records_reason(tmp_path, mem):
     assert r.status_code == 403
     s = by_route(exp, "/calls/{call_id}/memory")[0]
     assert s.attributes["synapse.outcome"] == "refused" and s.attributes["synapse.refusal_reason"] == "caller not verified"
-    assert s.attributes["langfuse.session.id"] == "abcdef02abcdef02abcdef02abcdef02" and s.attributes["langfuse.observation.metadata.agent"] == "lost_card"
+    assert s.attributes["langfuse.session.id"] == "abcdef02abcdef02abcdef02abcdef02" and "langfuse.observation.metadata.agent" not in s.attributes
 
 
 def test_memory_bad_token_records_reason(tmp_path, mem):
@@ -161,14 +150,13 @@ def test_http_callstate_sends_agent_and_trace_headers(mem, monkeypatch):
     from synapse.memory.app import HttpCallState
     seen = {}
 
-    def fake_get(url, headers, timeout):
-        seen.update(headers)
-        return httpx.Response(200, json={"state": "verified"}, request=httpx.Request("GET", url))
-    monkeypatch.setattr(httpx, "get", fake_get)
+    def handler(request):
+        seen.update(request.headers)
+        return httpx.Response(200, json={"state": "verified"})
     provider, _ = mem
     with provider.get_tracer("t").start_as_current_span("s"):
-        HttpCallState().get_state("c1", "tok")
-    assert seen["X-Synapse-Agent"] == "memory" and "traceparent" in seen
+        HttpCallState(transport=httpx.MockTransport(handler)).get_state("c1", "tok")
+    assert seen["x-synapse-agent"] == "memory" and "traceparent" in seen
 
 
 def test_services_run_untraced_without_endpoint(tmp_path, monkeypatch):
@@ -227,12 +215,14 @@ def test_unmatched_route_and_bad_call_id_are_not_recorded_raw(traced):
     assert spans(exp)[0].attributes["http.route"] == "unmatched"
 
 
-def test_agent_header_ignored_without_bearer(traced):
+def test_agent_header_never_labels_a_span(traced):
     c, exp, _ = traced
     call = c.post("/calls", headers={"X-Synapse-Agent": "lost_card"}).json()
     c.post(f"/calls/{call['call_id']}/verify", json={"customer_id": "C1001", "pin": "0", "card_last4": "1"},
            headers={"X-Keypad-Token": call["keypad_token"], "X-Synapse-Agent": "lost_card"})
-    assert all(s.attributes["langfuse.observation.metadata.agent"] == "caller" for s in spans(exp))
+    created = by_route(exp, "/calls")[0]
+    assert created.attributes["langfuse.observation.metadata.agent"] == "caller"  # the creation route is the caller's, whatever the header says
+    assert all("langfuse.observation.metadata.agent" not in s.attributes for s in spans(exp) if s is not created)
 
 
 def test_exception_status_is_masked_on_export():
@@ -257,7 +247,7 @@ def test_shutdown_flushes_the_provider(tmp_path, mem, monkeypatch, which):
     calls = []
     monkeypatch.setattr(tr, "flush", lambda provider, timeout=2.0: calls.append((provider, timeout)) or True)
     provider, _ = mem
-    app = (create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), tracer_provider=provider)
+    app = (create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), tracer_provider=provider, watch=False)
            if which == "callstate" else create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
     with (page_client(app) if which == "callstate" else TestClient(app)):
         assert calls == []
@@ -304,7 +294,7 @@ def test_closed_is_traced_like_the_other_worker_routes(traced):
     assert s.name == "callstate POST /calls/{call_id}/closed"
     assert s.attributes["synapse.outcome"] == "allowed"
     assert s.attributes["langfuse.session.id"] == call["call_id"]
-    assert s.attributes["langfuse.observation.metadata.agent"] == "front_door"
+    assert "langfuse.observation.metadata.agent" not in s.attributes
 
 
 @pytest.mark.parametrize("which", ["callstate", "memory"])
@@ -340,7 +330,8 @@ def test_app_started_through_serving_flushes_on_shutdown(tmp_path, mem, monkeypa
 def test_refused_handoff_and_join_record_the_audit_reason(traced):
     c, exp, app = traced
     call = c.post("/calls").json()
-    h = {"Authorization": f"Bearer {app.state.calls[call['call_id']]['worker_token']}"}
+    h = {"Authorization": f"Bearer {app.state.calls[call['call_id']]['worker_token']}", "X-Caller-Sid": "PA_first"}
+    c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=h)
     c.post(f"/calls/{call['call_id']}/handoff", json={"to": "balance"}, headers=h)
     c.post(f"/calls/{call['call_id']}/joined", json={"agent": "lost_card"}, headers=h)
     s = by_route(exp, "/calls/{call_id}/handoff")[0]
@@ -364,10 +355,211 @@ def test_agent_header_is_a_label_never_a_decision(traced):
 
 
 def test_only_the_label_code_names_the_agent_header():
-    # tracing.py reads it for the span label; the two clients set it on their own requests; no handler touches it
+    # tracing.py reads it for the span label; the clients (call-state and memory in common.py, knowledge) set it on their own requests; no handler touches it
     from pathlib import Path
     root = Path(__file__).resolve().parents[1] / "synapse"
     named = {p.relative_to(root).as_posix() for p in root.rglob("*.py") if "x-synapse-agent" in (t := p.read_text().lower()) or "agent_header" in t}
-    assert named == {"tracing.py", "memory/app.py", "workers/common.py"}
+    assert named == {"tracing.py", "memory/app.py", "workers/common.py", "workers/knowledge.py"}
     memory = (root / "memory/app.py").read_text()
     assert memory.count("AGENT_HEADER") == 2 and "headers.get(AGENT_HEADER" not in memory  # import and the one outgoing call
+
+
+# ---- relay mode of make_provider: no key, same spans, client cert re-read per new connection ----
+import datetime as _dt
+import http.server
+import ssl
+import threading
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
+
+from synapse.tracing import flush, make_provider
+
+LF = {"LANGFUSE_HOST": "http://127.0.0.1:1", "LANGFUSE_PUBLIC_KEY": "pk-lf-x", "LANGFUSE_SECRET_KEY": "sk-lf-y"}
+
+
+def capture_server(tls: ssl.SSLContext | None = None, keep_alive: bool = True):
+    """Records (path, headers, body, client-cert serial) per request; keep-alive on, like a real server."""
+    seen = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            der = self.connection.getpeercert(binary_form=True) if tls else None
+            seen.append((self.path, {k.lower(): v for k, v in self.headers.items()}, body, x509.load_der_x509_certificate(der).serial_number if der else None))
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            if not keep_alive:
+                self.send_header("Connection", "close")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    if tls:
+        srv.socket = tls.wrap_socket(srv.socket, server_side=True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, seen
+
+
+def export_one(env, name="call.turn", **attrs):
+    provider = make_provider("svc", env=env)
+    provider.get_tracer("t").start_span(name, attributes=attrs).end()
+    assert flush(provider, timeout=5)
+    provider.shutdown()
+
+
+def span_attrs(body):
+    req = ExportTraceServiceRequest.FromString(body)
+    return {s.name: sorted((a.key, a.value.string_value) for a in s.attributes)
+            for r in req.resource_spans for ss in r.scope_spans for s in ss.spans}
+
+
+def test_relay_mode_needs_no_keys_and_sends_no_authorization():
+    srv, seen = capture_server()
+    try:
+        export_one({"TRACE_RELAY_URL": f"http://127.0.0.1:{srv.server_port}/"})
+    finally:
+        srv.shutdown()
+    path, headers, _, _ = seen[0]
+    assert path == "/v1/traces" and "authorization" not in headers
+
+
+def test_relay_wins_when_both_set_and_direct_mode_is_unchanged():
+    relay, rseen = capture_server()
+    direct, dseen = capture_server()
+    try:
+        export_one({**LF, "TRACE_RELAY_URL": f"http://127.0.0.1:{relay.server_port}"})
+        assert len(rseen) == 1 and not dseen
+        export_one({**LF, "LANGFUSE_HOST": f"http://127.0.0.1:{direct.server_port}"})
+    finally:
+        relay.shutdown(), direct.shutdown()
+    path, headers, _, _ = dseen[0]
+    assert path == "/api/public/otel/v1/traces" and headers["authorization"].startswith("Basic ")
+
+
+def test_relay_mode_posts_the_same_spans_as_direct_mode():
+    relay, rseen = capture_server()
+    direct, dseen = capture_server()
+    attrs = {"langfuse.session.id": "c1", "synapse.outcome": "allowed"}
+    try:
+        export_one({"TRACE_RELAY_URL": f"http://127.0.0.1:{relay.server_port}"}, "call.turn", **attrs)
+        export_one({**LF, "LANGFUSE_HOST": f"http://127.0.0.1:{direct.server_port}"}, "call.turn", **attrs)
+    finally:
+        relay.shutdown(), direct.shutdown()
+    assert span_attrs(rseen[0][2]) == span_attrs(dseen[0][2]) and "call.turn" in span_attrs(rseen[0][2])
+
+
+def test_https_relay_needs_tls_client_dir():
+    with pytest.raises(ValueError, match="TLS_CLIENT_DIR"):
+        make_provider("svc", env={"TRACE_RELAY_URL": "https://relay:8443"})
+
+
+def _cert(subject, issuer, key, issuer_key, serial, *, ca=False, usage=None):
+    now = _dt.datetime.now(_dt.UTC)
+    b = (x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, subject)]))
+         .issuer_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, issuer)])).public_key(key.public_key())
+         .serial_number(serial).not_valid_before(now - _dt.timedelta(minutes=1)).not_valid_after(now + _dt.timedelta(hours=1))
+         .add_extension(x509.BasicConstraints(ca=ca, path_length=None), True)
+         .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer_key.public_key()), False)
+         .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), False)
+         .add_extension(x509.SubjectAlternativeName([x509.IPAddress(__import__("ipaddress").ip_address("127.0.0.1"))]), False))
+    if ca:
+        b = b.add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), True)
+    if usage:
+        b = b.add_extension(x509.ExtendedKeyUsage([usage]), False)
+    return b.sign(issuer_key, hashes.SHA256())
+
+
+# Finding: the exporter's requests session pools the connection, so while the relay keeps it alive the old leaf
+# stays in use (expected [100, 100]); only a NEW connection (the relay closed the old one) presents the rotated leaf.
+@pytest.mark.parametrize("keep_alive, expected", [(True, [100, 100]), (False, [100, 200])])
+def test_rotated_client_leaf_is_used_by_the_next_new_connection(tmp_path, keep_alive, expected):
+    from cryptography.x509.oid import ExtendedKeyUsageOID as EKU
+    pem, raw = serialization.Encoding.PEM, dict(format=serialization.PrivateFormat.PKCS8, encryption_algorithm=serialization.NoEncryption())
+    ca_key, srv_key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
+    ca = _cert("ca", "ca", ca_key, ca_key, 1, ca=True)
+    srv = _cert("srv", "ca", srv_key, ca_key, 2, usage=EKU.SERVER_AUTH)
+    (tmp_path / "ca.crt").write_bytes(ca.public_bytes(pem))
+    (tmp_path / "srv.crt").write_bytes(srv.public_bytes(pem))
+    (tmp_path / "srv.key").write_bytes(srv_key.private_bytes(pem, **raw))
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(tmp_path / "srv.crt", tmp_path / "srv.key")
+    ctx.load_verify_locations(tmp_path / "ca.crt")
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    srv_, seen = capture_server(ctx, keep_alive)
+
+    def rotate(serial):
+        key = ec.generate_private_key(ec.SECP256R1())
+        (tmp_path / "tls.crt").write_bytes(_cert("c", "ca", key, ca_key, serial, usage=EKU.CLIENT_AUTH).public_bytes(pem))
+        (tmp_path / "tls.key").write_bytes(key.private_bytes(pem, **raw))
+
+    rotate(100)
+    provider = make_provider("svc", env={"TRACE_RELAY_URL": f"https://127.0.0.1:{srv_.server_port}", "TLS_CLIENT_DIR": str(tmp_path)})
+    try:
+        for serial in (100, 200):
+            if serial == 200:
+                rotate(200)
+            provider.get_tracer("t").start_span("s").end()
+            assert flush(provider, timeout=5)
+    finally:
+        provider.shutdown()
+        srv_.shutdown()
+    assert [s[3] for s in seen] == expected
+
+
+FORGED_ID = "0af7651916cd43dd8448eb211c80319c"
+
+
+def assert_fresh_root_with_one_link(s):
+    assert s.parent is None and format(s.context.trace_id, "032x") != FORGED_ID
+    assert "langfuse.observation.metadata.agent" not in s.attributes
+    assert [format(l.context.trace_id, "032x") for l in s.links] == [FORGED_ID]
+
+
+def test_memory_junk_bearer_and_forged_traceparent_is_refused_on_a_fresh_root_with_a_link(tmp_path, mem):
+    provider, exp = mem
+    c = TestClient(create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
+    r = c.get("/calls/abcdef01abcdef01abcdef01abcdef01/memory",
+              headers={"Authorization": "Bearer junk", "X-Synapse-Agent": "lost_card", "traceparent": TP_SAMPLED})
+    assert r.status_code == 403
+    assert_fresh_root_with_one_link(by_route(exp, "/calls/{call_id}/memory")[0])
+
+
+def test_callstate_junk_bearer_and_forged_traceparent_is_refused_on_a_fresh_root_with_a_link(traced):
+    c, exp, _ = traced
+    r = c.get(f"/calls/{'a' * 32}/state", headers={"Authorization": "Bearer junk", "traceparent": TP_SAMPLED})
+    assert r.status_code in (403, 404)
+    assert_fresh_root_with_one_link(by_route(exp, "/calls/{call_id}/state")[0])
+
+
+def test_a_service_without_the_hook_never_adopts_a_header_even_with_a_valid_credential(mem):
+    from fastapi import FastAPI
+
+    from synapse.tracing import trace_requests
+    provider, exp = mem
+    app = FastAPI()
+
+    @app.get("/calls/{call_id}/state")
+    def state(call_id: str):
+        return {}
+    trace_requests(app, "svc", provider)
+    for tp in (TP_SAMPLED, TP_UNSAMPLED):  # an unsampled claim does not switch recording off
+        TestClient(app).get("/calls/" + "a" * 32 + "/state", headers={"Authorization": "Bearer ok", "traceparent": tp})
+    found = by_route(exp, "/calls/{call_id}/state")
+    assert len(found) == 2
+    for s in found:
+        assert_fresh_root_with_one_link(s)
+        assert s.context.trace_flags.sampled
+
+
+def test_a_malformed_traceparent_gives_no_link(traced):
+    c, exp, _ = traced
+    c.get(f"/calls/{'a' * 32}/state", headers={"traceparent": "00-xyz-1-01"})
+    assert by_route(exp, "/calls/{call_id}/state")[0].links == ()

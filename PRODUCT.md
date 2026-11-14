@@ -20,7 +20,7 @@ Staff work in the console all day at a desk on a laptop or monitor. Screens are 
 Synapse is a voice contact-centre. An AI answers calls on a published flow, hands to a person when needed, and staff run all of it from this console. Success: an admin ships a flow safely, a supervisor sees a call's state at a glance, an agent handles a call without hunting, and nobody needs training to read a screen. The owner's bar is "crisp and clear", and the console must be well designed, not a primitive UI.
 
 ## Positioning
-Speech runs locally (Whisper and Kokoro); no cloud speech. Flows are versioned, gated and bound to lines, so what a supervisor sees (line, flow and version, current step, verification tier) is the exact thing the admin published. A neighbouring product could not truthfully copy that end-to-end, inspectable flow-to-call chain. (ASSUMED: the competitive claim in the last sentence)
+Speech runs locally (Whisper and Kokoro); no cloud speech. Flows are versioned, gated and bound to lines, so what a supervisor sees (line, flow and version, current step, verification tier) is the exact thing the admin published. A neighbouring product could not truthfully copy that end-to-end, inspectable flow-to-call chain. (Decided by the owner: the positioning claim is approved as written.)
 
 ## Operating Context
 - Operate-mode surface: tasks, tables, a flow canvas, live updates over SSE.
@@ -34,8 +34,11 @@ Speech runs locally (Whisper and Kokoro); no cloud speech. Flows are versioned, 
 - Not built yet (placeholder routes): agent desk, my calls, team, queue and agents, alerts, overview, specialist agents, tools, policies, phone numbers, users, quality, knowledge, privacy, audit, settings.
 - Contract-first: the UI builds to one API contract; fixture mode covers every state.
 - Stack: React 19, TypeScript strict, Vite, @xyflow/react for the canvas; visual values only in `styles/tokens.css`.
-- Glossary is binding: Call, Line, Flow, Version ("v3"), Step, Draft, Published, Bound, Tier, Agent (a person; the AI is "AI").
-- Open (undecided): chat-to-voice escalation, chat text retention, owner review of the persona, users and caller-page mockups, the "Specialist agents" and "Phone numbers" names against the glossary, and whether sign-in keeps a second factor. (ASSUMED: see CHANGES.md)
+- Glossary is binding: Call, Line (shown in the UI as "Phone numbers"; the API and contract keep `line`), Flow, Version ("v3"), Step, Draft, Published, Bound, Tier, Agent (a person; the AI is "AI").
+- Sign-in is password plus roles now. A second factor (TOTP) is planned next, not built. "Specialist agents" is the ruled name for the AI specialists.
+- Decided by the owner: chat-to-voice escalation is yes, and a caller can chat with a person (a human agent) in the chat window.
+- Decided by the owner: staff use one screen. Every console view is designed for a single window, with no second-monitor layouts. Admins have no messaging; the admin view is set-up and design only.
+- Open (undecided, for the owner): chat text retention, owner review of the persona, users and caller-page mockups. (ASSUMED: see CHANGES.md)
 
 ## Brand Commitments
 Name: Synapse. Plain words, sentence case, no jargon, no exclamation marks or em dashes, buttons are verbs, no internal ids on screen. The design must be changeable ("not fixated"): a theme is one token file. IBM Plex is the approved type family; the font files are not self-hosted yet, so the system stack shows today.

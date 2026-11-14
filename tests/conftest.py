@@ -1,4 +1,114 @@
+import os
+
 import pytest
+
+
+@pytest.fixture
+def allow_heldout(request):
+    """Only tests/test_answer_set.py asks for this; see heldout_read_guard."""
+    request.config.heldout_allowed = True
+    yield
+    request.config.heldout_allowed = False
+
+
+def install_heldout_guard(monkeypatch, protected) -> None:
+    """Make every way of opening a file raise for a path or descriptor that `protected(file)` accepts: open, io.open, Path.open
+    (so read_text and read_bytes), _io.open, io.open_code, os.open, io.FileIO, _io.FileIO, os.fdopen, tarfile's bound open, and a
+    subprocess, posix_spawn or os.system whose argv names one. A descriptor is also checked by file identity after the real open,
+    so dir_fd and opener= are caught. 
+    shortcut: not covered are sqlite3.connect, mmap of an earlier descriptor, reads before the fixture, a command that builds the
+    name itself (glob, `$(...)`) and anything below Python; upgrade if one becomes a real route (full list in is_protected)."""
+    import _io
+    import builtins
+    import io
+    import os
+    import pathlib
+    import subprocess
+    import tarfile
+
+    def check(file):
+        if protected(file):
+            raise PermissionError("refusing to open a held-out answer file outside the gate")
+
+    def check_fd(fd):
+        """After the real open: the name told nothing (dir_fd, opener=), so test the file the descriptor leads to."""
+        if protected(fd):
+            raise PermissionError("refusing to open a held-out answer file outside the gate")
+
+    def guarded_os_open(real):
+        def wrapper(file, *a, **kw):
+            check(file)
+            fd = real(file, *a, **kw)
+            try:
+                check_fd(fd)
+            except PermissionError:
+                os.close(fd)
+                raise
+            return fd
+        return wrapper
+
+    def guarded(real):
+        def wrapper(file, *a, **kw):
+            check(file)
+            f = real(file, *a, **kw)
+            try:
+                check_fd(f.fileno())
+            except PermissionError:
+                f.close()
+                raise
+            return f
+        return wrapper
+
+    class GuardedFileIO(io.FileIO):
+        def __init__(self, file, *a, **kw):
+            check(file)
+            super().__init__(file, *a, **kw)
+            try:
+                check_fd(self.fileno())
+            except PermissionError:
+                self.close()
+                raise
+    def named_in(argv, cwd=None):
+        """A command line that names a protected file (a list, or a shell string split on whitespace) is refused before it runs."""
+        for tok in (argv.split() if isinstance(argv, str) else list(argv)):
+            try:
+                tok = os.fsdecode(tok)
+                check(tok if os.path.isabs(tok) or not cwd else os.path.join(cwd, tok))
+            except (ValueError, TypeError):
+                continue
+
+    real_init, real_spawn, real_system = subprocess.Popen.__init__, os.posix_spawn, os.system
+
+    def popen_init(self, args, *a, **kw):
+        named_in(args, kw.get("cwd"))
+        real_init(self, args, *a, **kw)
+
+    monkeypatch.setattr(subprocess.Popen, "__init__", popen_init)
+    monkeypatch.setattr(os, "posix_spawn", lambda path, argv, *a, **kw: (named_in(argv), real_spawn(path, argv, *a, **kw))[1])
+    monkeypatch.setattr(os, "system", lambda cmd: (named_in(cmd), real_system(cmd))[1])
+    monkeypatch.setattr(os, "open", guarded_os_open(os.open))
+    for owner, name in ((builtins, "open"), (io, "open"), (_io, "open"), (os, "fdopen"), (io, "open_code"), (_io, "open_code"),
+                        (tarfile, "bltn_open")):
+        monkeypatch.setattr(owner, name, guarded(getattr(owner, name)))
+    monkeypatch.setattr(io, "FileIO", GuardedFileIO)
+    monkeypatch.setattr(_io, "FileIO", GuardedFileIO)
+    real_open = pathlib.Path.open
+    monkeypatch.setattr(pathlib.Path, "open", lambda self, *a, **kw: (check(self), real_open(self, *a, **kw))[1])
+
+
+@pytest.fixture(autouse=True)
+def heldout_read_guard(request, monkeypatch):
+    """Runtime backstop of the held-out rule: any open of an answers_* file in knowledge/eval other than the tuning file raises
+    (by name in any case, and by file identity, so a link or another descriptor for it raises too), unless the test asked for
+    `allow_heldout`. A static scan of the source cannot see every way to build that name; this sees what is opened."""
+    try:
+        from synapse.evals.answer_set import active_pin, is_protected, load_pin
+    except ImportError:   # test_network_guard runs a copy of this file in a bare directory
+        return
+    # Names, sizes and digests only: this harness never reads a held-out file. No pin yet: copy check inert, one warning. Pin tracked
+    # by git but missing, or malformed: raises. A stale pin (file size changed): raises when SYNAPSE_PIN_STRICT=1 (the gate sets it), else a loud warning and inert.
+    pin = active_pin(load_pin(), strict=os.environ.get("SYNAPSE_PIN_STRICT") == "1")
+    install_heldout_guard(monkeypatch, lambda f: not getattr(request.config, "heldout_allowed", False) and is_protected(f, pin=pin))
 
 
 @pytest.fixture(autouse=True)
@@ -41,6 +151,11 @@ def close_session_harnesses():
 
     if "session_harness" in sys.modules:  # only tests that built a harness pay for closing it
         sys.modules["session_harness"].close_all()
+
+
+@pytest.fixture(autouse=True)
+def audit_strict(monkeypatch):
+    monkeypatch.setenv("AUDIT_STRICT", "1")
 
 
 @pytest.fixture(autouse=True)

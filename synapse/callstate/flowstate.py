@@ -17,6 +17,10 @@ WORKER_EVENTS = frozenset({"timeout", "max_turns", "ok", "refused", "error", "un
 Audit = Callable[[str, str], None]  # (outcome, reason), already bound to the call
 
 
+# why a worker's flow engine put a call on hold; the only values POST /flow/hold accepts
+HOLD_REASONS = ("graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit")
+
+
 def worker_deliverable(event: str) -> bool:
     return event in WORKER_EVENTS or (event.startswith("choice_") and len(event) > len("choice_"))
 

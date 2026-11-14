@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -50,10 +50,11 @@ describe('sortRows', () => {
 });
 
 describe('Table', () => {
-  it('is a named, keyboard-scrollable region', () => {
+  it('names the table itself and keeps the scroll wrapper focusable', () => {
     render(<Table label="Calls" columns={columns} rows={rows} getRowId={(row) => row.id} />);
-    const region = screen.getByRole('region', { name: 'Calls' });
-    expect(region.getAttribute('tabindex')).toBe('0');
+    const table = screen.getByRole('table', { name: 'Calls' });
+    expect(table.parentElement?.getAttribute('tabindex')).toBe('0');
+    expect(table.parentElement?.getAttribute('aria-label')).toBeNull();
   });
 
   it('keeps the given order until the user sorts, then sorts and reports aria-sort', async () => {
@@ -92,5 +93,64 @@ describe('Table', () => {
   it('marks the selected row without changing the order', () => {
     render(<Table label="Calls" columns={columns} rows={rows} getRowId={(row) => row.id} selectedId="a" />);
     expect(screen.getAllByRole('row')[2]?.getAttribute('aria-current')).toBe('true');
+  });
+
+  describe('with onActivate', () => {
+    const setup = (extra: Partial<{ selectedId: string }> = {}) => {
+      const onActivate = vi.fn();
+      render(<Table label="Calls" columns={columns} rows={rows} getRowId={(row) => row.id} onActivate={onActivate} {...extra} />);
+      return { onActivate, bodyRows: () => screen.getAllByRole('row').slice(1) };
+    };
+
+    it('makes one row a tab stop and moves it with focus', () => {
+      const { bodyRows } = setup();
+      expect(bodyRows().map((row) => row.getAttribute('tabindex'))).toEqual(['0', '-1', '-1']);
+      act(() => { bodyRows()[2]?.focus(); });
+      expect(bodyRows().map((row) => row.getAttribute('tabindex'))).toEqual(['-1', '-1', '0']);
+    });
+
+    it('starts the tab stop on the selected row', () => {
+      const { bodyRows } = setup({ selectedId: 'c' });
+      expect(bodyRows().map((row) => row.getAttribute('tabindex'))).toEqual(['-1', '-1', '0']);
+    });
+
+    it('moves with Home and End', async () => {
+      const { bodyRows } = setup();
+      bodyRows()[1]?.focus();
+      await userEvent.keyboard('{End}');
+      expect(document.activeElement).toBe(bodyRows()[2]);
+      await userEvent.keyboard('{Home}');
+      expect(document.activeElement).toBe(bodyRows()[0]);
+    });
+
+    it('opens a row once on a single click', async () => {
+      const { onActivate } = setup();
+      await userEvent.click(screen.getByRole('row', { name: /Alpha/ }));
+      expect(onActivate).toHaveBeenCalledTimes(1);
+      expect(onActivate).toHaveBeenCalledWith(rows[1]);
+    });
+
+    it('does not open twice on a double-click', async () => {
+      const { onActivate } = setup();
+      await userEvent.dblClick(screen.getByRole('row', { name: /Beta/ }));
+      expect(onActivate).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens once on Enter and on Space', async () => {
+      const { onActivate, bodyRows } = setup();
+      bodyRows()[0]?.focus();
+      await userEvent.keyboard('{Enter}');
+      expect(onActivate).toHaveBeenCalledTimes(1);
+      await userEvent.keyboard(' ');
+      expect(onActivate).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves a click on a control inside a cell to that control', async () => {
+      const onActivate = vi.fn();
+      const withButton: readonly Column<Row>[] = [{ id: 'n', header: 'N', cell: (row) => <button type="button">{row.name}</button> }];
+      render(<Table label="Calls" columns={withButton} rows={rows} getRowId={(row) => row.id} onActivate={onActivate} />);
+      await userEvent.click(screen.getByRole('button', { name: 'Beta' }));
+      expect(onActivate).not.toHaveBeenCalled();
+    });
   });
 });

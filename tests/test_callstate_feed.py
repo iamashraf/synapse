@@ -1,0 +1,130 @@
+import sqlite3
+import sys
+import types
+
+import pytest
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.testclient import TestClient
+
+from synapse.callstate.ctx import Ctx
+from synapse.callstate.store import Store
+
+
+def ev(i, call_id="c1", trace_id="t1", data=None):
+    return {"call_id": call_id, "trace_id": trace_id, "at": f"2026-01-01T00:00:{i:02d}Z", "kind": "k",
+            "data": data if data is not None else {"i": i}}
+
+
+def _stub(monkeypatch, mode="ok"):
+    def staff_auth(ctx):
+        def dep(x_staff_token: str | None = Header(None)):
+            if mode == "503":
+                raise HTTPException(503, "no staff secret")
+            if x_staff_token != "good":
+                raise HTTPException(403, "forbidden")
+        return dep
+    mod = types.ModuleType("synapse.callstate.staff_auth")
+    mod.staff_auth = staff_auth
+    monkeypatch.setitem(sys.modules, "synapse.callstate.staff_auth", mod)
+
+
+def _client(tmp_path, monkeypatch, mode="ok"):
+    _stub(monkeypatch, mode)
+    from synapse.callstate.feed import router
+    store = Store(str(tmp_path / "s.db"))
+    nope = lambda *a, **k: None  # noqa: E731
+    ctx = Ctx(store=store, mutate=nope, worker_call=nope, fresh=nope, fresh_all=nope, flow_view=nope, audit=nope,
+              wall=lambda: 0.0)
+    app = FastAPI()
+    app.include_router(router(ctx))
+    return TestClient(app), store
+
+
+H = {"X-Staff-Token": "good"}
+
+
+@pytest.fixture
+def cs(tmp_path, monkeypatch):
+    return _client(tmp_path, monkeypatch)
+
+
+def test_paging_next_and_item_shape(cs):
+    c, s = cs
+    s.add_events([ev(i) for i in range(1, 6)])
+    r = c.get("/staff/events?after=0&limit=2", headers=H)
+    assert r.status_code == 200
+    b = r.json()
+    assert [i["seq"] for i in b["items"]] == [1, 2] and b["next"] == 2 and b["gap"] is False
+    assert set(b["items"][0]) == {"seq", "id", "trace_id", "at", "kind", "data"} and b["items"][0]["id"] == "c1"
+    b = c.get("/staff/events?after=2&limit=10", headers=H).json()
+    assert [i["seq"] for i in b["items"]] == [3, 4, 5] and b["next"] == 5
+    b = c.get("/staff/events?after=5", headers=H).json()
+    assert b == {"items": [], "next": 5, "gap": False}
+
+
+def test_gap(cs):
+    c, s = cs
+    s.add_events([ev(i) for i in range(1, 6)])
+    s.conn.execute("DELETE FROM call_events WHERE seq < 4")
+    s.conn.commit()
+    assert c.get("/staff/events?after=0", headers=H).json()["gap"] is False
+    assert c.get("/staff/events?after=3", headers=H).json()["gap"] is False
+    b = c.get("/staff/events?after=1", headers=H).json()
+    assert b["gap"] is True and [i["seq"] for i in b["items"]] == [4, 5]
+
+
+def test_after_omitted_is_from_now(cs):
+    c, s = cs
+    assert c.get("/staff/events", headers=H).json() == {"items": [], "next": 0, "gap": False}
+    s.add_events([ev(1), ev(2)])
+    assert c.get("/staff/events", headers=H).json() == {"items": [], "next": 2, "gap": False}
+
+
+@pytest.mark.parametrize("q", ["limit=0", "limit=501", "after=-1", "after=x"])
+def test_bounds_422_and_no_echo(cs, q):
+    c, _ = cs
+    r = c.get(f"/staff/events?{q}", headers=H)
+    assert r.status_code == 422 and r.json() == {"detail": "invalid query"}
+
+
+def test_limit_bounds_accepted(cs):
+    c, _ = cs
+    assert c.get("/staff/events?after=0&limit=1", headers=H).status_code == 200
+    assert c.get("/staff/events?after=0&limit=500", headers=H).status_code == 200
+
+
+def test_odd_ids_unchanged_and_data_as_stored(cs):
+    c, s = cs
+    odd, tr = 'c"<1>\né/..', "t r;%00'"
+    s.add_events([ev(1, call_id=odd, trace_id=tr, data={"text": "my PIN is [masked]", "n": [1, None]})])
+    it = c.get("/staff/events?after=0", headers=H).json()["items"][0]
+    assert it["id"] == odd and it["trace_id"] == tr
+    assert it["data"] == {"text": "my PIN is [masked]", "n": [1, None]}
+    assert "call_id" not in it
+
+
+def test_nothing_added_beyond_stored(cs):
+    c, s = cs
+    s.add_events([ev(1, data={"k": "v"})])
+    r = c.get("/staff/events?after=0&secret=hunter2", headers={**H, "Authorization": "Bearer w0rker"})
+    assert r.json()["items"][0]["data"] == {"k": "v"}
+    assert "hunter2" not in r.text and "w0rker" not in r.text and "good" not in r.text
+
+
+def test_403_from_dependency(cs):
+    c, _ = cs
+    assert c.get("/staff/events?after=0").status_code == 403
+    assert c.get("/staff/events?after=0", headers={"X-Staff-Token": "bad"}).status_code == 403
+
+
+def test_503_from_dependency(tmp_path, monkeypatch):
+    c, _ = _client(tmp_path, monkeypatch, "503")
+    assert c.get("/staff/events?after=0", headers=H).status_code == 503
+
+
+def test_store_error_is_503(cs):
+    c, s = cs
+    s.conn.execute("DROP TABLE call_events")
+    for q in ("after=0", ""):
+        r = c.get(f"/staff/events?{q}", headers=H)
+        assert r.status_code == 503 and r.json() == {"detail": "state unavailable"}

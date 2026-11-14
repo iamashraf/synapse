@@ -43,8 +43,63 @@ def close_session_harnesses():
         sys.modules["session_harness"].close_all()
 
 
+@pytest.fixture(autouse=True)
+def no_outside_network(request, monkeypatch):
+    """Fail any test that connects or resolves a name outside loopback; opt out with @pytest.mark.network."""
+    if request.node.get_closest_marker("network") or request.node.get_closest_marker("claude"):
+        return
+    import ipaddress
+    import socket
+
+    def check(host):
+        if isinstance(host, bytes):
+            host = host.decode()
+        if host in (None, "", "localhost"):
+            return
+        try:
+            ip = ipaddress.ip_address(host.split("%")[0])
+        except ValueError:
+            ip = None
+        if ip is None or not (ip.is_loopback or ip.is_unspecified):
+            raise AssertionError(
+                f"network guard: test tried to reach {host!r}, which is not loopback; "
+                "mark the test @pytest.mark.network (deselected by default) if it must"
+            )
+
+    real_connect, real_connect_ex, real_getaddrinfo = socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo
+
+    def guard_address(sock, address):
+        if sock.family in (socket.AF_INET, socket.AF_INET6):
+            check(address[0])
+
+    def connect(self, address):
+        guard_address(self, address)
+        return real_connect(self, address)
+
+    def connect_ex(self, address):
+        guard_address(self, address)
+        return real_connect_ex(self, address)
+
+    def getaddrinfo(host, *args, **kwargs):
+        check(host)
+        return real_getaddrinfo(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+
 @pytest.fixture
-def world(tmp_path):
+def no_llm_prewarm(monkeypatch):
+    """The anthropic plugin's LLM warms its connection (a request to the provider) when a session is built; tests that
+    build a real session must not send it."""
+    async def nothing(self):
+        return None
+    monkeypatch.setattr("livekit.plugins.anthropic.LLM._prewarm_impl", nothing)
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
     from contract_world import build_world
 
-    return build_world(tmp_path)
+    return build_world(tmp_path, monkeypatch=monkeypatch)

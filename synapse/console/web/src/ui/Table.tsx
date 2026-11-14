@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode } from 'react';
+import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import './Table.css';
@@ -43,9 +43,16 @@ interface TableProps<Row> {
   readonly empty?: ReactNode;
   readonly sorting?: { readonly state: SortState | null; readonly onChange: (next: SortState) => void };
   readonly selectedId?: string;
-  /** Makes rows focusable. Enter opens the row, arrow keys move between rows. */
+  /**
+   * Makes rows focusable and opens one on a click or Enter or Space. Rows are one tab stop (roving tabindex):
+   * ArrowUp, ArrowDown, Home and End move between them.
+   * The selected row carries aria-current="true", not aria-selected: this is a plain table, and aria-selected
+   * is only valid on grid, listbox and tree rows. It marks the row whose detail is open, which is what "current" means.
+   */
   readonly onActivate?: (row: Row) => void;
   readonly spine?: (row: Row) => Spine | undefined;
+  /** Extra attributes for a row, such as `data-testid`. */
+  readonly rowAttrs?: (row: Row) => Readonly<Record<`data-${string}`, string>>;
   /** Disconnected: data dims to 60 percent. */
   readonly stale?: boolean;
 }
@@ -60,31 +67,48 @@ export function Table<Row>({
   selectedId,
   onActivate,
   spine,
+  rowAttrs,
   stale = false,
 }: TableProps<Row>) {
+  // The row that holds the one tab stop: the last focused, else the selected, else the first.
+  const [focusedId, setFocusedId] = useState<string>();
   if (rows.length === 0) return <>{empty}</>;
 
   const shown = sorting?.state ? sortRows(rows, columns, sorting.state) : rows;
+  const firstId = shown[0] ? getRowId(shown[0]) : undefined;
+  const ids = shown.map(getRowId);
+  const tabbable = [focusedId, selectedId].find((id) => id !== undefined && ids.includes(id)) ?? firstId;
 
   const onRowKey = (event: KeyboardEvent<HTMLTableRowElement>, row: Row) => {
-    if (event.key === 'Enter' && onActivate) {
+    if ((event.key === 'Enter' || event.key === ' ') && onActivate) {
+      event.preventDefault();
       onActivate(row);
       return;
     }
-    const step = event.key === 'ArrowDown' ? 'nextElementSibling' : event.key === 'ArrowUp' ? 'previousElementSibling' : null;
-    if (step) {
-      const sibling = event.currentTarget[step];
-      if (sibling instanceof HTMLElement) {
-        event.preventDefault();
-        sibling.focus();
-      }
+    const rowEl = event.currentTarget;
+    const target =
+      event.key === 'ArrowDown' ? rowEl.nextElementSibling
+      : event.key === 'ArrowUp' ? rowEl.previousElementSibling
+      : event.key === 'Home' ? rowEl.parentElement?.firstElementChild
+      : event.key === 'End' ? rowEl.parentElement?.lastElementChild
+      : null;
+    if (target instanceof HTMLElement) {
+      event.preventDefault();
+      target.focus();
     }
   };
 
+  // One click opens the row. A second click of a double-click (detail 2) must not open it again,
+  // and a click on a link or button inside a cell belongs to that control.
+  const onRowClick = (event: MouseEvent<HTMLTableRowElement>, row: Row) => {
+    if (event.detail > 1 || (event.target instanceof Element && event.target.closest('a, button, input, select, textarea'))) return;
+    onActivate?.(row);
+  };
+
   return (
-    // Scrollable region: focusable so keyboard users can scroll it.
-    <div className={cx('tblwrap', stale && 'stale')} role="region" aria-label={label} tabIndex={0}>
-      <table className="tbl">
+    // Scroll wrapper: focusable so keyboard users can scroll it. The table carries the name.
+    <div className={cx('tblwrap', stale && 'stale')} tabIndex={0}>
+      <table className="tbl" aria-label={label}>
         <thead>
           <tr>
             {columns.map((column) => {
@@ -122,11 +146,13 @@ export function Table<Row>({
             return (
               <tr
                 key={id}
+                {...rowAttrs?.(row)}
                 className={cx(owner && `spine spine-${owner}`)}
                 aria-current={id === selectedId ? 'true' : undefined}
-                tabIndex={onActivate ? 0 : undefined}
+                tabIndex={onActivate ? (id === tabbable ? 0 : -1) : undefined}
+                onFocus={onActivate ? () => { setFocusedId(id); } : undefined}
                 onKeyDown={onActivate ? (event) => { onRowKey(event, row); } : undefined}
-                onDoubleClick={onActivate ? () => { onActivate(row); } : undefined}
+                onClick={onActivate ? (event) => { onRowClick(event, row); } : undefined}
               >
                 {columns.map((column) => (
                   <td key={column.id} className={cx(column.align === 'end' && 'num')}>

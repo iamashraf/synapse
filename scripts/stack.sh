@@ -221,7 +221,13 @@ ensure_staff_token() {
   chmod 600 "$f"
 }
 
+# plain-HTTP demo mode: the login cookie holds only on 127.0.0.1:8900 when the console runs with this setting
+check_console_cookies() {
+  grep -q '^ *CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"' "$ROOT/deploy/compose.yaml" || { echo "deploy/compose.yaml: the console service must set CONSOLE_INSECURE_LOOPBACK_COOKIES to \"1\"; refusing to start" >&2; exit 1; }
+}
+
 up() {
+  check_console_cookies
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
   if ! command podman info >/dev/null 2>&1; then
     echo "starting the Podman VM"
@@ -311,7 +317,8 @@ ready() {
   case "$(service_line langfuse-web-1)" in running*)
     echo "Langfuse:  http://127.0.0.1:3000/"
     echo "Langfuse login: admin@synapse.local, password in .env (LANGFUSE_ADMIN_PASSWORD)" ;; esac
-  echo "Console:    http://127.0.0.1:8900/  (first admin: podman compose -f deploy/compose.yaml exec console python -m synapse.console users add NAME --role admin, needs a terminal)"
+  echo "Console: http://127.0.0.1:8900 (open this exact address)"
+  echo "First admin: podman compose -f deploy/compose.yaml exec console python -m synapse.console users add NAME --role admin (needs a terminal)"
   echo "Test customer: C1001, PIN 4821, card ending 1111"
 }
 

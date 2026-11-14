@@ -6,6 +6,7 @@ import { callList, fixtureCalls, wireCall, wireCallList } from '@/api/fixtures/d
 import { setFixtureUser } from '@/api/fixtures/control';
 import { testQueryClient } from '@/test/helpers';
 import { LiveBanner } from './LiveBanner';
+import { localClock } from './localTime';
 import { LiveProvider, backoffMs, useLiveEvents, type EventSourceLike } from './LiveProvider';
 import { parseLiveEvent, type LiveEvent } from './events';
 
@@ -106,7 +107,7 @@ describe('LiveProvider', () => {
     expect(first.closed).toBe(true);
     expect(screen.getByRole('status').textContent).toContain('Live updates paused.');
     expect(screen.getByRole('status').textContent).toContain('Reconnecting (attempt 1).');
-    expect(screen.getByRole('status').textContent).toContain('Showing data from 14:02:11.');
+    expect(screen.getByRole('status').textContent).toContain(`Showing data from ${localClock(Date.UTC(2026, 10, 13, 14, 2, 11))}.`);
     expect(FakeSource.instances).toHaveLength(1);
 
     act(() => { vi.advanceTimersByTime(999); });
@@ -150,7 +151,7 @@ describe('LiveProvider', () => {
     await vi.waitFor(() => { expect(screen.getAllByRole('listitem')[0]?.textContent).toBe('new1 live'); });
     expect(screen.getAllByRole('listitem')[1]?.textContent).toBe('a210 live');
 
-    latest().emit('call.ended', '{"id":"a210","at":"2026-11-13T14:03:00Z"}');
+    latest().emit('call.ended', '{"id":"a210","at":"2026-11-13T14:03:00Z","reason":"hangup"}');
     await vi.waitFor(() => { expect(screen.getByText('a210 ended')).toBeTruthy(); });
   });
 

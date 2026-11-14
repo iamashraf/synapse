@@ -9,7 +9,10 @@ import type {
 } from '../types';
 import type { FixtureUserKey } from './control';
 
-const FIXTURE_CSRF = 'fixture-csrf-token';
+/** The build guard (scripts/check-dist.mjs) fails if this string reaches dist/. */
+export const FIXTURE_DATA_MARKER = 'synapse-fixture-data-v1';
+
+const FIXTURE_CSRF = `fixture-csrf-token:${FIXTURE_DATA_MARKER}`;
 
 const settingsNav: NavEntry = { id: 'settings', label: 'Settings', group: 'Account', path: '/settings', icon: 'sliders' };
 const statesNav: NavEntry = { id: 'states', label: 'Panel states', group: 'Tools', path: '/states', icon: 'layers' };
@@ -77,6 +80,7 @@ interface WallCall {
   readonly agent: string | null;
   readonly tier?: string;
   readonly state?: 'live' | 'ended';
+  readonly endedReason?: string;
   readonly startedAgo: number;
   readonly enteredAgo: number;
   readonly traced?: 'both' | 'id';
@@ -88,6 +92,7 @@ const wallItem = (w: WallCall, index: number): CallSummary => ({
   id: w.id, line: w.line, flow: w.flow, version: w.version, step: w.step, stepType: w.stepType, agent: w.agent,
   tier: w.tier ?? 'unverified', state: w.state ?? 'live', startedAt: ago(w.startedAgo), stepEnteredAt: ago(w.enteredAgo),
   traceId: w.traced === undefined ? null : hex32(0xa00 + index),
+  endedReason: w.endedReason ?? null,
   can: ['calls.read', 'calls.watch'],
 });
 
@@ -114,10 +119,12 @@ const wallCalls: readonly WallCall[] = [
   { id: 'e6a2', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_04', stepType: 'collect', agent: null, startedAgo: 150, enteredAgo: 25,
     transcript: [turn(140, 'agent', 'Hours question 1.'), turn(120, 'caller', 'The north branch.')], path: [visit(145, 'step_01', 'start'), visit(25, 'step_04', 'done')] },
   { id: 'f7b3', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_01', stepType: 'say', agent: null, startedAgo: 12, enteredAgo: 12 },
-  { id: 'g8c4', line: 'test-line', flow: 'card-lost', version: 'v003', step: 'finish', stepType: 'end', agent: null, state: 'ended', startedAgo: 900, enteredAgo: 700, traced: 'both',
+  { id: 'g8c4', line: 'test-line', flow: 'card-lost', version: 'v003', step: 'finish', stepType: 'end', agent: null, state: 'ended', endedReason: 'hangup', startedAgo: 900, enteredAgo: 700, traced: 'both',
     transcript: [turn(890, 'caller', 'Thanks, that is all.')], path: [visit(895, 'greet', 'start'), visit(700, 'finish', 'no')] },
-  { id: 'h9d5', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_40', stepType: 'end', agent: null, state: 'ended', startedAgo: 1200, enteredAgo: 1100,
+  { id: 'h9d5', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_40', stepType: 'end', agent: null, state: 'ended', endedReason: 'closed', startedAgo: 1200, enteredAgo: 1100,
     transcript: [turn(1190, 'caller', 'Thank you.')], path: [visit(1195, 'step_01', 'start'), visit(1100, 'step_40', 'failed')] },
+  { id: 'i0e6', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_40', stepType: 'end', agent: null, state: 'ended', endedReason: 'expired', startedAgo: 1500, enteredAgo: 1400,
+    transcript: [turn(1490, 'caller', 'Hello?')], path: [visit(1495, 'step_01', 'start'), visit(1400, 'step_40', 'done')] },
 ];
 
 export const fixtureCalls: readonly CallSummary[] = wallCalls.map(wallItem);
@@ -131,8 +138,8 @@ export const fixtureCallDetails: readonly CallDetail[] = wallCalls.map((w, index
 }));
 
 /** The contract's snake_case wire shape of a call (the fixture transport and the fixture event source send it). */
-export const wireCall = ({ stepType, stepEnteredAt, startedAt, traceId, ...rest }: CallSummary) => ({
-  ...rest, step_type: stepType, step_entered_at: stepEnteredAt, started_at: startedAt, trace_id: traceId,
+export const wireCall = ({ stepType, stepEnteredAt, startedAt, traceId, endedReason, ...rest }: CallSummary) => ({
+  ...rest, step_type: stepType, step_entered_at: stepEnteredAt, started_at: startedAt, trace_id: traceId, ended_reason: endedReason,
 });
 export const wireCallList = (list: CallList) => ({ ...list, items: list.items.map(wireCall) });
 export const wireCallDetail = ({ traceRef, graphRef, ...item }: CallDetail) => ({ ...wireCall(item), trace_ref: traceRef, graph_ref: graphRef });
@@ -279,9 +286,10 @@ const T = (day: number, hour = 9) => `2026-11-${String(day).padStart(2, '0')}T${
 const REFUSE_SHA = 'refuse'.padEnd(64, '0');
 const fakeSha = (seed: string) => Array.from(seed + '-fixture').map((c) => c.charCodeAt(0).toString(16)).join('').padEnd(64, '0').slice(0, 64);
 
+// Left to right, one layer per 260: every edge points forward, branches spread by 110.
 const cardLostLayout: NonNullable<FlowLayout> = {
-  greet: { x: 0, y: 0 }, ask_card: { x: 0, y: 120 }, assist: { x: 0, y: 240 }, confirm_block: { x: 0, y: 360 },
-  block: { x: 0, y: 480 }, blocked: { x: 0, y: 600 }, finish: { x: 0, y: 720 }, handoff: { x: 260, y: 360 },
+  greet: { x: 0, y: 0 }, ask_card: { x: 260, y: 0 }, assist: { x: 520, y: 0 }, confirm_block: { x: 780, y: 0 },
+  block: { x: 1040, y: 0 }, blocked: { x: 1300, y: 0 }, handoff: { x: 1300, y: 110 }, finish: { x: 1560, y: 0 },
 };
 
 interface Stored {

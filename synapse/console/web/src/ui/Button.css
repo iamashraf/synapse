@@ -44,4 +44,4 @@
   animation: btn-spin var(--delay-spin) linear infinite;
 }
 @keyframes btn-spin { to { transform: rotate(360deg); } }
-.btn-reason { display: inline-flex; align-items: center; gap: var(--s-1); }
+.btn-reason { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--text-2); }

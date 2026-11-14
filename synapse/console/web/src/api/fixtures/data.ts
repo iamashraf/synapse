@@ -36,7 +36,7 @@ const peopleNav = nav('users', 'Users', 'People', '/people', 'users');
 const teamNav = nav('users', 'Users', 'People', '/team', 'users');
 
 /** Permissions follow the contract's role table (v1.6b): admins hold no calls.* permission. */
-const agentPermissions = ['calls.read'];
+const agentPermissions = ['calls.read', 'desk.handle'];
 const supervisorPermissions = ['calls.read', 'calls.watch', 'flows.read', 'lines.read'];
 const adminPermissions = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'admin.users.manage'];
 
@@ -61,7 +61,7 @@ export const fixtureUsers: Readonly<Record<FixtureUserKey, Me>> = {
   admin: person('u-admin-1', 'Ari Admin', ['admin'], adminPermissions, [...adminNav, peopleNav]),
   'admin+supervisor': person('u-both-1', 'Noor Haddad', ['admin', 'supervisor'], [...supervisorPermissions, ...adminPermissions],
     [wallNav, queueNav, alertsNav, overviewNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, linesNav, simulatorNav, peopleNav]),
-  'agent+supervisor': person('u-both-2', 'Dev Patel', ['agent', 'supervisor'], supervisorPermissions,
+  'agent+supervisor': person('u-both-2', 'Dev Patel', ['agent', 'supervisor'], [...supervisorPermissions, 'desk.handle'],
     [deskNav, myCallsNav, wallNav, queueNav, alertsNav, flowsNav, linesNav, simulatorNav, teamNav]),
 };
 

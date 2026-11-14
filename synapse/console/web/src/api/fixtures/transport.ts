@@ -6,6 +6,7 @@
 import type { Method } from '../endpoints';
 import type { Transport, TransportRequest } from '../transport';
 import { assistantFixture } from './assistant';
+import { fixtureAccept, fixtureOffers, fixtureResolve } from './desk';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
   callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureQueues, fixtureReject, currentLines,
@@ -196,6 +197,30 @@ const routes: readonly Route[] = [
   route('GET', '/api/assistant/sessions/{sid}/proposals', ({ params }) => assistantReply(assistantFixture.proposals(params['sid'] ?? '')), 'flows.draft'),
   route('POST', '/api/assistant/sessions/{sid}/proposals/{pid}/accept', ({ params, body }) => assistantReply(assistantFixture.accept(params['sid'] ?? '', params['pid'] ?? '', body)), 'flows.draft'),
   route('POST', '/api/assistant/sessions/{sid}/proposals/{pid}/reject', ({ params }) => assistantReply(assistantFixture.reject(params['sid'] ?? '', params['pid'] ?? '')), 'flows.draft'),
+  route('PUT', '/api/agent/presence', ({ body }) => {
+    const wanted = (body as { state?: unknown } | undefined)?.state;
+    return wanted === 'ready' || wanted === 'not_ready' || wanted === 'offline' ? { status: 200, body: { state: wanted } } : failure(422, 'invalid_body', 'State must be ready, not_ready or offline.');
+  }, 'desk.handle'),
+  route('POST', '/api/agent/heartbeat', () => ({ status: 200, body: { ok: true } }), 'desk.handle'),
+  route('GET', '/api/agent/escalations/offers', ({ empty }) => ({ status: 200, body: { offers: empty ? [] : fixtureOffers() } }), 'desk.handle'),
+  route('POST', '/api/agent/escalations/{eid}/accept', ({ params }) => {
+    const eid = params['eid'] ?? '';
+    const found = fixtureOffers().some((offer) => offer['eid'] === eid) ? fixtureAccept(eid) : undefined;
+    if (!found) return failure(403, 'not_offered_to_you', 'This handoff is not offered to you.');
+    fixtureResolve(eid);
+    return { status: 200, body: found };
+  }, 'desk.handle'),
+  route('POST', '/api/agent/escalations/{eid}/decline', ({ params }) => {
+    const eid = params['eid'] ?? '';
+    fixtureResolve(eid);
+    return { status: 200, body: { eid, state: 'declined' } };
+  }, 'desk.handle'),
+  route('POST', '/api/agent/wrapup', ({ body }) => {
+    const disposition = (body as { disposition?: unknown } | undefined)?.disposition;
+    return typeof disposition === 'string' && ['resolved', 'callback_needed', 'transferred', 'no_answer'].includes(disposition)
+      ? { status: 200, body: { state: 'ready', disposition } }
+      : failure(422, 'invalid_disposition', 'That disposition is not allowed.');
+  }, 'desk.handle'),
   route('GET', '/api/team', ({ empty }) => ({ status: 200, body: empty ? { members: [] } : fixtureTeam }), 'calls.watch'),
 ];
 
@@ -230,6 +255,12 @@ function handle(request: TransportRequest): Reply {
   }
   if (request.scenario === 'unavailable') return failure(503, 'not_configured', 'The service is not configured.');
   if (request.scenario === 'flows_busy') return failure(409, 'flows_busy', 'The flows are being changed by someone else. Try again in a moment.');
+  if (request.scenario === 'down' && path.startsWith('/api/agent/')) return failure(503, 'dependency_down', 'The agent desk is not available right now.');
+  if (path.endsWith('/accept')) {
+    if (request.scenario === 'lost_race') return failure(403, 'not_offered_to_you', 'This handoff is no longer offered to you.');
+    if (request.scenario === 'session_expired') return failure(409, 'session_expired', 'Your session expired. Set Ready again.');
+    if (request.scenario === 'expired') return failure(409, 'conflict', 'The request conflicts with the current state.');
+  }
   if (request.scenario === 'forbidden') return failure(403, 'forbidden', 'Your role cannot do this.');
 
   for (const candidate of routes) {

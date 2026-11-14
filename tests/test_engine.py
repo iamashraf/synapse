@@ -212,3 +212,37 @@ def test_no_token_in_logs(caplog):
     with caplog.at_level(logging.DEBUG):
         assert asyncio.run(cs.post_verdict("c1", 1, "pass", "none", "")) is False
     assert TOKEN not in caplog.text and "c1" in caplog.text
+
+
+def _state_client(status, body, seen=None):
+    def handler(request):
+        if seen is not None:
+            seen.append(request)
+        return httpx.Response(status, json=body)
+    return CallStateControl("http://callstate.test", TOKEN, transport=httpx.MockTransport(handler))
+
+
+SID = "sim-participant-deadbeef"
+
+
+def test_get_state_sends_the_sid_and_returns_the_state():
+    seen = []
+    cs = _state_client(200, {"state": "verified"}, seen)
+    assert asyncio.run(cs.get_state("c1", "wtok", SID)) == "verified"
+    assert seen[0].headers["x-caller-sid"] == SID and seen[0].headers["authorization"] == "Bearer wtok"
+
+
+@pytest.mark.parametrize("status,detail", [(403, "caller sid required"), (409, "caller not joined"), (409, "reverify")])
+def test_get_state_refusal_is_explicit_and_leaks_nothing(status, detail, caplog):
+    from synapse.control.client import CallStateRefused
+    body = {"detail": detail} if detail != "reverify" else {"detail": "reverify", "reverify": True}
+    cs = _state_client(status, body)
+    with caplog.at_level(logging.DEBUG), pytest.raises(CallStateRefused) as e:
+        asyncio.run(cs.get_state("c1", "wtok", SID))
+    assert (e.value.status, e.value.detail) == (status, detail)
+    for secret in ("wtok", SID, TOKEN):
+        assert secret not in str(e.value) and secret not in caplog.text
+
+
+def test_get_state_404_is_none():
+    assert asyncio.run(_state_client(404, {"detail": "unknown call"}).get_state("c1", "wtok", SID)) is None

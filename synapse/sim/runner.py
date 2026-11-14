@@ -119,6 +119,8 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
             evidence = TurnEvidence()
             csc = CallStateClient(call_id, app.state.calls[call_id]["worker_token"], agent="front_door", base_url=BASE,
                                   transport=transport, evidence=evidence)
+            csc.caller_sid = "sim-participant-" + secrets.token_hex(4)  # an obviously fake sid; the real worker reports the room's
+            await csc.caller_joined(csc.caller_sid)
             assert await csc.request_handoff(scenario.agent) == {"allowed": True}  # through the real service
             await csc.mark_joined(scenario.agent)
             instructions = compose_prompt(scenario.agent, raw) if raw is not None else None

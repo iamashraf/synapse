@@ -11,6 +11,14 @@ TIMEOUT_S = 2.0
 RETRY_AFTER_S = 0.3
 
 
+class CallStateRefused(Exception):
+    """call-state refused the observer read (403 sid missing or bad, 409 not joined or reverify). Status and short detail only."""
+
+    def __init__(self, status: int, detail: str):
+        super().__init__(f"call-state refused the state read: {status} {detail}")
+        self.status, self.detail = status, detail
+
+
 class CallStateControl:
     def __init__(self, base_url: str, token: str, transport: httpx.AsyncBaseTransport | None = None):
         self._http = httpx.AsyncClient(base_url=base_url, timeout=TIMEOUT_S, transport=transport)
@@ -51,10 +59,18 @@ class CallStateControl:
             "kind": iv.kind, "turn": turn, "code": iv.code, "target": iv.target, "reason": iv.reason[:200],
             "signals": [s[:80] for s in iv.signals[:8]]})
 
-    async def get_state(self, call_id: str, worker_token: str) -> str | None:
-        """The call's state; None when the token or call is unknown. Anything else raises."""
-        r = await self._send("GET", f"/calls/{call_id}/state", headers={"Authorization": f"Bearer {worker_token}"})
-        if r.status_code in (403, 404):
+    async def get_state(self, call_id: str, worker_token: str, caller_sid: str) -> str | None:
+        """The call's state; None when the call is unknown. A 403 or 409 raises CallStateRefused; anything else raises."""
+        r = await self._send("GET", f"/calls/{call_id}/state",
+                             headers={"Authorization": f"Bearer {worker_token}", "X-Caller-Sid": caller_sid})
+        if r.status_code in (403, 409):
+            try:
+                detail = str(r.json().get("detail", ""))[:40]
+            except ValueError:
+                detail = ""
+            log.warning("state read refused: status=%s call=%s", r.status_code, call_id)
+            raise CallStateRefused(r.status_code, detail)
+        if r.status_code == 404:
             return None
         r.raise_for_status()
         return r.json()["state"]

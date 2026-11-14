@@ -2,6 +2,7 @@ import ast
 import asyncio
 from pathlib import Path
 
+import httpx
 import pytest
 from fake_claude import FakeSDK, text_reply
 from fake_llm import FakeLLM, call
@@ -172,3 +173,35 @@ def test_runner_uses_no_other_anthropic_client():
                 name = n.attr if isinstance(n, ast.Attribute) else n.id if isinstance(n, ast.Name) else ""
                 assert name not in ("Anthropic", "AsyncAnthropic"), p
     assert seen
+
+
+def test_caller_joined_is_posted_once_and_every_worker_request_carries_the_sid(tmp_path, monkeypatch):
+    posts, sids = [], []
+    orig = runner.CallStateClient
+
+    class Spy(orig):
+        async def caller_joined(self, sid):
+            posts.append(sid)
+            return await super().caller_joined(sid)
+
+        async def _call(self, method, path, **kw):
+            sids.append((path, self.caller_sid))
+            return await super()._call(method, path, **kw)
+
+    monkeypatch.setattr(runner, "CallStateClient", Spy)
+    run(tmp_path, scenario(FREEZE), freezer())
+    assert len(posts) == 1 and posts[0].startswith("sim-participant-") and len(posts[0]) == 24
+    assert sids[0][0] == "caller_joined" and {s for _, s in sids[1:]} == {posts[0]}
+
+
+def test_a_wrong_sid_in_the_runner_path_is_refused(tmp_path, monkeypatch):
+    orig = runner.CallStateClient.caller_joined
+
+    async def joined_then_drift(self, sid):
+        out = await orig(self, sid)
+        self.caller_sid = "someone-else"
+        return out
+
+    monkeypatch.setattr(runner.CallStateClient, "caller_joined", joined_then_drift)
+    with pytest.raises((AssertionError, httpx.HTTPStatusError)):
+        run(tmp_path, scenario(FREEZE), freezer())

@@ -141,12 +141,42 @@ def test_ungated_override_env_is_not_in_compose():
     assert "SYNAPSE_UNGATED_AGENTS" not in (ROOT / "deploy" / "compose.yaml").read_text()
 
 
-def test_no_api_key_variable_in_any_compose_service():
-    bad = re.compile(r"OPENAI|ANTHROPIC|OLLAMA|(?<!LIVEKIT)_API_KEY$|AUTH_TOKEN")
-    for name, d in compose_dict()["services"].items():
+BAD_ENV = re.compile(r"OPENAI|ANTHROPIC|OLLAMA|(?<!LIVEKIT)_API_KEY$|AUTH_TOKEN")
+SECRET_FILE_VAR = "STUDIO_ANTHROPIC_KEY_FILE"  # the one allowed name: it holds a path inside the container, never a key
+
+
+def key_env_problems(services: dict) -> list[str]:
+    out = []
+    for name, d in services.items():
         env = d.get("environment", {})
-        names = env if isinstance(env, dict) else [e.split("=")[0] for e in env]
-        assert not [n for n in names if bad.search(n) and not n.endswith("_FILE")], name  # a _FILE var holds a path, never the key
+        pairs = env.items() if isinstance(env, dict) else [(e.split("=")[0], e.partition("=")[2]) for e in env]
+        for n, v in pairs:
+            if not BAD_ENV.search(n):
+                continue
+            if n != SECRET_FILE_VAR:
+                out.append(f"{name}: {n}")
+            elif not str(v).startswith("/run/"):
+                out.append(f"{name}: {n} value {v!r} is not under /run/")
+    return out
+
+
+def test_no_api_key_variable_in_any_compose_service():
+    assert key_env_problems(compose_dict()["services"]) == []
+    assert compose_dict()["services"]["studio-assistant"]["environment"][SECRET_FILE_VAR].startswith("/run/")
+
+
+def test_key_env_check_rejects_mutants():
+    def svc(env):
+        c = compose_dict()["services"]
+        c["studio-assistant"]["environment"] = {**c["studio-assistant"]["environment"], **env}
+        return key_env_problems(c)
+
+    assert svc({}) == []
+    assert svc({"OTHER_ANTHROPIC_KEY_FILE": "/run/x"})  # another *_FILE name is not exempt
+    assert svc({"OPENAI_API_KEY_FILE": "/run/x"})
+    assert svc({SECRET_FILE_VAR: "/home/app/key"})  # not a /run/ secret path
+    assert svc({SECRET_FILE_VAR: "sk-ant-api03-abcdef"})  # a key literal
+    assert svc({"ANTHROPIC_API_KEY": "sk-ant-api03-abcdef"})
 
 
 def test_check_cli_exit_codes_and_messages(tmp_path, capsys, monkeypatch):

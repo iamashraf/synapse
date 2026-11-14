@@ -23,6 +23,7 @@ export const messages = {
     chat: { title: 'Chat with us', hint: 'Type to the AI, no microphone needed' },
     line: 'Which line do you want to reach?',
     answeredBy: 'Answered by',
+    lineFact: 'Line',
     pretend: 'Pretend to be',
     pretendHint: 'Both are made-up customers. The AI treats you as them once you pass its checks.',
     callButton: 'Call this line',
@@ -30,11 +31,12 @@ export const messages = {
     callNote: 'Your browser will ask to use the microphone.',
     chatNote: 'No microphone needed. You type and the AI types back.',
     next: 'What happens next',
-    callSteps: ['Pick a line and who you are pretending to be.', 'Allow the microphone when your browser asks.', "Talk to the bank's AI. Watch it work on the"],
-    chatSteps: ['Pick a line and who you are pretending to be.', 'Type your message in the box. No microphone is used.', "Chat with the bank's AI. Watch it work on the"],
+    callSteps: [['Pick', ' a line and who you are pretending to be.'], ['Allow', ' the microphone when your browser asks.'], ['Talk', " to the bank's AI. Watch it work on the"]],
+    chatSteps: [['Pick', ' a line and who you are pretending to be.'], ['Type', ' your message in the box. No microphone is used.'], ['Chat', " with the bank's AI. Watch it work on the"]],
     speakers: 'You need speakers or headphones to hear the AI. Wear headphones to stop it hearing itself.',
     noPins: 'Do not type card numbers or PINs in a message. Use Check who you are to send them.',
   },
+  lineSr: 'Untrusted line name: ',
   stepWords: { done: 'done', doing: 'in progress', waiting: 'waiting' },
   progress: 'Progress',
   connecting: {
@@ -108,12 +110,15 @@ export const messages = {
     stillInChat: 'You are still in the chat',
     switchFailed: 'The call could not start, so nothing changed.',
     tryAgain: 'Try again',
+    limit: { rate: 'You are sending too fast, wait a moment.', size: 'That message is too long, 500 characters at most.' },
   },
   person: {
     /** The contract sends no staff name, so `name` is usually absent. */
     joined: (name?: ReactNode) => (name ? frag('You are chatting with ', name, ', a person') : 'A person joined'),
+    pill: 'With a person',
+    passed: 'You are being passed to a person',
     joinedLine: (named: boolean) => (named ? ', a person, joined' : 'A person joined'),
-    tookOverBy: (name: ReactNode, at: string) => (name ? frag(name, ` took over from the AI at ${at}.`) : `A person took over from the AI at ${at}.`),
+    tookOverBy: (name: ReactNode, at: string) => (name ? frag(name, ` took over from the AI at ${at}.`) : `They took over from the AI at ${at}.`),
     helped: (name?: ReactNode) => (name ? frag('A person, ', name, ', helped with this chat.') : 'A person helped with this chat.'),
   },
   verify: {
@@ -168,6 +173,7 @@ export const messages = {
     callHeading: 'The call did not start',
     chatHeading: 'The chat ran into a problem',
     cause: {
+      rate: 'The service is busy. Nothing was started. Wait a moment, then try again.',
       mic: 'Your browser is blocking the microphone. The call cannot start without it. Nothing was started.',
       serviceCall: 'The call service is not answering. Nothing was started. Try again in a moment.',
       serviceChat: 'The chat service is not answering. Nothing was started. Try again in a moment.',

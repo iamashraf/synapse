@@ -31,9 +31,12 @@ export interface VerifyInput {
 /** Why a transport call failed, in terms the page can explain. `ref` is the support reference. */
 export type FailureKind = 'mic' | 'service' | 'signedout' | 'session';
 
+/** A refusal the page can explain in its own words: `rate` is 429, `size` is 413. The kind stays `service`. */
+export type Limit = 'rate' | 'size';
+
 export class TransportError extends Error {
   /** `line` is the server's fixed refusal text, to show as a line in the chat. */
-  constructor(readonly kind: FailureKind, readonly ref?: string, readonly line?: string) {
+  constructor(readonly kind: FailureKind, readonly ref?: string, readonly line?: string, readonly limit?: Limit) {
     super(`caller transport: ${kind}`);
   }
 }

@@ -31,7 +31,7 @@ export function Ready({ lines, onStart }: { readonly lines: readonly Line[]; rea
     <div className="caller-cols">
       <Panel title={m.heading} headingLevel={2}>
         <div className="col g4">
-          <fieldset className="caller-opts">
+          <fieldset className="caller-opts caller-choose">
             <legend>{m.chooser}</legend>
             {(['call', 'chat'] as const).map((c) => (
               <label key={c} className="opt">
@@ -41,18 +41,25 @@ export function Ready({ lines, onStart }: { readonly lines: readonly Line[]; rea
               </label>
             ))}
           </fieldset>
-          <fieldset className="caller-opts">
-            <legend>{m.line}</legend>
-            {lines.map((l) => (
-              <label key={l.id} className="opt">
-                <input type="radio" name="line" checked={l.id === line?.id} onChange={() => { setLineId(l.id); }} />
-                <span>
-                  <b><UntrustedText text={l.label} /></b> {l.testOnly && <Pill tone="warning">{messages.testOnly}</Pill>}
-                  <br /><span className="sm">{m.answeredBy} <UntrustedText text={answered(l)} /></span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
+          {lines.length > 1 ? (
+            <fieldset className="caller-opts">
+              <legend>{m.line}</legend>
+              {lines.map((l) => (
+                <label key={l.id} className="opt">
+                  <input type="radio" name="line" checked={l.id === line?.id} onChange={() => { setLineId(l.id); }} />
+                  <span>
+                    <b><UntrustedText text={l.label} /></b> {l.testOnly && <Pill tone="warning">{messages.testOnly}</Pill>}
+                    <br /><span className="sm">{m.answeredBy} <UntrustedText text={answered(l)} /></span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          ) : line && (
+            <dl className="caller-kv">
+              <dt>{m.lineFact}</dt>
+              <dd><b><UntrustedText text={line.label} /></b> {line.testOnly && <Pill tone="warning">{messages.testOnly}</Pill>} <span className="sm">{m.answeredBy} <UntrustedText text={answered(line)} /></span></dd>
+            </dl>
+          )}
           <Field label={m.pretend} hint={m.pretendHint}>
             {(control) => (
               <Select {...control} value={customer} onChange={(e) => { setCustomer(e.target.value); }}>
@@ -70,9 +77,9 @@ export function Ready({ lines, onStart }: { readonly lines: readonly Line[]; rea
       </Panel>
       <Panel title={m.next} headingLevel={3}>
         <div className="col g3">
-          <ol className="caller-steps">
+          <ol className="caller-steps numbered">
             {(channel === 'call' ? m.callSteps : m.chatSteps).map((s, i) => (
-              <li key={s}>{s}{i === 2 && <> <WallLink>{messages.wall}</WallLink></>}</li>
+              <li key={s[0]}><b>{s[0]}</b>{s[1]}{i === 2 && <> <WallLink>{messages.wall}</WallLink></>}</li>
             ))}
           </ol>
           <p className="sm">{channel === 'call' ? m.speakers : m.noPins}</p>
@@ -88,7 +95,7 @@ export function Connecting({ c }: { readonly c: Caller }) {
   const call = t?.channel === 'call';
   return (
     <div className="caller-cols">
-      <Panel title={call ? m.callHeading(<UntrustedText text={t.lineName} />) : m.chatHeading(<UntrustedText text={t?.lineName ?? ''} />)} headingLevel={2} actions={<Pill tone="live" icon={call ? 'phone' : 'message'}>{m.pill}</Pill>}>
+      <Panel title={call ? m.callHeading(<UntrustedText text={t.lineName} srLabel={messages.lineSr} />) : m.chatHeading(<UntrustedText text={t?.lineName ?? ''} srLabel={messages.lineSr} />)} headingLevel={2} actions={<Pill tone="live" icon={call ? 'phone' : 'message'}>{m.pill}</Pill>}>
         <div className="col g3">
           <p>{m.usually} {call ? m.asCall(t.customer) : m.asChat(t?.customer ?? '')}</p>
           <Stepper label={messages.progress} steps={call ? m.callSteps : m.chatSteps} current={c.step} words={messages.stepWords} />
@@ -167,7 +174,7 @@ function PersonBanner({ c }: { readonly c: Caller }) {
     <div className="alert tone-human" role="status">
       <Icon name="headset" />
       <div className="grow">
-        <b>{messages.person.joined(personName(c.person.name))}</b> {messages.person.tookOverBy(personName(c.person.name), formatClock(c.person.at))}
+        <b>{messages.person.joined(personName(c.person.name))}</b>. {messages.person.tookOverBy(personName(c.person.name), formatClock(c.person.at))}
       </div>
     </div>
   );
@@ -212,7 +219,7 @@ function Composer({ onSend }: { readonly onSend: (text: string) => void }) {
 
 export function Live({ c }: { readonly c: Caller }) {
   const t = c.target;
-  const line = <UntrustedText text={t?.lineName ?? ''} />;
+  const line = <UntrustedText text={t?.lineName ?? ''} srLabel={messages.lineSr} />;
   const who = t?.customer ?? '';
   const chat = c.channel === 'chat';
   const switching = c.phase === 'switching';
@@ -225,14 +232,14 @@ export function Live({ c }: { readonly c: Caller }) {
       {chat && <PersonBanner c={c} />}
       <div className="caller-cols">
         {(chat || c.switched) && (
-          <Panel title={chat ? ch.thread : m.thread} headingLevel={3} actions={chat ? (c.person ? <Pill tone="human">{messages.person.joined(personName(c.person.name))}</Pill> : <Pill tone="ai">{ch.withAi}</Pill>) : <Pill tone="ai">{m.withAi}</Pill>}>
-            <div className="col g3">
+          <Panel title={chat ? ch.thread : m.thread} headingLevel={3} actions={chat ? (c.person ? <Pill tone="human">{messages.person.pill}</Pill> : <Pill tone="ai">{ch.withAi}</Pill>) : <Pill tone="ai">{m.withAi}</Pill>}>
+            <div className={chat ? 'col g3 caller-chat' : 'col g3'}>
               <ChatThread c={c} title={ch.thread} />
               {chat && !switching && <Composer onSend={c.send} />}
             </div>
           </Panel>
         )}
-        <div className="col g4">
+        <div className={chat ? 'col g4' : 'col g4 caller-side'}>
           {switching ? (
             <Panel title={ch.switchingTitle} actions={<Pill tone="live" icon="phone">{messages.connecting.pill}</Pill>}>
               <div className="col g3">
@@ -283,7 +290,7 @@ export function Ended({ c }: { readonly c: Caller }) {
   const t = c.target;
   return (
     <div className="caller-cols">
-      <Panel title={chat ? m.chatHeading : m.callHeading} headingLevel={2} actions={<Pill tone="locked" icon={chat ? 'message' : 'phone-off'}>{messages.ended.line}: <UntrustedText text={t?.lineName ?? ''} /></Pill>}>
+      <Panel title={chat ? m.chatHeading : m.callHeading} headingLevel={2} actions={<Pill tone="unverified" icon={chat ? 'message' : 'phone-off'}>{messages.ended.line}: <UntrustedText text={t?.lineName ?? ''} /></Pill>}>
         <div className="col g3">
           <p>{m.reason[chat ? 'chat' : 'call'][c.endReason]}</p>
           {c.person && <p className="row"><Icon name="headset" /> {messages.person.helped(personName(c.person.name))}</p>}
@@ -291,7 +298,7 @@ export function Ended({ c }: { readonly c: Caller }) {
             <dt>{chat ? messages.chat.length : messages.call.length}</dt><dd><Timer seconds={c.elapsed} /></dd>
             <dt>{m.line}</dt><dd><UntrustedText text={t?.lineName ?? ''} /></dd>
             <dt>{m.support}</dt>
-            <dd><Button size="sm" icon="copy" onClick={copy}>{chat ? m.copyChat : m.copyCall}</Button> <span className="sm">{chat ? m.copyChatHint : m.copyCallHint}</span></dd>
+            <dd><span className="mono">{messages.problem.ref(c.ref ?? '')}</span> <Button size="sm" icon="copy" onClick={copy}>{chat ? m.copyChat : m.copyCall}</Button> <span className="sm">{chat ? m.copyChatHint : m.copyCallHint}</span></dd>
           </dl>
           <div className="row g3 wrap">
             <Button variant="primary" icon={chat ? 'message' : 'phone'} onClick={() => { if (t) void c.start(t); }}>{chat ? m.newChat : m.callAgain}</Button>
@@ -313,7 +320,7 @@ export function Ended({ c }: { readonly c: Caller }) {
 export function ProblemView({ c, problem }: { readonly c: Caller; readonly problem: Problem }) {
   const m = messages.problem;
   const chat = c.target?.channel === 'chat';
-  const text = problem.kind === 'service' ? (chat ? m.cause.serviceChat : m.cause.serviceCall) : m.cause[problem.kind];
+  const text = problem.limit ? m.cause.rate : problem.kind === 'service' ? (chat ? m.cause.serviceChat : m.cause.serviceCall) : m.cause[problem.kind];
   const t = c.target;
   return (
     <div className="caller-cols">

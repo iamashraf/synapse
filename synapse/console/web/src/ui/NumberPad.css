@@ -1,2 +1,2 @@
-.numpad { display: grid; grid-template-columns: repeat(3, var(--target-min)); gap: var(--s-1); }
-.numpad .btn { justify-content: center; }
+.numpad { display: grid; grid-template-columns: repeat(3, 2.75rem); gap: var(--s-2); }
+.numpad .btn { justify-content: center; min-width: 2.75rem; min-height: 2.75rem; }

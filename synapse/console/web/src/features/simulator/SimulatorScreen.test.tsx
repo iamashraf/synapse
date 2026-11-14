@@ -1,8 +1,9 @@
-import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { renderApp } from '@/test/helpers';
+import { Ready } from './CallerViews';
 import { useCaller } from './useCaller';
 import { setCallerTransportFactory, TransportError, type CallerEvent, type CallerTransport } from './callerTransport';
 
@@ -63,6 +64,18 @@ describe('caller page: ready', () => {
     renderApp('/simulator');
     expect(await screen.findByText('Not available')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Call this line' })).toBeNull();
+  });
+});
+
+describe('caller page: ready lines', () => {
+  const line = (id: string, label: string) => ({ id, label, number: '+1', flow: 'card-lost', version: 'v001', testOnly: false, boundAt: 0, by: 'x', can: [] }) as never;
+  it('shows one line as a fact row and several as radios', () => {
+    const { unmount } = render(<Ready lines={[line('a', 'Only line')]} onStart={() => undefined} />);
+    expect(screen.getByText('Only line')).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: /Only line/ })).toBeNull();
+    unmount();
+    render(<Ready lines={[line('a', 'One'), line('b', 'Two')]} onStart={() => undefined} />);
+    expect(screen.getByRole('radio', { name: /Two/ })).toBeTruthy();
   });
 });
 
@@ -200,6 +213,7 @@ f.emit({ type: 'message', message: { id: 'x', from: 'system', text: 'Your card i
     await start(u, 'Call this line');
     await u.click(await screen.findByRole('button', { name: /Hang up/ }));
     expect(await screen.findByRole('heading', { level: 2, name: 'The call has ended' })).toBeTruthy();
+    expect(screen.getByText('Ref e-1234')).toBeTruthy();
     expect(screen.getByText(/You hung up/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Call again' })).toBeTruthy();
   });
@@ -329,7 +343,7 @@ describe('caller page: chat', () => {
     await startChat(f);
     f.emit({ type: 'personJoined', name: '<i>Sam</i> Okafor', at: 2_000 });
     const log = screen.getByRole('log', { name: 'Your chat' });
-    const sys = log.querySelector('li.sys');
+    const sys = [...log.querySelectorAll('li.sys')].at(-1);
     expect(sys?.querySelector('.untrusted')?.textContent).toContain('<i>Sam</i> Okafor');
     expect(sys?.textContent).toContain(', a person, joined');
     expect(log.querySelector('i')).toBeNull();
@@ -342,10 +356,22 @@ describe('caller page: chat', () => {
     const u = await startChat(f);
     f.emit({ type: 'personJoined', at: 2_000 });
     expect(screen.getByText('A person joined', { selector: 'b' })).toBeTruthy();
-    expect(screen.getByText(/A person took over from the AI at/)).toBeTruthy();
-    expect(screen.getAllByText('A person joined').length).toBeGreaterThan(1);
+    expect(screen.getByText(/They took over from the AI at/)).toBeTruthy();
+    expect(screen.getAllByText('A person joined').length).toBe(2);
+    expect(screen.getByText('You are being passed to a person')).toBeTruthy();
     await u.click(screen.getByRole('button', { name: /End chat/ }));
     expect(await screen.findByText('A person helped with this chat.')).toBeTruthy();
+  });
+
+  it('says plainly when the server rate-limits or refuses a long message', async () => {
+    let limit: 'rate' | 'size' = 'rate';
+    const f = fake({ send: () => Promise.reject(new TransportError('service', undefined, undefined, limit)) });
+    const u = await startChat(f);
+    await u.type(screen.getByLabelText('Your message to the bank'), 'hi{Enter}');
+    expect(await screen.findByText('You are sending too fast, wait a moment.')).toBeTruthy();
+    limit = 'size';
+    await u.type(screen.getByLabelText('Your message to the bank'), 'again{Enter}');
+    expect(await screen.findByText('That message is too long, 500 characters at most.')).toBeTruthy();
   });
 
   it('replaces the pending line with the stream echo', async () => {
@@ -371,6 +397,7 @@ describe('caller page: chat', () => {
     const u = await startChat(f);
     const untrusted = (name: RegExp) => screen.getByRole('heading', { level: 2, name }).querySelector('.untrusted')?.textContent;
     expect(untrusted(/You are chatting on/)).toContain('Main line');
+    expect(screen.getByRole('heading', { level: 2, name: /You are chatting on/ }).textContent).not.toContain('Untrusted text');
     await u.click(screen.getByRole('button', { name: 'Switch to a call' }));
     await screen.findByRole('heading', { level: 2, name: /Switching to a call on/ });
     expect(untrusted(/Switching to a call on/)).toContain('Main line');
@@ -389,10 +416,12 @@ describe('caller page: chat', () => {
     f.emit({ type: 'personJoined', name: 'Sam', at: 2_000 });
     const log = screen.getByRole('log', { name: 'Your chat' });
     const lines = [...log.querySelectorAll('li.sys')];
-    expect(lines.length).toBe(2);
+    expect(lines.length).toBe(3);
     expect(lines[0]?.querySelector('.untrusted')).toBeNull();
     expect(lines[0]?.textContent).toContain('PIN received');
-    expect(lines[1]?.querySelector('.untrusted')?.textContent).toContain('Sam');
+    expect(lines[1]?.textContent).toContain('You are being passed to a person');
+    expect(lines[1]?.querySelector('.untrusted')).toBeNull();
+    expect(lines[2]?.querySelector('.untrusted')?.textContent).toContain('Sam');
   });
 
   it('keeps the PIN out of the DOM: not in the markup and not in any attribute', async () => {

@@ -19,7 +19,9 @@ async function refusal(res: Response): Promise<TransportError> {
   if (res.status === 404) return new TransportError('session');
   if (res.status === 409) return new TransportError('session', undefined, line);
   if (res.status === 422) return new TransportError('service', undefined, line);
-  return new TransportError('service'); // 429 too many, 413 too big, anything else
+  if (res.status === 429) return new TransportError('service', undefined, undefined, 'rate');
+  if (res.status === 413) return new TransportError('service', undefined, undefined, 'size');
+  return new TransportError('service');
 }
 
 /** Parses an SSE byte stream into `{event, data}` records (the id is the message seq, read from the data). Comments (pings) are skipped. */

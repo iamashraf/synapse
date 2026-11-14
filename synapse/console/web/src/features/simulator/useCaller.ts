@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ThreadMessage } from '@/ui';
-import { newCallerTransport, TransportError, type CallerEvent, type CallerTransport, type Channel, type EndReason, type FailureKind, type VerifyInput } from './callerTransport';
+import { newCallerTransport, TransportError, type CallerEvent, type Limit, type CallerTransport, type Channel, type EndReason, type FailureKind, type VerifyInput } from './callerTransport';
 import { messages } from './messages';
 
 export type Phase = 'ready' | 'connecting' | 'live' | 'switching' | 'ended' | 'problem';
@@ -13,10 +13,12 @@ export interface Target {
 export interface Problem {
   readonly kind: FailureKind;
   readonly ref?: string | undefined;
+  readonly limit?: Limit | undefined;
 }
 
 const FAR_SIDE: ReadonlySet<string> = new Set(['ai', 'you', 'person']);
 const kindOf = (error: unknown): FailureKind => (error instanceof TransportError ? error.kind : 'service');
+const limitOf = (error: unknown): Limit | undefined => (error instanceof TransportError ? error.limit : undefined);
 const refOf = (error: unknown): string | undefined => (error instanceof TransportError ? error.ref : undefined);
 
 /** All the caller page's state and its one transport. The page only renders this. */
@@ -75,6 +77,7 @@ export function useCaller() {
       case 'typing': setTyping(event.on); break;
       case 'personJoined':
         setPerson({ name: event.name, at: event.at });
+        append({ from: 'system', icon: 'headset', text: messages.person.passed, at: event.at });
         append({ from: 'system', icon: 'headset', ...(event.name ? { name: event.name } : {}), text: messages.person.joinedLine(!!event.name), at: event.at });
         break;
       case 'ended': finish(event.reason); break;
@@ -100,7 +103,7 @@ export function useCaller() {
       go('live');
     } catch (error) {
       if (id !== run.current) return;
-      setProblem({ kind: kindOf(error), ref: refOf(error) });
+      setProblem({ kind: kindOf(error), ref: refOf(error), limit: limitOf(error) });
       go('problem');
     }
   }, [go, onEvent]);
@@ -126,6 +129,8 @@ export function useCaller() {
       pending.current = pending.current.filter((p) => p.id !== id);
       // The server's fixed refusal line (guard, ended call) is shown as a line, through UntrustedText.
       if (error instanceof TransportError && error.line) append({ from: 'system', icon: 'lock', name: error.line, text: '', at: Date.now() });
+      const limit = limitOf(error);
+      if (limit) append({ from: 'system', icon: 'alert', text: messages.chat.limit[limit], at: Date.now() });
       if (kindOf(error) === 'session') { setProblem({ kind: 'session', ref: refOf(error) }); go('problem'); return; }
       setThread((t) => t.map((m) => (m.id === id ? { ...m, failed: true } : m)));
     }

@@ -66,7 +66,7 @@ export function Thread({ label, messages, typing, labels, onRetry }: ThreadProps
           {messages.map((m) =>
             m.from === 'system' ? (
               <li key={m.id} className="sys">
-                {m.icon && <Icon name={m.icon} size="sm" />} {m.name && <UntrustedText text={m.name} />}{m.text}
+                {m.icon && <Icon name={m.icon} size="sm" />} <span>{m.name && <UntrustedText text={m.name} />}{m.text}</span>
                 {m.at !== undefined && <> <time className="mono">{formatClock(m.at)}</time></>}
               </li>
             ) : (

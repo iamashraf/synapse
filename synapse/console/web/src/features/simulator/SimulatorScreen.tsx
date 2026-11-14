@@ -40,10 +40,10 @@ export default function SimulatorScreen() {
   const lines = query.data?.items;
   return (
     <>
+      <Banner tone="warning" title={messages.banner} />
       <PageHeader title={messages.title}>
         {messages.purpose} <Link to="/wall">{messages.wall}</Link>.
       </PageHeader>
-      <Banner tone="warning" title={messages.banner} />
       <PanelErrorBoundary what="the caller page">
         <div ref={stage}>
           {c.phase === 'connecting' ? <Connecting c={c} />

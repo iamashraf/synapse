@@ -51,8 +51,9 @@ describe('real caller: chat', () => {
     expect((await fail(404))?.kind).toBe('session');
     expect(await fail(409, 'This chat has ended.')).toMatchObject({ kind: 'session', line: 'This chat has ended.' });
     expect(await fail(422, 'Use the secure field.')).toMatchObject({ kind: 'service', line: 'Use the secure field.' });
-    expect(await fail(429)).toMatchObject({ kind: 'service', line: undefined });
-    expect((await fail(413))?.kind).toBe('service');
+    expect(await fail(429)).toMatchObject({ kind: 'service', line: undefined, limit: 'rate' });
+    expect(await fail(413)).toMatchObject({ kind: 'service', limit: 'size' });
+    expect((await fail(500))?.limit).toBeUndefined();
   });
 
   it('maps stream messages to you/ai/person, drops unknown roles, ignores pings and unknown states', async () => {

@@ -60,7 +60,7 @@ def test_dispatch_metadata_carries_the_call_trace(env):
     cid = c.post("/calls").json()["call_id"]
     call = app.state.calls[cid]
     assert cap.metas[0]["traceparent"] == f"00-{call['trace_id']}-{call['trace_span']}-01"
-    assert set(cap.metas[0]) == {"call_id", "worker_token", "resume", "traceparent"}
+    assert set(cap.metas[0]) == {"call_id", "worker_token", "resume", "channel", "traceparent"}
 
 
 def test_a_header_never_moves_a_call_route_out_of_the_calls_trace(env):
@@ -161,7 +161,7 @@ def test_without_a_tracer_provider_the_metadata_has_no_traceparent(tmp_path, mon
     monkeypatch.delenv("LANGFUSE_HOST", raising=False)
     app = create_app(dispatcher=cap, audit_path=str(tmp_path / "audit.jsonl"))
     TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}).post("/calls")
-    assert set(cap.metas[0]) == {"call_id", "worker_token", "resume"}
+    assert set(cap.metas[0]) == {"call_id", "worker_token", "resume", "channel"}
 
 
 def test_forged_traceparent_without_bearer_is_ignored(env):

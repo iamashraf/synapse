@@ -110,7 +110,7 @@ def test_dispatch_failure_after_retries_is_502(tmp_path):
 
 
 def test_first_dispatch_metadata_has_resume_false(rig):
-    assert rig.meta(0) == {"call_id": rig.cid, "worker_token": rig.call["worker_token"], "resume": False}
+    assert rig.meta(0) == {"call_id": rig.cid, "worker_token": rig.call["worker_token"], "resume": False, "channel": "voice"}
 
 
 def test_each_attempt_gets_a_fresh_token_and_only_the_returning_one_is_stored(tmp_path):

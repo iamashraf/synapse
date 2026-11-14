@@ -125,7 +125,7 @@ def test_events_for_start_a_move_and_the_end(tmp_path, monkeypatch, mem):
     assert [r["kind"] for r in rows] == ["call.started", "call.step", "call.ended"]
     assert rows[0]["data"].keys() == {"channel", "line", "flow", "version"}
     assert rows[1]["data"]["event"] == "handoff_lost_card" and rows[1]["data"]["step"]
-    assert rows[2]["data"] == {"reason": "hangup"}
+    assert rows[2]["data"] == {"reason": "hangup", "channel": "voice"}
     assert {r["call_id"] for r in rows} == {call["call_id"]} and {r["trace_id"] for r in rows} == {tid}
     assert all(r["at"].endswith("Z") and len(r["at"]) == 20 for r in rows)  # RFC 3339 UTC, seconds
 
@@ -167,7 +167,7 @@ def test_the_transcript_route_is_served_and_its_lines_become_events(tmp_path, mo
                headers=w(call))
     assert r.status_code == 204
     kinds = [(e["kind"], e["data"]) for e in events(app)]
-    assert kinds[-1] == ("call.transcript", {"who": "caller", "text": "hello, I lost my card", "seq": 0, "final": True})
+    assert kinds[-1] == ("call.transcript", {"who": "caller", "text": "hello, I lost my card", "seq": 0, "final": True, "channel": "voice"})
 
 
 def test_staff_routes_without_a_token_file_are_503_and_the_rest_works(tmp_path, monkeypatch):
@@ -298,7 +298,7 @@ def test_a_call_from_start_to_hangup_through_the_staff_routes(tmp_path, monkeypa
     kinds = [e["kind"] for e in feed["items"]]
     assert kinds == ["call.started", "call.step"] + ["call.transcript"] * len(lines) + ["call.ended"]
     assert {e["trace_id"] for e in feed["items"]} == {tid} and {e["id"] for e in feed["items"]} == {cid}
-    assert feed["items"][-1]["data"] == {"reason": "hangup"} and feed["next"] == feed["items"][-1]["seq"]
+    assert feed["items"][-1]["data"] == {"reason": "hangup", "channel": "voice"} and feed["next"] == feed["items"][-1]["seq"]
     # every spoken line arrived masked in the detail and in the feed; ordinary text unchanged
     texts = [t["text"] for t in ended["transcript"]]
     assert [e["data"]["text"] for e in feed["items"] if e["kind"] == "call.transcript"] == texts
@@ -332,7 +332,7 @@ def test_staff_detail_shows_each_ending_reason(tmp_path, monkeypatch, how, reaso
         clk.t += 100_000
         c.post("/calls")
     assert c.get(f"/staff/calls/{cid}", headers=H).json()["ended_reason"] == reason
-    assert events(app)[-1 if how != "expired" else -2]["data"] == {"reason": reason}
+    assert events(app)[-1 if how != "expired" else -2]["data"] == {"reason": reason, "channel": "voice"}
 
 
 # only safe values are stored where the staff routes return them unmasked

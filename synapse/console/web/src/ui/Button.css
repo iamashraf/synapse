@@ -4,7 +4,7 @@
   justify-content: center;
   gap: var(--s-2);
   min-width: var(--target-min);
-  height: var(--ctl-h);
+  min-height: var(--ctl-h);
   padding: 0 var(--s-3);
   border: var(--bw) solid var(--line-strong);
   border-radius: var(--r-1);
@@ -18,7 +18,7 @@
 .btn:hover { background: var(--bg-hover); }
 .btn:active { background: var(--bg-sunken); }
 .btn[aria-disabled="true"] { color: var(--text-3); border-style: dashed; cursor: not-allowed; background: transparent; }
-.btn.sm { height: var(--target-min); padding: 0 var(--s-2); font-size: var(--fs-sm); }
+.btn.sm { min-height: var(--target-min); padding: 0 var(--s-2); font-size: var(--fs-sm); }
 .btn.icon { width: var(--ctl-h); padding: 0; }
 .btn.icon[aria-pressed="true"] { background: var(--bg-selected); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }

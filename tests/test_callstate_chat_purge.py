@@ -241,7 +241,8 @@ def test_bad_retention_falls_back_to_30_days_and_a_read_only_db_does_not_stop_th
     rows = []
     monkeypatch.setenv("CHAT_RETENTION_DAYS", "30")
     run_once(s, {}, rows)
-    assert rows == [] and s.conn.execute("SELECT COUNT(*) FROM chat_inbound").fetchone()[0] == 2
+    assert [r["reason"] for r in rows] == ["chat_inbound=0 transcript_lines=0 events=0 skipped=2"]  # the sweep and the one call, counted
+    assert s.conn.execute("SELECT COUNT(*) FROM chat_inbound").fetchone()[0] == 2
 
 
 def test_voice_leg_stamps_pre_switch_lines_once_and_a_repeat_leaves_voice_era_lines_alone(tmp_path):

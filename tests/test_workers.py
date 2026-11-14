@@ -688,3 +688,36 @@ def test_a_first_report_that_succeeds_on_a_retry_keeps_the_call(monkeypatch):
         await run_shutdown(ctx)
     asyncio.run(go())
     assert ctx.sids == ["PA_first"] and not ctx.shutdown_reason
+
+
+def test_a_state_read_that_meets_a_new_participant_is_read_again_once_and_says_unverified():
+    import httpx
+    seen = []
+    answers = [httpx.Response(409, json={"detail": "reverify", "reverify": True}), httpx.Response(200, json={"state": "unverified"})]
+    c = CallStateClient("c1", "tok", agent="front_door", base_url="http://cs",
+                        transport=httpx.MockTransport(lambda r: (seen.append(1), answers.pop(0))[1]))
+    assert asyncio.run(c.get_state()) == {"state": "unverified"} and len(seen) == 2
+    seen.clear()
+    c = CallStateClient("c1", "tok", agent="front_door", base_url="http://cs",
+                        transport=httpx.MockTransport(lambda r: (seen.append(1), httpx.Response(409, json={"detail": "reverify", "reverify": True}))[1]))
+    with pytest.raises(httpx.HTTPStatusError):
+        asyncio.run(c.get_state())
+    assert len(seen) == 2  # one re-read, never a loop
+
+
+def test_the_first_report_retry_switches_to_the_newest_participant(monkeypatch):
+    from synapse.workers.common import retry_first_report
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr("synapse.workers.common.asyncio.sleep", lambda s: real_sleep(0))
+    sent, shut = [], []
+
+    class Client:
+        call_id, caller_sid = "c1", "PA_first"
+
+        async def caller_joined(self, sid):
+            sent.append(sid)
+            if sid == "PA_first":
+                self.caller_sid = "PA_second"  # a newer participant took over; the old one's report keeps failing
+                raise RuntimeError("down")
+    asyncio.run(retry_first_report(Client(), shut.append))
+    assert sent == ["PA_first", "PA_second"] and shut == []

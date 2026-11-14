@@ -318,15 +318,13 @@ async def report_caller_joined(client, sid) -> bool:
     return False
 
 
-async def retry_first_report(client, sid, shutdown, pause: float = 2.0, tries: int = 3) -> None:
+async def retry_first_report(client, shutdown, pause: float = 2.0, tries: int = 3) -> None:
     """The first report failed: without it the call cannot verify and is reaped after 600 s. Try again every `pause` seconds,
-    then end the call (the shutdown reports /closed). A newer participant's own report supersedes this one."""
+    then end the call (the shutdown reports /closed). Each try reports the newest participant sid, so a rejoin meanwhile is covered."""
     for _ in range(tries):
         await asyncio.sleep(pause)
-        if client.caller_sid != sid:
-            return
         try:
-            await client.caller_joined(sid)
+            await client.caller_joined(client.caller_sid)
             return
         except Exception:
             pass

@@ -100,7 +100,7 @@ C0_M1 = ["my pin, oh, wait, it's 482", "the security code, the one on the back, 
          "my PIN is 4 8 2", "pin 482", "pin ٤٨٢", "pin 4​8​2"]
 _ROUND2 = pytest.mark.xfail(strict=True, reason="awaiting 02 round 2")  # doubled or mixed separators still leak in the guard
 UNCUED = ["4 8 2 1", "four eight two one", "4_8_2_1", "4;8;2;1", "4+8+2+1", "4:8:2:1",
-          *(pytest.param(t, marks=_ROUND2) for t in ("4__8__2__1", "4_;8+:2;_1"))]
+          *(pytest.param(t, marks=_ROUND2) for t in ("4__8__2__1", "4_;8+:2;_1", "4||8||2||1", "4_|8_|2_|1", "four:eight:two:one"))]
 _LEAK = re.compile(r"\d|four|eight|two|one\b")
 
 

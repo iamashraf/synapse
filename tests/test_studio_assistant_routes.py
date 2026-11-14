@@ -104,6 +104,15 @@ def test_message_blocked_by_secret_scan_400_nothing_stored(env):
     assert big.status_code == 413
 
 
+def test_message_post_stores_the_masked_text_never_the_raw(env):
+    env.assistant.beat()
+    sid = env.session()
+    raw = {"text": "the code is 4 8 2 1", "attachments": [{"name": "req.txt", "text": "four eight two one"}]}
+    assert env.call("POST", f"/sessions/{sid}/messages", json=raw).status_code == 202
+    stored = env.assistant.messages(sid).items[0]["payload"]
+    assert stored == {"text": "the code is [number withheld]", "attachments": [{"name": "req.txt", "text": "[number withheld]"}]}
+
+
 def test_message_enqueues_one_turn_job(env):
     env.assistant.beat()
     sid = env.session()

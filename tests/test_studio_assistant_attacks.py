@@ -211,3 +211,11 @@ def test_typed_text_is_the_only_unquoted_user_content():
 
 def test_system_preamble_carries_the_guard_preamble():
     assert quoting.system_preamble("PROMPT").startswith("PROMPT") and guard.PREAMBLE in quoting.system_preamble("PROMPT")
+
+
+def test_document_excerpts_are_masked_but_definition_bodies_are_not():
+    from synapse.studio.assistant.quoting import render_tool_result
+    out = json.loads(render_tool_result("tags.read", {"tags": ["cards"], "excerpts": ["call us, PIN 4821", "fee is 25 pounds"]}))
+    assert "4821" not in out["excerpts"][0] and "[number withheld]" in out["excerpts"][0] and "25 pounds" in out["excerpts"][1]
+    body = json.loads(render_tool_result("blocks.read", {"body": {"timeout_s": 1500, "title": "line 4821"}}))
+    assert body["body"]["timeout_s"] == 1500 and "4821" in body["body"]["title"]  # draft.propose writes the body back as read

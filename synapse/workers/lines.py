@@ -89,6 +89,40 @@ def readback(kind: str, last4: str) -> str:
     return f"I'll freeze your {_card_words(kind, last4)}. Shall I go ahead?"
 
 
+def action_not_confirmed() -> str:  # the account actions' lines are functions, not constants: not in the pre-rendered fixed set
+    return "Okay, I haven't done that. What would you like to do?"
+
+
+def action_failed() -> str:
+    return "Sorry, that didn't go through, so nothing has changed."
+
+
+def action_ask_again() -> str:
+    return "Sorry, I need a plain yes or no. Shall I go ahead?"
+
+
+def dispute_readback(amount: str, description: str, posted: str) -> str:
+    """Bank text is spoken by code: only a plain description and date are read, else the transaction is named by its date."""
+    plain = description.replace(" ", "").isalnum() and len(description) <= 40
+    return f"I'll open a dispute for the {amount} payment {'to ' + description + ' ' if plain else ''}on {posted}. Shall I go ahead?"
+
+
+def dispute_done() -> str:
+    return "Done. I've opened a dispute for that payment."
+
+
+def order_readback(kind: str, last4: str) -> str:
+    return f"I'll order a replacement for your {_card_words(kind, last4)}. Shall I go ahead?"
+
+
+def order_done(kind: str, last4: str) -> str:
+    return f"Done. A replacement for your {_card_words(kind, last4)} is on its way."
+
+
+def order_unknown() -> str:
+    return "I can't tell whether the replacement was ordered. Please check in the banking app, or ask me again in a moment."
+
+
 def frozen_line(kind: str, last4: str) -> str:
     """What the caller hears once the bank has frozen the card: said by code, not by the model."""
     return f"Done. Your {_card_words(kind, last4)} is now frozen."

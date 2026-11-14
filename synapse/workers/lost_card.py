@@ -7,6 +7,7 @@ from livekit.agents import RunContext, StopResponse, function_tool, llm
 from livekit.agents.llm import ToolResult
 
 from synapse.workers import lines
+from synapse.workers.account_tools import AccountTools
 from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
 from synapse.workers.common import answer, format_memory, safe_tool_result
 from synapse.workers.confirm import ConfirmedAction
@@ -19,7 +20,7 @@ KEYPAD_HINT = "Tell the caller to enter their details on the on-screen keypad."
 STATUS_WAIT = 3.0  # seconds to re-read a card's status after the freeze request timed out
 
 
-class LostCard(SynapseAgent):
+class LostCard(AccountTools, SynapseAgent):
     label = "lost_card"
 
     def __init__(self, **kw):
@@ -165,6 +166,15 @@ class LostCard(SynapseAgent):
                     await confirm_over_without_engine(client, over)
 
     @staticmethod
+    async def _ordered(client, card: str) -> bool | None:
+        """Whether the card has an order, through list_cards; None when it cannot be read in STATUS_WAIT seconds."""
+        try:
+            r = await asyncio.wait_for(client.list_cards(), STATUS_WAIT)
+            return next(c["ordered"] for c in r["cards"] if c["card"] == card)
+        except Exception:
+            return None
+
+    @staticmethod
     async def _status(client, card: str) -> str | None:
         """The card's status through the existing list_cards path (verified, audited, under call-state's lock); None
         when it cannot be read in STATUS_WAIT seconds."""
@@ -194,3 +204,74 @@ class LostCard(SynapseAgent):
             return "Earlier calls are not available right now."
         except Exception:
             return "Earlier calls are not available right now."
+
+    @function_tool
+    @timed_tool
+    async def order_replacement_card(self, context: RunContext[CallDeps], card: str) -> str | ToolResult:
+        """Ask to order a replacement for a card. The system reads it back to the caller, waits for their yes and orders it itself.
+
+        Args:
+            card: the card handle from list_cards, for example card-1
+        """
+        if not self._claim_turn("action"):
+            raise StopResponse()
+        async with context.userdata.freeze_lock:  # one confirmation at a time per call: call-state holds one pending record
+            return await self._order(context, card)
+
+    async def _order(self, context, card: str) -> str | ToolResult:
+        """As _freeze: call-state records the ask, the caller's yes is recorded by code, then call-state runs the order once."""
+        client, engine = context.userdata.client, context.userdata.engine
+        fl = {} if engine is None else {"flow": True}
+
+        async def seen(call):
+            r = await call
+            if engine is not None and isinstance(r, dict) and r.get("flow"):
+                await engine.observed(r["flow"])
+            return r
+        try:
+            async with self.checking(context):
+                r = await seen(client.request_order_card(card, **fl))
+        except Exception:
+            return "Cannot reach the bank right now. Tell the caller you cannot help at the moment."
+        if "refused" in r:
+            return self._refusal(r)
+        kind, last4 = r["kind"], r["last4"]
+        over: str | None = "failed"  # what call-state is told if the confirmation ends without an order (None: it ran)
+        try:
+            try:
+                text = lines.order_readback(kind, last4)
+                if engine is not None:
+                    engine.entered_after(text)
+                async def order():
+                    try:
+                        return await seen(client.order_card(card, **fl))
+                    except Exception as e:  # a timeout or lost connection: the bank may have ordered it. Ask it, once.
+                        log.warning("call %s: order request failed: %s", context.userdata.call_id, type(e).__name__)
+                        return {"late": await self._ordered(client, card)}
+                outcome = await ConfirmedAction(text, lambda: seen(client.confirm_order_card(card, **fl)), order,
+                                                decide=lambda t: answer(t, kind, last4), ask_again=lines.action_ask_again())
+            except Exception as e:  # no read-back, or the task failed or was cancelled: nothing was ordered
+                log.warning("call %s: order confirmation failed: %s", context.userdata.call_id, type(e).__name__)
+                context.session.say(lines.action_failed())
+                raise StopResponse()
+            if outcome.result is None:
+                over = "no" if outcome.decided else "unclear"
+                context.session.say(lines.action_not_confirmed())
+                raise StopResponse()
+            late = outcome.result.get("late", "ran")
+            if late is None:  # the request timed out after a yes and the bank could not be asked: say so, not "failed"
+                context.session.say(lines.order_unknown())
+                raise StopResponse()
+            if "refused" in outcome.result or late is False:
+                context.session.say(lines.action_failed())
+                raise StopResponse()
+            over = None
+            context.session.say(lines.order_done(kind, last4))
+            return ToolResult(f"The replacement for the {kind} card ending {last4} was ordered and the system has already "
+                              "told the caller. Do not repeat it.", reply_required=False)
+        finally:
+            if over is not None:  # only while call-state still shows the confirm step: after a yes it moved the position itself
+                if engine is not None:
+                    await engine.confirm_over(over)
+                else:
+                    await confirm_over_without_engine(client, over)

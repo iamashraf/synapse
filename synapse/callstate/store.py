@@ -95,7 +95,7 @@ class Store:
     def save_call(self, call: dict) -> None:
         pending = call.get("pending")
         if pending:
-            pending = {"card_id": pending["card_id"], "confirmed_at": None}  # ruling 2: a confirmation is not durable
+            pending = {**pending, "confirmed_at": None}  # card_id and action; ruling 2: a confirmation is not durable
         ended = call["state"] == "ended"
         reason = call.get("ended_reason")
         if reason is not None and reason not in END_REASONS:

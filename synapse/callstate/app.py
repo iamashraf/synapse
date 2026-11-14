@@ -38,6 +38,7 @@ from synapse.callmemory import CallMemory
 from synapse.demo_secrets import DEMO_DOBS
 from synapse.voiceprint import EMBEDDING_DIM
 from synapse.policy.model import CallFacts, Resource
+from synapse.policy.conditions import CARDLESS
 from synapse.policy.routes import CALLSTATE_ROUTES, RouteSpec
 from synapse.policy.service import Decider, DecisionGuard, _app_keys, check_alignment, check_routes
 from synapse.tls import policies
@@ -162,7 +163,13 @@ def _migrate(db: sqlite3.Connection, pepper: str | None):
 def _seed(db: sqlite3.Connection):
     db.execute("CREATE TABLE IF NOT EXISTS customers(id TEXT PRIMARY KEY, salt BLOB, pin_hash BLOB, failures INT DEFAULT 0)")
     db.execute("CREATE TABLE IF NOT EXISTS cards(card_id TEXT PRIMARY KEY, customer_id TEXT, last4 TEXT, kind TEXT, status TEXT)")
+    for ddl in ACCOUNT_TABLES:
+        db.execute(ddl)
     if db.execute("SELECT COUNT(*) FROM customers").fetchone()[0]:  # a restart: the bank on disk is the bank
+        if not db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]:  # a bank from before the account tables
+            db.execute("BEGIN IMMEDIATE")
+            _insert_accounts(db)
+            db.execute("COMMIT")
         return
     db.execute("BEGIN IMMEDIATE")
     _insert_seed(db)
@@ -178,6 +185,22 @@ SEED_CARDS = [
 DEMO_CALLERS = {"C1001": "Marta Lindqvist", "C1002": "Daniel Osei"}  # the demo simulator's names for the seed customers
 
 
+ACCOUNT_TABLES = (
+    "CREATE TABLE IF NOT EXISTS accounts(account_id TEXT PRIMARY KEY, customer_id TEXT, balance_cents INT)",
+    "CREATE TABLE IF NOT EXISTS transactions(txn_id TEXT PRIMARY KEY, customer_id TEXT, posted TEXT, amount_cents INT, description TEXT)",
+    "CREATE TABLE IF NOT EXISTS disputes(dispute_id INTEGER PRIMARY KEY AUTOINCREMENT, txn_id TEXT, customer_id TEXT, reason TEXT)",
+    "CREATE TABLE IF NOT EXISTS card_orders(order_id INTEGER PRIMARY KEY AUTOINCREMENT, card_id TEXT, customer_id TEXT)")
+
+
+def _insert_accounts(db: sqlite3.Connection):
+    db.executemany("INSERT INTO accounts VALUES(?,?,?)", [("ACC-1001", "C1001", 125040), ("ACC-1002", "C1002", 98000)])
+    db.executemany("INSERT INTO transactions VALUES(?,?,?,?,?)", [
+        ("TXN-1001", "C1001", "2026-11-10", -4250, "Corner Cafe"),
+        ("TXN-1002", "C1001", "2026-11-11", -18999, "Northwind Electronics"),
+        ("TXN-1003", "C1001", "2026-11-12", 250000, "Salary"),
+        ("TXN-2001", "C1002", "2026-11-11", -1500, "City Transit")])
+
+
 def _insert_seed(db: sqlite3.Connection):
     """The bank's seed rows, inside the caller's transaction: a fresh database and the test reset share them."""
     rows = []
@@ -186,6 +209,7 @@ def _insert_seed(db: sqlite3.Connection):
         rows.append((cid, salt, _scrypt(pin, salt)))
     db.executemany("INSERT INTO customers(id,salt,pin_hash) VALUES(?,?,?)", rows)
     db.executemany("INSERT INTO cards VALUES(?,?,?,?,?)", SEED_CARDS)
+    _insert_accounts(db)
 
 
 class Reverify(HTTPException):
@@ -266,9 +290,14 @@ class FlowSpokenBody(FlowStepBody):
     chars: int = Field(ge=0, le=1_000_000)  # a count; the spoken text never reaches call-state
 
 
+READS = {"list_cards", "get_balance", "list_transactions"}  # actions that return data and move no flow
+
+
 class ActionBody(BaseModel):
     # a per-call handle ("card-1"), checked against the call's own map, never the bank's card id; "" for list_cards
     card: str = Field("", max_length=64)  # wide enough that a probe is audited as an unknown card, not a 422
+    txn: str = Field("", max_length=64)  # open_dispute: a "txn-N" handle from this call's list_transactions
+    reason: str = Field("", max_length=200)  # open_dispute: the caller's words, stored as data
 
 
 def call_facts(call: dict) -> CallFacts:
@@ -1267,13 +1296,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         subject = worker_subject(request, call_id, authorization, action)
         customer = calls[call_id]["customer_id"]
         # the call's own handle names the card in a row; a made-up one or another call's is "unknown card", never the typed text
-        ref = None if name == "list_cards" else (body.card if body.card in calls[call_id]["handles"] else "unknown card")
+        ref = None if name in CARDLESS else (body.card if body.card in calls[call_id]["handles"] else "unknown card")
         with recorded(request, subject, action, call_id, customer, ref) as armed, mutate(call_id) as call:
             check_caller(call, caller_sid)
             flow_expire(call)
             # the handle map is per call, so another call's handle, a made-up one and the bank's own id all miss
             real = call["handles"].get(body.card)
-            card = None if name == "list_cards" else (real or "unknown")  # the audit names a known bank card id, never model input
+            card = None if name in CARDLESS else (real or "unknown")  # the audit names a known bank card id, never model input
 
             undo = None
 
@@ -1294,7 +1323,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 # the decision and its row stand. The flow's refusal comes after the shared conditions (state, agent, tier, card)
                 # and before the confirmation conditions (P7/P7a), as it did before the policy library: a step that does
                 # not grant the action is "not in this step", not "no pending freeze" or "not confirmed"
-                if d.reason in ("no pending freeze for this card", "not confirmed") and call.get("flow") is not None \
+                if d.reason in ("no pending freeze for this card", "no pending order for this card", "not confirmed") and call.get("flow") is not None \
                         and (why := flow_refusal(flowstate.step_info(call["flow"]), name, FLOW_CATALOGUE)):
                     refuse(why)
                 refuse(d.reason)
@@ -1306,19 +1335,49 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 info = flowstate.step_info(call.get("flow"))
             if reason := flow_refusal(info, name, FLOW_CATALOGUE):  # extra, never instead of the library's decision
                 refuse(reason)
-            if name == "list_cards":
+            if name == "get_balance":
+                (cents,) = bank.execute("SELECT COALESCE(SUM(balance_cents),0) FROM accounts WHERE customer_id=?", (cust,)).fetchone()
+                result = {"balance": f"{cents / 100:,.2f}"}
+            elif name == "list_transactions":
+                rows = bank.execute("SELECT txn_id,posted,amount_cents,description FROM transactions WHERE customer_id=? "
+                                    "ORDER BY posted DESC, txn_id DESC LIMIT 10", (cust,)).fetchall()
+                call["txns"] = {f"txn-{i}": r[0] for i, r in enumerate(rows, 1)}  # this call's handles; the bank's id stays here
+                result = {"transactions": [{"txn": f"txn-{i}", "posted": r[1], "amount": f"{r[2] / 100:,.2f}", "description": r[3]}
+                                           for i, r in enumerate(rows, 1)]}
+            elif name == "list_cards":
                 rows = bank.execute("SELECT card_id,kind,last4,status FROM cards WHERE customer_id=? ORDER BY card_id", (cust,)).fetchall()
+                ordered = {r[0] for r in bank.execute("SELECT card_id FROM card_orders WHERE customer_id=?", (cust,))}
                 handle_of = {v: k for k, v in call["handles"].items()}
                 # the last 4 is a keypad factor: it is given only here, after verification, and never stored (rec holds kind and status)
-                result = {"cards": [{"card": handle_of[r[0]], "kind": r[1], "last4": r[2], "status": r[3]}
+                result = {"cards": [{"card": handle_of[r[0]], "kind": r[1], "last4": r[2], "status": r[3], "ordered": r[0] in ordered}
                                     for r in rows if r[0] in handle_of]}
             else:
                 kind, last4, status = bank.execute("SELECT kind,last4,status FROM cards WHERE card_id=?", (real,)).fetchone()
                 if name == "request_freeze" and status == "frozen":
                     refuse("already frozen")  # no read-back, no second allowed freeze in the audit
-                if name == "request_freeze":
+                if name in ("request_order_card", "order_card"):
+                    if status not in ("active", "frozen"):
+                        refuse("card not eligible")
+                    if bank.execute("SELECT 1 FROM card_orders WHERE card_id=?", (real,)).fetchone():
+                        refuse("already ordered")  # one open order per card: a replay or a double submit writes nothing
+                if name == "request_order_card":  # the freeze's own record, naming the order: one pending action per call
+                    flow_move(call, "confirm_order_replacement_card", refuse)
+                    call["pending"] = {"card_id": real, "confirmed_at": None, "action": "order_card"}
+                    rec.set_pending(f"replace {kind} card")
+                    result = {"card": body.card, "kind": kind, "last4": last4}
+                elif name == "confirm_order_card":
+                    flow_move(call, "yes", refuse)
+                    call["pending"]["confirmed_at"] = time.monotonic()
+                    result = {"confirmed": True}
+                elif name == "order_card":  # on a confirmation worker code recorded for this card, once (P7a checked it)
+                    call["pending"] = None
+                    bank.execute("INSERT INTO card_orders(card_id, customer_id) VALUES(?,?)", (real, cust))
+                    rec.finish_pending(f"replace {kind} card", f"ordered a replacement {kind} card")
+                    result = {"card": body.card, "ordered": True}
+                    flow_settle(call, name, "ok")
+                elif name == "request_freeze":
                     flow_move(call, "confirm_request_freeze", refuse)  # before anything changes
-                    call["pending"] = {"card_id": real, "confirmed_at": None}
+                    call["pending"] = {"card_id": real, "confirmed_at": None, "action": "freeze_card"}
                     rec.set_fact("card", f"{kind} card")
                     rec.set_pending(f"freeze {kind} card")
                     result = {"card": body.card, "kind": kind, "last4": last4}
@@ -1333,7 +1392,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     result = {"card": body.card, "status": "frozen"}
                     flow_settle(call, name, "ok")
             audit(call, name, "allowed", card_id=card)
-            if flow and name != "list_cards":
+            if flow and name not in READS:
                 result = {**result, "flow": flow_view(call)}
         return result
 
@@ -1341,6 +1400,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def list_cards(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),
                    flow: bool = False):
         return run_action(call_id, "list_cards", body, authorization, request, x_caller_sid, flow)
+
+    for _name in ("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card", "order_card"):
+        def _route(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                   flow: bool = False, _name=_name):
+            return run_action(call_id, _name, body, authorization, request, x_caller_sid, flow)
+        app.post(f"/calls/{{call_id}}/action/{_name}", name=_name)(_route)
 
     @app.post("/calls/{call_id}/action/request_freeze")
     def request_freeze(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),
@@ -1589,7 +1654,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             with lock:
                 try:
                     with store.tx():
-                        for table in ("customers", "cards", "calls"):
+                        for table in ("customers", "cards", "calls", "accounts", "transactions", "disputes", "card_orders"):
                             bank.execute(f"DELETE FROM {table}")
                         _insert_seed(bank)
                 except sqlite3.Error:

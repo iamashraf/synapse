@@ -80,20 +80,25 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
     if (token) headers[KEYPAD_HEADER] = token;
     return doFetch(path, { method: 'POST', signal: abort.signal, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   };
-  /** The demo route's callers by full name. Anything not a short string is dropped; failures give an empty map and are not cached. Success is cached for the page. */
-  const loadIdentities = () => (identities ??= (async () => {
-    const found = new Map<string, { customer_id: string; card_last4: string }>();
-    try {
-      const res = await doFetch(callerEndpoints.demoCallers, { signal: abort.signal });
-      if (res.status !== 200) identities = undefined; // a failure is not cached: the next verify retries
-      const list = res.status === 200 ? ((await res.json()) as { callers?: unknown }).callers : undefined;
-      for (const c of Array.isArray(list) ? list : []) {
-        const { name, customer_id, card_last4 } = (c ?? {}) as Record<string, unknown>;
-        if ([name, customer_id, card_last4].every((v) => typeof v === 'string' && v.length > 0 && v.length <= 64)) found.set(name as string, { customer_id: customer_id as string, card_last4: card_last4 as string });
-      }
-    } catch { identities = undefined; /* unavailable, retried next time */ }
-    return found;
-  })());
+  /** The demo route's callers by full name. Anything not a short string is dropped. An empty result (any failure, wrong shape) is not cached: the next verify retries. A non-empty one is cached for the page. */
+  const loadIdentities = () => {
+    if (identities) return identities;
+    const p = (async () => {
+      const found = new Map<string, { customer_id: string; card_last4: string }>();
+      try {
+        const res = await doFetch(callerEndpoints.demoCallers, { signal: abort.signal });
+        const list = res.status === 200 ? ((await res.json()) as { callers?: unknown }).callers : undefined;
+        for (const c of Array.isArray(list) ? list : []) {
+          const { name, customer_id, card_last4 } = (c ?? {}) as Record<string, unknown>;
+          if ([name, customer_id, card_last4].every((v) => typeof v === 'string' && v.length > 0 && v.length <= 64)) found.set(name as string, { customer_id: customer_id as string, card_last4: card_last4 as string });
+        }
+      } catch { /* unavailable, retried next time */ }
+      return found;
+    })();
+    identities = p;
+    void p.then((m) => { if (!m.size && identities === p) identities = undefined; });
+    return p;
+  };
   const finish = (reason: EndReason) => { if (closed) return; closed = true; abort.abort(); emit({ type: 'ended', reason }); };
 
   const onEvent = (name: string, raw: string) => {
@@ -158,7 +163,7 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
     switchToCall: () => notWired('switching to a call'),
     async verify(input) {
       if (!callId) throw new TransportError('session');
-      const who = [...(await loadIdentities())].find(([name]) => customerName.startsWith(name))?.[1];
+      const who = [...(await loadIdentities())].filter(([name]) => customerName === name || customerName.startsWith(`${name} `)).sort((x, y) => y[0].length - x[0].length)[0]?.[1];
       if (!who) return { ok: false, unavailable: true };
       const res = await call(callerEndpoints.verify(callId), { ...input, customer_id: who.customer_id }).catch(() => { throw new TransportError('service'); });
       // Any non-200 is the uniform cannot-verify answer.

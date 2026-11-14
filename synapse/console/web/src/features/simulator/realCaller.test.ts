@@ -212,6 +212,40 @@ describe('real caller: verify identity from the demo route', () => {
     expect(verifyBody(requests)).toEqual([]);
   });
 
+  it.each(['Daniel Oseiname', 'Daniel Osei-Smith'])('does not match %s to Daniel Osei', async (who) => {
+    const { requests, result } = await run(who, () => json(callers));
+    expect(result).toEqual({ ok: false, unavailable: true });
+    expect(verifyBody(requests)).toEqual([]);
+  });
+
+  it('takes the longest matching name', async () => {
+    const both = { callers: [{ name: 'Dan', customer_id: 'C9', card_last4: '0000' }, ...callers.callers] };
+    const { requests } = await run('Daniel Osei (test customer)', () => json(both));
+    expect(verifyBody(requests)).toEqual([{ customer_id: 'C1002', pin: '2468', card_last4: '9999' }]);
+  });
+
+  it.each([
+    ['wrong shape', () => json({ callers: 'x' })],
+    ['empty after validation', () => json({ callers: [{ name: 'Daniel Osei', customer_id: 7, card_last4: '1' }] })],
+  ])('does not cache a 200 with %s: the next verify retries', async (_n, bad) => {
+    let n = 0;
+    const { t } = setup((url) => created(url) ?? (url === '/api/demo/simulator' ? (++n === 1 ? bad() : json(callers)) : url.endsWith('/verify') ? json({ state: 'verified' }) : new Promise<Response>(() => undefined)));
+    await t.create('chat', 'l', 'Daniel Osei');
+    expect(await t.verify({ pin: '1' })).toEqual({ ok: false, unavailable: true });
+    expect(await t.verify({ pin: '1' })).toEqual({ ok: true });
+  });
+
+  it('does not cache a synchronous throw from fetch', async () => {
+    let n = 0;
+    const { t } = setup((url) => {
+      if (url === '/api/demo/simulator' && ++n === 1) throw new Error('sync');
+      return created(url) ?? demo(url) ?? (url.endsWith('/verify') ? json({ state: 'verified' }) : new Promise<Response>(() => undefined));
+    });
+    await t.create('chat', 'l', 'Daniel Osei');
+    expect(await t.verify({ pin: '1' })).toEqual({ ok: false, unavailable: true });
+    expect(await t.verify({ pin: '1' })).toEqual({ ok: true });
+  });
+
   it('does not send verify when no entry matches', async () => {
     const { requests, result } = await run('Zed Nobody', () => json(callers));
     expect(result).toEqual({ ok: false, unavailable: true });

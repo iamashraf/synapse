@@ -214,6 +214,21 @@ describe('live wall', () => {
     expect(screen.getByText(/Last fresh \d\d:\d\d:\d\d/)).toBeTruthy();
   });
 
+  it('freezes the running timers while the stream is down and resumes after', async () => {
+    await openWall();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const times = () => Array.from(document.querySelectorAll('tbody time'), (t) => t.textContent);
+    source.emit('open');
+    source.emit('error');
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    const held = times();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(times()).toEqual(held);
+    source.emit('open');
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(times()).not.toEqual(held);
+  });
+
   it('announces arrivals in one polite region at most once per 5 seconds', async () => {
     await openWall();
     vi.useFakeTimers({ shouldAdvanceTime: true });

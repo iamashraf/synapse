@@ -165,6 +165,7 @@ function Fact({ label, children }: { readonly label: string; readonly children: 
 
 function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailScreenProps) {
   const narrow = useNarrow();
+  const frozen = useLiveState().status === 'reconnecting';
   const ended = call.state === 'ended';
   // An ended call has no current step: no mark in the path, none on the canvas.
   const currentStep = ended ? null : call.step;
@@ -183,8 +184,8 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
         <Fact label={m.facts.flow}><span className="mono"><UntrustedText text={`${call.flow}@${call.version}`} /></span></Fact>
         <Fact label={m.facts.step}>{currentStep === null ? <span className="muted" data-testid={wallTestIds.detailStep}>{m.none}</span> : <span className="mono" data-testid={wallTestIds.detailStep}>{currentStep}</span>}</Fact>
         <Fact label={m.facts.handledBy}>{call.agent === null ? <span className="muted">{m.noAgent}</span> : <Pill tone="ai"><UntrustedText text={call.agent} /></Pill>}</Fact>
-        <Fact label={m.facts.time}>{ended ? <Timer seconds={(entered - started) / 1000} /> : <Timer since={started} />}</Fact>
-        {!ended && <Fact label={m.facts.inStep}><Timer since={entered} /></Fact>}
+        <Fact label={m.facts.time}>{ended ? <Timer seconds={(entered - started) / 1000} /> : <Timer since={started} frozen={frozen} />}</Fact>
+        {!ended && <Fact label={m.facts.inStep}><Timer since={entered} frozen={frozen} /></Fact>}
         {call.traceId !== null && <Trace label={m.facts.traceId} what={m.traceId} value={call.traceId} />}
         {call.traceRef !== null && <Trace label={m.facts.traceRef} what={m.traceRef} value={call.traceRef} />}
         {call.traceId === null && call.traceRef === null && <Fact label={m.facts.trace}><span className="muted">{m.noTrace}</span></Fact>}

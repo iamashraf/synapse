@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { setTransport, type Transport } from '@/api';
 import { fixtureTransport } from '@/api/fixtures/transport';
@@ -65,6 +65,23 @@ describe('call detail', () => {
     for (const label of ['Line', 'Flow', 'Step', 'Handled by', 'Time', 'Verification']) expect(within(facts).getByText(label)).toBeTruthy();
     expect(within(screen.getByRole('list', { name: 'Path taken' })).queryAllByRole('listitem').some((i) => i.getAttribute('aria-current') === 'step')).toBe(false);
     expect(screen.queryByText('Agent')).toBeNull();
+  });
+
+  it('freezes the running timers while the stream is down and resumes after', async () => {
+    await open('a210');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const times = () => Array.from(document.querySelectorAll('dd time'), (t) => t.textContent);
+    source.emit('open');
+    source.emit('error');
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    const held = times();
+    expect(held.length).toBeGreaterThan(0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(times()).toEqual(held);
+    source.emit('open');
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(times()).not.toEqual(held);
+    vi.useRealTimers();
   });
 
   it('toasts when the clipboard is missing', async () => {

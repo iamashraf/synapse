@@ -662,7 +662,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     routes = {**CALLSTATE_ROUTES, **(ESCALATION_ROUTES if os.environ.get("ESCALATION_HUMANS") == "1" else {}), **({"POST /test/reset_bank": RouteSpec("test.reset_bank", frozenset({"internal"}), static=True)} if test_posture else {}),
               **({"GET /demo/simulator": RouteSpec("staff.demo_simulator", frozenset({"internal"}), static=True)} if demo_seed else {}),
               **({"GET /staff/simulator/phone/{call_id}": RouteSpec("staff.simulator_phone", frozenset({"internal"}), static=True)} if simulator else {}),
-**({"POST /calls/{call_id}/chat/expect": RouteSpec("call.chat_expect", frozenset({"internal"}))} if chat_verify else {})}
+              **({"POST /calls/{call_id}/chat/expect": RouteSpec("call.chat_expect", frozenset({"internal"}))} if chat_verify else {})}
     app.state.routes = routes  # the shared table plus the posture route only while it exists
     app.add_middleware(DecisionGuard, starlette_app=app, routes=routes, decider=decider)
     app.add_middleware(BodyLimit, limit=MAX_BODY, wide=(VOICE_ROUTE, MAX_VOICE_BODY),

@@ -18,7 +18,7 @@ from synapse.policy.model import Subject
 from synapse.studio import lifecycle
 from synapse.studio.api.errors import ApiError
 from synapse.studio.assistant.store import AssistantStore
-from synapse.studio.assistant.tools import ToolContext, effective_allowed
+from synapse.studio.assistant.tools import ToolContext, current_role, effective_allowed
 from synapse.studio.blocks.common import BlockIssue, canonical_json, version_sha
 from synapse.studio.blocks.tool import builtin_tooldefs
 from synapse.studio.audit import StudioUnavailable
@@ -196,7 +196,7 @@ class Staging:
 
     def _current(self, subject: Subject) -> Subject:
         """The admin with the role the staff directory gives now; a demoted or removed admin is refused."""
-        role = self.roles(subject.user)
+        role = current_role(self.roles, subject.user)
         if role is None:
             raise ApiError(403, "forbidden")
         return replace(subject, role=role)

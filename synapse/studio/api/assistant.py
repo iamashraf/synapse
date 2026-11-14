@@ -13,7 +13,7 @@ from synapse.studio.assistant.intake import intake, parse_message
 from synapse.studio.assistant.limits import AssistantLimits
 from synapse.studio.assistant.staging import Staging
 from synapse.studio.assistant.store import AssistantStore
-from synapse.studio.assistant.tools import from_wire
+from synapse.studio.assistant.tools import current_role, from_wire
 from synapse.studio.blocks.common import Strict
 from synapse.studio.store import StoreError
 
@@ -117,9 +117,9 @@ def message_post(call):
     if age is None or age > HEARTBEAT_MAX_S:
         raise ApiError(503, "assistant_unavailable")
     svc = _svc(call)
-    if svc.store.has_pending_turn(s.id):
+    mid = svc.store.add_admin_message_unless_pending(s.id, msg.model_dump())
+    if mid is None:
         raise ApiError(409, "state_conflict")  # one turn at a time per session
-    mid = svc.store.add_message(s.id, "admin", msg.model_dump())
     svc.turns.enqueue(s.id, mid)
     return Reply({"message_id": mid}, 202)
 
@@ -200,7 +200,7 @@ def tool(call):
         raise ApiError(404, "not_found")
     if not svc.turns.running(s.id):
         raise ApiError(409, "state_conflict")  # only the worker that holds this session's job may call
-    role = svc.roles(s.user)
+    role = current_role(svc.roles, s.user)
     if role is None:
         raise ApiError(403, "forbidden")  # the admin is no longer staff
     call.subject = replace(call.subject, user=s.user, role=role)  # the admin's role now, through the intersection

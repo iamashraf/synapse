@@ -171,9 +171,17 @@ class ToolResult:
     code: str | None = None  # a fixed code, never exception text
 
 
+def current_role(roles: Callable[[str], str | None], user: str) -> str | None:
+    """The user's role now, or None for no role, an empty role or a directory that fails: all of those mean no rights."""
+    try:
+        return roles(user) or None
+    except Exception:  # noqa: BLE001  (a failing directory denies; it never grants)
+        return None
+
+
 def effective_allowed(subject: Subject, name: str, attrs: Mapping[str, Any] | None = None, *, now: float = 0.0) -> bool:
     """On the list, and the admin's own permissions allow the mapped action."""
-    if name not in TOOL_NAMES or subject.role is None:
+    if name not in TOOL_NAMES or not subject.role:
         return False  # no role (no longer staff) means no tool at all, `say` included
     action = ACTION_OF[name]
     if action is None:

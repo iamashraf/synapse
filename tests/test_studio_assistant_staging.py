@@ -461,7 +461,7 @@ def test_risk_of_a_full_accept_stays_r1(env):
     assert env.staging.proposals(ALICE, p.session, p.id)[0]["risk"] == "R1"
 
 
-@pytest.mark.parametrize("now", ["auditor", None])
+@pytest.mark.parametrize("now", ["auditor", None, ""])
 def test_demoted_or_non_staff_admin_cannot_accept_or_confirm(env, now):
     ctx = env.ctx()
     p = env.staging.propose(ctx, "template", "t_one", None, {"title": "y"})
@@ -570,3 +570,21 @@ def test_any_submit_failure_releases_the_request(env, monkeypatch, boom, expect)
     assert env.rows("assistant_gate_requests", "status='staged'") == 1
     monkeypatch.undo()
     assert env.staging.confirm_gate_request(ALICE, req["id"])["version"] == "v001"
+
+
+def test_a_failing_role_lookup_denies_accept_and_confirm(env):
+    ctx = env.ctx()
+    p = env.staging.propose(ctx, "template", "t_one", None, {"title": "y"})
+    env.store.create_draft("agent", "card_agent", {"title": "x"}, actor="alice")
+    req = env.staging.stage_gate_request(ctx, "agent", "card_agent")
+
+    def down(user):
+        raise OSError("directory down")
+
+    env.staging.roles = down
+    for call in (lambda: env.staging.accept(ALICE, p.id, ["c0"], if_match_rev=0),
+                 lambda: env.staging.confirm_gate_request(ALICE, req["id"])):
+        with pytest.raises(ApiError) as e:
+            call()
+        assert e.value.status == 403
+    assert env.store.get_draft("template", "t_one") is None

@@ -56,7 +56,7 @@ class Env:
         self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS}, lambda: frozenset(),
                              builtin_activeset, owner_os_user="user", clock=lambda: NOW)
         self.staging = Staging(self.studio, self.assistant, self.chain, roles=lambda u: "admin")
-        svc = A.AssistantServices(self.assistant, self.staging, LocalPort(self.studio, self.assistant, self.chain, self.staging, roles=self.assistant_roles.get),
+        self.svc = svc = A.AssistantServices(self.assistant, self.staging, LocalPort(self.studio, self.assistant, self.chain, self.staging, roles=self.assistant_roles.get),
                                   self.turns, self.assistant_roles.get)
         decider = R.studio_decider(self.chain, wall=lambda: WALL)
         app = R.build_app(self.studio, None, staff.TestStaff(), decider=decider, routes=R.ROUTES,
@@ -276,3 +276,52 @@ def test_one_pending_turn_per_session(env):
     assert env.call("POST", f"/sessions/{sid}/messages", json={"text": "fourth"}).status_code == 202
     other = env.session(BOB)
     assert env.call("POST", f"/sessions/{other}/messages", BOB, json={"text": "x"}).status_code == 202  # per session
+
+
+def test_concurrent_posts_enqueue_exactly_one_turn(env):
+    import threading
+    env.assistant.beat()
+    sid = env.session()
+    bar, codes = threading.Barrier(2), []
+    real = env.assistant.has_pending_turn
+
+    def slow(s):  # both requests have looked at "nothing pending" before either stores its message
+        r = real(s)
+        try:
+            bar.wait(timeout=1)
+        except threading.BrokenBarrierError:
+            pass
+        return r
+
+    env.assistant.has_pending_turn = slow
+
+    def go():
+        codes.append(env.call("POST", f"/sessions/{sid}/messages", json={"text": "hi"}).status_code)
+
+    ts = [threading.Thread(target=go) for _ in range(2)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert sorted(codes) == [202, 409] and len(env.turns.jobs) == 1
+    assert len(env.assistant.messages(sid).items) == 1
+
+
+def test_a_dead_worker_does_not_block_the_session_for_ever(env):
+    env.assistant.beat()
+    sid = env.session()
+    assert env.call("POST", f"/sessions/{sid}/messages", json={"text": "first"}).status_code == 202
+    env.clock.t += timedelta(minutes=11)
+    env.assistant.beat()
+    assert env.call("POST", f"/sessions/{sid}/messages", json={"text": "again"}).status_code == 202
+
+
+def test_tool_route_denies_when_the_role_lookup_fails(env):
+    sid = env.session()
+    env.turns.live.add(sid)
+
+    def down(user):
+        raise OSError("directory down")
+
+    for lookup in (down, lambda u: ""):
+        object.__setattr__(env.svc, "roles", lookup)  # the services object is frozen
+        r = env.call("POST", "/tools/catalogue.read", None, peer="studio-assistant", json={"session": sid, "args": {}})
+        assert r.status_code == 403

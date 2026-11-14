@@ -122,3 +122,24 @@ def test_idle_session_expires_and_does_not_count_as_open(env):
     a.add_message(live.id, "admin", {"text": "still here"})  # activity refreshes the idle clock
     clock.t += timedelta(hours=7)
     assert a.get_session(live.id, user="bob").status == "open"
+
+
+def test_pending_turn_clears_after_ten_minutes(env):
+    a, _, clock = env
+    sid = a.create_session("alice", "admin").id
+    assert not a.has_pending_turn(sid)
+    a.add_message(sid, "admin", {"text": "hi"})
+    assert a.has_pending_turn(sid)
+    clock.t += timedelta(minutes=9)
+    assert a.has_pending_turn(sid)
+    clock.t += timedelta(minutes=2)  # the worker died; the session is not stuck
+    assert not a.has_pending_turn(sid)
+
+
+def test_add_admin_message_unless_pending_is_one_step(env):
+    a, _, _ = env
+    sid = a.create_session("alice", "admin").id
+    assert a.add_admin_message_unless_pending(sid, {"text": "one"}) is not None
+    assert a.add_admin_message_unless_pending(sid, {"text": "two"}) is None
+    a.add_message(sid, "assistant", {"say": "done"})
+    assert a.add_admin_message_unless_pending(sid, {"text": "three"}) is not None

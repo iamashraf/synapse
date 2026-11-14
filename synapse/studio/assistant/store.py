@@ -12,6 +12,7 @@ from synapse.studio.store import MAX_BODY_BYTES, MAX_PAGE, Page, Store, StoreErr
 
 MAX_OPEN = 3
 RETENTION_DAYS = 30
+PENDING_MAX = timedelta(minutes=10)  # an unanswered admin message older than this no longer holds the session
 IDLE = timedelta(hours=8)  # an open session with no message or model call for this long expires
 _PURGED_KEY = "assistant_purged_at"
 _COLS = "id, user, role, status, turns, tokens, created_at, last_at"
@@ -104,9 +105,17 @@ class AssistantStore:
     def has_pending_turn(self, sid: str) -> bool:
         """True while the last admin or assistant message is the admin's: a turn is queued or running, nothing answered yet."""
         with self._s._lock:
-            r = self._s._db.execute("SELECT role FROM assistant_messages WHERE session=? AND role IN ('admin', 'assistant') "
+            r = self._s._db.execute("SELECT role, at FROM assistant_messages WHERE session=? AND role IN ('admin', 'assistant') "
                                     "ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
-        return bool(r and r[0] == "admin")
+        # a worker that died leaves the last message the admin's: after PENDING_MAX it stops counting
+        return bool(r and r[0] == "admin" and self._clock() - datetime.fromisoformat(r[1]) < PENDING_MAX)
+
+    def add_admin_message_unless_pending(self, sid: str, payload: dict) -> int | None:
+        """The pending check and the insert in one transaction: of two concurrent posts, one stores and one gets None."""
+        def go() -> int | None:
+            return None if self.has_pending_turn(sid) else self.add_message(sid, "admin", payload)
+
+        return self._s.transaction(go)
 
     def add_usage(self, sid: str, tokens: int, turns: int = 1) -> Session:
         with self._s._lock:

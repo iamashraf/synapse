@@ -15,7 +15,7 @@ from synapse.studio.assistant.limits import AssistantLimits
 from synapse.studio.assistant.intake import intake, parse_message
 from synapse.studio.assistant.quoting import render_tool_result, render_user_turn, system_preamble
 from synapse.studio.assistant.store import AssistantStore, Session
-from synapse.studio.assistant.tools import ToolContext, ToolResult
+from synapse.studio.assistant.tools import ToolContext, ToolResult, current_role
 
 IDENTITY = "studio-assistant"
 JOB_KIND = "assistant_turn"
@@ -107,7 +107,7 @@ class LocalPort:
 
     def call_tool(self, sid, name, args):
         s = self.assistant.session(sid)
-        role = self.roles(s.user)
+        role = current_role(self.roles, s.user)
         if role is None:
             return ToolResult(False, code="forbidden")  # the admin is no longer staff: no tool runs
         # the call is the assistant's; its rights are the session admin's role as it is now, not as it was at session start
@@ -137,6 +137,18 @@ class LocalPort:
 
 def run_turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, clock: Callable[[], float],
              prompt: str) -> TurnResult:
+    try:
+        return _turn(job, model=model, port=port, limits=limits, clock=clock, prompt=prompt)
+    except BaseException:  # a crash still answers, so the session is not left with a turn pending for ever
+        try:
+            port.add_message(job.session, "assistant", {"say": DOWN_MESSAGE, "code": "unavailable"})
+        except Exception:  # noqa: BLE001
+            pass
+        raise
+
+
+def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, clock: Callable[[], float],
+          prompt: str) -> TurnResult:
     sid, start, calls, tokens = job.session, clock(), 0, 0
     s = port.session(sid)
     if s is None or s.status != "open":

@@ -292,3 +292,27 @@ def test_demoted_admin_loses_write_tools_at_once(env):
     assert all(not env.port.call_tool(sid, t, a).ok for t, a in calls.items())
     for tool, args in (("say", {"text": "hi"}), ("catalogue.read", {})):  # not even a tool with no action
         assert env.port.call_tool(sid, tool, args).code == "forbidden"
+
+
+def _boom(user):
+    raise OSError("directory down")
+
+
+@pytest.mark.parametrize("lookup", [lambda u: "", lambda u: None, _boom])
+def test_falsy_or_failing_role_lookup_denies_every_tool(env, lookup):
+    env.port.roles = lookup
+    for tool, args in (("say", {"text": "hi"}), ("catalogue.read", {}), ("draft.propose", {"kind": "template", "name": "t_one", "body": {}})):
+        r = env.port.call_tool(env.session.id, tool, args)
+        assert (r.ok, r.code) == (False, "forbidden")
+
+
+def test_turn_that_raises_closes_with_a_code_message_and_clears_pending(env):
+    def crash(n):
+        raise RuntimeError("worker bug")
+
+    job = env.ask()
+    assert env.assistant.has_pending_turn(env.session.id)
+    with pytest.raises(RuntimeError):
+        env.turn(Model([crash]), job)
+    assert env.says()[-1] == {"say": DOWN_MESSAGE, "code": "unavailable"}
+    assert not env.assistant.has_pending_turn(env.session.id)

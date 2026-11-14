@@ -11,7 +11,7 @@ export const messages = {
   lastFresh: (clock: string) => `Last fresh ${clock}`,
   filterLabel: 'Filter calls by state',
   filters: { all: 'All', live: 'Live', ended: 'Ended' },
-  columns: { call: 'Call', line: 'Line', flow: 'Flow', step: 'Step', handledBy: 'Handled by', time: 'Call length', inStep: 'Time on this step', verification: 'Verification' },
+  columns: { call: 'Call', line: 'Line', flow: 'Flow', step: 'Step', handledBy: 'Handled by', time: 'Time', inStep: 'In step', verification: 'Verification' },
   inStepTitle: 'Time in the current step',
   endedTitle: 'Time from start to the last step',
   none: '-',

@@ -50,6 +50,12 @@ def router(ctx: Ctx) -> APIRouter:
     auth = staff_auth(ctx)
     r = APIRouter(dependencies=[Depends(auth)])
 
+    @r.get("/staff/bank/counts")
+    def bank_counts():
+        """Row counts only: no ids, names, PINs or card numbers."""
+        q = lambda t: ctx.store.conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]  # noqa: E731 (fixed table names)
+        return {"customers": q("customers"), "cards": q("cards")}
+
     @r.get("/staff/calls")
     def calls(state: Literal["live", "ended", "all"] = "live", limit: int = Query(50, ge=1, le=50)):
         every = ctx.fresh_all()

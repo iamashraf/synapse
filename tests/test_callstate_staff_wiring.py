@@ -155,6 +155,20 @@ def test_the_staff_routes_are_served_by_the_real_app(tmp_path, monkeypatch):
     assert c.get("/staff/events?after=0", headers=H).json()["items"][0]["kind"] == "call.started"
 
 
+def test_bank_counts_are_integers_behind_the_staff_token(tmp_path, monkeypatch):
+    _, c, _ = build(tmp_path, monkeypatch)
+    r = c.get("/staff/bank/counts", headers=H)
+    assert r.status_code == 200 and r.json() == {"customers": 2, "cards": 3}  # _insert_seed
+    assert c.get("/staff/bank/counts").status_code == 403
+    assert c.get("/staff/bank/counts", headers={"X-Staff-Token": "wrong"}).status_code == 403
+    assert not any(x in r.text for x in ("C1001", "CARD-", "4821", "1111"))
+
+
+def test_bank_counts_without_a_staff_token_file_is_503(tmp_path, monkeypatch):
+    _, c, _ = build(tmp_path, monkeypatch, staff=False)
+    assert c.get("/staff/bank/counts", headers=H).status_code == 503
+
+
 def test_the_transcript_route_is_served_and_its_lines_become_events(tmp_path, monkeypatch):
     app, c, _ = build(tmp_path, monkeypatch)
     call = new(c, app)

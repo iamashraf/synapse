@@ -454,3 +454,13 @@ def test_rollback_candidate_is_a_new_candidate_from_the_old_body_and_goes_the_no
     assert (v.version, v.state, v.body) == ("v003", "candidate", BODY)
     assert env.store.active_version("template", "t_one").version == "v002"  # nothing is restored in place
     refused("gate_missing", act(env, v))
+
+
+def test_history_check_sees_a_retired_version_hidden_by_150_junk_candidates(env):
+    env.pool = {"alice", "bob"}
+    env.store.create_draft("template", "t_one", BODY, actor="alice")
+    for _ in range(150):
+        env.store.add_version("template", "t_one", BODY, parent=None, locks=None, compiled_sha256=None, actor="alice")
+    env.store.set_state("template", "t_one", "v150", "retired", "old")
+    v = env.candidate("template", "t_one", {"title": "two"})
+    assert env.s._rule(v).needs[0] == ("browser", "other")

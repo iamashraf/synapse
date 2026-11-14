@@ -139,9 +139,8 @@ class Studio:
         parent = self._parent(v)
         risk = lifecycle.risk_of(v.kind, parent.body if parent else None, v.body)
         rule = required_signers(risk, v.created_by, frozenset(self.pool()) - self._authors(v), self.mode)
-        had_history = parent is None and any(  # re-activating after a retire or a kill: the approver is never an author
-            x.version != v.version and (x.state == "retired" or x.disabled)
-            for x in self.store.list_versions(v.kind, v.name, after=None, limit=100).items)
+        # re-activating after a retire or a kill: the approver is never an author
+        had_history = parent is None and self.store.had_history(v.kind, v.name, besides=v.version)
         if v.kind in _NEVER_AUTHOR or had_history:  # ruling: the approver is never the author, at any risk class
             rule = replace(rule, needs=tuple((c, "other" if w in ("author", "any") and c == "browser" else w) for c, w in rule.needs))
         return rule

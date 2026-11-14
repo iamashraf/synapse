@@ -45,7 +45,7 @@ from synapse.tls.clients import _check, verify_only_context
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 from . import flowstate
 from .flowsnap import Flows
-from .store import Store
+from .store import Store, blank_chat, cutoff_of
 from . import chat_routes, feed, flow_admin, staff, staff_state, transcript_routes
 from .staff_auth import staff_auth
 from .ctx import Ctx
@@ -279,6 +279,69 @@ def rfc3339(wall: float) -> str:
     return datetime.fromtimestamp(wall, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+PURGE_BATCH = 50  # calls per app-lock hold
+MAX_RETENTION_DAYS = 36500  # 100 years: effectively never, and far from datetime overflow
+
+
+async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetime.now(timezone.utc)) -> None:
+    """Daily retention purge of chat text (CHAT_RETENTION_DAYS, an int >= 1, else 30; capped at MAX_RETENTION_DAYS). Runs in a thread, PURGE_BATCH calls per
+    app-lock hold (the store's one connection is shared with the request threads) and blanks the in-memory `calls` cache in the
+    same step, so a later save cannot write the text back. `audit` takes a row: counts only, none when all are 0."""
+    def run():
+        try:
+            days = int(os.environ.get("CHAT_RETENTION_DAYS", "30"))
+        except ValueError:
+            days = 0
+        if days < 1:  # 0 or less would wipe live chat
+            logging.getLogger(__name__).warning("CHAT_RETENTION_DAYS must be an integer >= 1: using 30")
+            days = 30
+        if days > MAX_RETENTION_DAYS:  # a huge value overflows the date maths and the purge would never run
+            logging.getLogger(__name__).warning("CHAT_RETENTION_DAYS above %d: using %d", MAX_RETENTION_DAYS, MAX_RETENTION_DAYS)
+            days = MAX_RETENTION_DAYS
+        n = {"chat_inbound": 0, "transcript_lines": 0, "events": 0}
+        skipped = 0  # calls or sweeps that failed: a poison row must not stop the rest, so count it and go on
+
+        def purge(ids) -> bool:  # one batch under one lock hold; DB and cache are blanked together, False on any failure
+            with lock:
+                try:
+                    got = store.purge_chat_text(now(), days, ids)
+                    for cid in ids:
+                        if c := calls.get(cid):
+                            blank_chat(c.get("transcript") or [], c.get("channel", "voice"), cutoff_of(now(), days))
+                except Exception:
+                    return False
+                for k, v in got.items():
+                    n[k] += v
+                return True
+        with lock:
+            try:
+                n["chat_inbound"] += store.purge_old_inbound(now(), days)  # first: every old row, orphans included
+            except Exception:
+                skipped += 1
+            ids = store.call_ids()
+        for i in range(0, len(ids), PURGE_BATCH):  # the lock is free between batches
+            batch = ids[i:i + PURGE_BATCH]
+            if not purge(batch):  # retry call by call so one bad row costs only its own call
+                skipped += sum(not purge([cid]) for cid in batch)
+        if skipped:
+            logging.getLogger(__name__).warning("chat purge: %d call(s) or sweeps failed and were skipped", skipped)  # count only, never text
+        if any(n.values()) or skipped:
+            with lock:
+                audit([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": None, "customer_id": None,
+                        "action": "chat_purge", "outcome": "ok",
+                        "reason": " ".join(f"{k}={v}" for k, v in n.items()) + (f" skipped={skipped}" if skipped else "")}])
+    while True:
+        try:
+            await asyncio.to_thread(run)
+        except Exception:
+            logging.getLogger(__name__).exception("chat purge failed")  # try again tomorrow
+        await asyncio.sleep(86400)
+
+
+def _chan(line: dict) -> dict:
+    return {"channel": line["channel"]} if line.get("channel") else {}  # a turn's own channel (chat+voice calls) beats its call's
+
+
 def _moves(call: dict) -> list[dict]:
     flow = call.get("flow")
     return [t for t in flow["trace"] if t["event"] != "spoken"] if flow else []
@@ -291,12 +354,12 @@ def new_events(before: dict, work: dict) -> list[tuple[str, dict]]:
     n = next(n for n in range(len(now) + 1) if now[:len(now) - n] == old[max(0, len(old) - len(now) + n):])
     out += [("call.step", {"step": t["step"], "event": t["event"]}) for t in now[len(now) - n:]]
     last = (before.get("transcript") or [{"seq": -1}])[-1]["seq"]
-    out += [("call.transcript", {"who": l["who"], "text": l["text"], "seq": l["seq"], "final": l.get("final", True)}) for l in work.get("transcript") or [] if l["seq"] > last]
+    out += [("call.transcript", {"who": l["who"], "text": l["text"], "seq": l["seq"], "final": l.get("final", True), **_chan(l)}) for l in work.get("transcript") or [] if l["seq"] > last]
     was = {l["seq"]: bool(l.get("truncated")) for l in before.get("transcript") or []}
     out += [("call.transcript_cut", {"who": l["who"], "seq": l["seq"]}) for l in work.get("transcript") or []
             if l.get("truncated") and was.get(l["seq"]) is False]
     old = {l["seq"]: (l["text"], l.get("final", True)) for l in before.get("transcript") or []}
-    out += [("call.transcript_update", {"who": l["who"], "seq": l["seq"], "text": l["text"], "final": l.get("final", True)})
+    out += [("call.transcript_update", {"who": l["who"], "seq": l["seq"], "text": l["text"], "final": l.get("final", True), **_chan(l)})
             for l in work.get("transcript") or [] if l["seq"] in old and old[l["seq"]] != (l["text"], l.get("final", True))]
     if work["state"] == "ended" and before["state"] != "ended":
         out.append(("call.ended", {"reason": work.get("ended_reason")}))
@@ -405,9 +468,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @asynccontextmanager
     async def lifespan(_):
         task = asyncio.create_task(app.state.watcher.run()) if watch else None
+        purge = asyncio.create_task(purge_loop(store, lock, lambda rows: write_rows(rows), calls))
         try:
             yield
         finally:
+            purge.cancel()
             if task:
                 task.cancel()
             if hasattr(lister, "aclose"):
@@ -751,7 +816,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     if work != before:
                         wall = time.time()
                         store.add_events([{"call_id": call_id, "trace_id": work.get("trace_id"), "at": rfc3339(wall),
-                                           "kind": k, "data": {**d, "channel": work.get("channel", "voice")}, **({"replaces": "seq"} if k == "call.transcript_update" else {})}
+                                           "kind": k, "data": {"channel": work.get("channel", "voice"), **d}, **({"replaces": "seq"} if k == "call.transcript_update" else {})}
                                           for k, d in new_events(before, work)])
                         store.save_call(work)
             except sqlite3.Error:
@@ -1464,7 +1529,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             with mutate(call_id) as c:
                 if c["state"] == "ended":
                     raise HTTPException(409, "call ended")
-                c["channel"] = "chat+voice"
+                was, c["channel"] = c["channel"], "chat+voice"
+                for l in (c.get("transcript") or []) if was == "chat" else ():  # every line so far was chat; from here an untagged line is voice-era (a repeat leg stamps nothing)
+                    l.setdefault("channel", "chat")
                 out = {"call_id": call_id, "room": c["room"], "token": caller_jwt(c), "livekit": livekit_info()}
         except Exception as e:
             decider.outcome(request, subject, "call.voice_leg", ok=False, reason=getattr(e, "detail", ""), call_id=call_id,

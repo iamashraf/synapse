@@ -90,6 +90,12 @@ def test_front_step_hides_lost_card_tools(tmp_path):
     assert tool_ids(h) == {"check_verification", "transfer", STEP_REFUSED_TOOL}
 
 
+def test_verify_caller_survives_under_the_bound_main_line_v004_front_step(tmp_path):  # c0 M3: it was stripped under a bound flow
+    main, _ = loader.load_file(Path(__file__).parent.parent / "flows" / "main_line" / "v004.yaml")
+    h = harness(tmp_path, start=lambda **k: FrontDoor(step=main.steps["front"], **k))
+    assert {"check_verification", "verify_caller", "forget_me"} <= tool_ids(h)  # red with verify_caller off the step's list
+
+
 def test_lost_card_step_tools_are_exactly_its_list(tmp_path):
     h = lost_card_harness(tmp_path, start=lambda **k: LostCard(step=LOST, **k))
     assert tool_ids(h) == {*LOST.tools, "transfer", STEP_REFUSED_TOOL}

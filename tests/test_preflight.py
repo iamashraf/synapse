@@ -264,3 +264,75 @@ def test_sse_connect_error_fails_with_type():
     def boom(q):
         raise httpx.ConnectError("no")
     assert _sse(boom) == ("FAIL", "ConnectError, status None")
+
+
+# ---- SSE summary and resume ----
+def _ev(kind, i, cid=CID, data=None):
+    return f"id: {i}\nevent: {kind}\ndata: {json.dumps(data or {'id': cid})}\n\n".encode()
+
+
+def _seen(*events, status=200):
+    return {"status": status, "events": [(k, str(i), {"id": c}) for k, i, c in events]}
+
+
+def test_sse_summary_counts_the_played_call_only():
+    r = preflight.Report()
+    other = "b" * 32
+    pw.sse_summary(r, _seen(("call.started", 1, other), ("call.started", 2, CID), ("call.step", 3, CID), ("call.transcript", 4, CID), ("call.ended", 5, CID)), CID)
+    assert r.rows == [("SSE events seen: call.started=1 call.step=1 call.transcript=1 call.ended=1 (ids 1..5)", "PASS", "")]
+
+
+def test_sse_summary_names_missing_kinds_and_skips_without_a_200():
+    r = preflight.Report()
+    pw.sse_summary(r, _seen(("call.started", 1, CID), ("call.ended", 2, "b" * 32)), CID)
+    assert r.rows[0][1:] == ("FAIL", "missing call.step, call.transcript, call.ended")
+    r = preflight.Report()
+    pw.sse_summary(r, {"status": 404, "events": []}, CID)
+    pw.sse_summary(r, _seen(), CID)
+    assert r.rows == [("SSE events seen", "NOT YET", "no event seen")]
+
+
+def _resume(seen, handler, tmp_path):
+    r, w = preflight.Report(), pw.Wire(tmp_path / "w", [])
+    pw.sse_resume(httpx.Client(base_url="http://x"), w, r, seen, seconds=0.2, transport=httpx.MockTransport(handler))
+    return r.rows, w
+
+
+def _handler(replay, stale=b"event: reset\ndata: {}\n\n", seen_headers=None):
+    def h(q):
+        if seen_headers is not None:
+            seen_headers.append(q.headers["last-event-id"])
+        body = stale if q.headers["last-event-id"] == "999999999" else replay
+        return httpx.Response(200, stream=_Stream([body], httpx.ReadError("closed")))
+    return h
+
+
+SEEN = _seen(("call.started", 4, CID), ("call.step", 5, CID), ("call.transcript", 6, CID), ("call.ended", 7, CID))
+
+
+def test_resume_passes_on_events_after_the_id_and_stale_id_resets(tmp_path):
+    sent = []
+    rows, w = _resume(SEEN, _handler(_ev("call.step", 5) + _ev("call.transcript", 6) + _ev("call.ended", 7), seen_headers=sent), tmp_path)
+    assert sent == ["4", "999999999"]
+    assert [r[1] for r in rows] == ["PASS", "PASS"] and "replayed 3 events after id 4" in rows[0][2]
+    assert (tmp_path / "w/sse-call.step.json").exists() and (tmp_path / "w/sse-reset.json").exists()
+
+
+def test_resume_fails_when_old_events_are_replayed_without_reset(tmp_path):
+    rows, _ = _resume(SEEN, _handler(_ev("call.started", 4) + _ev("call.step", 5)), tmp_path)
+    assert rows[0][1] == "FAIL" and rows[1][1] == "PASS"
+    rows, _ = _resume(SEEN, _handler(_ev("call.step", 6) + _ev("call.step", 5)), tmp_path)
+    assert rows[0][1] == "FAIL"
+
+
+def test_resume_accepts_a_reset_and_fails_a_stale_id_without_one(tmp_path):
+    rows, _ = _resume(SEEN, _handler(b"event: reset\ndata: {}\n\n", stale=_ev("call.step", 5)), tmp_path)
+    assert rows[0][1:] == ("PASS", "reset seen after id 4") and rows[1][1] == "FAIL"
+
+
+def test_resume_keeps_an_already_saved_sse_file(tmp_path):
+    w = pw.Wire(tmp_path / "w", [])
+    w.save("sse", "reset", {"event": "reset", "id": "", "data": "first"})
+    r = preflight.Report()
+    pw.sse_resume(httpx.Client(base_url="http://x"), w, r, SEEN, seconds=0.2, transport=httpx.MockTransport(_handler(b"event: reset\ndata: {}\n\n")))
+    assert json.loads((tmp_path / "w/sse-reset.json").read_text())["data"] == "first"

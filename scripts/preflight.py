@@ -23,7 +23,7 @@ import httpx
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))  # run as a script
-from scripts.preflight_wire import Wire, capture_sse, fetch, wrong_password_login  # noqa: E402
+from scripts.preflight_wire import Wire, capture_sse, fetch, sse_resume, sse_summary, wrong_password_login  # noqa: E402
 CS_PORT, GW_PORT = 8911, 8900
 CS, GW = f"http://127.0.0.1:{CS_PORT}", f"http://127.0.0.1:{GW_PORT}"
 CARD, PIN = "4111111111111111", "4821"  # planted fakes, the same as e2e/tests/demo-1.spec.mjs
@@ -295,7 +295,7 @@ def main(argv=None) -> int:
             ok = wrong.status_code == 403 and "host_not_allowed" in wrong.text
             report.add("wrong host refused", "PASS" if ok else "FAIL", "" if ok else f"status {wrong.status_code}")
             hdr = {"X-Staff-Token": token}
-            gw, wire, stop_sse = httpx.Client(base_url=GW, timeout=10), None, threading.Event()
+            gw, wire, stop_sse, seen, sse_thread = httpx.Client(base_url=GW, timeout=10), None, threading.Event(), {}, None
             if a.wire_dir:
                 wire = Wire(REPO / a.wire_dir, [token, password])
                 login = gw.post("/api/login", headers={"Origin": GW}, json={"username": name, "password": password})
@@ -303,7 +303,8 @@ def main(argv=None) -> int:
                 fetch(gw, wire, report, "me", "/api/me")
                 fetch(gw, wire, report, "health", "/api/health")
                 wrong_password_login(gw, wire, report, name, GW, secrets.token_hex)
-                threading.Thread(target=capture_sse, args=(gw, wire, report, stop_sse), daemon=True).start()
+                sse_thread = threading.Thread(target=capture_sse, args=(gw, wire, report, stop_sse), kwargs={"seen": seen}, daemon=True)
+                sse_thread.start()
             with httpx.Client(base_url=CS, timeout=10) as c:
                 call = play_call(c, CS, w.handoff, report, token)
                 if call.get("id"):
@@ -325,7 +326,9 @@ def main(argv=None) -> int:
                     if cid:
                         fetch(gw, wire, report, "call", f"/api/calls/{cid}", cid)
                 stop_sse.set()
-                time.sleep(0.5)  # lets the stream thread write its row
+                sse_thread.join(5)  # the capture stream is closed before the resume connections open
+                sse_summary(report, seen, call.get("id", ""))
+                sse_resume(gw, wire, report, seen)
             run_playwright(web, report, w.root)
             run_playwright(web, report, w.root, "preflight-pages.spec.mjs", 300)
         except Exception as e:  # a real failure of the script itself: name the type only

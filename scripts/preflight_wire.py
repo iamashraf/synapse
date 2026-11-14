@@ -119,15 +119,24 @@ def save_events(wire: Wire, events, saved: list[str]) -> list[str]:
     return saved
 
 
-def capture_sse(c: httpx.Client, wire: Wire, report, stop: threading.Event, seconds: float = 10, transport=None) -> None:
+def _tee(events, out: list):
+    for e in events:
+        out.append(e)
+        yield e
+
+
+def capture_sse(c: httpx.Client, wire: Wire, report, stop: threading.Event, seconds: float = 10, transport=None, seen: dict | None = None) -> None:
     """Reads /api/events for at most `seconds` or until `stop` is set (run it in a thread while the call is played).
-    Once a 200 arrived, any transport error is the normal end (we close the response, or the idle stream times out)."""
+    Once a 200 arrived, any transport error is the normal end (we close the response, or the idle stream times out).
+    `seen` (optional) receives {"status": <http status>, "events": [(event, id, data), ...]} for the summary steps."""
     name, saved, status = "wire sse-*.json", [], None
+    seen = {} if seen is None else seen
+    seen.update(status=None, events=[])
     # read timeout above the gateway's 15 s ping, so an idle but healthy stream is not cut early
     with httpx.Client(base_url=c.base_url, cookies=c.cookies, transport=transport, timeout=httpx.Timeout(5, read=max(seconds + 1, 20))) as s:
         try:
             with s.stream("GET", "/api/events") as r:
-                status = r.status_code
+                status = seen["status"] = r.status_code
                 if status in (404, 405):
                     report.add(name, "NOT YET", "/api/events, owner gateway synapse-42")
                     print("NOT YET: wire sse-*.json (/api/events, owner gateway synapse-42)")
@@ -139,7 +148,7 @@ def capture_sse(c: httpx.Client, wire: Wire, report, stop: threading.Event, seco
                     report.add(name, "FAIL", f"status {status}")
                     return
                 threading.Thread(target=lambda: (stop.wait(seconds), r.close()), daemon=True).start()  # ends the read
-                save_events(wire, parse_sse(r.iter_lines()), saved)
+                save_events(wire, _tee(parse_sse(r.iter_lines()), seen["events"]), saved)
         except httpx.TransportError as e:
             if status != 200:
                 report.add(name, "FAIL", f"{type(e).__name__}, status {status}")
@@ -149,3 +158,79 @@ def capture_sse(c: httpx.Client, wire: Wire, report, stop: threading.Event, seco
     else:
         report.add(name, "NOT YET", "wire sse-* (no event seen)")
         print("NOT YET: wire sse-* (no event seen)")
+
+
+KINDS = ("call.started", "call.step", "call.transcript", "call.ended")
+
+
+def sse_summary(report, seen: dict, call_id: str) -> None:
+    """One row: events per kind for the played call (the payload's `id` is the call id) and the event id range."""
+    if seen.get("status") != 200:
+        return  # capture_sse already reported 404/429/other
+    events = seen["events"]
+    if not events:
+        report.add("SSE events seen", "NOT YET", "no event seen")
+        return
+    mine = [e for e in events if isinstance(e[2], dict) and e[2].get("id") == call_id]
+    n = {k: sum(1 for e in mine if e[0] == k) for k in KINDS}
+    ids = [int(e[1]) for e in events if e[1].isdigit()]
+    line = "SSE events seen: " + " ".join(f"{k}={v}" for k, v in n.items()) + (f" (ids {min(ids)}..{max(ids)})" if ids else "")
+    missing = [k for k, v in n.items() if not v]
+    report.add(line, "FAIL" if missing else "PASS", f"missing {', '.join(missing)}" if missing else "")
+    print(line)
+
+
+def _read(c: httpx.Client, headers: dict, want, seconds: float, transport) -> tuple[int | None, list]:
+    """One bounded stream: events until want(events) is true or `seconds` pass. The stream is closed before returning."""
+    events, status = [], None
+    with httpx.Client(base_url=c.base_url, cookies=c.cookies, transport=transport, timeout=httpx.Timeout(5, read=seconds + 1)) as s:
+        try:
+            with s.stream("GET", "/api/events", headers=headers) as r:
+                status = r.status_code
+                if status != 200:
+                    return status, events
+                timer = threading.Timer(seconds, r.close)
+                timer.start()
+                try:
+                    for e in parse_sse(r.iter_lines()):
+                        events.append(e)
+                        if want(events):
+                            break
+                finally:
+                    timer.cancel()
+        except httpx.TransportError:
+            pass  # the bounded close, or the idle stream timing out: what was read counts
+    return status, events
+
+
+def sse_resume(c: httpx.Client, wire: Wire, report, seen: dict, seconds: float = 5, transport=None) -> None:
+    """Reconnect with Last-Event-ID (first captured id), then with a stale id. Call after the capture stream is closed.
+    Real rule (gateway events.py): an id inside the ring replays the later events; an id older than the ring or
+    newer than the newest id gives one `reset` ({}, no id), also an unreadable id."""
+    step = "SSE resume with Last-Event-ID"
+    if seen.get("status") != 200 or not seen.get("events"):
+        report.add(step, "NOT YET", "no captured event to resume from")
+        return
+    ids = [(int(e[1]), e) for e in seen["events"] if e[1].isdigit()]
+    if not ids:
+        report.add(step, "NOT YET", "no captured event with an id")
+        return
+    first = ids[0][0]
+    after = [i for i, _ in ids if i > first]
+    status, got = _read(c, {"Last-Event-ID": str(first)}, lambda ev: ev[0][0] == "reset" or len([e for e in ev if e[1].isdigit()]) >= len(after), seconds, transport)
+    if status != 200:
+        report.add(step, "FAIL", f"status {status}")
+    elif not got:
+        report.add(step, "NOT YET" if not after else "FAIL", "no event seen" if not after else "nothing replayed")
+    elif got[0][0] == "reset":
+        report.add(step, "PASS", f"reset seen after id {first}")
+    else:
+        got_ids = [int(e[1]) for e in got if e[1].isdigit()]
+        ok = got_ids and all(i > first for i in got_ids) and got_ids == sorted(set(got_ids)) and got_ids[:len(after)] == after[:len(got_ids)]
+        report.add(step, "PASS" if ok else "FAIL", f"replayed {len(got_ids)} events after id {first}" if ok else f"events at or before id {first} replayed, or out of order, without a reset")
+    save_events(wire, got, [])
+    step = "SSE reset on a stale Last-Event-ID (id 999999999, newer than the newest; the gateway answers reset {})"
+    status, got = _read(c, {"Last-Event-ID": "999999999"}, lambda ev: True, seconds, transport)
+    ok = status == 200 and got and got[0][0] == "reset" and got[0][2] == {}
+    report.add(step, "PASS" if ok else "FAIL", "" if ok else f"status {status}, first event {got[0][0] if got else 'none'}")
+    save_events(wire, got, [])

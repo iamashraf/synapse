@@ -75,14 +75,14 @@ describe('live wall', () => {
     await openWall();
     expect(screen.getByRole('heading', { level: 1, name: 'Live wall' })).toBeTruthy();
     const tbl = table();
-    expect(within(tbl).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Call', 'Line', 'Flow', 'Step', 'Handled by', 'Time', 'In step', 'Verification']);
+    expect(within(tbl).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Call', 'State', 'Line and flow', 'Step', 'Handled by', 'Duration', 'In step', 'Verification']);
     expect(rowIds()).toEqual(fixtureCalls.map((c) => c.id));
     const first = within(tbl).getAllByRole('row')[1];
-    expect(first?.textContent).toContain('card-lost@v002');
-    expect(first?.textContent).toContain('lost-card-agent');
+    expect(first?.textContent).toContain('Main line, card-lost v2');
+    expect(first?.textContent).toContain('Lost-card AI');
     expect(first?.textContent).toContain('Verified');
     expect(within(tbl).getAllByText('Not verified').length).toBeGreaterThan(0);
-    expect(screen.getByText(/11 calls/)).toBeTruthy();
+    expect(screen.getByText(/\d+ live, \d+ ended/)).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Calls' })).toBeTruthy();
     expect(screen.getByText('Arrow keys move between rows. Enter opens detail.')).toBeTruthy();
     expect(screen.getByText(/Updated \d\d:\d\d:\d\d/)).toBeTruthy();
@@ -120,7 +120,6 @@ describe('live wall', () => {
     renderApp('/wall', { createSource: () => source });
     await screen.findByRole('table', { name: 'Live calls' });
     const cells = within(wallRow(within(table()).getAllByRole('row'), 'nul1')).getAllByRole('cell');
-    expect(cells[1]?.textContent).toBe('-');
     expect(cells[2]?.textContent).toBe('-');
     expect(screen.queryByTestId(wallTestIds.error)).toBeNull();
     expect(table().textContent).not.toMatch(/NaN|null|undefined/);
@@ -190,7 +189,7 @@ describe('live wall', () => {
     expect(state('i0e6').getAttribute('data-reason')).toBe('expired');
     expect(state('a210').getAttribute('data-state')).toBe('live');
     expect(state('a210').getAttribute('title')).toBeNull();
-    expect(within(rows[0] ?? document.body).getByTestId(wallTestIds.rowStep).textContent).toBe('assist');
+    expect(within(rows[0] ?? document.body).getByTestId(wallTestIds.rowStep).textContent).toBe('Assist');
     expect(rows[0]?.getAttribute('data-call-id')).toMatch(/^[0-9a-z]+$/);
   });
 
@@ -213,7 +212,7 @@ describe('live wall', () => {
   it.each([
     ['dependency_down', 'Live calls are unavailable'],
     ['not_configured', 'Call records are not available'],
-    ['internal', 'Could not load live calls.'],
+    ['internal', 'Could not reach the call service. Try again.'],
   ])('shows the right error text for %s, with retry, ref and code', async (code, title) => {
     setFixtureUser('supervisor');
     setTransport(callsAnswer(() => new Response(JSON.stringify({ error: { code, message: 'x', ref: 'e-55' } }), { status: 503 })));
@@ -233,7 +232,7 @@ describe('live wall', () => {
     renderApp('/wall', { createSource: () => new FakeSource() });
     const box = await screen.findByTestId(wallTestIds.error, undefined, { timeout: 5000 });
     expect(box.getAttribute('data-code')).toBe('weird');
-    expect(box.textContent).toContain('Could not load live calls.');
+    expect(box.textContent).toContain('Could not reach the call service. Try again.');
   });
 
   it.each([[[]], [undefined]])('a failed refetch keeps the rows dimmed under the error box, and recovery clears it (list %j)', async (initial) => {
@@ -274,7 +273,7 @@ describe('live wall', () => {
     setFixtureUser('supervisor');
     setTransport(callsAnswer(() => new Response('{}', { status: 500 })));
     renderApp('/wall');
-    expect((await screen.findByRole('alert')).textContent).toContain('Could not load live calls.');
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not reach the call service. Try again.');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
@@ -291,7 +290,7 @@ describe('live wall', () => {
     setFixtureUser('supervisor');
     setTransport(callsAnswer(() => new Response('{}', { status: 403 })));
     renderApp('/wall');
-    expect(await screen.findByText(/Your role cannot view the live wall/)).toBeTruthy();
+    expect(await screen.findByText(/The live wall needs a supervisor or an administrator/)).toBeTruthy();
   });
 
   it('dims the table and shows the last fresh time when the stream drops', async () => {

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { isApiError, type CallSummary } from '@/api';
+import { roleName, rolesFor, useMe } from '@/auth';
 import { useLiveState } from '@/live';
 import {
-  Badge,
   Button,
   EmptyState,
   ErrorState,
-  ForbiddenState,
+  ForbiddenNotice,
   PageHeader,
   Panel,
   PanelErrorBoundary,
@@ -17,15 +17,21 @@ import {
   Timer,
   UntrustedText,
   cx,
+  formatClock,
+  formatDurationWords,
+  formatVersion,
   href,
+  stepTypeLabel,
+  tierLabel,
   useRouter,
   type Column,
   type SortState,
 } from '@/ui';
-import { formatClock as clock, timeMs } from './clock';
+import { timeMs } from './clock';
 import { endedReasonText, messages } from './messages';
+import { aiName, stepText } from './names';
 import { wallTestIds } from './testIds';
-import { useWallCalls } from './queries';
+import { useLineLabels, useWallCalls } from './queries';
 import { useWallRows } from './useWallRows';
 import './wall.css';
 
@@ -36,8 +42,8 @@ const dash = <span className="muted">{messages.none}</span>;
 
 function Verification({ tier }: { readonly tier: string | null }) {
   if (tier === null) return <Pill tone="unverified" icon="info">{messages.unknownTier}</Pill>;
-  if (tier === 'unverified') return <Pill tone="unverified" icon="lock">{messages.notVerified}</Pill>;
-  if (tier === 'verified') return <Pill tone="verified">{messages.verified}</Pill>;
+  if (tier === 'unverified') return <Pill tone="unverified">{tierLabel(tier)}</Pill>;
+  if (tier === 'verified') return <Pill tone="verified">{tierLabel(tier)}</Pill>;
   return (
     <Pill tone="unverified" icon="info">
       <UntrustedText text={tier} />
@@ -45,36 +51,46 @@ function Verification({ tier }: { readonly tier: string | null }) {
   );
 }
 
-function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<CallSummary>[] {
+function columns(fresh: ReadonlySet<string>, stale: boolean, label: (lineId: string) => string): readonly Column<CallSummary>[] {
   return [
     {
       id: 'call',
       header: messages.columns.call,
+      cell: (call) => <span className={cx('mono', 'wall-call', fresh.has(call.id) && 'wall-fresh')}>{call.id}</span>,
+    },
+    {
+      id: 'state',
+      header: messages.columns.state,
       cell: (call) => (
-        <span className={cx('row', 'wall-call', fresh.has(call.id) && 'wall-fresh')}>
-          <span className="mono">{call.id}</span>
-          <span data-testid={wallTestIds.rowState} data-state={call.state} {...(call.state === 'ended' && { title: endedReasonText(call.endedReason), 'data-reason': call.endedReason ?? '' })}>
-            {call.state === 'ended' && <Pill tone="unverified" icon="phone-off">{messages.ended}</Pill>}
-          </span>
+        <span data-testid={wallTestIds.rowState} data-state={call.state} {...(call.state === 'ended' && { title: endedReasonText(call.endedReason), 'data-reason': call.endedReason ?? '' })}>
+          {call.state === 'ended' ? <Pill tone="unverified" icon="phone-off">{messages.ended}</Pill> : <Pill tone="live">{messages.live}</Pill>}
         </span>
       ),
     },
-    { id: 'line', header: messages.columns.line, cell: (call) => (call.line === null ? dash : <span title={call.line}>{call.line}</span>) },
-    { id: 'flow', header: messages.columns.flow, cell: (call) => (call.flow === null || call.version === null ? dash : <span className="mono" title={`${call.flow}@${call.version}`}>{`${call.flow}@${call.version}`}</span>) },
+    {
+      id: 'line',
+      header: messages.columns.line,
+      cell: (call) => {
+        if (call.line === null) return dash;
+        const name = label(call.line);
+        const text = call.flow === null || call.version === null ? name : `${name}, ${call.flow} ${formatVersion(call.version)}`;
+        return <span title={`${call.line}${call.flow === null || call.version === null ? '' : ` (${call.flow}@${call.version})`}`}>{text}</span>;
+      },
+    },
     {
       id: 'step',
       header: messages.columns.step,
       cell: (call) => (
         <span title={`${call.step ?? messages.none} (${call.stepType ?? messages.none})`}>
-          {/* Line, flow, step and agent names are admin-authored, so plain text (React escapes it). */}
-          <span data-testid={wallTestIds.rowStep}>{call.step ?? dash}</span> <span className="xs muted">{call.stepType ?? dash}</span>
+          {/* Line, flow, step and AI names are admin-authored, so plain text (React escapes it). */}
+          <span data-testid={wallTestIds.rowStep}>{call.step === null ? dash : stepText(call.step)}</span> <span className="xs muted">{call.stepType === null ? dash : stepTypeLabel(call.stepType)}</span>
         </span>
       ),
     },
     {
       id: 'agent',
       header: messages.columns.handledBy,
-      cell: (call) => (call.agent === null ? dash : <span title={call.agent}><Pill tone="ai">{call.agent}</Pill></span>),
+      cell: (call) => (call.agent === null ? dash : <span title={call.agent}><Pill tone="ai">{aiName(call.agent)}</Pill></span>),
     },
     {
       id: 'time',
@@ -85,7 +101,7 @@ function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<Ca
         const entered = timeMs(call.stepEnteredAt);
         if (started === null) return dash;
         // shortcut: the list has no end time, so an ended call shows its length up to its last step.
-        if (call.state === 'ended') return entered === null ? dash : <span title={messages.endedTitle}><Timer seconds={(entered - started) / 1000} /></span>;
+        if (call.state === 'ended') return entered === null ? dash : <span title={messages.endedTitle}>{formatDurationWords((entered - started) / 1000)}</span>;
         return <Timer since={started} frozen={stale} />;
       },
     },
@@ -103,9 +119,15 @@ function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<Ca
   ];
 }
 
+function Forbidden() {
+  const me = useMe();
+  return <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('calls.watch')} yours={roleName(me.role)} />;
+}
+
 export default function WallScreen() {
   const query = useWallCalls();
   const live = useLiveState();
+  const lineName = useLineLabels();
   const { navigate } = useRouter();
   const body = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState<Filter>('all');
@@ -166,15 +188,15 @@ export default function WallScreen() {
         actions={query.data ? <Segmented label={messages.filterLabel} value={filter} options={filterOptions} onChange={setFilter} /> : undefined}
       >
         {[
-          query.data ? messages.count(query.data.items.length) : undefined,
-          lastFresh === undefined ? undefined : (stale ? messages.lastFresh : messages.updated)(clock(lastFresh)),
+          rows ? messages.count(rows.filter((call) => call.state === 'live').length, rows.filter((call) => call.state === 'ended').length) : undefined,
+          lastFresh === undefined ? undefined : (stale ? messages.lastFresh : messages.updated)(formatClock(lastFresh)),
         ]
           .filter((part) => part !== undefined)
           .join(' · ')}
       </PageHeader>
       <div className="sr" role="status" aria-live="polite" aria-label={messages.liveUpdates}>{announcement}</div>
       <PanelErrorBoundary what="the live calls">
-        <Panel title={messages.panelTitle} headingLevel={2} body="flat" actions={shown ? <Badge count={shown.length} /> : undefined} footer={<span className="xs muted">{messages.hint}</span>}>
+        <Panel title={messages.panelTitle} headingLevel={2} body="flat" footer={<span className="xs muted">{messages.hint}</span>}>
         <div className="wall-wrap">
         {heldCount > 0 && (
           <div className="wall-chip">
@@ -197,11 +219,12 @@ export default function WallScreen() {
             {refetchFailed && errorBox}
             <Table
               label={messages.tableLabel}
-              columns={columns(fresh, stale)}
+              columns={columns(fresh, stale, lineName)}
               rows={shown}
               getRowId={(call) => call.id}
               rowAttrs={(call) => ({ 'data-testid': wallTestIds.row, 'data-call-id': call.id })}
-              spine={(call) => (call.state === 'live' ? 'ai' : undefined)}
+              spine={(call) => (call.agent === null ? undefined : 'ai')}
+              stickyFirstColumn
               {...(selectedId === undefined ? {} : { selectedId })}
               sorting={{ state: sort, onChange: setSort }}
               stale={stale || refetchFailed}
@@ -217,7 +240,7 @@ export default function WallScreen() {
             </>
           ) : query.isError ? (
             isApiError(query.error) && query.error.forbidden ? (
-              <ForbiddenState>{messages.forbidden}</ForbiddenState>
+              <Forbidden />
             ) : (
               errorBox
             )

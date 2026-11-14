@@ -110,8 +110,8 @@ def test_policy_hash_covers_the_condition_code():
 
 def test_state_changing_and_audit_flags():
     for a in ("call.create", "call.verify", "call.end", "call.closed", "call.handoff", "call.joined", "call.caller_joined",
-              "bank.request_freeze", "bank.confirm_freeze", "bank.freeze_card", "memory.save", "memory.forget"):
-        assert ACTIONS[a].state_changing, a
+              "bank.request_freeze", "bank.confirm_freeze", "bank.freeze_card", "memory.save", "memory.forget", "call.chat_send", "call.voice_leg", "call.chat_ack"):
+        assert ACTIONS[a].state_changing and ACTIONS[a].audit_allow, a
     for a in ("bank.list_cards", "call.read_state", "call.read_record", "memory.recall", "knowledge.search"):
         assert not ACTIONS[a].state_changing, a
     assert not ACTIONS["health.read"].audit_allow and not ACTIONS["page.read"].audit_allow

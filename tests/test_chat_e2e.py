@@ -3,6 +3,7 @@ store.add_inbound_chat, the real ChatReader and CallStateClient, a text-mode ses
 import asyncio
 import json
 import logging
+import re
 
 import httpx
 import pytest
@@ -128,6 +129,21 @@ def test_three_messages_transcript_replies_acks_restart_and_duplicate(chat):
     assert chat.app.state.calls[chat.cid]["chat_consumed"] == 4
 
 
+def assert_no_bare_fragments(body):
+    """The short bare fragments must not appear, except inside a random hex id (call ids are 32 hex digits and can
+    contain '0343' by chance): ids are blanked first, so only the fragment outside an id is checked."""
+    stripped = re.sub(r"[0-9a-f]{16,}", "<id>", body)
+    assert "4539" not in stripped and "0343" not in stripped and "6467" not in stripped, stripped[:200]
+
+
+def test_bare_fragment_check_ignores_random_ids_but_not_plain_fragments():
+    assert_no_bare_fragments("call 81ce7722c0343c3696059791da923497: started")
+    with pytest.raises(AssertionError):
+        assert_no_bare_fragments("card ending 0343")
+    with pytest.raises(AssertionError):
+        assert_no_bare_fragments("call 81ce7722c0343c3696059791da923497: 6467")
+
+
 def test_planted_secrets_appear_nowhere(chat, caplog):
     caplog.set_level(logging.DEBUG)
     chat.send(SECRET_MSG)
@@ -147,7 +163,7 @@ def test_planted_secrets_appear_nowhere(chat, caplog):
     for body in responses:
         for secret in PLANTED:
             assert secret not in body, (secret, body[:200])
-        assert "4539" not in body and "0343" not in body and "6467" not in body
+        assert_no_bare_fragments(body)
 
 
 def test_chat_call_needs_no_participant_sid_for_record_or_transcript(tmp_path):

@@ -53,7 +53,8 @@ def test_audit_chain_verifies():
     rows = store.audit_rows(FLOWS)
     assert [r["action"] for r in rows] == ["add_candidate", "publish", "bind", "add_candidate", "publish", "bind", "rebind",
                                           "add_candidate", "publish", "bind",
-                                          "add_candidate", "publish", "bind"]
+                                          "add_candidate", "publish", "bind",
+                                          "add_candidate", "add_candidate"]
     assert {r["channel"] for r in rows} == {"shell"}
     assert not any(re.search(r"/Users/|/home/|\w@\w+\.\w", json.dumps(r)) for r in rows)  # no home path or address committed
 

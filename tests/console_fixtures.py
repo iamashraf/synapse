@@ -87,8 +87,7 @@ def draft(c, graph, base, layout=None, name="lost_card_line"):
 
 # ---- call-state fake: planted values the gateway must never let out ----------------------------------------------
 PIN, CARD, TOKEN, CUST = "1234", "4929 3847 5566 7788", "tok_live_9f8e7d6c5b4a3210", "cust_48213"
-# TOKEN is planted in SAY but not asserted: the house masker does not cover token strings (reported to the lead as a gap)
-PLANTED = (PIN, CARD, CARD.replace(" ", ""), "48213")
+PLANTED = (PIN, CARD, CARD.replace(" ", ""), TOKEN, CUST, "48213")  # every route and stream test scans for all of these
 CALL = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
 CALL2 = "0f9e8d7c6b5a49382716f5e4d3c2b1a0"
 TRACE = "4bf92f3577b34da6a3ce929d0e0e4736"

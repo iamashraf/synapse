@@ -95,12 +95,28 @@ describe('login screen', () => {
     expect(onSignedIn).not.toHaveBeenCalled();
   });
 
-  it('shows the same message for any other failure, and a locked account looks the same', async () => {
-    loginReplies(() => fail(500, 'internal'));
-    renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
-    await fill('ari', 'pw');
-    await submit();
-    expect((await screen.findByRole('alert')).textContent).toContain(messages.invalid.title);
+  it('shows one generic message for 401 and any other 4xx, and a locked account looks the same', async () => {
+    for (const status of [401, 400, 404]) {
+      loginReplies(() => fail(status, 'whatever'));
+      const { unmount } = renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
+      await fill('ari', 'pw');
+      await submit();
+      expect((await screen.findByRole('alert')).textContent).toContain(messages.invalid.title);
+      unmount();
+    }
+  });
+
+  it('says it cannot sign in right now for 5xx and host_not_allowed, not that the password is wrong', async () => {
+    for (const [status, code] of [[500, 'internal'], [503, 'unavailable'], [403, 'host_not_allowed']] as const) {
+      loginReplies(() => fail(status, code));
+      const { unmount } = renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
+      await fill('ari', 'pw');
+      await submit();
+      const alert = await screen.findByTestId(loginTestIds.error);
+      expect(alert.textContent).toContain(messages.server.body);
+      expect(alert.textContent).not.toContain(messages.invalid.title);
+      unmount();
+    }
   });
 
   it('shows the wait on 429', async () => {
@@ -192,6 +208,39 @@ describe('session gate', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('heading', { name: 'Sign in to Synapse console' })).toBeTruthy();
     expect(calls).toContain('/api/logout');
+    expect(screen.queryByText(messages.sessionEnded)).toBeNull();
+  });
+
+  it('a deliberate sign-out is not a lost session, even when every other route answers 401 afterwards', async () => {
+    let signedOut = false;
+    setTransport((request) => {
+      if (request.url === '/api/logout') { signedOut = true; return Promise.resolve(new Response(null, { status: 204 })); }
+      if (signedOut && request.url !== '/api/health') return Promise.resolve(fail(401, 'unauthenticated'));
+      return fixtureTransport(request);
+    });
+    setFixtureUser('supervisor');
+    renderApp('/wall');
+    await screen.findByRole('table', { name: 'Live calls' });
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in to Synapse console' })).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(screen.queryByText(messages.sessionEnded)).toBeNull();
+  });
+
+  it('tells the user when sign-in worked but /api/me still answers 401', async () => {
+    setTransport((request) => {
+      if (request.url === '/api/login') return Promise.resolve(new Response(null, { status: 204 }));
+      if (request.url === '/api/me') return Promise.resolve(fail(401, 'unauthenticated'));
+      return fixtureTransport(request);
+    });
+    renderApp('/states');
+    await screen.findByRole('heading', { name: 'Sign in to Synapse console' });
+    await fill('ari', 'pw{Enter}');
+    const lost = await screen.findByTestId(loginTestIds.sessionLost);
+    expect(lost.textContent).toContain('Signed in, but this browser did not keep the session. Open the console at exactly the address printed when the stack started (for example http://127.0.0.1:<port>), not at a different host name.');
+    expect(lost.querySelector('[role="alert"]')).toBeTruthy();
+    expect(screen.queryByTestId(loginTestIds.error)).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('');
   });
 });
 
@@ -207,7 +256,7 @@ describe('dev banner', () => {
     health(true);
     renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
     const banner = await screen.findByTestId(loginTestIds.devBanner);
-    expect(banner.textContent).toBe('Demo posture: plain HTTP on this computer only (127.0.0.1). Do not enter a real password you use elsewhere.');
+    expect(banner.textContent).toBe(`Demo posture: plain HTTP on this computer only (127.0.0.1). Do not enter a real password you use elsewhere. Open at: ${window.location.origin}. Use this exact address; a different host name loses the session cookie.`);
   });
 
   it('shows the banner from the fixture health answer', async () => {
@@ -264,7 +313,7 @@ describe('global 401', () => {
     state.valid = false;
     await act(async () => { await apiRequest(endpoints.calls).catch(() => undefined); });
     expect(await screen.findByRole('heading', { name: 'Sign in to Synapse console' })).toBeTruthy();
-    expect(screen.getByText(messages.sessionEnded)).toBeTruthy();
+    expect(screen.getAllByRole('status').some((node) => node.textContent.includes(messages.sessionEnded))).toBe(true);
     expect(window.location.pathname).toBe('/wall');
     await fill('ari', 'pw{Enter}');
     expect(await screen.findByRole('table', { name: 'Live calls' })).toBeTruthy();

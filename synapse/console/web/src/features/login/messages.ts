@@ -12,6 +12,11 @@ export const messages = {
     title: 'Could not sign in.',
     body: 'The username or password is not right, or the account is locked. Check both, then try again. If it keeps failing, ask an admin.',
   },
+  server: { title: 'Cannot sign in right now.', body: 'Wait a moment, then try again.' },
+  sessionLost: {
+    title: 'Signed in, but this browser did not keep the session.',
+    body: 'Open the console at exactly the address printed when the stack started (for example http://127.0.0.1:<port>), not at a different host name.',
+  },
   tooMany: { title: 'Too many attempts.', body: 'Wait a minute, then try again.' },
   network: { title: 'Could not reach the server.', body: 'Check your connection, then try again.' },
   secondFactor: {
@@ -23,5 +28,7 @@ export const messages = {
   devBanner: {
     title: 'Demo posture:',
     body: 'plain HTTP on this computer only (127.0.0.1). Do not enter a real password you use elsewhere.',
+    openAt: 'Open at:',
+    exact: 'Use this exact address; a different host name loses the session cookie.',
   },
 } as const;

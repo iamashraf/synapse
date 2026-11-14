@@ -8,14 +8,33 @@ import functools
 import inspect
 import os
 import threading
+import time
 from pathlib import Path
 
 LOCK = ".lock"
+TIMEOUT = 30.0  # seconds a caller waits for the lock before LockTimeout
+
+
+class LockTimeout(Exception):
+    pass
+
+
+def _flock(fd: int, shared: bool, timeout: float) -> None:
+    """flock by polling, so a lock held too long raises instead of blocking forever."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            fcntl.flock(fd, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise LockTimeout(f"flows lock not free after {timeout:g}s") from None
+            time.sleep(0.01)
 _held = threading.local()  # root -> [fd, shared, depth]
 
 
 @contextlib.contextmanager
-def flow_lock(root: Path, shared: bool = False):
+def flow_lock(root: Path, shared: bool = False, timeout: float = TIMEOUT):
     held = _held.__dict__.setdefault("roots", {})
     key = str(root)
     if key in held:
@@ -37,7 +56,7 @@ def flow_lock(root: Path, shared: bool = False):
             Path(root).mkdir(parents=True, exist_ok=True)
             fd = os.open(Path(root) / LOCK, os.O_RDWR | os.O_CREAT, 0o600)
         if fd is not None:
-            fcntl.flock(fd, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+            _flock(fd, shared, timeout)
         held[key] = [fd, shared, 1]
         try:
             yield

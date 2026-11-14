@@ -4,6 +4,9 @@ import asyncio
 from test_flow_engine_langgraph import P, Real, at, clock, d, lg  # noqa: F401 (clock is a fixture)
 
 from synapse.callstate import flowstate
+import httpx
+from session_harness import BASE
+from synapse.workers.common import CallStateClient
 
 
 # --- M1
@@ -291,10 +294,10 @@ def test_after_a_restart_confirm_freeze_needs_a_new_request_freeze(clock, tmp_pa
         await w.http.post(f"/calls/{w.id}/handoff", json={"to": "lost_card"}, headers=w.auth)
         r = await w.http.post(f"/calls/{w.id}/joined?flow=true", json={"agent": "lost_card"}, headers=w.auth)
         await w.engine.observed(r.json()["flow"])
-        call = w.app.state.calls[w.id]
         await w.act("request_freeze")
         await w.act("confirm_freeze")
         assert w.engine.view.step == "freeze"
+        call = w.app.state.calls[w.id]
         flowstate.unconfirm(call["flow"], w.clk())  # the restart: the yes is gone, the position is back at the confirm step
         call["pending"] = None  # the resumed agent's join drops the freeze the previous one asked for
         await w.engine.observed(await w.engine.client.get_flow())

@@ -99,7 +99,7 @@ def no_llm_prewarm(monkeypatch):
 
 
 @pytest.fixture
-def world(tmp_path):
+def world(tmp_path, monkeypatch):
     from contract_world import build_world
 
-    return build_world(tmp_path)
+    return build_world(tmp_path, monkeypatch=monkeypatch)

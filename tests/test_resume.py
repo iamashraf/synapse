@@ -335,12 +335,12 @@ def test_the_save_at_close_has_the_checkpoint_the_marker_and_its_own_lines(monke
         await asyncio.sleep(0.01)
         await run_shutdown(ctx)
     asyncio.run(go())
-    assert ctx.save_kwargs == {"prefix": f"user: before the drop\n{MARKER}"}
+    assert ctx.save_kwargs == {"prefix": f"user: before the drop\n{MARKER}", "ledger": ctx.save_kwargs["ledger"]}
 
 
 def test_a_first_start_saves_without_a_prefix(monkeypatch):
     ctx = run_entry(monkeypatch)
-    assert ctx.save_kwargs == {}
+    assert set(ctx.save_kwargs) == {"ledger"}
 
 
 def test_save_call_memory_puts_the_prefix_first_and_masks_all_of_it():

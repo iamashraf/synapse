@@ -595,7 +595,7 @@ def format_memory(entries) -> str:
     return "\n".join([head] + [_spoken_date(e["ts"]) + safe_tool_result(f"{e['kind']}: {e['text']}", "memory") for e in entries])
 
 
-async def save_call_memory(session, memory, prefix: str = ""):
+async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedger | None = None):
     """At hang-up: save the masked transcript and a short summary. A failure never blocks shutdown. prefix: what a
     resumed call said before the line dropped (resume.full_transcript), put before this session's own lines."""
     lines = [f"{m.role}: {m.text_content}" for m in session.history.messages() if m.text_content]
@@ -627,6 +627,8 @@ async def save_call_memory(session, memory, prefix: str = ""):
                 raise
             # no prompt or summary text on the span: usage only
             if usage := getattr(r, "usage", None):  # tracing must never cost the summary
+                if ledger is not None:
+                    ledger.record_sdk("summariser", usage, sdk.resolved.model)
                 span.set_attributes({"gen_ai.usage.input_tokens": usage.input_tokens,
                                      "gen_ai.usage.output_tokens": usage.output_tokens})
         text = next((b.text for b in r.content if b.type == "text"), None)

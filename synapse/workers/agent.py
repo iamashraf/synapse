@@ -379,7 +379,7 @@ async def entrypoint(ctx: JobContext):
 
     async def save_all():
         extra = {"prefix": await before} if before else {}
-        await save_call_memory(session, memory, **extra)
+        await save_call_memory(session, memory, ledger=evidence.ledger, **extra)
     # save once: the session closes when the caller leaves and starts the save; shutdown waits for that same save
     # (the summary takes a Claude request) before it closes the memory client
     save = once(save_all)

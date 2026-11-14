@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import masking
 from .auth import Subject, audit, require
-from .calls_api import CallsConfig, _cause, _down
+from .calls_api import CallsConfig, _cause, _down as _calls_down
 from .callstate_client import CallStateDown, Refused
 from .errors import ApiError
 
@@ -37,6 +37,15 @@ class Wrapup(BaseModel):
     disposition: Literal["resolved", "callback_needed", "transferred", "no_answer"]
 
 
+def _down(*a) -> ApiError:
+    e = _calls_down(*a)  # calls_api's wording is about live calls
+    if e.code == "not_configured":
+        e.message = "The agent desk is not configured on this server; check the staff token setting."
+    elif e.code == "dependency_down":
+        e.message = "The agent desk is not available right now."
+    return e
+
+
 def build_router(calls: CallsConfig) -> APIRouter:
     r = APIRouter(prefix="/api/agent")
     client = calls.client
@@ -50,6 +59,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
         try:
             out = await client.desk(method, path, who.user.name, body)
         except Refused as e:
+            log.info(json.dumps({"event": "desk_refused", "code": e.code, "upstream_ref": e.ref}))  # call-state's ref, for its log
             if audited:
                 _outcome(request, who, audited, "refused", "denied")
             raise ApiError(e.status, e.code, e.message) from None

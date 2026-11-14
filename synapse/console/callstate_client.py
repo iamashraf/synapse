@@ -23,15 +23,16 @@ REFUSALS = frozenset({"bad_request", "not_offered_to_you", "session_expired", "m
                       "not_in_wrap_up", "conflict", "media_unavailable", "unavailable"})
 
 
-def _refusal(r: httpx.Response) -> tuple[str, str] | None:
-    """(code, message) of a call-state error body whose code is one of REFUSALS (their messages are fixed there);
+def _refusal(r: httpx.Response) -> tuple[str, str, str] | None:
+    """(code, message, ref) of a call-state error body whose code is one of REFUSALS (their messages are fixed there);
     anything else keeps the usual mapping."""
     try:
         e = r.json()["error"]
         code, message = e["code"], e["message"]
     except (ValueError, KeyError, TypeError):
         return None
-    return (code, message) if code in REFUSALS and isinstance(message, str) and len(message) <= 200 else None
+    ref = e.get("ref")
+    return (code, message, ref if isinstance(ref, str) and len(ref) <= 32 else "") if code in REFUSALS and isinstance(message, str) and len(message) <= 200 else None
 
 
 class CallStateDown(Exception):
@@ -49,9 +50,9 @@ class NotConfigured(CallStateDown):
 class Refused(Exception):
     """call-state refused a desk request with its own error body (e.g. 403 not_offered_to_you): not a down, not a bad token."""
 
-    def __init__(self, status: int, code: str, message: str):
+    def __init__(self, status: int, code: str, message: str, ref: str = ""):
         super().__init__(code)
-        self.status, self.code, self.message = status, code, message
+        self.status, self.code, self.message, self.ref = status, code, message, ref
 
 
 class CallState(Protocol):

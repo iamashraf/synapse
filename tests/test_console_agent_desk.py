@@ -42,7 +42,7 @@ class Desk:
         if p.endswith("/decline"):
             return httpx.Response(200, json={"eid": EID, "state": "queued"})
         if p.endswith("/offers"):
-            return httpx.Response(200, json={"offers": [{"eid": EID, "call_id": "c" * 32, "priority": 1, "trigger": "caller_request",
+            return httpx.Response(200, json={"offers": [{"eid": EID, "call_id": "c" * 32, "priority": "normal", "trigger": "caller_request",
                                                          "reason": "asked_for_person", "offer_expires": 1.0,
                                                          "summary": f"card {CARD} lost"}]})
         if p.endswith("/wrapup"):

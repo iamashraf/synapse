@@ -20,6 +20,7 @@ from synapse.studio.assistant.http import HttpPort, HttpQueue, Studio
 from synapse.studio.assistant.limits import AssistantLimits
 from synapse.studio.assistant.worker import DOWN_MESSAGE, AssistantWorker, ModelReply
 from synapse.studio.store import Store
+import synapse.usage as usage_mod
 from synapse.usage import UsageLedger
 from test_studio_api_foundation import Chain, Peer
 
@@ -320,7 +321,8 @@ def test_model_calls_stop_once_the_ledger_cost_reaches_the_cap():  # mutant: cap
     assert len(sdk.calls) == 1  # the second call never reached the model
 
 
-def test_an_unpriced_model_is_refused_not_free():
+def test_an_unpriced_model_is_refused_not_free(monkeypatch):
+    monkeypatch.delitem(usage_mod.PRICES, "claude-sonnet-5-5")  # a model with no price row
     m, sdk, led = capped(20.0, tool_reply("say", {"text": "x"}), tool_reply("say", {"text": "x"}), model="claude-sonnet-5-5")
     call(m)  # the first call records usage under a model with no price row
     with pytest.raises(ModelRejected):

@@ -1,7 +1,7 @@
 """The studio HTTP service: the route table of routes.py on a real store, audit chain and job queue.
 
-Two things are not built yet and stay closed: the staff seam (piece 19: the gateway and the staff directory). With no staff
-provider every staff route answers 401, and with no role directory every assistant tool call is refused. The machine routes
+Staff routes take the staff identity from X-Synapse-Staff, trusted only from the mTLS peer `staff-gateway` (the console gateway,
+synapse/console/studio_api.py). The assistant tools judge the admin by the role the gateway last asserted for them. The machine routes
 (health, jobs, the worker's port) work now; they are authenticated by the mTLS peer identity, or on plain http (`with_token`) by a bearer
 token whose file STUDIO_SERVICE_TOKEN_FILE names (its identity is studio-assistant)."""
 import hmac
@@ -18,7 +18,7 @@ from synapse.providers.secrets import read_secret_file
 from synapse.studio import routes
 from synapse.studio.activeset import ActiveSet, builtin_activeset
 from synapse.studio.api.assistant import AssistantServices
-from synapse.studio.api.staff import StaffContext
+from synapse.studio.api.staff import GatewayStaff, StaffContext
 from synapse.studio.assistant.staging import Staging
 from synapse.studio.assistant.store import AssistantStore
 from synapse.studio.assistant.worker import LocalPort
@@ -92,8 +92,10 @@ def _chain(env) -> Chain:
 
 
 def build_service(env=os.environ, *, chain=None, staff: StaffContext | None = None,
-                  roles: Callable[[str], str | None] = lambda user: None, port: int = 8804) -> FastAPI:
+                  roles: Callable[[str], str | None] | None = None, port: int = 8804) -> FastAPI:
     chain = chain or _chain(env)
+    gateway = GatewayStaff()
+    staff, roles = staff or gateway, roles or gateway.role
     store = Store(Path(env.get("STUDIO_DB", "/data/studio.db")))
     assistant = AssistantStore(store)
     studio = Studio(store, StudioAudit(chain), VALIDATORS, lambda: frozenset(), builtin_activeset,
@@ -101,7 +103,7 @@ def build_service(env=os.environ, *, chain=None, staff: StaffContext | None = No
     staging = Staging(studio, assistant, chain, roles=roles)
     svc = AssistantServices(assistant, staging, LocalPort(studio, assistant, chain, staging, roles=roles),
                             JobStore(store, chain), roles)
-    app = routes.build_app(studio, None, staff or _NoStaff(), decider=routes.studio_decider(chain), ports={port: "internal"},
+    app = routes.build_app(studio, None, staff, decider=routes.studio_decider(chain), ports={port: "internal"},
                            assistant=svc)
     return app
 
@@ -113,7 +115,3 @@ def with_token(app: FastAPI, env=os.environ) -> TokenPeer:
         raise ValueError("STUDIO_SERVICE_TOKEN_FILE is required on plain http")
     return TokenPeer(app, read_secret_file(path, entry="studio-service-token").reveal())
 
-
-class _NoStaff:
-    def subject(self, request):
-        return None  # until piece 19: every staff route is a 401

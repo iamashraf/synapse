@@ -8,7 +8,7 @@ ROLE_PERMISSIONS = {
     "agent": ("calls.read", "desk.handle"),
     "supervisor": ("calls.read", "calls.watch", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
-              "users.read", "users.create", "users.disable", "users.reset", "teams.manage"),
+              "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "studio.chat"),
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "users.reset"),
 }
@@ -55,6 +55,11 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/agent/escalations/{eid}/accept", "desk.handle"),
     ("POST", "/api/agent/escalations/{eid}/decline", "desk.handle"),
     ("POST", "/api/agent/wrapup", "desk.handle"),
+    ("POST", "/api/studio/chat/sessions", "studio.chat"),
+    ("POST", "/api/studio/chat/sessions/{s}/messages", "studio.chat"),
+    ("GET", "/api/studio/chat/sessions/{s}/messages", "studio.chat"),
+    ("GET", "/api/studio/chat/sessions/{s}/proposals", "studio.chat"),
+    ("POST", "/api/studio/chat/sessions/{s}/proposals/{p}/accept", "studio.chat"),
 )
 
 # What /api/me offers each role as navigation, in the groups below (the server orders it, groups first, then this table):

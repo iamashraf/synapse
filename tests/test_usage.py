@@ -72,9 +72,11 @@ def test_cache_read_is_cheaper_than_fresh_input():
     assert P.cache_read < P.input < P.cache_write
 
 
-def test_only_the_checked_model_is_priced():
-    assert set(PRICES) == {"claude-haiku-5-5"}
+def test_only_the_two_runtime_models_are_priced():
+    assert set(PRICES) == {"claude-haiku-5-5", "claude-sonnet-5-5"}
     assert (P.input, P.output) == (0.10, 0.50)
+    S = PRICES["claude-sonnet-5-5"]
+    assert (S.input, S.cache_read, S.cache_write, S.output) == (2.0, 0.10, 2.50, 10.0)
 
 
 def test_unknown_model_fails_budget_closed():

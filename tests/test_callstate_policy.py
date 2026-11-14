@@ -484,6 +484,15 @@ def test_decide_static_with_no_peer_is_lenient_for_the_route_s_listener_and_stri
     assert not strict.decide_static(scope, "health.read", listener="internal").allow
 
 
+def test_decide_static_with_no_peer_names_console_for_staff_routes_and_e2e_only_for_bank_counts():
+    d = Decider("callstate", chain=None, strict_identity=False)
+    scope = {"type": "http", "state": {}}
+    assert d.decide_static(scope, "staff.calls_list", listener="internal").allow  # console, P30
+    assert d.decide_static(scope, "staff.bank_counts", listener="internal").allow  # e2e, P32
+    assert d.decide_static(scope, "staff.bank_counts", listener="internal").rule_id == "P32"
+    assert d.decide_static(scope, "staff.calls_list", listener="internal").rule_id == "P30"
+
+
 def test_check_routes_ignores_head_and_options_like_piece_15():
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_api_route("/a", lambda: 1, methods=["GET", "HEAD", "OPTIONS"])

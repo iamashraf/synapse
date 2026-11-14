@@ -114,3 +114,21 @@ def test_voice_leg_refuses_voice_calls_bad_tokens_ended_calls_and_livekit_failur
     lk.fail = False
     client(app).post(f"/calls/{chat['call_id']}/end", headers={"X-Keypad-Token": chat["keypad_token"]})
     assert leg(app, chat).status_code == 409
+
+
+def test_voice_leg_on_a_chat_voice_call_is_idempotent_with_no_second_livekit_call(tmp_path):
+    lk = LK()
+    app = make_app(tmp_path, dispatcher=lk)
+    call = client(app).post("/calls", json={"channel": "chat"}).json()
+    a, b = leg(app, call), leg(app, call)
+    assert a.status_code == b.status_code == 200
+    assert a.json()["room"] == b.json()["room"] and b.json()["token"]  # per-request token; same-second JWTs are byte-equal
+    assert len(lk.meta) == 1
+
+
+def test_voice_leg_is_rate_limited_like_call_creation(tmp_path, monkeypatch):
+    monkeypatch.setenv("CALL_RATE_LIMIT", "3")
+    app = make_app(tmp_path, dispatcher=LK())
+    call = client(app).post("/calls", json={"channel": "chat"}).json()  # takes one of the 3 slots
+    assert [leg(app, call).status_code for _ in range(3)] == [200, 200, 429]
+    assert leg(app, call).headers["Retry-After"]

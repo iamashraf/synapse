@@ -1420,10 +1420,17 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         try:
             if call.get("channel", "voice") not in ("chat", "chat+voice"):
                 raise HTTPException(409, "not a chat call")
-            try:  # before any state changes: a failure leaves the call a chat call
-                dispatcher.set_room_metadata(call["room"], json.dumps({"channel": "chat+voice"}))
-            except Exception:
-                raise HTTPException(502, "voice unavailable") from None
+            leg_id = f"{call_id}:leg:{secrets.token_hex(4)}"  # admit records a live call: a throwaway id, released at once
+            r = limiter.admit(request.client.host if request.client else "unknown", clock(), leg_id)
+            if r is None:
+                limiter.release(leg_id)
+            elif r.reason == "rate_limit":  # the live caps do not apply: this call already holds its line
+                raise HTTPException(429, REFUSED["rate_limit"], headers={"Retry-After": str(max(1, math.ceil(min(r.retry_after, window))))})
+            if call.get("channel") == "chat":  # already chat+voice: the room says so, no second LiveKit call
+                try:  # before any state changes: a failure leaves the call a chat call
+                    dispatcher.set_room_metadata(call["room"], json.dumps({"channel": "chat+voice"}))
+                except Exception:
+                    raise HTTPException(502, "voice unavailable") from None
             with mutate(call_id) as c:
                 if c["state"] == "ended":
                     raise HTTPException(409, "call ended")

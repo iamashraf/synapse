@@ -280,10 +280,11 @@ def rfc3339(wall: float) -> str:
 
 
 PURGE_BATCH = 50  # calls per app-lock hold
+MAX_RETENTION_DAYS = 36500  # 100 years: effectively never, and far from datetime overflow
 
 
 async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetime.now(timezone.utc)) -> None:
-    """Daily retention purge of chat text (CHAT_RETENTION_DAYS, an int >= 1, else 30). Runs in a thread, PURGE_BATCH calls per
+    """Daily retention purge of chat text (CHAT_RETENTION_DAYS, an int >= 1, else 30; capped at MAX_RETENTION_DAYS). Runs in a thread, PURGE_BATCH calls per
     app-lock hold (the store's one connection is shared with the request threads) and blanks the in-memory `calls` cache in the
     same step, so a later save cannot write the text back. `audit` takes a row: counts only, none when all are 0."""
     def run():
@@ -294,6 +295,9 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
         if days < 1:  # 0 or less would wipe live chat
             logging.getLogger(__name__).warning("CHAT_RETENTION_DAYS must be an integer >= 1: using 30")
             days = 30
+        if days > MAX_RETENTION_DAYS:  # a huge value overflows the date maths and the purge would never run
+            logging.getLogger(__name__).warning("CHAT_RETENTION_DAYS above %d: using %d", MAX_RETENTION_DAYS, MAX_RETENTION_DAYS)
+            days = MAX_RETENTION_DAYS
         n = {"chat_inbound": 0, "transcript_lines": 0, "events": 0}
         skipped = 0  # calls or sweeps that failed: a poison row must not stop the rest, so count it and go on
 

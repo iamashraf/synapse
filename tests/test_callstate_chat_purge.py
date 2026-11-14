@@ -199,6 +199,14 @@ def test_a_poison_row_does_not_stop_later_rows_or_the_orphan_sweep(tmp_path, cap
     assert "SECRET" not in caplog.text and "POISON" not in caplog.text
 
 
+def test_a_huge_retention_is_clamped_not_an_overflow(tmp_path, monkeypatch):
+    s = seed(tmp_path / "s.db")
+    monkeypatch.setenv("CHAT_RETENTION_DAYS", str(10**7))
+    rows = []
+    run_once(s, {}, rows)
+    assert rows == [] and s.conn.execute("SELECT COUNT(*) FROM chat_inbound").fetchone()[0] == 2  # ran, and kept everything
+
+
 def test_a_line_without_at_is_skipped(tmp_path):
     s = Store(str(tmp_path / "s.db"))
     s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES('c1', 'chat', ?)",

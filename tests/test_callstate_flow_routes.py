@@ -643,7 +643,7 @@ def test_hold_on_an_ended_call_is_409_with_no_row(env):
     assert r.status_code == 409 and r.json()["detail"] == "call ended" and hold_rows(tmp) == []
 
 
-def test_a_hold_changes_nothing_and_each_one_is_a_row(env):
+def test_a_hold_changes_nothing(env):
     app, c, _, tmp = env
     call = new(c)
     to_lost_card(c, call)
@@ -653,4 +653,26 @@ def test_a_hold_changes_nothing_and_each_one_is_a_row(env):
     for _ in range(4):  # call-state does not enforce hold_limit: the engine does, and only reports it here
         assert hold(c, call, {"reason": "hold_limit"}).status_code == 204
     assert (json.dumps(stored["flow"], sort_keys=True), json.dumps(stored["pending"], sort_keys=True), position(c, call)) == before
-    assert len(hold_rows(tmp)) == 4
+
+
+def test_repeated_holds_fold_into_few_rows_whose_suppressed_counts_add_up(env):  # replaces "N holds give N rows"
+    _, c, clk, tmp = env
+    one, two = new(c), new(c)
+    for _ in range(1000):
+        assert hold(c, one, {"reason": "hold_limit"}).status_code == 204  # a folded hold is still 204
+    rows = hold_rows(tmp)
+    assert len(rows) <= 3 and "suppressed" not in rows[0]
+    hold(c, one, {"reason": "graph_mismatch"})  # another reason: its own row, at once
+    hold(c, two, {"reason": "hold_limit"})  # another call folds on its own
+    assert [(r["call_id"], r["reason"]) for r in hold_rows(tmp)[len(rows):]] == [
+        (one["call_id"], "graph_mismatch"), (two["call_id"], "hold_limit")]
+    clk.t += 61  # a later window: the next hold writes a row carrying the folded count
+    hold(c, one, {"reason": "hold_limit"})
+    mine = [r for r in hold_rows(tmp) if r["call_id"] == one["call_id"] and r["reason"] == "hold_limit"]
+    assert len(mine) == 2 and mine[-1]["suppressed"] == 999 and sum(r.get("suppressed", 0) + 1 for r in mine) == 1001
+
+
+def test_the_hold_reasons_are_exactly_these_five():
+    from synapse.callstate.flowstate import HOLD_REASONS
+    assert set(HOLD_REASONS) == {"graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit"}
+    assert len(HOLD_REASONS) == 5

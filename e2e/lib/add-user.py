@@ -19,9 +19,11 @@ while time.time() < end:
     if not chunk:
         break
     buf += chunk
-    if buf.lower().count(b"password") > sent and sent < 2:  # each prompt gets the password once
+    if b"password" in buf.lower() and sent < 2:  # each prompt gets the password once; buf is cleared after each answer
         sent += 1
         os.write(fd, password.encode() + b"\n")
         buf = b""
+if time.time() >= end:  # the prompts never came: do not wait on the child for ever
+    os.kill(pid, 9)
 _, status = os.waitpid(pid, 0)
 print(f"exit={os.waitstatus_to_exitcode(status)}")

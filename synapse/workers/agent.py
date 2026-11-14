@@ -17,7 +17,7 @@ from synapse.callstate.limits import env_setting
 from synapse.workers import fixed_audio
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
 from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, TurnEvidence, flush_job, load_prompts,
-                                    log_turn_metrics, no_load, once, parse_metadata, prewarm, report_caller_joined,
+                                    log_turn_metrics, no_load, once, parse_channel, parse_metadata, prewarm, report_caller_joined,
                                     report_closed, save_call_memory)
 from synapse.workers.front_door import FrontDoor
 
@@ -72,12 +72,15 @@ def turn_handling() -> TurnHandlingOptions:
     )
 
 
-def room_options(call_id: str) -> room_io.RoomOptions:
+def room_options(call_id: str, channel: str = "voice") -> room_io.RoomOptions:
     """The only input is the audio of the caller whose token POST /calls made. No typed text (the default would
     accept `lk.chat` messages as turns), no video, no other kind of participant, no pre-connect audio buffer (the
-    default handler takes a buffer from any participant), no noise-cancellation service (the default is none)."""
+    default handler takes a buffer from any participant), no noise-cancellation service (the default is none).
+    Channel "chat" is the exception: typed text in, no audio in or out (the STT and TTS plugins are still built)."""
+    chat = channel == "chat"
     return room_io.RoomOptions(
-        text_input=False, audio_input=room_io.AudioInputOptions(pre_connect_audio=False), video_input=False,
+        text_input=chat, audio_input=False if chat else room_io.AudioInputOptions(pre_connect_audio=False),
+        **({"audio_output": False} if chat else {}), video_input=False,
         participant_identity=f"caller-{call_id}", participant_kinds=[rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD])
 
 
@@ -153,10 +156,11 @@ server = AgentServer(host=os.environ.get("WORKER_HOST", "127.0.0.1"), port=int(o
 async def entrypoint(ctx: JobContext):
     refuse_dev_mode(sys.argv, os.environ)  # also covers a worker started by another route than __main__ below
     call_id, token = parse_metadata(ctx)
+    channel = parse_channel(ctx)
     evidence = TurnEvidence()  # the call's per-turn timings: the clients time their calls into it
     client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
     memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
-    deps = CallDeps(call_id, client, memory, evidence=evidence)
+    deps = CallDeps(call_id, client, memory, evidence=evidence, channel=channel)
     failures = deps.failures
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
     background: set[asyncio.Task] = set()
@@ -246,7 +250,7 @@ async def entrypoint(ctx: JobContext):
             first = resolve(active)()
     except Exception as e:  # the type only; the front door is the safe start
         log.warning("call %s: could not read the active agent: %s", call_id, type(e).__name__)
-    await session.start(agent=first, room=ctx.room, room_options=room_options(call_id), **SESSION_START)
+    await session.start(agent=first, room=ctx.room, room_options=room_options(call_id, channel), **SESSION_START)
 
 
 async def _set_attribute(ctx: JobContext, agent_id: str) -> None:

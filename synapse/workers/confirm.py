@@ -39,14 +39,15 @@ class ActionOutcome:
 
 class ConfirmedAction(AgentTask[ActionOutcome]):
     def __init__(self, readback: str, confirm: Callable[[], Awaitable[dict]], act: Callable[[], Awaitable[dict]],
-                 *, decide: Callable[[str], str], ask_again: str, wait: float | None = None):
+                 *, decide: Callable[[str], str], ask_again: str, wait: float | None = None, channel: str = "voice"):
         """decide(text) -> "yes", "no" or "unclear". On "unclear" the caller is asked once more (ask_again, a fixed
         line); a second "unclear" ends the task with nothing done."""
         # llm=None: no model step can run inside this task, whatever happens. No early reply either, so the yes
         # is never sent to a model ahead of the hook.
         super().__init__(instructions="Confirm one action by code. No model reply.", tools=[], llm=None,
                          turn_handling={"preemptive_generation": {"enabled": False},
-                                        "endpointing": {"min_delay": ANSWER_MIN_DELAY}})
+                                        # a typed answer has no endpointing: the slower wait is for speech only
+                                        **({} if channel == "chat" else {"endpointing": {"min_delay": ANSWER_MIN_DELAY}})})
         self._readback, self._confirm, self._act, self._decide, self._ask_again = readback, confirm, act, decide, ask_again
         self._wait = WAIT_SECONDS if wait is None else wait  # read at run time, so a test can shorten it
         self._heard_from: float | None = None  # wall clock when the read-back finished playing; None until then

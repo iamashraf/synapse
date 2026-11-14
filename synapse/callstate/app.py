@@ -770,7 +770,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @app.post("/calls/{call_id}/flow/event")
     def flow_event(call_id: str, body: FlowEventBody, authorization: str = Header("")):
         def change(call, part):
-            if not flowstate.worker_deliverable(body.event):  # handoff_*, confirm_* and yes are call-state's own
+            # call-state settles an action step itself (flow_settle after the real run): the worker never reports its outcome
+            action_outcome = isinstance(flowstate.step_of(part), ActionStep) and body.event in ("ok", "refused", "error")
+            if action_outcome or not flowstate.worker_deliverable(body.event):  # handoff_*, confirm_* and yes are call-state's own
                 audit(call, "flow", "refused", "not a worker event")
                 raise HTTPException(403, "not a worker event")
             if part["last"] == {"from_step": body.from_step, "seq": body.seq, "event": body.event}:

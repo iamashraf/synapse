@@ -540,14 +540,13 @@ def test_a_stored_flow_that_no_longer_verifies_is_dropped_and_refuses_everything
     assert act(c2, call, "list_cards").status_code == 403
 
 
-def test_a_worker_event_that_leaves_the_action_step_spends_the_yes(env):
-    _, c, _, _ = env
+def test_the_action_step_leaving_without_its_run_spends_the_yes(env):
+    _, c, clk, _ = env
     call = new(c)
     to_lost_card(c, call)
     act(c, call, "request_freeze")
-    yes = act(c, call, "confirm_freeze").json()["flow"]
-    assert yes["step"] == "freeze"
-    assert event(c, call, "ok", "freeze", yes["seq"]).status_code == 200  # the action step ends without its run
+    assert act(c, call, "confirm_freeze").json()["flow"]["step"] == "freeze"
+    clk.t += 31  # the step times out without its run (a worker can no longer end it with ok/refused/error)
     assert position(c, call)["step"] == "lost_card"
     assert act(c, call, "freeze_card").status_code == 403
     assert c.app.state.bank.execute("SELECT status FROM cards WHERE card_id='CARD-1001-A'").fetchone()[0] == "active"
@@ -561,3 +560,33 @@ def test_a_stale_position_is_409_and_audited(env, from_step, seq):
     assert (r.status_code, r.json()["detail"]) == (409, "stale position")
     assert ("flow", "refused", "stale position") in [(a["action"], a["outcome"], a["reason"]) for a in audit_rows(tmp)]
     assert position(c, call)["step"] == "front"
+
+
+def event_here(c, call, ev):
+    pos = position(c, call)
+    return c.post(url(call, "/flow/event"), json={"from_step": pos["step"], "seq": pos["seq"], "event": ev}, headers=w(call))
+
+
+@pytest.mark.parametrize("ev", ["ok", "refused", "error"])
+def test_the_worker_cannot_report_an_action_steps_outcome(env, ev):
+    app, c, _, tmp = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "request_freeze"); act(c, call, "confirm_freeze")
+    stored = app.state.calls[call["call_id"]]
+    before = (position(c, call), json.dumps(stored["flow"], sort_keys=True), stored["pending"]["confirmed_at"])
+    assert before[0]["step"] == "freeze"
+    r = event_here(c, call, ev)
+    assert r.status_code == 403 and r.json()["detail"] == "not a worker event"
+    assert (position(c, call), json.dumps(stored["flow"], sort_keys=True), stored["pending"]["confirmed_at"]) == before
+    assert ("flow", "refused", "not a worker event") in [(a["action"], a["outcome"], a["reason"]) for a in audit_rows(tmp)]
+    assert act(c, call, "freeze_card").json()["flow"]["step"] == "lost_card"  # the real run still works, once, and settles
+    assert act(c, call, "freeze_card").status_code == 403
+
+
+def test_ok_on_a_non_action_step_is_unchanged(env):
+    _, c, _, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    assert position(c, call)["type"] == "agent"
+    assert event_here(c, call, "ok").status_code != 403

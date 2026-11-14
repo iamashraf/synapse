@@ -103,6 +103,17 @@ def handoff(env, to):
     return env.c.post(f"/calls/{env.id}/handoff", json={"to": to}, headers=env.auth)
 
 
+STAFF = {"X-Staff-Token": "s" * 40}
+
+
+@pytest.fixture(autouse=True)
+def staff_file(tmp_path, monkeypatch):
+    f = tmp_path / "staff"
+    f.write_text(STAFF["X-Staff-Token"] + "\n")
+    f.chmod(0o600)
+    monkeypatch.setenv("STAFF_TOKEN_FILE", str(f))
+
+
 @pytest.fixture
 def env(tmp_path):
     return make_env(tmp_path)
@@ -380,13 +391,13 @@ def test_wrong_dates_older_than_24_hours_do_not_count(tmp_path):
 def test_staff_unlock_clears_the_lock_and_is_audited(tmp_path):
     env = make_env(tmp_path)
     other = _lock_dob(env)
-    r = env.c.post("/admin/customers/C1001/dob_unlock")
+    r = env.c.post("/admin/customers/C1001/dob_unlock", headers=STAFF)
     assert r.status_code == 200 and r.json() == {"unlocked": True}
     assert any(row["action"] == "dob_unlock" and row["outcome"] == "allowed" for row in audit(env))
     third = second_call(env)
     voice(third, "C1001", unit(0))
     assert dob(third, DOB).json() == {"verified": True}
-    assert env.c.post("/admin/customers/C1001/dob_unlock").json() == {"unlocked": False}
+    assert env.c.post("/admin/customers/C1001/dob_unlock", headers=STAFF).json() == {"unlocked": False}
 
 
 def test_no_dob_in_plain_text_in_bank(env):
@@ -627,3 +638,42 @@ def test_voice_alone_cannot_change_bank_state():
     """Owner requirement: a voice match alone cannot reach a tier that allows a bank action."""
     exposed = {a for s in SPECIALISTS if meets_tier("voice_verified", s.tier) for a in s.actions} & BANK_STATE_CHANGING
     assert not exposed, f"voice_verified alone can run: {sorted(exposed)}"
+
+
+# ---- sid and staff credential on the destructive and unlock routes ----
+
+def _strong(env):
+    voice(env, "C1001", unit(0))
+    assert dob(env, DOB).json() == {"verified": True}
+
+
+def test_voiceprint_delete_needs_the_callers_current_sid(env):
+    _strong(env)
+    token = {"Authorization": env.auth["Authorization"]}
+    assert env.c.delete(f"/calls/{env.id}/voiceprint", headers=token).status_code == 403
+    r = env.c.delete(f"/calls/{env.id}/voiceprint", headers={**token, "X-Caller-Sid": "PA_second"})
+    assert r.status_code == 409 and r.json()["reverify"] is True
+    assert env.vp.has("C1001")
+
+
+def test_voiceprint_delete_refused_on_an_ended_call(env):
+    _strong(env)
+    env.c.post(f"/calls/{env.id}/end", headers=env.auth)
+    assert env.c.delete(f"/calls/{env.id}/voiceprint", headers=env.auth).status_code == 409
+    assert env.vp.has("C1001")
+
+
+def test_dob_needs_the_callers_current_sid(env):
+    voice(env, "C1001", unit(0))
+    token = {"Authorization": env.auth["Authorization"]}
+    assert env.c.post(f"/calls/{env.id}/dob", json={"dob": DOB}, headers=token).status_code == 403
+    r = env.c.post(f"/calls/{env.id}/dob", json={"dob": DOB}, headers={**token, "X-Caller-Sid": "PA_second"})
+    assert r.status_code == 409 and r.json()["reverify"] is True
+    assert env.app.state.calls[env.id]["record"].tier == "unverified"
+
+
+def test_dob_unlock_needs_the_staff_token(env):
+    _lock_dob(env)
+    for h in ({}, {"X-Staff-Token": "x" * 40}):  # plain HTTP, no peer: the handler checks the credential itself
+        assert env.c.post("/admin/customers/C1001/dob_unlock", headers=h).status_code == 403
+    assert env.c.post("/admin/customers/C1001/dob_unlock", headers=STAFF).json() == {"unlocked": True}

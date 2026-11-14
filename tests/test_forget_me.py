@@ -11,7 +11,7 @@ import pytest
 from fake_llm import FakeLLM, call
 from fastapi.testclient import TestClient
 from test_memory import FakeCallState, auth, save
-from test_voice_callstate import (ORIGIN, dob, keypad, make_env, record, second_call, unit, voice)
+from test_voice_callstate import (ORIGIN, STAFF, staff_file, dob, keypad, make_env, record, second_call, unit, voice)
 from verify_harness import verify_harness
 from voice_session import Speech
 from voiceprint_fakes import FakeEmbedder
@@ -166,21 +166,21 @@ def test_admin_forget_needs_the_staff_identity(env_strong, mem):
     path = "/admin/customers/C1001/forget"
     for peer in ("agent", "browser", None):
         c = TestClient(as_peer(env_strong.app, CALLSTATE, peer), base_url=ORIGIN, headers={"Origin": ORIGIN})
-        assert c.post(path).status_code == 403
+        assert c.post(path, headers=STAFF).status_code == 403
     assert mem.rows() != [] and "C1001" in env_strong.vp._t
     staff = TestClient(as_peer(env_strong.app, CALLSTATE, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN})
-    assert staff.post(path).json() == {"done": True}
+    assert staff.post(path, headers=STAFF).json() == {"done": True}
     assert mem.rows() == [] and "C1001" not in env_strong.vp._t
     row = audit(env_strong)[-1]
     assert row["action"] == "forget_me" and row["actor"] == "retention" and row["customer_id"] == "C1001"
-    assert staff.post(path).json() == {"done": True}  # idempotent, same shape
+    assert staff.post(path, headers=STAFF).json() == {"done": True}  # idempotent, same shape
 
 
 def test_admin_forget_reports_partial_and_rejects_a_bad_id(env_strong, mem):
     mem.down = 2
     c = env_strong.c
-    assert c.post("/admin/customers/C1001/forget").json() == {"done": False, "remaining": ["memory"]}
-    assert c.post("/admin/customers/not%20an%20id/forget").status_code == 422
+    assert c.post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": False, "remaining": ["memory"]}
+    assert c.post("/admin/customers/not%20an%20id/forget", headers=STAFF).status_code == 422
 
 
 def test_the_worker_route_is_for_the_agent_identity():
@@ -287,3 +287,23 @@ async def test_nothing_is_saved_at_hang_up_after_a_forget(tmp_path, monkeypatch)
 
 def test_the_forget_tool_is_on_the_front_door_only():
     assert "forget_me" in [t.id for t in FrontDoor().tools]
+
+
+def test_forget_needs_the_callers_current_sid(env_strong, mem):
+    token = {"Authorization": env_strong.auth["Authorization"]}
+    assert env_strong.c.post(f"/calls/{env_strong.id}/forget", headers=token).status_code == 403
+    r = env_strong.c.post(f"/calls/{env_strong.id}/forget", headers={**token, "X-Caller-Sid": "PA_second"})
+    assert r.status_code == 409 and r.json()["reverify"] is True
+    assert mem.rows() != [] and "C1001" in env_strong.vp._t
+
+
+def test_forget_refused_on_an_ended_call(env_strong, mem):
+    env_strong.c.post(f"/calls/{env_strong.id}/end", headers=env_strong.auth)
+    assert forget(env_strong).status_code == 409
+    assert mem.rows() != [] and "C1001" in env_strong.vp._t
+
+
+def test_admin_forget_needs_the_staff_token_on_plain_http(env_strong, mem):
+    for h in ({}, {"X-Staff-Token": "x" * 40}):
+        assert env_strong.c.post("/admin/customers/C1001/forget", headers=h).status_code == 403
+    assert mem.rows() != [] and "C1001" in env_strong.vp._t

@@ -49,6 +49,7 @@ from .flowsnap import Flows
 from .store import Store
 from . import chat_routes, feed, flow_admin, staff, staff_state, transcript_routes
 from .ctx import Ctx
+from .staff_auth import staff_auth
 from .voiceprints import (DEFAULT_THRESHOLD, REASON_CALL_ENDED, REASON_DOB_LOCKED, REASON_DOB_UNAVAILABLE, REASON_NO_MATCH,
                           REASON_TIER_TOO_LOW, REASON_TOO_MANY_ATTEMPTS, VoicePrints)
 from .watcher import AgentWatcher, LiveKitRoomLister, RoomLister
@@ -1087,8 +1088,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return {"state": "unverified"}
 
     @app.delete("/calls/{call_id}/voiceprint")
-    def forget_voiceprint(call_id: str, _gate=worker_gate("call.forget_voiceprint")):
+    def forget_voiceprint(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.forget_voiceprint")):
         with mutate(call_id) as call:
+            if call["state"] == "ended":
+                raise HTTPException(409, REASON_CALL_ENDED)
+            check_caller(call, x_caller_sid)
             if not call["customer_id"] or not meets_tier(call["record"].tier, "strong_verified"):
                 audit(call, "forget_voiceprint", "refused", REASON_TIER_TOO_LOW)
                 raise HTTPException(403, REASON_TIER_TOO_LOW)
@@ -1116,8 +1120,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return {"done": True}, f"memory={deleted} voiceprint={had_voiceprint}"
 
     @app.post("/calls/{call_id}/forget")
-    def forget_me(call_id: str, _gate=worker_gate("call.forget_me")):
+    def forget_me(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.forget_me")):
         with mutate(call_id) as call:
+            if call["state"] == "ended":
+                raise HTTPException(409, REASON_CALL_ENDED)
+            check_caller(call, x_caller_sid)
             if not call["customer_id"] or not meets_tier(call["record"].tier, "strong_verified"):
                 audit(call, "forget_me", "refused", REASON_TIER_TOO_LOW)  # it destroys data: a voice match alone is not enough
                 raise HTTPException(403, REASON_TIER_TOO_LOW)
@@ -1127,18 +1134,21 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return result
 
     @app.post("/admin/customers/{customer_id}/dob_unlock")
-    def admin_dob_unlock(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None):
-        # the staff identity is the mutual-TLS route policy's job; the audit names the identity it saw
-        was = dob_locked(customer_id)
-        bank.execute("UPDATE customers SET dob_locked_at=NULL WHERE id=?", (customer_id,))
-        bank.execute("DELETE FROM dob_failure_log WHERE customer_id=?", (customer_id,))
+    def admin_dob_unlock(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header("")):
+        # the mTLS route policy names the staff identity; this handler also checks the credential, whatever the transport
+        staff_check(x_staff_token)
+        with lock, store.tx():  # the same lock and transaction as a call's mutate: a rollback there cannot undo the unlock
+            was = dob_locked(customer_id)
+            bank.execute("UPDATE customers SET dob_locked_at=NULL WHERE id=?", (customer_id,))
+            bank.execute("DELETE FROM dob_failure_log WHERE customer_id=?", (customer_id,))
         audit({"id": None, "customer_id": customer_id}, "dob_unlock", "allowed" if was else "refused",
               "unlocked" if was else "was not locked", actor=request.scope.get("state", {}).get("peer") or "admin")
         return {"unlocked": was}
 
     @app.post("/admin/customers/{customer_id}/forget")
-    def admin_forget(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None):
-        # who may call this (the staff identity) is the mutual-TLS route policy's job; the audit names the identity it saw
+    def admin_forget(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None, x_staff_token: str = Header("")):
+        # the mTLS route policy names the staff identity; this handler also checks the credential, whatever the transport
+        staff_check(x_staff_token)
         result, reason = forget_customer(customer_id)
         audit({"id": None, "customer_id": customer_id}, "forget_me", "allowed" if result["done"] else "refused", reason,
               actor=request.scope.get("state", {}).get("peer") or "admin")
@@ -1566,6 +1576,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
               wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock)
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx = ctx  # exposed for tests
+    staff_check = staff_auth(ctx)  # the admin routes above look it up when called
     for module in (transcript_routes, chat_routes, staff, staff_state, feed):  # before the "/" mount, which would shadow them
         # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
         app.router.routes.extend(module.router(ctx).routes)

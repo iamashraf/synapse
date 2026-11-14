@@ -12,7 +12,7 @@ import httpx
 
 NAME = re.compile(r"^[a-z][a-z0-9._-]{0,40}$")
 HEX32 = re.compile(r"^[0-9a-f]{32}$")
-FIXED = {"me", "health", "calls", "flows", "lines", "catalogue"}
+FIXED = {"me", "health", "calls", "flows", "lines", "catalogue", "flows-draft", "flows-publish", "lines-bind", "staff-flows-adopted"}
 FLOW = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
 VERSION = re.compile(r"^v[0-9]{3}$")
 

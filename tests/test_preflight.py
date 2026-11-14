@@ -429,3 +429,212 @@ def test_unpin_and_check_on_a_call_without_a_flow(tmp_path):
     r = preflight.Report()
     preflight.unpinned_check(None, None, r, None)
     assert r.rows == [(step, "FAIL", "the call could not be played")]
+
+
+# ---- gateway launcher ----
+def test_gateway_launcher_serves_health_and_a_login_over_the_temp_flows(tmp_path):
+    from synapse.console.store import init
+    from synapse.console.users import Users
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    data, flows = tmp_path / "console", tmp_path / "flows"
+    shutil.copytree(Path(__file__).resolve().parent.parent / "flows", flows)
+    Users(init(data)).add_user("smoke-admin", "Pf-" + "9f3a1c7e5b2d4086", "admin")
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text("<html></html>")
+    env = {"GATEWAY_PORT": str(port), "CONSOLE_DATA_DIR": str(data), "CONSOLE_WEB_DIR": str(web), "FLOWS_ROOT": str(flows),
+           "CONSOLE_CALLSTATE_URL": "http://127.0.0.1:9", "CONSOLE_INSECURE_LOOPBACK_COOKIES": "1"}
+    p = preflight.start([sys.executable, "scripts/preflight_gateway.py"], env)
+    try:
+        base = f"http://127.0.0.1:{port}"
+        assert preflight.wait_ready(base, 15, "/api/health")
+        with httpx.Client(base_url=base, timeout=5) as c:
+            assert c.get("/api/health").json()["ok"] is True
+            r = c.post("/api/login", headers={"Origin": base}, json={"username": "smoke-admin", "password": "Pf-9f3a1c7e5b2d4086"})
+            assert r.status_code == 204
+            assert c.get("/api/flows").json()["items"][0]["name"] == "lost_card_line"  # read from the temp copy
+    finally:
+        preflight.stop(p)
+
+
+# ---- publish and bind ----
+from scripts import preflight_publish as pp  # noqa: E402
+
+
+class Fake:
+    """A gateway and a call-state in one dict: the pin of line main, the versions, the calls. `break_` names one behaviour to get wrong."""
+
+    def __init__(self, tmp_path, break_=None):
+        self.pin, self.break_ = ("lost_card_line", "v001", "s1"), break_
+        self.vers = {"v001": "s1", "v002": "s2"}
+        self.calls, self.wrote = {}, []
+        self.handoff = tmp_path / "h.json"
+        self.flows = tmp_path / "flows"
+        self.flows.mkdir()
+        (self.flows / ".lock").write_text("")
+        self.gw = httpx.Client(transport=httpx.MockTransport(self.gateway), base_url="http://gw")
+        self.cs = httpx.Client(transport=httpx.MockTransport(self.callstate), base_url="http://cs")
+
+    def view(self, cid):
+        f, v, _ = self.calls[cid]
+        return {"id": cid, "flow": f, "version": v, "step": "lost_card" if v == "v003" else "front", "graph_ref": {"flow": f, "version": v}}
+
+    def callstate(self, q):
+        p = q.url.path
+        if p == "/calls":
+            cid = f"{len(self.calls):032x}"
+            self.calls[cid] = self.pin
+            self.handoff.write_text(json.dumps({"call_id": cid, "worker_token": "w" * 8}))
+            return httpx.Response(200, json={"call_id": cid})
+        if p == "/staff/flows/adopted":
+            if self.break_ == "unverified":
+                return httpx.Response(200, json={"verified": False, "lines": {"main": dict(zip(("flow", "version", "sha256"), self.pin))}})
+            return httpx.Response(200, json={"verified": True, "lines": {"main": dict(zip(("flow", "version", "sha256"), self.pin))}})
+        if p.startswith("/staff/calls/"):
+            return httpx.Response(200, json=self.view(p.rsplit("/", 1)[1]))
+        return httpx.Response(200, json={})
+
+    def gateway(self, q):
+        p, body = q.url.path, (json.loads(q.content) if q.content else {})
+        err = lambda s, c, d=None: httpx.Response(s, json={"error": {"code": c, "details": d}})
+        if p == "/api/lines":
+            return httpx.Response(200, json={"items": [{"id": "main", "flow": self.pin[0], "version": self.pin[1]}]})
+        if p == "/api/flows":
+            return httpx.Response(200, json={"items": [{"name": "lost_card_line", "versions": [{"version": v, "sha256": s} for v, s in self.vers.items()]}]})
+        if p.endswith("/versions/v002"):
+            return httpx.Response(200, json={"graph": {"start": "front", "description": "d"}})
+        if p == "/api/flows/validate":
+            return httpx.Response(200, json={"ok": self.break_ != "invalid", "issues": [], "coverage": {}})
+        if p.endswith("/drafts"):
+            v = f"v{len(self.vers) + 1:03d}"
+            self.vers[v] = "s" + v
+            return httpx.Response(201, json={"version": v, "state": "candidate", "sha256": self.vers[v]})
+        if p.endswith("/publish"):
+            self.published = p.split("/")[-2]
+            return httpx.Response(200, json={"state": "active", "gate": {"ok": True, "checks": []}})
+        if p.endswith("/bind"):
+            if (self.pin[0], self.pin[1]) != (body["expected"]["flow"], body["expected"]["version"]):
+                return err(409, "stale_binding")
+            if body["version"] != self.published and body["version"] != "v001":
+                return err(409, "bind_refused", {"reasons": ["version_candidate"]})
+            self.pin = (body["flow"], body["version"], self.vers[body["version"]])
+            return httpx.Response(200, json={"id": "main", "flow": body["flow"], "version": body["version"]})
+        if p.startswith("/api/calls/"):
+            return httpx.Response(200, json=self.view(p.rsplit("/", 1)[1]))
+        return httpx.Response(404)
+
+
+def run_publish(tmp_path, break_=None, wire=None):
+    f, rep = Fake(tmp_path, break_), preflight.Report()
+    pp.publish_and_bind(f.gw, {"X-CSRF-Token": "t"}, f.cs, "http://cs", {"X-Staff-Token": "t"}, f.handoff, f.flows, rep, wire)
+    return f, rep, {s: v for s, v, _ in rep.rows}
+
+
+def test_publish_and_bind_passes_every_step_and_rebinds_the_original(tmp_path):
+    f, rep, got = run_publish(tmp_path)
+    assert set(got.values()) == {"PASS"}, rep.summary()
+    assert len(got) == 16 and f.pin[:2] == ("lost_card_line", "v001")  # the run ends on the original binding
+
+
+def test_publish_and_bind_fails_when_call_state_is_not_verified(tmp_path):
+    _, rep, got = run_publish(tmp_path, "unverified")
+    assert [s for s, v in got.items() if v == "FAIL"][0].startswith("call-state adopted the new pin")
+    assert "FAIL" in got.values() and rep.exit_code() == 1
+
+
+def test_publish_and_bind_stops_on_an_invalid_graph_verdict(tmp_path):
+    _, _, got = run_publish(tmp_path, "invalid")
+    assert got["canvas validate accepts the changed graph (POST /api/flows/validate)"] == "FAIL"
+
+
+def test_publish_and_bind_marks_absent_routes_not_yet(tmp_path):
+    f = Fake(tmp_path)
+    f.gw = httpx.Client(transport=httpx.MockTransport(lambda q: httpx.Response(404)), base_url="http://gw")
+    rep = preflight.Report()
+    pp.publish_and_bind(f.gw, {}, f.cs, "http://cs", {}, f.handoff, f.flows, rep)
+    assert [v for _, v, _ in rep.rows] == ["NOT YET"] and "owner gateway" in rep.rows[0][2]
+
+
+def test_judge_maps_status(tmp_path):
+    rep = preflight.Report()
+    for code in (200, 404, 500):
+        pp.judge(rep, "s", httpx.Response(code, json={"a": 1}), lambda b: b["a"] == 1)
+    assert [v for _, v, _ in rep.rows] == ["PASS", "NOT YET", "FAIL"] and rep.rows[2][2] == "status 500"
+
+
+def test_publish_wire_files_are_saved_and_a_secret_is_refused(tmp_path):
+    wire = pw.Wire(tmp_path / "w", ["w" * 8])
+    _, _, got = run_publish(tmp_path, wire=wire)
+    assert sorted(p.name for p in (tmp_path / "w").iterdir()) == ["flows-draft.json", "flows-publish.json", "lines-bind.json", "staff-flows-adopted.json"]
+    leaky, rep = pw.Wire(tmp_path / "w2", ["sv001"]), preflight.Report()
+    pp.save(leaky, rep, "lines-bind", httpx.Response(200, json={"x": "sv001"}))
+    assert rep.rows[0][1] == "FAIL" and not (tmp_path / "w2" / "lines-bind.json").exists()
+
+
+def test_repo_flows_guard_sees_a_changed_file_and_a_clean_tree(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "flows").mkdir(parents=True)
+    (repo / "flows" / "a.yaml").write_text("x")
+    for cmd in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "i"]):
+        subprocess.run(["git", "-C", str(repo), *cmd], check=True)
+    before, rep = pp.tree_hash(repo / "flows"), preflight.Report()
+    pp.repo_flows_untouched(repo, before, rep)
+    (repo / "flows" / "a.yaml").write_text("y")
+    pp.repo_flows_untouched(repo, before, rep)
+    assert [v for _, v, _ in rep.rows] == ["PASS", "FAIL"]
+
+
+# ---- configurable ports ----
+def test_set_ports_builds_the_urls_and_validates(tmp_path):
+    import pytest
+    try:
+        preflight.set_ports(18900, 18911)
+        assert (preflight.GW, preflight.CS) == ("http://127.0.0.1:18900", "http://127.0.0.1:18911")
+        for bad in ((80, 18911), (70000, 18911), (8800, 18911), (18900, 8800), (18900, 18900)):
+            with pytest.raises(ValueError):
+                preflight.set_ports(*bad)
+        assert preflight.GW == "http://127.0.0.1:18900"  # a refused pair changes nothing
+    finally:
+        preflight.set_ports(8900, 8911)
+    assert (preflight.GW, preflight.CS) == ("http://127.0.0.1:8900", "http://127.0.0.1:8911")
+
+
+def test_main_refuses_a_stack_port_before_starting_anything(capsys):
+    assert preflight.main(["--web-dir", "/nonexistent", "--gateway-port", "8800"]) == 2
+    assert "not allowed" in capsys.readouterr().err
+
+
+def test_host_check_proves_both_sides_on_the_configured_port(monkeypatch):
+    def run(port, allowed):
+        def h(q):
+            host = q.headers["host"]
+            return httpx.Response(200, json={"ok": True}) if host == f"127.0.0.1:{allowed}" else httpx.Response(403, json={"error": {"code": "host_not_allowed"}})
+        real = httpx.get
+        monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Client(transport=httpx.MockTransport(h)).get(url, **kw))
+        rep = preflight.Report()
+        preflight.host_check(rep, "http://127.0.0.1:1", port)
+        monkeypatch.setattr(httpx, "get", real)
+        return rep.rows[0][1]
+    assert run(8912, 8912) == "PASS"
+    assert run(8912, 8900) == "FAIL"  # a gateway still pinned to 8900 is caught
+
+
+def test_main_assigns_no_name_that_a_module_level_import_or_def_provides():
+    """A local `login = ...` in main() hid the imported login() and raised TypeError only on the --wire-dir path."""
+    import ast
+    tree = ast.parse((Path(__file__).resolve().parents[1] / "scripts" / "preflight.py").read_text())
+    main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
+    module = {a.asname or a.name for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+    module |= {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
+    local = {n.id for n in ast.walk(main) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+    assert local & module == set()
+
+
+def test_report_frames_name_files_and_lines_but_no_message():
+    try:
+        raise TypeError("secret-message")
+    except TypeError as e:
+        out = preflight.frames(e)
+    assert "test_preflight.py:" in out and "secret-message" not in out

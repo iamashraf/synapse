@@ -5,10 +5,11 @@ import { Banner, Button, Field, Input } from '@/ui';
 import { messages } from './messages';
 import { loginTestIds } from './testIds';
 
-type Failure = 'invalid' | 'tooMany' | 'network' | 'secondFactor';
+type Failure = 'invalid' | 'server' | 'sessionLost' | 'tooMany' | 'network' | 'secondFactor';
 
 interface LoginScreenProps {
-  readonly onSignedIn: () => void;
+  /** Resolves false when the session did not start (the follow-up /api/me still answered 401). */
+  readonly onSignedIn: () => unknown;
   /** The user was signed out under a running screen: say so above the form. */
   readonly sessionEnded?: boolean;
 }
@@ -51,13 +52,14 @@ export default function LoginScreen({ onSignedIn, sessionEnded = false }: LoginS
       const result = await request(endpoints.login, { body: { username: username.trim(), password } });
       setPassword('');
       if (result.kind === 'second_factor') setFailure({ kind: 'secondFactor' });
-      else onSignedIn();
+      else if ((await onSignedIn()) === false) setFailure({ kind: 'sessionLost' });
     } catch (error) {
       setPassword('');
       if (isApiError(error) && error.status === 429) setFailure({ kind: 'tooMany' });
       else if (isApiError(error) && (error.kind === 'network' || error.kind === 'timeout')) {
         setFailure({ kind: 'network', ...(error.ref !== undefined && { ref: error.ref }) });
-      } else setFailure({ kind: 'invalid' });
+      } else if (isApiError(error) && ((error.status ?? 0) >= 500 || error.code === 'host_not_allowed')) setFailure({ kind: 'server' });
+      else setFailure({ kind: 'invalid' });
     } finally {
       posting.current = false;
       setBusy(false);
@@ -75,12 +77,12 @@ export default function LoginScreen({ onSignedIn, sessionEnded = false }: LoginS
           <h1>{messages.title}</h1>
           {health.data?.devBanner === true && (
             <div data-testid={loginTestIds.devBanner}>
-              <Banner tone="warning" title={messages.devBanner.title}>{messages.devBanner.body}</Banner>
+              <Banner tone="warning" title={messages.devBanner.title}>{messages.devBanner.body} {messages.devBanner.openAt} {window.location.origin}. {messages.devBanner.exact}</Banner>
             </div>
           )}
-          {sessionEnded && <p>{messages.sessionEnded}</p>}
+          {sessionEnded && <Banner tone="warning" title={messages.sessionEnded} />}
           {failure && text && (
-            <div data-testid={loginTestIds.error}>
+            <div data-testid={failure.kind === 'sessionLost' ? loginTestIds.sessionLost : loginTestIds.error}>
               <Banner tone={failure.kind === 'secondFactor' ? 'warning' : 'danger'} title={text.title}>
                 {text.body}
                 {failure.ref !== undefined && ` ${messages.ref} ${failure.ref}`}

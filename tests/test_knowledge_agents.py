@@ -343,7 +343,7 @@ def test_unverified_caller_gets_no_verified_only_passage(tmp_path, monkeypatch, 
                 responses=[say(q, "We offer a loyalty rate of 4.9 percent [1].")])
 
     class State:
-        def get_state(self, call_id, token):
+        def get_state(self, call_id, token, caller_sid=""):
             c = h.app.state.calls[call_id]
             if not hmac.compare_digest(token.encode(), c["worker_token"].encode()):
                 raise PermissionError
@@ -867,3 +867,30 @@ def test_no_speech_handle_arms_nothing(tmp_path):
     agent = h.session.current_agent
     agent._asked, agent._low, agent._speech = U, False, None
     assert agent._arm_offer("a" * 32, "refused_in_code", [], [], knowledge_refusal() + " " + HUMAN_OFFER) is None and agent._pending is None
+
+
+# --- round 3: the library's private speech-handle lookup
+
+def test_the_private_speech_handle_symbol_exists_in_the_pinned_library():
+    """Fails loudly on a livekit-agents upgrade that renames it; the worker then arms no offer (next test) until this is fixed."""
+    import importlib
+    module, name = knowledge._SPEECH_VAR
+    assert callable(getattr(getattr(importlib.import_module(module), name), "get", None))
+
+
+def test_a_missing_speech_handle_symbol_arms_no_offer_and_the_reply_completes(tmp_path, monkeypatch):
+    # the library's own code still uses the real symbol, so point the worker's lookup at a name that is gone, as a rename would
+    monkeypatch.setattr(knowledge, "_SPEECH_VAR", ("livekit.agents.voice.agent_activity", "_SpeechHandleContextVarRenamed"))
+    monkeypatch.setattr(knowledge, "_WARNED_NO_SPEECH_HANDLE", False)
+    knowledge.PLACEMENT, was = "llm_node", knowledge.PLACEMENT
+    try:
+        h = kharness(tmp_path, knowledge={Q: LOW}, responses=[say(Q, "A SWIFT payment costs £15 [1].")])
+        h.run(Q)
+        assert "A SWIFT payment costs £15." in h.assistant_texts()[-1]   # the reply was spoken
+        assert h.session.current_agent._pending is None
+        h.run("yes")
+    finally:
+        knowledge.PLACEMENT = was
+    assert h.escalations() == []
+    warns = [r.getMessage() for r in CAPLOG.records if r.levelname == "WARNING" and "speech handle" in r.getMessage()]
+    assert len(warns) == 1 and "AttributeError" in warns[0] and "£15" not in warns[0]

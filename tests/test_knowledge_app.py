@@ -23,7 +23,7 @@ class FakeCallState:
         self.calls = {"v": ("tok-v", "verified"), "vv": ("tok-vv", "voice_verified"), "u": ("tok-u", "unverified"),
                       "e": ("tok-e", "ended"), "w": ("tok-w", "something_new")}
 
-    def get_state(self, call_id: str, token: str) -> dict:
+    def get_state(self, call_id: str, token: str, caller_sid: str = "") -> dict:
         if call_id == "x":
             raise ConnectionError
         tok, state = self.calls.get(call_id, ("", ""))

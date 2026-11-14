@@ -3,6 +3,7 @@
 Passages are untrusted data. They reach the model only through format_passages (screened and quoted), as a user
 message or a tool result, and live for one reply. The model never decides whether a fixed line is spoken: code does."""
 import asyncio
+import importlib
 import json
 import logging
 import os
@@ -137,12 +138,24 @@ def _no_tokens() -> dict[str, int]:
     return {"input": 0, "cache_read": 0, "cache_creation": 0, "output": 0}
 
 
+_SPEECH_VAR = ("livekit.agents.voice.agent_activity", "_SpeechHandleContextVar")   # a test points this at a name that is gone
+_WARNED_NO_SPEECH_HANDLE = False
+
+
 def _reply_speech():
     """The speech handle of the reply being generated, which carries what llm_node yields. Not session.current_speech: the model
     starts before the reply's speech does, so that can be the advice disclosure or a filler. The library sets this context
-    variable for the reply's task. It is private; None (outside a reply) arms nothing."""
-    from livekit.agents.voice.agent_activity import _SpeechHandleContextVar
-    return _SpeechHandleContextVar.get(None)
+    variable for the reply's task. It is private: if a library upgrade removes or changes it this returns None, which arms no
+    offer (the call goes on, a human is not offered), with one warning that names the exception type."""
+    global _WARNED_NO_SPEECH_HANDLE
+    try:
+        module, name = _SPEECH_VAR
+        return getattr(importlib.import_module(module), name).get(None)
+    except Exception as e:  # the type only
+        if not _WARNED_NO_SPEECH_HANDLE:
+            _WARNED_NO_SPEECH_HANDLE = True
+            log.warning("no offer is armed: the library's speech handle lookup failed: %s", type(e).__name__)
+        return None
 
 
 _YES = {"yes", "yeah", "yep", "yes please", "yeah please", "yes pass it on", "pass it on", "please do", "yes please do", "sure", "sure please",

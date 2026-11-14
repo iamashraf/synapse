@@ -115,7 +115,7 @@ def test_record_schema_refuses(bad):
 # --- POST /answers
 
 class FakeCallState:
-    def get_state(self, call_id: str, token: str) -> dict:
+    def get_state(self, call_id: str, token: str, caller_sid: str = "") -> dict:
         if token != "tok" or call_id != CALL:
             raise PermissionError
         return {"state": "verified"}

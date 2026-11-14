@@ -20,7 +20,7 @@ from typing import Callable, Literal, Protocol
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 import aiohttp
@@ -48,6 +48,7 @@ from . import flowstate
 from .flowsnap import Flows
 from .store import Store
 from .transcript import mask
+from .transcript_routes import Window
 from . import chat_routes, feed, flow_admin, staff, staff_escalation, staff_state, transcript_routes
 from .staff_auth import staff_auth
 from .ctx import Ctx
@@ -56,7 +57,7 @@ from .voiceprints import (DEFAULT_THRESHOLD, REASON_CALL_ENDED, REASON_DOB_LOCKE
 from .watcher import AgentWatcher, LiveKitRoomLister, RoomLister
 from .policy import action_refusal, flow_handoff_refusal, flow_refusal
 from synapse.flow.catalogue import DEFAULT as FLOW_CATALOGUE
-from synapse.guard import redact_keypad
+from synapse.guard import mask_display, redact_keypad
 from synapse.flow.graphview import graph_view
 from synapse.flow.lines import LineUnavailable
 from synapse.flow.machine import Refused
@@ -264,6 +265,12 @@ class DobBody(BaseModel):
 class MessageBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1)  # the body limit caps it; past CHAT_MAX_CHARS the caller gets the fixed line, not a 422
+
+
+class FeedbackBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rating: int = Field(ge=1, le=5)
+    comment: str = Field("", max_length=500)
 
 
 class HandoffBody(BaseModel):
@@ -1705,6 +1712,76 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise
         decider.outcome(request, subject, "call.voice_leg", ok=True, call_id=call_id, customer=call["customer_id"])
         return out
+
+    # the caller page's routes: the call's keypad token (caller audience) decides, and each has its own per-call budget,
+    # keyed by call id (never by peer, which behind the gateway is every customer) and apart from every staff route
+    export_w, forget_w, leg_w, feedback_w = Window(5, 60.0), Window(5, 60.0), Window(5, 60.0), Window(3, 60.0)
+
+    def budget(w, call_id):
+        if not w.admit(call_id, clock()):
+            raise HTTPException(429, "too many requests", headers={"Retry-After": "60"})
+
+    WHO = {"caller": "Caller", "agent": "Assistant", "person": "Person"}
+
+    @app.get("/calls/{call_id}/transcript/export")
+    def transcript_export(call_id: str, _gate=caller_gate("call.transcript_export")):
+        """The caller's own transcript as a text attachment: final lines of both channels in order, masked again here."""
+        budget(export_w, call_id)
+        call = fresh(call_id)
+        secret = (call.get("keypad_token", ""), call.get("worker_token", ""))
+        text = "".join(f"{WHO[l['who']]}: {mask(l['text'], secret)}\n" for l in call.get("transcript") or [] if l.get("final", True))
+        audit(call, "transcript_export", "allowed")
+        return Response(text, media_type="text/plain; charset=utf-8")
+
+    @app.post("/calls/{call_id}/voice/forget")
+    def voice_forget(call_id: str, _gate=caller_gate("call.voice_forget")):
+        """The caller deletes their own voiceprint; only a strong-verified call may, and a repeat deletes nothing."""
+        budget(forget_w, call_id)
+        with mutate(call_id) as call:
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            if not call["customer_id"] or not meets_tier(call["record"].tier, "strong_verified"):
+                audit(call, "forget_voiceprint", "refused", REASON_TIER_TOO_LOW)  # 409, not 403: the page reads 403 as an expired session
+                raise HTTPException(409, REASON_TIER_TOO_LOW)
+            deleted = voiceprints.delete(call["customer_id"])
+            audit(call, "forget_voiceprint", "allowed")
+        return {"deleted": deleted}
+
+    @app.post("/calls/{call_id}/chat-leg")
+    def chat_leg(call_id: str, _gate=caller_gate("call.chat_leg")):
+        """A voice caller adds a chat leg to the same call: the channel becomes chat+voice. A chat call stays as it is."""
+        budget(leg_w, call_id)
+        call = get_call(call_id)
+        if call["state"] == "ended":
+            raise HTTPException(409, "call ended")
+        if call.get("channel", "voice") == "voice":
+            try:  # before any state changes: a failure leaves the call a voice call
+                dispatcher.set_room_metadata(call["room"], json.dumps({"channel": "chat+voice"}))
+            except Exception:
+                raise HTTPException(502, "chat unavailable") from None
+        with mutate(call_id) as c:
+            if c["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            if c["channel"] == "voice":
+                c["channel"] = "chat+voice"
+            audit(c, "chat_leg", "allowed")
+            return {"channel": c["channel"]}
+
+    @app.post("/calls/{call_id}/feedback")
+    def feedback(call_id: str, body: FeedbackBody, _gate=caller_gate("call.feedback")):
+        """One rating and a short comment after the call; the comment is masked before it is stored, and no row carries it."""
+        budget(feedback_w, call_id)
+        with mutate(call_id) as call:
+            if call["state"] != "ended":
+                raise HTTPException(409, "call not ended")
+            if call.get("feedback_done"):
+                raise HTTPException(409, "already sent")
+            call["feedback_done"] = True
+            at = datetime.fromtimestamp(time.time(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.feedback",
+                               "data": {"rating": body.rating, "comment": mask_display(body.comment)}}])
+            audit(call, "feedback", "allowed")
+        return {"state": "thanks"}
 
     @app.post("/calls/{call_id}/messages")
     def message(call_id: str, body: MessageBody, request: Request, x_keypad_token: str = Header("")):

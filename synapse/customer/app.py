@@ -205,7 +205,7 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
     async def end(request: Request):
         _, s = session_of(request)
         await up("POST", f"/calls/{s.call_id}/end", s)  # an upstream failure still ends the customer's session
-        s.ended, s.keypad = True, ""
+        s.ended, s.fb_keypad, s.keypad = True, s.keypad, ""
         return {"state": "ended"}
 
     @app.post("/customer/feedback")
@@ -218,6 +218,11 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
                 or not isinstance(comment, str) or len(comment) > 500 or set(b) - {"rating", "comment"}):
             raise Fail(400 if s else 410, "bad_request" if s else "expired")
         s.fed = True
+        try:  # call-state keeps the masked copy next to the call; the gateway's own file below stays as it was
+            await upstream.post(f"/calls/{s.call_id}/feedback", json={"rating": rating, "comment": comment},
+                                headers={"X-Keypad-Token": s.fb_keypad})
+        except httpx.HTTPError:
+            pass
         row = {"at": int(clock()), "line": s.line, "rating": rating, "comment": mask_display(comment)}  # one masker; no call id
         feedback.append(row)
         if feedback_file:

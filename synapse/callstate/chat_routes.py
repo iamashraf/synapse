@@ -41,11 +41,12 @@ async def stream(ctx: Ctx, call_id: str, after: int):
                 sent.add(l["seq"])
                 yield _frame("message", {"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets), "ts": l["at"]}, l["seq"])
         channel = call.get("channel", "voice")
+        tier = getattr(call.get("record"), "tier", "unverified")  # the page words the verification from this
         now = ("ended" if call["state"] == "ended" else person_state(call)
-               or ("voice_leg" if channel == "chat+voice" else "ai"), channel)
+               or ("voice_leg" if channel == "chat+voice" else "ai"), channel, tier)
         if now != state:
             state = now
-            yield _frame("state", {"state": now[0], "channel": channel, **({"reason": ended_reason(call) or "hangup"} if now[0] == "ended" else {})})
+            yield _frame("state", {"state": now[0], "channel": channel, "verification": tier, **({"reason": ended_reason(call) or "hangup"} if now[0] == "ended" else {})})
         if now[0] == "ended":
             return
         await asyncio.sleep(POLL_S)

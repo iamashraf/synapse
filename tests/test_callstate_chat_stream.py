@@ -71,7 +71,7 @@ def test_replay_all_roles_ts_and_close_after_ended_state(tmp_path):
     m = messages(r.text)
     assert [(i, d["seq"], d["role"], d["text"]) for i, d in m] == [("1", 1, "caller", "hello"), ("2", 2, "assistant", "hi there"), ("3", 3, "person", "a human here")]
     assert all(set(d) == {"seq", "role", "text", "ts"} and d["ts"].endswith("Z") for _, d in m)
-    assert states(r.text) == [{"state": "ended", "channel": "chat", "reason": "hangup"}]  # reason: hangup|closed|expired
+    assert states(r.text) == [{"state": "ended", "channel": "chat", "verification": "unverified", "reason": "hangup"}]  # reason: hangup|closed|expired
     assert "id" not in [f for f in frames(r.text) if f.get("event") == "state"][0]
 
 
@@ -115,7 +115,7 @@ def test_live_push_state_changes_voice_leg_person_seam_and_ended(tmp_path, monke
 
     async def body():
         gen = chat_routes.stream(ctx, cid, 0)
-        assert json.loads((await next_frame(gen))["data"]) == {"state": "ai", "channel": "chat"}  # replay empty, then the state once
+        assert json.loads((await next_frame(gen))["data"]) == {"state": "ai", "channel": "chat", "verification": "unverified"}  # replay empty, then the state once
         say(app, call, 1, "caller", "hi")
         f = await next_frame(gen)
         assert (f["event"], f["id"], json.loads(f["data"])["role"]) == ("message", "1", "caller")
@@ -129,9 +129,9 @@ def test_live_push_state_changes_voice_leg_person_seam_and_ended(tmp_path, monke
         with ctx.mutate(cid) as c:
             c["fake_person"] = None
             c["channel"] = "chat+voice"
-        assert json.loads((await next_frame(gen))["data"]) == {"state": "voice_leg", "channel": "chat+voice"}
+        assert json.loads((await next_frame(gen))["data"]) == {"state": "voice_leg", "channel": "chat+voice", "verification": "unverified"}
         end(app, call)
-        assert json.loads((await next_frame(gen))["data"]) == {"state": "ended", "channel": "chat+voice", "reason": "hangup"}
+        assert json.loads((await next_frame(gen))["data"]) == {"state": "ended", "channel": "chat+voice", "verification": "unverified", "reason": "hangup"}
         with pytest.raises(StopAsyncIteration):
             await gen.__anext__()
 

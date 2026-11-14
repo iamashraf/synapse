@@ -17,4 +17,5 @@ OWN = (  # handled in the gateway itself
 ROUTES = frozenset((m, p) for m, p, _, _ in PROXIED) | frozenset(OWN)
 # the demo lines the page offers: key -> label. Each key is a call-state line (flows/entrypoints.json); add a line there, then here.
 LINES = {"main": "Main line", "lost_card": "Lost or stolen card", "product": "Product questions", "person": "Talk to a person",
-         "chat_to_call": "Chat, then call"}
+         "chat_to_call": "Chat, then call", "balance": "Balance and recent activity", "dispute": "Dispute a charge",
+         "replace_card": "Replace a card", "loans": "Loans and rates", "general": "Branch hours and fees"}

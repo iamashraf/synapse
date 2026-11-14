@@ -34,6 +34,11 @@ RULES: tuple[Rule, ...] = (
     Rule("P3c", F({"call.chat_send"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}), conditions=("bound_to_call",)),
     Rule("P3s", F({"call.chat_stream"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}),
          conditions=("bound_to_call",)),  # the chat caller reads its own call's stream; no call_open: an ended call replays, then closes
+    # the caller page's reads and writes on its own call: an export and a feedback also work after the end (the route checks the rest)
+    Rule("P3t", F({"call.transcript_export", "call.feedback"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}),
+         conditions=("bound_to_call",)),
+    Rule("P3u", F({"call.voice_forget", "call.chat_leg"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}),
+         conditions=("bound_to_call", "call_open")),
     Rule("P3a", F({"call.end", "call.closed"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     Rule("P4", F({"call.read_state", "call.read_record"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call",)),
@@ -83,7 +88,7 @@ _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff
           "memory.save", "memory.forget",
           "escalation.raise", "escalation.cancel", "presence.set", "presence.offline", "escalation.accept",
           "escalation.decline", "call.flag", "routing.edit", "escalation.move",
-          "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.voice_leg", "call.chat_send",
+          "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.voice_leg", "call.chat_send", "call.voice_forget", "call.chat_leg", "call.feedback",
           "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
           "staff.flows_reload", "staff.presence_set", "staff.wrapup", "staff.escalation_accept", "staff.escalation_decline",
           "staff.escalation_say", "staff.escalation_media"}

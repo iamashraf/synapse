@@ -78,6 +78,8 @@ class LangGraphEngine(DirectEngine):
                 raise
             except Exception as e:  # the type only; the call goes on
                 log.warning("call %s: graph run failed: %s", self.client.call_id, type(e).__name__)
+                if first and not done.done():
+                    done.set_exception(e)  # start() raises: the worker falls back to the legacy path
             finally:
                 if not done.done():
                     done.set_result(None)

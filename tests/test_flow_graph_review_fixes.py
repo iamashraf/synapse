@@ -129,3 +129,22 @@ def test_v002_two_cards_in_one_turn_are_queued(tmp_path, monkeypatch):
     h.run("yes")
     assert h.card("card-1") == h.card("card-2") == "frozen" and not h.deps.freeze_lock.locked()
     assert h.engine.holds == 0 and bank_actions(h).count("freeze_card") == 2
+
+
+# --- S3: a failed first drive makes start() raise (the worker then runs the legacy path)
+
+from test_flow_engine_langgraph import P, lg  # noqa: E402,F811
+from test_worker_flow_engine import d  # noqa: E402,F811
+
+
+def test_a_failed_first_drive_makes_start_raise(clock):
+    async def go():
+        e, c, r, _ = lg(flow=d("lost_card", seq=2, effects_done=False))
+
+        async def boom(view, session, *, first=False):
+            raise RuntimeError("no agent")
+        r.enter = boom
+        with pytest.raises(RuntimeError):
+            await e.start()
+        await e.aclose()
+    asyncio.run(go())

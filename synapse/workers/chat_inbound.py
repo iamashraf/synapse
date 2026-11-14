@@ -6,6 +6,7 @@ stops (a confirmation answer, an ignored turn) ends there; any other becomes a m
 path does it. Nothing here can act on the bank: only a ConfirmedAction's classified yes does."""
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from typing import Protocol
 
@@ -50,11 +51,12 @@ class ChatReader:
         self._seen.add(eid)
         sess = self._session
         msg = llm.ChatMessage(role="user", content=[str(ev["text"])])
-        self._source.next_caller_origin = "chat"  # the house listener posts this turn's line as typed
+        # bound to this message's id, not a shared slot: an audio turn committed while the hook awaits stays voice
+        self._source.typed_ids.add(msg.id)
         recorded = asyncio.Event()  # the session recorded this turn: the house listener queues its transcript line
 
         def on_item(e):
-            if e.item.type == "message" and e.item.role == "user":
+            if e.item.type == "message" and e.item.id == msg.id:
                 recorded.set()
         sess.on("conversation_item_added", on_item)
         try:
@@ -66,7 +68,8 @@ class ChatReader:
             if not stopped:
                 async with sess._claim_user_turn():
                     await sess.interrupt()
-                    sess.generate_reply(user_input=msg.text_content)
+                    msg.created_at = time.time()  # history orders by created_at: after any turn that came in during the hook
+                    sess.generate_reply(user_input=msg)  # the message itself, so the recorded item keeps msg.id
             try:
                 await asyncio.wait_for(recorded.wait(), STOPPED_WAIT if stopped else self._item_wait)
             except TimeoutError:
@@ -75,7 +78,7 @@ class ChatReader:
                     return
                 self._post("caller", msg.text_content or "")  # ignored by code, recorded by nobody else
         finally:
-            self._source.next_caller_origin = None  # an ignored or unrecorded turn must not tag a later audio turn
+            self._source.typed_ids.discard(msg.id)
             sess.off("conversation_item_added", on_item)
         self.cursor = eid
         self._seen.discard(eid)

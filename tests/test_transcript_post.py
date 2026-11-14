@@ -9,7 +9,7 @@ from tests.session_harness import fake_job_ctx, run_shutdown
 
 
 def message(role: str, text: str | None):
-    return SimpleNamespace(item=SimpleNamespace(type="message", role=role, text_content=text, metrics=None))
+    return SimpleNamespace(item=SimpleNamespace(id=f"{role}:{text}", type="message", role=role, text_content=text, metrics=None))
 
 
 def run(monkeypatch, send, post, *, hold=0.05):

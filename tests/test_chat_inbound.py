@@ -23,6 +23,7 @@ def test_livekit_still_has_claim_user_turn():  # the reader feeds turns the way 
 class Fake:
     def __init__(self, log=None, fail=False):
         self.acks, self.log, self.fail = [], log if log is not None else [], fail
+        self.typed_ids = set()
 
     async def chat_inbound(self, after, wait):
         return []
@@ -247,9 +248,9 @@ def test_entrypoint_seeds_before_lines_on_redispatch_and_resume(monkeypatch, met
 def test_reader_marks_the_turn_typed_before_the_listener_and_clears_it_after(tmp_path):
     h, r, _ = mk(tmp_path)
     seen = []
-    h.session.on("conversation_item_added", lambda e: e.item.role == "user" and seen.append(r._source.next_caller_origin))
+    h.session.on("conversation_item_added", lambda e: e.item.role == "user" and seen.append(e.item.id in r._source.typed_ids))
     feed(h, r, ev(1, "freeze my debit card"))
-    assert seen == ["chat"] and r._source.next_caller_origin is None
+    assert seen == [True] and r._source.typed_ids == set()
 
 
 def test_ignored_turn_is_posted_by_the_reader_with_chat_origin(monkeypatch):

@@ -507,9 +507,10 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
 
     class Client:
         call_id = "c1"
-        origin, next_caller_origin = "voice", None
+        origin = "voice"
 
         def __init__(self, *a, **kw):
+            self.typed_ids = set()
             ctx.client = ctx.client or self  # the first built is the call-state client
 
         async def caller_joined(self, sid):

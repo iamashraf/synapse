@@ -154,7 +154,7 @@ class CallStateClient:
         self._rereport_at = -REREPORT_EVERY
         self._last_seq: dict[str, int] = {}  # who -> seq of the last line sent for them, for transcript_cut
         self.origin = "voice"  # "chat" | "voice": origin of the last caller turn, set by agent.py; agent lines follow it
-        self.next_caller_origin: str | None = None  # set to "chat" by the chat reader just before it feeds a typed turn
+        self.typed_ids: set[str] = set()  # ids of the typed turns the chat reader is feeding; any other caller turn is audio
         self._line_seq = 0  # next transcript seq; taken before each send, so a lost reply never makes the next line a repeat
         base_url = base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")
         self._http = httpx.AsyncClient(

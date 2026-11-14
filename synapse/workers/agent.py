@@ -359,8 +359,8 @@ async def entrypoint(ctx: JobContext):
     def _(ev):
         item = ev.item
         if item.type == "message" and item.role in ("user", "assistant") and (text := getattr(item, "text_content", None)):
-            if item.role == "user":  # the reader marks a typed turn before feeding it; anything else is audio
-                client.origin, client.next_caller_origin = client.next_caller_origin or "voice", None
+            if item.role == "user":  # the reader marks a typed turn by its id before feeding it; anything else is audio
+                client.origin = "chat" if item.id in client.typed_ids or deps.channel == "chat" else "voice"
             try:
                 transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], client.origin))
             except asyncio.QueueFull:

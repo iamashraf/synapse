@@ -152,14 +152,14 @@ def _turns(monkeypatch, channel, steps):
         ctx = _entry_ctx(monkeypatch, channel)
         await agent.entrypoint(ctx)
         fire, client = ctx.session.handlers["conversation_item_added"], ctx.client
-        for kind, text in steps:
+        for n, (kind, text) in enumerate(steps):
             if kind == "switch":
                 ctx.room_handlers["room_metadata_changed"][0]('{"channel":"chat+voice"}')
                 continue
             if kind == "typed":
-                client.next_caller_origin = "chat"  # what ChatReader does before feeding the turn
+                client.typed_ids.add(f"item_{n}")  # what ChatReader does before feeding the turn
             role = "assistant" if kind == "agent" else "user"
-            fire(SimpleNamespace(item=SimpleNamespace(type="message", role=role, text_content=text, metrics={})))
+            fire(SimpleNamespace(item=SimpleNamespace(id=f"item_{n}", type="message", role=role, text_content=text, metrics={})))
         await asyncio.sleep(0.05)
         return [(w, o) for w, _, o in ctx.lines]
     return asyncio.run(go())
@@ -190,3 +190,56 @@ def test_switched_call_lines_follow_each_turns_origin_never_chat_plus_voice(monk
     assert got == [("caller", "chat"), ("agent", "chat"), ("caller", "voice"), ("agent", "voice"),
                    ("caller", "chat"), ("agent", "chat")]
     assert all(o in ("chat", "voice") for _, o in got)
+
+
+def test_spoken_turn_committed_inside_a_typed_turns_hook_keeps_its_own_origin(monkeypatch):
+    """c0 M1: the reader awaits the agent's hook (a call-state read) before generate_reply; an audio turn committed in that
+    window must stay voice and the typed turn chat. A shared 'next caller turn is typed' slot swapped them."""
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from livekit.agents import llm
+
+    from synapse.workers import agent
+    from synapse.workers.chat_inbound import ChatReader
+
+    async def go():
+        ctx = _entry_ctx(monkeypatch, "chat+voice")
+        await agent.entrypoint(ctx)
+        listeners = [ctx.session.handlers["conversation_item_added"]]  # the house listener first, as in the session
+
+        def emit(item):
+            for f in list(listeners):
+                f(SimpleNamespace(item=item))
+
+        class Hook:
+            async def on_user_turn_completed(self, turn_ctx, msg):
+                await asyncio.sleep(0)  # the hook's network call
+                emit(llm.ChatMessage(role="user", content=["SPOKEN"]))  # an audio turn commits meanwhile
+
+        class Sess:
+            current_agent, history = Hook(), SimpleNamespace(copy=lambda: None)
+
+            def on(self, name, f):
+                listeners.append(f)
+
+            def off(self, name, f):
+                listeners.remove(f)
+
+            @asynccontextmanager
+            async def _claim_user_turn(self):
+                yield
+
+            async def interrupt(self):
+                pass
+
+            def generate_reply(self, user_input):
+                emit(user_input if isinstance(user_input, llm.ChatMessage) else llm.ChatMessage(role="user", content=[user_input]))
+                emit(llm.ChatMessage(role="assistant", content=["REPLY"]))
+
+        r = ChatReader(ctx.client, Sess(), lambda w, t: True, item_wait=1)
+        await r.handle({"id": 1, "text": "TYPED"})
+        await asyncio.sleep(0.05)
+        assert r.cursor == 1 and ctx.client.typed_ids == set()
+        return [(t, o) for _, t, o in ctx.lines]
+    assert asyncio.run(go()) == [("SPOKEN", "voice"), ("TYPED", "chat"), ("REPLY", "chat")]

@@ -500,11 +500,19 @@ async def retry_first_report(client, shutdown, pause: float = 2.0, tries: int = 
     shutdown("caller join not recorded")
 
 
-def guard_turn(message):
-    """Caller speech reaches the model as quoted data when the screen flags it."""
+def guard_turn(message) -> bool:
+    """Caller words (spoken or typed) reach the model, history, traces and transcript masked (mask_display: a PIN, card
+    number, CVV, a 4+ digit run, every number on a line that names a secret), and as quoted data when the screen flags
+    them. The screen reads the raw text; only masked text is stored. Code that needs the digits reads them before this
+    runs (the confirmation's yes/no, the collect classifier). Returns whether the screen flagged the turn."""
     text = message.text_content or ""
-    if screen(text).flagged:
-        message.content = [quote_untrusted(text, "caller_speech")]
+    masked = mask_display(text)
+    flagged = screen(text).flagged
+    if flagged:
+        message.content = [quote_untrusted(masked, "caller_speech")]
+    elif masked != text:
+        message.content = [masked]
+    return flagged
 
 
 def _spoken_date(ts: str) -> str:

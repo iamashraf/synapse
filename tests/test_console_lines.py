@@ -181,3 +181,50 @@ def test_a_failing_event_sink_does_not_undo_a_bind(tmp_path):
     env = env_with_line(tmp_path)
     env.cfg.publish_event = lambda k, p: 1 / 0
     assert bind(env.admin).status_code == 200 and pins(env) == {"main": (NAME, "v002")}
+
+
+def test_a_flows_lock_timeout_on_bind_is_409_with_a_fixed_reason(tmp_path, monkeypatch):
+    from synapse.flow.lock import LockTimeout
+
+    def busy(*a, **k):
+        raise LockTimeout("flows lock not free after 30s /secret/path/.lock")
+    env = env_with_line(tmp_path)
+    monkeypatch.setattr(lines, "bind", busy)
+    r = bind(env.admin)
+    assert r.status_code == 409 and code(r) == "flows_busy" and "secret" not in r.text
+    assert pins(env) == {"main": (NAME, "v001")}
+
+
+def test_lock_timeout_after_the_bind_commits_still_reports_it_done_and_emits(tmp_path, monkeypatch):
+    from synapse.flow.lock import LockTimeout
+    env = env_with_line(tmp_path)
+    real, state = lines.list_lines, {"bound": False}
+    real_bind = lines.bind
+
+    def bind_then_mark(*a, **k):
+        real_bind(*a, **k)
+        state["bound"] = True
+
+    def list_busy_after(*a, **k):
+        if state["bound"]:
+            raise LockTimeout("flows lock not free after 30s /secret/path/.lock")
+        return real(*a, **k)
+    monkeypatch.setattr(lines, "bind", bind_then_mark)
+    monkeypatch.setattr(lines, "list_lines", list_busy_after)
+    r = bind(env.admin)
+    assert r.status_code == 200 and (r.json()["flow"], r.json()["version"]) == (NAME, "v002") and "secret" not in r.text
+    assert env.events == [("line.bound", {"line": "main", "flow": NAME, "version": "v002"})]
+    assert [x["outcome"] for x in env.audit.rows if x["action"] == "lines.bind"] == ["attempt", "success"]
+
+
+def test_lock_timeout_in_the_bind_itself_closes_the_attempt_row(tmp_path, monkeypatch):
+    from synapse.flow.lock import LockTimeout
+
+    def busy(*a, **k):
+        raise LockTimeout("flows lock not free after 30s /secret/path/.lock")
+    env = env_with_line(tmp_path)
+    monkeypatch.setattr(lines, "bind", busy)
+    assert bind(env.admin).status_code == 409
+    rows = [x for x in env.audit.rows if x["action"] == "lines.bind"]
+    assert [(x["outcome"], x["reason"]) for x in rows] == [("attempt", "ok"), ("refused", "flows_busy")]
+    assert "secret" not in json.dumps(env.audit.rows)

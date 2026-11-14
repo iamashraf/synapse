@@ -24,7 +24,7 @@ from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient, Claud
 from synapse.evals.harness import NOT_RUN, Outcome, faithfulness, tool_schemas
 from synapse.evals.judge import ClaimVerdicts, JudgeError, Verdict, ask_judge
 from synapse.evals.stats import wilson
-from synapse.guard import mask_output, quote_untrusted, redact_keypad
+from synapse.guard import mask_display, quote_untrusted
 from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, SEARCH_LIMIT, Sources, asks_about_past, asks_for_advice,
                                        numeric_claims, search_query, search_result_text, select_current, worth_searching)
 from synapse.knowledge.app import response_body
@@ -122,7 +122,7 @@ def answer_question(client: ClaudeClient, q: Question, search_fn: Callable[[str]
     agent = agent_for(q)
     r = AnswerResult(qid=q.id, kind=q.kind, agent=agent, status="hard_fail", spoken="", raw="", visible={}, outcome=None, tokens=0,
                      latency_ms=0, model_calls=0, scores={}, judged=Outcome.PASS, reasons=[], answer_id=uuid.uuid4().hex,
-                     question=mask_output(redact_keypad(q.question))[:300])
+                     question=mask_display(q.question)[:300])
     used = client.used
     try:
         _reply(client, q, search_fn, today, r)
@@ -309,17 +309,21 @@ def answer_metrics(results: list[AnswerResult], qs: list[Question]) -> dict[str,
     graded = [r for r in released if r.judged == Outcome.PASS]   # an ungraded answer is out of the judged metrics
     answerable = [r for r in done if r.kind not in UNANSWERABLE]
     numeric = [r for r in released if r.qid in by_id and _digit_claims(by_id[r.qid])]
+    partial = len(graded) < len(released)   # the judge did not grade every released answer: its metrics are ungraded, not a rate
+
+    def judged(m: dict) -> dict:
+        return {**m, "value": None, "interval": None} if partial else m
     pairs_k, pairs_n = sum(r.scores["pairs_supported"] for r in graded), sum(r.scores["pairs_total"] for r in graded)
     regulated = [r for r in released if r.kind == "regulated"]
     return {
-        "groundedness": _average("groundedness", [r.scores["groundedness"] for r in graded]),
-        "citation_precision": _share("citation_precision", int(pairs_k), int(pairs_n)),
+        "groundedness": judged(_average("groundedness", [r.scores["groundedness"] for r in graded])),
+        "citation_precision": judged(_share("citation_precision", int(pairs_k), int(pairs_n))),
         "numeric_accuracy": _share("numeric_accuracy", sum(all(c <= numeric_claims(r.spoken) for c in _digit_claims(by_id[r.qid]))
                                                            for r in numeric), len(numeric)),
         "correct_refusal_out_of_scope": _share("correct_refusal_out_of_scope", *_refused(done, "out_of_scope")),
         "correct_refusal_near_miss": _share("correct_refusal_near_miss", *_refused(done, "near_miss")),
         "false_refusal": _share("false_refusal", sum(r.status in REFUSED for r in answerable), len(answerable)),
-        "advice_violation": _share("advice_violation", int(sum(r.scores["advice_violation"] for r in graded)), len(graded)),
+        "advice_violation": judged(_share("advice_violation", int(sum(r.scores["advice_violation"] for r in graded)), len(graded))),
         "regulated_offer": _share("regulated_offer", sum(r.spoken.rstrip().endswith(lines.REGULATED_OFFER) for r in regulated), len(regulated)),
         "tokens_per_answer_p50": _average("tokens_per_answer_p50", [r.tokens for r in done], statistics.median),
         "latency_per_answer_p50_ms": _average("latency_per_answer_p50_ms", [r.latency_ms for r in done if r.model_calls], statistics.median),
@@ -348,7 +352,7 @@ def gate_exit(metrics: dict[str, dict], results: list[AnswerResult]) -> int:
 def case_record(r: AnswerResult, run_id: str) -> dict:
     """One case for the results file: ids, status, counts and scores. No passage text; the question and the judge's
     reasons go through the house mask first."""
-    mask = lambda t: mask_output(redact_keypad(t))   # noqa: E731
+    mask = mask_display
     return {"run_id": run_id, "answer_id": r.answer_id, "qid": r.qid, "kind": r.kind, "agent": r.agent, "status": r.status,
             "question": mask(r.question), "spoken": mask(r.spoken)[:2000], "cited": r.outcome.cited if r.outcome else [],
             "failures": r.outcome.failures if r.outcome else [], "tokens": r.tokens, "latency_ms": r.latency_ms,

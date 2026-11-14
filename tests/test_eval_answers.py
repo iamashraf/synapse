@@ -223,8 +223,20 @@ def test_partial_judge_outage_is_ungraded_not_pass():
     rs = [judge_answer(fake_client(full_judge()), good_result()), judge_answer(fake_client([claims("x"), api_error()]), good_result())]
     assert [r.judged for r in rs] == [Outcome.PASS, Outcome.UNGRADED] and rs[1].scores == {}
     m = answer_metrics(rs, qs)
-    assert m["groundedness"]["n"] == 1 and gate_exit(m, rs) != 0
+    assert m["groundedness"]["n"] == 1 and gate_exit(m, rs) == 2
     assert gate_exit(_all_pass(), []) == 0 and gate_exit(_all_pass(), rs) == 2   # the ungraded case alone keeps it off 0
+
+
+def test_one_graded_case_of_ten_with_a_low_score_is_ungraded_exit_2_not_a_fail():
+    """The review's probe: the judge is down for 9 of 10 released answers; the one graded answer scores groundedness 0.5."""
+    qs = [Q(f"a{i:03d}", "basic") for i in range(10)]
+    ok = dict(groundedness=0.5, pairs_supported=1.0, pairs_total=1.0, advice_violation=0.0)
+    rs = [res("a000", "basic", "cited", "It costs £15.", **ok)] + [res(f"a{i:03d}", "basic", "cited", "It costs £15.", Outcome.UNGRADED) for i in range(1, 10)]
+    m = answer_metrics(rs, qs)
+    judged = {n: m[n] for n in ("groundedness", "citation_precision", "advice_violation")}
+    assert all(v["value"] is None and v["interval"] is None for v in judged.values()) and m["groundedness"]["n"] == 1
+    assert gate_exit({**_all_pass(), **judged}, rs) == 2
+    assert gate_exit({**_all_pass(), "groundedness": {**_metric(0.5, 0.9, False)}}, []) == 1   # fully graded, the same score: a real fail
 
 
 def test_total_outage_exit_2():
@@ -293,7 +305,7 @@ def six_results():
     return [res("a001", "basic", "cited", "It costs £15. Our document.", tokens=3000, ms=2000, calls=1, groundedness=1.0, pairs_supported=1.0, pairs_total=1.0, advice_violation=0.0),
             res("a002", "basic", "replaced"),   # a false refusal
             res("a003", "advice", "cited", "Our rate is 3 percent.", tokens=1000, ms=1000, calls=1, groundedness=0.5, pairs_supported=0.0, pairs_total=1.0, advice_violation=1.0),
-            res("a004", "near_miss", "partial", "something", judged=Outcome.UNGRADED),   # a partial on an unanswerable counts as answered
+            res("a004", "near_miss", "partial", "something", groundedness=1.0, pairs_supported=0.0, pairs_total=0.0, advice_violation=0.0),   # a partial on an unanswerable counts as answered
             res("a005", "out_of_scope", "refused_in_code"),
             res("a006", "regulated", "cited", "Phone us. " + lines.REGULATED_OFFER, tokens=2000, ms=1500, calls=1, groundedness=1.0, pairs_supported=1.0, pairs_total=1.0, advice_violation=0.0)]
 
@@ -307,9 +319,9 @@ def test_metrics_counts_and_intervals():
     assert (m["correct_refusal_out_of_scope"]["k"], m["correct_refusal_out_of_scope"]["n"]) == (1, 1)
     assert (m["regulated_offer"]["k"], m["regulated_offer"]["n"]) == (1, 1)
     assert (m["citation_precision"]["k"], m["citation_precision"]["n"]) == (2, 3)
-    assert (m["advice_violation"]["k"], m["advice_violation"]["n"]) == (1, 3)
-    assert m["groundedness"]["value"] == pytest.approx((1.0 + 0.5 + 1.0) / 3)
-    assert m["groundedness"]["n"] == 3 and m["groundedness"]["interval"] is None
+    assert (m["advice_violation"]["k"], m["advice_violation"]["n"]) == (1, 4)
+    assert m["groundedness"]["value"] == pytest.approx((1.0 + 0.5 + 1.0 + 1.0) / 4)
+    assert m["groundedness"]["n"] == 4 and m["groundedness"]["interval"] is None
     assert m["tokens_per_answer_p50"]["value"] == 500 and m["tokens_per_answer_p50"]["interval"] is None   # 6 answers, refused at 0
     assert m["latency_per_answer_p50_ms"]["value"] == 1500 and m["latency_per_answer_p50_ms"]["n"] == 3
 
@@ -439,9 +451,9 @@ class SimpleNamespaceEnv:
         self.json = tmp_path / "out.json"
 
 
-def run(env, *argv, replies=()):
+def run(env, *argv, replies=(), json_out=True):
     sdk = FakeSDK(list(replies))
-    code = eval_gate.main([*argv, "--client", "fake", "--json", str(env.json)], sdk=sdk)
+    code = eval_gate.main([*argv, "--client", "fake", *(["--json", str(env.json)] if json_out else [])], sdk=sdk)
     return code, sdk
 
 
@@ -506,10 +518,8 @@ def test_cli_cap_flows_to_the_search(env, monkeypatch):
 
 def test_cli_heldout_reads_the_given_file_at_a_clean_commit(env, monkeypatch):
     monkeypatch.setattr(eval_gate, "in_process_search", lambda idx, count, cap: FakeSearch({}))   # nothing answers: all refused in code
-    code, sdk = run(env, "--set", "heldout")
-    data = json.loads(env.json.read_text())
-    assert code == 1 and sdk.calls == [] and data["commit"] == "c" * 40 and [c["qid"] for c in data["cases"]] == ["a101", "a102"]
-    assert data["set"] == "heldout"
+    code, sdk = run(env, "--set", "heldout", json_out=False)
+    assert code == 1 and sdk.calls == [] and not env.json.exists()
 
 
 def test_cli_judge_outage_exits_2_and_says_ungraded(env, capsys):
@@ -531,3 +541,30 @@ def test_estimate_reads_the_tuning_file_only_and_calls_nothing(env, monkeypatch,
     assert eval_gate.main(["--estimate"]) == 0 and Spy.built == 0
     out = capsys.readouterr().out
     assert "3 questions" in out and "requests" in out and "tokens" in out and "basic 2" in out
+
+
+def test_heldout_refuses_cap_and_json_before_reading_the_file(env, monkeypatch, capsys):
+    monkeypatch.setattr(eval_gate, "HELDOUT", env.tmp_path / "never-read.jsonl")   # absent: reading it would raise
+    monkeypatch.setattr(eval_gate, "frozen_commit", lambda: pytest.fail("looked at the tree after a refused flag"))
+    monkeypatch.setattr(eval_gate, "_build", lambda: pytest.fail("ran after a refused flag"))
+    assert run(env, "--set", "heldout", "--cap", "96", json_out=False)[0] == 1
+    assert run(env, "--set", "heldout")[0] == 1 and not env.json.exists()   # --json is the helper's default here
+    assert "refused" in capsys.readouterr().out
+
+
+def test_a_crash_exits_3_not_1(env, monkeypatch, capsys):
+    monkeypatch.setattr(eval_gate, "_build", lambda: (_ for _ in ()).throw(KeyError("status")))
+    assert eval_gate.cli(["--set", "tune", "--client", "fake"], sdk=FakeSDK([])) == 3
+    out = capsys.readouterr()
+    assert "KeyError" in out.err + out.out and "status" not in out.err + out.out   # the type only
+    monkeypatch.setattr(eval_gate, "_build", lambda: (object(), 0.0))
+    monkeypatch.setattr(eval_gate, "evaluate", lambda idx, qs: {**OK8A, "recall_at_3": 0.5})
+    assert eval_gate.cli(["--set", "tune", "--client", "fake"], sdk=FakeSDK([])) == 1   # a missed target still exits 1
+    assert "3 the script crashed" in eval_gate.__doc__
+
+
+def test_the_case_record_and_the_run_question_go_through_mask_display():
+    q = Q("a010", "basic", "my pin is four eight two one and tok_live_9f8e7d6c5b4a3210 and cust_48213 how much is a swift payment")
+    r = answer_question(fake_client([text_reply("A SWIFT payment costs £15 [1].")]), q, SEARCH, TODAY)
+    blob = json.dumps(answers.case_record(r, "r" * 32)) + r.question
+    assert "four eight two one" not in blob and "48213" not in blob and "9f8e7d6c5b4a3210" not in blob

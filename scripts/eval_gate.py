@@ -1,12 +1,13 @@
 """The CI gate for knowledge answers. Exit 0 all targets met and everything graded, 1 a target missed (or a case hard-failed),
-2 nothing missed but something is ungraded (a judge or Claude outage is never a pass).
+2 nothing missed but something is ungraded (a judge or Claude outage is never a pass; a judged metric over fewer graded cases than
+released answers is ungraded too), 3 the script crashed (not a verdict on the answers).
 
   Stage 1, no Claude: the spent 8a retrieval split as a regression, then recall@3 and MRR on the chosen set.
   Stage 2: every question through the worker's search, prompt and KnowledgeCheck (synapse.evals.answers).
   Stage 3: the Claude judge, unless --no-judge.
 
   --set tune      the tuning questions (default); --sample N takes the first N in id order
-  --set heldout   the held-out questions, once, from a clean commit; --no-judge and --sample are refused
+  --set heldout   the held-out questions, once, from a clean commit; --no-judge, --sample, --cap and --json are refused
   --estimate      print the request and token estimate for the full tuning run and stop (reads the tuning file only)
   --client fake   tests only: the caller injects the SDK; a real client is built only without this flag
 """
@@ -97,8 +98,9 @@ def main(argv: list[str], sdk=None) -> int:
     heldout = args.set == "heldout"
     commit = None
     if heldout:
-        if args.no_judge or args.sample:
-            print("refused: --no-judge and --sample are for the tuning set; the held-out read is whole and judged")
+        if args.no_judge or args.sample or args.cap != PASSAGE_TOKEN_CAP or args.json:
+            print("refused: --no-judge, --sample and --cap are tuning knobs, and --json would write held-out text out; "
+                  "the held-out read is whole, judged and printed only")
             return 1
         try:
             commit = frozen_commit()
@@ -147,5 +149,13 @@ def main(argv: list[str], sdk=None) -> int:
                   cases=[case_record(r, run_id) for r in results])
 
 
+def cli(argv: list[str], sdk=None) -> int:
+    try:
+        return main(argv, sdk)
+    except Exception as err:  # the type only: a crash is not "target missed"
+        print(f"crashed: {type(err).__name__}", file=sys.stderr)
+        return 3
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(cli(sys.argv[1:]))

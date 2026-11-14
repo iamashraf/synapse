@@ -53,6 +53,7 @@ def test_the_built_session_is_local_and_its_model_call_settings_are_explicit(mon
     monkeypatch.setenv("STT_URL", "http://127.0.0.1:1/v1")
     monkeypatch.setenv("TTS_URL", "http://127.0.0.1:2/v1")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setattr("livekit.plugins.anthropic.LLM._prewarm_impl", lambda self: asyncio.sleep(0))  # the plugin would list models at api.anthropic.com
 
     async def build():
         return agent.build_session(None, SimpleNamespace())
@@ -441,6 +442,7 @@ def test_the_echo_warm_up_is_set_explicitly_to_half_a_second(monkeypatch):
     monkeypatch.setenv("STT_URL", "http://127.0.0.1:1/v1")
     monkeypatch.setenv("TTS_URL", "http://127.0.0.1:2/v1")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setattr("livekit.plugins.anthropic.LLM._prewarm_impl", lambda self: asyncio.sleep(0))  # the plugin would list models at api.anthropic.com
 
     async def build():
         return agent.build_session(None, SimpleNamespace())

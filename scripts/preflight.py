@@ -303,10 +303,11 @@ def main(argv=None) -> int:
                 fetch(gw, wire, report, "me", "/api/me")
                 fetch(gw, wire, report, "health", "/api/health")
                 wrong_password_login(gw, wire, report, name, GW, secrets.token_hex)
-                sse_thread = threading.Thread(target=capture_sse, args=(gw, wire, report, stop_sse), kwargs={"seen": seen}, daemon=True)
+                sse_thread = threading.Thread(target=capture_sse, args=(gw, wire, report, stop_sse), kwargs={"seen": seen, "seconds": 90}, daemon=True)
                 sse_thread.start()
             with httpx.Client(base_url=CS, timeout=10) as c:
                 call = play_call(c, CS, w.handoff, report, token)
+                seen["end_at"] = time.monotonic()  # the capture was opened before the call and stays open past /end
                 if call.get("id"):
                     staff_after_end(c, call["id"], call.get("cursor"), report, hdr)
             # same state dir: the ended call must still be there
@@ -325,6 +326,7 @@ def main(argv=None) -> int:
                 for cid in (call.get("id"), web["PREFLIGHT_LIVE_ID"]):  # one after the end, one while live
                     if cid:
                         fetch(gw, wire, report, "call", f"/api/calls/{cid}", cid)
+                time.sleep(max(0, 5 - (time.monotonic() - seen["end_at"])))  # the gateway polls call-state about once a second
                 stop_sse.set()
                 sse_thread.join(5)  # the capture stream is closed before the resume connections open
                 sse_summary(report, seen, call.get("id", ""))

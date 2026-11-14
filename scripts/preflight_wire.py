@@ -5,6 +5,7 @@ import json
 import os
 import re
 import threading
+import time
 from pathlib import Path
 
 import httpx
@@ -119,10 +120,20 @@ def save_events(wire: Wire, events, saved: list[str]) -> list[str]:
     return saved
 
 
-def _tee(events, out: list):
+def _tee(events, out: list, times: list | None = None):
     for e in events:
         out.append(e)
+        if times is not None:
+            times.append(time.monotonic())
         yield e
+
+
+def _raw(lines, buf: bytearray):
+    """Passes lines through, keeping the first 300 bytes for the no-event diagnostic."""
+    for ln in lines:
+        if len(buf) < 300:
+            buf += (ln + "\n").encode()[: 300 - len(buf)]
+        yield ln
 
 
 def capture_sse(c: httpx.Client, wire: Wire, report, stop: threading.Event, seconds: float = 10, transport=None, seen: dict | None = None) -> None:
@@ -131,12 +142,14 @@ def capture_sse(c: httpx.Client, wire: Wire, report, stop: threading.Event, seco
     `seen` (optional) receives {"status": <http status>, "events": [(event, id, data), ...]} for the summary steps."""
     name, saved, status = "wire sse-*.json", [], None
     seen = {} if seen is None else seen
-    seen.update(status=None, events=[])
+    seen.update(status=None, events=[], times=[])
+    started, ctype, raw = time.monotonic(), "", bytearray()
     # read timeout above the gateway's 15 s ping, so an idle but healthy stream is not cut early
     with httpx.Client(base_url=c.base_url, cookies=c.cookies, transport=transport, timeout=httpx.Timeout(5, read=max(seconds + 1, 20))) as s:
         try:
             with s.stream("GET", "/api/events") as r:
                 status = seen["status"] = r.status_code
+                ctype = r.headers.get("content-type", "")
                 if status in (404, 405):
                     report.add(name, "NOT YET", "/api/events, owner gateway synapse-42")
                     print("NOT YET: wire sse-*.json (/api/events, owner gateway synapse-42)")
@@ -148,7 +161,7 @@ def capture_sse(c: httpx.Client, wire: Wire, report, stop: threading.Event, seco
                     report.add(name, "FAIL", f"status {status}")
                     return
                 threading.Thread(target=lambda: (stop.wait(seconds), r.close()), daemon=True).start()  # ends the read
-                save_events(wire, _tee(parse_sse(r.iter_lines()), seen["events"]), saved)
+                save_events(wire, _tee(parse_sse(_raw(r.iter_lines(), raw)), seen["events"], seen["times"]), saved)
         except httpx.TransportError as e:
             if status != 200:
                 report.add(name, "FAIL", f"{type(e).__name__}, status {status}")
@@ -156,8 +169,9 @@ def capture_sse(c: httpx.Client, wire: Wire, report, stop: threading.Event, seco
     if saved:
         report.add(name, "PASS", f"{len(saved)} event types")
     else:
-        report.add(name, "NOT YET", "wire sse-* (no event seen)")
-        print("NOT YET: wire sse-* (no event seen)")
+        why = f"wire sse-* (no event seen); status {status}, content-type {ctype!r}, first bytes {bytes(raw)!r}, open {time.monotonic() - started:.1f}s"
+        report.add(name, "NOT YET", why)
+        print("NOT YET: " + why)
 
 
 KINDS = ("call.started", "call.step", "call.transcript", "call.ended")
@@ -173,6 +187,9 @@ def sse_summary(report, seen: dict, call_id: str) -> None:
         return
     mine = [e for e in events if isinstance(e[2], dict) and e[2].get("id") == call_id]
     n = {k: sum(1 for e in mine if e[0] == k) for k in KINDS}
+    if seen.get("end_at") and seen.get("times"):
+        line_t = ", ".join(f"{e[0]}@{t - seen['end_at']:+.1f}s" for e, t in zip(events, seen["times"]) if isinstance(e[2], dict) and e[2].get("id") == call_id)
+        print("SSE event time vs /end: " + (line_t or "none for the call"))
     ids = [int(e[1]) for e in events if e[1].isdigit()]
     line = "SSE events seen: " + " ".join(f"{k}={v}" for k, v in n.items()) + (f" (ids {min(ids)}..{max(ids)})" if ids else "")
     missing = [k for k, v in n.items() if not v]

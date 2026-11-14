@@ -252,7 +252,7 @@ def test_sse_closed_after_200_is_normal():
 
 def test_sse_read_timeout_after_200_without_event_is_not_yet():
     v = _sse(lambda q: httpx.Response(200, stream=_Stream([b": ping\n\n"], httpx.ReadTimeout("idle"))))
-    assert v == ("NOT YET", "wire sse-* (no event seen)")
+    assert v[0] == "NOT YET" and v[1].startswith("wire sse-* (no event seen); status 200, content-type") and "first bytes b': ping" in v[1]
 
 
 def test_sse_429_and_401_fail_with_status():

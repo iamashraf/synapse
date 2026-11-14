@@ -29,7 +29,7 @@ def seed(db):
 
 def test_purge_blanks_old_text_keeps_the_rest_and_is_idempotent(tmp_path):
     s = seed(tmp_path / "s.db")
-    assert s.purge_chat_text(NOW) == {"chat_inbound": 1, "transcript_lines": 1, "events": 2}
+    assert s.purge_chat_text(NOW) == {"chat_inbound": 1, "transcript_lines": 1, "events": 2, "malformed": 0}
     assert [r[0] for r in s.conn.execute("SELECT text FROM chat_inbound")] == ["new chat"]
     lines = json.loads(s.conn.execute("SELECT transcript FROM calls WHERE id='c1'").fetchone()[0])
     assert lines[0] == {"seq": 0, "at": OLD, "who": "caller", "text": "", "final": True}
@@ -38,7 +38,7 @@ def test_purge_blanks_old_text_keeps_the_rest_and_is_idempotent(tmp_path):
     assert [e.get("text") for e in ev.values()] == ["", "", None, "new event"]
     assert ev[1]["who"] == "caller" and ev[1]["seq"] == 0
     assert s.conn.execute("SELECT COUNT(*) FROM calls").fetchone()[0] == 1
-    assert s.purge_chat_text(NOW) == {"chat_inbound": 0, "transcript_lines": 0, "events": 0}
+    assert s.purge_chat_text(NOW) == {"chat_inbound": 0, "transcript_lines": 0, "events": 0, "malformed": 0}
 
 
 def test_only_chat_text_goes_voice_and_per_turn_are_judged_by_channel(tmp_path):
@@ -56,7 +56,7 @@ def test_only_chat_text_goes_voice_and_per_turn_are_judged_by_channel(tmp_path):
                        (cid, OLD, json.dumps({"who": "caller", "text": text, "channel": ch})))
     s.conn.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES('c3', ?, 'call.transcript', ?)",
                    (OLD, json.dumps({"who": "caller", "text": "legacy voice event"})))  # no channel key: the call's own channel decides
-    assert s.purge_chat_text(NOW) == {"chat_inbound": 1, "transcript_lines": 2, "events": 3}
+    assert s.purge_chat_text(NOW) == {"chat_inbound": 1, "transcript_lines": 2, "events": 3, "malformed": 0}
     texts = {r[0]: [l["text"] for l in json.loads(r[1])] for r in s.conn.execute("SELECT id, transcript FROM calls")}
     assert texts["c2"] == ["", "voice turn", "untagged mixed"] and texts["c3"] == ["old voice"]
     ev = [json.loads(r[0]).get("text") for r in s.conn.execute("SELECT data FROM call_events WHERE call_id IN ('c2','c3') ORDER BY seq")]
@@ -73,7 +73,7 @@ def test_old_schema_file_purges_to_zeros(tmp_path):
     c.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES('x', ?, 'call.transcript', '{\"text\": \"hi\"}')", (OLD,))
     c.commit()
     c.close()
-    assert Store(str(db)).purge_chat_text(NOW) == {"chat_inbound": 0, "transcript_lines": 0, "events": 0}
+    assert Store(str(db)).purge_chat_text(NOW) == {"chat_inbound": 0, "transcript_lines": 0, "events": 0, "malformed": 0}
 
 
 def test_purged_text_is_gone_from_the_file(tmp_path):
@@ -178,11 +178,11 @@ def test_a_failed_batch_is_retried_call_by_call_and_the_audit_counts_the_skipped
     monkeypatch.setattr(s, "purge_chat_text", flaky)
     rows = []
     run_once(s, {}, rows)
-    assert len(rows) == 1 and rows[0]["reason"] == "chat_inbound=0 transcript_lines=119 events=0 skipped=1"
+    assert len(rows) == 1 and rows[0]["reason"] == "chat_inbound=0 transcript_lines=119 events=0 failed=1"
     rows.clear()
     monkeypatch.setattr(s, "purge_chat_text", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("x")))
     run_once(s, {}, rows)
-    assert len(rows) == 1 and rows[0]["reason"] == "chat_inbound=0 transcript_lines=0 events=0 skipped=120"
+    assert len(rows) == 1 and rows[0]["reason"] == "chat_inbound=0 transcript_lines=0 events=0 failed=120"
 
 
 def test_a_poison_row_does_not_stop_later_rows_or_the_orphan_sweep(tmp_path, caplog):
@@ -195,7 +195,7 @@ def test_a_poison_row_does_not_stop_later_rows_or_the_orphan_sweep(tmp_path, cap
     run_once(s, {}, rows)
     assert json.loads(s.conn.execute("SELECT transcript FROM calls WHERE id='good'").fetchone()[0])[0]["text"] == ""
     assert s.conn.execute("SELECT COUNT(*) FROM chat_inbound").fetchone()[0] == 0
-    assert rows[0]["reason"] == "chat_inbound=1 transcript_lines=1 events=0 skipped=2"
+    assert rows[0]["reason"] == "chat_inbound=1 transcript_lines=1 events=0 failed=1 malformed=1"
     assert "SECRET" not in caplog.text and "POISON" not in caplog.text
 
 
@@ -241,7 +241,7 @@ def test_bad_retention_falls_back_to_30_days_and_a_read_only_db_does_not_stop_th
     rows = []
     monkeypatch.setenv("CHAT_RETENTION_DAYS", "30")
     run_once(s, {}, rows)
-    assert [r["reason"] for r in rows] == ["chat_inbound=0 transcript_lines=0 events=0 skipped=2"]  # the sweep and the one call, counted
+    assert [r["reason"] for r in rows] == ["chat_inbound=0 transcript_lines=0 events=0 failed=2"]  # the sweep and the one call, counted
     assert s.conn.execute("SELECT COUNT(*) FROM chat_inbound").fetchone()[0] == 2
 
 
@@ -293,3 +293,118 @@ def test_batches_cover_every_call_and_release_the_lock_between_them(tmp_path, mo
     except asyncio.CancelledError:
         pass
     assert sizes == [50, 50, 20] and len(holds) >= 3 and rows[0]["reason"] == "chat_inbound=0 transcript_lines=120 events=0"
+
+
+def cached_poison(tmp_path):
+    s = Store(str(tmp_path / "s.db"))
+    s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES('c1', 'chat', ?)",
+                   (json.dumps([{"seq": 0, "at": OLD, "who": "caller", "text": "SECRET"}]),))
+    return s, {"c1": {"channel": "chat", "transcript": [{"seq": 0, "at": 5, "who": "caller", "text": "SECRET"}]}}  # a bad `at` in the cached copy only
+
+
+def test_a_bad_at_in_the_cached_copy_cannot_leave_purged_text_in_the_cache(tmp_path):
+    s, calls = cached_poison(tmp_path)
+    rows = []
+    run_once(s, calls, rows)
+    assert calls["c1"]["transcript"][0]["text"] == ""  # a later save writes nothing back
+    assert rows[0]["reason"] == "chat_inbound=0 transcript_lines=1 events=0"  # counted, not skipped
+
+
+def test_a_failing_cache_step_still_counts_the_db_purge(tmp_path, monkeypatch):
+    import synapse.callstate.app as a
+    s, calls = cached_poison(tmp_path)
+    monkeypatch.setattr(a, "blank_cached", lambda *x: (_ for _ in ()).throw(TypeError("boom")))
+    rows = []
+    run_once(s, calls, rows)
+    assert rows[0]["reason"] == "chat_inbound=0 transcript_lines=1 events=0 failed=1"
+
+
+def test_a_malformed_at_is_never_purged_and_counts_as_skipped_in_db_and_cache(tmp_path):
+    s = Store(str(tmp_path / "s.db"))
+    lines = [{"seq": i, "at": at, "who": "caller", "text": f"KEEP{i}"} for i, at in enumerate(("", "0"))]
+    s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES('c1', 'chat', ?)", (json.dumps(lines),))
+    for at in ("", "0"):
+        s.conn.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES('c1', ?, 'call.transcript', ?)",
+                       (at, json.dumps({"who": "caller", "text": "EVKEEP", "seq": 0})))
+    cache = {"c1": {"channel": "chat", "transcript": json.loads(json.dumps(lines))}}
+    rows = []
+    run_once(s, cache, rows)
+    assert [l["text"] for l in json.loads(s.conn.execute("SELECT transcript FROM calls").fetchone()[0])] == ["KEEP0", "KEEP1"]
+    assert [json.loads(r[0])["text"] for r in s.conn.execute("SELECT data FROM call_events")] == ["EVKEEP", "EVKEEP"]
+    assert [l["text"] for l in cache["c1"]["transcript"]] == ["KEEP0", "KEEP1"]
+    assert rows[0]["reason"] == "chat_inbound=0 transcript_lines=0 events=0 malformed=4"
+
+
+def test_outcome_is_error_when_a_batch_call_sweep_or_listing_failed_and_ok_for_malformed_only(tmp_path, monkeypatch):
+    s, calls = cached_poison(tmp_path)
+    monkeypatch.setattr(s, "purge_chat_text", lambda *a: (_ for _ in ()).throw(sqlite3.OperationalError("x")))
+    rows = []
+    run_once(s, calls, rows)  # a failed batch/call
+    assert [r["outcome"] for r in rows] == ["error"] and rows[0]["reason"].endswith("failed=1")
+    monkeypatch.undo()
+    s.conn.execute("INSERT INTO chat_inbound(call_id, text, ts) VALUES('gone', 'ORPHAN', ?)", (OLD,))
+    monkeypatch.setattr(s, "call_ids", lambda: (_ for _ in ()).throw(sqlite3.OperationalError("x")))
+    rows.clear()
+    run_once(s, calls, rows)  # the listing failed: the sweep's deletion is audited, and it is still an error
+    assert rows[0]["reason"] == "chat_inbound=1 transcript_lines=0 events=0 failed=1" and rows[0]["outcome"] == "error"
+    monkeypatch.undo()
+    rows.clear()
+    run_once(s, calls, rows)  # clean: the one old line is purged, nothing failed
+    assert [r["outcome"] for r in rows] == ["ok"] and "failed" not in rows[0]["reason"]
+    t = Store(str(tmp_path / "t.db"))
+    t.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES('m', 'chat', ?)", (json.dumps([{"seq": 0, "at": "0", "who": "caller", "text": "KEEP"}]),))
+    rows.clear()
+    run_once(t, {}, rows)  # a permanent malformed row: visible every day, never an error
+    assert [r["outcome"] for r in rows] == ["ok"] and rows[0]["reason"].endswith("malformed=1")
+
+
+def test_a_call_whose_cache_blank_failed_is_blanked_by_the_next_run(tmp_path, monkeypatch):
+    import synapse.callstate.app as a
+    s, calls = cached_poison(tmp_path)
+    real = a.blank_cached
+    monkeypatch.setattr(a, "blank_cached", lambda *x: (_ for _ in ()).throw(TypeError("boom")))
+    run_once(s, calls, [])
+    assert calls["c1"]["transcript"][0]["text"] == "SECRET"  # run 1: the DB purged, the cache did not
+    monkeypatch.setattr(a, "blank_cached", real)
+    rows = []
+    run_once(s, calls, rows)  # run 2 picks the call up again: every run walks all DB calls, with no done marker
+    assert calls["c1"]["transcript"][0]["text"] == "" and rows == []  # nothing left for the DB to count
+
+
+def test_an_at_with_unicode_digits_is_never_purged(tmp_path):
+    from synapse.callstate.store import valid_at
+    arabic = "٢٠٢٦-٠١-٠١T٠٠:٠٠:٠٠Z"  # an old date in Arabic-Indic digits: \d would match it, the SQL GLOB does not
+    assert not valid_at(arabic) and valid_at(OLD)
+    s = Store(str(tmp_path / "s.db"))
+    s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES('c1', 'chat', ?)", (json.dumps([{"seq": 0, "at": arabic, "who": "caller", "text": "KEEP"}]),))
+    s.conn.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES('c1', ?, 'call.transcript', ?)", (arabic, json.dumps({"text": "EVKEEP", "seq": 0})))
+    n = s.purge_chat_text(NOW)
+    assert n["transcript_lines"] == 0 and n["events"] == 0
+
+
+def test_a_missing_or_null_at_is_kept_and_counted(tmp_path):
+    s = Store(str(tmp_path / "s.db"))
+    lines = [{"seq": 0, "who": "caller", "text": "KEEP0"}, {"seq": 1, "at": None, "who": "caller", "text": "KEEP1"}]  # call_events.at is NOT NULL: lines only
+    s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES('c1', 'chat', ?)", (json.dumps(lines),))
+    cache = {"c1": {"channel": "chat", "transcript": json.loads(json.dumps(lines))}}
+    rows = []
+    run_once(s, cache, rows)
+    assert [l["text"] for l in json.loads(s.conn.execute("SELECT transcript FROM calls").fetchone()[0])] == ["KEEP0", "KEEP1"]
+    assert [l["text"] for l in cache["c1"]["transcript"]] == ["KEEP0", "KEEP1"]
+    assert rows[0]["reason"] == "chat_inbound=0 transcript_lines=0 events=0 malformed=2" and "KEEP" not in json.dumps(rows)
+
+
+LOOKALIKES = ("2020-01-01T00:00:00Zx", "2020-01-01T00:00:00.123Z", "2020-01-01T00:00:00+00:00", "2020-01-01 00:00:00Z", "12020-01-01T00:00:00Z")
+
+
+def test_lookalike_timestamps_are_never_valid_or_purged_in_lines_and_events(tmp_path):
+    from synapse.callstate.store import valid_at
+    assert not any(valid_at(x) for x in LOOKALIKES) and valid_at("2020-01-01T00:00:00Z")  # fullmatch: trailing junk is out
+    s = Store(str(tmp_path / "s.db"))
+    lines = [{"seq": i, "at": at, "who": "caller", "text": f"KEEP{i}"} for i, at in enumerate(LOOKALIKES)]
+    s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES('c1', 'chat', ?)", (json.dumps(lines),))
+    for at in LOOKALIKES:  # every one sorts below the cutoff as a string, so a loose GLOB would purge it
+        s.conn.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES('c1', ?, 'call.transcript', ?)", (at, json.dumps({"text": "EVKEEP", "seq": 0})))
+    n = s.purge_chat_text(NOW)
+    assert n == {"chat_inbound": 0, "transcript_lines": 0, "events": 0, "malformed": 10}
+    assert all("KEEP" in l["text"] for l in json.loads(s.conn.execute("SELECT transcript FROM calls").fetchone()[0]))

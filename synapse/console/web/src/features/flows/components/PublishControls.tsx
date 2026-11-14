@@ -7,6 +7,8 @@ import { messages } from '../messages';
 import { publishProblem, type PublishProblem } from './publishProblem';
 
 const m = messages.publish;
+/** The server accepts a reason of 1 to 200 characters. */
+const REASON_MAX = 200;
 
 function Problem({ problem, title }: { readonly problem: PublishProblem; readonly title?: string }) {
   return (
@@ -14,7 +16,7 @@ function Problem({ problem, title }: { readonly problem: PublishProblem; readonl
       {problem.body}
       {problem.reasons !== undefined && (
         <ul>
-          {problem.reasons.length === 0 ? <li>{m.problem.noReason}</li> : problem.reasons.map((r) => <li key={r}>{refusalLabel(r)}</li>)}
+          {problem.reasons.length === 0 ? <li>{m.problem.noReason}</li> : problem.reasons.map((r, i) => <li key={`${String(i)}-${r}`}>{refusalLabel(r)}</li>)}
         </ul>
       )}
       {problem.ref !== undefined && <> {m.problem.reference} <IdText value={problem.ref} label="reference" copy /></>}
@@ -75,7 +77,7 @@ export function PublishControls({ flow, info, dirty }: Props) {
         <DialogBody>
           <p>{messages.reject.consequence(flow, version)}</p>
           <Field label={messages.reject.reasonLabel} hint={messages.reject.reasonHint} {...(missing && reason.trim() === '' ? { error: messages.reject.reasonRequired } : {})}>
-            {(control) => <Input {...control} autoComplete="off" value={reason} onChange={(event) => { setReason(event.target.value); }} />}
+            {(control) => <Input {...control} autoComplete="off" maxLength={REASON_MAX} value={reason} onChange={(event) => { setReason(event.target.value); }} />}
           </Field>
           {problem && dialog === 'reject' && <Problem problem={problem} title={messages.reject.problem} />}
         </DialogBody>
@@ -84,17 +86,18 @@ export function PublishControls({ flow, info, dirty }: Props) {
           <Button variant="danger-solid" loading={reject.isPending} onClick={() => { if (reason.trim() === '') setMissing(true); else reject.mutate(); }}>{messages.reject.confirm(version)}</Button>
         </DialogFooter>
       </Dialog>
-      <Dialog open={result !== null} onClose={() => { setResult(null); }} title={m.resultTitle(version)}>
+      <Dialog open={result !== null} onClose={() => { setResult(null); }} title={result?.reload === 'pending' ? m.reloadPendingTitle : m.resultTitle(version)}>
         <DialogBody>
-          <ul aria-label={m.checksLabel}>
-            {result?.gate.checks.map((check) => (
-              <li key={check.name}>
+          {(result?.gate?.checks.length ?? 0) === 0 && <p>{m.noChecks}</p>}
+          {result?.gate !== undefined && result.gate.checks.length > 0 && <ul aria-label={m.checksLabel}>
+            {result.gate.checks.map((check, i) => (
+              <li key={`${String(i)}-${check.name}`}>
                 <Icon name={check.ok ? 'check' : 'x'} /> <UntrustedText text={check.name} /> <b>{check.ok ? m.passed : m.failed}</b>
                 {check.detail !== '' && check.detail !== 'ok' && <> <UntrustedText text={check.detail} /></>}
               </li>
             ))}
-          </ul>
-          {result?.gate.ok === false && <p>{m.gateFailed}</p>}
+          </ul>}
+          {result?.gate?.ok === false && <p>{m.gateFailed}</p>}
         </DialogBody>
         <DialogFooter>
           <Button variant="primary" onClick={() => { setResult(null); }}>{m.close}</Button>

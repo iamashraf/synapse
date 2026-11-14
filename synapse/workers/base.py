@@ -10,7 +10,7 @@ import importlib
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from livekit.agents import Agent, RunContext, StopResponse, function_tool, get_job_context, llm
 
@@ -55,6 +55,11 @@ class CallDeps:
     knowledge: "KnowledgeClient | None" = None  # the knowledge service client; None when there is none (a knowledge agent then refuses)
     engine: object | None = None  # the flow engine, when call-state holds a flow for this call; None: the old path
     provider_report: object = None  # the worker's start-up check of the model roles (None: not checked)
+    channel: str = "voice"  # "voice", "chat" or "chat+voice": from the dispatch metadata, never from the client
+    lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
+
+    def __post_init__(self):
+        self.lines = lines.for_channel(self.channel)
 
 
 def timed_tool(fn):
@@ -144,7 +149,8 @@ class SynapseAgent(Agent):
         `max_unrecoverable_errors`, which it applies by closing the session without a word) and the caller hears
         MODEL_CLOSING and the session ends after it. Any spoken line resets the library's own count, so this
         streak is what applies the limit."""
-        failures: LlmFailures = self.session.userdata.failures
+        deps = self.session.userdata
+        failures: LlmFailures = deps.failures
         system = chat_ctx.get_by_id(INSTRUCTIONS_ID)
         log.info("call %s: model request, verification in the system text: %s", self.session.userdata.call_id,
                  system is not None and "Call system update" in (system.text_content or ""))  # a boolean, never text
@@ -157,7 +163,7 @@ class SynapseAgent(Agent):
             if not first.done():
                 told = True
                 failures.deadlines += 1
-                yield lines.MODEL_TROUBLE + " "  # the model's answer, if it comes, follows in the same reply
+                yield deps.lines.MODEL_TROUBLE + " "  # the model's answer, if it comes, follows in the same reply
             try:
                 chunk = await first
             except StopAsyncIteration:
@@ -167,10 +173,10 @@ class SynapseAgent(Agent):
                 log.warning("call %s: model call failed before any token (%d in a row): %s",
                             self.session.userdata.call_id, failures.streak, type(e).__name__)
                 if failures.streak >= self.session.conn_options.max_unrecoverable_errors:
-                    yield lines.MODEL_CLOSING
+                    yield deps.lines.MODEL_CLOSING
                     self.session.shutdown(drain=True)  # drains: the closing line is heard first
                 elif not told:
-                    yield lines.MODEL_TROUBLE
+                    yield deps.lines.MODEL_TROUBLE
                 return
             failures.streak = 0
             yield chunk
@@ -299,7 +305,7 @@ class SynapseAgent(Agent):
         if self._tier is not None and not specialists.meets_tier(self._tier, specialists.get(self.label).tier):
             # the model could only call a tool that call-state refuses and then tell the caller to use the keypad:
             # two model rounds for a fixed answer. Code says it, and the model answers the caller's next turn
-            self.session.say(lines.KEYPAD_ENTRY)
+            self.session.say(deps.lines.KEYPAD_ENTRY)
         else:
             # the model's first reply here is the one that acts: it must carry what the services know (the cards) too
             await self._tell_verification(llm.ChatContext.empty())
@@ -315,6 +321,9 @@ class SynapseAgent(Agent):
 
     async def on_enter(self) -> None:
         deps: CallDeps = self.session.userdata
+        if deps.channel == "chat" and lines.CHAT.PROMPT_NOTE not in self._base_instructions:  # code adds it; the registry prompt is unchanged
+            self._base_instructions += "\n\n" + lines.CHAT.PROMPT_NOTE
+            await self.update_instructions(self._base_instructions)
         for c in (deps.client, deps.memory, deps.knowledge):  # later requests carry this agent's name
             if c is not None:
                 c.set_agent(self.label)

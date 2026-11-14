@@ -4,6 +4,21 @@ import {
   type Infer, type JsonValue, type Parser,
 } from './validate';
 
+/** A transcript line's sequence number: a non-negative safe integer. */
+export const seqNum: Parser<number> = (value, path = '$') => {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value;
+  throw new ShapeError(path, 'non-negative integer');
+};
+
+/** A line's seq off the wire (REST or live): a bad one reads as missing, so the line is never lost for it. The cut event's seq stays strict (`seqNum`). */
+export const lenientSeq: Parser<number | undefined> = (value, path = '$') => {
+  try {
+    return optional(seqNum)(value, path);
+  } catch {
+    return undefined;
+  }
+};
+
 export const ROLES = ['agent', 'supervisor', 'admin'] as const;
 
 export const parseNavEntry = object({
@@ -55,10 +70,20 @@ const parseTraceId: Parser<string> = (value, path = '$') => {
   return text;
 };
 
+/** A speaker this console does not know shows as 'other' and never fails the parse; a non-string still does. */
+export const speaker: Parser<'caller' | 'agent' | 'system' | 'person' | 'other'> = (value, path = '$') => {
+  const s = str(value, path);
+  return s === 'caller' || s === 'agent' || s === 'system' || s === 'person' ? s : 'other';
+};
+
 /** Why a call ended: `hangup`, `closed` or `expired`; any other string is kept and shown generically. Null while live or when absent. */
 const endedReason = field('ended_reason', (value, path = '$') => (value === undefined ? null : nullable(str)(value, path)));
 
+/** `voice` or `chat`; absent or null means voice. Any other string is kept and shown as 'Other'. */
+const channel: Parser<string> = (value, path = '$') => (value === undefined || value === null ? 'voice' : str(value, path));
+
 const callFields = {
+  channel,
   id: str,
   // The gateway replaces a malformed value with null, so these may be null (the screens show a dash).
   line: nullable(str),
@@ -96,7 +121,7 @@ export const parseCallList: Parser<{ items: Infer<typeof parseCall>[]; next: str
 export const parseCallDetail = object({
   ...callFields,
   traceRef: field('trace_ref', nullable(str)),
-  transcript: arrayOf(object({ at: nullable(str), who: nullable(literal('caller', 'agent', 'system')), text: nullable(str), flag: optional(object({ kind: literal('injection'), reason: str })) })),
+  transcript: arrayOf(object({ at: nullable(str), who: nullable(speaker), text: nullable(str), seq: lenientSeq, final: optional(bool), channel: optional(str), truncated: optional(bool), flag: optional(object({ kind: literal('injection'), reason: str })) })),
   path: arrayOf(object({ step: nullable(str), event: nullable(str), at: nullable(str) })),
   graphRef: field('graph_ref', nullable(object({ flow: nullable(str), version: nullable(str) }))),
 });
@@ -221,8 +246,10 @@ export const parseValidation = object({
 export const parseDraftAck = object({ version: str, state: literal('candidate'), sha256: str });
 
 export const parsePublishResult = object({
-  state: literal('active'),
-  gate: object({ ok: bool, checks: arrayOf(object({ name: str, ok: bool, detail: str })) }),
+  // A committed publish must never read as failed: state and gate may be absent (contract v1.6i), wrong types still fail.
+  state: optional(literal('active')),
+  reload: optional(str),
+  gate: optional(object({ ok: bool, checks: arrayOf(object({ name: str, ok: bool, detail: str })) })),
 });
 
 export const parseLine = object({

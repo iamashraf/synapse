@@ -43,8 +43,12 @@ def _tools(cls):
     return {n for n, _ in inspect.getmembers(cls, is_function_tool)} - {"transfer"}
 
 
+NOT_OFFERED = {"open_dispute"}  # still PLANNED in the studio; call-state refuses it, so the model is not given the tool
+
+
 def test_catalogue_equals_agent_tools():
-    assert _tools(FrontDoor) | _tools(LostCard) | _tools(KnowledgeAgent) == {i.id for i in cat.IMPLS}
+    # planned tools are agent tools the studio names but cannot grant, so they sit on the catalogue side of the equality
+    assert _tools(FrontDoor) | _tools(LostCard) | _tools(KnowledgeAgent) == {i.id for i in cat.IMPLS} | (cat.PLANNED - NOT_OFFERED)
 
 
 def test_catalogue_actions_equal_4b_catalogue():
@@ -58,7 +62,7 @@ def test_policy_rows_exist_in_policy_library():
 
 
 def test_planned_ids_not_grantable():
-    assert cat.PLANNED == {"check_balance", "list_transactions", "open_dispute"}
+    assert cat.PLANNED == {"open_dispute"}
     assert all(cat.get(p) is None for p in cat.PLANNED)
     assert not cat.PLANNED & cat.ALL_TOOL_NAMES
 

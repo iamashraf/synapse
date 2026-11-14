@@ -43,7 +43,7 @@ def test_turn_handling_never_uses_livekit_cloud(monkeypatch, env):
 def test_starting_values():
     th = turn_handling()
     assert th["endpointing"] == {"min_delay": 0.3, "max_delay": 2.5}
-    assert th["preemptive_generation"] == {"enabled": True, "preemptive_tts": True}
+    assert th["preemptive_generation"] == {"enabled": False}  # explicit: the library default is on, and an early reply leaks raw digits to the model
     assert th["interruption"]["min_duration"] == 0.25
     assert th["interruption"]["enabled"] is True
     assert th["interruption"].get("discard_audio_if_uninterruptible", True) is True  # audio over a read-back is dropped
@@ -62,6 +62,7 @@ def test_the_built_session_is_local_and_its_model_call_settings_are_explicit(mon
     assert s.llm._client.max_retries == 0  # the vendor client does not retry on top of the framework
     assert s._interruption_detection == "vad" and s.options.interruption["min_duration"] == 0.25
     assert s.options.endpointing["max_delay"] == 2.5
+    assert s.options.turn_handling["preemptive_generation"]["enabled"] is False  # an early reply would send raw digits to the model
     for part in (s.stt, s.tts, s.llm):  # objects, never a model string that resolves to LiveKit's gateway
         assert not isinstance(part, str)
 

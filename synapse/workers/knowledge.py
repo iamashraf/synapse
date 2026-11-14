@@ -348,7 +348,7 @@ class KnowledgeAgent(SynapseAgent):
         try:
             if deps.knowledge is None:
                 return UNAVAILABLE
-            body = await deps.knowledge.search(search_query(text))
+            body = await deps.knowledge.search(search_query(mask_display(text)))  # leaves the process: masked like the model's copy
         except Exception as e:  # the type only: a failed search refuses, it never guesses
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             return UNAVAILABLE
@@ -357,7 +357,7 @@ class KnowledgeAgent(SynapseAgent):
         self._observe(body)
         if body["status"] == NOT_IN_CONTEXT:
             return NOT_IN_CONTEXT
-        formatted = self.sources.number(select_current(body["passages"], asks_about_past(text, date.today())))
+        formatted = self.sources.number(select_current(body["passages"], asks_about_past(self._asked or text, date.today())))  # the raw words: the model's copy has the year masked
         return formatted if formatted.text else NOT_IN_CONTEXT
 
     async def _look_up(self, message_id: str, texts: set[str], raw: str) -> Formatted | str | None:
@@ -447,7 +447,7 @@ class KnowledgeAgent(SynapseAgent):
             ctx.items.insert(at, self._block)
         after = None if not self._can_escalate() else lines.REGULATED_OFFER if regulated_topic(self._question) else lines.HUMAN_OFFER if self._low else None
         check = KnowledgeCheck(self.sources.reply, refusal=self._refusal_line(), partial=lines.PARTIAL_LINE,
-                               disclosure=lines.ADVICE_DISCLOSURE, source=lines.source_line, after_answer=after)
+                               disclosure=lines.ADVICE_DISCLOSURE, source=self.session.userdata.lines.source_line, after_answer=after)
         self._model_calls += 1
         stream = self._model_stream(ctx, tools, model_settings, [check, MaskCheck()])
         try:
@@ -523,7 +523,7 @@ class KnowledgeAgent(SynapseAgent):
             if isinstance(e, KnowledgeUnavailable):
                 self._refusal = lines.KNOWLEDGE_DOWN
         # the caller's own words decide whether a past edition is shown, never the model's query
-        return search_result_text(body, self.sources, asks_about_past(self._question, date.today()))
+        return search_result_text(body, self.sources, asks_about_past(self._asked or self._question, date.today()))
 
 
 class ProductsLoans(KnowledgeAgent):

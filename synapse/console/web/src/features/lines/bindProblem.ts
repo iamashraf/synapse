@@ -20,6 +20,7 @@ export function bindProblem(error: unknown): BindProblem {
   const make = (kind: BindProblem['kind'], text: { readonly title: string; readonly body: string }, reasons?: readonly string[]): BindProblem => ({ kind, ...text, ref, ...(reasons ? { reasons } : {}) });
   if (staleBinding(error)) return make('stale', p.stale);
   if (code === 'bind_refused') return make('refused', p.refused, reasonsOf(error) ?? []);
+  if (code === 'flows_busy') return make('other', p.flowsBusy);
   if (status === 404) return make('notFound', p.notFound);
   if (status === 400) return make('other', p.invalid);
   if (status === 403) return make('other', code === 'csrf_invalid' ? p.csrf : p.forbidden(rolesFor('lines.bind')));

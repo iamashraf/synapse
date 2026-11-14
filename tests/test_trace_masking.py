@@ -299,3 +299,14 @@ def test_a_json_key_is_the_cue_for_its_value(value):
 def test_json_values_under_other_keys_keep_short_numbers(value):
     out = export_one({"gen_ai.tool.call.arguments": _json.dumps(value)}).attributes["gen_ai.tool.call.arguments"]
     assert _json.loads(out) == value
+
+
+def test_pre_guard_livekit_attributes_user_transcript_and_chat_ctx_export_masked():
+    # audio_recognition records these before guard_turn runs: the exporter is what keeps the digits out
+    chat = _json.dumps([{"role": "user", "content": ["my pin is 4821 and card 4111 1111 1111 1111"]},
+                        {"role": "user", "content": ["I lost my card"]}])
+    s = export_one({"lk.pii.user_transcript": "my pin is 4821 and card 4111 1111 1111 1111", "lk.pii.chat_ctx": chat})
+    for k in ("lk.pii.user_transcript", "lk.pii.chat_ctx"):
+        assert not re.search(r"4821|4111", s.attributes[k]), s.attributes[k]
+    assert "I lost my card" in s.attributes["lk.pii.chat_ctx"]
+    assert export_one({"lk.pii.user_transcript": "I lost my card"}).attributes["lk.pii.user_transcript"] == "I lost my card"

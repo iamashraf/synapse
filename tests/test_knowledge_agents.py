@@ -15,6 +15,7 @@ from knowledge_fakes import FakeEmbedder, count_words, psg, write
 from session_harness import harness
 
 from livekit.agents import llm
+from synapse.guard import mask_display
 from synapse.knowledge import search
 from synapse.knowledge.answers import OLD_SEARCH
 from synapse.knowledge.app import create_app
@@ -169,6 +170,29 @@ def test_cited_answer_spoken_without_markers_with_dated_source(tmp_path, placeme
     assert log["status"] == "cited" and log["passages"] == ["fees-international-payments#2"] and log["model_calls"] == 1
 
 
+def test_chat_answer_ends_with_the_cited_sources_by_number_and_heading(tmp_path, placement):
+    swift = ok(psg("fees-international-payments#2", "International payment fees > SWIFT", "A SWIFT payment costs £15.",
+                   document="International payment fees"))
+    h = kharness(tmp_path, knowledge={Q: swift, "premier swift fee": PREMIER}, channel="chat",
+                 responses=[call(Q, "search_knowledge", query="premier swift fee"),
+                            say(tool_out(PREMIER_P, start=2), "A SWIFT payment costs £15 [1]. Premier ones are free [2].")])
+    h.run(Q)
+    assert h.assistant_texts()[-1].endswith("effective 1 January 2026.\nSources: International payment fees > SWIFT, H")
+    from synapse.workers.lines import CHAT
+    same = [{**SWIFT_P, "n": 3, "heading_path": "A"}, {**PREMIER_P, "n": 1, "heading_path": "B"}, {**ISA_P, "n": 2, "heading_path": "A"}]
+    assert CHAT.source_line(same).endswith("\nSources: B, A")  # in n order, a shared heading once
+
+
+def test_chat_refusal_and_voice_answer_have_no_sources_line(tmp_path, placement):
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, channel="chat", responses=[say(Q, "A SWIFT payment costs £15.")])
+    h.run(Q)  # forced fake: no marker, so the answer is replaced
+    assert h.knowledge_log()[-1]["status"] == "replaced" and not any("Sources:" in t for t in h.assistant_texts())
+    (tmp_path / "v").mkdir()
+    v = kharness(tmp_path / "v", knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15 [1].")])
+    v.run(Q)
+    assert v.knowledge_log()[-1]["status"] == "cited" and not any("Sources:" in t for t in v.assistant_texts())
+
+
 def test_uncited_answer_replaced_by_refusal(tmp_path, placement):  # forced fake: a model that skips its citation
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15.")])
     h.run(Q)
@@ -287,8 +311,10 @@ def test_current_question_never_sees_2025_card_fees(tmp_path, placement):
 
 
 def test_past_question_sees_2025_and_source_names_edition(tmp_path, placement):
-    h = kharness(tmp_path, knowledge={QP: ok(CARD_NOW, CARD_2025)}, responses=[say(QP, "Card use abroad cost 2.99% [2].")])
+    # the search carries the caller's words masked (the year too); the past edition is chosen from the raw words, by code
+    h = kharness(tmp_path, knowledge={mask_display(QP): ok(CARD_NOW, CARD_2025)}, responses=[say(mask_display(QP), "Card use abroad cost 2.99% [2].")])
     h.run(QP)
+    assert h.knowledge.calls[0][0] == mask_display(QP) != QP
     assert "2025 edition, superseded document, effective 1 January 2025" in h.assistant_texts()[-1]
 
 
@@ -925,3 +951,23 @@ def test_the_observed_gate_score_is_clamped_into_the_attachments_bounds(seen, wa
     for g in seen:
         a._observe({"gate_score": g})
     assert a._gate == want
+
+
+def test_typed_turn_through_the_reader_gets_the_hooks_passage_in_the_model_call(tmp_path, placement):
+    from synapse.workers.chat_inbound import ChatReader
+
+    class Src:
+        typed_ids = set()
+
+        async def ack_chat(self, upto):
+            pass
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, channel="chat", responses=[say(Q, "A SWIFT payment costs £15 [1].")])
+    r = ChatReader(Src(), h.session, lambda w, t: True)
+
+    async def go():
+        await r.handle({"id": 1, "text": Q, "ts": "t", "channel": "chat"})
+        await h._settle_after_stop()
+    h.runner.run(go())
+    sent = h.llm.requests[0]
+    assert any(i.id.startswith(knowledge.BLOCK_ID) and "SWIFT payment costs" in (i.text_content or "") for i in sent.items)
+    assert len(h.knowledge.calls) == 1 and h.knowledge_log()[-1]["status"] == "cited"

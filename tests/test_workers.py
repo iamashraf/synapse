@@ -287,7 +287,7 @@ def tool_names(a):
 
 def test_agents_expose_only_their_tools():
     assert tool_names(FrontDoor()) == {"check_verification", "transfer"}
-    assert tool_names(LostCard()) == {"list_cards", "request_freeze", "recall_memory", "transfer"}
+    assert tool_names(LostCard()) == {"list_cards", "request_freeze", "recall_memory", "transfer", "check_balance", "list_transactions", "order_replacement_card"}
 
 
 def test_agent_server_defaults_to_loopback():
@@ -879,7 +879,29 @@ def test_transcript_seq_increments_only_on_send():
         finally:
             await c.aclose()
     assert asyncio.run(go()) == [0, 1]  # the seq used; 0 is a valid result
-    assert seen == [{"who": "caller", "text": "a", "seq": 0, "final": True}, {"who": "agent", "text": "b" * 2000, "seq": 1, "final": True}]
+    assert seen == [{"who": "caller", "text": "a", "seq": 0, "final": True, "channel": "voice"},
+                    {"who": "agent", "text": "b" * 2000, "seq": 1, "final": True, "channel": "voice"}]
+
+
+def test_transcript_line_carries_client_origin_or_the_queued_one():
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(204)
+
+    async def go():
+        c = transcript_client(handler)
+        try:
+            c.origin = "chat"
+            await c.transcript("caller", "a")
+            c.origin = "voice"
+            await c.transcript("agent", "b")
+            await c.transcript("caller", "c", origin="chat")  # the poster passes the origin fixed when the line was queued
+        finally:
+            await c.aclose()
+    asyncio.run(go())
+    assert [m["channel"] for m in seen] == ["chat", "voice", "chat"]
 
 
 def test_transcript_false_on_failure_and_never_raises():

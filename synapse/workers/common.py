@@ -28,6 +28,49 @@ log = logging.getLogger(__name__)
 for _name in ("httpx", "httpcore", "httpx2", "httpcore2", "anthropic", "openai"):
     logging.getLogger(_name).setLevel(logging.WARNING)
 
+def _mask_value(v):
+    if isinstance(v, dict):
+        return {k: _mask_value(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple, set)):
+        return [_mask_value(x) for x in v]
+    if v is None or isinstance(v, (bool, int, float)):
+        return v
+    return mask_display(v if isinstance(v, str) else str(v))  # the JSON encoder would str() it anyway
+
+
+class MaskPiiExtras(logging.Filter):
+    """livekit logs raw caller text as `lk.pii.*` extras (WARNING: lk.pii.user_input); mask each with the house masker
+    before any handler formats it. Never raises and never drops a record."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            for k in [k for k in record.__dict__ if isinstance(k, str) and k.startswith("lk.pii.")]:
+                try:
+                    record.__dict__[k] = _mask_value(record.__dict__[k])
+                except Exception:
+                    record.__dict__[k] = "[withheld]"
+        except Exception:
+            pass
+        return True
+
+
+_PII_FILTER = MaskPiiExtras()
+
+
+def install_pii_filter() -> None:
+    """Attach to the loggers livekit logs through (a logger's filter runs only for records logged on it, and `start` adds its
+    root handler later, so the logger is the stable point) and to any root handler already present. Idempotent."""
+    for name in ("livekit.agents", "dtmf-inputs"):
+        lg = logging.getLogger(name)
+        if _PII_FILTER not in lg.filters:
+            lg.addFilter(_PII_FILTER)
+    for h in logging.getLogger().handlers:
+        if _PII_FILTER not in h.filters:
+            h.addFilter(_PII_FILTER)
+
+
+install_pii_filter()  # at import: the job processes import this module too, and they log the caller's turns
+
 FLUSH_SECONDS = 2.0  # the trace flush at the end of a job
 
 
@@ -153,6 +196,8 @@ class CallStateClient:
         self._rereport: asyncio.Future | None = None
         self._rereport_at = -REREPORT_EVERY
         self._last_seq: dict[str, int] = {}  # who -> seq of the last line sent for them, for transcript_cut
+        self.origin = "voice"  # "chat" | "voice": agent lines' origin, set by agent.py and by the chat reader at a typed turn
+        self.typed_ids: set[str] = set()  # ids of typed turns fed and not yet recorded; any other caller turn is audio
         self._line_seq = 0  # next transcript seq; taken before each send, so a lost reply never makes the next line a repeat
         base_url = base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")
         self._http = httpx.AsyncClient(
@@ -215,12 +260,13 @@ class CallStateClient:
                 raise
             return await self._read("state", {"state": "unverified"})  # call-state dropped the verification on this request: the state now says so
 
-    async def transcript(self, who, text, final=True) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
+    async def transcript(self, who, text, final=True, origin=None) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
         seq, self._line_seq = self._line_seq, self._line_seq + 1  # a failed send leaves a gap, which the server accepts
         self._last_seq[who] = seq
         try:
             r = await self._http.post(f"/calls/{self.call_id}/transcript",
-                                      json={"who": who, "text": text[:2000], "seq": seq, "final": final},
+                                      json={"who": who, "text": text[:2000], "seq": seq, "final": final,
+                                            "channel": origin or self.origin},
                                       headers=self._sid())
         except Exception:
             return None
@@ -276,6 +322,19 @@ class CallStateClient:
     async def forget_voiceprint(self) -> dict:
         return await self._voice_call("DELETE", "voiceprint")
 
+    async def chat_inbound(self, after: int, wait: int = 25) -> list[dict]:  # long-poll: typed caller text, ascending by id
+        r = await self._http.get(f"/calls/{self.call_id}/chat/inbound", params={"after": after, "wait": wait},
+                                 timeout=wait + 5.0)  # above the server's wait
+        r.raise_for_status()
+        return r.json()
+
+    async def ack_chat(self, upto: int) -> None:  # the id whose transcript line is queued; monotonic and idempotent server-side
+        r = await self._http.post(f"/calls/{self.call_id}/chat/inbound/ack", json={"upto": upto})
+        if r.status_code in (404, 409):  # unknown or ended call: the reader carries on
+            log.warning("chat ack %s: status %s", upto, r.status_code)
+            return
+        r.raise_for_status()
+
     async def request_handoff(self, to):  # a refusal comes back as {"refused": reason}; success is {"allowed": True}
         r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to}, headers=self._sid())
         if r.status_code in (403, 409):  # 409: another handoff is still pending
@@ -285,6 +344,12 @@ class CallStateClient:
 
     async def mark_joined(self, agent, flow=False):  # commits the handoff; returns the call record (flow=True: and its `flow` position)
         return await self._call("POST", "joined", caller=True, json={"agent": agent}, **_flow_query(flow))
+
+    def seed_seq(self, record) -> None:  # continue the stored transcript's numbering after a restart; call before any line is sent
+        try:
+            self._line_seq = max(0, int(record.get("transcript_next_seq") or 0))
+        except (TypeError, ValueError, AttributeError):
+            self._line_seq = 0
 
     async def get_record(self):
         try:
@@ -321,6 +386,24 @@ class CallStateClient:
 
     async def freeze_card(self, card, flow=False):
         return await self._action("freeze_card", card=card, flow=flow)
+
+    async def get_balance(self):
+        return await self._action("get_balance")
+
+    async def list_transactions(self):
+        return await self._action("list_transactions")
+
+    async def open_dispute(self, txn, reason=""):  # worker code only, after a spoken yes
+        return await self._action("open_dispute", txn=txn, reason=reason)
+
+    async def request_order_card(self, card, flow=False):  # as request_freeze: call-state records what the caller is asked
+        return await self._action("request_order_card", card=card, flow=flow)
+
+    async def confirm_order_card(self, card, flow=False):  # worker code only, after a spoken yes; no model tool calls this
+        return await self._action("confirm_order_card", card=card, flow=flow)
+
+    async def order_card(self, card, flow=False):  # call-state runs it only on the recorded yes, once
+        return await self._action("order_card", card=card, flow=flow)
 
     # the flow routes: 403 and 409 are data ({"refused": detail, "status": code}); 409 means the position moved or the
     # event was not due, so the engine re-reads it
@@ -469,11 +552,19 @@ async def retry_first_report(client, shutdown, pause: float = 2.0, tries: int = 
     shutdown("caller join not recorded")
 
 
-def guard_turn(message):
-    """Caller speech reaches the model as quoted data when the screen flags it."""
+def guard_turn(message) -> bool:
+    """Caller words (spoken or typed) reach the model, history, traces and transcript masked (mask_display: a PIN, card
+    number, CVV, a 4+ digit run, every number on a line that names a secret), and as quoted data when the screen flags
+    them. The screen reads the raw text; only masked text is stored. Code that needs the digits reads them before this
+    runs (the confirmation's yes/no, the collect classifier). Returns whether the screen flagged the turn."""
     text = message.text_content or ""
-    if screen(text).flagged:
-        message.content = [quote_untrusted(text, "caller_speech")]
+    masked = mask_display(text)
+    flagged = screen(text).flagged
+    if flagged:
+        message.content = [quote_untrusted(masked, "caller_speech")]
+    elif masked != text:
+        message.content = [masked]
+    return flagged
 
 
 def _spoken_date(ts: str) -> str:
@@ -594,6 +685,24 @@ def adopt_call_trace(ctx) -> None:
     tp = parse_traceparent(ctx)
     if tp and format(trace.get_current_span().get_span_context().trace_id, "032x") != tp[3:35]:
         otel_context.attach(propagate.extract({"traceparent": tp}))
+
+
+CHANNELS = ("voice", "chat", "chat+voice")
+
+
+def channel_of(raw) -> str:
+    """The channel named by a metadata JSON string; voice when it is missing, malformed or not one of CHANNELS."""
+    try:
+        channel = json.loads(raw)["channel"]
+    except (ValueError, KeyError, TypeError):
+        return "voice"
+    return channel if channel in CHANNELS else "voice"
+
+
+def parse_channel(ctx) -> str:
+    """The call's channel from the dispatch metadata only (set by call-state, never by the client); voice when it is
+    missing or not one of CHANNELS."""
+    return channel_of(ctx.job.metadata)
 
 
 def job_call(ctx) -> tuple[str, str] | None:

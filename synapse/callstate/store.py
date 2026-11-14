@@ -5,6 +5,7 @@ the caller again (fails closed). The call dict's plain tokens, handles and clock
 rebuilt from the customer's cards, the clock restarts."""
 import json
 import os
+import re
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -45,13 +46,29 @@ def cutoff_of(now: datetime, days: int) -> str:
     return (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+VALID_AT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")  # [0-9] not \d: \d also matches other scripts' digits, the SQL GLOB does not; anything else never compares as old
+
+
+AT_GLOB = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z"  # the same shape as VALID_AT, for SQL
+
+
+def valid_at(at) -> bool:
+    return isinstance(at, str) and VALID_AT.fullmatch(at) is not None
+
+
 def blank_chat(lines: list[dict], call_channel: str | None, cutoff: str) -> int:
     """Blank the text of transcript lines older than cutoff whose channel is chat: the line's own, else its call's (a
     chat+voice call stamps its earlier lines "chat" at the switch, so an untagged line there is voice-era and stays)."""
-    old = [l for l in lines if l.get("at", cutoff) < cutoff and l.get("text") and (l.get("channel") or call_channel) == "chat"]
+    chat = [l for l in lines if l.get("text") and (l.get("channel") or call_channel) == "chat"]
+    old = [l for l in chat if valid_at(l.get("at")) and l["at"] < cutoff]
     for l in old:
         l["text"] = ""
     return len(old)
+
+
+def malformed_chat(lines: list[dict], call_channel: str | None) -> int:
+    """Chat lines with text whose `at` is missing, null or not a valid timestamp: never purged, so counted (visible, not silent)."""
+    return sum(1 for l in lines if l.get("text") and (l.get("channel") or call_channel) == "chat" and not valid_at(l.get("at")))
 
 
 class Store:
@@ -95,7 +112,7 @@ class Store:
     def save_call(self, call: dict) -> None:
         pending = call.get("pending")
         if pending:
-            pending = {"card_id": pending["card_id"], "confirmed_at": None}  # ruling 2: a confirmation is not durable
+            pending = {**pending, "confirmed_at": None}  # card_id and action; ruling 2: a confirmation is not durable
         ended = call["state"] == "ended"
         reason = call.get("ended_reason")
         if reason is not None and reason not in END_REASONS:
@@ -216,7 +233,7 @@ class Store:
         marks = ",".join("?" * len(call_ids or ()))  # placeholders only: ids are always bound
         args = tuple(call_ids or ())
         own, ev, inbound = ("", "", "") if call_ids is None else (f" WHERE id IN ({marks})", f" AND e.call_id IN ({marks})", f" AND call_id IN ({marks})")
-        n = {"chat_inbound": 0, "transcript_lines": 0, "events": 0}
+        n = {"chat_inbound": 0, "transcript_lines": 0, "events": 0, "malformed": 0}  # malformed: chat text whose `at` is not a timestamp, kept
         # secure_delete zeroes freed pages in the main db file only. journal_mode=DELETE leaves the old page images (plaintext)
         # in the -journal file until it is unlinked, and unlinking does not erase them. Copies (backups, disk) may remain.
         self.conn.execute("PRAGMA secure_delete=ON")
@@ -227,14 +244,21 @@ class Store:
                 if done := blank_chat(lines, chan, cutoff):
                     self.conn.execute("UPDATE calls SET transcript=? WHERE id=?", (json.dumps(lines), cid))
                     n["transcript_lines"] += done
+                n["malformed"] += malformed_chat(lines, chan)
             for seq, raw, chan in self.conn.execute(
                     "SELECT e.seq, e.data, c.channel FROM call_events e LEFT JOIN calls c ON c.id = e.call_id "
-                    "WHERE e.at < ? AND e.kind IN ('call.transcript', 'call.transcript_update')" + ev, (cutoff, *args)).fetchall():
+                    "WHERE e.at < ? AND e.at GLOB ? AND e.kind IN ('call.transcript', 'call.transcript_update')" + ev, (cutoff, AT_GLOB, *args)).fetchall():
                 data = json.loads(raw)
                 if data.get("text") and (data.get("channel") or chan) == "chat":
                     data["text"] = ""
                     self.conn.execute("UPDATE call_events SET data=? WHERE seq=?", (json.dumps(data), seq))
                     n["events"] += 1
+            for raw, chan in self.conn.execute(
+                    "SELECT e.data, c.channel FROM call_events e LEFT JOIN calls c ON c.id = e.call_id "
+                    "WHERE e.at IS NOT NULL AND e.at NOT GLOB ? AND e.kind IN ('call.transcript', 'call.transcript_update')" + ev, (AT_GLOB, *args)).fetchall():
+                data = json.loads(raw)
+                if data.get("text") and (data.get("channel") or chan) == "chat":
+                    n["malformed"] += 1
         return n
 
     def _calls(self, tail: str, args: tuple = ()) -> list[dict]:

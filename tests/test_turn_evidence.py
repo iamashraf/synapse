@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from fake_llm import call, say
 from session_harness import harness, lost_card_harness
 
-from synapse.guard import quote_untrusted
+from synapse.guard import mask_display, quote_untrusted
 from synapse.workers.common import TurnEvidence, log_turn_metrics
 from synapse.workers.lines import CONTINUE
 
@@ -44,7 +44,7 @@ def test_a_tool_turn_carries_every_request_each_ones_first_output_the_tool_time_
 
 def test_the_line_has_no_text_and_no_call_id_in_a_route_name(tmp_path, caplog):
     secret = "my PIN is 4821 and my cards please"
-    h = lost_card_harness(tmp_path, audio=0.1, responses=[call(secret, "list_cards"), say(LIST_OUTPUT, "You have two cards.")])
+    h = lost_card_harness(tmp_path, audio=0.1, responses=[call(mask_display(secret), "list_cards"), say(LIST_OUTPUT, "You have two cards.")])
     with caplog.at_level(logging.INFO):
         record(h, caplog)
         h.run(secret)

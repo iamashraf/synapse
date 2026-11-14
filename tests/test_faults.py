@@ -224,3 +224,14 @@ def test_health_command_fails_when_a_probe_fails(monkeypatch):
     assert health.main() == 0
     monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(503, request=httpx.Request("GET", url)))
     assert health.main() == 1
+
+
+def test_the_shipped_tts_down_recording_loads():
+    """ADR 0062: the worker refuses to start without it, so the repo must carry a real, audible recording."""
+    import wave
+    import numpy as np
+    frames = load_fixed_audio(faults.TTS_DOWN_WAV)  # FileNotFoundError when absent: the container would crash-loop
+    assert len(frames) >= 100  # at least 2 s of 20 ms frames
+    with wave.open(str(faults.TTS_DOWN_WAV)) as w:
+        pcm = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(float)
+    assert np.sqrt((pcm ** 2).mean()) > 500  # not silence

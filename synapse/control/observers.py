@@ -4,13 +4,13 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-import anthropic
 from pydantic import BaseModel, ConfigDict, Field
 
 from synapse.guard import quote_untrusted
+from synapse.providers.legacy import LEGACY_MODEL
 from synapse.prompts.registry import PROMPTS_ROOT, load_active
 
-MODEL = "claude-haiku-5-5"
+MODEL = LEGACY_MODEL  # the fallback name for an injected SDK; a bound SDK names its own model
 MAX_TOKENS = 200
 OBSERVERS = ("sentiment", "guardrail", "quality", "supervisor")
 
@@ -66,8 +66,10 @@ def _forced(tool: str) -> dict:
 
 class ObserverModel:
     def __init__(self, sdk: Any = None, prompts: dict[str, str] | None = None):
-        # no SDK retry: the caller owns the policy, and a guard verdict must not wait on a backoff
-        self._sdk = sdk if sdk is not None else anthropic.AsyncAnthropic(max_retries=0)
+        from synapse.providers.factory import make_async_sdk  # lazy: building the SDK reads the provider config
+        # no SDK retry (roles.observer retries = 0): the caller owns the policy, and a guard verdict must not wait on a backoff
+        self._sdk = sdk if sdk is not None else make_async_sdk("observer")
+        self.model = getattr(getattr(self._sdk, "resolved", None), "model", MODEL)
         self._prompts = prompts  # the control service passes observer_prompts(); None reads the registry per call
 
     def system(self, observer: str) -> str:
@@ -77,7 +79,7 @@ class ObserverModel:
         t0, usage, tool = time.monotonic(), Usage(), schema.__name__
         try:
             r = await asyncio.wait_for(self._sdk.messages.create(
-                model=MODEL, max_tokens=MAX_TOKENS, thinking={"type": "disabled"}, system=system,
+                model=self.model, max_tokens=MAX_TOKENS, thinking={"type": "disabled"}, system=system,
                 tools=[{"name": tool, "description": "Record your answer.", "input_schema": schema.model_json_schema()}],
                 tool_choice=_forced(tool), messages=[{"role": "user", "content": user}]), timeout)
             u = r.usage

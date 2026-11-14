@@ -39,14 +39,15 @@ class ActionOutcome:
 
 class ConfirmedAction(AgentTask[ActionOutcome]):
     def __init__(self, readback: str, confirm: Callable[[], Awaitable[dict]], act: Callable[[], Awaitable[dict]],
-                 *, decide: Callable[[str], str], ask_again: str, wait: float | None = None):
+                 *, decide: Callable[[str], str], ask_again: str, wait: float | None = None, channel: str = "voice"):
         """decide(text) -> "yes", "no" or "unclear". On "unclear" the caller is asked once more (ask_again, a fixed
         line); a second "unclear" ends the task with nothing done."""
         # llm=None: no model step can run inside this task, whatever happens. No early reply either, so the yes
         # is never sent to a model ahead of the hook.
         super().__init__(instructions="Confirm one action by code. No model reply.", tools=[], llm=None,
                          turn_handling={"preemptive_generation": {"enabled": False},
-                                        "endpointing": {"min_delay": ANSWER_MIN_DELAY}})
+                                        # a typed answer has no endpointing: the slower wait is for speech only
+                                        **({} if channel == "chat" else {"endpointing": {"min_delay": ANSWER_MIN_DELAY}})})
         self._readback, self._confirm, self._act, self._decide, self._ask_again = readback, confirm, act, decide, ask_again
         self._wait = WAIT_SECONDS if wait is None else wait  # read at run time, so a test can shorten it
         self._heard_from: float | None = None  # wall clock when the read-back finished playing; None until then
@@ -125,14 +126,17 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
             self._watch.cancel()
         # the committed reply's own transcript is the last final one: anything reported after it is new speech
         base = 1 + max((i for i, (final, _) in enumerate(self._heard) if final), default=-1)
-        guard_turn(new_message)  # as on a normal turn: flagged text is quoted data
-        verdict = self._decide(new_message.text_content or "")
+        # decided by code on the raw words ("yes, the one ending 4821"), stored masked; a flagged turn is judged quoted, as before
+        raw = new_message.text_content or ""
+        flagged = guard_turn(new_message)  # as on a normal turn: masked, and flagged text is quoted data
+        verdict = self._decide((new_message.text_content or "") if flagged else raw)
         if verdict == "yes":  # defence in depth: nothing is acted on while the caller is still talking
             more = await self._caller_resumed(base)
             if more is not None:  # judged as a whole: the committed reply plus what came after it
-                new_message.content = [f"{new_message.text_content} {more[1]}".strip()]
-                guard_turn(new_message)
-                verdict = self._decide(new_message.text_content or "") if more[0] else "unclear"
+                raw = f"{raw} {more[1]}".strip()
+                new_message.content = [raw]
+                flagged = guard_turn(new_message)
+                verdict = self._decide((new_message.text_content or "") if flagged else raw) if more[0] else "unclear"
         # the framework drops a turn that stops the response, so the caller's words are recorded here: in the task's
         # context (merged into the agent's when the task ends) and in the session history (the saved transcript)
         self._chat_ctx.items.append(new_message)

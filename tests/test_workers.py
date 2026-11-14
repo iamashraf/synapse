@@ -731,3 +731,51 @@ def test_a_stale_sid_read_refusal_reads_as_unverified_never_verified():
     c, _ = _recording_client(403, {"detail": "caller sid required"})  # any other refusal is still an error
     with pytest.raises(httpx.HTTPStatusError):
         asyncio.run(c.get_record())
+
+
+def _mismatch_client():
+    import httpx
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path.rsplit("/", 1)[-1], request.content))
+        if request.url.path.endswith("/caller_joined"):
+            return httpx.Response(200, json={"joined": True})
+        return httpx.Response(403, json={"detail": "caller sid mismatch"})
+    c = CallStateClient("c1", "tok", agent="front_door", base_url="http://cs", transport=httpx.MockTransport(handler))
+    c.caller_sid = "PA_mine"
+    return c, seen
+
+
+def test_a_mismatch_read_triggers_one_background_report_of_the_current_sid():
+    async def go():
+        c, seen = _mismatch_client()
+        await c.get_record()
+        await asyncio.sleep(0.05)
+        return seen
+    seen = asyncio.run(go())
+    assert [(m, p) for m, p, _ in seen if p == "caller_joined"] == [("POST", "caller_joined")]
+    assert json.loads([b for _, p, b in seen if p == "caller_joined"][0]) == {"sid": "PA_mine"}
+
+
+def test_two_mismatch_reads_within_two_seconds_trigger_one_report():
+    async def go():
+        c, seen = _mismatch_client()
+        await c.get_record(); await c.get_state()
+        await asyncio.sleep(0.05)
+        await c.get_state()  # still inside the 2 s window
+        await asyncio.sleep(0.05)
+        return [p for _, p, _ in seen].count("caller_joined")
+    assert asyncio.run(go()) == 1
+
+
+def test_a_lost_takeover_report_is_made_up_by_the_mismatch_read(tmp_path):
+    async def scenario(client, http, call):
+        await verify(http, call)
+        client.caller_sid = "PA_thief"  # the intruder joined and the worker's report was lost
+        assert await client.get_state() == {"state": "unverified"}  # the read fails closed
+        await asyncio.sleep(0.1)  # the background report lands
+        assert await client.get_state() == {"state": "unverified"}  # now bound to the thief, unverified
+    run_call(tmp_path, scenario)
+    rows = [json.loads(line) for line in (tmp_path / "a.jsonl").read_text().splitlines()]
+    assert [r["action"] for r in rows].count("caller_rejoined") == 1

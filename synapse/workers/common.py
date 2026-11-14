@@ -142,11 +142,16 @@ def _timer(evidence: TurnEvidence | None):
     return done
 
 
+REREPORT_EVERY = 2.0  # seconds between the reports a refused read may start
+
+
 class CallStateClient:
     def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None,
                  evidence: TurnEvidence | None = None):
         self.call_id = call_id
         self.caller_sid: str | None = None  # the caller's current participant sid, set by agent.py; sent on worker requests
+        self._rereport: asyncio.Future | None = None
+        self._rereport_at = -REREPORT_EVERY
         base_url = base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")
         self._http = httpx.AsyncClient(
             base_url=base_url,
@@ -170,12 +175,22 @@ class CallStateClient:
         r.raise_for_status()
         return r.json()
 
+    def _report_again(self) -> None:
+        """Reads never change call-state, so a lost takeover report is made up here: one background report of our own sid,
+        none while one is running and none within REREPORT_EVERY seconds of the last."""
+        now = time.monotonic()
+        if not self.caller_sid or (self._rereport and not self._rereport.done()) or now - self._rereport_at < REREPORT_EVERY:
+            return
+        self._rereport_at = now
+        self._rereport = asyncio.ensure_future(report_caller_joined(self, self.caller_sid))
+
     async def _read(self, path, unverified):
         """A read with a sid call-state does not hold is refused and changes nothing there: to this worker the caller is unverified."""
         try:
             return await self._call("GET", path, caller=True)
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 403 and e.response.json().get("detail") == "caller sid mismatch":
+                self._report_again()
                 return unverified
             raise
 

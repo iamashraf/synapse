@@ -61,6 +61,17 @@ def _resolve(reg: Providers, role: str, agent: str | None) -> Resolved:
     return r
 
 
+def checked_anthropic_env(role: str) -> None:
+    """For code that builds an Anthropic client itself: call it first, so a redirected ANTHROPIC_BASE_URL is refused."""
+    _resolve(_registry(None), role, None)
+
+
+def refuse_foreign_anthropic_base_url() -> None:
+    """Worker start-up: refuse a redirected ANTHROPIC_BASE_URL once, before any call, for both roles that use Claude."""
+    for role in ("voice", "summariser"):
+        checked_anthropic_env(role)
+
+
 def make_sdk(role: str, *, agent: str | None = None, registry: Providers | None = None) -> BoundSDK:
     return _build(_resolve(_registry(registry), role, agent), is_async=False)
 

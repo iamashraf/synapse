@@ -76,3 +76,53 @@ def test_the_promote_command_refuses_before_any_call(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://evil.example:81")
     with pytest.raises(ConfigError, match="ANTHROPIC_BASE_URL"):
         promote.main(["lost_card", "v002", "--held-out", "pass", "--red-team", "pass"])
+
+
+def test_the_voice_session_refuses_a_hostile_base_url(monkeypatch):
+    from synapse.workers import agent
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://evil.example:81")
+    with pytest.raises(ConfigError, match="ANTHROPIC_BASE_URL") as e:
+        agent.build_session(None, None)
+    assert "evil" not in str(e.value)
+
+
+def test_the_call_summary_is_not_saved_and_no_client_is_built(monkeypatch, caplog):
+    import anthropic
+    from types import SimpleNamespace
+    from synapse.workers.common import save_call_memory
+
+    class Memory:
+        call_id = "c1"
+        async def save(self, kind, text):
+            pass
+
+    def boom(**kw):
+        raise AssertionError("a client was built")
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", boom)
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://evil.example:81")
+    session = SimpleNamespace(history=SimpleNamespace(messages=lambda: [SimpleNamespace(role="user", text_content="hi")]))
+    import asyncio
+    with caplog.at_level("WARNING"):
+        asyncio.run(save_call_memory(session, Memory()))
+    assert "summary not saved for call c1: ConfigError" in caplog.text and "evil" not in caplog.text
+
+
+def test_worker_start_up_and_prewarm_refuse_a_hostile_value_before_doing_anything(monkeypatch):
+    from types import SimpleNamespace
+    from synapse.workers import agent, common
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://evil.example:81")
+    monkeypatch.setattr(agent, "refuse_dev_mode", lambda *a: None)
+    monkeypatch.setattr(agent.cli, "run_app", lambda s: pytest.fail("the worker started"))
+    for run in (agent.main, lambda: common.prewarm(SimpleNamespace(userdata={}))):
+        with pytest.raises(ConfigError, match="ANTHROPIC_BASE_URL") as e:
+            run()
+        assert "evil" not in str(e.value)
+
+
+@pytest.mark.parametrize("url", [None, "", "https://api.anthropic.com"])
+def test_start_up_accepts_unset_or_the_default(monkeypatch, url):
+    from synapse.providers.factory import refuse_foreign_anthropic_base_url
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+    if url is not None:
+        monkeypatch.setenv("ANTHROPIC_BASE_URL", url)
+    refuse_foreign_anthropic_base_url()

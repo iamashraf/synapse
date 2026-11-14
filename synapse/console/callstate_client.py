@@ -45,7 +45,7 @@ class HttpCallState:
         """The secret comes from `staff_token_file` (read once here and again after a refusal) or, in tests, `staff_token`.
         Requests are relative to the client's base URL, so the secret only ever goes to the configured origin."""
         self.client = client or httpx.AsyncClient(base_url=base_url, timeout=TIMEOUT)
-        self._file, self._token = staff_token_file, staff_token
+        self._file, self._token = staff_token_file, (staff_token if staff_token and len(staff_token) >= MIN_SECRET else None)
         if staff_token is None:
             self._reload()
         log.info(json.dumps({"event": "staff_token", "configured": self.configured}))

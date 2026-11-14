@@ -350,7 +350,7 @@ def build_world(tmp_path, *, transport=None, clock=None, staff_secret=DEFAULT_ST
                                headers={"Origin": CS_ORIGIN, "X-Staff-Token": staff_secret})
     gw = console_app(data_dir=tmp_path / "console", insecure_loopback_cookies=True, clock=clock,
                      flows=FlowsConfig(root=root, prompts_root=prompts),
-                     calls=CallsConfig(client=HttpCallState(CS_ORIGIN, client), poll_interval=0.02, ping_interval=0.1, tick=0.05))
+                     calls=CallsConfig(client=HttpCallState(CS_ORIGIN, client, staff_token=staff_secret), poll_interval=0.02, ping_interval=0.1, tick=0.05))
     w = World(root, prompts, disp, cs, gw, [])
     w.clock, w.staff_secret, w.staff_token_file, w.audit_path = clock, staff_secret, path, tmp_path / "audit.jsonl"
     w.browser, w.worker, w.console = w.cs_as("browser"), w.cs_as("agent"), w.cs_as("console")

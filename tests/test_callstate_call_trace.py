@@ -70,6 +70,7 @@ def test_a_header_never_moves_a_call_route_out_of_the_calls_trace(env):
            headers={"Authorization": f"Bearer {wk}", "traceparent": FORGED_TP})
     s = [s for s in exp.get_finished_spans() if "transcript" in s.name][0]
     assert format(s.context.trace_id, "032x") == app.state.calls[call["call_id"]]["trace_id"]
+    assert [format(l.context.trace_id, "032x") for l in s.links] == [FORGED]  # the claim is kept as a link only
 
 
 def test_call_a_token_with_call_b_trace_writes_nothing_into_b(env):
@@ -170,11 +171,42 @@ def test_forged_traceparent_without_bearer_is_ignored(env):
     assert format(s.context.trace_id, "032x") == app.state.calls[call["call_id"]]["trace_id"] != FORGED
 
 
-def test_unknown_call_gets_a_fresh_root(env):
+@pytest.mark.parametrize("path", [f"/calls/{'a' * 32}/state", "/calls/not-hex/state", "/staff/calls", f"/staff/calls/{'a' * 32}"])
+def test_without_a_stored_trace_a_header_is_never_adopted(env, path):
     _, c, exp, _ = env
-    c.post(f"/calls/{'a' * 32}/end")
-    s = exp.get_finished_spans()[0]
-    assert s.parent is None
+    c.get(path, headers={"Authorization": "Bearer x", "X-Staff-Token": STAFF, "traceparent": FORGED_TP})
+    assert all(s.parent is None and format(s.context.trace_id, "032x") != FORGED for s in exp.get_finished_spans())
+
+
+def test_an_old_call_without_a_stored_trace_never_adopts_a_header(env):
+    app, c, exp, _ = env
+    call = c.post("/calls").json()
+    app.state.calls[call["call_id"]]["trace_id"] = None
+    c.post(f"/calls/{call['call_id']}/closed", headers={"Authorization": "Bearer x", "traceparent": FORGED_TP})
+    s = [s for s in exp.get_finished_spans() if s.name.endswith("/closed")][0]
+    assert s.parent is None and format(s.context.trace_id, "032x") != FORGED
+
+
+def test_the_sampled_flag_comes_from_the_creation_span(tmp_path, monkeypatch):
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from opentelemetry.sdk.trace.sampling import ALWAYS_OFF, ALWAYS_ON
+    seen = {}
+    for name, sampler in (("on", ALWAYS_ON), ("off", ALWAYS_OFF)):
+        exp, cap = InMemorySpanExporter(), Capture()
+        provider = TracerProvider(sampler=sampler)
+        provider.add_span_processor(SimpleSpanProcessor(exp))
+        app = create_app(dispatcher=cap, audit_path=str(tmp_path / f"{name}.jsonl"), tracer_provider=provider,
+                         state_db=str(tmp_path / f"{name}.db"))
+        c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+        call = c.post("/calls").json()
+        c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]})
+        seen[name] = (app.state.calls[call["call_id"]], cap.metas[0], len(exp.get_finished_spans()))
+    stored, meta, n = seen["on"]
+    assert stored["trace_id"] and meta["traceparent"].endswith("-01") and n == 2
+    stored, meta, n = seen["off"]  # nothing was sampled: no stored trace, no traceparent for the worker, nothing exported
+    assert stored["trace_id"] is None and stored["trace_span"] is None and "traceparent" not in meta and n == 0
 
 
 def test_span_id_survives_a_restart(tmp_path):

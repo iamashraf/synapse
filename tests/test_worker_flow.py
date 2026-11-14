@@ -281,7 +281,10 @@ def test_step_guard_label_and_model_come_from_inner():
 
 # --- Task 8a-2: the engine on a real call-state (the default line, v002), the scripted model
 
+import shutil  # noqa: E402
 import time  # noqa: E402
+
+from synapse.flow import lines as flow_lines, store  # noqa: E402
 
 from fake_llm import calls  # noqa: E402,F401
 from session_harness import fake_job_ctx, run_shutdown  # noqa: E402
@@ -291,6 +294,16 @@ from synapse.workers import lines  # noqa: E402
 from synapse.workers.flow_steps import LINES  # noqa: E402
 
 READBACK = lines.readback("debit", "1111")
+
+
+def flows_for(tmp, version="v002"):
+    """A temp copy of flows/ with `main` bound to `version`: a test never depends on the committed binding."""
+    root = tmp / f"flows_{version}"
+    if not root.exists():
+        shutil.copytree(store.FLOWS_ROOT, root)
+        other = "v001" if version == "v002" else "v002"
+        flow_lines.rebind("lost_card_line", other, version, actor="tester", channel="shell", reason="test", root=root)
+    return root
 
 
 def flow_now(h) -> dict:
@@ -306,7 +319,7 @@ def events(h) -> list[str]:
 
 
 def test_default_line_starts_front_door_with_greeting(tmp_path):
-    h = harness(tmp_path, engine=True)
+    h = harness(tmp_path, engine=True, flows_root=flows_for(tmp_path))
     settle_posts(h)
     agent = h.session.current_agent
     assert isinstance(agent, FrontDoor) and agent._step == FRONT and h.engine.view.step == "front"
@@ -317,12 +330,12 @@ def test_default_line_starts_front_door_with_greeting(tmp_path):
 
 def test_greeting_text_equals_lines_greeting(tmp_path):
     from synapse.workers.lines import GREETING
-    h = harness(tmp_path, engine=True)
+    h = harness(tmp_path, engine=True, flows_root=flows_for(tmp_path))
     assert h.assistant_texts()[0] == GREETING == LINES["GREETING"]
 
 
 def test_handoff_moves_position_and_engine_observes_it(tmp_path):
-    h = harness(tmp_path, engine=True, verified=True,
+    h = harness(tmp_path, engine=True, flows_root=flows_for(tmp_path), verified=True,
                 responses=[call("x", "transfer", target="lost_card"), say(lines.CONTINUE, "I can help.")])
     h.run("x")
     settle_posts(h)
@@ -335,21 +348,24 @@ def test_handoff_moves_position_and_engine_observes_it(tmp_path):
     assert lines.transfer_line("lost_card") in h.assistant_texts() and lines.GREETING not in h.assistant_texts()[1:]
 
 
-def test_flow_true_responses_feed_observed_for_the_freeze(tmp_path):
-    h = lost_card_harness(tmp_path, engine=True, responses=[call("freeze my debit card", "request_freeze", card="card-1")])
+@pytest.mark.parametrize("version", ["v001", "v002"])
+def test_flow_true_responses_feed_observed_for_the_freeze(tmp_path, version):
+    h = lost_card_harness(tmp_path, engine=True, flows_root=flows_for(tmp_path, version),
+                          responses=[call("freeze my debit card", "request_freeze", card="card-1")])
     assert h.engine.view.step == "lost_card"
     h.run("freeze my debit card")
     assert h.engine.view.step == "freeze_confirm" == flow_now(h)["step"]  # request_freeze's answer carried the position
     h.run("Yes please")
     settle_posts(h)
     assert h.card() == "frozen" and h.engine.view.step == "lost_card" == flow_now(h)["step"]
-    assert events(h)[-3:] == ["confirm_request_freeze", "yes", "ok"]
+    # v001: the yes returns to lost_card; v002: the yes moves to the freeze action step and its ok moves back
+    assert events(h)[-3:] == (["confirm_request_freeze", "yes", "ok"] if version == "v002" else ["handoff_lost_card", "confirm_request_freeze", "yes"])
     assert not {"no", "unclear", "failed"} & set(events(h))  # nothing is posted by the worker after a yes
     assert isinstance(h.session.current_agent, LostCard)
 
 
 def test_confirm_no_is_posted_once_and_the_position_goes_back(tmp_path):
-    h = lost_card_harness(tmp_path, engine=True, responses=[call("freeze my debit card", "request_freeze", card="card-1")])
+    h = lost_card_harness(tmp_path, engine=True, flows_root=flows_for(tmp_path), responses=[call("freeze my debit card", "request_freeze", card="card-1")])
     h.run("freeze my debit card")
     h.run("no")
     settle_posts(h)
@@ -359,28 +375,28 @@ def test_confirm_no_is_posted_once_and_the_position_goes_back(tmp_path):
 
 
 def test_read_back_posts_entered_for_the_confirm_step(tmp_path):
-    h = lost_card_harness(tmp_path, engine=True, responses=[call("freeze my debit card", "request_freeze", card="card-1")])
+    h = lost_card_harness(tmp_path, engine=True, flows_root=flows_for(tmp_path), responses=[call("freeze my debit card", "request_freeze", card="card-1")])
     h.run("freeze my debit card")
     settle_posts(h)
     assert READBACK in h.assistant_texts() and flow_now(h)["effects_done"] is True
 
 
 def test_turn_post_is_off_the_reply_path(tmp_path):
-    h = harness(tmp_path, engine=True, delay={"flow_turn": 3.0}, responses=[say("hello", "Hi there.")])
+    h = harness(tmp_path, engine=True, flows_root=flows_for(tmp_path), delay={"flow_turn": 3.0}, responses=[say("hello", "Hi there.")])
     started = time.monotonic()
     h.run("hello")
     assert time.monotonic() - started < 2.0 and "Hi there." in h.assistant_texts()  # the slow post did not hold the reply
 
 
 def test_the_turn_is_counted_in_call_state(tmp_path):
-    h = harness(tmp_path, engine=True, responses=[say("hello", "Hi there.")])
+    h = harness(tmp_path, engine=True, flows_root=flows_for(tmp_path), responses=[say("hello", "Hi there.")])
     h.run("hello")
     settle_posts(h)
     assert flow_now(h)["turns"] == 1
 
 
 def test_assistant_reply_length_is_posted_as_spoken(tmp_path):
-    h = harness(tmp_path, engine=True, responses=[say("hello", "Hi there.")])
+    h = harness(tmp_path, engine=True, flows_root=flows_for(tmp_path), responses=[say("hello", "Hi there.")])
     h.run("hello")
     settle_posts(h)
     spoken = [t for t in h.app.state.calls[h.call_id]["flow"]["trace"] if t["event"] == "spoken"]
@@ -388,7 +404,7 @@ def test_assistant_reply_length_is_posted_as_spoken(tmp_path):
 
 
 def test_model_sees_only_the_steps_tools(tmp_path):
-    h = harness(tmp_path, engine=True, responses=[say("hello", "Hi there.")])
+    h = harness(tmp_path, engine=True, flows_root=flows_for(tmp_path), responses=[say("hello", "Hi there.")])
     h.run("hello")
     assert h.fake.tools[-1] == ["check_verification", "transfer"]
 

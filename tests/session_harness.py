@@ -106,7 +106,7 @@ class _SkippingLoop(asyncio.SelectorEventLoop):
 
 class Harness:
     def __init__(self, tmp_path, *, responses, llm, start, active, verified, client, hop_limit, gate_handoff,
-                 instructions, stop_at_handoff, fail_on, delay, audio, tts, engine=False):
+                 instructions, stop_at_handoff, fail_on, delay, audio, tts, engine=False, flows_root=None):
         self.fail_on = fail_on
         self.engine_on, self.engine = engine, None  # a DirectEngine on the call's flow (the start agent is then the flow's)
         self.audio = audio
@@ -114,7 +114,7 @@ class Harness:
         self.delay = delay
         self.runner = asyncio.Runner(loop_factory=_SkippingLoop)
         self.audit_path = tmp_path / "audit.jsonl"
-        self.app = create_app(dispatcher=FakeDispatcher(), audit_path=str(self.audit_path), hop_limit=hop_limit)
+        self.app = create_app(dispatcher=FakeDispatcher(), audit_path=str(self.audit_path), hop_limit=hop_limit, flows_root=flows_root)
         self.llm = llm if llm is not None else FakeLLM(responses)
         self.stopped = False
         self.gate = asyncio.Event() if gate_handoff else None  # created inside the loop below
@@ -362,14 +362,14 @@ class Harness:
 
 def harness(tmp_path, *, responses=(), llm=None, start=FrontDoor, active="front_door", verified=False, client=None,
             hop_limit=6, gate_handoff=False, instructions=None, stop_at_handoff=False, fail_on=None,
-            delay=None, audio=0.0, tts=None, engine=False) -> Harness:
+            delay=None, audio=0.0, tts=None, engine=False, flows_root=None) -> Harness:
     """`instructions` applies to the start agent only. `stop_at_handoff=True` makes the model unavailable from the
     moment the handoff item appears, so a run ends before the new agent's first model call. `delay` maps a call-state
     method to the seconds it takes to answer. `audio` > 0 gives the session a fake voice and speaker (tests/fake_audio.py):
     every sentence takes that many seconds to play; `tts` gives the session that voice instead (with the fake speaker)."""
     return Harness(tmp_path, responses=list(responses), llm=llm, start=start, active=active, verified=verified,
                    client=client, hop_limit=hop_limit, gate_handoff=gate_handoff, instructions=instructions,
-                   stop_at_handoff=stop_at_handoff, fail_on=fail_on, delay=delay or {}, audio=audio, tts=tts, engine=engine)
+                   stop_at_handoff=stop_at_handoff, fail_on=fail_on, delay=delay or {}, audio=audio, tts=tts, engine=engine, flows_root=flows_root)
 
 
 def lost_card_harness(tmp_path, **kw) -> Harness:

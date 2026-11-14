@@ -403,3 +403,29 @@ def test_flow_body_with_secret_is_refused(tmp_path):
     except ValueError:
         pass
     assert list((tmp_path / "w").iterdir()) == []
+
+
+def test_unpin_and_check_on_a_call_without_a_flow(tmp_path):
+    import sqlite3
+    db = tmp_path / "s.db"
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE calls (id TEXT, flow TEXT)")
+        conn.execute("INSERT INTO calls VALUES ('a', '{}'), ('b', '{}')")
+    preflight.unpin(db, "a")
+    assert sqlite3.connect(db).execute("SELECT id, flow FROM calls ORDER BY id").fetchall() == [("a", None), ("b", "{}")]
+    cid = "a" * 32
+
+    def run(status, body, wire_dir):
+        r = preflight.Report()
+        c = httpx.Client(transport=httpx.MockTransport(lambda q: httpx.Response(status, json=body)), base_url="http://x")
+        preflight.unpinned_check(c, pw.Wire(wire_dir, []), r, cid)
+        return r.rows[-1][1:]
+    step = "call without a pinned flow served with null flow fields"
+    assert run(200, {"flow": None}, tmp_path / "w1") == ("PASS", "")
+    assert (tmp_path / "w1" / f"call-{cid}.json").exists()
+    assert run(200, {"flow": "main_flow"}, tmp_path / "w2")[0] == "FAIL"
+    assert run(500, {}, tmp_path / "w3") == ("FAIL", "status 500")
+    assert run(404, {}, tmp_path / "w4")[0] == "NOT YET"
+    r = preflight.Report()
+    preflight.unpinned_check(None, None, r, None)
+    assert r.rows == [(step, "FAIL", "the call could not be played")]

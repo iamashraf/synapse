@@ -11,6 +11,7 @@ import pty
 import secrets
 import select
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -210,6 +211,38 @@ def play_call(c: httpx.Client, base: str, handoff: Path, report: Report, staff_t
     return out
 
 
+def play_unpinned(c: httpx.Client, base: str, handoff: Path) -> str | None:
+    """A third call, join -> end with no flow step; None when call-state refused any part of it."""
+    r = c.post("/calls", headers={"Origin": base}, json={"line": "main"})
+    if r.status_code != 200:
+        return None
+    cid = r.json()["call_id"]
+    auth = {"Authorization": "Bearer " + json.loads(handoff.read_text())["worker_token"]}
+    ok = all(c.post(f"/calls/{cid}/{p}", headers=auth).status_code == 200 for p in ("caller_joined", "end"))
+    return cid if ok else None
+
+
+def unpin(db: Path, cid: str) -> None:
+    """POST /calls always pins a flow (an unknown or test-only line is a 503, no call), so the only way to a call with
+    flow null is a stored row without one, like a row from before flows. Run with call-state stopped."""
+    with contextlib.closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("UPDATE calls SET flow = NULL WHERE id = ?", (cid,))
+
+
+def unpinned_check(gw: httpx.Client, wire, report: Report, cid: str | None) -> None:
+    step = "call without a pinned flow served with null flow fields"
+    if cid is None:
+        report.add(step, "FAIL", "the call could not be played")
+        return
+    fetch(gw, wire, report, "call", f"/api/calls/{cid}", cid)
+    r = gw.get(f"/api/calls/{cid}")
+    if r.status_code in (404, 405):
+        report.add(step, "NOT YET", f"owner {OWNER_GW}")
+    else:
+        good = r.status_code == 200 and r.json().get("flow") is None
+        report.add(step, "PASS" if good else "FAIL", "" if good else f"status {r.status_code}")
+
+
 def staff_get(c: httpx.Client, path: str, headers: dict | None = None, **params) -> httpx.Response:
     return c.get(path, headers=headers or {}, params=params)
 
@@ -338,7 +371,11 @@ def main(argv=None) -> int:
                 seen["end_at"] = call.get("end_at", time.monotonic())  # the capture was opened before the call and stays open past /end
                 if call.get("id"):
                     staff_after_end(c, call["id"], call.get("cursor"), report, hdr)
-            # same state dir: the ended call must still be there
+            with httpx.Client(base_url=CS, timeout=10) as c:
+                bare = play_unpinned(c, CS, w.handoff)
+            stop(procs[0])  # same state dir: the ended call must still be there
+            if bare:
+                unpin(w.callstate_db, bare)
             procs[0], up = restart(procs[0], [sys.executable, "scripts/preflight_callstate.py"], cs_env, CS)
             if report.add("call-state restarts", "PASS" if up else "FAIL") == "PASS" and call.get("id"):
                 with httpx.Client(base_url=CS, timeout=10) as c:
@@ -358,6 +395,7 @@ def main(argv=None) -> int:
                 for cid in (call.get("id"), web["PREFLIGHT_LIVE_ID"]):  # one after the end, one while live
                     if cid:
                         fetch(gw, wire, report, "call", f"/api/calls/{cid}", cid)
+                unpinned_check(gw, wire, report, bare)
                 time.sleep(max(0, 5 - (time.monotonic() - seen["end_at"])))  # the gateway polls call-state about once a second
                 stop_sse.set()
                 sse_thread.join(5)  # the capture stream is closed before the resume connections open

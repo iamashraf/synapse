@@ -41,9 +41,9 @@ def test_chat_lines_differ_and_are_written():
     assert chat.FREEZE_FAILED == voice.FREEZE_FAILED
 
 
-def test_room_options_chat_is_text_only_and_voice_unchanged():
+def test_room_options_chat_has_text_in_and_audio_io_that_entrypoint_starts_off():
     o = room_options("c1", "chat")
-    assert o.get_text_input_options() is not None and o.audio_input is False and o.audio_output is False
+    assert o.get_text_input_options() is not None and o.get_audio_input_options() is not None
     assert room_options("c1") == room_options("c1", "voice") == room_options("c1", "chat+voice")
     assert room_options("c1").get_text_input_options() is None
 
@@ -70,3 +70,67 @@ def test_lost_card_flow_in_text_mode(tmp_path):
     assert h.card("card-1") == "frozen" and lines.CHAT.frozen_line("debit", "1111") in h.assistant_texts()
     assert lines.CHAT.PROMPT_NOTE in h.session.current_agent.instructions
     assert h.speaker is None  # no audio output anywhere
+
+
+def _entry(monkeypatch, channel):
+    import json
+
+    from synapse.workers import agent
+    from tests.session_harness import fake_job_ctx
+    ctx = fake_job_ctx(monkeypatch)
+    ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", "channel": channel})
+    asyncio.run(agent.entrypoint(ctx))
+    return ctx
+
+
+def test_chat_starts_audio_off_and_metadata_switch_enables_it_once(monkeypatch):
+    ctx = _entry(monkeypatch, "chat")
+    s, (fire,) = ctx.session, ctx.room_handlers["room_metadata_changed"]
+    assert (s.input.audio_enabled, s.output.audio_enabled) == (False, False)
+    fire('{"channel":"chat+voice"}')
+    assert (s.input.audio_enabled, s.output.audio_enabled) == (True, True)
+    s.input.set_audio_enabled(False)  # a repeat event must not touch audio again
+    fire('{"channel":"chat+voice"}')
+    assert s.input.audio_enabled is False
+
+
+def test_voice_call_registers_no_switch_listener(monkeypatch):
+    assert "room_metadata_changed" not in _entry(monkeypatch, "voice").room_handlers
+
+
+def _deps(channel):
+    from types import SimpleNamespace
+
+    from synapse.workers.agent import switch_to_voice
+    from synapse.workers.base import CallDeps
+    calls = []
+    s = SimpleNamespace(input=SimpleNamespace(set_audio_enabled=lambda v: calls.append(("in", v))),
+                        output=SimpleNamespace(set_audio_enabled=lambda v: calls.append(("out", v))))
+    return switch_to_voice, s, CallDeps("c1", None, None, channel=channel), calls
+
+
+@pytest.mark.parametrize("raw", [None, "", "not json", "[]", '{"channel":"bogus"}', '{"channel":5}', '{"x":1}', '{"channel":"voice"}',
+                                 '{"channel":"chat"}'])
+def test_garbage_or_downgrade_metadata_is_ignored(raw):
+    from synapse.workers import lines
+    fn, s, d, calls = _deps("chat")
+    fn(s, d, raw)
+    assert calls == [] and d.channel == "chat" and d.lines is lines.CHAT
+
+
+def test_valid_switch_sets_voice_lines_and_chat_plus_voice_never_downgrades():
+    import sys
+
+    from synapse.workers import lines
+    fn, s, d, calls = _deps("chat")
+    fn(s, d, '{"channel":"chat+voice"}')
+    assert calls == [("in", True), ("out", True)] and d.channel == "chat+voice" and d.lines is sys.modules[lines.__name__]
+    fn(s, d, '{"channel":"chat"}')
+    fn(s, d, '{"channel":"voice"}')
+    assert d.channel == "chat+voice" and len(calls) == 2
+
+
+def test_voice_call_ignores_the_switch():
+    fn, s, d, calls = _deps("voice")
+    fn(s, d, '{"channel":"chat+voice"}')
+    assert calls == [] and d.channel == "voice"

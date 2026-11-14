@@ -459,7 +459,10 @@ class FakeJobCtx:
         self.failing_sids = set()
         self.client = None  # the worker's call-state client (a fake)
         self.room_handlers = {}
-        self.room = SimpleNamespace(on=lambda name: (lambda fn: self.room_handlers.setdefault(name, []).append(fn) or fn))
+        def on(name, fn=None):  # a decorator or a direct registration, as the SDK's emitter takes both
+            add = lambda f: self.room_handlers.setdefault(name, []).append(f) or f
+            return add(fn) if fn else add
+        self.room = SimpleNamespace(on=on)
         self.add_shutdown_callback = self.shutdown_callbacks.append
 
     @property
@@ -561,6 +564,8 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
     class Session:
         def __init__(self):
             self.handlers = {}
+            self.input = SimpleNamespace(audio_enabled=True, set_audio_enabled=lambda v: setattr(self.input, "audio_enabled", v))
+            self.output = SimpleNamespace(audio_enabled=True, set_audio_enabled=lambda v: setattr(self.output, "audio_enabled", v))
 
         def on(self, name):
             def reg(fn):

@@ -22,7 +22,7 @@ from .sessions import Sessions
 from .store import init
 from .throttle import RateLimit, Throttle
 from .users import Users
-from . import agent_api, bootstrap, demo_api, users_api
+from . import agent_api, bootstrap, demo_api, monitor_api, users_api
 from .errors import ApiError
 from .calls_api import CallsConfig, build_router as build_calls_router, make_hub
 from .flows_api import FlowsConfig, _adopt_refused, build_router as build_flows_router
@@ -169,6 +169,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
             app.include_router(build_flows_router(flows))
         app.include_router(build_calls_router(calls, hub))
         app.include_router(agent_api.build_router(calls))
+        app.include_router(monitor_api.build_router(calls))
         app.include_router(demo_api.build_router(calls))
     for r in routers:
         app.include_router(r)

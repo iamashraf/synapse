@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from synapse.audit.row import AuditEvent, SubjectRef
-from synapse.callstate import flowstate
+from synapse.callstate import flowstate, staff_monitor
 from synapse.callstate.chat_routes import _ROLE
 from synapse.callstate.transcript import mask
 from synapse.callstate.ctx import Ctx
@@ -279,6 +279,10 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                             "reason": e.reason, "offer_expires": e.offer_expires,
                             "summary": mask_display(str((e.attachment or {}).get("summary", ""))), "kind": e.kind}
                            for e in eng.queue_view("agent", user).escalations if e.state == "offered"]}
+
+    @r.get("/staff/monitor")
+    def monitor():
+        return staff_monitor.view(ctx, eng)
 
     @r.post("/staff/escalations/{eid}/accept")
     def accept(eid: str, rec: Rec = Depends(closing), user: str = Depends(user_of)):

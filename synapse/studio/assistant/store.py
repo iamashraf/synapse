@@ -12,8 +12,8 @@ from synapse.studio.store import MAX_BODY_BYTES, MAX_PAGE, Page, Store, StoreErr
 
 MAX_OPEN = 3
 RETENTION_DAYS = 30
-PENDING_MAX = timedelta(minutes=10)  # an unanswered admin message older than this no longer holds the session
-IDLE = timedelta(hours=8)  # an open session with no message or model call for this long expires
+DEFAULT_PENDING_MAX = timedelta(minutes=10)  # an unanswered admin message older than this no longer holds the session
+DEFAULT_IDLE = timedelta(hours=8)  # an open session with no message or model call for this long expires
 _PURGED_KEY = "assistant_purged_at"
 _COLS = "id, user, role, status, turns, tokens, created_at, last_at"
 
@@ -31,8 +31,9 @@ class Session:
 
 
 class AssistantStore:
-    def __init__(self, store: Store, *, clock: Callable[[], datetime] | None = None):
-        self._s = store
+    def __init__(self, store: Store, *, clock: Callable[[], datetime] | None = None, idle: timedelta = DEFAULT_IDLE,
+                 pending_max: timedelta = DEFAULT_PENDING_MAX):
+        self._s, self._idle, self._pending_max = store, idle, pending_max
         self._clock = clock or store._clock
         self.purge_if_due(now=self._clock())  # startup
 
@@ -40,7 +41,7 @@ class AssistantStore:
         return self._clock().isoformat()
 
     def _expire_idle(self) -> None:
-        cut = (self._clock() - IDLE).isoformat()
+        cut = (self._clock() - self._idle).isoformat()
         with self._s._lock:
             self._s._db.execute("UPDATE assistant_sessions SET status='expired' WHERE status='open' AND last_at < ?", (cut,))
 
@@ -107,8 +108,8 @@ class AssistantStore:
         with self._s._lock:
             r = self._s._db.execute("SELECT role, at FROM assistant_messages WHERE session=? AND role IN ('admin', 'assistant') "
                                     "ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
-        # a worker that died leaves the last message the admin's: after PENDING_MAX it stops counting
-        return bool(r and r[0] == "admin" and self._clock() - datetime.fromisoformat(r[1]) < PENDING_MAX)
+        # a worker that died leaves the last message the admin's: after pending_max it stops counting
+        return bool(r and r[0] == "admin" and self._clock() - datetime.fromisoformat(r[1]) < self._pending_max)
 
     def add_admin_message_unless_pending(self, sid: str, payload: dict) -> int | None:
         """The pending check and the insert in one transaction: of two concurrent posts, one stores and one gets None."""

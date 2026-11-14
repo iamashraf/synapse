@@ -202,6 +202,7 @@ def tool(call):
         raise ApiError(409, "state_conflict")  # only the worker that holds this session's job may call
     role = current_role(svc.roles, s.user)
     if role is None:
+        svc.port.audit_denied(s.id, call.path["tool"], body.args)
         raise ApiError(403, "forbidden")  # the admin is no longer staff
     call.subject = replace(call.subject, user=s.user, role=role)  # the admin's role now, through the intersection
     call.authorize({"session_user": s.user})

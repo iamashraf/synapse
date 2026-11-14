@@ -203,6 +203,11 @@ def _audit(ctx: ToolContext, action: str, args: object, decision: str, reason: s
                                            user=s.user, role=s.role)))
 
 
+def audit_refused(ctx: "ToolContext", name: str, args: Mapping) -> None:
+    """One deny row for a call refused before the tool ran (no role): the admin, the session ref, the argument hash."""
+    _audit(ctx, "studio.assistant_tool", {"tool": name, "args": args}, "deny", "refused")
+
+
 class _Denied(Exception):
     pass
 

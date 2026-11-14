@@ -316,3 +316,47 @@ def test_turn_that_raises_closes_with_a_code_message_and_clears_pending(env):
         env.turn(Model([crash]), job)
     assert env.says()[-1] == {"say": DOWN_MESSAGE, "code": "unavailable"}
     assert not env.assistant.has_pending_turn(env.session.id)
+
+
+@pytest.mark.parametrize("lookup", [lambda u: "", _boom])
+def test_role_denial_writes_an_audit_row(env, lookup):
+    env.port.roles = lookup
+    assert env.port.call_tool(env.session.id, "draft.propose", {"kind": "template", "name": "t_one", "body": {}}).code == "forbidden"
+    (e,) = [e for e in env.chain.events if e.action == "studio.assistant_tool"]
+    assert (e.decision, e.reason, e.subject.identity, e.subject.user) == ("deny", "refused", "studio-assistant", "alice")
+    assert e.ref == f"block:assistant/{env.session.id[:8]}" and e.sha and "template" not in e.model_dump_json()
+
+
+def test_closing_message_only_when_the_turn_gave_no_answer(env):
+    real = env.port.call_tool
+
+    def say_then_crash(sid, name, args):
+        r = real(sid, name, args)
+        if name == "say":
+            raise RuntimeError("after the answer was stored")
+        return r
+
+    env.port.call_tool = say_then_crash
+    with pytest.raises(RuntimeError):
+        env.turn(Model([say("the answer")]))
+    assert env.says() == [{"say": "the answer"}]  # no second, closing message
+
+
+def test_a_hung_model_call_ends_the_turn_with_the_closing_message(env):
+    import threading
+    import time
+    release = threading.Event()
+
+    class Hung:
+        model = SONNET
+
+        def call(self, system, messages, tools, *, budget_tokens):
+            release.wait(10)
+            return say()
+
+    t0 = time.monotonic()
+    r = env.turn(Hung(), limits=AssistantLimits(model_timeout_s=0.2))
+    release.set()
+    assert r.status == "unavailable" and time.monotonic() - t0 < 5
+    assert env.says() == [{"say": DOWN_MESSAGE, "code": "unavailable"}] and not env.assistant.has_pending_turn(env.session.id)
+    assert AssistantLimits().model_timeout_s == 60

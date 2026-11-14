@@ -323,5 +323,8 @@ def test_tool_route_denies_when_the_role_lookup_fails(env):
 
     for lookup in (down, lambda u: ""):
         object.__setattr__(env.svc, "roles", lookup)  # the services object is frozen
+        before = len([e for e in env.chain.rows if e.action == "studio.assistant_tool"])
         r = env.call("POST", "/tools/catalogue.read", None, peer="studio-assistant", json={"session": sid, "args": {}})
         assert r.status_code == 403
+        rows = [e for e in env.chain.rows if e.action == "studio.assistant_tool"]
+        assert len(rows) == before + 1 and (rows[-1].decision, rows[-1].reason, rows[-1].subject.user) == ("deny", "refused", "alice")

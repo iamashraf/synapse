@@ -8,6 +8,9 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient
+from concurrent.futures import ThreadPoolExecutor
+
+from synapse.audit.chain import AuditUnavailable
 from synapse.policy.model import Subject
 from synapse.providers.errors import ModelRejected, ModelUnavailable
 from synapse.studio.assistant import tools
@@ -75,6 +78,7 @@ class Port(Protocol):
     def daily_tokens(self, user: str) -> int: ...
     def set_status(self, sid: str, status: str) -> None: ...
     def staged_since(self, sid: str, message_id: int) -> bool: ...
+    def answered_since(self, sid: str, message_id: int) -> bool: ...
     def heartbeat(self) -> None: ...
 
 
@@ -109,11 +113,20 @@ class LocalPort:
         s = self.assistant.session(sid)
         role = current_role(self.roles, s.user)
         if role is None:
+            self.audit_denied(sid, name, args)
             return ToolResult(False, code="forbidden")  # the admin is no longer staff: no tool runs
+        return tools.call_tool(self._ctx(s, role), name, args)
+
+    def _ctx(self, s, role):
         # the call is the assistant's; its rights are the session admin's role as it is now, not as it was at session start
-        ctx = ToolContext(s, Subject(IDENTITY, "internal", user=s.user, role=role), self.studio, self.assistant,
-                          self.chain, stager=self.stager, **self.services)
-        return tools.call_tool(ctx, name, args)
+        return ToolContext(s, Subject(IDENTITY, "internal", user=s.user, role=role), self.studio, self.assistant,
+                           self.chain, stager=self.stager, **self.services)
+
+    def audit_denied(self, sid, name, args):
+        try:
+            tools.audit_refused(self._ctx(self.assistant.session(sid), None), name, args)
+        except AuditUnavailable:
+            pass  # the call is refused either way
 
     def add_message(self, sid, role, payload):
         return self.assistant.add_message(sid, role, payload)
@@ -131,6 +144,9 @@ class LocalPort:
         return any(m["role"] == "tool" and m["payload"].get("staged")
                    for m in self.assistant.messages(sid, after=message_id, limit=100).items)
 
+    def answered_since(self, sid, message_id):
+        return any(m["role"] == "assistant" for m in self.assistant.messages(sid, after=message_id, limit=100).items)
+
     def heartbeat(self):
         self.assistant.beat()
 
@@ -141,10 +157,20 @@ def run_turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimit
         return _turn(job, model=model, port=port, limits=limits, clock=clock, prompt=prompt)
     except BaseException:  # a crash still answers, so the session is not left with a turn pending for ever
         try:
-            port.add_message(job.session, "assistant", {"say": DOWN_MESSAGE, "code": "unavailable"})
+            if not port.answered_since(job.session, job.message_id):  # an answer already stored is the closing message
+                port.add_message(job.session, "assistant", {"say": DOWN_MESSAGE, "code": "unavailable"})
         except Exception:  # noqa: BLE001
             pass
         raise
+
+
+def _timed(fn, timeout: float):
+    """fn with a time limit. A hung call is abandoned (its thread ends when the call does); the turn goes on without it."""
+    ex = ThreadPoolExecutor(max_workers=1)
+    try:
+        return ex.submit(fn).result(timeout=timeout)
+    finally:
+        ex.shutdown(wait=False)
 
 
 def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, clock: Callable[[], float],
@@ -174,8 +200,8 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
             return stop("limit", CAP_MESSAGE, "limit")
         budget = max(1, min(limits.session_tokens - s.tokens, limits.daily_tokens_per_admin - day))
         try:
-            reply = model.call(system, messages, schemas, budget_tokens=budget)
-        except (ModelUnavailable, ModelRejected, BudgetExceeded):
+            reply = _timed(lambda: model.call(system, messages, schemas, budget_tokens=budget), limits.model_timeout_s)
+        except (ModelUnavailable, ModelRejected, BudgetExceeded, TimeoutError):
             return stop("unavailable", DOWN_MESSAGE, "unavailable")  # nothing is retried; staged work from earlier calls stands
         tokens += reply.tokens
         port.add_usage(sid, reply.tokens, 0)

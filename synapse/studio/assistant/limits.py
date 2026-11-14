@@ -9,3 +9,4 @@ class AssistantLimits:
     session_tokens: int = 60_000
     daily_tokens_per_admin: int = 200_000
     wall_s: float = 120
+    model_timeout_s: float = 60  # one model call; a hung call ends the turn with the closing message

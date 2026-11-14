@@ -143,3 +143,17 @@ def test_add_admin_message_unless_pending_is_one_step(env):
     assert a.add_admin_message_unless_pending(sid, {"text": "two"}) is None
     a.add_message(sid, "assistant", {"say": "done"})
     assert a.add_admin_message_unless_pending(sid, {"text": "three"}) is not None
+
+
+def test_idle_and_pending_limits_are_settings(tmp_path):
+    clock = Clock()
+    st = Store(tmp_path / "s.db", clock=clock)
+    a = AssistantStore(st, clock=clock, idle=timedelta(minutes=5), pending_max=timedelta(minutes=1))
+    sid = a.create_session("alice", "admin").id
+    a.add_message(sid, "admin", {"text": "hi"})
+    clock.t += timedelta(seconds=90)
+    assert not a.has_pending_turn(sid)  # one minute, not ten
+    assert a.get_session(sid, user="alice").status == "open"
+    clock.t += timedelta(minutes=5)
+    assert a.get_session(sid, user="alice").status == "expired"  # five minutes, not eight hours
+    st.close()

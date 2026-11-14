@@ -114,3 +114,10 @@ def no_llm_prewarm(monkeypatch):
         calls.append(self)
     monkeypatch.setattr("livekit.plugins.anthropic.LLM._prewarm_impl", nothing)
     return calls
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    from contract_world import build_world
+
+    return build_world(tmp_path, monkeypatch=monkeypatch)

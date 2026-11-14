@@ -1,0 +1,185 @@
+import { QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { act, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { apiQuery, endpoints, setTransport } from '@/api';
+import { callList, fixtureCalls, wireCall, wireCallList } from '@/api/fixtures/data';
+import { setFixtureUser } from '@/api/fixtures/control';
+import { testQueryClient } from '@/test/helpers';
+import { LiveBanner } from './LiveBanner';
+import { localClock } from './localTime';
+import { LiveProvider, backoffMs, useLiveEvents, type EventSourceLike } from './LiveProvider';
+import { parseLiveEvent, type LiveEvent } from './events';
+
+type Listener = (event: MessageEvent<string>) => void;
+
+class FakeSource implements EventSourceLike {
+  static instances: FakeSource[] = [];
+  readonly listeners = new Map<string, Listener[]>();
+  closed = false;
+  constructor(readonly url: string) {
+    FakeSource.instances.push(this);
+  }
+  addEventListener(type: string, listener: Listener): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+  close(): void {
+    this.closed = true;
+  }
+  emit(type: string, data = '', lastEventId = ''): void {
+    const event = new MessageEvent<string>(type, { data, lastEventId });
+    act(() => {
+      this.listeners.get(type)?.forEach((listener) => { listener(event); });
+    });
+  }
+}
+
+afterEach(() => {
+  FakeSource.instances = [];
+  vi.useRealTimers();
+});
+
+const factory = (url: string) => new FakeSource(url);
+const latest = () => {
+  const source = FakeSource.instances.at(-1);
+  if (!source) throw new Error('no source yet');
+  return source;
+};
+
+function renderLive(children: React.ReactNode, enabled = true) {
+  const queryClient = testQueryClient();
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <LiveProvider enabled={enabled} createSource={factory} now={() => Date.UTC(2026, 10, 13, 14, 2, 11)} random={() => 0.5}>
+        <LiveBanner />
+        {children}
+      </LiveProvider>
+    </QueryClientProvider>,
+  );
+  return { ...view, queryClient };
+}
+
+describe('backoffMs', () => {
+  it('follows 1, 2, 4, 8, 16 then 30 seconds', () => {
+    const middle = () => 0.5; // no jitter
+    expect([1, 2, 3, 4, 5, 6, 7, 20].map((n) => backoffMs(n, middle))).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000]);
+  });
+
+  it('adds at most 20 percent jitter either way', () => {
+    expect(backoffMs(3, () => 0)).toBe(3200);
+    expect(backoffMs(3, () => 1)).toBe(4800);
+  });
+});
+
+describe('parseLiveEvent', () => {
+  it('parses a typed event', () => {
+    expect(parseLiveEvent('queue.counts', '{"queue":"q-cards","waiting":3}')).toEqual({ type: 'queue.counts', queue: 'q-cards', waiting: 3 });
+  });
+
+  it('ignores an unknown name, bad JSON and a wrong shape instead of dying', () => {
+    expect(parseLiveEvent('mystery', '{}')).toBeUndefined();
+    expect(parseLiveEvent('queue.counts', 'not json')).toBeUndefined();
+    expect(parseLiveEvent('queue.counts', '{"queue":1}')).toBeUndefined();
+  });
+});
+
+describe('LiveProvider', () => {
+  it('connects once, and shows no banner while it is open', () => {
+    renderLive(null);
+    expect(FakeSource.instances).toHaveLength(1);
+    expect(latest().url).toBe('/api/events');
+    latest().emit('open');
+    expect(screen.queryByText('Live updates paused.')).toBeNull();
+  });
+
+  it('does not connect when disabled', () => {
+    renderLive(null, false);
+    expect(FakeSource.instances).toHaveLength(0);
+  });
+
+  it('shows the stale banner on an error, then reconnects with back-off and the last event id', () => {
+    vi.useFakeTimers();
+    renderLive(null);
+    latest().emit('open');
+    latest().emit('queue.counts', '{"queue":"q-cards","waiting":1}', '41');
+    const first = latest();
+
+    first.emit('error');
+    expect(first.closed).toBe(true);
+    expect(screen.getByRole('status').textContent).toContain('Live updates paused.');
+    expect(screen.getByRole('status').textContent).toContain('Reconnecting (attempt 1).');
+    expect(screen.getByRole('status').textContent).toContain(`Showing data from ${localClock(Date.UTC(2026, 10, 13, 14, 2, 11))}.`);
+    expect(FakeSource.instances).toHaveLength(1);
+
+    act(() => { vi.advanceTimersByTime(999); });
+    expect(FakeSource.instances).toHaveLength(1);
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(FakeSource.instances).toHaveLength(2);
+    expect(latest().url).toBe('/api/events?last_event_id=41');
+
+    latest().emit('error');
+    expect(screen.getByRole('status').textContent).toContain('attempt 2');
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(FakeSource.instances).toHaveLength(3);
+
+    latest().emit('open');
+    expect(screen.queryByText('Live updates paused.')).toBeNull();
+  });
+
+  it('closes its source when it unmounts', () => {
+    const { unmount } = renderLive(null);
+    const source = latest();
+    unmount();
+    expect(source.closed).toBe(true);
+  });
+
+  it('writes events into the Query cache: new calls go on top, ended calls are marked ended', async () => {
+    setFixtureUser('supervisor');
+    setTransport((req) => {
+      expect(req.url).toBe('/api/calls?state=live');
+      return Promise.resolve(new Response(JSON.stringify(wireCallList(callList(fixtureCalls)))));
+    });
+    function Calls() {
+      const query = useQuery(apiQuery(endpoints.calls));
+      return <ul>{query.data?.items.map((call) => <li key={call.id}>{`${call.id} ${call.state}`}</li>)}</ul>;
+    }
+    renderLive(<Calls />);
+    await screen.findByText('a210 live');
+
+    const [first] = fixtureCalls;
+    if (!first) throw new Error('fixture has no calls');
+    latest().emit('call.started', JSON.stringify(wireCall({ ...first, id: 'new1' })));
+    await vi.waitFor(() => { expect(screen.getAllByRole('listitem')[0]?.textContent).toBe('new1 live'); });
+    expect(screen.getAllByRole('listitem')[1]?.textContent).toBe('a210 live');
+
+    latest().emit('call.ended', '{"id":"a210","at":"2026-11-13T14:03:00Z","reason":"hangup"}');
+    await vi.waitFor(() => { expect(screen.getByText('a210 ended')).toBeTruthy(); });
+  });
+
+  it('refetches snapshot queries on reset', async () => {
+    let served = 0;
+    setTransport(() => {
+      served += 1;
+      return Promise.resolve(new Response(JSON.stringify(wireCallList(callList(fixtureCalls)))));
+    });
+    function Calls() {
+      useQuery(apiQuery(endpoints.calls));
+      return null;
+    }
+    renderLive(<Calls />);
+    await vi.waitFor(() => { expect(served).toBe(1); });
+    latest().emit('reset');
+    await vi.waitFor(() => { expect(served).toBe(2); });
+  });
+
+  it('hands offers and banners to subscribers', () => {
+    const seen: LiveEvent[] = [];
+    function Listener() {
+      useLiveEvents((event) => { seen.push(event); });
+      return null;
+    }
+    renderLive(<Listener />);
+    latest().emit('offer', '{"escalationId":"e1","callId":"c1","expiresAt":5}');
+    latest().emit('banner', '{"tone":"info","message":"Maintenance at 18:00"}');
+    expect(seen.map((event) => event.type)).toEqual(['offer', 'banner']);
+  });
+});

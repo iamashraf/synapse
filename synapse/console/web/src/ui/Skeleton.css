@@ -1,0 +1,14 @@
+.skel {
+  display: block;
+  height: var(--skel-h);
+  border-radius: var(--r-1);
+  background: linear-gradient(90deg, var(--bg-sunken) 25%, var(--bg-hover) 50%, var(--bg-sunken) 75%);
+  background-size: 200% 100%;
+  animation: skel-shimmer var(--delay-shimmer) linear infinite;
+}
+.skel-row { gap: var(--s-3); }
+.skel-row .skel { height: var(--icon); }
+.skel.w10 { width: 10%; } .skel.w20 { width: 20%; } .skel.w30 { width: 30%; } .skel.w40 { width: 40%; }
+.skel.w50 { width: 50%; } .skel.w60 { width: 60%; } .skel.w70 { width: 70%; } .skel.w80 { width: 80%; }
+.skel.w90 { width: 90%; } .skel.w100 { width: 100%; }
+@keyframes skel-shimmer { to { background-position: -200% 0; } }

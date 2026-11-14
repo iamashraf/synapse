@@ -5,9 +5,9 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
-
 from synapse.prompts.render import frozen_sections, render
+from synapse.versioned import Transition, _Strict
+from synapse.versioned import no_duplicate_keys as _no_duplicate_keys
 
 PROMPTS_ROOT = Path(__file__).resolve().parents[2] / "prompts"
 STATES = ("candidate", "active", "retired", "rejected")
@@ -24,10 +24,6 @@ class Prompt:
     @property
     def version_id(self) -> str:
         return f"{self.agent}/{self.version}"
-
-
-class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
 
 
 class SeedRecord(_Strict):
@@ -58,14 +54,6 @@ class VersionEntry(_Strict):
     # which frozen blocks (0-based) may. The gate checks both; every other frozen block must still equal the parent's
     frozen_change: str | None = None
     frozen_blocks: list[int] = []
-
-
-class Transition(_Strict):
-    version: str
-    from_state: str | None
-    to_state: str
-    at: str
-    reason: str
 
 
 class AgentEntry(_Strict):
@@ -225,14 +213,6 @@ def _validate(reg: Registry, root: Path, check: frozenset[str] | None) -> None:
             raise ValueError(f"{agent}: needs exactly one active version, found {active}")
         if check is None or agent in check:
             _check_active_gate(agent, entry, root)
-
-
-def _no_duplicate_keys(pairs: list) -> dict:
-    keys = [k for k, _ in pairs]
-    dupes = sorted({k for k in keys if keys.count(k) > 1})
-    if dupes:
-        raise ValueError(f"duplicate key {dupes}")
-    return dict(pairs)
 
 
 def load_registry(root: Path = PROMPTS_ROOT, agent: str | None = None) -> Registry:

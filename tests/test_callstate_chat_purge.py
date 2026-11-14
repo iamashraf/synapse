@@ -96,10 +96,75 @@ def test_daily_task_purges_with_env_days(tmp_path, monkeypatch):
             raise asyncio.CancelledError
     monkeypatch.setattr("synapse.callstate.app.asyncio.sleep", fake_sleep)
     try:
-        asyncio.run(purge_loop(s, threading.RLock(), rows.extend, now=lambda: NOW))
+        asyncio.run(purge_loop(s, threading.RLock(), rows.extend, {}, now=lambda: NOW))
     except asyncio.CancelledError:
         pass
     assert sleeps == [86400, 86400]
     assert len(rows) == 1 and rows[0]["action"] == "chat_purge" and rows[0]["call_id"] is None  # the 2nd run found 0: no row
     assert rows[0]["reason"] == "chat_inbound=1 transcript_lines=1 events=2"
     assert s.conn.execute("SELECT COUNT(*) FROM chat_inbound").fetchone()[0] == 1
+
+
+def run_once(store, calls, rows=None, now=NOW):
+    import synapse.callstate.app as a
+
+    async def stop(_):
+        raise asyncio.CancelledError
+    real, a.asyncio.sleep = a.asyncio.sleep, stop
+    try:
+        asyncio.run(a.purge_loop(store, threading.RLock(), (rows if rows is not None else []).extend, calls, now=lambda: now))
+    except asyncio.CancelledError:
+        pass
+    finally:
+        a.asyncio.sleep = real
+
+
+def test_chat_then_voice_leg_purges_chat_turns_cache_and_db_and_a_later_save_keeps_them_gone(tmp_path):
+    from test_callstate_chat_channel import LK
+    from test_callstate_chat_inbound import W, chat_call
+    from test_callstate_store import client, make_app
+    app = make_app(tmp_path, dispatcher=LK())
+    c = client(app)
+    call = chat_call(app, c)
+    cid = call["call_id"]
+    app.state.calls[cid]["caller_sid"] = "PA_first"
+
+    def post(seq, text, **kw):
+        assert c.post(f"/calls/{cid}/transcript", json={"who": "caller", "text": text, "seq": seq, **kw}, headers={**W(call), "X-Caller-Sid": "PA_first"}).status_code == 204
+    post(0, "chat before", channel="voice")  # a pure chat call: the call's channel wins
+    assert c.post(f"/calls/{cid}/voice-leg", headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
+    post(1, "untagged after")
+    post(2, "tagged voice", channel="voice")
+    post(3, "tagged chat", channel="chat")
+    later = datetime.now(timezone.utc) + timedelta(days=40)
+    rows = []
+    run_once(app.state.store, app.state.calls, rows, later)
+    cached = [l["text"] for l in app.state.calls[cid]["transcript"]]
+    stored = [l["text"] for l in json.loads(app.state.store.conn.execute("SELECT transcript FROM calls WHERE id=?", (cid,)).fetchone()[0])]
+    assert cached == stored == ["", "untagged after", "tagged voice", ""]
+    assert rows and "chat before" not in json.dumps(rows) and "tagged chat" not in json.dumps(rows)  # the audit row is counts only
+    post(4, "a later save")
+    stored = [l["text"] for l in json.loads(app.state.store.conn.execute("SELECT transcript FROM calls WHERE id=?", (cid,)).fetchone()[0])]
+    assert stored == ["", "untagged after", "tagged voice", "", "a later save"]
+
+
+def test_a_line_without_at_is_skipped(tmp_path):
+    s = Store(str(tmp_path / "s.db"))
+    s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES('c1', 'chat', ?)",
+                   (json.dumps([{"seq": 0, "who": "caller", "text": "no at"}, {"seq": 1, "at": OLD, "who": "caller", "text": "x"}]),))
+    assert s.purge_chat_text(NOW)["transcript_lines"] == 1
+    assert json.loads(s.conn.execute("SELECT transcript FROM calls").fetchone()[0])[0]["text"] == "no at"
+
+
+def test_bad_retention_falls_back_to_30_days_and_a_read_only_db_does_not_stop_the_loop(tmp_path, monkeypatch):
+    for bad in ("0", "-5", "abc"):
+        s = seed(tmp_path / f"s{bad}.db")
+        monkeypatch.setenv("CHAT_RETENTION_DAYS", bad)
+        run_once(s, {})
+        assert [r[0] for r in s.conn.execute("SELECT text FROM chat_inbound")] == ["new chat"]  # the 29-day row survives
+    s = seed(tmp_path / "ro.db")
+    s.conn.execute("PRAGMA query_only=ON")
+    rows = []
+    monkeypatch.setenv("CHAT_RETENTION_DAYS", "30")
+    run_once(s, {}, rows)
+    assert rows == [] and s.conn.execute("SELECT COUNT(*) FROM chat_inbound").fetchone()[0] == 2

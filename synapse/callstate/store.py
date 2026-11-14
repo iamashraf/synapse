@@ -41,6 +41,19 @@ REPLACES = {  # an event row may name one data key: older rows of the same call 
 EVENT_CAP = 20000  # newest rows kept
 
 
+def cutoff_of(now: datetime, days: int) -> str:
+    return (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def blank_chat(lines: list[dict], call_channel: str | None, cutoff: str) -> int:
+    """Blank the text of transcript lines older than cutoff whose channel is chat: the line's own, else its call's (a
+    chat+voice call stamps its earlier lines "chat" at the switch, so an untagged line there is voice-era and stays)."""
+    old = [l for l in lines if l.get("at", cutoff) < cutoff and l.get("text") and (l.get("channel") or call_channel) == "chat"]
+    for l in old:
+        l["text"] = ""
+    return len(old)
+
+
 class Store:
     def __init__(self, path: str):
         p = Path(path)
@@ -183,20 +196,18 @@ class Store:
     def purge_chat_text(self, now: datetime, days: int = 30) -> dict:
         """Retention: text older than `days` goes from chat_inbound (row deleted), calls.transcript lines and the data of
         call.transcript / call.transcript_update events (text blanked; at, who, seq and the call rows stay). Every
-        timestamp here is %Y-%m-%dT%H:%M:%SZ in UTC, so the cutoff compares as a string. Returns what changed; a rerun changes 0."""
-        cutoff = (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        timestamp here is %Y-%m-%dT%H:%M:%SZ in UTC, so the cutoff compares as a string. Returns what changed; a rerun changes 0.
+        Not purged: the CallMemory copy of a transcript kept by the worker (workers/common.py)."""
+        cutoff = cutoff_of(now, days)
         n = {"chat_inbound": 0, "transcript_lines": 0, "events": 0}
         self.conn.execute("PRAGMA secure_delete=ON")  # freed and overwritten bytes are zeroed on disk: this text can hold a secret
         with self.tx():
             n["chat_inbound"] = self.conn.execute("DELETE FROM chat_inbound WHERE ts < ?", (cutoff,)).rowcount
             for cid, chan, raw in self.conn.execute("SELECT id, channel, transcript FROM calls").fetchall():
-                lines = json.loads(raw)  # a line's own channel (chat+voice calls tag each turn) else its call's: only chat goes
-                old = [l for l in lines if l["at"] < cutoff and l.get("text") and (l.get("channel") or chan) == "chat"]
-                for l in old:
-                    l["text"] = ""
-                if old:
+                lines = json.loads(raw)
+                if done := blank_chat(lines, chan, cutoff):
                     self.conn.execute("UPDATE calls SET transcript=? WHERE id=?", (json.dumps(lines), cid))
-                    n["transcript_lines"] += len(old)
+                    n["transcript_lines"] += done
             for seq, raw, chan in self.conn.execute(
                     "SELECT e.seq, e.data, c.channel FROM call_events e LEFT JOIN calls c ON c.id = e.call_id "
                     "WHERE e.at < ? AND e.kind IN ('call.transcript', 'call.transcript_update')", (cutoff,)).fetchall():

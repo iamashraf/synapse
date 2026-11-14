@@ -73,8 +73,8 @@ def router(ctx: Ctx) -> APIRouter:
             at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             line = add_line(call.setdefault("transcript", []), body.who, body.text, body.seq, at,
                             secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), final=body.final)
-            if line and body.channel:
-                line["channel"] = body.channel
+            if line and (chan := "chat" if call.get("channel") == "chat" else body.channel if call.get("channel") == "chat+voice" else None):
+                line["channel"] = chan  # a chat call's lines are chat; chat+voice takes the worker's per-turn tag; a voice call's lines stay untagged
         return Response(status_code=204)  # events are written by create_app's mutate, which diffs the list
 
     @r.post("/calls/{call_id}/transcript/{seq}/cut", status_code=204)

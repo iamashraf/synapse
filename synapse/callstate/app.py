@@ -45,7 +45,7 @@ from synapse.tls.clients import _check, verify_only_context
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 from . import flowstate
 from .flowsnap import Flows
-from .store import Store
+from .store import Store, blank_chat, cutoff_of
 from . import chat_routes, feed, flow_admin, staff, staff_state, transcript_routes
 from .staff_auth import staff_auth
 from .ctx import Ctx
@@ -279,16 +279,28 @@ def rfc3339(wall: float) -> str:
     return datetime.fromtimestamp(wall, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-async def purge_loop(store: Store, lock, audit, now=lambda: datetime.now(timezone.utc)) -> None:
-    """Daily retention purge of chat text (CHAT_RETENTION_DAYS, default 30). Runs on the loop under the app lock: the
-    store's one connection is shared with the request threads. `audit` takes a row: counts only, none when all are 0."""
+async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetime.now(timezone.utc)) -> None:
+    """Daily retention purge of chat text (CHAT_RETENTION_DAYS, an int >= 1, else 30). Runs in a thread under the app
+    lock (the store's one connection is shared with the request threads) and blanks the in-memory `calls` cache in the
+    same step, so a later save cannot write the text back. `audit` takes a row: counts only, none when all are 0."""
+    def run():
+        try:
+            days = int(os.environ.get("CHAT_RETENTION_DAYS", "30"))
+        except ValueError:
+            days = 0
+        if days < 1:  # 0 or less would wipe live chat
+            logging.getLogger(__name__).warning("CHAT_RETENTION_DAYS must be an integer >= 1: using 30")
+            days = 30
+        with lock:
+            n = store.purge_chat_text(now(), days)
+            for c in calls.values():
+                blank_chat(c.get("transcript") or [], c.get("channel", "voice"), cutoff_of(now(), days))
+            if any(n.values()):
+                audit([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": None, "customer_id": None,
+                        "action": "chat_purge", "outcome": "ok", "reason": " ".join(f"{k}={v}" for k, v in n.items())}])
     while True:
         try:
-            with lock:
-                n = store.purge_chat_text(now(), int(os.environ.get("CHAT_RETENTION_DAYS", "30")))
-                if any(n.values()):
-                    audit([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": None, "customer_id": None,
-                            "action": "chat_purge", "outcome": "ok", "reason": " ".join(f"{k}={v}" for k, v in n.items())}])
+            await asyncio.to_thread(run)
         except Exception:
             logging.getLogger(__name__).exception("chat purge failed")  # try again tomorrow
         await asyncio.sleep(86400)
@@ -421,7 +433,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @asynccontextmanager
     async def lifespan(_):
         task = asyncio.create_task(app.state.watcher.run()) if watch else None
-        purge = asyncio.create_task(purge_loop(store, lock, lambda rows: write_rows(rows)))
+        purge = asyncio.create_task(purge_loop(store, lock, lambda rows: write_rows(rows), calls))
         try:
             yield
         finally:
@@ -1483,6 +1495,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 if c["state"] == "ended":
                     raise HTTPException(409, "call ended")
                 c["channel"] = "chat+voice"
+                for l in c.get("transcript") or []:  # every line so far was chat; from here an untagged line is voice-era
+                    l.setdefault("channel", "chat")
                 out = {"call_id": call_id, "room": c["room"], "token": caller_jwt(c), "livekit": livekit_info()}
         except Exception as e:
             decider.outcome(request, subject, "call.voice_leg", ok=False, reason=getattr(e, "detail", ""), call_id=call_id,

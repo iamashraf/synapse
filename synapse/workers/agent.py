@@ -19,7 +19,7 @@ from synapse.tls.files import public_context
 from synapse.workers import fixed_audio
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
 from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, TurnEvidence, flush_job, load_prompts,
-                                    log_turn_metrics, no_load, once, parse_metadata, prewarm, report_caller_joined,
+                                    log_turn_metrics, no_load, once, parse_metadata, prewarm, report_caller_joined, retry_first_report,
                                     report_closed, save_call_memory)
 from synapse.workers.front_door import FrontDoor
 
@@ -154,7 +154,7 @@ async def entrypoint(ctx: JobContext):
     call_id, token = parse_metadata(ctx)
     evidence = TurnEvidence()  # the call's per-turn timings: the clients time their calls into it
     client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
-    memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
+    memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence, caller_sid=lambda: client.caller_sid)
     deps = CallDeps(call_id, client, memory, evidence=evidence)
     failures = deps.failures
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
@@ -196,7 +196,10 @@ async def entrypoint(ctx: JobContext):
         task.add_done_callback(background.discard)
         return task
 
-    await report(caller.sid)  # the first join is recorded before anything else asks call-state
+    if not await report(caller.sid):  # the first join is recorded before anything else asks call-state
+        retry = asyncio.create_task(retry_first_report(client, caller.sid, ctx.shutdown))
+        background.add(retry)
+        retry.add_done_callback(background.discard)
 
     @ctx.room.on("participant_connected")
     def _(p):  # the same identity joining again (a new sid) is reported: call-state drops the old verification

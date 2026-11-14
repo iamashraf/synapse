@@ -1282,7 +1282,7 @@ def test_call_memory_limits():
 
 ROUTES = (("POST", "action/list_cards", {"card": ""}), ("POST", "action/request_freeze", {"card": "card-1"}),
           ("POST", "action/confirm_freeze", {"card": "card-1"}), ("POST", "action/freeze_card", {"card": "card-1"}),
-          ("POST", "handoff", {"to": "lost_card"}), ("POST", "joined", {"agent": "lost_card"}), ("GET", "record", None))
+          ("POST", "handoff", {"to": "lost_card"}), ("POST", "joined", {"agent": "lost_card"}), ("GET", "record", None), ("GET", "state", None))
 
 
 def hit(c, call, route, sid="PA_first"):
@@ -1293,6 +1293,25 @@ def hit(c, call, route, sid="PA_first"):
 
 def failures(c):
     return c.app.state.bank.execute("SELECT failures FROM customers WHERE id='C1001'").fetchone()[0]
+
+
+@pytest.mark.parametrize("route", [ROUTES[-1], ROUTES[-2]], ids=lambda r: r[1])
+@pytest.mark.parametrize("sid", ["x" * 65, "PA\x07first", "PA\x7ffirst"])
+def test_an_overlong_or_unprintable_sid_header_is_refused_and_changes_nothing(tmp_path, route, sid):
+    c, _, audit = clocked(tmp_path)
+    call = mk(c)
+    assert verify(c, call).status_code == 200
+    before = copy.deepcopy(c.app.state.calls[call["call_id"]])
+    r = hit(c, call, route, sid)
+    assert (r.status_code, r.json()) == (403, {"detail": "caller sid required"})
+    assert c.app.state.calls[call["call_id"]] == before
+
+
+def test_state_with_the_right_sid_answers(tmp_path):
+    c, _, _ = clocked(tmp_path)
+    call = mk(c)
+    assert verify(c, call).status_code == 200
+    assert hit(c, call, ("GET", "state", None)).json() == {"state": "verified", "customer_id": "C1001"}
 
 
 def test_verify_is_refused_until_the_first_caller_report_is_recorded(tmp_path):

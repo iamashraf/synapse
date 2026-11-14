@@ -29,7 +29,7 @@ class FakeDispatcher:
 
 
 class FakeCallState:
-    def get_state(self, call_id, token):
+    def get_state(self, call_id, token, caller_sid=""):
         raise PermissionError
 
 

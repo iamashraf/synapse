@@ -571,7 +571,7 @@ def _recording_client(status=200, body=None):
     return CallStateClient("c1", "tok", agent="front_door", base_url="http://cs", transport=httpx.MockTransport(handler)), seen
 
 
-def test_the_caller_sid_is_sent_on_action_handoff_joined_and_record_only():
+def test_the_caller_sid_is_sent_on_state_action_handoff_joined_and_record_only():
     async def go():
         c, seen = _recording_client()
         c.caller_sid = "PA_x"
@@ -582,8 +582,8 @@ def test_the_caller_sid_is_sent_on_action_handoff_joined_and_record_only():
         await c.request_freeze("card-1"); await c.confirm_freeze("card-1"); await c.freeze_card("card-1")
         return seen
     seen = asyncio.run(go())
-    assert [s for _, s, sid in seen if sid is None] == ["state", "closed", "caller_joined"]
-    assert [s for _, s, sid in seen if sid == "PA_x"] == ["record", "joined", "handoff", "list_cards", "request_freeze", "confirm_freeze", "freeze_card"]
+    assert [s for _, s, sid in seen if sid is None] == ["closed", "caller_joined"]
+    assert [s for _, s, sid in seen if sid == "PA_x"] == ["state", "record", "joined", "handoff", "list_cards", "request_freeze", "confirm_freeze", "freeze_card"]
 
 
 def test_a_reverify_answer_is_the_unverified_refusal_for_the_model():
@@ -616,3 +616,75 @@ def test_a_record_read_that_meets_a_new_participant_is_read_again_and_says_unver
     answers = [httpx.Response(409, json={"detail": "reverify", "reverify": True}), httpx.Response(200, json={"tier": "unverified"})]
     c = CallStateClient("c1", "tok", agent="front_door", base_url="http://cs", transport=httpx.MockTransport(lambda r: answers.pop(0)))
     assert asyncio.run(c.get_record()) == {"tier": "unverified"}
+
+
+def test_the_entrypoint_gives_memory_the_call_state_clients_sid(monkeypatch):
+    ctx = fake_job_ctx(monkeypatch)
+    given = []
+    monkeypatch.setattr(agent, "MemoryClient", lambda *a, **kw: given.append(kw["caller_sid"]) or ctx.client)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        ctx.client.caller_sid = "PA_later"
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert given[0]() == "PA_later"
+
+
+def test_the_memory_client_sends_the_call_state_clients_current_sid():
+    import httpx
+    from synapse.workers.common import MemoryClient
+    seen = []
+    state = CallStateClient("c1", "tok", agent="front_door", base_url="http://cs", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})))
+
+    def handler(request):
+        seen.append((request.method, request.headers.get("x-caller-sid")))
+        return httpx.Response(200, json={"entries": []})
+    memory = MemoryClient("c1", "tok", agent="front_door", transport=httpx.MockTransport(handler), caller_sid=lambda: state.caller_sid)
+
+    async def go():
+        await memory.recall("x")  # no sid yet: no header
+        state.caller_sid = "PA_first"
+        await memory.recall("x"); await memory.save("summary", "s")
+        state.caller_sid = "PA_second"  # a rejoin: the next request carries the new one, nothing copied
+        await memory.recall("x")
+    asyncio.run(go())
+    assert seen == [("GET", None), ("GET", "PA_first"), ("POST", "PA_first"), ("GET", "PA_second")]
+
+
+def test_a_failing_first_report_is_retried_in_the_background_then_the_call_shuts_down(monkeypatch, caplog):
+    real_sleep = asyncio.sleep
+    slept = []
+
+    async def fast(s):
+        slept.append(s)
+        await real_sleep(0)
+    monkeypatch.setattr("synapse.workers.common.asyncio.sleep", fast)
+    ctx = fake_job_ctx(monkeypatch)
+    ctx.failing_sids = {"PA_first"}
+
+    async def go():
+        await agent.entrypoint(ctx)
+        await real_sleep(0.05)
+        reason = ctx.shutdown_reason
+        await run_shutdown(ctx)
+        return reason
+    with caplog.at_level("ERROR"):
+        assert asyncio.run(go()) == "caller join not recorded"
+    assert slept.count(2.0) == 3
+    assert [r.getMessage() for r in caplog.records if "first_report_failed" in r.getMessage()] == ["call_id=c1 event=first_report_failed tries=5 action=shutdown"]
+
+
+def test_a_first_report_that_succeeds_on_a_retry_keeps_the_call(monkeypatch):
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr("synapse.workers.common.asyncio.sleep", lambda s: real_sleep(0))
+    ctx = fake_job_ctx(monkeypatch)
+    ctx.failing_sids = {"PA_first"}
+
+    async def go():
+        await agent.entrypoint(ctx)
+        ctx.failing_sids = set()  # call-state is back before the first background retry
+        await real_sleep(0.05)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert ctx.sids == ["PA_first"] and not ctx.shutdown_reason

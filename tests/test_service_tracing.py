@@ -18,7 +18,7 @@ def page_client(app, headers=None):
 class FakeCallState:
     calls = {"abcdef01abcdef01abcdef01abcdef01": ("tok-a", "verified", "C1001"), "abcdef02abcdef02abcdef02abcdef02": ("tok-u", "unverified", None)}
 
-    def get_state(self, call_id, token):
+    def get_state(self, call_id, token, caller_sid=""):
         tok, state, cust = self.calls.get(call_id, (None, None, None))
         if token != tok:
             raise PermissionError

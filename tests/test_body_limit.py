@@ -17,7 +17,7 @@ class NoDispatch:
 
 
 class FakeCallState:
-    def get_state(self, call_id, token):
+    def get_state(self, call_id, token, caller_sid=""):
         return {"state": "verified", "customer_id": "C1001"}
 
 

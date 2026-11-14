@@ -304,7 +304,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         if call.get("caller_sid") is None:
             audit(call, "caller_check", "refused", "caller not joined")
             raise HTTPException(409, "caller not joined")
-        if not sid:
+        if not sid or len(sid) > 64 or not sid.isprintable():  # the same bound as the body sid
             audit(call, "caller_check", "refused", "caller sid required")
             raise HTTPException(403, "caller sid required")
         if sid != call["caller_sid"]:
@@ -455,12 +455,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return {"joined": True}
 
     @app.get("/calls/{call_id}/state")
-    def state(call_id: str, authorization: str = Header("")):
-        call = worker_call(call_id, authorization)
-        out = {"state": call["state"]}
-        if call["customer_id"]:  # kept after hang-up so the summary can still be saved
-            out["customer_id"] = call["customer_id"]
-        return out
+    def state(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header("")):
+        worker_call(call_id, authorization)
+        with mutate(call_id) as call:  # memory and knowledge forward the worker's sid, so a thief's request cannot read "verified"
+            check_caller(call, x_caller_sid)
+            out = {"state": call["state"]}
+            if call["customer_id"]:  # kept after hang-up so the summary can still be saved
+                out["customer_id"] = call["customer_id"]
+            return out
 
     def expire_handoff(call):
         """A requested handoff that was never joined lapses after HANDOFF_TIMEOUT. Its hop stays counted. Caller holds the lock."""

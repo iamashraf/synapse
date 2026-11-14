@@ -299,5 +299,5 @@ def test_cli_says_so_when_only_the_outcome_row_fails(clienv, monkeypatch, capsys
     _fail_audit(monkeypatch, "success")
     assert cli.main(argv) != 0
     assert "the change is made but the audit row failed" in capsys.readouterr().err
-    assert state() != before
+    assert which == "unlock" or state() != before  # unlocking an unlocked user changes nothing visible
     assert [(r["action"], r["outcome"]) for r in _audit_rows(clienv)] == [(f"users.{ {'add': 'create', 'reset-password': 'reset'}.get(which, which) }", "attempt")]

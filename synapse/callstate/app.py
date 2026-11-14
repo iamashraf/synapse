@@ -117,6 +117,10 @@ def _insert_seed(db: sqlite3.Connection):
     )
 
 
+class Reverify(HTTPException):
+    """A request carried a new participant's sid: the verification is dropped and the answer says so."""
+
+
 class VerifyBody(BaseModel):
     customer_id: str = Field(max_length=64)
     pin: str = Field(max_length=64)
@@ -129,6 +133,10 @@ class HandoffBody(BaseModel):
 
 class JoinedBody(BaseModel):
     agent: str = Field(max_length=40)
+
+
+class CallerJoined(BaseModel):
+    sid: str = Field(min_length=1, max_length=64)  # the LiveKit participant sid the worker saw
 
 
 class ActionBody(BaseModel):
@@ -235,6 +243,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def invalid(request, exc):  # fixed text: a 422 never echoes the caller's or the model's input
         set_outcome("refused", "invalid request")
         return JSONResponse({"detail": "invalid request"}, status_code=422)
+
+    @app.exception_handler(Reverify)
+    def reverify(request, exc):
+        return JSONResponse({"detail": "reverify", "reverify": True}, status_code=409)
 
     @app.middleware("http")
     async def only_known_hosts(request: Request, call_next):
@@ -407,6 +419,30 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if refusal:
                 raise refusal
 
+    def drop_verification(call, sid):
+        """Another participant took the caller's identity: what the first one proved is not theirs. The verify failure
+        counters stay as they are, so a rejoin cannot clear a lock. Caller persists `call`, then audits."""
+        call["caller_sid"] = sid
+        call.update(state="unverified", customer_id=None, handles={}, pending=None, pending_handoff=None, pending_at=0.0)
+        call["record"].tier = "unverified"
+
+    def check_caller(call, sid, read=False):
+        """Worker requests carry the caller's current participant sid. Call it first in a `mutate` block: a change made
+        here is kept when it refuses. A read with another sid is refused and changes nothing: only a report or a mutating
+        request binds a new participant."""
+        if call.get("caller_sid") is None:
+            audit(call, "caller_check", "refused", "caller not joined")
+            raise HTTPException(409, "caller not joined")
+        if not sid or len(sid) > 64 or not sid.isprintable():  # the same bound as the body sid
+            audit(call, "caller_check", "refused", "caller sid required")
+            raise HTTPException(403, "caller sid required")
+        if sid != call["caller_sid"]:
+            if read:
+                raise HTTPException(403, "caller sid mismatch")
+            drop_verification(call, sid)
+            audit(call, "caller_rejoined", "allowed", "new participant; verification dropped")
+            raise Reverify(409, "reverify")
+
     def reap():
         """End the calls nobody joined within the room token's life; their line is already free, and a late join must not use them."""
         for cid in limiter.take_lapsed(clock()):
@@ -502,6 +538,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         allowed = False
         try:
             with mutate(call_id) as call:  # end and closed take the lock too, so the state cannot change between this check and the assignment below
+                if call["state"] != "ended" and call.get("caller_sid") is None:  # no recorded participant to bind the verification to: a later joiner would count as the first
+                    audit(call, "verify", "refused", "caller not joined")
+                    raise HTTPException(409, "caller not joined")
                 row = bank.execute("SELECT salt,pin_hash,failures FROM customers WHERE id=?",
                                    (body.customer_id,)).fetchone()
                 known = body.customer_id if row else None  # an unknown id is probe text: never in a row
@@ -547,26 +586,43 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return {"state": "verified"}
 
     @app.post("/calls/{call_id}/caller_joined")
-    def caller_joined(call_id: str, _gate=worker_gate("call.caller_joined", lapse=True)):
+    def caller_joined(call_id: str, body: CallerJoined, _gate=worker_gate("call.caller_joined", lapse=True)):
         # the worker reports the caller is in the room, so the call keeps its line for CALL_MAX_SECONDS, not CALL_TOKEN_TTL
         call = get_call(call_id)  # the worker is authenticated and the decision made by the gate
         reap()
         with lock:
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
-            if not call.get("caller_joined"):  # repeat reports change nothing and are not audited again
+            old = call.get("caller_sid")
+            if old == body.sid:  # repeat reports change nothing and are not audited again
+                return {"joined": True}
+            work = copy.deepcopy(call)
+            work["caller_sid"] = body.sid
+            if old is not None:
+                drop_verification(work, body.sid)
+            try:  # durable before it takes effect: a restart must not bring the old verification back
+                with store.tx():
+                    store.save_call(work)
+            except sqlite3.Error:
+                raise HTTPException(503, "state unavailable") from None
+            call.update(work)
+            if old is not None:
+                audit(call, "caller_rejoined", "allowed", "new participant; verification dropped")
+                return {"joined": True, "reverify": True}
+            if not call.get("caller_joined"):
                 call["caller_joined"] = True
                 limiter.mark_joined(call_id)
                 audit(call, "caller_joined", "allowed")
         return {"joined": True}
 
     @app.get("/calls/{call_id}/state")
-    def state(call_id: str, _gate=worker_gate("call.read_state")):
-        call = get_call(call_id)
-        out = {"state": call["state"]}
-        if call["customer_id"]:  # kept after hang-up so the summary can still be saved
-            out["customer_id"] = call["customer_id"]
-        return out
+    def state(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.read_state")):
+        with mutate(call_id) as call:  # memory and knowledge forward the worker's sid, so a thief's request cannot read "verified"
+            check_caller(call, x_caller_sid, read=True)
+            out = {"state": call["state"]}
+            if call["customer_id"]:  # kept after hang-up so the summary can still be saved
+                out["customer_id"] = call["customer_id"]
+            return out
 
     def expire_handoff(call):
         """A requested handoff that was never joined lapses after HANDOFF_TIMEOUT. Its hop stays counted. Caller holds the lock."""
@@ -576,19 +632,20 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             call["pending_handoff"] = None
 
     @app.get("/calls/{call_id}/record")
-    def record(call_id: str, _gate=worker_gate("call.read_record")):
-        call = get_call(call_id)
-        with lock:
+    def record(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.read_record")):
+        with mutate(call_id) as call:
+            check_caller(call, x_caller_sid, read=True)
             return call["record"].model_dump()
 
     @app.post("/calls/{call_id}/handoff")
-    def handoff(call_id: str, body: HandoffBody, request: Request, authorization: str = Header("")):
+    def handoff(call_id: str, body: HandoffBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
         subject = worker_subject(request, call_id, authorization, "call.handoff")
         customer = calls[call_id]["customer_id"]
         # the slug of a known agent only: the body is model input and never goes into a row
         ref = f"agent:{body.to}" if body.to in specialist_names() | {FRONT_DOOR} else None
         with recorded(request, subject, "call.handoff", call_id, customer, ref) as armed, \
                 mutate(call_id) as call:  # the check and the change are one step, so a refusal changes nothing and the hop count cannot race
+            check_caller(call, x_caller_sid)
             expire_handoff(call)
             d = decider.decide(request, subject, "call.handoff", Resource("call", call_id, attrs={"to": body.to}),
                                decider.ctx(call_facts(call), hop_limit=hop_limit), call_id=call_id, customer=customer, resource_ref=ref)
@@ -605,12 +662,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return {"allowed": True}
 
     @app.post("/calls/{call_id}/joined")
-    def joined(call_id: str, body: JoinedBody, request: Request, authorization: str = Header("")):
+    def joined(call_id: str, body: JoinedBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
         subject = worker_subject(request, call_id, authorization, "call.joined")
         customer = calls[call_id]["customer_id"]
         # an unknown name is never echoed into the row or the answer; none can be pending, so it is always refused
         ref = f"agent:{body.agent}" if body.agent in specialist_names() | {FRONT_DOOR} else None
         with recorded(request, subject, "call.joined", call_id, customer, ref) as armed, mutate(call_id) as call:
+            check_caller(call, x_caller_sid)
             expire_handoff(call)
             d = decider.decide(request, subject, "call.joined", Resource("call", call_id, attrs={"agent": body.agent}),
                                decider.ctx(call_facts(call)), call_id=call_id, customer=customer,
@@ -626,13 +684,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             audit(call, "joined", "allowed", body.agent)
             return rec.model_dump()
 
-    def run_action(call_id, name, body, authorization, request):
+    def run_action(call_id, name, body, authorization, request, caller_sid):
         action = "bank." + name
         subject = worker_subject(request, call_id, authorization, action)
         customer = calls[call_id]["customer_id"]
         # the call's own handle names the card in a row; a made-up one or another call's is "unknown card", never the typed text
         ref = None if name == "list_cards" else (body.card if body.card in calls[call_id]["handles"] else "unknown card")
         with recorded(request, subject, action, call_id, customer, ref) as armed, mutate(call_id) as call:
+            check_caller(call, caller_sid)
             # the handle map is per call, so another call's handle, a made-up one and the bank's own id all miss
             real = call["handles"].get(body.card)
             card = None if name == "list_cards" else (real or "unknown")  # the audit names a known bank card id, never model input
@@ -678,21 +737,21 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return result
 
     @app.post("/calls/{call_id}/action/list_cards")
-    def list_cards(call_id: str, body: ActionBody, request: Request, authorization: str = Header("")):
-        return run_action(call_id, "list_cards", body, authorization, request)
+    def list_cards(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
+        return run_action(call_id, "list_cards", body, authorization, request, x_caller_sid)
 
     @app.post("/calls/{call_id}/action/request_freeze")
-    def request_freeze(call_id: str, body: ActionBody, request: Request, authorization: str = Header("")):
-        return run_action(call_id, "request_freeze", body, authorization, request)
+    def request_freeze(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
+        return run_action(call_id, "request_freeze", body, authorization, request, x_caller_sid)
 
     # worker code calls this after matching the caller's spoken yes; the model has no tool for it
     @app.post("/calls/{call_id}/action/confirm_freeze")
-    def confirm_freeze(call_id: str, body: ActionBody, request: Request, authorization: str = Header("")):
-        return run_action(call_id, "confirm_freeze", body, authorization, request)
+    def confirm_freeze(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
+        return run_action(call_id, "confirm_freeze", body, authorization, request, x_caller_sid)
 
     @app.post("/calls/{call_id}/action/freeze_card")
-    def freeze_card(call_id: str, body: ActionBody, request: Request, authorization: str = Header("")):
-        return run_action(call_id, "freeze_card", body, authorization, request)
+    def freeze_card(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
+        return run_action(call_id, "freeze_card", body, authorization, request, x_caller_sid)
 
     def finish(call, action):
         with mutate(call["id"]) as c:

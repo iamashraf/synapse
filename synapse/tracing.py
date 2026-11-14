@@ -126,23 +126,29 @@ class MaskingExporter(SpanExporter):
 
 
 def make_provider(service: str, env: Mapping[str, str] = os.environ) -> TracerProvider | None:
-    host = env.get("LANGFUSE_HOST", "")
+    # Relay mode (TRACE_RELAY_URL) wins over direct Langfuse: no key, no Authorization header; the relay holds the key.
+    # Spans, masking and the traceparent/call-attributes path are the same in both modes.
+    relay = env.get("TRACE_RELAY_URL", "")
+    host = relay or env.get("LANGFUSE_HOST", "")
     if not host:
         return None
-    public, secret = env.get("LANGFUSE_PUBLIC_KEY", ""), env.get("LANGFUSE_SECRET_KEY", "")
-    if not public or not secret:
-        raise ValueError("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY must be set")
+    headers = None
+    if not relay:
+        public, secret = env.get("LANGFUSE_PUBLIC_KEY", ""), env.get("LANGFUSE_SECRET_KEY", "")
+        if not public or not secret:
+            raise ValueError("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY must be set")
+        headers = exporter_headers(public, secret)
     # shutdown_on_exit=False: the default exit hook drains the whole queue, and with Langfuse down that stalls exit
     provider = TracerProvider(resource=Resource.create({"service.name": service}), shutdown_on_exit=False)
     tls = {}
     if _check(host, env):  # https; plain http is refused under SYNAPSE_REQUIRE_TLS=1  # mutual TLS; urllib3 reads the files per new connection, so a renewal is picked up
         folder = env.get("TLS_CLIENT_DIR")
         if not folder:
-            raise ValueError("TLS_CLIENT_DIR is required for an https LANGFUSE_HOST")
+            raise ValueError("TLS_CLIENT_DIR is required for an https " + ("TRACE_RELAY_URL" if relay else "LANGFUSE_HOST"))
         tls = {"certificate_file": f"{folder}/ca.crt", "client_certificate_file": f"{folder}/tls.crt",
                "client_key_file": f"{folder}/tls.key"}
-    exporter = OTLPSpanExporter(endpoint=f"{host.rstrip('/')}/api/public/otel/v1/traces",
-                                headers=exporter_headers(public, secret), timeout=5, **tls)
+    path = "/v1/traces" if relay else "/api/public/otel/v1/traces"
+    exporter = OTLPSpanExporter(endpoint=f"{host.rstrip('/')}{path}", headers=headers, timeout=5, **tls)
     provider.add_span_processor(BatchSpanProcessor(
         MaskingExporter(exporter), max_queue_size=2048, max_export_batch_size=256, schedule_delay_millis=1000))
     return provider

@@ -18,7 +18,7 @@ def page_client(app, headers=None):
 class FakeCallState:
     calls = {"abcdef01abcdef01abcdef01abcdef01": ("tok-a", "verified", "C1001"), "abcdef02abcdef02abcdef02abcdef02": ("tok-u", "unverified", None)}
 
-    def get_state(self, call_id, token):
+    def get_state(self, call_id, token, caller_sid=""):
         tok, state, cust = self.calls.get(call_id, (None, None, None))
         if token != tok:
             raise PermissionError
@@ -46,6 +46,7 @@ def by_route(exp, route):
 
 
 def verify(c, call, pin="4821", cid="C1001", last4="1111"):
+    c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers={"Authorization": f"Bearer {c.app.state.calls[call['call_id']]['worker_token']}"})
     return c.post(f"/calls/{call['call_id']}/verify", json={"customer_id": cid, "pin": pin, "card_last4": last4},
                   headers={"X-Keypad-Token": call["keypad_token"]})
 
@@ -63,8 +64,9 @@ def test_refused_action_records_reason_and_agent(traced):
     c, exp, app = traced
     call = c.post("/calls").json()
     tok = app.state.calls[call["call_id"]]["worker_token"]
+    c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers={"Authorization": f"Bearer {tok}"})
     c.post(f"/calls/{call['call_id']}/action/list_cards", json={"card": ""},
-           headers={"Authorization": f"Bearer {tok}", "X-Synapse-Agent": "lost_card"})
+           headers={"Authorization": f"Bearer {tok}", "X-Synapse-Agent": "lost_card", "X-Caller-Sid": "PA_first"})
     s = by_route(exp, "/calls/{call_id}/action/list_cards")[0]
     assert s.attributes["synapse.outcome"] == "refused"
     assert s.attributes["synapse.refusal_reason"] == "state is unverified"
@@ -128,7 +130,8 @@ def test_no_secret_in_service_spans(traced):
     cid = call["call_id"]
     tok = app.state.calls[cid]["worker_token"]
     assert verify(c, call).status_code == 200
-    c.post(f"/calls/{cid}/action/request_freeze", json={"card": "card-1"}, headers={"Authorization": f"Bearer {tok}"})
+    c.post(f"/calls/{cid}/action/request_freeze", json={"card": "card-1"},
+           headers={"Authorization": f"Bearer {tok}", "X-Caller-Sid": "PA_first"})
     blob = json.dumps([{"n": s.name, "a": dict(s.attributes), "e": [dict(e.attributes) for e in s.events],
                         "st": s.status.description} for s in spans(exp)])
     secrets = {"pin": "4821", "keypad_token": call["keypad_token"], "worker_token": tok, "room_token": call["token"],
@@ -339,7 +342,8 @@ def test_app_started_through_serving_flushes_on_shutdown(tmp_path, mem, monkeypa
 def test_refused_handoff_and_join_record_the_audit_reason(traced):
     c, exp, app = traced
     call = c.post("/calls").json()
-    h = {"Authorization": f"Bearer {app.state.calls[call['call_id']]['worker_token']}"}
+    h = {"Authorization": f"Bearer {app.state.calls[call['call_id']]['worker_token']}", "X-Caller-Sid": "PA_first"}
+    c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=h)
     c.post(f"/calls/{call['call_id']}/handoff", json={"to": "balance"}, headers=h)
     c.post(f"/calls/{call['call_id']}/joined", json={"agent": "lost_card"}, headers=h)
     s = by_route(exp, "/calls/{call_id}/handoff")[0]
@@ -370,3 +374,153 @@ def test_only_the_label_code_names_the_agent_header():
     assert named == {"tracing.py", "memory/app.py", "workers/common.py"}
     memory = (root / "memory/app.py").read_text()
     assert memory.count("AGENT_HEADER") == 2 and "headers.get(AGENT_HEADER" not in memory  # import and the one outgoing call
+
+
+# ---- relay mode of make_provider: no key, same spans, client cert re-read per new connection ----
+import datetime as _dt
+import http.server
+import ssl
+import threading
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
+
+from synapse.tracing import flush, make_provider
+
+LF = {"LANGFUSE_HOST": "http://127.0.0.1:1", "LANGFUSE_PUBLIC_KEY": "pk-lf-x", "LANGFUSE_SECRET_KEY": "sk-lf-y"}
+
+
+def capture_server(tls: ssl.SSLContext | None = None, keep_alive: bool = True):
+    """Records (path, headers, body, client-cert serial) per request; keep-alive on, like a real server."""
+    seen = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            der = self.connection.getpeercert(binary_form=True) if tls else None
+            seen.append((self.path, {k.lower(): v for k, v in self.headers.items()}, body, x509.load_der_x509_certificate(der).serial_number if der else None))
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            if not keep_alive:
+                self.send_header("Connection", "close")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    if tls:
+        srv.socket = tls.wrap_socket(srv.socket, server_side=True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, seen
+
+
+def export_one(env, name="call.turn", **attrs):
+    provider = make_provider("svc", env=env)
+    provider.get_tracer("t").start_span(name, attributes=attrs).end()
+    assert flush(provider, timeout=5)
+    provider.shutdown()
+
+
+def span_attrs(body):
+    req = ExportTraceServiceRequest.FromString(body)
+    return {s.name: sorted((a.key, a.value.string_value) for a in s.attributes)
+            for r in req.resource_spans for ss in r.scope_spans for s in ss.spans}
+
+
+def test_relay_mode_needs_no_keys_and_sends_no_authorization():
+    srv, seen = capture_server()
+    try:
+        export_one({"TRACE_RELAY_URL": f"http://127.0.0.1:{srv.server_port}/"})
+    finally:
+        srv.shutdown()
+    path, headers, _, _ = seen[0]
+    assert path == "/v1/traces" and "authorization" not in headers
+
+
+def test_relay_wins_when_both_set_and_direct_mode_is_unchanged():
+    relay, rseen = capture_server()
+    direct, dseen = capture_server()
+    try:
+        export_one({**LF, "TRACE_RELAY_URL": f"http://127.0.0.1:{relay.server_port}"})
+        assert len(rseen) == 1 and not dseen
+        export_one({**LF, "LANGFUSE_HOST": f"http://127.0.0.1:{direct.server_port}"})
+    finally:
+        relay.shutdown(), direct.shutdown()
+    path, headers, _, _ = dseen[0]
+    assert path == "/api/public/otel/v1/traces" and headers["authorization"].startswith("Basic ")
+
+
+def test_relay_mode_posts_the_same_spans_as_direct_mode():
+    relay, rseen = capture_server()
+    direct, dseen = capture_server()
+    attrs = {"langfuse.session.id": "c1", "synapse.outcome": "allowed"}
+    try:
+        export_one({"TRACE_RELAY_URL": f"http://127.0.0.1:{relay.server_port}"}, "call.turn", **attrs)
+        export_one({**LF, "LANGFUSE_HOST": f"http://127.0.0.1:{direct.server_port}"}, "call.turn", **attrs)
+    finally:
+        relay.shutdown(), direct.shutdown()
+    assert span_attrs(rseen[0][2]) == span_attrs(dseen[0][2]) and "call.turn" in span_attrs(rseen[0][2])
+
+
+def test_https_relay_needs_tls_client_dir():
+    with pytest.raises(ValueError, match="TLS_CLIENT_DIR"):
+        make_provider("svc", env={"TRACE_RELAY_URL": "https://relay:8443"})
+
+
+def _cert(subject, issuer, key, issuer_key, serial, *, ca=False, usage=None):
+    now = _dt.datetime.now(_dt.UTC)
+    b = (x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, subject)]))
+         .issuer_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, issuer)])).public_key(key.public_key())
+         .serial_number(serial).not_valid_before(now - _dt.timedelta(minutes=1)).not_valid_after(now + _dt.timedelta(hours=1))
+         .add_extension(x509.BasicConstraints(ca=ca, path_length=None), True)
+         .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer_key.public_key()), False)
+         .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), False)
+         .add_extension(x509.SubjectAlternativeName([x509.IPAddress(__import__("ipaddress").ip_address("127.0.0.1"))]), False))
+    if ca:
+        b = b.add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), True)
+    if usage:
+        b = b.add_extension(x509.ExtendedKeyUsage([usage]), False)
+    return b.sign(issuer_key, hashes.SHA256())
+
+
+# Finding: the exporter's requests session pools the connection, so while the relay keeps it alive the old leaf
+# stays in use (expected [100, 100]); only a NEW connection (the relay closed the old one) presents the rotated leaf.
+@pytest.mark.parametrize("keep_alive, expected", [(True, [100, 100]), (False, [100, 200])])
+def test_rotated_client_leaf_is_used_by_the_next_new_connection(tmp_path, keep_alive, expected):
+    from cryptography.x509.oid import ExtendedKeyUsageOID as EKU
+    pem, raw = serialization.Encoding.PEM, dict(format=serialization.PrivateFormat.PKCS8, encryption_algorithm=serialization.NoEncryption())
+    ca_key, srv_key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
+    ca = _cert("ca", "ca", ca_key, ca_key, 1, ca=True)
+    srv = _cert("srv", "ca", srv_key, ca_key, 2, usage=EKU.SERVER_AUTH)
+    (tmp_path / "ca.crt").write_bytes(ca.public_bytes(pem))
+    (tmp_path / "srv.crt").write_bytes(srv.public_bytes(pem))
+    (tmp_path / "srv.key").write_bytes(srv_key.private_bytes(pem, **raw))
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(tmp_path / "srv.crt", tmp_path / "srv.key")
+    ctx.load_verify_locations(tmp_path / "ca.crt")
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    srv_, seen = capture_server(ctx, keep_alive)
+
+    def rotate(serial):
+        key = ec.generate_private_key(ec.SECP256R1())
+        (tmp_path / "tls.crt").write_bytes(_cert("c", "ca", key, ca_key, serial, usage=EKU.CLIENT_AUTH).public_bytes(pem))
+        (tmp_path / "tls.key").write_bytes(key.private_bytes(pem, **raw))
+
+    rotate(100)
+    provider = make_provider("svc", env={"TRACE_RELAY_URL": f"https://127.0.0.1:{srv_.server_port}", "TLS_CLIENT_DIR": str(tmp_path)})
+    try:
+        for serial in (100, 200):
+            if serial == 200:
+                rotate(200)
+            provider.get_tracer("t").start_span("s").end()
+            assert flush(provider, timeout=5)
+    finally:
+        provider.shutdown()
+        srv_.shutdown()
+    assert [s[3] for s in seen] == expected

@@ -1,4 +1,6 @@
 import base64
+import copy
+import sqlite3
 import json
 import re
 import secrets
@@ -10,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from synapse.callstate.app import create_app
 from synapse.callstate.limits import InMemoryCallLimiter
+from synapse.callstate.store import Store
 
 
 class FakeDispatcher:
@@ -39,7 +42,9 @@ def new_call(c):
     return c.post("/calls").json()
 
 
-def verify(c, call, pin="4821", cid="C1001", last4="1111", token=None):
+def verify(c, call, pin="4821", cid="C1001", last4="1111", token=None, join=True):
+    if join and c.app.state.calls[call["call_id"]].get("caller_sid") is None:  # verify needs a recorded participant
+        c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=worker(call))
     return c.post(
         f"/calls/{call['call_id']}/verify",
         json={"customer_id": cid, "pin": pin, "card_last4": last4},
@@ -47,8 +52,8 @@ def verify(c, call, pin="4821", cid="C1001", last4="1111", token=None):
     )
 
 
-def worker(call):
-    return {"Authorization": f"Bearer {call['worker_token']}"}
+def worker(call, sid="PA_first"):
+    return {"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": sid}
 
 
 def test_create_call(env):
@@ -64,9 +69,11 @@ def test_worker_token_not_returned_to_browser(env):
 
 
 # the browser never sees worker_token, so tests read it server-side
-def mk(c):
+def mk(c, join=True):
     call = new_call(c)
     call["worker_token"] = c.app.state.calls[call["call_id"]]["worker_token"]
+    if join:  # the first participant is recorded before anything else works
+        c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=worker(call))
     return call
 
 
@@ -721,42 +728,102 @@ def rows(audit):
     return [json.loads(x) for x in audit.read_text().splitlines()]
 
 
+SID1, SID2 = {"sid": "PA_first"}, {"sid": "PA_second"}
+
+
+def caller_joined(c, call, body):
+    return c.post(f"/calls/{call['call_id']}/caller_joined", json=body, headers=worker(call))
+
+
+def test_caller_joined_needs_a_sid(tmp_path):
+    c, _, _ = clocked(tmp_path)
+    call = mk(c)
+    for body in (None, {}, {"sid": ""}, {"sid": "x" * 65}, {"sid": 5}):
+        r = c.post(f"/calls/{call['call_id']}/caller_joined", json=body, headers=worker(call))
+        assert r.status_code == 422, body
+    assert caller_joined(c, call, {"sid": "x" * 64}).status_code == 200
+
+
+def test_a_new_sid_drops_verification_and_is_audited_with_the_call_id(tmp_path):
+    c, _, audit = clocked(tmp_path)
+    call = mk(c)
+    assert caller_joined(c, call, SID1).json() == {"joined": True}
+    assert verify(c, call).status_code == 200
+    stored = c.app.state.calls[call["call_id"]]
+    assert stored["customer_id"] == "C1001" and stored["handles"]
+    assert stored["record"].tier == "strong_verified"
+    assert caller_joined(c, call, SID2).json() == {"joined": True, "reverify": True}
+    assert (stored["state"], stored["customer_id"], stored["handles"]) == ("unverified", None, {})
+    assert stored["record"].tier == "unverified" and stored["pending"] is None and stored["pending_handoff"] is None
+    mine = [r for r in rows(audit) if r["call_id"] == call["call_id"] and r["action"] == "caller_rejoined"]
+    assert [(r["outcome"], r["reason"]) for r in mine] == [("allowed", "new participant; verification dropped")]
+    assert caller_joined(c, call, SID2).json() == {"joined": True}  # the same new sid again changes nothing
+    assert len([r for r in rows(audit) if r["action"] == "caller_rejoined"]) == 1
+    # the thief has no keypad token to use: the card action is refused, the honest caller verifies again
+    assert c.post(f"/calls/{call['call_id']}/action/list_cards", json={"card": ""}, headers=worker(call, "PA_second")).status_code == 403
+    assert verify(c, call).status_code == 200
+    assert c.app.state.calls[call["call_id"]]["customer_id"] == "C1001"
+
+
+def test_a_rejoin_does_not_reset_the_lock_counter(tmp_path):
+    c, _, _ = clocked(tmp_path)
+    call = mk(c)
+    caller_joined(c, call, SID1)
+    for _ in range(2):
+        assert verify(c, call, pin="0000").status_code == 401
+    caller_joined(c, call, SID2)
+    failures = c.app.state.bank.execute("SELECT failures FROM customers WHERE id='C1001'").fetchone()[0]
+    assert failures == 2
+
+
+def test_the_sid_survives_a_store_reload(tmp_path):
+    a = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), state_db=str(tmp_path / "s.db"))
+    ca = page(a)
+    call = mk(ca)
+    caller_joined(ca, call, SID1)
+    b = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), state_db=str(tmp_path / "s.db"))
+    assert b.state.calls[call["call_id"]]["caller_sid"] == "PA_first"
+    cb = page(b)
+    assert caller_joined(cb, call, SID1).json() == {"joined": True}  # still the same participant
+    assert caller_joined(cb, call, SID2).json() == {"joined": True, "reverify": True}
+
+
 def test_caller_joined_needs_the_worker_token(tmp_path):
     c, _, _ = clocked(tmp_path)
     call = mk(c)
     url = f"/calls/{call['call_id']}/caller_joined"
-    assert c.post(url).status_code == 403
-    assert c.post(url, headers={"Authorization": "Bearer nope"}).status_code == 403
-    assert c.post(url, headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 403  # the browser cannot claim it
-    assert c.post("/calls/unknown/caller_joined", headers=worker(call)).status_code == 404
-    assert c.post(url, headers=worker(call)).json() == {"joined": True}
+    assert c.post(url, json=SID1).status_code == 403
+    assert c.post(url, json=SID1, headers={"Authorization": "Bearer nope"}).status_code == 403
+    assert c.post(url, json=SID1, headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 403  # the browser cannot claim it
+    assert c.post("/calls/unknown/caller_joined", json=SID1, headers=worker(call)).status_code == 404
+    assert c.post(url, json=SID1, headers=worker(call)).json() == {"joined": True}
 
 
 def test_caller_joined_is_idempotent_and_audited_once(tmp_path):
     c, _, audit = clocked(tmp_path)
     call = mk(c)
     for _ in range(3):
-        assert c.post(f"/calls/{call['call_id']}/caller_joined", headers=worker(call)).status_code == 200
+        assert c.post(f"/calls/{call['call_id']}/caller_joined", json=SID1, headers=worker(call)).status_code == 200
     assert [r["action"] for r in rows(audit)].count("caller_joined") == 1
 
 
 def test_an_unjoined_call_is_ended_after_the_token_ttl_and_refuses_verify(tmp_path):
     c, clock, audit = clocked(tmp_path)
-    call = mk(c)
+    call = mk(c, join=False)
     clock.t += 599
     assert verify(c, call).status_code == 200  # still inside the room token's life
-    call = mk(c)
+    call = mk(c, join=False)
     clock.t += 601
-    assert verify(c, call).status_code == 409
+    assert verify(c, call, join=False).status_code == 409
     assert c.app.state.calls[call["call_id"]]["state"] == "ended"
-    assert c.post(f"/calls/{call['call_id']}/caller_joined", headers=worker(call)).status_code == 409  # a late join cannot use it
+    assert c.post(f"/calls/{call['call_id']}/caller_joined", json=SID1, headers=worker(call)).status_code == 409  # a late join cannot use it
     assert ("expired", "allowed") in [(r["action"], r["outcome"]) for r in rows(audit) if r["call_id"] == call["call_id"]]
 
 
 def test_a_joined_call_keeps_its_line_past_the_token_ttl(tmp_path):
     c, clock, _ = clocked(tmp_path)
     call = mk(c)
-    c.post(f"/calls/{call['call_id']}/caller_joined", headers=worker(call))
+    c.post(f"/calls/{call['call_id']}/caller_joined", json=SID1, headers=worker(call))
     clock.t += 1700
     assert verify(c, call).status_code == 200
     clock.t += 200  # past CALL_MAX_SECONDS: the line is freed (existing behaviour); the call is not ended by the backstop
@@ -1209,3 +1276,162 @@ def test_call_memory_limits():
     for i in range(30):
         r.set_fact(f"k{i}", "v" * 500)
     assert len(r.facts) == 20 and all(len(v) == 200 for v in r.facts.values()) and "k0" not in r.facts
+
+
+# ---- the caller's sid on every worker request (call-state decides, so a lost report cannot leave a thief verified)
+
+ROUTES = (("POST", "action/list_cards", {"card": ""}), ("POST", "action/request_freeze", {"card": "card-1"}),
+          ("POST", "action/confirm_freeze", {"card": "card-1"}), ("POST", "action/freeze_card", {"card": "card-1"}),
+          ("POST", "handoff", {"to": "lost_card"}), ("POST", "joined", {"agent": "lost_card"}), ("GET", "record", None), ("GET", "state", None))
+
+
+def hit(c, call, route, sid="PA_first"):
+    method, path, body = route
+    headers = worker(call, sid) if sid else {"Authorization": worker(call)["Authorization"]}
+    return c.request(method, f"/calls/{call['call_id']}/{path}", json=body, headers=headers)
+
+
+def failures(c):
+    return c.app.state.bank.execute("SELECT failures FROM customers WHERE id='C1001'").fetchone()[0]
+
+
+@pytest.mark.parametrize("route", [ROUTES[-1], ROUTES[-2]], ids=lambda r: r[1])
+@pytest.mark.parametrize("sid", ["x" * 65, "PA\x07first", "PA\x7ffirst"])
+def test_an_overlong_or_unprintable_sid_header_is_refused_and_changes_nothing(tmp_path, route, sid):
+    c, _, audit = clocked(tmp_path)
+    call = mk(c)
+    assert verify(c, call).status_code == 200
+    before = copy.deepcopy(c.app.state.calls[call["call_id"]])
+    r = hit(c, call, route, sid)
+    assert (r.status_code, r.json()) == (403, {"detail": "caller sid required"})
+    assert c.app.state.calls[call["call_id"]] == before
+
+
+def test_state_with_the_right_sid_answers(tmp_path):
+    c, _, _ = clocked(tmp_path)
+    call = mk(c)
+    assert verify(c, call).status_code == 200
+    assert hit(c, call, ("GET", "state", None)).json() == {"state": "verified", "customer_id": "C1001"}
+
+
+def test_verify_is_refused_until_the_first_caller_report_is_recorded(tmp_path):
+    c, _, audit = clocked(tmp_path)
+    call = mk(c, join=False)
+    r = verify(c, call, pin="0000", join=False)
+    assert (r.status_code, r.json()) == (409, {"detail": "caller not joined"}) and failures(c) == 0  # not counted
+    assert verify(c, call, join=False).status_code == 409
+    assert ("verify", "refused", "caller not joined") in [(x["action"], x["outcome"], x["reason"]) for x in rows(audit)]
+    assert caller_joined(c, call, SID1).status_code == 200
+    assert verify(c, call, join=False).status_code == 200
+
+
+@pytest.mark.parametrize("route", ROUTES, ids=lambda r: r[1])
+def test_no_worker_request_works_before_the_first_report(tmp_path, route):
+    c, _, audit = clocked(tmp_path)
+    call = mk(c, join=False)  # both first reports were lost; then another participant appears
+    before = copy.deepcopy(c.app.state.calls[call["call_id"]])
+    r = hit(c, call, route, "PA_thief")
+    assert (r.status_code, r.json()) == (409, {"detail": "caller not joined"})
+    assert c.app.state.calls[call["call_id"]] == before
+
+
+@pytest.mark.parametrize("route", ROUTES, ids=lambda r: r[1])
+def test_a_request_without_the_sid_is_refused_and_changes_nothing(tmp_path, route):
+    c, _, audit = clocked(tmp_path)
+    call = mk(c)
+    assert verify(c, call).status_code == 200
+    before = copy.deepcopy(c.app.state.calls[call["call_id"]])
+    r = hit(c, call, route, sid=None)
+    assert (r.status_code, r.json()) == (403, {"detail": "caller sid required"})
+    assert c.app.state.calls[call["call_id"]] == before
+    assert ("caller_check", "refused", "caller sid required") in [(x["action"], x["outcome"], x["reason"]) for x in rows(audit)]
+
+
+@pytest.mark.parametrize("route", ROUTES[:-2], ids=lambda r: r[1])  # the mutating routes: a read never drops
+def test_a_request_with_a_new_sid_and_no_report_drops_verification(tmp_path, route):
+    c, _, audit = clocked(tmp_path)
+    call = mk(c)
+    assert verify(c, call).status_code == 200
+    r = hit(c, call, route, "PA_thief")
+    assert (r.status_code, r.json()) == (409, {"detail": "reverify", "reverify": True})
+    stored = c.app.state.calls[call["call_id"]]
+    assert (stored["state"], stored["customer_id"], stored["handles"], stored["caller_sid"]) == ("unverified", None, {}, "PA_thief")
+    assert stored["record"].tier == "unverified"
+    mine = [x for x in rows(audit) if x["action"] == "caller_rejoined"]
+    assert [(x["call_id"], x["outcome"]) for x in mine] == [(call["call_id"], "allowed")]
+    assert failures(c) == 0  # the lock counters are untouched
+    # the next request with that sid is refused as unverified, not as a mismatch again
+    r = hit(c, call, ROUTES[0], "PA_thief")
+    assert (r.status_code, r.json()) == (403, {"detail": "state is unverified"})
+    assert len([x for x in rows(audit) if x["action"] == "caller_rejoined"]) == 1
+
+
+def test_an_honest_rejoin_reports_then_verifies_and_works(tmp_path):
+    c, _, _ = clocked(tmp_path)
+    call = mk(c)
+    assert verify(c, call).status_code == 200
+    assert caller_joined(c, call, SID2).json() == {"joined": True, "reverify": True}
+    assert hit(c, call, ROUTES[0], "PA_second").status_code == 403
+    assert verify(c, call).status_code == 200
+    assert hit(c, call, ROUTES[4], "PA_second").status_code == 200  # handoff
+    assert hit(c, call, ROUTES[5], "PA_second").status_code == 200  # joined
+    assert hit(c, call, ROUTES[0], "PA_second").status_code == 200  # list_cards
+
+
+def test_a_rejoin_clears_pending_freeze_and_pending_handoff(tmp_path):
+    c, _, _ = clocked(tmp_path)
+    call = mk(c)
+    verify(c, call)
+    hit(c, call, ROUTES[4])
+    hit(c, call, ROUTES[5])
+    hit(c, call, ROUTES[0])
+    assert hit(c, call, ROUTES[1]).status_code == 200  # a freeze is pending
+    stored = c.app.state.calls[call["call_id"]]
+    stored["pending_handoff"] = "front_door"  # and a handoff request
+    assert stored["pending"] and stored["pending_handoff"]
+    caller_joined(c, call, SID2)
+    assert stored["pending"] is None and stored["pending_handoff"] is None
+
+
+def test_a_failed_store_write_on_a_rejoin_keeps_the_old_sid_and_verification(tmp_path, monkeypatch):
+    db = str(tmp_path / "s.db")
+    app = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), state_db=db)
+    c = page(app)
+    call = mk(c)
+    verify(c, call)
+    real = Store.save_call
+
+    def boom(self, call):
+        raise sqlite3.OperationalError("disk full")
+    monkeypatch.setattr(Store, "save_call", boom)
+    assert caller_joined(c, call, SID2).status_code == 503
+    stored = app.state.calls[call["call_id"]]
+    assert (stored["caller_sid"], stored["state"], stored["customer_id"]) == ("PA_first", "verified", "C1001")
+    assert not [r for r in rows(tmp_path / "a.jsonl") if r["action"] == "caller_rejoined"]
+    monkeypatch.setattr(Store, "save_call", real)
+    reloaded = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), state_db=db).state.calls[call["call_id"]]
+    assert (reloaded["caller_sid"], reloaded["state"], reloaded["customer_id"]) == ("PA_first", "verified", "C1001")
+
+
+def test_a_reload_after_a_rejoin_shows_the_new_sid_unverified(tmp_path):
+    db = str(tmp_path / "s.db")
+    app = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), state_db=db)
+    c = page(app)
+    call = mk(c)
+    verify(c, call)
+    caller_joined(c, call, SID2)
+    r = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), state_db=db).state.calls[call["call_id"]]
+    assert (r["caller_sid"], r["state"], r["customer_id"], r["handles"]) == ("PA_second", "unverified", None, {})
+
+
+@pytest.mark.parametrize("route", [ROUTES[-1], ROUTES[-2]], ids=lambda r: r[1])
+def test_a_read_with_a_stale_sid_is_refused_and_changes_nothing(tmp_path, route):
+    c, _, audit = clocked(tmp_path)
+    call = mk(c)
+    assert verify(c, call).status_code == 200
+    before, n = copy.deepcopy(c.app.state.calls[call["call_id"]]), len(rows(audit))
+    r = hit(c, call, route, "PA_stale")
+    assert (r.status_code, r.json()) == (403, {"detail": "caller sid mismatch"})
+    assert c.app.state.calls[call["call_id"]] == before and len(rows(audit)) == n
+    assert c.app.state.calls[call["call_id"]]["caller_sid"] == "PA_first"
+    assert hit(c, call, ("GET", "state", None)).json() == {"state": "verified", "customer_id": "C1001"}

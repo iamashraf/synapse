@@ -17,7 +17,7 @@ class NoDispatch:
 
 
 class FakeCallState:
-    def get_state(self, call_id, token):
+    def get_state(self, call_id, token, caller_sid=""):
         return {"state": "verified", "customer_id": "C1001"}
 
 
@@ -25,8 +25,11 @@ class FakeCallState:
 def target(request, tmp_path):
     """(client, path, headers, cap, largest legitimate body)"""
     if request.param == "callstate":
-        c = TestClient(callstate_app(dispatcher=NoDispatch(), audit_path=str(tmp_path / "a.jsonl")), base_url=ORIGIN, headers={"Origin": ORIGIN})
+        app = callstate_app(dispatcher=NoDispatch(), audit_path=str(tmp_path / "a.jsonl"))
+        c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
         call = c.post("/calls").json()
+        c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"},
+               headers={"Authorization": f"Bearer {app.state.calls[call['call_id']]['worker_token']}"})  # verify needs a recorded participant
         ok = json.dumps({"customer_id": "C" * 64, "pin": "1" * 64, "card_last4": "1" * 16}).encode()
         return c, f"/calls/{call['call_id']}/verify", {**JSON, "X-Keypad-Token": call["keypad_token"]}, CALLSTATE_MAX, ok
     c = TestClient(memory_app(FakeCallState(), str(tmp_path / "m.db")))

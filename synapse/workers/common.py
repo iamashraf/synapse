@@ -142,10 +142,16 @@ def _timer(evidence: TurnEvidence | None):
     return done
 
 
+REREPORT_EVERY = 2.0  # seconds between the reports a refused read may start
+
+
 class CallStateClient:
     def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None,
                  evidence: TurnEvidence | None = None):
         self.call_id = call_id
+        self.caller_sid: str | None = None  # the caller's current participant sid, set by agent.py; sent on worker requests
+        self._rereport: asyncio.Future | None = None
+        self._rereport_at = -REREPORT_EVERY
         base_url = base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")
         self._http = httpx.AsyncClient(
             base_url=base_url,
@@ -156,41 +162,77 @@ class CallStateClient:
         )
 
     async def aclose(self):
+        if self._rereport:
+            self._rereport.cancel()
         await self._http.aclose()
 
     def set_agent(self, label: str) -> None:  # the active agent, for the X-Synapse-Agent header of later requests
         self._http.headers[AGENT_HEADER] = label
 
-    async def _call(self, method, path, **kw):
-        r = await self._http.request(method, f"/calls/{self.call_id}/{path}", **kw)
+    def _sid(self):  # the participant check: call-state compares it with the sid it holds
+        return {"X-Caller-Sid": self.caller_sid} if self.caller_sid else {}
+
+    async def _call(self, method, path, *, caller=False, **kw):
+        r = await self._http.request(method, f"/calls/{self.call_id}/{path}", headers=self._sid() if caller else None, **kw)
         r.raise_for_status()
         return r.json()
 
+    def _report_again(self) -> None:
+        """Reads never change call-state, so a lost takeover report is made up here: one background report of our own sid,
+        none while one is running and none within REREPORT_EVERY seconds of the last."""
+        now = time.monotonic()
+        if not self.caller_sid or (self._rereport and not self._rereport.done()) or now - self._rereport_at < REREPORT_EVERY:
+            return
+        self._rereport_at = now
+        self._rereport = asyncio.ensure_future(report_caller_joined(self, self.caller_sid))
+
+    async def _read(self, path, unverified):
+        """A read with a sid call-state does not hold is refused and changes nothing there: to this worker the caller is unverified."""
+        try:
+            return await self._call("GET", path, caller=True)
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 403 and e.response.json().get("detail") == "caller sid mismatch":
+                self._report_again()
+                return unverified
+            raise
+
     async def _action(self, name, **body):
-        r = await self._http.post(f"/calls/{self.call_id}/action/{name}", json=body)
+        r = await self._http.post(f"/calls/{self.call_id}/action/{name}", json=body, headers=self._sid())
+        if r.status_code == 409 and r.json().get("reverify"):  # a new participant: the caller is unverified now
+            return {"refused": "state is unverified"}
         if r.status_code == 403:  # policy refusal: data for the model, not an error
             return {"refused": r.json().get("detail", "refused")}
         r.raise_for_status()
         return r.json()
 
     async def get_state(self):
-        return await self._call("GET", "state")
+        try:
+            return await self._read("state", {"state": "unverified"})
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code != 409 or not e.response.json().get("reverify"):
+                raise
+            return await self._read("state", {"state": "unverified"})  # call-state dropped the verification on this request: the state now says so
 
     async def request_handoff(self, to):  # a refusal comes back as {"refused": reason}; success is {"allowed": True}
-        r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to})
+        r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to}, headers=self._sid())
         if r.status_code in (403, 409):  # 409: another handoff is still pending
             return {"refused": r.json().get("detail", "refused")}
         r.raise_for_status()
         return r.json()
 
     async def mark_joined(self, agent):  # commits the handoff; returns the call record
-        return await self._call("POST", "joined", json={"agent": agent})
+        return await self._call("POST", "joined", caller=True, json={"agent": agent})
 
     async def get_record(self):
-        return await self._call("GET", "record")
+        try:
+            return await self._read("record", {"tier": "unverified"})
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code != 409 or not e.response.json().get("reverify"):
+                raise
+            return await self._read("record", {"tier": "unverified"})  # call-state dropped the verification on this request: the record now says so
 
-    async def caller_joined(self):  # the caller is in the room; an unjoined call loses its line when its room token expires
-        return await self._call("POST", "caller_joined")
+    async def caller_joined(self, sid):  # the caller is in the room; an unjoined call loses its line when its room token expires
+        return await self._call("POST", "caller_joined", json={"sid": sid})  # the sid tells call-state a different participant took the identity
 
     async def closed(self):  # the call is over for this worker; frees the call's line in call-state
         return await self._call("POST", "closed")
@@ -211,8 +253,9 @@ class CallStateClient:
 
 class MemoryClient:
     def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None,
-                 evidence: TurnEvidence | None = None):
+                 evidence: TurnEvidence | None = None, caller_sid: Callable[[], str | None] = lambda: None):
         self.call_id = call_id
+        self._sid = caller_sid  # reads the call-state client's current sid on each request: the memory service forwards it to call-state
         base_url = base_url or os.environ.get("MEMORY_URL", "http://127.0.0.1:8801")
         self._http = httpx.AsyncClient(
             base_url=base_url,
@@ -226,12 +269,15 @@ class MemoryClient:
     def set_agent(self, label: str) -> None:
         self._http.headers[AGENT_HEADER] = label
 
+    def _sid_header(self):
+        return {"X-Caller-Sid": sid} if (sid := self._sid()) else {}
+
     async def save(self, kind, text):
-        r = await self._http.post(f"/calls/{self.call_id}/memory", json={"kind": kind, "text": text})
+        r = await self._http.post(f"/calls/{self.call_id}/memory", json={"kind": kind, "text": text}, headers=self._sid_header())
         r.raise_for_status()
 
     async def recall(self, q):
-        r = await self._http.get(f"/calls/{self.call_id}/memory", params={"q": q})
+        r = await self._http.get(f"/calls/{self.call_id}/memory", params={"q": q}, headers=self._sid_header())
         r.raise_for_status()
         return r.json()["entries"]
 
@@ -284,16 +330,32 @@ async def report_closed(client):
         log.warning("call %s: could not report the end of the call: %s", client.call_id, type(e).__name__)
 
 
-async def report_caller_joined(client):
-    """The caller is in the room: tell call-state. One retry; a failure is logged and never blocks the call."""
+async def report_caller_joined(client, sid) -> bool:
+    """The caller (this LiveKit participant sid) is in the room: tell call-state. One retry; a failure is logged and never blocks the call.
+    True when call-state recorded it."""
     for attempt in range(2):
         try:
-            await client.caller_joined()
-            return
+            await client.caller_joined(sid)
+            return True
         except Exception as e:
             log.warning("call %s: could not report the caller joined (try %d): %s", client.call_id, attempt + 1, type(e).__name__)
             if attempt == 0:
                 await asyncio.sleep(0.5)
+    return False
+
+
+async def retry_first_report(client, shutdown, pause: float = 2.0, tries: int = 3) -> None:
+    """The first report failed: without it the call cannot verify and is reaped after 600 s. Try again every `pause` seconds,
+    then end the call (the shutdown reports /closed). Each try reports the newest participant sid, so a rejoin meanwhile is covered."""
+    for _ in range(tries):
+        await asyncio.sleep(pause)
+        try:
+            await client.caller_joined(client.caller_sid)
+            return
+        except Exception:
+            pass
+    log.error("call_id=%s event=first_report_failed tries=%d action=shutdown", client.call_id, tries + 2)
+    shutdown("caller join not recorded")
 
 
 def guard_turn(message):

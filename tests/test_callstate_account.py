@@ -61,6 +61,16 @@ def test_order_card_runs_once_on_the_recorded_yes(env):
     assert orders(c) == [("CARD-1001-A", "C1001")]
 
 
+def test_list_cards_ordered_flag_follows_a_confirmed_order(env):
+    c, _, _ = env
+    call = ready(c)
+    flags = lambda: {x["card"]: x["ordered"] for x in post(c, call, "list_cards").json()["cards"]}
+    assert flags() == {"card-1": False, "card-2": False}
+    asked_and_confirmed(c, call)
+    assert post(c, call, "order_card", card="card-1").status_code == 200
+    assert flags() == {"card-1": True, "card-2": False}
+
+
 def test_order_card_with_no_prior_step_is_refused(env):
     c, _, _ = env
     call = ready(c)

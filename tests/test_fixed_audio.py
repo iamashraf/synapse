@@ -60,7 +60,7 @@ async def spoken(tts, text: str) -> None:
 
 
 def test_every_constant_line_is_in_the_fixed_set_and_the_read_back_is_not():
-    constants = {v for k, v in vars(lines).items() if k.isupper() and not k.startswith("_") and isinstance(v, str)} - {lines.CONTINUE, lines.RESUME_CONTINUE, lines.SYSTEM_LINES_NOTE, lines.TTS_DOWN_TEXT}  # TTS_DOWN_TEXT is played from a recording: the voice is what is down
+    constants = {v for k, v in vars(lines).items() if k.isupper() and not k.startswith("_") and isinstance(v, str)} - {lines.CONTINUE, lines.RESUME_CONTINUE, lines.SYSTEM_LINES_NOTE, lines.TTS_DOWN_TEXT, lines.ID_PLACEHOLDER}  # TTS_DOWN_TEXT is played from a recording: the voice is what is down; ID_PLACEHOLDER is what the session reads in place of a spoken ID, never spoken
     constants |= set(lines.FILLER)
     assert constants <= set(lines.fixed_lines())
     assert {lines.transfer_line(t) for t in [specialists.FRONT_DOOR, *specialists.names()]} <= set(lines.fixed_lines())
@@ -69,7 +69,7 @@ def test_every_constant_line_is_in_the_fixed_set_and_the_read_back_is_not():
 
 
 def test_the_fixed_set_is_small_and_the_cache_never_holds_more(tmp_path):
-    assert 0 < len(fixed_audio.fixed_keys()) <= 90  # 60 on integration-3; the verification and forget lines add to it
+    assert 0 < len(fixed_audio.fixed_keys()) <= 100  # 60 on integration-3; the verification, forget and enrolment lines add to it
     service = Service()
     assert fixed_audio.warm("http://tts/v1", transport=service.transport) == len(fixed_audio.fixed_keys())
     assert len(list((tmp_path / "fixed").glob("*.wav"))) == len(fixed_audio.fixed_keys())

@@ -45,11 +45,14 @@ def test_flag_on_layers_the_overlay_after_the_base(tmp_path):
     assert a.index("/r/deploy/compose.yaml") < a.index("/r/deploy/compose.mtls.yaml") and a[-1] == "up"
 
 
-def test_base_files_are_unchanged_from_integration_3():
-    r = subprocess.run(["git", "rev-parse", "--verify", "-q", "integration-3"], cwd=ROOT, capture_output=True)
+BASE = "dbf2ceac79153b14daf3e48a10d5425e8f9d8d2f"  # the integration-3 commit this overlay was built on; a moving ref would fail after later base changes
+
+
+def test_base_files_are_unchanged_from_the_base_commit():
+    r = subprocess.run(["git", "cat-file", "-e", BASE], cwd=ROOT, capture_output=True)
     if r.returncode:
-        pytest.skip("no integration-3 ref")
-    d = subprocess.run(["git", "diff", "--quiet", "integration-3", "--", "deploy/compose.yaml", "deploy/livekit.yaml"], cwd=ROOT)
+        pytest.skip("no .git or base commit")
+    d = subprocess.run(["git", "diff", "--quiet", BASE, "--", "deploy/compose.yaml", "deploy/livekit.yaml"], cwd=ROOT)
     assert d.returncode == 0, "the default compose and livekit files must not change; the mTLS wiring lives in the overlay"
 
 
@@ -59,6 +62,32 @@ def test_stack_sh_mtls_steps_are_all_behind_the_flag():
         if "mtls_prepare" in line and "mtls_prepare()" not in line:
             assert line.strip().startswith('[ "${STACK_MTLS:-0}" = 1 ] &&'), line
     assert text.count('"${STACK_MTLS:-0}" = 1') >= 4  # services list, compose layer, prepare, ready
+
+
+# the flag is strict: only unset, 0 or 1 (same rule as synapse/tls/switch.py); anything else stops before any container starts
+
+def run_stack(flag, tmp_path, *args):
+    fake = tmp_path / "podman"
+    fake.write_text(f'#!/bin/sh\necho "$@" >> {tmp_path}/podman.calls\n')
+    fake.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+    env.pop("STACK_MTLS", None)
+    if flag is not None:
+        env["STACK_MTLS"] = flag
+    return subprocess.run(["sh", str(STACK), *args], env=env, capture_output=True, text=True)
+
+
+@pytest.mark.parametrize("flag", ["true", "yes", "on", "01", "", " 1", "1 ", "TRUE", "2"])
+def test_junk_flag_stops_before_any_container_starts(flag, tmp_path):
+    r = run_stack(flag, tmp_path, "up")
+    assert r.returncode == 1 and "STACK_MTLS must be unset, 0 or 1" in r.stderr, (r.returncode, r.stderr)
+    assert not (tmp_path / "podman.calls").exists()
+
+
+@pytest.mark.parametrize("flag", [None, "0", "1"])
+def test_valid_flag_passes_the_check(flag, tmp_path):
+    r = run_stack(flag, tmp_path, "nosuchcommand")  # reaches usage (64), which starts nothing
+    assert r.returncode == 64 and "STACK_MTLS" not in r.stderr.replace("STACK_MTLS=1 layers", "")
 
 
 # overlay content
@@ -144,3 +173,7 @@ def test_console_client_uses_mtls_transport_on_https_and_stays_plain_on_http(tmp
     monkeypatch.setenv("TLS_CLIENT_DIR", str(tmp_path / "live" / "console-client"))
     assert isinstance(HttpCallState("https://callstate:8803", staff_token="x" * 32).client._transport, AsyncRotatingTransport)
     assert not isinstance(HttpCallState("http://callstate:8800", staff_token="x" * 32).client._transport, AsyncRotatingTransport)
+
+
+def test_agent_trusts_the_local_ca_for_outbound_tls():
+    assert services(OVERLAY)["agent"]["environment"]["SSL_CERT_FILE"] == "/run/synapse/tls/client/trust.pem"

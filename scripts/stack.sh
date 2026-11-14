@@ -4,6 +4,8 @@
 # Usage: scripts/stack.sh up [--test] | down | reset [--yes] | status | logs [service]
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+# STACK_MTLS is strict like SYNAPSE_REQUIRE_TLS (synapse/tls/switch.py): "true" or "yes" must not silently give the plaintext stack. Unset, 0 or 1 only.
+case "${STACK_MTLS-0}" in 0 | 1) ;; *) echo "STACK_MTLS must be unset, 0 or 1 (got '$STACK_MTLS'); nothing started" >&2; exit 1 ;; esac
 OUT="$ROOT/results/stack"
 ENV_FILE="$ROOT/.env"
 PIDFILE="$OUT/stt.pid"

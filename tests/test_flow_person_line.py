@@ -126,3 +126,47 @@ def test_flag_off_request_human_says_a_person_is_unavailable_and_offers_to_conti
         asyncio.run(make_request_human_tool()(ctx, reason="asked_for_person"))
     assert said == [escalation_line("unavailable")]
     assert "keep helping" in said[0] and not any(c.isdigit() for c in said[0])
+
+
+# ---- A3: a chat call reaches the desk with its chat history ----
+
+def post_line(w, cid, h, seq, who, text):
+    assert w.c.post(f"/calls/{cid}/transcript", headers=h, json={"who": who, "text": text, "seq": seq}).status_code == 204
+
+
+def chat_to_accept(tmp_path, monkeypatch, channel):
+    w = World(tmp_path, monkeypatch, flows_root=flows_with_person_line(tmp_path))
+    w.ready()
+    cid, h = new_call(w, channel)
+    if channel == "chat":  # a voice call's lines need the joined participant's sid; its desk view carries none anyway
+        post_line(w, cid, h, 0, "caller", "I want a person about my card")
+        post_line(w, cid, h, 1, "agent", "Let me get someone")
+        post_line(w, cid, h, 2, "caller", "my number is 4111 1111 1111 1111")
+    assert ask(w, cid, h).status_code == 200
+    w.app.state.escalation.tick()
+    offers = w.c.get("/staff/escalations/offers", headers=w.h()).json()["offers"]
+    return w, cid, offers
+
+
+def test_chat_origin_reaches_the_desk_with_the_chat_history(tmp_path, monkeypatch):
+    w, cid, offers = chat_to_accept(tmp_path, monkeypatch, "chat")
+    assert [o["kind"] for o in offers] == ["chat"]
+    r = w.c.post(f"/staff/escalations/{offers[0]['eid']}/accept", headers=w.h())
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["kind"] == "chat"
+    assert [(l["role"], l["seq"]) for l in body["history"]] == [("caller", 0), ("assistant", 1), ("caller", 2)]
+    assert body["history"][0]["text"] == "I want a person about my card"
+    assert "4111 1111 1111 1111" not in json_text(body)  # masked as the caller's own stream masks it
+
+
+def json_text(x):
+    import json
+    return json.dumps(x)
+
+
+def test_voice_origin_has_kind_voice_and_no_chat_history(tmp_path, monkeypatch):
+    w, cid, offers = chat_to_accept(tmp_path, monkeypatch, "voice")
+    assert [o["kind"] for o in offers] == ["voice"]
+    body = w.c.post(f"/staff/escalations/{offers[0]['eid']}/accept", headers=w.h()).json()
+    assert body["kind"] == "voice" and "history" not in body

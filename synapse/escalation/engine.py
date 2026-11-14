@@ -253,16 +253,16 @@ class EscalationEngine:
         return e
 
     # escalation calls
-    def trigger(self, call_id, agent_name, trigger, reason, *, attachment=None) -> Opened:
+    def trigger(self, call_id, agent_name, trigger, reason, *, attachment=None, kind: str = "voice") -> Opened:
         if attachment is not None and len(json.dumps(attachment)) > _MAX_ATTACHMENT:
             raise EscalationRefused("attachment_too_large")
         if attachment is not None:  # shown to a person: every string masked before it is stored (ids included: withheld, never leaked)
             attachment = _masked(attachment)
             if len(json.dumps(attachment)) > _MAX_ATTACHMENT:  # masking can lengthen text ("[number withheld]")
                 raise EscalationRefused("attachment_too_large")
-        return self._do(lambda op: self._trigger(op, call_id, agent_name, trigger, reason, attachment))
+        return self._do(lambda op: self._trigger(op, call_id, agent_name, trigger, reason, attachment, kind))
 
-    def _trigger(self, op, call_id, agent_name, trigger, reason, attachment) -> Moved:
+    def _trigger(self, op, call_id, agent_name, trigger, reason, attachment, kind="voice") -> Moved:
         now = self.clock()
         ev = machine.Trigger(trigger, reason, "high" if trigger in _HIGH else "normal")
         cur = self.store.open_escalation_of(call_id)
@@ -274,7 +274,7 @@ class EscalationEngine:
         snap = Snapshot(q.ring_s, q.max_wait_s, q.sl_target_s, q.wrapup_s, q.skills, 60 if fb is None else fb, open_now)
         signed_in = any(pres.signed_in(p, now) for p in self.store.all_presence())
         m = machine.step(None, ev, None, machine.StepCtx(now, signed_in, open_now, snap))
-        e = Escalation(eid=secrets.token_hex(6), call_id=call_id, kind="voice", qid=q.qid, state="queued",
+        e = Escalation(eid=secrets.token_hex(6), call_id=call_id, kind=kind, qid=q.qid, state="queued",
                        priority=ev.priority, trigger=trigger, reason=reason, queued_at=now, offered_to=None,
                        offer_expires=None, owner=None, accepted_at=None, connect_deadline=None, live_at=None,
                        ended_at=None, outcome=None, declined_by=(), attachment=attachment, snapshot=snap,

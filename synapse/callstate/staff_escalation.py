@@ -17,6 +17,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.callstate import flowstate
+from synapse.callstate.chat_routes import _ROLE
+from synapse.callstate.transcript import mask
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 from synapse.escalation import presence as pres
@@ -274,7 +276,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
     def offers(user: str = Depends(user_of)):
         return {"offers": [{"eid": e.eid, "call_id": e.call_id, "priority": e.priority, "trigger": e.trigger,
                             "reason": e.reason, "offer_expires": e.offer_expires,
-                            "summary": mask_display(str((e.attachment or {}).get("summary", "")))}
+                            "summary": mask_display(str((e.attachment or {}).get("summary", ""))), "kind": e.kind}
                            for e in eng.queue_view("agent", user).escalations if e.state == "offered"]}
 
     @r.post("/staff/escalations/{eid}/accept")
@@ -288,7 +290,14 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                     raise Refused("session_expired")
                 m = eng.accept(user, eid)
                 token = media.tokens.pop((e.call_id, user), None)
-            return {"eid": m.eid, "state": m.state, "token": token, "room": f"call-{e.call_id}", "identity": f"{AGENT_PREFIX}{user}"}
+            out = {"eid": m.eid, "state": m.state, "token": token, "room": f"call-{e.call_id}", "identity": f"{AGENT_PREFIX}{user}",
+                   "kind": e.kind}
+            if e.kind == "chat":  # the desk sees the chat so far, masked as the caller's own stream masks it
+                call = ctx.fresh(e.call_id)
+                secrets_ = (call.get("keypad_token", ""), call.get("worker_token", ""))
+                out["history"] = [{"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets_), "ts": l["at"]}
+                                  for l in call.get("transcript") or [] if l.get("final", True) and l.get("who") in _ROLE]
+            return out
         return refusing(f)
 
     @r.post("/staff/escalations/{eid}/decline")
@@ -348,7 +357,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                  rec: Rec = Depends(raise_logged)):
         call = ctx.worker_call(call_id, authorization)
         m = refusing(lambda: eng.trigger(call_id, call["record"].active, body.trigger, body.reason,
-                                         attachment=body.attachment and body.attachment.model_dump()))
+                                         attachment=body.attachment and body.attachment.model_dump(),
+                                         kind="chat" if call.get("channel") == "chat" else "voice"))
         rec.eid = m.eid
         if m.mode == "waiting":  # queued for a person: a flow step with a handoff_human edge moves to its escalate step
             with ctx.mutate(call_id) as c:

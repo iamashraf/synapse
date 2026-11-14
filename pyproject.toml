@@ -78,6 +78,7 @@ dependencies = [
     "pydantic-core==2.50.4",
     "pygments==2.21.0",
     "pyjwt==2.15.1",
+    "pypdf==6.21.4",  # knowledge document ingest (synapse/knowledge/docparse.py); owner approved a PDF parser 2026-11-14
     "pyyaml==6.0.3",
     "requests==2.34.2",
     "rich==15.0.0",

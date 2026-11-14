@@ -454,7 +454,8 @@ def test_gateway_launcher_serves_health_and_a_login_over_the_temp_flows(tmp_path
             assert c.get("/api/health").json()["ok"] is True
             r = c.post("/api/login", headers={"Origin": base}, json={"username": "smoke-admin", "password": "Pf-9f3a1c7e5b2d4086"})
             assert r.status_code == 204
-            assert c.get("/api/flows").json()["items"][0]["name"] == "lost_card_line"  # read from the temp copy
+            served = [i["name"] for i in c.get("/api/flows").json()["items"]]  # read from the temp copy
+            assert served and set(served) == set(json.loads((flows / "registry.json").read_text())["flows"])
     finally:
         preflight.stop(p)
 

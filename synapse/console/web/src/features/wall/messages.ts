@@ -56,6 +56,7 @@ export const detailMessages = {
   unknownTier: 'Unknown',
   unknownStep: 'unknown step',
   removed: '(removed)',
+  interrupted: 'interrupted',
   pathTitle: 'Path',
   flowCaption: 'The highlighted step is where the call is now. Arrows show how the call can move between steps.',
   pathCaption: 'Steps this call has been through, newest last.',

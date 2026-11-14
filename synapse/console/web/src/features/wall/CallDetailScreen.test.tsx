@@ -190,6 +190,29 @@ describe('call detail', () => {
       expect(turns()).toHaveLength(before + 2);
     });
 
+    it('marks a live cut line with an interrupted label, text unchanged', async () => {
+      await open('a210');
+      say('agent', 'I can explain the', '2026-11-13T14:02:30Z', '201');
+      source.emit('call.transcript_cut', { id: 'a210', at: '2026-11-13T14:02:31Z', who: 'agent' }, '202');
+      const turn = turns().at(-1);
+      expect(turn?.textContent).toContain('I can explain the');
+      expect(within(turn ?? document.body).getByTestId(wallTestIds.detailCut).textContent).toBe('…interrupted');
+    });
+
+    it('marks a fetched truncated line the same way', async () => {
+      setFixtureUser('supervisor');
+      setTransport(async (req) => {
+        const res = await fixtureTransport(req);
+        if (req.url !== '/api/calls/a210') return res;
+        const body = (await res.json()) as { transcript: Record<string, unknown>[] };
+        body.transcript[1] = { ...body.transcript[1], truncated: true };
+        return new Response(JSON.stringify(body), { status: 200 });
+      });
+      await open('a210');
+      expect(within(turns()[1] ?? document.body).getByTestId(wallTestIds.detailCut).textContent).toBe('…interrupted');
+      expect(screen.getAllByTestId(wallTestIds.detailCut)).toHaveLength(1);
+    });
+
     it('drops the same SSE event delivered twice', async () => {
       await open('a210');
       const before = turns().length;

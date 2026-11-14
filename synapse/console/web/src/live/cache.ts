@@ -81,6 +81,22 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
       });
       return;
     }
+    case 'call.transcript_cut': {
+      const { seenIds, liveTurns } = stateOf(queryClient);
+      if (event.eventId !== undefined) {
+        if (seenIds.has(event.eventId)) return;
+        seenIds.add(event.eventId);
+      }
+      updateCall(queryClient, event.id, undefined, (detail) => {
+        const index = detail.transcript.map((t) => t.who).lastIndexOf(event.who);
+        const last = detail.transcript[index];
+        if (last === undefined || last.truncated === true) return detail;
+        const cut = { ...last, truncated: true };
+        if (liveTurns.has(last)) liveTurns.add(cut);
+        return { ...detail, transcript: detail.transcript.map((t, i) => (i === index ? cut : t)) };
+      });
+      return;
+    }
     case 'call.ended':
       updateCall(queryClient, event.id, (call) => (call.state === 'ended' && call.endedReason !== null ? call : { ...call, state: 'ended', endedReason: event.reason }));
       return;

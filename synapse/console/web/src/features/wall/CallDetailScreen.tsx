@@ -139,6 +139,7 @@ function Transcript({ turns }: { readonly turns: readonly Turn[] }) {
                     <span className="xs muted">{turnSource[who]}</span>
                   </header>
                   {turn.text === null ? <span className="muted">{m.removed}</span> : <UntrustedText text={turn.text} />}
+                  {turn.truncated === true && <span className="muted" data-testid={wallTestIds.detailCut}>…<span className="sr">{m.interrupted}</span></span>}
                 </li>
               );
             })}

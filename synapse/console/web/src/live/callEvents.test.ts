@@ -151,6 +151,45 @@ describe('call events: cache', () => {
     expect(detail('a210')?.transcript.at(-1)).toEqual({ at: AT, who: 'caller', text: 'yes please' });
   });
 
+  describe('call.transcript_cut', () => {
+    const cut = (who: 'caller' | 'agent', eventId?: string): LiveEvent => ({ type: 'call.transcript_cut', id: 'a210', at: AT, who, ...(eventId ? { eventId } : {}) });
+    const turns = () => detail('a210')?.transcript ?? [];
+
+    it('parses {id, at, who}, ignores unknown fields, drops malformed', () => {
+      expect(mustParse('call.transcript_cut', { id: 'a', at: AT, who: 'agent', future: 1 })).toEqual({ type: 'call.transcript_cut', id: 'a', at: AT, who: 'agent' });
+      expect(parseLiveEvent('call.transcript_cut', JSON.stringify({ id: 'a', at: AT, who: null }))).toBeUndefined();
+      expect(parseLiveEvent('call.transcript_cut', '{')).toBeUndefined();
+    });
+
+    it('marks only that speaker\'s last line, and a later line from them is new', () => {
+      const before = turns().length;
+      applyLiveEvent(client, { type: 'call.transcript', id: 'a210', at: AT, who: 'agent', text: 'Let me explain' });
+      applyLiveEvent(client, { type: 'call.transcript', id: 'a210', at: AT, who: 'caller', text: 'wait' });
+      applyLiveEvent(client, cut('agent'));
+      const marked = turns().map((t) => t.truncated === true);
+      expect(marked.filter(Boolean)).toHaveLength(1);
+      expect(turns().at(-2)).toMatchObject({ who: 'agent', text: 'Let me explain', truncated: true });
+      expect(turns().at(-1)?.truncated).toBeUndefined();
+      applyLiveEvent(client, { type: 'call.transcript', id: 'a210', at: AT, who: 'agent', text: 'Sorry, go on' });
+      expect(turns()).toHaveLength(before + 3);
+      expect(turns().at(-1)).toEqual({ at: AT, who: 'agent', text: 'Sorry, go on' });
+    });
+
+    it('is idempotent by event id and does not touch a later line on replay', () => {
+      applyLiveEvent(client, { type: 'call.transcript', id: 'a210', at: AT, who: 'agent', text: 'one' });
+      applyLiveEvent(client, cut('agent', '7'));
+      applyLiveEvent(client, { type: 'call.transcript', id: 'a210', at: AT, who: 'agent', text: 'two' });
+      applyLiveEvent(client, cut('agent', '7'));
+      expect(turns().at(-1)?.truncated).toBeUndefined();
+    });
+
+    it('does nothing for an unknown call', () => {
+      const snapshot = JSON.stringify(turns());
+      applyLiveEvent(client, { type: 'call.transcript_cut', id: 'zzz', at: AT, who: 'agent' });
+      expect(JSON.stringify(turns())).toBe(snapshot);
+    });
+  });
+
   describe('call.transcript dedupe', () => {
     const turns = () => detail('a210')?.transcript ?? [];
     const say = (eventId?: string, text = 'yes', at = AT): LiveEvent => ({ type: 'call.transcript', id: 'a210', at, who: 'caller', text, ...(eventId ? { eventId } : {}) });

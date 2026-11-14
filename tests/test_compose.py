@@ -177,3 +177,10 @@ def test_callstate_state_db_is_on_a_named_volume_and_the_root_stays_read_only():
     assert env("callstate")["STATE_DB"] == "/state/state.db"
     assert "callstate_state:/state" in d["volumes"]  # read-write: no ':ro'
     assert "callstate_state" in yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["volumes"]
+
+
+def test_callstate_test_posture_defaults_to_off_and_the_token_is_never_written_here():
+    e = env("callstate")
+    assert e["SYNAPSE_TEST_POSTURE"] == "${SYNAPSE_TEST_POSTURE:-}"  # empty unless scripts/stack.sh up --test sets it
+    assert e["TEST_RESET_TOKEN"] == "${TEST_RESET_TOKEN:-}"
+    assert not any("TEST_POSTURE" in str(s.get("environment", {})) for n, s in services().items() if n != "callstate")

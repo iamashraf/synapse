@@ -62,3 +62,10 @@ def test_up_rebuilds_with_the_label_and_never_removes_an_image():
     build = (ROOT / "scripts" / "build_images.sh").read_text()
     assert 'build_images.sh" app' in up and "synapse.src" in build
     assert "image rm" not in up + build and "prune" not in up + build
+
+
+def test_an_up_stack_on_a_stale_image_is_refused_before_call_state_is_recreated():
+    up = (ROOT / "scripts" / "stack.sh").read_text()
+    branch = up[up.index("if report >/dev/null; then"):up.index('echo "stack already up"')]
+    assert "app_image_stale" in branch and "down" in branch  # tells the caller to run down, then up
+    assert branch.index("app_image_stale") < branch.index("compose up -d --no-deps --wait callstate")

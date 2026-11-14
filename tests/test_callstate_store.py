@@ -8,6 +8,7 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from synapse.callstate.app import create_app
@@ -257,3 +258,100 @@ def test_an_old_database_without_caller_sid_is_migrated_and_keeps_its_calls(tmp_
     call["caller_sid"] = "PA_x"
     store.save_call(call)
     assert Store(str(path)).load_calls()["old1"]["caller_sid"] == "PA_x"
+
+
+# --- test posture: POST /test/reset_bank exists only when SYNAPSE_TEST_POSTURE=1 ---
+RESET_TOKEN = "fake-reset-token-" + "x" * 20
+
+
+def posture_app(tmp_path, monkeypatch, on="1", token=RESET_TOKEN):
+    monkeypatch.setenv("SYNAPSE_TEST_POSTURE", on)
+    if token is None:
+        monkeypatch.delenv("TEST_RESET_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("TEST_RESET_TOKEN", token)
+    return make_app(tmp_path)
+
+
+def reset(app, token=RESET_TOKEN, **kw):
+    headers = {} if token is None else {"X-Test-Reset-Token": token}
+    return client(app).post("/test/reset_bank", headers=headers, **kw)
+
+
+def test_product_posture_has_no_reset_route_and_no_request_turns_it_on(tmp_path, monkeypatch):
+    monkeypatch.delenv("SYNAPSE_TEST_POSTURE", raising=False)
+    monkeypatch.setenv("TEST_RESET_TOKEN", RESET_TOKEN)
+    a = make_app(tmp_path)
+    c = client(a)
+    assert reset(a).status_code == 404
+    for kw in ({"params": {"SYNAPSE_TEST_POSTURE": "1"}}, {"json": {"SYNAPSE_TEST_POSTURE": "1"}}):
+        assert c.post("/test/reset_bank", headers={"X-Test-Reset-Token": RESET_TOKEN, "SYNAPSE_TEST_POSTURE": "1", "X-Synapse-Test-Posture": "1"}, **kw).status_code == 404
+    assert "/test/reset_bank" not in {r.path for r in a.routes}
+    assert reset(a).status_code == 404
+
+
+def test_posture_is_on_only_for_the_exact_value_1(tmp_path, monkeypatch):
+    for v in ("", "0", "true", "yes", "11", " 1"):
+        assert reset(posture_app(tmp_path, monkeypatch, on=v)).status_code == 404
+
+
+def test_posture_without_a_long_enough_token_refuses_to_start(tmp_path, monkeypatch):
+    for token in (None, "", "short", "x" * 31):
+        with pytest.raises(ValueError, match="TEST_RESET_TOKEN"):
+            posture_app(tmp_path, monkeypatch, token=token)
+    assert posture_app(tmp_path, monkeypatch, token="x" * 32)  # exactly 32 is accepted
+
+
+def test_reset_needs_the_right_token_and_refuses_alike(tmp_path, monkeypatch):
+    a = posture_app(tmp_path, monkeypatch)
+    a.state.bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
+    bodies = {reset(a, token=t).text for t in (None, "", "wrong", RESET_TOKEN[:-1], RESET_TOKEN + "x")}
+    assert len(bodies) == 1 and RESET_TOKEN not in bodies.pop()
+    assert all(reset(a, token=t).status_code == 403 for t in (None, "wrong"))
+    assert status(a, "CARD-1001-A") == "frozen"
+
+
+def test_reset_restores_the_seed_bank_and_clears_calls_and_limits(tmp_path, monkeypatch):
+    a = posture_app(tmp_path, monkeypatch)
+    live = mk(a)
+    for _ in range(3):
+        verify(a, live, pin="0000")  # locks C1001; three live calls is the per-client cap, so the limiter is full
+    mk(a); mk(a)
+    assert client(a).post("/calls").status_code == 429
+    assert a.state.bank.execute("SELECT MAX(failures) FROM customers").fetchone()[0] > 0
+    a.state.bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
+    audit = tmp_path / "audit.jsonl"
+    before = audit.read_text()
+    assert before
+    assert reset(a).status_code == 200
+    assert status(a, "CARD-1001-A") == "active"
+    assert a.state.bank.execute("SELECT SUM(failures) FROM customers").fetchone()[0] == 0
+    assert client(a).get(f"/calls/{live['call_id']}/state", headers=worker(live)).status_code == 404
+    assert a.state.calls == {}
+    after = audit.read_text()
+    assert after.startswith(before)  # the audit log only grew
+    row = json.loads(after.splitlines()[-1])
+    assert row["action"] == "bank reset" and row["outcome"] == "allowed" and row["call_id"] is None and row["reason"] == "ok" and RESET_TOKEN not in after
+    fresh = mk(a)  # the limiter forgot the old calls, so a new call starts, and C1001 can verify again
+    assert verify(a, fresh).status_code == 200
+
+
+def test_reset_is_durable_across_a_reopen(tmp_path, monkeypatch):
+    a = posture_app(tmp_path, monkeypatch)
+    call = mk(a)
+    a.state.bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
+    assert reset(a).status_code == 200
+    b = make_app(tmp_path)
+    assert status(b, "CARD-1001-A") == "active" and b.state.calls == {}
+    assert sqlite3.connect(tmp_path / "state.db").execute("SELECT COUNT(*) FROM calls").fetchone()[0] == 0
+
+
+def test_a_restart_preserves_a_frozen_card_even_in_test_posture(tmp_path, monkeypatch):
+    a = posture_app(tmp_path, monkeypatch)
+    a.state.bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
+    assert status(posture_app(tmp_path, monkeypatch), "CARD-1001-A") == "frozen"  # only the route resets
+
+
+def test_reset_body_is_size_limited(tmp_path, monkeypatch):
+    a = posture_app(tmp_path, monkeypatch)
+    assert reset(a, content=b"x" * 5000).status_code == 413

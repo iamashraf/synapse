@@ -4,7 +4,6 @@ Events and audit rows go out after the commit; media hooks run after the lock is
 accept(): its token is minted before the transaction, so a failed mint changes nothing."""
 import json
 import logging
-import re
 import secrets
 import threading
 import time
@@ -13,6 +12,7 @@ from dataclasses import dataclass, replace
 
 from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.guard import mask_display
+from synapse.knowledge.escalation import is_iso_date
 
 from . import machine, presence as pres
 from .hours import is_open, parse_hours
@@ -35,12 +35,9 @@ _REASSURE_S = 45
 _MEDIA_LOST_S = 20
 
 
-_SHAPES = {"answer_id": re.compile(r"[0-9a-f]{32}"), "effective_date": re.compile(r"\d{4}-\d{2}-\d{2}")}
-
-
 def _is_shape(k, v) -> bool:
-    """An id or date that fullmatches its fixed shape is kept (the mask would withhold it); anything else under that key is masked."""
-    return isinstance(v, str) and k in _SHAPES and _SHAPES[k].fullmatch(v) is not None
+    """A real ISO date under effective_date is kept (the mask would withhold it); anything else under that key is masked."""
+    return k == "effective_date" and is_iso_date(v)
 
 
 def _masked(v):

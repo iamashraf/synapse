@@ -1,9 +1,10 @@
 """When the bank offers a human, and what goes with the request. Pure on purpose: pydantic and the standard library
 only, so call-state and the worker import it without the knowledge stack."""
 import re
+from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MAX_ATTACHMENT_BYTES = 12_288  # call-state's cap on the attachment; the model enforces the same number
 
@@ -36,22 +37,40 @@ def offer_trigger(status: str, topic: str | None, low_confidence: bool) -> Trigg
     return "low_confidence" if low_confidence else None
 
 
+def is_iso_date(v) -> bool:
+    """A real calendar date as ASCII YYYY-MM-DD. The one check the model and the engine's masking exemption both use ([0-9], not
+    \\d: Arabic-Indic and fullwidth digits are not dates), so a card or PIN cannot ride in the one field the mask lets through."""
+    if not isinstance(v, str) or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", v) is None:
+        return False
+    try:
+        date.fromisoformat(v)
+    except ValueError:
+        return False
+    return True
+
+
 class AttachedPassage(BaseModel):
     model_config = ConfigDict(extra="forbid")
     passage_id: str = Field(max_length=80)
     document: str = Field(max_length=120)
     heading_path: str = Field(max_length=200)
-    effective_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    effective_date: str = Field(max_length=10)
     text: str = Field(max_length=1200)  # bank text, kept as data: nothing reads it as an instruction
+
+    @field_validator("effective_date")
+    @classmethod
+    def _a_real_date(cls, v: str) -> str:
+        if not is_iso_date(v):
+            raise ValueError("effective_date must be a real YYYY-MM-DD date")
+        return v
 
 
 class KnowledgeAttachment(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question: str = Field(max_length=300)  # already masked by the worker
     agent: str = Field(max_length=40)
-    answer_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     status: str = Field(max_length=20)
-    gate_score: float | None = None
+    gate_score: float | None = Field(None, ge=0, le=1, allow_inf_nan=False, strict=True)  # the worker clamps the cosine into [0, 1]
     passages: list[AttachedPassage] = Field(max_length=6)
     cited: list[str] = Field(max_length=6)
 

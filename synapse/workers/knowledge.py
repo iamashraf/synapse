@@ -6,6 +6,7 @@ import asyncio
 import importlib
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -193,7 +194,7 @@ class KnowledgeAgent(SynapseAgent):
         self._deps: CallDeps | None = None  # kept: the session is gone when the shutdown callback flushes
         self._gate: float | None = None  # the reply's highest search gate score, and whether any search was thin (the offer's inputs)
         self._low = False
-        self._pending: tuple[str, str, dict, object] | None = None  # (trigger, reason, attachment, speech) of the offer, until the next turn
+        self._pending: tuple[str, str, dict, object, str] | None = None  # (trigger, reason, attachment, speech, answer_id) of the offer, until the next turn
         self._offer_ended = 0.0  # wall clock when the offer's speech finished playing
         self._speech = None  # the handle of the fixed line the hook just said
         self._escalation_note: str | None = None  # "lapsed", logged on the next reply's line
@@ -259,7 +260,8 @@ class KnowledgeAgent(SynapseAgent):
     def _observe(self, body: dict) -> None:
         g = body.get("gate_score")
         if isinstance(g, (int, float)) and not isinstance(g, bool):
-            self._gate = float(g) if self._gate is None else max(self._gate, float(g))
+            g = min(1.0, max(0.0, float(g))) if math.isfinite(g) else 0.0  # a cosine can stray past [0, 1]; the attachment is bounded to it
+            self._gate = g if self._gate is None else max(self._gate, g)
         self._low = self._low or body.get("low_confidence") is True
 
     def _can_escalate(self) -> bool:
@@ -283,14 +285,14 @@ class KnowledgeAgent(SynapseAgent):
         line = {"regulated_topic": lines.REGULATED_OFFER, "knowledge_refused": lines.HUMAN_OFFER, "low_confidence": lines.HUMAN_OFFER}.get(trigger)
         if line is None or line not in spoken:
             return None
-        fields = dict(question=mask_display(self._asked)[:300], agent=self.label, answer_id=aid, status=status,
+        fields = dict(question=mask_display(self._asked)[:300], agent=self.label, status=status,
                       gate_score=self._gate, cited=list(passages)[:6])
         keys = ("passage_id", "document", "heading_path", "effective_date")
         try:
             att = KnowledgeAttachment(**fields, passages=[AttachedPassage(**{k: p[k] for k in keys}, text=p["text"][:1200]) for p in list(shown)[:6]])
         except ValueError:  # a passage too long for the shared 12 KB cap: the human still gets the question and the ids
             att = KnowledgeAttachment(**fields, passages=[])
-        self._pending = (trigger, topic or trigger, att.model_dump(), speech)
+        self._pending = (trigger, topic or trigger, att.model_dump(), speech, aid)
         speech.add_done_callback(self._offer_done)
         return "offered"
 
@@ -304,7 +306,7 @@ class KnowledgeAgent(SynapseAgent):
         pending, self._pending = self._pending, None
         if pending is None:
             return
-        trigger, reason, attachment, speech = pending
+        trigger, reason, attachment, speech, aid = pending
         started = (new_message.metrics or {}).get("started_speaking_at")
         heard = speech.done() and not speech.interrupted \
             and not (started is not None and started < self._offer_ended - VAD_PREFIX_PADDING)
@@ -321,7 +323,7 @@ class KnowledgeAgent(SynapseAgent):
         else:
             if state != "unstaffed":  # piece 22 maps a staffed answer's directives to its own lines
                 log.warning("call %s: escalation answered with state %s", deps.call_id, state)
-            if self._open is not None and self._open["answer_id"] == attachment["answer_id"]:  # still unposted: link it
+            if self._open is not None and self._open["answer_id"] == aid:  # still unposted: link it
                 self._open["escalation_eid"] = eid
             status, line = "noted", lines.ESCALATION_NOTED
         log.info(json.dumps({"event": "knowledge_escalation", "call_id": deps.call_id, "agent": self.label, "escalation": status}))

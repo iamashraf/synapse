@@ -29,7 +29,7 @@ PASSAGE = {"passage_id": "p", "document": "d", "heading_path": "h", "effective_d
 
 def att(**kw):
     """A valid knowledge attachment, as the knowledge worker sends it."""
-    return {"question": "hello", "agent": "faq", "answer_id": AID, "status": "replaced", "gate_score": 0.4, "cited": [],
+    return {"question": "hello", "agent": "faq", "status": "replaced", "gate_score": 0.4, "cited": [],
             "passages": [], **kw}
 
 
@@ -175,8 +175,11 @@ def _closed_422(w, chain, cid, h, **kw):
     assert [(r["outcome"], r["reason"]) for r in w.rows() if r["call_id"] == cid] == [("refused", "invalid request")]
 
 
-@pytest.mark.parametrize("bad", [{"num_card": 4111111111111111, "num_pin": 1357}, {"card 4111111111111111": "x"}, {"answer_id": 4111111111111111},
-                                 {"answer_id": "4111111111111111"}, {"gate_score": "x"}])
+@pytest.mark.parametrize("bad", [{"num_card": 4111111111111111, "num_pin": 1357}, {"card 4111111111111111": "x"}, {"answer_id": AID},
+                                 {"answer_id": "41111111111111111357135713571357"}, {"gate_score": "x"}, {"gate_score": 4111111111111111},
+                                 {"gate_score": "4111111111111111"}, {"gate_score": 1357}, {"gate_score": -1357},
+                                 {"passages": [{**PASSAGE, "effective_date": "1357-98-76"}]},
+                                 {"passages": [{**PASSAGE, "effective_date": "٢٠٢٥-٠١-٣١"}]}, {"passages": [{**PASSAGE, "extra": "x"}]}])
 def test_numeric_leaves_arbitrary_keys_and_bad_ids_in_the_attachment_are_422_and_nothing_is_stored(tmp_path, monkeypatch, bad):
     from tests.test_callstate_policy import make_chain
     chain = make_chain(tmp_path)
@@ -191,7 +194,7 @@ def test_a_valid_knowledge_attachment_keeps_its_id_and_date_and_masks_its_text(w
     p = {**PASSAGE, "text": "card 4111 1111 1111 1111"}
     assert esc(w, cid, h, attachment=att(question="my pin is 4321", passages=[p])).status_code == 200
     a = w.app.state.escalation.store.open_escalation_of(cid).attachment
-    assert a["answer_id"] == AID and a["passages"][0]["effective_date"] == DAY
+    assert "answer_id" not in a and a["passages"][0]["effective_date"] == DAY
     assert "4321" not in a["question"] and "4111" not in a["passages"][0]["text"]
 
 
@@ -215,3 +218,18 @@ def test_key_masking_in_the_engine_is_defence_in_depth(w):
                                    attachment={"4111 1111 1111 1111": "a", "five five five five": "b"})
     stored = json.dumps(w.app.state.escalation.store.open_escalation_of(cid).attachment)
     assert "4111" not in stored and "five five" not in stored
+
+
+@pytest.mark.parametrize("raw", ["NaN", "Infinity", "-Infinity", "1e400", "-1e400"])
+def test_non_finite_gate_scores_on_the_wire_are_422_and_nothing_is_stored(tmp_path, monkeypatch, raw):
+    import json as j
+    from tests.test_callstate_policy import chain_rows, make_chain
+    chain = make_chain(tmp_path)
+    w = World(tmp_path, monkeypatch, audit_chain=chain)
+    cid, h = call_of(w)
+    body = j.dumps({"trigger": "caller_request", "reason": "asked_for_person", "attachment": {**att(), "gate_score": 0}}).replace('"gate_score": 0', f'"gate_score": {raw}')
+    r = w.c.post(f"/calls/{cid}/escalate", headers={**h, "Content-Type": "application/json"}, content=body)
+    assert r.status_code == 422
+    assert w.app.state.escalation.store.open_escalation_of(cid) is None and not chain.degraded
+    assert [(x["outcome"], x["reason"]) for x in w.rows() if x["call_id"] == cid] == [("refused", "invalid request")]
+    assert chain_rows(chain, action="escalation.raise", call_id=cid, kind="outcome")[0]["reason"] == "invalid request"

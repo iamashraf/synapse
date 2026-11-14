@@ -57,14 +57,14 @@ def test_other_items_and_empty_text_are_not_posted(monkeypatch):
     assert posted == []
 
 
-def test_a_line_is_cut_to_500_characters(monkeypatch):
+def test_a_line_is_cut_only_at_the_most_call_state_accepts(monkeypatch):
     posted = []
 
     async def post(self, who, text):
         posted.append(text)
         return True
-    run(monkeypatch, lambda h: h(message("user", "x" * 900)), post)
-    assert [len(t) for t in posted] == [500]
+    run(monkeypatch, lambda h: h(message("user", "x" * 2500)), post)
+    assert [len(t) for t in posted] == [agent.TRANSCRIPT_CHARS] == [2000]  # call-state masks first, then cuts to 500: a cut here could split a number
 
 
 def test_a_failing_post_never_disturbs_the_call_and_logs_only_the_type(monkeypatch, caplog):

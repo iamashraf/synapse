@@ -1,10 +1,10 @@
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { apiQuery, endpoints, request, type NavEntry } from '@/api';
+import type { NavEntry } from '@/api';
 import { useMe } from '@/auth';
 import { LiveBanner } from '@/live';
-import { Avatar, Button, Icon, IconButton, Link, Segmented, iconNames, useRouter, type IconName } from '@/ui';
-import { clearSessionEnding, markSessionEnding } from './providers';
+import { Icon, IconButton, Link, Segmented, iconNames, useRouter, type IconName } from '@/ui';
+import { messages } from './messages';
+import { ProfileMenu } from './ProfileMenu';
 import { useTheme } from './theme';
 import { findRoute } from './RouteOutlet';
 import './AppShell.css';
@@ -24,7 +24,7 @@ function iconFor(name: string): IconName {
   return iconNames.find((known) => known === name) ?? 'layers';
 }
 
-/** Groups keep the order the server sent them in. */
+/** The four sections come first in the mockup's order; any other group follows in the order the server sent. */
 function groupNav(entries: readonly NavEntry[]): readonly { group: string; items: NavEntry[] }[] {
   const groups: { group: string; items: NavEntry[] }[] = [];
   for (const entry of entries) {
@@ -32,34 +32,11 @@ function groupNav(entries: readonly NavEntry[]): readonly { group: string; items
     if (existing) existing.items.push(entry);
     else groups.push({ group: entry.group, items: [entry] });
   }
-  return groups;
-}
-
-/** Ends the session on the server, then drops every cached answer so the gate asks /api/me again and shows sign-in. */
-function SignOut() {
-  const queryClient = useQueryClient();
-  return (
-    <Button
-      size="sm"
-      variant="quiet"
-      onClick={() => {
-        // Stop what is in flight and drop every other screen's data, so nothing refetches and answers 401
-        // ("session ended"). Only /api/me is reset: the gate then shows the truth, even if logout failed.
-        markSessionEnding();
-        const me = apiQuery(endpoints.me).queryKey;
-        void queryClient.cancelQueries()
-          .then(() => request(endpoints.logout))
-          .catch(clearSessionEnding)
-          .then(() => queryClient.cancelQueries())
-          .then(() => {
-            queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== me[0] });
-            return queryClient.resetQueries({ queryKey: me });
-          });
-      }}
-    >
-      Sign out
-    </Button>
-  );
+  const rank = (group: string) => {
+    const index = messages.navSections.findIndex((section) => section === group);
+    return index < 0 ? messages.navSections.length : index;
+  };
+  return groups.map((group, order) => ({ group, order })).sort((a, b) => rank(a.group.group) - rank(b.group.group) || a.order - b.order).map(({ group }) => group);
 }
 
 export function AppShell({ callBar, notifications, children }: ShellSlots & { readonly children: ReactNode }) {
@@ -145,8 +122,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
             }}
           />
           {notifications}
-          <SignOut />
-          <Avatar kind="person" name={me.name} presence="online" />
+          <ProfileMenu />
         </div>
       </header>
 

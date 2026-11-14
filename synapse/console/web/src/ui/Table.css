@@ -5,7 +5,7 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  height: var(--target-min);
+  min-height: var(--target-min);
   padding: 0 var(--s-3);
   background: var(--bg-sunken);
   text-align: left;
@@ -18,13 +18,10 @@
 .tbl th button { all: unset; cursor: pointer; display: inline-flex; gap: var(--s-1); align-items: center; }
 .tbl th button:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
 .tbl td {
-  height: var(--row-h);
-  padding: 0 var(--s-3);
+  height: var(--row-h); /* a table cell's height is already a minimum: it grows with wrapped text */
+  padding: var(--s-1) var(--s-3);
   border-bottom: var(--bw) solid var(--line);
-  white-space: nowrap;
-  max-width: var(--nowrap-cell-max);
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .tbl tbody tr:hover td { background: var(--bg-hover); }
 .tbl tr[aria-current="true"] td { background: var(--bg-selected); }

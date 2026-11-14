@@ -9,7 +9,6 @@
 /* The shared UntrustedText wraps anywhere; in these tables the by/date cells stay on one line and the description clamps to 2. */
 .flows-nowrap .untrusted { white-space: nowrap; }
 .flows-clamp {
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
-  overflow: hidden; white-space: normal; min-inline-size: calc(2 * var(--kv-label-w));
+  white-space: normal; overflow-wrap: anywhere; min-inline-size: calc(2 * var(--kv-label-w));
 }
 .flows-clamp .untrusted { white-space: normal; }

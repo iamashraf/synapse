@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-13T00:00:00Z",
+  "title": "Design System: Synapse console",
+  "extensions": {
+    "colorMeta": {
+      "accent": { "role": "primary", "displayName": "Signal Blue", "canonical": "#1F5BC4", "token": "--accent", "tokens": { "light": { "fg": "#1F5BC4", "strong": "#184AA2", "bg": "#E4ECFA", "on": "#FFFFFF" }, "dark": { "fg": "#7FA8FF", "strong": "#A5C1FF", "bg": "#172547", "on": "#0B1530" } } },
+      "bg-app": { "role": "neutral", "displayName": "Ledger Grey-Green", "canonical": "#F2F4F1", "token": "--bg-app", "tokens": { "light": { "bg-app": "#F2F4F1", "bg-surface": "#FFFFFF", "bg-sunken": "#E9ECE8", "bg-hover": "#EEF1ED", "bg-selected": "#E4ECFA", "line": "#DDE1DB", "line-strong": "#7B847E", "text": "#151A19", "text-2": "#444D4A", "text-3": "#596360", "text-inverse": "#FFFFFF" }, "dark": { "bg-app": "#101312", "bg-surface": "#181C1B", "bg-sunken": "#0C0F0E", "bg-hover": "#202524", "bg-selected": "#172547", "line": "#2C3231", "line-strong": "#7C8783", "text": "#E9EDEB", "text-2": "#B4BDBA", "text-3": "#98A29F", "text-inverse": "#101312" } } },
+      "ai": { "role": "semantic", "displayName": "AI Violet", "canonical": "#5B3BB5", "token": "--ai", "tokens": { "light": { "fg": "#5B3BB5", "bg": "#EDE8FA", "bd": "#A794E0" }, "dark": { "fg": "#B9A2FF", "bg": "#271F4D", "bd": "#6B54B8" } } },
+      "verified": { "role": "semantic", "displayName": "Verified Green", "canonical": "#1B6B3A", "token": "--verified", "tokens": { "light": { "fg": "#1B6B3A", "bg": "#E1F2E6", "bd": "#7DBE92" }, "dark": { "fg": "#6FD08F", "bg": "#12301D", "bd": "#2F7A4A" } } },
+      "unverified": { "role": "semantic", "displayName": "Unverified Slate", "canonical": "#4B5563", "token": "--unverified", "tokens": { "light": { "fg": "#4B5563", "bg": "#E9ECF0", "bd": "#8E98A6" }, "dark": { "fg": "#A7B0BC", "bg": "#242A31", "bd": "#5B6673" } } },
+      "human": { "role": "semantic", "displayName": "Person Teal", "canonical": "#0A6B66", "token": "--human", "tokens": { "light": { "fg": "#0A6B66", "bg": "#DDF1EF", "bd": "#6DBAB5" }, "dark": { "fg": "#5ED3CB", "bg": "#0E302D", "bd": "#2A7D77" } } },
+      "warning": { "role": "semantic", "displayName": "Warning Amber", "canonical": "#8A5200", "token": "--warning", "tokens": { "light": { "fg": "#8A5200", "bg": "#FAEED6", "bd": "#D9A24A" }, "dark": { "fg": "#F0B84F", "bg": "#36280A", "bd": "#8A6317" } } },
+      "danger": { "role": "semantic", "displayName": "Danger Red", "canonical": "#B3261E", "token": "--danger", "tokens": { "light": { "fg": "#B3261E", "bg": "#FAE6E4", "bd": "#E08A84" }, "dark": { "fg": "#FF8F86", "bg": "#3C1613", "bd": "#8F3A34" } } },
+      "locked": { "role": "semantic", "displayName": "Guard Plum", "canonical": "#8E1F55", "token": "--locked", "tokens": { "light": { "fg": "#8E1F55", "bg": "#F7E4ED", "bd": "#D98BB0" }, "dark": { "fg": "#F08BB6", "bg": "#3B1427", "bd": "#8F3A62" } } },
+      "live": { "role": "semantic", "displayName": "Live Ember", "canonical": "#B83A0B", "token": "--live", "tokens": { "light": { "fg": "#B83A0B", "bg": "#FAE8DF", "bd": "#E39A78" }, "dark": { "fg": "#FF9A6B", "bg": "#3A1C0F", "bd": "#944B2A" } } }
+    },
+    "typographyMeta": {
+      "h1": { "displayName": "Page title", "purpose": "One per screen. 26/32, 600, -0.01em." },
+      "body": { "displayName": "Body", "purpose": "Default UI text, 14/20." },
+      "secondary": { "displayName": "Secondary", "purpose": "Tables, banners, field labels and hints, 13/18." },
+      "label": { "displayName": "Label", "purpose": "Pills, counts, captions, tooltips, 12/16. The floor: nothing smaller." },
+      "mono": { "displayName": "Mono", "purpose": "Ids, versions and masked values, 0.93 em, secondary to the label." }
+    },
+    "fonts": {
+      "sans": "\"IBM Plex Sans\", system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+      "mono": "\"IBM Plex Mono\", ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "note": "IBM Plex is approved; the woff2 files are not added yet, so the system stack renders today."
+    },
+    "deprecatedTokens": [
+      { "name": "--fs-2xs", "value": "11px", "reason": "Breaks the 12 px floor (crisp checklist 4, crisp review B10). Used by kbd, Avatar initials, the canvas Now tag and edge labels; move them to --fs-xs." }
+    ],
+    "density": {
+      "comfortable": { "row": "36px", "control": "32px", "panelPadding": "16px", "gap": "12px" },
+      "compact": { "row": "28px", "control": "28px", "panelPadding": "12px", "gap": "8px" },
+      "note": "Set by data-density on the root, kept for the session only. The live wall always uses 28 px rows."
+    },
+    "shadows": [
+      { "name": "pop", "value": "0 8px 24px rgba(21,26,25,.16), 0 1px 3px rgba(21,26,25,.12)", "darkValue": "0 8px 24px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06)", "purpose": "Overlays only: dialogs, toasts, menus." }
+    ],
+    "motion": [
+      { "name": "ease", "value": "cubic-bezier(.2,.0,0,1)", "purpose": "All state transitions." },
+      { "name": "dur-1", "value": "120ms", "purpose": "Hover and press; tooltip delay." },
+      { "name": "dur-2", "value": "200ms", "purpose": "Open and close (not used in code yet)." },
+      { "name": "dur-3", "value": "320ms", "purpose": "Panels and drawers (not used in code yet)." },
+      { "name": "delay-spin", "value": "800ms", "purpose": "One spinner turn." },
+      { "name": "delay-shimmer", "value": "1.4s", "purpose": "Skeleton shimmer loop." },
+      { "name": "delay-pulse", "value": "1.6s", "purpose": "Live dot pulse." },
+      { "name": "delay-flash", "value": "2.4s", "purpose": "New-row fade from --accent-bg. All motion stops under prefers-reduced-motion; the end state stays." }
+    ],
+    "breakpoints": [
+      { "name": "nav-drawer", "value": "1024px", "purpose": "Below it the left nav is an off-canvas drawer opened from the top bar." },
+      { "name": "topbar-wrap", "value": "768px", "purpose": "Below it the top bar wraps onto more rows." },
+      { "name": "wide-padding", "value": "1900px", "purpose": "At and above it main side padding grows from 24 to 48 px." },
+      { "name": "call-detail-narrow", "value": "1100px", "purpose": "Call detail switches to its narrow layout (JS media query)." },
+      { "name": "flow-editor-stack", "value": "900px", "purpose": "The flow editor stacks its side panel under the canvas." }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one main action per screen or dialog.",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Publish v3</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:24px;height:32px;padding:0 12px;border:1px solid #7B847E;border-radius:4px;background:#fff;color:#151A19;font:500 14px/1 'IBM Plex Sans',system-ui,sans-serif;cursor:pointer;white-space:nowrap;transition:background 120ms cubic-bezier(.2,0,0,1)}.ds-btn:hover{background:#EEF1ED}.ds-btn-primary{background:#1F5BC4;border-color:#1F5BC4;color:#fff}.ds-btn-primary:hover{background:#184AA2;border-color:#184AA2}.ds-btn:focus-visible{outline:2px solid #1550B8;outline-offset:2px}"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Destructive action, apart from the primary; the label ends in an ellipsis when it opens a confirm.",
+      "html": "<button class=\"ds-btn ds-btn-danger\">Delete step</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:24px;height:32px;padding:0 12px;border:1px solid #7B847E;border-radius:4px;background:#fff;color:#151A19;font:500 14px/1 'IBM Plex Sans',system-ui,sans-serif;cursor:pointer;white-space:nowrap}.ds-btn-danger{border-color:#B3261E;color:#B3261E}.ds-btn-danger:hover{background:#FAE6E4}.ds-btn:focus-visible{outline:2px solid #1550B8;outline-offset:2px}"
+    },
+    {
+      "name": "Status Pill",
+      "kind": "chip",
+      "refersTo": "pill-verified",
+      "description": "Tint, icon and word together. Colour is never alone. Verified uses the shield-check icon.",
+      "html": "<span class=\"ds-pill\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z\"/><path d=\"M9 12l2 2 4-4\"/></svg>Verified</span>",
+      "css": ".ds-pill{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 8px 0 4px;border-radius:999px;border:1px solid #7DBE92;background:#E1F2E6;color:#1B6B3A;font:500 12px/1 'IBM Plex Sans',system-ui,sans-serif;white-space:nowrap}"
+    },
+    {
+      "name": "Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "White surface, hairline, 6 px radius, header and body. Never nested.",
+      "html": "<section class=\"ds-panel\"><header><h2>Live calls</h2></header><div class=\"ds-body\">8 live, 3 ended</div></section>",
+      "css": ".ds-panel{background:#fff;border:1px solid #DDE1DB;border-radius:6px;font:400 14px/20px 'IBM Plex Sans',system-ui,sans-serif;color:#151A19}.ds-panel header{padding:8px 16px;min-height:40px;display:flex;align-items:center;gap:8px;border-bottom:1px solid #DDE1DB}.ds-panel h2{font-size:14px;line-height:20px;margin:0;font-weight:600}.ds-body{padding:16px}"
+    },
+    {
+      "name": "Nav Item",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "32 px left-nav item with an icon; the current page has the selected tint, 600 weight and a 3 px accent marker.",
+      "html": "<a class=\"ds-nav ds-nav-current\" href=\"#\" aria-current=\"page\">Live wall</a>",
+      "css": ".ds-nav{position:relative;display:flex;align-items:center;gap:12px;height:32px;padding:0 8px;border-radius:4px;color:#151A19;text-decoration:none;font:400 14px/20px 'IBM Plex Sans',system-ui,sans-serif}.ds-nav:hover{background:#EEF1ED}.ds-nav-current{background:#E4ECFA;font-weight:600}.ds-nav-current::before{content:'';position:absolute;left:-8px;top:8px;bottom:8px;width:3px;border-radius:2px;background:#1F5BC4}.ds-nav:focus-visible{outline:2px solid #1550B8;outline-offset:2px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Switchboard Ledger",
+    "overview": "A quiet, well-lit ledger for people who watch live work, closer to a trading blotter than a marketing dashboard. Neutral green-grey ground, white panels with hairlines, and colour reserved for meaning. Operate-mode density; expression lives in precise details such as the 3 px state spine. A theme is one token file.",
+    "keyCharacteristics": [
+      "Flat by default; borders, not shadows, separate surfaces.",
+      "Every status is tint plus icon plus word, never colour alone.",
+      "Plain words, sentence case; ids are Mono and secondary.",
+      "Light and dark from the same token names; dark follows the system unless the user picks a theme."
+    ],
+    "rules": [
+      { "name": "The Meaning-Only Colour Rule", "body": "Hue is spent on state, never decoration; the accent fills one button per screen.", "section": "colors" },
+      { "name": "The Pair-Or-Fail Rule", "body": "Colour always travels with an icon and a word.", "section": "colors" },
+      { "name": "The Twelve-Pixel Floor Rule", "body": "No text under 12 px, anywhere, including canvas labels.", "section": "typography" },
+      { "name": "The Flat-Until-Floating Rule", "body": "A thing gets a shadow only if it floats above the page.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do use one accent primary button per screen.",
+      "Do show status as tint plus icon plus word.",
+      "Do show labels (line label, step text, \"AI\") and keep ids Mono, secondary, behind Copy.",
+      "Do use tokens only; no raw hex or px outside tokens.css.",
+      "Do dim stale data to 60 percent and show the last-good time.",
+      "Do keep a 2 px focus ring with 2 px offset on every control."
+    ],
+    "donts": [
+      "Don't nest panels or add shadows to resting surfaces.",
+      "Don't use colour alone, or hover-only information.",
+      "Don't show snake_case, zero-padded versions (\"v002\"), UTC times or raw API enums.",
+      "Don't show \"candidate\" or \"active\" for a version: say \"Draft\" and \"Published\".",
+      "Don't call the AI an agent or a bot; an agent is a person.",
+      "Don't put fixture or developer tools in product chrome without a marked tray.",
+      "Don't use text under 12 px.",
+      "Don't use em dashes, exclamation marks, \"OK\" or \"Are you sure?\"."
+    ]
+  }
+}

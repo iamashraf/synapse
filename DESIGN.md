@@ -258,7 +258,7 @@ Small, engineered corners: 4 px controls, 6 px panels and dialogs, full pill for
 - **Shape:** 4 px radius, 32 px high (28 compact), 12 px padding, 14 px medium text, 1 px strong-hairline border, 24 px minimum width.
 - **Primary:** Signal Blue fill, `--on-accent` text; one per screen and per dialog.
 - **Default / Quiet:** white or transparent; hover tints to Hover grey, press to Sunken.
-- **Small and icon:** small is 24 px high at 13 px; icon is square at the control height.
+- **Small, row actions and icon:** small and row actions (Use this, Dismiss, Fix line, Copy detail ids) are 32 px high at 13 px, a comfortable target; icon is square at the control height. `--target-min` is 32 px for the same reason.
 - **Danger:** red outline and text, solid red only inside a confirm. Sensitive (amber tint with a 3 px spine) for audited actions.
 - **Disabled:** dashed border, transparent, Ink 3, with a visible reason beside it.
 - **Loading:** a 12 px spinner appended, `aria-busy`, second click ignored.

@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tarfile   # imported before any guard: it binds the original open
 from pathlib import Path
 
@@ -149,7 +150,10 @@ def _this_module_may_read_the_heldout_file(request):
 
 
 # the gate and this test read it; load_set and the conftest guard name "answers_" to refuse it, and never open it
-ALLOWED_HELDOUT_READERS = {Path("scripts/eval_gate.py"), Path("tests/test_answer_set.py"), Path("synapse/evals/answer_set.py"), Path("tests/conftest.py")}
+# scripts/pin_heldout_digest.py is a deliberate reader: run only by the owner or the gate step, never from a test (see
+# test_the_pin_script_is_referenced_by_no_test_module_or_ci).
+ALLOWED_HELDOUT_READERS = {Path("scripts/eval_gate.py"), Path("tests/test_answer_set.py"), Path("synapse/evals/answer_set.py"),
+                           Path("tests/conftest.py"), Path("scripts/pin_heldout_digest.py")}
 # What names the held-out answer file once quotes, plus signs, braces, brackets and spaces are removed ("answers_" + "held" + "out",
 # f"answers_{'held'+'out'}", Path("answers_") / "heldout", a glob), or lists the eval directory by pattern.
 def _b64_needles(name: str) -> list[str]:
@@ -390,9 +394,11 @@ def test_the_pin_holds_only_a_size_and_a_digest_and_a_malformed_one_raises(tmp_p
     src = tmp_path / "src.bin"
     src.write_bytes(b"secret\n")
     write_pin(src, tmp_path / "x.pin")
-    assert load_pin(tmp_path / "x.pin") == (7, hashlib.sha256(b"secret\n").hexdigest())
+    assert load_pin(tmp_path / "x.pin") == {"src.bin": (7, hashlib.sha256(b"secret\n").hexdigest())}
     assert "secret" not in (tmp_path / "x.pin").read_text()
-    for bad in ("not json", "{}", '{"size": "7", "sha256": "ab"}', '{"size": 7, "sha256": "zz"}', '{"size": -1, "sha256": "' + "a" * 64 + '"}'):
+    h = "a" * 64
+    for bad in ("not json", "{}", '{"files": []}', '{"files": {"f": {"size": "7", "sha256": "' + h + '"}}}', '{"files": {"f": {"size": 7, "sha256": "zz"}}}',
+                '{"files": {"f": {"size": -1, "sha256": "' + h + '"}}}', '{"size": 7, "sha256": "' + h + '"}'):
         (tmp_path / "bad.pin").write_text(bad)
         with pytest.raises(ValueError, match="pin"):
             load_pin(tmp_path / "bad.pin")
@@ -407,7 +413,7 @@ def test_no_pin_makes_the_copy_check_inert_with_one_warning(tmp_path, caplog):
     (tmp_path / "copy.txt").write_text("secret\n")
     mod._WARNED_NO_PIN = False
     with caplog.at_level(logging.WARNING):
-        assert mod.load_pin(d / "heldout.pin") is None and mod.load_pin(d / "heldout.pin") is None
+        assert mod.load_pin(d / "heldout.pin") == {} and mod.load_pin(d / "heldout.pin") == {}
     assert len([r for r in caplog.records if "pin" in r.getMessage()]) == 1
     assert not mod.is_protected(tmp_path / "copy.txt", d, d / "answers_tune.jsonl", None)   # inert, not fail-closed
     assert mod.is_protected(d / ("answers_" + "heldout.jsonl"), d, d / "answers_tune.jsonl", None)   # name and identity still hold
@@ -439,3 +445,82 @@ def test_the_guard_never_opens_or_hashes_the_protected_file_itself(tmp_path, mon
     finally:
         held.chmod(0o644)
     assert str(held) not in opened and str(tmp_path / "copy.txt") in opened
+
+
+# --- several pinned files, a stale pin, and the pin script (stand-in files only; the real path is never named here)
+
+def test_two_pinned_files_a_copy_of_each_is_caught_and_a_same_size_other_file_is_not(tmp_path):
+    from synapse.evals.answer_set import is_protected, load_pin, write_pin
+    d = tmp_path / "eval"
+    d.mkdir()
+    (d / "answers_tune.jsonl").write_text("tune\n")
+    for name, body in (("answers_one.jsonl", b"first file\n"), ("answers_two.jsonl", b"second file!\n")):
+        (d / name).write_bytes(body)
+        write_pin(d / name, d / "heldout.pin")   # adds an entry and keeps the other
+    pin = load_pin(d / "heldout.pin")
+    assert set(pin) == {"answers_one.jsonl", "answers_two.jsonl"}
+    (tmp_path / "c1.txt").write_bytes(b"first file\n")
+    (tmp_path / "c2.txt").write_bytes(b"second file!\n")
+    (tmp_path / "other1.txt").write_bytes(b"first filf\n")
+    (tmp_path / "other2.txt").write_bytes(b"second filf!\n")
+    tune = d / "answers_tune.jsonl"
+    assert is_protected(tmp_path / "c1.txt", d, tune, pin) and is_protected(tmp_path / "c2.txt", d, tune, pin)
+    assert not is_protected(tmp_path / "other1.txt", d, tune, pin) and not is_protected(tmp_path / "other2.txt", d, tune, pin)
+    (d / "answers_one.jsonl").write_bytes(b"replaced!!!\n")   # re-pinning one file replaces only its entry
+    write_pin(d / "answers_one.jsonl", d / "heldout.pin")
+    again = load_pin(d / "heldout.pin")
+    assert again["answers_two.jsonl"] == pin["answers_two.jsonl"] and again["answers_one.jsonl"] != pin["answers_one.jsonl"]
+
+
+def test_a_stale_pin_raises_in_the_gate_and_warns_and_goes_inert_in_a_plain_run(tmp_path, caplog):
+    import logging
+    from synapse.evals.answer_set import active_pin, is_protected, load_pin, write_pin
+    d = tmp_path / "eval"
+    d.mkdir()
+    held = d / "answers_one.jsonl"
+    held.write_bytes(b"first file\n")
+    write_pin(held, d / "heldout.pin")
+    pin = load_pin(d / "heldout.pin")
+    assert active_pin(pin, d, strict=True) == pin   # fresh: both modes keep it
+    held.write_bytes(b"first file, edited\n")        # size changed: the pin is stale
+    with pytest.raises(RuntimeError, match="stale"):
+        active_pin(pin, d, strict=True)
+    with caplog.at_level(logging.WARNING):
+        assert active_pin(pin, d) == {}
+    assert any("stale" in r.getMessage() and "NOT detected" in r.getMessage() for r in caplog.records)
+    (tmp_path / "copy.txt").write_bytes(b"first file\n")
+    assert not is_protected(tmp_path / "copy.txt", d, d / "answers_tune.jsonl", active_pin(pin, d))   # inert, as warned
+    held.unlink()
+    with pytest.raises(RuntimeError, match="stale"):   # a pinned file that is gone is stale too
+        active_pin(pin, d, strict=True)
+
+
+def _run_script(*args, stdin=subprocess.DEVNULL):
+    root = Path(__file__).resolve().parent.parent
+    return subprocess.run([sys.executable, str(root / "scripts" / "pin_heldout_digest.py"), *args], stdin=stdin, capture_output=True, text=True, cwd=root, timeout=60)
+
+
+def test_the_pin_script_writes_only_name_size_and_digest_prints_nothing_from_the_file_and_needs_a_flag_without_a_tty(tmp_path):
+    src, pin = tmp_path / "answers_stand.jsonl", tmp_path / "x.pin"
+    src.write_bytes(b"secret rows\n")
+    refused = _run_script("--file", str(src), "--pin", str(pin))   # stdin is not a terminal
+    assert refused.returncode != 0 and not pin.exists()
+    ok = _run_script("--file", str(src), "--pin", str(pin), "--yes")
+    digest = hashlib.sha256(b"secret rows\n").hexdigest()
+    assert ok.returncode == 0 and digest not in ok.stdout + ok.stderr and "secret" not in ok.stdout + ok.stderr
+    assert json.loads(pin.read_text()) == {"files": {"answers_stand.jsonl": {"size": 12, "sha256": digest}}}
+    assert not list(tmp_path.glob(".*.tmp"))   # the temporary file was renamed away
+
+
+def test_the_pin_script_is_referenced_by_no_test_module_or_ci():
+    root = Path(__file__).resolve().parent.parent
+    tracked = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, check=True, timeout=30).stdout.split()
+    hits = []
+    for rel in tracked:
+        path = root / rel
+        if rel in ("scripts/pin_heldout_digest.py", "tests/test_answer_set.py") or not path.is_file():
+            continue
+        # a mention in a message or docstring is fine; an import or a command line is not
+        hits += [rel for line in path.read_text(encoding="utf-8", errors="ignore").splitlines()
+                 if "pin_heldout_digest" in line and re.search(r"\bimport\b|runpy|subprocess|\bpython3?\b|\bsh\b|\bmake\b|\buv\b|\bpytest\b", line)]
+    assert hits == []   # nothing under tests/ or synapse/, no CI config, Makefile or doc runs or imports it

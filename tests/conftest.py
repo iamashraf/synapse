@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 
@@ -100,10 +102,12 @@ def heldout_read_guard(request, monkeypatch):
     (by name in any case, and by file identity, so a link or another descriptor for it raises too), unless the test asked for
     `allow_heldout`. A static scan of the source cannot see every way to build that name; this sees what is opened."""
     try:
-        from synapse.evals.answer_set import is_protected, load_pin
+        from synapse.evals.answer_set import active_pin, is_protected, load_pin
     except ImportError:   # test_network_guard runs a copy of this file in a bare directory
         return
-    pin = load_pin()   # size and digest only: this harness never reads the held-out file. Missing: copy check inert, one warning. Malformed: raises
+    # Names, sizes and digests only: this harness never reads a held-out file. No pin: copy check inert, one warning. Malformed pin:
+    # raises. A stale pin (file size changed): raises when SYNAPSE_PIN_STRICT=1 (the gate sets it), else a loud warning and inert.
+    pin = active_pin(load_pin(), strict=os.environ.get("SYNAPSE_PIN_STRICT") == "1")
     install_heldout_guard(monkeypatch, lambda f: not getattr(request.config, "heldout_allowed", False) and is_protected(f, pin=pin))
 
 

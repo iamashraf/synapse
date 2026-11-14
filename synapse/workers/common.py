@@ -144,6 +144,7 @@ class CallStateClient:
     def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None,
                  evidence: TurnEvidence | None = None):
         self.call_id = call_id
+        self._line_seq = 0  # next transcript seq; counts only lines actually sent
         self._http = httpx.AsyncClient(
             base_url=base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800"),
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
@@ -172,6 +173,17 @@ class CallStateClient:
 
     async def get_state(self):
         return await self._call("GET", "state")
+
+    async def transcript(self, who, text) -> bool:  # one spoken line for the live view; never raises
+        try:
+            r = await self._http.post(f"/calls/{self.call_id}/transcript",
+                                      json={"who": who, "text": text[:500], "seq": self._line_seq})
+        except Exception:
+            return False
+        if r.status_code != 204:
+            return False
+        self._line_seq += 1
+        return True
 
     async def request_handoff(self, to):  # a refusal comes back as {"refused": reason}; success is {"allowed": True}
         r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to})

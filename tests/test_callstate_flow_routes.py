@@ -483,7 +483,7 @@ def test_console_read_route_gives_position_on_the_pinned_graph(env):
 def test_flow_routes_are_listed_as_internal(env):
     app, _, _, _ = env
     paths = {r.path for r in app.routes}
-    assert set(INTERNAL_ROUTES + FLOW_ROUTES) <= paths and len(FLOW_ROUTES) == 6
+    assert set(INTERNAL_ROUTES + FLOW_ROUTES) <= paths and len(FLOW_ROUTES) == 7
 
 
 def test_flow_routes_refuse_an_ended_call(env):
@@ -590,3 +590,66 @@ def test_ok_on_a_non_action_step_is_unchanged(env):
     to_lost_card(c, call)
     assert position(c, call)["type"] == "agent"
     assert event_here(c, call, "ok").status_code != 403
+
+
+# POST /calls/{id}/flow/hold: the worker says its engine put the call on hold; call-state only records that it did
+
+HOLD_CODES = ["graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit"]
+
+
+def hold(c, call, body, headers=None):
+    return c.post(url(call, "/flow/hold"), json=body, headers=w(call) if headers is None else headers)
+
+
+def hold_rows(tmp):
+    return [a for a in audit_rows(tmp) if a["action"] == "flow" and a["outcome"] == "hold"]
+
+
+@pytest.mark.parametrize("code", HOLD_CODES)
+def test_a_hold_is_204_with_exactly_one_audit_row(env, code):
+    app, c, _, tmp = env
+    call = new(c)
+    r = hold(c, call, {"reason": code})
+    assert r.status_code == 204 and r.content == b""
+    (row,) = hold_rows(tmp)
+    assert row == {"ts": row["ts"], "call_id": call["call_id"], "customer_id": "C1001", "action": "flow",
+                   "outcome": "hold", "reason": code}
+
+
+@pytest.mark.parametrize("body", [{"reason": "PIN 4821"}, {"reason": ""}, {}, {"reason": "hold_limit", "x": 1}, None])
+def test_an_unknown_code_or_a_bad_body_is_422_and_leaves_no_row(env, body):
+    _, c, _, tmp = env
+    call = new(c)
+    r = hold(c, call, body)
+    assert r.status_code == 422 and r.json() == {"detail": "invalid request"} and "4821" not in r.text
+    assert hold_rows(tmp) == []
+
+
+@pytest.mark.parametrize("hdr", [{}, {"Authorization": "Bearer wrong"}])
+def test_hold_needs_the_worker_token(env, hdr):
+    _, c, _, tmp = env
+    call = new(c)
+    assert hold(c, call, {"reason": "hold_limit"}, hdr).status_code == 403
+    assert hold_rows(tmp) == []
+    assert c.post("/calls/" + "0" * 32 + "/flow/hold", json={"reason": "hold_limit"}, headers=w(call)).status_code == 404
+
+
+def test_hold_on_an_ended_call_is_409_with_no_row(env):
+    _, c, _, tmp = env
+    call = new(c)
+    assert c.post(url(call, "/closed"), headers=w(call)).status_code == 200
+    r = hold(c, call, {"reason": "hold_limit"})
+    assert r.status_code == 409 and r.json()["detail"] == "call ended" and hold_rows(tmp) == []
+
+
+def test_a_hold_changes_nothing_and_each_one_is_a_row(env):
+    app, c, _, tmp = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "request_freeze")
+    stored = app.state.calls[call["call_id"]]
+    before = (json.dumps(stored["flow"], sort_keys=True), json.dumps(stored["pending"], sort_keys=True), position(c, call))
+    for _ in range(4):  # call-state does not enforce hold_limit: the engine does, and only reports it here
+        assert hold(c, call, {"reason": "hold_limit"}).status_code == 204
+    assert (json.dumps(stored["flow"], sort_keys=True), json.dumps(stored["pending"], sort_keys=True), position(c, call)) == before
+    assert len(hold_rows(tmp)) == 4

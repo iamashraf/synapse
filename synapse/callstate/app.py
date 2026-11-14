@@ -13,7 +13,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Protocol
+from typing import Callable, Literal, Protocol
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -51,7 +51,7 @@ CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # piece 16 moves these off the public listener
 # the flow routes are internal in the same way: piece 16 moves these too (kept apart so the line above stays as it was)
 FLOW_ROUTES = ("/calls/{call_id}/flow", "/calls/{call_id}/flow/graph", "/calls/{call_id}/flow/turn",
-               "/calls/{call_id}/flow/event", "/calls/{call_id}/flow/entered", "/calls/{call_id}/flow/spoken")
+               "/calls/{call_id}/flow/event", "/calls/{call_id}/flow/entered", "/calls/{call_id}/flow/spoken", "/calls/{call_id}/flow/hold")
 
 
 REFUSED = {"rate_limit": "too many calls", "client_cap": "too many calls", "concurrent_cap": "all lines are busy"}
@@ -144,6 +144,11 @@ class FlowEventBody(BaseModel):
     event: str = Field(max_length=48, pattern=f"^{EVENT_ID.pattern}$")  # anchored: pydantic searches, it does not fullmatch
     from_step: str = Field(max_length=24, pattern=f"^{STEP_ID.pattern}$")
     seq: int = Field(ge=0, le=100_000)
+
+
+class FlowHoldBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: Literal[*flowstate.HOLD_REASONS]
 
 
 class FlowStepBody(BaseModel):
@@ -788,6 +793,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 raise HTTPException(409, e.reason) from None
             spend_yes_if_left(call, was_action)  # leaving the action step without its run spends the yes
         return flow_change(call_id, authorization, change)
+
+    @app.post("/calls/{call_id}/flow/hold", status_code=204)
+    def flow_hold(call_id: str, body: FlowHoldBody, authorization: str = Header("")):
+        """The worker's engine put the call on hold. One audit row, nothing else changes. Call-state does not count
+        holds or enforce hold_limit: the engine does, and only reports it here."""
+        call = flow_read(call_id, authorization)
+        with lock:
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            audit(call, "flow", "hold", body.reason)
 
     @app.post("/calls/{call_id}/flow/turn")
     def flow_turn(call_id: str, authorization: str = Header("")):

@@ -182,6 +182,13 @@ class CallStateClient:
             return False
         return r.status_code == 204
 
+    async def flow_hold(self, reason) -> bool:  # tell call-state the flow engine put the call on hold; never raises
+        try:
+            r = await self._http.post(f"/calls/{self.call_id}/flow/hold", json={"reason": reason})
+        except Exception:
+            return False
+        return r.status_code == 204
+
     async def request_handoff(self, to):  # a refusal comes back as {"refused": reason}; success is {"allowed": True}
         r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to})
         if r.status_code in (403, 409):  # 409: another handoff is still pending

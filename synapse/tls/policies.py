@@ -15,6 +15,7 @@ FLOW_ROUTES = (  # the worker's flow routes of call-state, for the agent only
     "POST /calls/{call_id}/flow/turn",
     "POST /calls/{call_id}/flow/entered",
     "POST /calls/{call_id}/flow/spoken",
+    "POST /calls/{call_id}/flow/hold",
 )
 
 CALLSTATE = _table({

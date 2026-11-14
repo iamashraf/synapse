@@ -154,7 +154,8 @@ def test_every_callstate_route_is_in_the_policy_table(tmp_path):
     flow = [k for k in CALLSTATE if "/calls/{call_id}/flow" in k]
     assert sorted(flow) == sorted(["GET /calls/{call_id}/flow", "GET /calls/{call_id}/flow/graph",
                                    "POST /calls/{call_id}/flow/event", "POST /calls/{call_id}/flow/turn",
-                                   "POST /calls/{call_id}/flow/entered", "POST /calls/{call_id}/flow/spoken"])
+                                   "POST /calls/{call_id}/flow/entered", "POST /calls/{call_id}/flow/spoken",
+                                   "POST /calls/{call_id}/flow/hold"])
     assert all(CALLSTATE[k] == {"agent"} for k in flow)
     assert CALLSTATE["POST /calls/{call_id}/transcript"] == {"agent"}
     assert {k: v for k, v in CALLSTATE.items() if "/staff/" in k} == {

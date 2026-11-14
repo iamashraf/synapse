@@ -185,3 +185,14 @@ def test_up_refuses_when_the_console_cookie_setting_is_not_one(tmp_path):
 def test_up_calls_the_cookie_check_before_starting_anything():
     up = fn_of("up")
     assert up.index("check_console_cookies") < up.index("ensure_env")
+
+
+def test_flows_lock_file_is_created_mode_600_by_up_and_git_ignored(tmp_path):
+    (tmp_path / "flows").mkdir()
+    cmd = f'ROOT="{tmp_path}"\n{fn_of("ensure_flows_lock")}\nensure_flows_lock\nensure_flows_lock\n'
+    r = subprocess.run(["/bin/sh", "-c", cmd], capture_output=True, text=True, env={"PATH": os.environ["PATH"]})
+    f = tmp_path / "flows" / ".lock"
+    assert r.returncode == 0, r.stderr
+    assert f.exists() and stat.S_IMODE(f.stat().st_mode) == 0o600
+    assert "ensure_flows_lock" in fn_of("up")
+    assert "flows/.lock" in (ROOT / ".gitignore").read_text().split()

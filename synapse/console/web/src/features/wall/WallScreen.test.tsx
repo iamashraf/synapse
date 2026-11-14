@@ -65,6 +65,12 @@ afterEach(() => {
 });
 
 describe('live wall', () => {
+  it('shows line, flow, step and agent as plain text, not as untrusted caller text', async () => {
+    await openWall();
+    const row = within(table()).getAllByRole('row')[1];
+    expect(row?.textContent).not.toContain('Untrusted text');
+  });
+
   it('renders the fixture calls with the contract columns and the page header', async () => {
     await openWall();
     expect(screen.getByRole('heading', { level: 1, name: 'Live wall' })).toBeTruthy();
@@ -207,7 +213,7 @@ describe('live wall', () => {
     setFixtureUser('supervisor');
     setTransport(callsAnswer(() => new Response('{}', { status: 403 })));
     renderApp('/wall');
-    expect(await screen.findByText(/Live calls need the supervisor role/)).toBeTruthy();
+    expect(await screen.findByText(/Your role cannot view the live wall/)).toBeTruthy();
   });
 
   it('dims the table and shows the last fresh time when the stream drops', async () => {

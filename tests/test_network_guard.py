@@ -27,6 +27,35 @@ def test_resolving_an_outside_name_fails_before_any_dns():
         socket.getaddrinfo("api.anthropic.com", 443)
 
 
+def test_the_other_name_lookups_are_guarded_too():
+    for lookup in (socket.gethostbyname, socket.gethostbyname_ex, socket.gethostbyaddr):
+        with pytest.raises(AssertionError, match="api.anthropic.com"):
+            lookup("api.anthropic.com")
+
+
+def test_udp_to_an_outside_address_is_refused_for_sendto_sendmsg_and_connect():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+        for call in (lambda: u.sendto(b"x", ("192.0.2.1", 9)), lambda: u.sendto(b"x", 0, ("192.0.2.1", 9)),
+                     lambda: u.sendmsg([b"x"], [], 0, ("192.0.2.1", 9)), lambda: u.connect(("192.0.2.1", 9)),
+                     lambda: u.connect_ex(("192.0.2.1", 9))):
+            with pytest.raises(AssertionError, match=r"192\.0\.2\.1.*pytest\.mark\.network"):
+                call()
+
+
+def test_loopback_udp_still_works():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as srv, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as c:
+        srv.bind(("127.0.0.1", 0))
+        srv.settimeout(5)
+        c.sendto(b"ping", srv.getsockname())
+        data, back = srv.recvfrom(16)
+        assert data == b"ping"
+        srv.sendmsg([b"pong"], [], 0, back)
+        c.settimeout(5)
+        assert c.recv(16) == b"pong"
+        c.connect(srv.getsockname())
+        assert socket.gethostbyname("localhost")  # a loopback name resolves
+
+
 def test_loopback_and_unix_sockets_still_work():
     with socket.socket() as srv:
         srv.bind(("127.0.0.1", 0))

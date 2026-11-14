@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,6 +23,7 @@ import httpx
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))  # run as a script
+from scripts.preflight_wire import Wire, capture_sse, fetch, wrong_password_login  # noqa: E402
 CS_PORT, GW_PORT = 8911, 8900
 CS, GW = f"http://127.0.0.1:{CS_PORT}", f"http://127.0.0.1:{GW_PORT}"
 CARD, PIN = "4111111111111111", "4821"  # planted fakes, the same as e2e/tests/demo-1.spec.mjs
@@ -114,6 +116,13 @@ def stop(p: subprocess.Popen) -> None:
             p.wait()
 
 
+def restart(p: subprocess.Popen, args: list[str], env: dict, base: str, seconds: float = 15) -> tuple[subprocess.Popen, bool]:
+    """Stops the child by PID and starts the same command again (same env, so the same state db); True when it answers."""
+    stop(p)
+    q = start(args, env)
+    return q, wait_ready(base, seconds)
+
+
 def add_admin(name: str, password: str, data_dir: Path) -> int:
     """`python -m synapse.console users add NAME --role admin` under a pty: the command only takes a typed password."""
     pid, fd = pty.fork()
@@ -144,6 +153,7 @@ def add_admin(name: str, password: str, data_dir: Path) -> int:
 def play_call(c: httpx.Client, base: str, handoff: Path, report: Report, staff_token: str = "") -> dict:
     """One call by HTTP against call-state. Returns the verdict of each step; the call id is in out['id']."""
     out: dict = {}
+    out["cursor"] = feed_cursor(c, {"X-Staff-Token": staff_token})
     r = c.post("/calls", headers={"Origin": base}, json={"line": "main"})
     if r.status_code == 503:  # the line is not bound: still a call, on the default
         r = c.post("/calls", headers={"Origin": base})
@@ -168,15 +178,65 @@ def play_call(c: httpx.Client, base: str, handoff: Path, report: Report, staff_t
     to = sorted(names())[0]
     worker("handoff", "handoff", {"to": to})
     worker("joined", "joined", {"agent": to})
-    for who, text in (("caller", f"my card is {CARD} and my pin is {PIN}"), ("agent", "thanks, I can help with that card")):
-        v, code = probe(c, "POST", f"/calls/{cid}/transcript", headers=auth, json={"who": who, "text": text})
+    for seq, (who, text) in enumerate((("caller", f"my card is {CARD} and my pin is {PIN}"), ("agent", "thanks, I can help with that card"))):
+        v, code = probe(c, "POST", f"/calls/{cid}/transcript", headers=auth, json={"who": who, "text": text, "seq": seq})
         out["transcript " + who] = report.add(f"transcript line from the {who} (W1 POST /calls/{{id}}/transcript)",
                                               v, f"owner {OWNER_CS}" if v == "NOT YET" else f"status {code}" if v == "FAIL" else "")
-    v, code = probe(c, "GET", f"/staff/calls/{cid}", headers={"X-Staff-Token": staff_token})
-    out["staff read"] = report.add("staff read of the call (S2 GET /staff/calls/{id})", v,
-                                   f"owner {OWNER_CS}" if v == "NOT YET" else f"status {code}" if v == "FAIL" else "")
+    staff_live(c, cid, report, {"X-Staff-Token": staff_token})
     worker("end", "end")
     return out
+
+
+def staff_get(c: httpx.Client, path: str, headers: dict | None = None, **params) -> httpx.Response:
+    return c.get(path, headers=headers or {}, params=params)
+
+
+def check(report: Report, step: str, r: httpx.Response, ok, why: str = "") -> bool | None:
+    """A 404/405 is NOT YET; any other non-2xx or a wrong body is FAIL (status only); None when the route is absent."""
+    if r.status_code in (404, 405):
+        report.add(step, "NOT YET", f"owner {OWNER_CS}")
+        return None
+    good = 200 <= r.status_code < 300 and ok(r.json())
+    report.add(step, "PASS" if good else "FAIL", "" if good else (why + " " if 200 <= r.status_code < 300 else "") + f"status {r.status_code}")
+    return good
+
+
+def staff_live(c: httpx.Client, cid: str, report: Report, hdr: dict) -> None:
+    """S1 the live list, S2 the masked detail, and the two refusals, while the call is live."""
+    check(report, "staff list shows the live call (S1 GET /staff/calls)", staff_get(c, "/staff/calls", hdr, state="live"),
+          lambda b: any(i.get("id") == cid and i.get("state") == "live" and {"step", "agent"} <= i.keys() for i in b["items"]),
+          "call or its step/agent fields missing")
+
+    def masked(b):
+        text = " ".join(t["text"] for t in b["transcript"])
+        return text != "" and CARD not in text and PIN not in text and ("withheld" in text or "*" in text)
+    check(report, "staff detail masks the card and PIN (S2 GET /staff/calls/{id})", staff_get(c, f"/staff/calls/{cid}", hdr), masked, "transcript not masked")
+    for step, h in (("without the header", {}), ("with a wrong token", {"X-Staff-Token": "0" * 48})):
+        r = staff_get(c, f"/staff/calls/{cid}", h)
+        if r.status_code in (404, 405):
+            report.add(f"staff route refuses {step}", "NOT YET", f"owner {OWNER_CS}")
+        else:
+            report.add(f"staff route refuses {step}", "PASS" if r.status_code == 403 else "FAIL", "" if r.status_code == 403 else f"status {r.status_code}")
+
+
+def staff_after_end(c: httpx.Client, cid: str, cursor: int | None, report: Report, hdr: dict) -> None:
+    """S3 the event feed for the call, then the ended reason on the detail."""
+    if cursor is not None:
+        def events(b):
+            mine = [e for e in b["items"] if e.get("id") == cid]
+            kinds = {e["kind"] for e in mine}
+            return {"call.started", "call.step", "call.transcript", "call.ended"} <= kinds and all("trace_id" in e for e in mine)
+        check(report, "event feed carries started, step, transcript, ended (S3 GET /staff/events)",
+              staff_get(c, "/staff/events", hdr, after=cursor), events, "kind or trace_id missing")
+    else:
+        report.add("event feed carries started, step, transcript, ended (S3 GET /staff/events)", "NOT YET", f"owner {OWNER_CS}")
+    check(report, "ended call has an ended_reason (S2 GET /staff/calls/{id})", staff_get(c, f"/staff/calls/{cid}", hdr),
+          lambda b: b.get("state") == "ended" and b.get("ended_reason") is not None, "no ended_reason")
+
+
+def feed_cursor(c: httpx.Client, hdr: dict) -> int | None:
+    r = staff_get(c, "/staff/events", hdr)
+    return r.json().get("next") if r.status_code == 200 else None
 
 
 def run_playwright(web: dict, report: Report, root: Path, spec: str = "preflight.spec.mjs", timeout: int = 180) -> None:
@@ -205,6 +265,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--web-dir")
     ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--wire-dir", nargs="?", const="results/wire", help="save the gateway's raw JSON bodies here (default folder results/wire/)")
     a = ap.parse_args(argv)
     web_dir = Path(a.web_dir) if a.web_dir else REPO / "synapse/console/web/dist"
     if not (web_dir / "index.html").is_file():
@@ -233,13 +294,38 @@ def main(argv=None) -> int:
             wrong = httpx.get(GW + "/api/health", headers={"Host": "evil.example"})
             ok = wrong.status_code == 403 and "host_not_allowed" in wrong.text
             report.add("wrong host refused", "PASS" if ok else "FAIL", "" if ok else f"status {wrong.status_code}")
+            hdr = {"X-Staff-Token": token}
+            gw, wire, stop_sse = httpx.Client(base_url=GW, timeout=10), None, threading.Event()
+            if a.wire_dir:
+                wire = Wire(REPO / a.wire_dir, [token, password])
+                login = gw.post("/api/login", headers={"Origin": GW}, json={"username": name, "password": password})
+                report.add("wire login", "PASS" if login.status_code == 204 else "FAIL", f"status {login.status_code}")
+                fetch(gw, wire, report, "me", "/api/me")
+                fetch(gw, wire, report, "health", "/api/health")
+                wrong_password_login(gw, wire, report, name, GW, secrets.token_hex)
+                threading.Thread(target=capture_sse, args=(gw, wire, report, stop_sse), daemon=True).start()
             with httpx.Client(base_url=CS, timeout=10) as c:
                 call = play_call(c, CS, w.handoff, report, token)
+                if call.get("id"):
+                    staff_after_end(c, call["id"], call.get("cursor"), report, hdr)
+            # same state dir: the ended call must still be there
+            procs[0], up = restart(procs[0], [sys.executable, "scripts/preflight_callstate.py"], cs_env, CS)
+            if report.add("call-state restarts", "PASS" if up else "FAIL") == "PASS" and call.get("id"):
+                with httpx.Client(base_url=CS, timeout=10) as c:
+                    check(report, "ended call and reason survive a restart (S2 GET /staff/calls/{id})", staff_get(c, f"/staff/calls/{call['id']}", hdr),
+                          lambda b: b.get("state") == "ended" and b.get("ended_reason") is not None, "ended call lost")
             with httpx.Client(base_url=CS, timeout=10) as c:  # a second call, left live, for the live detail page
                 live = c.post("/calls", headers={"Origin": CS}, json={"line": "main"})
             web = {"PREFLIGHT_USER": name, "PREFLIGHT_PASSWORD": password, "PREFLIGHT_CALL_ID": call.get("id", ""),
                    "PREFLIGHT_LIVE_ID": live.json().get("call_id", "") if live.status_code == 200 else "",
                    "PREFLIGHT_CARD": CARD, "PREFLIGHT_PIN": PIN}
+            if wire:
+                fetch(gw, wire, report, "calls", "/api/calls", state="live")
+                for cid in (call.get("id"), web["PREFLIGHT_LIVE_ID"]):  # one after the end, one while live
+                    if cid:
+                        fetch(gw, wire, report, "call", f"/api/calls/{cid}", cid)
+                stop_sse.set()
+                time.sleep(0.5)  # lets the stream thread write its row
             run_playwright(web, report, w.root)
             run_playwright(web, report, w.root, "preflight-pages.spec.mjs", 300)
         except Exception as e:  # a real failure of the script itself: name the type only

@@ -9,7 +9,6 @@ import {
   ForbiddenState,
   Icon,
   IconButton,
-  Link,
   Panel,
   PanelErrorBoundary,
   Pill,
@@ -19,6 +18,7 @@ import {
   UntrustedText,
   cx,
   useParams,
+  useRouter,
   useToast,
   type IconName,
 } from '@/ui';
@@ -261,6 +261,7 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
 }
 
 export default function CallDetailScreen({ flowView }: CallDetailScreenProps) {
+  const { navigate } = useRouter();
   const { cid } = useParams('/wall/:cid');
   const query = useCallDetail(cid);
   const live = useLiveState();
@@ -271,7 +272,7 @@ export default function CallDetailScreen({ flowView }: CallDetailScreenProps) {
 
   return (
     <div data-testid={wallTestIds.detail} className={cx('detail', live.status === 'reconnecting' && 'stale')}>
-      <Link to="/wall">{m.back}</Link>
+      <a href="/wall" onClick={(event) => { event.preventDefault(); navigate('/wall'); }}>{m.back}</a>
       <div className="row detail-head">
         <h1 ref={heading} tabIndex={-1} className="mono">{cid}</h1>
         <Copy what={m.callId} text={cid} />

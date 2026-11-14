@@ -112,12 +112,12 @@ def message_post(call):
         msg = parse_message(json.loads(call.raw))
     except ValueError:
         raise ApiError(400, "bad_request") from None
-    intake(msg)  # a secret raises 400 here, before anything is stored
+    taken = intake(msg)  # a secret raises 400 here, before anything is stored
     age = _age(call)
     if age is None or age > HEARTBEAT_MAX_S:
         raise ApiError(503, "assistant_unavailable")
     svc = _svc(call)
-    mid = svc.store.add_admin_message_unless_pending(s.id, msg.model_dump())
+    mid = svc.store.add_admin_message_unless_pending(s.id, taken.payload())  # masked
     if mid is None:
         raise ApiError(409, "state_conflict")  # one turn at a time per session
     svc.turns.enqueue(s.id, mid)

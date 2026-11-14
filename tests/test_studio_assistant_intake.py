@@ -85,3 +85,41 @@ def test_block_response_never_echoes_the_secret():
     secret = "4111 1111 1111 1111"
     e = refused(f"card {secret}")
     assert secret not in repr(vars(e)) and secret not in str(e) and e.issues == ()
+
+
+# --- nothing that reads as a PIN reaches the model or the store: blocked, or masked by the shared chain (guard.mask_display)
+import re  # noqa: E402
+
+from synapse.studio.assistant.quoting import render_user_turn  # noqa: E402
+
+C0_M1 = ["my pin, oh, wait, it's 482", "the security code, the one on the back, is 482", "the cvv, the three digit code, is 482",
+         "pin or one time code 482", "PIN for card 2 is 482", "pin #1 is 482", "my pin is 4 and 82", "my pin is four hundred and eighty two",
+         "the cvv on the back of my card is 482", "pin482", "cvv482", "otp482", "P I N 482", "p.i.n. 482", "pincode 482", "my pins are 482",
+         "cv2 482", "password is 482", "pass code 482", "security-code 482", "security  code 482", "access code 482",
+         "card security number 482", "482 is my cvv", "482, that's the security code", "pin 4;8;2", "pin 4:8:2", "pin 4_8_2", "pin 4+8+2",
+         "my PIN is 4 8 2", "pin 482", "pin ٤٨٢", "pin 4​8​2"]
+_ROUND2 = pytest.mark.xfail(strict=True, reason="awaiting 02 round 2")  # doubled or mixed separators still leak in the guard
+UNCUED = ["4 8 2 1", "four eight two one", "4_8_2_1", "4;8;2;1", "4+8+2+1", "4:8:2:1",
+          *(pytest.param(t, marks=_ROUND2) for t in ("4__8__2__1", "4_;8+:2;_1"))]
+_LEAK = re.compile(r"\d|four|eight|two|one\b")
+
+
+@pytest.mark.parametrize("text", C0_M1 + UNCUED)
+@pytest.mark.parametrize("where", ["text", "attachment"])
+def test_a_pin_never_reaches_the_model_raw(text, where):
+    m = msg(text) if where == "text" else msg("see the file", [att(text)])
+    try:
+        r = intake(m)
+    except ApiError as e:
+        assert e.code == "secret_in_message"
+        return
+    seen = " ".join(b["text"] for b in render_user_turn(m, r))
+    stored = " ".join([r.payload()["text"], *(a["text"] for a in r.payload()["attachments"])])
+    for out in (seen, stored):
+        assert not _LEAK.search(out.replace("[number withheld]", "").replace('source="admin_paste"', "").replace('name="req.txt"', "")), out
+
+
+@pytest.mark.parametrize("text", ["press 1 for cards", "set timeout_s to 20", "step 2 of 3", "I have 2 cards"])
+def test_a_short_benign_number_stays_readable(text):
+    r = intake(msg(text, [att(text)]))
+    assert r.text == text and r.attachments[0].text == text

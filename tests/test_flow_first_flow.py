@@ -56,7 +56,8 @@ def test_audit_chain_verifies():
                                           "add_candidate", "publish", "bind",
                                           "add_candidate", "add_candidate",
                                           "add_candidate", "publish", "bind",
-                                          "add_candidate", "publish", "bind"]
+                                          "add_candidate", "publish", "bind",
+                                          "add_candidate"]  # account_line v001, a candidate
     assert {r["channel"] for r in rows} == {"shell"}
     assert not any(re.search(r"/Users/|/home/|\w@\w+\.\w", json.dumps(r)) for r in rows)  # no home path or address committed
 

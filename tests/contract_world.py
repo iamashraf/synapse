@@ -2,9 +2,9 @@
 
 Call-state is wrapped in the real mTLS PolicyMiddleware (synapse.tls.asgi) with the real CALLSTATE policy table, and each
 client states its peer identity (`browser`, `agent` for the worker, `console` for the gateway) the way a certificate would.
-The gateway has no call-state client in demo-1 yet: when it grows one (a base URL / transport seam), wire `world.cs_console`
-into it in build_world(). Until then the tests that need the gateway's call routes fail on the missing route and are xfail.
+The gateway's HttpCallState client talks to call-state through `transport`, carrying `X-Staff-Token`; the hub is polled by hand (`world.poll()`).
 """
+import asyncio
 import json
 import os
 import re
@@ -20,6 +20,8 @@ from flow_registry_fixtures import clock as _flow_clock
 from synapse.callstate.app import create_app as callstate_app
 from synapse.callstate.limits import InMemoryCallLimiter
 from synapse.console.app import create_app as console_app
+from synapse.console.callstate_client import HttpCallState
+from synapse.console.calls_api import CallsConfig
 from synapse.console.flows_api import FlowsConfig
 from synapse.flow import lines
 from synapse.tls.asgi import PolicyMiddleware
@@ -152,36 +154,17 @@ def parse_frames(raw: str) -> list[dict]:
     return frames
 
 
-class Tap:
-    """Reads `GET /api/events` in a thread (the stream never ends). `wait(n)` blocks until n non-retry frames arrived."""
-
-    def __init__(self, client, path="/api/events", headers=None):
-        self.raw, self._stop = "", threading.Event()
-        self.t = threading.Thread(target=self._run, args=(client, path, headers or {}), daemon=True)
-        self.t.start()
-
-    def _run(self, client, path, headers):
-        with client.stream("GET", path, headers=headers) as r:
-            self.status = r.status_code
-            for chunk in r.iter_text():
-                self.raw += chunk
-                client.bodies.append(chunk)
-                if self._stop.is_set():
-                    return
-
-    def frames(self):
-        return parse_frames(self.raw)
-
-    def wait(self, n, timeout=8.0):
-        end = threading.Event()
-        for _ in range(int(timeout * 20)):
-            if len([f for f in self.frames() if "event" in f]) >= n:
-                break
-            end.wait(0.05)
-        return self.frames()
-
-    def stop(self):
-        self._stop.set()
+def sse(world, client, path="/api/events", headers=None, after=0.5):
+    """Read a whole stream. It stays open until the session ends, so the session is ended `after` seconds in.
+    Returns the frames; the raw chunks go to `world.bodies` for the secret scan."""
+    t = threading.Timer(after, lambda: world.gw.state.ctx.sessions.destroy_user(client.me["user"]["id"]))
+    t.start()
+    try:
+        r = client.get(path, headers=headers or {})  # Rec.request records the whole body
+    finally:
+        t.join()
+    assert r.status_code == 200, r.text
+    return parse_frames(r.text)
 
 
 @dataclass
@@ -239,6 +222,10 @@ class World:
         return self.worker.post(f"/calls/{call['call_id']}/transcript", json={"who": who, "text": text, "seq": call["seq"]},
                                 headers={"Authorization": f"Bearer {call['worker_token']}"})
 
+    def poll(self):
+        """One poll of call-state's event feed by the gateway's hub (the lifespan poller does not run in tests)."""
+        asyncio.run(self.gw.state.hub.poll_once())
+
     def audit_rows(self):
         p = self.audit_path
         return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
@@ -274,8 +261,7 @@ def build_world(tmp_path, *, transport=None, clock=None, staff_secret=DEFAULT_ST
     staff_token_file: the token call-state holds in its mode-600 STAFF_TOKEN_FILE (default: DEFAULT_STAFF_SECRET); a short
     string gives a short file, None gives no file (call-state answers 503 on /staff/*).
     monkeypatch: sets STAFF_TOKEN_FILE through it when given (use the `world` fixture), else in os.environ.
-    The gateway has no call-state client in demo-1 yet, so these three are held on the World (`w.transport`, `w.clock`,
-    `w.staff_secret`) for the wiring to read once it exists."""
+    The three are also held on the World (`w.transport`, `w.clock`, `w.staff_secret`)."""
     clock = clock or Clock()
     root, prompts = roots(tmp_path)
     add(root, prompts)
@@ -295,13 +281,17 @@ def build_world(tmp_path, *, transport=None, clock=None, staff_secret=DEFAULT_ST
     disp = Dispatcher()
     cs = callstate_app(dispatcher=disp, audit_path=str(tmp_path / "audit.jsonl"), flows_root=root, prompts_root=prompts,
                        clock=clock, limiter=InMemoryCallLimiter(1000, 60.0, 1000, 1800.0, 100, 1000, 600.0))
+    transport = transport or httpx.ASGITransport(app=Peer(PolicyMiddleware(cs, CALLSTATE), "console"))
+    client = httpx.AsyncClient(transport=transport, base_url=CS_ORIGIN, timeout=5,
+                               headers={"Origin": CS_ORIGIN, "X-Staff-Token": staff_secret})
     gw = console_app(data_dir=tmp_path / "console", insecure_loopback_cookies=True, clock=clock,
-                     flows=FlowsConfig(root=root, prompts_root=prompts))
+                     flows=FlowsConfig(root=root, prompts_root=prompts),
+                     calls=CallsConfig(client=HttpCallState(CS_ORIGIN, client), poll_interval=0.02, ping_interval=0.1, tick=0.05))
     w = World(root, prompts, disp, cs, gw, [])
     w.clock, w.staff_secret, w.staff_token_file, w.audit_path = clock, staff_secret, path, tmp_path / "audit.jsonl"
     w.browser, w.worker, w.console = w.cs_as("browser"), w.cs_as("agent"), w.cs_as("console")
     w.console.headers["X-Staff-Token"] = staff_secret  # the gateway's call-state client, until it has a real one
-    w.transport = transport or httpx.ASGITransport(app=Peer(cs, "console"))
-    # wire the gateway to call-state here once it has a client seam; see the module docstring
+    w.transport = transport
     w.add_admin()
+    w.poll()  # the first poll only sets the cursor to now: events after it reach the stream
     return w

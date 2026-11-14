@@ -20,7 +20,7 @@ LOST_CARD = AgentDef(**body(
         "menu": "lost or stolen cards", "intents_yes": ["lost my card", "stolen card", "freeze my card", "card was taken",
                                                           "cannot find my card"],
         "intents_no": ["open an account", "check balance", "change address"], "queue": "cards_q"},
-    entry_tier="voice_verified"))
+    entry_tier="strong_verified"))
 SET = A.builtin_activeset()
 
 

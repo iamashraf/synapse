@@ -201,3 +201,20 @@ def test_stack_demo_layers_compose_demo_yaml_on_every_compose_call_and_is_off_by
     base = "compose --env-file /r/.env -f /r/deploy/compose.yaml"
     assert args(None) == args("0") == f"{base} up -d --wait"
     assert args("1") == f"{base} -f /r/deploy/compose.demo.yaml up -d --wait"
+
+
+def test_stack_demo_banner_only_when_exactly_1(tmp_path):
+    text = STACK.read_text()
+    fn = text[text.index("demo_banner() {"):text.index("project_containers() {")]
+
+    def err(demo):
+        env = {k: v for k, v in os.environ.items() if k != "STACK_DEMO"}
+        if demo is not None:
+            env["STACK_DEMO"] = demo
+        r = subprocess.run(["sh", "-c", f"set -eu\n{fn}\ndemo_banner\n"], capture_output=True, text=True, timeout=10, env=env)
+        assert r.returncode == 0 and r.stdout == ""
+        return r.stderr
+
+    assert err("1").startswith("DEMO MODE: STACK_DEMO=1, demo accounts and /demo/simulator are ON")
+    assert err(None) == err("0") == err("true") == ""
+    assert "  demo_banner\n" in text and "status() { demo_banner;" in text

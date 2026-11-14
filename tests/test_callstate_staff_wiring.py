@@ -137,3 +137,85 @@ def test_a_rolled_back_mutate_writes_no_events(tmp_path, monkeypatch):
     assert c.post(f"/calls/{call['call_id']}/closed", headers=w(call)).status_code == 503
     app.state.store.save_call = real
     assert len(events(app)) == before and app.state.calls[call["call_id"]]["state"] != "ended"
+
+
+# task 3: the staff routes on the real Ctx
+
+H = {"X-Staff-Token": STAFF}
+
+
+def test_the_staff_routes_are_served_by_the_real_app(tmp_path, monkeypatch):
+    app, c, _ = build(tmp_path, monkeypatch)
+    cid = new(c, app)["call_id"]
+    r = c.get("/staff/calls", headers=H)
+    assert r.status_code == 200 and [i["id"] for i in r.json()["items"]] == [cid]
+    assert c.get(f"/staff/calls/{cid}", headers=H).json()["state"] == "live"
+    assert c.get("/staff/calls/" + "0" * 32, headers=H).status_code == 404
+    assert c.get("/staff/events?after=0", headers=H).json()["items"][0]["kind"] == "call.started"
+
+
+def test_the_transcript_route_is_served_and_its_lines_become_events(tmp_path, monkeypatch):
+    app, c, _ = build(tmp_path, monkeypatch)
+    call = new(c, app)
+    r = c.post(f"/calls/{call['call_id']}/transcript", json={"who": "caller", "text": "hello, I lost my card", "seq": 0},
+               headers=w(call))
+    assert r.status_code == 204
+    kinds = [(e["kind"], e["data"]) for e in events(app)]
+    assert kinds[-1] == ("call.transcript", {"who": "caller", "text": "hello, I lost my card"})
+
+
+def test_staff_routes_without_a_token_file_are_503_and_the_rest_works(tmp_path, monkeypatch):
+    app, c, _ = build(tmp_path, monkeypatch, staff=False)
+    call = new(c, app)
+    assert {c.get(p, headers=H).status_code for p in ("/staff/calls", "/staff/calls/x", "/staff/events")} == {503}
+    assert c.post(f"/calls/{call['call_id']}/closed", headers=w(call)).status_code == 200
+
+
+def test_a_file_made_after_the_app_is_built_changes_nothing(tmp_path, monkeypatch):
+    app, c, _ = build(tmp_path, monkeypatch, staff=False)
+    (tmp_path / "late").write_text(STAFF)
+    os.chmod(tmp_path / "late", 0o600)
+    monkeypatch.setenv("STAFF_TOKEN_FILE", str(tmp_path / "late"))
+    assert c.get("/staff/calls", headers=H).status_code == 503
+
+
+def test_a_hundred_wrong_tokens_are_403_and_fold_into_few_audit_rows(tmp_path, monkeypatch):
+    app, c, _ = build(tmp_path, monkeypatch)
+    codes = {c.get("/staff/calls", headers={"X-Staff-Token": f"wrong-{i}"}).status_code for i in range(100)}
+    assert codes == {403}
+    rows = [json.loads(x) for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    staff = [r for r in rows if r["action"] == "staff"]
+    assert 1 <= len(staff) <= 3 and staff[0]["outcome"] == "refused" and staff[0]["reason"] == "forbidden"
+
+
+def test_worker_and_keypad_tokens_are_refused_on_staff_routes(tmp_path, monkeypatch):
+    app, c, _ = build(tmp_path, monkeypatch)
+    call = new(c, app)
+    for tok in (call["worker_token"], call["keypad_token"], ""):
+        assert c.get("/staff/calls", headers={"X-Staff-Token": tok}).status_code == 403
+    assert c.get("/staff/calls", headers=w(call)).status_code == 403
+
+
+def test_a_due_flow_expires_before_the_staff_detail_reads_it(tmp_path, monkeypatch):
+    app, c, clk = flow_app(tmp_path, monkeypatch)
+    call = new(c, app)
+    go_lost_card(c, call)
+    assert c.get(f"/staff/calls/{call['call_id']}", headers=H).json()["step"] == "lost_card"
+    clk.t += 10_000
+    got = c.get(f"/staff/calls/{call['call_id']}", headers=H).json()
+    assert got["step"] == "bye" and got["path"][-1]["event"] == "timeout"
+    assert events(app)[-1]["kind"] == "call.step" and events(app)[-1]["data"]["event"] == "timeout"
+
+
+def test_start_up_warns_once_when_staff_routes_run_without_tls(tmp_path, monkeypatch, caplog):
+    for k in ("TLS_SERVER_DIR", "TLS_CLIENT_DIR"):
+        monkeypatch.delenv(k, raising=False)
+    with caplog.at_level(logging.WARNING):
+        build(tmp_path, monkeypatch)
+    warn = [r for r in caplog.records if "without TLS" in r.getMessage()]
+    assert len(warn) == 1 and STAFF not in warn[0].getMessage()
+    caplog.clear()
+    monkeypatch.setenv("TLS_CLIENT_DIR", str(tmp_path))
+    with caplog.at_level(logging.WARNING):
+        build(tmp_path, monkeypatch)
+    assert not [r for r in caplog.records if "without TLS" in r.getMessage()]

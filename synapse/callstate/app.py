@@ -3,6 +3,7 @@ import copy
 import hashlib
 import hmac
 import json
+import logging
 import math
 import os
 import secrets
@@ -29,6 +30,8 @@ from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, en
 from . import flowstate
 from .flowsnap import Flows
 from .store import Store
+from . import feed, staff, transcript_routes
+from .ctx import Ctx
 from .policy import action_refusal, flow_handoff_refusal, flow_refusal, handoff_refusal, joined_refusal, pending_refusal
 from synapse.flow.catalogue import DEFAULT as FLOW_CATALOGUE
 from synapse.flow.graphview import graph_view
@@ -40,6 +43,7 @@ from synapse.prompts.registry import PROMPTS_ROOT
 from synapse.specialists import FRONT_DOOR, get, names as specialist_names
 from synapse.tracing import make_provider, set_call, set_outcome, trace_requests
 
+log = logging.getLogger("synapse.callstate")
 MAX_FAILURES = 3
 MAX_BODY = 4096  # the largest legitimate body is a verify of about 100 bytes
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
@@ -366,7 +370,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     refusals: dict[tuple[str, str], list] = {}  # (client, reason) -> [window start, refusals folded since the last row]
     app.state.refusals = refusals  # exposed for tests
 
-    def audit_refusal(client, reason):
+    def audit_refusal(client, reason, action="create_call"):
         """One create_call refusal row per client per reason per window, so a flood cannot grow the log.
 
         Refusals inside a window are counted and carried by the next row for that key. A count whose key never
@@ -383,7 +387,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 return
             refusals.pop(key, None)
             refusals[key] = [now, 0]
-            audit({"id": None, "customer_id": None}, "create_call", "refused", reason, suppressed=entry[1] if entry else 0)
+            audit({"id": None, "customer_id": None}, action, "refused", reason, suppressed=entry[1] if entry else 0)
 
     def get_call(call_id):
         call = calls.get(call_id)
@@ -825,6 +829,29 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if call["state"] == "ended":
                 return {"state": "ended"}
             return finish(call, "closed", "closed")
+
+    def fresh(call_id):
+        """A deep copy of the call after lazy flow expiry (only a live call expires), safe to read without the lock."""
+        call = get_call(call_id)
+        if call["state"] != "ended" and call.get("flow") is not None and flowstate.due_event(call["flow"], clock()):
+            with mutate(call_id) as c:
+                flow_expire(c)
+        with lock:
+            return copy.deepcopy(calls[call_id])
+
+    def staff_audit(call, action, outcome, reason):
+        # no call: the folded refusal table, so a flood of bad staff tokens cannot fill the audit file
+        audit_refusal("staff", reason, action) if call is None else audit(call, action, outcome, reason)
+
+    if not (os.environ.get("TLS_SERVER_DIR") or os.environ.get("TLS_CLIENT_DIR")):
+        log.warning("staff routes are served without TLS: loopback and the shared staff token are the only protection")
+    ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh,
+              fresh_all=lambda: [fresh(cid) for cid in list(calls)], flow_view=flow_view, audit=staff_audit,
+              wall=lambda: time.time())
+    # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
+    for module in (transcript_routes, staff, feed):  # before the "/" mount, which would shadow them
+        # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
+        app.router.routes.extend(module.router(ctx).routes)
 
     sdk = os.environ.get("SDK_DIST")
     if sdk and Path(sdk).is_dir():  # before the "/" mount, which would shadow it

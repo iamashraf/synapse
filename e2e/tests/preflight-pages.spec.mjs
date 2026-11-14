@@ -39,6 +39,23 @@ async function visit(context, path, { beforeSignIn = false, settle = 2000 } = {}
   return { page, bad, text };
 }
 
+// What the page shows for the elements a check needs: counts, attached, box size, alerts, the end of the text.
+async function diagnose(page, labels) {
+  const parts = [`url ${page.url()}`];
+  for (const l of labels) {
+    const loc = page.getByLabel(l);
+    const n = await loc.count().catch(() => -1);
+    const box = n > 0 ? await loc.first().boundingBox().catch(() => null) : null;
+    parts.push(`"${l}": count ${n}, attached ${n > 0}, box ${box ? `${Math.round(box.width)}x${Math.round(box.height)}` : 'none'}`);
+  }
+  parts.push(`regions ${await page.getByRole('region').count().catch(() => -1)}`);
+  const alerts = await page.locator('[role=alert], :text-matches("could not|error", "i")').evaluateAll((els) => els.slice(0, 3).map((e) => (e.innerText || '').replace(/\s+/g, ' ').slice(0, 100))).catch(() => []);
+  parts.push(`alerts [${alerts.join(' / ')}]`);
+  const text = (await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ');
+  parts.push(`text end: ${text.slice(-300)}`);
+  return parts.join('; ');
+}
+
 async function check(context, name, path, { owner, needs, ...opts } = {}) {
   const r = await visit(context, path, opts);
   try {
@@ -55,7 +72,7 @@ async function check(context, name, path, { owner, needs, ...opts } = {}) {
       }
     }
     if (/not built yet/i.test(r.text)) return add(name, 'NOT YET', `screen is a placeholder, owner ${owner}`);
-    if (needs && !(await needs(r.page))) return add(name, 'FAIL', `an expected element is not visible; url ${r.page.url()}; page text: ${r.text.replace(/\s+/g, ' ').slice(0, 200)}`);
+    if (needs && !(await needs(r.page))) return add(name, 'FAIL', `an expected element is not visible; ${await diagnose(r.page, ['Flow canvas', 'Step palette'])}`);
     add(name, r.bad.length ? 'FAIL' : 'PASS', [...new Set(r.bad)].slice(0, 6).join(' | '));
   } finally { await r.page.close(); }
 }
@@ -63,7 +80,7 @@ async function check(context, name, path, { owner, needs, ...opts } = {}) {
 test('demo-1 preflight pages', async () => {
   test.setTimeout(5 * 60 * 1000);
   const browser = await chromium.launch({ channel: 'chromium', args: ['--mute-audio'] });
-  const context = await browser.newContext({ baseURL: BASE });
+  const context = await browser.newContext({ baseURL: BASE, viewport: { width: 1440, height: 900 } });
   try {
     await check(context, 'page /login (before sign in)', '/login', { beforeSignIn: true });
     const p = await context.newPage();

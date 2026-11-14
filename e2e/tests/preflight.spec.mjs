@@ -91,11 +91,20 @@ test('demo-1 preflight: login, wall, masked detail, ended', async () => {
         // ended call: the banner and its reason; its transcript is checked too
         const e = await seen(id);
         const badEnded = leaks(e.dom + JSON.stringify(e.transcript), { pin: PIN, card: CARD });
-        const banner = await page.getByTestId('call-detail-ended').isVisible().catch(() => false);
-        const reason = await page.getByTestId('call-detail-ended-reason').isVisible().catch(() => false);
+        const bannerLoc = page.getByTestId('call-detail-ended'), reasonLoc = page.getByTestId('call-detail-ended-reason');
+        let banner = false, reason = false;
+        if (call.state === 'ended') {
+          await bannerLoc.waitFor({ state: 'attached', timeout: 10000 }).catch(() => {});
+          await bannerLoc.scrollIntoViewIfNeeded().catch(() => {});
+          banner = await bannerLoc.isVisible().catch(() => false);
+          reason = await reasonLoc.isVisible().catch(() => false);
+        }
         if (badEnded.length) add(ended, 'FAIL', `unmasked on the ended call: ${badEnded.join(', ')}`);
         else if (call.state === 'ended' && call.ended_reason && banner && reason) add(ended, 'PASS', `reason ${call.ended_reason}`);
-        else add(ended, 'FAIL', `state ${call.state}, reason ${call.ended_reason ?? 'none'}, banner ${banner}, reason shown ${reason}`);
+        else {
+          const tail = (await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(-300);
+          add(ended, 'FAIL', `state ${call.state}, reason ${call.ended_reason ?? 'none'}, banner ${banner}, reason shown ${reason}; url ${page.url()}, call id ${id}; count ended ${await bannerLoc.count()}, ended-reason ${await reasonLoc.count()}; text end: ${tail}`);
+        }
       }
     }
 

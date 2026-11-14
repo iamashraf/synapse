@@ -264,3 +264,13 @@ def test_ended_and_voice_refusals_audit_a_registered_reason_and_no_text(chained)
     blob = "".join(f.read_text() for f in [*chain.log_dir.glob("audit-*.jsonl"), tmp / "audit.jsonl"])
     assert MARK not in blob and CARD not in blob and cs_app.CHAT_LINES["ended"] not in blob
     assert verify_dir(chain.log_dir, KeyRing(tmp / "keys")).ok
+
+
+def test_store_row_cap_is_the_session_cap_line(env, monkeypatch):
+    c, _, call, _ = env
+
+    def full(*a, **k):
+        raise ValueError("too many messages")  # d1's store cap: 500 rows per call
+    monkeypatch.setattr(c.app.state.store, "add_inbound_chat", full)
+    r = say(c, call, "hi")
+    assert r.status_code == 429 and r.json()["detail"] == cs_app.CHAT_LINES["session_cap"]

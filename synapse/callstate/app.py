@@ -865,7 +865,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     for module in (transcript_routes, staff, staff_state, feed):  # before the "/" mount, which would shadow them
         # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
         app.router.routes.extend(module.router(ctx).routes)
-    app.router.routes.extend(flow_admin.router(ctx, flows).routes)
+    app.router.routes.extend(flow_admin.router(ctx, flows, store_row).routes)
 
     sdk = os.environ.get("SDK_DIST")
     if sdk and Path(sdk).is_dir():  # before the "/" mount, which would shadow it

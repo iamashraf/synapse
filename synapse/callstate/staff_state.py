@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends
 
 from synapse.callstate.ctx import Ctx
-from synapse.callstate.staff import _iso
+from synapse.callstate.staff import _iso, ended_reason
 from synapse.callstate.staff_auth import staff_auth
 
 FLOW_KEYS = ("line", "flow", "version", "sha256", "step", "type", "deadline_in", "turns", "seq")
@@ -21,7 +21,7 @@ def router(ctx: Ctx) -> APIRouter:
                 "pending_action": "freeze_confirmation" if call.get("pending") else None,
                 "handoff_pending": bool(call.get("pending_handoff")),
                 "flow": {k: fv[k] for k in FLOW_KEYS} if fv else None,
-                "trace_id": call.get("trace_id"), "ended_reason": call.get("ended_reason"),
+                "trace_id": call.get("trace_id"), "ended_reason": ended_reason(call),
                 "ended_at": _iso(call.get("ended_at"))}
 
     return r

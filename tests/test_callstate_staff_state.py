@@ -170,3 +170,16 @@ def test_unknown_id_404_same_body_as_the_detail_route(tmp_path, monkeypatch):
     app, c = build(tmp_path, monkeypatch)
     a, b = c.get("/staff/calls/" + "0" * 32 + "/state", headers=H), c.get("/staff/calls/" + "0" * 32, headers=H)
     assert a.status_code == 404 and a.json() == b.json()
+
+
+def test_a_hand_written_ended_reason_reads_as_null_after_a_restart(tmp_path, monkeypatch):
+    import sqlite3
+    app, c = build(tmp_path, monkeypatch)
+    call = new(c, app)
+    post(c, call, "/closed")
+    sqlite3.connect(tmp_path / "state.db").execute("UPDATE calls SET ended_reason='PIN 4821'").connection.commit()
+    app2, c2 = build(tmp_path, monkeypatch)
+    cid = call["call_id"]
+    d, s = c2.get(f"/staff/calls/{cid}", headers=H), state(c2, call)
+    assert d.json()["ended_reason"] is None and s.json()["ended_reason"] is None
+    assert "4821" not in d.text + s.text and s.json()["state"] == "ended"

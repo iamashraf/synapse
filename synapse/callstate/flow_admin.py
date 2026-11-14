@@ -5,13 +5,15 @@ from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 
 
-def router(ctx: Ctx, flows) -> APIRouter:
+def router(ctx: Ctx, flows, record) -> APIRouter:  # record(outcome, reason): one flow_store audit row
     r = APIRouter(dependencies=[Depends(staff_auth(ctx))])
 
     @r.post("/staff/flows/reload")
     def reload():
         flows.reload_now()
-        return flows.adopted()
+        now = flows.adopted()
+        record("reloaded", (now["set_sha"] or "")[:12])  # one row per call, even when nothing changed
+        return now
 
     @r.get("/staff/flows/adopted")
     def adopted():

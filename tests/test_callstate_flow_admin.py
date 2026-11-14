@@ -1,4 +1,5 @@
 """Publish-to-call: POST /staff/flows/reload and GET /staff/flows/adopted (build group D)."""
+import json
 import os
 import shutil
 
@@ -125,3 +126,15 @@ def test_the_response_holds_no_secret(tmp_path, monkeypatch):
     body = c.post("/staff/flows/reload", headers=H).text
     assert STAFF not in body and str(root) not in body
     assert set(c.get("/staff/flows/adopted", headers=H).json()) == {"verified", "set_sha", "head", "lines"}
+
+
+def test_every_reload_writes_one_audit_row_with_the_set_sha_prefix_and_no_token(tmp_path, monkeypatch):
+    app, c, root, _ = make(tmp_path, monkeypatch)
+    audit = tmp_path / "audit.jsonl"
+    rows = lambda: [json.loads(x) for x in audit.read_text().splitlines() if '"reloaded"' in x] if audit.exists() else []
+    for n in (1, 2):  # nothing changed between the two: still one row each
+        sha = c.post("/staff/flows/reload", headers=H).json()["set_sha"]
+        assert len(rows()) == n
+    last = rows()[-1]
+    assert (last["action"], last["outcome"], last["reason"], last["call_id"]) == ("flow_store", "reloaded", sha[:12], None)
+    assert STAFF not in audit.read_text()

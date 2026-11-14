@@ -6,9 +6,16 @@ from fastapi import APIRouter, Depends, Query
 
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
+from synapse.callstate.store import END_REASONS
 from synapse.callstate.transcript import view
 
 PATH_LAST = 50
+
+
+def ended_reason(call: dict) -> str | None:
+    """A stored value outside the closed set (hand-written into the db) reads as null, never as text."""
+    r = call.get("ended_reason")
+    return r if r in END_REASONS else None
 
 
 def _iso(t: float | None) -> str | None:
@@ -61,7 +68,7 @@ def router(ctx: Ctx) -> APIRouter:
         return {**_item(ctx, call), "transcript": view(call.get("transcript") or [], secrets),
                 "path": [{"step": t["step"], "event": t["event"], "at": _iso(t["at"])} for t in _moves(call)[-PATH_LAST:]],
                 "graph_ref": {"flow": flow["name"], "version": flow["version"]} if flow else None,
-                "deadline_in": fv["deadline_in"] if fv else None, "ended_reason": call.get("ended_reason"),
+                "deadline_in": fv["deadline_in"] if fv else None, "ended_reason": ended_reason(call),
                 "ended_at": _iso(call.get("ended_at"))}
 
     return r

@@ -60,6 +60,7 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "GET /staff/events": RouteSpec("staff.events_read", _I, static=True),
     "GET /staff/flows/adopted": RouteSpec("staff.flows_adopted", _I, static=True),
     "POST /staff/flows/reload": RouteSpec("staff.flows_reload", _I, static=True),
+    "GET /staff/customers/{customer_id}/voice": RouteSpec("staff.voice_status", _I, static=True),  # opt-in status only
     "POST /admin/customers/{customer_id}/forget": RouteSpec("staff.customer_forget", _I, static=True),  # the retention identity only
     "POST /admin/customers/{customer_id}/dob_unlock": RouteSpec("staff.dob_unlock", _I, static=True),  # same identity
     "MOUNT /": RouteSpec("page.read", _P, static=True),

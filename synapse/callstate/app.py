@@ -577,6 +577,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     if not 0 < voice_threshold < 1:
         raise ValueError("the voiceprint threshold must be between 0 and 1")
     lock_window = env_setting("VOICE_LOCK_WINDOW", "900", float, 0)  # seconds until a failure count lapses
+    seeded = voiceprints is None
     if voiceprints is None:
         voiceprints = VoicePrints()  # fails closed: nobody is enrolled unless the sealed seed loads
         seed = os.environ.get("VOICEPRINT_SEED")
@@ -699,6 +700,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     bank = store.conn
     _seed(bank)
     _migrate(bank, dob_pepper)
+    if seeded:  # the operator's sealed seed is the demo roster's enrolment: it carries consent, once (an erased customer has no template to re-consent)
+        for (cid,) in bank.execute("SELECT id FROM customers").fetchall():
+            if voiceprints.has(cid) and not bank.execute("SELECT 1 FROM voice_consent WHERE customer_id=?", (cid,)).fetchone():
+                bank.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES (?,?,?)", (cid, "seed", time.time()))
     calls: dict[str, dict] = store.load_calls()  # a cache of the store; the store is the record
     for c in calls.values():  # a handoff that was waiting gets a fresh window: the old clock reading died with the process
         c["pending_at"] = clock()
@@ -1267,6 +1272,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         bank.execute(f"UPDATE customers SET {kind}_failures=?,{kind}_failure_at=? WHERE id=?",
                      (live + 1, row[1] if live else clock(), cid))
 
+    def has_consent(cid) -> bool:
+        return bank.execute("SELECT 1 FROM voice_consent WHERE customer_id=? AND revoked_at IS NULL", (cid,)).fetchone() is not None
+
     @app.post("/calls/{call_id}/voice/verify")
     def voice_verify(call_id: str, body: VoiceBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.voice_verify")):
         with mutate(call_id) as call:
@@ -1283,7 +1291,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             known = bank.execute("SELECT 1 FROM customers WHERE id=?", (body.customer_id,)).fetchone() is not None
             locked = failures(body.customer_id, "voice") >= MAX_VOICE_FAILURES
             score = voiceprints.score(body.customer_id, np.asarray(body.embedding))
-            consented = bank.execute("SELECT 1 FROM voice_consent WHERE customer_id=? AND revoked_at IS NULL", (body.customer_id,)).fetchone() is not None
+            consented = has_consent(body.customer_id)
             if known and not locked and consented and score is not None and score >= voice_threshold:
                 bank.execute("UPDATE customers SET voice_failures=0, voice_failure_at=NULL WHERE id=?", (body.customer_id,))
                 rec = call["record"]
@@ -1475,8 +1483,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             audit(call, "voice_enrol", "allowed")
         return {"enrolled": True}
 
-    def revoke_consent(cid, call=None) -> None:
-        n = bank.execute("UPDATE voice_consent SET revoked_at=? WHERE customer_id=? AND revoked_at IS NULL", (time.time(), cid)).rowcount
+    def revoke_consent(cid, call=None) -> None:  # erase: the consent rows are deleted with the template, not just marked
+        n = bank.execute("DELETE FROM voice_consent WHERE customer_id=?", (cid,)).rowcount
         if n and call is not None:
             audit(call, "voice_consent_revoked", "allowed")
 
@@ -1560,6 +1568,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 request.scope.setdefault("state", {})["act_failed"] = reason
             return result
 
+    @app.get("/staff/customers/{customer_id}/voice")
+    def staff_voice_status(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), x_staff_token: str = Header("")):
+        """The admin console's view of a customer's voice opt-in: two booleans, never a template."""
+        staff_check(x_staff_token)
+        return {"enrolled": voiceprints.has(customer_id), "consent": has_consent(customer_id)}
+
     @app.post("/calls/{call_id}/caller_joined")
     def caller_joined(call_id: str, body: CallerJoined, _gate=worker_gate("call.caller_joined", lapse=True)):
         # the worker reports the caller is in the room, so the call keeps its line for CALL_MAX_SECONDS, not CALL_TOKEN_TTL
@@ -1608,7 +1622,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
                 check_caller(call, x_caller_sid, read=True)
             flow_expire(call)  # a read that may write a system flow row: lazy expiry
-            extra = {"voice_enrolled": voiceprints.has(call["customer_id"])} if voice_enrol and call["customer_id"] else {}  # only with the flag: the shape is unchanged without it
+            extra = ({"voice_enrolled": voiceprints.has(call["customer_id"]),
+                      "voice_optin": voiceprints.has(call["customer_id"]) and has_consent(call["customer_id"])}  # status only, never a template
+                     if voice_enrol and call["customer_id"] else {})  # only with the flag: the shape is unchanged without it
             return {**call["record"].model_dump(), **extra, "dob_locked": bool(call["customer_id"] and dob_locked(call["customer_id"])),
                     "chat_consumed": call.get("chat_consumed", 0),
                     "transcript_next_seq": (call["transcript"][-1]["seq"] + 1) if call.get("transcript") else 0}

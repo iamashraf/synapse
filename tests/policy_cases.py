@@ -266,16 +266,16 @@ for rule, acts in (("P4f", FLOW_READS), ("P5f", FLOW_WRITES), ("P5v", VOICE_LOGI
 
 # P30 / P31 staff routes: identity only, no call binding
 STAFF_S1 = ("staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload")
-for act in STAFF_S1 + ("staff.call_state_read",):
-    rule, who = ("P31", ("console", "e2e")) if act == "staff.call_state_read" else ("P30", ("console",))
+for act in STAFF_S1 + ("staff.call_state_read", "staff.voice_status"):
+    rule, who = ("P31", ("console", "e2e")) if act in ("staff.call_state_read", "staff.voice_status") else ("P30", ("console",))
     for ident in who:
         add(rule, f"{act} from {ident}", Subject(ident, "internal"), act, Resource("staff"), ctx(), True)
     add(rule, f"{act} from the agent", AGENT_CAP, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
     add(rule, f"{act} from the browser", replace(BROWSER_ANON, listener="internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
     add(rule, f"{act} on public", Subject("console", "public"), act, Resource("staff"), ctx(), False, "P29", "wrong listener")
     add(rule, f"{act} with no identity", Subject(None, "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
-for act in STAFF_S1 + ("staff.call_state_read",):
-    add("P31" if act == "staff.call_state_read" else "P30", f"{act} from owner-cli", Subject("owner-cli", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
+for act in STAFF_S1 + ("staff.call_state_read", "staff.voice_status"):
+    add("P31" if act in ("staff.call_state_read", "staff.voice_status") else "P30", f"{act} from owner-cli", Subject("owner-cli", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
 
 # P33 full forget by customer: the retention identity only
 add("P33", "staff.customer_forget from retention", Subject("retention", "internal"), "staff.customer_forget", Resource("staff"), ctx(), True)

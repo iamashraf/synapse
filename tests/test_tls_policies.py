@@ -41,6 +41,7 @@ CALLSTATE = {
     "GET /staff/calls": C,
     "GET /staff/calls/{call_id}": C,
     "GET /staff/calls/{call_id}/state": {"console", "e2e"},
+    "GET /staff/customers/{customer_id}/voice": {"console", "e2e"},
     "GET /staff/events": C,
     "POST /staff/flows/reload": C,
     "GET /staff/flows/adopted": C,

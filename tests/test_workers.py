@@ -575,3 +575,19 @@ def test_transcript_false_on_failure_and_never_raises():
         finally:
             await c.aclose()
     assert asyncio.run(go()) == [False, False]
+
+
+def test_transcript_seq_moves_on_after_a_failed_send():  # a lost reply must not turn the next line into a repeat
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content)["seq"])
+        return httpx.Response(500 if len(seen) == 1 else 204)
+
+    async def go():
+        c = transcript_client(handler)
+        try:
+            return [await c.transcript("caller", "a"), await c.transcript("caller", "b")]
+        finally:
+            await c.aclose()
+    assert asyncio.run(go()) == [False, True] and seen == [0, 1]

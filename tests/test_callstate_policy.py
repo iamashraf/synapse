@@ -576,6 +576,7 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "POST /calls/{call_id}/voice/verify": ("call.voice_verify", ("internal",), False),
         "POST /calls/{call_id}/dob": ("call.dob_verify", ("internal",), False),
         "POST /calls/{call_id}/reset_verification": ("call.reset_verification", ("internal",), False),
+        "POST /calls/{call_id}/voice/enrol": ("call.voice_enrol", ("internal",), False),
         "DELETE /calls/{call_id}/voiceprint": ("call.forget_voiceprint", ("internal",), False),
         "POST /calls/{call_id}/forget": ("call.forget_me", ("internal",), False),
         "POST /calls/{call_id}/chat/verify/start": ("call.chat_verify_start", ("internal",), False),

@@ -49,6 +49,7 @@ CALLSTATE = {
     "POST /calls/{call_id}/voice/verify": A,
     "POST /calls/{call_id}/dob": A,
     "POST /calls/{call_id}/reset_verification": A,
+    "POST /calls/{call_id}/voice/enrol": A,
     "DELETE /calls/{call_id}/voiceprint": A,
     "POST /calls/{call_id}/forget": A,
     "POST /calls/{call_id}/chat/verify/start": A,

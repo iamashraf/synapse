@@ -57,6 +57,7 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/voice/verify": {"agent"},
     "POST /calls/{call_id}/dob": {"agent"},
     "POST /calls/{call_id}/reset_verification": {"agent"},
+    "POST /calls/{call_id}/voice/enrol": {"agent"},
     "DELETE /calls/{call_id}/voiceprint": {"agent"},
     "POST /calls/{call_id}/forget": {"agent"},
     "POST /calls/{call_id}/chat/verify/start": {"agent"},

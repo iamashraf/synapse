@@ -60,7 +60,7 @@ RULES: tuple[Rule, ...] = (
          conditions=("bound_to_call", "call_not_ended"), legacy=True),
     # voice login: the worker's routes (the route refuses an ended call or too low a tier itself)
     Rule("P5v", F({"call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
-                   "call.forget_me", "call.chat_verify_start", "call.chat_verify_code"}),
+                   "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol"}),
          listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     # flow reads: a read that may write one system flow row (lazy expiry moves a position the clock owes), as /record does
     Rule("P4f", F({"call.flow_read", "call.flow_graph_read", "call.chat_read"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
@@ -86,7 +86,7 @@ _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff
           "memory.save", "memory.forget",
           "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.voice_leg", "call.chat_send",
           "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
-          "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "staff.customer_forget", "staff.dob_unlock", "staff.flows_reload"}
+          "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol", "staff.customer_forget", "staff.dob_unlock", "staff.flows_reload"}
 ACTIONS: dict[str, ActionSpec] = {
     a: ActionSpec(state_changing=a in _SAVES or (a.startswith("bank.") and a not in ("bank.list_cards", "bank.get_balance", "bank.list_transactions")),
                   audit_allow=a not in ("health.read", "page.read"))

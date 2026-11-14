@@ -30,6 +30,7 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "POST /calls/{call_id}/voice/verify": RouteSpec("call.voice_verify", _I),
     "POST /calls/{call_id}/dob": RouteSpec("call.dob_verify", _I),
     "POST /calls/{call_id}/reset_verification": RouteSpec("call.reset_verification", _I),
+    "POST /calls/{call_id}/voice/enrol": RouteSpec("call.voice_enrol", _I),
     "DELETE /calls/{call_id}/voiceprint": RouteSpec("call.forget_voiceprint", _I),
     "POST /calls/{call_id}/forget": RouteSpec("call.forget_me", _I),
     "POST /calls/{call_id}/chat/verify/start": RouteSpec("call.chat_verify_start", _I),

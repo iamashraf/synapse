@@ -161,6 +161,7 @@ def _migrate(db: sqlite3.Connection, pepper: str | None):
         if col not in have:
             db.execute(f"ALTER TABLE customers ADD COLUMN {col} {decl}")
     db.execute("CREATE TABLE IF NOT EXISTS dob_failure_log(customer_id TEXT, call_id TEXT, at REAL)")  # wall-clock seconds
+    db.execute("CREATE TABLE IF NOT EXISTS voice_consent(customer_id TEXT, call_id TEXT, granted_at REAL, revoked_at REAL)")  # wall-clock seconds; no audio or embedding
     db.execute("CREATE TABLE IF NOT EXISTS otp(call_id TEXT, customer_id TEXT, code_hash BLOB, expires_at REAL, attempts INT DEFAULT 0, used INT DEFAULT 0)")
     for cid, contact in DEMO_CONTACTS.items():
         db.execute("UPDATE customers SET contact=? WHERE id=? AND contact IS NULL", (contact, cid))
@@ -270,6 +271,18 @@ class VoiceBody(BaseModel):
     def _usable(cls, v):
         if not all(math.isfinite(x) for x in v) or not any(v):
             raise ValueError("invalid")  # the 422 handler answers with fixed text, never the value
+        return v
+
+
+class EnrolBody(BaseModel):
+    consent: bool  # the spoken yes, classified by code in the worker; False is recorded as a decline and stores nothing
+    embeddings: list[list[float]] = Field(default_factory=list, max_length=5)
+
+    @field_validator("embeddings")
+    @classmethod
+    def _usable(cls, v):
+        if any(len(e) != EMBEDDING_DIM or not all(math.isfinite(x) for x in e) or not any(e) for e in v):
+            raise ValueError("invalid")  # fixed 422 text, never the value
         return v
 
 
@@ -464,6 +477,7 @@ def token_ok(presented: str, stored_hash: str) -> bool:
     return hmac.compare_digest(hashlib.sha256(presented.encode()).hexdigest(), stored_hash)
 
 
+ENROL_SAMPLES = 3  # clips averaged into one template (piece 11 plan)
 FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}"}  # rows whose route exists only behind an env flag
 
 # shortcut: rows merged ahead of their route (the chat lineage); create_app drops one whose route is absent. Empty it once the route lands
@@ -550,6 +564,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     # test posture: one switch, read once here, so no request can change it. Without it the reset route does not exist.
     test_posture = os.environ.get("SYNAPSE_TEST_POSTURE") == "1"
     demo_seed = os.environ.get("SYNAPSE_DEMO_SEED") == "1"  # likewise: without it /demo/simulator does not exist
+    voice_enrol = os.environ.get("SYNAPSE_VOICE_ENROL") == "1"  # off by default: the route answers 404 without it
     simulator = os.environ.get("SYNAPSE_SIMULATOR") == "1"  # demo only: the phone panel route
     reset_token = os.environ.get("TEST_RESET_TOKEN", "")
     if test_posture and len(reset_token) < 32:
@@ -1335,6 +1350,46 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             call["pending"], rec.pending, call["handles"] = None, [], {}  # voice_attempts is kept
         return {"state": "unverified"}
 
+    @app.post("/calls/{call_id}/voice/enrol")
+    def voice_enrol_route(call_id: str, body: EnrolBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.voice_enrol")):
+        """Enrol the caller's voice: only on this call's strong verification, only with a spoken yes, only into the sealed
+        store. Nothing is kept unless every check passes; consent is recorded with the server's wall time."""
+        if not voice_enrol:
+            raise HTTPException(404, "not found")
+        with mutate(call_id) as call:
+            if call["state"] == "ended":
+                raise HTTPException(409, REASON_CALL_ENDED)
+            check_caller(call, x_caller_sid)
+            cid = call["customer_id"]
+            if not cid or not meets_tier(call["record"].tier, "strong_verified"):
+                audit(call, "voice_enrol", "refused", REASON_TIER_TOO_LOW)
+                raise HTTPException(403, REASON_TIER_TOO_LOW)
+            if not body.consent:
+                audit(call, "voice_enrol_declined", "allowed")  # no row, no template
+                return {"enrolled": False}
+            if len(body.embeddings) < ENROL_SAMPLES:
+                audit(call, "voice_enrol", "refused", "too few samples")
+                raise HTTPException(422, "too few samples")
+            if voiceprints.has(cid):
+                audit(call, "voice_enrol", "refused", "already enrolled")
+                raise HTTPException(409, "already enrolled")
+            bank.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES (?,?,?)", (cid, call_id, time.time()))
+            audit(call, "voice_enrol_consent", "allowed")
+            try:
+                voiceprints.enrol(cid, body.embeddings)
+            except Exception as e:  # the type only; the consent row goes too, so nothing is half-enrolled
+                log.warning("voice enrol failed: %s", type(e).__name__)
+                bank.execute("DELETE FROM voice_consent WHERE customer_id=? AND call_id=?", (cid, call_id))
+                audit(call, "voice_enrol", "refused", "store unavailable")
+                raise HTTPException(503, "store unavailable") from None
+            audit(call, "voice_enrol", "allowed")
+        return {"enrolled": True}
+
+    def revoke_consent(cid, call=None) -> None:
+        n = bank.execute("UPDATE voice_consent SET revoked_at=? WHERE customer_id=? AND revoked_at IS NULL", (time.time(), cid)).rowcount
+        if n and call is not None:
+            audit(call, "voice_consent_revoked", "allowed")
+
     @app.delete("/calls/{call_id}/voiceprint")
     def forget_voiceprint(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.forget_voiceprint")):
         with mutate(call_id) as call:
@@ -1345,6 +1400,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, "forget_voiceprint", "refused", REASON_TIER_TOO_LOW)
                 raise HTTPException(403, REASON_TIER_TOO_LOW)
             deleted = voiceprints.delete(call["customer_id"])
+            revoke_consent(call["customer_id"], call)
             audit(call, "forget_voiceprint", "allowed")
         return {"deleted": deleted}
 
@@ -1365,6 +1421,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         except Exception as e:
             log.warning("forget: voiceprint delete failed: %s", type(e).__name__)
             return {"done": False, "remaining": ["voiceprint"]}, "partial: voiceprint"
+        revoke_consent(cid)  # after the template is gone; the admin route's own audit row covers it
         return {"done": True}, f"memory={deleted} voiceprint={had_voiceprint}"
 
     @app.post("/calls/{call_id}/forget")

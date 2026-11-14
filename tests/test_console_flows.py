@@ -451,3 +451,61 @@ def test_a_flows_lock_timeout_is_409_with_a_fixed_reason(tmp_path, monkeypatch, 
     assert "secret" not in r.text and "30s" not in r.text and "Retry-After" not in r.headers
     assert [(x["outcome"], x["reason"]) for x in env.audit.rows[-2:]] == [("attempt", "ok"), ("refused", "flows_busy")]
     assert "secret" not in json.dumps(env.audit.rows)
+
+
+# ---- every "attempt" audit row ends in exactly one terminal row ------------------------------------------------------
+def _call(env, route):
+    if route == "draft":
+        return draft(env.admin, example_graph(), None)
+    if route == "publish":
+        return env.admin.post(url(), json={"sha256": base_of(env)["sha256"]}, headers=env.admin.h)
+    return env.admin.post(url(act="reject"), json={"reason": "no"}, headers=env.admin.h)
+
+
+def _env_for(tmp_path, route):
+    return Env(tmp_path) if route == "draft" else Env(tmp_path, "candidate")
+
+
+FN = {"draft": "add_candidate", "publish": "publish", "reject": "reject"}
+
+
+@pytest.mark.parametrize("exc", [store.FlowRegistryError, OSError])
+@pytest.mark.parametrize("route", ["draft", "publish", "reject"])
+def test_a_store_failure_after_the_attempt_closes_it_once_with_a_fixed_reason(tmp_path, monkeypatch, route, exc):
+    env = _env_for(tmp_path, route)
+
+    def boom(*a, **k):
+        raise exc("/secret/path detail")
+    monkeypatch.setattr(store, FN[route], boom)
+    r = _call(env, route)
+    assert r.status_code == 503 and codes(r) == "dependency_down" and "secret" not in r.text
+    rows = env.audit.rows
+    assert [(x["outcome"], x["reason"]) for x in rows[-2:]] == [("attempt", "ok"), ("error", "upstream_down")]
+    assert sum(1 for x in rows if x["outcome"] != "attempt" and x["action"] == rows[-1]["action"]) == 1
+    assert "secret" not in json.dumps(rows)
+
+
+@pytest.mark.parametrize("route", ["draft", "publish", "reject"])
+def test_an_audit_failure_while_closing_fails_closed_with_503(tmp_path, monkeypatch, route):
+    from synapse.flow.lock import LockTimeout
+    env = _env_for(tmp_path, route)
+
+    def busy(*a, **k):
+        raise LockTimeout("x")
+    monkeypatch.setattr(store, FN[route], busy)
+    real = env.audit.write
+
+    def write(actor, action, resource, outcome, call_id=None, reason=None):
+        if outcome == "refused":
+            raise OSError("disk full")
+        real(actor, action, resource, outcome, call_id, reason)
+    monkeypatch.setattr(env.audit, "write", write)
+    r = _call(env, route)
+    assert r.status_code == 503 and codes(r) == "audit_unavailable"
+
+
+def test_a_refused_publish_still_writes_exactly_one_terminal_row(tmp_path):
+    env = Env(tmp_path, "one")
+    r = env.admin.post(url(), json={"sha256": base_of(env)["sha256"]}, headers=env.admin.h)  # already active
+    assert r.status_code == 409 and codes(r) == "publish_refused"
+    assert [(x["outcome"], x["reason"]) for x in env.audit.rows[-2:]] == [("attempt", "ok"), ("refused", "publish_refused")]

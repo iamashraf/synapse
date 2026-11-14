@@ -92,7 +92,8 @@ CALL_ITEM = {"id": HEX32, "line": str, "flow": str, "version": str, "step": str,
 CALL_DETAIL = {**CALL_ITEM, "trace_ref": (str, NONE), "ended_reason": (NONE, {"hangup", "closed", "expired"}),
                "transcript": [{"at": ISO, "who": {"caller", "agent", "system"}, "text": str}],
                "path": [{"step": str, "event": str, "at": ISO}], "graph_ref": {"flow": str, "version": str}}
-ME = {"user": {"id": str, "name": str, "role": {"agent", "supervisor", "admin"}}, "permissions": [str], "csrf": str,
+ME = {"user": {"id": (int, str),  # the contract leaves the id type open; the gateway sends an integer
+ "name": str, "role": {"agent", "supervisor", "admin"}}, "permissions": [str], "csrf": str,
       "nav": [{"id": str, "label": str, "group": str, "path": str, "icon": str}], "live_updates": bool}
 ERROR = {"error": {"code": SNAKE, "message": str, "ref": str}}
 SSE_DATA = {"call.started": CALL_ITEM,

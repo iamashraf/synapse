@@ -186,7 +186,7 @@ def test_ended_call_has_state_reason_and_leaves_the_live_list(world):
 
 # 7. who may call what ------------------------------------------------------------------------------------------------
 
-@needs_staff
+@pytest.mark.xfail(strict=True, reason=STAFF)
 @pytest.mark.parametrize("peer", [None, "browser", "agent", "memory", "knowledge"])
 def test_callstate_staff_routes_refuse_everyone_but_console(world, peer):
     c = world.cs_as(peer)

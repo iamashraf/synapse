@@ -648,7 +648,7 @@ def test_label_header_and_tools_follow_a_handoff_and_a_hand_back(tmp_path, monke
     assert h.llm.tools == [FRONT_DOOR_TOOLS, LOST_CARD_TOOLS, LOST_CARD_TOOLS]
 
 
-FRONT_DOOR_TOOLS = ["check_verification", "transfer", "verify_caller"]
+FRONT_DOOR_TOOLS = ["check_verification", "forget_me", "transfer", "verify_caller"]  # forget_me: Task 4, pinned in test_workers
 LOST_CARD_TOOLS = ["list_cards", "recall_memory", "request_freeze", "transfer"]
 NO_SUCH = "No such agent. Use a name from your Tools section."
 

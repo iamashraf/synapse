@@ -18,8 +18,8 @@ def permissions(role: str) -> list[str]:
 
 
 def nav(role: str) -> list[dict]:
-    return [{"id": i, "label": label, "group": group, "path": "/" + i, "icon": icon}
-            for i, label, group, icon, action in NAV if action in ROLE_PERMISSIONS.get(role, ())]
+    return [{"id": i, "label": label, "group": group, "path": path, "icon": icon}
+            for i, label, group, icon, action, path in NAV if action in ROLE_PERMISSIONS.get(role, ())]
 
 
 def authorize(subject: User | None, action: str, resource: dict | None = None) -> Decision:

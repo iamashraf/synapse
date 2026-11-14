@@ -24,7 +24,8 @@ from .throttle import RateLimit, Throttle
 from .users import Users
 from .errors import ApiError
 from .calls_api import CallsConfig, build_router as build_calls_router, make_hub
-from .flows_api import FlowsConfig, build_router as build_flows_router
+from .flows_api import FlowsConfig, _adopt_refused, build_router as build_flows_router
+from .adopt import make_adopter
 
 MAX_BODY = 1024 * 1024  # the API carries JSON documents, nothing large
 
@@ -77,8 +78,12 @@ class SecurityHeaders:
 
 
 PORT = 8900
-HOST = f"console.localhost:{PORT}"
-DEV_HOSTS = (HOST, f"127.0.0.1:{PORT}", f"localhost:{PORT}")  # the dev posture also answers on the loopback names
+
+
+def allowed_hosts(port: int, dev: bool) -> tuple[str, ...]:
+    """Exactly the names the console answers to on the port it listens on: no wildcard, no other names."""
+    names = ("console.localhost", "127.0.0.1", "localhost") if dev else ("console.localhost",)
+    return tuple(f"{n}:{port}" for n in names)
 
 
 class HostCheck:
@@ -115,7 +120,7 @@ def _static_file(web_dir: Path | None, rel: str) -> Path | None:
 def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = (), max_body: int = MAX_BODY,
                data_dir: Path | None = None, clock=time.time, insecure_loopback_cookies: bool = False,
                audit: AuditWriter | None = None, second_factor: SecondFactor | None = None,
-               flows: FlowsConfig | None = None, calls: CallsConfig | None = None) -> FastAPI:
+               flows: FlowsConfig | None = None, calls: CallsConfig | None = None, port: int = PORT) -> FastAPI:
     """data_dir holds users, sessions and the audit file; without it the staff routes are not mounted.
     flows (the flow and prompt roots and the publish_event, adopt and reload seams) mounts the catalogue, flow and line routes.
     insecure_loopback_cookies drops the cookie's Secure flag: only for HTTP on a loopback address."""
@@ -132,14 +137,14 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
 
     app = FastAPI(title="Synapse console", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     errors.install(app, secure)
-    hosts = DEV_HOSTS if insecure_loopback_cookies else (HOST,)
+    hosts = allowed_hosts(port, insecure_loopback_cookies)
     app.add_middleware(_Limit, limit=max_body)
     app.add_middleware(HostCheck, hosts=hosts)
     app.add_middleware(SecurityHeaders)  # added last, so outermost: it also covers the 413
 
     @app.get("/api/health")
     def health():
-        return {"ok": True}
+        return {"ok": True, "dev_banner": insecure_loopback_cookies}
 
     if data_dir is not None:
         db = init(data_dir)
@@ -154,6 +159,8 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         if flows is not None:
             sink = flows.publish_event  # the configured sink still gets every event; the hub gets it too
             flows = dataclasses.replace(flows, publish_event=lambda kind, payload: (sink(kind, payload), hub.publish(kind, payload)))
+            if flows.adopt is _adopt_refused and calls.client is not None:
+                flows.adopt = make_adopter(calls.client, hub, flows)
             app.include_router(build_flows_router(flows))
         app.include_router(build_calls_router(calls, hub))
     for r in routers:

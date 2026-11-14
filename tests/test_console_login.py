@@ -91,10 +91,11 @@ def test_login_me_logout_cycle(env):
     me = c.get("/api/me").json()
     assert me["user"]["name"] == "alice" and me["user"]["role"] == "admin" and "flows.publish" in me["permissions"]
     assert set(me["user"]) == {"id", "name", "role"} and me["csrf"]
+    assert isinstance(me["user"]["id"], str) and me["user"]["id"].isdigit()  # a string on the wire
     assert c.post("/api/logout").status_code == 403  # csrf required
     assert c.post("/api/logout", headers={"X-CSRF-Token": me["csrf"]}).status_code == 204
     assert c.get("/api/me").status_code == 401
-    uid = me["user"]["id"]
+    uid = int(me["user"]["id"])  # audit actors stay internal ints
     assert [(r["actor"], r["action"], r["outcome"], r["reason"]) for r in audit.rows] == [
         (uid, "login", "success", "ok"), (uid, "csrf", "denied", "csrf_invalid"), (uid, "logout", "success", "ok")]
 
@@ -113,7 +114,8 @@ def test_me_carries_nav_decided_by_role_and_live_updates(env, name, role):
     me = c.get("/api/me").json()
     assert sorted(i["id"] for i in me["nav"]) == sorted(NAV[role]) and me["live_updates"] is True
     for i in me["nav"]:
-        assert set(i) == {"id", "label", "group", "path", "icon"} and i["path"] == "/" + i["id"]
+        assert set(i) == {"id", "label", "group", "path", "icon"} and i["path"] == ("/wall" if i["id"] == "calls" else "/" + i["id"])
+    assert [i["label"] for i in me["nav"] if i["id"] == "calls"] in ([], ["Live wall"])
 
 
 def test_unknown_and_wrong_password_are_byte_identical(env):

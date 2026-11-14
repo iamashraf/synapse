@@ -1,0 +1,88 @@
+import { useState, type ReactNode } from 'react';
+import { t } from '../../messages';
+import { isActive, type State } from '../../state/machine';
+import type { Actions } from '../../state/useCaller';
+import { saveBlob } from '../../ui/download';
+import { ErrorAlert } from '../../ui/ErrorAlert';
+import { Icon } from '../../ui/Icon';
+import { Keypad } from '../../ui/Keypad';
+import { Alert, Btn, Pill } from '../../ui/parts';
+import { Composer } from './Composer';
+import { Log } from './Log';
+import { SecretField } from './SecretField';
+import { Steps } from './Steps';
+
+export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; actions: Actions; down: boolean; phoneSlot?: ReactNode }) {
+  const [endq, setEndq] = useState(false);
+  const agentName = state.agent ?? '';
+  const position = state.queue?.position ?? 1;
+  const human = state.agent !== null && state.mode === 'chat';
+  const queued = state.queue !== null && state.mode === 'chat';
+  const ended = state.chatEnded;
+  const onCall = isActive(state) && state.mode === 'call';
+  const who = human ? <Pill tone="human" icon="headset">{t('who_human', agentName)}</Pill> : queued ? <Pill tone="warning" icon="clock">{t('hold_status')}</Pill> : <Pill tone="ai" icon="bot">{t('who_ai')}</Pill>;
+  const download = async () => {
+    const blob = await actions.download();
+    if (blob) saveBlob(blob);
+  };
+
+  const kind = state.expect;
+  let bottom: ReactNode;
+  if (down) bottom = <div className="comp"><p className="hint">{t('down_short')}</p></div>;
+  else if (ended) {
+    bottom = (
+      <div className="comp">
+        <p><b>{t('ended_h')}</b></p>
+        <p className="hint">{t('ended_p')}</p>
+        <div className="row">
+          <Btn icon="download" onClick={() => { void download(); }}>{t('menu_dl')}</Btn>
+          <Btn variant="primary" icon="chat" onClick={actions.newSession}>{t('ended_new')}</Btn>
+        </div>
+      </div>
+    );
+  } else if (onCall) {
+    bottom = (
+      <div className="comp">
+        <p className="hint">{t('chat_on_call')}</p>
+        <div className="row"><Btn variant="primary" icon="chat" onClick={() => { void actions.switchTo('chat'); }}>{t('btn_tochat')}</Btn></div>
+      </div>
+    );
+  } else if (kind === 'pin') bottom = <div className="comp"><Keypad mode="pin" onPin={(entry) => { void actions.keypad(entry); }} /></div>;
+  else if (kind === 'id' || kind === 'dob' || kind === 'code') {
+    bottom = (
+      <>
+        {kind === 'code' ? phoneSlot : null}
+        <SecretField kind={kind} note={state.secretNote} onSubmit={(value) => { void actions.submitSecret(kind, value); }} />
+      </>
+    );
+  } else bottom = <Composer chips={state.items.length === 0} onSend={actions.sendMessage} />;
+
+  return (
+    <section className={`panel ${human ? 'human' : queued || ended ? '' : 'ai'} ${down ? 'off' : ''}`.replace(/\s+/g, ' ').trim()} id="chat" aria-labelledby="h-chat">
+      <header>
+        <h2 id="h-chat"><Icon name="chat" />{t('chat_h')}</h2>
+        {down ? null : who}
+        <div className="row hd-row">
+          <Btn small icon="phone" disabled={down || ended || onCall || state.call !== 'idle'} onClick={() => { void actions.startCall(); }}>{t('btn_tocall')}</Btn>
+          <Btn small icon="download" disabled={!isActive(state) && !ended} onClick={() => { void download(); }}>{t('menu_dl')}</Btn>
+          <Btn small icon="x" disabled={down || ended || !isActive(state)} onClick={() => { setEndq(true); }}>{t('menu_end')}</Btn>
+        </div>
+      </header>
+      <Steps expect={state.expect} />
+      {state.error && state.tab === 'chat' ? <div className="alert-slot"><ErrorAlert code={state.error} title={t('err_h')} onDismiss={actions.dismissError} /></div> : null}
+      {queued ? (
+        <Alert className="top" icon="clock" role="status" title={t('q_h')} actions={<Btn onClick={actions.dismissQueue}>{t('q_cancel')}</Btn>}>
+          {t('q_pos', position)}
+        </Alert>
+      ) : null}
+      {state.warn ? (
+        <Alert className="top" tone="warning" icon="clock" role="alert" title={t('warn_h')} actions={<Btn variant="primary" onClick={actions.dismissWarn}>{t('warn_btn')}</Btn>}>{t('warn_p')}</Alert>
+      ) : null}
+      {endq ? (
+        <Alert className="top" tone="warning" icon="alert" role="alert" title={t('endq_h')} actions={<><Btn variant="end" onClick={() => { setEndq(false); void actions.hangup(); }}>{t('endq_yes')}</Btn><Btn onClick={() => { setEndq(false); }}>{t('endq_no')}</Btn></>}>{t('endq_p')}</Alert>
+      ) : null}
+      <Log state={state} />
+      {bottom}
+    </section>
+  );
+}

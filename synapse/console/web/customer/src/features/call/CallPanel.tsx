@@ -1,0 +1,169 @@
+import { useEffect, useRef, type ReactNode } from 'react';
+import { t } from '../../messages';
+import type { State } from '../../state/machine';
+import type { Actions } from '../../state/useCaller';
+import type { LineInfo } from '../../transport/types';
+import { Icon } from '../../ui/Icon';
+import { ErrorAlert } from '../../ui/ErrorAlert';
+import { Alert, Btn, Pill } from '../../ui/parts';
+import { Controls } from './Controls';
+import { Feedback } from './Feedback';
+import { LineChooser } from './LineChooser';
+import { clock } from './format';
+
+const Status = ({ children, spin = false }: { children: ReactNode; spin?: boolean }) => (
+  <p className="status">{spin ? <span className="spin" /> : null}{children}</p>
+);
+
+function Display({ label, seconds, paused = false }: { label: string; seconds?: number; paused?: boolean }) {
+  const time = clock(seconds ?? 0);
+  return (
+    <div className="numdisp">
+      <span className="n">{label}</span>
+      <span className="t" role="timer" aria-label={t(paused ? 'timer_paused' : 'timer', time)}>{time}</span>
+    </div>
+  );
+}
+
+function Devices({ mic, level }: { mic: ReactNode; level?: string }) {
+  return (
+    <dl className="dev">
+      <dt>{t('dev_mic')}</dt><dd>{mic}</dd>
+      <dt>{t('dev_spk')}</dt><dd>{t('spk_name')}</dd>
+      {level ? <><dt>{t('dev_level')}</dt><dd>{level}</dd></> : null}
+    </dl>
+  );
+}
+
+const micOk = (
+  <>{t('mic_name')} <Pill tone="verified" icon="check">{t('mic_ok')}</Pill></>
+);
+
+export function CallPanel({ state, actions, lines, down }: { state: State; actions: Actions; lines: readonly LineInfo[]; down: boolean }) {
+  const { call } = state;
+  const label = lines.find((l) => l.key === state.line)?.label ?? t('call_h');
+  const body = useRef<HTMLDivElement>(null);
+  const first = useRef(true);
+  // After a state change, move focus to the new state if the user was in this panel (never steal it from the chat box).
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    const here = body.current;
+    const active = document.activeElement;
+    if (here && (active === document.body || here.contains(active) || active === null)) here.focus();
+  }, [call]);
+
+  const who = call === 'agent' ? 'human' : call === 'live' || call === 'connecting' ? 'ai' : '';
+  const ctx = state.ctx ? <Alert tone="verified" icon="shield" role="status">{t('conn_ctx')}</Alert> : null;
+  let content: ReactNode;
+  if (down) {
+    content = (
+      <>
+        <p>{t('down_short')}</p>
+        <p className="numdisp"><span className="n"><a href="tel:08005550100">{t('down_num')}</a></span></p>
+        <Btn disabled>{t('down_btn')}</Btn>
+      </>
+    );
+  } else if (call === 'idle') {
+    content = (
+      <>
+        <LineChooser lines={lines} value={state.line} onChange={actions.chooseLine} />
+        <p className="hint">{t('call_hint')}</p>
+        <Btn variant="primary" icon="phone" onClick={() => { void actions.startCall(); }}>{t('call_btn')}</Btn>
+        <Devices mic={t('mic_unasked')} />
+      </>
+    );
+  } else if (call === 'perm') {
+    content = (
+      <>
+        <Status spin>{t('perm_status')}</Status>
+        <Alert icon="mic" title={t('perm_h')} actions={<Btn onClick={() => { void actions.switchTo('chat'); }}>{t('perm_chat')}</Btn>}>{t('perm_p')}</Alert>
+        <Devices mic={t('mic_wait')} />
+      </>
+    );
+  } else if (call === 'denied') {
+    content = (
+      <>
+        <Alert tone="danger" icon="mic-off" role="alert" title={t('deny_h')} actions={<><Btn variant="primary" onClick={() => { void actions.startCall(); }}>{t('retry')}</Btn><Btn icon="chat" onClick={() => { void actions.switchTo('chat'); }}>{t('perm_chat')}</Btn></>}>
+          {t('deny_p')}
+          <ol className="list-deny"><li>{t('deny_s1')}</li><li>{t('deny_s2')}</li><li>{t('deny_s3')}</li></ol>
+        </Alert>
+        <Devices mic={<Pill tone="danger" icon="x">{t('mic_blocked')}</Pill>} />
+      </>
+    );
+  } else if (call === 'connecting') {
+    content = (
+      <>
+        {ctx}
+        <Status spin>{t('conn_status')}</Status>
+        <Display label={label} />
+        <Btn icon="x" onClick={() => { void actions.cancelCall(); }}>{t('conn_cancel')}</Btn>
+      </>
+    );
+  } else if (call === 'live') {
+    content = (
+      <>
+        {ctx}
+        <Status><Pill tone="live" icon="phone">{t('live_status')}</Pill></Status>
+        <Display label={label} seconds={state.seconds} />
+        <Controls state={state} actions={actions} />
+        <Devices mic={micOk} level={state.muted ? t('lvl_muted') : t('lvl_ok')} />
+      </>
+    );
+  } else if (call === 'hold') {
+    content = (
+      <>
+        <Status><Pill tone="warning" icon="clock">{t('hold_status')}</Pill></Status>
+        <Display label={label} seconds={state.seconds} />
+        <Alert icon="clock" role="status" title={t('hold_pos', state.queue?.position ?? 1)}>
+          {state.queue?.etaMinutes === undefined ? null : <>{t('hold_eta', state.queue.etaMinutes)}<br /></>}
+          {t('hold_note')}
+        </Alert>
+        <Controls state={state} actions={actions} keypad={false} />
+      </>
+    );
+  } else if (call === 'agent') {
+    const name = state.agent ?? '';
+    content = (
+      <>
+        <Status><Pill tone="human" icon="headset">{t('agent_status', name)}</Pill></Status>
+        <Display label={label} seconds={state.seconds} />
+        <Alert tone="verified" icon="shield">{t('agent_note', name)}</Alert>
+        <Controls state={state} actions={actions} />
+        <Devices mic={micOk} level={t('lvl_ok')} />
+      </>
+    );
+  } else if (call === 'recon') {
+    content = (
+      <>
+        <Alert tone="warning" icon="wifi" role="alert" title={t('rec_h')} actions={<><Btn icon="chat" onClick={() => { void actions.switchTo('chat'); }}>{t('btn_tochat')}</Btn><Btn variant="end" icon="phone-off" onClick={() => { void actions.hangup(); }}>{t('btn_end')}</Btn></>}>{t('rec_p')}</Alert>
+        <Display label={label} seconds={state.seconds} paused />
+        <Status spin>{t('rec_s')}</Status>
+      </>
+    );
+  } else {
+    content = (
+      <>
+        <Status><Pill icon="phone-off">{t('end_h')}</Pill></Status>
+        <p>{t('end_p', clock(state.seconds))} <span className="hint">{t('end_ctx')}</span></p>
+        {state.feedback === 'sent' ? (
+          <Alert tone="verified" icon="check" role="status" title={t('fb_thanks')} actions={<Btn variant="primary" icon="phone" onClick={actions.newSession}>{t('fb_again')}</Btn>} />
+        ) : (
+          <Feedback onSend={actions.sendFeedback} onSkip={actions.newSession} />
+        )}
+      </>
+    );
+  }
+  const whoPill = who === 'human' ? <Pill tone="human" icon="headset">{t('who_human', state.agent ?? '')}</Pill> : who === 'ai' ? <Pill tone="ai" icon="bot">{t('who_ai')}</Pill> : null;
+  return (
+    <section className={`panel ${who} ${down ? 'off' : ''}`.replace(/\s+/g, ' ').trim()} id="call" aria-labelledby="h-call">
+      <header>
+        <h2 id="h-call"><Icon name="phone" />{t('call_h')}</h2>
+        {whoPill}
+      </header>
+      <div className="pb" ref={body} tabIndex={-1}>
+        {state.error && state.tab === 'call' ? <ErrorAlert code={state.error} title={t('err_call_h')} onDismiss={actions.dismissError} /> : null}
+        {content}
+      </div>
+    </section>
+  );
+}

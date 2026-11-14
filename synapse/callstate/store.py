@@ -137,5 +137,9 @@ class Store:
         return self._calls("WHERE state = 'ended' ORDER BY ended_at DESC, created_at DESC LIMIT ?",
                            (max(1, min(limit, 1000)),))
 
+    def trace_of(self, call_id: str) -> tuple[str | None, str | None] | None:
+        """(trace_id, trace_span) of one call, ended or not: one primary-key probe, no row decoded."""
+        return self.conn.execute("SELECT trace_id, trace_span FROM calls WHERE id=?", (call_id,)).fetchone()
+
     def get_ended(self, call_id: str) -> dict | None:
         return next(iter(self._calls("WHERE state = 'ended' AND id = ?", (call_id,))), None)

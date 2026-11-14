@@ -812,12 +812,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def trace_now():
         ctx = trace.get_current_span().get_span_context()
-        return (format(ctx.trace_id, "032x"), format(ctx.span_id, "016x")) if ctx.is_valid else (None, None)
+        # an unsampled creation span has no trace to join: later spans would claim a sampled parent that was never exported
+        return (format(ctx.trace_id, "032x"), format(ctx.span_id, "016x")) if ctx.is_valid and ctx.trace_flags.sampled else (None, None)
 
     def stored_trace(cid):
-        """(trace id, creation span id) of a call, live or ended; None when unknown or untraced."""
-        call = calls.get(cid) or store.get_ended(cid)
-        return (call["trace_id"], call["trace_span"]) if call and call.get("trace_id") and call.get("trace_span") else None
+        """(trace id, creation span id) of a call, live or ended; None when unknown. Either part may be None (old rows)."""
+        call = calls.get(cid)
+        return (call.get("trace_id"), call.get("trace_span")) if call else store.trace_of(cid)
 
     def start_call(cid, client, body=None):
         # the line decides the flow, from the verified copy in memory. Nothing is dispatched for a refused call

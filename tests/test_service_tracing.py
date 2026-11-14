@@ -118,8 +118,8 @@ def test_health_and_static_not_traced(traced):
 def test_parent_trace_is_continued(traced):
     c, exp, _ = traced
     tp = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
-    c.post("/calls", headers={"traceparent": tp, "Authorization": "Bearer x"})
-    s = by_route(exp, "/calls")[0]
+    c.get("/calls/" + "a" * 32 + "/state", headers={"traceparent": tp, "Authorization": "Bearer x"})  # no stored trace for it
+    s = by_route(exp, "/calls/{call_id}/state")[0]
     assert format(s.context.trace_id, "032x") == "0af7651916cd43dd8448eb211c80319c"
     assert format(s.parent.span_id, "016x") == "b7ad6b7169203331"
 

@@ -26,6 +26,7 @@ AGENT_KEY = "langfuse.observation.metadata.agent"
 AGENT_HEADER = "X-Synapse-Agent"
 _AGENT_RE = re.compile(r"[a-z_]{1,32}")
 _CALL_PATH = re.compile(r"/(?:staff/)?calls/([0-9a-f]{32})(?:/|$)")
+_TRACE_ID_RE, _SPAN_ID_RE = re.compile(r"[0-9a-f]{32}"), re.compile(r"[0-9a-f]{16}")
 _CALL_ID_RE = re.compile(r"[0-9a-f]{32}")  # what call-state's create_call generates (token_hex(16))
 
 # Transcript-bearing keys that is_pii_attribute() does not cover (checked against livekit trace_types.py):
@@ -298,14 +299,30 @@ class _TraceRequests:
         self.app, self.service, self.tracer = app, service, provider.get_tracer("synapse.service")
         self.stored_trace = stored_trace  # call id -> (trace id, parent span id): the call's own trace
 
-    def _parent(self, path: str, trusted: bool, carrier: dict) -> otel_context.Context:
-        """A bearer request's own traceparent wins; else the call's stored trace; else a fresh root."""
+    def _parent(self, path: str, method: str, trusted: bool, carrier: dict) -> otel_context.Context:
+        """With the stored-trace hook (call-state): a call's own trace wins over any header, and the creation request
+        is always a fresh root (nothing authenticates it). Where no stored trace exists, or without the hook, a bearer
+        request's own traceparent is continued, else a fresh root."""
+        if self.stored_trace:
+            if method == "POST" and path == "/calls":
+                return otel_context.Context()
+            if (m := _CALL_PATH.match(path)) and (ctx := self._stored_context(m.group(1))) is not None:
+                return ctx
         if trusted and (ctx := extract(carrier)) and trace.get_current_span(ctx).get_span_context().is_valid:
             return ctx
-        if self.stored_trace and (m := _CALL_PATH.match(path)) and (found := self.stored_trace(m.group(1))):
-            sc = trace.SpanContext(int(found[0], 16), int(found[1], 16), is_remote=True, trace_flags=trace.TraceFlags(1))
-            return trace.set_span_in_context(trace.NonRecordingSpan(sc))
         return otel_context.Context()
+
+    def _stored_context(self, call_id: str) -> otel_context.Context | None:
+        try:  # tracing must never fail a request: a bad stored value or a store error means no stored trace
+            trace_id, span_id = self.stored_trace(call_id) or (None, None)
+            if not (trace_id and _TRACE_ID_RE.fullmatch(trace_id) and int(trace_id, 16)):
+                return None
+            # shortcut: an old row has no span id, so its spans hang under a fresh one; the trace is still the call's
+            span = int(span_id, 16) if span_id and _SPAN_ID_RE.fullmatch(span_id) else int.from_bytes(os.urandom(8), "big")
+            sc = trace.SpanContext(int(trace_id, 16), span or 1, is_remote=True, trace_flags=trace.TraceFlags(1))
+            return trace.set_span_in_context(trace.NonRecordingSpan(sc))
+        except Exception:
+            return None
 
     async def __call__(self, scope, receive, send):
         path = scope.get("path", "")
@@ -313,7 +330,7 @@ class _TraceRequests:
             return await self.app(scope, receive, send)
         trusted = _has_bearer(scope)
         carrier = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"] if k == b"traceparent"}
-        agent = _agent(scope) if trusted else "caller"
+        agent = "console" if path.startswith("/staff/") else _agent(scope) if trusted else "caller"
         status = 500
 
         async def send_wrapper(message):
@@ -324,7 +341,7 @@ class _TraceRequests:
 
         with self.tracer.start_as_current_span(
                 f"{self.service} {scope['method']} unmatched", kind=SpanKind.SERVER,
-                context=self._parent(path, trusted, carrier),
+                context=self._parent(path, scope["method"], trusted, carrier),
                 attributes={AGENT_KEY: agent}, record_exception=False, set_status_on_exception=False) as span:
             failed = False
             try:

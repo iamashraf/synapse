@@ -8,7 +8,7 @@ import os
 import sqlite3
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from synapse.callmemory import CallMemory
@@ -179,6 +179,32 @@ class Store:
         self.conn.execute("DELETE FROM call_events WHERE call_id=?", (call_id,))
         self.conn.execute("DELETE FROM chat_inbound WHERE call_id=?", (call_id,))
         self.conn.execute("DELETE FROM calls WHERE id=?", (call_id,))
+
+    def purge_chat_text(self, now: datetime, days: int = 30) -> dict:
+        """Retention: text older than `days` goes from chat_inbound (row deleted), calls.transcript lines and the data of
+        call.transcript / call.transcript_update events (text blanked; at, who, seq and the call rows stay). Every
+        timestamp here is %Y-%m-%dT%H:%M:%SZ in UTC, so the cutoff compares as a string. Returns what changed; a rerun changes 0."""
+        cutoff = (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        n = {"chat_inbound": 0, "transcript_lines": 0, "events": 0}
+        self.conn.execute("PRAGMA secure_delete=ON")  # freed and overwritten bytes are zeroed on disk: this text can hold a secret
+        with self.tx():
+            n["chat_inbound"] = self.conn.execute("DELETE FROM chat_inbound WHERE ts < ?", (cutoff,)).rowcount
+            for cid, raw in self.conn.execute("SELECT id, transcript FROM calls").fetchall():
+                lines = json.loads(raw)
+                old = [l for l in lines if l["at"] < cutoff and l.get("text")]
+                for l in old:
+                    l["text"] = ""
+                if old:
+                    self.conn.execute("UPDATE calls SET transcript=? WHERE id=?", (json.dumps(lines), cid))
+                    n["transcript_lines"] += len(old)
+            for seq, raw in self.conn.execute("SELECT seq, data FROM call_events WHERE at < ? AND kind IN "
+                                              "('call.transcript', 'call.transcript_update')", (cutoff,)).fetchall():
+                data = json.loads(raw)
+                if data.get("text"):
+                    data["text"] = ""
+                    self.conn.execute("UPDATE call_events SET data=? WHERE seq=?", (json.dumps(data), seq))
+                    n["events"] += 1
+        return n
 
     def _calls(self, tail: str, args: tuple = ()) -> list[dict]:
         """Rows to call dicts; tail is a fixed SQL fragment from this module, never caller text."""

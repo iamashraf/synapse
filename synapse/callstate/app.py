@@ -279,6 +279,18 @@ def rfc3339(wall: float) -> str:
     return datetime.fromtimestamp(wall, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+async def purge_loop(store: Store, lock, now=lambda: datetime.now(timezone.utc)) -> None:
+    """Daily retention purge of chat text (CHAT_RETENTION_DAYS, default 30). Runs on the loop under the app lock: the
+    store's one connection is shared with the request threads."""
+    while True:
+        try:
+            with lock:
+                store.purge_chat_text(now(), int(os.environ.get("CHAT_RETENTION_DAYS", "30")))
+        except Exception:
+            logging.getLogger(__name__).exception("chat purge failed")  # try again tomorrow
+        await asyncio.sleep(86400)
+
+
 def _moves(call: dict) -> list[dict]:
     flow = call.get("flow")
     return [t for t in flow["trace"] if t["event"] != "spoken"] if flow else []
@@ -402,9 +414,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @asynccontextmanager
     async def lifespan(_):
         task = asyncio.create_task(app.state.watcher.run()) if watch else None
+        purge = asyncio.create_task(purge_loop(store, lock))
         try:
             yield
         finally:
+            purge.cancel()
             if task:
                 task.cancel()
             if hasattr(lister, "aclose"):

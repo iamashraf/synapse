@@ -189,13 +189,15 @@ export default function WallScreen() {
             isApiError(query.error) && query.error.forbidden ? (
               <ForbiddenState>{messages.forbidden}</ForbiddenState>
             ) : (
-              <ErrorState
-                title={messages.error.title}
-                onRetry={() => { void query.refetch(); }}
-                reference={isApiError(query.error) ? query.error.ref : undefined}
-              >
-                {messages.error.body}
-              </ErrorState>
+              <div data-testid={wallTestIds.error} data-code={isApiError(query.error) ? (query.error.code ?? '') : ''}>
+                <ErrorState
+                  title={isApiError(query.error) && query.error.code === 'dependency_down' ? messages.down.title : messages.error.title}
+                  onRetry={() => { void query.refetch(); }}
+                  reference={isApiError(query.error) ? query.error.ref : undefined}
+                >
+                  {isApiError(query.error) && query.error.code === 'dependency_down' ? messages.down.body : messages.error.body}
+                </ErrorState>
+              </div>
             )
           ) : (
             <SkeletonRows label={messages.loading} />

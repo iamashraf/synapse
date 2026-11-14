@@ -2,6 +2,8 @@
 export const wallTestIds = {
   row: 'wall-row',
   rowStep: 'wall-row-step',
+  error: 'wall-error',
+  detailError: 'call-detail-error',
   rowState: 'wall-row-state',
   detail: 'call-detail',
   detailStep: 'call-detail-step',

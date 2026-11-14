@@ -24,6 +24,7 @@ export const messages = {
   announceMany: (n: number) => `${String(n)} new calls`,
   empty: { title: 'No live calls', body: 'Calls appear here as they start.', filtered: (word: string) => `No ${word} calls` },
   error: { title: 'Could not load live calls.', body: 'The console API did not answer. Your data is unchanged.' },
+  down: { title: 'Live calls are unavailable', body: 'The call service is not answering. Calls in progress are not affected. Try again in a moment.' },
   forbidden: 'Live calls need the supervisor role. Ask a supervisor if you need access.',
 } as const;
 
@@ -67,6 +68,7 @@ export const detailMessages = {
   who: { caller: 'Caller', agent: 'AI', system: 'System' },
   error: { title: 'Could not load this call.', body: 'The console API did not answer. Your data is unchanged.' },
   notFound: { title: 'Call not found', body: 'There is no call with this id. It may be too old, or the id may be wrong.' },
+  down: { title: 'This call cannot be loaded right now.', body: 'The call service is not answering. Calls in progress are not affected. Try again in a moment.' },
   forbidden: 'Call detail needs the supervisor role. Ask a supervisor if you need access.',
 } as const;
 

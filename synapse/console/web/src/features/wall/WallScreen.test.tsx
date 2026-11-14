@@ -154,6 +154,21 @@ describe('live wall', () => {
     expect(endedReasonText('toString')).toBe('Ended');
   });
 
+  it.each([
+    ['dependency_down', 'Live calls are unavailable'],
+    ['internal', 'Could not load live calls.'],
+  ])('shows the right error text for %s, with retry, ref and code', async (code, title) => {
+    setFixtureUser('supervisor');
+    setTransport(callsAnswer(() => new Response(JSON.stringify({ error: { code, message: 'x', ref: 'e-55' } }), { status: 503 })));
+    renderApp('/wall', { createSource: () => new FakeSource() });
+    const box = await screen.findByTestId(wallTestIds.error, undefined, { timeout: 5000 });
+    expect(box.getAttribute('data-code')).toBe(code);
+    expect(box.textContent).toContain(title);
+    expect(box.textContent).toContain('e-55');
+    expect(within(box).getByRole('button', { name: /retry/i })).toBeTruthy();
+    if (code === 'dependency_down') expect(box.textContent).toContain('Calls in progress are not affected.');
+  });
+
   it('shows the empty state', async () => {
     setFixtureUser('supervisor');
     setTransport(callsAnswer(() => new Response(JSON.stringify(wireCallList(callList([]))))));

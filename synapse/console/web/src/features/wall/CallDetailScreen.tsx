@@ -284,9 +284,15 @@ export default function CallDetailScreen({ flowView }: CallDetailScreenProps) {
           ) : isApiError(error) && error.status === 404 ? (
             <EmptyState title={m.notFound.title}>{m.notFound.body}</EmptyState>
           ) : (
-            <ErrorState title={m.error.title} onRetry={() => { void query.refetch(); }} reference={isApiError(error) ? error.ref : undefined}>
-              {m.error.body}
-            </ErrorState>
+            <div data-testid={wallTestIds.detailError} data-code={isApiError(error) ? (error.code ?? '') : ''}>
+              <ErrorState
+                title={isApiError(error) && error.code === 'dependency_down' ? m.down.title : m.error.title}
+                onRetry={() => { void query.refetch(); }}
+                reference={isApiError(error) ? error.ref : undefined}
+              >
+                {isApiError(error) && error.code === 'dependency_down' ? m.down.body : m.error.body}
+              </ErrorState>
+            </div>
           )
         ) : (
           <SkeletonRows label={m.loading} />

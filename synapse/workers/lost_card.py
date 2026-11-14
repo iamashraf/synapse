@@ -7,6 +7,7 @@ from livekit.agents import RunContext, StopResponse, function_tool, llm
 from livekit.agents.llm import ToolResult
 
 from synapse.workers import lines
+from synapse.workers.account_tools import AccountTools, DOWN, _yes_confirmed
 from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
 from synapse.workers.common import answer, format_memory, safe_tool_result
 from synapse.workers.confirm import ConfirmedAction
@@ -19,7 +20,7 @@ KEYPAD_HINT = "Tell the caller to enter their details on the on-screen keypad."
 STATUS_WAIT = 3.0  # seconds to re-read a card's status after the freeze request timed out
 
 
-class LostCard(SynapseAgent):
+class LostCard(AccountTools, SynapseAgent):
     label = "lost_card"
 
     def __init__(self, **kw):
@@ -194,3 +195,34 @@ class LostCard(SynapseAgent):
             return "Earlier calls are not available right now."
         except Exception:
             return "Earlier calls are not available right now."
+
+    @function_tool
+    @timed_tool
+    async def order_replacement_card(self, context: RunContext[CallDeps], card: str) -> str | ToolResult:
+        """Ask to order a replacement for a card. The system reads it back to the caller, waits for their yes and orders it itself.
+
+        Args:
+            card: the card handle from list_cards, for example card-1
+        """
+        if not self._claim_turn("action"):
+            raise StopResponse()
+        client = context.userdata.client
+        try:
+            async with self.checking(context):
+                r = await client.list_cards()
+        except Exception:
+            return DOWN
+        if "refused" in r:
+            return self._refusal(r)
+        c = next((c for c in r["cards"] if c["card"] == card), None)
+        if c is None:
+            return "Refused: unknown card. Call list_cards and use a handle from it."
+        async with context.userdata.freeze_lock:  # one confirmation at a time per call
+            out = await _yes_confirmed(context, lines.order_readback(c["kind"], c["last4"]), c["kind"], c["last4"],
+                                       lambda: client.order_card(card))
+        if "refused" in out:
+            context.session.say(lines.action_failed())
+            raise StopResponse()
+        context.session.say(lines.order_done(c["kind"], c["last4"]))
+        return ToolResult(f"The replacement for the {c['kind']} card ending {c['last4']} was ordered and the system has already "
+                          "told the caller. Do not repeat it.", reply_required=False)

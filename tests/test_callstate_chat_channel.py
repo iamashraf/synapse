@@ -132,3 +132,14 @@ def test_voice_leg_is_rate_limited_like_call_creation(tmp_path, monkeypatch):
     call = client(app).post("/calls", json={"channel": "chat"}).json()  # takes one of the 3 slots
     assert [leg(app, call).status_code for _ in range(3)] == [200, 200, 429]
     assert leg(app, call).headers["Retry-After"]
+
+
+def test_worker_routes_skip_the_caller_joined_check_only_on_chat_calls(tmp_path):
+    app = make_app(tmp_path)
+    c = client(app)
+    chat, voice = (c.post("/calls", **kw).json() for kw in ({"json": {"channel": "chat"}}, {}))
+    for call, want in ((chat, (200, 204)), (voice, (409, 409))):
+        h = {"Authorization": f"Bearer {app.state.calls[call['call_id']]['worker_token']}"}
+        rec = c.get(f"/calls/{call['call_id']}/record", headers=h)
+        line = c.post(f"/calls/{call['call_id']}/transcript", json={"who": "agent", "text": "hi", "seq": 0}, headers=h)
+        assert (rec.status_code, line.status_code) == want

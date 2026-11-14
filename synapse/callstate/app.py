@@ -464,6 +464,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     for c in calls.values():
         limiter.restore(c["id"], c["client"], clock() - max(0.0, time.time() - c["created_at"]), c["caller_joined"])
     app.state.store = store
+    store.secrets_of = lambda cid: (calls[cid].get("keypad_token") or "", calls[cid].get("worker_token") or "") if cid in calls else ()
     app.state.finish = lambda *a: finish(*a)  # exposed for tests
 
     def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None):
@@ -1102,9 +1103,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @app.get("/calls/{call_id}/record")
     def record(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.read_record")):
         with mutate(call_id) as call:
-            check_caller(call, x_caller_sid, read=True)
+            if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
+                check_caller(call, x_caller_sid, read=True)
             flow_expire(call)  # a read that may write a system flow row: lazy expiry
-            return {**call["record"].model_dump(), "chat_consumed": call.get("chat_consumed", 0)}
+            return {**call["record"].model_dump(), "chat_consumed": call.get("chat_consumed", 0),
+                    "transcript_next_seq": (call["transcript"][-1]["seq"] + 1) if call.get("transcript") else 0}
 
     @app.post("/calls/{call_id}/handoff")
     def handoff(call_id: str, body: HandoffBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):

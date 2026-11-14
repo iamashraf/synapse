@@ -65,7 +65,8 @@ def router(ctx: Ctx) -> APIRouter:
                    _gate=ctx.gate("call.transcript_write")):
         ctx.worker_call(call_id, authorization)
         with ctx.mutate(call_id) as call:
-            ctx.check_caller(call, x_caller_sid)
+            if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
+                ctx.check_caller(call, x_caller_sid)
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
             at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -78,7 +79,8 @@ def router(ctx: Ctx) -> APIRouter:
             _gate=ctx.gate("call.transcript_write")):
         ctx.worker_call(call_id, authorization)
         with ctx.mutate(call_id) as call:
-            ctx.check_caller(call, x_caller_sid)
+            if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
+                ctx.check_caller(call, x_caller_sid)
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
             lines = call.get("transcript") or []
@@ -94,7 +96,8 @@ def router(ctx: Ctx) -> APIRouter:
         if not (finals if body.final else updates).admit(call_id, ctx.clock()):  # after auth, before the 404: made-up seqs count
             raise busy
         with ctx.mutate(call_id) as call:
-            ctx.check_caller(call, x_caller_sid)
+            if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
+                ctx.check_caller(call, x_caller_sid)
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
             done = update_line(call.setdefault("transcript", []), seq, body.text, body.final,
@@ -112,7 +115,8 @@ def router(ctx: Ctx) -> APIRouter:
         if not speaking.admit(call_id, ctx.clock()):
             raise busy
         with ctx.mutate(call_id) as call:  # the ended check and the row share one lock and one transaction
-            ctx.check_caller(call, x_caller_sid)
+            if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
+                ctx.check_caller(call, x_caller_sid)
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
             at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

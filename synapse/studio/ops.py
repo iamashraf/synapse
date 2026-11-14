@@ -320,10 +320,10 @@ class Studio:
                 if x.kind == "template":
                     hit = bool(regate) and bool(self.validators["template"](x.body, reduced))
                 else:
-                    hit = any((k.partition(":")[0], k.partition(":")[2], (lk or {}).get("version")) in flagged
-                              or old and (k, (lk or {}).get("version")) == (f"{old.kind}:{old.name}", old.version)
-                              or floor is not None and k == f"tool:{v.name}" and self._tier_below((lk or {}).get("version"), v.name, floor)
-                              for k, lk in (x.locks or {}).items())
+                    hit = any((k.partition(":")[0], k.partition(":")[2], lk.get("version")) in flagged
+                              or old and (k, lk.get("version")) == (f"{old.kind}:{old.name}", old.version)
+                              or floor is not None and k == f"tool:{v.name}" and self._tier_below(lk.get("version"), v.name, floor)
+                              for k, lk in (x.locks or {}).items() if isinstance(lk, dict))  # a non-dict lock is unresolvable: skipped
                 if hit:
                     more[(x.kind, x.name, x.version)] = x
             if not more:

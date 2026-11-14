@@ -580,3 +580,14 @@ def test_a_tier_raise_flags_nothing_until_it_is_activated(env):
     assert not (flagged(old) or flagged(agent))  # gate and approval flag nothing either
     env.s.activate("tool", "t_one", v2.version, subject=ALICE)
     assert flagged(old) and flagged(agent)
+
+
+def test_a_flow_lock_that_is_not_a_dict_is_skipped_by_the_tier_cascade(env):
+    low = {**TOOL, "config": {"min_tier": "unverified", "max_calls": 1}}
+    v1 = env.live("tool", "t_one", low, approvers=(BOB,))
+    flow = _flow_locking(env, "f_one", "t_one", v1)
+    env.store._db.execute("UPDATE versions SET locks=? WHERE kind='flow'", ('{"tool:t_one": "v001", "agent:x": 5}',))
+    d = env.store.get_draft("tool", "t_one")
+    env.store.put_draft("tool", "t_one", TOOL, expected_rev=d.rev, actor="alice")
+    env.s.activate("tool", "t_one", env.ready(env.candidate("tool", "t_one"), approvers=(BOB,)).version, subject=ALICE)
+    assert env.store.get_version("flow", "f_one", flow.version).regate is False

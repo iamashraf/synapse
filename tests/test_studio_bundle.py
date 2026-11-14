@@ -599,3 +599,42 @@ def test_a_publish_removes_stale_tmp_and_old_bundle_leftovers(env):
     env.bump()
     env.write()
     assert not any(p.exists() for p in stale)
+
+
+def test_a_publish_removes_a_crash_leftover_tmp_bundle(env):
+    env.write()
+    stale = env.root / ".tmp-bundle-x"
+    (stale / "blocks").mkdir(parents=True)
+    os.utime(stale, (1, 1))
+    env.bump()
+    env.write()
+    assert not stale.exists()
+
+
+def test_the_kill_record_is_written_from_one_snapshot_of_seq_and_value(env, monkeypatch):
+    env.write()
+    (env.root / "KILL").unlink()
+    real = env.store.transaction
+    def racing(fn):  # the switch flips (with its seq bump) right after reconcile decides to rewrite
+        out = real(fn)
+        env.store.meta_set("kill_switch", "1")
+        env.bump()
+        return out
+    monkeypatch.setattr(env.store, "transaction", racing)
+    reconcile(env.store, env.root, env.keys, now=NOW)
+    rec = B._kill_record(env.root, env.keys)
+    assert (rec["seq"], rec["kill"]) == (1, False)  # the value that went with seq 1, not the later one
+
+
+def test_an_equal_seq_kill_record_with_another_value_is_suspect(env):
+    wm = B.Watermark()
+    _kill_rec(env, True, 2)
+    assert B.read_kill(env.root, env.keys, wm) is True
+    _kill_rec(env, False, 2)  # genuine MAC, same seq, other value
+    assert B.read_kill(env.root, env.keys, wm) is True
+    assert B.read_kill(env.root, env.keys) is False
+    fresh = B.Watermark()
+    _kill_rec(env, False, 2)
+    assert B.read_kill(env.root, env.keys, fresh) is False
+    _kill_rec(env, True, 2)
+    assert B.read_kill(env.root, env.keys, fresh) is None  # nothing killed was seen: no claim either way

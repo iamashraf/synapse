@@ -40,7 +40,7 @@ _BLOCK_PATH = re.compile(r"blocks/(tool|guardrail|policy|template|agent)/([a-z][
 _FLOW_PATH = re.compile(r"flows/([a-z][a-z0-9_]{0,39})/(v[0-9]{3})\.json")
 _LOCKS_PATH = re.compile(r"flows/([a-z][a-z0-9_]{0,39})/(v[0-9]{3})\.locks\.json")
 _MODELS = {"tool": ToolDef, "guardrail": GuardrailDef, "policy": PolicyDef, "template": TemplateDef, "agent": AgentDef}
-_LEFTOVER = re.compile(r"\.(tmp-kill-|tmp-current-|old-bundle-)")
+_LEFTOVER = re.compile(r"\.(tmp-kill-|tmp-current-|old-bundle-|tmp-bundle-)")
 _KILL_PREFIX = b"synapse.studio.kill.v1\0"
 _RETRIES = 4  # a reader that loses the race with retention re-reads CURRENT
 
@@ -70,6 +70,7 @@ class Watermark:
     seq: int = 0
     kill_seen: bool = False
     manifest_seq: int = 0
+    kill_last: bool | None = None  # the kill value of the KILL record last seen at `seq`
 
 
 @dataclass(frozen=True)
@@ -154,7 +155,9 @@ def read_kill(root: Path, keys: KeyRing, watermark: Watermark | None = None) -> 
         return rec["kill"] if rec else None
     if rec is None or rec["seq"] < watermark.seq:
         return True if watermark.kill_seen else None
-    watermark.seq, watermark.kill_seen = rec["seq"], watermark.kill_seen or rec["kill"]
+    if rec["seq"] == watermark.seq and watermark.kill_last not in (None, rec["kill"]):
+        return True if watermark.kill_seen else None  # the same seq with another value: tampered or replayed
+    watermark.seq, watermark.kill_seen, watermark.kill_last = rec["seq"], watermark.kill_seen or rec["kill"], rec["kill"]
     return rec["kill"]
 
 
@@ -322,8 +325,9 @@ def reconcile(store: Store, out_root: Path, keys: KeyRing, *, now: datetime, loc
     if desired == int(store.meta_get("published_seq") or 0) and _names_intact(out_root, f"bundle-{desired:06d}"):
         rec = _kill_record(out_root, keys)
         if rec is None or rec["seq"] != desired:  # a record that is missing, stale or unverified is rewritten
-            with _publisher_lock(out_root, lock_timeout):
-                _write_kill(out_root, keys, store.meta_get("kill_switch") == "1", desired)
+            with _publisher_lock(out_root, lock_timeout):  # seq and value from one snapshot: a seq names one kill value
+                seq, kill = store.transaction(lambda: (int(store.meta_get("desired_seq") or 0), store.meta_get("kill_switch") == "1"))
+                _write_kill(out_root, keys, kill, seq)
         return None  # an unreadable or old-format pointer counts as unpublished
     return write_bundle(store, out_root, keys, now=now, lock_timeout=lock_timeout)
 
@@ -384,6 +388,8 @@ def _read(root: Path, keys: KeyRing, expect: Expected, vfb: FlowCheck | None, vl
         if wm is not None:
             if m.seq < wm.manifest_seq:
                 raise BundleError("pointer_stale")
+            if m.seq > wm.seq:
+                wm.kill_last = None  # a newer seq: nothing is known yet about its KILL record
             wm.manifest_seq, wm.seq, wm.kill_seen = m.seq, max(wm.seq, m.seq), wm.kill_seen or m.kill_switch
         if name != f"bundle-{m.seq:06d}":
             raise BundleError("pointer_inconsistent")

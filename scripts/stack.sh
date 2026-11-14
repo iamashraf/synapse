@@ -325,7 +325,7 @@ ready() {
     echo "Langfuse:  http://127.0.0.1:3000/"
     echo "Langfuse login: admin@synapse.local, password in .env (LANGFUSE_ADMIN_PASSWORD)" ;; esac
   echo "Console: http://127.0.0.1:8900 (open this exact address)"
-  echo "First admin: podman compose -f deploy/compose.yaml exec console python -m synapse.console users add NAME --role admin (needs a terminal)"
+  echo "First admin: podman exec -it synapse-console-1 python -m synapse.console users add NAME --role admin (needs a terminal)"
   echo "Test customer: C1001, PIN 4821, card ending 1111"
 }
 

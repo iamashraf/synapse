@@ -156,6 +156,28 @@ class ActionBody(BaseModel):
     card: str = Field("", max_length=64)  # wide enough that a probe is audited as an unknown card, not a 422
 
 
+def rfc3339(wall: float) -> str:
+    return datetime.fromtimestamp(wall, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _moves(call: dict) -> list[dict]:
+    flow = call.get("flow")
+    return [t for t in flow["trace"] if t["event"] != "spoken"] if flow else []
+
+
+def new_events(before: dict, work: dict) -> list[tuple[str, dict]]:
+    """What changed between two states of one call, as (kind, data): moves, transcript lines, the end."""
+    out, old, now = [], _moves(before), _moves(work)
+    # the trace keeps only its newest entries: the new ones are what follows the longest tail of `old` that `now` still holds
+    n = next(n for n in range(len(now) + 1) if now[:len(now) - n] == old[max(0, len(old) - len(now) + n):])
+    out += [("call.step", {"step": t["step"], "event": t["event"]}) for t in now[len(now) - n:]]
+    last = (before.get("transcript") or [{"seq": -1}])[-1]["seq"]
+    out += [("call.transcript", {"who": l["who"], "text": l["text"]}) for l in work.get("transcript") or [] if l["seq"] > last]
+    if work["state"] == "ended" and before["state"] != "ended":
+        out.append(("call.ended", {"reason": work.get("ended_reason")}))
+    return out
+
+
 def token_ok(presented: str, stored_hash: str) -> bool:
     return hmac.compare_digest(hashlib.sha256(presented.encode()).hexdigest(), stored_hash)
 
@@ -225,6 +247,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     deferred: list[dict] | None = None  # audit rows held until the write that they describe has committed
     moved: list[str] = []  # steps an action just moved its call to; the action's audit row takes it (under the lock)
     app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
+    app.state.store = store
 
     def audit(call, action, outcome, reason="", card_id=None, suppressed=0):
         set_outcome(outcome, reason)
@@ -393,6 +416,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     except HTTPException as e:
                         refusal = e
                     if work != before:
+                        wall = time.time()
+                        store.add_events([{"call_id": call_id, "trace_id": work.get("trace_id"), "at": rfc3339(wall),
+                                           "kind": k, "data": d} for k, d in new_events(before, work)])
                         store.save_call(work)
             except sqlite3.Error:
                 set_outcome("refused", "state unavailable")
@@ -467,6 +493,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise HTTPException(502, "dispatch failed")  # call never registered, so nothing usable
         try:
             with lock, store.tx():
+                store.add_events([{"call_id": cid, "trace_id": call["trace_id"], "at": rfc3339(call["created_at"]),
+                                   "kind": "call.started", "data": {"line": flow["line"], "flow": flow["name"],
+                                                                     "version": flow["version"]}}])
                 store.save_call(call)
         except sqlite3.Error:
             raise HTTPException(503, "state unavailable") from None

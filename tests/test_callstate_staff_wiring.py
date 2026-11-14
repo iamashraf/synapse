@@ -91,3 +91,49 @@ def test_a_lapsed_call_ends_as_expired(tmp_path, monkeypatch):
     clk.t += 100_000  # past the room token's life with nobody joined
     c.post("/calls")  # reap runs on the next call
     assert app.state.calls[cid]["ended_reason"] == "expired"
+
+
+# task 2: events written inside mutate
+
+def events(app):
+    return app.state.store.events_after(0, 1000)[0]
+
+
+def flow_app(tmp_path, monkeypatch, **kw):
+    from flow_registry_fixtures import v002_flows
+    return build(tmp_path, monkeypatch, flows_root=v002_flows(tmp_path), **kw)
+
+
+def go_lost_card(c, call):
+    assert c.post(f"/calls/{call['call_id']}/handoff", json={"to": "lost_card"}, headers=w(call)).status_code == 200
+    assert c.post(f"/calls/{call['call_id']}/joined", json={"agent": "lost_card"}, headers=w(call)).status_code == 200
+
+
+def test_events_for_start_a_move_and_the_end(tmp_path, monkeypatch, mem):
+    provider, _ = mem
+    app, c, _ = flow_app(tmp_path, monkeypatch, provider=provider)
+    call = new(c, app, traceparent=TP, Authorization="Bearer x")
+    go_lost_card(c, call)
+    c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]})
+    rows = events(app)
+    assert [r["kind"] for r in rows] == ["call.started", "call.step", "call.ended"]
+    assert rows[0]["data"].keys() == {"line", "flow", "version"}
+    assert rows[1]["data"]["event"] == "handoff_lost_card" and rows[1]["data"]["step"]
+    assert rows[2]["data"] == {"reason": "hangup"}
+    assert {r["call_id"] for r in rows} == {call["call_id"]} and {r["trace_id"] for r in rows} == {TP_ID}
+    assert all(r["at"].endswith("Z") and len(r["at"]) == 20 for r in rows)  # RFC 3339 UTC, seconds
+
+
+def test_a_rolled_back_mutate_writes_no_events(tmp_path, monkeypatch):
+    app, c, _ = flow_app(tmp_path, monkeypatch)
+    call = new(c, app)
+    before = len(events(app))
+    real = app.state.store.save_call
+
+    def save_then_fail(call_):
+        real(call_)
+        raise sqlite3.OperationalError("disk")
+    app.state.store.save_call = save_then_fail
+    assert c.post(f"/calls/{call['call_id']}/closed", headers=w(call)).status_code == 503
+    app.state.store.save_call = real
+    assert len(events(app)) == before and app.state.calls[call["call_id"]]["state"] != "ended"

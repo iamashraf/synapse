@@ -7,7 +7,7 @@ import { AddDialog, ConfirmUserDialog, InviteDialog, RolesDialog, TeamDialog, Te
 import { messages, problemFor } from './messages';
 import { ROLE_ORDER, usersEndpoints, usersKey, type Invited, type UserItem } from './queries';
 
-type Kind = 'add' | 'teams' | 'disable' | 'reset' | 'roles' | 'team';
+type Kind = 'add' | 'teams' | 'disable' | 'reset' | 'invite' | 'roles' | 'team';
 interface Open { readonly kind: Kind; readonly user?: UserItem; readonly open: boolean; readonly n: number }
 
 /** The role this viewer creates: one level down. */
@@ -29,8 +29,8 @@ export function useUserActions() {
 
   const open = (kind: Kind, user?: UserItem) => { setDialog((d) => ({ kind, ...(user ? { user } : {}), open: true, n: (d?.n ?? 0) + 1 })); };
   const close = () => { setDialog((d) => d && { ...d, open: false }); };
-  const onInvite = (result: Invited) => {
-    setInvite({ name: result.user.name, staffId: result.user.staffId, code: result.invite.code, expiresAt: result.invite.expiresAt, copied: false, open: true });
+  const onInvite = (result: Invited, again = false) => {
+    setInvite({ name: result.user.name, staffId: result.user.staffId, code: result.invite.code, expiresAt: result.invite.expiresAt, copied: false, again, open: true });
   };
   const done = () => {
     if (invite && !invite.copied) push({ tone: 'warning', ...messages.invite.notCopied });
@@ -38,15 +38,10 @@ export function useUserActions() {
   };
 
   const quick = useMutation({
-    mutationFn: async ({ user, kind }: { readonly user: UserItem; readonly kind: 'enable' | 'invite' }) => {
-      if (kind === 'enable') return (await request(usersEndpoints.userEnable, { params: { id: user.id } })).user;
-      const result = await request(usersEndpoints.userReset, { params: { id: user.id } });
-      onInvite(result);
-      return result.user;
-    },
+    mutationFn: async ({ user }: { readonly user: UserItem; readonly kind: 'enable' }) => (await request(usersEndpoints.userEnable, { params: { id: user.id } })).user,
     gcTime: 0,
-    onSuccess: async (user, { kind }) => {
-      if (kind === 'enable') push(messages.enabled(user.name));
+    onSuccess: async (user) => {
+      push(messages.enabled(user.name));
       await client.invalidateQueries({ queryKey: usersKey() });
     },
     onError: (error, { kind }) => {
@@ -63,7 +58,7 @@ export function useUserActions() {
     const live = user.status !== 'disabled';
     if (live && allowed('reset_password') && can('users.reset')) {
       buttons.push(user.status === 'invited'
-        ? <Button key="invite" size="sm" aria-label={a.inviteLabel(user.name)} onClick={() => { quick.mutate({ user, kind: 'invite' }); }}>{a.invite}</Button>
+        ? <Button key="invite" size="sm" aria-label={a.inviteLabel(user.name)} onClick={() => { open('invite', user); }}>{a.invite}</Button>
         : <Button key="reset" size="sm" variant="danger" aria-label={a.resetLabel(user.name)} onClick={() => { open('reset', user); }}>{a.reset}</Button>);
     }
     if (live && allowed('disable') && can('users.disable')) buttons.push(<Button key="disable" size="sm" variant="danger" aria-label={a.disableLabel(user.name)} onClick={() => { open('disable', user); }}>{a.disable}</Button>);
@@ -77,7 +72,7 @@ export function useUserActions() {
     <>
       {dialog?.kind === 'add' && creates !== undefined && <AddDialog key={dialog.n} open={dialog.open} role={creates} onClose={close} onInvite={onInvite} />}
       {dialog?.kind === 'teams' && <TeamsDialog key={dialog.n} open={dialog.open} onClose={close} />}
-      {dialog?.user && (dialog.kind === 'disable' || dialog.kind === 'reset') && <ConfirmUserDialog key={dialog.n} open={dialog.open} kind={dialog.kind} user={dialog.user} onClose={close} onInvite={onInvite} />}
+      {dialog?.user && (dialog.kind === 'disable' || dialog.kind === 'reset' || dialog.kind === 'invite') && <ConfirmUserDialog key={dialog.n} open={dialog.open} kind={dialog.kind} user={dialog.user} onClose={close} onInvite={onInvite} />}
       {dialog?.user && dialog.kind === 'roles' && <RolesDialog key={dialog.n} open={dialog.open} user={dialog.user} onClose={close} />}
       {dialog?.user && dialog.kind === 'team' && <TeamDialog key={dialog.n} open={dialog.open} user={dialog.user} onClose={close} />}
       <InviteDialog open={invite?.open ?? false} invite={invite} onCopied={() => { setInvite((i) => i && { ...i, copied: true }); }} onDone={done} />

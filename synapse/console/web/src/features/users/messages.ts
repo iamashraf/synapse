@@ -69,6 +69,8 @@ export const messages = {
     copied: 'Copied',
     copyFailed: 'Could not copy. Select the code and copy it by hand.',
     note: 'This code is shown once. Give it to them with their username. It works one time.',
+    earlierStops: 'Any earlier invite code for this user has stopped working.',
+    keep: 'Copying leaves the code on your clipboard until you copy something else. The code stays on screen if you switch tabs. Press Done when you have passed it on.',
     done: 'Done',
     notCopied: { title: 'The invite code was not copied.', body: 'Send a new invite from the list to get another.' },
   },
@@ -78,6 +80,11 @@ export const messages = {
     bodyAdmin: (name: string, staffId: string) => `${name} (${staffId}) cannot sign in until a superuser enables them again.`,
     confirm: (name: string) => `Disable ${name}`,
     done: (name: string) => ({ tone: 'success' as const, title: `${name} is disabled.` }),
+  },
+  reissue: {
+    title: (name: string) => `Send a new invite to ${name}?`,
+    body: 'Any earlier invite code stops working. You get a new code to give them. It is shown once.',
+    confirm: (name: string) => `Send a new invite to ${name}`,
   },
   reset: {
     title: (name: string) => `Reset the password for ${name}?`,

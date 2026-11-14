@@ -26,7 +26,7 @@ export function ProblemBanner({ problem }: { readonly problem: Problem }) {
   );
 }
 
-export type InviteHandler = (result: Invited) => void;
+export type InviteHandler = (result: Invited, again?: boolean) => void;
 
 interface Closing { readonly open: boolean; readonly onClose: () => void }
 
@@ -82,7 +82,7 @@ export function AddDialog({ open, onClose, role, onInvite }: Closing & { readonl
 }
 
 /** Disable, or reset a password. Both end in the user's list refreshing; a reset also yields an invite. */
-export function ConfirmUserDialog({ open, onClose, user, kind, onInvite }: Closing & { readonly user: UserItem; readonly kind: 'disable' | 'reset'; readonly onInvite: InviteHandler }) {
+export function ConfirmUserDialog({ open, onClose, user, kind, onInvite }: Closing & { readonly user: UserItem; readonly kind: 'disable' | 'reset' | 'invite'; readonly onInvite: InviteHandler }) {
   const refresh = useRefresh();
   const { push } = useToast();
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -91,7 +91,7 @@ export function ConfirmUserDialog({ open, onClose, user, kind, onInvite }: Closi
     mutationFn: async () => {
       if (kind === 'disable') return (await request(usersEndpoints.userDisable, { params: { id: user.id } })).user;
       const result = await request(usersEndpoints.userReset, { params: { id: user.id } });
-      onInvite(result);
+      onInvite(result, kind === 'invite');
       return result.user;
     },
     gcTime: 0,
@@ -107,7 +107,7 @@ export function ConfirmUserDialog({ open, onClose, user, kind, onInvite }: Closi
     },
   });
   const d = messages.disable;
-  const r = messages.reset;
+  const r = kind === 'invite' ? messages.reissue : messages.reset;
   return (
     <ConfirmDialog
       open={open}
@@ -224,7 +224,7 @@ export function TeamsDialog({ open, onClose }: Closing) {
   );
 }
 
-export interface InviteView { readonly name: string; readonly staffId: string; readonly code: string; readonly expiresAt: string; readonly copied: boolean }
+export interface InviteView { readonly name: string; readonly staffId: string; readonly code: string; readonly expiresAt: string; readonly copied: boolean; readonly again: boolean }
 
 /** The one-time code. Only Done closes it, so the code cannot be lost to a stray Escape. */
 export function InviteDialog({ open, invite, onCopied, onDone }: { readonly open: boolean; readonly invite: InviteView | null; readonly onCopied: () => void; readonly onDone: () => void }): ReactNode {
@@ -258,6 +258,8 @@ export function InviteDialog({ open, invite, onCopied, onDone }: { readonly open
               <output className="users-code mono" aria-label={m.code}>{invite.code}</output>
             </div>
             <Banner tone="unverified" title={m.note} />
+            {invite.again && <p>{m.earlierStops}</p>}
+            <p className="hint">{m.keep}</p>
             </div>
           </DialogBody>
           <DialogFooter>

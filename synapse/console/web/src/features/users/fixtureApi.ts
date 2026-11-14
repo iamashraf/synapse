@@ -37,16 +37,16 @@ const seedPeople = (): Person[] => {
   });
   return [
     p('1', 'su-0001', 'su-0001', ['superuser'], 'active', 1, null),
-    p('2', 'adm-0001', 'priya.raman', ['admin', 'supervisor'], 'active', 2, null),
-    p('3', 'adm-0002', 't.nguyen', ['admin'], 'invited', 12, null, 23 * HOUR),
+    p('2', 'adm-0001', 'demo-agent-1', ['admin', 'supervisor'], 'active', 2, null),
+    p('3', 'adm-0002', 'demo-agent-2', ['admin'], 'invited', 12, null, 23 * HOUR),
     p('4', 'adm-0005', 'demo-admin', ['admin', 'supervisor'], 'active', 1, null),
-    p('5', 'sup-0001', 'marta.l', ['supervisor'], 'active', 3, '1'),
-    p('6', 'sup-0002', 'j.okafor', ['supervisor', 'agent'], 'invited', 12, '1', 23 * HOUR),
-    p('7', 'sup-0003', 'l.fischer', ['supervisor'], 'invited', 1, null, -2 * HOUR),
-    p('8', 'agt-0007', 'a.khan', ['agent'], 'active', 4, '1'),
-    p('9', 'agt-0009', 'r.silva', ['agent'], 'disabled', 2, '2'),
-    p('10', 'agt-0010', 'n.vega', ['agent'], 'active', 5, '2'),
-    p('11', 'agt-0011', 'm.ortiz', ['agent'], 'invited', 12, '1', 5 * HOUR),
+    p('5', 'sup-0001', 'demo-agent-3', ['supervisor'], 'active', 3, '1'),
+    p('6', 'sup-0002', 'demo-agent-4', ['supervisor', 'agent'], 'invited', 12, '1', 23 * HOUR),
+    p('7', 'sup-0003', 'demo-agent-5', ['supervisor'], 'invited', 1, null, -2 * HOUR),
+    p('8', 'agt-0007', 'demo-agent-6', ['agent'], 'active', 4, '1'),
+    p('9', 'agt-0009', 'demo-agent-7', ['agent'], 'disabled', 2, '2'),
+    p('10', 'agt-0010', 'demo-agent-8', ['agent'], 'active', 5, '2'),
+    p('11', 'agt-0011', 'demo-agent-9', ['agent'], 'invited', 12, '1', 5 * HOUR),
   ];
 };
 
@@ -142,6 +142,7 @@ function answer(req: TransportRequest, v: Viewer): Response | undefined {
     const p = target(decodeURIComponent(id));
     if (!p) return fail(404, 'not_found', 'Nothing was found here.');
     if (verb === 'disable' && p.staff_id === v.staff) return fail(409, 'cannot_disable_self', 'You cannot disable yourself.');
+    if (verb === 'disable' && p.roles.includes('superuser') && p.status === 'active' && !people.some((o) => o !== p && o.roles.includes('superuser') && o.status === 'active')) return fail(409, 'last_superuser', 'This is the only active superuser.');
     if (!controls(v, p) || p.staff_id === v.staff) return fail(403, 'forbidden', 'You are not allowed to do this.');
     if (verb === 'disable') p.status = 'disabled';
     else if (verb === 'enable') p.status = 'active';

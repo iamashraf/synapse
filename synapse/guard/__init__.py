@@ -1,6 +1,7 @@
 """Guardrails for agent workers: quote untrusted text, screen it, mask output."""
 import re
 import unicodedata
+from bisect import bisect_right
 from dataclasses import dataclass, field
 
 from synapse.guard import patterns
@@ -108,7 +109,27 @@ _ONES_RE = re.compile(rf"(?i)\b{_ONES}\b")
 # "press 1" and "482 pounds" stay readable. It masks more than the secret on that line: failing safe.
 _CUE = re.compile(r"(?i)(?<![a-z])(?:p[ .\-]{0,2}i[ .\-]{0,2}n(?: ?code)?s?|pass ?code|password|cvv2?|cvc2?|cv2|cvn|csc|"
                   r"security[\s-]{0,3}code|verification[\s-]{0,3}code|one[\s-]{0,3}time[\s-]{0,3}code|otp|secret[\s-]{0,3}number|"
-                  r"code on the back|(?:three|3)[\s-]{0,3}digit code|access code|card security number)(?![a-z])")
+                  r"code on the back|digits on the back|(?:three|3)[\s-]{0,3}digits?(?: code)?|access code|card security number)(?![a-z])")
+# The bare word "code" is a weaker cue ("the code is 482", but also "area code", "code 12", "the code is one of three", "code 3.50"):
+# only the run of numbers directly after it ("code is", "code:") is withheld, and only when it stands for 3 or more digits.
+# "postcode", "codex" are not cues; "250 pounds, the code is wrong" stays readable; "area code 020" is withheld (failing safe).
+_CODE_CUE = re.compile(rf"(?i)(?<![a-z])code(?![a-z])(?:[\s:,.\-=]+(?:is|was|are))?[\s:,.\-=]+(?P<run>{_ITEM}(?:{_SEP}{_ITEM})*)")
+# a date of birth with a plausible birth year, 4 digits 1900..2010 or 2 digits ("14 March 88", "14th of March '88"): the year was masked
+# at 4 digits only, the day and month never. "effective 1 January 2026" stays readable (the knowledge answers quote such dates), and so
+# does a number with a unit ("5 May 20 pounds", "5 May 10:30", "5 May 10 am").
+_MONTH = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
+_DOB = re.compile(rf"(?i)(?<![\w])\d{{1,2}}(?:st|nd|rd|th)?[\s,-]+(?:of[\s,-]+)?{_MONTH}\.?[\s,-]+['\u2019]?(?:19\d\d|200\d|2010|\d{{2}})"
+                  r"(?![\d:%]|\s*(?:[ap]\.?m|pounds?|quid|pence|p|gbp|usd|eur|dollars?|euros?|percent)\b)")
+# A bare year 2011..2099 right after a month name stays readable ("effective from 1 Jan 2026", "1 January 2026", "from 1 January 2011
+# to 31 December 2026"): knowledge answers quote effective dates. Only with a day number before the month or a date-context word
+# earlier on the line, and never on a line that talks about a birth (a child's DOB is a DOB). Bare "may 2026" or "June 2043" stay
+# withheld. The look-back is the 30 characters before the year, and the line facts come from one pass over the text: linear.
+# Known gap: a cue on the previous line ("my pin is" / "1 January 2026") does not reach the next line.
+_DATE_YEAR = re.compile(r"20(?:1[1-9]|[2-9]\d)")
+_AFTER_MONTH = re.compile(rf"(?i)(?<![a-z]){_MONTH}\.?[ ]{{1,3}}$")
+_DAY_MONTH = re.compile(rf"(?i)(?<!\w)\d{{1,2}}(?:st|nd|rd|th)?(?:[ ,-]+of)?[ ,-]+{_MONTH}\.?[ ]{{1,3}}$")
+_DATE_CONTEXT = re.compile(r"(?i)(?<![a-z])(?:effective|from|until|valid|expires|expiry|to|before|after|by|on|since)(?![a-z])")
+_BIRTH = re.compile(r"(?i)(?<![a-z])(?:born|birth|birthday|dob|date of birth)(?![a-z])")
 _CUED_ITEM = rf"(?:{_ITEM}|\b(?:hundred|thousand)\b)"
 _CUED_RUN = re.compile(rf"(?i){_CUED_ITEM}(?:[\s,.\-/;:_+]+(?:and\s+)?{_CUED_ITEM})*")
 
@@ -141,9 +162,29 @@ def redact_keypad(text: str, min_digits: int = 4) -> str:
     text = "".join("-" if unicodedata.category(c) == "Pd" or c == "\u2212" else " " if unicodedata.category(c) == "Zs" else c
                    for c in text)
 
-    def mask(m):
-        return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= min_digits else m.group()
-    text = "\n".join(_CUED_RUN.sub("[number withheld]", line) if _CUE.search(line) else line for line in text.split("\n"))
+    starts, facts = [], []  # per line of the final text: its start, offset of its first date-context word (or None), whether it talks about a birth
+
+    def date_exempt(m):
+        tail = m.string[max(0, m.start() - 30):m.start()]
+        ctx, birth = facts[bisect_right(starts, m.start()) - 1]
+        return not birth and bool(_DAY_MONTH.search(tail) or (_AFTER_MONTH.search(tail) and ctx is not None and ctx < m.start()))
+
+    def mask(m, n=min_digits):
+        if starts and _DATE_YEAR.fullmatch(m.group()) and date_exempt(m):
+            return m.group()
+        return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= n else m.group()
+
+    def cue_line(line):
+        if _CUE.search(line):
+            return _CUED_RUN.sub("[number withheld]", line)
+        return _CODE_CUE.sub(lambda m: m.group()[:m.start("run") - m.start()] + mask(re.fullmatch(_RUN, m["run"]), min(3, min_digits)), line)
+    text = "\n".join(cue_line(line) for line in _DOB.sub("[number withheld]", text).split("\n"))
+    offset = 0
+    for line in text.split("\n"):
+        first = _DATE_CONTEXT.search(line)
+        starts.append(offset)
+        facts.append((offset + first.start() if first else None, bool(_BIRTH.search(line))))
+        offset += len(line) + 1
     return _RUN.sub(mask, text)
 
 

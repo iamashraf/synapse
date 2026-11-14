@@ -213,13 +213,15 @@ def _guarded(ctx: Ctx, uid, key: str, dev: str):
 
 def _activate(ctx: Ctx, body: ActivateBody):
     uid = ctx.users.find(body.username)
-    who = str(uid) if uid else "x" + hashlib.sha256(fold(body.username).encode()).hexdigest()[:16]
+    who = "inv:" + (str(uid) if uid else "x" + hashlib.sha256(fold(body.username).encode()).hexdigest()[:16])  # its own bucket: bad codes never lock sign-in
     busy = _guarded(ctx, uid, who, ANON)
     if busy is not None:
         audit(ctx, None, "invite.use", "invite", "denied", "locked")
         return busy
-    try:
-        res = ctx.users.activate(body.username, body.invite_code, body.new_password, ctx.sessions.clock())
+    sid = ctx.users.get_any(uid).staff_id if uid else None
+    try:  # the success row is written inside the activation transaction: if it fails, the password is not set
+        res = ctx.users.activate(body.username, body.invite_code, body.new_password, ctx.sessions.clock(),
+                                 lambda: audit(ctx, sid, "invite.use", f"user:{sid}", "success", "invite_used"))
     finally:
         ctx.slots.release()
     if res == "invalid":
@@ -230,7 +232,6 @@ def _activate(ctx: Ctx, body: ActivateBody):
         raise ApiError(400, "weak_password", "That password is not strong enough.",
                        {"reasons": password_reasons(body.username, body.new_password)})
     ctx.throttle.clear(who, ANON)
-    audit(ctx, ctx.users.get_any(uid).staff_id, "invite.use", f"user:{ctx.users.get_any(uid).staff_id}", "success", "invite_used")
     return Response(status_code=204)  # no session: the person signs in next
 
 
@@ -313,6 +314,10 @@ def build_router() -> APIRouter:
         if declared.isdigit() and int(declared) > LOGIN_BODY_MAX:
             raise ApiError(413, "body_too_large", "The request body is too large.")
         body = _read_login(ctx, request, await request.body(), ActivateBody)
+        if not ctx.limiter.allow("act:" + (request.client.host if request.client else "")):  # per source, whatever the name
+            e = error_response(429, "rate_limited", "Too many attempts. Try again later.")
+            e.headers["Retry-After"] = "60"
+            return e
         return await run_in_threadpool(_activate, ctx, body)
 
     return r

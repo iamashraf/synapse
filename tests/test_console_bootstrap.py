@@ -200,3 +200,48 @@ def test_nav_fixture_writes_and_checks(tmp_path):
     assert cli.nav_fixture_check(p)
     p.write_text(p.read_text() + " ")
     assert not cli.nav_fixture_check(p)
+
+
+def test_two_bootstraps_started_together_exactly_one_wins_and_the_winners_file_survives(tmp_path, monkeypatch):
+    import threading
+    import time
+    from types import SimpleNamespace
+    from synapse.console import bootstrap
+    from synapse.console.store import init
+    from synapse.console.users import Users
+    f = tmp_path / "boot"
+    real = seedfile.write_section
+
+    def slow(*a, **k):
+        time.sleep(0.3)  # widen the window between the check and the insert
+        return real(*a, **k)
+    monkeypatch.setattr(seedfile, "write_section", slow)
+    db = init(tmp_path / "c")
+    ctxs = [SimpleNamespace(users=Users(db), audit=Rows(), bootstrap_file=f) for _ in range(2)]
+    ts = [threading.Thread(target=bootstrap.run, args=(c,)) for c in ctxs]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(ctxs[0].users.raw("SELECT 1 FROM users WHERE role='superuser'")) == 1
+    assert ctxs[0].users.verify("superuser", password_in(f)) is not None
+
+
+def _audit_rows(clienv):
+    p = clienv / "cd" / "audit.jsonl"
+    return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
+
+
+def test_cli_user_commands_write_audit_rows_without_secrets(clienv, monkeypatch, capsys):
+    answers = iter(["correct horse battery"] * 2)
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
+    monkeypatch.setattr("sys.stdin", type("T", (), {"isatty": lambda s: True})())
+    assert cli.main(["users", "add", "bob", "--role", "admin"]) == 0
+    out = clienv / "reset"
+    assert cli.main(["users", "reset-password", "bob", "--out", str(out)]) == 0
+    assert cli.main(["users", "unlock", "bob"]) == 0
+    assert cli.main(["users", "disable", "bob"]) == 0
+    rows = _audit_rows(clienv)
+    assert [(r["action"], r["reason"]) for r in rows] == [("users.create", "user_created"), ("users.reset", "password_reset"),
+                                                         ("users.unlock", "ok"), ("users.disable", "user_disabled")]
+    assert all(r["actor"] == "cli" and r["resource"] == "user:adm-0001" for r in rows)
+    pw = out.read_text().splitlines()[1].split("\t")[2]
+    assert pw not in json.dumps(rows) and "correct horse" not in json.dumps(rows)

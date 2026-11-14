@@ -172,8 +172,9 @@ class Users:
         rows = self.raw("SELECT expires_at FROM invites WHERE user_id=?", (uid,))
         return rows[0][0] if rows else None
 
-    def activate(self, name: str, code: str, password: str, now: float) -> str:
-        """'ok', 'weak' (the code was right, the password is not: nothing burnt) or 'invalid' (every other failure)."""
+    def activate(self, name: str, code: str, password: str, now: float, before_commit=None) -> str:
+        """'ok', 'weak' (the code was right, the password is not: nothing burnt) or 'invalid' (every other failure).
+        `before_commit` runs inside the transaction once the password is set: if it raises, nothing is set."""
         with tx(self.path) as c:
             row = c.execute("SELECT id, name, pwhash, disabled FROM users WHERE name=?", (fold(name),)).fetchone()
             inv = c.execute("SELECT code_hash, expires_at FROM invites WHERE user_id=?", (row[0],)).fetchone() if row else None
@@ -185,6 +186,8 @@ class Users:
                 return "weak"
             c.execute("UPDATE users SET pwhash=?, must_change_password=0 WHERE id=?", (make_hash(password), row[0]))
             c.execute("DELETE FROM invites WHERE user_id=?", (row[0],))
+            if before_commit:
+                before_commit()
             return "ok"
 
     def reset_to_invited(self, uid: int) -> None:

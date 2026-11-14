@@ -115,6 +115,17 @@ def reset_password(users: Users, name: str, out: Path) -> int:
     users.set_password(uid, pw, must_change=True)  # ends the user's sessions
     Throttle(users.path, time.time).unlock(uid)
     print(f"one-time password file: {out}")
+    return _audit(users, uid, "users.reset", "password_reset")
+
+
+def _audit(users: Users, uid: int, action: str, reason: str) -> int:
+    """One audit row for a host-level change (actor "cli", no secrets). 0, or 3 when the row could not be written."""
+    from .audit import JsonlAudit
+    try:
+        JsonlAudit(data_dir() / "audit.jsonl", time.time).write("cli", action, f"user:{users.get_any(uid).staff_id}", "success", reason=reason)
+    except Exception as e:
+        print(f"the change is made but the audit row failed: {type(e).__name__}", file=sys.stderr)
+        return 3
     return 0
 
 
@@ -131,13 +142,13 @@ def run_users(a) -> int:
             return 1
         Throttle(users.path, time.time).unlock(uid)
         print("unlocked")
-        return 0
+        return _audit(users, uid, "users.unlock", "ok")
     if a.users_cmd == "reset-password":
         return reset_password(users, a.name, Path(a.out))
     if a.users_cmd == "disable":
         ok = users.disable(a.name)
         print("disabled" if ok else "no such user", file=sys.stderr if not ok else sys.stdout)
-        return 0 if ok else 1
+        return _audit(users, users.find(a.name), "users.disable", "user_disabled") if ok else 1
     if not sys.stdin.isatty():
         print("a password can only be typed at a terminal", file=sys.stderr)
         return 1
@@ -147,12 +158,12 @@ def run_users(a) -> int:
         return 1
     try:
         roles = [x.strip() for x in a.roles.split(",")] if a.roles else None
-        users.add_user(a.name, first, a.role or (roles or [""])[0], roles=roles)
+        u = users.add_user(a.name, first, a.role or (roles or [""])[0], roles=roles)
     except ValueError as e:
         print(str(e), file=sys.stderr)
         return 1
     print("user added")
-    return 0
+    return _audit(users, u.id, "users.create", "user_created")
 
 
 def main(argv: list[str]) -> int:

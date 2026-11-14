@@ -419,3 +419,31 @@ def test_write_rate_limit_applies(w):
 def test_responses_pass_the_model_check():
     from synapse.console import masking, users_api
     masking.check_models(users_api.MODELS)
+
+
+# ---- G7c: activation audit atomicity, own lockout bucket, per-source limit --------------------------------------
+def test_an_audit_failure_leaves_the_account_unactivated(w):
+    code = invite(w)
+    w.audit.fail = True
+    assert act(w.client(), code=code).status_code == 503
+    w.audit.fail = False
+    assert w.users.status(w.users.find("newbie")) == "invited"
+    assert act(w.client(), code=code).status_code == 204  # the code is still alive
+
+
+def test_bad_activations_do_not_lock_the_user_out_of_login_and_are_still_limited(w):
+    code = invite(w)
+    anon = w.client()
+    assert act(anon, code=code).status_code == 204
+    w.users.reset_to_invited(w.users.find("newbie"))  # active again so login works, via a fresh password
+    w.users.set_password("newbie", NEWPW)
+    for _ in range(5):
+        assert act(anon, code="AAAA-BBBB-CCCC-DDDD").status_code == 401
+    assert act(anon, code="AAAA-BBBB-CCCC-DDDD").status_code == 429  # activation is limited
+    assert anon.post("/api/login", json={"username": "newbie", "password": NEWPW}).status_code == 204  # login is not
+
+
+def test_activation_is_limited_per_source(w):
+    anon = w.client()
+    codes = [act(anon, name=f"ghost{i}", code="x").status_code for i in range(31)]
+    assert codes[:30] == [401] * 30 and codes[30] == 429

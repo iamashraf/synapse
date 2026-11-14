@@ -1,8 +1,10 @@
 """First start: when no superuser exists, make `superuser` with a one-time password and write that password to the
 0600 bootstrap file. The file is written FIRST, so a failed write never leaves a usable superuser with an unknown password.
 """
+import fcntl
 import json
 import logging
+import os
 
 from synapse import seedfile
 from .users import generate_password
@@ -16,6 +18,21 @@ def _log(event: str, **fields) -> None:
 
 
 def run(ctx) -> None:
+    if not ctx.bootstrap_file:
+        return _run(ctx)
+    # one lock across check, write and insert: a losing replica re-checks after the winner and never touches its file
+    try:
+        fd = os.open(str(ctx.bootstrap_file) + ".lock", os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError:
+        return _log("bootstrap_unavailable")
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        return _run(ctx)
+    finally:
+        os.close(fd)
+
+
+def _run(ctx) -> None:
     users = ctx.users
     if users.raw("SELECT 1 FROM users WHERE role='superuser' LIMIT 1"):
         return  # a restart before the first login neither regenerates nor rewrites

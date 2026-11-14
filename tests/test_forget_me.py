@@ -251,7 +251,7 @@ async def test_spoken_forget_partial_speaks_the_partial_line(tmp_path):
     r = await h.run(FrontDoor(), ask("yes"), llm=llm, settle=4.0)
     said = " ".join(r.said)
     assert lines.FORGET_PARTIAL in said and lines.FORGET_OK not in said and "partial" in r.history
-    assert m.rows() != [] and h.deps.forgotten is False
+    assert m.rows() != [] and h.deps.forgotten is True  # data may remain, but the hang-up save must not write this call back
 
 
 @sync
@@ -306,4 +306,34 @@ def test_forget_refused_on_an_ended_call(env_strong, mem):
 def test_admin_forget_needs_the_staff_token_on_plain_http(env_strong, mem):
     for h in ({}, {"X-Staff-Token": "x" * 40}):
         assert env_strong.c.post("/admin/customers/C1001/forget", headers=h).status_code == 403
+    assert mem.rows() != [] and "C1001" in env_strong.vp._t
+
+
+def test_the_wording_says_only_what_forget_deletes():
+    for text in (lines.FORGET_READBACK, lines.FORGET_OK):
+        assert "call history" not in text and "voice profile" in text and "earlier calls" in text
+
+
+def test_admin_forget_outcome_rows_allowed_and_refused_without_secrets(env_strong, mem):
+    c = env_strong.c
+    mem.down = 2
+    assert c.post("/admin/customers/C1001/forget", headers=STAFF).json()["done"] is False
+    assert c.post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
+    rows = [r for r in audit(env_strong) if r["action"] == "forget_me"]
+    assert [(r["outcome"], r["customer_id"], r["call_id"]) for r in rows] == [("refused", "C1001", None), ("allowed", "C1001", None)]
+    assert "Paris" not in env_strong.audit_path.read_text() and STAFF["X-Staff-Token"] not in env_strong.audit_path.read_text()
+
+
+def test_probe_admin_forget_without_identity_or_token_wipes_nothing(env_strong, mem):  # c0 M1
+    c = TestClient(as_peer(env_strong.app, CALLSTATE, None), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    assert c.post("/admin/customers/C1001/forget").status_code in (401, 403)
+    assert env_strong.c.post("/admin/customers/C1001/forget").status_code in (401, 403)
+    assert mem.rows() != [] and "C1001" in env_strong.vp._t
+
+
+def test_probe_forget_after_end_with_an_intruder_sid_is_refused(env_strong, mem):  # c0 M2
+    token = {"Authorization": env_strong.auth["Authorization"]}
+    env_strong.c.post(f"/calls/{env_strong.id}/end", headers=env_strong.auth)
+    r = env_strong.c.post(f"/calls/{env_strong.id}/forget", headers={**token, "X-Caller-Sid": "PA_intruder"})
+    assert r.status_code in (409, 403)
     assert mem.rows() != [] and "C1001" in env_strong.vp._t

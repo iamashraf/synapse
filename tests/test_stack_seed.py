@@ -279,3 +279,23 @@ def test_no_container_roster_and_no_host_roster_fails_naming_rotate(tmp_path):
     root, path = setup(tmp_path, no_roster=True)
     r = run(root, path)
     assert r.returncode == 1 and "run seed --rotate" in r.stdout
+
+
+def test_flag_unset_refuses_even_when_users_exist_and_a_roster_is_on_disk(tmp_path):
+    root, path = setup(tmp_path, demo_seed=None, no_roster=True)  # rerun shape: users exist, seed would write no roster
+    (root / "secrets").mkdir(mode=0o700)
+    (root / "secrets" / "demo-roster.md").write_text("old")
+    r = run(root, path)
+    assert r.returncode == 1 and "console lacks SYNAPSE_DEMO_SEED=1" in r.stdout and "roster: unchanged" not in r.stdout and "seed ok" not in r.stdout
+    assert not any("synapse.console seed" in x for x in podman_log(tmp_path))
+
+
+def test_flag_set_rerun_with_users_enabled_is_unchanged_rc0_and_forgotten_users_rc3(tmp_path):
+    root, path = setup(tmp_path / "a", demo_seed="1", no_roster=True)
+    (root / "secrets").mkdir(mode=0o700)
+    (root / "secrets" / "demo-roster.md").write_text("old")
+    r = run(root, path)
+    assert r.returncode == 0 and "roster: unchanged" in r.stdout and r.stdout.splitlines()[-1] == "seed ok"
+    root, path = setup(tmp_path / "b", demo_seed="1", exec_exit=3)  # seed.py exits 3 after --forget / partial seed
+    r = run(root, path)
+    assert r.returncode == 1 and "roster seed exited 3" in r.stdout and "unchanged" not in r.stdout

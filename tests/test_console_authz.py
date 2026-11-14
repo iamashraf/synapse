@@ -10,7 +10,7 @@ TABLE = {
     "agent": {"calls.read"},
     "supervisor": {"calls.read", "calls.watch", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset"},
     "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
-              "users.read", "users.create", "users.disable", "users.reset"},
+              "users.read", "users.create", "users.disable", "users.reset", "teams.manage"},
     "superuser": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "users.reset"},
 }

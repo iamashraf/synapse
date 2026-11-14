@@ -20,7 +20,7 @@ NEWPW = "a brand new passphrase"
 class W:
     """An app with one signed-in actor per role (`w.c[role]`) and one target user per role (`w.t[role]`)."""
 
-    def __init__(self, tmp_path):
+    def __init__(self, tmp_path, teams=True):
         self.clock, self.audit = Clock(), Rows()
         self.app = create_app(data_dir=tmp_path / "c", clock=self.clock, audit=self.audit, flows=FlowsConfig(root=tmp_path / "flows"))
         self.users = self.app.state.ctx.users
@@ -29,6 +29,10 @@ class W:
             self.id[r] = self.users.add_user("act" + r, PW, r).id
             self.t[r] = self.users.add_user("tgt" + r, PW, r).id
             self.c[r] = self.session("act" + r)
+        if teams:  # the supervisor and the target agent share one team, as the scope rule needs
+            tid = self.users.create_team("Team Alpha")
+            self.users.assign_team(self.id["supervisor"], tid)
+            self.users.assign_team(self.t["agent"], tid)
 
     def client(self):
         return TestClient(self.app, base_url=ORIGIN, headers={"Origin": ORIGIN}, raise_server_exceptions=False)

@@ -208,6 +208,31 @@ class Users:
             c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
             return True
 
+    def create_team(self, name: str) -> int:
+        name = " ".join(name.split())
+        with tx(self.path) as c:
+            if c.execute("SELECT 1 FROM teams WHERE name=? COLLATE NOCASE", (name,)).fetchone():
+                raise ValueError("that team already exists")
+            return c.execute("INSERT INTO teams(name) VALUES(?)", (name,)).lastrowid
+
+    def teams(self) -> list[tuple[int, str]]:
+        return self.raw("SELECT id, name FROM teams ORDER BY id")
+
+    def team_of(self, uid: int) -> tuple[int, str] | None:
+        rows = self.raw("SELECT t.id, t.name FROM team_members m JOIN teams t ON t.id=m.team_id WHERE m.user_id=?", (uid,))
+        return tuple(rows[0]) if rows else None
+
+    def assign_team(self, uid: int, team_id: int | None) -> bool:
+        """One team per user; None removes the membership. False when the team does not exist."""
+        with tx(self.path) as c:
+            if team_id is None:
+                c.execute("DELETE FROM team_members WHERE user_id=?", (uid,))
+                return True
+            if c.execute("SELECT 1 FROM teams WHERE id=?", (team_id,)).fetchone() is None:
+                return False
+            c.execute("INSERT OR REPLACE INTO team_members VALUES(?,?)", (uid, team_id))
+            return True
+
     def find(self, name: str) -> int | None:
         rows = self.raw("SELECT id FROM users WHERE name=?", (fold(name),))
         return rows[0][0] if rows else None

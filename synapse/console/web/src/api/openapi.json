@@ -40,6 +40,27 @@
         "title": "AgentOut",
         "type": "object"
       },
+      "AssignBody": {
+        "additionalProperties": false,
+        "properties": {
+          "team_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Id"
+          }
+        },
+        "required": [
+          "team_id"
+        ],
+        "title": "AssignBody",
+        "type": "object"
+      },
       "BaseRef": {
         "additionalProperties": false,
         "properties": {
@@ -1246,6 +1267,70 @@
         "title": "StepTypeOut",
         "type": "object"
       },
+      "TeamBody": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "TeamBody",
+        "type": "object"
+      },
+      "TeamItem": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "TeamItem",
+        "type": "object"
+      },
+      "TeamList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TeamItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "title": "Next",
+            "type": "null"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "TeamList",
+        "type": "object"
+      },
+      "TeamOne": {
+        "properties": {
+          "team": {
+            "$ref": "#/components/schemas/TeamItem"
+          }
+        },
+        "required": [
+          "team"
+        ],
+        "title": "TeamOne",
+        "type": "object"
+      },
       "ToolOut": {
         "additionalProperties": false,
         "properties": {
@@ -1404,6 +1489,16 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeamItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2274,6 +2369,60 @@
         "summary": "Password"
       }
     },
+    "/api/teams": {
+      "get": {
+        "operationId": "list_teams_api_teams_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Teams"
+      },
+      "post": {
+        "operationId": "create_team_api_teams_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamOne"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Team"
+      }
+    },
     "/api/users": {
       "get": {
         "operationId": "list_users_api_users_get",
@@ -2492,6 +2641,55 @@
           }
         },
         "summary": "Roles"
+      }
+    },
+    "/api/users/{id}/team": {
+      "post": {
+        "operationId": "assign_api_users__id__team_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserOne"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Assign"
       }
     }
   }

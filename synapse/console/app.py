@@ -157,6 +157,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
                             origins=frozenset(("http://" if insecure_loopback_cookies else "https://") + h for h in hosts))
         app.include_router(build_router())
         app.include_router(users_api.build_router())
+        app.include_router(users_api.build_teams_router())
         bootstrap.run(app.state.ctx)
         calls = calls or CallsConfig(client=None)  # no call-state: the calls routes answer 503
         hub = app.state.hub = make_hub(calls)

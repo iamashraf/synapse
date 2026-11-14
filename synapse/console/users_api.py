@@ -21,6 +21,23 @@ Stamp = safe(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z")
 Action = Literal["disable", "enable", "reset_password"]
 
 
+TEAM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}")
+
+
+class TeamItem(BaseModel):
+    id: safe(r"\d{1,12}")
+    name: safe(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}")
+
+
+class TeamList(BaseModel):
+    items: list[TeamItem]
+    next: None = None
+
+
+class TeamOne(BaseModel):
+    team: TeamItem
+
+
 class UserItem(BaseModel):
     id: safe(r"\d{1,12}")
     staff_id: safe(r"[a-z]{2,5}-\d{4,}")
@@ -32,6 +49,7 @@ class UserItem(BaseModel):
     must_change_password: bool
     created_at: Stamp
     invite_expires_at: Stamp | None = None
+    team: TeamItem | None = None
     can: list[Action]
 
 
@@ -54,7 +72,7 @@ class UserInvited(BaseModel):
     invite: Invite
 
 
-MODELS = [UserList, UserOne, UserInvited]
+MODELS = [UserList, UserOne, UserInvited, TeamList, TeamOne]
 check_models(MODELS)
 
 
@@ -63,6 +81,16 @@ class CreateBody(BaseModel):
     name: str
     role: str | None = None
     roles: list[str] | None = None
+
+
+class TeamBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str
+
+
+class AssignBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    team_id: str | None
 
 
 class RolesBody(BaseModel):
@@ -81,22 +109,34 @@ def _can(me: User, target: User, status: str) -> list[str]:
         else ["disable", "reset_password"]
 
 
+def _team(t) -> dict | None:
+    return {"id": str(t[0]), "name": t[1]} if t else None
+
+
 def _item(ctx, me: User, target: User, status: str, created: float) -> dict:
     exp = ctx.users.invite_expiry(target.id) if status == "invited" else None
     return {"id": str(target.id), "staff_id": target.staff_id, "name": target.name, "role": target.role,
             "roles": list(target.all_roles), "status": status, "disabled": status == "disabled",
             "must_change_password": target.must_change_password, "created_at": _ts(created),
-            "invite_expires_at": _ts(exp) if exp else None, "can": _can(me, target, status)}
+            "invite_expires_at": _ts(exp) if exp else None, "team": _team(ctx.users.team_of(target.id)), "can": _can(me, target, status)}
 
 
 def _one(ctx, me: User, uid: int) -> dict:
     return next(_item(ctx, me, u, st, at) for u, st, at in ctx.users.all() if u.id == uid)
 
 
+def _visible(ctx, me: User, t: User) -> bool:
+    """A supervisor sees only the agents of their own team; the wider roles see everyone their list allows."""
+    if authz.highest(me.all_roles) != "supervisor":
+        return True
+    mine = ctx.users.team_of(me.id)
+    return t.role == "agent" and mine is not None and ctx.users.team_of(t.id) == mine
+
+
 def _target(ctx, who: Subject, raw: str) -> User:
     """The user, or a 404 that is the same for unknown, malformed and not-visible ids (a supervisor sees agents and themself)."""
     t = ctx.users.get_any(int(raw)) if raw.isdigit() and len(raw) <= 12 else None
-    if t is None or (t.id != who.user.id and authz.highest(who.user.all_roles) == "supervisor" and t.role != "agent"):
+    if t is None or (t.id != who.user.id and not _visible(ctx, who.user, t)):
         raise ApiError(404, "not_found", "Nothing was found here.")
     return t
 
@@ -119,8 +159,7 @@ def build_router() -> APIRouter:
     @r.get("", response_model=UserList)
     def list_users(request: Request, who: Subject = Depends(require("users.read"))):
         ctx = _ctx(request)
-        sup = authz.highest(who.user.all_roles) == "supervisor"
-        return {"items": [_item(ctx, who.user, u, st, at) for u, st, at in ctx.users.all() if not sup or u.role == "agent"]}
+        return {"items": [_item(ctx, who.user, u, st, at) for u, st, at in ctx.users.all() if _visible(ctx, who.user, u)]}
 
     @r.post("", status_code=201, response_model=UserInvited)
     def create(body: CreateBody, request: Request, who: Subject = Depends(require("users.create"))):
@@ -139,6 +178,9 @@ def build_router() -> APIRouter:
             t = ctx.users.create_invited(body.name, "", asked)
         except ValueError:
             raise ApiError(409, "name_taken", "That name is taken.") from None
+        mine = ctx.users.team_of(who.user.id)
+        if mine and t.role == "agent":
+            ctx.users.assign_team(t.id, mine[0])  # a supervisor's new agent joins their team
         _done(ctx, who, "users.create", f"user:{t.staff_id}", "user_created")
         code, exp = ctx.users.invite(t.id, ctx.sessions.clock())
         _done(ctx, who, "invites.create", f"user:{t.staff_id}", "invite_created")
@@ -196,6 +238,44 @@ def build_router() -> APIRouter:
             raise _denied(ctx, who, res)
         ctx.users.set_roles(t.id, sorted(new))
         _done(ctx, who, "users.roles", res, "roles_changed")
+        return {"user": _one(ctx, who.user, t.id)}
+
+    return r
+
+
+def build_teams_router() -> APIRouter:
+    r = APIRouter(prefix="/api")
+
+    @r.get("/teams", response_model=TeamList)
+    def list_teams(request: Request, who: Subject = Depends(require("teams.manage"))):
+        return {"items": [{"id": str(i), "name": n} for i, n in _ctx(request).users.teams()]}
+
+    @r.post("/teams", status_code=201, response_model=TeamOne)
+    def create_team(body: TeamBody, request: Request, who: Subject = Depends(require("teams.manage"))):
+        ctx = _ctx(request)
+        if not TEAM_NAME.fullmatch(body.name):
+            raise ApiError(400, "invalid_name", "Use 1 to 64 characters: letters, digits, space, dot, dash, underscore.")
+        audit(ctx, who.user.staff_id, "teams.create", "team", "attempt", "ok")
+        try:
+            tid = ctx.users.create_team(body.name)
+        except ValueError:
+            raise ApiError(409, "name_taken", "That name is taken.") from None
+        _done(ctx, who, "teams.create", f"team:{tid}", "team_created")
+        return {"team": {"id": str(tid), "name": " ".join(body.name.split())}}
+
+    @r.post("/users/{id}/team", response_model=UserOne)
+    def assign(id: str, body: AssignBody, request: Request, who: Subject = Depends(require("teams.manage"))):
+        ctx = _ctx(request)
+        t = _target(ctx, who, id)
+        res = f"user:{t.staff_id}"
+        if not authz.controls(who.user.all_roles, t.all_roles) or t.id == who.user.id:
+            raise _denied(ctx, who, res)
+        tid = int(body.team_id) if body.team_id is not None and body.team_id.isdigit() and len(body.team_id) <= 12 else None
+        if body.team_id is not None and (tid is None or tid not in {i for i, _ in ctx.users.teams()}):
+            raise ApiError(404, "not_found", "Nothing was found here.")
+        audit(ctx, who.user.staff_id, "teams.assign", res, "attempt", "ok")
+        ctx.users.assign_team(t.id, tid)
+        _done(ctx, who, "teams.assign", res, "team_assigned")
         return {"user": _one(ctx, who.user, t.id)}
 
     return r

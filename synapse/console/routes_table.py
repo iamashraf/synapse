@@ -8,7 +8,7 @@ ROLE_PERMISSIONS = {
     "agent": ("calls.read",),
     "supervisor": ("calls.read", "calls.watch", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
-              "users.read", "users.create", "users.disable", "users.reset"),
+              "users.read", "users.create", "users.disable", "users.reset", "teams.manage"),
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "users.reset"),
 }
@@ -30,6 +30,9 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/users/{id}/enable", "users.disable"),
     ("POST", "/api/users/{id}/reset-password", "users.reset"),
     ("POST", "/api/users/{id}/roles", "users.create"),
+    ("GET", "/api/teams", "teams.manage"),
+    ("POST", "/api/teams", "teams.manage"),
+    ("POST", "/api/users/{id}/team", "teams.manage"),
     ("GET", "/api/catalogue", "flows.read"),
     ("GET", "/api/flows", "flows.read"),
     ("GET", "/api/flows/{name}/versions/{version}", "flows.read"),

@@ -454,7 +454,7 @@ def test_reason_is_a_closed_set():
                             "publish_refused", "stale_binding", "bind_refused", "denied", "csrf_invalid", "upstream_down", "flows_busy", "ok",
                             "user_created", "user_disabled", "user_enabled", "password_reset", "password_changed",
                             "bootstrap_created", "last_superuser", "role_denied", "invite_created", "invite_used",
-                            "invite_refused", "roles_changed"}
+                            "invite_refused", "roles_changed", "team_created", "team_assigned"}
 
 
 def test_default_audit_file_jsonl_mode_sorted_and_rejects_free_text(tmp_path):

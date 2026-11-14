@@ -48,7 +48,8 @@
       "flows.draft",
       "flows.publish",
       "lines.bind",
-      "users.manage"
+      "users.manage",
+      "teams.manage"
     ]
   },
   "admin+agent": {
@@ -115,7 +116,8 @@
       "flows.draft",
       "flows.publish",
       "lines.bind",
-      "users.manage"
+      "users.manage",
+      "teams.manage"
     ]
   },
   "admin+supervisor": {
@@ -176,7 +178,8 @@
       "flows.draft",
       "flows.publish",
       "lines.bind",
-      "users.manage"
+      "users.manage",
+      "teams.manage"
     ]
   },
   "agent": {

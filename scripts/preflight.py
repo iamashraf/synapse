@@ -345,8 +345,9 @@ def main(argv=None) -> int:
             if report.add("admin made by the local command", "PASS" if code == 0 else "FAIL", f"exit {code}") == "FAIL":
                 return report_out(report)
             gw_env = {"CONSOLE_DATA_DIR": str(w.console_data), "CONSOLE_WEB_DIR": str(web_dir), "CONSOLE_CALLSTATE_URL": CS,
-                      "CONSOLE_INSECURE_LOOPBACK_COOKIES": "1", "STAFF_TOKEN_FILE": str(w.staff_token)}
-            procs.append(start([sys.executable, "-m", "synapse.console", "serve", "--port", str(GW_PORT)], gw_env))
+                      "CONSOLE_INSECURE_LOOPBACK_COOKIES": "1", "STAFF_TOKEN_FILE": str(w.staff_token),
+                      "GATEWAY_PORT": str(GW_PORT), "FLOWS_ROOT": str(w.root / "flows")}  # the gateway writes the temp copy, never the repo's flows/
+            procs.append(start([sys.executable, "scripts/preflight_gateway.py"], gw_env))
             if report.add("gateway starts", "PASS" if wait_ready(GW, path="/api/health") else "FAIL") == "FAIL":
                 return report_out(report)
             wrong = httpx.get(GW + "/api/health", headers={"Host": "evil.example"})

@@ -429,3 +429,31 @@ def test_unpin_and_check_on_a_call_without_a_flow(tmp_path):
     r = preflight.Report()
     preflight.unpinned_check(None, None, r, None)
     assert r.rows == [(step, "FAIL", "the call could not be played")]
+
+
+# ---- gateway launcher ----
+def test_gateway_launcher_serves_health_and_a_login_over_the_temp_flows(tmp_path):
+    from synapse.console.store import init
+    from synapse.console.users import Users
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    data, flows = tmp_path / "console", tmp_path / "flows"
+    shutil.copytree(Path(__file__).resolve().parent.parent / "flows", flows)
+    Users(init(data)).add_user("smoke-admin", "Pf-" + "9f3a1c7e5b2d4086", "admin")
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text("<html></html>")
+    env = {"GATEWAY_PORT": str(port), "CONSOLE_DATA_DIR": str(data), "CONSOLE_WEB_DIR": str(web), "FLOWS_ROOT": str(flows),
+           "CONSOLE_CALLSTATE_URL": "http://127.0.0.1:9", "CONSOLE_INSECURE_LOOPBACK_COOKIES": "1"}
+    p = preflight.start([sys.executable, "scripts/preflight_gateway.py"], env)
+    try:
+        base = f"http://127.0.0.1:{port}"
+        assert preflight.wait_ready(base, 15, "/api/health")
+        with httpx.Client(base_url=base, timeout=5) as c:
+            assert c.get("/api/health").json()["ok"] is True
+            r = c.post("/api/login", headers={"Origin": base}, json={"username": "smoke-admin", "password": "Pf-9f3a1c7e5b2d4086"})
+            assert r.status_code == 204
+            assert c.get("/api/flows").json()["items"][0]["name"] == "lost_card_line"  # read from the temp copy
+    finally:
+        preflight.stop(p)

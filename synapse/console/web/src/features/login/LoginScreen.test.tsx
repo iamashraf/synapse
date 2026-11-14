@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { endpoints, request as apiRequest, setTransport, type Transport } from '@/api';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
+import { readRecentUsernames, rememberUsername } from '@/auth';
 import { renderApp, renderWithProviders } from '@/test/helpers';
 import LoginScreen from './LoginScreen';
 import { messages } from './messages';
@@ -381,5 +382,58 @@ describe('global 401', () => {
     expect(screen.getByRole('heading', { name: 'Sign in to Synapse console' })).toBeTruthy();
     expect(screen.queryByText(messages.sessionEnded)).toBeNull();
     expect(window.location.pathname).toBe('/wall');
+  });
+});
+
+describe('login screen: recent usernames', () => {
+  const stored = () => window.localStorage.getItem('synapse.recent-usernames');
+  const clear = messages.clearRecent;
+
+  it('offers remembered names as datalist options on the username field', () => {
+    rememberUsername('bea');
+    rememberUsername('ari');
+    renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
+    expect(screen.getByLabelText('Username').getAttribute('list')).toBe('recent-usernames');
+    const options = [...document.querySelectorAll('datalist#recent-usernames option')].map((o) => o.getAttribute('value'));
+    expect(options).toEqual(['ari', 'bea']);
+  });
+
+  it('hides Clear when nothing is remembered', () => {
+    renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
+    expect(screen.queryByRole('button', { name: clear })).toBeNull();
+  });
+
+  it('clears the remembered names when Clear is clicked', async () => {
+    rememberUsername('ari');
+    renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
+    await userEvent.click(screen.getByRole('button', { name: clear }));
+    expect(stored()).toBeNull();
+    expect(document.querySelectorAll('datalist#recent-usernames option')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: clear })).toBeNull();
+  });
+
+  it('remembers the username after a successful sign-in, and stores no password', async () => {
+    loginReplies(() => new Response(null, { status: 204 }));
+    renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
+    await fill('ari', 'hunter2-secret{Enter}');
+    await waitFor(() => { expect(readRecentUsernames()).toEqual(['ari']); });
+    expect(stored()).not.toContain('hunter2-secret');
+    expect(JSON.stringify(window.localStorage)).not.toContain('hunter2-secret');
+  });
+
+  it.each([[401, 'invalid_credentials'], [429, 'too_many'], [500, 'internal']])('does not remember on a %i', async (status, code) => {
+    loginReplies(() => fail(status, code));
+    renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
+    await fill('ari', 'pw{Enter}');
+    await screen.findByTestId(loginTestIds.error);
+    expect(stored()).toBeNull();
+  });
+
+  it('does not remember when a second step is needed', async () => {
+    loginReplies(() => json(200, { second_factor: 'totp' }));
+    renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
+    await fill('ari', 'pw{Enter}');
+    await screen.findByTestId(loginTestIds.error);
+    expect(stored()).toBeNull();
   });
 });

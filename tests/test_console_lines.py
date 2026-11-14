@@ -303,3 +303,15 @@ def test_an_audit_failure_while_closing_a_bind_fails_closed(tmp_path, monkeypatc
     monkeypatch.setattr(env.audit, "write", write)
     r = bind(env.admin)
     assert r.status_code == 503 and code(r) == "audit_unavailable"
+
+
+def test_a_not_bindable_value_error_writes_one_refused_row_and_no_error_row(tmp_path, monkeypatch):
+    def not_bindable(*a, **k):
+        raise ValueError("/secret/path not bindable")
+    env = env_with_line(tmp_path)
+    monkeypatch.setattr(lines, "bind", not_bindable)
+    r = bind(env.admin)
+    assert r.status_code == 409 and code(r) == "bind_refused" and "secret" not in r.text
+    rows = [x for x in env.audit.rows if x["action"] == "lines.bind"]
+    assert [(x["outcome"], x["reason"]) for x in rows] == [("attempt", "ok"), ("refused", "bind_refused")]
+    assert "secret" not in json.dumps(env.audit.rows)

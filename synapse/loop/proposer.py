@@ -93,6 +93,8 @@ class GepaProposer:
             return (r.score or 0.0), r
 
         class Adapter:
+            propose_new_texts = None  # gepa reads this: None means its own reflection step (uses reflection_lm)
+
             def evaluate(self, batch, candidate, capture_traces=False):
                 raw = candidate["prompt"]
                 pairs = [(s, *one(raw, s)) for s in batch]

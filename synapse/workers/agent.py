@@ -287,11 +287,13 @@ async def entrypoint(ctx: JobContext):
     first = FrontDoor()
     if deps.engine is not None:  # the flow's position names the first agent; a redispatch lands on its own step
         first = deps.engine.first_agent or first
+    consumed = 0  # last acked chat inbound id; a missing field or an unreadable record starts at 0
     before = None  # a task: what the call said before the line dropped
     if meta.resume:
         try:
             record = await fetch_record(client)
             first = resumed_agent(record)
+            consumed = int(record.get("chat_consumed") or 0)
             before = asyncio.ensure_future(full_transcript(memory, "", True))
             t = asyncio.create_task(_set_attribute(ctx, record["active"]))
             background.add(t)
@@ -301,7 +303,8 @@ async def entrypoint(ctx: JobContext):
             first = ResumeFailed()
     else:
         try:  # a job re-dispatched mid-call (another replica): call-state's active agent is the one to start with
-            active = (await asyncio.wait_for(client.get_record(), RECORD_WAIT))["active"]
+            rec = await asyncio.wait_for(client.get_record(), RECORD_WAIT)
+            active, consumed = rec["active"], int(rec.get("chat_consumed") or 0)
             if active != specialists.FRONT_DOOR:
                 if deps.engine is None:  # with a flow the position decides
                     first = resolve(active)()
@@ -376,7 +379,7 @@ async def entrypoint(ctx: JobContext):
                 return True
             except asyncio.QueueFull:
                 return False
-        background.add(asyncio.create_task(ChatReader(client, session, post).run()))
+        background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed).run()))
 
 
 def _running() -> bool:

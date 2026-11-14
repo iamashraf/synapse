@@ -19,11 +19,13 @@ STOPPED_WAIT = 2.0
 
 class InboundSource(Protocol):
     async def chat_inbound(self, after: int, wait: int) -> list[dict]: ...
+    async def ack_chat(self, upto: int) -> None: ...
 
 
 class ChatReader:
     """cursor: the last inbound event id whose transcript line is queued (inbound ids are their own id space, not
-    transcript seq). A restarted reader starts from the cursor its predecessor confirmed."""
+    transcript seq). A restarted reader starts from the call record's chat_consumed, which handle() acks after
+    advancing the cursor (the in-memory cursor still drives the poll)."""
 
     def __init__(self, source: InboundSource, session, post: Callable[[str, str], bool], cursor: int = 0,
                  item_wait: float = ITEM_WAIT):
@@ -75,3 +77,7 @@ class ChatReader:
             sess.off("conversation_item_added", on_item)
         self.cursor = eid
         self._seen.discard(eid)
+        try:  # after the transcript line is queued; a failed ack only means the next restart re-reads from the older id
+            await self._source.ack_chat(eid)
+        except Exception as e:  # the type only
+            log.warning("chat ack %s failed: %s", eid, type(e).__name__)

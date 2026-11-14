@@ -282,6 +282,13 @@ class CallStateClient:
         r.raise_for_status()
         return r.json()
 
+    async def ack_chat(self, upto: int) -> None:  # the id whose transcript line is queued; monotonic and idempotent server-side
+        r = await self._http.post(f"/calls/{self.call_id}/chat/inbound/ack", json={"upto": upto})
+        if r.status_code in (404, 409):  # unknown or ended call: the reader carries on
+            log.warning("chat ack %s: status %s", upto, r.status_code)
+            return
+        r.raise_for_status()
+
     async def request_handoff(self, to):  # a refusal comes back as {"refused": reason}; success is {"allowed": True}
         r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to}, headers=self._sid())
         if r.status_code in (403, 409):  # 409: another handoff is still pending

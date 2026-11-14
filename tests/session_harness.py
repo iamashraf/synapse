@@ -475,7 +475,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
                  aclose_raises: bool = False, save_hangs: bool = False, closed_hangs: bool = False,
                  metadata: dict | None = None, state: int | dict = {"state": "unverified"}, record: dict | Exception | None = None,
                  checkpoint_text: str | None = None, checkpoint_hangs: bool = False, active: str | None = None,
-                 flow: dict | None = None):
+                 flow: dict | None = None, consumed: int | None = None):
     """A JobContext stand-in and fakes for everything agent.entrypoint builds, installed with monkeypatch.
 
     participant=None means the caller never joins; any other participant joins, but wait_for_participant returns it only
@@ -532,7 +532,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
             if isinstance(record, Exception):
                 raise record
             if record is None and active is not None:
-                return {"active": active}
+                return {"active": active, **({} if consumed is None else {"chat_consumed": consumed})}
             return record
 
         async def checkpoint(self, text):

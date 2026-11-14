@@ -193,7 +193,11 @@ class Harness:
         if self.engine:
             self.engine.session = self.session
 
-            @self.session.on("conversation_item_added")  # as agent.entrypoint's handler does
+            @self.session.on("agent_state_changed")  # as agent.entrypoint's handlers do
+            def _(ev):
+                self.engine.agent_state(ev)
+
+            @self.session.on("conversation_item_added")
             def _(ev):
                 if ev.item.type == "message" and ev.item.role == "assistant":
                     self.engine.spoken(ev.item)

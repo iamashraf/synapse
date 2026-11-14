@@ -16,12 +16,14 @@ log = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)
 sleep = asyncio.sleep  # a name of this module, so a test can run the timer on a fake clock
 RETRY_FLOOR = 0.5  # seconds before a timer that call-state answered "not due" tries again
+SPOKEN_WAIT = 1.0  # seconds deliver() waits at most for the report of a reply that started and is not yet reported
 NO_PROGRESS_LIMIT = 3  # firings in a row that moved nothing: the timer stops (call-state's own clock still applies)
 
 
 class DirectEngine:
     def __init__(self, client, session=None, realiser: StepRealiser | None = None):
         self.client, self.session = client, session  # the session is bound after it is built (its model needs us)
+        self._outstanding: asyncio.Event | None = None  # set when an assistant reply that started has been reported
         self.realiser = realiser or StepRealiser(client)
         self.realiser.engine = self
         self.view: PositionView | None = None
@@ -32,6 +34,11 @@ class DirectEngine:
         self._worker: asyncio.Task | None = None
         self._stopped = False
         self._idle = 0
+
+    def agent_state(self, ev) -> None:
+        """The session's `agent_state_changed`: a reply that starts speaking is outstanding until its item is reported."""
+        if ev.new_state == "speaking" and self._outstanding is None:
+            self._outstanding = asyncio.Event()
 
     @property
     def first_agent(self):
@@ -73,6 +80,7 @@ class DirectEngine:
         due, so it is read again and nothing is said. 403: this worker is stale (a redispatch took the call)."""
         if self._stopped:
             return self.view
+        await self._after_report()
         before = self.view
         try:
             r = await self.client.flow_event(event, before.step, before.seq)
@@ -93,6 +101,18 @@ class DirectEngine:
             self.session.say(line)
         await self._take(new)
         return self.view
+
+    async def _after_report(self) -> None:
+        """A reply is being spoken and not yet reported: its report goes to call-state first, so it is counted on the
+        step it was said on. At most SPOKEN_WAIT; a reply that never reports (cut before any text) does not hold the call."""
+        pending = self._outstanding
+        if pending is None:
+            return
+        try:
+            await asyncio.wait_for(pending.wait(), SPOKEN_WAIT)
+        except TimeoutError:
+            if self._outstanding is pending:
+                self._outstanding = None
 
     async def observed(self, view) -> None:
         """Call-state moved the position itself (a handoff joined, a confirmation asked, a yes, a freeze result), or
@@ -227,13 +247,26 @@ class DirectEngine:
         if r.get("status") == 403:
             return await self._stop()
         if "refused" not in r:
-            await self.observed(r)  # a `max_turns` move is a new position; otherwise the turn count
+            old, new = self.view, self._view(r)
+            await self.observed(new)  # a `max_turns` move is a new position; otherwise the turn count
+            if (new.step, new.seq) == (old.step, old.seq) and not self._stopped:
+                self._arm(new)  # a turn restarts the step's deadline in call-state: the timer follows it
 
     def spoken(self, item) -> None:
         """What the caller heard of an assistant reply: a count, never text."""
         step, chars, interrupted = self.view.step, len(item.text_content or ""), bool(item.interrupted)
+        reported, self._outstanding = self._outstanding, None
+
+        async def post():
+            try:
+                await self.client.flow_spoken(step, interrupted, chars)
+            finally:
+                if reported is not None:
+                    reported.set()  # a waiting deliver() goes on, also when the post failed
         if not self._stopped:
-            self._enqueue(lambda: self.client.flow_spoken(step, interrupted, chars))
+            self._enqueue(post)
+        elif reported is not None:
+            reported.set()
 
     async def aclose(self) -> None:
         self._stopped = True

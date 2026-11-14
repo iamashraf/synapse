@@ -217,6 +217,11 @@ async def entrypoint(ctx: JobContext):
     def _(ev):
         failures.add(ev)
 
+    @session.on("agent_state_changed")
+    def _(ev):
+        if deps.engine is not None:
+            deps.engine.agent_state(ev)  # a reply started: the next transition waits (briefly) for its report
+
     @session.on("conversation_item_added")
     def _(ev):
         item = ev.item

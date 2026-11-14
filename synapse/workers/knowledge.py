@@ -8,6 +8,7 @@ import logging
 import os
 import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 
 import httpx
@@ -53,12 +54,16 @@ class KnowledgeUnavailable(Exception):
 
 class KnowledgeClient:
     def __init__(self, call_id: str, worker_token: str, *, agent: str, base_url: str | None = None,
-                 transport: httpx.AsyncBaseTransport | None = None):
+                 transport: httpx.AsyncBaseTransport | None = None, caller_sid: Callable[[], str] | None = None):
         self.call_id = call_id
+
+        async def sid_header(request: httpx.Request) -> None:  # the caller's room participant, as call-state's /state wants it
+            if sid := caller_sid and caller_sid():
+                request.headers["X-Caller-Sid"] = sid
         self._http = httpx.AsyncClient(
             base_url=base_url or os.environ.get("KNOWLEDGE_URL", "http://127.0.0.1:8802"),
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
-            event_hooks={"request": [_trace_headers]}, transport=transport, timeout=TIMEOUT)
+            event_hooks={"request": [_trace_headers, sid_header]}, transport=transport, timeout=TIMEOUT)
 
     async def aclose(self) -> None:
         await self._http.aclose()

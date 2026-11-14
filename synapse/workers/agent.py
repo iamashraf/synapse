@@ -153,7 +153,7 @@ async def entrypoint(ctx: JobContext):
     evidence = TurnEvidence()  # the call's per-turn timings: the clients time their calls into it
     client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
     memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
-    knowledge = KnowledgeClient(call_id, token, agent=specialists.FRONT_DOOR)  # KNOWLEDGE_URL, default http://127.0.0.1:8802
+    knowledge = KnowledgeClient(call_id, token, agent=specialists.FRONT_DOOR, caller_sid=lambda: getattr(client, "caller_sid", ""))  # KNOWLEDGE_URL, default http://127.0.0.1:8802
     deps = CallDeps(call_id, client, memory, evidence=evidence, knowledge=knowledge)
     failures = deps.failures
     session = None  # set once the caller has joined

@@ -118,9 +118,14 @@ def verify_first(target: str) -> str:
     return f'Refused: the caller must verify first. Call verify_caller with level "{level}", then transfer again.'
 
 
+MASKED = "****"
+
+
 def _card_words(kind: str, last4: str) -> str:
     if kind not in CARD_KINDS:  # the kind comes from bank data and is spoken by code: never free text
         raise ValueError("unknown card kind")
+    if last4 == MASKED:  # call-state masks the last four below strong_verified (a voice match): say no digits
+        return f"{kind} card"
     if not (len(last4) == 4 and last4.isascii() and last4.isdigit()):
         raise ValueError("last4 must be four digits")
     return f"{kind} card ending {say_digits(last4)}"
@@ -183,7 +188,7 @@ def cards_note(cards: list[dict]) -> str:
         except (KeyError, TypeError, AttributeError, ValueError):
             continue
         if ok:
-            shown.append(f"{handle}: {kind} card ending {last4}, {status}")
+            shown.append(f"{handle}: {kind} card{'' if last4 == MASKED else ' ending ' + last4}, {status}")
     if not shown:
         return ""
     return ("Call system update: the caller's cards, from the bank: " + "; ".join(shown) + ". The handle is for tools only: "

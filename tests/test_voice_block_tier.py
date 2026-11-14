@@ -109,3 +109,42 @@ def test_forget_my_voice_then_the_next_call_asks_the_questions_again(tmp_path, o
     nxt = second_call(env)
     assert voice(nxt, "C1001", unit(0)).json()["verified"] is False
     assert handoff(nxt, "lost_card").status_code == 403
+
+
+def test_masked_card_readback_says_no_digits_and_does_not_raise():
+    from synapse.workers import lines
+    assert lines.readback("debit", "****") == "I'll freeze your debit card. Shall I go ahead?"
+    assert lines.order_readback("debit", "****") == "I'll order a replacement for your debit card. Shall I go ahead?"
+    assert lines.frozen_line("debit", "****") == "Done. Your debit card is now frozen."
+    assert lines.order_done("debit", "****") == "Done. A replacement for your debit card is on its way."
+    assert "card-1: debit card, active" in lines.cards_note([{"card": "card-1", "kind": "debit", "last4": "****", "status": "active"}])
+    for bad in ("***", "12*4", "****1", ""):
+        with pytest.raises(ValueError):
+            lines.readback("debit", bad)
+
+
+def voice_freezer(tmp_path, monkeypatch):
+    from fake_llm import call
+    from session_harness import lost_card_harness
+    monkeypatch.setenv("SYNAPSE_VOICE_ENROL", "1")
+    h = lost_card_harness(tmp_path, responses=[call("freeze my debit card", "request_freeze", card="card-1"),
+                                               call("order a new one", "order_replacement_card", card="card-1")])
+    h.app.state.calls[h.call_id]["record"].tier = "voice_verified"  # a voice match, no date of birth
+    return h
+
+
+def test_a_voice_verified_callers_freeze_completes_through_the_confirmation(tmp_path, monkeypatch):
+    from synapse.workers import lines
+    h = voice_freezer(tmp_path, monkeypatch)
+    h.run("freeze my debit card")
+    h.run("Yes please")
+    assert lines.readback("debit", "****") in h.assistant_texts() and lines.FREEZE_FAILED not in h.assistant_texts()
+    assert h.card("card-1") == "frozen" and lines.frozen_line("debit", "****") in h.assistant_texts()
+
+
+def test_a_voice_verified_caller_is_refused_a_replacement_order_and_the_readback_never_crashes(tmp_path, monkeypatch):
+    h = voice_freezer(tmp_path, monkeypatch)
+    h.run("freeze my debit card")  # consumes the first scripted response
+    h.run("No")
+    h.run("order a new one")
+    assert h.app.state.bank.execute("SELECT COUNT(*) FROM card_orders").fetchone()[0] == 0

@@ -42,7 +42,9 @@ class Chat:
             if self.bind_sid:  # GAP workaround: record and transcript need a participant sid even on a chat call
                 cs.caller_sid = "PA_chat"
                 await cs.caller_joined("PA_chat")
-            consumed = int((await cs.get_record()).get("chat_consumed") or 0)  # as entrypoint seeds the reader
+            rec = await cs.get_record()
+            cs.seed_seq(rec)  # as entrypoint seeds the line numbering
+            consumed = int(rec.get("chat_consumed") or 0)  # as entrypoint seeds the reader
             queue = self.queue = asyncio.Queue(100)
 
             async def poster():
@@ -193,8 +195,6 @@ def test_chat_call_needs_no_participant_sid_for_record_or_transcript(tmp_path):
         pass
 
 
-@pytest.mark.xfail(strict=True, reason="GAP: a restarted worker's CallStateClient numbers transcript lines from 0 (common.py:156) and "
-                   "call-state drops a seq at or below the last stored (transcript.py add_line): lines after a restart vanish")
 def test_transcript_seq_continues_after_a_worker_process_restart(chat):
     chat.send("hello there")
     chat.wait_acked(1)

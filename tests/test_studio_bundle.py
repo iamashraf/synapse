@@ -526,3 +526,39 @@ def test_flagged_agent_and_flow_are_absent_and_the_rest_of_the_bundle_reads_clea
     vb = env.read(validate_flow_body=OK_FLOW, verify_locks=OK_FLOW)
     assert vb.activeset.agents.keys() == {"other_agent"} and vb.flows == {}
     assert "flow/f_one/v001" not in vb.manifest.active and other.version == "v001"
+
+
+def _kill_rec(env, kill, seq):
+    B._write_kill(env.root, env.keys, kill, seq)
+
+
+def test_an_older_genuine_kill_off_over_a_newer_kill_on_is_a_replay(env):
+    wm = B.Watermark()
+    _killed(env)  # seq 2, kill on
+    assert B.read_kill(env.root, env.keys, wm) is True and (wm.seq, wm.kill_seen) == (2, True)
+    _kill_rec(env, False, 1)  # a genuine record from before, put back over it
+    assert B.read_kill(env.root, env.keys) is False  # without a watermark nothing notices
+    assert B.read_kill(env.root, env.keys, wm) is True  # replay: ignored, and the seen kill stands
+    assert env.read(watermark=wm).kill is True
+
+
+def test_a_deleted_kill_reads_as_kill_only_after_a_kill_was_seen(env):
+    _killed(env)
+    (env.root / "KILL").unlink()
+    assert B.read_kill(env.root, env.keys, B.Watermark()) is None and env.read(watermark=B.Watermark()).kill is True  # manifest says kill
+    env.store.meta_set("kill_switch", "0")
+    env.bump()
+    env.write()
+    wm = B.Watermark(kill_seen=True)
+    (env.root / "KILL").unlink()
+    assert env.read(watermark=wm).kill is True
+    assert env.read().kill is False and env.read(watermark=B.Watermark()).kill is False  # no kill_seen: unchanged
+
+
+def test_a_manifest_older_than_the_watermark_is_refused_and_carries_kill(env):
+    _killed(env)
+    e = pytest.raises(BundleError, env.read, watermark=B.Watermark(manifest_seq=5)).value
+    assert e.code == "pointer_stale" and e.kill is True
+    wm = B.Watermark()
+    env.read(watermark=wm)
+    assert (wm.seq, wm.manifest_seq) == (2, 2)

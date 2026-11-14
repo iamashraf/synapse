@@ -61,6 +61,16 @@ class BundleError(Exception):
         return self.kill_record or (self.manifest is not None and self.manifest.kill_switch)
 
 
+@dataclass
+class Watermark:
+    """What the reader has already verified; the caller keeps it between reads (nothing is persisted here). Anti-replay
+    uses the MAC'd seq only, never the generation. `seq` is the highest verified seq of the KILL record or manifest,
+    `manifest_seq` of the manifest alone (a KILL is written before its bundle, so it may lead the manifest)."""
+    seq: int = 0
+    kill_seen: bool = False
+    manifest_seq: int = 0
+
+
 @dataclass(frozen=True)
 class Manifest:
     schema: int
@@ -134,10 +144,17 @@ def _kill_record(root: Path, keys: KeyRing) -> dict | None:
         return None
 
 
-def read_kill(root: Path, keys: KeyRing) -> bool | None:
-    """Independent of CURRENT, manifests and bodies: the record's kill bool, or None when it is absent or unverified."""
+def read_kill(root: Path, keys: KeyRing, watermark: Watermark | None = None) -> bool | None:
+    """Independent of CURRENT, manifests and bodies: the record's kill bool, or None when it is absent or unverified.
+    With a watermark, a record below its seq is a replay and a missing, unverified or replayed record reads as kill
+    once a verified KILL=on was seen; a good record moves the watermark."""
     rec = _kill_record(Path(root), keys)
-    return rec["kill"] if rec else None
+    if watermark is None:
+        return rec["kill"] if rec else None
+    if rec is None or rec["seq"] < watermark.seq:
+        return True if watermark.kill_seen else None
+    watermark.seq, watermark.kill_seen = rec["seq"], watermark.kill_seen or rec["kill"]
+    return rec["kill"]
 
 
 def _write_kill(root: Path, keys: KeyRing, kill: bool, seq: int) -> None:
@@ -307,13 +324,15 @@ def reconcile(store: Store, out_root: Path, keys: KeyRing, *, now: datetime) -> 
 
 
 def read_bundle(root: Path, keys: KeyRing, *, expect: Expected, validate_flow_body: FlowCheck | None = None,
-                verify_locks: FlowCheck | None = None, min_generation: int = 0) -> VerifiedBundle:
+                verify_locks: FlowCheck | None = None, min_generation: int = 0,
+                watermark: Watermark | None = None) -> VerifiedBundle:
     """min_generation: the newest pointer generation this reader has already seen; an older pointer is refused.
+    watermark: the caller's anti-replay state, updated here (see Watermark); a manifest below it is pointer_stale.
     The KILL record is read first: if it says kill, a good read reports kill and every error carries kill."""
-    killed = read_kill(root, keys) is True
+    killed = read_kill(root, keys, watermark) is True
     for attempt in range(_RETRIES):
         try:
-            vb = _read(Path(root), keys, expect, validate_flow_body, verify_locks, min_generation)
+            vb = _read(Path(root), keys, expect, validate_flow_body, verify_locks, min_generation, watermark)
             return replace(vb, kill=killed or vb.manifest.kill_switch)
         except BundleError as e:
             e.kill_record = killed
@@ -328,7 +347,7 @@ def read_bundle(root: Path, keys: KeyRing, *, expect: Expected, validate_flow_bo
 
 
 def _read(root: Path, keys: KeyRing, expect: Expected, vfb: FlowCheck | None, vl: FlowCheck | None,
-          min_generation: int) -> VerifiedBundle:
+          min_generation: int, wm: Watermark | None) -> VerifiedBundle:
     try:
         text = (root / "CURRENT").read_text().strip()
     except OSError:
@@ -353,6 +372,10 @@ def _read(root: Path, keys: KeyRing, expect: Expected, vfb: FlowCheck | None, vl
     if m is None:
         raise BundleError("manifest_mac")
     try:
+        if wm is not None:
+            if m.seq < wm.manifest_seq:
+                raise BundleError("pointer_stale")
+            wm.manifest_seq, wm.seq, wm.kill_seen = m.seq, max(wm.seq, m.seq), wm.kill_seen or m.kill_switch
         if name != f"bundle-{m.seq:06d}":
             raise BundleError("pointer_inconsistent")
         return replace(_verify(d, m, expect, vfb, vl), generation=gen)

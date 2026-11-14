@@ -460,14 +460,19 @@ seed() {
   [ -z "$p" ] || echo "knowledge: passages $p"
   mkdir -m 700 -p "$ROOT/secrets"
   git -C "$ROOT" check-ignore -q secrets/demo-roster.md || { echo "seed FAILED: secrets/ not gitignored"; exit 1; }
-  # all output discarded: the roster holds credentials. The roster command writes the console user DB and audit file through its own
-  # path (data/console); this script writes no database itself. umask 077 so the file is never group or world readable.
+  # The roster command runs in the console container (it writes the console user DB and audit file through its own path; this
+  # script writes no database). Its output is discarded: the roster holds credentials. The container copy goes on every exit.
+  c=synapse-console-1 rf=/tmp/demo-roster.md host="$ROOT/secrets/demo-roster.md"
+  trap 'command podman exec "$c" rm -f "$rf" >/dev/null 2>&1' EXIT
   rc=0
-  (umask 077; python -m synapse.console seed --out "$ROOT/secrets/demo-roster.md" >/dev/null 2>&1) || rc=$?
+  command podman exec -e SYNAPSE_DEMO_SEED=1 -e CONSOLE_INSECURE_LOOPBACK_COOKIES=1 "$c" python -m synapse.console seed --out "$rf" >/dev/null 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || { echo "seed FAILED: roster seed exited $rc"; exit 1; }
-  [ -f "$ROOT/secrets/demo-roster.md" ] || { echo "seed FAILED: roster file not created"; exit 1; }
-  mode="$(stat -c %a "$ROOT/secrets/demo-roster.md" 2>/dev/null || stat -f %Lp "$ROOT/secrets/demo-roster.md")"
-  [ "$mode" = 600 ] || { rm -f "$ROOT/secrets/demo-roster.md"; echo "seed FAILED: roster file mode is $mode, not 600"; exit 1; }
+  # cp makes the file with the container's mode: copy under umask 077 into the 0700 directory, then fix and check the mode
+  (umask 077; command podman cp "$c:$rf" "$host" >/dev/null 2>&1) || { rm -f "$host"; echo "seed FAILED: roster copy failed"; exit 1; }
+  [ -f "$host" ] || { echo "seed FAILED: roster file not created"; exit 1; }
+  chmod 600 "$host"
+  mode="$(stat -c %a "$host" 2>/dev/null || stat -f %Lp "$host")"
+  [ "$mode" = 600 ] || { rm -f "$host"; echo "seed FAILED: roster file mode is $mode, not 600"; exit 1; }
   echo "roster: ok (counts are not reported: the command's output is discarded)"
   echo "seed ok"
 }

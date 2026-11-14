@@ -230,6 +230,7 @@ def _failing_model(monkeypatch, status=500):
 
     class Counted(orig):
         def __init__(self, **kw):
+            kw.pop("http_client", None)  # the real one (explicit trust) is replaced by the mock transport below
             super().__init__(api_key="x", base_url="http://model.test", http_client=httpx2.AsyncClient(
                 transport=httpx2.MockTransport(handler)), **kw)
     monkeypatch.setattr(simllm.anthropic_sdk, "AsyncAnthropic", Counted)

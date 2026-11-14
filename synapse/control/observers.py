@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from synapse.guard import quote_untrusted
 from synapse.prompts.registry import PROMPTS_ROOT, load_active
+from synapse.tls.files import public_context
 
 MODEL = "claude-haiku-5-5"
 MAX_TOKENS = 200
@@ -67,7 +68,8 @@ def _forced(tool: str) -> dict:
 class ObserverModel:
     def __init__(self, sdk: Any = None, prompts: dict[str, str] | None = None):
         # no SDK retry: the caller owns the policy, and a guard verdict must not wait on a backoff
-        self._sdk = sdk if sdk is not None else anthropic.AsyncAnthropic(max_retries=0)
+        self._sdk = sdk if sdk is not None else anthropic.AsyncAnthropic(
+            max_retries=0, http_client=anthropic.DefaultAsyncHttpxClient(verify=public_context()))  # explicit trust, as the worker
         self._prompts = prompts  # the control service passes observer_prompts(); None reads the registry per call
 
     def system(self, observer: str) -> str:

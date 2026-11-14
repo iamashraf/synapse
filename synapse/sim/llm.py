@@ -5,6 +5,7 @@ import anthropic as anthropic_sdk
 
 from livekit.plugins import anthropic
 from synapse.evals.client import MAX_TOKENS, MODEL, BudgetExceeded, ClaudeClient
+from synapse.tls.files import public_context
 
 # no SDK retries: the framework's own (the runner passes agent.LLM_CONN) bound a turn's requests to 2 generations. A turn
 # also makes one GET /v1/models warm-up that uses no tokens and is not counted against the budget
@@ -14,7 +15,9 @@ TIMEOUT_S, RETRIES = 30.0, 0
 class BudgetedLLM(anthropic.LLM):
     def __init__(self, client: ClaudeClient, case_id: str):
         super().__init__(model=MODEL, max_tokens=MAX_TOKENS,
-                         client=anthropic_sdk.AsyncAnthropic(timeout=TIMEOUT_S, max_retries=RETRIES),
+                         client=anthropic_sdk.AsyncAnthropic(
+                             timeout=TIMEOUT_S, max_retries=RETRIES,
+                             http_client=anthropic_sdk.DefaultAsyncHttpxClient(verify=public_context())),
                          api_key="unused-profile-auth")
         self._budget, self._case_id = client, case_id
         self.stopped: BudgetExceeded | None = None  # the framework may swallow the raise below; the runner reads this

@@ -63,6 +63,7 @@ class CallState(Protocol):
     async def adopted(self) -> dict: ...
     async def desk(self, method: str, path: str, user: str, body: dict | None = None) -> dict: ...
     async def simulator(self) -> dict: ...
+    async def monitor(self) -> dict: ...
 
 
 class HttpCallState:
@@ -149,6 +150,10 @@ class HttpCallState:
     async def simulator(self) -> dict:
         """The demo callers (ids only matter downstream); call-state serves this only in its own demo posture."""
         return await self._call("GET", "/demo/simulator")
+
+    async def monitor(self) -> dict:
+        """Presence, queues, waiting callers and alerts in one read (the supervisor wall)."""
+        return await self._call("GET", "/staff/monitor")
 
     async def aclose(self) -> None:
         await self.client.aclose()

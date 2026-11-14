@@ -66,7 +66,7 @@ ESCALATION_ROUTES: dict[str, RouteSpec] = {
     "GET /calls/{call_id}/directives": RouteSpec("escalation.read", _I),
     **{k: RouteSpec(a, _I, static=True) for k, a in {
         "PUT /staff/presence": "staff.presence_set", "POST /staff/heartbeat": "staff.heartbeat",
-        "POST /staff/wrapup": "staff.wrapup", "GET /staff/escalations/offers": "staff.offers_read",
+        "POST /staff/wrapup": "staff.wrapup", "GET /staff/escalations/offers": "staff.offers_read", "GET /staff/monitor": "staff.monitor_read",
         "POST /staff/escalations/{eid}/accept": "staff.escalation_accept", "POST /staff/escalations/{eid}/decline": "staff.escalation_decline",
         "POST /staff/escalations/{eid}/say": "staff.escalation_say", "POST /staff/escalations/media": "staff.escalation_media"}.items()},
 }

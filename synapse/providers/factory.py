@@ -94,14 +94,15 @@ def make_client(role: str, *, budget_tokens: int, agent: str | None = None, regi
 
 async def _blank_error_body(response) -> None:
     """A provider's error body can carry the request, which is the caller's speech, and livekit puts the error text in
-    its logs, its spans and the exception it raises. The body is dropped where it arrives, so none of those has it."""
-    if response.status_code >= 400:
+    its logs, its spans and the exception it raises. The body is dropped where it arrives, so none of those has it.
+    A 3xx counts too: a redirect is not followed, but its body would be in the error."""
+    if response.status_code >= 300:
         await response.aread()
         response._content = b"{}"  # shortcut: httpx keeps the body here; revisit if httpx2 renames it (a test checks)
 
 
 def _blank_error_body_sync(response) -> None:
-    if response.status_code >= 400:
+    if response.status_code >= 300:
         response.read()
         response._content = b"{}"  # same shortcut as _blank_error_body
 

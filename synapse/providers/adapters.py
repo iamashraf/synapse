@@ -182,24 +182,29 @@ class OpenAICompatSDK:
 
     def create(self, **kw) -> Message:
         req = to_openai_request(kw, self.entry)
+        err = None
         try:
             return from_openai_reply(self._client.chat.completions.create(**req, stream=False))
         except openai.OpenAIError as e:
-            raise (map_error(e) or e) from None
+            err = map_error(e) or e
+        raise err  # outside the except block: the openai error (body, URL) is not left as __context__
 
     def count_tokens(self, **kw) -> SimpleNamespace:
         return _count_reply(self.create(**_count_request(kw)))
 
     def list_models(self) -> list[str]:
+        err = None
         try:
             return [m.id for m in self._client.models.list()]
         except openai.OpenAIError as e:
-            raise (map_error(e) or e) from None
+            err = map_error(e) or e
+        raise err  # outside the except block: the openai error (body, URL) is not left as __context__
 
     def stream(self, **kw) -> dict:
         """One streaming call, for the probe: chunks seen, the text, whether the last chunk had usage, and timings."""
         req = to_openai_request(kw, self.entry)
         start, first, chunks, text, usage = time.monotonic(), None, 0, [], None
+        err = None
         try:
             for c in self._client.chat.completions.create(**req, stream=True, stream_options={"include_usage": True}):
                 if c.usage is not None:
@@ -208,7 +213,9 @@ class OpenAICompatSDK:
                     first = first or time.monotonic() - start
                     chunks, text = chunks + 1, [*text, c.choices[0].delta.content]
         except openai.OpenAIError as e:
-            raise (map_error(e) or e) from None
+            err = map_error(e) or e
+        if err is not None:
+            raise err  # outside the except block: the openai error (body, URL) is not left as __context__
         total = time.monotonic() - start
         return {"chunks": chunks, "text": "".join(text), "first_token_s": first, "completion_tokens": usage,
                 "tokens_per_s": (usage / total) if usage and total > 0 else None}
@@ -225,19 +232,23 @@ class AsyncOpenAICompatSDK:
 
     async def create(self, **kw) -> Message:
         req = to_openai_request(kw, self.entry)
+        err = None
         try:
             return from_openai_reply(await self._client.chat.completions.create(**req, stream=False))
         except openai.OpenAIError as e:
-            raise (map_error(e) or e) from None
+            err = map_error(e) or e
+        raise err  # outside the except block: the openai error (body, URL) is not left as __context__
 
     async def count_tokens(self, **kw) -> SimpleNamespace:
         return _count_reply(await self.create(**_count_request(kw)))
 
     async def list_models(self) -> list[str]:
+        err = None
         try:
             return [m.id async for m in self._client.models.list()]
         except openai.OpenAIError as e:
-            raise (map_error(e) or e) from None
+            err = map_error(e) or e
+        raise err  # outside the except block: the openai error (body, URL) is not left as __context__
 
     async def close(self) -> None:
         await self._client.close()

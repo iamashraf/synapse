@@ -189,6 +189,7 @@ def test_error_message_is_the_class_name_only():
             sdk_for(srv).messages.create(max_tokens=5, messages=HELLO)
     assert "SENTINEL" not in str(e.value) and "SENTINEL" not in repr(e.value) and e.value.__cause__ is None
     assert str(e.value) == "InternalServerError"
+    assert e.value.__context__ is None  # the openai error, with its body and URL, is not kept as hidden context
 
 
 def test_authorization_header_carries_the_key_and_nothing_else_does(caplog):

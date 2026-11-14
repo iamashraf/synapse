@@ -87,19 +87,20 @@ SECRET, SPEECH = "sk-REDIRECT-SECRET", "my card is SPEECH-4111"
 class _Server:
     """A loopback server: `target` None counts requests; otherwise it answers every POST with a 307 to `target`."""
 
-    def __init__(self, target=None):
+    def __init__(self, target=None, status=307, body=b"{}"):
         self.hits, outer = [], self
+        self.status, self.body = status, body
 
         class H(BaseHTTPRequestHandler):
             def do_POST(self):
                 self.rfile.read(int(self.headers.get("content-length", 0)))
                 outer.hits.append(dict(self.headers))
-                self.send_response(307 if outer.target else 200)
+                self.send_response(outer.status if outer.target else 200)
                 if outer.target:
                     self.send_header("location", outer.target + self.path)
-                self.send_header("content-length", "2")
+                self.send_header("content-length", str(len(outer.body)))
                 self.end_headers()
-                self.wfile.write(b"{}")
+                self.wfile.write(outer.body)
             do_GET = do_POST
 
             def log_message(self, *a):
@@ -115,18 +116,20 @@ class _Server:
 
 
 @pytest.fixture
-def gateway(tmp_path):
+def gateway(tmp_path, request):
     """(the redirecting server, the server it redirects to, a Providers whose entries all declare the first)."""
     second = _Server()
-    first = _Server(target=second.url)
+    first = _Server(target=second.url + "/PLANTED-LOCATION", status=request.param if hasattr(request, "param") else 307,
+                    body=b'{"error": {"message": "PLANTED-BODY echoed"}}')
     key = tmp_path / "k"
     key.write_text(SECRET)
     key.chmod(0o600)
     caps = {"streaming": True, "tools": True, "forced_tool": True, "usage": "exact"}
-    entries = {"ak": {"kind": "anthropic-key", "model": "claude-haiku-5-5", "secret_file": str(key), "base_url": first.url},
+    entries = {"al": {"kind": "anthropic-login", "model": "claude-haiku-5-5"},
+               "ak": {"kind": "anthropic-key", "model": "claude-haiku-5-5", "secret_file": str(key), "base_url": first.url},
                "oc": {"kind": "openai-compatible", "model": "m", "base_url": first.url + "/v1", "capabilities": caps,
                       "secret_file": str(key)}}
-    yield first, second, lambda d: Providers(ProvidersConfig.model_validate({"default": d, "providers": entries}), env={})
+    yield first, second, lambda d: Providers(ProvidersConfig.model_validate({"default": d, "providers": entries}), env={"ANTHROPIC_BASE_URL": first.url})
     first.close()
     second.close()
 
@@ -172,3 +175,54 @@ def test_a_redirect_is_not_followed_by_the_livekit_clients(gateway):
             asyncio.run(go())
         _clean(e.value)
     assert first.hits and not second.hits
+
+
+# --- a 3xx body is blanked like a 4xx body, and the SDKs' DEBUG logs do not carry the request or the Location ---------
+
+import logging
+import traceback
+
+PLANTED = ("PLANTED-BODY", "PLANTED-LOCATION", SECRET, "SPEECH")
+
+
+def _everywhere(e, caplog):
+    seen, out = set(), []
+    while e is not None and id(e) not in seen:
+        seen.add(id(e))
+        out += [str(e), repr(e), "".join(traceback.format_exception(e))]
+        e = e.__cause__ or e.__context__
+    text = "\n".join(out) + caplog.text
+    assert not [m for m in PLANTED if m in text], text
+
+
+@pytest.mark.parametrize("gateway", [302, 307], indirect=True)
+def test_a_3xx_body_is_not_in_any_error_or_log(gateway, caplog, monkeypatch):
+    from synapse.evals.client import ClaudeClient
+    first, second, reg = gateway
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", first.url)
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "tok")
+    caplog.set_level(logging.DEBUG)
+    import synapse.workers.common  # noqa: F401  (caps the SDK loggers, as a worker does)
+    for d in ("ak", "al"):
+        r = reg(d)
+        calls = {"sync": lambda: make_sdk("voice", registry=r).create(max_tokens=5, messages=MSG),
+                 "async": lambda: asyncio.run(make_async_sdk("voice", registry=r).create(max_tokens=5, messages=MSG)),
+                 "models": lambda: asyncio.run(make_async_sdk("voice", registry=r).list_models()),
+                 "eval": lambda: ClaudeClient(1000, sdk=make_sdk("voice", registry=r), role="voice").create(
+                     "c", max_tokens=5, messages=MSG)}
+        for name, call in calls.items():
+            with pytest.raises(Exception) as e:
+                call()
+            _everywhere(e.value, caplog)
+    assert not second.hits
+
+
+def test_an_adapter_error_leaves_no_body_in_its_cause_or_context(gateway, caplog):
+    first, second, reg = gateway
+    for call in (lambda: make_sdk("voice", registry=reg("oc")).create(max_tokens=5, messages=MSG),
+                 lambda: asyncio.run(make_async_sdk("voice", registry=reg("oc")).create(max_tokens=5, messages=MSG)),
+                 lambda: asyncio.run(make_async_sdk("voice", registry=reg("oc")).list_models())):
+        with pytest.raises(Exception) as e:
+            call()
+        assert e.value.__context__ is None and e.value.__cause__ is None
+        _everywhere(e.value, caplog)

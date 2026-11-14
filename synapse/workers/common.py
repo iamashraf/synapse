@@ -21,7 +21,8 @@ from synapse.workers.providers_wiring import check_providers, require_ok
 
 log = logging.getLogger(__name__)
 # httpx logs every request's full URL at INFO, and memory recall puts caller keywords in the query string
-for _name in ("httpx", "httpcore"):
+# the SDKs' own loggers log the request (the speech) and a redirect's Location at DEBUG
+for _name in ("httpx", "httpcore", "httpx2", "httpcore2", "anthropic", "openai"):
     logging.getLogger(_name).setLevel(logging.WARNING)
 
 # shortcut: workers report zero load and never "full". By default they report whole-machine CPU, and the server

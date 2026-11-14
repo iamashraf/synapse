@@ -80,7 +80,7 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
     if (token) headers[KEYPAD_HEADER] = token;
     return doFetch(path, { method: 'POST', signal: abort.signal, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   };
-  /** The demo route's callers by first name. Anything not a short string is dropped; failures give an empty map and are not cached. Success is cached for the page. */
+  /** The demo route's callers by full name. Anything not a short string is dropped; failures give an empty map and are not cached. Success is cached for the page. */
   const loadIdentities = () => (identities ??= (async () => {
     const found = new Map<string, { customer_id: string; card_last4: string }>();
     try {
@@ -158,9 +158,9 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
     switchToCall: () => notWired('switching to a call'),
     async verify(input) {
       if (!callId) throw new TransportError('session');
-      const who = (await loadIdentities()).get(customerName.trim().split(/\s+/)[0] ?? '');
+      const who = [...(await loadIdentities())].find(([name]) => customerName.startsWith(name))?.[1];
       if (!who) return { ok: false, unavailable: true };
-      const res = await call(callerEndpoints.verify(callId), { ...input, customer_id: who.customer_id, card_last4: who.card_last4 }).catch(() => { throw new TransportError('service'); });
+      const res = await call(callerEndpoints.verify(callId), { ...input, customer_id: who.customer_id }).catch(() => { throw new TransportError('service'); });
       // Any non-200 is the uniform cannot-verify answer.
       const body = res.status === 200 ? ((await res.json().catch(() => ({}))) as { state?: unknown }) : {};
       return { ok: body.state === 'verified' };

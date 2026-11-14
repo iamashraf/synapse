@@ -193,6 +193,7 @@ export function useCaller() {
     if (ok) setVerified(true);
     if (channel === 'chat') {
       if (input.pin && !unavailable) append({ from: 'system', icon: 'lock', text: messages.chat.pinReceived, at: Date.now() });
+      if (input.card_last4 && !unavailable) append({ from: 'system', icon: 'lock', text: messages.chat.last4Received, at: Date.now() });
     }
     return unavailable ? 'unavailable' : ok;
   }, [append, channel]);

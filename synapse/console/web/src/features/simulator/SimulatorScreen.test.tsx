@@ -310,11 +310,13 @@ f.emit({ type: 'message', message: { id: 'x', from: 'system', text: 'Your card i
     const pin = screen.getByLabelText<HTMLInputElement>(/^PIN/);
     expect(pin.type).toBe('password');
     await u.type(pin, '1357');
+    await u.type(screen.getByLabelText(/^Last 4 digits/), '9876');
     await u.click(screen.getByRole('button', { name: 'Check my details' }));
     expect(await screen.findByText('Checked')).toBeTruthy();
-    expect(f.verified).toEqual([{ pin: '1357' }]);
+    expect(f.verified).toEqual([{ pin: '1357', card_last4: '9876' }]);
     expect(pin.value).toBe('');
     expect(document.body.textContent).not.toContain('1357');
+    expect(document.body.textContent).not.toContain('9876');
     expect(f.sent).toEqual([]);
   });
 
@@ -483,27 +485,31 @@ describe('caller page: chat', () => {
     const u = await startChat(f);
     await u.click(screen.getByText('Check who you are'));
     await u.type(screen.getByLabelText(/^PIN/), '2468');
+    await u.type(screen.getByLabelText(/^Last 4 digits/), '1357');
     await u.click(screen.getByRole('button', { name: 'Check my details' }));
     await screen.findByText('Checked');
     f.emit({ type: 'personJoined', name: 'Sam', at: 2_000 });
     const log = screen.getByRole('log', { name: 'Your chat' });
     const lines = [...log.querySelectorAll('li.sys')];
-    expect(lines.length).toBe(3);
+    expect(lines.length).toBe(4);
     expect(lines[0]?.querySelector('.untrusted')).toBeNull();
     expect(lines[0]?.textContent).toContain('PIN received');
-    expect(lines[1]?.textContent).toContain('You are being passed to a person');
-    expect(lines[1]?.querySelector('.untrusted')).toBeNull();
-    expect(lines[2]?.querySelector('.untrusted')?.textContent).toContain('Sam');
+    expect(lines[1]?.textContent).toContain('Last 4 digits');
+    expect(lines[2]?.textContent).toContain('You are being passed to a person');
+    expect(lines[2]?.querySelector('.untrusted')).toBeNull();
+    expect(lines[3]?.querySelector('.untrusted')?.textContent).toContain('Sam');
   });
 
   it('keeps the PIN out of the DOM: not in the markup and not in any attribute', async () => {
     const f = fake();
     const u = await startChat(f);
     await u.type(screen.getByLabelText(/^PIN/), '2468');
+    await u.type(screen.getByLabelText(/^Last 4 digits/), '1357');
     const root = document.body;
     // Attributes and text are the whole markup; a typed value that is only a DOM property is fine.
     const markup = [...root.querySelectorAll('*')].flatMap((el) => [...el.attributes].map((a) => a.value)).join('|') + root.textContent;
     expect(markup).not.toContain('2468');
+    expect(markup).not.toContain('1357');
     expect(screen.getByLabelText<HTMLInputElement>(/^PIN/).value).toBe('2468');
   });
 
@@ -524,13 +530,32 @@ describe('caller page: chat', () => {
     const f = fake();
     const u = await startChat(f);
     await u.type(screen.getByLabelText(/^PIN/), '2468');
-    expect(screen.queryByLabelText(/^Last 4 digits/)).toBeNull();
+    await u.type(screen.getByLabelText(/^Last 4 digits/), '1357');
     await u.click(screen.getByRole('button', { name: 'Check my details' }));
     const log = screen.getByRole('log', { name: 'Your chat' });
     expect(await within(log).findByText('PIN received. It is not shown in this chat.')).toBeTruthy();
+    expect(within(log).getByText('Last 4 digits of your card received. They are not shown in this chat.')).toBeTruthy();
     expect(document.body.textContent).not.toContain('2468');
+    expect(document.body.textContent).not.toContain('1357');
     expect(f.sent).toEqual([]);
-    expect(f.verified).toEqual([{ pin: '2468' }]);
+    expect(f.verified).toEqual([{ pin: '2468', card_last4: '1357' }]);
+  });
+
+  it('keeps only digits in the card field and sends nothing until PIN and 4 card digits are both there', async () => {
+    const f = fake();
+    const u = await startChat(f);
+    const card = screen.getByLabelText<HTMLInputElement>(/^Last 4 digits/);
+    await u.type(card, '1a2b3c4d5');
+    expect(card.value).toBe('1234');
+    await u.clear(card);
+    await u.type(card, '12');
+    await u.type(screen.getByLabelText(/^PIN/), '2468');
+    await u.click(screen.getByRole('button', { name: 'Check my details' }));
+    expect(f.verified).toEqual([]);
+    await u.type(card, '34');
+    await u.click(screen.getByRole('button', { name: 'Check my details' }));
+    await within(screen.getByRole('log', { name: 'Your chat' })).findByText('PIN received. It is not shown in this chat.');
+    expect(f.verified).toEqual([{ pin: '2468', card_last4: '1234' }]);
   });
 
   it('waits behind a New lines chip when scrolled up', async () => {

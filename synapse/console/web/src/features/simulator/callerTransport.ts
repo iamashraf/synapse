@@ -27,6 +27,7 @@ export type CallerEvent =
 
 export interface VerifyInput {
   readonly pin?: string;
+  readonly card_last4?: string;
 }
 
 /** Why a transport call failed, in terms the page can explain. `ref` is the support reference. */
@@ -47,7 +48,7 @@ export interface CallerTransport {
   create(channel: Channel, line: string, customer: string): Promise<{ readonly ref: string }>;
   send(text: string): Promise<void>;
   switchToCall(): Promise<void>;
-  /** The PIN goes here and nowhere else: never as a chat message. */
+  /** The PIN and last 4 go here and nowhere else: never as a chat message. */
   verify(input: VerifyInput): Promise<{ readonly ok: boolean; /** The caller's ids could not be found, so nothing was sent. */ readonly unavailable?: true }>;
   /** Rejects when the microphone could not be changed. */
   mute(on: boolean): Promise<void>;

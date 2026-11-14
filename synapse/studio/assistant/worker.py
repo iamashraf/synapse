@@ -11,6 +11,7 @@ from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient
 from synapse.policy.model import Subject
 from synapse.providers.errors import ModelRejected, ModelUnavailable
 from synapse.studio.assistant import tools
+from synapse.studio.assistant.limits import AssistantLimits
 from synapse.studio.assistant.intake import intake, parse_message
 from synapse.studio.assistant.quoting import render_tool_result, render_user_turn, system_preamble
 from synapse.studio.assistant.store import AssistantStore, Session
@@ -23,15 +24,6 @@ CAP_MESSAGE = "I have reached my limit for this chat. You can keep editing by ha
 DOWN_MESSAGE = "The assistant is unavailable right now. Nothing was changed."
 HISTORY_MESSAGES = 20
 MAX_ATTEMPTS = 2  # a lapsed turn is claimed again once
-
-
-@dataclass(frozen=True)
-class AssistantLimits:
-    turn_tool_calls: int = 8
-    session_turns: int = 40
-    session_tokens: int = 60_000
-    daily_tokens_per_admin: int = 200_000
-    wall_s: float = 120
 
 
 @dataclass(frozen=True)

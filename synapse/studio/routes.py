@@ -42,6 +42,21 @@ class Route:
 
 ROUTES: tuple[Route, ...] = (
     Route("GET", "/healthz", "health.read", "health", principal="machine"),
+    # piece 41: the builder assistant. Handlers live in synapse/studio/api/assistant.py
+    Route("POST", BASE + "/assistant/sessions", "studio.assistant_use", "assistant_session_create"),
+    Route("GET", BASE + "/assistant/sessions/{sid}", "studio.assistant_use", "assistant_session_get"),
+    Route("DELETE", BASE + "/assistant/sessions/{sid}", "studio.assistant_use", "assistant_session_end"),
+    Route("POST", BASE + "/assistant/sessions/{sid}/messages", "studio.assistant_use", "assistant_message_post",
+          body_cap=BODY_CAPS["document"]),
+    Route("GET", BASE + "/assistant/sessions/{sid}/messages", "studio.assistant_use", "assistant_messages"),
+    Route("GET", BASE + "/assistant/sessions/{sid}/proposals", "studio.assistant_use", "assistant_proposals"),
+    Route("GET", BASE + "/assistant/sessions/{sid}/proposals/{pid}", "studio.assistant_use", "assistant_proposal"),
+    Route("POST", BASE + "/assistant/sessions/{sid}/proposals/{pid}/accept", "studio.assistant_use", "assistant_accept"),
+    Route("POST", BASE + "/assistant/sessions/{sid}/proposals/{pid}/reject", "studio.assistant_use", "assistant_reject"),
+    Route("POST", BASE + "/assistant/sessions/{sid}/gate-requests/{rid}/confirm", "studio.submit", "assistant_confirm"),
+    Route("POST", BASE + "/assistant/tools/{tool}", "studio.assistant_use", "assistant_tool", principal="machine",
+          body_cap=BODY_CAPS["document"]),
+    Route("GET", BASE + "/assistant/status", "studio.read", "assistant_status"),
 )
 HANDLERS: dict[str, Callable[["Call"], Any]] = {}
 
@@ -121,6 +136,7 @@ class Services:
     staff: StaffContext
     decider: Decider
     idem: Idempotency
+    assistant: Any = None  # synapse.studio.api.assistant.AssistantServices
 
 
 def studio_decider(chain, *, strict_identity: bool = True, **kw) -> Decider:
@@ -227,11 +243,12 @@ class _RequestId:
 
 
 def build_app(studio, bindings, staff: StaffContext, *, decider: Decider, routes: tuple[Route, ...] = ROUTES,
-              handlers: Mapping[str, Callable[[Call], Any]] | None = None, ports: Mapping[int, str] | None = None) -> FastAPI:
+              handlers: Mapping[str, Callable[[Call], Any]] | None = None, ports: Mapping[int, str] | None = None,
+              assistant: Any = None) -> FastAPI:
     """Docs off; strict identity; every route decided and audited; check_routes refuses a route with no spec."""
     handlers = HANDLERS if handlers is None else handlers
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    s = Services(studio, bindings, staff, decider, Idempotency(studio.store, studio.clock))
+    s = Services(studio, bindings, staff, decider, Idempotency(studio.store, studio.clock), assistant)
     for r in routes:
         if r.action not in decider.actions or r.handler not in handlers:
             raise ValueError(f"route {r.method} {r.path} has no policy action or handler")
@@ -259,3 +276,8 @@ def build_app(studio, bindings, staff: StaffContext, *, decider: Decider, routes
     app.add_middleware(_StudioGate, starlette_app=app, routes=specs, ports=dict(ports or {8443: "internal"}))
     app.add_middleware(_RequestId)
     return app
+
+
+from synapse.studio.api import assistant as _assistant  # noqa: E402  (registers the assistant handlers; needs the names above)
+
+HANDLERS.update(_assistant.HANDLERS)

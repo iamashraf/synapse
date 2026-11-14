@@ -1,0 +1,253 @@
+import subprocess
+import sys
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from synapse.policy.service import check_routes
+from synapse.studio import policy_rows
+from synapse.studio import routes as R
+from synapse.studio.activeset import builtin_activeset
+from synapse.studio.api import assistant as A
+from synapse.studio.api import staff
+from synapse.studio.assistant.staging import Staging
+from synapse.studio.assistant.store import AssistantStore
+from synapse.studio.assistant.worker import LocalPort
+from synapse.studio.audit import StudioAudit
+from synapse.studio.ops import Studio
+from synapse.studio.routes import Reply, Route
+from synapse.studio.store import KINDS, Store
+from test_studio_api_foundation import Chain, Peer
+from test_studio_assistant_staging import Differ, Runner
+
+WALL = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
+NOW = WALL.timestamp()
+BASE = R.BASE + "/assistant"
+ALICE, BOB = f"alice;admin;{NOW}", f"bob;admin;{NOW}"
+
+
+class Turns:
+    def __init__(self):
+        self.jobs, self.live = [], set()
+
+    def enqueue(self, session, message_id):
+        self.jobs.append((session, message_id))
+        return f"j{len(self.jobs)}"
+
+    def running(self, session):
+        return session in self.live
+
+
+class Clock:
+    def __init__(self):
+        self.t = WALL
+
+    def __call__(self):
+        return self.t
+
+
+class Env:
+    def __init__(self, tmp_path, monkeypatch, extra_routes=(), extra_handlers=None):
+        monkeypatch.setattr(staff, "TEST_ENABLED", True)
+        self.clock, self.chain, self.turns, self.runner = Clock(), Chain(), Turns(), Runner()
+        self.store = Store(tmp_path / "s.db", clock=self.clock)
+        self.assistant = AssistantStore(self.store, clock=self.clock)
+        self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS}, lambda: frozenset(),
+                             builtin_activeset, owner_os_user="user", clock=lambda: NOW)
+        self.staging = Staging(self.studio, self.assistant, Differ(), self.chain, gate_runner=self.runner)
+        svc = A.AssistantServices(self.assistant, self.staging, LocalPort(self.studio, self.assistant, self.chain, self.staging),
+                                  self.turns)
+        decider = R.studio_decider(self.chain, wall=lambda: WALL)
+        handlers = {**R.HANDLERS, **(extra_handlers or {})}
+        app = R.build_app(self.studio, None, staff.TestStaff(), decider=decider, routes=R.ROUTES + tuple(extra_routes),
+                          handlers=handlers, ports={80: "internal"}, assistant=svc)
+        self.http = TestClient(Peer(app), raise_server_exceptions=False)
+
+    def call(self, method, path, who=ALICE, peer="staff-gateway", **kw):
+        h = {"x-peer": peer, **({"x-test-staff": who} if who else {})}
+        return self.http.request(method, BASE + path if path.startswith("/") else path, headers=h, **kw)
+
+    def session(self, who=ALICE):
+        return self.call("POST", "/sessions", who).json()["id"]
+
+    def close(self):
+        self.store.close()
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    e = Env(tmp_path, monkeypatch)
+    yield e
+    e.close()
+
+
+def test_session_routes_owner_only_404_for_others(env):
+    r = env.call("POST", "/sessions")
+    assert r.status_code == 201
+    sid = r.json()["id"]
+    got = env.call("GET", f"/sessions/{sid}").json()
+    assert got["status"] == "open" and got["limits"]["session_turns"] == 40 and got["tokens"] == 0
+    for method in ("GET", "DELETE"):
+        assert env.call(method, f"/sessions/{sid}", BOB).status_code == 404
+    assert env.call("GET", f"/sessions/{sid}/messages", BOB).status_code == 404
+    assert env.call("DELETE", f"/sessions/{sid}").json()["status"] == "closed"
+    assert env.call("GET", "/sessions/nope").status_code == 404
+
+
+def test_message_blocked_by_secret_scan_400_nothing_stored(env):
+    env.assistant.beat()
+    sid = env.session()
+    r = env.call("POST", f"/sessions/{sid}/messages", json={"text": "my card is 4111 1111 1111 1111", "attachments": []})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "secret_in_message" and "4111" not in r.text
+    assert env.assistant.messages(sid).items == () and env.turns.jobs == []
+    big = env.call("POST", f"/sessions/{sid}/messages", json={"text": "a" * 2001})
+    assert big.status_code == 413
+
+
+def test_message_enqueues_one_turn_job(env):
+    env.assistant.beat()
+    sid = env.session()
+    r = env.call("POST", f"/sessions/{sid}/messages", json={"text": "build a card agent"})
+    assert r.status_code == 202 and env.turns.jobs == [(sid, r.json()["message_id"])]
+    assert [m["role"] for m in env.assistant.messages(sid).items] == ["admin"]
+
+
+def test_messages_page_returns_assistant_text_and_proposals_separately(env):
+    sid = env.session()
+    env.assistant.add_message(sid, "admin", {"text": "hi", "attachments": []})
+    env.assistant.add_message(sid, "tool", {"tool": "catalogue.read", "ok": True})
+    env.assistant.add_message(sid, "assistant", {"say": "Proposed a template."})
+    items = env.call("GET", f"/sessions/{sid}/messages").json()["items"]
+    assert [(i["role"], i["text"]) for i in items] == [("admin", "hi"), ("assistant", "Proposed a template.")]
+    assert env.call("GET", f"/sessions/{sid}/proposals").json()["items"] == []
+
+
+def staged(env, sid, body=None, name="t_new", kind="template", base=None):
+    s = env.assistant.session(sid)
+    from synapse.policy.model import Subject
+    from synapse.studio.assistant.tools import ToolContext
+    ctx = ToolContext(s, Subject("staff-gateway", "internal", user=s.user, role=s.role), env.studio, env.assistant, env.chain,
+                      stager=env.staging)
+    return env.staging.propose(ctx, kind, name, base, body or {"title": "t", "a": 1})
+
+
+def test_proposal_route_marks_come_from_code(env):
+    sid = env.session()
+    p = staged(env, sid, {"title": "x", "grants": ["request_freeze"]}, name="card_agent", kind="agent")
+    got = env.call("GET", f"/sessions/{sid}/proposals/{p.id}").json()
+    assert (got["risk"], got["risk_raising"], got["class"], got["status"]) == ("R1", True, "R1", "staged")
+    assert {c["path"] for c in got["diff"]["changes"]} == {"title", "grants"}
+    assert env.call("GET", f"/sessions/{sid}/proposals/{p.id}", BOB).status_code == 404
+    other = env.session()
+    assert env.call("GET", f"/sessions/{other}/proposals/{p.id}").status_code == 404  # right owner, wrong session
+
+
+def test_accept_route_applies_selected_changes(env):
+    sid = env.session()
+    p = staged(env, sid)
+    keep = next(c["id"] for c in p.diff["changes"] if c["path"] == "title")
+    r = env.call("POST", f"/sessions/{sid}/proposals/{p.id}/accept", json={"change_ids": [keep], "if_match_rev": 0})
+    assert r.status_code == 200 and env.store.get_draft("template", "t_new").body == {"title": "t"}
+    assert env.call("POST", f"/sessions/{sid}/proposals/{p.id}/accept", BOB,
+                    json={"change_ids": [keep], "if_match_rev": 0}).status_code == 404
+    again = env.call("POST", f"/sessions/{sid}/proposals/{p.id}/accept", json={"change_ids": [keep], "if_match_rev": 0})
+    assert again.status_code == 409
+    q = staged(env, sid, name="t_two")
+    assert env.call("POST", f"/sessions/{sid}/proposals/{q.id}/reject").status_code == 200
+    assert env.store.get_draft("template", "t_two") is None
+
+
+def test_confirm_gate_request_only_by_admin_identity(env):
+    v = env.store.add_version("agent", "a", {"title": "x"}, parent=None, locks=None, compiled_sha256=None, actor="alice")
+    sid = env.session()
+    s = env.assistant.session(sid)
+    from synapse.policy.model import Subject
+    from synapse.studio.assistant.tools import ToolContext
+    req = env.staging.stage_gate_request(ToolContext(s, Subject("staff-gateway", user="alice", role="admin"), env.studio,
+                                                     env.assistant, env.chain), "agent", "a", v.version)
+    url = f"/sessions/{sid}/gate-requests/{req['id']}/confirm"
+    assert env.call("POST", url, None, peer="studio-assistant").status_code in (401, 403) and env.runner.calls == []
+    assert env.call("POST", url, BOB).status_code == 404
+    assert env.call("POST", url).status_code == 200
+    assert env.runner.calls == [("agent", "a", "v001", True, "alice")]
+
+
+def test_tool_route_only_for_studio_assistant_identity(env):
+    sid = env.session()
+    env.turns.live.add(sid)
+    body = {"session": sid, "args": {}}
+    assert env.call("POST", "/tools/catalogue.read", None, peer="staff-gateway", json=body).status_code in (401, 403)
+    assert env.call("POST", "/tools/catalogue.read", ALICE, peer="staff-gateway", json=body).status_code in (401, 403)
+    r = env.call("POST", "/tools/catalogue.read", None, peer="studio-assistant", json=body)
+    assert r.status_code == 200 and r.json()["ok"] is True and "impls" in r.json()["data"]
+    off = env.call("POST", "/tools/approve", None, peer="studio-assistant", json=body).json()
+    assert off == {"ok": False, "data": None, "code": "off_list"}
+
+
+def test_tool_route_refuses_when_no_running_job_for_the_session(env):
+    sid = env.session()
+    r = env.call("POST", "/tools/catalogue.read", None, peer="studio-assistant", json={"session": sid, "args": {}})
+    assert r.status_code == 409
+    assert env.call("POST", "/tools/catalogue.read", None, peer="studio-assistant",
+                    json={"session": "nope", "args": {}}).status_code == 404
+
+
+STAFF_ACTIONS = ("studio.approve", "studio.reject", "studio.activate", "studio.retire", "studio.disable", "studio.kill_switch",
+                 "studio.cosign", "studio.bind", "studio.draft", "studio.submit", "studio.gate_report", "studio.audit_read")
+
+
+def test_assistant_identity_cannot_do_staff_actions(tmp_path, monkeypatch):
+    rows = tuple(Route("POST", f"/x/{a.split('.')[1]}", a, "sweep", principal="machine") for a in STAFF_ACTIONS)
+    e = Env(tmp_path, monkeypatch, rows, {"sweep": lambda call: (call.authorize(), Reply({"ok": True}))[1]})
+    try:
+        for a in STAFF_ACTIONS:
+            r = e.http.post(f"/x/{a.split('.')[1]}", headers={"x-peer": "studio-assistant"})
+            assert r.status_code == 403, a
+        # the one machine route it has works, so the refusals are the policy's and not a broken peer
+        sid = e.session()
+        e.turns.live.add(sid)
+        assert e.call("POST", "/tools/catalogue.read", None, peer="studio-assistant", json={"session": sid, "args": {}}).status_code == 200
+    finally:
+        e.close()
+
+
+def test_status_route_reports_down_when_no_heartbeat(env):
+    assert env.call("GET", "/status").json() == {"up": False, "heartbeat_age_s": None}
+    env.assistant.beat()
+    env.clock.t += timedelta(seconds=5)
+    assert env.call("GET", "/status").json() == {"up": True, "heartbeat_age_s": 5.0}
+    env.clock.t += timedelta(seconds=120)
+    assert env.call("GET", "/status").json()["up"] is False
+
+
+def test_routes_in_policy_rows_and_registered():
+    mine = [r for r in R.ROUTES if r.path.startswith(R.BASE + "/assistant")]
+    assert len(mine) == 12 and len({(r.method, r.path) for r in mine}) == 12
+    for r in mine:
+        assert r.action in policy_rows.ACTIONS and r.handler in R.HANDLERS
+    assert {r.action for r in mine} == {"studio.assistant_use", "studio.submit", "studio.read"}
+    assert next(r for r in mine if r.path.endswith("/tools/{tool}")).principal == "machine"
+
+
+def test_studio_without_assistant(env):
+    # no heartbeat: the assistant answers 503 and the rest of the studio is untouched
+    sid = env.session()  # a session can exist; a message cannot be taken
+    r = env.call("POST", f"/sessions/{sid}/messages", json={"text": "hello"})
+    assert r.status_code == 503 and r.json()["error"]["code"] == "assistant_unavailable"
+    assert env.assistant.messages(sid).items == () and env.turns.jobs == []
+    assert env.http.get("/healthz", headers={"x-peer": "staff-gateway"}).status_code == 200
+    env.store.create_draft("template", "t_one", {"title": "x"}, actor="alice")  # the editors' store is unaffected
+    out = subprocess.run([sys.executable, "-c", "import sys, synapse.studio.routes as r; "
+                          "sys.exit(any(m in sys.modules for m in ('anthropic', 'synapse.studio.assistant.worker')))"],
+                         capture_output=True, cwd=str(__import__("pathlib").Path(__file__).parents[1]))
+    assert out.returncode == 0, out.stderr[-300:]
+
+
+def test_retention_deletes_old_sessions(env):
+    sid = env.session()
+    env.assistant.add_message(sid, "admin", {"text": "hi", "attachments": []})
+    env.clock.t += timedelta(days=31)
+    assert env.assistant.purge_if_due(now=env.clock.t) == 1
+    assert env.call("GET", f"/sessions/{sid}").status_code == 404
+    assert env.store._db.execute("SELECT count(*) FROM assistant_messages").fetchone()[0] == 0

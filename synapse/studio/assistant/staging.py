@@ -159,6 +159,24 @@ class Staging:
                                     subject=SubjectRef(identity=subject.identity, listener="internal", audience="control",
                                                        user=subject.user, role=subject.role)))
 
+    def in_session(self, table: str, rid: str, sid: str, subject: Subject) -> bool:
+        """True when the row is in this session and the session is the admin's own."""
+        try:
+            return self._row(table, "t.session", rid, subject)[0] == sid
+        except ApiError:
+            return False
+
+    def proposals(self, subject: Subject, sid: str, pid: str | None = None) -> list[dict]:
+        """The admin's own proposals of one session, as the console shows them. Risk is the stored, code-computed mark."""
+        with self.store._lock:
+            rows = self.store._db.execute(
+                "SELECT t.id, t.kind, t.name, t.base_rev, t.diff, t.risk, t.status, t.issues FROM assistant_proposals t "
+                "JOIN assistant_sessions s ON s.id=t.session WHERE t.session=? AND s.user=? AND (? IS NULL OR t.id=?) "
+                "ORDER BY t.created_at, t.id", (sid, subject.user, pid, pid)).fetchall()
+        return [{"id": r[0], "kind": r[1], "name": r[2], "base_rev": r[3], "diff": json.loads(r[4]), "risk": r[5],
+                 "risk_raising": r[5] == "R1", "class": r[5], "status": r[6],
+                 "issues": [{"code": c, "path": p[:40], "message": m[:80]} for c, p, m in json.loads(r[7])]} for r in rows]
+
     def accept(self, subject: Subject, proposal_id: str, change_ids: list[str], *, if_match_rev: int) -> Draft:
         self._admin_only(subject)
         kind, name, base_rev, diff_text, status, sid = self._row(

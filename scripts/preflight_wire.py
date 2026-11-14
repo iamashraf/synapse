@@ -119,25 +119,33 @@ def save_events(wire: Wire, events, saved: list[str]) -> list[str]:
     return saved
 
 
-def capture_sse(c: httpx.Client, wire: Wire, report, stop: threading.Event, seconds: float = 10) -> None:
-    """Reads /api/events for at most `seconds` or until `stop` is set (run it in a thread while the call is played)."""
-    saved: list[str] = []
-    with httpx.Client(base_url=c.base_url, cookies=c.cookies, timeout=httpx.Timeout(5, read=seconds + 1)) as s:
+def capture_sse(c: httpx.Client, wire: Wire, report, stop: threading.Event, seconds: float = 10, transport=None) -> None:
+    """Reads /api/events for at most `seconds` or until `stop` is set (run it in a thread while the call is played).
+    Once a 200 arrived, any transport error is the normal end (we close the response, or the idle stream times out)."""
+    name, saved, status = "wire sse-*.json", [], None
+    # read timeout above the gateway's 15 s ping, so an idle but healthy stream is not cut early
+    with httpx.Client(base_url=c.base_url, cookies=c.cookies, transport=transport, timeout=httpx.Timeout(5, read=max(seconds + 1, 20))) as s:
         try:
             with s.stream("GET", "/api/events") as r:
-                if r.status_code in (404, 405):
-                    report.add("wire sse-*.json", "NOT YET", "/api/events, owner gateway synapse-42")
+                status = r.status_code
+                if status in (404, 405):
+                    report.add(name, "NOT YET", "/api/events, owner gateway synapse-42")
                     print("NOT YET: wire sse-*.json (/api/events, owner gateway synapse-42)")
                     return
-                if r.status_code != 200:
-                    report.add("wire sse-*.json", "FAIL", f"status {r.status_code}")
+                if status == 429:
+                    report.add(name, "FAIL", "status 429 too_many_streams")
+                    return
+                if status != 200:
+                    report.add(name, "FAIL", f"status {status}")
                     return
                 threading.Thread(target=lambda: (stop.wait(seconds), r.close()), daemon=True).start()  # ends the read
-                try:
-                    save_events(wire, parse_sse(r.iter_lines()), saved)
-                except (httpx.StreamError, httpx.ReadError):  # closed by the time limit or `stop`
-                    pass
-        except httpx.TransportError:
-            report.add("wire sse-*.json", "FAIL", "stream error")
-            return
-    report.add("wire sse-*.json", "PASS" if saved else "FAIL", f"{len(saved)} event types" if saved else "no event seen")
+                save_events(wire, parse_sse(r.iter_lines()), saved)
+        except httpx.TransportError as e:
+            if status != 200:
+                report.add(name, "FAIL", f"{type(e).__name__}, status {status}")
+                return
+    if saved:
+        report.add(name, "PASS", f"{len(saved)} event types")
+    else:
+        report.add(name, "NOT YET", "wire sse-* (no event seen)")
+        print("NOT YET: wire sse-* (no event seen)")

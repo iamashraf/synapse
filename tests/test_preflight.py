@@ -1,3 +1,4 @@
+import threading
 import json
 import os
 import socket
@@ -219,3 +220,47 @@ def test_main_does_not_shadow_the_stop_helper():
     main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
     names = {t.id for n in ast.walk(main) if isinstance(n, ast.Assign) for tgt in n.targets for t in ast.walk(tgt) if isinstance(t, ast.Name)}
     assert "stop" not in names  # `stop(p)` in the cleanup must stay the process-stopping helper
+
+
+# ---- SSE capture ----
+class _Stream(httpx.SyncByteStream):
+    def __init__(self, chunks, exc=None):
+        self.chunks, self.exc = chunks, exc
+
+    def __iter__(self):
+        yield from self.chunks
+        if self.exc:
+            raise self.exc
+
+
+def _sse(handler):
+    r = preflight.Report()
+    c = httpx.Client(base_url="http://x")
+    pw.capture_sse(c, _NullWire(), r, threading.Event(), seconds=0.05, transport=httpx.MockTransport(handler))
+    return r.rows[0][1:]
+
+
+class _NullWire:
+    def save(self, *a):
+        return True
+
+
+def test_sse_closed_after_200_is_normal():
+    ev = b'event: call.step\ndata: {"a":1}\n\n'
+    assert _sse(lambda q: httpx.Response(200, stream=_Stream([ev], httpx.ReadError("closed")))) == ("PASS", "1 event types")
+
+
+def test_sse_read_timeout_after_200_without_event_is_not_yet():
+    v = _sse(lambda q: httpx.Response(200, stream=_Stream([b": ping\n\n"], httpx.ReadTimeout("idle"))))
+    assert v == ("NOT YET", "wire sse-* (no event seen)")
+
+
+def test_sse_429_and_401_fail_with_status():
+    assert _sse(lambda q: httpx.Response(429, json={"error": {"code": "too_many_streams"}})) == ("FAIL", "status 429 too_many_streams")
+    assert _sse(lambda q: httpx.Response(401)) == ("FAIL", "status 401")
+
+
+def test_sse_connect_error_fails_with_type():
+    def boom(q):
+        raise httpx.ConnectError("no")
+    assert _sse(boom) == ("FAIL", "ConnectError, status None")

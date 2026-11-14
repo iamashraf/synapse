@@ -2,8 +2,8 @@
 //   import { assertNoOverflow, findOverflow } from './lib/no-overflow.mjs';
 //   await assertNoOverflow(page);                      // whole body
 //   const bad = await findOverflow(page, '.detail');   // [{ selector, tag, className, text, ... }]
-// Scroll regions are skipped via `ignore` (default: [data-scroll], [role=table], .tblwrap, .flows-canvas).
-export async function findOverflow(page, rootSelector = 'body', { ignore = '[data-scroll], [role=table], .tblwrap, .flows-canvas' } = {}) {
+// Scroll regions are skipped via `ignore` (default: [data-scroll], [role=table], .tblwrap, .flows-canvas, plus .sr screen-reader-only spans and .tip-text tooltips, which are clipped or hidden on purpose).
+export async function findOverflow(page, rootSelector = 'body', { ignore = '[data-scroll], [role=table], .tblwrap, .flows-canvas, .sr, .tip-text' } = {}) {
   return page.evaluate(
     ({ rootSelector, ignore }) => {
       const root = document.querySelector(rootSelector);

@@ -11,6 +11,7 @@ import asyncio
 import json
 from types import SimpleNamespace
 
+import anyio.to_thread
 import httpx
 from fake_audio import FakeTTS, Speaker
 from fake_llm import FakeLLM
@@ -83,6 +84,22 @@ def _is_handoff(item) -> bool:
 OBSERVE = 2.0
 
 
+_threads_busy = 0  # sync endpoints of the in-process app run on anyio worker threads: the clock must not skip meanwhile
+_run_sync = anyio.to_thread.run_sync
+
+
+async def _counted_run_sync(*a, **kw):
+    global _threads_busy
+    _threads_busy += 1
+    try:
+        return await _run_sync(*a, **kw)
+    finally:
+        _threads_busy -= 1
+
+
+anyio.to_thread.run_sync = _counted_run_sync
+
+
 class _SkippingLoop(asyncio.SelectorEventLoop):
     """An event loop whose clock can skip ahead: while `skip` is set, a wait for the next timer advances the clock
     to it instead of sleeping, so a 2 s observation window costs no real time and timers fire in their real order."""
@@ -94,7 +111,7 @@ class _SkippingLoop(asyncio.SelectorEventLoop):
         select = self._selector.select
 
         def fast_select(timeout=None):
-            if self.skip and timeout:
+            if self.skip and timeout and not _threads_busy:  # a thread's result wakes a real wait
                 if events := select(0):
                     return events
                 self._skew += timeout

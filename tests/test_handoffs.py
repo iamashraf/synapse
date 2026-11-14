@@ -1,6 +1,8 @@
 import asyncio
 import re
+import time
 
+import anyio.to_thread
 import pytest
 from fake_llm import call, calls, say
 from session_harness import Boom, Down, fake_job_ctx, harness, lost_card_harness, run_shutdown
@@ -120,6 +122,36 @@ def test_the_new_agents_first_model_request_starts_while_the_transfer_line_plays
     assert len(request) == 2 and len(first) == 3 and len(end) == 3, kinds
     assert request[1] < end[1]  # the new agent's request starts before the transfer line has finished playing
     assert end[1] < first[2]  # and the reply is heard only after the line ends, never over it
+
+
+@pytest.mark.parametrize("slow_record", [False, True])
+def test_a_slow_threadpool_hop_does_not_let_the_skipping_clock_end_the_transfer_line_first(tmp_path, slow_record):
+    # call-state's sync endpoints run on worker threads. Before the model request, the new agent reads the record
+    # (a thread hop); on a loaded machine the hop is slow, and the skipping clock used to jump over it and play the
+    # 0.4 s line out first. The hop is made slow here (0.3 s real) so the old interleaving is forced, not hoped for.
+    h = harness(tmp_path, verified=True, audio=0.4, responses=[call("x", "transfer", target="lost_card"),
+                                                say(CONTINUE, "I can help with that card.")])
+    log, real_chat, real_get = h.speaker.log, h.llm.chat, h.deps.client.get_record
+
+    def logged(**kw):
+        log.append(("request", 0.0))
+        return real_chat(**kw)
+
+    async def slow_get():
+        if slow_record:
+            await anyio.to_thread.run_sync(time.sleep, 0.3)
+        return await real_get()
+    h.llm.chat, h.deps.client.get_record = logged, slow_get
+    loop = h.runner.get_loop()
+    loop.skip = True
+    try:
+        h.run("x")
+    finally:
+        loop.skip = False
+    kinds = [k for k, _ in log]
+    request, end = ([i for i, k in enumerate(kinds) if k == name] for name in ("request", "playout_end"))
+    assert len(request) == 2 and len(end) == 3, kinds
+    assert request[1] < end[1], kinds
 
 
 @pytest.mark.parametrize("step,verified", [("line", False), ("line", True), ("keypad", False), ("reply", True)])

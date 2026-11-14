@@ -368,3 +368,14 @@ def test_a_call_whose_cache_blank_failed_is_blanked_by_the_next_run(tmp_path, mo
     rows = []
     run_once(s, calls, rows)  # run 2 picks the call up again: every run walks all DB calls, with no done marker
     assert calls["c1"]["transcript"][0]["text"] == "" and rows == []  # nothing left for the DB to count
+
+
+def test_an_at_with_unicode_digits_is_never_purged(tmp_path):
+    from synapse.callstate.store import valid_at
+    arabic = "٢٠٢٦-٠١-٠١T٠٠:٠٠:٠٠Z"  # an old date in Arabic-Indic digits: \d would match it, the SQL GLOB does not
+    assert not valid_at(arabic) and valid_at(OLD)
+    s = Store(str(tmp_path / "s.db"))
+    s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES('c1', 'chat', ?)", (json.dumps([{"seq": 0, "at": arabic, "who": "caller", "text": "KEEP"}]),))
+    s.conn.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES('c1', ?, 'call.transcript', ?)", (arabic, json.dumps({"text": "EVKEEP", "seq": 0})))
+    n = s.purge_chat_text(NOW)
+    assert n["transcript_lines"] == 0 and n["events"] == 0

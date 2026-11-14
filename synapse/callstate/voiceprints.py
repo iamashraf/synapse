@@ -23,6 +23,7 @@ REASON_TIER_TOO_LOW = "tier too low"
 REASON_DOB_LOCKED = "date of birth locked"
 REASON_DOB_UNAVAILABLE = "date of birth unavailable"  # the service has no pepper, so no hash can exist
 REASON_CALL_ENDED = "call ended"
+REASON_OTP_WRONG, REASON_OTP_EXPIRED, REASON_OTP_DEAD = "wrong code", "code expired", "no live code"
 
 
 def _owner_only(path: Path) -> None:

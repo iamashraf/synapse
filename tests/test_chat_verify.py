@@ -64,7 +64,7 @@ def test_right_dob_and_code_is_strong_verified(env):
     start(env)
     assert code(env, sent(env)).json() == {"verified": True}
     rec = record(env)
-    assert rec["tier"] == "strong_verified" and rec["customer_id"] == "C1001"
+    assert rec["tier"] == "strong_verified" and env.app.state.calls[env.id]["customer_id"] == "C1001"
     acts = [(r["action"], r["outcome"]) for r in audit(env)]
     assert ("chat_verify_start", "allowed") in acts and ("otp_issued", "allowed") in acts and ("otp_verify", "allowed") in acts
 

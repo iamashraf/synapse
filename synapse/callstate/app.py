@@ -54,7 +54,7 @@ from .staff_auth import staff_auth
 from .ctx import Ctx
 from .staff_auth import staff_auth
 from .voiceprints import (DEFAULT_THRESHOLD, REASON_CALL_ENDED, REASON_DOB_LOCKED, REASON_DOB_UNAVAILABLE, REASON_NO_MATCH,
-                          REASON_TIER_TOO_LOW, REASON_TOO_MANY_ATTEMPTS, VoicePrints)
+                          REASON_OTP_DEAD, REASON_OTP_EXPIRED, REASON_OTP_WRONG, REASON_TIER_TOO_LOW, REASON_TOO_MANY_ATTEMPTS, VoicePrints)
 from .watcher import AgentWatcher, LiveKitRoomLister, RoomLister
 from .policy import action_refusal, flow_handoff_refusal, flow_refusal
 from synapse.flow.catalogue import DEFAULT as FLOW_CATALOGUE
@@ -72,6 +72,8 @@ MAX_FAILURES = 3
 MAX_VOICE_ATTEMPTS = 3  # per call
 MAX_VOICE_FAILURES = 5  # per customer, across calls, inside VOICE_LOCK_WINDOW
 MAX_DOB_FAILURES = 3  # wrong dates one call may try
+OTP_TTL, MAX_OTP_ATTEMPTS, MAX_OTP_ISSUES = 300.0, 3, 3  # seconds a code lives; wrong codes it tolerates; codes one call may be sent
+DEMO_CONTACTS = {"C1001": "+44 7700 900101", "C1002": "+44 7700 900102"}  # the registered contact the code is "sent" to
 MAX_DOB_FAILURES_PER_CUSTOMER, DOB_WINDOW = 5, 86400.0  # inside a rolling day, then locked until staff unlock; no decay
 MAX_VOICE_BODY = 65536  # a probe is 256 floats; only the voice route gets this cap
 VOICE_ROUTE = re.compile(r"/calls/[^/]+/voice/verify")
@@ -155,10 +157,13 @@ def _migrate(db: sqlite3.Connection, pepper: str | None):
     have = {r[1] for r in db.execute("PRAGMA table_info(customers)")}
     for col, decl in (("dob_salt", "BLOB"), ("dob_hash", "BLOB"), ("voice_failures", "INT DEFAULT 0"),
                       ("dob_failures", "INT DEFAULT 0"), ("voice_failure_at", "REAL"), ("dob_failure_at", "REAL"),
-                      ("dob_locked_at", "REAL")):
+                      ("dob_locked_at", "REAL"), ("contact", "TEXT")):
         if col not in have:
             db.execute(f"ALTER TABLE customers ADD COLUMN {col} {decl}")
     db.execute("CREATE TABLE IF NOT EXISTS dob_failure_log(customer_id TEXT, call_id TEXT, at REAL)")  # wall-clock seconds
+    db.execute("CREATE TABLE IF NOT EXISTS otp(call_id TEXT, customer_id TEXT, code_hash BLOB, expires_at REAL, attempts INT DEFAULT 0, used INT DEFAULT 0)")
+    for cid, contact in DEMO_CONTACTS.items():
+        db.execute("UPDATE customers SET contact=? WHERE id=? AND contact IS NULL", (contact, cid))
     if pepper:
         for cid, dob in DEMO_DOBS.items():
             if db.execute("SELECT 1 FROM customers WHERE id=? AND dob_hash IS NULL", (cid,)).fetchone():
@@ -270,6 +275,14 @@ class VoiceBody(BaseModel):
 
 class DobBody(BaseModel):
     dob: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+
+class ChatStartBody(DobBody):
+    customer_id: str = Field(pattern=r"^C[0-9]{4}$")
+
+
+class ChatCodeBody(BaseModel):
+    code: str = Field(pattern=r"^[0-9]{6}$")
 
 
 class HandoffBody(BaseModel):
@@ -1231,6 +1244,86 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, "dob_locked", "allowed", "locked until staff unlock")
                 return {"verified": False, "attempts_left": 0}
             return {"verified": False, "attempts_left": MAX_DOB_FAILURES - dob_count("call_id", call_id)}
+
+    app.state.otp_outbox = {}  # call id -> the code last "sent"; the demo phone. Memory only: no db, log, audit row or trace sees it
+
+    def dob_miss(call, cid, call_id):
+        """A wrong date, an unknown or locked customer: one answer, one row, one count (the S3 counters, as /dob)."""
+        now = time.time()
+        bank.execute("INSERT INTO dob_failure_log VALUES(?,?,?)", (cid, call_id, now))
+        audit(call, "chat_verify_start", "refused", REASON_NO_MATCH)
+        if bank.execute("SELECT 1 FROM customers WHERE id=?", (cid,)).fetchone() and not dob_locked(cid) and \
+                dob_count("customer_id", cid, now - DOB_WINDOW) >= MAX_DOB_FAILURES_PER_CUSTOMER:
+            bank.execute("UPDATE customers SET dob_locked_at=? WHERE id=?", (now, cid))
+            audit(call, "dob_locked", "allowed", "locked until staff unlock")
+            return {"verified": False, "attempts_left": 0}
+        return {"verified": False, "attempts_left": MAX_DOB_FAILURES - dob_count("call_id", call_id)}
+
+    def otp_hash(call_id, cid, code) -> bytes:
+        return hmac.new(dob_pepper.encode(), f"{call_id}:{cid}:{code}".encode(), "sha256").digest()
+
+    @app.post("/calls/{call_id}/chat/verify/start")
+    def chat_verify_start(call_id: str, body: ChatStartBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.chat_verify_start")):
+        with mutate(call_id) as call:
+            if call["state"] == "ended":
+                raise HTTPException(409, REASON_CALL_ENDED)
+            check_caller(call, x_caller_sid)
+            if call["customer_id"]:
+                audit(call, "chat_verify_start", "refused", "already verified")
+                raise HTTPException(409, "already verified")
+            cid = body.customer_id
+            spent = dob_count("call_id", call_id) >= MAX_DOB_FAILURES or bank.execute(
+                "SELECT COUNT(*) FROM otp WHERE call_id=?", (call_id,)).fetchone()[0] >= MAX_OTP_ISSUES
+            if spent:  # nothing counted, nothing revealed: the wrong-date shape
+                audit(call, "chat_verify_start", "refused", REASON_TOO_MANY_ATTEMPTS)
+                return {"verified": False, "attempts_left": max(0, MAX_DOB_FAILURES - dob_count("call_id", call_id))}
+            row = bank.execute("SELECT dob_salt,dob_hash,contact FROM customers WHERE id=?", (cid,)).fetchone()
+            if not row or row[1] is None or row[2] is None or dob_pepper is None or dob_locked(cid) \
+                    or not hmac.compare_digest(_dob_hash(body.dob, row[0], dob_pepper), row[1]):
+                return dob_miss(call, cid, call_id)
+            code = f"{secrets.randbelow(10**6):06d}"
+            bank.execute("UPDATE otp SET used=1 WHERE call_id=?", (call_id,))  # one live code per call
+            bank.execute("INSERT INTO otp(call_id,customer_id,code_hash,expires_at) VALUES(?,?,?,?)",
+                         (call_id, cid, otp_hash(call_id, cid, code), clock() + OTP_TTL))
+            app.state.otp_outbox[call_id] = code
+            log.info("chat verify: code sent to registered contact %s", "*" * (len(row[2]) - 2) + row[2][-2:])
+            audit(call, "chat_verify_start", "allowed")
+            audit(call, "otp_issued", "allowed")
+            return {"sent": True}
+
+    @app.post("/calls/{call_id}/chat/verify/code")
+    def chat_verify_code(call_id: str, body: ChatCodeBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.chat_verify_code")):
+        with mutate(call_id) as call:
+            if call["state"] == "ended":
+                raise HTTPException(409, REASON_CALL_ENDED)
+            check_caller(call, x_caller_sid)
+            row = bank.execute("SELECT rowid,customer_id,code_hash,expires_at,attempts FROM otp WHERE call_id=? AND used=0",
+                               (call_id,)).fetchone()
+            dead = {"verified": False, "attempts_left": 0}
+            if not row:
+                audit(call, "otp_verify", "refused", REASON_OTP_DEAD)
+                return dead
+            rid, cid, stored, expires, attempts = row
+            if clock() >= expires or dob_locked(cid):
+                bank.execute("UPDATE otp SET used=1 WHERE rowid=?", (rid,))
+                audit(call, "otp_verify", "refused", REASON_OTP_EXPIRED)
+                return dead
+            if not hmac.compare_digest(otp_hash(call_id, cid, body.code), stored):
+                attempts += 1
+                bank.execute("UPDATE otp SET attempts=?, used=? WHERE rowid=?", (attempts, attempts >= MAX_OTP_ATTEMPTS, rid))
+                audit(call, "otp_verify", "refused", REASON_OTP_WRONG)
+                return {"verified": False, "attempts_left": MAX_OTP_ATTEMPTS - attempts}
+            bank.execute("UPDATE otp SET used=1 WHERE rowid=?", (rid,))
+            bank.execute("DELETE FROM dob_failure_log WHERE customer_id=?", (cid,))
+            app.state.otp_outbox.pop(call_id, None)
+            rec = call["record"]
+            call["state"], call["customer_id"] = "verified", cid
+            if not meets_tier(rec.tier, "strong_verified"):
+                rec.tier = "strong_verified"
+            ids = [r[0] for r in bank.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (cid,))]
+            call["handles"] = {f"card-{i}": card_id for i, card_id in enumerate(ids, 1)}
+            audit(call, "otp_verify", "allowed")
+            return {"verified": True}
 
     @app.post("/calls/{call_id}/reset_verification")
     def reset_verification(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.reset_verification")):

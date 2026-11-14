@@ -225,14 +225,11 @@ def test_aclose_settles_queued_jobs(clock):
 @pytest.mark.parametrize("kind", [DirectEngine, LangGraphEngine])
 @pytest.mark.parametrize("event", ["yes", "handoff_lost_card", "confirm_freeze"])
 def test_deliver_refuses_a_non_worker_event_without_asking_call_state(clock, kind, event):
-    from synapse.workers.flow_engine import FlowRefused
-
     async def go():
         c = FakeClient(flow=d("lost_card", seq=2))
         e = engine_of(kind, c)
         await e.start()
-        with pytest.raises(FlowRefused):
-            await e.deliver(event)
+        assert await e.deliver(event) is e.view and e.session.said == []
         assert not [x for x in c.calls if x[0] == "event"]
         await e.aclose()
     asyncio.run(go())

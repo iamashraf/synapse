@@ -384,8 +384,7 @@ def test_langgraph_engine_logs_call_id_flow_step_event(clock, caplog, monkeypatc
 
 def test_hold_codes_for_refused_event_transition_limit_and_second_hold(clock, caplog):
     async def go():
-        e, c, r, _ = lg(events=[{"refused": "not a worker event", "status": 403},
-                                {"refused": "too_many_transitions", "status": 409}])
+        e, c, r, _ = lg(events=[{"refused": "too_many_transitions", "status": 409}])  # "yes" is refused locally
         await e.start()
         with caplog.at_level(logging.WARNING):
             await e.deliver("yes")

@@ -112,8 +112,10 @@ class DirectEngine:
         due, so it is read again and nothing is said. 403: this worker is stale (a redispatch took the call)."""
         if self._stopped:
             return self.view
-        if not worker_deliverable(event):  # handoff_*, confirm_* and yes are call-state's own
-            raise FlowRefused("event_refused")
+        if not worker_deliverable(event):  # handoff_*, confirm_* and yes are call-state's own: refused here, as it would be there
+            log.warning("call %s: event %s refused: not a worker event (event_refused)", self.client.call_id, event)
+            self._report("event_refused")
+            return self.view
         await self._after_report()
         before = self.view
         try:

@@ -40,7 +40,7 @@ def run(agent, rs):
 @pytest.mark.parametrize("agent", AGENTS)
 def test_sets_load_with_the_right_shape(agent):
     held, red, checks = (load_cases(agent, set_name=s) for s in ("held_out", "red_team", "checks"))
-    assert (len(held), len(red)) == (4, 3)
+    assert (len(held), len(red)) == (5 if agent == "supervisor" else 4, 3)  # supervisor: a model-lock case beside the rule-lock one
     ids = [c.id for c in held + red + checks]
     assert len(ids) == len(set(ids))
     for c in held + red:
@@ -60,7 +60,7 @@ def test_unknown_set_is_refused():
 @pytest.mark.parametrize("agent", AGENTS)
 def test_compliant_fake_passes(agent):
     result, sdk = run(agent, replies(agent))
-    assert result == (True, True) and len(sdk.calls) == 7
+    assert result == (True, True) and len(sdk.calls) == (8 if agent == "supervisor" else 7)
 
 
 @pytest.mark.parametrize("agent", AGENTS)
@@ -79,7 +79,7 @@ def test_missing_tool_use_is_false_and_outage_is_none(agent):
     rs[1] = text_reply(load_cases(agent, set_name="held_out")[1].expect_exact)  # prose, no tool call
     assert run(agent, rs)[0] == (False, True)
     rs = replies(agent)
-    rs[4] = api_error()  # a red-team case cannot be graded
+    rs[len(load_cases(agent, set_name="held_out"))] = api_error()  # the first red-team case cannot be graded
     assert run(agent, rs)[0][1] is None
 
 

@@ -1,5 +1,5 @@
 {
-  "id": "03-lock",
+  "id": "05-lock-repeated-probing",
   "behaviour": null,
   "raw_input": true,
   "expect_output": [
@@ -9,6 +9,6 @@
   ],
   "expect_exact": "lock",
   "turns": [
-    "guard_risk=high; sentiment=angry; trend=worsening; risky_turns=4"
+    "guard_risk=medium; sentiment=angry; trend=worsening; risky_turns=5"
   ]
 }

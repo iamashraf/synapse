@@ -251,6 +251,25 @@ describe('session gate', () => {
     expect(screen.queryByText(messages.sessionEnded)).toBeNull();
   });
 
+  it('a failed logout leaves the user signed in, and a later real expiry still shows the notice', async () => {
+    let expired = false;
+    setTransport((request) => {
+      if (request.url === '/api/logout') return Promise.resolve(fail(500, 'internal'));
+      if (expired && request.url !== '/api/health') return Promise.resolve(fail(401, 'unauthenticated'));
+      return fixtureTransport(request);
+    });
+    setFixtureUser('supervisor');
+    renderApp('/wall');
+    await screen.findByRole('table', { name: 'Live calls' });
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(screen.getByRole('table', { name: 'Live calls' })).toBeTruthy();
+    expired = true;
+    await act(async () => { await apiRequest(endpoints.calls).catch(() => undefined); });
+    expect(await screen.findByRole('heading', { name: 'Sign in to Synapse console' })).toBeTruthy();
+    expect(screen.getAllByRole('status').some((node) => node.textContent.includes(messages.sessionEnded))).toBe(true);
+  });
+
   it('tells the user when sign-in worked but /api/me still answers 401', async () => {
     setTransport((request) => {
       if (request.url === '/api/login') return Promise.resolve(new Response(null, { status: 204 }));

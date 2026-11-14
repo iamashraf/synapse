@@ -4,7 +4,7 @@ import { apiQuery, endpoints, request, type NavEntry } from '@/api';
 import { useMe } from '@/auth';
 import { LiveBanner } from '@/live';
 import { Avatar, Button, Icon, IconButton, Link, Segmented, iconNames, useRouter, type IconName } from '@/ui';
-import { markSessionEnding } from './providers';
+import { clearSessionEnding, markSessionEnding } from './providers';
 import { useTheme } from './theme';
 import { findRoute } from './RouteOutlet';
 import './AppShell.css';
@@ -49,7 +49,7 @@ function SignOut() {
         const me = apiQuery(endpoints.me).queryKey;
         void queryClient.cancelQueries()
           .then(() => request(endpoints.logout))
-          .catch(() => undefined)
+          .catch(clearSessionEnding)
           .then(() => queryClient.cancelQueries())
           .then(() => {
             queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== me[0] });

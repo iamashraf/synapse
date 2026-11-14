@@ -40,6 +40,10 @@ const ended = { current: false };
 export function markSessionEnding(): void {
   ended.current = true;
 }
+/** Sign-out calls this when logout failed and the user stays signed in, so a later real expiry still shows the notice. */
+export function clearSessionEnding(): void {
+  ended.current = false;
+}
 
 interface AppProvidersProps {
   readonly children: ReactNode;

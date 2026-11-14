@@ -6,15 +6,16 @@ from synapse.guard import mask_output, redact_keypad
 MAX_LINES = 200
 MAX_TEXT = 500
 _WHO = ("caller", "agent")
-def mask(text: str, secrets: Sequence[str] = ()) -> str:
+def mask(text: str, secrets: Sequence[str] = (), final: bool = True) -> str:
     """Secrets first (a token with digits must not be half-masked), then the house redactor as the stored call summary
     uses it: any 4+ digit run in digits, number words, doubles or mixed (a PIN, a card's last four) becomes
-    [number withheld], then long card numbers are starred. It also masks a year, an amount or an ISO date: failing
+    [number withheld], then long card numbers are starred. Text that is not final masks every digit and number-word run of any length: a PIN heard in pieces
+    ("482", then "4821") must never show a prefix, and it is only ever replaced by a longer or final text. It also masks a year, an amount or an ISO date: failing
     safe costs a masked date, a missed factor costs a leaked one. Idempotent."""
     for s in secrets:
         if s:
             text = text.replace(s, "[removed]")
-    return mask_output(redact_keypad(text))
+    return mask_output(redact_keypad(text, 4 if final else 1))
 
 
 def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets: Sequence[str] = (), final: bool = True) -> dict | None:
@@ -25,7 +26,7 @@ def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets:
         raise ValueError("seq must be an int >= 0")
     if lines and seq <= lines[-1]["seq"]:
         return None
-    line = {"seq": seq, "at": at, "who": who, "text": mask(text, secrets)[:MAX_TEXT], "final": final}  # cut after masking: a half number cannot leak
+    line = {"seq": seq, "at": at, "who": who, "text": mask(text, secrets, final)[:MAX_TEXT], "final": final}  # cut after masking: a half number cannot leak
     lines.append(line)
     del lines[:-MAX_LINES]
     return line
@@ -39,7 +40,7 @@ def update_line(lines: list[dict], seq: int, text: str, final: bool, secrets: Se
         return "missing"
     if line.get("final", True):
         return "final"
-    new = mask(text, secrets)[:MAX_TEXT]  # the whole string each time: a number split over updates is masked as a whole
+    new = mask(text, secrets, final)[:MAX_TEXT]  # the whole string each time: a number split over updates is masked as a whole
     if len(new) < len(line["text"]) and not final:
         return "ignored"
     line["text"], line["final"] = new, final

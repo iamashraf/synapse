@@ -104,7 +104,7 @@ def _weight(item: str) -> int:
     return len(item) if item[0].isdigit() else 1 if _ONES_RE.fullmatch(item) else 2
 
 
-def redact_keypad(text: str) -> str:
+def redact_keypad(text: str, min_digits: int = 4) -> str:
     """Mask a keypad factor (a card's last 4, a PIN) before text is stored or recalled.
 
     The text is normalised first (NFKC, so fullwidth and other Unicode digits become ASCII; format characters such as
@@ -114,6 +114,7 @@ def redact_keypad(text: str) -> str:
 
     It deliberately also masks what is not a code: a year, an amount, a 4-digit run of number words in a sentence
     ("one two three four people"). Failing safe costs a masked year; a missed factor costs a leaked one.
+    `min_digits` lowers the bar (1 masks every run, for text that is still being spoken).
     "double" or "triple" before one digit or digit word counts as 2 or 3 digits ("double four eight two").
     Not caught: digits split across two writes, digits with other words between them ("four, then eight, ..."),
     and homophones ("for", "to")."""
@@ -123,7 +124,7 @@ def redact_keypad(text: str) -> str:
                    for c in text)
 
     def mask(m):
-        return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= 4 else m.group()
+        return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= min_digits else m.group()
     return _RUN.sub(mask, text)
 
 

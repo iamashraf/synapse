@@ -227,3 +227,26 @@ def test_unauthenticated_flood_does_not_touch_a_real_calls_limits(tmp_path, monk
     assert [patch(c, call, 0, "a" * (4 + i)).status_code for i in range(3)] == [204, 204, 429]  # counters survived
     codes = [c.post(url, json={"who": "agent", "on": i % 2 == 0}, headers=w(call)).status_code for i in range(6)]
     assert codes == [204] * 5 + [429]
+
+
+def test_a_pin_prefix_of_one_to_three_digits_is_never_stored_or_emitted_while_not_final(tmp_path, monkeypatch):
+    app, c, clk, call = live(tmp_path, monkeypatch)
+    for i, text in enumerate(("my pin is 4", "my pin is 48", "my pin is 482", "my pin is four eight two")):
+        assert post(c, call, "caller", text, 10 + i, final=False).status_code == 204  # the first row of a line is never superseded
+        everything = raw_everything(app, c, call)
+        for bad in ("is 4", "is 48", "482", "four eight"):
+            assert bad not in everything
+    assert post(c, call, "caller", "pin 4821", 20, final=False).status_code == 204
+    assert patch(c, call, 20, "pin 482").status_code == 204
+    assert "482" not in raw_everything(app, c, call)
+
+
+def test_same_length_revisions_of_a_split_pin_cannot_be_joined(tmp_path, monkeypatch):
+    app, c, clk, call = live(tmp_path, monkeypatch)
+    assert post(c, call, "caller", "my pin is 48", 1, final=False).status_code == 204
+    clk.t += 1
+    assert patch(c, call, 1, "my pin is 21").status_code == 204
+    clk.t += 1
+    assert patch(c, call, 1, "my pin is 21 thanks", final=True).status_code == 204
+    everything = raw_everything(app, c, call)
+    assert "is 48" not in everything and "4821" not in everything  # only the final text keeps digits (the house 4-digit rule)

@@ -247,7 +247,7 @@ up() {
   # the posture comes from the command line only, never from .env: a plain `up` after `up --test` runs the product posture
   case "${1:-}" in
     --test) ensure_test_token; export SYNAPSE_TEST_POSTURE=1 ;;
-    "") export SYNAPSE_TEST_POSTURE= ;;
+    "") export SYNAPSE_TEST_POSTURE= TEST_RESET_TOKEN= ;;
     *) usage ;;
   esac
   if report >/dev/null; then

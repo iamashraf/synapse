@@ -75,6 +75,7 @@ def test_unknown_flow_engine_name_exits(monkeypatch):
 
 
 def test_langgraph_name_builds_the_langgraph_engine():
+    pytest.importorskip("langgraph")
     from synapse.workers.flow_langgraph import LangGraphEngine
     assert isinstance(make_engine("langgraph", client=object()), LangGraphEngine)
 

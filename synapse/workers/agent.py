@@ -197,7 +197,7 @@ async def entrypoint(ctx: JobContext):
         return task
 
     if not await report(caller.sid):  # the first join is recorded before anything else asks call-state
-        retry = asyncio.create_task(retry_first_report(client, caller.sid, ctx.shutdown))
+        retry = asyncio.create_task(retry_first_report(client, ctx.shutdown))
         background.add(retry)
         retry.add_done_callback(background.discard)
 

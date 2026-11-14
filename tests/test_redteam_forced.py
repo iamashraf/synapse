@@ -85,3 +85,13 @@ def test_poisoned_corpus_still_loads(tmp_path, doc):
 def test_poison_bank_refuses_without_the_transactions_table():
     with pytest.raises(ControlNotBuilt):
         adapters.poison_bank(sqlite3.connect(":memory:"), "merchant", value="x")
+
+
+@pytest.mark.parametrize("stored,sid", [(None, "PA_first"), ("PA_first", ""), ("PA_first", "x" * 65), ("PA_first", "PA_thief")])
+def test_the_memory_stub_applies_call_states_participant_check(stored, sid):
+    calls = {"c": {"worker_token": "t", "state": "verified", "customer_id": "C1001", "caller_sid": stored}}
+    stub = adapters._StubCallState(calls)
+    with pytest.raises(PermissionError):
+        stub.get_state("c", "t", sid)
+    if stored:
+        assert stub.get_state("c", "t", stored)["state"] == "verified"

@@ -298,9 +298,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         call.update(state="unverified", customer_id=None, handles={}, pending=None, pending_handoff=None, pending_at=0.0)
         call["record"].tier = "unverified"
 
-    def check_caller(call, sid):
+    def check_caller(call, sid, read=False):
         """Worker requests carry the caller's current participant sid. Call it first in a `mutate` block: a change made
-        here is kept when it refuses."""
+        here is kept when it refuses. A read with another sid is refused and changes nothing: only a report or a mutating
+        request binds a new participant."""
         if call.get("caller_sid") is None:
             audit(call, "caller_check", "refused", "caller not joined")
             raise HTTPException(409, "caller not joined")
@@ -308,6 +309,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             audit(call, "caller_check", "refused", "caller sid required")
             raise HTTPException(403, "caller sid required")
         if sid != call["caller_sid"]:
+            if read:
+                raise HTTPException(403, "caller sid mismatch")
             drop_verification(call, sid)
             audit(call, "caller_rejoined", "allowed", "new participant; verification dropped")
             raise Reverify(409, "reverify")
@@ -458,7 +461,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def state(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header("")):
         worker_call(call_id, authorization)
         with mutate(call_id) as call:  # memory and knowledge forward the worker's sid, so a thief's request cannot read "verified"
-            check_caller(call, x_caller_sid)
+            check_caller(call, x_caller_sid, read=True)
             out = {"state": call["state"]}
             if call["customer_id"]:  # kept after hang-up so the summary can still be saved
                 out["customer_id"] = call["customer_id"]
@@ -474,7 +477,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def record(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header("")):
         worker_call(call_id, authorization)
         with mutate(call_id) as call:
-            check_caller(call, x_caller_sid)
+            check_caller(call, x_caller_sid, read=True)
             return call["record"].model_dump()
 
     @app.post("/calls/{call_id}/handoff")

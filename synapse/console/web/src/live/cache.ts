@@ -25,6 +25,14 @@ function updateCall(
   });
 }
 
+/** Per client: SSE ids already applied, and the turn objects a live event put in the cache (the rest came from a fetch). */
+const transcriptState = new WeakMap<QueryClient, { seenIds: Set<string>; liveTurns: WeakSet<object> }>();
+function stateOf(queryClient: QueryClient) {
+  const state = transcriptState.get(queryClient) ?? { seenIds: new Set<string>(), liveTurns: new WeakSet<object>() };
+  transcriptState.set(queryClient, state);
+  return state;
+}
+
 /**
  * Live events write into the Query cache (spec 6.3), so screens read queries only.
  * An event that carries its whole object updates the cache; one that does not invalidates.
@@ -52,13 +60,27 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
       });
       return;
     }
-    case 'call.transcript':
+    case 'call.transcript': {
+      const { seenIds, liveTurns } = stateOf(queryClient);
+      const { eventId } = event;
+      if (eventId !== undefined) {
+        if (seenIds.has(eventId)) return;
+        seenIds.add(eventId);
+      }
       updateCall(queryClient, event.id, undefined, (detail) => {
         const turn = { at: event.at, who: event.who, text: event.text };
-        const known = detail.transcript.some((t) => t.at === turn.at && t.who === turn.who && t.text === turn.text);
-        return known ? detail : { ...detail, transcript: [...detail.transcript, turn] };
+        const same = (t: typeof turn) => t.at === turn.at && t.who === turn.who && t.text === turn.text;
+        // No id: any identical line is a duplicate. With an id: only the fetched snapshot's copy is (then it counts as live).
+        const known = detail.transcript.find((t) => same(t) && (eventId === undefined || !liveTurns.has(t)));
+        if (known) {
+          liveTurns.add(known);
+          return detail;
+        }
+        liveTurns.add(turn);
+        return { ...detail, transcript: [...detail.transcript, turn] };
       });
       return;
+    }
     case 'call.ended':
       updateCall(queryClient, event.id, (call) => (call.state === 'ended' && call.endedReason !== null ? call : { ...call, state: 'ended', endedReason: event.reason }));
       return;

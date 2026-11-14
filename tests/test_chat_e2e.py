@@ -180,8 +180,8 @@ def test_planted_secrets_appear_nowhere(chat, caplog):
     assert "[token]" in chat.transcript()[0][2]
     for body in responses:
         for secret in PLANTED:
-            assert secret not in body, (secret, body[:200])
-        assert "4539" not in body and "0343" not in body and "6467" not in body
+            assert not leaks(body, secret), (secret, body[:200])
+        assert_no_bare_fragments(body)
 
 
 def test_chat_call_needs_no_participant_sid_for_record_or_transcript(tmp_path):
@@ -203,3 +203,40 @@ def test_transcript_seq_continues_after_a_worker_process_restart(chat):
     chat.send("what cards do I have")
     chat.wait_acked(2)
     assert ("caller", "what cards do I have") in [(w, t) for w, _, t in chat.transcript()]
+
+
+def test_after_the_switch_worker_requests_need_the_voice_callers_sid(tmp_path, monkeypatch):
+    """Pins today's behaviour (c0 SHOULD): once a chat call is chat+voice, call-state's check_caller applies, but nobody
+    has been reported yet (the voice leg's joiner is reported when it joins). Until then the reader's transcript posts
+    and the worker's record read are refused 409, so those lines are lost while the reader's cursor still acks."""
+    from session_harness import FakeDispatcher
+    monkeypatch.setattr(FakeDispatcher, "set_room_metadata", lambda self, room, metadata: None, raising=False)
+    c = Chat(tmp_path, bind_sid=False)
+    cs = CallStateClient(c.cid, c.app.state.calls[c.cid]["worker_token"], agent="lost_card", base_url=BASE,
+                         transport=httpx.ASGITransport(app=c.app))
+    run = c.h.runner.run
+    assert run(cs.transcript("caller", "typed before")) == 0  # a chat call needs no sid
+    r = run(c.h.http.post(f"/calls/{c.cid}/voice-leg", headers={"X-Keypad-Token": c.call["keypad_token"]}))
+    assert r.status_code == 200 and c.app.state.calls[c.cid]["channel"] == "chat+voice"
+    assert run(cs.transcript("caller", "typed in the gap", origin="chat")) is None  # 409 caller not joined: the line is lost
+    with pytest.raises(httpx.HTTPStatusError) as e:
+        run(cs.get_record())
+    assert e.value.response.status_code == 409
+    cs.caller_sid = "PA_voice"  # what the worker's participant_connected report does
+    run(cs.caller_joined("PA_voice"))
+    assert run(cs.transcript("caller", "spoken after the join", origin="voice")) is not None and run(cs.get_record())
+    assert [l["text"] for l in c.app.state.calls[c.cid]["transcript"]] == ["typed before", "spoken after the join"]
+    run(cs.aclose())
+
+
+def test_pure_chat_call_state_read_and_handoff_are_refused_without_a_sid(tmp_path):
+    """Pins today's behaviour for c0/7e: only /record and the transcript routes exempt a chat call from check_caller. A pure
+    chat call has no participant sid, so the verification read is 409 (owns_call reads that as 'owns') and a handoff is refused."""
+    c = Chat(tmp_path, bind_sid=False)
+    cs = CallStateClient(c.cid, c.app.state.calls[c.cid]["worker_token"], agent="lost_card", base_url=BASE,
+                         transport=httpx.ASGITransport(app=c.app))
+    with pytest.raises(httpx.HTTPStatusError) as e:
+        c.h.runner.run(cs.get_state())
+    assert e.value.response.status_code == 409
+    assert c.h.runner.run(cs.request_handoff("front_door")) == {"refused": "caller not joined"}
+    c.h.runner.run(cs.aclose())

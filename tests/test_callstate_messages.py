@@ -150,11 +150,13 @@ def test_two_hour_maximum_ends_the_chat(env):
 
 
 def test_keypad_token_pasted_in_chat_is_masked(env):
+    import re
     c, _, call, tmp = env
+    while re.search(r"\d{4}", call["keypad_token"]):  # the PIN guard refuses a 4+ digit run first: take a call whose token has none
+        call = c.post("/calls", json={"channel": "chat"}).json()
     r = say(c, call, f"my token {call['keypad_token']}")
-    assert r.status_code in (200, 422)  # a random token can hold a 4+ digit run, which the PIN guard refuses first
-    if r.status_code == 200:
-        assert call["keypad_token"] not in json.dumps(stored(c, call)) and "[removed]" in stored(c, call)[0]
+    assert r.status_code == 200
+    assert call["keypad_token"] not in json.dumps(stored(c, call)) and "[removed]" in stored(c, call)[0]
 
 
 # ---- audit: every accepted message, the first 5 refusals per reason, then folded counts ---------------------------
@@ -274,3 +276,10 @@ def test_store_row_cap_is_the_session_cap_line(env, monkeypatch):
     monkeypatch.setattr(c.app.state.store, "add_inbound_chat", full)
     r = say(c, call, "hi")
     assert r.status_code == 429 and r.json()["detail"] == cs_app.CHAT_LINES["session_cap"]
+
+
+def test_a_denied_message_writes_its_deny_row_though_allows_are_deferred(chained):
+    c, _, call, tmp, chain = chained
+    assert say(c, call, "hi", token="nope").status_code == 403
+    assert [r["decision"] for r in chat_rows(chain)] == ["deny"]
+    assert stored(c, call) == []

@@ -10,7 +10,7 @@ from fake_llm import FakeLLM, call
 from livekit.agents import llm as lk_llm
 from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS
 from livekit.plugins import anthropic as lk_anthropic
-from synapse.evals.client import BudgetExceeded, ClaudeClient
+from synapse.evals.client import BudgetExceeded, ClaudeClient, ClaudeUnavailable
 from synapse.prompts import system_prompt
 from synapse.sim import runner
 from synapse.sim.llm import BudgetedLLM
@@ -217,7 +217,7 @@ def test_a_wrong_sid_in_the_runner_path_is_refused(tmp_path, monkeypatch):
     assert "caller_rejoined" in audit and "request_freeze" not in audit and "freeze_card" not in audit  # no state changed
 
 
-def _count_model_requests(monkeypatch, tmp_path, status=500):
+def _failing_model(monkeypatch, status=500):
     import anthropic as sdk
     import httpx2
     from synapse.sim import llm as simllm
@@ -233,12 +233,21 @@ def _count_model_requests(monkeypatch, tmp_path, status=500):
             super().__init__(api_key="x", base_url="http://model.test", http_client=httpx2.AsyncClient(
                 transport=httpx2.MockTransport(handler)), **kw)
     monkeypatch.setattr(simllm.anthropic_sdk, "AsyncAnthropic", Counted)
-    client = ClaudeClient(100_000, sdk=FakeSDK([]))
-    rec = asyncio.run(runner.run_call(client, scenario(FREEZE[:2]), None, tmp_path))
-    return sum(n), rec
+    return n
 
 
 def test_one_agent_turn_makes_at_most_two_model_requests_when_every_one_fails(tmp_path, monkeypatch):
     # the worker's own bound (agent.LLM_CONN: one retry, no SDK retries); the SDK's 2 retries under the framework's 3 made 15
-    n, _ = _count_model_requests(monkeypatch, tmp_path)
-    assert 0 < n <= 2
+    n = _failing_model(monkeypatch)
+    with pytest.raises(ClaudeUnavailable):
+        asyncio.run(runner.run_call(ClaudeClient(100_000, sdk=FakeSDK([])), scenario(FREEZE[:2]), None, tmp_path))
+    assert 0 < sum(n) <= 2
+
+
+def test_a_model_outage_in_a_call_is_ungraded_not_a_failed_expectation(tmp_path, monkeypatch):
+    from synapse.sim import grade
+    from synapse.sim.grade import Outcome
+    _failing_model(monkeypatch)  # every model request answers 500
+    sc = scenario(FREEZE[:2], bank={"cards": {DEBIT: "frozen"}})
+    r = asyncio.run(grade.grade_once(ClaudeClient(100_000, sdk=FakeSDK([])), sc, None, tmp_path))
+    assert r.outcome == Outcome.UNGRADED and r.score is None

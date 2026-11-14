@@ -17,7 +17,7 @@ import httpx
 
 from livekit.agents import AgentSession, SessionConnectOptions, StopResponse, llm
 from synapse.callstate.app import create_app
-from synapse.evals.client import ClaudeClient, Usage
+from synapse.evals.client import ClaudeClient, ClaudeUnavailable, Usage
 from synapse.prompts.registry import PROMPTS_ROOT, compose, read_shared
 from synapse.sim.caller import SimCaller
 from synapse.sim.llm import BudgetedLLM
@@ -125,7 +125,8 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
             assert await csc.request_handoff(scenario.agent) == {"allowed": True}  # through the real service
             await csc.mark_joined(scenario.agent)
             instructions = compose_prompt(scenario.agent, raw) if raw is not None else None
-            session = AgentSession(llm=model, conn_options=SessionConnectOptions(llm_conn_options=LLM_CONN), userdata=CallDeps(call_id, csc, None, evidence=evidence))
+            deps = CallDeps(call_id, csc, None, evidence=evidence)
+            session = AgentSession(llm=model, conn_options=SessionConnectOptions(llm_conn_options=LLM_CONN), userdata=deps)
             await session.start(agent=resolve(scenario.agent)(instructions=instructions))
             await _settle(session)  # the greeting is spoken by code
             transcript = [("agent", t) for t in _assistant_texts(session)]
@@ -147,6 +148,8 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
                     await _turn(session, text)
                     if (stopped := getattr(model, "stopped", None)) is not None:
                         raise stopped
+                    if deps.failures.streak or deps.failures.deadlines:  # the worker swallowed a model error and said its trouble line
+                        raise ClaudeUnavailable("agent model")
                     said = _assistant_texts(session)[seen:]
                     transcript += [("caller", text), *(("agent", t) for t in said)]
                     replies += said

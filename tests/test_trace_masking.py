@@ -187,7 +187,10 @@ from opentelemetry.trace import Status, StatusCode  # noqa: E402
 
 def leaked(out: str) -> bool:
     text = _json.dumps(out) if not isinstance(out, str) else out
-    plain = text.encode().decode("unicode_escape", errors="ignore") if "\\u" in text or "\\n" in text else text
+    plain = text
+    for _ in range(3):  # a PIN can be escaped twice (JSON inside JSON)
+        if "\\u" in plain or "\\n" in plain or "\\t" in plain:
+            plain = plain.encode().decode("unicode_escape", errors="ignore")
     return bool(re.search(r"[4４][^0-9a-z]{0,8}[8８][^0-9a-z]{0,8}[2２][^0-9a-z]{0,8}[1１]", plain)
                 or re.search(r"(?i)four\W+eight\W+two\W+one", plain))
 
@@ -224,3 +227,42 @@ def test_status_description_is_masked():
 @pytest.mark.parametrize("key", ["lk.user_text", "lk.something.else", "synapse", "synapsex.text", "gen_ai.usagex"])
 def test_the_allowlist_prefixes_do_not_match_near_keys(key):
     assert "4821" not in str(export_one({key: "pin 4821"}).attributes)
+
+
+@pytest.mark.parametrize("value", [
+    _json.dumps({"name": "request_freeze", "arguments": {"card": 1111}}),
+    _json.dumps({"digits": [4, 8, 2, 1]}), _json.dumps({"pin": [0, 4, 8, 2, 1, 9]}),
+    _json.dumps({"4821": "x"}), _json.dumps({"card": 4111111111111111}), _json.dumps([{"pin": 4821.0}]),
+    _json.dumps(_json.dumps({"arguments": {"last4": 1111}}))])
+def test_json_numbers_digit_arrays_and_keys_are_masked(value):
+    out = export_one({"gen_ai.tool.call.arguments": value}).attributes["gen_ai.tool.call.arguments"]
+    assert not re.search(r"\d{4}|\b4\W+8\W+2\W+1\b", out), out
+    assert _json.loads(out) is not None
+
+
+@pytest.mark.parametrize("value", [
+    '{"role": "user", "content": "pin 4\\u00a08\\u00a02\\u00a01"} trailing', '{"content": "pin 4\\n8\\n2\\n1"}{"b": 1}',
+    '{"content": "pin 4\\u20138\\u20132\\u20131", "cut', '{"a": "x"}\n{"content": "pin 4\\n8\\n2\\n1"}'])
+def test_json_that_does_not_parse_still_has_its_escapes_read_before_masking(value):
+    out = export_one({"lk.pii.chat_ctx": value}).attributes["lk.pii.chat_ctx"]
+    assert not leaked(out), out
+
+
+def test_deeply_nested_json_does_not_break_the_export():
+    deep = "[" * 10000 + '"pin 4821"' + "]" * 10000
+    out = export_one({"lk.pii.chat_ctx": deep}).attributes["lk.pii.chat_ctx"]
+    assert "4821" not in out
+
+
+def test_a_pin_escaped_twice_is_masked():
+    inner = _json.dumps({"content": "pin 4\u00a08\u00a02\u00a01 and 4\n8\n2\n1"})
+    out = export_one({"gen_ai.input.messages": _json.dumps({"arguments": inner})}).attributes["gen_ai.input.messages"]
+    assert not leaked(out) and "[number withheld]" in _json.dumps(out)
+
+
+def test_a_masking_error_withholds_that_one_value_and_keeps_the_rest(monkeypatch):
+    import synapse.tracing as tracing
+    real = tracing.mask_text
+    monkeypatch.setattr(tracing, "mask_text", lambda t: (_ for _ in ()).throw(RuntimeError("boom")) if "BOOM" in t else real(t))
+    s = export_one({"lk.pii.chat_ctx": "BOOM pin 4821", "gen_ai.input.messages": "pin 4821"})
+    assert s.attributes["lk.pii.chat_ctx"] == tracing.WITHHELD and "4821" not in s.attributes["gen_ai.input.messages"]

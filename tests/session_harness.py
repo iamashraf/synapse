@@ -374,7 +374,8 @@ class FakeJobCtx:
         self.participant = participant
         self.job = SimpleNamespace(metadata=json.dumps({"call_id": "c1", "worker_token": "t"}))
         self.proc = SimpleNamespace(userdata={"vad": object()})
-        self.room = SimpleNamespace()
+        self.room_handlers = {}
+        self.room = SimpleNamespace(on=lambda name, fn: self.room_handlers.__setitem__(name, fn))
         self.add_shutdown_callback = self.shutdown_callbacks.append
 
     @property
@@ -444,6 +445,8 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
     class Session:
         def __init__(self):
             self.handlers = {}
+            self.input = SimpleNamespace(audio_enabled=True, set_audio_enabled=lambda v: setattr(self.input, "audio_enabled", v))
+            self.output = SimpleNamespace(audio_enabled=True, set_audio_enabled=lambda v: setattr(self.output, "audio_enabled", v))
 
         def on(self, name):
             def reg(fn):

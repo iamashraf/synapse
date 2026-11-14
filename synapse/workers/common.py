@@ -400,14 +400,19 @@ def parse_metadata(ctx):
 CHANNELS = ("voice", "chat", "chat+voice")
 
 
-def parse_channel(ctx) -> str:
-    """The call's channel from the dispatch metadata only (set by call-state, never by the client); voice when it is
-    missing or not one of CHANNELS."""
+def channel_of(raw) -> str:
+    """The channel named by a metadata JSON string; voice when it is missing, malformed or not one of CHANNELS."""
     try:
-        channel = json.loads(ctx.job.metadata)["channel"]
+        channel = json.loads(raw)["channel"]
     except (ValueError, KeyError, TypeError):
         return "voice"
     return channel if channel in CHANNELS else "voice"
+
+
+def parse_channel(ctx) -> str:
+    """The call's channel from the dispatch metadata only (set by call-state, never by the client); voice when it is
+    missing or not one of CHANNELS."""
+    return channel_of(ctx.job.metadata)
 
 
 def job_call(ctx) -> tuple[str, str] | None:

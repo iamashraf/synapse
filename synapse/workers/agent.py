@@ -14,10 +14,10 @@ from livekit.agents import (AgentServer, AgentSession, APIConnectOptions, JobCon
 
 from synapse import specialists
 from synapse.callstate.limits import env_setting
-from synapse.workers import fixed_audio
+from synapse.workers import fixed_audio, lines
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
 from synapse.workers.chat_inbound import ChatReader
-from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, TurnEvidence, flush_job, load_prompts,
+from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, TurnEvidence, channel_of, flush_job, load_prompts,
                                     log_turn_metrics, no_load, once, parse_channel, parse_metadata, prewarm, report_caller_joined,
                                     report_closed, save_call_memory)
 from synapse.workers.front_door import FrontDoor
@@ -77,12 +77,23 @@ def room_options(call_id: str, channel: str = "voice") -> room_io.RoomOptions:
     """The only input is the audio of the caller whose token POST /calls made. No typed text (the default would
     accept `lk.chat` messages as turns), no video, no other kind of participant, no pre-connect audio buffer (the
     default handler takes a buffer from any participant), no noise-cancellation service (the default is none).
-    Channel "chat" is the exception: typed text in, no audio in or out (the STT and TTS plugins are still built)."""
-    chat = channel == "chat"
+    Channel "chat" is the exception: typed text in. Its audio input and output exist but entrypoint starts them
+    disabled, so a later switch to chat+voice only enables them (the STT and TTS plugins are built either way)."""
     return room_io.RoomOptions(
-        text_input=chat, audio_input=False if chat else room_io.AudioInputOptions(pre_connect_audio=False),
-        **({"audio_output": False} if chat else {}), video_input=False,
+        text_input=channel == "chat", audio_input=room_io.AudioInputOptions(pre_connect_audio=False), video_input=False,
         participant_identity=f"caller-{call_id}", participant_kinds=[rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD])
+
+
+def switch_to_voice(session, deps: CallDeps, raw) -> None:
+    """Room metadata set by call-state's voice leg (server-side; a client cannot write it): only chat -> chat+voice is
+    honoured, once. It enables audio on the same session; anything else, and a repeat, does nothing. A bank action
+    still needs a fresh classified yes to its own read-back: nothing here touches that."""
+    if deps.channel != "chat" or channel_of(raw) != "chat+voice":
+        return
+    deps.channel = "chat+voice"
+    deps.lines = lines.for_channel(deps.channel)
+    session.input.set_audio_enabled(True)
+    session.output.set_audio_enabled(True)
 
 
 # The only hosts the worker may send its API key and signed tokens to: the LiveKit server of the compose stack
@@ -253,6 +264,10 @@ async def entrypoint(ctx: JobContext):
             first = resolve(active)()
     except Exception as e:  # the type only; the front door is the safe start
         log.warning("call %s: could not read the active agent: %s", call_id, type(e).__name__)
+    if channel == "chat":  # the room IO is built with audio; it stays off until the room metadata says chat+voice
+        session.input.set_audio_enabled(False)
+        session.output.set_audio_enabled(False)
+        ctx.room.on("room_metadata_changed", lambda raw: switch_to_voice(session, deps, raw))
     await session.start(agent=first, room=ctx.room, room_options=room_options(call_id, channel), **SESSION_START)
 
     if channel != "voice":  # typed caller text is read for chat and chat+voice only

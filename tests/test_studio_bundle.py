@@ -295,6 +295,7 @@ def test_concurrent_writers_serialise_and_every_pointer_swap_gets_its_own_genera
     def writer():
         try:
             for _ in range(10):
+                env.bump()  # a write at an already published seq is a no-op now
                 write_bundle(env.store, env.root, env.keys, now=NOW, lock_timeout=60)
         except Exception as e:  # noqa: BLE001
             errors.append(e)
@@ -302,7 +303,7 @@ def test_concurrent_writers_serialise_and_every_pointer_swap_gets_its_own_genera
     ts = [threading.Thread(target=writer) for _ in range(2)]
     [t.start() for t in ts]
     [t.join() for t in ts]
-    assert errors == [] and env.read().generation == 20
+    assert errors == [] and env.read().generation >= 2
     assert not [p for p in env.root.iterdir() if p.name.startswith(".tmp-current")]
 
 
@@ -358,3 +359,43 @@ def test_key_file_mode_checked(env):
 def test_sha_in_lock_matches_version_sha(env):
     v = env.store.get_version("policy", "p_one", "v001")
     assert v.sha256 == version_sha(v.body, None)
+
+
+def test_a_second_write_at_the_same_seq_leaves_the_current_directory_readable(env):
+    env.write()
+    d = env.current_dir()
+    env.store.meta_set("published_seq", "0")  # as if the meta write was lost after the pointer swap
+    env.write()
+    assert env.current_dir() == d and env.read().manifest.seq == 1
+
+
+def test_a_crash_between_clearing_and_renaming_never_leaves_current_dangling(env, monkeypatch):
+    env.write()
+    env.store.meta_set("published_seq", "0")
+    real = os.rename
+    monkeypatch.setattr(B.os, "rename", lambda s, d: (_ for _ in ()).throw(OSError("crash")) if Path(d).name == "bundle-000001" else real(s, d))
+    try:
+        env.write()
+    except OSError:
+        pass
+    assert env.read().manifest.seq == 1
+
+
+def test_an_unparsable_current_is_republished_by_reconcile(env):
+    reconcile(env.store, env.root, env.keys, now=NOW)
+    (env.root / "CURRENT").write_text("bundle-000001\n")  # the old format: no generation
+    assert reconcile(env.store, env.root, env.keys, now=NOW).seq == 1 and env.read().manifest.seq == 1
+
+
+@pytest.mark.parametrize("damage", ["delete", "directory"])
+def test_kill_survives_a_listed_body_file_that_cannot_be_read(env, damage):
+    env.store.meta_set("kill_switch", "1")
+    env.bump()
+    env.write()
+    f = env.current_dir() / "blocks/policy/p_one/v001.json"
+    f.unlink()
+    if damage == "directory":
+        f.mkdir()
+    with pytest.raises(BundleError) as e:
+        env.read()
+    assert e.value.kill is True

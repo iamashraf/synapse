@@ -154,11 +154,23 @@ def _snapshot(store: Store):
     return store.transaction(go)
 
 
-def _generation(root: Path) -> int:
+def _pointer(root: Path) -> tuple[str, int] | None:
+    """(bundle name, generation) from CURRENT; None when it is missing, unreadable or in an old format."""
     try:
-        return int(_CURRENT.fullmatch((root / "CURRENT").read_text().strip()).group(2))
-    except (OSError, AttributeError):
-        return 0
+        mt = _CURRENT.fullmatch((root / "CURRENT").read_text().strip())
+    except OSError:
+        return None
+    return (mt.group(1), int(mt.group(2))) if mt else None
+
+
+def _generation(root: Path) -> int:
+    ptr = _pointer(root)
+    return ptr[1] if ptr else 0
+
+
+def _names_intact(root: Path, name: str) -> bool:
+    ptr = _pointer(root)
+    return ptr is not None and ptr[0] == name and (root / name / "manifest.json").is_file()
 
 
 @contextlib.contextmanager
@@ -204,6 +216,9 @@ def _publish(store: Store, out_root: Path, keys: KeyRing, now: datetime) -> Mani
 
     out_root.mkdir(parents=True, exist_ok=True)
     final, tmp = out_root / f"bundle-{seq:06d}", out_root / f".tmp-bundle-{uuid.uuid4().hex}"
+    if int(store.meta_get("published_seq") or 0) >= seq and _names_intact(out_root, final.name):
+        return _manifest(json.loads((final / "manifest.json").read_bytes()))  # already published: rewrite nothing
+    aside = None
     try:
         for p, data in files.items():
             _write_file(tmp / p, data)
@@ -211,8 +226,13 @@ def _publish(store: Store, out_root: Path, keys: KeyRing, now: datetime) -> Mani
         for d in {tmp, *(q.parent for q in tmp.rglob("*") if q.is_file())}:
             _fsync_dir(d)
         if final.exists():  # an earlier attempt at the same seq crashed after the rename
-            shutil.rmtree(final)
-        os.rename(tmp, final)
+            if _names_intact(out_root, final.name):  # CURRENT names it: never remove what a reader may be using
+                shutil.rmtree(tmp)
+            else:
+                aside = out_root / f".old-bundle-{uuid.uuid4().hex}"
+                os.rename(final, aside)
+        if tmp.exists():
+            os.rename(tmp, final)
         _fsync_dir(out_root)
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -221,6 +241,8 @@ def _publish(store: Store, out_root: Path, keys: KeyRing, now: datetime) -> Mani
     _write_file(ptr, f"{final.name} {_generation(out_root) + 1}\n".encode())
     os.replace(ptr, out_root / "CURRENT")
     _fsync_dir(out_root)
+    if aside:
+        shutil.rmtree(aside, ignore_errors=True)
     store.meta_set("published_seq", str(seq))
     _retain(out_root, final.name)
     return _manifest(m)
@@ -239,8 +261,9 @@ def _manifest(m: dict) -> Manifest:
 
 
 def reconcile(store: Store, out_root: Path, keys: KeyRing, *, now: datetime) -> Manifest | None:
-    if int(store.meta_get("desired_seq") or 0) == int(store.meta_get("published_seq") or 0):
-        return None
+    desired = int(store.meta_get("desired_seq") or 0)
+    if desired == int(store.meta_get("published_seq") or 0) and _names_intact(out_root, f"bundle-{desired:06d}"):
+        return None  # an unreadable or old-format pointer counts as unpublished
     return write_bundle(store, out_root, keys, now=now)
 
 
@@ -250,9 +273,11 @@ def read_bundle(root: Path, keys: KeyRing, *, expect: Expected, validate_flow_bo
     for attempt in range(_RETRIES):
         try:
             return _read(Path(root), keys, expect, validate_flow_body, verify_locks, min_generation)
-        except FileNotFoundError:  # retention removed the bundle between the pointer read and the file reads
+        except FileNotFoundError as e:  # retention removed the bundle between the pointer read and the file reads
             if attempt == _RETRIES - 1:
-                raise BundleError("current_missing") from None
+                err = BundleError("current_missing")
+                err.manifest = getattr(e, "manifest", None)  # set once the MAC verified: kill is still readable
+                raise err from None
     raise AssertionError("unreachable")
 
 
@@ -288,6 +313,13 @@ def _read(root: Path, keys: KeyRing, expect: Expected, vfb: FlowCheck | None, vl
     except BundleError as e:
         e.manifest = m
         raise
+    except FileNotFoundError as e:
+        e.manifest = m  # retried by read_bundle, which keeps it
+        raise
+    except Exception as e:  # past the MAC any failure must still surface the kill switch
+        err = BundleError("current_missing" if isinstance(e, OSError) else "body_invalid")
+        err.manifest = m
+        raise err from None
 
 
 def _verify(d: Path, m: Manifest, expect: Expected, vfb: FlowCheck | None, vl: FlowCheck | None) -> VerifiedBundle:

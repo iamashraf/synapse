@@ -46,7 +46,7 @@ from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, en
 from . import flowstate
 from .flowsnap import Flows
 from .store import Store
-from . import feed, flow_admin, staff, staff_state, transcript_routes
+from . import chat_routes, feed, flow_admin, staff, staff_state, transcript_routes
 from .ctx import Ctx
 from .voiceprints import (DEFAULT_THRESHOLD, REASON_CALL_ENDED, REASON_DOB_LOCKED, REASON_DOB_UNAVAILABLE, REASON_NO_MATCH,
                           REASON_TIER_TOO_LOW, REASON_TOO_MANY_ATTEMPTS, VoicePrints)
@@ -97,7 +97,8 @@ class LiveKitDispatcher:
         _check(os.environ.get("LIVEKIT_URL", LIVEKIT_DEFAULT))
         self.key, self.secret = key, secret
 
-    def dispatch(self, agent_name, room, metadata):
+    def _run(self, use):
+        """Open a LiveKit client, `await use(lk)` it, close it. Called from a threadpool worker, so no running loop here."""
         async def go():
             url = os.environ.get("LIVEKIT_URL", LIVEKIT_DEFAULT)
             kw = {}
@@ -106,15 +107,20 @@ class LiveKitDispatcher:
                                                       timeout=aiohttp.ClientTimeout(total=10))
             lk = api.LiveKitAPI(url, self.key, self.secret, **kw)
             try:
-                await lk.agent_dispatch.create_dispatch(
-                    api.CreateAgentDispatchRequest(agent_name=agent_name, room=room, metadata=metadata)
-                )
+                await use(lk)
             finally:
                 await lk.aclose()
                 if kw:  # livekit's aclose leaves a session it was given
                     await kw["session"].close()
 
-        asyncio.run(asyncio.wait_for(go(), 3.0))  # called from a threadpool worker, so no running loop here
+        asyncio.run(asyncio.wait_for(go(), 3.0))
+
+    def dispatch(self, agent_name, room, metadata):
+        self._run(lambda lk: lk.agent_dispatch.create_dispatch(
+            api.CreateAgentDispatchRequest(agent_name=agent_name, room=room, metadata=metadata)))
+
+    def set_room_metadata(self, room, metadata):
+        self._run(lambda lk: lk.room.update_room_metadata(api.UpdateRoomMetadataRequest(room=room, metadata=metadata)))
 
 
 def dispatch_with_retry(dispatcher, agent_name, room, metadata, *, attempts=3, sleeps=(0.3, 0.9), sleep=time.sleep) -> None:
@@ -831,6 +837,21 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         call = calls.get(cid)
         return (call.get("trace_id"), call.get("trace_span")) if call else store.trace_of(cid)
 
+    def caller_jwt(call):
+        return (api.AccessToken(lk_key, lk_secret)
+               .with_identity(f"caller-{call['id']}")
+               .with_ttl(timedelta(seconds=token_ttl))
+               # exactly what the call page does: join this room, publish the microphone, hear the agent. It sends no data
+               # over LiveKit (the keypad uses HTTP), so no data publishing, metadata, admin, list or record rights.
+               .with_grants(api.VideoGrants(room_join=True, room=call["room"], can_publish=True, can_subscribe=True,
+                                            can_publish_data=False, can_publish_sources=["microphone"],
+                                            can_update_own_metadata=False))
+               .to_jwt())
+
+    def livekit_info():
+        return {"ws_url": os.environ.get("LIVEKIT_WS_URL"), "wt_port": os.environ.get("LIVEKIT_WT_PORT"),
+                "cert_hash": os.environ.get("LIVEKIT_WT_CERT_HASH"), "transport": transport}
+
     def start_call(cid, client, body=None):
         # the line decides the flow, from the verified copy in memory. Nothing is dispatched for a refused call
         flows.check_reload()
@@ -856,7 +877,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 "flow": flow,  # pinned for the life of the call: a later publish, rebind or rollback never reaches it
                 "dispatches": 1, "voice_attempts": 0, "agent_seen": False, "caller_seen": False, "caller_joined": False,
                 "client": client, "created_at": time.time(),
-                "channel": body.channel if body else "voice",
+                "channel": body.channel if body else "voice", "chat_consumed": 0,
                 "transcript": [], "trace_id": trace_id, "trace_span": trace_span, "ended_reason": None, "ended_at": None}  # the last two are memory only
         try:  # save first: a crash after the dispatch must not leave a worker for a call nobody stored
             with lock, store.tx():
@@ -879,20 +900,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     pass  # the row stays and the reaper ends it after token_ttl
             raise HTTPException(502, "dispatch failed")
         set_call(cid)
-        jwt = (api.AccessToken(lk_key, lk_secret)
-               .with_identity(f"caller-{cid}")
-               .with_ttl(timedelta(seconds=token_ttl))
-               # exactly what the call page does: join this room, publish the microphone, hear the agent. It sends no data
-               # over LiveKit (the keypad uses HTTP), so no data publishing, metadata, admin, list or record rights.
-               .with_grants(api.VideoGrants(room_join=True, room=call["room"], can_publish=True, can_subscribe=True,
-                                            can_publish_data=False, can_publish_sources=["microphone"],
-                                            can_update_own_metadata=False))
-               .to_jwt())
+        jwt = caller_jwt(call)
         # worker_token stays server-side; workers get it only in dispatch metadata
-        lk = {"ws_url": os.environ.get("LIVEKIT_WS_URL"), "wt_port": os.environ.get("LIVEKIT_WT_PORT"),
-              "cert_hash": os.environ.get("LIVEKIT_WT_CERT_HASH"), "transport": transport}
         return {"call_id": cid, "room": call["room"], "token": jwt, "keypad_token": keypad_token,
-                "livekit": lk}
+                "livekit": livekit_info()}
 
     @app.post("/calls/{call_id}/verify")
     def verify(call_id: str, body: VerifyBody, request: Request, x_keypad_token: str = Header("")):
@@ -1093,7 +1104,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with mutate(call_id) as call:
             check_caller(call, x_caller_sid, read=True)
             flow_expire(call)  # a read that may write a system flow row: lazy expiry
-            return call["record"].model_dump()
+            return {**call["record"].model_dump(), "chat_consumed": call.get("chat_consumed", 0)}
 
     @app.post("/calls/{call_id}/handoff")
     def handoff(call_id: str, body: HandoffBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
@@ -1394,6 +1405,37 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         decider.outcome(request, subject, "call.end", ok=True, call_id=call_id, customer=call["customer_id"])
         return out
 
+    @app.post("/calls/{call_id}/voice-leg")
+    def voice_leg(call_id: str, request: Request, x_keypad_token: str = Header("")):
+        """A chat caller adds a voice leg to the same call: the channel becomes chat+voice, the room says so, and the caller
+        gets a token for the same room. The caller has no participant sid yet (the worker binds the first joiner)."""
+        call = get_call(call_id)
+        audience = "caller" if token_ok(x_keypad_token, call["keypad_hash"]) else None
+        subject = subject_of(request, audience, call_id)
+        with lock:
+            d = decider.decide(request, subject, "call.voice_leg", Resource("call", call_id), decider.ctx(call_facts(call)),
+                               call_id=call_id, customer=call["customer_id"])
+        if not d.allow:
+            deny(d, authed=audience is not None)
+        try:
+            if call.get("channel", "voice") not in ("chat", "chat+voice"):
+                raise HTTPException(409, "not a chat call")
+            try:  # before any state changes: a failure leaves the call a chat call
+                dispatcher.set_room_metadata(call["room"], json.dumps({"channel": "chat+voice"}))
+            except Exception:
+                raise HTTPException(502, "voice unavailable") from None
+            with mutate(call_id) as c:
+                if c["state"] == "ended":
+                    raise HTTPException(409, "call ended")
+                c["channel"] = "chat+voice"
+                out = {"call_id": call_id, "room": c["room"], "token": caller_jwt(c), "livekit": livekit_info()}
+        except Exception as e:
+            decider.outcome(request, subject, "call.voice_leg", ok=False, reason=getattr(e, "detail", ""), call_id=call_id,
+                            customer=call["customer_id"])
+            raise
+        decider.outcome(request, subject, "call.voice_leg", ok=True, call_id=call_id, customer=call["customer_id"])
+        return out
+
     @app.post("/calls/{call_id}/closed")
     def closed(call_id: str, _gate=worker_gate("call.closed")):
         # the worker reports the call is over, so an abandoned tab cannot hold a line; repeat reports change nothing
@@ -1429,7 +1471,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
               wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock)
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx = ctx  # exposed for tests
-    for module in (transcript_routes, staff, staff_state, feed):  # before the "/" mount, which would shadow them
+    for module in (transcript_routes, chat_routes, staff, staff_state, feed):  # before the "/" mount, which would shadow them
         # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
         app.router.routes.extend(module.router(ctx).routes)
     app.router.routes.extend(flow_admin.router(ctx, flows, store_row).routes)

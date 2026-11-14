@@ -67,3 +67,50 @@ def test_every_event_of_a_call_carries_its_channel(tmp_path):
     rows = [e for e in app.state.store.events_after(0)[0] if e["call_id"] == cid]
     assert {e["kind"] for e in rows} >= {"call.started", "call.ended"}
     assert all(e["data"]["channel"] == "chat" for e in rows)
+
+
+class LK(Recorder):
+    def __init__(self, fail=False):
+        super().__init__()
+        self.meta, self.fail = [], fail
+
+    def set_room_metadata(self, room, metadata):
+        if self.fail:
+            raise RuntimeError("livekit down")
+        self.meta.append((room, json.loads(metadata)))
+
+
+def leg(app, call, token=None):
+    return client(app).post(f"/calls/{call['call_id']}/voice-leg", headers={"X-Keypad-Token": call["keypad_token"] if token is None else token})
+
+
+def test_voice_leg_switches_a_chat_call_sets_room_metadata_and_issues_a_token(tmp_path):
+    lk = LK()
+    app = make_app(tmp_path, dispatcher=lk)
+    call = client(app).post("/calls", json={"channel": "chat"}).json()
+    r = leg(app, call)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["call_id"] == call["call_id"] and body["room"] == call["room"] and body["token"] and "keypad_token" not in body
+    assert lk.meta == [(call["room"], {"channel": "chat+voice"})]
+    assert app.state.calls[call["call_id"]]["channel"] == "chat+voice"
+    assert make_app(tmp_path).state.calls[call["call_id"]]["channel"] == "chat+voice"  # durable
+    assert leg(app, call).status_code == 200  # a retry (reconnect) gets a fresh token
+
+
+def test_voice_leg_refuses_voice_calls_bad_tokens_ended_calls_and_livekit_failure(tmp_path):
+    lk = LK()
+    app = make_app(tmp_path, dispatcher=lk)
+    voice = client(app).post("/calls").json()
+    chat = client(app).post("/calls", json={"channel": "chat"}).json()
+    other = client(app).post("/calls", json={"channel": "chat"}).json()
+    assert leg(app, voice).status_code == 409
+    assert leg(app, chat, other["keypad_token"]).status_code == 403
+    assert leg(app, chat, "").status_code == 403
+    assert client(app).post("/calls/nope/voice-leg", headers={"X-Keypad-Token": "x"}).status_code == 404
+    assert lk.meta == [] and app.state.calls[chat["call_id"]]["channel"] == "chat"
+    lk.fail = True
+    assert leg(app, chat).status_code == 502 and app.state.calls[chat["call_id"]]["channel"] == "chat"
+    lk.fail = False
+    client(app).post(f"/calls/{chat['call_id']}/end", headers={"X-Keypad-Token": chat["keypad_token"]})
+    assert leg(app, chat).status_code == 409

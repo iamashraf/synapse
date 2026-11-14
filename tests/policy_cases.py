@@ -110,6 +110,10 @@ for act in ("call.end", "call.closed"):
     add("P3a", f"agent {act}", AGENT_CAP, act, call_res(), OPEN, True)
     add("P3a", f"{act} with a ticket", AGENT_MEM, act, call_res(), OPEN, False, "P29", "wrong audience")
     add("P3a", f"{act} of another call", replace(AGENT_CAP, bound_call=OTHER_CALL), act, call_res(), OPEN, False, reason="bad token")
+add("P3v", "caller adds a voice leg", BROWSER_CALLER, "call.voice_leg", call_res(), OPEN, True)
+add("P3v", "voice leg of another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.voice_leg", call_res(), OPEN, False, reason="bad token")
+add("P3v", "voice leg with no token", BROWSER_ANON, "call.voice_leg", call_res(), OPEN, False, "P29", "wrong audience")
+add("P3v", "voice leg after the end", BROWSER_CALLER, "call.voice_leg", call_res(), ENDED, False, reason="call ended")
 add("P3a", "memory cannot close", MEMORY_CAP, "call.closed", call_res(), OPEN, False, "P29", "identity not allowed")
 
 # P4 reads
@@ -209,9 +213,9 @@ for rule, subj in (("P10", AGENT_KNW), ("P10L", AGENT_CAP)):
 add("P10", "search with a memory ticket", AGENT_MEM, "knowledge.search", call_res(), OPEN, False, "P29", "wrong audience")
 
 # P4f flow reads, P5f the worker's flow and transcript writes, P5v voice login
-FLOW_READS = ("call.flow_read", "call.flow_graph_read")
+FLOW_READS = ("call.flow_read", "call.flow_graph_read", "call.chat_read")
 VOICE_LOGIN = ("call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint")
-FLOW_WRITES = ("call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write")
+FLOW_WRITES = ("call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack")
 for rule, acts in (("P4f", FLOW_READS), ("P5f", FLOW_WRITES), ("P5v", VOICE_LOGIN)):
     for act in acts:
         add(rule, f"agent {act}", AGENT_CAP, act, call_res(), OPEN, True)

@@ -101,9 +101,9 @@ def test_login_me_logout_cycle(env):
 
 
 NAV = {
-    "admin": ["flows", "lines", "wall"],
-    "supervisor": ["wall", "flows", "lines"],
-    "agent": ["wall"],
+    "admin": ["flows", "lines", "calls"],
+    "supervisor": ["calls", "flows", "lines"],
+    "agent": ["calls"],
 }
 
 
@@ -114,8 +114,8 @@ def test_me_carries_nav_decided_by_role_and_live_updates(env, name, role):
     me = c.get("/api/me").json()
     assert sorted(i["id"] for i in me["nav"]) == sorted(NAV[role]) and me["live_updates"] is True
     for i in me["nav"]:
-        assert set(i) == {"id", "label", "group", "path", "icon"} and i["path"] == "/" + i["id"]
-    assert [i["label"] for i in me["nav"] if i["id"] == "wall"] in ([], ["Live wall"])
+        assert set(i) == {"id", "label", "group", "path", "icon"} and i["path"] == ("/wall" if i["id"] == "calls" else "/" + i["id"])
+    assert [i["label"] for i in me["nav"] if i["id"] == "calls"] in ([], ["Live wall"])
 
 
 def test_unknown_and_wrong_password_are_byte_identical(env):

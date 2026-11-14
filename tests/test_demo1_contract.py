@@ -305,7 +305,6 @@ def test_v14_every_id_on_the_wire_is_a_json_string(world):
     assert [k for k, v in ids if not isinstance(v, str)] == []
 
 
-@G4C
 def test_v14_me_nav_calls_path_is_wall(world):
     nav = world.session().me["nav"]
     assert next(n for n in nav if n["id"] == "calls")["path"] == "/wall"

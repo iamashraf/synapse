@@ -3,7 +3,7 @@
 Every state change writes its console audit rows (closed reason codes, `flow@version`, no graph or layout content)
 and calls the store with actor `u<user id>` and channel `console`. The seams a later task fills in are injected:
 `publish_event(kind, payload)` for the live stream, `adopt(flow, version)` so a bind is never answered 200 unless
-call-state took it, and `reload()` after a publish. Their defaults do nothing (a stub until call-state is wired).
+call-state took it, and `reload()` after a publish. The default `adopt` refuses (a bind is never 200 without call-state); the others default to doing nothing.
 """
 import json
 import logging
@@ -30,6 +30,7 @@ from synapse.versioned import write_atomic
 from synapse.workers import lines as spoken
 from .auth import Subject, audit, require
 from .authz import authorize
+from .callstate_client import NotConfigured
 from .errors import ApiError
 
 log = logging.getLogger("synapse.console")
@@ -47,8 +48,9 @@ class AdoptResult:
     reason: str = ""
 
 
-def _adopt_stub(flow: str, version: str) -> AdoptResult:
-    return AdoptResult(True)  # stub: call-state does not adopt anything yet
+def _adopt_refused(flow: str, version: str) -> AdoptResult:
+    """The default: with no call-state to confirm a binding, a bind is refused (create_app swaps in the real adopter)."""
+    raise NotConfigured("missing")
 
 
 @dataclass
@@ -56,7 +58,7 @@ class FlowsConfig:
     root: Path = store.FLOWS_ROOT
     prompts_root: Path = PROMPTS_ROOT
     publish_event: Callable[[str, dict], None] = lambda kind, payload: None
-    adopt: Callable[[str, str], AdoptResult] = _adopt_stub
+    adopt: Callable[[str, str], AdoptResult] = _adopt_refused
     reload: Callable[[], None] | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)  # the store assumes one writer at a time
 
@@ -634,6 +636,8 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 log.error(json.dumps({"event": "adopt_failed", "error_type": type(e).__name__}))
                 undo()
                 audit(ctx, who.user.id, action, res, "refused", "bind_refused")
+                if isinstance(e, NotConfigured):
+                    raise ApiError(503, "not_configured", "Live call-state is not configured here, so the binding was put back.") from None
                 raise ApiError(503, "dependency_down", "Call-state could not take the binding, so it was put back.") from None
             if not result.ok:
                 undo()

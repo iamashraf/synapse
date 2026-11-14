@@ -76,6 +76,12 @@ def audit(ctx: Ctx, actor, action, resource, outcome, reason=None) -> None:
         raise ApiError(503, "audit_unavailable", "The request cannot be recorded right now.") from None
 
 
+def origin_ok(ctx: Ctx, request: Request) -> bool:
+    """The one same-origin rule, used by login and by every state-changing route."""
+    return (request.headers.get("origin") in ctx.origins
+            and request.headers.get("sec-fetch-site", "same-origin") == "same-origin")
+
+
 def require(action: str):
     """Dependency: session (401), CSRF on non-GET (403 csrf_invalid), then authorize (403 forbidden).
     The action must be one the route table knows."""
@@ -90,6 +96,9 @@ def require(action: str):
         if not s or not user:
             raise ApiError(401, "unauthenticated", "Sign in to continue.")
         if request.method not in SAFE_METHODS:
+            if not origin_ok(ctx, request):
+                audit(ctx, user.id, "csrf", request.url.path, "denied", "csrf_invalid")
+                raise ApiError(403, "csrf_invalid", "The request could not be verified. Reload the page and try again.")
             sent = request.headers.get("x-csrf-token", "")
             if not hmac.compare_digest(sent.encode(), s.csrf.encode()):
                 audit(ctx, user.id, "csrf", request.url.path, "denied", "csrf_invalid")
@@ -115,9 +124,7 @@ class LoginBody(BaseModel):
 
 def _read_login(ctx: Ctx, request: Request, raw: bytes) -> LoginBody:
     """The cheap checks that run before any scrypt."""
-    if request.headers.get("origin") not in ctx.origins:
-        raise ApiError(403, "forbidden", "This request did not come from the console.")
-    if request.headers.get("sec-fetch-site", "same-origin") != "same-origin":
+    if not origin_ok(ctx, request):
         raise ApiError(403, "forbidden", "This request did not come from the console.")
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         raise ApiError(400, "bad_request", "The request is not valid.")
@@ -195,7 +202,7 @@ def build_router() -> APIRouter:
     @r.get("/me")
     def me(who: Subject = Depends(require("session.read"))):
         u = who.user
-        return {"user": {"id": u.id, "name": u.name, "role": u.role}, "permissions": permissions(u.role), "nav": nav(u.role),
+        return {"user": {"id": str(u.id), "name": u.name, "role": u.role}, "permissions": permissions(u.role), "nav": nav(u.role),
                 "live_updates": True, "csrf": who.csrf}
 
     return r

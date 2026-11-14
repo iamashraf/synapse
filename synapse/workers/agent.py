@@ -24,7 +24,7 @@ from synapse.workers.front_door import FrontDoor
 log = logging.getLogger(__name__)
 
 TRANSCRIPT_QUEUE = 100  # lines waiting to be posted; past this a line is dropped (logged), never waited for
-TRANSCRIPT_CHARS = 500  # call-state keeps at most this much of a line
+TRANSCRIPT_CHARS = 2000  # the most call-state accepts; it masks the whole line first and cuts to 500 itself, so a number is never split by a cut here
 
 # shortcut: plain HTTP on loopback to the call-state and memory services; upgrade before leaving localhost
 # shortcut: per-call worker token arrives in dispatch metadata; no per-worker credentials yet

@@ -176,7 +176,7 @@ class EscalationEngine:
     def _emit_audit(self, e: Escalation) -> None:
         if self.audit is None:
             return
-        try:  # shortcut: no `resource` (esc:<eid> fails the row pattern); fix when Task 7 widens it
+        try:  # shortcut: no `resource` yet, though the row pattern takes esc:<eid> (eids are 12 hex); add it when audit= is wired
             self.audit(AuditEvent(kind="outcome", action="escalation.move", decision="ok", rule_id="P-ESC-SYS",
                                   reason=MOVE_REASON[e.state], subject=SubjectRef(identity="callstate"),
                                   call_id=e.call_id))

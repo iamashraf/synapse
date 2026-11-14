@@ -248,7 +248,8 @@ class Store:
 
         return self._write(go)
 
-    def put_draft(self, kind: str, name: str, body: dict, *, expected_rev: int, actor: str) -> Draft:
+    def put_draft(self, kind: str, name: str, body: dict, *, expected_rev: int, actor: str,
+                  also_editors: tuple[str, ...] = ()) -> Draft:
         _check(kind, name)
         text = _body_text(body)
 
@@ -258,7 +259,7 @@ class Store:
                 raise StoreError("not_found", f"{kind} {name}")
             if cur != expected_rev:
                 raise RevConflict(cur)
-            editors = sorted({*self.get_draft(kind, name).editors, actor})
+            editors = sorted({*self.get_draft(kind, name).editors, actor, *also_editors})
             self._db.execute("UPDATE drafts SET rev=rev+1, body=?, updated_by=?, updated_at=?, last_validation=NULL, "
                              "editors=? WHERE kind=? AND name=?", (text, actor, self._now(), _j(editors), kind, name))
             return self.get_draft(kind, name)

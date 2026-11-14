@@ -141,7 +141,7 @@ class Studio:
         rule = required_signers(risk, v.created_by, frozenset(self.pool()) - self._authors(v), self.mode)
         # re-activating after a retire or a kill: the approver is never an author
         had_history = parent is None and self.store.had_history(v.kind, v.name, besides=v.version)
-        if v.kind in _NEVER_AUTHOR or had_history:  # ruling: the approver is never the author, at any risk class
+        if v.kind in _NEVER_AUTHOR or had_history or not v.editors:  # no editors = pre-v4 row, authors unknown: fail closed. ruling: the approver is never the author, at any risk class
             rule = replace(rule, needs=tuple((c, "other" if w in ("author", "any") and c == "browser" else w) for c, w in rule.needs))
         return rule
 
@@ -264,6 +264,9 @@ class Studio:
         req = self._requirement(v, g)
         if not req.ok:
             raise Refused("approval", missing=req.missing)
+        if not v.editors and any(r.approver == actor and r.decision == "approve"  # pre-v4: the approver never activates
+                                 for r in self.store.approvals(v.kind, v.name, v.version)):
+            raise Refused("self_approval")
         if v.kind == "agent":
             seen = self.store.impact_seen(v.kind, v.name, v.version)
             if any(r.approver not in seen for r in self.store.approvals(v.kind, v.name, v.version)
@@ -321,7 +324,8 @@ class Studio:
         d = self.store.get_draft(kind, name)
         if d is None:
             raise StoreError("not_found", f"{kind} {name}")
-        d = self.store.put_draft(kind, name, old.body, expected_rev=d.rev, actor=subject.user)
+        d = self.store.put_draft(kind, name, old.body, expected_rev=d.rev, actor=subject.user,
+                                 also_editors=(old.created_by, *old.editors))
         return self.submit(kind, name, expected_rev=d.rev, locks=old.locks, subject=subject)
 
     def _users(self, kind: str, name: str) -> list[str]:

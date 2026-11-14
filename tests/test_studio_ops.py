@@ -464,3 +464,28 @@ def test_history_check_sees_a_retired_version_hidden_by_150_junk_candidates(env)
     env.store.set_state("template", "t_one", "v150", "retired", "old")
     v = env.candidate("template", "t_one", {"title": "two"})
     assert env.s._rule(v).needs[0] == ("browser", "other")
+
+
+def _pre_v4(env, v):
+    env.store._db.execute("UPDATE versions SET editors='[]' WHERE kind=? AND name=? AND version=?", (v.kind, v.name, v.version))
+
+
+def test_a_version_with_no_recorded_editors_fails_closed(env):
+    env.pool = {"bob", "carol"}
+    v = env.candidate()
+    _pre_v4(env, v)
+    env.gate(v)
+    refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=ALICE))
+    env.s.approve(v.kind, v.name, v.version, subject=BOB)
+    refused("self_approval", act(env, v, BOB))  # the approver is not the activator
+    assert env.s.activate(v.kind, v.name, v.version, subject=CAROL).state == "active"
+
+
+def test_rollback_candidate_keeps_the_old_authors_so_they_cannot_approve_as_other(env):
+    env.pool = {"bob", "carol"}
+    env.live("guardrail", "g_one", {"screen": "strict"}, approvers=(BOB,))
+    env.store._db.execute("UPDATE drafts SET editors='[]'")  # a draft that lost its editor history
+    v = env.s.rollback_candidate("guardrail", "g_one", "v001", subject=BOB)
+    assert "alice" in v.editors
+    env.gate(v)
+    refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=ALICE))

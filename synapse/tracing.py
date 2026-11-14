@@ -1,6 +1,7 @@
 """Langfuse tracing shared by the services and the workers: one OTLP provider, call attributes, masking."""
 import asyncio
 import base64
+import json
 import os
 import re
 import threading
@@ -8,6 +9,7 @@ from contextlib import asynccontextmanager
 from collections.abc import Callable, Mapping, Sequence
 from typing import Literal
 
+from synapse.tls.clients import _check
 from livekit.agents.telemetry.pii import is_pii_attribute
 from opentelemetry import context as otel_context
 from opentelemetry import trace
@@ -18,7 +20,7 @@ from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor, TracerPr
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
 from opentelemetry.trace import SpanKind, Status
 
-from synapse.guard import _ITEM_RE, _RUN, _weight, mask_digits
+from synapse.guard import _CUE, _ITEM_RE, _RUN, _weight, mask_digits, redact_keypad, redact_secrets
 
 AGENT_KEY = "langfuse.observation.metadata.agent"
 AGENT_HEADER = "X-Synapse-Agent"
@@ -64,11 +66,12 @@ _LAST4 = re.compile(rf"(\bending\s+)(?:\d{{4}}(?!\d)|{_WORD}(?:[\s,.-]+{_WORD}){
 
 
 def mask_text(text: str) -> str:
-    """mask_digits plus spoken digit words: a run of 8 or more digits in words ("four zero one one ...") is masked
-    like the digits, keeping the last four digits' worth of words. Only runs that contain a word are touched here;
-    digit runs and dates are mask_digits', so an ISO date survives. A card's last four after "ending" are masked in both
-    forms the code writes (the model still sees them; only the export is masked)."""
-    text = _LAST4.sub(r"\1[last four masked]", mask_digits(text))
+    """The chain, in order: redact_secrets (tokens, keys, ids), redact_keypad (a run of 4 or more digits, number words,
+    doubles, dashes and spaces of any kind is withheld, and every number on a line that names a secret: pin, cvv, otp),
+    mask_digits (card numbers, a PIN after "pin"; not mask_output, which would turn digit words into "ending ..."), _LAST4
+    (a card's last four after "ending", in digits or words), then the digit-word rule below (a long run of digit words). A
+    year or an amount in content text is withheld too: failing safe costs a masked year."""
+    text = _LAST4.sub(r"\1[last four masked]", mask_digits(redact_keypad(redact_secrets(text))))
 
     def mask(m: re.Match) -> str:
         items = list(_ITEM_RE.finditer(m.group()))
@@ -82,26 +85,131 @@ def mask_text(text: str) -> str:
     return _RUN.sub(mask, text)
 
 
+# Default-deny: only these keys are exported as written (ids, counts, model names, timings, our own synapse.* spans, which
+# carry ids and counts only). Every other string value is masked, so a key livekit or a library adds later is covered
+# without being known here. The call, trace and span ids must be listed by key: masked as text they would be rewritten.
+PLAIN_KEYS = frozenset({
+    AGENT_KEY, "langfuse.session.id", "langfuse.observation.type", "langfuse.observation.completion_start_time",
+    "gen_ai.conversation.id", "gen_ai.operation.name", "gen_ai.request.model", "gen_ai.response.model", "gen_ai.response.id",
+    "gen_ai.response.time_to_first_chunk", "gen_ai.system", "gen_ai.provider.name", "gen_ai.agent.name", "gen_ai.token.type",
+    "gen_ai.output.type", "gen_ai.tool.name", "gen_ai.tool.type", "gen_ai.tool.call.id", "exception.type", "error.type",
+    "service.name",
+    # livekit ids, counts, timings and metrics (checked against livekit trace_types.py); none carries what was said
+    "lk.agent_name", "lk.parent_generation_id", "lk.generation_id", "lk.generation_count", "lk.speech_id", "lk.e2e_latency",
+    "lk.llm_metrics", "lk.tts_metrics", "lk.stt_metrics", "lk.realtime_model_metrics", "lk.response.ttft", "lk.retry_count",
+    "lk.interrupted", "lk.participant_id", "lk.room_sid", "lk.track_sid", "lk.room_name", "lk.job_id",
+    "lk.provider_request_ids", "lk.transcript_confidence", "lk.cloud_agent_id", "lk.deployment_id", "lk.dispatch_id",
+    "lk.function_tool.id", "lk.function_tool.name", "lk.input.base_span_id", "lk.keyterms.count",
+    "lk.pre_connect_audio.duration", "lk.room.remote_participant_count"})
+PLAIN_PREFIXES = ("synapse.", "gen_ai.usage.", "lk.blocking.", "lk.eou.", "lk.job.", "lk.interruption.", "lk.rpc.",
+                  "lk.amd.", "lk.speech.")
+
+
 def _is_content(key: str) -> bool:
-    return key in CONTENT_KEYS or is_pii_attribute(key)
+    if key in CONTENT_KEYS or is_pii_attribute(key):
+        return True
+    return not (key in PLAIN_KEYS or key.startswith(PLAIN_PREFIXES))
 
 
 def _mask_status(status: Status) -> Status:
     # an exception text can quote the caller; OTel and LiveKit put it in the status description
     if not status.description:
         return status
-    return Status(status.status_code, mask_text(status.description))
+    return Status(status.status_code, _mask_value(status.description))
+
+
+WITHHELD = "[content withheld]"
+_ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})|\\([nrt/\"\\])")
+_ESCAPED = {"n": "\n", "r": "\r", "t": "\t"}
+
+
+def _unescape(text: str) -> str:
+    """The common JSON escapes read back, so text that is not valid JSON (cut at 1024 characters, two objects in a row)
+    cannot hide a PIN behind `\\u00a0` or `\\n`."""
+    return _ESCAPE.sub(lambda m: chr(int(m.group(1), 16)) if m.group(1) else _ESCAPED.get(m.group(2), m.group(2)), text)
+
+
+def _mask_json_or_text(value: str) -> str:
+    """livekit writes content as JSON text: `\\n`, `\\u00a0` and `\\u2013` inside it hide a PIN from the digit rules. Decode,
+    mask every leaf (a string leaf that is itself JSON, such as tool arguments, again), encode; text that does not
+    parse, or nests too deeply, is read back from its escapes and masked as text."""
+    if value.lstrip()[:1] in ("{", "[", '"'):
+        try:
+            return json.dumps(_mask_leaves(json.loads(value)))
+        except (ValueError, RecursionError):
+            pass
+    return mask_text(_unescape(value))
+
+
+def _is_number(node) -> bool:
+    return isinstance(node, int | float) and not isinstance(node, bool)
+
+
+def _digit_scalars(node: list) -> list[str] | None:
+    """Every scalar of a list, nested lists included, as text, when all of them are numbers or digit strings; else None."""
+    out: list[str] = []
+    for n in node:
+        if isinstance(n, list):
+            if (inner := _digit_scalars(n)) is None:
+                return None
+            out += inner
+        elif _is_number(n) or (isinstance(n, str) and n.isdecimal()):
+            out.append(str(n))
+        else:
+            return None
+    return out
+
+
+def _key_words(key: str) -> str:
+    """A JSON key as words, so the guard's cue list applies: "security_code" and "securityCode" read as "security code"."""
+    return re.sub(r"[_.\-]+", " ", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", key))
+
+
+def _cued(text: str) -> str:
+    """A leaf under a cue key: masked as the line "pin <text>" is, so every number in it goes."""
+    return mask_text("pin " + text)[4:]
+
+
+def _mask_leaves(node, cue=False):
+    """`cue`: an enclosing key (pin, cvv, otp, ...) names a secret, so every number below it is withheld, as in text."""
+    if isinstance(node, str):
+        out = _mask_json_or_text(node)
+        return _cued(out) if cue else out
+    if _is_number(node):  # request_freeze(card=1111): the last four as a JSON number
+        text = str(node)
+        masked = _cued(text) if cue else mask_text(text)
+        return masked if masked != text else node
+    if isinstance(node, list):
+        if (digits := _digit_scalars(node)) and (masked := mask_text(joined := " ".join(digits))) != joined:
+            return masked  # [4, 8, 2, 1], ["4", "8", "2", "1"], [48, 21], [[4, 8], [2, 1]]: one number, the whole list goes
+        return [_mask_leaves(n, cue) for n in node]
+    if isinstance(node, dict):
+        return {mask_text(k) if isinstance(k, str) else k:
+                _mask_leaves(v, cue or (isinstance(k, str) and bool(_CUE.search(_key_words(k))))) for k, v in node.items()}
+    return node
+
+
+def _mask_value(v):
+    try:
+        if isinstance(v, str):
+            return _mask_json_or_text(v)
+        if isinstance(v, bytes):
+            return mask_text(_unescape(v.decode("utf-8", "replace")))
+        if isinstance(v, list | tuple):
+            return type(v)(_mask_value(i) for i in v)
+    except Exception:  # never export the raw value and never lose the batch: this one value is withheld
+        return WITHHELD
+    return v
 
 
 def _mask(attrs: Mapping | None) -> dict:
-    return {k: mask_text(v) if isinstance(v, str) and _is_content(k) else v for k, v in (attrs or {}).items()}
+    return {k: _mask_value(v) if _is_content(k) else v for k, v in (attrs or {}).items()}
 
 
 class MaskingExporter(SpanExporter):
-    """Last line of defence: masks PINs and long digit runs in content attributes before export.
-
-    Only content keys are masked; mask_output's number rule would corrupt ISO dates and long IDs elsewhere.
-    """
+    """Last line of defence: every string attribute and event value is masked before export unless its key is on the
+    short PLAIN_KEYS / PLAIN_PREFIXES allowlist (ids, counts, model names). With allow_pii=True the framework hands this
+    exporter the raw transcript and prompts; this is where they are masked, so the two go together."""
 
     def __init__(self, inner: SpanExporter):
         self._inner = inner
@@ -125,16 +233,29 @@ class MaskingExporter(SpanExporter):
 
 
 def make_provider(service: str, env: Mapping[str, str] = os.environ) -> TracerProvider | None:
-    host = env.get("LANGFUSE_HOST", "")
+    # Relay mode (TRACE_RELAY_URL) wins over direct Langfuse: no key, no Authorization header; the relay holds the key.
+    # Spans, masking and the traceparent/call-attributes path are the same in both modes.
+    relay = env.get("TRACE_RELAY_URL", "")
+    host = relay or env.get("LANGFUSE_HOST", "")
     if not host:
         return None
-    public, secret = env.get("LANGFUSE_PUBLIC_KEY", ""), env.get("LANGFUSE_SECRET_KEY", "")
-    if not public or not secret:
-        raise ValueError("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY must be set")
+    headers = None
+    if not relay:
+        public, secret = env.get("LANGFUSE_PUBLIC_KEY", ""), env.get("LANGFUSE_SECRET_KEY", "")
+        if not public or not secret:
+            raise ValueError("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY must be set")
+        headers = exporter_headers(public, secret)
     # shutdown_on_exit=False: the default exit hook drains the whole queue, and with Langfuse down that stalls exit
     provider = TracerProvider(resource=Resource.create({"service.name": service}), shutdown_on_exit=False)
-    exporter = OTLPSpanExporter(endpoint=f"{host.rstrip('/')}/api/public/otel/v1/traces",
-                                headers=exporter_headers(public, secret), timeout=5)
+    tls = {}
+    if _check(host, env):  # https; plain http is refused under SYNAPSE_REQUIRE_TLS=1  # mutual TLS; urllib3 reads the files per new connection, so a renewal is picked up
+        folder = env.get("TLS_CLIENT_DIR")
+        if not folder:
+            raise ValueError("TLS_CLIENT_DIR is required for an https " + ("TRACE_RELAY_URL" if relay else "LANGFUSE_HOST"))
+        tls = {"certificate_file": f"{folder}/ca.crt", "client_certificate_file": f"{folder}/tls.crt",
+               "client_key_file": f"{folder}/tls.key"}
+    path = "/v1/traces" if relay else "/api/public/otel/v1/traces"
+    exporter = OTLPSpanExporter(endpoint=f"{host.rstrip('/')}{path}", headers=headers, timeout=5, **tls)
     provider.add_span_processor(BatchSpanProcessor(
         MaskingExporter(exporter), max_queue_size=2048, max_export_batch_size=256, schedule_delay_millis=1000))
     return provider

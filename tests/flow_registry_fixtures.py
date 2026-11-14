@@ -1,0 +1,46 @@
+"""Temp flow and prompt roots, a fixed clock, and shortcuts to add and publish the example flow."""
+import shutil
+from datetime import UTC, datetime
+from pathlib import Path
+
+from flow_fixtures import EXAMPLE
+from registry_fixture import build_fixture_registry
+from synapse.flow import lines, store
+
+ACTOR, CHANNEL = "tester", "shell"
+EXAMPLE_V2 = EXAMPLE.replace("Front door, then the lost-card team.", "Front door, then the lost-card team (v2).")
+
+
+def clock() -> datetime:
+    return datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+
+
+def roots(tmp_path: Path) -> tuple[Path, Path]:
+    """(flows root, prompts root); the prompts are the test-owned fixture registry."""
+    return tmp_path / "flows", build_fixture_registry(tmp_path / "prompts")
+
+
+def add(root: Path, prompts: Path, text: str = EXAMPLE, **kw):
+    return store.add_candidate("lost_card_line", text, fmt="yaml", actor=ACTOR, channel=CHANNEL, now=clock, root=root,
+                               prompts_root=prompts, **kw)
+
+
+def publish(root: Path, prompts: Path, version: str, approval: str | None = None):
+    return store.publish("lost_card_line", version, actor=ACTOR, channel=CHANNEL, approval=approval, reason="ready",
+                         now=clock, root=root, prompts_root=prompts)
+
+
+def two_published(root: Path, prompts: Path) -> None:
+    add(root, prompts)
+    publish(root, prompts, "v001")
+    add(root, prompts, EXAMPLE_V2)
+    publish(root, prompts, "v002")
+
+
+def v002_flows(tmp: Path) -> Path:
+    """A temp copy of the committed flows/ with `main` bound to v002 (the committed `main` is rolled back to v001)."""
+    root = tmp / "flows"
+    if not root.exists():
+        shutil.copytree(store.FLOWS_ROOT, root)
+        lines.rebind("lost_card_line", "v001", "v002", actor=ACTOR, channel=CHANNEL, reason="test", root=root)
+    return root

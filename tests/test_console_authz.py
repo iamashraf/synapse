@@ -1,0 +1,83 @@
+"""The authorisation seam: one function, default deny."""
+import itertools
+
+import pytest
+
+from synapse.console.authz import ACTIONS, authorize, permissions
+from synapse.console.users import User
+
+TABLE = {
+    "agent": {"calls.read"},
+    "supervisor": {"calls.read", "calls.watch", "flows.read", "lines.read"},
+    "admin": {"calls.read", "calls.watch", "flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage"},
+}
+
+
+@pytest.mark.parametrize("role,action", list(itertools.product(TABLE, sorted(ACTIONS))))
+def test_every_cell(role, action):
+    u = User(7, "x", role)
+    d = authorize(u, action, {"owner_id": 7})
+    assert d.allowed == (action in TABLE[role]), (role, action)
+    assert d.reason
+
+
+def test_permissions_come_from_the_same_table():
+    for role, perms in TABLE.items():
+        assert set(permissions(role)) == perms
+    assert permissions("root") == []
+
+
+def test_unknown_role_action_and_no_subject_deny():
+    assert not authorize(User(1, "x", "root"), "calls.read").allowed
+    assert not authorize(User(1, "x", "admin"), "nuke.all").allowed
+    assert not authorize(None, "calls.read").allowed
+
+
+def test_agent_reads_only_own_calls():
+    a = User(1, "x", "agent")
+    assert authorize(a, "calls.read", {"owner_id": 1}).allowed
+    assert not authorize(a, "calls.read", {"owner_id": 2}).allowed
+    assert not authorize(a, "calls.read").allowed  # no resource: deny
+    assert authorize(User(2, "s", "supervisor"), "calls.read", {"owner_id": 1}).allowed
+
+
+# the one route table ------------------------------------------------
+def test_every_action_has_exactly_one_dot():
+    from synapse.console.routes_table import ALL_ACTIONS, ROUTES
+    assert all(a.count(".") == 1 for a in ALL_ACTIONS)
+    assert all(a.count(".") == 1 for _, _, a in ROUTES)
+
+
+def test_every_registered_api_route_is_in_the_table_with_its_action(tmp_path):
+    from synapse.console.app import create_app
+    from synapse.console.routes_table import ROUTES
+    from synapse.console.flows_api import FlowsConfig
+    app = create_app(data_dir=tmp_path, flows=FlowsConfig(root=tmp_path / "flows"))
+    table = {(m, p): a for m, p, a in ROUTES}
+    seen = set()
+    def flat(routes):  # FastAPI keeps included routers as nested objects
+        for r in routes:
+            yield from flat(r.original_router.routes) if hasattr(r, "original_router") else [r]
+
+    for r in flat(app.routes):
+        path = getattr(r, "path", "")
+        if not path.startswith("/api/"):
+            continue
+        for m in r.methods - {"HEAD", "OPTIONS"}:
+            assert (m, path) in table, f"{m} {path} is missing from routes_table.ROUTES"
+            seen.add((m, path))
+            guards = [d.call.action for d in r.dependant.dependencies if hasattr(d.call, "action")]
+            if guards:
+                assert guards == [table[(m, path)]], (m, path)
+    assert seen == set(table)  # no stale table rows either
+
+
+def test_require_refuses_an_action_not_in_the_table():
+    from synapse.console.auth import require
+    with pytest.raises(ValueError):
+        require("nuke.all")
+
+
+def test_me_permissions_come_from_the_table():
+    from synapse.console.routes_table import ROLE_PERMISSIONS
+    assert permissions("admin") == list(ROLE_PERMISSIONS["admin"])

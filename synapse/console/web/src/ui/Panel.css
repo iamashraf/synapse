@@ -1,0 +1,6 @@
+.panel { background: var(--bg-surface); border: var(--bw) solid var(--line); border-radius: var(--r-2); min-width: 0; }
+.panel > header { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--pad); min-height: calc(var(--ctl-h) + var(--s-2)); border-bottom: var(--bw) solid var(--line); }
+.panel > header > :where(h2, h3, h4) { font-size: var(--fs-md); line-height: var(--lh-md); }
+.panel > .body { padding: var(--pad); }
+.panel > .body.flat { padding: 0; }
+.panel > footer { padding: var(--s-2) var(--pad); border-top: var(--bw) solid var(--line); display: flex; gap: var(--s-2); align-items: center; }

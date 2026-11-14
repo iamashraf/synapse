@@ -14,7 +14,19 @@ from synapse.callmemory import CallMemory
 
 CALLS = """CREATE TABLE IF NOT EXISTS calls(
     id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT, worker_hash TEXT,
-    record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT, caller_seen INT, created_at REAL)"""
+    record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT, caller_seen INT, created_at REAL, caller_sid TEXT,
+    flow TEXT, transcript TEXT NOT NULL DEFAULT '[]', trace_id TEXT,
+    ended_reason TEXT, ended_at REAL,
+    client TEXT, caller_joined INT DEFAULT 0, voice_attempts INT DEFAULT 0)"""
+EVENTS = """CREATE TABLE IF NOT EXISTS call_events(
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, call_id TEXT NOT NULL, trace_id TEXT, at TEXT NOT NULL, kind TEXT NOT NULL,
+    data TEXT NOT NULL)"""
+COLUMNS = ("id, room, state, customer_id, keypad_hash, worker_hash, record, pending, pending_handoff, dispatches, "
+           "agent_seen, caller_seen, created_at, caller_sid, flow, transcript, trace_id, ended_reason, ended_at, "
+           "client, caller_joined, voice_attempts")
+END_REASONS = ("hangup", "closed", "expired")
+EVENT_KEYS = {"call_id", "trace_id", "at", "kind", "data"}
+EVENT_CAP = 20000  # newest rows kept
 
 
 class Store:
@@ -27,6 +39,13 @@ class Store:
         for pragma in ("journal_mode=DELETE", "synchronous=FULL", "busy_timeout=5000"):
             self.conn.execute(f"PRAGMA {pragma}")
         self.conn.execute(CALLS)
+        have = {r[1] for r in self.conn.execute("PRAGMA table_info(calls)")}
+        for col, ddl in (("caller_sid", "TEXT"), ("flow", "TEXT"), ("transcript", "TEXT NOT NULL DEFAULT '[]'"), ("trace_id", "TEXT"),
+                         ("ended_reason", "TEXT"), ("ended_at", "REAL"), ("client", "TEXT"),
+                         ("caller_joined", "INT DEFAULT 0"), ("voice_attempts", "INT DEFAULT 0")):
+            if col not in have:  # a file from before this column
+                self.conn.execute(f"ALTER TABLE calls ADD COLUMN {col} {ddl}")
+        self.conn.execute(EVENTS)
         self._tx = threading.RLock()  # one writer; the app's own lock already serialises, this guards direct use
 
     @contextmanager
@@ -46,24 +65,77 @@ class Store:
         if pending:
             pending = {"card_id": pending["card_id"], "confirmed_at": None}  # ruling 2: a confirmation is not durable
         ended = call["state"] == "ended"
+        reason = call.get("ended_reason")
+        if reason is not None and reason not in END_REASONS:
+            raise ValueError("ended_reason must be one of " + ", ".join(END_REASONS))
         self.conn.execute(
-            "INSERT OR REPLACE INTO calls VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            f"INSERT OR REPLACE INTO calls({COLUMNS}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (call["id"], call["room"], call["state"], call["customer_id"], call["keypad_hash"], call["worker_hash"],
              call["record"].model_dump_json(), None if ended or not pending else json.dumps(pending),
              None if ended else call["pending_handoff"], call["dispatches"], int(call["agent_seen"]),
-             int(call["caller_seen"]), call["created_at"]))
+             int(call["caller_seen"]), call["created_at"], call.get("caller_sid"), json.dumps(call.get("flow")),
+             json.dumps(call.get("transcript") or []), call.get("trace_id"), reason, call.get("ended_at"),
+             call.get("client"), int(call.get("caller_joined", False)), call.get("voice_attempts", 0)))
 
-    def load_calls(self) -> dict[str, dict]:
-        out = {}
-        for (cid, room, state, cust, kh, wh, rec, pend, ph, disp, a, c, created) in self.conn.execute(
-                "SELECT * FROM calls WHERE state != 'ended'").fetchall():
+    def add_events(self, rows: list[dict]) -> None:
+        """Append events and trim to the newest EVENT_CAP. Joins an open tx, else runs in its own."""
+        for r in rows:
+            if set(r) != EVENT_KEYS:
+                raise ValueError("event keys must be exactly " + ", ".join(sorted(EVENT_KEYS)))
+        args = [(r["call_id"], r["trace_id"], r["at"], r["kind"], json.dumps(r["data"])) for r in rows]
+
+        def write():
+            self.conn.executemany("INSERT INTO call_events(call_id, trace_id, at, kind, data) VALUES(?,?,?,?,?)", args)
+            self.conn.execute("DELETE FROM call_events WHERE seq <= "
+                              "(SELECT seq FROM call_events ORDER BY seq DESC LIMIT 1 OFFSET ?)", (EVENT_CAP,))
+        if self.conn.in_transaction:
+            write()
+        else:
+            with self.tx():
+                write()
+
+    def events_after(self, seq: int, limit: int = 200) -> tuple[list[dict], int, bool]:
+        limit = max(1, min(limit, 1000))
+        rows = self.conn.execute("SELECT seq, call_id, trace_id, at, kind, data FROM call_events WHERE seq > ? "
+                                 "ORDER BY seq LIMIT ?", (seq, limit)).fetchall()
+        oldest = self.conn.execute("SELECT MIN(seq) FROM call_events").fetchone()[0]
+        gap = seq > 0 and oldest is not None and seq < oldest - 1
+        items = [{"seq": a, "call_id": b, "trace_id": c, "at": d, "kind": e, "data": json.loads(f)}
+                 for a, b, c, d, e, f in rows]
+        return items, items[-1]["seq"] if items else seq, gap
+
+    def last_seq(self) -> int:
+        return self.conn.execute("SELECT COALESCE(MAX(seq), 0) FROM call_events").fetchone()[0]
+
+    def delete_call(self, call_id: str) -> None:
+        self.conn.execute("DELETE FROM call_events WHERE call_id=?", (call_id,))
+        self.conn.execute("DELETE FROM calls WHERE id=?", (call_id,))
+
+    def _calls(self, tail: str, args: tuple = ()) -> list[dict]:
+        """Rows to call dicts; tail is a fixed SQL fragment from this module, never caller text."""
+        out = []
+        for (cid, room, state, cust, kh, wh, rec, pend, ph, disp, a, c, created, sid, flow, transcript, trace_id,
+             ended_reason, ended_at, client, joined, va) in self.conn.execute(f"SELECT {COLUMNS} FROM calls {tail}", args).fetchall():
             handles = {}
             if cust:  # same order as verify builds them
                 ids = [r[0] for r in self.conn.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (cust,))]
                 handles = {f"card-{i}": card_id for i, card_id in enumerate(ids, 1)}
-            out[cid] = {"id": cid, "room": room, "state": state, "customer_id": cust, "keypad_hash": kh,
+            out.append({"id": cid, "room": room, "state": state, "customer_id": cust, "keypad_hash": kh,
                         "worker_hash": wh, "record": CallMemory.model_validate_json(rec),
                         "pending": json.loads(pend) if pend else None, "pending_handoff": ph, "pending_at": 0.0,
                         "handles": handles, "dispatches": disp, "agent_seen": bool(a), "caller_seen": bool(c),
-                        "created_at": created}
+                        "created_at": created, "caller_sid": sid, "flow": json.loads(flow) if flow else None,
+                        "transcript": json.loads(transcript), "trace_id": trace_id,
+                        "ended_reason": ended_reason, "ended_at": ended_at, "client": client or "unknown",
+                        "caller_joined": bool(joined), "voice_attempts": va or 0})
         return out
+
+    def load_calls(self) -> dict[str, dict]:
+        return {c["id"]: c for c in self._calls("WHERE state != 'ended' ORDER BY created_at")}
+
+    def load_ended(self, limit: int = 200) -> list[dict]:
+        return self._calls("WHERE state = 'ended' ORDER BY ended_at DESC, created_at DESC LIMIT ?",
+                           (max(1, min(limit, 1000)),))
+
+    def get_ended(self, call_id: str) -> dict | None:
+        return next(iter(self._calls("WHERE state = 'ended' AND id = ?", (call_id,))), None)

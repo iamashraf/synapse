@@ -1,0 +1,30 @@
+import type { Method } from './endpoints';
+
+/**
+ * Lets a screen ask the fixture API for a state: a slow answer, an empty list, an error, a 403.
+ * The real transport ignores it, so it never reaches the gateway.
+ */
+export type Scenario = 'slow' | 'hang' | 'empty' | 'error' | 'forbidden';
+
+export interface TransportRequest {
+  readonly method: Method;
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string | undefined;
+  readonly signal: AbortSignal;
+  readonly scenario: Scenario | undefined;
+}
+
+/** Anything that turns a request into a Response: `fetch` in production, the fixture adapter in fixture mode. */
+export type Transport = (request: TransportRequest) => Promise<Response>;
+
+export const fetchTransport: Transport = ({ method, url, headers, body, signal }) =>
+  fetch(url, {
+    method,
+    headers,
+    body: body ?? null,
+    signal,
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+  });

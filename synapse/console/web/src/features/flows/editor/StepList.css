@@ -1,0 +1,10 @@
+.flows-list { display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-3) var(--s-3); }
+.flows-list-tree { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-1); }
+.flows-list-row { display: flex; align-items: center; gap: var(--s-2); min-height: var(--target-min); padding: 0 var(--s-2); border: var(--bw) solid var(--line); border-radius: var(--r-1); background: var(--bg-app); cursor: pointer; font-size: var(--fs-sm); }
+.flows-list-row.is-edge { margin-left: var(--s-5); border-style: dashed; color: var(--text-2); }
+.flows-list-row:hover { background: var(--bg-hover); }
+.flows-list-row.is-selected { background: var(--bg-selected); outline: var(--bw) solid var(--focus); }
+.flows-list-row:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
+.flows-list-title { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.flows-list-tag { margin-left: auto; font-size: var(--fs-xs); color: var(--text-2); }
+.flows-list-form { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-2) var(--s-3); border: var(--bw) solid var(--line); border-radius: var(--r-1); }

@@ -1,0 +1,88 @@
+"""Typed audit rows. Every field is an enum or an anchored pattern: there is no free-text field, so a PIN, a token or a
+card number has nowhere to go. scan() is a second net under the types."""
+import re
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+
+from synapse.audit import reasons
+from synapse.audit.reasons import AuditRefused
+
+__all__ = ["AuditEvent", "AuditRefused", "AuditRow", "SubjectRef", "scan"]
+
+Name = Annotated[str, StringConstraints(pattern=r"^[a-z0-9._-]{1,64}$")]
+Hex64 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
+class _Frozen(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class SubjectRef(_Frozen):
+    identity: Name | None = None
+    listener: Literal["public", "internal"] | None = None
+    audience: Literal["caller", "capability", "memory", "knowledge", "control"] | None = None
+    user: Name | None = None
+    role: Name | None = None
+
+
+class AuditEvent(_Frozen):
+    """What a caller builds. The writer adds the rest (AuditRow)."""
+    kind: Literal["decision", "attempt", "outcome", "system"]
+    action: Annotated[str, StringConstraints(pattern=r"^[a-z_]+\.[a-z_]+$")]
+    decision: Literal["allow", "deny", "ok", "error"]
+    rule_id: Annotated[str, StringConstraints(pattern=r"^P[0-9A-Za-z-]{1,8}$")]
+    reason: str
+    subject: SubjectRef
+    call_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")] | None = None
+    customer: Annotated[str, StringConstraints(pattern=r"^C[0-9]{4,7}$")] | None = None
+    resource: Annotated[str, StringConstraints(pattern=(
+        r"^(?:card-[0-9]{1,2}|CARD-[0-9]{4}-[A-Z]|unknown card|agent:[a-z_]{1,40}|key:k[0-9]{4}|page)$"))] | None = None
+    suppressed: int = 0
+    policy: Annotated[str, StringConstraints(pattern=r"^(?:[0-9a-f]{64}|-)$")] = "-"
+
+    @field_validator("reason")
+    @classmethod
+    def _registered(cls, v: str) -> str:
+        return reasons.check(v)
+
+    @field_validator("suppressed")
+    @classmethod
+    def _non_negative(cls, v: int) -> int:
+        if v < 0:
+            raise ValueError("suppressed must be >= 0")
+        return v
+
+
+class AuditRow(AuditEvent):
+    """What the chain writes. Only chain.py builds it."""
+    v: Literal[1]
+    seq: int
+    ts: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{6})?Z$")]
+    service: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]{0,31}$")]
+    kid: Annotated[str, StringConstraints(pattern=r"^k[0-9]{4}$")]
+    prev: Hex64
+    mac: Hex64
+
+    @field_validator("seq")
+    @classmethod
+    def _seq(cls, v: int) -> int:
+        if v < 0:
+            raise ValueError("seq must be >= 0")
+        return v
+
+
+_DIGITS = re.compile(r"[0-9](?:[ -]?[0-9]){7,}")  # 8 or more digits, spaces or dashes between groups allowed
+_TOKEN = re.compile(r"[A-Za-z0-9_-]{24,}")
+
+
+def scan(event: AuditEvent) -> None:
+    """Reject a digit run, 'Bearer ' or a token-shaped run in the caller-supplied fields. Never scans the writer's own
+    fields (ts, hashes), which are long hex by design."""
+    s = event.subject
+    for value in (event.action, event.reason, event.resource, event.customer,
+                  s.identity, s.listener, s.audience, s.user, s.role):
+        if value is None:
+            continue
+        if _DIGITS.search(value) or "Bearer " in value or _TOKEN.search(value):
+            raise AuditRefused("audit field looks like a secret")  # the value is never repeated

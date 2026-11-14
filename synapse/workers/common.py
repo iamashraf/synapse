@@ -2,36 +2,33 @@
 import asyncio
 import json
 import logging
-import math
 import os
 import re
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime
 
 import httpx
 from livekit.agents import get_job_context
 from livekit.agents.telemetry import set_tracer_provider, tracer
+from opentelemetry import context as otel_context
+from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
 from synapse.guard import mask_display, quote_untrusted, screen
+from synapse.tls.clients import async_transport
+from synapse.providers.factory import make_async_sdk
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
+from synapse.workers.providers_wiring import check_providers, require_ok
 
 log = logging.getLogger(__name__)
 # httpx logs every request's full URL at INFO, and memory recall puts caller keywords in the query string
-for _name in ("httpx", "httpcore"):
+# the SDKs' own loggers log the request (the speech) and a redirect's Location at DEBUG
+for _name in ("httpx", "httpcore", "httpx2", "httpcore2", "anthropic", "openai"):
     logging.getLogger(_name).setLevel(logging.WARNING)
 
-# shortcut: workers report zero load and never "full". By default they report whole-machine CPU, and the server
-# (target_load 0.7) gives a worker at or above that no job affinity, so a dev laptop's CPU spikes made it answer
-# "no servers available" and drop the dispatch without retry (the 0.7 worker threshold alone did not cover this).
-# Set a real load_fnc and threshold when workers get their own hosts.
-LOAD_THRESHOLD = math.inf
 FLUSH_SECONDS = 2.0  # the trace flush at the end of a job
-
-
-def no_load() -> float:
-    return 0.0
 
 
 def once(fn: Callable[[], Awaitable[None]]) -> Callable[[], asyncio.Future]:
@@ -140,81 +137,195 @@ def _timer(evidence: TurnEvidence | None):
     return done
 
 
+def _flow_query(flow: bool) -> dict:
+    """The request keywords that ask call-state to add the new flow position to its answer; none when off."""
+    return {"params": {"flow": "true"}} if flow else {}
+
+
+REREPORT_EVERY = 2.0  # seconds between the reports a refused read may start
+
+
 class CallStateClient:
     def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None,
                  evidence: TurnEvidence | None = None):
         self.call_id = call_id
+        self.caller_sid: str | None = None  # the caller's current participant sid, set by agent.py; sent on worker requests
+        self._rereport: asyncio.Future | None = None
+        self._rereport_at = -REREPORT_EVERY
+        self._line_seq = 0  # next transcript seq; taken before each send, so a lost reply never makes the next line a repeat
+        base_url = base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")
         self._http = httpx.AsyncClient(
-            base_url=base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800"),
+            base_url=base_url,
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
             event_hooks={"request": [_trace_headers, _timer_start], "response": [_timer(evidence)]},
-            transport=transport,
+            transport=transport or async_transport(base_url),
             timeout=5.0,
         )
 
     async def aclose(self):
+        if self._rereport:
+            self._rereport.cancel()
         await self._http.aclose()
 
     def set_agent(self, label: str) -> None:  # the active agent, for the X-Synapse-Agent header of later requests
         self._http.headers[AGENT_HEADER] = label
 
-    async def _call(self, method, path, **kw):
-        r = await self._http.request(method, f"/calls/{self.call_id}/{path}", **kw)
+    def _sid(self):  # the participant check: call-state compares it with the sid it holds
+        return {"X-Caller-Sid": self.caller_sid} if self.caller_sid else {}
+
+    async def _call(self, method, path, *, caller=False, **kw):
+        r = await self._http.request(method, f"/calls/{self.call_id}/{path}", headers=self._sid() if caller else None, **kw)
         r.raise_for_status()
         return r.json()
 
-    async def _action(self, name, **body):
-        r = await self._http.post(f"/calls/{self.call_id}/action/{name}", json=body)
+    def _report_again(self) -> None:
+        """Reads never change call-state, so a lost takeover report is made up here: one background report of our own sid,
+        none while one is running and none within REREPORT_EVERY seconds of the last."""
+        now = time.monotonic()
+        if not self.caller_sid or (self._rereport and not self._rereport.done()) or now - self._rereport_at < REREPORT_EVERY:
+            return
+        self._rereport_at = now
+        self._rereport = asyncio.ensure_future(report_caller_joined(self, self.caller_sid))
+
+    async def _read(self, path, unverified):
+        """A read with a sid call-state does not hold is refused and changes nothing there: to this worker the caller is unverified."""
+        try:
+            return await self._call("GET", path, caller=True)
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 403 and e.response.json().get("detail") == "caller sid mismatch":
+                self._report_again()
+                return unverified
+            raise
+
+    async def _action(self, name, *, flow=False, **body):
+        r = await self._http.post(f"/calls/{self.call_id}/action/{name}", json=body, headers=self._sid(), **_flow_query(flow))
+        if r.status_code == 409 and r.json().get("reverify"):  # a new participant: the caller is unverified now
+            return {"refused": "state is unverified"}
         if r.status_code == 403:  # policy refusal: data for the model, not an error
             return {"refused": r.json().get("detail", "refused")}
         r.raise_for_status()
         return r.json()
 
     async def get_state(self):
-        return await self._call("GET", "state")
+        try:
+            return await self._read("state", {"state": "unverified"})
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code != 409 or not e.response.json().get("reverify"):
+                raise
+            return await self._read("state", {"state": "unverified"})  # call-state dropped the verification on this request: the state now says so
+
+    async def transcript(self, who, text) -> bool:  # one spoken line for the live view; never raises
+        seq, self._line_seq = self._line_seq, self._line_seq + 1  # a failed send leaves a gap, which the server accepts
+        try:
+            r = await self._http.post(f"/calls/{self.call_id}/transcript", json={"who": who, "text": text[:2000], "seq": seq},
+                                      headers=self._sid())
+        except Exception:
+            return False
+        return r.status_code == 204
+
+    async def flow_hold(self, reason) -> bool:  # tell call-state the flow engine put the call on hold; never raises
+        try:
+            r = await self._http.post(f"/calls/{self.call_id}/flow/hold", json={"reason": reason}, headers=self._sid())
+        except Exception:
+            return False
+        return r.status_code == 204
+
+    async def _voice_call(self, method, path, **kw):  # the body holds a probe or a date: never logged; a refusal is data
+        r = await self._http.request(method, f"/calls/{self.call_id}/{path}", **kw)
+        if r.status_code == 403:
+            return {"refused": r.json().get("detail", "refused")}
+        r.raise_for_status()
+        return r.json()
+
+    async def voice_verify(self, customer_id: str, embedding: list[float]) -> dict:
+        return await self._voice_call("POST", "voice/verify", json={"customer_id": customer_id, "embedding": embedding})
+
+    async def verify_dob(self, dob_iso: str) -> dict:
+        return await self._voice_call("POST", "dob", json={"dob": dob_iso})
+
+    async def reset_verification(self) -> dict:
+        return await self._voice_call("POST", "reset_verification")
+
+    async def forget_voiceprint(self) -> dict:
+        return await self._voice_call("DELETE", "voiceprint")
 
     async def request_handoff(self, to):  # a refusal comes back as {"refused": reason}; success is {"allowed": True}
-        r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to})
+        r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to}, headers=self._sid())
         if r.status_code in (403, 409):  # 409: another handoff is still pending
             return {"refused": r.json().get("detail", "refused")}
         r.raise_for_status()
         return r.json()
 
-    async def mark_joined(self, agent):  # commits the handoff; returns the call record
-        return await self._call("POST", "joined", json={"agent": agent})
+    async def mark_joined(self, agent, flow=False):  # commits the handoff; returns the call record (flow=True: and its `flow` position)
+        return await self._call("POST", "joined", caller=True, json={"agent": agent}, **_flow_query(flow))
 
     async def get_record(self):
-        return await self._call("GET", "record")
+        try:
+            return await self._read("record", {"tier": "unverified"})
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code != 409 or not e.response.json().get("reverify"):
+                raise
+            return await self._read("record", {"tier": "unverified"})  # call-state dropped the verification on this request: the record now says so
 
-    async def caller_joined(self):  # the caller is in the room; an unjoined call loses its line when its room token expires
-        return await self._call("POST", "caller_joined")
+    async def caller_joined(self, sid):  # the caller is in the room; an unjoined call loses its line when its room token expires
+        return await self._call("POST", "caller_joined", json={"sid": sid})  # the sid tells call-state a different participant took the identity
 
     async def closed(self):  # the call is over for this worker; frees the call's line in call-state
         return await self._call("POST", "closed")
 
     # the card argument is a per-call handle ("card-1"); the bank's card id never reaches a worker
-    async def list_cards(self):
-        return await self._action("list_cards", card="")
+    async def list_cards(self, flow=False):
+        return await self._action("list_cards", card="", flow=flow)
 
-    async def request_freeze(self, card):
-        return await self._action("request_freeze", card=card)
+    async def request_freeze(self, card, flow=False):
+        return await self._action("request_freeze", card=card, flow=flow)
 
-    async def confirm_freeze(self, card):  # worker code only, after a spoken yes; no model tool calls this
-        return await self._action("confirm_freeze", card=card)
+    async def confirm_freeze(self, card, flow=False):  # worker code only, after a spoken yes; no model tool calls this
+        return await self._action("confirm_freeze", card=card, flow=flow)
 
-    async def freeze_card(self, card):
-        return await self._action("freeze_card", card=card)
+    async def freeze_card(self, card, flow=False):
+        return await self._action("freeze_card", card=card, flow=flow)
+
+    # the flow routes: 403 and 409 are data ({"refused": detail, "status": code}); 409 means the position moved or the
+    # event was not due, so the engine re-reads it
+    async def _flow(self, method, path, **kw):
+        try:
+            return await self._call(method, path, caller=True, **kw)  # call-state checks the participant on every flow route
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code in (403, 409):
+                return {"refused": e.response.json().get("detail", "refused"), "status": e.response.status_code}
+            raise
+
+    async def get_flow(self):
+        return await self._flow("GET", "flow")
+
+    async def get_flow_graph(self):  # {"position": view, "graph": the pinned flow's nodes and edges}; it never changes in a call
+        return await self._flow("GET", "flow/graph")
+
+    async def flow_turn(self):
+        return await self._flow("POST", "flow/turn")
+
+    async def flow_event(self, event, from_step, seq):
+        return await self._flow("POST", "flow/event", json={"event": event, "from_step": from_step, "seq": seq})
+
+    async def flow_entered(self, step):
+        return await self._flow("POST", "flow/entered", json={"step": step})
+
+    async def flow_spoken(self, step, interrupted, chars):
+        return await self._flow("POST", "flow/spoken", json={"step": step, "interrupted": interrupted, "chars": chars})
 
 
 class MemoryClient:
     def __init__(self, call_id, worker_token, *, agent: str, base_url=None, transport=None,
-                 evidence: TurnEvidence | None = None):
+                 evidence: TurnEvidence | None = None, caller_sid: Callable[[], str | None] = lambda: None):
         self.call_id = call_id
+        self._sid = caller_sid  # reads the call-state client's current sid on each request: the memory service forwards it to call-state
+        base_url = base_url or os.environ.get("MEMORY_URL", "http://127.0.0.1:8801")
         self._http = httpx.AsyncClient(
-            base_url=base_url or os.environ.get("MEMORY_URL", "http://127.0.0.1:8801"),
+            base_url=base_url,
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
             event_hooks={"request": [_trace_headers, _timer_start], "response": [_timer(evidence)]},
-            transport=transport, timeout=10.0)
+            transport=transport or async_transport(base_url), timeout=10.0)
 
     async def aclose(self):
         await self._http.aclose()
@@ -222,14 +333,28 @@ class MemoryClient:
     def set_agent(self, label: str) -> None:
         self._http.headers[AGENT_HEADER] = label
 
+    def _sid_header(self):
+        return {"X-Caller-Sid": sid} if (sid := self._sid()) else {}
+
     async def save(self, kind, text):
-        r = await self._http.post(f"/calls/{self.call_id}/memory", json={"kind": kind, "text": text})
+        r = await self._http.post(f"/calls/{self.call_id}/memory", json={"kind": kind, "text": text}, headers=self._sid_header())
         r.raise_for_status()
 
     async def recall(self, q):
-        r = await self._http.get(f"/calls/{self.call_id}/memory", params={"q": q})
+        r = await self._http.get(f"/calls/{self.call_id}/memory", params={"q": q}, headers=self._sid_header())
         r.raise_for_status()
         return r.json()["entries"]
+
+    async def checkpoint(self, text: str) -> None:  # the call's running transcript, replaced each time
+        r = await self._http.put(f"/calls/{self.call_id}/checkpoint", json={"text": text})
+        r.raise_for_status()
+
+    async def get_checkpoint(self) -> str | None:
+        r = await self._http.get(f"/calls/{self.call_id}/checkpoint")
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        return r.json()["text"]
 
 
 _WORD = re.compile(r"[^\W_]+(?:['-][^\W_]+)*")
@@ -280,16 +405,32 @@ async def report_closed(client):
         log.warning("call %s: could not report the end of the call: %s", client.call_id, type(e).__name__)
 
 
-async def report_caller_joined(client):
-    """The caller is in the room: tell call-state. One retry; a failure is logged and never blocks the call."""
+async def report_caller_joined(client, sid) -> bool:
+    """The caller (this LiveKit participant sid) is in the room: tell call-state. One retry; a failure is logged and never blocks the call.
+    True when call-state recorded it."""
     for attempt in range(2):
         try:
-            await client.caller_joined()
-            return
+            await client.caller_joined(sid)
+            return True
         except Exception as e:
             log.warning("call %s: could not report the caller joined (try %d): %s", client.call_id, attempt + 1, type(e).__name__)
             if attempt == 0:
                 await asyncio.sleep(0.5)
+    return False
+
+
+async def retry_first_report(client, shutdown, pause: float = 2.0, tries: int = 3) -> None:
+    """The first report failed: without it the call cannot verify and is reaped after 600 s. Try again every `pause` seconds,
+    then end the call (the shutdown reports /closed). Each try reports the newest participant sid, so a rejoin meanwhile is covered."""
+    for _ in range(tries):
+        await asyncio.sleep(pause)
+        try:
+            await client.caller_joined(client.caller_sid)
+            return
+        except Exception:
+            pass
+    log.error("call_id=%s event=first_report_failed tries=%d action=shutdown", client.call_id, tries + 2)
+    shutdown("caller join not recorded")
 
 
 def guard_turn(message):
@@ -318,29 +459,31 @@ def format_memory(entries) -> str:
     return "\n".join([head] + [_spoken_date(e["ts"]) + safe_tool_result(f"{e['kind']}: {e['text']}", "memory") for e in entries])
 
 
-async def save_call_memory(session, memory):
-    """At hang-up: save the masked transcript and a short summary. A failure never blocks shutdown."""
+async def save_call_memory(session, memory, prefix: str = ""):
+    """At hang-up: save the masked transcript and a short summary. A failure never blocks shutdown. prefix: what a
+    resumed call said before the line dropped (resume.full_transcript), put before this session's own lines."""
     lines = [f"{m.role}: {m.text_content}" for m in session.history.messages() if m.text_content]
     if not lines:
         return
     # keypad factors first (a spoken card last 4 or PIN), then card numbers; the memory service masks again on write
-    transcript = mask_display("\n".join(lines))
+    transcript = mask_display("\n".join([prefix, *lines] if prefix else lines))
     try:
         await memory.save("transcript", transcript)
     except Exception:
         return  # caller never verified, or the memory service is down
     try:
-        import anthropic as anthropic_sdk
-
+        require_ok(session, "summariser")  # the start-up check refused this role: no model request
+        sdk = make_async_sdk("summariser")  # the entry, key and numbers (3.5 s, one retry) come from the role table
         # two tries of 3.5 s fit the worker's 10 s shutdown window with room left for the memory save
         with tracer.start_as_current_span("summarise", attributes={
                 "langfuse.observation.metadata.agent": "summariser", "langfuse.observation.type": "generation",
-                "gen_ai.operation.name": "chat", "gen_ai.request.model": "claude-haiku-5-5"},
+                "gen_ai.operation.name": "chat", "gen_ai.request.model": sdk.resolved.model,
+                "synapse.provider": sdk.resolved.entry_name},
                 record_exception=False, set_status_on_exception=False) as span:
             try:
-                r = await anthropic_sdk.AsyncAnthropic(timeout=3.5, max_retries=1).messages.create(
+                r = await sdk.messages.create(
                     # Haiku 5.5 thinks by default, which used up max_tokens before any text; a summary needs no thinking
-                    model="claude-haiku-5-5", max_tokens=200, thinking={"type": "disabled"},
+                    max_tokens=200, thinking={"type": "disabled"},
                     messages=[{"role": "user", "content": "Summarise this bank call in two sentences: what the caller "
                                "needed and what was done. Facts only.\n" + quote_untrusted(transcript, "caller_speech")}])
             except Exception as e:  # the type only: an exception text can quote the caller
@@ -371,6 +514,50 @@ def parse_metadata(ctx):
         return meta["call_id"], meta["worker_token"]
     except (ValueError, KeyError, TypeError) as e:
         raise ValueError("job metadata must be JSON with call_id and worker_token") from e
+
+
+@dataclass(frozen=True)
+class JobMeta:
+    call_id: str
+    worker_token: str
+    resume: bool  # a replacement agent for a call already under way
+
+
+def parse_job_meta(ctx) -> JobMeta:
+    """The job's metadata: a JSON object with call_id (1 to 64 characters), worker_token (1 to 200) and resume (a real
+    boolean, default false). Unknown keys are ignored."""
+    try:
+        meta = json.loads(ctx.job.metadata)
+        call_id, token, resume = meta["call_id"], meta["worker_token"], meta.get("resume", False)
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        raise ValueError("job metadata must be a JSON object with call_id and worker_token") from e
+    if not (isinstance(call_id, str) and 1 <= len(call_id) <= 64 and isinstance(token, str) and 1 <= len(token) <= 200
+            and isinstance(resume, bool)):
+        raise ValueError("job metadata has a call_id, worker_token or resume of the wrong type or length")
+    return JobMeta(call_id, token, resume)
+_TRACEPARENT = re.compile(r"00-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-[0-9a-f]{2}")
+
+
+def parse_traceparent(ctx) -> str | None:
+    """The call's W3C traceparent from the job metadata, only when well formed; else None. Never raises, never reads the token."""
+    try:
+        tp = json.loads(ctx.job.metadata).get("traceparent")
+    except (ValueError, TypeError, AttributeError):
+        return None
+    # flags forced to sampled: a 00 here would make the parent-based sampler drop every worker span
+    return tp[:-2] + "01" if isinstance(tp, str) and _TRACEPARENT.fullmatch(tp) else None
+
+
+def adopt_call_trace(ctx) -> None:
+    """Make the call's trace the current context. Call it at the start of the entrypoint and of the shutdown callback.
+
+    Nested under the call: every span started after the attach in the entrypoint task, and in the shutdown callback
+    (summarise, the closed report). Not nested: spans the framework starts before the entrypoint, such as job_entrypoint,
+    room_disconnect and shutdown_callback. Never detached: each job runs in its own process, which ends with the job.
+    Idempotent per context: it does nothing when the call's trace is already current."""
+    tp = parse_traceparent(ctx)
+    if tp and format(trace.get_current_span().get_span_context().trace_id, "032x") != tp[3:35]:
+        otel_context.attach(propagate.extract({"traceparent": tp}))
 
 
 def job_call(ctx) -> tuple[str, str] | None:
@@ -484,7 +671,10 @@ def prewarm(proc):
     from livekit import local_inference
     from livekit.plugins import silero
 
+    from synapse.providers.factory import refuse_foreign_anthropic_base_url
+    refuse_foreign_anthropic_base_url()
     load_prompts()
+    proc.userdata["providers"] = check_providers()  # raises when the front door has no usable model: the worker does not start
 
     proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING, min_silence_duration=VAD_MIN_SILENCE)
     local_inference.init_eot()  # the end-of-turn weights are inside the installed package: load them before the first call

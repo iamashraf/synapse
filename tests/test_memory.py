@@ -19,7 +19,7 @@ class FakeCallState:
             "e": ("tok-e", "ended", "C1001"),
         }
 
-    def get_state(self, call_id, token):
+    def get_state(self, call_id, token, caller_sid=""):
         tok, state, cust = self.calls.get(call_id, (None, None, None))
         if token != tok:
             raise PermissionError
@@ -206,3 +206,133 @@ def test_recall_ties_on_the_same_second_put_the_later_row_first(env):
     save(c, "a", "aquarium first")
     save(c, "a", "aquarium second")
     assert [e["text"] for e in recall(c, "a", "aquarium").json()["entries"]] == ["aquarium second", "aquarium first"]
+
+
+# --- checkpoints: the running transcript of an unclosed call
+
+def put_cp(c, call, text, **kw):
+    return c.put(f"/calls/{call}/checkpoint", json={"text": text}, headers=auth(call), **kw)
+
+
+def get_cp(c, call):
+    return c.get(f"/calls/{call}/checkpoint", headers=auth(call))
+
+
+def test_checkpoint_upsert_keeps_one_row_per_call(tmp_path):
+    import sqlite3
+    c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock()))
+    assert put_cp(c, "a", "first").status_code == 200 and put_cp(c, "a", "second").status_code == 200
+    assert get_cp(c, "a").json() == {"text": "second"}
+    assert sqlite3.connect(tmp_path / "m.db").execute("SELECT COUNT(*) FROM checkpoints").fetchone()[0] == 1
+
+
+def test_checkpoint_needs_a_verified_caller(env):
+    c, _ = env
+    assert put_cp(c, "u", "x").status_code == 403  # not verified
+    assert put_cp(c, "e", "x").status_code == 403  # ended
+    assert get_cp(c, "e").status_code == 403
+    assert c.put("/calls/a/checkpoint", json={"text": "x"}).status_code == 403  # no token
+
+
+def test_a_checkpoint_belongs_to_its_own_call(env):
+    c, _ = env
+    put_cp(c, "a", "mine")
+    assert get_cp(c, "b").status_code == 404  # another customer's call has none
+    assert c.get("/calls/a/checkpoint", headers=auth("b")).status_code == 403  # another call's token
+    assert c.put("/calls/a/checkpoint", json={"text": "x"}, headers=auth("b")).status_code == 403
+    assert get_cp(c, "a").json() == {"text": "mine"}
+
+
+def test_checkpoint_text_is_masked_on_write(env):
+    c, _ = env
+    put_cp(c, "a", "caller: my pin is 4821 and the card ends one one one one")
+    assert "4821" not in get_cp(c, "a").json()["text"] and "one one" not in get_cp(c, "a").json()["text"]
+
+
+def test_transcript_save_deletes_the_checkpoint(env):
+    c, _ = env
+    put_cp(c, "a", "running")
+    save(c, "a", "summary first", "summary")
+    assert get_cp(c, "a").status_code == 200  # only the transcript replaces it
+    save(c, "a", "the whole call")
+    assert get_cp(c, "a").status_code == 404
+
+
+def test_recall_includes_checkpoint_of_an_unclosed_call(env):
+    c, _ = env
+    save(c, "a", "old call about paris")
+    put_cp(c, "a", "the running call")
+    entries = recall(c, "a", "paris").json()["entries"]
+    assert [e["kind"] for e in entries] == ["transcript", "checkpoint"] and entries[1]["text"] == "the running call"
+    assert [e["kind"] for e in recall(c, "a", "paris", limit=1).json()["entries"]] == ["transcript"]  # within the limit
+    assert recall(c, "b", "paris").json()["entries"] == []  # another customer's checkpoint never shows
+
+
+def test_forget_and_retention_cover_checkpoints(env):
+    c, clock = env
+    put_cp(c, "a", "running")
+    assert c.delete("/calls/a/memory", headers=auth("a")).status_code == 200
+    assert get_cp(c, "a").status_code == 404
+    put_cp(c, "b", "old")
+    clock.t = T0 + timedelta(days=91)
+    recall(c, "b")  # any request purges
+    assert get_cp(c, "b").status_code == 404
+
+
+def test_memory_db_with_the_old_schema_gains_the_table(tmp_path):
+    import sqlite3
+    path = tmp_path / "m.db"
+    old = sqlite3.connect(path)
+    old.execute("CREATE VIRTUAL TABLE mem USING fts5(text, customer_id UNINDEXED, kind UNINDEXED, ts UNINDEXED)")
+    old.execute("INSERT INTO mem(text,customer_id,kind,ts) VALUES('earlier','C1001','summary','2026-01-01T00:00:00')")
+    old.commit()
+    old.close()
+    c = TestClient(create_app(FakeCallState(), str(path), now=Clock()))
+    assert put_cp(c, "a", "x").status_code == 200 and recall(c, "a", "earlier").json()["entries"][0]["text"] == "earlier"
+
+
+@pytest.mark.parametrize("path,kind", [("checkpoint", None), ("memory", "transcript")])
+def test_text_size_limited(env, path, kind):
+    c, _ = env
+    def send(n):
+        body = {"text": "x" * n, **({"kind": kind} if kind else {})}
+        return (c.put if path == "checkpoint" else c.post)(f"/calls/a/{path}", json=body, headers=auth("a"))
+    assert send(50_000).status_code == 200  # fits the service's body cap
+    assert send(50_001).status_code == 422
+
+
+def test_the_workers_sid_header_is_forwarded_unchanged_to_call_state(tmp_path):
+    import httpx
+
+    from synapse.memory.app import HttpCallState
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers.get("x-caller-sid"))
+        return httpx.Response(200, json={"state": "verified", "customer_id": "C1001"})
+    c = TestClient(create_app(HttpCallState("http://cs", transport=httpx.MockTransport(handler)), str(tmp_path / "m.db")))
+    h = {"Authorization": "Bearer tok-a"}
+    assert c.get("/calls/a/memory", headers={**h, "X-Caller-Sid": "PA_first"}).status_code == 200
+    assert c.post("/calls/a/memory", json={"kind": "summary", "text": "s"}, headers={**h, "X-Caller-Sid": "PA_second"}).status_code == 200
+    assert c.get("/calls/a/memory", headers=h).status_code == 200  # a missing header is not refused here: call-state decides
+    assert seen == ["PA_first", "PA_second", None]
+
+
+def test_call_state_refusing_the_sid_is_a_refusal_here(tmp_path):
+    import httpx
+
+    from synapse.memory.app import HttpCallState
+    c = TestClient(create_app(HttpCallState("http://cs", transport=httpx.MockTransport(lambda r: httpx.Response(403, json={"detail": "caller sid required"}))), str(tmp_path / "m.db")))
+    assert c.get("/calls/a/memory", headers={"Authorization": "Bearer tok-a"}).status_code == 403
+
+
+@pytest.mark.parametrize("method", ["save", "recall"])
+def test_a_reverify_answer_from_call_state_is_a_clean_refusal(tmp_path, method):
+    import httpx
+
+    from synapse.memory.app import HttpCallState
+    t = httpx.MockTransport(lambda r: httpx.Response(409, json={"detail": "reverify", "reverify": True}))
+    c = TestClient(create_app(HttpCallState("http://cs", transport=t), str(tmp_path / "m.db")), raise_server_exceptions=False)
+    h = {"Authorization": "Bearer tok-a", "X-Caller-Sid": "PA_thief"}
+    r = c.post("/calls/a/memory", json={"kind": "summary", "text": "s"}, headers=h) if method == "save" else c.get("/calls/a/memory", headers=h)
+    assert (r.status_code, r.json()) == (403, {"detail": "bad token"})

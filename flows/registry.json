@@ -1,0 +1,166 @@
+{
+  "schema": 1,
+  "flows": {
+    "lost_card_line": {
+      "versions": {
+        "v001": {
+          "state": "retired",
+          "sha256": "0835e72fc58338e9ca0720897ea2d5df1692cae4be39c78f21ad2c723a8df2b2",
+          "file_sha256": "3a356ca38f2a1c2423c31180240820275f226e521d50b920c4a3a73e07a25335",
+          "parent": null,
+          "state_changed_at": "2026-11-13T22:15:12Z",
+          "replaced": null,
+          "gate": {
+            "ok": true,
+            "agents": [
+              {
+                "agent": "front_door",
+                "prompt_version": "v005",
+                "system_sha256": "0f1c3bd7b9cc1ebe420cce21df3c10fa681fedd161e9b32def141e75b6cb8672"
+              },
+              {
+                "agent": "lost_card",
+                "prompt_version": "v005",
+                "system_sha256": "84a9d141e7773cb1a9801c895dac61d8dfb5b330be95f462e784aa517919b27d"
+              }
+            ],
+            "walk": {
+              "edges": 12,
+              "edges_covered": 12
+            }
+          },
+          "by": "synapse-owner",
+          "channel": "shell",
+          "approval": null
+        },
+        "v002": {
+          "state": "active",
+          "sha256": "fb43b1f320792e133a03532a816a7b1ded85f83e8f19a7b10977d5ca920d3232",
+          "file_sha256": "b5e5afd9884cbb60e57328590215c94536fd514d18df4bed142e145774aec6b8",
+          "parent": "v001",
+          "state_changed_at": "2026-11-13T22:15:12Z",
+          "replaced": "v001",
+          "gate": {
+            "ok": true,
+            "agents": [
+              {
+                "agent": "front_door",
+                "prompt_version": "v005",
+                "system_sha256": "0f1c3bd7b9cc1ebe420cce21df3c10fa681fedd161e9b32def141e75b6cb8672"
+              },
+              {
+                "agent": "lost_card",
+                "prompt_version": "v005",
+                "system_sha256": "84a9d141e7773cb1a9801c895dac61d8dfb5b330be95f462e784aa517919b27d"
+              }
+            ],
+            "walk": {
+              "edges": 15,
+              "edges_covered": 15
+            }
+          },
+          "by": "synapse-owner",
+          "channel": "shell",
+          "approval": null
+        }
+      },
+      "transitions": [
+        {
+          "version": "v001",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-13T22:02:31Z",
+          "reason": "candidate added"
+        },
+        {
+          "version": "v001",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-11-13T22:02:42Z",
+          "reason": "first flow: today's lost-card call as data"
+        },
+        {
+          "version": "v002",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-13T22:15:12Z",
+          "reason": "candidate added"
+        },
+        {
+          "version": "v002",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-11-13T22:15:12Z",
+          "reason": "freeze as an action step, edge lines, max_turns 500"
+        },
+        {
+          "version": "v001",
+          "from_state": "active",
+          "to_state": "retired",
+          "at": "2026-11-13T22:15:12Z",
+          "reason": "replaced by v002"
+        }
+      ]
+    },
+    "main_line": {
+      "versions": {
+        "v001": {
+          "state": "active",
+          "sha256": "20726b420bb2558065d754cc612740ef831b926d76edd3b149df42cd58b24b06",
+          "file_sha256": "c72e575def82c5cc8bf55e545226793374a808dd6dceff38e6b04adb23211486",
+          "parent": null,
+          "state_changed_at": "2026-11-14T02:27:31Z",
+          "replaced": null,
+          "gate": {
+            "ok": true,
+            "agents": [
+              {
+                "agent": "front_door",
+                "prompt_version": "v006",
+                "system_sha256": "17cd898d27c9eb0b8c4e595c80f3927a87ad82ae2567c8a45131ec95384dd0a8"
+              },
+              {
+                "agent": "general_help",
+                "prompt_version": "v001",
+                "system_sha256": "21c1433b485c25a0ce9b2dad5f5c7b17438c929a0a7cd1b3363668dff76043dd"
+              },
+              {
+                "agent": "lost_card",
+                "prompt_version": "v005",
+                "system_sha256": "84a9d141e7773cb1a9801c895dac61d8dfb5b330be95f462e784aa517919b27d"
+              },
+              {
+                "agent": "products_loans",
+                "prompt_version": "v001",
+                "system_sha256": "be8ed702a9b6699d0d2e4c0cf81d2b1908210cbb9a5c724410749209da579606"
+              }
+            ],
+            "walk": {
+              "edges": 26,
+              "edges_covered": 26
+            }
+          },
+          "by": "synapse-owner",
+          "channel": "shell",
+          "approval": null
+        }
+      },
+      "transitions": [
+        {
+          "version": "v001",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-14T02:27:31Z",
+          "reason": "candidate added"
+        },
+        {
+          "version": "v001",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-11-14T02:27:31Z",
+          "reason": "front door, lost card and both knowledge agents as steps; not bound to a line"
+        }
+      ]
+    }
+  }
+}

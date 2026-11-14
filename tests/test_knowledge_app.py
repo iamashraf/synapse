@@ -23,7 +23,7 @@ class FakeCallState:
         self.calls = {"v": ("tok-v", "verified"), "vv": ("tok-vv", "voice_verified"), "u": ("tok-u", "unverified"),
                       "e": ("tok-e", "ended"), "w": ("tok-w", "something_new")}
 
-    def get_state(self, call_id: str, token: str, caller_sid: str = "") -> dict:
+    def get_state(self, call_id: str, token: str, caller_sid="") -> dict:
         if call_id == "x":
             raise ConnectionError
         tok, state = self.calls.get(call_id, ("", ""))
@@ -354,3 +354,25 @@ def test_low_confidence_is_a_thin_pass_only(status, score, low):
     from synapse.knowledge.app import response_body
     assert search.LOW_CONFIDENCE_MARGIN == 0.05
     assert response_body(search.SearchResult(status, score, []), "q", count_words)["low_confidence"] is low
+
+
+def _http_app(tmp_path, transport):
+    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15 and arrives in two days.")
+    return TestClient(create_app(index=Index.build(load_corpus(tmp_path, count_words), FakeEmbedder()), callstate=HttpCallState("http://callstate", transport=transport)))
+
+
+def test_the_workers_sid_header_is_forwarded_unchanged_to_call_state(tmp_path):
+    transport, calls = _transport(fail=0)
+    c = _http_app(tmp_path, transport)
+    body = {"call_id": "v", "query": "fees", "tier": "unverified"}
+    c.post("/search", json=body, headers={"Authorization": "Bearer tok", "X-Caller-Sid": "PA_first"})
+    c.post("/search", json=body, headers={"Authorization": "Bearer tok"})  # missing: not refused here, call-state decides
+    assert [r.headers.get("x-caller-sid") for r in calls] == ["PA_first", None]
+
+
+@pytest.mark.parametrize("status,answer", [(403, 403), (409, 503)])
+def test_call_state_refusing_the_sid_means_no_search(tmp_path, status, answer):
+    transport, _ = _transport(fail=9, status=status)
+    c = _http_app(tmp_path, transport)
+    r = c.post("/search", json={"call_id": "v", "query": "fees", "tier": "verified"}, headers={"Authorization": "Bearer tok", "X-Caller-Sid": "PA_x"})
+    assert r.status_code == answer

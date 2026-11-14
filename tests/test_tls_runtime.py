@@ -22,7 +22,7 @@ from synapse.tls.client import AsyncRotatingTransport, ClientTls, RotatingTransp
 from synapse.tls.files import TlsFolder, client_context, public_context, server_context
 from synapse.tls.identity import allowed, peer_identity
 from synapse.tls.policies import CALLSTATE, KNOWLEDGE, MEMORY, STT, TTS
-from tests.tlsutil import NOW, LiveServer, make_pki, raw_ctx
+from tests.tlsutil import NOW, LiveServer, issue_client_with_uris, make_pki, raw_ctx
 
 ROOT = Path(__file__).resolve().parent.parent
 POLICY = {k: frozenset(v) for k, v in {
@@ -135,6 +135,34 @@ def test_policy_tables_cover_the_plan():
     assert KNOWLEDGE["POST /search"] == {"agent"} and KNOWLEDGE["POST /answers"] == {"agent"}
     assert TTS["POST /v1/audio/speech"] == {"agent"} and STT["GET /v1/models"] == {"agent", "ops"}
     assert all(p["GET /healthz"] == {"*"} for p in (CALLSTATE, MEMORY, KNOWLEDGE, TTS))
+
+
+def test_every_callstate_route_is_in_the_policy_table(tmp_path):
+    from synapse.callstate.app import create_app as callstate_app
+
+    class Dispatcher:
+        def dispatch(self, *a):
+            pass
+
+    app = callstate_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "a.jsonl"))
+    # the service adds /healthz and the two mounts and turns the docs routes off; every other route needs a row
+    docs = {"GET /docs", "GET /docs/oauth2-redirect", "GET /openapi.json", "GET /redoc"}
+    with pytest.raises(ValueError) as e:
+        check_policy(app, {})
+    listed = set(__import__("ast").literal_eval(str(e.value).split("no entry for ")[1].split("; entry without")[0]))
+    assert listed - docs <= set(CALLSTATE), sorted(listed - docs - set(CALLSTATE))
+    flow = [k for k in CALLSTATE if "/calls/{call_id}/flow" in k]
+    assert sorted(flow) == sorted(["GET /calls/{call_id}/flow", "GET /calls/{call_id}/flow/graph",
+                                   "POST /calls/{call_id}/flow/event", "POST /calls/{call_id}/flow/turn",
+                                   "POST /calls/{call_id}/flow/entered", "POST /calls/{call_id}/flow/spoken",
+                                   "POST /calls/{call_id}/flow/hold"])
+    assert all(CALLSTATE[k] == {"agent"} for k in flow)
+    assert CALLSTATE["POST /calls/{call_id}/transcript"] == {"agent"}
+    assert {k: v for k, v in CALLSTATE.items() if "/staff/" in k} == {
+        "GET /staff/calls": {"console"}, "GET /staff/calls/{call_id}": {"console"},
+        "GET /staff/calls/{call_id}/state": {"console", "e2e"}, "GET /staff/events": {"console"},
+        "POST /staff/flows/reload": {"console"}, "GET /staff/flows/adopted": {"console"}}
+    assert CALLSTATE["POST /calls/{call_id}/caller_joined"] == CALLSTATE["POST /calls/{call_id}/closed"] == {"agent"}
 
 
 # contexts
@@ -492,3 +520,15 @@ def test_stt_wrapper_denies_unlisted_mlx_routes(tmp_path):
         with pytest.raises(httpx.TransportError):  # no certificate, no handshake
             with httpx.Client(verify=raw_ctx(live, None), timeout=10) as c:
                 c.get(f"https://127.0.0.1:{server.ports['stt']}/v1/models", extensions={"sni_hostname": "host.containers.internal"})
+
+
+@pytest.mark.parametrize("uris", [[], ["spiffe://synapse.internal/agent", "spiffe://synapse.internal/memory"]],
+                         ids=["no-uri", "two-uris"])
+def test_ca_leaf_without_exactly_one_spiffe_uri_is_refused_on_the_internal_listener(srv, uris):
+    write_identity(srv.live, "odd-client", issue_client_with_uris(srv.ca, uris))
+    try:
+        r = srv.request(srv.internal, "POST", "/echo", "odd-client", body=b"hello")
+        assert r.status_code == 403
+    except httpx.TransportError:
+        pass  # the connection was closed
+    assert srv.calls == 0

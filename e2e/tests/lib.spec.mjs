@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { joinWavs, longestSilenceMs, saysDebitFrozen, speechBounds, trimWav } from '../lib/caller.mjs';
 import { AGENT_DESTINATIONS, SOCKETS, clearSuiteMemory, bankSince, hasPin, intruderToken, lsof, redact, testResetToken, unexpectedDestinations } from '../lib/stack.mjs';
-import { leaks, parseSse } from '../lib/console.mjs';
+import { leaks, parseSse, streamingProblems } from '../lib/console.mjs';
 import { summaryText } from '../lib/summary-reporter.mjs';
 import { PLACES, REAL_AUDIO, boundMisses, freezeTurns, freezeWindow, modelTrips, parseTurnMetrics, callsPlaced, realAudioShortfalls, redactJson, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, resetBank, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
@@ -579,8 +579,37 @@ test('parseSse reads ids, events and JSON data, skips pings and the retry line, 
   expect(rest).toBe('id: 2\nevent: call.ended\ndata: {"id":"a",');
 });
 
+test('leaks finds the planted PIN and card number spoken as words, with doubles and "oh", and not a hex id or other digit words', () => {
+  const planted = { pin: '4821', card: '4111111111111111' };
+  expect(leaks('it is four eight two one', planted)).toEqual(['pin (spoken)']);
+  expect(leaks('four, eight, two, one', planted)).toEqual(['pin (spoken)']);
+  expect(leaks('card four double one double one double one double one double one double one double one one', planted)).toEqual(['card number (spoken)', 'last four (spoken)']);
+  expect(leaks('pin oh four eight two one', { pin: '04821', card: planted.card })).toEqual(['pin (spoken)']);
+  expect(leaks('{"id":"ab48214cde"} four eight two nine', planted)).toEqual([]);
+});
+
+test('leaks finds the speech-to-text forms of the PIN, card number and last four, and not ordinary numbers', () => {
+  const planted = { pin: '4821', card: '4111111111111111' };
+  const must = ['my pin is 4, 8, 2, 1.', 'pin: 48 21', '4821.', 'Four eight two one.', 'my PIN is forty-eight twenty-one',
+    'pin is four eight two one five six seven', '4111, 1111, 1111, 1111', '4111.1111.1111.1111', 'your card ending 1111',
+    '4111 1111 1111 1111', 'my pin is 4 8 2 1', 'my pin is 4\u20138\u20132\u20131', 'my pin is 4\u20148\u20142\u20141', 'my pin is 4\u20118\u20112\u20111',
+    'my pin is 4\u22128\u22122\u22121', 'card 4111\u00a01111\u00a01111\u00a01111', 'card 4111\u20091111\u20091111\u20091111', 'card four one one one, one one one one, one one one one, one one one one'];
+  for (const t of must) expect(leaks(t, planted).length, `a form was missed: ${must.indexOf(t)}`).toBeGreaterThan(0);
+  const fine = ['{"id":"ab48214cde","step":"verify"}', '2026-11-13T11:11:04Z', '{"id":"3f2a9c0d1e4b5a6c7d8e9f0a1b2c3d4e","at":1731111111}',
+    'I have two or three accounts, about one hundred and fifty pounds', 'oh I see, thank you'];
+  for (const t of fine) expect(leaks(t, planted), `a false alarm: ${fine.indexOf(t)}`).toEqual([]);
+});
+
 test('leaks names the planted PIN, card number and tokens, and a hex id that merely contains the PIN digits is not a leak', () => {
   const planted = { pin: '4821', card: '4111111111111111', tokens: ['tok-0123456789abcdef-xyz'] };
   expect(leaks('{"id":"ab48214cde","step":"verify"}', planted)).toEqual([]);
   expect(leaks('my pin is 4821 and 4111 1111-1111 1111 with tok-0123456789abcdef-xyz', planted)).toEqual(['pin', 'card number', 'token 1']);
+});
+
+test('streamingProblems flags batched events, a late page, and a line that never showed; a spread, prompt stream has none', () => {
+  const ok = streamingProblems([1000, 7000, 13000], [1500, 7400, 13900]);
+  expect(ok).toEqual([]);
+  expect(streamingProblems([1000, 1200, 1400], [1500, 1700, 1900])).toEqual([expect.stringContaining('batched')]);
+  expect(streamingProblems([1000, 9000, 17000], [1500, 14000, undefined])).toEqual([expect.stringContaining('line 2 showed 5000 ms'), expect.stringContaining('line 3 never showed')]);
+  expect(streamingProblems([1000], [1200])).toEqual([expect.stringContaining('fewer than two')]);
 });

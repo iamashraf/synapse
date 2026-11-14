@@ -154,8 +154,14 @@ def close_session_harnesses():
 
 
 @pytest.fixture(autouse=True)
+def audit_strict(monkeypatch):
+    monkeypatch.setenv("AUDIT_STRICT", "1")
+
+
+@pytest.fixture(autouse=True)
 def no_outside_network(request, monkeypatch):
-    """Fail any test that connects or resolves a name outside loopback; opt out with @pytest.mark.network."""
+    """Fail any test that connects, sends a datagram or resolves a name outside loopback; opt out with
+    @pytest.mark.network. Covers TCP and UDP sockets and the name lookups in this process; subprocesses are out of scope."""
     if request.node.get_closest_marker("network") or request.node.get_closest_marker("claude"):
         return
     import ipaddress
@@ -176,33 +182,57 @@ def no_outside_network(request, monkeypatch):
                 "mark the test @pytest.mark.network (deselected by default) if it must"
             )
 
-    real_connect, real_connect_ex, real_getaddrinfo = socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo
-
     def guard_address(sock, address):
-        if sock.family in (socket.AF_INET, socket.AF_INET6):
+        if sock.family in (socket.AF_INET, socket.AF_INET6) and isinstance(address, tuple):
             check(address[0])
 
-    def connect(self, address):
-        guard_address(self, address)
-        return real_connect(self, address)
+    def wrap(real, address_of):
+        """A socket method that checks the destination address `address_of(args)` before it runs."""
+        def method(self, *args, **kwargs):
+            if (address := address_of(args, kwargs)) is not None:
+                guard_address(self, address)
+            return real(self, *args, **kwargs)
+        return method
 
-    def connect_ex(self, address):
-        guard_address(self, address)
-        return real_connect_ex(self, address)
+    def sendto_address(args, kwargs):  # sendto(data, address) or sendto(data, flags, address)
+        return kwargs.get("address", args[-1] if len(args) >= 2 else None)
 
-    def getaddrinfo(host, *args, **kwargs):
-        check(host)
-        return real_getaddrinfo(host, *args, **kwargs)
+    def sendmsg_address(args, kwargs):  # sendmsg(buffers, ancdata, flags, address)
+        return kwargs.get("address", args[3] if len(args) >= 4 else None)
 
-    monkeypatch.setattr(socket.socket, "connect", connect)
-    monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
-    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    def first(args, kwargs):
+        return args[0] if args else None
+
+    for name, address_of in (("connect", first), ("connect_ex", first), ("sendto", sendto_address),
+                             ("sendmsg", sendmsg_address)):
+        monkeypatch.setattr(socket.socket, name, wrap(getattr(socket.socket, name), address_of))
+
+    def named(real):
+        """A module-level lookup whose first argument is the host name or address."""
+        def lookup(host, *args, **kwargs):
+            check(host)
+            return real(host, *args, **kwargs)
+        return lookup
+
+    for name in ("getaddrinfo", "gethostbyname", "gethostbyname_ex", "gethostbyaddr"):
+        monkeypatch.setattr(socket, name, named(getattr(socket, name)))
 
 
 @pytest.fixture
 def no_llm_prewarm(monkeypatch):
     """The anthropic plugin's LLM warms its connection (a request to the provider) when a session is built; tests that
-    build a real session must not send it."""
+    build a real session must not send it. It returns the list of calls, so a test can assert the warm-up really ran
+    (livekit swallows an error raised inside it, so a guard failure there would go unseen)."""
+    calls = []
+
     async def nothing(self):
-        return None
+        calls.append(self)
     monkeypatch.setattr("livekit.plugins.anthropic.LLM._prewarm_impl", nothing)
+    return calls
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    from contract_world import build_world
+
+    return build_world(tmp_path, monkeypatch=monkeypatch)

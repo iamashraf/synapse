@@ -1,0 +1,232 @@
+/** Validators for every modelled response. Add one when you add an endpoint. */
+import {
+  arrayOf, bool, field, jsonValue, literal, nullable, num, object, optional, recordOf, ShapeError, str,
+  type Infer, type JsonValue, type Parser,
+} from './validate';
+
+export const ROLES = ['agent', 'supervisor', 'admin'] as const;
+
+export const parseNavEntry = object({
+  id: str,
+  label: str,
+  /** Group heading in the side navigation: "Work", "Tools". */
+  group: str,
+  path: str,
+  /** An icon name. The shell falls back to a default for an unknown one. */
+  icon: str,
+});
+
+/** GET /api/me as the contract writes it (snake_case, the user nested). */
+const parseMeWire = object({
+  user: object({ id: str, name: str, role: literal(...ROLES) }),
+  permissions: arrayOf(str),
+  nav: arrayOf(parseNavEntry),
+  /** Held in memory only (spec 6.4). */
+  csrf: str,
+  /** False when the server sends this user no event stream. */
+  liveUpdates: field('live_updates', bool),
+});
+
+/** The UI's flat, camelCase session: the wire's `user` fields beside the rest. */
+export const parseMe = (value: unknown, path?: string) => {
+  const { user, ...rest } = parseMeWire(value, path);
+  return { ...user, ...rest };
+};
+
+export const parseMyStats = object({
+  callsToday: num,
+  averageHandleSeconds: num,
+});
+
+export const parsePresenceAck = object({
+  presence: literal('ready', 'not_ready', 'on_call', 'offline'),
+});
+
+/** A trace id is 32 lower-case hex characters, or null when the call has no trace. */
+const parseTraceId: Parser<string> = (value, path = '$') => {
+  const text = str(value, path);
+  if (!/^[0-9a-f]{32}$/.test(text)) throw new ShapeError(path, '32 hex characters');
+  return text;
+};
+
+/** Why a call ended: `hangup`, `closed` or `expired`; any other string is kept and shown generically. Null while live or when absent. */
+const endedReason = field('ended_reason', (value, path = '$') => (value === undefined ? null : nullable(str)(value, path)));
+
+const callFields = {
+  id: str,
+  // The gateway replaces a malformed value with null, so these may be null (the screens show a dash).
+  line: nullable(str),
+  flow: nullable(str),
+  version: nullable(str),
+  step: nullable(str),
+  stepType: field('step_type', nullable(str)),
+  /** Null on a step that has no agent (a `say` step). The contract does not say; null is accepted. */
+  agent: nullable(str),
+  /** "unverified" | "verified" | any other tier the server names. */
+  tier: nullable(str),
+  state: literal('live', 'ended'),
+  startedAt: field('started_at', nullable(str)),
+  stepEnteredAt: field('step_entered_at', nullable(str)),
+  traceId: field('trace_id', nullable(parseTraceId)),
+  endedReason,
+  /** Per-resource permission list (spec 6.2). `can()` reads this. */
+  can: arrayOf(str),
+};
+
+export const parseCall = object(callFields);
+
+/** GET /api/calls?state=live. `next` follows flows and lines. */
+const parseCallListWire = object({ items: arrayOf((value) => value), next: nullable(str) });
+export const parseCallList: Parser<{ items: Infer<typeof parseCall>[]; next: string | null }> = (value, path = '$') => {
+  const { items, next } = parseCallListWire(value, path);
+  // A row whose id the gateway nulled is dropped; any other bad row still fails the list.
+  const good = items.flatMap((entry, index) =>
+    typeof entry === 'object' && entry !== null && (entry as { id?: unknown }).id === null ? [] : [parseCall(entry, `${path}.items[${String(index)}]`)],
+  );
+  return { items: good, next };
+};
+
+/** GET /api/calls/{id}: the item plus trace_ref, the masked transcript, the path taken and the graph it ran. */
+export const parseCallDetail = object({
+  ...callFields,
+  traceRef: field('trace_ref', nullable(str)),
+  transcript: arrayOf(object({ at: nullable(str), who: nullable(literal('caller', 'agent', 'system')), text: nullable(str), flag: optional(object({ kind: literal('injection'), reason: str })) })),
+  path: arrayOf(object({ step: nullable(str), event: nullable(str), at: nullable(str) })),
+  graphRef: field('graph_ref', nullable(object({ flow: nullable(str), version: nullable(str) }))),
+});
+
+/** GET /api/health: no auth. `dev_banner` is true on the plain-HTTP demo posture. */
+export const parseHealth = object({ ok: bool, devBanner: field('dev_banner', bool) });
+
+export const parseQueueList = object({
+  queues: arrayOf(object({ id: str, name: str, waiting: num })),
+});
+
+export const parseTeam = object({
+  members: arrayOf(
+    object({
+      id: str,
+      name: str,
+      presence: literal('ready', 'not_ready', 'on_call', 'offline'),
+    }),
+  ),
+});
+
+/** POST /api/login: 204 (no body) signs in; a later 200 {second_factor: "totp"} asks for a second step. */
+export const parseLoginResult: Parser<{ readonly kind: 'signed_in' } | { readonly kind: 'second_factor'; readonly factor: 'totp' }> = (value, path = '$') => {
+  if (value === undefined) return { kind: 'signed_in' };
+  const { secondFactor } = object({ secondFactor: field('second_factor', literal('totp')) })(value, path);
+  return { kind: 'second_factor', factor: secondFactor };
+};
+
+const parseCatalogueField = object({
+  name: str,
+  kind: str,
+  required: bool,
+  min: optional(num),
+  max: optional(num),
+  options: optional(arrayOf(str)),
+});
+
+export const parseCatalogue = object({
+  stepTypes: field(
+    'step_types',
+    arrayOf(
+      object({
+        type: str,
+        fields: arrayOf(parseCatalogueField),
+        events: object({ fixed: arrayOf(str), prefixes: arrayOf(str) }),
+      }),
+    ),
+  ),
+  agents: arrayOf(object({ id: str, label: str, tools: arrayOf(str), promptVersion: field('prompt_version', nullable(str)) })),
+  tools: arrayOf(object({ name: str, label: str, stateChanging: field('state_changing', bool) })),
+  lines: arrayOf(object({ id: str, kind: literal('fixed', 'built'), label: str, text: optional(str) })),
+  limits: recordOf(jsonValue),
+});
+
+const FLOW_STATES = ['candidate', 'active', 'retired', 'rejected'] as const;
+
+export const parseFlowList = object({
+  items: arrayOf(
+    object({
+      name: str,
+      description: str,
+      active: nullable(str),
+      versions: arrayOf(
+        object({ version: str, state: literal(...FLOW_STATES), sha256: str, createdAt: field('created_at', str), by: str }),
+      ),
+      can: arrayOf(str),
+    }),
+  ),
+  next: nullable(str),
+});
+
+/** A step: `id` and `type` plus whatever fields the catalogue gives that type. */
+export type FlowNode = { readonly id: string; readonly type: string } & Readonly<Record<string, JsonValue>>;
+
+const parseFlowNode: Parser<FlowNode> = (value, path = '$') => {
+  const record = recordOf(jsonValue)(value, path);
+  const { id, type } = record;
+  if (typeof id !== 'string') throw new ShapeError(`${path}.id`, 'string');
+  if (typeof type !== 'string') throw new ShapeError(`${path}.type`, 'string');
+  return { ...record, id, type };
+};
+
+/** The gateway sends the integer 1 (Literal[1]); kept as received so a draft or validate request sends it back unchanged. */
+const parseFlowSchema: Parser<string | number> = (value, path = '$') => (typeof value === 'number' ? num(value, path) : str(value, path));
+
+export const parseFlowGraph = object({
+  schema: parseFlowSchema,
+  flow: str,
+  description: str,
+  start: str,
+  nodes: arrayOf(parseFlowNode),
+  edges: arrayOf(object({ from: str, event: str, to: str, line: optional(str) })),
+});
+
+export const parseFlowVersion = object({
+  name: str,
+  version: str,
+  state: literal(...FLOW_STATES),
+  sha256: str,
+  graph: parseFlowGraph,
+  /** Canvas positions keyed by node id. Never part of the document hash. */
+  layout: nullable(recordOf(object({ x: num, y: num }))),
+  can: arrayOf(str),
+});
+
+export const parseIssue = object({
+  code: str,
+  severity: literal('error', 'warning'),
+  step: optional(str),
+  event: optional(str),
+  message: str,
+});
+
+export const parseValidation = object({
+  ok: bool,
+  issues: arrayOf(parseIssue),
+  coverage: object({ edges: num, covered: num }),
+});
+
+export const parseDraftAck = object({ version: str, state: literal('candidate'), sha256: str });
+
+export const parsePublishResult = object({
+  state: literal('active'),
+  gate: object({ ok: bool, checks: arrayOf(object({ name: str, ok: bool, detail: str })) }),
+});
+
+export const parseLine = object({
+  id: str,
+  label: str,
+  number: nullable(str),
+  flow: str,
+  version: str,
+  testOnly: field('test_only', bool),
+  boundAt: field('bound_at', nullable(str)),
+  by: nullable(str),
+  can: arrayOf(str),
+});
+
+export const parseLineList = object({ items: arrayOf(parseLine), next: nullable(str) });

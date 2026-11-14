@@ -9,20 +9,40 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 
+import anyio.to_thread
 import httpx
 from fake_audio import FakeTTS, Speaker
 from fake_llm import FakeLLM
 
 from livekit.agents import AgentSession, AgentTask, StopResponse, llm
 from synapse.callstate.app import create_app
+from synapse.flow import lines as flow_lines, store
+from synapse.providers.factory import make_livekit_llm
 from synapse.workers.base import CallDeps
 from synapse.workers.common import CallStateClient, TurnEvidence
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.lost_card import LostCard
+from synapse.workers.providers_wiring import check_roles, pinned_by
 
 BASE = "http://127.0.0.1:8800"
+_main_line_root: Path | None = None
+
+
+def main_line_flows() -> Path:
+    """A per-process temp copy of flows/ with `main` bound to main_line@v001, where every specialist is a step: the
+    committed binding (lost_card_line, demo 1) has no knowledge agents. Tests that give a flows_root are unchanged."""
+    global _main_line_root
+    if _main_line_root is None:
+        _main_line_root = Path(tempfile.mkdtemp(prefix="main_line_flows_")) / "flows"
+        shutil.copytree(store.FLOWS_ROOT, _main_line_root)
+        flow_lines.bind("main", "main_line", "v001", number=None, label="Main line", exposure="public",
+                        approval=None, actor="tester", channel="shell", root=_main_line_root)
+    return _main_line_root
 _open: list[Harness] = []
 
 
@@ -81,6 +101,22 @@ def _is_handoff(item) -> bool:
 OBSERVE = 2.0
 
 
+_threads_busy = 0  # sync endpoints of the in-process app run on anyio worker threads: the clock must not skip meanwhile
+_run_sync = anyio.to_thread.run_sync
+
+
+async def _counted_run_sync(*a, **kw):
+    global _threads_busy
+    _threads_busy += 1
+    try:
+        return await _run_sync(*a, **kw)
+    finally:
+        _threads_busy -= 1
+
+
+anyio.to_thread.run_sync = _counted_run_sync
+
+
 class _SkippingLoop(asyncio.SelectorEventLoop):
     """An event loop whose clock can skip ahead: while `skip` is set, a wait for the next timer advances the clock
     to it instead of sleeping, so a 2 s observation window costs no real time and timers fire in their real order."""
@@ -92,7 +128,7 @@ class _SkippingLoop(asyncio.SelectorEventLoop):
         select = self._selector.select
 
         def fast_select(timeout=None):
-            if self.skip and timeout:
+            if self.skip and timeout and not _threads_busy:  # a thread's result wakes a real wait
                 if events := select(0):
                     return events
                 self._skew += timeout
@@ -106,15 +142,18 @@ class _SkippingLoop(asyncio.SelectorEventLoop):
 
 class Harness:
     def __init__(self, tmp_path, *, responses, llm, start, active, verified, client, hop_limit, gate_handoff,
-                 instructions, stop_at_handoff, fail_on, delay, audio, tts):
+                 instructions, stop_at_handoff, fail_on, delay, audio, tts, engine=False, flows_root=None, providers=None):
+        self.providers = providers
         self.fail_on = fail_on
+        self.engine_on, self.engine = engine, None  # a DirectEngine on the call's flow (the start agent is then the flow's)
         self.audio = audio
         self.tts = tts
         self.delay = delay
         self.runner = asyncio.Runner(loop_factory=_SkippingLoop)
         self.audit_path = tmp_path / "audit.jsonl"
-        self.app = create_app(dispatcher=FakeDispatcher(), audit_path=str(self.audit_path), hop_limit=hop_limit)
-        self.llm = llm if llm is not None else FakeLLM(responses)
+        self.app = create_app(dispatcher=FakeDispatcher(), audit_path=str(self.audit_path), hop_limit=hop_limit,
+                              flows_root=flows_root or main_line_flows())
+        self.llm = llm if llm is not None or providers is not None else FakeLLM(responses)
         self.stopped = False
         self.gate = asyncio.Event() if gate_handoff else None  # created inside the loop below
         self.gate_handoff = gate_handoff
@@ -134,13 +173,17 @@ class Harness:
         real = CallStateClient(self.call_id, self.app.state.calls[self.call_id]["worker_token"], agent="front_door",
                                base_url=BASE, transport=transport, evidence=self.evidence)
         self._real_client = real
-        if verified:
+        real.caller_sid = "PA_first"  # worker requests carry the caller's sid
+        await real.caller_joined("PA_first")  # verify needs a recorded participant
+        if verified or active != "front_door":  # a specialist is entered only by a verified caller; an unverified start is reset below
             r = await self.http.post(f"/calls/{self.call_id}/verify", headers={"X-Keypad-Token": call["keypad_token"]},
                                      json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"})
             assert r.status_code == 200
         if active != "front_door":  # call-state must agree with the start agent
             assert await real.request_handoff(active) == {"allowed": True}
             await real.mark_joined(active)
+            if not verified:  # the state a caller is in when a verification is withdrawn at a specialist
+                assert await real.reset_verification() == {"state": "unverified"}
         if self.fail_on:  # that call-state call raises, as if the service were down for it
             async def fail(*a, **kw):
                 raise httpx.ConnectError("down")
@@ -159,10 +202,22 @@ class Harness:
                 await self.gate.wait()
                 return await plain(to)
             real.request_handoff = gated
-        self.deps = CallDeps(self.call_id, client or real, FakeMemory(), evidence=self.evidence)
+        if self.engine_on:
+            from synapse.workers.flow_direct import DirectEngine
+            from synapse.workers.flow_steps import StepRealiser
+            self.engine = DirectEngine(client or real, realiser=StepRealiser(client or real))
+        self.deps = CallDeps(self.call_id, client or real, FakeMemory(), evidence=self.evidence, engine=self.engine)
+        if self.providers is not None:  # the worker's start-up check, as prewarm stores it
+            self.deps.provider_report = check_roles(self.providers)
+            if self.llm is None:  # the session model comes from the registry, as build_session builds it
+                self.llm = make_livekit_llm("voice", agent="front_door", registry=self.providers,
+                                            pinned=pinned_by(self.deps))
         if self.stop_at_handoff:  # no model call once the handoff has happened
             real_chat, empty = self.llm.chat, FakeLLM().chat
             self.llm.chat = lambda **kw: (empty if self.stopped else real_chat)(**kw)
+        self.fake = self.llm  # the scripted model; `llm` is the engine's guard around it when there is an engine
+        if self.engine:
+            self.llm = self.engine.llm(self.llm)
         self.tts = self.tts or (FakeTTS(self.audio) if self.audio else None)  # speech that takes `audio` seconds a sentence
         self.speaker = Speaker() if self.tts else None
         self.session = AgentSession(llm=self.llm, userdata=self.deps, **({"tts": self.tts} if self.tts else {}))
@@ -182,7 +237,22 @@ class Harness:
 
         agent_cls = start
         kw = {} if instructions is None else {"instructions": instructions}
-        await self.session.start(agent=agent_cls(**kw))
+        if self.engine:
+            self.engine.session = self.session
+
+            @self.session.on("agent_state_changed")  # as agent.entrypoint's handlers do
+            def _(ev):
+                self.engine.agent_state(ev)
+
+            @self.session.on("conversation_item_added")
+            def _(ev):
+                if ev.item.type == "message" and ev.item.role == "assistant":
+                    self.engine.spoken(ev.item)
+            await self.engine.start()
+            agent = self.engine.first_agent
+        else:
+            agent = agent_cls(**kw)
+        await self.session.start(agent=agent)
         await self._settle()
 
     async def _settle(self):
@@ -201,6 +271,8 @@ class Harness:
         self._closed = True
 
         async def go():
+            if self.engine:
+                await self.engine.aclose()
             await self.session.aclose()
             await self._real_client.aclose()
             await self.http.aclose()
@@ -345,14 +417,17 @@ class Harness:
 
 def harness(tmp_path, *, responses=(), llm=None, start=FrontDoor, active="front_door", verified=False, client=None,
             hop_limit=6, gate_handoff=False, instructions=None, stop_at_handoff=False, fail_on=None,
-            delay=None, audio=0.0, tts=None) -> Harness:
+            delay=None, audio=0.0, tts=None, engine=False, flows_root=None, providers=None) -> Harness:
     """`instructions` applies to the start agent only. `stop_at_handoff=True` makes the model unavailable from the
     moment the handoff item appears, so a run ends before the new agent's first model call. `delay` maps a call-state
     method to the seconds it takes to answer. `audio` > 0 gives the session a fake voice and speaker (tests/fake_audio.py):
-    every sentence takes that many seconds to play; `tts` gives the session that voice instead (with the fake speaker)."""
+    every sentence takes that many seconds to play; `tts` gives the session that voice instead (with the fake speaker).
+    `providers` (a Providers, see openai_providers) runs the worker's start-up check into the call's userdata and, when no
+    `llm` is given, builds the session model from its voice role, as the worker does."""
     return Harness(tmp_path, responses=list(responses), llm=llm, start=start, active=active, verified=verified,
                    client=client, hop_limit=hop_limit, gate_handoff=gate_handoff, instructions=instructions,
-                   stop_at_handoff=stop_at_handoff, fail_on=fail_on, delay=delay or {}, audio=audio, tts=tts)
+                   stop_at_handoff=stop_at_handoff, fail_on=fail_on, delay=delay or {}, audio=audio, tts=tts, engine=engine,
+                   flows_root=flows_root, providers=providers)
 
 
 def lost_card_harness(tmp_path, **kw) -> Harness:
@@ -372,12 +447,17 @@ class FakeJobCtx:
         self.session_started = self.flushed = False
         self.shutdown_reason = None
         self.claude_clients = 0
+        self.said = []
         self.session = None
         self.start_kwargs = None
         self.participant = participant
         self.job = SimpleNamespace(metadata=json.dumps({"call_id": "c1", "worker_token": "t"}))
         self.proc = SimpleNamespace(userdata={"vad": object()})
-        self.room = SimpleNamespace()
+        self.sids = []  # every sid the worker reported
+        self.failing_sids = set()
+        self.client = None  # the worker's call-state client (a fake)
+        self.room_handlers = {}
+        self.room = SimpleNamespace(on=lambda name: (lambda fn: self.room_handlers.setdefault(name, []).append(fn) or fn))
         self.add_shutdown_callback = self.shutdown_callbacks.append
 
     @property
@@ -388,22 +468,29 @@ class FakeJobCtx:
         self.shutdown_reason = reason
 
 
-def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1"), join_delay: float = 0.0,
+def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1", sid="PA_first"), join_delay: float = 0.0,
                  save_raises: bool = False, closed_raises: bool = False, start_raises: bool = False,
                  aclose_raises: bool = False, save_hangs: bool = False, closed_hangs: bool = False,
-                 active: str | None = None):
+                 metadata: dict | None = None, state: int | dict = {"state": "unverified"}, record: dict | Exception | None = None,
+                 checkpoint_text: str | None = None, checkpoint_hangs: bool = False, active: str | None = None,
+                 flow: dict | None = None):
     """A JobContext stand-in and fakes for everything agent.entrypoint builds, installed with monkeypatch.
 
     participant=None means the caller never joins; any other participant joins, but wait_for_participant returns it only
     when it asks for that participant's identity (or for none). save_hangs/closed_hangs: that call never returns.
     ctx.start_kwargs holds what session.start was given. ctx.events records the order of what happened; ctx.llm_requests
     counts Claude clients built plus model calls made; `active` is the agent call-state's record names (None: it cannot be read); ctx.client_calls lists call-state calls; ctx.flushed says the
-    trace flush ran."""
+    trace flush ran. metadata: the job's metadata (default: call c1, token t, no resume). state: what get_state answers
+    (a dict, or an int for an HTTP error status). record: what get_record answers (or raises). checkpoint_text: what the
+    memory service holds for the call. ctx.checkpoints lists the texts written; ctx.save_kwargs the extra arguments of the save."""
     import anthropic
 
     from synapse.workers import agent
 
     ctx = FakeJobCtx(participant)
+    ctx.checkpoints, ctx.save_kwargs, ctx.checkpoint_cancelled = [], {}, False
+    if metadata is not None:
+        ctx.job.metadata = json.dumps(metadata)
 
     async def wait_for_participant(identity=None):
         if participant is None or (identity is not None and identity != participant.identity):
@@ -417,11 +504,14 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
         call_id = "c1"
 
         def __init__(self, *a, **kw):
-            pass
+            ctx.client = ctx.client or self  # the first built is the call-state client
 
-        async def caller_joined(self):
+        async def caller_joined(self, sid):
+            if sid in ctx.failing_sids:  # the report for this participant raises
+                raise RuntimeError("call-state down")
             ctx.events.append("caller_joined")
             ctx.client_calls.append("caller_joined")
+            ctx.sids.append(sid)
 
         async def closed(self):
             ctx.events.append("closed")
@@ -431,6 +521,30 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
             if closed_raises:
                 raise RuntimeError("call-state down")
 
+        async def get_state(self):
+            if isinstance(state, int):
+                raise httpx.HTTPStatusError("x", request=httpx.Request("GET", "http://x"), response=httpx.Response(state))
+            return state
+
+        async def get_record(self):
+            if isinstance(record, Exception):
+                raise record
+            if record is None and active is not None:
+                return {"active": active}
+            return record
+
+        async def checkpoint(self, text):
+            try:
+                if checkpoint_hangs:
+                    await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                ctx.checkpoint_cancelled = True
+                raise
+            ctx.checkpoints.append(text)
+
+        async def get_checkpoint(self):
+            return checkpoint_text
+
         async def aclose(self):
             ctx.events.append("aclose")
             if aclose_raises:
@@ -439,10 +553,8 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
         def set_agent(self, label):
             pass
 
-        async def get_record(self):
-            if active is None:
-                raise RuntimeError("call-state down")
-            return {"active": active}
+        async def get_flow(self):
+            return flow or {"refused": "no flow", "status": 404}
 
     class Session:
         def __init__(self):
@@ -455,6 +567,13 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
             return reg
 
         llm = FakeLLM()
+        history = SimpleNamespace(messages=lambda: [])
+
+        def say(self, text, **kw):
+            ctx.said.append(text)
+            done = asyncio.get_running_loop().create_future()
+            done.set_result(None)
+            return done
 
         async def start(self, **kw):
             if start_raises:
@@ -468,8 +587,9 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
         ctx.claude_clients += 1
         raise AssertionError("a Claude client was built")
 
-    async def save(session, memory):
+    async def save(session, memory, **kw):
         ctx.events.append("save")
+        ctx.save_kwargs = kw
         if save_hangs:
             await asyncio.Event().wait()
         if save_raises:
@@ -488,9 +608,31 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
     monkeypatch.setattr(agent, "flush_job", flush)
     monkeypatch.setattr(agent, "FrontDoor", lambda *a, **kw: None)
     monkeypatch.setattr(agent, "resolve", lambda label: (lambda: f"agent:{label}"))
+    monkeypatch.setattr(agent, "fixed_frames", lambda: [])  # the recorded wav is not in the repository until Task 6
     return ctx
 
 
 async def run_shutdown(ctx) -> None:
     for fn in ctx.shutdown_callbacks:
         await fn()
+
+
+def openai_providers(srv, root, *, roles=None, extra=None, **entry):
+    """A Providers whose default entry is the openai-compatible server `srv` (a FakeOpenAI that is up), declared and probed
+    so the start-up check passes. The probe's requests are taken back out: the script and the request list are as before.
+    `roles` adds role bindings, `extra` more entries (never probed); `entry` overrides the default entry's fields."""
+    from synapse.providers.config import ProvidersConfig
+    from synapse.providers.probe import run_probe
+    from synapse.providers.registry import Providers
+    caps = {"streaming": True, "tools": True, "forced_tool": True, "usage": "exact"}
+    base = {"kind": "openai-compatible", "model": "fake-model", "base_url": srv.base_url, "capabilities": caps}
+    cfg = ProvidersConfig.model_validate({"default": "fake", "roles": roles or {}, "providers": {
+        "fake": {**base, **entry}, **{k: {**base, **v} for k, v in (extra or {}).items()}}})
+    from synapse import specialists  # these sessions test the call path, not the prompt gate: fake-model has none (Task 5)
+    p = Providers(cfg, env={"SYNAPSE_UNGATED_AGENTS": ",".join(sorted(specialists.names() | {specialists.FRONT_DOOR}))}, root=root)
+    script = list(srv.script)
+    srv.script[:] = []  # the probe gets the server's plain-model answers
+    assert run_probe("fake", p, root=root).passed
+    srv.script[:] = script
+    srv.reset()
+    return p

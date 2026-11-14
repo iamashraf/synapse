@@ -1,0 +1,31 @@
+/** Dates and times in the viewer's own time zone. Tests pass `timeZone` to stay TZ-independent. */
+interface Options {
+  readonly timeZone?: string | undefined;
+}
+type When = Date | string | number;
+
+const toDate = (when: When): Date => new Date(when);
+const make = (options: Intl.DateTimeFormatOptions, timeZone?: string) =>
+  new Intl.DateTimeFormat('en-GB', { ...options, ...(timeZone === undefined ? {} : { timeZone }) });
+
+/** hh:mm:ss, 24 hour. */
+export const formatClock = (when: When, { timeZone }: Options = {}): string =>
+  make({ hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }, timeZone).format(toDate(when));
+
+/** '13 Nov 2026'. */
+export const formatDate = (when: When, { timeZone }: Options = {}): string =>
+  make({ day: 'numeric', month: 'short', year: 'numeric' }, timeZone).format(toDate(when));
+
+/** '13 Nov 2026, 14:02'. */
+export const formatDateTime = (when: When, { timeZone }: Options = {}): string =>
+  `${formatDate(when, { timeZone })}, ${make({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }, timeZone).format(toDate(when))}`;
+
+/** In words: '45 s', '3 min', '1 h 5 min'. (Timer's formatDuration is the 04:12 clock.) */
+export function formatDurationWords(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  if (total < 60) return `${String(total)} s`;
+  const minutes = Math.floor(total / 60);
+  if (minutes < 60) return `${String(minutes)} min`;
+  const rest = minutes % 60;
+  return rest === 0 ? `${String(Math.floor(minutes / 60))} h` : `${String(Math.floor(minutes / 60))} h ${String(rest)} min`;
+}

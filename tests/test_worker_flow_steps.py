@@ -1,0 +1,266 @@
+"""Task 8b: the say, collect and action realisers on fixture flows. A scripted call-state and a fake session; no model,
+no network. The fixture flows are built through the repo's loader and validator."""
+import asyncio
+import logging
+
+import pytest
+
+from synapse.flow import loader
+from synapse.flow.graphview import graph_view
+from synapse.flow.validate import validate
+from synapse.workers.flow_direct import DirectEngine
+from synapse.workers.flow_steps import LINES, StepRealiser
+
+CALL = "0123456789abcdef0123456789abcdef"
+CLOSED = {"choice_freeze", "choice_other", "unclear"}
+
+
+def fixture(*, start="greet", required=True, tries=2) -> object:
+    doc = loader.load_text(f"""
+schema: 1
+flow: say_flow
+start: {start}
+steps:
+  greet:
+    type: say
+    line: GREETING
+    required: {str(required).lower()}
+    timeout_s: 10
+    on: {{ok: pick, timeout: bye}}
+  pick:
+    type: collect
+    slot: choice
+    prompt_line: KEYPAD_ENTRY
+    tries: {tries}
+    timeout_s: 30
+    options:
+      freeze: [freeze my card, block my card]
+      other: [something else]
+    on: {{choice_freeze: done, choice_other: act, unclear: bye, timeout: bye}}
+  act:
+    type: action
+    action: list_cards
+    timeout_s: 10
+    on: {{ok: done, refused: greet, error: bye}}
+  done: {{type: end}}
+  bye: {{type: end}}
+""", fmt="yaml")
+    assert validate(doc).ok, validate(doc).issues
+    return doc
+
+
+class Speech:
+    def __init__(self, interrupted):
+        self.interrupted = interrupted
+
+    def __await__(self):  # as SpeechHandle's: waits, then gives the handle back
+        yield from asyncio.sleep(0).__await__()
+        return self
+
+
+class FakeSession:
+    """Speaks instantly; `cuts` says, per say call, whether the caller cut that speech off. A model call raises."""
+    def __init__(self, cuts=()):
+        self.said, self.cuts = [], list(cuts)
+        self.llm = self.generate_reply = self._model
+
+    def _model(self, *a, **kw):
+        raise AssertionError("the model must not be called on a say, collect or action step")
+
+    def say(self, text, **kw):
+        self.said.append(text)
+        return Speech(self.cuts.pop(0) if self.cuts else False)
+
+    def shutdown(self, **kw):
+        pass
+
+
+class FakeClient:
+    """Call-state's flow routes over the fixture doc; any other method fails the test."""
+    def __init__(self, doc):
+        self.doc, self.call_id, self.calls = doc, CALL, []
+        self.step, self.seq = doc.start, 0
+
+    def _view(self):
+        return {"line": "main", "flow": "say_flow", "version": "v001", "sha256": "ab" * 32, "step": self.step,
+                "type": self.doc.steps[self.step].type, "deadline_in": None, "turns": 0, "seq": self.seq,
+                "effects_done": False, "path": []}
+
+    async def get_flow_graph(self):
+        self.calls.append(("get_flow_graph",))
+        return {"position": self._view(), "graph": graph_view(self.doc)}
+
+    async def get_flow(self):
+        self.calls.append(("get_flow",))
+        return self._view()
+
+    async def flow_event(self, event, from_step, seq):
+        self.calls.append(("event", event, from_step, seq))
+        self.step, self.seq = self.doc.steps[from_step].on[event], seq + 1
+        return self._view()
+
+    async def flow_entered(self, step):
+        self.calls.append(("entered", step))
+        return {}
+
+    def events(self) -> list[str]:
+        return [c[1] for c in self.calls if c[0] == "event"]
+
+
+class Rig:
+    def __init__(self, doc, cuts=()):
+        self.client, self.session = FakeClient(doc), FakeSession(cuts)
+        self.engine = DirectEngine(self.client, self.session)
+
+    async def start(self):
+        await self.engine.start()
+        await self.settle()
+
+    async def settle(self):
+        for _ in range(30):
+            await asyncio.sleep(0)
+
+    async def hear(self, text):
+        assert await self.engine.realiser.heard(text) is True
+        await self.settle()
+
+
+def run(coro_fn):
+    async def go():
+        await coro_fn()
+    asyncio.run(go())
+
+
+def test_say_speaks_line_then_moves_on():
+    async def go():
+        r = Rig(fixture())
+        await r.start()
+        assert r.session.said[0] == LINES["GREETING"] and r.session.said.count(LINES["GREETING"]) == 1
+        assert ("entered", "greet") in r.client.calls and r.client.events() == ["ok"]
+        assert r.engine.view.step == "pick"
+    run(go)
+
+
+def test_say_required_repeats_once_when_cut():
+    async def go():
+        r = Rig(fixture(required=True), cuts=[True])
+        await r.start()
+        assert r.session.said[:2] == [LINES["GREETING"]] * 2 and r.client.events() == ["ok"]
+        r = Rig(fixture(required=True), cuts=[True, True])  # cut again: said once more at most, then ok regardless
+        await r.start()
+        assert r.session.said.count(LINES["GREETING"]) == 2 and r.client.events() == ["ok"]
+    run(go)
+
+
+def test_say_not_required_does_not_repeat_when_cut():
+    async def go():
+        r = Rig(fixture(required=False), cuts=[True])
+        await r.start()
+        assert r.session.said.count(LINES["GREETING"]) == 1 and r.client.events() == ["ok"]
+    run(go)
+
+
+def test_collect_choice_routes_by_classifier_not_model():
+    async def go():
+        r = Rig(fixture())
+        await r.start()
+        assert r.session.said[-1] == LINES["KEYPAD_ENTRY"] and ("entered", "pick") in r.client.calls
+        await r.hear("yes please block my card")  # the session's model raises if it is touched
+        assert r.client.events() == ["ok", "choice_freeze"] and r.engine.view.step == "done"
+    run(go)
+
+
+@pytest.mark.parametrize("tries", [1, 2, 3])
+def test_collect_unclear_after_tries(tries):
+    async def go():
+        r = Rig(fixture(tries=tries))
+        await r.start()
+        for n in range(tries):
+            assert r.session.said.count(LINES["KEYPAD_ENTRY"]) == n + 1  # the first ask is try 1
+            assert "unclear" not in r.client.events()
+            await r.hear("hmm what")
+        assert r.session.said.count(LINES["KEYPAD_ENTRY"]) == tries
+        assert r.client.events() == ["ok", "unclear"] and r.engine.view.step == "bye"
+    run(go)
+
+
+def test_collect_never_sends_caller_text_to_service():
+    async def go():
+        secret = "my card 4111111111111111 pin 4821"
+        r = Rig(fixture(tries=2))
+        await r.start()
+        await r.hear(f"{secret} block my card")
+        r2 = Rig(fixture(tries=1))
+        await r2.start()
+        await r2.hear(secret)
+        for rig in (r, r2):
+            for call in rig.client.calls:
+                assert not any(x in repr(call) for x in ("4111", "4821", "block my card", "my card"))
+    run(go)
+
+
+@pytest.mark.parametrize("text", ["freeze my card", "something else", "choice_evil", "ok; timeout", "", "?" * 5,
+                                  "x" * 500, "freeze my card something else"])
+def test_collect_label_event_is_in_the_closed_set(text):
+    async def go():
+        r = Rig(fixture(tries=1))
+        await r.start()
+        await r.hear(text)
+        assert r.client.events()[1:] and set(r.client.events()[1:]) <= CLOSED
+    run(go)
+
+
+def test_collect_ignores_a_turn_when_no_ask_is_open():
+    async def go():
+        r = Rig(fixture())
+        assert await r.engine.realiser.heard("freeze my card") is False
+    run(go)
+
+
+def test_action_step_worker_makes_no_action_call():
+    async def go():
+        r = Rig(fixture(start="act"))
+        await r.start()
+        assert r.session.said == [] and {c[0] for c in r.client.calls} <= {"get_flow_graph", "get_flow"}
+        r.client.step, r.client.seq = "done", 1  # call-state ran the action and moved the position
+        await r.engine.observed(await r.client.get_flow())
+        await r.settle()
+        assert r.engine.view.step == "done" and not r.client.events() and ("entered", "act") not in r.client.calls
+    run(go)
+
+
+def test_action_step_never_posts_failed():
+    async def go():
+        r = Rig(fixture(start="act"))
+        await r.start()
+        await r.settle()
+        assert "failed" not in r.client.events() and r.client.events() == []
+        await r.engine.realiser.enter(r.engine.view, r.session)
+        await r.settle()
+        assert r.client.events() == [] and all(c[0] != "entered" for c in r.client.calls)
+    run(go)
+
+
+def test_say_and_collect_transitions_log_call_id_flow_step_event(caplog):
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    from synapse.workers import flow_direct
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    flow_direct.tracer = provider.get_tracer("t")
+
+    async def go():
+        r = Rig(fixture())
+        with caplog.at_level(logging.INFO, logger="synapse.workers.flow_direct"):
+            await r.start()
+            await r.hear("freeze my card")
+    run(go)
+    msgs = [r.getMessage() for r in caplog.records]
+    for step, event in (("pick", "ok"), ("done", "choice_freeze")):
+        assert any(f"call {CALL}: flow say_flow@v001 step {step} event {event} via deliver" in m for m in msgs)
+    spans = [s for s in exporter.get_finished_spans() if s.attributes["synapse.flow.via"] == "deliver"]
+    assert [(s.attributes["synapse.flow.step"], s.attributes["synapse.flow.event"]) for s in spans] == [("pick", "ok"), ("done", "choice_freeze")]
+    assert all(s.attributes["langfuse.session.id"] == CALL and s.attributes["synapse.flow"] == "say_flow@v001" for s in spans)

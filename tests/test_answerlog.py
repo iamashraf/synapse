@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from knowledge_fakes import FakeEmbedder, count_words, write
 from pydantic import ValidationError
 
+from synapse.knowledge import review
 from synapse.knowledge.answerlog import AnswerLog, AnswerRecord
 from synapse.knowledge.app import create_app
 from synapse.knowledge.index import Index
@@ -166,6 +167,17 @@ def test_trace_id_from_traceparent_when_body_has_none(client):
     assert client.log.get("a" * 32)["trace_id"] == TRACE
 
 
+def test_ids_in_are_ids_out_of_row_and_cli(client, tmp_path, monkeypatch, capsys):
+    body = rec(trace_id=TRACE).model_dump(mode="json")
+    post(client, body)
+    row = client.log.get("a" * 32)
+    assert row["call_id"] == CALL and row["trace_id"] == TRACE
+    monkeypatch.setenv("KNOWLEDGE_DB", str(tmp_path / "answers.db"))
+    assert review.main(["list", "--call", CALL]) == 0
+    listed = json.loads(capsys.readouterr().out)
+    assert listed[0]["call_id"] == CALL and listed[0]["trace_id"] == TRACE
+
+
 def test_purge_runs_at_start_and_after_a_day(tmp_path, monkeypatch):
     log = AnswerLog(tmp_path / "a.db")
     log.add(rec("a" * 32, created_at=(datetime.now(UTC) - timedelta(days=100)).isoformat()))
@@ -179,6 +191,45 @@ def test_purge_runs_at_start_and_after_a_day(tmp_path, monkeypatch):
     assert log.get("b" * 32) is None
 
 
+# --- reviewer CLI
+
+@pytest.fixture
+def cli(tmp_path, monkeypatch, capsys):
+    db = tmp_path / "r.db"
+    monkeypatch.setenv("KNOWLEDGE_DB", str(db))
+    log = AnswerLog(db)
+    log.add(rec("a" * 32))
+    log.add(rec("b" * 32))
+
+    def run(*argv):
+        code = review.main(list(argv))
+        out = capsys.readouterr()
+        return code, out.out, out.err
+    return run
+
+
+def test_cli_list_show_mark(cli):
+    code, out, _ = cli("list", "--unreviewed")
+    assert code == 0 and {x["answer_id"] for x in json.loads(out)} == {"a" * 32, "b" * 32}
+    assert cli("mark", "a" * 32, "incorrect", "--reviewer", "reviewer.one", "--note", "fee wrong")[0] == 0
+    assert [x["answer_id"] for x in json.loads(cli("list", "--unreviewed")[1])] == ["b" * 32]
+    shown = json.loads(cli("show", "a" * 32)[1])
+    assert shown["review"]["verdict"] == "incorrect" and shown["review"]["note"] == "fee wrong"
+
+
+def test_cli_unknown_id_exits_1_with_message(cli):
+    code, out, err = cli("show", "f" * 32)
+    assert code == 1 and out == "" and "unknown answer" in err
+    assert cli("mark", "f" * 32, "correct", "--reviewer", "reviewer.one")[0] == 1
+
+
+def test_cli_export(cli, tmp_path):
+    cli("mark", "a" * 32, "correct", "--reviewer", "reviewer.one")
+    held = tmp_path / "held.jsonl"
+    held.write_text(json.dumps({"question": "something else entirely about mortgages and rates"}) + "\n")
+    out = tmp_path / "out.jsonl"
+    code, printed, _ = cli("export", "--out", str(out), "--heldout", str(held))
+    assert code == 0 and json.loads(printed) == {"exported": 1} and len(out.read_text().splitlines()) == 1
 
 
 def test_every_route_has_a_policy_row_for_the_worker(client):

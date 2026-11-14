@@ -76,8 +76,9 @@ def turn_handling() -> TurnHandlingOptions:
         # (agents inference/eot/detector.py:56-62); the weights are compiled into livekit-local-inference
         turn_detection=inference.TurnDetector(version="v1-mini"),
         endpointing={"min_delay": 0.3, "max_delay": 2.5},
-        # tools run only after a generation is scheduled, never on a speculative one (agent_activity.py:3868)
-        preemptive_generation={"enabled": True, "preemptive_tts": True},
+        # off: an early reply sends the raw transcript to the model before guard_turn masks it (PIN/PAN leak); a
+        # masked-preemptive variant is a later option. Explicit: the library's default is on.
+        preemptive_generation={"enabled": False},
         # mode "vad": the SDK would choose the cloud adaptive detector under dev mode (agent_activity.py:5342-5357)
         interruption={"enabled": True, "mode": "vad", "min_duration": 0.25},
     )

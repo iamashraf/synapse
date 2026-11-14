@@ -15,6 +15,7 @@ from knowledge_fakes import FakeEmbedder, count_words, psg, write
 from session_harness import harness
 
 from livekit.agents import llm
+from synapse.guard import mask_display
 from synapse.knowledge import search
 from synapse.knowledge.answers import OLD_SEARCH
 from synapse.knowledge.app import create_app
@@ -310,8 +311,10 @@ def test_current_question_never_sees_2025_card_fees(tmp_path, placement):
 
 
 def test_past_question_sees_2025_and_source_names_edition(tmp_path, placement):
-    h = kharness(tmp_path, knowledge={QP: ok(CARD_NOW, CARD_2025)}, responses=[say(QP, "Card use abroad cost 2.99% [2].")])
+    # the search carries the caller's words masked (the year too); the past edition is chosen from the raw words, by code
+    h = kharness(tmp_path, knowledge={mask_display(QP): ok(CARD_NOW, CARD_2025)}, responses=[say(mask_display(QP), "Card use abroad cost 2.99% [2].")])
     h.run(QP)
+    assert h.knowledge.calls[0][0] == mask_display(QP) != QP
     assert "2025 edition, superseded document, effective 1 January 2025" in h.assistant_texts()[-1]
 
 

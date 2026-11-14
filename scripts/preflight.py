@@ -24,6 +24,7 @@ import httpx
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))  # run as a script
+from scripts.preflight_publish import login, publish_and_bind, repo_flows_untouched, tree_hash  # noqa: E402
 from scripts.preflight_wire import Wire, capture_sse, fetch, fetch_flows, sse_live, sse_resume, sse_summary, wrong_password_login  # noqa: E402
 CS_PORT, GW_PORT = 8911, 8900
 CS, GW = f"http://127.0.0.1:{CS_PORT}", f"http://127.0.0.1:{GW_PORT}"
@@ -335,6 +336,7 @@ def main(argv=None) -> int:
                       "LIVEKIT_API_SECRET": "preflight-fake-secret-" + "0" * 24, "STAFF_TOKEN_FILE": str(w.staff_token),
                       "STATE_DB": str(w.callstate_db), "AUDIT_LOG": str(w.audit), "HANDOFF_FILE": str(w.handoff),
                       "FLOWS_ROOT": str(w.root / "flows")}
+            repo_flows = tree_hash(REPO / "flows")
             shutil.copytree(REPO / "flows", w.root / "flows")  # call-state reads a copy: the repo's own folder is never touched
             procs.append(start([sys.executable, "scripts/preflight_callstate.py"], cs_env))
             if report.add("call-state starts", "PASS" if wait_ready(CS) else "FAIL") == "FAIL":
@@ -405,6 +407,14 @@ def main(argv=None) -> int:
                 sse_resume(gw, wire, report, seen)
             run_playwright(web, report, w.root)
             run_playwright(web, report, w.root, "preflight-pages.spec.mjs", 300)
+            # last, so the browser specs run on the original flows; the run ends with the line bound back to the original version
+            with httpx.Client(base_url=GW, timeout=20) as pub, httpx.Client(base_url=CS, timeout=10) as c:
+                wh = login(pub, GW, name, password)
+                if wh is None:
+                    report.add("publish-and-bind login", "FAIL")
+                else:
+                    publish_and_bind(pub, wh, c, CS, hdr, w.handoff, w.root / "flows", report, wire)
+            repo_flows_untouched(REPO, repo_flows, report)
         except Exception as e:  # a real failure of the script itself: name the type only
             report.add("preflight", "FAIL", type(e).__name__)
         finally:

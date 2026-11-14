@@ -2,11 +2,13 @@
 // and looks at the call on the wall and its detail. Each step writes PASS / NOT YET / FAIL to PREFLIGHT_RESULT (JSON rows).
 // NOT YET: the route or screen is not built on this branch. A route that exists but answers wrongly is a FAIL.
 import { test, chromium } from '@playwright/test';
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, mkdirSync, chmodSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { leaks } from '../lib/console.mjs';
 
 const { PREFLIGHT_USER: user, PREFLIGHT_PASSWORD: password, PREFLIGHT_CALL_ID: id, PREFLIGHT_LIVE_ID: live, PREFLIGHT_CARD: CARD, PREFLIGHT_PIN: PIN,
   PREFLIGHT_RESULT: out, PREFLIGHT_BASE: BASE = 'http://127.0.0.1:8900' } = process.env;
+const EVID = fileURLToPath(new URL('../../results/ended-fail/', import.meta.url)); // git-ignored; dir 700, files 600
 const rows = [];
 const add = (step, verdict, note = '') => rows.push({ step, verdict, note });
 const notYet = (step, what, owner) => add(step, 'NOT YET', `${what}, owner ${owner}`);
@@ -99,6 +101,33 @@ test('demo-1 preflight: login, wall, masked detail, ended', async () => {
           banner = await bannerLoc.isVisible().catch(() => false);
           reason = await reasonLoc.isVisible().catch(() => false);
         }
+        const okEnded = !badEnded.length && call.state === 'ended' && !!call.ended_reason && banner && reason;
+        try { // evidence for this step, on success and on failure
+          mkdirSync(EVID, { recursive: true, mode: 0o700 }); chmodSync(EVID, 0o700);
+          const secrets = [password, PIN, CARD].filter((x) => x && x.length > 3);
+          const put = (name, text) => { // the same secret rule: nothing that holds the password, PIN or card is written
+            const body = secrets.some((x) => text.includes(x)) ? 'refused: the content holds a secret' : text;
+            writeFileSync(`${EVID}${name}`, body, { mode: 0o600 });
+          };
+          const n = await bannerLoc.count();
+          const info = {
+            locator: String(bannerLoc), reasonLocator: String(reasonLoc), count: n, reasonCount: await reasonLoc.count(),
+            strictModeWouldFail: n > 1, isVisible: await bannerLoc.isVisible().catch(() => null),
+            boundingBox: n ? await bannerLoc.first().boundingBox().catch(() => null) : null,
+            computed: n ? await bannerLoc.first().evaluate((e) => getComputedStyle(e).display + ' ' + getComputedStyle(e).visibility + ' ' + e.getBoundingClientRect().height).catch(() => null) : null,
+            viewport: page.viewportSize(), url: page.url().split('?')[0], callId: id, apiState: call.state,
+            dataReason: n ? await bannerLoc.first().getAttribute('data-reason').catch(() => null) : null,
+            // the spec opens /wall/<id> by page.goto after the call has ended: the initial fetch, never the live call.ended transition
+            openedAfterEnd: true, path: 'initial fetch',
+          };
+          put(okEnded ? 'ended-ok.json' : 'ended.json', JSON.stringify(info, null, 1));
+          if (!okEnded) {
+            const html = await page.locator('[data-testid="call-detail"]').first().evaluate((e) => e.outerHTML).catch(() => '');
+            put('ended-detail.html', html.slice(0, 20000).replace(/\d{8,}/g, '*'));
+            await page.screenshot({ path: `${EVID}ended.png`, fullPage: true }).then(() => chmodSync(`${EVID}ended.png`, 0o600)).catch(() => {});
+          }
+          console.log(`ended evidence folder: ${EVID}`);
+        } catch (err) { console.log(`ended evidence not saved: ${err.message}`); }
         if (badEnded.length) add(ended, 'FAIL', `unmasked on the ended call: ${badEnded.join(', ')}`);
         else if (call.state === 'ended' && call.ended_reason && banner && reason) add(ended, 'PASS', `reason ${call.ended_reason}`);
         else {

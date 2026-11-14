@@ -18,12 +18,15 @@ export interface RouteDef {
   readonly title: string;
   readonly permission: Permission | null;
   readonly component: LazyExoticComponent<ComponentType>;
+  /** The nav path that grants this route when it is not the route's own (an alias). */
+  readonly navPath?: string;
 }
 
 const NotBuilt = lazy(() => import('./screens/NotBuilt'));
 
 const appRoutes = [
   // Agent desk (agent)
+  { path: '/my-calls', title: 'My calls', permission: 'calls.read', component: NotBuilt },
   { path: '/desk', title: 'Agent desk', permission: 'calls.read', component: NotBuilt },
   { path: '/desk/call/:cid', title: 'Active call', permission: 'calls.read', component: NotBuilt },
   { path: '/desk/wrapup/:cid', title: 'Wrap-up', permission: 'calls.read', component: NotBuilt },
@@ -32,6 +35,16 @@ const appRoutes = [
   { path: '/wall', title: 'Live wall', permission: 'calls.watch', component: lazy(() => import('@/features/wall/WallScreen')) },
   { path: '/wall/:cid', title: 'Call detail', permission: 'calls.watch', component: lazy(() => import('./screens/CallDetailRoute')) },
   { path: '/team', title: 'Team', permission: 'calls.watch', component: NotBuilt },
+  { path: '/queue', title: 'Queue and agents', permission: 'calls.watch', component: NotBuilt },
+  { path: '/alerts', title: 'Alerts', permission: 'calls.watch', component: NotBuilt },
+
+  // Set up (admin)
+  { path: '/overview', title: 'Overview', permission: 'flows.draft', component: NotBuilt },
+  { path: '/agents', title: 'Specialist agents', permission: 'flows.draft', component: NotBuilt },
+  { path: '/tools', title: 'Tools', permission: 'flows.draft', component: NotBuilt },
+  { path: '/policies', title: 'Policies', permission: 'flows.draft', component: NotBuilt },
+  { path: '/phone-numbers', title: 'Phone numbers', permission: 'lines.read', component: NotBuilt },
+  { path: '/people', title: 'Users', permission: 'admin.users.manage', component: NotBuilt },
 
   // Quality (own calls for agents, team for supervisors, read for auditors)
   { path: '/quality', title: 'Quality', permission: 'review.read', component: NotBuilt },
@@ -46,7 +59,7 @@ const appRoutes = [
   // Flows and lines (the slice: supervisors read, admins edit)
   { path: '/flows', title: 'Flows', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowsScreen')) },
   { path: '/flows/:name', title: 'Flow editor', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowEditorScreen')) },
-  { path: '/lines', title: 'Lines', permission: 'lines.read', component: NotBuilt },
+  { path: '/lines', title: 'Phone numbers', permission: 'lines.read', component: NotBuilt, navPath: '/phone-numbers' },
   { path: '/simulator', title: 'Caller simulator', permission: 'lines.read', component: lazy(() => import('@/features/simulator/SimulatorScreen')) },
 
   // Admin (separate chunk: gateway serves it only to sessions holding an admin permission)

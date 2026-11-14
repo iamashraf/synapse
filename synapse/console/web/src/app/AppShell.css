@@ -114,3 +114,20 @@
   .crumb { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .top-end, .top-end .row { flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 }
+
+.who { gap: 0; position: relative; }
+.who summary { display: flex; flex-direction: column; cursor: pointer; list-style: none; }
+.who summary::-webkit-details-marker { display: none; }
+.roles-panel {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: var(--z-skip);
+  width: 20rem;
+  max-width: 90vw;
+  padding: var(--s-3);
+  background: var(--bg-surface);
+  border-radius: var(--r-1);
+  box-shadow: var(--shadow-pop);
+}
+.roles-panel ul { padding-left: var(--s-4); }

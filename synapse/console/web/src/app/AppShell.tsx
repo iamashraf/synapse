@@ -1,9 +1,10 @@
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { apiQuery, endpoints, request, type NavEntry } from '@/api';
+import { apiQuery, endpoints, request, type Me, type NavEntry } from '@/api';
 import { useMe } from '@/auth';
 import { LiveBanner } from '@/live';
 import { Avatar, Button, Icon, IconButton, Link, Segmented, iconNames, useRouter, type IconName } from '@/ui';
+import { messages } from './messages';
 import { clearSessionEnding, markSessionEnding } from './providers';
 import { useTheme } from './theme';
 import { findRoute } from './RouteOutlet';
@@ -24,7 +25,7 @@ function iconFor(name: string): IconName {
   return iconNames.find((known) => known === name) ?? 'layers';
 }
 
-/** Groups keep the order the server sent them in. */
+/** The four sections come first in the mockup's order; any other group follows in the order the server sent. */
 function groupNav(entries: readonly NavEntry[]): readonly { group: string; items: NavEntry[] }[] {
   const groups: { group: string; items: NavEntry[] }[] = [];
   for (const entry of entries) {
@@ -32,7 +33,37 @@ function groupNav(entries: readonly NavEntry[]): readonly { group: string; items
     if (existing) existing.items.push(entry);
     else groups.push({ group: entry.group, items: [entry] });
   }
-  return groups;
+  const rank = (group: string) => {
+    const index = messages.navSections.findIndex((section) => section === group);
+    return index < 0 ? messages.navSections.length : index;
+  };
+  return groups.map((group, order) => ({ group, order })).sort((a, b) => rank(a.group.group) - rank(b.group.group) || a.order - b.order).map(({ group }) => group);
+}
+
+/** The person's role names under their name; with several roles, a disclosure of what each adds. */
+function Roles({ me }: { readonly me: Me }) {
+  const names = me.roles.map((role) => messages.roleLabels[role]).join(', ');
+  const label = <span className="roles-names xs muted">{names}</span>;
+  if (me.roles.length < 2) return <div className="who col"><span className="sm">{me.name}</span>{label}</div>;
+  return (
+    <details className="who col">
+      <summary>
+        <span className="sm">{me.name}</span>
+        {label}
+      </summary>
+      <section className="roles-panel" aria-label={messages.yourRoles}>
+        <h3>{messages.yourRoles}</h3>
+        <ul>
+          {me.roles.map((role) => (
+            <li key={role}>
+              <b>{messages.roleLabels[role]}</b> {messages.roleAdds[role]}
+            </li>
+          ))}
+        </ul>
+        <p className="xs muted">{messages.yourRolesNote}</p>
+      </section>
+    </details>
+  );
 }
 
 /** Ends the session on the server, then drops every cached answer so the gate asks /api/me again and shows sign-in. */
@@ -146,6 +177,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
           />
           {notifications}
           <SignOut />
+          <Roles me={me} />
           <Avatar kind="person" name={me.name} presence="online" />
         </div>
       </header>

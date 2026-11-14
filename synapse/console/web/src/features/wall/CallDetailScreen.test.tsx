@@ -230,6 +230,8 @@ describe('call detail', () => {
     renderApp('/wall/a210', { createSource: () => new FakeSource() });
     await waitFor(() => { expect(screen.getAllByTestId(wallTestIds.detailTurn)).toHaveLength(2); });
     expect(document.body.textContent).not.toContain('NaN');
+    expect(screen.queryByTestId(wallTestIds.detailError)).toBeNull();
+    expect(screen.queryByText(/Could not load/)).toBeNull();
     expect(screen.getByText('unknown step')).toBeTruthy();
     expect(within(screen.getByRole('list', { name: 'Path taken' })).getByRole('listitem').querySelector('time')).toBeNull();
     const [unknown] = screen.getAllByTestId(wallTestIds.detailTurn);

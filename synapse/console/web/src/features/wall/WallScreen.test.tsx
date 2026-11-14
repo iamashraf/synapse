@@ -101,6 +101,10 @@ describe('live wall', () => {
     expect(rowIds()).toEqual(['nul1', 'nul2', ...fixtureCalls.map((c) => c.id)]);
     const row = within(table()).getAllByRole('row')[1];
     expect(row?.textContent).toContain('Unknown');
+    // A nulled step or time is a dash in its cell, never the "Could not load" error state.
+    expect(screen.queryByTestId(wallTestIds.error)).toBeNull();
+    expect(screen.queryByText(/Could not load/)).toBeNull();
+    expect(row?.textContent).toContain('-');
     expect(row?.textContent).not.toContain('NaN');
     expect(table().textContent).not.toContain('NaN');
     await userEvent.click(within(table()).getByRole('columnheader', { name: /In step/ }));

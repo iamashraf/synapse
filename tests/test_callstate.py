@@ -756,6 +756,7 @@ def test_a_new_sid_drops_verification_and_is_audited_with_the_call_id(tmp_path):
     assert stored["customer_id"] == "C1001" and stored["handles"]
     assert stored["record"].tier == "strong_verified"
     assert caller_joined(c, call, SID2).json() == {"joined": True, "reverify": True}
+    stored = c.app.state.calls[call["call_id"]]  # a write replaces the stored dict
     assert (stored["state"], stored["customer_id"], stored["handles"]) == ("unverified", None, {})
     assert stored["record"].tier == "unverified" and stored["pending"] is None and stored["pending_handoff"] is None
     mine = [r for r in rows(audit) if r["call_id"] == call["call_id"] and r["action"] == "caller_rejoined"]
@@ -1395,6 +1396,7 @@ def test_a_rejoin_clears_pending_freeze_and_pending_handoff(tmp_path):
     stored["pending_handoff"] = "front_door"  # and a handoff request
     assert stored["pending"] and stored["pending_handoff"]
     caller_joined(c, call, SID2)
+    stored = c.app.state.calls[call["call_id"]]  # a write replaces the stored dict
     assert stored["pending"] is None and stored["pending_handoff"] is None
 
 

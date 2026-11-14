@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { t } from '../../messages';
 import type { State } from '../../state/machine';
 import type { Actions } from '../../state/useCaller';
@@ -25,19 +25,34 @@ function Display({ label, seconds, paused = false }: { label: string; seconds?: 
   );
 }
 
-function Devices({ mic, level }: { mic: ReactNode; level?: string }) {
+/** Device names as the browser reports them (labels exist only once the microphone is allowed). Unknown stays unknown. */
+function useDeviceNames(on: boolean): { mic?: string; spk?: string } {
+  const [names, setNames] = useState<{ mic?: string; spk?: string }>({});
+  useEffect(() => {
+    if (!on) return;
+    let live = true;
+    void (navigator as { mediaDevices?: MediaDevices }).mediaDevices?.enumerateDevices().then((all) => {
+      const pick = (kind: string) => (all.find((d) => d.kind === kind && d.deviceId === 'default' && d.label) ?? all.find((d) => d.kind === kind && d.label))?.label;
+      const mic = pick('audioinput');
+      const spk = pick('audiooutput');
+      if (live) setNames({ ...(mic ? { mic } : {}), ...(spk ? { spk } : {}) });
+    }, () => undefined);
+    return () => { live = false; };
+  }, [on]);
+  return names;
+}
+
+function Devices({ mic, level, connected = false }: { mic: ReactNode; level?: string; connected?: boolean }) {
+  const names = useDeviceNames(connected);
   return (
     <dl className="dev">
-      <dt>{t('dev_mic')}</dt><dd>{mic}</dd>
-      <dt>{t('dev_spk')}</dt><dd>{t('spk_name')}</dd>
+      <dt>{t('dev_mic')}</dt><dd>{mic === null ? (names.mic ?? t('dev_unknown')) : mic}</dd>
+      <dt>{t('dev_spk')}</dt><dd>{connected ? (names.spk ?? t('dev_unknown')) : t('dev_unknown')}</dd>
+      {connected ? <><dt>{t('dev_conn')}</dt><dd>{t('conn_ok')}</dd></> : null}
       {level ? <><dt>{t('dev_level')}</dt><dd>{level}</dd></> : null}
     </dl>
   );
 }
-
-const micOk = (
-  <>{t('mic_name')} <Pill tone="verified" icon="check">{t('mic_ok')}</Pill></>
-);
 
 export function CallPanel({ state, actions, lines, down }: { state: State; actions: Actions; lines: readonly LineInfo[]; down: boolean }) {
   const { call } = state;
@@ -106,7 +121,7 @@ export function CallPanel({ state, actions, lines, down }: { state: State; actio
         <Status><Pill tone="live" icon="phone">{t('live_status')}</Pill></Status>
         <Display label={label} seconds={state.seconds} />
         <Controls state={state} actions={actions} />
-        <Devices mic={micOk} level={state.muted ? t('lvl_muted') : t('lvl_ok')} />
+        <Devices connected mic={null} level={state.muted ? t('lvl_muted') : t('lvl_ok')} />
       </>
     );
   } else if (call === 'hold') {
@@ -129,7 +144,7 @@ export function CallPanel({ state, actions, lines, down }: { state: State; actio
         <Display label={label} seconds={state.seconds} />
         <Alert tone="verified" icon="shield">{t('agent_note', name)}</Alert>
         <Controls state={state} actions={actions} />
-        <Devices mic={micOk} level={t('lvl_ok')} />
+        <Devices connected mic={null} level={state.muted ? t('lvl_muted') : t('lvl_ok')} />
       </>
     );
   } else if (call === 'recon') {

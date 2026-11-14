@@ -1,3 +1,4 @@
+import re
 import logging
 import os
 from types import SimpleNamespace
@@ -207,3 +208,25 @@ def test_unusable_token_file_is_logged_once_with_the_reason_not_the_content(tmp_
     assert c.get("/staff/calls").status_code == 503
     text = " ".join(r.getMessage() for r in caplog.records)
     assert "STAFF_TOKEN_FILE" in text and "short-secret-value" not in text
+
+
+FORMS = ["card 4111.1111.1111.1111", "card 4111  1111  1111  1111", "card4111111111111111 ok", "card 4111111111111111111",
+         "my pin is 4 8 2 1", "pin 48 21", "4821", "4821.", "your card ending 1111", "my pin is 4, 8, 2, 1.", "pin: 48 21",
+         "card 4111, 1111, 1111, 1111", "my PIN is forty-eight twenty-one", "my pin is one two three four",
+         "my pin is 4\u20138\u20132\u20131", "my pin is 4\u20148\u20142\u20141", "my pin is 4\u20118\u20112\u20111",
+         "my pin is 4\u22128\u22122\u22121", "card 4111\u00a01111\u00a01111\u00a01111", "card 4111\u20091111\u20091111\u20091111",
+         "card 4111\u20131111\u20131111\u20131111"]
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_detail_masks_the_reviewers_forms_on_both_sides(tmp_path, monkeypatch, form):
+    call = mkcall("c1")
+    call["transcript"] = [{"seq": 0, "at": "2026-11-06T00:00:00Z", "who": "caller", "text": form},
+                          {"seq": 1, "at": "2026-11-06T00:00:01Z", "who": "agent", "text": form}]
+    c, _ = ok(tmp_path, monkeypatch, calls=[call])
+    got = c.get("/staff/calls/c1").json()["transcript"]
+    assert len(got) == 2
+    for line in got:
+        text = line["text"]
+        assert not re.search(r"\d{4}", text) and not re.search(r"\d\D{0,3}\d\D{0,3}\d\D{0,3}\d", text), "digits left in a line"
+        assert not re.search(r"\b(one|two|three|four|forty|eight|twenty)\b", text.lower()), "spoken digits left in a line"

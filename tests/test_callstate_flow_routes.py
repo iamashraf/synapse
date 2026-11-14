@@ -538,3 +538,26 @@ def test_a_stored_flow_that_no_longer_verifies_is_dropped_and_refuses_everything
     assert c2.get(url(call, "/flow"), headers=w(call)).status_code == 404
     c2.post(url(call, "/handoff"), json={"to": "lost_card"}, headers=w(call))
     assert act(c2, call, "list_cards").status_code == 403
+
+
+def test_a_worker_event_that_leaves_the_action_step_spends_the_yes(env):
+    _, c, _, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "request_freeze")
+    yes = act(c, call, "confirm_freeze").json()["flow"]
+    assert yes["step"] == "freeze"
+    assert event(c, call, "ok", "freeze", yes["seq"]).status_code == 200  # the action step ends without its run
+    assert position(c, call)["step"] == "lost_card"
+    assert act(c, call, "freeze_card").status_code == 403
+    assert c.app.state.bank.execute("SELECT status FROM cards WHERE card_id='CARD-1001-A'").fetchone()[0] == "active"
+
+
+@pytest.mark.parametrize("from_step,seq", [("front", 5), ("lost_card", 0)])  # seq wrong, then from_step wrong
+def test_a_stale_position_is_409_and_audited(env, from_step, seq):
+    _, c, _, tmp = env
+    call = new(c)
+    r = event(c, call, "timeout", from_step, seq)
+    assert (r.status_code, r.json()["detail"]) == (409, "stale position")
+    assert ("flow", "refused", "stale position") in [(a["action"], a["outcome"], a["reason"]) for a in audit_rows(tmp)]
+    assert position(c, call)["step"] == "front"

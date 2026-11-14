@@ -515,6 +515,19 @@ def test_keypad_verified_caller_is_unaffected(env):
     assert act(env, "freeze_card", "card-1").status_code == 200
 
 
+def test_voice_alone_is_refused_every_action_while_lost_card_is_already_active(env):
+    # the case the handoff refusal cannot cover: lost_card is the active agent, then the caller's tier falls to voice only
+    assert keypad(env).status_code == 200 and handoff(env, "lost_card").json() == {"allowed": True}
+    env.c.post(f"/calls/{env.id}/joined", json={"agent": "lost_card"}, headers=env.auth)
+    assert env.c.post(f"/calls/{env.id}/reset_verification", headers=env.auth).status_code == 200
+    assert voice(env, "C1001", unit(0)).json() == {"verified": True} and record(env)["tier"] == "voice_verified"
+    assert record(env)["active"] == "lost_card"
+    for name in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card"):
+        r = act(env, name, "card-1")
+        assert r.status_code == 403 and "tier too low" in r.json()["detail"], name
+        assert "1111" not in r.text and "2222" not in r.text  # no last four reaches a voice-only caller
+
+
 def test_handoff_to_front_door_never_needs_a_tier(env):
     from synapse.callstate.policy import handoff_refusal
     from synapse.callmemory import CallMemory

@@ -34,6 +34,11 @@ def _graph_ok(g) -> bool:
         return False
 
 
+def _last_move(path) -> str | None:
+    """The event of the last path entry that is a move (a `spoken` entry is a count)."""
+    return next((e.get("event") for e in reversed(path or []) if e.get("event") != "spoken"), None)
+
+
 class DirectEngine:
     def __init__(self, client, session=None, realiser: StepRealiser | None = None):
         self.client, self.session = client, session  # the session is bound after it is built (its model needs us)
@@ -166,8 +171,7 @@ class DirectEngine:
                 self.view = new
             return
         self._trace("observed", "observed", new)
-        path = view.get("path") if isinstance(view, Mapping) else None
-        await self._take(new, path[-1].get("event") if path else None)
+        await self._take(new, _last_move(view.get("path") if isinstance(view, Mapping) else None))
 
     async def _take(self, new: PositionView, event: str | None = None, said: bool = False) -> None:
         self.view, self._idle = new, 0
@@ -183,7 +187,7 @@ class DirectEngine:
         new, old = self._view(d), self.view
         if (new.step, new.seq) != (old.step, old.seq) and new.seq >= old.seq:
             self._trace("reread", "moved", new)
-            await self._take(new)
+            await self._take(new, _last_move(d.get("path")))
         else:
             self.view = new
             self._idle += 1

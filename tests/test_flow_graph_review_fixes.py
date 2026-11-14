@@ -233,3 +233,28 @@ def test_deliver_refuses_a_non_worker_event_without_asking_call_state(clock, kin
         assert not [x for x in c.calls if x[0] == "event"]
         await e.aclose()
     asyncio.run(go())
+
+
+# --- N3: a spoken entry after the timeout entry still says LAPSE
+
+@pytest.mark.parametrize("kind", [DirectEngine, LangGraphEngine])
+def test_lapse_is_said_when_a_spoken_entry_follows_the_timeout_entry(clock, kind):
+    bye = d("bye", seq=2, path=P(("bye", "timeout"), ("bye", "spoken")))
+
+    async def seen():
+        e = engine_of(kind, FakeClient(flow=d("front", seq=1)))
+        await e.start()
+        await e.observed(bye)
+        assert e.session.said == [lines.LAPSE]
+        await e.aclose()
+
+    async def reread():
+        c = FakeClient(flow=d("front", seq=1), events=[{"refused": "not_due", "status": 409}])
+        e = engine_of(kind, c)
+        await e.start()
+        c.flow = bye
+        await e.deliver("timeout")
+        assert e.session.said == [lines.LAPSE]
+        await e.aclose()
+    asyncio.run(seen())
+    asyncio.run(reread())

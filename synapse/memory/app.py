@@ -31,7 +31,7 @@ class HttpCallState:
     def get_state(self, call_id, token, caller_sid=""):
         headers = {"Authorization": f"Bearer {token}", AGENT_HEADER: "memory", **({"X-Caller-Sid": caller_sid} if caller_sid else {})}
         r = self._client.get(f"{self._url}/calls/{call_id}/state", headers=inject_headers(headers))
-        if r.status_code in (401, 403, 404):
+        if r.status_code in (401, 403, 404, 409):  # 409: call-state dropped the verification (a new participant)
             raise PermissionError
         r.raise_for_status()
         return r.json()

@@ -556,7 +556,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # shortcut: per-call bearer tokens over plain HTTP on loopback, not HTTPS or signed tickets; upgrade before leaving localhost
         if not token_ok(x_keypad_token, call["keypad_hash"]):
             raise HTTPException(403, "bad token")
-        with mutate(call_id) as call:  # end and closed take the lock too, so the state cannot change between this check and the assignment below
+        with escalate_after(call_id) as fire, mutate(call_id) as call:  # end and closed take the lock too, so the state cannot change between this check and the assignment below
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
             if call["customer_id"] and call["customer_id"] != body.customer_id:
@@ -579,6 +579,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if not ok:
                 bank.execute("UPDATE customers SET failures=failures+1 WHERE id=?", (body.customer_id,))
                 audit(call, "verify", "refused", "bad credentials")
+                if failures + 1 >= MAX_FAILURES:
+                    fire.append((call["record"].active, "account_locked", "account_locked"))
                 raise HTTPException(401, "verification failed")
             bank.execute("UPDATE customers SET failures=0 WHERE id=?", (body.customer_id,))
             call["state"], call["customer_id"] = "verified", body.customer_id
@@ -628,7 +630,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @app.post("/calls/{call_id}/handoff")
     def handoff(call_id: str, body: HandoffBody, authorization: str = Header("")):
         call = worker_call(call_id, authorization)
-        with mutate(call_id) as call:  # the check and the change are one step, so a refusal changes nothing and the hop count cannot race
+        with escalate_after(call_id) as fire, mutate(call_id) as call:  # the check and the change are one step, so a refusal changes nothing and the hop count cannot race
             flow_expire(call)
             expire_handoff(call)
             if call["pending_handoff"] == body.to:  # a repeat is the same request: no extra hop
@@ -642,6 +644,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     undo()  # a refused handoff leaves the position where it was
             if reason:
                 audit(call, "handoff", "refused", reason)  # the target is model input: never in the row
+                if reason == "hop limit reached":
+                    fire.append((call["record"].active, "hop_limit", "hop_limit"))
                 raise HTTPException(409 if reason == "handoff pending" else 403, reason)
             call["record"].hops += 1  # counted at the request, so repeated interrupted attempts reach the limit
             call["pending_handoff"], call["pending_at"] = body.to, clock()
@@ -846,6 +850,21 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             audit(c, action, "allowed")
         limiter.release(call["id"])  # not reached when the write failed, so the line stays with the call that still exists
         return {"state": "ended"}
+
+    @contextmanager
+    def escalate_after(call_id):
+        """Yields a list of (agent, trigger, reason) to raise once the handler's change and audit row are done, refusal or not.
+        An engine failure is logged by class and never changes the original answer."""
+        fire: list[tuple[str, str, str]] = []
+        try:
+            yield fire
+        finally:
+            if (eng := getattr(app.state, "escalation", None)) is not None:
+                for agent, trig, why in fire:
+                    try:
+                        eng.trigger(call_id, agent, trig, why)
+                    except Exception as e:
+                        log.error("escalation trigger failed: %s", type(e).__name__)
 
     def call_ended(call_id):
         if (eng := getattr(app.state, "escalation", None)) is not None:  # only with ESCALATION_HUMANS=1

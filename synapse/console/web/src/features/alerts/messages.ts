@@ -14,6 +14,7 @@ export const messages = {
   newAlerts: (n: number) => `${String(n)} new ${n === 1 ? 'alert' : 'alerts'}`,
   show: 'Show',
   announce: (kind: string, caller: string, line: string) => `New alert: ${kind}, ${caller}, ${line}`,
+  announceMany: (n: number, kind: string, caller: string, line: string) => `${String(n)} new alerts, first: ${kind}, ${caller}, ${line}`,
   kinds: { long_wait: 'Long wait', guard_lock: 'Locked by the guard' } as Readonly<Record<string, string>>,
   unknownKind: 'Needs attention',
   details: {
@@ -32,6 +33,7 @@ export const messages = {
     body: 'The live wall still shows calls.',
     action: 'Go to the live wall',
   },
+  retry: 'Try again',
   error: { title: 'Alerts did not load.', body: 'Nothing was changed. Try again.' },
   forbidden: 'Alerts need the supervisor role. Ask a supervisor or an administrator.',
   stale: { title: 'Alerts may be out of date.', body: (clock: string) => `Last updated ${clock}. Retrying every 10 seconds.` },

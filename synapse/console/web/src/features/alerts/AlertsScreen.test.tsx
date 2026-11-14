@@ -7,6 +7,7 @@ import { renderApp } from '@/test/helpers';
 import { fixtureControl, resetFixtureAlerts, setFixtureAlerts, wireAlerts } from './fixtureApi';
 import { messages } from './messages';
 import { parseAlerts } from './queries';
+import css from './AlertsScreen.css?raw';
 
 const { longWait, guardLock, unknownKind } = wireAlerts;
 
@@ -182,13 +183,28 @@ describe('alerts live events and staleness', () => {
     await waitFor(() => { expect(screen.queryByText(messages.stale.title)).toBeNull(); });
   });
 
-  it('keeps the list under a stale banner and the error when a poll fails', async () => {
+  it('keeps the list under one stale banner with Try again when a poll fails', async () => {
     await open();
     fixtureControl.scenario = 'error';
     await poll();
     expect(await screen.findByText(messages.stale.title)).toBeTruthy();
-    expect(screen.getByText(messages.error.title)).toBeTruthy();
+    expect(screen.queryByText(messages.error.title)).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
     expect(rows()).toHaveLength(2);
+  });
+
+  it('announces every new alert, with the count and the first', async () => {
+    setFixtureAlerts([unknownKind]);
+    await open();
+    const region = screen.getByRole('status', { name: 'Alert updates' });
+    setFixtureAlerts([unknownKind, longWait, guardLock]);
+    await poll();
+    await waitFor(() => { expect(region.textContent).toContain('2 new alerts'); });
+  });
+
+  it('keeps resolved rows and stale content at full contrast (no opacity)', () => {
+    expect(css).not.toMatch(/opacity/);
+    expect(css).toMatch(/\.alerts-row\.resolved[^}]*var\(--bg-surface\)/);
   });
 });
 

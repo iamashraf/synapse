@@ -28,6 +28,7 @@ export { Thread, type ThreadMessage } from './Thread';
 export { Timer, formatDuration } from './Timer';
 export { Toast, ToastProvider, useToast, type ToastInput, type ToastTone } from './Toast';
 export { formatClock, formatDate, formatDateTime, formatDurationWords, timeMs } from './time';
+export { presenceTone } from './presence';
 export { toneClass, toneIcon, type Tone } from './tone';
 export { Transcript, type Turn } from './Transcript';
 export { transcriptTestIds } from './transcriptTestIds';

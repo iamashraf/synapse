@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { isLiveStale, useLiveEvents, useLiveState } from '@/live';
 import {
   EmptyState, ErrorState, ForbiddenState, PageHeader, Panel, PanelErrorBoundary, Pill, Segmented, SkeletonRows, Table, Timer,
-  Link, href, formatClock, timeMs, useRouter, type Column, type Spine, type Tone,
+  Link, href, presenceTone, formatClock, timeMs, useRouter, type Column, type Spine, type Tone,
 } from '@/ui';
 import type { IconName } from '@/ui';
 import { messages, presenceLabel, presenceOrder } from './messages';
@@ -12,13 +12,7 @@ import { isSettled, teamKey, useTeam, type Member, type MetricWindow, type Prese
 import { teamTestIds } from './testIds';
 import './TeamScreen.css';
 
-const tone: Record<Presence, { tone: Tone; icon: IconName }> = {
-  on_call: { tone: 'human', icon: 'headset' },
-  wrap_up: { tone: 'warning', icon: 'flag' },
-  ready: { tone: 'verified', icon: 'check' },
-  not_ready: { tone: 'unverified', icon: 'pause' },
-  offline: { tone: 'unverified', icon: 'phone-off' },
-};
+const tone: Record<Presence, { tone: Tone; icon: IconName }> = presenceTone;
 // shortcut: Table's spine has only ai/human/locked, so Ready gets none and Wrap-up borrows locked; upgrade when ui adds accent/warning spines.
 const spine: Partial<Record<Presence, Spine>> = { on_call: 'human', wrap_up: 'locked' };
 

@@ -7,6 +7,7 @@ import { renderApp } from '@/test/helpers';
 import { fixtureControl, resetTeamFixture, teamWire } from './fixtureApi';
 import { pollControl } from './queries';
 import { teamTestIds } from './testIds';
+import css from './TeamScreen.css?raw';
 
 const open = async () => {
   renderApp('/team');
@@ -258,5 +259,17 @@ describe('team live events', () => {
 describe('team fixtures', () => {
   it('hold no run of 6 or more digits', () => {
     expect(JSON.stringify(teamWire())).not.toMatch(/\d{6,}/);
+  });
+});
+
+describe('team stale styling', () => {
+  it('keeps stale content at full contrast: no opacity, a sunken surface instead', () => {
+    expect(css).not.toMatch(/opacity/);
+    expect(css).toMatch(/\.team-dim[^{]*\{[^}]*var\(--bg-sunken\)/);
+  });
+  it('uses the shared presence tone for on call', async () => {
+    await open();
+    await screen.findAllByTestId(teamTestIds.agent);
+    expect(within(strip()).getByText('On call').closest('.pill')?.className).toContain('tone-human');
   });
 });

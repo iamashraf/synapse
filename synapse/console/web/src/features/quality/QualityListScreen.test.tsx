@@ -107,4 +107,13 @@ describe('quality list', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByRole('table', { name: 'Calls to review' });
   });
+
+  it('keeps the loaded rows and shows the error when a refetch fails', async () => {
+    mount();
+    await screen.findByRole('table', { name: 'Calls to review' });
+    fixtureControl.scenario = 'error';
+    await act(async () => { await client.invalidateQueries(); });
+    expect(await screen.findByText('Error ref e-7f31c2')).toBeTruthy();
+    expect(callers().length).toBe(3);
+  });
 });

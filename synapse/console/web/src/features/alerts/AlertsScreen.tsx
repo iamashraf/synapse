@@ -73,7 +73,9 @@ export default function AlertsScreen() {
     const fresh = data.alerts.filter((a) => !announced.current?.has(a.id));
     fresh.forEach((a) => announced.current?.add(a.id));
     const first = fresh[0];
-    if (first) setAnnouncement(messages.announce(messages.kinds[first.kind] ?? messages.unknownKind, first.callerLabel, first.line));
+    if (!first) return;
+    const kind = messages.kinds[first.kind] ?? messages.unknownKind;
+    setAnnouncement(fresh.length === 1 ? messages.announce(kind, first.callerLabel, first.line) : messages.announceMany(fresh.length, kind, first.callerLabel, first.line));
   }, [data]);
 
   const latest = new Map((data?.alerts ?? []).map((a) => [a.id, a] as const));
@@ -135,10 +137,13 @@ export default function AlertsScreen() {
     <>
       <PageHeader title={messages.title}>{shown ? messages.count(shown.length) : undefined}</PageHeader>
       <div className="sr" role="status" aria-live="polite" aria-label={messages.liveUpdates}>{announcement}</div>
-      {shown && query.isError && !forbidden && (
-        <div className="alerts-banner"><ErrorState title={messages.error.title} onRetry={() => { void query.refetch(); }} reference={isApiError(query.error) ? query.error.ref : undefined}>{messages.error.body}</ErrorState></div>
+      {stale && (
+        <div className="alerts-banner">
+          <Banner tone="warning" title={messages.stale.title} {...(query.isError ? { action: <Button size="sm" onClick={() => { void query.refetch(); }}>{messages.retry}</Button> } : {})}>
+            {messages.stale.body(formatClock(query.dataUpdatedAt))}
+          </Banner>
+        </div>
       )}
-      {stale && <div className="alerts-banner"><Banner tone="warning" title={messages.stale.title}>{messages.stale.body(formatClock(query.dataUpdatedAt))}</Banner></div>}
       {held > 0 && (
         <div className="alerts-new row" data-testid={alertsTestIds.newButton}>
           <Button onClick={show}>{messages.newAlerts(held)}, {messages.show}</Button>

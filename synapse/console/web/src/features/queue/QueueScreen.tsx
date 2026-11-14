@@ -22,6 +22,7 @@ import {
   timeMs,
   useRouter,
   type Column,
+  presenceTone,
   type IconName,
   type Tone,
 } from '@/ui';
@@ -34,13 +35,7 @@ const STALE_AFTER_MS = 30_000;
 const ANNOUNCE_EVERY_MS = 15_000;
 const cardsLabel = (text: string) => <span className="xs muted">{text}</span>;
 
-const presencePill: Readonly<Record<QueueAgent['presence'], { tone: Tone; icon: IconName }>> = {
-  ready: { tone: 'verified', icon: 'check' },
-  on_call: { tone: 'live', icon: 'phone' },
-  wrap_up: { tone: 'human', icon: 'file' },
-  not_ready: { tone: 'warning', icon: 'pause' },
-  offline: { tone: 'unverified', icon: 'minus' },
-};
+const presencePill: Readonly<Record<QueueAgent['presence'], { tone: Tone; icon: IconName }>> = presenceTone;
 
 interface HeldProps<Row> {
   readonly rows: readonly Row[];

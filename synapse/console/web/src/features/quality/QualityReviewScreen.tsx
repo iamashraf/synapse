@@ -130,7 +130,7 @@ function Detail({ review, onDirty }: { readonly review: Review; readonly onDirty
     score.mutate(
       { expectedVersion: review.version, scores: itemKeys.map((k) => ({ item: k, score: draft[k].score ?? 'yes', comment: draft[k].comment })) },
       {
-        onSuccess: () => { toast.push({ tone: 'success', title: m.review.saved }); },
+        onSuccess: () => { onDirty(false); toast.push({ tone: 'success', title: m.review.saved }); },
         onError: (error) => {
           if (!isApiError(error)) return;
           if (error.status === 409) setConflict(draft);
@@ -163,7 +163,7 @@ function Detail({ review, onDirty }: { readonly review: Review; readonly onDirty
           </Panel>
         )}
         {conflict !== null && (
-          <Banner tone="warning" title={m.review.conflict.title} action={
+          <Banner tone="warning" role="alert" title={m.review.conflict.title} action={
             <details><summary>{m.review.yourEdits}</summary>
               <ul>{itemKeys.map((k) => <li key={k}>{m.items[k]}: {conflict[k].score === null ? 'Not scored' : m.results[conflict[k].score]}{conflict[k].comment !== '' && <> <UntrustedText text={conflict[k].comment} /></>}</li>)}</ul>
             </details>
@@ -228,6 +228,7 @@ export default function QualityReviewScreen() {
         </header>
       )}
       {review && <p className="sm"><Icon name="info" size="sm" /> {m.review.auditNotice}</p>}
+      {review && query.isError && <Problem error={query.error} onRetry={() => { void query.refetch(); }} />}
       {review ? (
         <Detail review={review} onDirty={(next) => { dirty.current = next; }} />
       ) : query.isError ? (

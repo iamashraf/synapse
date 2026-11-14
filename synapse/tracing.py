@@ -68,7 +68,7 @@ def mask_text(text: str) -> str:
     like the digits, keeping the last four digits' worth of words. Only runs that contain a word are touched here;
     digit runs and dates are mask_output's, so an ISO date survives. A card's last four after "ending" are masked in both
     forms the code writes (the model still sees them; only the export is masked)."""
-    text = _LAST4.sub(r"\1[last four masked]", mask_output(text))
+    text = _LAST4.sub(r"\1[last four masked]", mask_digits(text))
 
     def mask(m: re.Match) -> str:
         items = list(_ITEM_RE.finditer(m.group()))

@@ -306,3 +306,17 @@ def test_a_long_ordinary_line_is_capped_not_a_503(tmp_path):
     env.cs.say(CALL, "caller", "I would like to report my card lost. " * 300)
     r = env.sup.get(f"/api/calls/{CALL}")
     assert r.status_code == 200 and len(r.json()["transcript"][0]["text"]) == 2000
+
+
+def test_a_person_line_reaches_call_detail_and_the_live_event_masked(tmp_path):
+    from console_fixtures import CARD
+    env = calls_env(tmp_path)
+    asyncio.run(env.app.state.hub.poll_once())  # cursor "from now"
+    env.cs.start(CALL)
+    env.cs.say(CALL, "person", f"card is {CARD}")
+    asyncio.run(env.app.state.hub.poll_once())
+    d = env.sup.get(f"/api/calls/{CALL}")
+    assert d.status_code == 200 and d.json()["transcript"][0]["who"] == "person"
+    live = [e.data for e in env.app.state.hub.ring if e.kind == "call.transcript"]
+    assert [x["who"] for x in live] == ["person"]
+    assert CARD not in d.text and CARD.replace(" ", "") not in d.text and CARD not in json.dumps(live)

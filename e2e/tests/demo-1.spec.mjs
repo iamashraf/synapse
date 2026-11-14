@@ -80,7 +80,7 @@ test('demo 1: a call shows live on the wall, step by step, masked, and ends with
       expect(item.line).toBe('main');
       expect(item.state).toBe('live');
       expect('trace_id' in item, 'the call item carries a trace id (null when untraced)').toBe(true);
-      expect(events.some((e) => e.event === 'call.started' && e.data?.id === id), 'call.started on the stream').toBe(true);
+      await waitFor(() => events.some((e) => e.event === 'call.started' && e.data?.id === id)).toBe(true); // the hub polls call-state about once a second
       await expect(row(id), 'the wall row for the call').toBeVisible({ timeout: 30000 });
     });
 
@@ -92,7 +92,7 @@ test('demo 1: a call shows live on the wall, step by step, masked, and ends with
       await waitFor(async () => (await api(`/api/calls/${id}`)).path.length).toBeGreaterThan(1);
       const detail = await api(`/api/calls/${id}`);
       expect(detail.path.every((p) => p.step && p.at), 'each path entry has a step and a time').toBe(true);
-      expect(events.some((e) => e.event === 'call.step' && e.data?.id === id), 'call.step on the stream').toBe(true);
+      await waitFor(() => events.some((e) => e.event === 'call.step' && e.data?.id === id)).toBe(true);
       await row(id).click(); // a click opens the call on a console with the hooks; the older build needs a double click
       await page.waitForURL(new RegExp(`/wall/${id}$`), { timeout: 5000 }).catch(() => row(id).dblclick());
       await expect(page, 'the row opened the call detail').toHaveURL(new RegExp(`/wall/${id}$`), { timeout: 30000 });
@@ -105,7 +105,7 @@ test('demo 1: a call shows live on the wall, step by step, masked, and ends with
       await waitFor(async () => (await api(`/api/calls/${id}`)).transcript.some((t) => t.who === 'caller')).toBe(true);
       const detail = await api(`/api/calls/${id}`);
       expect(detail.transcript.some((t) => t.who === 'agent'), 'an agent line too').toBe(true);
-      expect(events.some((e) => e.event === 'call.transcript' && e.data?.id === id)).toBe(true);
+      await waitFor(() => events.some((e) => e.event === 'call.transcript' && e.data?.id === id)).toBe(true);
       await expect(page.locator('[data-testid="call-detail-turn"][data-who="caller"]').or(page.getByRole('log', { name: 'Call transcript' }).getByText('Caller', { exact: true })).first(), 'the page shows a caller turn').toBeVisible({ timeout: 30000 });
       expect(leaks(JSON.stringify(detail.transcript), { pin: PIN, card: CARD }), 'masked server-side').toEqual([]);
     });
@@ -115,9 +115,9 @@ test('demo 1: a call shows live on the wall, step by step, masked, and ends with
       await waitFor(async () => (await api(`/api/calls/${id}`)).state).toBe('ended');
       const detail = await api(`/api/calls/${id}`);
       expect(REASONS).toContain(detail.ended_reason);
-      expect(events.find((e) => e.event === 'call.ended' && e.data?.id === id)?.data.reason, 'call.ended carries the same reason').toBe(detail.ended_reason);
+      await waitFor(() => events.find((e) => e.event === 'call.ended' && e.data?.id === id)?.data.reason).toBe(detail.ended_reason);
       // the page does not show the reason (the console parses no ended_reason): it shows the ended banner; the reason is read from the API and stream above
-      await expect(page.getByTestId('call-detail-ended').or(page.getByText('Call ended', { exact: true })), 'the detail page says the call ended').toBeVisible({ timeout: 30000 });
+      await expect(page.getByTestId('call-detail-ended').or(page.getByText('Call ended', { exact: true })).first(), 'the detail page says the call ended').toBeVisible({ timeout: 30000 });
       if (await page.getByTestId('call-detail-ended').count()) {
         await expect(page.getByTestId('call-detail-ended'), 'the page shows the same reason as the API').toHaveAttribute('data-reason', detail.ended_reason);
       }

@@ -126,6 +126,8 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
     import anthropic as anthropic_sdk
     from livekit.plugins import anthropic, openai
 
+    from synapse.providers.factory import checked_anthropic_env
+    checked_anthropic_env("voice")
     return AgentSession(
         vad=vad,
         stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local",
@@ -256,6 +258,8 @@ async def _set_attribute(ctx: JobContext, agent_id: str) -> None:
 
 def main() -> None:
     refuse_dev_mode(sys.argv, os.environ)
+    from synapse.providers.factory import refuse_foreign_anthropic_base_url
+    refuse_foreign_anthropic_base_url()
     # Here, in the main process: a fault in a job process's own prewarm is only logged and the process respawned, while this
     # process stays registered and healthy, so every call would fail behind a green health check.
     load_prompts()

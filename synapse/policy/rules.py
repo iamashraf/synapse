@@ -28,6 +28,8 @@ RULES: tuple[Rule, ...] = (
     Rule("P3", F({"call.end"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}), conditions=("bound_to_call",)),
     Rule("P3v", F({"call.voice_leg"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}),
          conditions=("bound_to_call", "call_open")),  # a chat caller adds a voice leg; the route refuses a call that is not chat
+    # a chat caller sends a message; the route refuses an ended or non-chat call itself, with the chat's fixed lines
+    Rule("P3c", F({"call.chat_send"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}), conditions=("bound_to_call",)),
     Rule("P3a", F({"call.end", "call.closed"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     Rule("P4", F({"call.read_state", "call.read_record"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call",)),
@@ -71,7 +73,7 @@ RULES: tuple[Rule, ...] = (
 
 _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff", "call.joined", "call.caller_joined",
           "memory.save", "memory.forget",
-          "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.voice_leg",
+          "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.voice_leg", "call.chat_send",
           "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
           "staff.flows_reload"}
 ACTIONS: dict[str, ActionSpec] = {

@@ -187,21 +187,32 @@ class Decider:
 
     def decide(self, request: Request, subject: Subject, action: str, resource: Resource, ctx: Context, *,
                call_id: str | None = None, customer: str | None = None, resource_ref: str | None = None,
-               on_deny: Callable[[Decision], int | None] | None = None) -> Decision:
+               on_deny: Callable[[Decision], int | None] | None = None, defer: bool = False) -> Decision:
         """`on_deny` runs once for a refusal (chain or not) and returns the suppressed count the row carries, or None
-        when the row is folded into an earlier one and none is written."""
-        return self._decide(request.scope, subject, action, resource, ctx, call_id, customer, resource_ref, on_deny)
+        when the row is folded into an earlier one and none is written. `defer` holds back an allow's row: the caller
+        writes it with attempt() before the act, or writes none when the act is refused first. A deny is written as ever."""
+        return self._decide(request.scope, subject, action, resource, ctx, call_id, customer, resource_ref, on_deny, defer)
 
     def _decide(self, scope, subject, action, resource, ctx, call_id=None, customer=None, resource_ref=None,
-                on_deny=None) -> Decision:
+                on_deny=None, defer=False) -> Decision:
         d = authorize(subject, action, resource, ctx, rules=self.rules, actions=self.actions)
-        spec = self.actions.get(action)
         suppressed = 0
         if on_deny is not None and not d.allow:
             folded = on_deny(d)
             if folded is None:  # folded into an earlier row: write none
                 return d
             suppressed = folded
+        if not (d.allow and defer):
+            self.attempt(subject, d, call_id=call_id, customer=customer, resource_ref=resource_ref, suppressed=suppressed)
+        if d.allow:
+            state = scope.setdefault("state", {})
+            state["decided"], state["decision"] = True, d
+        return d
+
+    def attempt(self, subject: Subject, d: Decision, *, call_id: str | None = None, customer: str | None = None,
+                resource_ref: str | None = None, suppressed: int = 0) -> None:
+        """The decision's row; for an allow it is written before the act, so a failed write blocks the act (503)."""
+        spec = self.actions.get(d.action)
         if self.chain is not None and not (d.allow and spec is not None and not spec.audit_allow):
             kind = "attempt" if d.allow and spec is not None and spec.state_changing else "decision"
             try:
@@ -211,10 +222,6 @@ class Decider:
                 self._degrade(e)
                 if d.allow:  # nothing runs that could not be recorded
                     raise HTTPException(503, "audit unavailable") from None
-        if d.allow:
-            state = scope.setdefault("state", {})
-            state["decided"], state["decision"] = True, d
-        return d
 
     def outcome(self, request: Request, subject: Subject, action: str, *, ok: bool, reason: str = "",
                 call_id: str | None = None, customer: str | None = None, resource_ref: str | None = None) -> None:

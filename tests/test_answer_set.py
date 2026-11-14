@@ -5,6 +5,7 @@ or reports which questions fall in which split.
 """
 import hashlib
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -137,11 +138,54 @@ def test_load_set_names_the_bad_line(tmp_path):
             load_set(p)
 
 
+ALLOWED_HELDOUT_READERS = {Path("scripts/eval_gate.py"), Path("tests/test_answer_set.py")}
+# What names the held-out answer file once quotes, plus signs, braces, brackets and spaces are removed ("answers_" + "held" + "out",
+# f"answers_{'held'+'out'}", Path("answers_") / "heldout", a glob), or lists the eval directory by pattern.
+HELDOUT_NAME = re.compile(r"answers_\W{0,4}held|\*held|held\*|answers_\*|EVAL_DIR\.(?:r?glob|iterdir)|(?:glob|listdir|scandir|iterdir)\W{0,3}EVAL_DIR"
+                          r"|glob\W{0,4}[^,;]{0,40}evals/\*", re.I)
+
+
+def names_the_heldout_file(text: str) -> bool:
+    return bool(HELDOUT_NAME.search(re.sub(r"""[\s'"+{}\[\]()]""", "", text)))
+
+
+def heldout_readers(root: Path, files: list[str]) -> set[Path]:
+    out = set()
+    for name in files:
+        path = root / name
+        if path.suffix == ".jsonl" or not path.is_file() or path.stat().st_size > 2_000_000:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        if "answers_heldout" in text or names_the_heldout_file(text):
+            out.add(Path(name))
+    return out
+
+
 def test_only_the_gate_reads_heldout():
     root = Path(__file__).resolve().parent.parent
-    tracked = subprocess.run(["git", "ls-files", "*.py"], cwd=root, capture_output=True, text=True, check=True, timeout=30).stdout.split()
-    users = {Path(p) for p in tracked if "answers_heldout" in (root / p).read_text(encoding="utf-8")}   # git ls-files skips .venv and .claude/worktrees
-    assert users == {Path("scripts/eval_gate.py"), Path("tests/test_answer_set.py")}   # exactly these two, not a subset
+    tracked = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, check=True, timeout=30).stdout.split()
+    # any tracked text file (git ls-files skips .venv and .claude/worktrees); exactly these two, not a subset
+    assert heldout_readers(root, tracked) == ALLOWED_HELDOUT_READERS
+
+
+def test_the_name_guard_catches_a_join_a_glob_and_other_file_types(tmp_path):
+    bad = {
+        "fstring.py": "p = EVAL_DIR / f\"answers_{'held' + 'out'}.jsonl\"\n",
+        "join.py": "p = Path('answers_') / ('held' 'out' + '.jsonl')\n",
+        "plus.py": "p = EVAL_DIR / ('answers_' + 'held' + 'out.jsonl')\n",
+        "glob.py": "files = EVAL_DIR.glob('answers_*.jsonl')\n",
+        "glob2.py": "import glob\nglob.glob('synapse/evals/*held*')\n",
+        "listing.py": "os.listdir(EVAL_DIR)\n",
+        "run.sh": "cat synapse/evals/answers_held\"out\".jsonl\n",
+        "nb.ipynb": '{"source": ["open(\'answers_\' + \'heldout\')"]}',
+        "literal.py": "open('answers_heldout.jsonl')\n"}
+    good = {"fine.py": "p = EVAL_DIR / 'questions.jsonl'\nanswers = load('answers_tune.jsonl')\n", "data.jsonl": '{"x": "answers_heldout"}\n'}
+    for name, text in {**bad, **good}.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    assert heldout_readers(tmp_path, [*bad, *good]) == {Path(n) for n in bad}
 
 
 def test_heldout_unanswerables_reach_the_defence(real_index):  # noqa: F811

@@ -148,3 +148,23 @@ def test_a_failed_first_drive_makes_start_raise(clock):
             await e.start()
         await e.aclose()
     asyncio.run(go())
+
+
+# --- S4: a failed run leaves no stale graph seq behind
+
+def test_a_failing_effect_then_a_good_view_is_no_false_mismatch(clock):
+    async def go():
+        e, c, r, _ = lg(flow=d("lost_card", seq=2))
+        await e.start()
+        orig, fail = r.enter, [True]
+
+        async def flaky(view, session, *, first=False):
+            if fail.pop():
+                raise RuntimeError("realiser")
+            return await orig(view, session, first=first)
+        r.enter = flaky  # the first node run in a replay raises: the run fails half way
+        await e.observed(d("freeze_confirm", seq=3, deadline_in=100.0, path=P(("freeze_confirm", "confirm_request_freeze"))))
+        await e.observed(d("lost_card", seq=5, path=P(("freeze_confirm", "confirm_request_freeze"), ("lost_card", "no"))))
+        assert e.holds == 0 and e.view.step == "lost_card" and await at(e) == ("lost_card__wait",)
+        await e.aclose()
+    asyncio.run(go())

@@ -56,7 +56,7 @@ def test_unjoined_call_past_the_token_life_is_ended_expired(env):
     call = _new(c)
     clk.t += 601  # CALL_TOKEN_TTL default 600
     c.post("/calls")  # any create reaps
-    assert _state(c, call) == "ended"
+    assert c.app.state.calls[call["call_id"]]["state"] == "ended"  # never joined, so no sid to read it with
     assert len(_expired_rows(audit, call)) == 1
 
 

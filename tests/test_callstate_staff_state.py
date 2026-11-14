@@ -79,7 +79,7 @@ def test_a_live_call_at_the_front_step(tmp_path, monkeypatch):
     assert (got["id"], got["state"], got["tier"], got["active_agent"], got["hops"]) == (
         call["call_id"], "live", "strong_verified", "front_door", 0)
     assert (got["customer_verified"], got["caller_joined"], got["pending_action"], got["handoff_pending"]) == (
-        True, None, None, False)
+        True, True, None, False)  # caller_joined: verifying needs the join, which `new` posts
     assert got["flow"]["step"] == "front" and (got["ended_reason"], got["ended_at"]) == (None, None)
 
 
@@ -88,7 +88,7 @@ def test_after_a_handoff_request_and_after_the_move(tmp_path, monkeypatch):
     call = new(c, app, verify=False)
     assert state(c, call).json()["customer_verified"] is False
     call = new(c, app)
-    post(c, call, "/caller_joined")
+    post(c, call, "/caller_joined", {"sid": "PA_first"})
     post(c, call, "/handoff", {"to": "lost_card"})
     mid = state(c, call).json()
     assert (mid["handoff_pending"], mid["hops"], mid["active_agent"], mid["caller_joined"]) == (True, 1, "front_door", True)

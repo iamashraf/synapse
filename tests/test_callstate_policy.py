@@ -86,9 +86,12 @@ def legacy(tmp_path):
     return [json.loads(x) for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
 
 
-def mk(c):
+def mk(c, join=True):
+    """A new call; `join` reports the caller's participant first (call-edge: worker requests carry the sid it holds)."""
     call = c.post("/calls").json()
     call["worker_token"] = c.app.state.calls[call["call_id"]]["worker_token"]
+    if join:
+        assert c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=worker(call)).status_code == 200
     return call
 
 
@@ -318,6 +321,8 @@ def test_every_legacy_public_audit_row_has_a_chain_row_for_the_same_call(env, tm
     end(c, call, **{"X-Keypad-Token": call["keypad_token"]})
     mapped = {"verify": "call.verify", "end": "call.end"}
     for row in legacy(tmp_path):
+        if row["action"] not in mapped:  # the join and the flow store's own rows are not public rows
+            continue
         assert any(r["call_id"] == row["call_id"] for r in chain_rows(chain, action=mapped[row["action"]]))
 
 
@@ -581,7 +586,7 @@ def test_worker_with_a_wrong_token_is_denied_and_audited(env):
         assert (r.status_code, r.json()) == (403, {"detail": "bad token"}), path
         row = chain_rows(chain, action=action)[-1]
         assert (row["decision"], row["rule_id"], row["subject"]["audience"]) == ("deny", "P29", None), path
-    assert c.app.state.calls[call["call_id"]]["state"] == "unverified" and not [r for r in chain_rows(chain, kind="outcome") if r["action"] != "call.create"]
+    assert c.app.state.calls[call["call_id"]]["state"] == "unverified" and not [r for r in chain_rows(chain, kind="outcome") if r["action"] not in ("call.create", "call.caller_joined")]  # the join is the fixture's own
 
 
 def test_keypad_token_at_a_worker_route_is_denied(env):
@@ -659,12 +664,13 @@ def test_joined_success_has_attempt_and_outcome_and_p5b(env):
 
 def test_caller_joined_on_an_ended_call_is_409_p5c_and_a_repeat_is_idempotent(env, tmp_path):
     c, chain = env
-    call = mk(c)
-    assert at(c, call, "caller_joined").json() == {"joined": True} and at(c, call, "caller_joined").json() == {"joined": True}
+    call = mk(c, join=False)  # this test is about the report itself
+    cj = {"json": {"sid": "PA_first"}}
+    assert at(c, call, "caller_joined", **cj).json() == {"joined": True} and at(c, call, "caller_joined", **cj).json() == {"joined": True}
     assert [r["rule_id"] for r in chain_rows(chain, action="call.caller_joined", kind="attempt")] == ["P5c", "P5c"]
     assert [r["action"] for r in legacy(tmp_path)].count("caller_joined") == 1
     end(c, call, **worker(call))
-    r = at(c, call, "caller_joined")
+    r = at(c, call, "caller_joined", **cj)
     assert (r.status_code, r.json()) == (409, {"detail": "call ended"})
     last = chain_rows(chain, action="call.caller_joined")[-1]
     assert (last["decision"], last["rule_id"], last["reason"]) == ("deny", "P5c", "call ended")
@@ -689,9 +695,9 @@ def test_end_by_agent_capability_is_rule_p3a(env):
 
 def test_reap_writes_an_expired_system_row(tmp_path):
     c, chain, clock = clocked_env(tmp_path)
-    call = mk(c)
+    call = mk(c, join=False)  # only a call nobody joined lapses at the token's life
     clock.t += 601
-    mk(c)  # a create reaps the lapsed call
+    mk(c, join=False)  # a create reaps the lapsed call
     [row] = system_rows(chain, "call.end")
     assert (row["reason"], row["call_id"], row["rule_id"], row["decision"]) == ("expired", call["call_id"], "P-SYS", "ok")
     assert c.app.state.calls[call["call_id"]]["state"] == "ended"

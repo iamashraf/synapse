@@ -415,6 +415,16 @@ def test_detail_transcript_items_carry_seq_and_truncated(tmp_path):
     assert [(i["seq"], i["truncated"]) for i in items] == [(3, True), (0, False)]
 
 
+def test_detail_transcript_from_the_real_callstate_view_carries_its_int_seq(tmp_path):
+    from synapse.callstate.transcript import add_line, view
+    lines = []
+    add_line(lines, "agent", "hello", 7, "t")
+    real = view(lines)
+    assert real[0]["seq"] == 7
+    items, _ = _detail_items(tmp_path, *real)
+    assert items[0]["seq"] == 7 and type(items[0]["seq"]) is int
+
+
 def test_detail_items_without_seq_or_truncated_still_show_with_null(tmp_path):
     env = calls_env(tmp_path)
     env.cs.scenario(CALL)

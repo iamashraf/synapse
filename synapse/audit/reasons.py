@@ -34,6 +34,8 @@ _TEMPLATES = [
     "publish failed", "bound", "rebound", "unbound", "self approval refused", "second approver required",
     "cosign required", "stale hash", "stale revision", "step-up required", "not permitted",
     # studio: an admin policy narrowed a code-level allow (synapse/studio/blocks/policy.py)
+    # studio permission conditions (synapse/studio/conditions.py)
+    "not a built-in edit", "not your draft", "impact not seen", "reason code not allowed", "not your session",
     "narrowed: tier too low", "narrowed: call limit", "narrowed: not permitted", "narrowed: outside hours",
 ]
 

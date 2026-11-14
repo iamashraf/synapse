@@ -1,0 +1,313 @@
+"""The published bundle: a signed, read-only copy of every active block (and what active flows lock) that call-state reads
+instead of the database. write_bundle builds a directory and swings the CURRENT pointer atomically; read_bundle verifies
+everything and raises BundleError(code) on the first failure. Call-state imports this module: no langgraph here, and a flow
+is checked only through the injected validate_flow_body and verify_locks, never compiled."""
+import hashlib
+import hmac
+import json
+import os
+import re
+import shutil
+import uuid
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from synapse.audit.keys import KeyRing
+from synapse.guard.floor import FLOOR_SHA256
+from synapse.studio.activeset import ActiveSet, Locked, builtin_activeset
+from synapse.studio.blocks.agent import AgentDef, Directory, validate_agent
+from synapse.studio.blocks.common import canonical_json, version_sha
+from synapse.studio.blocks.guardrail import GuardrailDef, validate_guardrail
+from synapse.studio.blocks.policy import PolicyDef, validate_policy_def
+from synapse.studio.blocks.template import TemplateDef, validate_template
+from synapse.studio.blocks.tool import ToolDef, validate_tool
+from synapse.studio.catalogue import CATALOGUE_SHA
+from synapse.studio.packs import PACKS_SHA256
+from synapse.studio.store import Store
+
+SCHEMA = 1
+KEEP = 5
+_POINTER = re.compile(r"bundle-[0-9]{6,}")
+_BLOCK_PATH = re.compile(r"blocks/(tool|guardrail|policy|template|agent)/([a-z][a-z0-9_]{0,39})/(v[0-9]{3})\.json")
+_FLOW_PATH = re.compile(r"flows/([a-z][a-z0-9_]{0,39})/(v[0-9]{3})\.json")
+_LOCKS_PATH = re.compile(r"flows/([a-z][a-z0-9_]{0,39})/(v[0-9]{3})\.locks\.json")
+_MODELS = {"tool": ToolDef, "guardrail": GuardrailDef, "policy": PolicyDef, "template": TemplateDef, "agent": AgentDef}
+_RETRIES = 4  # a reader that loses the race with retention re-reads CURRENT
+
+
+class BundleError(Exception):
+    """code: current_missing, manifest_mac, file_hash, extra_file, stale_image, body_invalid, lock_unresolved,
+    flow_unchecked (flows are present and no flow validator was injected)."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class Manifest:
+    schema: int
+    seq: int
+    created_at: str
+    kid: str
+    catalogue_sha256: str
+    floor_sha256: str
+    packs_sha256: str
+    kill_switch: bool
+    disabled: tuple[str, ...]  # "kind/name/version"
+    files: Mapping[str, str]  # relative path -> sha256
+    mac: str
+    # Ruling: the active versions ("kind/name/version") are named so the reader can tell them from a retired version
+    # that an active flow still locks. Both lists are under the MAC.
+    active: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Expected:
+    catalogue_sha256: str
+    floor_sha256: str
+    packs_sha256: str
+
+
+@dataclass(frozen=True)
+class FlowEntry:
+    document: dict
+    locks: dict
+    sha256: str
+
+
+@dataclass(frozen=True)
+class VerifiedBundle:
+    manifest: Manifest
+    activeset: ActiveSet
+    flows: Mapping[tuple[str, str], FlowEntry]
+    bindings: Mapping[str, dict]
+    disabled: frozenset[str]
+
+
+FlowCheck = Callable[[dict, ActiveSet], list]  # returns the issues; empty means valid
+
+
+def _mac(key: bytes, m: dict) -> str:
+    return hmac.new(key, canonical_json({k: v for k, v in m.items() if k != "mac"}), hashlib.sha256).hexdigest()
+
+
+def _manifest_dict(m: Manifest) -> dict:
+    d = asdict(m)
+    d["disabled"], d["active"], d["files"] = list(m.disabled), list(m.active), dict(m.files)
+    return d
+
+
+def _fsync_dir(p: Path) -> None:
+    fd = os.open(p, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _write_file(p: Path, data: bytes) -> None:
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def _snapshot(store: Store):
+    """One transaction, so the sequence number and the content agree."""
+    def go():
+        seq = int(store.meta_get("desired_seq") or 0)
+        active = store.all_active()
+        blocks = {(v.kind, v.name, v.version): v for v in active if v.kind != "binding"}
+        for v in active:
+            if v.kind == "flow":
+                for key, lock in (v.locks or {}).items():
+                    kind, _, name = key.partition(":")
+                    ver = lock.get("version") if isinstance(lock, dict) else None
+                    if kind == "tool" and ver == "v000":
+                        continue  # a built-in ToolDef: it comes from code
+                    locked = store.get_version(kind, name, ver) if ver else None
+                    if locked is None or locked.sha256 != lock.get("sha256") or kind == "flow":
+                        raise BundleError("lock_unresolved")
+                    blocks[(kind, name, ver)] = locked
+        disabled = tuple(f"{k}/{n}/{v}" for k, n, v in store.disabled_versions())
+        return seq, active, blocks, disabled, store.meta_get("kill_switch") == "1"
+
+    return store.transaction(go)
+
+
+def write_bundle(store: Store, out_root: Path, keys: KeyRing, *, now: datetime) -> Manifest:
+    seq, active, versions, disabled, kill = _snapshot(store)
+    files: dict[str, bytes] = {"bindings.json": b"{}"}  # empty until piece 33
+    for (kind, name, ver), v in versions.items():
+        if kind == "flow":
+            files[f"flows/{name}/{ver}.json"] = canonical_json(v.body)
+            files[f"flows/{name}/{ver}.locks.json"] = canonical_json(v.locks or {})
+        else:
+            files[f"blocks/{kind}/{name}/{ver}.json"] = canonical_json(v.body)
+    kid = keys.current_kid
+    m = {"schema": SCHEMA, "seq": seq, "created_at": now.isoformat(), "kid": kid, "catalogue_sha256": CATALOGUE_SHA,
+         "floor_sha256": FLOOR_SHA256, "packs_sha256": PACKS_SHA256, "kill_switch": kill, "disabled": list(disabled),
+         "files": {p: hashlib.sha256(b).hexdigest() for p, b in files.items()}, "mac": "",
+         "active": sorted(f"{v.kind}/{v.name}/{v.version}" for v in active if v.kind != "binding")}
+    m["mac"] = _mac(keys.key(kid), m)
+
+    out_root.mkdir(parents=True, exist_ok=True)
+    final, tmp = out_root / f"bundle-{seq:06d}", out_root / f".tmp-bundle-{uuid.uuid4().hex}"
+    try:
+        for p, data in files.items():
+            _write_file(tmp / p, data)
+        _write_file(tmp / "manifest.json", canonical_json(m))
+        for d in {tmp, *(q.parent for q in tmp.rglob("*") if q.is_file())}:
+            _fsync_dir(d)
+        if final.exists():  # an earlier attempt at the same seq crashed after the rename
+            shutil.rmtree(final)
+        os.rename(tmp, final)
+        _fsync_dir(out_root)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    _write_file(out_root / "CURRENT.tmp", f"{final.name}\n".encode())
+    os.replace(out_root / "CURRENT.tmp", out_root / "CURRENT")
+    _fsync_dir(out_root)
+    store.meta_set("published_seq", str(seq))
+    _retain(out_root, final.name)
+    return _manifest(m)
+
+
+def _retain(root: Path, current: str) -> None:
+    ours = sorted((p for p in root.iterdir() if _POINTER.fullmatch(p.name) and (p / "manifest.json").is_file()),
+                  key=lambda p: p.name)
+    for p in ours[:-KEEP]:
+        if p.name != current:
+            shutil.rmtree(p, ignore_errors=True)
+
+
+def _manifest(m: dict) -> Manifest:
+    return Manifest(**{**m, "disabled": tuple(m["disabled"]), "active": tuple(m["active"]), "files": dict(m["files"])})
+
+
+def reconcile(store: Store, out_root: Path, keys: KeyRing, *, now: datetime) -> Manifest | None:
+    if int(store.meta_get("desired_seq") or 0) == int(store.meta_get("published_seq") or 0):
+        return None
+    return write_bundle(store, out_root, keys, now=now)
+
+
+def read_bundle(root: Path, keys: KeyRing, *, expect: Expected, validate_flow_body: FlowCheck | None = None,
+                verify_locks: FlowCheck | None = None) -> VerifiedBundle:
+    for attempt in range(_RETRIES):
+        try:
+            return _read(Path(root), keys, expect, validate_flow_body, verify_locks)
+        except FileNotFoundError:  # retention removed the bundle between the pointer read and the file reads
+            if attempt == _RETRIES - 1:
+                raise BundleError("current_missing") from None
+    raise AssertionError("unreachable")
+
+
+def _read(root: Path, keys: KeyRing, expect: Expected, vfb: FlowCheck | None, vl: FlowCheck | None) -> VerifiedBundle:
+    try:
+        name = (root / "CURRENT").read_text().strip()
+    except OSError:
+        raise BundleError("current_missing") from None
+    if not _POINTER.fullmatch(name):
+        raise BundleError("current_missing")
+    d = root / name
+    if not (d / "manifest.json").is_file():
+        if (root / "CURRENT").read_text().strip() != name:
+            raise FileNotFoundError(name)  # the pointer moved while we read
+        raise BundleError("current_missing")
+    try:
+        raw = json.loads((d / "manifest.json").read_bytes())
+        key = keys.key(raw["kid"])
+        ok = hmac.compare_digest(_mac(key, raw), raw["mac"]) and raw["schema"] == SCHEMA
+        m = _manifest(raw) if ok else None
+    except (ValueError, KeyError, TypeError):
+        m = None
+    if m is None:
+        raise BundleError("manifest_mac")
+    on_disk = {p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file()} - {"manifest.json"}
+    if on_disk - set(m.files):
+        raise BundleError("extra_file")
+    data = {}
+    for p, sha in m.files.items():
+        data[p] = (d / p).read_bytes()  # a missing listed file raises FileNotFoundError: retried, then current_missing
+        if hashlib.sha256(data[p]).hexdigest() != sha:
+            raise BundleError("file_hash")
+    if (m.catalogue_sha256, m.floor_sha256, m.packs_sha256) != (expect.catalogue_sha256, expect.floor_sha256, expect.packs_sha256):
+        raise BundleError("stale_image")
+    return _build(m, data, vfb, vl)
+
+
+def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowCheck | None) -> VerifiedBundle:
+    try:
+        bodies = {p: json.loads(b) for p, b in data.items()}
+    except ValueError:
+        raise BundleError("body_invalid") from None
+    models: dict[tuple[str, str, str], object] = {}
+    shas: dict[tuple[str, str, str], str] = {}
+    for p, body in bodies.items():
+        if (mt := _BLOCK_PATH.fullmatch(p)):
+            key = mt.groups()
+            try:
+                models[key] = _MODELS[key[0]].model_validate(body)
+            except ValidationError:
+                raise BundleError("body_invalid") from None
+            shas[key] = version_sha(body, None)
+        elif p != "bindings.json" and not _FLOW_PATH.fullmatch(p) and not _LOCKS_PATH.fullmatch(p):
+            raise BundleError("body_invalid")
+    active = {tuple(r.split("/")) for r in m.active}
+    if not active <= set(models) | {k for k in active if k[0] == "flow"}:
+        raise BundleError("body_invalid")
+    base = builtin_activeset()
+    pick = {kind: {n: (Locked(n, v, shas[(k, n, v)]), models[(k, n, v)]) for (k, n, v) in sorted(active) if k == kind}
+            for kind in _MODELS}
+    tools = {**base.tools, **pick["tool"]}
+    if any(validate_tool(td) for _, td in pick["tool"].values()):
+        raise BundleError("body_invalid")
+    if any(validate_guardrail(g) for _, g in pick["guardrail"].values()) or \
+            any(validate_policy_def(p) for _, p in pick["policy"].values()):
+        raise BundleError("body_invalid")
+    agents = pick["agent"]
+    # Ruling: tags and queues are not blocks yet and the manifest does not carry them, so the agents' own
+    # references define the set at read time (tag_unknown and queue_unknown cannot fire here; the console checks them).
+    d = Directory(tools={n: td for n, (_, td) in tools.items()}, guardrails=set(pick["guardrail"]), policies=set(pick["policy"]),
+                  agents={n: a for n, (_, a) in agents.items()},
+                  tags={t for _, a in agents.values() for t in a.knowledge_tags},
+                  queues={a.routing.queue for _, a in agents.values() if a.routing})
+    if any(validate_agent(a, d) for _, a in agents.values()):
+        raise BundleError("body_invalid")
+    aset = ActiveSet(tools=tools, guardrails=pick["guardrail"], policies=pick["policy"], agents=agents,
+                     templates=pick["template"], catalogue_sha256=m.catalogue_sha256, floor_sha256=m.floor_sha256,
+                     packs_sha256=m.packs_sha256, tags=frozenset(d.tags), queues=frozenset(d.queues))
+    cat = aset.to_flow_catalogue()
+    if any(validate_template(t, cat) for _, t in pick["template"].values()):
+        raise BundleError("body_invalid")
+    flows = {}
+    for (k, n, v) in sorted(active):
+        if k != "flow":
+            continue
+        if vfb is None or vl is None:
+            raise BundleError("flow_unchecked")
+        doc, locks = bodies.get(f"flows/{n}/{v}.json"), bodies.get(f"flows/{n}/{v}.locks.json")
+        if not isinstance(doc, dict) or not isinstance(locks, dict):
+            raise BundleError("body_invalid")
+        for key, lock in locks.items():
+            kind, _, name = key.partition(":")
+            try:
+                ver, sha = lock["version"], lock["sha256"]
+            except (KeyError, TypeError):
+                raise BundleError("lock_unresolved") from None
+            builtin = kind == "tool" and ver == "v000" and name in base.tools and base.tools[name][0].sha256 == sha
+            if not builtin and shas.get((kind, name, ver)) != sha:
+                raise BundleError("lock_unresolved")
+        if vfb(doc, aset):
+            raise BundleError("body_invalid")
+        if vl(locks, aset):
+            raise BundleError("lock_unresolved")
+        flows[(n, v)] = FlowEntry(doc, locks, version_sha(doc, locks))
+    return VerifiedBundle(m, aset, flows, bodies["bindings.json"], frozenset(m.disabled))

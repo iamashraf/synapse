@@ -330,6 +330,11 @@ class Store:
             rows = self._db.execute(f"SELECT {_VERSION_COLS} FROM versions WHERE state='active' ORDER BY kind, name").fetchall()
         return [_version(r) for r in rows]
 
+    def disabled_versions(self) -> list[tuple[str, str, str]]:
+        with self._lock:
+            return [tuple(r) for r in self._db.execute(
+                "SELECT kind, name, version FROM versions WHERE disabled=1 ORDER BY kind, name, version")]
+
     def meta_get(self, key: str) -> str | None:
         with self._lock:
             r = self._db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()

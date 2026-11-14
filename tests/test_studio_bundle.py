@@ -1,0 +1,276 @@
+import hashlib
+import json
+import os
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+from test_studio_activeset import guardrail as _guardrail
+from test_studio_activeset import policy
+
+from synapse.audit.keys import KeyRing, keygen
+from synapse.studio import bundle as B
+from synapse.studio.activeset import builtin_activeset
+from synapse.studio.blocks.common import dump, version_sha
+from synapse.studio.bundle import BundleError, Expected, read_bundle, reconcile, write_bundle
+from synapse.guard.floor import REFUSALS
+from synapse.studio.store import Store
+
+def guardrail():
+    return _guardrail().model_copy(update={"refusal": sorted(REFUSALS)[0]})
+
+
+NOW = datetime(2026, 11, 13, 12, 0, tzinfo=timezone.utc)
+A = builtin_activeset()
+EXPECT = Expected(A.catalogue_sha256, A.floor_sha256, A.packs_sha256)
+OK_FLOW = lambda doc, a: []  # noqa: E731
+
+
+class Env:
+    def __init__(self, tmp_path):
+        self.store, self.root = Store(tmp_path / "s.db"), tmp_path / "pub"
+        self.kdir = tmp_path / "keys"
+        keygen(self.kdir)
+        self.keys = KeyRing(self.kdir)
+
+    def put(self, kind, name, body, *, locks=None, state="active"):
+        v = self.store.add_version(kind, name, body, parent=None, locks=locks, compiled_sha256=None, actor="alice")
+        return self.store.set_state(kind, name, v.version, state, None) if state != "candidate" else v
+
+    def bump(self):
+        self.store.meta_incr("desired_seq")
+
+    def write(self):
+        return write_bundle(self.store, self.root, self.keys, now=NOW)
+
+    def read(self, **kw):
+        return read_bundle(self.root, self.keys, expect=EXPECT, **kw)
+
+    def current_dir(self):
+        return self.root / (self.root / "CURRENT").read_text().strip()
+
+
+@pytest.fixture
+def env(tmp_path):
+    e = Env(tmp_path)
+    e.put("guardrail", "g_one", dump(guardrail()))
+    e.put("policy", "p_one", dump(policy()))
+    e.bump()
+    return e
+
+
+def code(fn):
+    with pytest.raises(BundleError) as e:
+        fn()
+    return e.value.code
+
+
+def test_write_then_read_round_trip(env):
+    m = env.write()
+    vb = env.read()
+    assert vb.manifest == m and m.seq == 1 and m.kid == "k0001"
+    assert set(vb.activeset.guardrails) == {"g_one"} and set(vb.activeset.policies) == {"p_one"}
+    assert set(vb.activeset.tools) == set(A.tools)  # the built-in ToolDefs come from code, not the bundle
+    assert vb.flows == {} and vb.bindings == {} and (env.current_dir() / "bindings.json").read_text() == "{}"
+    assert (env.root / "CURRENT").read_text() == "bundle-000001\n"
+    assert env.store.meta_get("published_seq") == "1"
+
+
+def test_manifest_mac_checked(env):
+    env.write()
+    p = env.current_dir() / "manifest.json"
+    p.write_text(p.read_text().replace('"seq":1', '"seq":2'))
+    assert code(env.read) == "manifest_mac"
+
+
+def test_file_hash_checked(env):
+    env.write()
+    f = env.current_dir() / "blocks/guardrail/g_one/v001.json"
+    f.write_bytes(f.read_bytes() + b" ")
+    assert code(env.read) == "file_hash"
+
+
+def test_extra_file_refused(env):
+    env.write()
+    (env.current_dir() / "blocks/evil.json").write_text("{}")
+    assert code(env.read) == "extra_file"
+
+
+def test_missing_current_refused(env):
+    assert code(env.read) == "current_missing"
+    env.write()
+    (env.root / "CURRENT").write_text("nonsense\n")
+    assert code(env.read) == "current_missing"
+
+
+def test_stale_image_when_catalogue_hash_differs(env):
+    env.write()
+    assert code(lambda: read_bundle(env.root, env.keys, expect=Expected("0" * 64, A.floor_sha256, A.packs_sha256))) == "stale_image"
+
+
+def test_body_invalid_when_a_stored_body_no_longer_validates(env):
+    env.put("tool", "t_bad", {"name": "t_bad", "impl": "no_such_impl", "title": "x", "config": {"min_tier": "anonymous", "max_calls": 1}})
+    env.bump()
+    env.write()
+    assert code(env.read) == "body_invalid"
+
+
+def test_kill_switch_and_disabled_in_manifest(env):
+    env.store.meta_set("kill_switch", "1")
+    env.store.set_disabled("policy", "p_one", "v001")
+    env.bump()
+    m = env.write()
+    assert m.kill_switch is True and m.disabled == ("policy/p_one/v001",)
+    assert env.read().disabled == frozenset({"policy/p_one/v001"})
+
+
+def test_bundle_never_contains_drafts_or_candidates(env):
+    env.store.create_draft("policy", "p_draft", dump(policy()), actor="alice")
+    env.put("policy", "p_cand", dump(policy()), state="candidate")
+    env.put("policy", "p_old", dump(policy()), state="retired")
+    env.bump()
+    m = env.write()
+    assert sorted(m.files) == ["bindings.json", "blocks/guardrail/g_one/v001.json", "blocks/policy/p_one/v001.json"]
+
+
+def locks_for(v, key):
+    return {key: {"version": v.version, "sha256": v.sha256}}
+
+
+def test_bundle_contains_locked_versions_of_active_flows(env):
+    old = env.put("policy", "p_two", dump(policy()), state="retired")  # a locked version that is no longer active
+    env.put("flow", "f_one", {"nodes": []}, locks=locks_for(old, "policy:p_two"))
+    env.bump()
+    env.write()
+    vb = env.read(validate_flow_body=OK_FLOW, verify_locks=OK_FLOW)
+    assert "policy/p_two/v001" not in vb.activeset.policies and "p_two" not in vb.activeset.policies
+    assert ("f_one", "v001") in vb.flows and vb.flows[("f_one", "v001")].locks == locks_for(old, "policy:p_two")
+    assert (env.current_dir() / "blocks/policy/p_two/v001.json").exists()
+    assert (env.current_dir() / "flows/f_one/v001.locks.json").exists()
+
+
+def test_flow_without_injected_validator_is_refused(env):
+    env.put("flow", "f_one", {"nodes": []}, locks={})
+    env.bump()
+    env.write()
+    assert code(env.read) == "flow_unchecked"
+
+
+def test_unresolved_lock_refused_at_write_and_at_read(env):
+    env.put("flow", "f_one", {"nodes": []}, locks={"policy:p_one": {"version": "v001", "sha256": "0" * 64}})
+    env.bump()
+    assert code(env.write) == "lock_unresolved"
+    assert not (env.root / "CURRENT").exists()
+    # a signed bundle whose locks file names another sha: the reader refuses on its own
+    env.store.set_state("flow", "f_one", "v001", "retired", "superseded")
+    ok = env.put("flow", "f_two", {"nodes": []}, locks=locks_for(env.store.get_version("policy", "p_one", "v001"), "policy:p_one"))
+    env.bump()
+    env.write()
+    d = env.current_dir()
+    bad = json.dumps({"policy:p_one": {"version": "v001", "sha256": "0" * 64}}, separators=(",", ":")).encode()
+    (d / "flows/f_two/v001.locks.json").write_bytes(bad)
+    m = json.loads((d / "manifest.json").read_bytes())
+    m["files"]["flows/f_two/v001.locks.json"] = hashlib.sha256(bad).hexdigest()
+    m["mac"] = B._mac(env.keys.key(m["kid"]), m)
+    (d / "manifest.json").write_bytes(B.canonical_json(m))
+    assert ok and code(lambda: env.read(validate_flow_body=OK_FLOW, verify_locks=OK_FLOW)) == "lock_unresolved"
+
+
+def test_flow_validator_issue_is_body_invalid(env):
+    env.put("flow", "f_one", {"nodes": []}, locks={})
+    env.bump()
+    env.write()
+    assert code(lambda: env.read(validate_flow_body=lambda d, a: ["bad"], verify_locks=OK_FLOW)) == "body_invalid"
+
+
+def test_reconcile_publishes_when_behind_and_noop_when_current(env):
+    assert reconcile(env.store, env.root, env.keys, now=NOW).seq == 1
+    assert reconcile(env.store, env.root, env.keys, now=NOW) is None
+    env.bump()
+    assert reconcile(env.store, env.root, env.keys, now=NOW).seq == 2
+
+
+def test_reconcile_after_failed_write_catches_up(env, monkeypatch):
+    real = B._fsync_dir
+    monkeypatch.setattr(B, "_fsync_dir", lambda p: (_ for _ in ()).throw(OSError("disk")))
+    with pytest.raises(OSError):
+        reconcile(env.store, env.root, env.keys, now=NOW)
+    assert env.store.meta_get("published_seq") in (None, "0") and not (env.root / "CURRENT").exists()
+    monkeypatch.setattr(B, "_fsync_dir", real)
+    assert reconcile(env.store, env.root, env.keys, now=NOW).seq == 1
+    assert env.read().manifest.seq == 1
+
+
+def test_crash_before_pointer_leaves_old_bundle(env, monkeypatch):
+    env.write()
+    env.bump()
+    real = os.replace
+
+    def boom(src, dst):
+        if Path(dst).name == "CURRENT":
+            raise OSError("crash")
+        return real(src, dst)
+
+    monkeypatch.setattr(B.os, "replace", boom)
+    with pytest.raises(OSError):
+        env.write()
+    assert env.read().manifest.seq == 1 and env.store.meta_get("published_seq") == "1"
+    monkeypatch.undo()
+    assert reconcile(env.store, env.root, env.keys, now=NOW).seq == 2 and env.read().manifest.seq == 2
+
+
+def test_pointer_swap_is_atomic(env):
+    env.write()
+    stop, errors, seen = threading.Event(), [], set()
+
+    def reader():
+        while not stop.is_set():
+            try:
+                seen.add(env.read().manifest.seq)
+            except Exception as e:  # noqa: BLE001
+                errors.append(e)
+
+    t = threading.Thread(target=reader)
+    t.start()
+    for _ in range(50):
+        env.bump()
+        env.write()
+    stop.set()
+    t.join()
+    assert errors == [] and max(seen) <= 51 and seen
+
+
+def test_only_five_bundles_kept_and_only_ours_removed(env):
+    (env.root).mkdir(exist_ok=True)
+    (env.root / "bundle-unrelated-dir").mkdir()
+    (env.root / "bundle-000000").mkdir()  # looks like ours by name but has no manifest: not ours
+    for _ in range(8):
+        env.bump()
+        env.write()
+    mine = sorted(p.name for p in env.root.glob("bundle-0000??") if (p / "manifest.json").exists())
+    assert mine == [f"bundle-{n:06d}" for n in range(5, 10)]
+    assert (env.root / "bundle-unrelated-dir").exists() and (env.root / "bundle-000000").exists()
+
+
+def test_key_rotation_old_bundle_still_verifies(env):
+    old = env.write()
+    keygen(env.kdir)
+    env.keys.reload()
+    env.bump()
+    new = env.write()
+    assert (old.kid, new.kid) == ("k0001", "k0002") and env.read().manifest.kid == "k0002"
+    # an old bundle signed with k0001 still verifies with the rotated ring
+    (env.root / "CURRENT").write_text("bundle-000001\n")
+    assert env.read().manifest.kid == "k0001"
+
+
+def test_key_file_mode_checked(env):
+    os.chmod(env.kdir / "k0001.key", 0o644)
+    with pytest.raises(ValueError):
+        KeyRing(env.kdir)
+
+
+def test_sha_in_lock_matches_version_sha(env):
+    v = env.store.get_version("policy", "p_one", "v001")
+    assert v.sha256 == version_sha(v.body, None)

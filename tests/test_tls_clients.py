@@ -320,3 +320,63 @@ def test_adapters_trust_public_cas_only_when_the_registry_says_the_data_leaves(m
     seen.clear()
     make_sdk("summariser", registry=local)
     assert not [1 for n, kw in seen if "verify" in kw]  # a loopback model leaves the SDK's own client alone
+
+
+# the switch on: every remaining http hop is refused (the message names the setting, never the URL)
+
+SECRET_URL = "http://user:s3cret@host:1/v1"
+
+
+def _refused(exc):
+    assert "SYNAPSE_REQUIRE_TLS" in str(exc.value) and "s3cret" not in str(exc.value)
+
+
+def test_livekit_http_is_refused_at_construction_under_the_switch(with_client_dir, monkeypatch):
+    from synapse.callstate import app as callstate
+    monkeypatch.setenv("LIVEKIT_URL", "http://user:s3cret@livekit:7880")
+    callstate.LiveKitDispatcher("k", "s")  # switch off: the legacy path
+    monkeypatch.setenv("SYNAPSE_REQUIRE_TLS", "1")
+    with pytest.raises(ValueError) as e:
+        callstate.LiveKitDispatcher("k", "s")
+    _refused(e)
+    monkeypatch.delenv("LIVEKIT_URL")  # the default is http too
+    with pytest.raises(ValueError):
+        callstate.LiveKitDispatcher("k", "s")
+    monkeypatch.setenv("LIVEKIT_URL", "https://livekit:9980")
+    callstate.LiveKitDispatcher("k", "s")
+
+
+def test_tracing_http_host_is_refused_under_the_switch(with_client_dir, monkeypatch):
+    from synapse import tracing
+    monkeypatch.setattr(tracing, "OTLPSpanExporter", lambda **kw: SimpleNamespace(
+        export=None, shutdown=lambda: None, force_flush=lambda t=0: True))
+    env = {"LANGFUSE_PUBLIC_KEY": "pk", "LANGFUSE_SECRET_KEY": "sk", "LANGFUSE_HOST": "http://user:s3cret@langfuse:3000"}
+    assert tracing.make_provider("svc", env=env) is not None  # off: legacy
+    with pytest.raises(ValueError) as e:
+        tracing.make_provider("svc", env={**env, "SYNAPSE_REQUIRE_TLS": "1"})
+    _refused(e)
+    assert tracing.make_provider("svc", env={**env, "SYNAPSE_REQUIRE_TLS": "1", "LANGFUSE_HOST": "https://langfuse:3443",
+                                              "TLS_CLIENT_DIR": __import__("os").environ["TLS_CLIENT_DIR"]})
+
+
+def test_speech_client_http_is_refused_under_the_switch(with_client_dir, monkeypatch):
+    assert clients.openai_client(SECRET_URL) is None  # off: the plugin's own client
+    monkeypatch.setenv("SYNAPSE_REQUIRE_TLS", "1")
+    with pytest.raises(ValueError) as e:
+        clients.openai_client(SECRET_URL)
+    _refused(e)
+    assert clients.openai_client("https://stt:8711/v1") is not None
+
+
+def test_fixed_audio_http_is_refused_under_the_switch(with_client_dir, monkeypatch, tmp_path):
+    from synapse.workers import fixed_audio
+    monkeypatch.setenv(fixed_audio.DIR_SETTING, str(tmp_path / "fixed"))
+    assert fixed_audio.warm("http://127.0.0.1:1/v1") == 0  # off: logs and stops, no raise
+    fixed_audio.cached_tts(base_url="http://127.0.0.1:1/v1", api_key="local")
+    monkeypatch.setenv("SYNAPSE_REQUIRE_TLS", "1")
+    with pytest.raises(ValueError) as e:
+        fixed_audio.warm(SECRET_URL)  # not swallowed by the warm-up's own error handling
+    _refused(e)
+    with pytest.raises(ValueError) as e:
+        fixed_audio.cached_tts(base_url=SECRET_URL, api_key="local")
+    _refused(e)

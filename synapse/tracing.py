@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from collections.abc import Callable, Mapping, Sequence
 from typing import Literal
 
+from synapse.tls.clients import _check
 from livekit.agents.telemetry.pii import is_pii_attribute
 from opentelemetry import context as otel_context
 from opentelemetry import trace
@@ -134,7 +135,7 @@ def make_provider(service: str, env: Mapping[str, str] = os.environ) -> TracerPr
     # shutdown_on_exit=False: the default exit hook drains the whole queue, and with Langfuse down that stalls exit
     provider = TracerProvider(resource=Resource.create({"service.name": service}), shutdown_on_exit=False)
     tls = {}
-    if host.startswith("https://"):  # mutual TLS; urllib3 reads the files per new connection, so a renewal is picked up
+    if _check(host, env):  # https; plain http is refused under SYNAPSE_REQUIRE_TLS=1  # mutual TLS; urllib3 reads the files per new connection, so a renewal is picked up
         folder = env.get("TLS_CLIENT_DIR")
         if not folder:
             raise ValueError("TLS_CLIENT_DIR is required for an https LANGFUSE_HOST")

@@ -32,7 +32,7 @@ from synapse.callmemory import CallMemory
 from synapse.policy.model import CallFacts, Resource
 from synapse.policy.routes import CALLSTATE_ROUTES
 from synapse.policy.service import Decider, DecisionGuard
-from synapse.tls.clients import verify_only_context
+from synapse.tls.clients import _check, verify_only_context
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 from .store import Store
 from .policy import action_refusal
@@ -55,13 +55,17 @@ class Dispatcher(Protocol):
     def dispatch(self, agent_name: str, room: str, metadata: str) -> None: ...
 
 
+LIVEKIT_DEFAULT = "http://127.0.0.1:7880"
+
+
 class LiveKitDispatcher:
     def __init__(self, key: str, secret: str):
+        _check(os.environ.get("LIVEKIT_URL", LIVEKIT_DEFAULT))
         self.key, self.secret = key, secret
 
     def dispatch(self, agent_name, room, metadata):
         async def go():
-            url = os.environ.get("LIVEKIT_URL", "http://127.0.0.1:7880")
+            url = os.environ.get("LIVEKIT_URL", LIVEKIT_DEFAULT)
             kw = {}
             if url.startswith("https://"):  # verify-only: LiveKit's proxy listener is shared with browsers, so no client certificate
                 kw["session"] = aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=verify_only_context()),

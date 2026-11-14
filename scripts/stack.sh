@@ -478,6 +478,11 @@ seed() {
   rc=0
   command podman exec "$c" sh -c 'umask 077; exec python -m synapse.console seed --out "$0"' "$rf" >/dev/null 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || { echo "seed FAILED: roster seed exited $rc"; exit 1; }
+  # a rerun: the users exist, seed wrote no roster. Keep the host roster as it is; with none there, only --rotate can make one.
+  if ! command podman exec "$c" test -f "$rf" >/dev/null 2>&1; then
+    [ -f "$host" ] || { echo "seed FAILED: users exist but no roster file: run seed --rotate"; exit 1; }
+    echo "roster: unchanged (users exist, credentials not rewritten)"; echo "seed ok"; return 0
+  fi
   # cp makes the file with the container's mode: copy under umask 077 into the 0700 directory, then fix and check the mode
   (umask 077; command podman cp "$c:$rf" "$host" >/dev/null 2>&1) || { rm -f "$host"; echo "seed FAILED: roster copy failed"; exit 1; }
   [ -f "$host" ] || { echo "seed FAILED: roster file not created"; exit 1; }

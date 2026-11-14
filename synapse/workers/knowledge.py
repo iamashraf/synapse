@@ -445,7 +445,7 @@ class KnowledgeAgent(SynapseAgent):
             ctx.items.insert(at, self._block)
         after = None if not self._can_escalate() else lines.REGULATED_OFFER if regulated_topic(self._question) else lines.HUMAN_OFFER if self._low else None
         check = KnowledgeCheck(self.sources.reply, refusal=self._refusal_line(), partial=lines.PARTIAL_LINE,
-                               disclosure=lines.ADVICE_DISCLOSURE, source=lines.source_line, after_answer=after)
+                               disclosure=lines.ADVICE_DISCLOSURE, source=self.session.userdata.lines.source_line, after_answer=after)
         self._model_calls += 1
         stream = self._model_stream(ctx, tools, model_settings, [check, MaskCheck()])
         try:

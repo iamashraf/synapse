@@ -66,9 +66,9 @@ def start_ticker(eng: EscalationEngine, interval: float = 1.0):
 
 class Media(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    call_id: str = Field(pattern=r"[0-9a-f]{32}")
+    call_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     identity: str = Field(max_length=96)
-    event: str = Field(pattern=r"track_published|participant_left")
+    event: str = Field(pattern=r"^(?:track_published|participant_left)$")
 
 
 class Presence(BaseModel):

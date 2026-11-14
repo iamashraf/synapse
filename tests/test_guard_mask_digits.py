@@ -120,3 +120,26 @@ def test_card_last4_said_back_still_confirms_the_freeze_and_is_stored_masked(tmp
     h.run("yes 1111")
     assert h.card("card-1") == "frozen"
     assert "yes [number withheld]" in history_users(h) and not any("1111" in u for u in history_users(h))
+
+
+def test_a_raw_digit_transcript_cannot_reach_the_model_before_guard_turn(tmp_path, monkeypatch):
+    """The worker's session options (turn_handling) turn early generation off: the interim transcript is not sent
+    to the model; only the end-of-turn hook (guard_turn) feeds it, masked."""
+    import asyncio
+    import time
+
+    from livekit.agents import AgentSession
+    from livekit.agents.voice.audio_recognition import _PreemptiveGenerationInfo
+    from synapse.workers.agent import turn_handling
+
+    real = AgentSession
+    monkeypatch.setattr("session_harness.AgentSession", lambda **kw: real(turn_handling=turn_handling(), **kw))
+    h = harness(tmp_path, responses=[call("x", "list_cards")])
+    activity = h.session._activity
+    assert activity.preemptive_generation_opts["enabled"] is False
+
+    async def go():
+        activity.on_preemptive_generation(_PreemptiveGenerationInfo("my pin is 4821", 1.0, time.time()))
+        await asyncio.sleep(0.3)
+    h.runner.run(go())
+    assert h.llm.requests == [] and activity._preemptive_generation is None

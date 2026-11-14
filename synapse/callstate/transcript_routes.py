@@ -1,0 +1,32 @@
+from datetime import datetime, timezone
+from typing import Literal
+
+from fastapi import APIRouter, Header, HTTPException, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from .ctx import Ctx
+from .transcript import add_line
+
+
+class LineBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    who: Literal["caller", "agent"]
+    text: str = Field(max_length=500)
+    seq: int = Field(ge=0)
+
+
+def router(ctx: Ctx) -> APIRouter:
+    r = APIRouter()
+
+    @r.post("/calls/{call_id}/transcript", status_code=204)
+    def transcript(call_id: str, body: LineBody, authorization: str = Header("")):
+        ctx.worker_call(call_id, authorization)
+        with ctx.mutate(call_id) as call:
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            add_line(call.setdefault("transcript", []), body.who, body.text, body.seq, at,
+                     secrets=(call.get("keypad_token", ""), call.get("worker_token", "")))
+        return Response(status_code=204)  # events are written by create_app's mutate, which diffs the list
+
+    return r

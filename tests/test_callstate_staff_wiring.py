@@ -219,3 +219,43 @@ def test_start_up_warns_once_when_staff_routes_run_without_tls(tmp_path, monkeyp
     with caplog.at_level(logging.WARNING):
         build(tmp_path, monkeypatch)
     assert not [r for r in caplog.records if "without TLS" in r.getMessage()]
+
+
+# task 4: the mTLS route policy on the real app
+
+def peer_client(app, peer):
+    """The real app behind the real PolicyMiddleware and the CALLSTATE table, as a connection from `peer` (None: no certificate)."""
+    from synapse.tls.asgi import PolicyMiddleware
+    from synapse.tls.policies import CALLSTATE
+    guarded = PolicyMiddleware(app, CALLSTATE)
+
+    async def asgi(scope, receive, send):
+        if scope["type"] == "http":
+            scope["state"] = {"peer": peer}
+        await guarded(scope, receive, send)
+    return TestClient(asgi, base_url=ORIGIN, headers={"Origin": ORIGIN})
+
+
+@pytest.mark.parametrize("peer", ["agent", "ops", "memory", "knowledge", "browser", None])
+def test_another_identity_is_refused_on_staff_routes_even_with_the_staff_token(tmp_path, monkeypatch, peer):
+    app, _, _ = build(tmp_path, monkeypatch)
+    pc = peer_client(app, peer)
+    for path in ("/staff/calls", "/staff/calls/x", "/staff/events?after=0"):
+        r = pc.get(path, headers=H)
+        assert r.status_code == 403 and r.json() == {"detail": "identity not allowed"}
+
+
+def test_the_console_identity_reaches_the_staff_routes_and_still_needs_the_token(tmp_path, monkeypatch):
+    app, _, _ = build(tmp_path, monkeypatch)
+    pc = peer_client(app, "console")
+    assert pc.get("/staff/calls", headers=H).status_code == 200
+    assert pc.get("/staff/calls").status_code == 403 and pc.get("/staff/calls").json() == {"detail": "forbidden"}
+    assert peer_client(app, "console").post("/calls").status_code == 403  # the console is not a browser
+
+
+def test_only_the_agent_posts_transcript_lines(tmp_path, monkeypatch):
+    app, c, _ = build(tmp_path, monkeypatch)
+    call = new(c, app)
+    body = {"who": "caller", "text": "hi", "seq": 0}
+    assert peer_client(app, "console").post(f"/calls/{call['call_id']}/transcript", json=body, headers=w(call)).status_code == 403
+    assert peer_client(app, "agent").post(f"/calls/{call['call_id']}/transcript", json=body, headers=w(call)).status_code == 204

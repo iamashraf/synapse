@@ -34,6 +34,10 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/caller_joined": {"agent"},
     "POST /calls/{call_id}/closed": {"agent"},
     **{route: {"agent"} for route in FLOW_ROUTES},
+    "POST /calls/{call_id}/transcript": {"agent"},
+    "GET /staff/calls": {"console"},
+    "GET /staff/calls/{call_id}": {"console"},
+    "GET /staff/events": {"console"},
     "GET /healthz": {"*"},
 })
 

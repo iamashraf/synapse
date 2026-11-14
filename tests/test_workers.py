@@ -721,3 +721,13 @@ def test_the_first_report_retry_switches_to_the_newest_participant(monkeypatch):
                 raise RuntimeError("down")
     asyncio.run(retry_first_report(Client(), shut.append))
     assert sent == ["PA_first", "PA_second"] and shut == []
+
+
+def test_a_stale_sid_read_refusal_reads_as_unverified_never_verified():
+    import httpx
+    c, _ = _recording_client(403, {"detail": "caller sid mismatch"})
+    assert asyncio.run(c.get_record()) == {"tier": "unverified"}
+    assert asyncio.run(c.get_state()) == {"state": "unverified"}
+    c, _ = _recording_client(403, {"detail": "caller sid required"})  # any other refusal is still an error
+    with pytest.raises(httpx.HTTPStatusError):
+        asyncio.run(c.get_record())

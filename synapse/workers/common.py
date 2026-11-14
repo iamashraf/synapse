@@ -170,6 +170,15 @@ class CallStateClient:
         r.raise_for_status()
         return r.json()
 
+    async def _read(self, path, unverified):
+        """A read with a sid call-state does not hold is refused and changes nothing there: to this worker the caller is unverified."""
+        try:
+            return await self._call("GET", path, caller=True)
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 403 and e.response.json().get("detail") == "caller sid mismatch":
+                return unverified
+            raise
+
     async def _action(self, name, **body):
         r = await self._http.post(f"/calls/{self.call_id}/action/{name}", json=body, headers=self._sid())
         if r.status_code == 409 and r.json().get("reverify"):  # a new participant: the caller is unverified now
@@ -181,11 +190,11 @@ class CallStateClient:
 
     async def get_state(self):
         try:
-            return await self._call("GET", "state", caller=True)
+            return await self._read("state", {"state": "unverified"})
         except httpx.HTTPStatusError as e:
             if e.response.status_code != 409 or not e.response.json().get("reverify"):
                 raise
-            return await self._call("GET", "state", caller=True)  # call-state dropped the verification on this request: the state now says so
+            return await self._read("state", {"state": "unverified"})  # call-state dropped the verification on this request: the state now says so
 
     async def request_handoff(self, to):  # a refusal comes back as {"refused": reason}; success is {"allowed": True}
         r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to}, headers=self._sid())
@@ -199,11 +208,11 @@ class CallStateClient:
 
     async def get_record(self):
         try:
-            return await self._call("GET", "record", caller=True)
+            return await self._read("record", {"tier": "unverified"})
         except httpx.HTTPStatusError as e:
             if e.response.status_code != 409 or not e.response.json().get("reverify"):
                 raise
-            return await self._call("GET", "record", caller=True)  # call-state dropped the verification on this request: the record now says so
+            return await self._read("record", {"tier": "unverified"})  # call-state dropped the verification on this request: the record now says so
 
     async def caller_joined(self, sid):  # the caller is in the room; an unjoined call loses its line when its room token expires
         return await self._call("POST", "caller_joined", json={"sid": sid})  # the sid tells call-state a different participant took the identity

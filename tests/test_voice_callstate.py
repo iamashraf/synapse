@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from peer import Peer
 
 from synapse.callstate.app import (MAX_VOICE_ATTEMPTS, MAX_VOICE_FAILURES, _dob_hash, create_app)
 from synapse.callstate.limits import InMemoryCallLimiter
@@ -391,13 +392,15 @@ def test_wrong_dates_older_than_24_hours_do_not_count(tmp_path):
 def test_staff_unlock_clears_the_lock_and_is_audited(tmp_path):
     env = make_env(tmp_path)
     other = _lock_dob(env)
-    r = env.c.post("/admin/customers/C1001/dob_unlock", headers=STAFF)
+    assert env.c.post("/admin/customers/C1001/dob_unlock", headers=STAFF).status_code == 403  # no peer: no stand-in for retention
+    staff = TestClient(Peer(env.app, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN, **STAFF})
+    r = staff.post("/admin/customers/C1001/dob_unlock")
     assert r.status_code == 200 and r.json() == {"unlocked": True}
     assert any(row["action"] == "dob_unlock" and row["outcome"] == "allowed" for row in audit(env))
     third = second_call(env)
     voice(third, "C1001", unit(0))
     assert dob(third, DOB).json() == {"verified": True}
-    assert env.c.post("/admin/customers/C1001/dob_unlock", headers=STAFF).json() == {"unlocked": False}
+    assert staff.post("/admin/customers/C1001/dob_unlock").json() == {"unlocked": False}
 
 
 def test_no_dob_in_plain_text_in_bank(env):
@@ -674,6 +677,8 @@ def test_dob_needs_the_callers_current_sid(env):
 
 def test_dob_unlock_needs_the_staff_token(env):
     _lock_dob(env)
-    for h in ({}, {"X-Staff-Token": "x" * 40}):  # plain HTTP, no peer: the handler checks the credential itself
-        assert env.c.post("/admin/customers/C1001/dob_unlock", headers=h).status_code == 403
-    assert env.c.post("/admin/customers/C1001/dob_unlock", headers=STAFF).json() == {"unlocked": True}
+    staff = TestClient(Peer(env.app, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    for h in ({}, {"X-Staff-Token": "x" * 40}):  # the retention peer still needs the credential: the handler checks it
+        assert staff.post("/admin/customers/C1001/dob_unlock", headers=h).status_code == 403
+    assert env.c.post("/admin/customers/C1001/dob_unlock", headers=STAFF).status_code == 403  # plain HTTP, no peer: the decider
+    assert staff.post("/admin/customers/C1001/dob_unlock", headers=STAFF).json() == {"unlocked": True}

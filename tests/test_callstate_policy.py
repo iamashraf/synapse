@@ -13,7 +13,8 @@ from synapse.audit.verify import verify_dir
 from synapse.callstate.app import create_app
 from synapse.callstate.limits import InMemoryCallLimiter
 from synapse.policy.routes import CALLSTATE_ROUTES, RouteSpec
-from synapse.policy.service import Decider, check_alignment, check_routes
+from synapse.policy.rules import RULES
+from synapse.policy.service import PEER_ONLY, Decider, check_alignment, check_routes
 from synapse.tls.policies import CALLSTATE
 
 ORIGIN = "http://127.0.0.1:8800"
@@ -491,6 +492,40 @@ def test_decide_static_with_no_peer_names_console_for_staff_routes_and_e2e_only_
     assert d.decide_static(scope, "staff.bank_counts", listener="internal").allow  # e2e, P32
     assert d.decide_static(scope, "staff.bank_counts", listener="internal").rule_id == "P32"
     assert d.decide_static(scope, "staff.calls_list", listener="internal").rule_id == "P30"
+
+
+# every action a peer-only identity (retention) may take: today P33 forget and P34 dob unlock, and any later one
+PEER_ONLY_ACTIONS = sorted({a for r in RULES for a in r.actions if r.identities & PEER_ONLY})
+
+
+def test_peer_only_actions_are_the_destructive_staff_acts():
+    assert PEER_ONLY_ACTIONS == ["staff.customer_forget", "staff.dob_unlock"]
+
+
+@pytest.mark.parametrize("action", PEER_ONLY_ACTIONS)
+@pytest.mark.parametrize("strict", [False, True])
+def test_decide_static_with_no_peer_is_denied_for_a_peer_only_action(action, strict):
+    d = Decider("callstate", chain=None, strict_identity=strict).decide_static({"type": "http", "state": {}}, action, listener="internal")
+    assert (d.allow, d.rule_id, d.reason) == (False, "P29", "identity not allowed")
+
+
+def test_a_peer_only_rule_gets_no_stand_in_even_when_it_also_names_a_lenient_identity():
+    from synapse.policy.model import ActionSpec, Rule
+    rules = (Rule("X1", frozenset({"staff.wipe"}), listeners=frozenset({"internal"}), identities=frozenset({"retention", "console"})),
+             Rule("X2", frozenset({"staff.read"}), listeners=frozenset({"internal"}), identities=frozenset({"console"})))
+    d = Decider("callstate", chain=None, strict_identity=False, rules=rules,
+                actions={a: ActionSpec(state_changing=False) for a in ("staff.wipe", "staff.read")})
+    scope = {"type": "http", "state": {}}
+    assert not d.decide_static(scope, "staff.wipe", listener="internal").allow  # would be "console" without the guard
+    assert d.decide_static(scope, "staff.read", listener="internal").allow
+
+
+@pytest.mark.parametrize("action", PEER_ONLY_ACTIONS)
+def test_decide_static_with_the_retention_peer_still_allows_a_peer_only_action(action):
+    for strict in (False, True):
+        d = Decider("callstate", chain=None, strict_identity=strict)
+        assert d.decide_static({"type": "http", "state": {"peer": "retention"}}, action).allow
+        assert not d.decide_static({"type": "http", "state": {"peer": "console"}}, action).allow
 
 
 def test_check_routes_ignores_head_and_options_like_piece_15():

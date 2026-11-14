@@ -1,3 +1,4 @@
+import hmac
 import json
 import os
 import re
@@ -13,6 +14,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from pydantic import BaseModel, Field
 
 from synapse.bodylimit import BodyLimit
+from synapse.callstate.staff_auth import read_token
 from synapse.guard import redact_keypad
 from synapse.tls.clients import sync_transport
 from synapse.tracing import AGENT_HEADER, inject_headers, make_provider, set_outcome, trace_requests
@@ -75,6 +77,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     # a call's running transcript, replaced on every write and dropped when its transcript is saved
     db.execute("CREATE TABLE IF NOT EXISTS checkpoints(call_id TEXT PRIMARY KEY, customer_id TEXT, ts TEXT, text TEXT)")
     lock = threading.RLock()
+    staff = (read_token() or "").encode()  # the staff token (STAFF_TOKEN_FILE); none: the customer delete answers 503
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(BodyLimit, limit=MAX_BODY)
     if provider := tracer_provider or make_provider("memory"):
@@ -169,10 +172,16 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         return {"deleted": n}
 
     @app.delete("/customers/{customer_id}/memory")
-    def forget_customer(customer_id: str = PathParam(pattern=r"^[A-Za-z0-9_-]{1,32}$")):
-        # who may call this (call-state, the staff identity) is the mutual-TLS route policy's job: there is no token here
+    def forget_customer(customer_id: str = PathParam(pattern=r"^[A-Za-z0-9_-]{1,32}$"), x_staff_token: str = Header("")):
+        # the staff token on every transport; under mutual TLS the route policy also names the peer (call-state, retention)
+        if not staff:
+            raise HTTPException(503, "staff access unavailable")
+        got = x_staff_token.encode()
+        if len(got) != len(staff) or not hmac.compare_digest(got, staff):
+            raise HTTPException(403, "forbidden")
         with lock:
             n = db.execute("DELETE FROM mem WHERE customer_id=?", (customer_id,)).rowcount
+            n += db.execute("DELETE FROM checkpoints WHERE customer_id=?", (customer_id,)).rowcount  # the forgetting call's too
             db.commit()
             row = {"ts": now().isoformat(timespec="seconds"), "action": "forget_customer", "customer_id": customer_id, "deleted": n}
             with audit_path.open("a") as f:  # the customer and the count, never the content

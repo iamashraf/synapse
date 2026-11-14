@@ -35,6 +35,7 @@ from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.audit.keys import KeyRing
 from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.bodylimit import BodyLimit
+from synapse.callstate.staff_auth import read_token
 from synapse.callmemory import CallMemory
 from synapse.demo_secrets import DEMO_DOBS
 from synapse.voiceprint import EMBEDDING_DIM
@@ -198,13 +199,25 @@ def http_memory_delete(base_url: str | None = None, transport: httpx.BaseTranspo
     """Delete one customer's saved memory through the memory service; returns the row count, raises on any failure.
     Over mutual TLS when TLS_CLIENT_DIR names this service's client identity (piece 15), as the stack runs it."""
     base_url = base_url or os.environ.get("MEMORY_URL", "http://127.0.0.1:8801")
-    if transport is None and os.environ.get("TLS_CLIENT_DIR"):
-        from synapse.tls.client import ClientTls, RotatingTransport
-        transport = RotatingTransport(ClientTls.from_env())
-    client = httpx.Client(base_url=base_url, transport=transport, timeout=5.0)
+    headers = {"X-Staff-Token": token} if (token := read_token()) else {}  # none: memory answers 503, the forget stays partial
+    cache = []  # the client, built on first use: startup never fails on the TLS client folder
+
+    def client() -> httpx.Client:
+        if not cache:
+            t = transport
+            if t is None and os.environ.get("TLS_CLIENT_DIR"):  # mutual TLS stays required: a bad folder raises, never plain
+                from synapse.tls.client import ClientTls, RotatingTransport
+                t = RotatingTransport(ClientTls.from_env())
+            cache.append(httpx.Client(base_url=base_url, transport=t, timeout=5.0))
+        return cache[0]
+    try:
+        client()
+    except Exception as e:  # warn only; the first delete tries again and fails closed
+        log.warning("memory delete client unavailable at startup (%s); forget will fail until TLS_CLIENT_DIR is usable",
+                    type(e).__name__)
 
     def delete(customer_id: str) -> int:
-        r = client.delete(f"/customers/{customer_id}/memory")
+        r = client().delete(f"/customers/{customer_id}/memory", headers=headers)
         r.raise_for_status()
         return int(r.json()["deleted"])
     return delete

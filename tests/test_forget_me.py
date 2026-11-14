@@ -47,7 +47,7 @@ class Memory:
         if self.down:
             self.down -= 1
             raise httpx.ConnectError("down")
-        r = self.c.delete(f"/customers/{customer_id}/memory")
+        r = self.c.delete(f"/customers/{customer_id}/memory", headers=STAFF)  # as http_memory_delete sends it
         r.raise_for_status()
         return r.json()["deleted"]
 
@@ -176,9 +176,16 @@ def test_admin_forget_needs_the_staff_identity(env_strong, mem):
     assert staff.post(path, headers=STAFF).json() == {"done": True}  # idempotent, same shape
 
 
+def test_admin_forget_and_unlock_with_no_peer_are_refused_on_plain_http(env_strong, mem):
+    for path in ("/admin/customers/C1001/forget", "/admin/customers/C1001/dob_unlock"):
+        assert env_strong.c.post(path, headers=STAFF).status_code == 403  # even with the staff token: no stand-in for retention
+    assert mem.rows() != [] and "C1001" in env_strong.vp._t
+    assert env_strong.c.get("/healthz").status_code == 200  # an unaffected static route still works with no peer
+
+
 def test_admin_forget_reports_partial_and_rejects_a_bad_id(env_strong, mem):
     mem.down = 2
-    c = env_strong.c
+    c = TestClient(as_peer(env_strong.app, CALLSTATE, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN})
     assert c.post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": False, "remaining": ["memory"]}
     assert c.post("/admin/customers/not%20an%20id/forget", headers=STAFF).status_code == 422
 
@@ -192,12 +199,30 @@ def test_http_memory_delete_calls_the_route_and_raises_on_failure():
     seen = []
 
     def handler(request):
-        seen.append((request.method, request.url.path, request.headers.get("authorization")))
+        seen.append((request.method, request.url.path, request.headers.get("authorization"), request.headers.get("x-staff-token")))
         return httpx.Response(200 if request.url.path.endswith("C1001/memory") else 500, json={"deleted": 3})
     delete = http_memory_delete("http://memory:8801", transport=httpx.MockTransport(handler))
-    assert delete("C1001") == 3 and seen == [("DELETE", "/customers/C1001/memory", None)]
+    assert delete("C1001") == 3 and seen == [("DELETE", "/customers/C1001/memory", None, STAFF["X-Staff-Token"])]
     with pytest.raises(httpx.HTTPStatusError):
         delete("C1002")
+
+
+def through(app):
+    """A sync transport that hands each request to `app` (the real memory service)."""
+    c = TestClient(app)
+
+    def handler(r):
+        a = c.request(r.method, r.url.path, headers=dict(r.headers))
+        return httpx.Response(a.status_code, content=a.content)
+    return httpx.MockTransport(handler)
+
+
+def test_http_memory_delete_and_the_memory_service_agree_on_the_token(mem, monkeypatch):
+    assert http_memory_delete("http://memory:8801", transport=through(mem.c.app))("C1001") == 1
+    monkeypatch.delenv("STAFF_TOKEN_FILE")  # call-state holds no token: it sends none and memory refuses
+    with pytest.raises(httpx.HTTPStatusError) as e:
+        http_memory_delete("http://memory:8801", transport=through(mem.c.app))("C1002")
+    assert e.value.response.status_code == 403 and mem.rows("b") != []
 
 
 # the spoken flow
@@ -304,8 +329,10 @@ def test_forget_refused_on_an_ended_call(env_strong, mem):
 
 
 def test_admin_forget_needs_the_staff_token_on_plain_http(env_strong, mem):
-    for h in ({}, {"X-Staff-Token": "x" * 40}):
-        assert env_strong.c.post("/admin/customers/C1001/forget", headers=h).status_code == 403
+    staff = TestClient(as_peer(env_strong.app, CALLSTATE, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    for c in (env_strong.c, staff):  # no peer: the decider refuses; the retention peer: the handler's token check refuses
+        for h in ({}, {"X-Staff-Token": "x" * 40}):
+            assert c.post("/admin/customers/C1001/forget", headers=h).status_code == 403
     assert mem.rows() != [] and "C1001" in env_strong.vp._t
 
 
@@ -315,7 +342,7 @@ def test_the_wording_says_only_what_forget_deletes():
 
 
 def test_admin_forget_outcome_rows_allowed_and_refused_without_secrets(env_strong, mem):
-    c = env_strong.c
+    c = TestClient(as_peer(env_strong.app, CALLSTATE, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN})
     mem.down = 2
     assert c.post("/admin/customers/C1001/forget", headers=STAFF).json()["done"] is False
     assert c.post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": True}
@@ -337,3 +364,17 @@ def test_probe_forget_after_end_with_an_intruder_sid_is_refused(env_strong, mem)
     r = env_strong.c.post(f"/calls/{env_strong.id}/forget", headers={**token, "X-Caller-Sid": "PA_intruder"})
     assert r.status_code in (409, 403)
     assert mem.rows() != [] and "C1001" in env_strong.vp._t
+
+
+def test_an_unusable_tls_client_folder_does_not_stop_startup_and_the_first_delete_fails_closed(tmp_path, monkeypatch, caplog):
+    empty = tmp_path / "tls-client"
+    empty.mkdir()
+    monkeypatch.setenv("TLS_CLIENT_DIR", str(empty))
+    with caplog.at_level("WARNING"):
+        e = make_env(tmp_path)  # the default http_memory_delete: no memory_delete given
+    assert any("memory delete client unavailable" in r.getMessage() for r in caplog.records)
+    with pytest.raises(Exception):
+        http_memory_delete("http://memory:8801")("C1001")  # never a plain-HTTP fallback
+    staff = TestClient(as_peer(e.app, CALLSTATE, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    assert staff.post("/admin/customers/C1001/forget", headers=STAFF).json() == {"done": False, "remaining": ["memory"]}
+    assert "C1001" in e.vp._t  # nothing past the memory step ran

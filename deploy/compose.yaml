@@ -233,6 +233,8 @@ services:
       CALLSTATE_URL: http://callstate:8800
       MEMORY_DB: /data/memory.db
       ORT_DISABLE_TELEMETRY: "1"
+      STAFF_TOKEN_FILE: /run/secrets/staff_token  # DELETE /customers/{id}/memory needs it as X-Staff-Token (call-state sends it)
+    secrets: [staff_token]
     volumes:
       - ../results/stack/memory:/data
     depends_on:

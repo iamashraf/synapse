@@ -357,25 +357,73 @@ def as_peer(app, peer):
     return asgi
 
 
-def test_memory_delete_endpoint_needs_callstate_or_staff_identity(tmp_path):
+STAFF = "s" * 40  # the staff token tests use (staff_auth wants 32+ characters, mode 600)
+
+
+@pytest.fixture
+def staff(tmp_path, monkeypatch):
+    """STAFF_TOKEN_FILE holds STAFF; returns the header the customer delete needs."""
+    p = tmp_path / "staff_token"
+    p.write_text(STAFF)
+    p.chmod(0o600)
+    monkeypatch.setenv("STAFF_TOKEN_FILE", str(p))
+    return {"X-Staff-Token": STAFF}
+
+
+def test_memory_delete_endpoint_needs_callstate_or_staff_identity(tmp_path, staff):
     app = create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock())
     seed = TestClient(app)
     save(seed, "a", "I lost my card")
     for peer in ("agent", "browser", "knowledge", None):
-        assert TestClient(as_peer(app, peer)).delete("/customers/C1001/memory").status_code == 403
+        assert TestClient(as_peer(app, peer)).delete("/customers/C1001/memory", headers=staff).status_code == 403
     assert len(recall(seed, "a").json()["entries"]) == 1
     for peer in ("callstate", "retention"):
-        assert TestClient(as_peer(app, peer)).delete("/customers/C1001/memory").status_code == 200
+        assert TestClient(as_peer(app, peer)).delete("/customers/C1001/memory", headers=staff).status_code == 200
 
 
-def test_memory_delete_is_idempotent_and_audited_without_content(tmp_path):
+def test_memory_delete_needs_the_staff_token_on_plain_http(tmp_path, staff):
+    c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock()))
+    save(c, "a", "I lost my card")
+    for bad in ({}, {"X-Staff-Token": ""}, {"X-Staff-Token": "x" * 40}, {"X-Staff-Token": STAFF[:-1]}, {"Authorization": f"Bearer {STAFF}"}):
+        assert c.delete("/customers/C1001/memory", headers=bad).status_code == 403
+    assert len(recall(c, "a").json()["entries"]) == 1 and not (tmp_path / "audit.jsonl").exists()
+    assert c.delete("/customers/C1001/memory", headers=staff).json() == {"deleted": 1}
+
+
+@pytest.mark.parametrize("token", [None, "short"])
+def test_memory_delete_is_unavailable_without_a_usable_staff_token(tmp_path, monkeypatch, token):
+    if token is None:
+        monkeypatch.delenv("STAFF_TOKEN_FILE", raising=False)
+    else:
+        p = tmp_path / "staff_token"
+        p.write_text(token)
+        p.chmod(0o600)
+        monkeypatch.setenv("STAFF_TOKEN_FILE", str(p))
+    c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock()))
+    save(c, "a", "I lost my card")
+    for h in ({}, {"X-Staff-Token": ""}, {"X-Staff-Token": "short"}):
+        assert c.delete("/customers/C1001/memory", headers=h).status_code == 503
+    assert len(recall(c, "a").json()["entries"]) == 1
+
+
+def test_memory_delete_also_drops_the_customer_s_checkpoints(tmp_path, staff):
+    c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock()))
+    assert c.put("/calls/a/checkpoint", json={"text": "running call, Paris"}, headers=auth("a")).status_code == 200  # the forgetting call's own
+    assert c.put("/calls/b/checkpoint", json={"text": "other customer"}, headers=auth("b")).status_code == 200
+    assert [e["kind"] for e in recall(c, "a").json()["entries"]] == ["checkpoint"]
+    assert c.delete("/customers/C1001/memory", headers=staff).json() == {"deleted": 1}
+    assert recall(c, "a").json()["entries"] == [] and c.get("/calls/a/checkpoint", headers=auth("a")).status_code == 404
+    assert c.get("/calls/b/checkpoint", headers=auth("b")).json() == {"text": "other customer"}
+
+
+def test_memory_delete_is_idempotent_and_audited_without_content(tmp_path, staff):
     app = create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock())
     c = TestClient(app)
     save(c, "a", "I lost my card in Paris")
     save(c, "a", "second", "summary")
     save(c, "b", "other customer")
-    assert c.delete("/customers/C1001/memory").json() == {"deleted": 2}
-    assert c.delete("/customers/C1001/memory").json() == {"deleted": 0}
+    assert c.delete("/customers/C1001/memory", headers=staff).json() == {"deleted": 2}
+    assert c.delete("/customers/C1001/memory", headers=staff).json() == {"deleted": 0}
     assert recall(c, "a").json()["entries"] == [] and len(recall(c, "b").json()["entries"]) == 1
     rows = audit_rows(tmp_path)
     assert [(r["action"], r["customer_id"], r["deleted"]) for r in rows] == [("forget_customer", "C1001", 2), ("forget_customer", "C1001", 0)]

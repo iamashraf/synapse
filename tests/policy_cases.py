@@ -246,6 +246,8 @@ for who, subj in (("the agent", AGENT_CAP), ("no identity", Subject(None, "inter
     add("P34", f"staff.dob_unlock from {who}", subj, "staff.dob_unlock", Resource("staff"), ctx(), False, "P29", "identity not allowed")
 add("P34", "staff.dob_unlock on public", Subject("retention", "public"), "staff.dob_unlock", Resource("staff"), ctx(), False, "P29", "wrong listener")
 add("P33", "staff.customer_forget from the console", Subject("console", "internal"), "staff.customer_forget", Resource("staff"), ctx(), False, "P29", "identity not allowed")
+for act, rule in (("staff.customer_forget", "P33"), ("staff.dob_unlock", "P34")):  # what the lenient decider gives a no-peer request
+    add(rule, f"{act} with no identity", Subject(None, "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
 # P32 bank counts: the e2e identity only, not even the console
 add("P32", "staff.bank_counts from e2e", Subject("e2e", "internal"), "staff.bank_counts", Resource("staff"), ctx(), True)
 for who, subj in (("console", Subject("console", "internal")), ("the agent", AGENT_CAP), ("no identity", Subject(None, "internal"))):

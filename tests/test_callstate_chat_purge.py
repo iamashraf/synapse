@@ -355,3 +355,16 @@ def test_an_orphan_sweep_is_audited_even_if_listing_the_calls_fails(tmp_path, mo
     run_once(s, {}, rows)
     assert s.conn.execute("SELECT COUNT(*) FROM chat_inbound").fetchone()[0] == 0
     assert rows[0]["reason"] == "chat_inbound=1 transcript_lines=0 events=0 skipped=1" and rows[0]["outcome"] == "ok"
+
+
+def test_a_call_whose_cache_blank_failed_is_blanked_by_the_next_run(tmp_path, monkeypatch):
+    import synapse.callstate.app as a
+    s, calls = cached_poison(tmp_path)
+    real = a.blank_cached
+    monkeypatch.setattr(a, "blank_cached", lambda *x: (_ for _ in ()).throw(TypeError("boom")))
+    run_once(s, calls, [])
+    assert calls["c1"]["transcript"][0]["text"] == "SECRET"  # run 1: the DB purged, the cache did not
+    monkeypatch.setattr(a, "blank_cached", real)
+    rows = []
+    run_once(s, calls, rows)  # run 2 picks the call up again: every run walks all DB calls, with no done marker
+    assert calls["c1"]["transcript"][0]["text"] == "" and rows == []  # nothing left for the DB to count

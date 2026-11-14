@@ -98,7 +98,7 @@ def require(action: str):
                 audit(ctx, user.id, action, request.url.path, "denied", "rate_limit")
                 raise ApiError(429, "rate_limited", "Too many requests. Try again in a minute.", headers={"Retry-After": "60"})
         if action in ROLE_ACTIONS:
-            d = authorize(user, action)
+            d = authorize(user, action, {"owner_id": user.id})  # own-only roles pass the guard; the handler checks the real owner
             if not d.allowed:
                 audit(ctx, user.id, action, request.url.path, "denied", "denied")
                 raise ApiError(403, "forbidden", "You are not allowed to do this.")

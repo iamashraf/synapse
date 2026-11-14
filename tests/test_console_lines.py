@@ -181,3 +181,15 @@ def test_a_failing_event_sink_does_not_undo_a_bind(tmp_path):
     env = env_with_line(tmp_path)
     env.cfg.publish_event = lambda k, p: 1 / 0
     assert bind(env.admin).status_code == 200 and pins(env) == {"main": (NAME, "v002")}
+
+
+def test_a_flows_lock_timeout_on_bind_is_409_with_a_fixed_reason(tmp_path, monkeypatch):
+    from synapse.flow.lock import LockTimeout
+
+    def busy(*a, **k):
+        raise LockTimeout("flows lock not free after 30s /secret/path/.lock")
+    env = env_with_line(tmp_path)
+    monkeypatch.setattr(lines, "bind", busy)
+    r = bind(env.admin)
+    assert r.status_code == 409 and code(r) == "flows_busy" and "secret" not in r.text
+    assert pins(env) == {"main": (NAME, "v001")}

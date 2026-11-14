@@ -429,3 +429,23 @@ def test_rate_limit_memory_is_bounded():
     assert rl.allow("s999") and not rl.allow("s999")  # limit 2: the earlier hit plus this one
     t[0] = 61
     assert rl.allow("s999")
+
+
+# ---- a busy flows lock is a 409, never a 500 -------------------------------------------------------------------------
+@pytest.mark.parametrize("route", ["draft", "publish", "reject"])
+def test_a_flows_lock_timeout_is_409_with_a_fixed_reason(tmp_path, monkeypatch, route):
+    from synapse.flow.lock import LockTimeout
+
+    def busy(*a, **k):
+        raise LockTimeout("flows lock not free after 30s /secret/path/.lock")
+    env = Env(tmp_path, "candidate") if route != "draft" else Env(tmp_path)
+    monkeypatch.setattr(store, {"draft": "add_candidate", "publish": "publish", "reject": "reject"}[route], busy)
+    if route == "draft":
+        r = draft(env.admin, example_graph(), None)
+    elif route == "publish":
+        r = env.admin.post(url(), json={"sha256": base_of(env)["sha256"]}, headers=env.admin.h)
+    else:
+        r = env.admin.post(url(act="reject"), json={"reason": "no"}, headers=env.admin.h)
+    assert r.status_code == 409 and codes(r) == "flows_busy"
+    assert r.json()["error"]["message"] == "The flows are being changed by someone else. Try again in a moment."
+    assert "secret" not in r.text and "30s" not in r.text and "Retry-After" not in r.headers

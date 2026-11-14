@@ -25,6 +25,7 @@ from synapse.flow import lines, loader, model, simulate, store, validate as flow
 from synapse.flow.catalogue import DEFAULT
 from synapse.flow.graphview import from_graph_view, graph_view
 from synapse.flow.loader import FlowFormatError
+from synapse.flow.lock import LockTimeout
 from synapse.prompts.registry import PROMPTS_ROOT, load_active
 from synapse.versioned import write_atomic
 from synapse.workers import lines as spoken
@@ -335,6 +336,8 @@ def _store_errors():
     except store.FlowRegistryError as e:
         log.error(json.dumps({"event": "flow_store_unreadable", "error_type": type(e).__name__}))
         raise ApiError(503, "dependency_down", "The flow store cannot be read right now.") from None
+    except LockTimeout:  # one lock file: a publish, another writer or call-state may hold it, so no Retry-After
+        raise ApiError(409, "flows_busy", "The flows are being changed by someone else. Try again in a moment.") from None
 
 
 def _names(flow: str, version: str | None = None) -> None:

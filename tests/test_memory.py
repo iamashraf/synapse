@@ -231,3 +231,15 @@ def test_call_state_refusing_the_sid_is_a_refusal_here(tmp_path):
     from synapse.memory.app import HttpCallState
     c = TestClient(create_app(HttpCallState("http://cs", transport=httpx.MockTransport(lambda r: httpx.Response(403, json={"detail": "caller sid required"}))), str(tmp_path / "m.db")))
     assert c.get("/calls/a/memory", headers={"Authorization": "Bearer tok-a"}).status_code == 403
+
+
+@pytest.mark.parametrize("method", ["save", "recall"])
+def test_a_reverify_answer_from_call_state_is_a_clean_refusal(tmp_path, method):
+    import httpx
+
+    from synapse.memory.app import HttpCallState
+    t = httpx.MockTransport(lambda r: httpx.Response(409, json={"detail": "reverify", "reverify": True}))
+    c = TestClient(create_app(HttpCallState("http://cs", transport=t), str(tmp_path / "m.db")), raise_server_exceptions=False)
+    h = {"Authorization": "Bearer tok-a", "X-Caller-Sid": "PA_thief"}
+    r = c.post("/calls/a/memory", json={"kind": "summary", "text": "s"}, headers=h) if method == "save" else c.get("/calls/a/memory", headers=h)
+    assert (r.status_code, r.json()) == (403, {"detail": "bad token"})

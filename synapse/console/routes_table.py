@@ -12,13 +12,14 @@ ROLE_PERMISSIONS = {
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "users.reset"),
 }
-PUBLIC = frozenset({"health.read", "session.login", "session.activate"})                 # no session needed
+PUBLIC = frozenset({"health.read", "session.login", "session.activate", "demo.read"})                 # no session needed
 SIGNED_IN = frozenset({"session.logout", "session.read", "session.password"})            # any signed-in user, no role check
 ROLE_ACTIONS = frozenset(a for perms in ROLE_PERMISSIONS.values() for a in perms)
 ALL_ACTIONS = ROLE_ACTIONS | PUBLIC | SIGNED_IN
 
 ROUTES = (  # (method, path, action)
     ("GET", "/api/health", "health.read"),
+    ("GET", "/api/demo/simulator", "demo.read"),
     ("POST", "/api/login", "session.login"),
     ("POST", "/api/logout", "session.logout"),
     ("GET", "/api/me", "session.read"),

@@ -55,7 +55,8 @@ def make_env(tmp_path, voiceprints="default", threshold=0.5, pepper=PEPPER, cloc
 def new_call(env):
     j = env.c.post("/calls").json()
     env.id, env.keypad = j["call_id"], j["keypad_token"]
-    env.auth = {"Authorization": f"Bearer {env.app.state.calls[env.id]['worker_token']}"}
+    env.auth = {"Authorization": f"Bearer {env.app.state.calls[env.id]['worker_token']}", "X-Caller-Sid": "PA_first"}
+    env.c.post(f"/calls/{env.id}/caller_joined", json={"sid": "PA_first"}, headers=env.auth)  # the call records its first participant
     return env
 
 

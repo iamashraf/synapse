@@ -8,7 +8,6 @@ export const wallTestIds = {
   detail: 'call-detail',
   detailStep: 'call-detail-step',
   detailPathItem: 'call-detail-path-item',
-  detailTurn: 'call-detail-turn',
   detailEnded: 'call-detail-ended',
   detailEndedReason: 'call-detail-ended-reason',
 } as const;

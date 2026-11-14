@@ -1,13 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isApiError, type CallDetail } from '@/api';
 import { useLiveState } from '@/live';
 import {
   Banner,
-  Button,
   EmptyState,
   ErrorState,
   ForbiddenState,
-  Icon,
   IconButton,
   Panel,
   PanelErrorBoundary,
@@ -20,15 +18,13 @@ import {
   useParams,
   useRouter,
   useToast,
-  type IconName,
 } from '@/ui';
 import { formatClock as clock, timeMs } from './clock';
 import { detailMessages as m, endedReasonText } from './messages';
+import { Transcript } from '../transcript/Transcript';
 import { wallTestIds } from './testIds';
 import { useCallDetail } from './queries';
 import './detail.css';
-
-type Turn = CallDetail['transcript'][number];
 
 /** What app/ gives the slot: the flow, the version, the current step and the path taken. */
 export interface FlowViewProps {
@@ -81,79 +77,6 @@ function Trace({ label, what, value }: { readonly label: string; readonly what: 
         <span className="mono">{value}</span>
         <Copy what={what} text={value} />
       </dd>
-    </>
-  );
-}
-
-type Who = NonNullable<Turn['who']> | 'unknown';
-const turnIcon: Readonly<Record<Who, IconName>> = { caller: 'user', agent: 'bot', system: 'info', unknown: 'info' };
-const turnSource: Readonly<Record<Who, string>> = { caller: m.callerSaid, agent: m.agentWrote, system: m.systemSaid, unknown: m.systemSaid };
-
-function Transcript({ turns }: { readonly turns: readonly Turn[] }) {
-  const log = useRef<HTMLDivElement>(null);
-  const scrolledUp = useRef(false);
-  const previous = useRef<number | null>(null);
-  const [unseen, setUnseen] = useState(0);
-
-  const toBottom = () => {
-    const el = log.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  };
-
-  useLayoutEffect(() => {
-    const added = previous.current === null ? 0 : turns.length - previous.current;
-    const first = previous.current === null;
-    previous.current = turns.length;
-    if (first) toBottom();
-    else if (added > 0) {
-      if (scrolledUp.current) setUnseen((n) => n + added);
-      else toBottom();
-    }
-  }, [turns.length]);
-
-  return (
-    <>
-      {unseen > 0 && (
-        <div className="detail-newturns">
-          <Button size="sm" onClick={() => { toBottom(); scrolledUp.current = false; setUnseen(0); }}>
-            {m.newTurns(unseen)}
-          </Button>
-        </div>
-      )}
-      <div
-        ref={log}
-        role="log"
-        aria-live="off"
-        aria-label={m.transcriptLabel}
-        tabIndex={0}
-        className="detail-log"
-        onScroll={(event) => {
-          const el = event.currentTarget;
-          scrolledUp.current = el.scrollHeight - el.scrollTop - el.clientHeight > 24;
-          if (!scrolledUp.current) setUnseen(0);
-        }}
-      >
-        {turns.length === 0 ? (
-          <span className="muted">{m.noTranscript}</span>
-        ) : (
-          <ol className="detail-turns">
-            {turns.map((turn, index) => {
-              const who: Who = turn.who ?? 'unknown'; // a null speaker is shown as an Unknown system line
-              return (
-                <li key={`${turn.at ?? ''}-${String(index)}`} data-testid={wallTestIds.detailTurn} data-who={who} className={cx('detail-turn', who === 'agent' ? 'ai' : who !== 'caller' && 'system')}>
-                  <header>
-                    <Icon name={turnIcon[who]} size="sm" />
-                    <b>{m.who[who]}</b>
-                    {turn.at !== null && timeMs(turn.at) !== null && <time className="xs muted mono" dateTime={turn.at}>{clock(turn.at)}</time>}
-                    <span className="xs muted">{turnSource[who]}</span>
-                  </header>
-                  {turn.text === null ? <span className="muted">{m.removed}</span> : <UntrustedText text={turn.text} />}
-                </li>
-              );
-            })}
-          </ol>
-        )}
-      </div>
     </>
   );
 }

@@ -139,6 +139,20 @@ def test_redact_keypad_split_rule_keeps_short_or_timed_numbers_readable(text):
     assert redact_keypad(text) == text and mask_display(text) == text
 
 
+@pytest.mark.parametrize("text", ["4 + 8 + 2 + 1", "4 | 8 | 2 | 1", "4 _ 8 _ 2 _ 1", "4 ;8; 2 ;1", "4:8:2:1", "it was 4:8:2:1 ok",
+                                  "four_eight_two_one", "4_eight_2_one", "four | eight | two | one"])
+def test_redact_keypad_masks_padded_colon_and_underscore_word_splits(text):
+    for fn in (redact_keypad, mask_display):
+        out = fn(text)
+        assert "[number withheld]" in out and not re.search(r"\d|four|eight", out), (fn.__name__, out)
+
+
+@pytest.mark.parametrize("text", ["12:30", "12:30:45", "9:05", "at 9:05 or 12:30", "2 + 2 = 4", "4:8 then 2", "one_off", "one_time",
+                                  "4 | 8 then 2", "3 _ 2"])
+def test_redact_keypad_padded_and_colon_rules_keep_times_and_short_runs_readable(text):
+    assert redact_keypad(text) == text and mask_display(text) == text
+
+
 @pytest.mark.parametrize("text", ["2026-11-14", "14/11/2026", "1,234.50"])
 def test_redact_keypad_dates_and_amounts_stay_withheld_as_before(text):
     assert redact_keypad(text) == "[number withheld]"
@@ -265,7 +279,8 @@ def test_redact_secrets_is_idempotent():
 
 
 @pytest.mark.parametrize("unit", ["a-", "a1-", "a.b.", "a1.b2.", "key=", "x-token=", "key-", "tok_", "token ", "bearer ", "cust ",
-                                  "secret:", "A1b2.C3d4.", "key_1-", "a\u2013b ", "sk-a1", "9f8e", "1 ", "1_", "1|", "1\u00b7", "one|", "1;-"])
+                                  "secret:", "A1b2.C3d4.", "key_1-", "a\u2013b ", "sk-a1", "9f8e", "1 ", "1_", "1|", "1\u00b7", "one|", "1;-",
+                                  "1 + ", "1 _ ", "1  |  ", "4:", "1:1", "12:", "one_", "one | ", "1" + " " * 50 + "|x "])
 def test_masking_is_linear_on_long_hostile_input(unit):  # caller-controlled text: 100,000 characters must not stall export or a request
     import time
     text = unit * (100_000 // len(unit))

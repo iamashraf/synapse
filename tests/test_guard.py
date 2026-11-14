@@ -125,6 +125,25 @@ def test_redact_keypad_masks_split_forms(text):
         r"(?i)\b(zero|oh|one|two|three|four|five|six|seven|eight|nine|twenty|forty|ten)\b", out.replace("people", ""))
 
 
+@pytest.mark.parametrize("text", ["4_8_2_1", "4|8|2|1", "4,8;2;1", "4+8+2+1", "4·8·2·1", "4*8*2*1", "4#8#2#1", "48|21",
+                                  "four|eight|two|one", "4111|1111|1111|1111", "it is 4_8_2_1 ok", "4;8;2;1;"])
+def test_redact_keypad_masks_uncued_runs_split_by_one_other_separator(text):
+    for fn in (redact_keypad, mask_display):
+        out = fn(text)
+        assert "[number withheld]" in out and not re.search(r"\d|four|eight", out), (fn.__name__, out)
+
+
+@pytest.mark.parametrize("text", ["12:30", "meet at 12:30 today", "version 1.2", "step 2 of 3", "2+2=4", "a|b|c", "10% off",
+                                  "4_8 then 2", "3_2", "1;2;3"])
+def test_redact_keypad_split_rule_keeps_short_or_timed_numbers_readable(text):
+    assert redact_keypad(text) == text and mask_display(text) == text
+
+
+@pytest.mark.parametrize("text", ["2026-11-14", "14/11/2026", "1,234.50"])
+def test_redact_keypad_dates_and_amounts_stay_withheld_as_before(text):
+    assert redact_keypad(text) == "[number withheld]"
+
+
 def test_redact_keypad_digits_inside_a_longer_number_are_masked_as_a_whole():
     assert redact_keypad("account 123456789012 ok") == "account [number withheld] ok"
 
@@ -246,7 +265,7 @@ def test_redact_secrets_is_idempotent():
 
 
 @pytest.mark.parametrize("unit", ["a-", "a1-", "a.b.", "a1.b2.", "key=", "x-token=", "key-", "tok_", "token ", "bearer ", "cust ",
-                                  "secret:", "A1b2.C3d4.", "key_1-", "a\u2013b ", "sk-a1", "9f8e", "1 "])
+                                  "secret:", "A1b2.C3d4.", "key_1-", "a\u2013b ", "sk-a1", "9f8e", "1 ", "1_", "1|", "1\u00b7", "one|", "1;-"])
 def test_masking_is_linear_on_long_hostile_input(unit):  # caller-controlled text: 100,000 characters must not stall export or a request
     import time
     text = unit * (100_000 // len(unit))
@@ -291,7 +310,7 @@ def test_mask_display_other_cues_leave_ordinary_text_readable(text):
     "pin or one time code 482", "PIN for card 2 is 482", "pin #1 is 482", "my pin is 4 and 82", "my pin is four hundred and eighty two",
     "the cvv on the back of my card is 482", "pin482", "cvv482", "otp482", "P I N 482", "p.i.n. 482", "pincode 482", "my pins are 482",
     "cv2 482", "password is 482", "pass code 482", "security-code 482", "security  code 482", "access code 482",
-    "card security number 482", "482 is my cvv", "482, that's the security code", "pin 4;8;2", "pin 4:8:2", "pin 4_8_2", "pin 4+8+2",
+    "card security number 482", "482 is my cvv", "482, that's the security code", "pin 4;8;2", "pin 4:8:2", "pin 4_8_2", "pin 4+8+2", "pin 4|8|2", "pin 4·8·2",
     "my PIN is 4 8 2", "pin\u00a0482", "pin ٤٨٢", "pin 4\u200b8\u200b2"])
 def test_a_cued_line_has_every_number_withheld(text):
     out = mask_display(text)

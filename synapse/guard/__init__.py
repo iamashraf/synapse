@@ -92,7 +92,9 @@ _TEENS = r"(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eigh
 _TENS = r"(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
 _REPEAT = rf"\b(?:double|triple)[\s-]+(?:\d\b|{_ONES}\b)"  # "double four" is two digits, "triple 7" three
 _ITEM = rf"(?:{_REPEAT}|\d+|\b(?:{_TEENS}|{_TENS}(?:[\s-]+{_ONES})?|{_ONES})\b)"
-_RUN = re.compile(rf"(?i){_ITEM}(?:[\s,.\-/]+{_ITEM})*")
+# Items join on any mix of the plain separators, or on one other non-alphanumeric character ("4_8_2_1", "4|8|2|1", "4·8·2·1").
+# The colon is left out so a time ("12:30") stays readable; the two alternatives share no character, so matching stays linear.
+_RUN = re.compile(rf"(?i){_ITEM}(?:(?:[\s,.\-/]+|[^\w\s,./:-]|_){_ITEM})*")
 _ITEM_RE = re.compile(rf"(?i){_ITEM}")
 _REPEAT_RE = re.compile(rf"(?i){_REPEAT}")
 _ONES_RE = re.compile(rf"(?i)\b{_ONES}\b")
@@ -120,7 +122,8 @@ def redact_keypad(text: str, min_digits: int = 4) -> str:
 
     The text is normalised first (NFKC, so fullwidth and other Unicode digits become ASCII; format characters such as
     zero-width spaces removed). Then every run of digits and number words (zero to nine, "oh", ten to ninety-nine)
-    joined by whitespace, commas, dots, hyphens or slashes, in any mix, is replaced by `[number withheld]` when it
+    joined by whitespace, commas, dots, hyphens or slashes, in any mix, or by one other non-alphanumeric character except
+    the colon ("4_8_2_1", "4|8|2|1", "4;8;2;1"), is replaced by `[number withheld]` when it
     stands for 4 or more digits ("4, 8, 2, 1", "48 twenty-one", "one one one 1", "1.1.1.1", digits on two lines).
 
     It deliberately also masks what is not a code: a year, an amount, a 4-digit run of number words in a sentence

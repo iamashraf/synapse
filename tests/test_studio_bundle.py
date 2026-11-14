@@ -177,6 +177,34 @@ def test_unresolved_lock_refused_at_write_and_at_read(env):
     assert ok and code(lambda: env.read(validate_flow_body=OK_FLOW, verify_locks=OK_FLOW)) == "lock_unresolved"
 
 
+@pytest.mark.parametrize("kind", ["flow", "binding"])
+def test_a_flow_or_binding_lock_is_refused_at_write(env, kind):
+    other = env.put(kind, "x_one", {"nodes": []}, locks={})
+    env.put("flow", "f_one", {"nodes": []}, locks=locks_for(other, f"{kind}:x_one"))
+    env.bump()
+    assert code(env.write) == "lock_unresolved"
+    assert not (env.root / "CURRENT").exists()
+
+
+def test_kill_switch_survives_a_bundle_whose_bodies_fail_to_load(env):
+    env.put("tool", "t_bad", {"name": "t_bad", "impl": "no_such_impl", "title": "x", "config": {"min_tier": "anonymous", "max_calls": 1}})
+    env.store.meta_set("kill_switch", "1")
+    env.bump()
+    env.write()
+    with pytest.raises(BundleError) as e:
+        env.read()
+    assert e.value.code == "body_invalid" and e.value.kill is True and e.value.manifest.kill_switch is True
+
+
+def test_a_failed_read_without_a_verified_manifest_does_not_claim_kill(env):
+    env.write()
+    p = env.current_dir() / "manifest.json"
+    p.write_text(p.read_text().replace('"seq":1', '"seq":2'))
+    with pytest.raises(BundleError) as e:
+        env.read()
+    assert e.value.code == "manifest_mac" and e.value.manifest is None and e.value.kill is False
+
+
 def test_flow_validator_issue_is_body_invalid(env):
     env.put("flow", "f_one", {"nodes": []}, locks={})
     env.bump()

@@ -13,6 +13,7 @@ from synapse.studio.activeset import ActiveSet
 from synapse.studio.approval import MODES, ApprovalRow, Channel, Requirement, required_signers, satisfied
 from synapse.studio.audit import StudioAudit
 from synapse.studio.blocks.common import BlockIssue, canonical_json, version_sha
+from synapse.studio.bundle import _MODELS
 from synapse.studio.store import RevConflict, Store, StoreError, Version, _check
 
 Validators = Mapping[str, Callable[[dict, ActiveSet], list[BlockIssue]]]
@@ -38,7 +39,8 @@ class Actor:
 
 class Refused(Exception):
     """code: state, hash, gate_missing, gate_failed, gate_stale, approval, shared_impact_unseen, revalidate, lock_stale,
-    invalid, self_approval, not_permitted, no_previous. `missing` carries the approval codes; `issues` the block issues."""
+    invalid, self_approval, not_permitted, no_previous, lock_unresolved (a lock the bundle writer would refuse), in_use
+    (retire of a block an active agent uses; `issues` lists the agents). `missing` carries the approval codes; `issues` the block issues."""
 
     def __init__(self, code: str, *, missing: tuple[str, ...] = (), issues: tuple[BlockIssue, ...] = ()):
         super().__init__(code)
@@ -280,6 +282,8 @@ class Studio:
     def _locks_current(self, v: Version) -> None:
         for key, lock in (v.locks or {}).items():
             kind, _, name = key.partition(":")
+            if kind not in _MODELS:  # the bundle writer holds only block locks: a flow or binding lock would stop every publish
+                raise Refused("lock_unresolved")
             try:
                 ver, sha = lock["version"], lock["sha256"]
                 cur = self.store.active_version(kind, name)
@@ -312,11 +316,19 @@ class Studio:
         return self._run("studio.rollback", _ref(kind, name, cur.version if cur else None), cur.sha256 if cur else None,
                          subject, go, "rolled back")
 
+    def _users(self, kind: str, name: str) -> list[str]:
+        """Active agents that name this tool (grants), guardrail or policy: retiring it would break their bundle."""
+        field = {"tool": "grants", "guardrail": "guardrail", "policy": "policies"}.get(kind)
+        refs = lambda a: a.body.get(field) if isinstance(a.body.get(field), list) else [a.body.get(field)]  # noqa: E731
+        return [a.name for a in self.store.all_active() if field and a.kind == "agent" and name in refs(a)]
+
     def retire(self, kind: str, name: str, version: str, *, reason_code: str, subject: Actor) -> Version:
         _reason_code(reason_code)
 
         def go(v: Version) -> Version:
             self._expect(v, "active")
+            if users := self._users(kind, name):
+                raise Refused("in_use", issues=tuple(BlockIssue("in_use", f"agent:{n}", "an active agent uses this block") for n in users))
             out = self._move(v, "retired", "retire", subject.user, "retired")
             self.store.meta_incr("desired_seq")
             return out

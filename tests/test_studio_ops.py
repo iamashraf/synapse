@@ -302,6 +302,31 @@ def test_retire_active_version(env):
     refused("state", lambda: env.s.retire(v.kind, v.name, v.version, reason_code="old", subject=ALICE))
 
 
+@pytest.mark.parametrize("kind,name", [("guardrail", "g_one"), ("policy", "p_one"), ("tool", "t_one")])
+def test_retire_refused_while_an_active_agent_uses_the_block(env, kind, name):
+    blk = env.live(kind, name, BODY, approvers=(BOB,))
+    agent = env.live("agent", "a_one", {"grants": [name] if kind == "tool" else [], "guardrail": name if kind == "guardrail" else None,
+                                        "policies": [name] if kind == "policy" else []}, r1=True)
+    e = refused("in_use", lambda: env.s.retire(kind, name, blk.version, reason_code="old", subject=ALICE))
+    assert [i.path for i in e.issues] == ["agent:a_one"]
+    assert env.store.active_version(kind, name).version == blk.version
+    env.s.retire("agent", "a_one", agent.version, reason_code="old", subject=ALICE)
+    assert env.s.retire(kind, name, blk.version, reason_code="old", subject=ALICE).state == "retired"
+
+
+def test_activation_refuses_a_flow_lock_the_bundle_writer_would_refuse(env):
+    f2 = env.live("flow", "f_two", BODY, r1=True)
+    v = env.ready(env.candidate("flow", "f_one", BODY, locks={"flow:f_two": {"version": f2.version, "sha256": f2.sha256}}), r1=True)
+    refused("lock_unresolved", act(env, v))
+    assert env.store.get_version("flow", "f_one", v.version).state == "candidate"
+
+
+def test_activation_accepts_a_policy_lock(env):
+    p = env.live("policy", "p_one", BODY, approvers=(BOB,))
+    v = env.ready(env.candidate("flow", "f_one", BODY, locks={"policy:p_one": {"version": p.version, "sha256": p.sha256}}), r1=True)
+    assert env.s.activate("flow", "f_one", v.version, subject=ALICE).state == "active"
+
+
 def test_disable_sets_flag_and_never_unsets(env):
     v = env.live()
     assert env.s.disable(v.kind, v.name, v.version, reason_code="breach", subject=ALICE).disabled

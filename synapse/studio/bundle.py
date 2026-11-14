@@ -41,11 +41,17 @@ _RETRIES = 4  # a reader that loses the race with retention re-reads CURRENT
 
 class BundleError(Exception):
     """code: current_missing, manifest_mac, file_hash, extra_file, stale_image, body_invalid, lock_unresolved,
-    flow_unchecked (flows are present and no flow validator was injected)."""
+    flow_unchecked (flows are present and no flow validator was injected).
+    `manifest` is set once the MAC verified. Its kill switch is then trustworthy even though a body failed to load, so
+    a reader that fails toward kill uses `kill` and does not wait for a good bundle."""
 
     def __init__(self, code: str):
         super().__init__(code)
-        self.code = code
+        self.code, self.manifest = code, None
+
+    @property
+    def kill(self) -> bool:
+        return self.manifest is not None and self.manifest.kill_switch
 
 
 @dataclass(frozen=True)
@@ -131,8 +137,8 @@ def _snapshot(store: Store):
                     ver = lock.get("version") if isinstance(lock, dict) else None
                     if kind == "tool" and ver == "v000":
                         continue  # a built-in ToolDef: it comes from code
-                    locked = store.get_version(kind, name, ver) if ver else None
-                    if locked is None or locked.sha256 != lock.get("sha256") or kind == "flow":
+                    locked = store.get_version(kind, name, ver) if ver and kind in _MODELS else None  # no flow or binding locks
+                    if locked is None or locked.sha256 != lock.get("sha256"):
                         raise BundleError("lock_unresolved")
                     blocks[(kind, name, ver)] = locked
         disabled = tuple(f"{k}/{n}/{v}" for k, n, v in store.disabled_versions())
@@ -230,6 +236,14 @@ def _read(root: Path, keys: KeyRing, expect: Expected, vfb: FlowCheck | None, vl
         m = None
     if m is None:
         raise BundleError("manifest_mac")
+    try:
+        return _verify(d, m, expect, vfb, vl)
+    except BundleError as e:
+        e.manifest = m
+        raise
+
+
+def _verify(d: Path, m: Manifest, expect: Expected, vfb: FlowCheck | None, vl: FlowCheck | None) -> VerifiedBundle:
     on_disk = {p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file()} - {"manifest.json"}
     if on_disk - set(m.files):
         raise BundleError("extra_file")

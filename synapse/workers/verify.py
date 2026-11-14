@@ -187,12 +187,14 @@ class DateOfBirthTask(_Step):
         # Task 1 spike (decision stt-node-diversion): "vad" turn detection, or the text detector waits the full max_delay
         super().__init__(deps, {"turn_detection": "vad", **_NO_REPLY}, "Confirm the caller's date of birth")
         self._parts: list[str] = []
+        self._carry = ""  # the last turn's text when it did not parse: a pause can end a turn in the middle of a date
 
     def _take(self, text: str) -> None:
         self._parts.append(text)  # a pause can split the date across two final transcripts
 
     def _cleanup(self) -> None:
         self._parts.clear()
+        self._carry = ""
 
     def stt_node(self, audio, model_settings):
         return divert_secret(Agent.default.stt_node(self, audio, model_settings), self._take)
@@ -213,7 +215,8 @@ class DateOfBirthTask(_Step):
 
     async def _turn(self) -> None:
         text, self._parts = " ".join(self._parts), []
-        d = parse_spoken_dob(text)
+        d = parse_spoken_dob(f"{self._carry} {text}") or parse_spoken_dob(text)  # a split date, or just this turn
+        self._carry = "" if d else text  # one turn back only: stale words never pile up
         del text
         if d is None:
             return self._miss(lines.DOB_REASK, lines.DOB_FAILED)

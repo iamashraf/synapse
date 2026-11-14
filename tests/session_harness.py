@@ -375,7 +375,7 @@ class FakeJobCtx:
         self.participant = participant
         self.job = SimpleNamespace(metadata=json.dumps({"call_id": "c1", "worker_token": "t"}))
         self.proc = SimpleNamespace(userdata={"vad": object()})
-        self.room = SimpleNamespace()
+        self.room = SimpleNamespace(on=lambda *a, **k: None)  # reset_on_rejoin registers handlers on it
         self.add_shutdown_callback = self.shutdown_callbacks.append
 
     @property

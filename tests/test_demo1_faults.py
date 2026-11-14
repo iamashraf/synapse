@@ -187,7 +187,6 @@ def test_unjoined_call_past_the_token_life_is_ended_expired(env):
     assert len(_expired_rows(audit, call)) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="joined call at the 30-minute limit is never marked ended with reason expired (call-state gap, sent to call-live)")
 def test_joined_call_past_the_30_minute_limit_is_ended_expired(env):
     c, clk, audit = env
     call = _new(c, joined=True)

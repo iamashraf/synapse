@@ -1383,5 +1383,11 @@
 {"fn": "route.create", "inputs": {"admit_refusal": null, "origin_ok": false}, "reason": "origin", "status": 403},
 {"fn": "route.create", "inputs": {"admit_refusal": "rate_limit", "origin_ok": false}, "reason": "origin", "status": 403},
 {"fn": "route.create", "inputs": {"admit_refusal": "client_cap", "origin_ok": false}, "reason": "origin", "status": 403},
-{"fn": "route.create", "inputs": {"admit_refusal": "concurrent_cap", "origin_ok": false}, "reason": "origin", "status": 403}
+{"fn": "route.create", "inputs": {"admit_refusal": "concurrent_cap", "origin_ok": false}, "reason": "origin", "status": 403},
+{"fn": "handoff_refusal", "inputs": {"active": "front_door", "hops": 0, "state": "verified", "tier": "unverified", "to": "lost_card"}, "reason": "tier too low: needs strong_verified"},
+{"detail": "tier too low: needs strong_verified", "fn": "route.handoff", "inputs": {"active": "front_door", "hops": 0, "pending_handoff": null, "state": "verified", "tier": "unverified", "to": "lost_card"}, "status": 403},
+{"fn": "handoff_refusal", "inputs": {"active": "front_door", "hops": 6, "state": "verified", "tier": "unverified", "to": "lost_card"}, "reason": "tier too low: needs strong_verified"},
+{"fn": "handoff_refusal", "inputs": {"active": "front_door", "hops": 0, "state": "verified", "tier": "voice_verified", "to": "lost_card"}, "reason": "tier too low: needs strong_verified"},
+{"detail": "tier too low: needs strong_verified", "fn": "route.handoff", "inputs": {"active": "front_door", "hops": 0, "pending_handoff": null, "state": "verified", "tier": "voice_verified", "to": "lost_card"}, "status": 403},
+{"fn": "handoff_refusal", "inputs": {"active": "front_door", "hops": 6, "state": "verified", "tier": "voice_verified", "to": "lost_card"}, "reason": "tier too low: needs strong_verified"}
 ]

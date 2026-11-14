@@ -23,7 +23,7 @@ PENDINGS = {"none": None, "other_unconfirmed": ("CARD-1001-B", None), "unconfirm
 def run_condition(fn: str, i: dict):
     """The new code's answer for one function row: the moved function, or the condition that wraps it."""
     if fn == "handoff_refusal":
-        return calls.handoff_refusal({"state": i["state"]}, CallMemory(active=i["active"], hops=i["hops"]), i["to"], 6)
+        return calls.handoff_refusal({"state": i["state"]}, CallMemory(active=i["active"], hops=i["hops"], tier=i.get("tier", "strong_verified")), i["to"], 6)
     if fn == "pending_refusal":
         return calls.pending_refusal({"pending_handoff": i["pending_handoff"]}, i["to"])
     if fn == "joined_refusal":
@@ -36,7 +36,7 @@ def decide(entry: dict) -> tuple[int, str | None]:
     """The library's answer for one route row, as the (status, reason) the legacy route gave."""
     i, fn = entry["inputs"], entry["fn"]
     if fn == "route.handoff":
-        c = ctx(facts(i["state"], None, i["pending_handoff"], active=i["active"], hops=i["hops"]))
+        c = ctx(facts(i["state"], None, i["pending_handoff"], active=i["active"], hops=i["hops"], tier=i.get("tier", "strong_verified")))
         d = authorize(AGENT_CAP, "call.handoff", call_res(to=i["to"]), c)
     elif fn == "route.joined":
         d = authorize(AGENT_CAP, "call.joined", call_res(agent=i["agent"]), ctx(facts(pending_handoff=i["pending_handoff"])))

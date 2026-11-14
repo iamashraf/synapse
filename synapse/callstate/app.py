@@ -808,7 +808,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             with mutate(cid) as c:
                 set_worker(c, used[-1])
             m = {"call_id": cid, "worker_token": used[-1], "resume": resume}
-            if (t := stored_trace(cid)):  # the worker parents its session span here: one trace per call
+            if (t := stored_trace(cid)) and all(t):  # the worker parents its session span here: one trace per call
                 m["traceparent"] = f"00-{t[0]}-{t[1]}-01"
             return json.dumps(m)
 

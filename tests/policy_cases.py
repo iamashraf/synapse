@@ -137,6 +137,8 @@ add("P5", "ended", AGENT_CAP, "call.handoff", H("lost_card"), ctx(facts(state="e
 add("P5", "unknown target", AGENT_CAP, "call.handoff", H("nope"), ctx(facts(active="front_door")), False, reason="unknown target")
 add("P5", "already active", AGENT_CAP, "call.handoff", H("lost_card"), OPEN, False, reason="already active")
 add("P5", "hop limit", AGENT_CAP, "call.handoff", H("lost_card"), ctx(facts(active="front_door", hops=6)), False, reason="hop limit reached")
+add("P5", "unverified caller, tier too low", AGENT_CAP, "call.handoff", H("lost_card"), ctx(facts(active="front_door", tier="unverified")), False, reason="tier too low: needs strong_verified")
+add("P5", "voice-only caller, tier too low", AGENT_CAP, "call.handoff", H("lost_card"), ctx(facts(active="front_door", tier="voice_verified")), False, reason="tier too low: needs strong_verified")
 add("P5", "hop 5 still allowed", AGENT_CAP, "call.handoff", H("lost_card"), ctx(facts(active="front_door", hops=5)), True)
 add("P5", "caller cannot hand off", BROWSER_CALLER, "call.handoff", H("lost_card"), OPEN, False, "P29", "wrong listener")
 add("P5", "wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), "call.handoff", H("lost_card"), ctx(facts(active="front_door")), False, reason="bad token")

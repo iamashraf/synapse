@@ -1440,3 +1440,15 @@ def test_a_read_with_a_stale_sid_is_refused_and_changes_nothing(tmp_path, route)
     assert c.app.state.calls[call["call_id"]] == before and len(rows(audit)) == n
     assert c.app.state.calls[call["call_id"]]["caller_sid"] == "PA_first"
     assert hit(c, call, ("GET", "state", None)).json() == {"state": "verified", "customer_id": "C1001"}
+
+
+def test_a_voice_only_handoff_is_refused_once_by_the_tier_gate(env):
+    # one tier check on the whole handoff path: the route answers the policy reason, nothing else adds or rewrites one
+    c, _, _ = env
+    call = mk(c)
+    from synapse.callmemory import CallMemory
+    from synapse.policy import calls
+    assert calls.handoff_refusal({"state": "verified"}, CallMemory(tier="voice_verified"), "lost_card", 6) == "tier too low: needs strong_verified"
+    assert calls.handoff_refusal({"state": "verified"}, CallMemory(tier="voice_verified", active="lost_card"), "front_door", 6) is None
+    r = handoff(c, call, "lost_card", verified=False)  # an unverified caller: refused with the same single reason, state unchanged
+    assert (r.status_code, r.json()["detail"]) == (403, "tier too low: needs strong_verified")

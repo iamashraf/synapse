@@ -520,7 +520,9 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
            for n, a in (("flow", "call.flow_read"), ("flow/graph", "call.flow_graph_read"))},
         **{f"POST /calls/{{call_id}}/{n}": (a, ("internal",), False)
            for n, a in (("flow/event", "call.flow_event"), ("flow/turn", "call.flow_turn"), ("flow/entered", "call.flow_entered"),
-                        ("flow/spoken", "call.flow_spoken"), ("flow/hold", "call.flow_hold"), ("transcript", "call.transcript_write"))},
+                        ("flow/spoken", "call.flow_spoken"), ("flow/hold", "call.flow_hold"), ("transcript", "call.transcript_write"),
+                        ("transcript/{seq}/cut", "call.transcript_write"), ("speaking", "call.transcript_write"))},
+        "PATCH /calls/{call_id}/transcript/{seq}": ("call.transcript_write", ("internal",), False),
         **{f"{m} /staff/{n}": (a, ("internal",), True)  # decided by the guard on the peer's identity; the staff token is the route's own
            for m, n, a in (("GET", "calls", "staff.calls_list"), ("GET", "calls/{call_id}", "staff.call_read"),
                            ("GET", "calls/{call_id}/state", "staff.call_state_read"), ("GET", "events", "staff.events_read"),
@@ -551,6 +553,10 @@ def at(c, call, path, method="post", **kw):
 
 
 def handoff(c, call, to="lost_card", **kw):
+    # a specialist needs a keypad-verified caller (the tier gate): verify first, unless the call is verified or over
+    stored = c.app.state.calls[call["call_id"]]
+    if stored["state"] == "unverified" and stored["record"].tier == "unverified":
+        assert verify(c, call).status_code == 200
     return at(c, call, "handoff", json={"to": to}, **kw)
 
 
@@ -729,6 +735,7 @@ def test_ended_state_still_readable_for_the_summary_window(env):
 def test_audit_down_refuses_a_handoff_and_changes_nothing(env, monkeypatch):
     c, chain = env
     call = mk(c)
+    verify(c, call)  # the tier gate wants a verified caller; verified before the audit goes down
 
     def boom(event):
         raise AuditUnavailable("down")

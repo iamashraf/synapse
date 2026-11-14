@@ -689,8 +689,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             yield armed
         except Exception as e:
             if armed.on and decider.actions[action].state_changing:
-                decider.outcome(request, subject, action, ok=False, reason=getattr(e, "detail", ""), call_id=call_id, customer=customer,
-                                resource_ref=resource_ref)
+                decider.outcome(request, subject, action, ok=False, reason=getattr(e, "audit_reason", getattr(e, "detail", "")),
+                                call_id=call_id, customer=customer, resource_ref=resource_ref)
             raise
         if armed.on and decider.actions[action].state_changing:
             decider.outcome(request, subject, action, ok=True, call_id=call_id, customer=customer, resource_ref=resource_ref)
@@ -711,7 +711,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                        decider.ctx(call_facts(call)), call_id=call_id, customer=customer)
                 if not d.allow:
                     if d.reason == "no escalation to cancel":  # the route's own answer for a cancel with nothing queued
-                        raise staff_escalation.Refused(409, "conflict")
+                        raise staff_escalation.Refused("conflict")
                     deny(d)
                 armed.on = True
                 yield

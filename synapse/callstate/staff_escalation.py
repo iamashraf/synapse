@@ -6,11 +6,14 @@ import re
 import secrets
 import threading
 import time
+from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -39,11 +42,34 @@ ERRORS = {
     "media_unavailable": (503, "Call audio is not available."),
     "unavailable": (503, "State is not available."),
 }
-REFUSED = {"not_offered_to_user": "not_offered_to_you", "not_in_wrap_up": "not_in_wrap_up"}
+REFUSED = {"not_offered_to_user": "not_offered_to_you", "not_in_wrap_up": "not_in_wrap_up", "attachment_too_large": "bad_request"}
+# code -> the registered audit reason its terminal row carries
+AUDIT_REASON = {"not_offered_to_you": "not offered to you", "session_expired": "expired", "move_not_allowed": "move not allowed",
+                "media_unavailable": "state unavailable", "unavailable": "state unavailable"}
 
 
 class Refused(HTTPException):
-    """A policy refusal that answers in the escalation routes' fixed error body; `detail` is the ERRORS code."""
+    """A refusal that answers in the escalation routes' fixed error body; `detail` is the ERRORS code, `audit_reason` the
+    registered reason the route's terminal audit rows carry."""
+    def __init__(self, code: str, audit_reason: str | None = None):
+        super().__init__(ERRORS[code][0], code)
+        self.audit_reason = audit_reason or AUDIT_REASON.get(code, "invalid request")
+
+
+def reason_of(e: BaseException) -> str:
+    """The registered audit reason for a route's failure: a Refused names its own; a bad body is an invalid request."""
+    if isinstance(e, Refused):
+        return e.audit_reason
+    return "invalid request" if isinstance(e, (RequestValidationError, HTTPException)) else "state unavailable"
+
+
+@dataclass
+class Rec:
+    """What a route's terminal audit rows carry: the action, the escalation and call it touched, the reason when it returns."""
+    action: str
+    eid: str | None = None
+    call_id: str | None = None
+    ok: str = "ok"
 
 
 def _fail(code: str) -> JSONResponse:
@@ -160,16 +186,42 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
     def user_of(x_staff_user: str = Header("")) -> str | None:
         return x_staff_user if USER.fullmatch(x_staff_user) and not x_staff_user.startswith("caller-") else None
 
-    def audit(action, decision, reason, eid=None, call_id=None, user=None):
+    def audit(request, action, outcome, reason, eid=None, call_id=None):
+        """The legacy log's row, checked as the chain row it mirrors: the rule and subject the request was decided on."""
+        state = request.scope.get("state", {}) if request else {}
+        d, s = state.get("decision"), state.get("subject")
         try:
-            ev = AuditEvent(kind="outcome", action=action, decision=decision, rule_id="P-ESC-STF", reason=reason,
-                            subject=SubjectRef(identity="staff-gateway"), call_id=call_id,
-                            resource=f"esc:{eid}" if eid else None)
+            ev = AuditEvent(kind="outcome", action=action, decision="ok" if outcome == "ok" else "error",
+                            rule_id=d.rule_id if d else "P-ERR", reason=reason, subject=SubjectRef(identity=s and s.identity),
+                            call_id=call_id, resource=f"esc:{eid}" if eid else None)
         except Exception:
             return  # an audit row that fails its own checks is dropped, never written unchecked
         write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": ev.call_id,
-                     "customer_id": None, "action": ev.action, "outcome": ev.decision, "reason": ev.reason,
+                     "customer_id": None, "action": ev.action, "outcome": outcome, "reason": ev.reason,
                      "resource": ev.resource}])
+
+    @contextmanager
+    def logged(request, rec):
+        """The legacy log's one row for a route: ok with rec.ok when the body returns, else the refusal's reason."""
+        try:
+            yield rec
+        except Exception as e:
+            refused = isinstance(e, RequestValidationError) or (isinstance(e, HTTPException) and e.status_code < 500)
+            audit(request, rec.action, "refused" if refused else "error", reason_of(e), rec.eid, rec.call_id)
+            raise
+        audit(request, rec.action, "ok", rec.ok, rec.eid, rec.call_id)
+
+    def refusing(fn):
+        """fn(), with the engine's refusals raised as Refused (the fixed error body, the registered audit reason)."""
+        try:
+            return fn()
+        except EscalationRefused as e:
+            code = REFUSED.get(e.code, "conflict")
+            raise Refused(code, "body_too_large" if e.code == "attachment_too_large" else None) from None
+        except EscalationUnavailable:
+            raise Refused("unavailable") from None
+        except MediaUnavailable:
+            raise Refused("media_unavailable") from None
 
     def run(action, fn, *, eid=None, call_id=None, ok="ok"):
         """fn() or the refusal as the fixed error body, audited either way."""
@@ -177,15 +229,15 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
             out = fn()
         except EscalationRefused as e:
             code = REFUSED.get(e.code, "conflict")
-            audit(action, "deny", "forbidden" if code == "not_offered_to_you" else "invalid request", eid, call_id)
+            audit(None, action, "deny", "forbidden" if code == "not_offered_to_you" else "invalid request", eid, call_id)
             return _fail(code)
         except EscalationUnavailable:
-            audit(action, "error", "state unavailable", eid, call_id)
+            audit(None, action, "error", "state unavailable", eid, call_id)
             return _fail("unavailable")
         except MediaUnavailable:
-            audit(action, "error", "state unavailable", eid, call_id)
+            audit(None, action, "error", "state unavailable", eid, call_id)
             return _fail("media_unavailable")
-        audit(action, "ok", ok, eid, call_id)
+        audit(None, action, "ok", ok, eid, call_id)
         return out
 
     @r.put("/staff/presence")
@@ -278,17 +330,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
         last = eng.store.last_final_owned_by(user)
         return run("escalation.wrapup", f, eid=last and last.eid, call_id=last and last.call_id, ok="escalation wrap-up saved")
 
-    # worker routes: the call's own worker token, like /closed (not the staff token)
-    def worker_run(action, call_id, fn, eid=None, ok="ok"):
-        try:
-            return fn()
-        except EscalationRefused as e:
-            audit(action, "deny", "invalid request", eid, call_id)
-            return _fail("bad_request" if e.code == "attachment_too_large" else "conflict")
-        except EscalationUnavailable:
-            audit(action, "error", "state unavailable", eid, call_id)
-            return _fail("unavailable")
-
+    # worker routes: the call's own worker token, like /closed (not the staff token). The gate writes the chain's terminal
+    # row (a raised Refused is a refusal there too); `logged` writes the legacy one.
     w = APIRouter()
 
     def waiting(call_id):
@@ -296,22 +339,20 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
         return {"waiting": e is not None and e.state == "queued"}  # the only state a cancel moves
 
     @w.post("/calls/{call_id}/escalate")
-    def escalate(call_id: str, body: Escalate, authorization: str = Header(""), _gate=ctx.gate("escalation.raise")):
+    def escalate(call_id: str, body: Escalate, request: Request, authorization: str = Header(""), _gate=ctx.gate("escalation.raise")):
         call = ctx.worker_call(call_id, authorization)
-        def f():
-            m = eng.trigger(call_id, call["record"].active, body.trigger, body.reason, attachment=body.attachment)
-            audit("escalation.raise", "ok", "escalation queued", m.eid, call_id)
+        with logged(request, Rec("escalation.raise", call_id=call_id, ok="escalation queued")) as rec:
+            m = refusing(lambda: eng.trigger(call_id, call["record"].active, body.trigger, body.reason, attachment=body.attachment))
+            rec.eid = m.eid
             return {"eid": m.eid, "state": m.state, "mode": m.mode, "directives": eng.directive_json(call_id, 0)}
-        return worker_run("escalation.raise", call_id, f)
 
     @w.post("/calls/{call_id}/escalation/cancel")
-    def cancel(call_id: str, authorization: str = Header(""), _gate=ctx.gate("escalation.cancel", attrs=waiting)):
+    def cancel(call_id: str, request: Request, authorization: str = Header(""), _gate=ctx.gate("escalation.cancel", attrs=waiting)):
         ctx.worker_call(call_id, authorization)
-        def f():
-            m = eng.cancel(call_id)
-            audit("escalation.cancel", "ok", "escalation closed", m.eid, call_id)
+        with logged(request, Rec("escalation.cancel", call_id=call_id, ok="escalation closed")) as rec:
+            m = refusing(lambda: eng.cancel(call_id))
+            rec.eid = m.eid
             return {"eid": m.eid, "state": m.state, "mode": m.mode}
-        return worker_run("escalation.cancel", call_id, f)
 
     @w.get("/calls/{call_id}/directives")
     async def directives(call_id: str, after: int = Query(0, ge=0), wait: float = Query(0, ge=0, le=30, allow_inf_nan=False), authorization: str = Header(""),

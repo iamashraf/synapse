@@ -1,0 +1,32 @@
+// No clipped text or overflow on the wall and call detail at 1024/1280/1440 and 200% zoom (512x450).
+// Run: VITE_FIXTURES=1 npx vite --host 127.0.0.1 --port 5174, then node pw/fit-check.mjs
+import { createRequire } from 'node:module';
+import { findOverflow } from '../../../../e2e/lib/no-overflow.mjs';
+
+const require = createRequire(process.env.PW_FROM ?? '/Users/USER/github_space/synapse/e2e/package.json');
+const { chromium } = require('playwright');
+const BASE = process.env.BASE ?? 'http://127.0.0.1:5174';
+const sizes = [[1024, 768], [1280, 720], [1440, 900], [512, 450]];
+const paths = ['/wall', '/wall/long-text-1', '/wall/long-text-2', '/wall/a210'];
+
+const browser = await chromium.launch();
+let failed = 0;
+for (const [width, height] of sizes) {
+  const ctx = await browser.newContext({ viewport: { width, height } });
+  const page = await ctx.newPage();
+  await page.goto(BASE + '/');
+  await page.selectOption('select', 'supervisor'); // fixture user lives in memory: switch, then navigate client-side
+  for (const p of paths) {
+    await page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')); }, p);
+    await page.waitForTimeout(800);
+    const text = (await page.innerText('main')).replace(/\s+/g, ' ');
+    if (/needs a supervisor|Not available/.test(text)) throw new Error(`${p}: not rendered as supervisor: ${text.slice(0, 80)}`);
+    const bad = await findOverflow(page, 'body');
+    console.log(`${width}x${height} ${p}: ${bad.length ? bad.length + ' overflow' : 'ok'}`);
+    for (const b of bad) console.log(`   ${b.selector} "${b.text}" ${b.scrollWidth}x${b.scrollHeight} in ${b.clientWidth}x${b.clientHeight}`);
+    failed += bad.length;
+  }
+  await ctx.close();
+}
+await browser.close();
+process.exit(failed ? 1 : 0);

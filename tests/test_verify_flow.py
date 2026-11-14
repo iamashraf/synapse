@@ -16,7 +16,6 @@ from voice_session import Speech
 from voiceprint_fakes import FakeEmbedder, unit
 
 from livekit import rtc
-from livekit.agents.llm import find_function_tools
 from synapse import specialists
 from synapse.demo_secrets import DEMO_DOBS, dob_patterns, scan
 from synapse.workers import lines
@@ -317,7 +316,7 @@ def test_verify_first_level_comes_from_the_reason():
 
 def test_front_door_has_verify_caller_and_specialists_do_not():
     def names(cls):
-        return {t.info.name for t in find_function_tools(cls())}
+        return {t.id for t in cls().tools}
     assert "verify_caller" in names(FrontDoor)
     for name in specialists.names():
         assert "verify_caller" not in names(resolve(name))

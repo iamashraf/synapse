@@ -19,7 +19,13 @@ G="${G:-$HOME/github_space}"
 export G
 cd "$ROOT"
 
-compose() { command podman compose --env-file "$ENV_FILE" -f "$ROOT/deploy/compose.yaml" "$@"; }
+# STACK_DEMO=1 layers deploy/compose.demo.yaml (SYNAPSE_DEMO_SEED=1 for console and callstate) on every compose call; default off
+compose() {
+  [ "${STACK_DEMO:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo.yaml" "$@"
+  command podman compose --env-file "$ENV_FILE" -f "$ROOT/deploy/compose.yaml" "$@"
+}
+
+demo_banner() { [ "${STACK_DEMO:-0}" = 1 ] && echo "DEMO MODE: STACK_DEMO=1, demo accounts and /demo/simulator are ON (compose.demo.yaml layered)" >&2; return 0; }
 
 project_containers() { command podman ps -aq --filter label=com.docker.compose.project=synapse 2>/dev/null | wc -l | tr -d ' '; }
 
@@ -241,6 +247,7 @@ check_console_cookies() {
 }
 
 up() {
+  demo_banner
   check_console_cookies
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
   if ! command podman info >/dev/null 2>&1; then
@@ -405,7 +412,7 @@ reset() {
   echo "reset done"
 }
 
-status() { report; }
+status() { demo_banner; report; }
 
 stt_log() {
   if [ -f "$OUT/stt.log" ]; then tail -n "$1" "$OUT/stt.log"; else echo "no Whisper log yet ($OUT/stt.log)"; fi
@@ -433,6 +440,8 @@ seed_ready() {
 }
 
 seed() {
+  # the same switch that makes `up` layer compose.demo.yaml; checked first, before any podman call
+  [ "${STACK_DEMO:-}" = 1 ] || { echo "seed FAILED: STACK_DEMO=1 is not set (the demo stack is started with STACK_DEMO=1)"; exit 1; }
   end=$(( $(date +%s) + ${SEED_WAIT_SECS:-60} ))
   for s in callstate console memory knowledge tts; do
     until seed_ready "$s"; do
@@ -458,21 +467,32 @@ seed() {
   echo "knowledge: already present $docs"
   p="$(command podman exec synapse-knowledge-1 python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8802/healthz', timeout=3).read().decode())" 2>/dev/null | sed -n 's/.*"passages": *\([0-9][0-9]*\).*/\1/p')"
   [ -z "$p" ] || echo "knowledge: passages $p"
-  mkdir -m 700 -p "$ROOT/secrets"
+  mkdir -m 700 -p "$ROOT/secrets" && chmod 700 "$ROOT/secrets"  # mkdir -m leaves an existing directory as it was
   git -C "$ROOT" check-ignore -q secrets/demo-roster.md || { echo "seed FAILED: secrets/ not gitignored"; exit 1; }
-  # all output discarded: the roster holds credentials. The roster command writes the console user DB and audit file through its own
-  # path (data/console); this script writes no database itself. umask 077 so the file is never group or world readable.
+  # The roster command runs in the console container (it writes the console user DB and audit file through its own path; this
+  # script writes no database). Its output is discarded: the roster holds credentials. The container copy goes on every exit.
+  c=synapse-console-1 rf=/tmp/demo-roster.md host="$ROOT/secrets/demo-roster.md"
+  # the console must have the demo flag (compose.demo.yaml); only the exact value 1 passes and no other value is printed
+  [ "$(command podman exec "$c" printenv SYNAPSE_DEMO_SEED 2>/dev/null)" = 1 ] || { echo "seed FAILED: console lacks SYNAPSE_DEMO_SEED=1 (start the stack with deploy/compose.demo.yaml)"; exit 1; }
+  trap 'command podman exec "$c" rm -f "$rf" >/dev/null 2>&1' EXIT
   rc=0
-  (umask 077; python -m synapse.console seed --out "$ROOT/secrets/demo-roster.md" >/dev/null 2>&1) || rc=$?
+  command podman exec "$c" sh -c 'umask 077; exec python -m synapse.console seed --out "$0"' "$rf" >/dev/null 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || { echo "seed FAILED: roster seed exited $rc"; exit 1; }
-  [ -f "$ROOT/secrets/demo-roster.md" ] || { echo "seed FAILED: roster file not created"; exit 1; }
-  mode="$(stat -c %a "$ROOT/secrets/demo-roster.md" 2>/dev/null || stat -f %Lp "$ROOT/secrets/demo-roster.md")"
-  [ "$mode" = 600 ] || { rm -f "$ROOT/secrets/demo-roster.md"; echo "seed FAILED: roster file mode is $mode, not 600"; exit 1; }
+  # cp makes the file with the container's mode: copy under umask 077 into the 0700 directory, then fix and check the mode
+  (umask 077; command podman cp "$c:$rf" "$host" >/dev/null 2>&1) || { rm -f "$host"; echo "seed FAILED: roster copy failed"; exit 1; }
+  [ -f "$host" ] || { echo "seed FAILED: roster file not created"; exit 1; }
+  chmod 600 "$host" || { rm -f "$host"; echo "seed FAILED: roster file chmod failed"; exit 1; }
+  mode="$(stat -c %a "$host" 2>/dev/null || stat -f %Lp "$host")"
+  [ "$mode" = 600 ] || { rm -f "$host"; echo "seed FAILED: roster file mode is $mode, not 600"; exit 1; }
   echo "roster: ok (counts are not reported: the command's output is discarded)"
   echo "seed ok"
 }
 
-usage() { echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service] | seed" >&2; exit 64; }
+usage() {
+  echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service] | seed" >&2
+  echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
+  exit 64
+}
 
 cmd="${1:-}"
 [ $# -gt 0 ] && shift

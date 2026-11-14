@@ -1,0 +1,3 @@
+.idtext { display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; max-width: 100%; color: var(--text-2); font-family: var(--font-mono); }
+.idtext-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.idtext-value .untrusted { white-space: nowrap; }

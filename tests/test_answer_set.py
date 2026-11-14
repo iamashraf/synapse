@@ -153,7 +153,8 @@ def _this_module_may_read_the_heldout_file(request):
 # scripts/pin_heldout_digest.py is a deliberate reader: run only by the owner or the gate step, never from a test (see
 # test_the_pin_script_is_referenced_by_no_test_module_or_ci).
 ALLOWED_HELDOUT_READERS = {Path("scripts/eval_gate.py"), Path("tests/test_answer_set.py"), Path("synapse/evals/answer_set.py"),
-                           Path("tests/conftest.py"), Path("scripts/pin_heldout_digest.py")}
+                           Path("tests/conftest.py"), Path("scripts/pin_heldout_digest.py"),
+                           Path("knowledge/eval/heldout.pin")}  # data: the file name, size and sha256 only; nothing reads the held-out file from it
 # What names the held-out answer file once quotes, plus signs, braces, brackets and spaces are removed ("answers_" + "held" + "out",
 # f"answers_{'held'+'out'}", Path("answers_") / "heldout", a glob), or lists the eval directory by pattern.
 def _b64_needles(name: str) -> list[str]:

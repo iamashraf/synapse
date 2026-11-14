@@ -10,11 +10,11 @@ from fastapi.testclient import TestClient
 from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.audit.keys import KeyRing, keygen
 from synapse.audit.verify import verify_dir
-from synapse.callstate.app import create_app
+from synapse.callstate.app import PENDING_ROWS, RESERVED_ROWS, create_app
 from synapse.callstate.limits import InMemoryCallLimiter
 from synapse.policy.routes import CALLSTATE_ROUTES, RouteSpec
 from synapse.policy.rules import RULES
-from synapse.policy.service import PEER_ONLY, Decider, check_alignment, check_routes
+from synapse.policy.service import PEER_ONLY, Decider, _app_keys, check_alignment, check_routes
 from synapse.tls.policies import CALLSTATE
 
 ORIGIN = "http://127.0.0.1:8800"
@@ -559,7 +559,8 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "POST /calls/{call_id}/handoff": ("call.handoff", ("internal",), False),
         "POST /calls/{call_id}/joined": ("call.joined", ("internal",), False),
         **{f"POST /calls/{{call_id}}/action/{n}": (f"bank.{n}", ("internal",), False)
-           for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card")},
+           for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card", "get_balance", "list_transactions",
+                     "open_dispute", "request_order_card", "confirm_order_card", "order_card")},
         **{f"GET /calls/{{call_id}}/{n}": (a, ("internal",), False)
            for n, a in (("flow", "call.flow_read"), ("flow/graph", "call.flow_graph_read"))},
         **{f"POST /calls/{{call_id}}/{n}": (a, ("internal",), False)
@@ -570,6 +571,8 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "GET /calls/{call_id}/chat/inbound": ("call.chat_read", ("internal",), False),
         "POST /calls/{call_id}/chat/inbound/ack": ("call.chat_ack", ("internal",), False),
         "POST /calls/{call_id}/voice-leg": ("call.voice_leg", ("public",), False),
+        "POST /calls/{call_id}/messages": ("call.chat_send", ("public",), False),
+        "GET /calls/{call_id}/chat/stream": ("call.chat_stream", ("public",), False),
         "POST /calls/{call_id}/voice/verify": ("call.voice_verify", ("internal",), False),
         "POST /calls/{call_id}/dob": ("call.dob_verify", ("internal",), False),
         "POST /calls/{call_id}/reset_verification": ("call.reset_verification", ("internal",), False),
@@ -879,6 +882,25 @@ def test_freeze_flow_rows_are_decision_attempt_attempt_attempt_with_outcomes(env
     assert verify_dir(chain.log_dir, chain.keys).ok
 
 
+def test_order_rows_are_attempts_with_outcomes_and_open_dispute_is_one_deny(env):
+    c, chain = env
+    call = verified_at_specialist(c)
+    for n in ("request_order_card", "confirm_order_card", "order_card"):
+        assert act(c, call, n, "card-1").status_code == 200
+    assert act(c, call, "order_card", "card-1").status_code == 403  # the replay
+    assert act(c, call, "open_dispute").status_code == 403
+    rows = bank_rows(chain)
+    assert [(r["action"], r["kind"], r["rule_id"], r["decision"]) for r in rows] == [
+        ("bank.request_order_card", "attempt", "P6", "allow"), ("bank.request_order_card", "outcome", "P6", "ok"),
+        ("bank.confirm_order_card", "attempt", "P7", "allow"), ("bank.confirm_order_card", "outcome", "P7", "ok"),
+        ("bank.order_card", "attempt", "P7a", "allow"), ("bank.order_card", "outcome", "P7a", "ok"),
+        ("bank.order_card", "decision", "P7a", "deny"), ("bank.open_dispute", "decision", "P6", "deny")]
+    assert [r["reason"] for r in rows[-2:]] == ["not confirmed", "not available"]
+    assert c.app.state.bank.execute("SELECT COUNT(*) FROM card_orders").fetchone()[0] == 1
+    assert c.app.state.bank.execute("SELECT COUNT(*) FROM disputes").fetchone()[0] == 0
+    assert verify_dir(chain.log_dir, chain.keys).ok
+
+
 @pytest.mark.parametrize("prep,name,card,detail,rule", [
     ("unverified", "list_cards", "", "state is unverified", "P6"),
     ("ended", "list_cards", "", "state is ended", "P6"),
@@ -888,6 +910,11 @@ def test_freeze_flow_rows_are_decision_attempt_attempt_attempt_with_outcomes(env
     ("verified", "confirm_freeze", "card-1", "no pending freeze for this card", "P7"),
     ("verified", "freeze_card", "card-1", "not confirmed", "P7a"),
     ("frozen", "request_freeze", "card-1", "already frozen", "P6"),
+    ("verified", "confirm_order_card", "card-1", "no pending order for this card", "P7"),
+    ("verified", "order_card", "card-1", "not confirmed", "P7a"),
+    ("verified", "open_dispute", "", "not available", "P6"),
+    ("ordered", "request_order_card", "card-1", "already ordered", "P6"),
+    ("closed", "request_order_card", "card-1", "card not eligible", "P6"),
 ])
 def test_every_refusal_keeps_its_text_and_status(env, tmp_path, prep, name, card, detail, rule):
     c, chain = env
@@ -899,6 +926,11 @@ def test_every_refusal_keeps_its_text_and_status(env, tmp_path, prep, name, card
     if prep == "frozen":
         for n in ("request_freeze", "confirm_freeze", "freeze_card"):
             assert act(c, call, n, "card-1").status_code == 200
+    if prep == "ordered":
+        for n in ("request_order_card", "confirm_order_card", "order_card"):
+            assert act(c, call, n, "card-1").status_code == 200
+    if prep == "closed":
+        c.app.state.bank.execute("UPDATE cards SET status='closed' WHERE card_id='CARD-1001-A'")
     if prep == "ended":
         assert end(c, call, **worker(call)).status_code == 200
     r = act(c, call, name, card)
@@ -906,8 +938,8 @@ def test_every_refusal_keeps_its_text_and_status(env, tmp_path, prep, name, card
     assert legacy(tmp_path)[-1]["reason"] == detail
     rows = [x for x in bank_rows(chain) if x["action"] == f"bank.{name}"]
     last = rows[-1]
-    if detail == "already frozen":  # decided allow, then refused by the act: an error outcome
-        assert (last["kind"], last["decision"], last["reason"]) == ("outcome", "error", "already frozen")
+    if detail in ("already frozen", "already ordered", "card not eligible"):  # decided allow, then refused by the act: an error outcome
+        assert (last["kind"], last["decision"], last["reason"]) == ("outcome", "error", detail)
     else:
         assert (last["decision"], last["rule_id"], last["reason"]) == ("deny", rule, detail)
 
@@ -1078,8 +1110,10 @@ def test_the_chain_verifies_after_a_full_call(env):
 def test_the_call_state_app_has_no_route_without_an_entry_and_the_table_agrees_with_the_tls_table(tmp_path, monkeypatch):
     monkeypatch.setenv("SDK_DIST", str(tmp_path))  # the /sdk mount exists only then
     app = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
-    check_routes(app, CALLSTATE_ROUTES)  # raises naming any route with no entry and any entry with no route
-    check_alignment(CALLSTATE_ROUTES, {k: v for k, v in CALLSTATE.items() if k not in ("POST /test/reset_bank",)})  # posture row: see test_callstate_store
+    pending = PENDING_ROWS - _app_keys(app)  # rows ahead of their route: see test_callstate_startup_check
+    table = {k: v for k, v in CALLSTATE_ROUTES.items() if k not in pending}
+    check_routes(app, table)  # raises naming any route with no entry and any entry with no route
+    check_alignment(table, {k: v for k, v in CALLSTATE.items() if k not in ("POST /test/reset_bank", "GET /demo/simulator", *RESERVED_ROWS, *pending)})  # flag rows: see test_callstate_store and test_callstate_demo_simulator
     for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card"):
         spec = CALLSTATE_ROUTES[f"POST /calls/{{call_id}}/action/{n}"]
         assert (spec.action, spec.listeners, spec.static) == (f"bank.{n}", frozenset({"internal"}), False)

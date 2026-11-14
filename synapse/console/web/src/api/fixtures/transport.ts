@@ -5,9 +5,10 @@
  */
 import type { Method } from '../endpoints';
 import type { Transport, TransportRequest } from '../transport';
+import { assistantFixture } from './assistant';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
-  callList, fixtureCallDetails, fixtureCalls, wireCallDetail, wireCallList, fixtureCatalogue, fixtureFlowList, fixtureFlowVersion, fixtureLatest, fixtureLines, fixtureQueues,
+  callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureQueues, fixtureReject, currentLines,
   fixtureStats, fixtureTeam, fixtureUsers, fixtureValidate,
 } from './data';
 import type { BindBody, DraftBody, FlowGraph, Me, PresenceAck } from '../types';
@@ -22,6 +23,7 @@ interface Context {
   readonly body: unknown;
   readonly permissions: readonly string[];
   readonly empty: boolean;
+  readonly reloadPending: boolean;
 }
 
 interface Route {
@@ -43,8 +45,8 @@ function route(method: Method, path: string, handle: Route['handle'], needs?: st
 }
 
 /** The contract's GET /api/me body: the flat UI session written back to its wire shape. */
-function meWire({ id, name, role, liveUpdates, ...rest }: Me) {
-  return { user: { id, name, role }, ...rest, live_updates: liveUpdates };
+function meWire({ id, name, role, liveUpdates, home, ...rest }: Me) {
+  return { user: { id, name, role }, ...rest, ...(home === null ? {} : { home }), live_updates: liveUpdates };
 }
 
 /** The contract's error body. */
@@ -54,6 +56,7 @@ function failure(status: number, code: string, message: string, details?: Record
 
 /** The contract's snake_case wire names for the UI types the fixtures hold. */
 const wireVersionInfo = <T extends { createdAt: string }>({ createdAt, ...rest }: T) => ({ ...rest, created_at: createdAt });
+const wireBinding = ({ testOnly, ...rest }: { readonly testOnly: boolean; readonly line: string; readonly version: string }) => ({ ...rest, test_only: testOnly });
 const wireLine = <T extends { testOnly: boolean; boundAt: string | null }>({ testOnly, boundAt, ...rest }: T) => ({ ...rest, test_only: testOnly, bound_at: boundAt });
 const wireCatalogue = (c: typeof fixtureCatalogue) => ({
   step_types: c.stepTypes,
@@ -66,17 +69,26 @@ const wireCatalogue = (c: typeof fixtureCatalogue) => ({
 /** Per-user actions on a resource, from the permissions the signed-in fixture user holds. */
 const can = (permissions: readonly string[], ...actions: string[]) => actions.filter((a) => permissions.includes(a));
 
-/** Marker rule: a version whose sha contains "refuse", or one that was rejected, cannot be published or bound. */
-const refuseReasons = (name: string, version: string): string[] => {
+/** Marker rule: a version whose sha contains "refuse", or one that was rejected, cannot be published or bound. Reasons are the gateway's snake_case codes. */
+const refuseReasons = (name: string, version: string, use: 'publish' | 'bind'): string[] => {
   const found = fixtureFlowVersion(name, version);
   if (found === undefined) return [];
   const reasons: string[] = [];
-  if (found.sha256.includes('refuse')) reasons.push('The gate checks failed for this version.');
-  if (found.state === 'rejected') reasons.push('This version was rejected.');
+  if (use === 'publish') {
+    if (found.state !== 'candidate') reasons.push('not_a_candidate');
+    else if (found.sha256.includes('refuse')) reasons.push('validation_failed');
+  } else {
+    if (found.state === 'candidate') reasons.push('version_candidate');
+    if (found.state === 'rejected') reasons.push('version_rejected');
+    if (found.sha256.includes('refuse')) reasons.push('version_unverified');
+  }
   return reasons;
 };
 
-const nextVersion = (latest: string | undefined) => `v${String(Number(latest?.slice(1) ?? '0') + 1).padStart(3, '0')}`;
+
+/** An assistant fixture outcome as a reply. */
+const assistantReply = (outcome: ReturnType<typeof assistantFixture.status>): Reply =>
+  outcome.ok ? { status: outcome.status, body: outcome.body } : failure(outcome.error.status, outcome.error.code, outcome.error.message);
 
 /** Presence the agent set in this session. Reset by reloading. */
 let myPresence: PresenceAck['presence'] = 'ready';
@@ -116,7 +128,7 @@ const routes: readonly Route[] = [
   route('GET', '/api/flows', ({ empty, permissions }) => ({
     status: 200,
     body: {
-      items: empty ? [] : fixtureFlowList.items.map((f) => ({ ...f, versions: f.versions.map(wireVersionInfo), can: can(permissions, 'flows.read', 'flows.draft', 'flows.publish') })),
+      items: empty ? [] : currentFlowList().items.map(({ bindings, ...f }) => ({ ...f, versions: f.versions.map(wireVersionInfo), bindings: (bindings ?? []).map(wireBinding), can: can(permissions, 'flows.read', 'flows.draft', 'flows.publish') })),
       next: null,
     },
   }), 'flows.read'),
@@ -129,7 +141,7 @@ const routes: readonly Route[] = [
     return graph ? { status: 200, body: fixtureValidate(graph) } : failure(422, 'invalid_body', 'A graph is required.');
   }, 'flows.draft'),
   route('POST', '/api/flows/{name}/drafts', ({ params, body }) => {
-    const { graph, base } = (body ?? {}) as Partial<DraftBody>;
+    const { graph, base, layout } = (body ?? {}) as Partial<DraftBody>;
     if (!graph) return failure(422, 'invalid_body', 'A graph is required.');
     const latest = fixtureLatest(params['name'] ?? '');
     if (base !== null && base !== undefined && base.version !== latest?.version) {
@@ -137,27 +149,33 @@ const routes: readonly Route[] = [
     }
     const check = fixtureValidate(graph);
     if (!check.ok) return failure(400, 'invalid_flow', 'The flow has errors.', { issues: check.issues });
-    return { status: 201, body: { version: nextVersion(latest?.version), state: 'candidate', sha256: 'd'.repeat(64) } };
+    const saved = fixtureSaveDraft(params['name'] ?? '', graph, layout ?? null);
+    return { status: 201, body: { ...saved, state: 'candidate' } };
   }, 'flows.draft'),
-  route('POST', '/api/flows/{name}/versions/{version}/publish', ({ params }) => {
+  route('POST', '/api/flows/{name}/versions/{version}/publish', ({ params, empty, reloadPending }) => {
     const name = params['name'] ?? '';
     const version = params['version'] ?? '';
     const found = fixtureFlowVersion(name, version);
     if (!found) return failure(404, 'not_found', 'There is no such flow version.');
-    const reasons = refuseReasons(name, version);
+    const reasons = refuseReasons(name, version, 'publish');
     if (reasons.length > 0) return failure(409, 'publish_refused', 'This version cannot be published.', { reasons });
-    const checks = ['Schema is valid', 'Every step type is in the catalogue', 'Every edge event is covered', 'Replay passes'].map((check) => ({ name: check, ok: true, detail: 'ok' }));
-    return { status: 200, body: { state: 'active', gate: { ok: true, checks } } };
+    const checks = empty ? [] : ['Schema is valid', 'Every step type is in the catalogue', 'Every edge event is covered', 'Replay passes'].map((check) => ({ name: check, ok: true, detail: 'ok' }));
+    fixturePublish(name, version);
+    return { status: 200, body: { state: 'active', ...(reloadPending ? { reload: 'pending' } : {}), gate: { ok: true, checks } } };
   }, 'flows.publish'),
-  route('POST', '/api/flows/{name}/versions/{version}/reject', ({ params }) =>
-    fixtureFlowVersion(params['name'] ?? '', params['version'] ?? '') ? { status: 200, body: {} } : failure(404, 'not_found', 'There is no such flow version.'),
-  'flows.publish'),
+  route('POST', '/api/flows/{name}/versions/{version}/reject', ({ params }) => {
+    const name = params['name'] ?? '';
+    const version = params['version'] ?? '';
+    if (!fixtureFlowVersion(name, version)) return failure(404, 'not_found', 'There is no such flow version.');
+    fixtureReject(name, version);
+    return { status: 200, body: {} };
+  }, 'flows.publish'),
   route('GET', '/api/lines', ({ empty, permissions }) => ({
     status: 200,
-    body: { items: empty ? [] : fixtureLines.map((l) => ({ ...wireLine(l), can: can(permissions, 'lines.read', 'lines.bind') })), next: null },
+    body: { items: empty ? [] : currentLines().map((l) => ({ ...wireLine(l), can: can(permissions, 'lines.read', 'lines.bind') })), next: null },
   }), 'lines.read'),
   route('POST', '/api/lines/{id}/bind', ({ params, body, permissions }) => {
-    const line = fixtureLines.find((l) => l.id === params['id']);
+    const line = currentLines().find((l) => l.id === params['id']);
     if (!line) return failure(404, 'not_found', 'There is no such line.');
     const { flow, version, expected } = (body ?? {}) as Partial<BindBody>;
     if (flow === undefined || version === undefined || expected === undefined) return failure(422, 'invalid_body', 'Flow, version and expected are required.');
@@ -165,10 +183,19 @@ const routes: readonly Route[] = [
       return failure(409, 'stale_binding', 'The line was bound to something else meanwhile.');
     }
     if (!fixtureFlowVersion(flow, version)) return failure(404, 'not_found', 'There is no such flow version.');
-    const reasons = refuseReasons(flow, version);
+    const reasons = refuseReasons(flow, version, 'bind');
     if (reasons.length > 0) return failure(409, 'bind_refused', 'This version cannot be bound.', { reasons });
-    return { status: 200, body: { ...wireLine({ ...line, flow, version }), can: can(permissions, 'lines.read', 'lines.bind') } };
+    fixtureBind(line.id, flow, version);
+    return { status: 200, body: { ...wireLine({ ...line, flow, version, boundAt: new Date().toISOString() }), can: can(permissions, 'lines.read', 'lines.bind') } };
   }, 'lines.bind'),
+  route('GET', '/api/assistant/status', () => assistantReply(assistantFixture.status()), 'flows.draft'),
+  route('POST', '/api/assistant/sessions', () => assistantReply(assistantFixture.create()), 'flows.draft'),
+  route('DELETE', '/api/assistant/sessions/{sid}', ({ params }) => assistantReply(assistantFixture.end(params['sid'] ?? '')), 'flows.draft'),
+  route('POST', '/api/assistant/sessions/{sid}/messages', ({ params, body }) => assistantReply(assistantFixture.post(params['sid'] ?? '', body)), 'flows.draft'),
+  route('GET', '/api/assistant/sessions/{sid}/messages', ({ params }) => assistantReply(assistantFixture.messages(params['sid'] ?? '')), 'flows.draft'),
+  route('GET', '/api/assistant/sessions/{sid}/proposals', ({ params }) => assistantReply(assistantFixture.proposals(params['sid'] ?? '')), 'flows.draft'),
+  route('POST', '/api/assistant/sessions/{sid}/proposals/{pid}/accept', ({ params, body }) => assistantReply(assistantFixture.accept(params['sid'] ?? '', params['pid'] ?? '', body)), 'flows.draft'),
+  route('POST', '/api/assistant/sessions/{sid}/proposals/{pid}/reject', ({ params }) => assistantReply(assistantFixture.reject(params['sid'] ?? '', params['pid'] ?? '')), 'flows.draft'),
   route('GET', '/api/team', ({ empty }) => ({ status: 200, body: empty ? { members: [] } : fixtureTeam }), 'calls.watch'),
 ];
 
@@ -201,6 +228,8 @@ function handle(request: TransportRequest): Reply {
   if (request.scenario === 'error') {
     return failure(500, 'internal', 'Fixture failure');
   }
+  if (request.scenario === 'unavailable') return failure(503, 'not_configured', 'The service is not configured.');
+  if (request.scenario === 'flows_busy') return failure(409, 'flows_busy', 'The flows are being changed by someone else. Try again in a moment.');
   if (request.scenario === 'forbidden') return failure(403, 'forbidden', 'Your role cannot do this.');
 
   for (const candidate of routes) {
@@ -214,7 +243,7 @@ function handle(request: TransportRequest): Reply {
     }
     const params = Object.fromEntries(candidate.names.map((name, index) => [name, decodeURIComponent(match[index + 1] ?? '')]));
     const body: unknown = request.body === undefined ? undefined : JSON.parse(request.body);
-    return candidate.handle({ params, body, permissions, empty: request.scenario === 'empty' });
+    return candidate.handle({ params, body, permissions, empty: request.scenario === 'empty', reloadPending: request.scenario === 'reload_pending' });
   }
   return failure(404, 'not_found', 'There is no such route.');
 }

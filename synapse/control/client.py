@@ -1,0 +1,63 @@
+"""The control service's client for the call-state service. A failure returns False; the token is only ever a header."""
+import asyncio
+import logging
+
+import httpx
+
+from synapse.control.supervisor import Intervention
+
+log = logging.getLogger("synapse.control.client")
+TIMEOUT_S = 2.0
+RETRY_AFTER_S = 0.3
+
+
+class CallStateControl:
+    def __init__(self, base_url: str, token: str, transport: httpx.AsyncBaseTransport | None = None):
+        self._http = httpx.AsyncClient(base_url=base_url, timeout=TIMEOUT_S, transport=transport)
+        self._token = token
+
+    async def _send(self, method: str, path: str, **kw) -> httpx.Response:
+        """One retry after 0.3 s on a connection error or a 5xx; the second failure raises or returns the 5xx."""
+        for attempt in (0, 1):
+            try:
+                r = await self._http.request(method, path, **kw)
+            except httpx.TransportError:
+                if attempt:
+                    raise
+            else:
+                if r.status_code < 500 or attempt:
+                    return r
+            await asyncio.sleep(RETRY_AFTER_S)
+        raise AssertionError  # unreachable
+
+    async def _post(self, call_id: str, path: str, body: dict) -> bool:
+        try:
+            r = await self._send("POST", f"/calls/{call_id}/{path}", json=body, headers={"X-Control-Token": self._token})
+            if not r.is_success:
+                log.warning("control post refused: status=%s call=%s", r.status_code, call_id)
+            return r.is_success
+        except Exception as e:  # the class name and call only: a message can carry a URL or a body
+            log.warning("control post failed: %s call=%s", type(e).__name__, call_id)
+            return False
+
+    async def post_verdict(self, call_id: str, turn: int, verdict: str, risk: str, reason: str) -> bool:
+        return await self._post(call_id, f"turns/{turn}/verdict", {"verdict": verdict, "risk": risk, "reason": reason[:200]})
+
+    async def post_signal(self, call_id: str, turn: int, name: str, value: str, reason: str) -> bool:
+        return await self._post(call_id, "signals", {"turn": turn, "name": name, "value": value[:40], "reason": reason[:200]})
+
+    async def post_intervention(self, call_id: str, iv: Intervention, turn: int) -> bool:
+        return await self._post(call_id, "interventions", {
+            "kind": iv.kind, "turn": turn, "code": iv.code, "target": iv.target, "reason": iv.reason[:200],
+            "signals": [s[:80] for s in iv.signals[:8]]})
+
+    async def get_state(self, call_id: str, worker_token: str) -> str | None:
+        """The call's state; None when the token or call is unknown. Anything else raises."""
+        r = await self._send("GET", f"/calls/{call_id}/state", headers={"Authorization": f"Bearer {worker_token}"})
+        if r.status_code in (403, 404):
+            return None
+        r.raise_for_status()
+        return r.json()["state"]
+
+    async def aclose(self) -> None:
+        await self._http.aclose()

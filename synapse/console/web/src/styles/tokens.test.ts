@@ -101,8 +101,8 @@ describe('tokens.css theme blocks', () => {
     for (const [, source] of candidates) {
       for (const match of strip(source).matchAll(/var\((--[\w-]+)/g)) used.add(match[1] ?? '');
     }
-    // These are set by the component that reads them (tone classes, spine colours, fonts, canvas node kind colour), not by tokens.css.
-    const local = new Set(['--fg', '--bg', '--bd', '--sp', '--nk']);
+    // These are set by the component that reads them (tone classes, spine colours, fonts, canvas node kind colour, the Grid minimum), not by tokens.css.
+    const local = new Set(['--fg', '--bg', '--bd', '--sp', '--nk', '--grid-min']);
     expect([...used].filter((name) => !defined.has(name) && !local.has(name))).toEqual([]);
   });
 });

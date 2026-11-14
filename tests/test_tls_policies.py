@@ -19,6 +19,7 @@ CALLSTATE = {
     "POST /calls/{call_id}/action/request_freeze": A,
     "POST /calls/{call_id}/action/confirm_freeze": A,
     "POST /calls/{call_id}/action/freeze_card": A,
+    **{f"POST /calls/{{call_id}}/action/{n}": A for n in ("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card", "order_card")},
     "GET /calls/{call_id}/flow": A,
     "GET /calls/{call_id}/flow/graph": A,
     "POST /calls/{call_id}/flow/event": A,
@@ -33,6 +34,8 @@ CALLSTATE = {
     "GET /calls/{call_id}/chat/inbound": A,
     "POST /calls/{call_id}/chat/inbound/ack": A,
     "POST /calls/{call_id}/voice-leg": {"browser"},
+    "POST /calls/{call_id}/messages": {"browser"},
+    "GET /calls/{call_id}/chat/stream": {"browser"},
     "GET /staff/bank/counts": {"e2e"},
     "GET /staff/calls": C,
     "GET /staff/calls/{call_id}": C,
@@ -41,6 +44,7 @@ CALLSTATE = {
     "POST /staff/flows/reload": C,
     "GET /staff/flows/adopted": C,
     "GET /healthz": W,
+    "GET /demo/simulator": {"console"},  # demo seed only: policy_for drops it while the route is absent
     "POST /test/reset_bank": {"e2e"},  # test posture only: policy_for drops it while the route is absent
     "POST /calls/{call_id}/voice/verify": A,
     "POST /calls/{call_id}/dob": A,

@@ -235,9 +235,9 @@ def test_validate_matches_its_two_halves():
 def test_every_action_outside_state_changing_is_read_only():
     for tool in DEFAULT.tools:
         for action in tool.call_actions & specialists.READ_ONLY:
-            assert action == "list_cards", (tool.name, action)
+            assert action in {"list_cards", "get_balance", "list_transactions"}, (tool.name, action)
     assert not {f.name for f in dataclasses.fields(Tool)} & {"read_only", "state_changing"}
-    assert [t.name for t in DEFAULT.tools if t.state_changing] == ["request_freeze"]
+    assert [t.name for t in DEFAULT.tools if t.state_changing] == ["order_replacement_card", "request_freeze"]
 
 
 def test_state_changing_matches_what_call_state_may_run():
@@ -248,10 +248,10 @@ def test_state_changing_matches_what_call_state_may_run():
 
 
 def test_read_only_is_an_explicit_short_list_and_everything_else_changes_state():
-    assert specialists.READ_ONLY == {"list_cards"}
+    assert specialists.READ_ONLY == {"list_cards", "get_balance", "list_transactions"}
     assert specialists.state_changing("move_money") and not specialists.state_changing("list_cards")
     every = set().union(*(s.actions for s in specialists.SPECIALISTS), *(t.call_actions for t in DEFAULT.tools))
-    assert all(specialists.state_changing(a) for a in every - {"list_cards"})
+    assert all(specialists.state_changing(a) for a in every - specialists.READ_ONLY)
 
 
 def test_a_tool_is_read_only_only_if_every_action_it_runs_is():

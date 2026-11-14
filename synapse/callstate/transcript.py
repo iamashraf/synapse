@@ -5,7 +5,7 @@ from synapse.guard import mask_display, mask_output, redact_keypad, redact_secre
 
 MAX_LINES = 200
 MAX_TEXT = 500
-_WHO = ("caller", "agent")
+_WHO = ("caller", "agent", "person")
 def mask(text: str, secrets: Sequence[str] = (), final: bool = True) -> str:
     """Secrets first (a token with digits must not be half-masked), then the house redactor as the stored call summary
     uses it: any 4+ digit run in digits, number words, doubles or mixed (a PIN, a card's last four) becomes
@@ -23,7 +23,7 @@ def mask(text: str, secrets: Sequence[str] = (), final: bool = True) -> str:
 def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets: Sequence[str] = (), final: bool = True) -> dict | None:
     """Append one line, newest MAX_LINES kept. A seq at or below the last stored one is a repeat: nothing changes."""
     if who not in _WHO:
-        raise ValueError("who must be caller or agent")
+        raise ValueError("who must be caller, agent or person")
     if not isinstance(seq, int) or isinstance(seq, bool) or seq < 0:
         raise ValueError("seq must be an int >= 0")
     if lines and seq <= lines[-1]["seq"]:

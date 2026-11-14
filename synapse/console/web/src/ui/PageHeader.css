@@ -1,1 +1,2 @@
-.page-h { display: flex; align-items: flex-end; gap: var(--s-4); margin-bottom: var(--s-1); }
+.page-h { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-4); margin-bottom: var(--s-1); }
+.page-h > * { min-width: 0; overflow-wrap: anywhere; }

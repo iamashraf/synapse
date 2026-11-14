@@ -9,7 +9,9 @@
   border-left: var(--spine) solid var(--fg);
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
+  overflow-wrap: anywhere;
 }
+.alert > .grow { min-width: 0; }
 .alert > .ic { color: var(--fg); margin-top: var(--bw); }
 .alert b { font-weight: var(--fw-semibold); }
 .alert-action { margin-top: var(--s-2); }

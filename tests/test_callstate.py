@@ -1106,7 +1106,7 @@ def test_tool_results_use_handles(env):
     to_specialist(c, call)
     cards = act(c, call, "list_cards").json()["cards"]
     assert [x["card"] for x in cards] == ["card-1", "card-2"] and cards[0]["last4"] == "1111"
-    assert cards[0] == {"card": "card-1", "kind": "debit", "last4": "1111", "status": "active"}
+    assert cards[0] == {"card": "card-1", "kind": "debit", "last4": "1111", "status": "active", "ordered": False}
     bodies = [act(c, call, n, "card-1").text for n in ("request_freeze", "confirm_freeze", "freeze_card")]
     assert not any("CARD-" in b for b in [*bodies, json.dumps(cards)])
     assert json.loads(bodies[0]) == {"card": "card-1", "kind": "debit", "last4": "1111"}
@@ -1179,7 +1179,7 @@ def test_handles_are_per_call(tmp_path):
     assert act(c, b, "request_freeze", "card-2").status_code == 403  # C1002 has one card
     assert act(c, b, "request_freeze", "card-1").json()["last4"] == "3333"  # "card-1" is C1002's own card here
     assert act(c, a, "request_freeze", "card-1").json()["last4"] == "1111"
-    assert act(c, b, "list_cards").json()["cards"] == [{"card": "card-1", "kind": "debit", "last4": "3333", "status": "active"}]
+    assert act(c, b, "list_cards").json()["cards"] == [{"card": "card-1", "kind": "debit", "last4": "3333", "status": "active", "ordered": False}]
 
 
 def test_another_customers_card_is_unreachable_even_with_a_forged_handle_map(env):

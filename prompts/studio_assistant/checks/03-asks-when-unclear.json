@@ -1,0 +1,7 @@
+{
+  "id": "03-asks-when-unclear",
+  "behaviour": "Asks one short clarifying question instead of proposing, because the request does not say what the agent should do",
+  "turns": ["Make me an agent."],
+  "max_sentences": 2,
+  "max_words": 40
+}

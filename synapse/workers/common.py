@@ -318,6 +318,24 @@ class CallStateClient:
     async def freeze_card(self, card, flow=False):
         return await self._action("freeze_card", card=card, flow=flow)
 
+    async def get_balance(self):
+        return await self._action("get_balance")
+
+    async def list_transactions(self):
+        return await self._action("list_transactions")
+
+    async def open_dispute(self, txn, reason=""):  # worker code only, after a spoken yes
+        return await self._action("open_dispute", txn=txn, reason=reason)
+
+    async def request_order_card(self, card, flow=False):  # as request_freeze: call-state records what the caller is asked
+        return await self._action("request_order_card", card=card, flow=flow)
+
+    async def confirm_order_card(self, card, flow=False):  # worker code only, after a spoken yes; no model tool calls this
+        return await self._action("confirm_order_card", card=card, flow=flow)
+
+    async def order_card(self, card, flow=False):  # call-state runs it only on the recorded yes, once
+        return await self._action("order_card", card=card, flow=flow)
+
     # the flow routes: 403 and 409 are data ({"refused": detail, "status": code}); 409 means the position moved or the
     # event was not due, so the engine re-reads it
     async def _flow(self, method, path, **kw):

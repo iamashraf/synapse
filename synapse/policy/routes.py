@@ -25,7 +25,8 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "POST /calls/{call_id}/handoff": RouteSpec("call.handoff", _I),
     "POST /calls/{call_id}/joined": RouteSpec("call.joined", _I),
     **{f"POST /calls/{{call_id}}/action/{n}": RouteSpec(f"bank.{n}", _I)
-       for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card")},
+       for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card", "get_balance", "list_transactions", "open_dispute",
+                 "request_order_card", "confirm_order_card", "order_card")},
     "POST /calls/{call_id}/voice/verify": RouteSpec("call.voice_verify", _I),
     "POST /calls/{call_id}/dob": RouteSpec("call.dob_verify", _I),
     "POST /calls/{call_id}/reset_verification": RouteSpec("call.reset_verification", _I),
@@ -45,6 +46,8 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "GET /calls/{call_id}/chat/inbound": RouteSpec("call.chat_read", _I),
     "POST /calls/{call_id}/chat/inbound/ack": RouteSpec("call.chat_ack", _I),
     "POST /calls/{call_id}/voice-leg": RouteSpec("call.voice_leg", _P),
+    "POST /calls/{call_id}/messages": RouteSpec("call.chat_send", _P),
+    "GET /calls/{call_id}/chat/stream": RouteSpec("call.chat_stream", _P),
     # staff routes are decided by the guard on the peer's identity alone (the staff token is the route's own check)
     "GET /staff/bank/counts": RouteSpec("staff.bank_counts", _I, static=True),
     "GET /staff/calls": RouteSpec("staff.calls_list", _I, static=True),

@@ -28,6 +28,8 @@ PENDING_FRESH = {"card_id": "CARD-1001-A", "confirmed_at": NOW - 120.0}  # on th
 PENDING_STALE = {"card_id": "CARD-1001-A", "confirmed_at": NOW - 121.0}
 PENDING_UNCONFIRMED = {"card_id": "CARD-1001-A", "confirmed_at": None}
 PENDING_OTHER_CARD = {"card_id": "CARD-1001-B", "confirmed_at": NOW}
+ORDER_FRESH = {**PENDING_FRESH, "action": "order_card"}  # the same record, naming the order
+ORDER_UNCONFIRMED = {**PENDING_UNCONFIRMED, "action": "order_card"}
 
 
 def facts(state="verified", customer="C1001", pending_handoff=None, pending=None, active="lost_card",
@@ -114,6 +116,14 @@ add("P3v", "caller adds a voice leg", BROWSER_CALLER, "call.voice_leg", call_res
 add("P3v", "voice leg of another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.voice_leg", call_res(), OPEN, False, reason="bad token")
 add("P3v", "voice leg with no token", BROWSER_ANON, "call.voice_leg", call_res(), OPEN, False, "P29", "wrong audience")
 add("P3v", "voice leg after the end", BROWSER_CALLER, "call.voice_leg", call_res(), ENDED, False, reason="call ended")
+add("P3c", "caller sends a chat message", BROWSER_CALLER, "call.chat_send", call_res(), OPEN, True)
+add("P3c", "chat message to another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.chat_send", call_res(), OPEN, False, reason="bad token")
+add("P3c", "chat message with no token", BROWSER_ANON, "call.chat_send", call_res(), OPEN, False, "P29", "wrong audience")
+add("P3c", "chat message on the internal listener", replace(BROWSER_CALLER, listener="internal"), "call.chat_send", call_res(), OPEN, False, "P29", "wrong listener")
+add("P3s", "caller reads the chat stream", BROWSER_CALLER, "call.chat_stream", call_res(), OPEN, True)
+add("P3s", "caller replays an ended call", BROWSER_CALLER, "call.chat_stream", call_res(), ENDED, True)
+add("P3s", "stream of another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.chat_stream", call_res(), OPEN, False, reason="bad token")
+add("P3s", "stream with no token", BROWSER_ANON, "call.chat_stream", call_res(), OPEN, False, "P29", "wrong audience")
 add("P3a", "memory cannot close", MEMORY_CAP, "call.closed", call_res(), OPEN, False, "P29", "identity not allowed")
 
 # P4 reads
@@ -165,7 +175,8 @@ def bank_case(rule, name, action, *, subject=AGENT_CAP, allow, decided=None, rea
 
 P6_ACTS = ("list_cards", "request_freeze")
 for rule, act, extra in (("P6", "list_cards", {}), ("P6", "request_freeze", {}), ("P7", "confirm_freeze", {"pending": PENDING_UNCONFIRMED}),
-                         ("P7a", "freeze_card", {"pending": PENDING_FRESH})):
+                         ("P7a", "freeze_card", {"pending": PENDING_FRESH}), ("P6", "request_order_card", {}),
+                         ("P7", "confirm_order_card", {"pending": ORDER_UNCONFIRMED}), ("P7a", "order_card", {"pending": ORDER_FRESH})):
     bank_case(rule, f"{act} allowed", act, allow=True, **extra)
     bank_case(rule, f"{act} from memory", act, subject=MEMORY_CAP, allow=False, decided="P29", reason="identity not allowed", **extra)
     bank_case(rule, f"{act} with a memory ticket", act, subject=AGENT_MEM, allow=False, decided="P29", reason="wrong audience", **extra)
@@ -188,6 +199,17 @@ for rule, act in (("P7", "confirm_freeze"), ("P7a", "freeze_card")):
 bank_case("P7a", "freeze_card not confirmed", "freeze_card", allow=False, reason="not confirmed", pending=PENDING_UNCONFIRMED)
 bank_case("P7a", "freeze_card confirmed 121 s ago", "freeze_card", allow=False, reason="not confirmed", pending=PENDING_STALE)
 bank_case("P7a", "freeze_card confirmed 120.0 s ago", "freeze_card", allow=True, pending=PENDING_FRESH)
+bank_case("P6", "open_dispute is not available", "open_dispute", allow=False, reason="not available", card="")
+bank_case("P6", "open_dispute not available even with a card", "open_dispute", allow=False, reason="not available")
+# the order shares the freeze's record: each needs a record naming its own action, for this card, confirmed in the window
+bank_case("P7", "confirm_order_card no pending order", "confirm_order_card", allow=False, reason="no pending order for this card")
+bank_case("P7", "confirm_order_card on a pending freeze", "confirm_order_card", allow=False, reason="no pending order for this card", pending=PENDING_UNCONFIRMED)
+bank_case("P7", "confirm_freeze on a pending order", "confirm_freeze", allow=False, reason="no pending freeze for this card", pending=ORDER_UNCONFIRMED)
+bank_case("P7a", "order_card on a confirmed freeze", "order_card", allow=False, reason="not confirmed", pending=PENDING_FRESH)
+bank_case("P7a", "freeze_card on a confirmed order", "freeze_card", allow=False, reason="not confirmed", pending=ORDER_FRESH)
+bank_case("P7a", "order_card confirmed for another card", "order_card", allow=False, reason="not confirmed", pending={**ORDER_FRESH, "card_id": "CARD-1001-B"})
+bank_case("P7a", "order_card not confirmed", "order_card", allow=False, reason="not confirmed", pending=ORDER_UNCONFIRMED)
+bank_case("P7a", "order_card confirmed 121 s ago", "order_card", allow=False, reason="not confirmed", pending={**ORDER_FRESH, "confirmed_at": NOW - 121.0})
 bank_case("P7a", "freeze_card confirmed a moment ago", "freeze_card", allow=True, pending={"card_id": "CARD-1001-A", "confirmed_at": NOW})
 
 # P8 / P9 / P10 (and the legacy rows)

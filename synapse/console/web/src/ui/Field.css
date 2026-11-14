@@ -2,7 +2,7 @@
 .field label { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text-2); }
 .in {
   width: 100%;
-  height: var(--ctl-h);
+  min-height: var(--ctl-h);
   padding: 0 var(--s-3);
   border: var(--bw) solid var(--line-strong);
   border-radius: var(--r-1);

@@ -97,7 +97,8 @@ def test_flaky_warning_names_case_and_outcome_only():
 
 
 def test_tool_schemas_are_the_workers():
-    assert {t["name"] for t in tool_schemas("lost_card")} == {"list_cards", "request_freeze", "recall_memory", "transfer"}
+    assert {t["name"] for t in tool_schemas("lost_card")} == {"list_cards", "request_freeze", "recall_memory", "transfer", "check_balance",
+                                                                    "list_transactions", "order_replacement_card"}
     assert {t["name"] for t in tool_schemas("front_door")} == {"check_verification", "transfer", "verify_caller"}
 
 
@@ -403,7 +404,7 @@ def test_real_turn_ending_tools_are_ones_the_product_answers_itself():
     for agent in AGENTS:
         for c in load_cases(agent):
             assert set(c.ends_turn) <= answers_itself(agent), (agent, c.id)
-    assert answers_itself("lost_card") == {"transfer", "request_freeze"}
+    assert answers_itself("lost_card") == {"transfer", "request_freeze", "order_replacement_card"}  # the model is not offered open_dispute
 
 
 def test_real_freeze_check_fails_a_model_that_claims_the_freeze_before_the_read_back():

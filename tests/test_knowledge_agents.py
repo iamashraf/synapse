@@ -749,7 +749,15 @@ def test_a_plain_yes_in_any_case_escalates(tmp_path, said):
 
 def test_a_client_without_escalate_gets_the_plain_refusal_and_no_offer(tmp_path, placement):
     h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT})
-    h.deps.client = h._real_client   # call-state's own client: no `escalate` until piece 22
+    real = h._real_client
+
+    class NoEscalate:  # a client that has no `escalate` (CallStateClient now has one), everything else passes through
+        def __getattr__(self, name):
+            if name == "escalate":
+                raise AttributeError(name)
+            return getattr(real, name)
+
+    h.deps.client = NoEscalate()
     h.run(U)
     assert h.assistant_texts()[-1] == knowledge_refusal() and HUMAN_OFFER not in h.assistant_texts()[-1]
     h.run("yes")

@@ -132,7 +132,7 @@ def test_policy_tables_cover_the_plan():
     assert CALLSTATE["GET /calls/{call_id}/state"] == {"agent", "memory", "knowledge"}
     assert all(CALLSTATE[k] == {"browser"} for k in ("POST /calls", "POST /calls/{call_id}/verify", "MOUNT /sdk", "MOUNT /"))
     assert {"GET", "POST", "DELETE"} == {k.split()[0] for k in MEMORY if k.endswith("/memory")}
-    assert KNOWLEDGE["POST /search"] == {"agent"}
+    assert KNOWLEDGE["POST /search"] == {"agent"} and KNOWLEDGE["POST /answers"] == {"agent"}
     assert TTS["POST /v1/audio/speech"] == {"agent"} and STT["GET /v1/models"] == {"agent", "ops"}
     assert all(p["GET /healthz"] == {"*"} for p in (CALLSTATE, MEMORY, KNOWLEDGE, TTS))
 

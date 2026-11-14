@@ -4,9 +4,14 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fastapi.testclient import TestClient
+from knowledge_fakes import FakeEmbedder, count_words, write
 from pydantic import ValidationError
 
 from synapse.knowledge.answerlog import AnswerLog, AnswerRecord
+from synapse.knowledge.app import create_app
+from synapse.knowledge.index import Index
+from synapse.knowledge.passages import load_corpus
 
 CALL = "c" * 32
 TRACE = "ab" * 16
@@ -106,3 +111,80 @@ def test_record_schema_refuses(bad):
         rec(**bad)
 
 
+# --- POST /answers
+
+class FakeCallState:
+    def get_state(self, call_id: str, token: str) -> dict:
+        if token != "tok" or call_id != CALL:
+            raise PermissionError
+        return {"state": "verified"}
+
+
+@pytest.fixture
+def client(tmp_path):
+    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
+    index = Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder())
+    log = AnswerLog(tmp_path / "answers.db")
+    c = TestClient(create_app(index=index, callstate=FakeCallState(), answer_log=log))
+    c.log = log
+    return c
+
+
+def post(c, body, token="tok", **headers):
+    return c.post("/answers", content=body if isinstance(body, bytes) else json.dumps(body),
+                  headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", **headers})
+
+
+def test_answers_endpoint(client):
+    body = rec().model_dump(mode="json")
+    assert post(client, body).json() == {"stored": True}
+    assert post(client, body).json() == {"stored": False}
+
+
+def test_answers_body_limits(client):
+    body = rec().model_dump(mode="json")
+    assert post(client, b"x" * 40000).status_code == 413
+    assert post(client, {**body, "extra": 1}).status_code == 422
+    assert post(client, {**body, "spoken": "x" * 2001}).status_code == 422
+    assert post(client, body, token="bad").status_code == 403
+    assert client.post("/answers", json=body).status_code == 403
+    assert post(client, {**body, "call_id": "d" * 32}).status_code == 403   # the token belongs to another call
+    assert client.log.list() == []
+
+
+def test_answers_503_on_database_error(client, monkeypatch):
+    def boom(r):
+        raise OSError
+    monkeypatch.setattr(client.log, "add", boom)
+    assert post(client, rec().model_dump(mode="json")).status_code == 503
+
+
+def test_trace_id_from_traceparent_when_body_has_none(client):
+    body = rec().model_dump(mode="json")
+    assert body["trace_id"] is None
+    post(client, body, traceparent=f"00-{TRACE}-{'1' * 16}-01")
+    assert client.log.get("a" * 32)["trace_id"] == TRACE
+
+
+def test_purge_runs_at_start_and_after_a_day(tmp_path, monkeypatch):
+    log = AnswerLog(tmp_path / "a.db")
+    log.add(rec("a" * 32, created_at=(datetime.now(UTC) - timedelta(days=100)).isoformat()))
+    write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
+    index = Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder())
+    c = TestClient(create_app(index=index, callstate=FakeCallState(), answer_log=log))
+    assert log.get("a" * 32) is None
+    log.add(rec("b" * 32, created_at=(datetime.now(UTC) - timedelta(days=100)).isoformat()))
+    monkeypatch.setattr("synapse.knowledge.app.PURGE_EVERY", -1.0)   # a day has passed
+    assert post(c, rec("c" * 32).model_dump(mode="json")).json() == {"stored": True}
+    assert log.get("b" * 32) is None
+
+
+
+
+def test_every_route_has_a_policy_row_for_the_worker(client):
+    from synapse.tls.asgi import check_policy
+    from synapse.tls.policies import KNOWLEDGE
+    # the framework's docs pages are switched off when the TLS listener serves the app (decision: docs/redoc/openapi are off)
+    client.app.routes[:] = [r for r in client.app.routes if r.path not in ('/docs', '/docs/oauth2-redirect', '/openapi.json', '/redoc')]
+    check_policy(client.app, KNOWLEDGE)
+    assert KNOWLEDGE["POST /answers"] == {"agent"}

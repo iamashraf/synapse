@@ -34,6 +34,7 @@ MEMORY = _table({
 
 KNOWLEDGE = _table({
     "POST /search": {"agent"},
+    "POST /answers": {"agent"},
     "GET /healthz": {"*"},
 })
 

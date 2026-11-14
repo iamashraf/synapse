@@ -1,4 +1,6 @@
-"""Knowledge search service: tier from call state, refusal gate, numbered passages. Logs carry no query text."""
+"""Knowledge search service: tier from call state, refusal gate, numbered passages. Logs carry no query text.
+
+Also keeps the answer records the workers post (POST /answers)."""
 import json
 import logging
 import os
@@ -9,19 +11,24 @@ from pathlib import Path
 from typing import Annotated, Literal, Protocol
 
 import httpx
-from fastapi import FastAPI, Header
+from fastapi import FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from opentelemetry import trace
+from opentelemetry.propagate import extract
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from synapse.bodylimit import BodyLimit
 from synapse.knowledge import search
+from synapse.knowledge.answerlog import AnswerLog, AnswerRecord
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP, trim_passage
 
 log = logging.getLogger("synapse.knowledge")
 MAX_BODY = 4096
+MAX_ANSWER_BODY = 32768
+PURGE_EVERY = 24 * 3600.0   # seconds between purges of answer records older than 90 days
 MAX_TOKEN = 256
 VERIFIED_STATES = {"verified", "voice_verified", "strong_verified"}
 DEFAULT_DOCS = Path(__file__).resolve().parents[2] / "knowledge" / "docs"
@@ -88,6 +95,16 @@ class SearchBody(BaseModel):
     tier: Literal["unverified", "verified"]
 
 
+class RouteBodyLimit:
+    """ASGI middleware: the body cap is larger for /answers than for the rest."""
+
+    def __init__(self, app):
+        self.search, self.answers = BodyLimit(app, MAX_BODY), BodyLimit(app, MAX_ANSWER_BODY)
+
+    async def __call__(self, scope, receive, send):
+        await (self.answers if scope["type"] == "http" and scope["path"] == "/answers" else self.search)(scope, receive, send)
+
+
 class BearerShape:
     """ASGI middleware: 403 before the body is read or validated unless there is a "Bearer <token>" header of sane length.
 
@@ -98,7 +115,7 @@ class BearerShape:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope["path"] == "/search":
+        if scope["type"] == "http" and scope["path"] in ("/search", "/answers"):
             header = dict(scope["headers"]).get(b"authorization", b"")
             token = header[len(b"Bearer "):] if header.startswith(b"Bearer ") else b""
             if not token.strip() or len(token) > MAX_TOKEN:
@@ -137,7 +154,7 @@ def _word_count(text: str) -> int:
 
 
 def create_app(index: Index | None = None, callstate: CallStateClient | None = None,
-               count_tokens: Callable[[str], int] | None = None) -> FastAPI:
+               count_tokens: Callable[[str], int] | None = None, answer_log: AnswerLog | None = None) -> FastAPI:
     """`count_tokens` is the counter the index was built with; an index passed in without one is counted in words."""
     if index is None:
         start = time.perf_counter()
@@ -147,8 +164,11 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         raise ValueError("index has no passages")
     count_tokens = count_tokens or _word_count
     callstate = callstate or HttpCallState()
+    answer_log = answer_log or AnswerLog(Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")))
+    answer_log.purge()
+    last_purge = time.monotonic()
     app = FastAPI()
-    app.add_middleware(BodyLimit, limit=MAX_BODY)
+    app.add_middleware(RouteBodyLimit)
     app.add_middleware(BearerShape)   # added last, so it runs first
 
     @app.exception_handler(RequestValidationError)
@@ -186,5 +206,31 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
             return JSONResponse({"detail": "search unavailable"}, status_code=503)
         done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages])
         return response_body(result, body.query, count_tokens)
+
+    @app.post("/answers")
+    def store_answer(body: AnswerRecord, request: Request, authorization: str = Header("")):
+        nonlocal last_purge
+        token = authorization.removeprefix("Bearer ")
+        try:
+            if not token or len(token) > MAX_TOKEN:
+                raise PermissionError
+            callstate.get_state(body.call_id, token)   # an ended call still gets its last record: only the token is checked
+        except PermissionError:
+            return JSONResponse({"detail": "forbidden"}, status_code=403)
+        except Exception:
+            return JSONResponse({"detail": "call state unavailable"}, status_code=503)
+        if body.trace_id is None:   # the worker sends traceparent: its trace is the record's
+            ctx = trace.get_current_span(extract(request.headers)).get_span_context()
+            if ctx.is_valid:
+                body = body.model_copy(update={"trace_id": f"{ctx.trace_id:032x}"})
+        try:
+            stored = answer_log.add(body)
+            if time.monotonic() - last_purge >= PURGE_EVERY:
+                last_purge = time.monotonic()
+                answer_log.purge()
+        except Exception:
+            log.warning("call_id=%s answer record not stored", body.call_id)
+            return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
+        return {"stored": stored}
 
     return app

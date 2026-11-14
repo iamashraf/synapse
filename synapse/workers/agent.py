@@ -237,7 +237,8 @@ async def entrypoint(ctx: JobContext):
                                 caller_sid=lambda: client.caller_sid)
     client.origin = "chat" if channel == "chat" else "voice"
     deps = CallDeps(call_id, client, memory, evidence=evidence, knowledge=knowledge,
-                    provider_report=ctx.proc.userdata.get("providers"), channel=channel)
+                    provider_report=ctx.proc.userdata.get("providers"), channel=channel,
+                    embedder=ctx.proc.userdata.get("embedder"))
     failures = deps.failures
     session = None  # set once the caller has joined
     save = None  # set once there is a session to save; a call nobody joined has nothing to save

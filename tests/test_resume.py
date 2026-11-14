@@ -444,3 +444,31 @@ def test_a_freeze_done_before_the_crash_is_in_the_note_and_is_not_repeated(tmp_p
     sent = " ".join(i.text_content for i in llm.requests[-1].items if i.type == "message")
     assert all(d in sent for d in done)
     assert {r["action"] for r in rows if r["outcome"] == "allowed"} <= {"list_cards"}  # nothing is called twice
+
+
+def test_no_checkpoint_is_written_once_the_call_is_forgotten():
+    client, memory = Client(done=["a"]), Memory()
+    session = session_with(("user", "x"))
+    session.userdata = SimpleNamespace(forgotten=False)
+    cp = Checkpointer(client, memory, session)
+
+    async def go():
+        await cp.maybe()
+        session.userdata.forgotten = True
+        client.record["done"].append("b")
+        await cp.maybe()
+    asyncio.run(go())
+    assert len(memory.written) == 1  # the one before the forget; the late write is refused
+
+
+def test_no_checkpoint_is_written_when_the_forget_finishes_while_the_turn_is_reading():  # the second check, before the write
+    memory, session = Memory(), session_with(("user", "x"))
+    session.userdata = SimpleNamespace(forgotten=False)
+
+    async def go():
+        async def slow_prefix():
+            session.userdata.forgotten = True  # the forget lands after the first check, before the write
+            return "before the drop"
+        await Checkpointer(Client(done=["a"]), memory, session, prefix=asyncio.ensure_future(slow_prefix())).maybe()
+    asyncio.run(go())
+    assert memory.written == []

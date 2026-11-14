@@ -56,8 +56,14 @@ CALLSTATE = {
     "POST /calls/{call_id}/voice/verify": A,
     "POST /calls/{call_id}/dob": A,
     "POST /calls/{call_id}/reset_verification": A,
+    "POST /calls/{call_id}/voice/enrol": A,
     "DELETE /calls/{call_id}/voiceprint": A,
-    "POST /admin/customers/{customer_id}/forget": {"retention"},  # reserved: the route arrives with the full forget (Task 4A)
+    "POST /calls/{call_id}/forget": A,
+    "POST /calls/{call_id}/chat/verify/start": A,
+    "POST /calls/{call_id}/chat/verify/code": A,
+    "GET /staff/simulator/phone/{call_id}": C,  # demo only: policy_for drops it while the route is absent
+    "POST /admin/customers/{customer_id}/forget": {"retention"},
+    "POST /admin/customers/{customer_id}/dob_unlock": {"retention"},
 }
 MEMORY = {
     "GET /calls/{call_id}/memory": A,
@@ -65,6 +71,7 @@ MEMORY = {
     "DELETE /calls/{call_id}/memory": A,
     "PUT /calls/{call_id}/checkpoint": A,
     "GET /calls/{call_id}/checkpoint": A,
+    "DELETE /customers/{customer_id}/memory": {"callstate", "retention"},
     "GET /healthz": W,
 }
 KNOWLEDGE = {"POST /search": A, "POST /answers": A, "GET /healthz": W}

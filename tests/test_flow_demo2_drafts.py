@@ -15,3 +15,13 @@ def test_demo2_draft_validates(name):
     assert walked.issues == [] and walked.edges == walked.edges_covered
     tools = {t for s in doc.steps.values() if isinstance(s, AgentStep) for t in s.tools}
     assert "check_verification" not in tools
+
+
+def test_account_line_is_read_only_with_verify_caller():
+    doc = store.read("account_line", "v001", store.FLOWS_ROOT)
+    assert validate(doc).issues == ()
+    walked = simulate.walk(doc, DEFAULT)
+    assert walked.issues == [] and walked.edges == walked.edges_covered
+    tools = {t for s in doc.steps.values() if isinstance(s, AgentStep) for t in s.tools}
+    assert tools == {"check_verification", "verify_caller", "check_balance", "list_transactions"}
+    assert not any(s.type == "confirm" for s in doc.steps.values())

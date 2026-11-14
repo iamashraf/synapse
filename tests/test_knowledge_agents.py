@@ -326,7 +326,7 @@ def test_service_down_speaks_fixed_line_without_model_call(tmp_path, placement):
 
 
 def test_text_before_transfer_dropped_no_refusal(tmp_path, placement):
-    h = kharness(tmp_path, responses=[say_then_call("my card", "Sure, one moment.", "transfer", target="lost_card")])
+    h = kharness(tmp_path, verified=True, responses=[say_then_call("my card", "Sure, one moment.", "transfer", target="lost_card")])  # verified: an unverified caller is refused the transfer (lost_card needs strong_verified), which is a different path
     h.run("my card")
     assert "Sure, one moment." not in h.assistant_texts() and knowledge_refusal() + " " + HUMAN_OFFER not in h.assistant_texts()
 

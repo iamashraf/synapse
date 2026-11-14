@@ -278,7 +278,7 @@ def test_client_handoff_methods_and_record(tmp_path):
         return refused, allowed, rec, await c.get_record()
     refused, allowed, rec, got = run_call(tmp_path, s)
     assert refused == {"refused": "unknown target"} and allowed == {"allowed": True}
-    assert {**rec, "chat_consumed": 0, "transcript_next_seq": 0} == got and got["active"] == "lost_card" and got["hops"] == 1
+    assert {**rec, "chat_consumed": 0, "dob_locked": False, "transcript_next_seq": 0} == got and got["active"] == "lost_card" and got["hops"] == 1
 
 
 def tool_names(a):
@@ -286,7 +286,7 @@ def tool_names(a):
 
 
 def test_agents_expose_only_their_tools():
-    assert tool_names(FrontDoor()) == {"check_verification", "transfer"}
+    assert tool_names(FrontDoor()) == {"check_verification", "forget_me", "transfer", "verify_caller"}
     assert tool_names(LostCard()) == {"list_cards", "request_freeze", "recall_memory", "transfer", "check_balance", "list_transactions", "order_replacement_card"}
 
 
@@ -403,7 +403,7 @@ def test_a_later_join_of_the_caller_identity_reports_its_new_sid(monkeypatch):
     async def go():
         await agent.entrypoint(ctx)
         await asyncio.sleep(0.01)
-        (handler,) = ctx.room_handlers["participant_connected"]
+        handler = ctx.room_handlers["participant_connected"][0]
         handler(SimpleNamespace(identity="intruder", sid="PA_other"))  # not the caller: nothing reported
         handler(SimpleNamespace(identity="caller-c1", sid="PA_second"))
         await asyncio.sleep(0.01)
@@ -617,7 +617,7 @@ def test_a_new_participant_sid_is_used_by_the_next_request_even_when_the_report_
     async def go():
         await agent.entrypoint(ctx)
         assert ctx.client.caller_sid == "PA_first"
-        (handler,) = ctx.room_handlers["participant_connected"]
+        handler = ctx.room_handlers["participant_connected"][0]
         handler(SimpleNamespace(identity="caller-c1", sid="PA_second"))
         assert ctx.client.caller_sid == "PA_second"  # set before the report ran
         await real_sleep(0.01)
@@ -790,7 +790,7 @@ def test_a_lost_takeover_report_is_made_up_by_the_mismatch_read(tmp_path):
         client.caller_sid = "PA_thief"  # the intruder joined and the worker's report was lost
         assert await client.get_state() == {"state": "unverified"}  # the read fails closed
         await asyncio.sleep(0.1)  # the background report lands
-        assert await client.get_state() == {"state": "unverified"}  # now bound to the thief, unverified
+        assert await client.get_state() == {"state": "unverified", "tier": "unverified"}  # now bound to the thief, unverified
     run_call(tmp_path, scenario)
     rows = [json.loads(line) for line in (tmp_path / "a.jsonl").read_text().splitlines()]
     assert [r["action"] for r in rows].count("caller_rejoined") == 1

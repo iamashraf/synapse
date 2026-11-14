@@ -30,7 +30,11 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "POST /calls/{call_id}/voice/verify": RouteSpec("call.voice_verify", _I),
     "POST /calls/{call_id}/dob": RouteSpec("call.dob_verify", _I),
     "POST /calls/{call_id}/reset_verification": RouteSpec("call.reset_verification", _I),
+    "POST /calls/{call_id}/voice/enrol": RouteSpec("call.voice_enrol", _I),
     "DELETE /calls/{call_id}/voiceprint": RouteSpec("call.forget_voiceprint", _I),
+    "POST /calls/{call_id}/forget": RouteSpec("call.forget_me", _I),
+    "POST /calls/{call_id}/chat/verify/start": RouteSpec("call.chat_verify_start", _I),
+    "POST /calls/{call_id}/chat/verify/code": RouteSpec("call.chat_verify_code", _I),
     "GET /calls/{call_id}/flow": RouteSpec("call.flow_read", _I),
     "GET /calls/{call_id}/flow/graph": RouteSpec("call.flow_graph_read", _I),
     "POST /calls/{call_id}/flow/event": RouteSpec("call.flow_event", _I),
@@ -55,6 +59,8 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "GET /staff/events": RouteSpec("staff.events_read", _I, static=True),
     "GET /staff/flows/adopted": RouteSpec("staff.flows_adopted", _I, static=True),
     "POST /staff/flows/reload": RouteSpec("staff.flows_reload", _I, static=True),
+    "POST /admin/customers/{customer_id}/forget": RouteSpec("staff.customer_forget", _I, static=True),  # the retention identity only
+    "POST /admin/customers/{customer_id}/dob_unlock": RouteSpec("staff.dob_unlock", _I, static=True),  # same identity
     "MOUNT /": RouteSpec("page.read", _P, static=True),
     "MOUNT /sdk": RouteSpec("page.read", _P, static=True),
     "GET /healthz": RouteSpec("health.read", _I, static=True),

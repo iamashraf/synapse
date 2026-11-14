@@ -20,7 +20,7 @@ _TEMPLATES = [
     "state is {state}", "unknown target", "already active", "hop limit reached", "no handoff pending for {agent}",
     "not allowed for {agent}", "tier too low", "tier too low: needs {tier}", "handoff pending", "unknown card", "already frozen", "card does not belong to caller",
     "no pending freeze for this card", "no pending order for this card", "card not eligible", "already ordered", "not available",
-    "not confirmed", "already verified", "bad credentials", "account locked",
+    "not confirmed", "already verified", "not found", "too few samples", "already enrolled", "store unavailable", "bad credentials", "account locked",
     "verification failed", "dispatch failed", "call ended", "line is final", "no such line", "too many requests", "bad token", "forbidden", "caller not verified", "expired", "caller not joined", "caller sid required", "reverify", "not a chat call", "too many open streams", "voice unavailable",
     # flow routes, hold, the machine's refusals, the flow store
     "graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit",
@@ -28,7 +28,8 @@ _TEMPLATES = [
     "not a worker event", "stale position", "line unavailable", "stored flow failed verification", "lock busy", "reloaded", "no flow", "caller sid mismatch", "not the current step",
     "invalid query", "staff access unavailable", "body_too_large",
     # memory and knowledge details
-    "invalid request", "call state unavailable", "search unavailable", "state unavailable", "no checkpoint",
+    "partial: memory", "partial: voiceprint", "was not locked", "locked until staff unlock", "pending code read", "nothing sent", "forgotten",
+    "invalid request", "call state unavailable", "search unavailable", "state unavailable", "answer log unavailable", "no checkpoint",
     # escalation: one fixed reason per state, and the staff steps
     "escalation queued", "escalation offered", "escalation connecting", "escalation live", "escalation returned",
     "escalation unstaffed", "escalation closed", "escalation offer accepted", "escalation offer declined",

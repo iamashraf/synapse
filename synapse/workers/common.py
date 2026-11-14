@@ -304,7 +304,9 @@ class CallStateClient:
         return r.status_code == 204
 
     async def _voice_call(self, method, path, **kw):  # the body holds a probe or a date: never logged; a refusal is data
-        r = await self._http.request(method, f"/calls/{self.call_id}/{path}", **kw)
+        r = await self._http.request(method, f"/calls/{self.call_id}/{path}", headers=self._sid(), **kw)
+        if r.status_code == 409 and r.json().get("reverify"):  # a new participant took the call: not verified, whatever was sent
+            return {"refused": "reverify"}
         if r.status_code == 403:
             return {"refused": r.json().get("detail", "refused")}
         r.raise_for_status()
@@ -319,8 +321,14 @@ class CallStateClient:
     async def reset_verification(self) -> dict:
         return await self._voice_call("POST", "reset_verification")
 
+    async def voice_enrol(self, consent: bool, embeddings: list[list[float]]) -> dict:  # {"enrolled": bool} or {"refused": reason}
+        return await self._voice_call("POST", "voice/enrol", json={"consent": consent, "embeddings": embeddings})
+
     async def forget_voiceprint(self) -> dict:
         return await self._voice_call("DELETE", "voiceprint")
+
+    async def forget_me(self) -> dict:  # {"done": bool, "remaining": [...]} or {"refused": reason}
+        return await self._voice_call("POST", "forget")
 
     async def chat_inbound(self, after: int, wait: int = 25) -> list[dict]:  # long-poll: typed caller text, ascending by id
         r = await self._http.get(f"/calls/{self.call_id}/chat/inbound", params={"after": after, "wait": wait},
@@ -589,6 +597,8 @@ def format_memory(entries) -> str:
 async def save_call_memory(session, memory, prefix: str = ""):
     """At hang-up: save the masked transcript and a short summary. A failure never blocks shutdown. prefix: what a
     resumed call said before the line dropped (resume.full_transcript), put before this session's own lines."""
+    if getattr(getattr(session, "userdata", None), "forgotten", False):  # the caller had their data deleted: this call is not saved either
+        return
     lines = [f"{m.role}: {m.text_content}" for m in session.history.messages() if m.text_content]
     if not lines:
         return
@@ -826,6 +836,20 @@ def load_prompts() -> None:
             raise
 
 
+def load_voice_embedder():
+    """Voice authentication is on where the model file exists. Then a missing kaldi_native_fbank stops the worker at start
+    (health red), never one call at a time. Off: nothing is imported and verification says the keypad line."""
+    from synapse.voiceprint import model_path
+    if not model_path().is_file():
+        log.warning("voiceprint model not found: voice authentication is off")
+        return None
+    try:
+        from synapse.voiceprint.embedder import load_embedder
+    except ImportError as e:
+        raise RuntimeError(f"voice authentication is on (model present) but a dependency is missing: {e.name}") from None
+    return load_embedder()  # None when the model is unusable (bad hash): voice verification is then unavailable
+
+
 def prewarm(proc):
     from livekit import local_inference
     from livekit.plugins import anthropic, openai, silero  # noqa: F401  # build_session imports them per call, 461 ms on the loop
@@ -838,5 +862,6 @@ def prewarm(proc):
     proc.userdata["providers"] = check_providers()  # raises when the front door has no usable model: the worker does not start
 
     proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING, min_silence_duration=vad_min_silence())
+    proc.userdata["embedder"] = load_voice_embedder()
     local_inference.init_eot()  # the end-of-turn weights are inside the installed package: load them before the first call
     setup_tracing(proc)

@@ -29,6 +29,9 @@ from synapse.workers.waiting import gate
 if TYPE_CHECKING:
     from synapse.workers.knowledge import KnowledgeClient
 
+if TYPE_CHECKING:
+    from synapse.voiceprint.embedder import Embedder
+
 log = logging.getLogger(__name__)
 NO_SUCH_AGENT = "No such agent. Use a name from your Tools section."
 STEP_REFUSED = "That is not available at this step. Nothing was done. Do not tell the caller it was done."
@@ -57,6 +60,9 @@ class CallDeps:
     knowledge: "KnowledgeClient | None" = None  # the knowledge service client; None when there is none (a knowledge agent then refuses)
     engine: object | None = None  # the flow engine, when call-state holds a flow for this call; None: the old path
     provider_report: object = None  # the worker's start-up check of the model roles (None: not checked)
+    forgotten: bool = False  # the caller's data was deleted on this call: nothing of it is saved at hang-up
+    embedder: "Embedder | None" = None  # the voiceprint model, loaded once per process; None: voice verification is unavailable
+    enrol_offered: bool = False  # the voice-enrolment question was asked (or ruled out) on this call: once only
     channel: str = "voice"  # "voice", "chat" or "chat+voice": from the dispatch metadata, never from the client
     filler_fired: int = 0  # first fillers spoken this call: picks the variant (a count, never text)
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
@@ -301,16 +307,16 @@ class SynapseAgent(Agent):
         if self.label == specialists.FRONT_DOOR:  # a hand-back: the front door cannot act on the request, so code asks
             self.session.say(lines.BACK_AT_MENU)  # what else is needed and the model answers the next turn only
             return
-        if self._tier is not None and not specialists.meets_tier(self._tier, specialists.get(self.label).tier):
+        if self._tier is not None and not specialists.tier_ok(self._tier, "handoff", specialists.entry_tier(self.label)):
             # the tier was read before the old agent's speech drained and before this line plays (seconds): the caller
             # may have verified since. Say the line out first, then read the record again, so the keypad line is never
             # said to a caller who has just entered their details
             await line
             self._tier = await self._tier_now(deps)
-            if specialists.meets_tier(self._tier, specialists.get(self.label).tier):
+            if specialists.tier_ok(self._tier, "handoff", specialists.entry_tier(self.label)):
                 # the handoff note and instructions still say "not verified": say what is true before the model replies
                 await self._tell_verification(llm.ChatContext.empty())
-        if self._tier is not None and not specialists.meets_tier(self._tier, specialists.get(self.label).tier):
+        if self._tier is not None and not specialists.tier_ok(self._tier, "handoff", specialists.entry_tier(self.label)):
             # the model could only call a tool that call-state refuses and then tell the caller to use the keypad:
             # two model rounds for a fixed answer. Code says it, and the model answers the caller's next turn
             self.session.say(deps.lines.KEYPAD_ENTRY)
@@ -393,6 +399,9 @@ class SynapseAgent(Agent):
         try:
             r = await client.request_handoff(target)
             if "refused" in r:
+                if r["refused"].startswith("tier too low"):  # the model can fix this one: verify, then ask again
+                    self._claim = None
+                    return lines.verify_first(target)
                 line = lines.refusal_line(r["refused"])
             else:
                 record = await client.get_record()

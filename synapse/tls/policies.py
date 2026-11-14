@@ -57,8 +57,14 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/voice/verify": {"agent"},
     "POST /calls/{call_id}/dob": {"agent"},
     "POST /calls/{call_id}/reset_verification": {"agent"},
+    "POST /calls/{call_id}/voice/enrol": {"agent"},
     "DELETE /calls/{call_id}/voiceprint": {"agent"},
-    "POST /admin/customers/{customer_id}/forget": {"retention"},  # the route itself arrives with the full forget (Task 4A)
+    "POST /calls/{call_id}/forget": {"agent"},
+    "POST /calls/{call_id}/chat/verify/start": {"agent"},
+    "POST /calls/{call_id}/chat/verify/code": {"agent"},
+    "GET /staff/simulator/phone/{call_id}": {"console"},  # demo only: policy_for drops it while the route is absent
+    "POST /admin/customers/{customer_id}/forget": {"retention"},
+    "POST /admin/customers/{customer_id}/dob_unlock": {"retention"},
     "POST /calls/{call_id}/escalate": {"agent"},  # the escalation routes exist only with ESCALATION_HUMANS=1; policy_for drops them otherwise
     "POST /calls/{call_id}/escalation/cancel": {"agent"},
     "GET /calls/{call_id}/directives": {"agent"},
@@ -77,6 +83,7 @@ MEMORY = _table({
     "DELETE /calls/{call_id}/memory": {"agent"},
     "PUT /calls/{call_id}/checkpoint": {"agent"},
     "GET /calls/{call_id}/checkpoint": {"agent"},
+    "DELETE /customers/{customer_id}/memory": {"callstate", "retention"},
     "GET /healthz": {"*"},
 })
 

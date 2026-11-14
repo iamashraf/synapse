@@ -27,7 +27,7 @@ def names(a):
 
 
 def test_default_agents_keep_exactly_their_old_tool_sets():
-    assert names(FrontDoor()) == {"check_verification", "transfer"}
+    assert names(FrontDoor()) == {"check_verification", "forget_me", "transfer", "verify_caller"}  # 61's verification tools
     assert names(LostCard()) == {"list_cards", "request_freeze", "recall_memory", "transfer", "check_balance", "list_transactions", "order_replacement_card"}  # int-3's set
 
 

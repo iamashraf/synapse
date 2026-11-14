@@ -509,3 +509,48 @@ def test_a_refused_publish_still_writes_exactly_one_terminal_row(tmp_path):
     r = env.admin.post(url(), json={"sha256": base_of(env)["sha256"]}, headers=env.admin.h)  # already active
     assert r.status_code == 409 and codes(r) == "publish_refused"
     assert [(x["outcome"], x["reason"]) for x in env.audit.rows[-2:]] == [("attempt", "ok"), ("refused", "publish_refused")]
+
+
+def _terminals(env, action):
+    return [(x["outcome"], x["reason"]) for x in env.audit.rows if x["action"] == action]
+
+
+def test_a_failure_serialising_the_draft_closes_the_attempt_with_exactly_one_row(tmp_path, monkeypatch):
+    from synapse.console import flows_api
+
+    class Shim:
+        @staticmethod
+        def dumps(*a, **k):
+            if k.get("indent") == 2:  # the document serialisation
+                raise RuntimeError("/secret/path detail")
+            return json.dumps(*a, **k)
+    env = Env(tmp_path)
+    monkeypatch.setattr(flows_api, "json", Shim)
+    r = draft(env.admin, example_graph(), None)
+    assert r.status_code == 500 and "secret" not in r.text
+    assert _terminals(env, "flows.draft") == [("attempt", "ok"), ("error", "upstream_down")]
+    assert "secret" not in json.dumps(env.audit.rows)
+
+
+def test_a_registry_fault_after_the_publish_commits_is_still_a_200_with_one_success_row(tmp_path, monkeypatch):
+    from synapse.console import flows_api
+    env = Env(tmp_path, "candidate")
+    real_publish, real_registry, state = store.publish, flows_api._registry, {"done": False}
+
+    def publish_then_mark(*a, **k):
+        out = real_publish(*a, **k)
+        state["done"] = True
+        return out
+
+    def registry(cfg):
+        if state["done"]:
+            raise store.FlowRegistryError("/secret/path detail")
+        return real_registry(cfg)
+    monkeypatch.setattr(store, "publish", publish_then_mark)
+    monkeypatch.setattr(flows_api, "_registry", registry)
+    r = env.admin.post(url(), json={"sha256": base_of(env)["sha256"]}, headers=env.admin.h)
+    assert r.status_code == 200 and r.json()["state"] == "active" and "secret" not in r.text
+    assert _terminals(env, "flows.publish") == [("attempt", "ok"), ("success", "ok")]
+    assert [k for k, _ in env.events] == ["flow.published"]
+    state["done"] = False  # the fault is over: the version really is active
+    assert env.admin.get(f"/api/flows/{NAME}/versions/v001").json()["state"] == "active"

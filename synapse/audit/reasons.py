@@ -23,6 +23,10 @@ _TEMPLATES = [
     "verification failed", "dispatch failed", "call ended", "bad token", "forbidden", "caller not verified",
     # memory and knowledge details
     "invalid request", "call state unavailable", "search unavailable", "state unavailable",
+    # escalation: one fixed reason per state, and the staff steps
+    "escalation queued", "escalation offered", "escalation connecting", "escalation live", "escalation returned",
+    "escalation unstaffed", "escalation closed", "escalation offer accepted", "escalation offer declined",
+    "escalation wrap-up saved",
     # edge limits
     "origin", "rate_limit", "client_cap", "concurrent_cap",
     # library and chain

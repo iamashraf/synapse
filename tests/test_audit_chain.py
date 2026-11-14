@@ -471,3 +471,12 @@ def test_concurrent_writers_across_segment_rolls(tmp_path):
     [t.join() for t in ts]
     r = verify(chain)
     assert r.ok and r.segments > 5 and [x["seq"] for x in rows(chain)] == list(range(len(rows(chain))))
+
+
+def test_chain_verifies_after_one_row_per_escalation_state(chain):
+    states = ["queued", "offered", "connecting", "live", "returned", "unstaffed", "closed"]
+    for st in states:
+        chain.write(AuditEvent(**{**GOOD, "kind": "outcome", "decision": "ok", "action": "escalation.move",
+                                  "reason": f"escalation {st}", "resource": "esc:0a1b2c3d4e5f"}))
+    r = verify(chain)
+    assert r.ok and r.rows == len(states) + 1

@@ -134,3 +134,26 @@ def test_every_reason_literal_in_the_services_is_registered():
     assert len(seen) > 20  # the scan really finds the callers
     missing = [(p, line, lits) for p, line, lits in seen if not any(registered(s) for s in lits)]
     assert not missing
+
+
+ESC_REASONS = ["escalation queued", "escalation offered", "escalation connecting", "escalation live",
+               "escalation returned", "escalation unstaffed", "escalation closed", "escalation offer accepted",
+               "escalation offer declined", "escalation wrap-up saved"]
+
+
+def test_esc_resource_accepts_hex_ids():
+    assert AuditEvent(**{**GOOD, "resource": "esc:0a1b2c3d4e5f"}).resource == "esc:0a1b2c3d4e5f"
+
+
+@pytest.mark.parametrize("value", [
+    "esc:0A1B2C3D4E5F", "esc:" + "a" * 33, "esc:" + "a" * 7, "esc:xyz12345abcd", "esc:1234567", "esc:123", "esc:",
+    "esc:0a1b2c3d4e5f ", "esc:0a1b2c3d4e5f\n", " esc:0a1b2c3d4e5f", "ESC:0a1b2c3d4e5f",
+])
+def test_esc_resource_refuses_everything_else(value):
+    with pytest.raises(ValueError):
+        AuditEvent(**{**GOOD, "resource": value})
+
+
+@pytest.mark.parametrize("reason", ESC_REASONS)
+def test_escalation_reasons_are_registered(reason):
+    assert registered(reason) and check_reason(reason) == reason

@@ -74,8 +74,8 @@ VOICE_RETRY = "That didn't match. Please say your customer I D once more."
 VOICE_OK = "Thanks, you're verified."
 VOICE_OK_AS_STRONG = "We have confirmed it is you."  # with SYNAPSE_VOICE_AS_STRONG on, a voice match is all the caller is asked for
 VOICE_FAILED = "I couldn't verify you by voice. You can enter your details on the keypad on the page."
-ENROL_ASK = "Would you like me to recognise your voice next time?"
-ENROL_ASK_AGAIN = "Sorry, I need a plain yes or no. Would you like me to recognise your voice next time?"
+ENROL_ASK = "Would you like me to recognise your voice next time? I would keep a voice profile, not a recording, only to check it's you on later calls, until you ask me to delete it. You can say forget my voice any time."
+ENROL_ASK_AGAIN = "Sorry, I need a plain yes or no. Shall I keep a voice profile to recognise you next time?"
 ENROL_SPEAK = "Thanks. Please say a few sentences about anything, for about ten seconds."
 ENROL_NEXT = "Good. Please keep going."
 ENROL_MORE = "I need a little more. Please keep talking."
@@ -88,6 +88,8 @@ DOB_RETRY = "That didn't match. Please try your date of birth once more."
 DOB_FAILED = "I couldn't confirm your date of birth, so I can't continue with that request."
 DOB_OK = "Thank you."
 FORGET_READBACK = "I'll delete what I saved from your earlier calls and your voice profile. This can't be undone. Shall I go ahead?"
+FORGET_VOICE_READBACK = "I'll delete your voice profile and your consent to it. This can't be undone, and next time I'll ask you the usual questions. Shall I go ahead?"
+FORGET_VOICE_OK = "Done. Your voice profile is deleted."
 FORGET_OK = "Done. What I saved from your earlier calls and your voice profile are deleted."
 FORGET_PARTIAL = "Part of that didn't finish, so some data is still there. Please ask me to try again."
 FORGET_REFUSED = "I can only do that once you are fully verified."
@@ -243,7 +245,7 @@ def fixed_lines() -> tuple[str, ...]:
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, ORDER_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, RESUME_FAILED, STT_DOWN_TEXT, LAPSE,
             FILTER_APOLOGY, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK, VOICE_OK_AS_STRONG,
-            VOICE_FAILED, ENROL_ASK, ENROL_ASK_AGAIN, ENROL_SPEAK, ENROL_NEXT, ENROL_MORE, ENROL_CAPTURED, ENROL_OK, ENROL_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, BANK_DOWN, WAITING_NOTICE, ACK_LINE, MODEL_UNAVAILABLE,
+            VOICE_FAILED, ENROL_ASK, ENROL_ASK_AGAIN, ENROL_SPEAK, ENROL_NEXT, ENROL_MORE, ENROL_CAPTURED, ENROL_OK, ENROL_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_VOICE_READBACK, FORGET_VOICE_OK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, BANK_DOWN, WAITING_NOTICE, ACK_LINE, MODEL_UNAVAILABLE,
             ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, *FILLER, *FILLER_FIRST)
 
 

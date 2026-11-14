@@ -35,7 +35,7 @@ export function RouteOutlet() {
 
   const { route, params } = found;
   if (route.permission !== null && !can(route.permission)) {
-    return <ForbiddenState>Your role does not include {route.title.toLowerCase()}. Ask an administrator if you need access.</ForbiddenState>;
+    return <ForbiddenState>Your role cannot view {route.title}. Ask an administrator if you need access.</ForbiddenState>;
   }
 
   const Screen = route.component;

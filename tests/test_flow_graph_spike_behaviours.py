@@ -102,7 +102,8 @@ def test_two_cards_in_one_turn_are_queued(tmp_path):
 def test_transfer_moves_session_and_line_is_said_in_order(tmp_path):
     """Spike: test_the_transfer_moves_the_session_to_the_next_agent (existing: test_handoffs.test_front_door_hands_off_to_lost_card
     and test_texts_before_a_handoff_are_the_turn_that_ended_in_it_not_the_greeting)."""
-    h = harness(tmp_path, engine=True, flows_root=flows_for(tmp_path, "v001"),
+    h = harness(tmp_path, engine=True, flows_root=flows_for(tmp_path, "v001"), verified=True,  # int-3: a specialist is entered only by a verified caller
+               
                 responses=[call("I lost my debit card", "transfer", target="lost_card")])
     r = h.run("I lost my debit card")
     r.expect.contains_agent_handoff(new_agent_type=LostCard)

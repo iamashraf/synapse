@@ -213,11 +213,14 @@ class Real:
     async def open(self):
         call = (await self.http.post("/calls")).json()
         self.id = call["call_id"]
-        self.auth = {"Authorization": f"Bearer {self.app.state.calls[self.id]['worker_token']}"}
+        self.auth = {"Authorization": f"Bearer {self.app.state.calls[self.id]['worker_token']}",
+                     "X-Caller-Sid": "PA_first"}  # int-3: worker requests carry the caller's sid once it has joined
+        await self.http.post(f"/calls/{self.id}/caller_joined", json={"sid": "PA_first"}, headers=self.auth)
         await self.http.post(f"/calls/{self.id}/verify", headers={"X-Keypad-Token": call["keypad_token"]},
                              json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"})
         client = CallStateClient(self.id, self.app.state.calls[self.id]["worker_token"], agent="front_door",
                                  base_url=BASE, transport=httpx.ASGITransport(app=self.app))
+        client.caller_sid = "PA_first"
         r = Rec()
         self.engine = LangGraphEngine(client, FakeSession(FrontDoor(step=DOC.steps["front"])), r)
         self.rec, self.visited, orig = r, [], self.engine._effect

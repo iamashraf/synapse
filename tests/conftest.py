@@ -11,14 +11,18 @@ def allow_heldout(request):
 
 def install_heldout_guard(monkeypatch, protected) -> None:
     """Make every way of opening a file raise for a path or descriptor that `protected(file)` accepts: open, io.open, Path.open
-    (so read_text and read_bytes), os.open, io.FileIO and os.fdopen. A descriptor is also checked by file identity after the real open,
+    (so read_text and read_bytes), _io.open, io.open_code, os.open, io.FileIO, _io.FileIO, os.fdopen, tarfile's bound open, and a
+    subprocess, posix_spawn or os.system whose argv names one. A descriptor is also checked by file identity after the real open,
     so dir_fd and opener= are caught. 
-    shortcut: not covered are tarfile (binds the original open at import), io.open_code, _io.open/_io.FileIO called directly, other
-    processes (subprocess cat, posix_spawn), sqlite3.connect, mmap and reads before the fixture; upgrade if one becomes a real route."""
+    shortcut: not covered are sqlite3.connect, mmap of an earlier descriptor, reads before the fixture, a command that builds the
+    name itself (glob, `$(...)`) and anything below Python; upgrade if one becomes a real route (full list in is_protected)."""
+    import _io
     import builtins
     import io
     import os
     import pathlib
+    import subprocess
+    import tarfile
 
     def check(file):
         if protected(file):
@@ -62,10 +66,30 @@ def install_heldout_guard(monkeypatch, protected) -> None:
             except PermissionError:
                 self.close()
                 raise
+    def named_in(argv, cwd=None):
+        """A command line that names a protected file (a list, or a shell string split on whitespace) is refused before it runs."""
+        for tok in (argv.split() if isinstance(argv, str) else list(argv)):
+            try:
+                tok = os.fsdecode(tok)
+                check(tok if os.path.isabs(tok) or not cwd else os.path.join(cwd, tok))
+            except (ValueError, TypeError):
+                continue
+
+    real_init, real_spawn, real_system = subprocess.Popen.__init__, os.posix_spawn, os.system
+
+    def popen_init(self, args, *a, **kw):
+        named_in(args, kw.get("cwd"))
+        real_init(self, args, *a, **kw)
+
+    monkeypatch.setattr(subprocess.Popen, "__init__", popen_init)
+    monkeypatch.setattr(os, "posix_spawn", lambda path, argv, *a, **kw: (named_in(argv), real_spawn(path, argv, *a, **kw))[1])
+    monkeypatch.setattr(os, "system", lambda cmd: (named_in(cmd), real_system(cmd))[1])
     monkeypatch.setattr(os, "open", guarded_os_open(os.open))
-    for owner, name in ((builtins, "open"), (io, "open"), (os, "fdopen")):
+    for owner, name in ((builtins, "open"), (io, "open"), (_io, "open"), (os, "fdopen"), (io, "open_code"), (_io, "open_code"),
+                        (tarfile, "bltn_open")):
         monkeypatch.setattr(owner, name, guarded(getattr(owner, name)))
     monkeypatch.setattr(io, "FileIO", GuardedFileIO)
+    monkeypatch.setattr(_io, "FileIO", GuardedFileIO)
     real_open = pathlib.Path.open
     monkeypatch.setattr(pathlib.Path, "open", lambda self, *a, **kw: (check(self), real_open(self, *a, **kw))[1])
 

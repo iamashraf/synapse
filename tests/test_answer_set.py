@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+import tarfile   # imported before any guard: it binds the original open
 from pathlib import Path
 
 import pytest
@@ -284,6 +285,9 @@ def _by_dir_fd(p, how):
 
 
 OPENERS = {
+    "_io.open": lambda p: __import__("_io").open(p),
+    "_io.FileIO": lambda p: __import__("_io").FileIO(p),
+    "io.open_code": lambda p: io.open_code(str(p)),
     "os.open dir_fd": lambda p: _by_dir_fd(p, "os.open"),
     "open opener dir_fd": lambda p: _by_dir_fd(p, "open"),
     "open": lambda p: open(p),
@@ -325,7 +329,7 @@ def test_load_set_refuses_an_upper_case_name_and_a_link(standin, tmp_path, monke
             mod.load_set(path)
 
 
-def test_an_entry_that_cannot_be_stat_ed_does_not_open_the_scan(standin, tmp_path):
+def test_an_entry_that_cannot_be_stat_ed_fails_the_scan_closed(standin, tmp_path):
     from synapse.evals.answer_set import is_protected
     for name in ("answers_aaa", "answers_mmm", "answers_zzz"):
         (standin / name).symlink_to(standin / "nowhere")   # dangling: stat on the entry fails
@@ -336,4 +340,44 @@ def test_an_entry_that_cannot_be_stat_ed_does_not_open_the_scan(standin, tmp_pat
         assert is_protected(fd, standin, tune)
     finally:
         os.close(fd)
-    assert not is_protected(tmp_path / "tune_link.txt", standin, tune)
+    assert is_protected(tune, standin, tune)   # fails closed: while an answers_* entry cannot be checked, nothing in the scan is trusted
+
+
+def test_a_copy_under_another_name_is_refused_by_content_and_a_same_size_other_file_is_not(standin, tmp_path):
+    copy, other = tmp_path / "innocent_copy.txt", tmp_path / "other.txt"
+    copy.write_bytes(b"secret\n")    # the stand-in held-out file's bytes
+    other.write_bytes(b"secreu\n")   # same size, different bytes
+    for how, opener in OPENERS.items():
+        with pytest.raises(PermissionError, match="held-out"):
+            opener(copy)
+        out = opener(other)
+        if hasattr(out, "close"):
+            out.close()
+        elif isinstance(out, int):
+            os.close(out)
+    fd = _REAL_OS_OPEN(copy, os.O_RDONLY)
+    try:
+        from synapse.evals.answer_set import is_protected
+        assert is_protected(fd, standin, standin / "answers_tune.jsonl")
+    finally:
+        os.close(fd)
+
+
+def test_tarfile_which_binds_the_original_open_is_guarded(standin):
+    with pytest.raises(PermissionError, match="held-out"):
+        tarfile.open(standin / ("answers_" + "heldout.jsonl"))
+
+
+@pytest.mark.parametrize("argv", [["cat", "{p}"], ["cp", "{p}", "{out}"]])
+def test_a_command_naming_the_protected_file_is_refused(standin, tmp_path, argv):
+    import subprocess
+    p = standin / ("answers_" + "heldout.jsonl")
+    cmd = [a.format(p=p, out=tmp_path / "taken.txt") for a in argv]
+    with pytest.raises(PermissionError, match="held-out"):
+        subprocess.run(cmd, capture_output=True)
+    with pytest.raises(PermissionError, match="held-out"):
+        subprocess.run(" ".join(cmd), shell=True, capture_output=True)
+    assert not (tmp_path / "taken.txt").exists()
+    with pytest.raises(PermissionError, match="held-out"):
+        os.posix_spawn(cmd[0], cmd, {})
+    subprocess.run(["cat", str(standin / "answers_tune.jsonl")], capture_output=True, check=True)   # the tuning file is fine

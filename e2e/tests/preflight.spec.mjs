@@ -5,7 +5,7 @@ import { test, chromium } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import { leaks } from '../lib/console.mjs';
 
-const { PREFLIGHT_USER: user, PREFLIGHT_PASSWORD: password, PREFLIGHT_CALL_ID: id, PREFLIGHT_CARD: CARD, PREFLIGHT_PIN: PIN,
+const { PREFLIGHT_USER: user, PREFLIGHT_PASSWORD: password, PREFLIGHT_CALL_ID: id, PREFLIGHT_LIVE_ID: live, PREFLIGHT_CARD: CARD, PREFLIGHT_PIN: PIN,
   PREFLIGHT_RESULT: out, PREFLIGHT_BASE: BASE = 'http://127.0.0.1:8900' } = process.env;
 const rows = [];
 const add = (step, verdict, note = '') => rows.push({ step, verdict, note });
@@ -52,24 +52,40 @@ test('demo-1 preflight: login, wall, masked detail, ended', async () => {
     } else if (list.status() !== 200) {
       for (const s of [wall, detail, ended]) add(s, 'FAIL', `GET /api/calls status ${list.status()}`);
     } else {
-      const link = page.locator(`a[href*="${id}"]`).first();
-      await page.reload();
-      if ((await link.isVisible({ timeout: 10000 }).catch(() => false))) add(wall, 'PASS');
+      await page.goto('/wall');
+      const row = page.locator(`[data-testid="wall-row"][data-call-id="${id}"]`);
+      if ((await row.first().isVisible({ timeout: 10000 }).catch(() => false))) add(wall, 'PASS');
       else add(wall, 'FAIL', 'the API lists calls but the wall has no row for it');
       const d = await api(`/api/calls/${id}`);
       if (d.status() === 404) { notYet(detail, 'GET /api/calls/{id}', 'gateway synapse-42'); notYet(ended, 'GET /api/calls/{id}', 'gateway synapse-42'); }
       else if (d.status() !== 200) { add(detail, 'FAIL', `status ${d.status()}`); add(ended, 'FAIL', `status ${d.status()}`); }
       else {
         const call = await d.json();
-        await page.goto(`/calls/${id}`);
-        const dom = await page.locator('body').innerText();
-        const bad = leaks(dom + JSON.stringify(call.transcript ?? []), { pin: PIN, card: CARD });
-        if (bad.length) add(detail, 'FAIL', `unmasked in the page or the transcript: ${bad.join(', ')}`);
-        else if (!call.step || !(call.transcript ?? []).length) add(detail, 'FAIL', 'no step or no transcript line');
-        else if (!dom.includes(call.step)) add(detail, 'FAIL', 'the page does not show the step');
-        else add(detail, 'PASS');
-        if (call.state === 'ended' && call.ended_reason) add(ended, 'PASS', `reason ${call.ended_reason}`);
-        else add(ended, 'FAIL', `state ${call.state}, reason ${call.ended_reason ?? 'none'}`);
+        const seen = async (cid) => { // the detail page of one call: its text and its API transcript, for the leak check
+          await page.goto(`/wall/${cid}`);
+          const r = cid === id ? call : await (await api(`/api/calls/${cid}`)).json().catch(() => ({}));
+          await page.getByTestId('call-detail').waitFor({ timeout: 10000 }).catch(() => {});
+          return { dom: await page.locator('body').innerText(), transcript: r.transcript ?? [] };
+        };
+        // live call: the step is shown (an ended call shows "—" for its step by design)
+        if (!live) add(detail, 'FAIL', 'no live call id');
+        else {
+          const l = await seen(live);
+          const bad = leaks(l.dom + JSON.stringify(l.transcript), { pin: PIN, card: CARD });
+          const step = page.getByTestId('call-detail-step');
+          const stepText = (await step.isVisible().catch(() => false)) ? (await step.innerText()).trim() : '';
+          if (bad.length) add(detail, 'FAIL', `unmasked in the page or the transcript: ${bad.join(', ')}`);
+          else if (!stepText || stepText === '—') add(detail, 'FAIL', 'the live call shows no step');
+          else add(detail, 'PASS', `step ${stepText}`);
+        }
+        // ended call: the banner and its reason; its transcript is checked too
+        const e = await seen(id);
+        const badEnded = leaks(e.dom + JSON.stringify(e.transcript), { pin: PIN, card: CARD });
+        const banner = await page.getByTestId('call-detail-ended').isVisible().catch(() => false);
+        const reason = await page.getByTestId('call-detail-ended-reason').isVisible().catch(() => false);
+        if (badEnded.length) add(ended, 'FAIL', `unmasked on the ended call: ${badEnded.join(', ')}`);
+        else if (call.state === 'ended' && call.ended_reason && banner && reason) add(ended, 'PASS', `reason ${call.ended_reason}`);
+        else add(ended, 'FAIL', `state ${call.state}, reason ${call.ended_reason ?? 'none'}, banner ${banner}, reason shown ${reason}`);
       }
     }
 

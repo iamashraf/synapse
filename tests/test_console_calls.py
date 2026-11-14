@@ -320,3 +320,30 @@ def test_a_person_line_reaches_call_detail_and_the_live_event_masked(tmp_path):
     live = [e.data for e in env.app.state.hub.ring if e.kind == "call.transcript"]
     assert [x["who"] for x in live] == ["person"]
     assert CARD not in d.text and CARD.replace(" ", "") not in d.text and CARD not in json.dumps(live)
+
+
+UNKNOWN_WHO = ("robot", "Person", "person\n", "caller|person")
+
+
+def test_an_unknown_who_is_a_503_on_call_detail_with_no_transcript_text(tmp_path):
+    for i, who in enumerate(UNKNOWN_WHO):
+        env = calls_env(tmp_path / str(i))
+        env.cs.start(CALL)
+        env.cs.say(CALL, who, "secret words")
+        r = env.sup.get(f"/api/calls/{CALL}")
+        assert r.status_code == 503 and r.json()["error"]["code"] == "dependency_down", who
+        assert "secret words" not in r.text and "transcript" not in r.text, who
+
+
+def test_a_live_transcript_event_with_an_unknown_who_is_skipped_and_the_next_arrives(tmp_path):
+    for i, who in enumerate(UNKNOWN_WHO):
+        env = calls_env(tmp_path / str(i))
+        asyncio.run(env.app.state.hub.poll_once())  # cursor "from now"
+        env.cs.start(CALL)
+        env.cs.say(CALL, who, "secret words")
+        asyncio.run(env.app.state.hub.poll_once())
+        env.cs.say(CALL, "caller", "hello")
+        asyncio.run(env.app.state.hub.poll_once())
+        live = [e.data for e in env.app.state.hub.ring if e.kind == "call.transcript"]
+        assert [x["who"] for x in live] == ["caller"], who
+        assert "secret words" not in json.dumps(live), who

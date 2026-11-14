@@ -499,14 +499,15 @@ def test_failed_dispatch_deletes_the_row_and_frees_the_line(tmp_path):
 def test_the_route_tables_are_total_with_the_posture_off_and_on(tmp_path, monkeypatch):
     from synapse.callstate.__main__ import policy_for
     from synapse.policy.routes import CALLSTATE_ROUTES
-    from synapse.policy.service import check_alignment, check_routes
+    from synapse.callstate.app import PENDING_ROWS
+    from synapse.policy.service import _app_keys, check_alignment, check_routes
     from synapse.tls.asgi import check_policy
     monkeypatch.setenv("SDK_DIST", str(tmp_path))
     for on in ("", "1"):
         a = posture_app(tmp_path, monkeypatch, on=on)
         has = "POST /test/reset_bank" in a.state.routes
         assert has == (on == "1") and ("POST /test/reset_bank" in policy_for(a)) == has
-        assert a.state.routes == {**CALLSTATE_ROUTES, **({"POST /test/reset_bank": a.state.routes["POST /test/reset_bank"]} if has else {})}
+        assert a.state.routes == {**{k: v for k, v in CALLSTATE_ROUTES.items() if k not in PENDING_ROWS - _app_keys(a)}, **({"POST /test/reset_bank": a.state.routes["POST /test/reset_bank"]} if has else {})}
         check_routes(a, a.state.routes)
         check_policy(a, policy_for(a))
         check_alignment(a.state.routes, policy_for(a))

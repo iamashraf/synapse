@@ -39,7 +39,7 @@ from synapse.demo_secrets import DEMO_DOBS
 from synapse.voiceprint import EMBEDDING_DIM
 from synapse.policy.model import CallFacts, Resource
 from synapse.policy.routes import CALLSTATE_ROUTES, RouteSpec
-from synapse.policy.service import Decider, DecisionGuard, check_alignment, check_routes
+from synapse.policy.service import Decider, DecisionGuard, _app_keys, check_alignment, check_routes
 from synapse.tls import policies
 from synapse.tls.clients import _check, verify_only_context
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
@@ -312,12 +312,15 @@ RESERVED_ROWS = {"POST /admin/customers/{customer_id}/forget"}  # a policy row a
 
 FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator"}  # rows whose route exists only behind an env flag
 
+# shortcut: rows merged ahead of their route (the chat lineage); create_app drops one whose route is absent. Empty it once the route lands
+PENDING_ROWS = {"POST /calls/{call_id}/messages"}
+
 
 def policy_for(app) -> dict:
     """The shared table, minus a MOUNT entry for a mount this app does not have (no SDK_DIST) and the test-posture route when absent."""
     mounts = {f"MOUNT {r.path or '/'}" for r in app.routes if type(r).__name__ == "Mount"}
     return {k: v for k, v in policies.CALLSTATE.items()
-            if (not k.startswith("MOUNT ") or k in mounts) and (k not in FLAG_ROWS or k in app.state.routes)
+            if (not k.startswith("MOUNT ") or k in mounts) and (k not in FLAG_ROWS | PENDING_ROWS or k in app.state.routes)
             and k not in RESERVED_ROWS}
 
 
@@ -1592,5 +1595,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     web = Path(__file__).resolve().parent.parent / "web"
     if web.is_dir():
         app.mount("/", StaticFiles(directory=web, html=True))
+    for key in PENDING_ROWS - _app_keys(app):  # a pending row's route is not on this branch yet: no row for it here
+        routes.pop(key, None)
     check_registered(app)
     return app

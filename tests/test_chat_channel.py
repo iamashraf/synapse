@@ -87,10 +87,10 @@ def test_chat_starts_audio_off_and_metadata_switch_enables_it_once(monkeypatch):
     ctx = _entry(monkeypatch, "chat")
     s, (fire,) = ctx.session, ctx.room_handlers["room_metadata_changed"]
     assert (s.input.audio_enabled, s.output.audio_enabled) == (False, False)
-    fire('{"channel":"chat+voice"}')
+    ctx.set_room_metadata('{"channel":"chat+voice"}')  # the SDK's emit: (old, new)
     assert (s.input.audio_enabled, s.output.audio_enabled) == (True, True)
     s.input.set_audio_enabled(False)  # a repeat event must not touch audio again
-    fire('{"channel":"chat+voice"}')
+    ctx.set_room_metadata('{"channel":"chat+voice"}')
     assert s.input.audio_enabled is False
 
 
@@ -154,7 +154,7 @@ def _turns(monkeypatch, channel, steps):
         fire, client = ctx.session.handlers["conversation_item_added"], ctx.client
         for n, (kind, text) in enumerate(steps):
             if kind == "switch":
-                ctx.room_handlers["room_metadata_changed"][0]('{"channel":"chat+voice"}')
+                ctx.set_room_metadata('{"channel":"chat+voice"}')
                 continue
             if kind == "typed":
                 client.typed_ids.add(f"item_{n}")  # what ChatReader does before feeding the turn
@@ -243,3 +243,77 @@ def test_spoken_turn_committed_inside_a_typed_turns_hook_keeps_its_own_origin(mo
         assert r.cursor == 1 and ctx.client.typed_ids == set()
         return [(t, o) for _, t, o in ctx.lines]
     assert asyncio.run(go()) == [("SPOKEN", "voice"), ("TYPED", "chat"), ("REPLY", "chat")]
+
+
+def _chat_entry(monkeypatch, *, metadata="", present=()):
+    """A chat call's entrypoint with no caller participant (POST /calls mints a chat call no room token)."""
+    import json
+    from types import SimpleNamespace
+
+    from synapse.workers import agent
+    from tests.session_harness import fake_job_ctx
+    monkeypatch.setattr(agent, "CALLER_JOIN_TIMEOUT", 0.2)  # the old wait fails fast instead of hanging the test
+    readers = []
+
+    class Rec:
+        def __init__(self, *a, **kw):
+            readers.append(kw["cursor"])
+
+        async def run(self):
+            pass
+    monkeypatch.setattr(agent, "ChatReader", Rec)
+    ctx = fake_job_ctx(monkeypatch, participant=None)
+    ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", "channel": "chat"})
+    ctx.room.metadata = metadata
+    ctx.room.remote_participants = {p: SimpleNamespace(identity=i, sid=p) for i, p in present}
+    ctx.readers = readers
+    return ctx
+
+
+def test_pure_chat_call_with_no_participant_starts_the_reader(monkeypatch):
+    from synapse.workers import agent
+    ctx = _chat_entry(monkeypatch)
+    asyncio.run(agent.entrypoint(ctx))
+    assert ctx.shutdown_reason is None and ctx.session_started and ctx.readers == [0]
+    assert "connected" in ctx.events and ctx.sids == []  # no caller to report; the room is joined all the same
+    assert (ctx.session.input.audio_enabled, ctx.session.output.audio_enabled) == (False, False)
+
+
+def test_voice_call_still_waits_for_its_caller(monkeypatch):
+    import json
+
+    from synapse.workers import agent
+    from tests.session_harness import fake_job_ctx
+    monkeypatch.setattr(agent, "CALLER_JOIN_TIMEOUT", 0.2)
+    for channel in ("voice", "chat+voice"):
+        ctx = fake_job_ctx(monkeypatch, participant=None)
+        ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", "channel": channel})
+        asyncio.run(agent.entrypoint(ctx))
+        assert ctx.shutdown_reason == "caller never joined" and not ctx.session_started
+
+
+def test_metadata_already_chat_plus_voice_at_start_switches_once(monkeypatch):
+    from synapse.workers import agent
+    ctx = _chat_entry(monkeypatch, metadata='{"channel":"chat+voice"}')
+    asyncio.run(agent.entrypoint(ctx))
+    s = ctx.session
+    assert (s.input.audio_enabled, s.output.audio_enabled) == (True, True)
+    s.input.set_audio_enabled(False)
+    ctx.set_room_metadata('{"channel":"chat+voice"}')  # a later event for the same switch changes nothing
+    assert s.input.audio_enabled is False
+
+
+def test_chat_call_reports_the_voice_legs_caller_when_it_joins_or_is_already_there(monkeypatch):
+    from types import SimpleNamespace
+
+    from synapse.workers import agent
+    ctx = _chat_entry(monkeypatch, present=[("caller-c1", "PA_early"), ("someone", "PA_x")])
+
+    async def go():
+        await agent.entrypoint(ctx)
+        await asyncio.sleep(0.01)
+        ctx.room.emit("participant_connected", SimpleNamespace(identity="caller-c1", sid="PA_early"))  # the same sid: not again
+        ctx.room.emit("participant_connected", SimpleNamespace(identity="caller-c1", sid="PA_voice"))
+        await asyncio.sleep(0.01)
+    asyncio.run(go())
+    assert ctx.sids == ["PA_early", "PA_voice"] and ctx.client.caller_sid == "PA_voice"

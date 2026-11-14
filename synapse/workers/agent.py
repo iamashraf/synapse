@@ -256,8 +256,13 @@ async def entrypoint(ctx: JobContext):
                 log.warning("call %s: transcript post failed: %s", call_id, type(e).__name__)
 
     # Nothing is spoken and no model is called until the caller is in the room: the session starts only after this.
+    # A chat call is the exception: POST /calls mints it no room token, so nobody joins; its typed text needs only the room.
+    caller = None
     try:
-        caller = await asyncio.wait_for(ctx.wait_for_participant(identity=f"caller-{call_id}"), CALLER_JOIN_TIMEOUT)
+        if channel == "chat":
+            await ctx.connect()
+        else:
+            caller = await asyncio.wait_for(ctx.wait_for_participant(identity=f"caller-{call_id}"), CALLER_JOIN_TIMEOUT)
     except Exception as e:  # a timeout, or a room that cannot be joined
         log.warning("caller never joined call %s (%s)", call_id, type(e).__name__)
         ctx.shutdown("caller never joined")  # the shutdown callback above reports /closed
@@ -270,7 +275,7 @@ async def entrypoint(ctx: JobContext):
         task.add_done_callback(background.discard)
         return task
 
-    reported = await report(caller.sid)  # the first join is recorded before anything else asks call-state
+    reported = caller is None or await report(caller.sid)  # the first join is recorded before anything else asks call-state
     # The fence (after the report: call-state's state read now needs the caller's sid), before anything is said: a worker whose token was replaced (a timed-out dispatch attempt, or the worker
     # a redispatch replaced) or whose call has ended (404, also after a call-state restart) leaves without a word.
     if not await owns_call(client):
@@ -283,9 +288,12 @@ async def entrypoint(ctx: JobContext):
         retry.add_done_callback(background.discard)
 
     @ctx.room.on("participant_connected")
-    def _(p):  # the same identity joining again (a new sid) is reported: call-state drops the old verification
-        if p.identity == f"caller-{call_id}" and p.sid != caller.sid:
+    def joined(p):  # the same identity joining again (a new sid) is reported: call-state drops the old verification
+        if p.identity == f"caller-{call_id}" and p.sid != client.caller_sid:  # on a chat call: the voice leg's joiner
             report(p.sid)
+    if caller is None:  # a voice leg's caller already in the room when this worker connected: no event comes for it
+        for p in list(ctx.room.remote_participants.values()):
+            joined(p)
 
     if await _has_flow(client):  # make_engine raises for a name that is not built: that is not caught here
         deps.engine = make_engine(os.environ.get("FLOW_ENGINE"), client=client, realiser=StepRealiser(client))
@@ -385,7 +393,9 @@ async def entrypoint(ctx: JobContext):
     if channel == "chat":  # the room IO is built with audio; it stays off until the room metadata says chat+voice
         session.input.set_audio_enabled(False)
         session.output.set_audio_enabled(False)
-        ctx.room.on("room_metadata_changed", lambda raw: switch_to_voice(session, deps, raw))
+        switch = lambda *_: switch_to_voice(session, deps, ctx.room.metadata)  # noqa: E731  the SDK emits (old, new): read the room's own value
+        ctx.room.on("room_metadata_changed", switch)
+        switch()  # a voice leg set the metadata before this listener existed: no event comes for it
     await session.start(agent=Agent(instructions="") if down else first, room=ctx.room,
                         room_options=room_options(call_id, channel), **SESSION_START)
     if down:

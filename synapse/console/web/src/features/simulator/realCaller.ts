@@ -12,7 +12,7 @@ export function createRealCaller(): CallerTransport {
     send: () => Promise.resolve().then(() => notWired('send')),
     switchToCall: () => Promise.resolve().then(() => notWired('switchToCall')),
     verify: () => Promise.resolve().then(() => notWired('verify')),
-    mute: () => { notWired('mute'); },
+    mute: () => Promise.resolve().then(() => notWired('mute')),
     hangup: () => Promise.resolve().then(() => notWired('hangup')),
     subscribe: () => () => undefined,
   };

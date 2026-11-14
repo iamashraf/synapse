@@ -16,7 +16,7 @@ function fake(overrides: Partial<CallerTransport> = {}) {
     send: (text) => { sent.push(text); return Promise.resolve(); },
     switchToCall: () => { calls.push('switch'); return Promise.resolve(); },
     verify: (v) => { verified.push(v); return Promise.resolve({ ok: true }); },
-    mute: (on) => { calls.push(on ? 'mute' : 'unmute'); },
+    mute: (on) => { calls.push(on ? 'mute' : 'unmute'); return Promise.resolve(); },
     hangup: () => { calls.push('hangup'); return Promise.resolve(); },
     subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     ...overrides,
@@ -103,10 +103,31 @@ describe('caller page: call', () => {
     const status = screen.getByRole('status', { name: 'Microphone status' });
     expect(status.textContent).toBe('Microphone on');
     await u.click(screen.getByRole('button', { name: /Mute/ }));
-    expect(status.textContent).toBe('Microphone off');
+    await waitFor(() => { expect(status.textContent).toBe('Microphone off'); });
     fireEvent.keyDown(window, { code: 'KeyM', altKey: true });
-    expect(status.textContent).toBe('Microphone on');
+    await waitFor(() => { expect(status.textContent).toBe('Microphone on'); });
     expect(f.calls).toEqual(['create', 'mute', 'unmute']);
+  });
+
+  it('does not show muted when the mute fails, says so, and leaves no unhandled rejection', async () => {
+    const f = fake({ mute: () => Promise.reject(new Error('no mic')) });
+    setCallerTransportFactory(() => f.transport);
+    const rejections: unknown[] = [];
+    const onRejection = (e: PromiseRejectionEvent | Event) => { rejections.push(e); };
+    window.addEventListener('unhandledrejection', onRejection);
+    renderApp('/simulator');
+    const u = user();
+    await start(u, 'Call this line');
+    await screen.findByRole('heading', { level: 2, name: /You are connected to/ });
+    const status = screen.getByRole('status', { name: 'Microphone status' });
+    await u.click(screen.getByRole('button', { name: /Mute/ }));
+    await waitFor(() => { expect(status.textContent).toMatch(/could not be changed/); });
+    expect(screen.getByRole('button', { name: /^Mute/ })).toBeTruthy();
+    fireEvent.keyDown(window, { code: 'KeyM', altKey: true });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(status.textContent).not.toBe('Microphone off');
+    expect(rejections).toEqual([]);
+    window.removeEventListener('unhandledrejection', onRejection);
   });
 
   it('hangs up to the Ended state', async () => {
@@ -236,9 +257,47 @@ describe('caller page: chat', () => {
     const f = fake();
     await startChat(f);
     f.emit({ type: 'personJoined', name: 'Sam Okafor', at: Date.UTC(2026, 10, 13, 14, 34, 41) });
-    const banner = screen.getByText('You are chatting with Sam Okafor, a person', { selector: 'b' });
+    const banner = screen.getByText(/You are chatting with/, { selector: 'b' });
     expect(banner.closest('[role="log"]')).toBeNull();
     expect(screen.getByText(/took over from the AI at/)).toBeTruthy();
+  });
+
+  it('renders the person name and the system line through UntrustedText', async () => {
+    const f = fake();
+    await startChat(f);
+    f.emit({ type: 'personJoined', name: '<i>Sam</i> Okafor', at: 2_000 });
+    const log = screen.getByRole('log', { name: 'Your chat' });
+    const sys = log.querySelector('li.sys');
+    expect(sys?.querySelector('.untrusted')?.textContent).toContain('<i>Sam</i> Okafor, a person, joined');
+    expect(log.querySelector('i')).toBeNull();
+    const banner = screen.getByText(/You are chatting with/, { selector: 'b' });
+    expect(banner.querySelector('.untrusted')?.textContent).toContain('<i>Sam</i> Okafor');
+  });
+
+  it('keeps the PIN out of the DOM: not in the markup and not in any attribute', async () => {
+    const f = fake();
+    const u = await startChat(f);
+    await u.type(screen.getByLabelText(/^PIN/), '2468');
+    await u.type(screen.getByLabelText(/^Last 4 digits/), '1357');
+    const root = document.body;
+    // Attributes and text are the whole markup; a typed value that is only a DOM property is fine.
+    const markup = [...root.querySelectorAll('*')].flatMap((el) => [...el.attributes].map((a) => a.value)).join('|') + root.textContent;
+    expect(markup).not.toContain('2468');
+    expect(markup).not.toContain('1357');
+    expect(screen.getByLabelText<HTMLInputElement>(/^PIN/).value).toBe('2468');
+  });
+
+  it('clears the PIN when the details close, and marks it a one-time code field', async () => {
+    const f = fake();
+    const u = await startChat(f);
+    const pin = screen.getByLabelText<HTMLInputElement>(/^PIN/);
+    expect(pin.getAttribute('autocomplete')).toBe('one-time-code');
+    await u.type(pin, '2468');
+    const details = pin.closest<HTMLDetailsElement>('details');
+    if (!details) throw new Error('no details');
+    details.open = false;
+    fireEvent(details, new Event('toggle'));
+    expect(pin.value).toBe('');
   });
 
   it('keeps the PIN out of the thread and says only that it was received', async () => {
@@ -319,7 +378,7 @@ describe('caller page: chat', () => {
     await u.click(screen.getByRole('button', { name: /End chat/ }));
     expect(await screen.findByRole('heading', { level: 2, name: 'The chat has ended' })).toBeTruthy();
     expect(screen.getByText('Kept line')).toBeTruthy();
-    expect(screen.getByText(/A person, Sam Okafor, helped with this chat/)).toBeTruthy();
+    expect(screen.getByText(/helped with this chat/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Start a new chat' })).toBeTruthy();
   });
 
@@ -346,6 +405,6 @@ describe('fixture transport (default in fixture mode)', () => {
     const log = await screen.findByRole('log', { name: 'Your chat' });
     expect(await within(log).findByText(/you are through to Synapse Bank/)).toBeTruthy();
     await u.type(screen.getByLabelText('Your message to the bank'), 'I want a person{Enter}');
-    expect(await screen.findByText('You are chatting with Sam Okafor, a person', { selector: 'b' })).toBeTruthy();
+    expect(await screen.findByText(/You are chatting with/, { selector: 'b' })).toBeTruthy();
   });
 });

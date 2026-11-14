@@ -35,6 +35,7 @@ export function useCaller() {
   const [typing, setTyping] = useState(false);
   const [person, setPerson] = useState<{ readonly name: string; readonly at: number } | undefined>();
   const [muted, setMuted] = useState(false);
+  const [muteError, setMuteError] = useState(false);
   const [verified, setVerified] = useState(false);
   const [problem, setProblem] = useState<Problem | undefined>();
   const [switchError, setSwitchError] = useState(false);
@@ -74,7 +75,7 @@ export function useCaller() {
     transport.current = t;
     unsubscribe.current = t.subscribe((event) => { if (id === run.current) onEvent(event); });
     setTarget(next); setChannel(next.channel); setSwitched(false); setStep(0); setThread([]); setTyping(false);
-    setPerson(undefined); setMuted(false); setVerified(false); setProblem(undefined); setSwitchError(false);
+    setPerson(undefined); setMuted(false); setMuteError(false); setVerified(false); setProblem(undefined); setSwitchError(false);
     go('connecting');
     try {
       const made = await t.create(next.channel, next.lineId, next.customer);
@@ -147,7 +148,10 @@ export function useCaller() {
 
   const stay = useCallback(() => { run.current += 1; go('live'); }, [go]);
 
-  const setMute = useCallback((on: boolean) => { setMuted(on); transport.current?.mute(on); }, []);
+  // The state follows the transport: it flips only after the mic really changed.
+  const setMute = useCallback(async (on: boolean) => {
+    try { await transport.current?.mute(on); setMuted(on); setMuteError(false); } catch { setMuteError(true); }
+  }, []);
 
   const verify = useCallback(async (input: VerifyInput): Promise<boolean> => {
     const { ok } = (await transport.current?.verify(input)) ?? { ok: false };
@@ -161,5 +165,5 @@ export function useCaller() {
 
   useEffect(() => () => { run.current += 1; unsubscribe.current(); }, []);
 
-  return { phase, target, channel, switched, step, ref, thread, typing, person, muted, verified, problem, switchError, endReason, elapsed, since, start, hangup, cancel, reset, send, retry, switchToCall, stay, setMute, verify };
+  return { phase, target, channel, switched, step, ref, thread, typing, person, muted, muteError, verified, problem, switchError, endReason, elapsed, since, start, hangup, cancel, reset, send, retry, switchToCall, stay, setMute, verify };
 }

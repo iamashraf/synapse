@@ -87,7 +87,7 @@ export function Connecting({ c }: { readonly c: Caller }) {
   const call = t?.channel === 'call';
   return (
     <div className="caller-cols">
-      <Panel title={call ? m.callHeading(t.lineName) : m.chatHeading(t?.lineName ?? '')} headingLevel={2} actions={<Pill tone="live" icon={call ? 'phone' : 'message'}>{m.pill}</Pill>}>
+      <Panel title={call ? m.callHeading(<UntrustedText text={t.lineName} />) : m.chatHeading(<UntrustedText text={t?.lineName ?? ''} />)} headingLevel={2} actions={<Pill tone="live" icon={call ? 'phone' : 'message'}>{m.pill}</Pill>}>
         <div className="col g3">
           <p>{m.usually} {call ? m.asCall(t.customer) : m.asChat(t?.customer ?? '')}</p>
           <Stepper label={messages.progress} steps={call ? m.callSteps : m.chatSteps} current={c.step} words={messages.stepWords} />
@@ -106,28 +106,32 @@ export function Connecting({ c }: { readonly c: Caller }) {
 
 function VerifyForm({ chat, who, onVerify }: { readonly chat: boolean; readonly who: string; readonly onVerify: Caller['verify'] }) {
   const m = messages.verify;
-  const [pin, setPin] = useState('');
-  const [last4, setLast4] = useState('');
+  // Uncontrolled: a controlled input mirrors its value into the DOM `value` attribute, which would put the PIN in the markup.
+  const pinRef = useRef<HTMLInputElement>(null);
+  const last4Ref = useRef<HTMLInputElement>(null);
+  const clear = () => { if (pinRef.current) pinRef.current.value = ''; if (last4Ref.current) last4Ref.current.value = ''; };
   const [status, setStatus] = useState<'idle' | 'busy' | 'ok' | 'failed'>('idle');
   const digits = (v: string, max: number) => v.replace(/\D/g, '').slice(0, max);
   const submit = async () => {
+    const pin = pinRef.current?.value ?? '';
+    const last4 = last4Ref.current?.value ?? '';
     if (status === 'busy' || (!pin && !last4)) return;
     setStatus('busy');
     const input = { ...(pin ? { pin } : {}), ...(last4 ? { last4 } : {}) };
-    setPin(''); setLast4('');
+    clear();
     try { setStatus((await onVerify(input)) ? 'ok' : 'failed'); } catch { setStatus('failed'); }
   };
   return (
-    <details open={chat}>
+    <details open={chat} onToggle={(e) => { if (!e.currentTarget.open) clear(); }}>
       <summary><Icon name="shield-check" /> {m.summary}</summary>
       <form className="col g3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <p className="sm">{m.checkingAs(who)} {chat ? m.chatWhere : m.callWhere}</p>
         <Field label={m.pin}>
-          {(control) => <Input {...control} type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={pin} onChange={(e) => { setPin(digits(e.target.value, 6)); }} />}
+          {(control) => <Input {...control} ref={pinRef} type="password" inputMode="numeric" autoComplete="one-time-code" maxLength={6} onInput={(e) => { e.currentTarget.value = digits(e.currentTarget.value, 6); }} />}
         </Field>
-        <NumberPad deleteLabel={m.deleteDigit} onDigit={(d) => { setPin((p) => (p + d).slice(0, 6)); }} onDelete={() => { setPin((p) => p.slice(0, -1)); }} />
+        <NumberPad deleteLabel={m.deleteDigit} onDigit={(d) => { if (pinRef.current) pinRef.current.value = (pinRef.current.value + d).slice(0, 6); }} onDelete={() => { if (pinRef.current) pinRef.current.value = pinRef.current.value.slice(0, -1); }} />
         <Field label={m.last4}>
-          {(control) => <Input {...control} inputMode="numeric" autoComplete="off" maxLength={4} value={last4} onChange={(e) => { setLast4(digits(e.target.value, 4)); }} />}
+          {(control) => <Input {...control} ref={last4Ref} inputMode="numeric" autoComplete="off" maxLength={4} onInput={(e) => { e.currentTarget.value = digits(e.currentTarget.value, 4); }} />}
         </Field>
         <div className="row g3 wrap">
           <Button type="submit" loading={status === 'busy'}>{m.submit}</Button>
@@ -145,7 +149,7 @@ function Strip({ c, chat }: { readonly c: Caller; readonly chat: boolean }) {
   return (
     <div className="caller-strip">
       <div className="row g3 wrap">
-        <Pill tone="ai">{t?.lineName}</Pill>
+        <Pill tone="ai"><UntrustedText text={t?.lineName ?? ''} /></Pill>
         {c.verified ? <Pill tone="verified">Verified</Pill> : <Pill tone="unverified">Not verified</Pill>}
         {c.switched && <Pill tone="live" icon="message">{messages.call.startedAsChat}</Pill>}
         <span>{chat ? messages.chat.chatting(who) : messages.call.calling(who)}</span>
@@ -162,7 +166,7 @@ function PersonBanner({ c }: { readonly c: Caller }) {
     <div className="alert tone-human" role="status">
       <Icon name="headset" />
       <div className="grow">
-        <b>{messages.person.joined(c.person.name)}</b> {messages.person.tookOverBy(c.person.name, formatClock(c.person.at))}
+        <b>{messages.person.joined(<UntrustedText text={c.person.name} />)}</b> {messages.person.tookOverBy(<UntrustedText text={c.person.name} />, formatClock(c.person.at))}
       </div>
     </div>
   );
@@ -220,7 +224,7 @@ export function Live({ c }: { readonly c: Caller }) {
       {chat && <PersonBanner c={c} />}
       <div className="caller-cols">
         {(chat || c.switched) && (
-          <Panel title={chat ? ch.thread : m.thread} headingLevel={3} actions={chat ? (c.person ? <Pill tone="human">{messages.person.joined(c.person.name)}</Pill> : <Pill tone="ai">{ch.withAi}</Pill>) : <Pill tone="ai">{m.withAi}</Pill>}>
+          <Panel title={chat ? ch.thread : m.thread} headingLevel={3} actions={chat ? (c.person ? <Pill tone="human">{messages.person.joined(<UntrustedText text={c.person.name} />)}</Pill> : <Pill tone="ai">{ch.withAi}</Pill>) : <Pill tone="ai">{m.withAi}</Pill>}>
             <div className="col g3">
               <ChatThread c={c} title={ch.thread} />
               {chat && !switching && <Composer onSend={c.send} />}
@@ -250,9 +254,9 @@ export function Live({ c }: { readonly c: Caller }) {
                 ) : (
                   <>
                     <div className="col">
-                      <Button icon={c.muted ? 'mic-off' : 'mic'} aria-keyshortcuts="Alt+M" onClick={() => { c.setMute(!c.muted); }}>{c.muted ? m.unmute : m.mute}</Button>
+                      <Button icon={c.muted ? 'mic-off' : 'mic'} aria-keyshortcuts="Alt+M" onClick={() => { void c.setMute(!c.muted); }}>{c.muted ? m.unmute : m.mute}</Button>
                       <span className="sm"><kbd>Alt</kbd>+<kbd>M</kbd> {m.shortcut}</span>
-                      <p className="sm" role="status" aria-label={m.muteStatus}>{c.muted ? m.micOff : m.micOn}</p>
+                      <p className={c.muteError ? 'sm err' : 'sm'} role="status" aria-label={m.muteStatus}>{c.muteError ? m.muteFailed : c.muted ? m.micOff : m.micOn}</p>
                     </div>
                     <div className="col"><Button variant="danger-solid" icon="phone-off" onClick={() => { void c.hangup(); }}>{m.hangUp}</Button><span className="sm">{c.switched ? m.hangUpKept : m.hangUpHint}</span></div>
                   </>
@@ -278,13 +282,13 @@ export function Ended({ c }: { readonly c: Caller }) {
   const t = c.target;
   return (
     <div className="caller-cols">
-      <Panel title={chat ? m.chatHeading : m.callHeading} headingLevel={2} actions={<Pill tone="locked" icon={chat ? 'message' : 'phone-off'}>{messages.ended.line}: {t?.lineName}</Pill>}>
+      <Panel title={chat ? m.chatHeading : m.callHeading} headingLevel={2} actions={<Pill tone="locked" icon={chat ? 'message' : 'phone-off'}>{messages.ended.line}: <UntrustedText text={t?.lineName ?? ''} /></Pill>}>
         <div className="col g3">
           <p>{m.reason[chat ? 'chat' : 'call'][c.endReason]}</p>
-          {c.person && <p className="row"><Icon name="headset" /> {messages.person.helped(c.person.name)}</p>}
+          {c.person && <p className="row"><Icon name="headset" /> {messages.person.helped(<UntrustedText text={c.person.name} />)}</p>}
           <dl className="caller-kv">
             <dt>{chat ? messages.chat.length : messages.call.length}</dt><dd><Timer seconds={c.elapsed} /></dd>
-            <dt>{m.line}</dt><dd>{t?.lineName}</dd>
+            <dt>{m.line}</dt><dd><UntrustedText text={t?.lineName ?? ''} /></dd>
             <dt>{m.support}</dt>
             <dd><Button size="sm" icon="copy" onClick={copy}>{chat ? m.copyChat : m.copyCall}</Button> <span className="sm">{chat ? m.copyChatHint : m.copyCallHint}</span></dd>
           </dl>

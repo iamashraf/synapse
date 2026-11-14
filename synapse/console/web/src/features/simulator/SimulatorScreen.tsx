@@ -31,7 +31,7 @@ export default function SimulatorScreen() {
   useEffect(() => {
     if (c.phase !== 'live' || c.channel !== 'call') return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.altKey && event.code === 'KeyM') { event.preventDefault(); c.setMute(!c.muted); }
+      if (event.altKey && event.code === 'KeyM') { event.preventDefault(); void c.setMute(!c.muted); }
     };
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('keydown', onKey); };

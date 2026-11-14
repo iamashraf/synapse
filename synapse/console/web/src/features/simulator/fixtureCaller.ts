@@ -53,7 +53,7 @@ export function createFixtureCaller({ delay = 400 }: { readonly delay?: number }
       new Promise((resolve) => {
         later(delay, () => { resolve({ ok: (pin === undefined || pin === fixtureCredentials.pin) && (last4 === undefined || last4 === fixtureCredentials.last4) }); });
       }),
-    mute: () => undefined,
+    mute: () => Promise.resolve(),
     hangup: () => {
       emit({ type: 'ended', reason: 'hangup' });
       ended = true;

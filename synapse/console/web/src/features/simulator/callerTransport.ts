@@ -43,7 +43,8 @@ export interface CallerTransport {
   switchToCall(): Promise<void>;
   /** The PIN and last 4 go here and nowhere else: never as a chat message. */
   verify(input: VerifyInput): Promise<{ readonly ok: boolean }>;
-  mute(on: boolean): void;
+  /** Rejects when the microphone could not be changed. */
+  mute(on: boolean): Promise<void>;
   hangup(): Promise<void>;
   subscribe(listener: (event: CallerEvent) => void): () => void;
 }

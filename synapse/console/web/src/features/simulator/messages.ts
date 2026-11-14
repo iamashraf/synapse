@@ -1,4 +1,8 @@
+import { createElement, Fragment, type ReactNode } from 'react';
 import type { EndReason } from './callerTransport';
+
+/** A sentence with a far-side name in it: the caller wraps the name in UntrustedText and passes it as a node. */
+const frag = (...parts: ReactNode[]) => createElement(Fragment, null, ...parts);
 
 /** Every string the caller page shows. Chat text goes through UntrustedText, not through here. */
 export const messages = {
@@ -34,8 +38,8 @@ export const messages = {
   stepWords: { done: 'done', doing: 'in progress', waiting: 'waiting' },
   progress: 'Progress',
   connecting: {
-    callHeading: (line: string) => `Calling ${line}`,
-    chatHeading: (line: string) => `Starting a chat on ${line}`,
+    callHeading: (line: ReactNode) => frag('Calling ', line),
+    chatHeading: (line: ReactNode) => frag('Starting a chat on ', line),
     pill: 'Connecting',
     usually: 'This usually takes a few seconds.',
     asCall: (who: string) => `You are calling as ${who}.`,
@@ -58,6 +62,7 @@ export const messages = {
     muteStatus: 'Microphone status',
     micOn: 'Microphone on',
     micOff: 'Microphone off',
+    muteFailed: 'The microphone could not be changed. It is still in its last state. Try again.',
     mute: 'Mute',
     unmute: 'Unmute',
     shortcut: 'mutes or unmutes',
@@ -105,10 +110,10 @@ export const messages = {
     tryAgain: 'Try again',
   },
   person: {
-    joined: (name: string) => `You are chatting with ${name}, a person`,
+    joined: (name: ReactNode) => frag('You are chatting with ', name, ', a person'),
     joinedLine: (name: string) => `${name}, a person, joined`,
-    tookOverBy: (name: string, at: string) => `${name} took over from the AI at ${at}.`,
-    helped: (name: string) => `A person, ${name}, helped with this chat.`,
+    tookOverBy: (name: ReactNode, at: string) => frag(name, ` took over from the AI at ${at}.`),
+    helped: (name: ReactNode) => frag('A person, ', name, ', helped with this chat.'),
   },
   verify: {
     summary: 'Check who you are',

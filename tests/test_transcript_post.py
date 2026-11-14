@@ -1,0 +1,100 @@
+"""The worker posts each final caller utterance and agent line to call-state for the supervisor's view, in order, and
+a failed or slow post never disturbs the call."""
+import asyncio
+import logging
+from types import SimpleNamespace
+
+from synapse.workers import agent
+from tests.session_harness import fake_job_ctx, run_shutdown
+
+
+def message(role: str, text: str | None):
+    return SimpleNamespace(item=SimpleNamespace(type="message", role=role, text_content=text, metrics=None))
+
+
+def run(monkeypatch, send, post, *, hold=0.05):
+    """Entrypoint with a fake CallStateClient.transcript; `send(handler)` feeds the session's handler."""
+    ctx = fake_job_ctx(monkeypatch)
+    monkeypatch.setattr(agent.CallStateClient, "transcript", post, raising=False)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        send(ctx.session.handlers["conversation_item_added"])
+        await asyncio.sleep(hold)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    return ctx
+
+
+def test_each_final_line_is_posted_in_order_with_who(monkeypatch):
+    posted = []
+
+    async def post(self, who, text):
+        posted.append((who, text))
+        return True
+
+    def send(handler):
+        handler(message("user", "i lost my card"))
+        handler(message("assistant", "i can help with that"))
+        handler(message("user", "the debit one"))
+    run(monkeypatch, send, post)
+    assert posted == [("caller", "i lost my card"), ("agent", "i can help with that"), ("caller", "the debit one")]
+
+
+def test_other_items_and_empty_text_are_not_posted(monkeypatch):
+    posted = []
+
+    async def post(self, who, text):
+        posted.append((who, text))
+        return True
+
+    def send(handler):
+        handler(message("system", "setup"))
+        handler(message("assistant", None))
+        handler(message("user", ""))
+        handler(SimpleNamespace(item=SimpleNamespace(type="agent_handoff", new_agent_id="lost_card")))
+    run(monkeypatch, send, post)
+    assert posted == []
+
+
+def test_a_line_is_cut_to_500_characters(monkeypatch):
+    posted = []
+
+    async def post(self, who, text):
+        posted.append(text)
+        return True
+    run(monkeypatch, lambda h: h(message("user", "x" * 900)), post)
+    assert [len(t) for t in posted] == [500]
+
+
+def test_a_failing_post_never_disturbs_the_call_and_logs_only_the_type(monkeypatch, caplog):
+    calls = []
+
+    async def post(self, who, text):
+        calls.append(text)
+        raise RuntimeError("boom with a secret text 4821")
+
+    def send(handler):
+        handler(message("user", "my pin is 4821"))
+        handler(message("user", "second"))
+    with caplog.at_level(logging.WARNING):
+        ctx = run(monkeypatch, send, post)
+    assert calls == ["my pin is 4821", "second"]  # the next line still goes
+    assert "closed" in ctx.events
+    assert "4821" not in caplog.text and "RuntimeError" in caplog.text
+
+
+def test_a_slow_post_does_not_block_the_handler_or_the_close(monkeypatch):
+    async def post(self, who, text):
+        await asyncio.Event().wait()  # never returns
+
+    ctx = run(monkeypatch, lambda h: [h(message("user", f"line {i}")) for i in range(300)], post, hold=0.01)
+    assert "closed" in ctx.events  # the queue overflowed and the shutdown still finished
+
+
+def test_a_full_queue_drops_lines_and_logs_it(monkeypatch, caplog):
+    async def post(self, who, text):
+        await asyncio.Event().wait()
+    with caplog.at_level(logging.WARNING):
+        run(monkeypatch, lambda h: [h(message("user", f"line {i}")) for i in range(agent.TRANSCRIPT_QUEUE + 5)], post, hold=0.01)
+    assert "transcript line dropped" in caplog.text

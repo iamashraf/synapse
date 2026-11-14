@@ -193,6 +193,33 @@ langfuse_port_ok() {
 
 # synapse-app carries the label synapse.src (scripts/app_src_id.sh at build time). Stale = the image has no label or an older one.
 app_image_stale() { [ -z "$1" ] || [ "$1" != "$2" ]; }
+# sets want (the id of the code the image copies) and have (the label of the image on this machine)
+app_image_ids() {
+  want="$("$ROOT/scripts/app_src_id.sh" "$ROOT")"
+  have="$(command podman image inspect --format '{{index .Labels "synapse.src"}}' localhost/synapse-app:latest 2>/dev/null || true)"
+}
+
+# The console web app is built on the host (no node image). Rebuilds when dist is missing or older than src or package-lock.json.
+WEB="${WEB:-$ROOT/synapse/console/web}"
+build_console_web() {
+  if [ -d "$WEB/dist" ] && [ -z "$(find "$WEB/src" "$WEB/package-lock.json" -newer "$WEB/dist" 2>/dev/null | head -1)" ]; then return 0; fi
+  command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1 || { echo "node and npm are needed to build the console web app (synapse/console/web); install them and run scripts/stack.sh up again" >&2; exit 1; }
+  echo "building the console web app"
+  (cd "$WEB" && npm ci --ignore-scripts && npm run build) || { echo "console web build failed" >&2; exit 1; }
+}
+
+# The staff token shared by console and call-state: created once (48 random hex digits, mode 600), never overwritten, never printed.
+# Compose reads it as a secret file, so every command that runs compose calls this first.
+ensure_staff_token() {
+  f="$OUT/staff_token"
+  if [ ! -f "$f" ]; then
+    mkdir -p "$OUT"
+    t="$(openssl rand -hex 24)" || t=""
+    [ "${#t}" -eq 48 ] || { echo "could not generate the staff token (openssl failed)" >&2; exit 1; }
+    (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
+  fi
+  chmod 600 "$f"
+}
 
 up() {
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
@@ -203,6 +230,7 @@ up() {
 
   # first: compose needs every key in .env, even to remove leftovers
   ensure_env
+  ensure_staff_token
   # the posture comes from the command line only, never from .env: a plain `up` after `up --test` runs the product posture
   case "${1:-}" in
     --test) ensure_test_token; export SYNAPSE_TEST_POSTURE=1 ;;
@@ -210,6 +238,12 @@ up() {
     *) usage ;;
   esac
   if report >/dev/null; then
+    # recreating call-state alone onto a newer image would leave the workers on older code: refuse, a down then up rebuilds
+    app_image_ids
+    if app_image_stale "$have" "$want"; then
+      echo "the stack is up on a stale synapse-app image (label ${have:-none}, code $want): run scripts/stack.sh down, then up" >&2
+      exit 1
+    fi
     # compose recreates call-state only if its posture changed
     compose up -d --no-deps --wait callstate || { echo "compose up failed; see: scripts/stack.sh logs" >&2; exit 1; }
     langfuse_port_ok || { echo "Langfuse is healthy in its container but 127.0.0.1:3000 does not answer (Podman's port forward is stuck); run: scripts/stack.sh down, then up" >&2; exit 1; }
@@ -234,8 +268,7 @@ up() {
       echo "image $img is missing: run scripts/build_images.sh" >&2; exit 1; }
   done
   # `up` never rebuilds on its own otherwise, so a worker could run older code than the tree; build (cached) only the app image
-  want="$("$ROOT/scripts/app_src_id.sh" "$ROOT")"
-  have="$(command podman image inspect --format '{{index .Labels "synapse.src"}}' localhost/synapse-app:latest 2>/dev/null || true)"
+  app_image_ids
   if app_image_stale "$have" "$want"; then
     echo "rebuilding synapse-app: its source label (${have:-none}) is not the id of the code the image copies ($want)"
     "$ROOT/scripts/build_images.sh" app || { echo "synapse-app build failed" >&2; exit 1; }
@@ -246,6 +279,7 @@ up() {
   done
 
   mkdir -p "$OUT/callstate" "$OUT/memory"
+  build_console_web
 
   "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved || { echo "manifest: unapproved entries" >&2; exit 1; }
   "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" files --strict || { echo "manifest: file check failed" >&2; exit 1; }
@@ -277,6 +311,7 @@ ready() {
   case "$(service_line langfuse-web-1)" in running*)
     echo "Langfuse:  http://127.0.0.1:3000/"
     echo "Langfuse login: admin@synapse.local, password in .env (LANGFUSE_ADMIN_PASSWORD)" ;; esac
+  echo "Console:    http://127.0.0.1:8900/  (first admin: podman compose -f deploy/compose.yaml exec console python -m synapse.console users add NAME --role admin, needs a terminal)"
   echo "Test customer: C1001, PIN 4821, card ending 1111"
 }
 
@@ -367,9 +402,9 @@ cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
   up) up "$@" ;;
-  down) placeholders_for_missing; down ;;
-  reset) placeholders_for_missing; reset "$@" ;;
+  down) placeholders_for_missing; ensure_staff_token; down ;;
+  reset) placeholders_for_missing; ensure_staff_token; reset "$@" ;;
   status) status ;;
-  logs) placeholders_for_missing; logs "$@" ;;
+  logs) placeholders_for_missing; ensure_staff_token; logs "$@" ;;
   *) usage ;;
 esac

@@ -24,8 +24,10 @@ export { Table, sortRows, type Column, type SortState, type Spine } from './Tabl
 export { Tabs, type TabItem } from './Tabs';
 export { Timer, formatDuration } from './Timer';
 export { Toast, ToastProvider, useToast, type ToastInput, type ToastTone } from './Toast';
-export { formatClock, formatDate, formatDateTime, formatDurationWords } from './time';
+export { formatClock, formatDate, formatDateTime, formatDurationWords, timeMs } from './time';
 export { toneClass, toneIcon, type Tone } from './tone';
+export { Transcript, type Turn } from './Transcript';
+export { transcriptTestIds } from './transcriptTestIds';
 export { Tooltip } from './Tooltip';
 export { UntrustedText } from './UntrustedText';
 export {

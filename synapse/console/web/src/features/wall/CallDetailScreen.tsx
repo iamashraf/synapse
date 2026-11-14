@@ -13,15 +13,16 @@ import {
   SkeletonRows,
   Tabs,
   Timer,
+  Transcript,
   UntrustedText,
   cx,
+  formatClock as clock,
+  timeMs,
   useParams,
   useRouter,
   useToast,
 } from '@/ui';
-import { formatClock as clock, timeMs } from './clock';
 import { detailMessages as m, endedReasonText } from './messages';
-import { Transcript } from '../transcript/Transcript';
 import { wallTestIds } from './testIds';
 import { useCallDetail } from './queries';
 import './detail.css';

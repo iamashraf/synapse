@@ -1,12 +1,20 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { CallDetail } from '@/api';
-import { Button, Icon, UntrustedText, cx, type IconName } from '@/ui';
-import { formatClock as clock, timeMs } from '../wall/clock';
-import { transcriptMessages as m } from './messages';
-import { transcriptTestIds } from './testIds';
-import './transcript.css';
+import { Button } from './Button';
+import { cx } from './cx';
+import { Icon } from './Icon';
+import type { IconName } from './icons';
+import { formatClock as clock, timeMs } from './time';
+import { transcriptMessages as m } from './transcriptMessages';
+import { transcriptTestIds } from './transcriptTestIds';
+import { UntrustedText } from './UntrustedText';
+import './Transcript.css';
 
-type Turn = CallDetail['transcript'][number];
+/** Structural, so ui/ needs nothing from the api layer. */
+export interface Turn {
+  readonly at: string | null;
+  readonly who: 'caller' | 'agent' | 'system' | null;
+  readonly text: string | null;
+}
 
 type Who = NonNullable<Turn['who']> | 'unknown';
 const turnIcon: Readonly<Record<Who, IconName>> = { caller: 'user', agent: 'bot', system: 'info', unknown: 'info' };

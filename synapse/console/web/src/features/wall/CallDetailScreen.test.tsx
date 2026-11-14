@@ -6,10 +6,9 @@ import { setTransport, type Transport } from '@/api';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { LiveProvider, type EventSourceLike } from '@/live';
-import { ParamsProvider, RouterProvider, ToastProvider } from '@/ui';
+import { ParamsProvider, RouterProvider, ToastProvider, transcriptTestIds } from '@/ui';
 import { renderApp, testQueryClient } from '@/test/helpers';
 import CallDetailScreen, { type FlowViewProps } from './CallDetailScreen';
-import { transcriptTestIds } from '../transcript/testIds';
 import { wallTestIds } from './testIds';
 
 type Listener = (event: MessageEvent<string>) => void;

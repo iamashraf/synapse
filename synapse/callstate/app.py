@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import os
+import re
 import secrets
 import sqlite3
 import threading
@@ -45,6 +46,8 @@ from synapse.tracing import make_provider, set_call, set_outcome, trace_requests
 
 log = logging.getLogger("synapse.callstate")
 MAX_FAILURES = 3
+ENDED_REASONS = frozenset({"hangup", "closed", "expired"})  # closed: the staff routes return it unmasked
+TRACE_ID = re.compile(r"[0-9a-f]{32}")
 MAX_BODY = 4096  # the largest legitimate body is a verify of about 100 bytes
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # piece 16 moves these off the public listener
@@ -252,6 +255,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     moved: list[str] = []  # steps an action just moved its call to; the action's audit row takes it (under the lock)
     app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
     app.state.store = store
+    app.state.finish = lambda *a: finish(*a)  # exposed for tests
 
     def audit(call, action, outcome, reason="", card_id=None, suppressed=0):
         set_outcome(outcome, reason)
@@ -465,7 +469,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def trace_id_now():
         ctx = trace.get_current_span().get_span_context()
-        return format(ctx.trace_id, "032x") if ctx.is_valid else None
+        tid = format(ctx.trace_id, "032x") if ctx.is_valid else None
+        return tid if tid and TRACE_ID.fullmatch(tid) else None
 
     def start_call(cid, body=None):
         # the line decides the flow, from the verified copy in memory. Nothing is dispatched for a refused call
@@ -807,6 +812,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return flow_change(call_id, authorization, change)
 
     def finish(call, action, reason):
+        if reason not in ENDED_REASONS:
+            raise ValueError("ended reason must be one of " + ", ".join(sorted(ENDED_REASONS)))
         with mutate(call["id"]) as c:
             c["state"], c["ended_reason"], c["ended_at"] = "ended", reason, time.time()
             c["pending_handoff"] = c["pending"] = None  # a join after the end is refused; a confirmation never outlives its call

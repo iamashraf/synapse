@@ -326,3 +326,34 @@ def test_staff_detail_shows_each_ending_reason(tmp_path, monkeypatch, how, reaso
         c.post("/calls")
     assert c.get(f"/staff/calls/{cid}", headers=H).json()["ended_reason"] == reason
     assert events(app)[-1 if how != "expired" else -2]["data"] == {"reason": reason}
+
+
+# only safe values are stored where the staff routes return them unmasked
+
+def test_finish_refuses_a_reason_outside_the_closed_enum(tmp_path, monkeypatch):
+    app, c, _ = build(tmp_path, monkeypatch)
+    cid = new(c, app)["call_id"]
+    for bad in ("PIN 4821", "", None, "Hangup"):
+        with pytest.raises(ValueError):
+            app.state.finish(app.state.calls[cid], "end", bad)
+    got = app.state.calls[cid]
+    assert got["state"] != "ended" and got["ended_reason"] is None
+
+
+@pytest.mark.parametrize("hostile", ["PIN-4821-card-4111111111111111", "00-" + "G" * 32 + "-b7ad6b7169203331-01",
+                                     "00-" + "0" * 32 + "-b7ad6b7169203331-01", TP + "é<script>"])
+def test_a_hostile_traceparent_never_reaches_the_staff_responses(tmp_path, monkeypatch, mem, hostile):
+    import re
+    provider, _ = mem
+    app, c, _ = build(tmp_path, monkeypatch, provider=provider)
+    try:
+        call = new(c, app, traceparent=hostile, Authorization="Bearer x")
+    except UnicodeEncodeError:
+        pytest.skip("not sendable as a header")
+    cid = call["call_id"]
+    tid = app.state.calls[cid]["trace_id"]
+    assert tid is None or re.fullmatch(r"[0-9a-f]{32}", tid)
+    seen = json.dumps([c.get("/staff/calls", headers=H).json(), c.get(f"/staff/calls/{cid}", headers=H).json(),
+                       c.get("/staff/events?after=0", headers=H).json()])
+    for bit in ("<script", "PIN-", "GGGG", "card-4111"):
+        assert bit not in seen

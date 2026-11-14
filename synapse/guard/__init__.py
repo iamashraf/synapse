@@ -82,9 +82,9 @@ _REPEAT_RE = re.compile(rf"(?i){_REPEAT}")
 _ONES_RE = re.compile(rf"(?i)\b{_ONES}\b")
 
 
-# A short secret named by its context: "cvv 482", "the code on the back is 482", "pin 482", "security code four eight two".
+# A short secret named by its context: "cvv 482", "the code on the back is 482", "pin 482", "security code four eight two", "otp 482".
 # Only a run of 3 or more digits right after the cue is withheld, so "press 1" and "2 cards" stay readable.
-_CUE = r"\b(?:pin|passcode|cvv2?|cvc2?|csc|security code|code on the back|(?:three|3)[\s-]*digit code)\b"
+_CUE = r"\b(?:pin|passcode|cvv2?|cvc2?|csc|security code|verification code|one[\s-]*time code|otp|secret number|code on the back|(?:three|3)[\s-]*digit code)\b"
 _CONTEXT = re.compile(rf"(?i)({_CUE}[^\d\n]{{0,20}}?)({_RUN.pattern.removeprefix('(?i)')})")
 
 

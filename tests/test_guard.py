@@ -262,3 +262,16 @@ def test_mask_display_withholds_a_short_secret_given_in_context(text):
                                   "the code is one of three", "I need 3 cards", "code 12", "you have 482 pounds", "pin 12"])
 def test_mask_display_context_rule_leaves_ordinary_short_numbers_readable(text):
     assert mask_display(text) == text
+
+
+@pytest.mark.parametrize("text", ["verification code 482", "my verification code is four eight two", "the one-time code is 482", "one time code 482",
+                                  "otp 482", "OTP: 4 8 2", "passcode 482", "my secret number is 482", "secret number four eight two"])
+def test_mask_display_withholds_a_short_secret_after_the_other_cues(text):
+    out = mask_display(text)
+    assert "[number withheld]" in out and not re.search(r"\d{2,}|four|eight| 4 | 8 ", out), out
+
+
+@pytest.mark.parametrize("text", ["verification code", "I need a verification code", "one time", "the otp is wrong", "secret number", "a secret number of people",
+                                  "the code is one of three", "verification code 12"])
+def test_mask_display_other_cues_leave_ordinary_text_readable(text):
+    assert mask_display(text) == text

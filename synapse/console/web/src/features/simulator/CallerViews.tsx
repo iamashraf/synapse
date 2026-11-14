@@ -125,8 +125,9 @@ function VerifyForm({ chat, who, onVerify }: { readonly chat: boolean; readonly 
     const last4 = last4Ref.current?.value ?? '';
     if (status === 'busy' || (!pin && !last4)) return;
     setStatus('busy');
-    const input = { ...(pin ? { pin } : {}), ...(last4 ? { last4 } : {}) };
+    const input = { ...(pin ? { pin } : {}), ...(last4 ? { card_last4: last4 } : {}) };
     clear();
+    // customer_id will be added to this input once the page knows the caller's id.
     try { setStatus((await onVerify(input)) ? 'ok' : 'failed'); } catch { setStatus('failed'); }
   };
   return (
@@ -169,7 +170,7 @@ function Strip({ c, chat }: { readonly c: Caller; readonly chat: boolean }) {
 }
 
 function PersonBanner({ c }: { readonly c: Caller }) {
-  if (!c.person) return null;
+  if (!c.person || c.person.left) return null;
   return (
     <div className="alert tone-human" role="status">
       <Icon name="headset" />
@@ -232,7 +233,7 @@ export function Live({ c }: { readonly c: Caller }) {
       {chat && <PersonBanner c={c} />}
       <div className="caller-cols">
         {(chat || c.switched) && (
-          <Panel title={chat ? ch.thread : m.thread} headingLevel={3} actions={chat ? (c.person ? <Pill tone="human">{messages.person.pill}</Pill> : <Pill tone="ai">{ch.withAi}</Pill>) : <Pill tone="ai">{m.withAi}</Pill>}>
+          <Panel title={chat ? ch.thread : m.thread} headingLevel={3} actions={chat ? (c.person && !c.person.left ? <Pill tone="human">{messages.person.pill}</Pill> : <Pill tone="ai">{ch.withAi}</Pill>) : <Pill tone="ai">{m.withAi}</Pill>}>
             <div className={chat ? 'col g3 caller-chat' : 'col g3'}>
               <ChatThread c={c} title={ch.thread} />
               {chat && !switching && <Composer onSend={c.send} />}

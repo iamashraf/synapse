@@ -37,7 +37,7 @@ export function useCaller() {
   const [ref, setRef] = useState<string | undefined>();
   const [thread, setThread] = useState<readonly ThreadMessage[]>([]);
   const [typing, setTyping] = useState(false);
-  const [person, setPerson] = useState<{ readonly name?: string | undefined; readonly at: number } | undefined>();
+  const [person, setPerson] = useState<{ readonly name?: string | undefined; readonly at: number; readonly left?: true } | undefined>();
   const [muted, setMuted] = useState(false);
   const [muteError, setMuteError] = useState(false);
   const [mutePending, setMutePending] = useState(false);
@@ -54,7 +54,7 @@ export function useCaller() {
   const append = useCallback((m: Omit<ThreadMessage, 'id'>) => { setThread((t) => [...t, { ...m, id: `m${String(++seq.current)}` }]); }, []);
 
   const finish = useCallback((reason: EndReason) => {
-    if (phaseRef.current !== 'live' && phaseRef.current !== 'switching') return;
+    if (phaseRef.current !== 'live' && phaseRef.current !== 'switching' && phaseRef.current !== 'connecting') return;
     setElapsed(Math.round((Date.now() - startedAt.current) / 1000));
     setEndReason(reason);
     setTyping(false);
@@ -80,7 +80,10 @@ export function useCaller() {
         append({ from: 'system', icon: 'headset', text: messages.person.passed, at: event.at });
         append({ from: 'system', icon: 'headset', ...(event.name ? { name: event.name } : {}), text: messages.person.joinedLine(!!event.name), at: event.at });
         break;
-      case 'personLeft': append({ from: 'system', icon: 'headset', text: messages.person.left, at: event.at }); break;
+      case 'personLeft':
+        setPerson((p) => p && { ...p, left: true });
+        append({ from: 'system', icon: 'headset', text: messages.person.left, at: event.at });
+        break;
       case 'voiceLeg': append({ from: 'system', icon: 'phone', text: messages.call.voiceConnected, at: event.at }); break;
       case 'ended': finish(event.reason); break;
     }
@@ -185,11 +188,11 @@ export function useCaller() {
   }, []);
 
   const verify = useCallback(async (input: VerifyInput): Promise<boolean> => {
-    const { ok } = (await transport.current?.verify(input)) ?? { ok: false };
+    const { ok } = (await transport.current?.verify(input).catch(() => ({ ok: false }))) ?? { ok: false };
     if (ok) setVerified(true);
     if (channel === 'chat') {
       if (input.pin) append({ from: 'system', icon: 'lock', text: messages.chat.pinReceived, at: Date.now() });
-      if (input.last4) append({ from: 'system', icon: 'lock', text: messages.chat.last4Received, at: Date.now() });
+      if (input.card_last4) append({ from: 'system', icon: 'lock', text: messages.chat.last4Received, at: Date.now() });
     }
     return ok;
   }, [append, channel]);

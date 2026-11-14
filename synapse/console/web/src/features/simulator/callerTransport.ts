@@ -27,7 +27,7 @@ export type CallerEvent =
 
 export interface VerifyInput {
   readonly pin?: string;
-  readonly last4?: string;
+  readonly card_last4?: string;
 }
 
 /** Why a transport call failed, in terms the page can explain. `ref` is the support reference. */

@@ -192,6 +192,31 @@ describe('caller page: call', () => {
     expect(result.current.muted).toBe(false);
   });
 
+  const target = { channel: 'chat', lineId: 'l', lineName: 'Main line', customer: 'c' } as const;
+
+  it('an ended event that arrives while still connecting ends the call', async () => {
+    let made: () => void = () => undefined;
+    const f = fake({ create: () => new Promise((r) => { made = () => { r({ ref: 'e-1' }); }; }) });
+    setCallerTransportFactory(() => f.transport);
+    const { result } = renderHook(() => useCaller());
+    let started: Promise<void> = Promise.resolve();
+    act(() => { started = result.current.start(target); });
+    expect(result.current.phase).toBe('connecting');
+    f.emit({ type: 'ended', reason: 'closed' });
+    expect(result.current.phase).toBe('ended');
+    await act(async () => { made(); await started; });
+  });
+
+  it('verify returns ok:false when the transport throws', async () => {
+    const f = fake({ verify: () => Promise.reject(new TransportError('service')) });
+    setCallerTransportFactory(() => f.transport);
+    const { result } = renderHook(() => useCaller());
+    await act(async () => { await result.current.start(target); });
+    let ok = true;
+    await act(async () => { ok = await result.current.verify({ pin: '1' }); });
+    expect(ok).toBe(false);
+  });
+
   it('a far-side message cannot render as our own system line', async () => {
     const f = fake();
     setCallerTransportFactory(() => f.transport);
@@ -360,6 +385,16 @@ describe('caller page: chat', () => {
     expect(screen.getByText('Voice call connected')).toBeTruthy();
   });
 
+  it('clears the person banner and pill when the person leaves', async () => {
+    const f = fake();
+    await startChat(f);
+    f.emit({ type: 'personJoined', name: 'Sam', at: 1_000 });
+    expect(screen.getByText('With a person')).toBeTruthy();
+    f.emit({ type: 'personLeft', at: 2_000 });
+    expect(screen.queryByText('With a person')).toBeNull();
+    expect(screen.queryByText(/took over from the AI at/)).toBeNull();
+  });
+
   it('says just "a person" when the stream sends no name', async () => {
     const f = fake();
     const u = await startChat(f);
@@ -471,7 +506,7 @@ describe('caller page: chat', () => {
     expect(document.body.textContent).not.toContain('2468');
     expect(document.body.textContent).not.toContain('1357');
     expect(f.sent).toEqual([]);
-    expect(f.verified).toEqual([{ pin: '2468', last4: '1357' }]);
+    expect(f.verified).toEqual([{ pin: '2468', card_last4: '1357' }]);
   });
 
   it('waits behind a New lines chip when scrolled up', async () => {

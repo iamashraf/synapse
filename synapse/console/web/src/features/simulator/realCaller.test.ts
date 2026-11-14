@@ -104,16 +104,47 @@ describe('real caller: chat', () => {
     let verifyRes = (): Response => json({ state: 'verified' });
     const { t, requests } = setup((url) => created(url) ?? (url.endsWith('/verify') ? verifyRes() : url.endsWith('/end') ? json({}) : new Promise<Response>(() => undefined)));
     await t.create('chat', 'l', 'c');
-    expect(await t.verify({ pin: '1234' })).toEqual({ ok: true });
+    expect(await t.verify({ pin: '1234', card_last4: '4321' })).toEqual({ ok: true });
     const v = requests.find((r) => r.url === '/calls/c1/verify');
     expect(header(v?.init ?? {}, 'X-Keypad-Token')).toBe('tok');
-    expect(JSON.parse(bodyOf(v))).toEqual({ pin: '1234' });
+    expect(JSON.parse(bodyOf(v))).toEqual({ pin: '1234', card_last4: '4321' });
     for (const res of [() => json({ state: 'locked' }), () => json({}, 401), () => json({}, 500), () => json({ state: 'verified' }, 201)]) {
       verifyRes = res;
       expect(await t.verify({ pin: '1' })).toEqual({ ok: false });
     }
     await t.hangup();
     expect(requests.some((r) => r.url === '/calls/c1/end' && r.init.method === 'POST')).toBe(true);
+  });
+
+  it('emits a state once across a reconnect replay, and no line for a person_left with no person_joined', async () => {
+    const st = (state: string) => `event: state\ndata: {"state":"${state}","channel":"chat"}\n\n`;
+    let streams = 0;
+    const { t, events } = setup((url) => {
+      if (url === '/calls') return json({ call_id: 'c1', room: 'r', keypad_token: 'tok' });
+      streams += 1;
+      if (streams === 1) return sseResponse([st('person_left'), st('person_joined'), st('voice_leg')]);
+      if (streams === 2) return sseResponse([st('voice_leg')]);
+      return sseResponse([st('ended')]);
+    });
+    await t.create('chat', 'l', 'c');
+    await settle();
+    expect(events.map((e) => e.type)).toEqual(['personJoined', 'voiceLeg', 'ended']);
+  });
+
+  it('retries a 408 or 429 on the stream, and still ends as closed on 403, 404 and 409', async () => {
+    for (const [status, ends] of [[408, false], [429, false], [403, true], [404, true], [409, true]] as const) {
+      let streams = 0;
+      const { t, events } = setup((url) => {
+        if (url === '/calls') return json({ call_id: 'c1', room: 'r', keypad_token: 'tok' });
+        streams += 1;
+        return streams === 1 ? json({}, status) : sseResponse([msg(1, 'assistant', 'back')]);
+      });
+      await t.create('chat', 'l', 'c');
+      await settle();
+      expect(streams > 1, String(status)).toBe(!ends);
+      expect(events.some((e) => e.type === 'message'), String(status)).toBe(!ends);
+      expect(events.at(-1), String(status)).toEqual(ends ? { type: 'ended', reason: 'closed' } : expect.objectContaining({ type: 'message' }));
+    }
   });
 
   it('leaves voice stubbed: voice create, switchToCall and mute say not wired', async () => {

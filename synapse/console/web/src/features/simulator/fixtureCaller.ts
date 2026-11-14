@@ -48,7 +48,7 @@ export function createFixtureCaller({ delay = 400 }: { readonly delay?: number }
     switchToCall: () => new Promise((resolve) => {
       later(delay, resolve);
     }),
-    verify: ({ pin, last4 }) =>
+    verify: ({ pin, card_last4: last4 }) =>
       new Promise((resolve) => {
         later(delay, () => { resolve({ ok: (pin === undefined || pin === fixtureCredentials.pin) && (last4 === undefined || last4 === fixtureCredentials.last4) }); });
       }),

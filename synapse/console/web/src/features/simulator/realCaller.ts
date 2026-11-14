@@ -67,6 +67,8 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
   let callId: string | undefined;
   let token: string | undefined; // in memory only
   let lastSeq = 0;
+  let lastState: string | undefined; // the stream re-sends the current state after replay on every reconnect
+  let joined = false;
   let closed = false;
   const abort = new AbortController();
 
@@ -90,8 +92,11 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
       emit({ type: 'message', message: { id: `s${String(seq)}`, from, text, at: Number.isNaN(at) ? Date.now() : at } });
     } else if (name === 'state') {
       // `ai` has no page event; unknown states are ignored.
-      if (data.state === 'person_joined') emit({ type: 'personJoined', at: Date.now() });
-      else if (data.state === 'person_left') emit({ type: 'personLeft', at: Date.now() });
+      const repeat = data.state === lastState;
+      if (typeof data.state === 'string') lastState = data.state;
+      if (repeat) return;
+      if (data.state === 'person_joined') { joined = true; emit({ type: 'personJoined', at: Date.now() }); }
+      else if (data.state === 'person_left') { if (joined) emit({ type: 'personLeft', at: Date.now() }); joined = false; }
       else if (data.state === 'voice_leg') emit({ type: 'voiceLeg', at: Date.now() });
       else if (data.state === 'ended') finish(typeof data.reason === 'string' && REASONS.has(data.reason) ? (data.reason as EndReason) : 'closed');
     }
@@ -104,7 +109,7 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
         if (lastSeq) headers['Last-Event-ID'] = String(lastSeq);
         const res = await doFetch(callerEndpoints.stream(id), { signal: abort.signal, headers });
         if (!res.ok || !res.body) {
-          if (res.status >= 400 && res.status < 500) { finish('closed'); return; }
+          if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) { finish('closed'); return; }
         } else {
           for await (const rec of sse(res.body)) { tries = 0; onEvent(rec.event, rec.data); if (isClosed()) return; }
         }

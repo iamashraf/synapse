@@ -4,7 +4,7 @@ Why: text stored before the masker hotfix (f294962) may hold a short PIN or CVV 
 changes nothing, so it can run again after the masker is narrowed.
 
   remask_stored.py --state-db P --memory-db P                       dry run: counts only, never values or ids
-  remask_stored.py --state-db P --memory-db P --apply --backup-dir D  0600 backups first, then one transaction per db
+  remask_stored.py --state-db P --memory-db P --apply --backup-dir D  0600 backups (inside each db's lock), then one transaction per db; refused while call-state or memory runs
 
 Fields: calls.transcript[].text, calls.record (intent, summary, done, pending, facts values), call_events.data.text of
 call.transcript rows, mem.text. Ids, hashes, keys and timestamps are never rewritten. A mask can lengthen text, so
@@ -14,6 +14,9 @@ import json
 import os
 import sqlite3
 import sys
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script
@@ -104,42 +107,76 @@ def attachments(db):
 
 
 def backup(path, backup_dir):
-    dest = Path(backup_dir) / (Path(path).name + ".bak")
-    os.close(os.open(dest, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600))
-    with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as src, sqlite3.connect(dest) as dst:
+    """Copy of the locked db into a new 0600 file; never overwrites or follows a link."""
+    d = Path(backup_dir)
+    d.mkdir(mode=0o700, exist_ok=True)
+    if d.stat().st_mode & 0o077:
+        raise SystemExit(f"backup dir {d} must be mode 0700")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    dest = d / f"{Path(path).name}.{stamp}.bak"
+    os.close(os.open(dest, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
+    # a separate reader: the lock holder cannot back itself up (it hangs); readers are allowed until the first write
+    src, dst = sqlite3.connect(f"file:{path}?mode=ro", uri=True), sqlite3.connect(dest)
+    try:
         src.backup(dst)
-    os.chmod(dest, 0o600)
+    finally:
+        src.close()
+        dst.close()
     return dest
 
 
-def run(state_db, memory_db, apply=False, backup_dir=None):
+def service_urls_default():
+    return [f"http://127.0.0.1:{os.environ.get('CALLSTATE_PORT', '8800')}/healthz",
+            f"http://127.0.0.1:{os.environ.get('MEMORY_PORT', '8801')}/healthz"]
+
+
+def refuse_if_live(urls):
+    """Any HTTP answer (even 404) or an unclear failure counts as live; only a refused connection counts as stopped."""
+    for url in urls:
+        try:
+            urllib.request.urlopen(url, timeout=2).close()
+        except urllib.error.HTTPError:
+            pass
+        except OSError as e:
+            if isinstance(getattr(e, "reason", e), ConnectionRefusedError):
+                continue
+        raise SystemExit(f"REFUSED: a service answers at {url}. Stop call-state and memory first; nothing was written.")
+
+
+def run(state_db, memory_db, apply=False, backup_dir=None, service_urls=None):
     """Returns {"state": tally, "memory": tally, "rows_changed": n, "attachments_not_touched": n}."""
     report = {"rows_changed": 0, "attachments_not_touched": 0}
     stores = ((state_db, "state", state_jobs), (memory_db, "memory", memory_jobs))
     if apply:
         if not backup_dir:
             raise SystemExit("--apply needs --backup-dir")
-        for path, _, _ in stores:
-            if path:
-                print("backup", backup(path, backup_dir))
+        refuse_if_live(service_urls_default() if service_urls is None else service_urls)
     for path, name, jobs in stores:
         if not path:
             continue
         tally = Tally()
         db = sqlite3.connect(path) if apply else sqlite3.connect(f"file:{path}?mode=ro", uri=True)
         try:
-            db.execute("BEGIN IMMEDIATE") if apply else None
+            if apply:
+                db.execute("PRAGMA secure_delete=ON")  # freed pages are zeroed, so masked text leaves the file
+                db.execute("BEGIN IMMEDIATE")
+                print("backup", backup(path, backup_dir))
             todo = jobs(db, tally)
             if name == "state":
                 report["attachments_not_touched"] = attachments(db)
             for sql, params in todo if apply else ():
                 db.execute(sql, params)
             if apply:
+                if name == "memory":
+                    db.execute("INSERT INTO mem(mem) VALUES('optimize')")
                 db.commit()
+                db.execute("VACUUM")
         finally:
             db.close()
         report[name] = dict(tally)
         report["rows_changed"] += len(todo)
+    if apply:
+        print(f"WARNING: the backups in {backup_dir} hold the CLEAR secrets. Delete them once the owner has verified the result.", file=sys.stderr)
     return report
 
 

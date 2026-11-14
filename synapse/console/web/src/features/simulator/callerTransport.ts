@@ -5,7 +5,8 @@ import { createRealCaller } from './realCaller';
 export type Channel = 'call' | 'chat';
 /** `lost` is detected in the browser; the others are the server's reasons. */
 export type EndReason = 'hangup' | 'closed' | 'expired' | 'lost';
-export type Sender = 'ai' | 'you' | 'person' | 'system';
+/** No `system`: those lines are made by the page itself, never by the far side. */
+export type Sender = 'ai' | 'you' | 'person';
 
 export interface CallerMessage {
   readonly id: string;

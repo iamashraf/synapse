@@ -254,7 +254,7 @@ export function Live({ c }: { readonly c: Caller }) {
                 ) : (
                   <>
                     <div className="col">
-                      <Button icon={c.muted ? 'mic-off' : 'mic'} aria-keyshortcuts="Alt+M" onClick={() => { void c.setMute(!c.muted); }}>{c.muted ? m.unmute : m.mute}</Button>
+                      <Button icon={c.muted ? 'mic-off' : 'mic'} aria-keyshortcuts="Alt+M" loading={c.mutePending} onClick={() => { void c.setMute(!c.muted); }}>{c.muted ? m.unmute : m.mute}</Button>
                       <span className="sm"><kbd>Alt</kbd>+<kbd>M</kbd> {m.shortcut}</span>
                       <p className={c.muteError ? 'sm err' : 'sm'} role="status" aria-label={m.muteStatus}>{c.muteError ? m.muteFailed : c.muted ? m.micOff : m.micOn}</p>
                     </div>

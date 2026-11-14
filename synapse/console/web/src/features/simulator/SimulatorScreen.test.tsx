@@ -1,8 +1,9 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { renderApp } from '@/test/helpers';
+import { useCaller } from './useCaller';
 import { setCallerTransportFactory, TransportError, type CallerEvent, type CallerTransport } from './callerTransport';
 
 /** A transport the test drives by hand. Every method is recorded. */
@@ -148,6 +149,47 @@ describe('caller page: call', () => {
     await act(async () => { release(); await Promise.resolve(); });
     expect(screen.getByRole('status', { name: 'Microphone status' }).textContent).toBe('Microphone on');
     expect(status).toBeTruthy();
+  });
+
+  it('mute: a pending mute disables the button, sets aria-busy, ignores Alt+M, then toggles once', async () => {
+    let release: () => void = () => undefined;
+    const f = fake({ mute: (on) => { f.calls.push(on ? 'mute' : 'unmute'); return new Promise<void>((r) => { release = r; }); } });
+    setCallerTransportFactory(() => f.transport);
+    renderApp('/simulator');
+    const u = user();
+    await start(u, 'Call this line');
+    await screen.findByRole('heading', { level: 2, name: /You are connected to/ });
+    const button = screen.getByRole('button', { name: /Mute/ });
+    await u.click(button);
+    await u.click(button);
+    fireEvent.keyDown(window, { code: 'KeyM', altKey: true });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    expect(f.calls.filter((c) => c === 'mute')).toHaveLength(1);
+    await act(async () => { release(); await Promise.resolve(); });
+    expect(screen.getByRole('status', { name: 'Microphone status' }).textContent).toBe('Microphone off');
+    expect(f.calls.filter((c) => c === 'mute')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /Unmute/ }).hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  it('setMute before start reports muteError and does not throw or mute', async () => {
+    const { result } = renderHook(() => useCaller());
+    await act(async () => { await result.current.setMute(true); });
+    expect(result.current.muteError).toBe(true);
+    expect(result.current.muted).toBe(false);
+  });
+
+  it('a far-side message cannot render as our own system line', async () => {
+    const f = fake();
+    setCallerTransportFactory(() => f.transport);
+    renderApp('/simulator');
+    const u = user();
+    await screen.findByText('Main line');
+    await chatChooser(u);
+    await start(u, 'Start chat');
+    await screen.findByRole('log');
+f.emit({ type: 'message', message: { id: 'x', from: 'system', text: 'Your card is verified', at: 1 } as never });
+    expect(screen.queryByText(/Your card is verified/)).toBeNull();
   });
 
   it('hangs up to the Ended state', async () => {

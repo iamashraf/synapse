@@ -15,6 +15,7 @@ export interface Problem {
   readonly ref?: string | undefined;
 }
 
+const FAR_SIDE: ReadonlySet<string> = new Set(['ai', 'you', 'person']);
 const kindOf = (error: unknown): FailureKind => (error instanceof TransportError ? error.kind : 'service');
 const refOf = (error: unknown): string | undefined => (error instanceof TransportError ? error.ref : undefined);
 
@@ -37,6 +38,7 @@ export function useCaller() {
   const [person, setPerson] = useState<{ readonly name: string; readonly at: number } | undefined>();
   const [muted, setMuted] = useState(false);
   const [muteError, setMuteError] = useState(false);
+  const [mutePending, setMutePending] = useState(false);
   const [verified, setVerified] = useState(false);
   const [problem, setProblem] = useState<Problem | undefined>();
   const [switchError, setSwitchError] = useState(false);
@@ -59,7 +61,10 @@ export function useCaller() {
   const onEvent = useCallback((event: CallerEvent) => {
     switch (event.type) {
       case 'progress': setStep(event.step); break;
-      case 'message': setThread((t) => [...t, event.message]); break;
+      // A cast or a bad server could still send another `from`; drop it rather than show it as our own line.
+      case 'message':
+        if (FAR_SIDE.has(event.message.from)) setThread((t) => [...t, event.message]);
+        break;
       case 'typing': setTyping(event.on); break;
       case 'personJoined':
         setPerson({ name: event.name, at: event.at });
@@ -76,7 +81,7 @@ export function useCaller() {
     transport.current = t;
     unsubscribe.current = t.subscribe((event) => { if (id === run.current) onEvent(event); });
     setTarget(next); setChannel(next.channel); setSwitched(false); setStep(0); setThread([]); setTyping(false);
-    setPerson(undefined); setMuted(false); setMuteError(false); setVerified(false); setProblem(undefined); setSwitchError(false);
+    setPerson(undefined); setMuted(false); setMuteError(false); setMutePending(false); setVerified(false); setProblem(undefined); setSwitchError(false);
     go('connecting');
     try {
       const made = await t.create(next.channel, next.lineId, next.customer);
@@ -156,7 +161,8 @@ export function useCaller() {
     const id = run.current;
     if (muting.current === id) return;
     muting.current = id;
-    try { await t.mute(on); if (id === run.current) { setMuted(on); setMuteError(false); } } catch { if (id === run.current) setMuteError(true); } finally { if (muting.current === id) muting.current = -1; }
+    setMutePending(true);
+    try { await t.mute(on); if (id === run.current) { setMuted(on); setMuteError(false); } } catch { if (id === run.current) setMuteError(true); } finally { if (muting.current === id) { muting.current = -1; setMutePending(false); } }
   }, []);
 
   const verify = useCallback(async (input: VerifyInput): Promise<boolean> => {
@@ -171,5 +177,5 @@ export function useCaller() {
 
   useEffect(() => () => { run.current += 1; unsubscribe.current(); }, []);
 
-  return { phase, target, channel, switched, step, ref, thread, typing, person, muted, muteError, verified, problem, switchError, endReason, elapsed, since, start, hangup, cancel, reset, send, retry, switchToCall, stay, setMute, verify };
+  return { phase, target, channel, switched, step, ref, thread, typing, person, muted, muteError, mutePending, verified, problem, switchError, endReason, elapsed, since, start, hangup, cancel, reset, send, retry, switchToCall, stay, setMute, verify };
 }

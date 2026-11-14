@@ -89,7 +89,8 @@ ACTION_OF: Mapping[str, str | None] = {
 class Stager(Protocol):
     """Task 3 (staging.py) supplies this. Both calls only stage; neither writes a draft or runs a gate."""
 
-    def propose(self, ctx: "ToolContext", kind: str, name: str, base_rev: int | None, body: dict) -> dict: ...
+    def propose(self, ctx: "ToolContext", kind: str, name: str, base_rev: int | None, body: dict) -> Any:
+        """Returns an object with as_dict(), or a dict."""
 
     def stage_gate_request(self, ctx: "ToolContext", kind: str, name: str, version: str) -> dict: ...
 
@@ -257,7 +258,8 @@ def _propose(ctx: ToolContext, a: _Propose) -> dict:
     _need(ctx, "draft.propose", {"created_by": _owner(ctx, a.kind, a.name)})
     if ctx.stager is None:
         raise StoreError("state", "stager")
-    return ctx.stager.propose(ctx, a.kind, a.name, a.base_rev, a.body)
+    out = ctx.stager.propose(ctx, a.kind, a.name, a.base_rev, a.body)
+    return out if isinstance(out, dict) else out.as_dict()
 
 
 def _sandbox(ctx: ToolContext, a: _Sandbox) -> dict:

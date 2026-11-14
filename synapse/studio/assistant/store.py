@@ -108,6 +108,7 @@ class AssistantStore:
             old = "(SELECT id FROM assistant_sessions WHERE last_at < ?)"
             db.execute(f"DELETE FROM assistant_messages WHERE session IN {old}", (cut,))
             db.execute(f"DELETE FROM assistant_proposals WHERE session IN {old}", (cut,))
+            db.execute(f"DELETE FROM assistant_gate_requests WHERE session IN {old}", (cut,))
             return db.execute("DELETE FROM assistant_sessions WHERE last_at < ?", (cut,)).rowcount
 
         return self._s._write(go)

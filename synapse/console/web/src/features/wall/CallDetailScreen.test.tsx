@@ -198,6 +198,24 @@ describe('call detail', () => {
       expect(turns()).toHaveLength(before + 1);
     });
 
+    it('shows a turn already in the fetched snapshot once when it also arrives live, and keeps a second identical live line', async () => {
+      let fetched: { transcript: { at: string; who: 'caller' | 'agent' | 'system'; text: string }[] } | undefined;
+      setTransport(async (req) => {
+        const res = await fixtureTransport(req);
+        if (req.url === '/api/calls/a210') fetched = await res.clone().json() as typeof fetched;
+        return res;
+      });
+      await open('a210');
+      const before = turns().length;
+      const t = fetched?.transcript[0];
+      if (!t) throw new Error('fixture has no turn');
+      const live = (id: string) => { source.emit('call.transcript', { id: 'a210', at: t.at, who: t.who, text: t.text }, id); };
+      live('201');
+      expect(turns()).toHaveLength(before);
+      live('202');
+      expect(turns()).toHaveLength(before + 1);
+    });
+
     it('without an SSE id still drops an identical (at, who, text) line', async () => {
       await open('a210');
       const before = turns().length;

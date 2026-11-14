@@ -55,7 +55,7 @@ class Env:
         self.assistant = AssistantStore(self.store, clock=self.clock)
         self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS}, lambda: frozenset(),
                              builtin_activeset, owner_os_user="user", clock=lambda: NOW)
-        self.staging = Staging(self.studio, self.assistant, self.chain)
+        self.staging = Staging(self.studio, self.assistant, self.chain, roles=lambda u: "admin")
         svc = A.AssistantServices(self.assistant, self.staging, LocalPort(self.studio, self.assistant, self.chain, self.staging, roles=self.assistant_roles.get),
                                   self.turns, self.assistant_roles.get)
         decider = R.studio_decider(self.chain, wall=lambda: WALL)
@@ -262,3 +262,17 @@ def test_tool_route_uses_the_admins_current_role(env):
     assert r.status_code == 200 and r.json()["code"] == "forbidden"  # demoted: no write tool
     env.assistant_roles["alice"] = None
     assert env.call("POST", "/tools/catalogue.read", None, peer="studio-assistant", json={"session": sid, "args": {}}).status_code == 403
+
+
+def test_one_pending_turn_per_session(env):
+    env.assistant.beat()
+    sid = env.session()
+    assert env.call("POST", f"/sessions/{sid}/messages", json={"text": "first"}).status_code == 202
+    again = env.call("POST", f"/sessions/{sid}/messages", json={"text": "second"})
+    assert again.status_code == 409 and len(env.turns.jobs) == 1 and len(env.assistant.messages(sid).items) == 1
+    env.assistant.add_message(sid, "tool", {"tool": "catalogue.read", "ok": True})  # a tool round is not an answer
+    assert env.call("POST", f"/sessions/{sid}/messages", json={"text": "third"}).status_code == 409
+    env.assistant.add_message(sid, "assistant", {"say": "done"})  # the turn ended
+    assert env.call("POST", f"/sessions/{sid}/messages", json={"text": "fourth"}).status_code == 202
+    other = env.session(BOB)
+    assert env.call("POST", f"/sessions/{other}/messages", BOB, json={"text": "x"}).status_code == 202  # per session

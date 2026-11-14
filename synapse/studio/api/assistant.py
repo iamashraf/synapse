@@ -117,6 +117,8 @@ def message_post(call):
     if age is None or age > HEARTBEAT_MAX_S:
         raise ApiError(503, "assistant_unavailable")
     svc = _svc(call)
+    if svc.store.has_pending_turn(s.id):
+        raise ApiError(409, "state_conflict")  # one turn at a time per session
     mid = svc.store.add_message(s.id, "admin", msg.model_dump())
     svc.turns.enqueue(s.id, mid)
     return Reply({"message_id": mid}, 202)

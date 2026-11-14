@@ -13,7 +13,7 @@ from synapse.studio.assistant import tools
 from synapse.studio.assistant.staging import Staging, apply_changes, diff_bodies
 from synapse.studio.assistant.store import AssistantStore
 from synapse.studio.assistant.tools import ToolContext, call_tool
-from synapse.studio.audit import StudioAudit
+from synapse.studio.audit import StudioAudit, StudioUnavailable
 from synapse.studio.blocks.common import BlockIssue
 from synapse.studio.ops import Studio
 from synapse.studio.store import KINDS, RevConflict, Store, StoreError
@@ -60,7 +60,8 @@ class Env:
         self.assistant = AssistantStore(self.store, clock=self.clock)
         self.studio = Studio(self.store, StudioAudit(self.chain), {k: validate for k in KINDS}, lambda: frozenset(),
                              builtin_activeset, owner_os_user="user", clock=lambda: NOW)
-        self.staging = Staging(self.studio, self.assistant, self.chain)
+        self.roles = {"alice": "admin", "bob": "admin"}
+        self.staging = Staging(self.studio, self.assistant, self.chain, roles=self.roles.get)
 
     def ctx(self, subject=ALICE) -> ToolContext:
         s = self.assistant.create_session(subject.user, subject.role)
@@ -244,15 +245,6 @@ def test_confirm_invalid_draft_is_400_with_issues_and_no_version(env):
     assert (e.value.status, e.value.code) == (400, "validation_failed") and e.value.issues
 
 
-def test_confirm_checks_the_admins_own_permission(env):
-    draft_for(env)
-    auditor = Subject("staff-gateway", "internal", user="alice", role="auditor")
-    req = env.staging.stage_gate_request(env.ctx(), "agent", "card_agent")
-    with pytest.raises(ApiError) as e:
-        env.staging.confirm_gate_request(auditor, req["id"])
-    assert e.value.status == 403 and env.store.list_versions("agent", "card_agent", after=None, limit=5).items == ()
-
-
 def test_assistant_cannot_confirm(env):
     draft_for(env)
     req = env.staging.stage_gate_request(env.ctx(), "agent", "card_agent")
@@ -408,10 +400,18 @@ def test_fix_round_limit_holds_under_concurrent_proposals(env):
     assert env.rows("assistant_proposals", "status='invalid'") == 3 and errors == ["limit", "limit"]
 
 
-def test_concurrent_confirm_submits_once(env):
+def test_concurrent_confirm_submits_once(env, monkeypatch):
     env.store.create_draft("agent", "card_agent", {"title": "x"}, actor="alice")
     req = env.staging.stage_gate_request(env.ctx(), "agent", "card_agent")
-    out = []
+    out, submits, real = [], [], env.studio.submit
+    monkeypatch.setattr(env.studio, "submit", lambda *a, **k: submits.append(1) or real(*a, **k))
+    bar, real_live = threading.Barrier(2), env.staging._live
+
+    def live(*a):  # both threads have read the request as staged before either claims it
+        real_live(*a)
+        bar.wait(timeout=10)
+
+    env.staging._live = live
 
     def go():
         try:
@@ -422,7 +422,7 @@ def test_concurrent_confirm_submits_once(env):
     ts = [threading.Thread(target=go) for _ in range(2)]
     [t.start() for t in ts]
     [t.join() for t in ts]
-    assert sorted(map(str, out)) == ["409", "v001"]
+    assert sorted(map(str, out)) == ["409", "v001"] and submits == [1]  # ops.submit ran exactly once
     assert len(env.store.list_versions("agent", "card_agent", after=None, limit=5).items) == 1
 
 
@@ -459,3 +459,114 @@ def test_risk_of_a_full_accept_stays_r1(env):
     p = env.staging.propose(env.ctx(), "agent", "card_agent", 1, {"title": "t2", "grants": ["list_cards", "request_freeze"]})
     env.staging.accept(ALICE, p.id, [c["id"] for c in p.diff["changes"]], if_match_rev=1)
     assert env.staging.proposals(ALICE, p.session, p.id)[0]["risk"] == "R1"
+
+
+@pytest.mark.parametrize("now", ["auditor", None])
+def test_demoted_or_non_staff_admin_cannot_accept_or_confirm(env, now):
+    ctx = env.ctx()
+    p = env.staging.propose(ctx, "template", "t_one", None, {"title": "y"})
+    env.store.create_draft("agent", "card_agent", {"title": "x"}, actor="alice")
+    req = env.staging.stage_gate_request(ctx, "agent", "card_agent")
+    env.roles["alice"] = now  # the staff directory no longer says admin, whatever the request's header says
+    for call in (lambda: env.staging.accept(ALICE, p.id, ["c0"], if_match_rev=0),
+                 lambda: env.staging.confirm_gate_request(ALICE, req["id"])):
+        with pytest.raises(ApiError) as e:
+            call()
+        assert e.value.status == 403
+    assert env.store.get_draft("template", "t_one") is None
+    assert env.store.list_versions("agent", "card_agent", after=None, limit=5).items == ()
+
+
+def test_old_style_row_with_no_expiry_is_expired(env):
+    ctx = env.ctx()
+    env.store._db.execute("INSERT INTO assistant_proposals (id, session, kind, name, body, diff, risk, status, issues, created_at) "
+                          "VALUES ('pold', ?, 'template', 't_one', '{}', '{\"changes\": []}', 'R0', 'staged', '[]', 'x')", (ctx.session.id,))
+    with pytest.raises(ApiError) as e:  # expires_at is '' (the column default): unparseable counts as expired
+        env.staging.accept(ALICE, "pold", ["c0"], if_match_rev=0)
+    assert (e.value.status, e.value.code) == (410, "proposal_expired")
+    env.store._db.execute("INSERT INTO assistant_gate_requests (id, session, kind, name, rev, draft_sha, status, created_at, expires_at) "
+                          "VALUES ('rold', ?, 'agent', 'a', 1, 'x', 'staged', 'x', 'garbage')", (ctx.session.id,))
+    with pytest.raises(ApiError) as e:
+        env.staging.confirm_gate_request(ALICE, "rold")
+    assert e.value.status == 410
+
+
+def test_concurrent_accept_writes_once_and_the_guard_is_in_the_transaction(env, monkeypatch):
+    p = env.staging.propose(env.ctx(), "template", "t_one", None, {"title": "y"})
+    bar, out, writes = threading.Barrier(2), [], []
+    real_validate, real_create = env.staging._validate, env.store.create_draft
+
+    def validate(kind, body):  # both threads are past the early status check before either writes
+        bar.wait(timeout=10)
+        return real_validate(kind, body)
+
+    def create(*a, **k):
+        writes.append(1)
+        return real_create(*a, **k)
+
+    env.staging._validate = validate
+    monkeypatch.setattr(env.store, "create_draft", create)
+
+    def go():
+        try:
+            env.staging.accept(ALICE, p.id, ["c0"], if_match_rev=0)
+            out.append("ok")
+        except ApiError as e:
+            out.append(e.status)
+
+    ts = [threading.Thread(target=go) for _ in range(2)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert sorted(map(str, out)) == ["409", "ok"]
+    assert writes == [1]  # the loser was stopped by the status claim, before it tried to write a draft
+
+
+def test_session_closed_after_the_early_checks_still_stops_accept(env):
+    ctx = env.ctx()
+    p = env.staging.propose(ctx, "template", "t_one", None, {"title": "y"})
+    real = env.staging._validate
+
+    def validate(kind, body):  # the session ends between the early checks and the write
+        env.assistant.set_status(ctx.session.id, "closed")
+        return real(kind, body)
+
+    env.staging._validate = validate
+    with pytest.raises(ApiError) as e:
+        env.staging.accept(ALICE, p.id, ["c0"], if_match_rev=0)
+    assert e.value.status == 409 and env.store.get_draft("template", "t_one") is None
+    assert env.rows("assistant_proposals", "status='staged'") == 1
+
+
+def test_session_closed_after_the_early_checks_still_stops_confirm(env, monkeypatch):
+    ctx = env.ctx()
+    env.store.create_draft("agent", "card_agent", {"title": "x"}, actor="alice")
+    req = env.staging.stage_gate_request(ctx, "agent", "card_agent")
+    real = env.staging._live
+
+    def live(*a):
+        real(*a)
+        env.assistant.set_status(ctx.session.id, "closed")
+
+    env.staging._live = live
+    submits = []
+    monkeypatch.setattr(env.studio, "submit", lambda *a, **k: submits.append(1))
+    with pytest.raises(ApiError) as e:
+        env.staging.confirm_gate_request(ALICE, req["id"])
+    assert e.value.status == 409 and submits == []
+
+
+@pytest.mark.parametrize("boom,expect", [(RuntimeError("x"), RuntimeError), (StudioUnavailable("down"), ApiError)])
+def test_any_submit_failure_releases_the_request(env, monkeypatch, boom, expect):
+    env.store.create_draft("agent", "card_agent", {"title": "x"}, actor="alice")
+    req = env.staging.stage_gate_request(env.ctx(), "agent", "card_agent")
+
+    def fail(*a, **k):
+        raise boom
+
+    monkeypatch.setattr(env.studio, "submit", fail)
+    with pytest.raises(expect) as e:
+        env.staging.confirm_gate_request(ALICE, req["id"])
+    assert expect is RuntimeError or e.value.status == 503
+    assert env.rows("assistant_gate_requests", "status='staged'") == 1
+    monkeypatch.undo()
+    assert env.staging.confirm_gate_request(ALICE, req["id"])["version"] == "v001"

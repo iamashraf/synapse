@@ -173,8 +173,8 @@ class ToolResult:
 
 def effective_allowed(subject: Subject, name: str, attrs: Mapping[str, Any] | None = None, *, now: float = 0.0) -> bool:
     """On the list, and the admin's own permissions allow the mapped action."""
-    if name not in TOOL_NAMES:
-        return False
+    if name not in TOOL_NAMES or subject.role is None:
+        return False  # no role (no longer staff) means no tool at all, `say` included
     action = ACTION_OF[name]
     if action is None:
         return True

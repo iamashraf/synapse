@@ -107,8 +107,11 @@ class LocalPort:
 
     def call_tool(self, sid, name, args):
         s = self.assistant.session(sid)
+        role = self.roles(s.user)
+        if role is None:
+            return ToolResult(False, code="forbidden")  # the admin is no longer staff: no tool runs
         # the call is the assistant's; its rights are the session admin's role as it is now, not as it was at session start
-        ctx = ToolContext(s, Subject(IDENTITY, "internal", user=s.user, role=self.roles(s.user)), self.studio, self.assistant,
+        ctx = ToolContext(s, Subject(IDENTITY, "internal", user=s.user, role=role), self.studio, self.assistant,
                           self.chain, stager=self.stager, **self.services)
         return tools.call_tool(ctx, name, args)
 

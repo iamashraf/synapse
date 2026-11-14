@@ -3,6 +3,8 @@ validators and the same revision check a human save uses. A gate request is stag
 Risk comes from lifecycle.risk_of over the bodies, never from anything the assistant says."""
 import json
 import secrets
+from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime, timedelta
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -101,8 +103,9 @@ def _issues_json(issues) -> str:
 
 
 class Staging:
-    def __init__(self, studio: Studio, assistant: AssistantStore, chain):
-        self.studio, self.assistant, self.chain = studio, assistant, chain
+    def __init__(self, studio: Studio, assistant: AssistantStore, chain, *, roles: Callable[[str], str | None]):
+        """`roles` gives a user's role now (the staff directory, piece 19); None when the user is no longer staff."""
+        self.studio, self.assistant, self.chain, self.roles = studio, assistant, chain, roles
         self.store = studio.store
 
     # -- the assistant's side: stages only
@@ -191,12 +194,23 @@ class Staging:
         if subject.identity != GATEWAY:
             raise ApiError(403, "forbidden")  # the assistant's identity never accepts or confirms
 
+    def _current(self, subject: Subject) -> Subject:
+        """The admin with the role the staff directory gives now; a demoted or removed admin is refused."""
+        role = self.roles(subject.user)
+        if role is None:
+            raise ApiError(403, "forbidden")
+        return replace(subject, role=role)
+
     def _live(self, sid: str, expires_at: str) -> None:
         """An accept or a confirm needs an open session and an unexpired row."""
         sess = self.assistant.session(sid)
         if sess is None or sess.status != "open":
             raise ApiError(409, "state_conflict")
-        if datetime.fromisoformat(expires_at) <= self.store._clock():
+        try:
+            expired = datetime.fromisoformat(expires_at) <= self.store._clock()
+        except ValueError:  # an empty or unreadable expiry (a row from before expiry existed) counts as expired
+            expired = True
+        if expired:
             raise ApiError(410, "proposal_expired")
 
     def in_session(self, table: str, rid: str, sid: str, subject: Subject) -> bool:
@@ -219,6 +233,7 @@ class Staging:
 
     def accept(self, subject: Subject, proposal_id: str, change_ids: list[str], *, if_match_rev: int) -> Draft:
         self._admin_only(subject)
+        subject = self._current(subject)
         kind, name, base_rev, base_sha, diff_text, status, sid, expires = self._row(
             "assistant_proposals", "t.kind, t.name, t.base_rev, t.base_sha, t.diff, t.status, t.session, t.expires_at",
             proposal_id, subject)
@@ -249,14 +264,16 @@ class Staging:
         risk = lifecycle.risk_of(kind, active.body if active else None, body)  # of the body actually applied, a subset or not
 
         def write() -> Draft:
+            if self.store._db.execute("SELECT status FROM assistant_sessions WHERE id=?", (sid,)).fetchone()[0] != "open":
+                raise ApiError(409, "state_conflict")  # the session ended after the early checks
+            if not self.store._db.execute("UPDATE assistant_proposals SET status='accepted', risk=? WHERE id=? AND status='staged'",
+                                          (risk, proposal_id)).rowcount:
+                raise ApiError(409, "state_conflict")  # a second accept got there first; claimed before any write
             if base_rev is None:
                 saved = self.store.create_draft(kind, name, body, actor=subject.user)
             else:
                 saved = self.store.put_draft(kind, name, body, expected_rev=base_rev, actor=subject.user)
             self.store._db.execute("UPDATE drafts SET proposed_by=? WHERE kind=? AND name=?", (sid, kind, name))
-            if not self.store._db.execute("UPDATE assistant_proposals SET status='accepted', risk=? WHERE id=? AND status='staged'",
-                                          (risk, proposal_id)).rowcount:
-                raise ApiError(409, "state_conflict")  # a second accept got there first: nothing of this one is kept
             return saved
 
         who = SubjectRef(identity="studio", listener="internal", audience="control", user=subject.user, role=subject.role)
@@ -292,6 +309,7 @@ class Staging:
         """The admin's confirm click: submits the staged draft through ops.submit as the admin (never the assistant).
         The gate run, the approvals and the activation stay with the runner and staff."""
         self._admin_only(subject)
+        subject = self._current(subject)
         kind, name, rev, sha, status, sid, expires = self._row(
             "assistant_gate_requests", "t.kind, t.name, t.rev, t.draft_sha, t.status, t.session, t.expires_at", request_id, subject)
         if status != "staged":
@@ -305,7 +323,9 @@ class Staging:
             raise ApiError(403, "forbidden")
         with self.store._lock:  # claim the request first, so a second click cannot submit again
             claimed = self.store._db.execute("UPDATE assistant_gate_requests SET status='confirmed', confirmed_by=? "
-                                             "WHERE id=? AND status='staged'", (subject.user, request_id)).rowcount
+                                             "WHERE id=? AND status='staged' AND session IN "
+                                             "(SELECT id FROM assistant_sessions WHERE status='open')",
+                                             (subject.user, request_id)).rowcount
         if not claimed:
             raise ApiError(409, "state_conflict")
         actor = Actor(subject.user, subject.role, "browser", subject.stepup_at)
@@ -317,6 +337,12 @@ class Staging:
         except RevConflict as e:
             self._release(request_id)
             raise ApiError(412, "stale_revision", current_rev=e.current_rev) from None
+        except StudioUnavailable:
+            self._release(request_id)
+            raise ApiError(503, "studio_unavailable") from None
+        except BaseException:  # whatever else went wrong, the admin can click again
+            self._release(request_id)
+            raise
         return {"kind": kind, "name": name, "version": v.version, "state": v.state}
 
     def _release(self, request_id: str) -> None:

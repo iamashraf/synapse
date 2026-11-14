@@ -101,6 +101,13 @@ class AssistantStore:
     def daily_tokens(self, user: str) -> int:
         return int(self._s.meta_get(self._day_key(user)) or 0)
 
+    def has_pending_turn(self, sid: str) -> bool:
+        """True while the last admin or assistant message is the admin's: a turn is queued or running, nothing answered yet."""
+        with self._s._lock:
+            r = self._s._db.execute("SELECT role FROM assistant_messages WHERE session=? AND role IN ('admin', 'assistant') "
+                                    "ORDER BY id DESC LIMIT 1", (sid,)).fetchone()
+        return bool(r and r[0] == "admin")
+
     def add_usage(self, sid: str, tokens: int, turns: int = 1) -> Session:
         with self._s._lock:
             self._s._db.execute("UPDATE assistant_sessions SET tokens=tokens+?, turns=turns+?, last_at=? WHERE id=?",

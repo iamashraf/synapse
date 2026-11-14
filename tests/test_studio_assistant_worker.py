@@ -87,8 +87,8 @@ class Env:
         self.assistant = AssistantStore(self.store)
         self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS}, lambda: frozenset(),
                              builtin_activeset, owner_os_user="user", clock=lambda: 10_000.0)
-        self.staging = Staging(self.studio, self.assistant, self.chain)
         self.roles = {"alice": "admin"}
+        self.staging = Staging(self.studio, self.assistant, self.chain, roles=self.roles.get)
         self.spy = Spy()
         self.port = LocalPort(self.studio, self.assistant, self.chain, self.staging, roles=self.roles.get, jobs=FakeJobs())
         self.session = self.assistant.create_session(user, "admin")
@@ -290,3 +290,5 @@ def test_demoted_admin_loses_write_tools_at_once(env):
     assert env.port.call_tool(sid, "catalogue.read", {}).ok  # an auditor still reads
     env.roles["alice"] = None  # no longer staff
     assert all(not env.port.call_tool(sid, t, a).ok for t, a in calls.items())
+    for tool, args in (("say", {"text": "hi"}), ("catalogue.read", {})):  # not even a tool with no action
+        assert env.port.call_tool(sid, tool, args).code == "forbidden"

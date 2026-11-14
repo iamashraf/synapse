@@ -76,7 +76,9 @@ add("P0b", "health from browser", replace(BROWSER_ANON, listener="internal"), "h
 add("P0b", "health on public", BROWSER_ANON, "health.read", Resource("health"), ctx(), False, "P29", "wrong listener")
 add("P0b", "health with no identity", Subject(None, "internal"), "health.read", Resource("health"), ctx(), False, "P29", "identity not allowed")
 
-add("P0c", "test reset from ops", Subject("ops", "internal"), "test.reset_bank", Resource("test"), ctx(), True)
+add("P0c", "test reset from e2e", Subject("e2e", "internal"), "test.reset_bank", Resource("test"), ctx(), True)
+for _who in ("agent", "ops", "memory", "console"):
+    add("P0c", f"test reset from {_who}", Subject(_who, "internal"), "test.reset_bank", Resource("test"), ctx(), False, "P29", "identity not allowed")
 add("P0c", "test reset on public", Subject("ops", "public"), "test.reset_bank", Resource("test"), ctx(), False, "P29", "wrong listener")
 add("P0c", "test reset with no identity", Subject(None, "internal"), "test.reset_bank", Resource("test"), ctx(), False, "P29", "identity not allowed")
 

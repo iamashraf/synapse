@@ -21,7 +21,7 @@ MEMORY_ACTIONS, KNOWLEDGE_ACTIONS = F({"memory.recall", "memory.save"}), F({"kno
 RULES: tuple[Rule, ...] = (
     Rule("P0a", F({"page.read"}), listeners=PUBLIC),
     Rule("P0b", F({"health.read"}), listeners=INTERNAL, identities=F({"*"})),
-    Rule("P0c", F({"test.reset_bank"}), listeners=INTERNAL, identities=F({"*"})),  # the identity table narrows it to ops; the route exists only in the test posture
+    Rule("P0c", F({"test.reset_bank"}), listeners=INTERNAL, identities=F({"e2e"})),  # the e2e helper only; the route exists only in the test posture
     Rule("P1", F({"call.create"}), listeners=PUBLIC, identities=F({"browser"}), conditions=("origin_allowed", "admitted")),
     Rule("P2", F({"call.verify"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}),
          conditions=("bound_to_call", "call_open", "no_other_customer", "account_unlocked")),

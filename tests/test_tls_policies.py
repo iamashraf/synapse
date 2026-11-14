@@ -20,7 +20,7 @@ CALLSTATE = {
     "POST /calls/{call_id}/action/confirm_freeze": A,
     "POST /calls/{call_id}/action/freeze_card": A,
     "GET /healthz": W,
-    "POST /test/reset_bank": {"ops"},  # test posture only: policy_for drops it while the route is absent
+    "POST /test/reset_bank": {"e2e"},  # test posture only: policy_for drops it while the route is absent
 }
 MEMORY = {
     "GET /calls/{call_id}/memory": A,

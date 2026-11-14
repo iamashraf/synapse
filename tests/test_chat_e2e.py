@@ -129,25 +129,35 @@ def test_three_messages_transcript_replies_acks_restart_and_duplicate(chat):
     assert chat.app.state.calls[chat.cid]["chat_consumed"] == 4
 
 
-def strip_ids(body):
-    # random ids (32-hex call ids, item_<12 hex>) and float timestamps (created_at=1794671587.6467142) hold digits by chance
-    return re.sub(r"[0-9a-f]{16,}|item_[0-9a-f]+|\d+\.\d+", "<id>", body)
+# A 4-digit fragment is a leak unless it sits inside a random id or number: a hex-char neighbour on either side
+# (32-hex call ids, item_<12 hex> ids, digits of a longer number) or a preceding "." (fractional part of a float
+# timestamp). "_", "x", a following "." and non-hex letters do NOT exclude, so "item_4821", "4821.0", "x4821" are caught.
+def leaks_fragment(body, frag):
+    return re.search(r"(?<![0-9a-f.])" + re.escape(frag) + r"(?![0-9a-f])", body) is not None
+
+
+def leaks(body, secret):
+    return leaks_fragment(body, secret) if len(secret) <= 4 else secret in body  # full secrets: plain substring
 
 
 def assert_no_bare_fragments(body):
-    """The short bare fragments must not appear, except inside a random hex id (call ids are 32 hex digits and can
-    contain '0343' by chance): ids are blanked first, so only the fragment outside an id is checked."""
-    stripped = strip_ids(body)
-    assert "4539" not in stripped and "0343" not in stripped and "6467" not in stripped, stripped[:200]
+    """The short bare fragments and the unspaced PAN must not appear (see leaks_fragment for what is excluded)."""
+    bad = [f for f in ("4539", "0343", "6467") if leaks_fragment(body, f)] + (["pan"] if "4539148803436467" in body else [])
+    assert not bad, (bad, body[:200])
 
 
 def test_bare_fragment_check_ignores_random_ids_but_not_plain_fragments():
-    assert_no_bare_fragments("call 81ce7722c0343c3696059791da923497: started")
-    assert_no_bare_fragments("id='item_d2af4bdf0343' created_at=1794671587.6467142")
-    with pytest.raises(AssertionError):
-        assert_no_bare_fragments("card ending 0343")
-    with pytest.raises(AssertionError):
-        assert_no_bare_fragments("call 81ce7722c0343c3696059791da923497: 6467")
+    for ok in ("call 81ce7722c0343c3696059791da923497: started", "id='item_d2af4bdf0343' x", "id='item_0343d2af4bdf'",
+               "created_at=1794671587.6467142"):
+        assert_no_bare_fragments(ok)
+        assert not leaks(ok, "4821") and not leaks(ok, "4539 1488 0343 6467")
+    assert not leaks("id='item_d2af4bdf4821'", "4821") and not leaks("created_at=1794671587.4821", "4821")
+    for bad in ("card ending 0343", "call 81ce7722c0343c3696059791da923497: 6467", "item_0343", "0343.0", "x0343",
+                "pan 4539148803436467", "pan 4539 1488 0343 6467"):
+        with pytest.raises(AssertionError):
+            assert_no_bare_fragments(bad)
+    for bad in ("pin 4821", "item_4821", "4821.0", "x4821", "pan 4539 1488 0343 6467"):
+        assert leaks(bad, "4821") or leaks(bad, "4539 1488 0343 6467"), bad
 
 
 def test_planted_secrets_appear_nowhere(chat, caplog):
@@ -168,7 +178,7 @@ def test_planted_secrets_appear_nowhere(chat, caplog):
     assert "[token]" in chat.transcript()[0][2]
     for body in responses:
         for secret in PLANTED:
-            assert secret not in strip_ids(body), (secret, body[:200])
+            assert not leaks(body, secret), (secret, body[:200])
         assert_no_bare_fragments(body)
 
 

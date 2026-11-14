@@ -568,3 +568,23 @@ def test_engine_transitions_log_call_id_flow_step_event(clock, caplog, monkeypat
     logged = [r.getMessage() for r in caplog.records if " flow " in r.getMessage() and "event" in r.getMessage()]
     assert len(logged) == 4 and all(f"call {CALL}:" in m and "lost_card_line@v002" in m for m in logged)
     assert "step lost_card event timeout via deliver" in logged[1]
+
+
+def test_the_engines_model_path_makes_no_call_to_call_state(clock):
+    from fake_llm import FakeLLM
+    from livekit.agents import llm as lk
+
+    async def go():
+        e, c = engine()
+        await e.start()
+        await tick()
+        before = list(c.calls)
+        ctx = lk.ChatContext.empty()
+        ctx.add_message(role="user", content="hi")
+        async with e.llm(FakeLLM()).chat(chat_ctx=ctx, tools=[]) as stream:
+            async for _ in stream:
+                pass
+        await tick(20)
+        assert c.calls == before  # nothing was read or posted: the guard reads the cached position only
+        await e.aclose()
+    asyncio.run(go())

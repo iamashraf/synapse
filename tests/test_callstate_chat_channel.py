@@ -143,3 +143,11 @@ def test_worker_routes_skip_the_caller_joined_check_only_on_chat_calls(tmp_path)
         rec = c.get(f"/calls/{call['call_id']}/record", headers=h)
         line = c.post(f"/calls/{call['call_id']}/transcript", json={"who": "agent", "text": "hi", "seq": 0}, headers=h)
         assert (rec.status_code, line.status_code) == want
+
+
+def test_chat_create_mints_no_room_token_voice_create_still_does_and_voice_leg_does(tmp_path):
+    app = make_app(tmp_path, dispatcher=LK())
+    chat = client(app).post("/calls", json={"channel": "chat"}).json()
+    assert set(chat) == {"call_id", "room", "keypad_token"}
+    assert set(client(app).post("/calls").json()) >= {"token", "livekit", "keypad_token"}
+    assert leg(app, chat).json()["token"]

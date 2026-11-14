@@ -12,7 +12,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from synapse.callmemory import CallMemory
-from synapse.callstate.transcript import mask
+from synapse.callstate.transcript import MAX_TEXT, mask
+
+MAX_INBOUND = 500  # chat_inbound rows per call
 
 CALLS = """CREATE TABLE IF NOT EXISTS calls(
     id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT, worker_hash TEXT,
@@ -136,7 +138,9 @@ class Store:
             raise ValueError("unknown call")
         if row[0] == "ended":
             raise ValueError("call ended")
-        text = mask(text, self.secrets_of(call_id))  # the call's own keypad and worker tokens too, as add_line does
+        if self.conn.execute("SELECT COUNT(*) FROM chat_inbound WHERE call_id=?", (call_id,)).fetchone()[0] >= MAX_INBOUND:
+            raise ValueError("too many messages")
+        text = mask(text, self.secrets_of(call_id))[:MAX_TEXT]  # the call's own keypad and worker tokens too, as add_line does
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         def write():

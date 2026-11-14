@@ -147,3 +147,19 @@ def test_record_reports_transcript_next_seq(tmp_path):
     for seq in (0, 1, 4):
         assert client(app).post(path(call, "transcript"), json={"who": "agent", "text": "hi", "seq": seq}, headers=W(call)).status_code == 204
     assert get() == 5
+
+
+def test_add_inbound_cuts_text_and_caps_rows_per_call(tmp_path):
+    from synapse.callstate.store import MAX_INBOUND
+    from synapse.callstate.transcript import MAX_TEXT
+    app = make_app(tmp_path)
+    call = chat_call(app)
+    st = app.state.store
+    st.add_inbound_chat(call["call_id"], "x" * (MAX_TEXT + 100))
+    assert len(st.conn.execute("SELECT text FROM chat_inbound").fetchone()[0]) == MAX_TEXT
+    for _ in range(MAX_INBOUND - 1):
+        st.add_inbound_chat(call["call_id"], "hi")
+    with pytest.raises(ValueError, match="too many messages"):
+        st.add_inbound_chat(call["call_id"], "hi")
+    other = chat_call(app)
+    st.add_inbound_chat(other["call_id"], "hi")  # the cap is per call

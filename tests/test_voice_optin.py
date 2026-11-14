@@ -94,14 +94,28 @@ def test_enrol_attempts_without_consent_store_nothing_and_no_row(strong):
     assert not strong.vp.has("C1001") and consent_rows(strong) == []
 
 
-def test_nothing_biometric_reaches_logs_audit_or_the_bank_file(strong, caplog):
-    digits = str(SAMPLES[0][5])[:8]
+def test_nothing_biometric_reaches_logs_traces_audit_or_the_bank_file(tmp_path, on, caplog):
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    _, vp = store(tmp_path)
+    env = make_env(tmp_path, vp, consent=False, tracer_provider=provider)
+    env.db = tmp_path / "a.db"
+    assert keypad(env).status_code == 200
+    rng = np.random.default_rng(7)
+    samples = [rng.normal(size=256).tolist() for _ in range(3)]
+    digits = [repr(samples[0][i])[:10] for i in (3, 9, 100)]
     with caplog.at_level(logging.DEBUG):
-        enrol(strong)
-        voice(second_call(strong), "C1001", np.mean(SAMPLES, axis=0))
-        strong.c.delete(f"/calls/{strong.id}/voiceprint", headers=strong.auth)
-    dump = "\n".join(strong.app.state.bank.iterdump())
-    assert digits not in strong.audit_path.read_text() and digits not in caplog.text and digits not in dump
+        assert enrol(env, samples=samples).json() == {"enrolled": True}
+        probe = np.mean(samples, axis=0)
+        voice(second_call(env), "C1001", probe)
+        env.c.delete(f"/calls/{env.id}/voiceprint", headers=env.auth)
+    spans = "\n".join(f"{sp.name} {dict(sp.attributes or {})!r} {[(e.name, dict(e.attributes or {})) for e in sp.events]!r}" for sp in exporter.get_finished_spans())
+    haystacks = (env.audit_path.read_text(), caplog.text, "\n".join(env.app.state.bank.iterdump()), spans)
+    assert spans and all(d not in h for d in digits for h in haystacks)
 
 
 def test_admin_status_shows_booleans_only_and_follows_enrol_and_erase(strong):

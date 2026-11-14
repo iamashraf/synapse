@@ -38,17 +38,20 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
         return { ...current, items: [event.call, ...current.items] };
       });
       return;
-    case 'call.step':
+    case 'call.step': {
+      const { step, at } = event;
+      if (step === null || at === null) return; // a malformed step cannot move the call or join the path
       updateCall(queryClient, event.id, (call) => {
         // Events can arrive out of order: only a newer step moves the call, but every step joins the path.
-        const newer = !(Date.parse(event.at) < Date.parse(call.stepEnteredAt));
-        return newer ? { ...call, step: event.step, stepEnteredAt: event.at } : call;
+        const newer = !(Date.parse(at) < Date.parse(call.stepEnteredAt ?? ''));
+        return newer ? { ...call, step, stepEnteredAt: at } : call;
       }, (detail) => {
-        const entry = { step: event.step, event: event.event, at: event.at };
+        const entry = { step, event: event.event, at };
         const known = detail.path.some((p) => p.step === entry.step && p.event === entry.event && p.at === entry.at);
         return known ? detail : { ...detail, path: [...detail.path, entry] };
       });
       return;
+    }
     case 'call.transcript':
       updateCall(queryClient, event.id, undefined, (detail) => {
         const turn = { at: event.at, who: event.who, text: event.text };

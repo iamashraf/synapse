@@ -22,7 +22,7 @@ import {
   type Column,
   type SortState,
 } from '@/ui';
-import { formatClock as clock } from './clock';
+import { formatClock as clock, timeMs } from './clock';
 import { endedReasonText, messages } from './messages';
 import { wallTestIds } from './testIds';
 import { useWallCalls } from './queries';
@@ -34,7 +34,8 @@ const filterOptions = (Object.keys(messages.filters) as Filter[]).map((value) =>
 
 const dash = <span className="muted">{messages.none}</span>;
 
-function Verification({ tier }: { readonly tier: string }) {
+function Verification({ tier }: { readonly tier: string | null }) {
+  if (tier === null) return <Pill tone="unverified" icon="info">{messages.unknownTier}</Pill>;
   if (tier === 'unverified') return <Pill tone="unverified" icon="lock">{messages.notVerified}</Pill>;
   if (tier === 'verified') return <Pill tone="verified">{messages.verified}</Pill>;
   return (
@@ -64,9 +65,9 @@ function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<Ca
       id: 'step',
       header: messages.columns.step,
       cell: (call) => (
-        <span title={`${call.step} (${call.stepType})`}>
+        <span title={`${call.step ?? messages.none} (${call.stepType ?? messages.none})`}>
           {/* Line, flow, step and agent names are admin-authored, so plain text (React escapes it). */}
-          <span data-testid={wallTestIds.rowStep}>{call.step}</span> <span className="xs muted">{call.stepType}</span>
+          <span data-testid={wallTestIds.rowStep}>{call.step ?? dash}</span> <span className="xs muted">{call.stepType ?? dash}</span>
         </span>
       ),
     },
@@ -80,20 +81,23 @@ function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<Ca
       header: messages.columns.time,
       align: 'end',
       cell: (call) => {
+        const started = timeMs(call.startedAt);
+        const entered = timeMs(call.stepEnteredAt);
+        if (started === null) return dash;
         // shortcut: the list has no end time, so an ended call shows its length up to its last step.
-        return call.state === 'ended' ? (
-          <span title={messages.endedTitle}><Timer seconds={(Date.parse(call.stepEnteredAt) - Date.parse(call.startedAt)) / 1000} /></span>
-        ) : (
-          <Timer since={Date.parse(call.startedAt)} frozen={stale} />
-        );
+        if (call.state === 'ended') return entered === null ? dash : <span title={messages.endedTitle}><Timer seconds={(entered - started) / 1000} /></span>;
+        return <Timer since={started} frozen={stale} />;
       },
     },
     {
       id: 'inStep',
       header: messages.columns.inStep,
       align: 'end',
-      sortValue: (call) => (call.state === 'ended' ? -1 : Date.parse(call.stepEnteredAt)),
-      cell: (call) => (call.state === 'ended' ? dash : <span className="mono" title={messages.inStepTitle}><Timer since={Date.parse(call.stepEnteredAt)} frozen={stale} /></span>),
+      sortValue: (call) => (call.state === 'ended' ? -1 : (timeMs(call.stepEnteredAt) ?? -1)),
+      cell: (call) => {
+        const entered = timeMs(call.stepEnteredAt);
+        return call.state === 'ended' || entered === null ? dash : <span className="mono" title={messages.inStepTitle}><Timer since={entered} frozen={stale} /></span>;
+      },
     },
     { id: 'tier', header: messages.columns.verification, cell: (call) => <Verification tier={call.tier} /> },
   ];

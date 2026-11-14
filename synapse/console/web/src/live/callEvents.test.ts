@@ -61,6 +61,45 @@ describe('call events: parsing', () => {
   });
 });
 
+describe('call events: nulls from the gateway', () => {
+  const client = () => {
+    const c = testQueryClient();
+    c.setQueryData(apiQuery(endpoints.calls).queryKey, callList(fixtureCalls));
+    for (const d of fixtureCallDetails) c.setQueryData(apiQuery(endpoints.call, { params: { id: d.id } }).queryKey, d);
+    return c;
+  };
+  const detail = (c: QueryClient) => c.getQueryData(apiQuery(endpoints.call, { params: { id: 'a210' } }).queryKey);
+
+  it('drops an event without an id', () => {
+    expect(parseLiveEvent('call.step', JSON.stringify({ id: null, step: 's', event: 'e', at: AT }))).toBeUndefined();
+    expect(parseLiveEvent('call.transcript', JSON.stringify({ id: null, at: AT, who: 'agent', text: 'x' }))).toBeUndefined();
+  });
+
+  it('a call.step with a null step or time parses but changes nothing', () => {
+    for (const bad of [{ step: null, at: AT }, { step: 's', at: null }]) {
+      const c = client();
+      const before = detail(c);
+      applyLiveEvent(c, mustParse('call.step', { id: 'a210', event: 'done', ...bad }));
+      expect(detail(c)).toEqual(before);
+    }
+  });
+
+  it('a call.step moves a call whose step times are null', () => {
+    const c = client();
+    c.setQueryData(apiQuery(endpoints.call, { params: { id: 'a210' } }).queryKey, (d) => (d ? { ...d, step: null, stepEnteredAt: null } : d));
+    applyLiveEvent(c, mustParse('call.step', { id: 'a210', step: 'next', event: 'done', at: AT }));
+    expect(detail(c)).toMatchObject({ step: 'next', stepEnteredAt: AT });
+  });
+
+  it('a call.transcript with null at, who and text is kept', () => {
+    const c = client();
+    const before = detail(c)?.transcript.length ?? 0;
+    applyLiveEvent(c, mustParse('call.transcript', { id: 'a210', at: null, who: null, text: null }));
+    expect(detail(c)?.transcript).toHaveLength(before + 1);
+    expect(detail(c)?.transcript.at(-1)).toEqual({ at: null, who: null, text: null });
+  });
+});
+
 describe('call events: cache', () => {
   let client: QueryClient;
   const listKey = () => apiQuery(endpoints.calls).queryKey;

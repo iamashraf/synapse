@@ -33,6 +33,15 @@ describe('wire-check', () => {
     expect(result.lines).toContain('not checked notes.json');
   });
 
+  it('accepts a null where the gateway may send one and still fails a wrong type', () => {
+    const list = wireCallList(callList(fixtureCalls));
+    const first = list.items[0];
+    const ok = checkDir(folder({ 'calls.json': { ...list, items: [{ ...first, step: null, started_at: null, tier: null }, { ...first, id: null }] } }));
+    expect(ok.failed).toBe(0);
+    const bad = checkDir(folder({ 'calls.json': { ...list, items: [{ ...first, id: 5 }] } }));
+    expect(bad.failed).toBe(1);
+  });
+
   it('names the field, expected and received type of a broken file', () => {
     const result = checkDir(folder({ 'me.json': { ...me, user: { ...me.user, id: 7 } } }));
     expect(result.failed).toBe(1);

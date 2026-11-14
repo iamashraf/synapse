@@ -213,6 +213,32 @@ describe('call detail', () => {
     expect(screen.queryByText('looks like a command')).toBeNull();
   });
 
+  it('shows nulls from the gateway in plain words, with no NaN', async () => {
+    setFixtureUser('supervisor');
+    setTransport((req) => {
+      if (req.url !== '/api/calls/a210') return fixtureTransport(req);
+      return fixtureTransport(req).then(async (res) => {
+        const body = await res.json() as Record<string, unknown>;
+        const nulls = { step: null, step_type: null, agent: null, started_at: null, step_entered_at: null, tier: null };
+        return new Response(JSON.stringify({
+          ...body, ...nulls,
+          path: [{ step: null, event: null, at: null }],
+          transcript: [{ at: null, who: null, text: null }, { at: null, who: 'caller', text: 'hi' }],
+        }), { status: 200 });
+      });
+    });
+    renderApp('/wall/a210', { createSource: () => new FakeSource() });
+    await waitFor(() => { expect(screen.getAllByTestId(wallTestIds.detailTurn)).toHaveLength(2); });
+    expect(document.body.textContent).not.toContain('NaN');
+    expect(screen.getByText('unknown step')).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Path taken' })).getByRole('listitem').querySelector('time')).toBeNull();
+    const [unknown] = screen.getAllByTestId(wallTestIds.detailTurn);
+    expect(unknown?.textContent).toContain('Unknown');
+    expect(unknown?.textContent).toContain('(removed)');
+    expect(unknown?.className).toContain('system');
+    expect(screen.getAllByText('Unknown').length).toBeGreaterThan(1);
+  });
+
   it.each([
     ['dependency_down', 'This call cannot be loaded right now.'],
     ['internal', 'Could not load this call.'],

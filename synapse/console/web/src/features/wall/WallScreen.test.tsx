@@ -88,6 +88,25 @@ describe('live wall', () => {
     expect(screen.getByText(/Updated \d\d:\d\d:\d\d/)).toBeTruthy();
   });
 
+  it('shows dashes and Unknown for nulls, keeps the good rows, and never prints NaN', async () => {
+    setFixtureUser('supervisor');
+    const good = wireCallList(callList(fixtureCalls)).items;
+    const bad = { ...good[0], id: 'nul1', step: null, step_type: null, agent: null, started_at: null, step_entered_at: null, tier: null };
+    const ended = { ...bad, id: 'nul2', state: 'ended' };
+    const noId = { ...good[0], id: null };
+    setTransport(callsAnswer(() => new Response(JSON.stringify({ items: [bad, ended, noId, ...good], next: null }))));
+    source = new FakeSource();
+    renderApp('/wall', { createSource: () => source });
+    await screen.findByRole('table', { name: 'Live calls' });
+    expect(rowIds()).toEqual(['nul1', 'nul2', ...fixtureCalls.map((c) => c.id)]);
+    const row = within(table()).getAllByRole('row')[1];
+    expect(row?.textContent).toContain('Unknown');
+    expect(row?.textContent).not.toContain('NaN');
+    expect(table().textContent).not.toContain('NaN');
+    await userEvent.click(within(table()).getByRole('columnheader', { name: /In step/ }));
+    expect(table().textContent).not.toContain('NaN');
+  });
+
   it('moves with arrow keys, Home and End, and opens a call with Enter', async () => {
     await openWall();
     const rows = within(table()).getAllByRole('row').slice(1);

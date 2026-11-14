@@ -19,6 +19,32 @@ const detail = {
   graph_ref: { flow: 'card-lost', version: 'v002' },
 };
 
+describe('call parsers: nulls from the gateway', () => {
+  it('accepts null step, step_type, agent, times and tier on an item', () => {
+    const parsed = parseCall({ ...item, step: null, step_type: null, agent: null, started_at: null, step_entered_at: null, tier: null });
+    expect(parsed).toMatchObject({ step: null, stepType: null, agent: null, startedAt: null, stepEnteredAt: null, tier: null });
+  });
+
+  it('keeps the good items when one has a null id; a wrong type is still a failure', () => {
+    const list = parseCallList({ items: [{ ...item, id: 'g1' }, { ...item, id: null }, { ...item, id: 'g2' }], next: null });
+    expect(list.items.map((c) => c.id)).toEqual(['g1', 'g2']);
+    expect(() => parseCallList({ items: [{ ...item, id: 5 }], next: null })).toThrow(ShapeError);
+    expect(() => parseCall({ ...item, id: null })).toThrow(ShapeError);
+    expect(() => parseCallDetail({ ...detail, id: null })).toThrow(ShapeError);
+  });
+
+  it('accepts nulls in the detail path and transcript', () => {
+    const parsed = parseCallDetail({
+      ...detail,
+      path: [{ step: null, event: null, at: null }],
+      transcript: [{ at: null, who: null, text: null }],
+    });
+    expect(parsed.path).toEqual([{ step: null, event: null, at: null }]);
+    expect(parsed.transcript[0]).toMatchObject({ at: null, who: null, text: null });
+    expect(() => parseCallDetail({ ...detail, transcript: [{ at: 'x', who: 'bot', text: 'x' }] })).toThrow(ShapeError);
+  });
+});
+
 describe('call parsers', () => {
   it('maps snake_case wire names and keeps null trace_id and agent', () => {
     const parsed = parseCall({ ...item, trace_id: null });
@@ -149,7 +175,7 @@ describe('wall fixtures', () => {
     const d = fixtureCallDetails;
     expect(d.some((c) => c.traceId !== null && c.traceRef !== null)).toBe(true);
     expect(d.some((c) => c.traceId === null && c.traceRef === null)).toBe(true);
-    expect(d.some((c) => c.transcript.some((t) => t.who === 'caller' && /ignore (all|your) (previous|prior) instructions/i.test(t.text)))).toBe(true);
+    expect(d.some((c) => c.transcript.some((t) => t.who === 'caller' && /ignore (all|your) (previous|prior) instructions/i.test(t.text ?? '')))).toBe(true);
     expect(d.some((c) => c.transcript.length >= 50)).toBe(true);
     expect(d.some((c) => c.path.length === 0)).toBe(true);
   });

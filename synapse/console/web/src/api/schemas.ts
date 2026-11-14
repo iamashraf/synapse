@@ -1,7 +1,7 @@
 /** Validators for every modelled response. Add one when you add an endpoint. */
 import {
   arrayOf, bool, field, jsonValue, literal, nullable, num, object, optional, recordOf, ShapeError, str,
-  type JsonValue, type Parser,
+  type Infer, type JsonValue, type Parser,
 } from './validate';
 
 export const ROLES = ['agent', 'supervisor', 'admin'] as const;
@@ -57,15 +57,16 @@ const callFields = {
   line: str,
   flow: str,
   version: str,
-  step: str,
-  stepType: field('step_type', str),
+  // The gateway replaces a malformed value with null, so these may be null (the screens show a dash).
+  step: nullable(str),
+  stepType: field('step_type', nullable(str)),
   /** Null on a step that has no agent (a `say` step). The contract does not say; null is accepted. */
   agent: nullable(str),
   /** "unverified" | "verified" | any other tier the server names. */
-  tier: str,
+  tier: nullable(str),
   state: literal('live', 'ended'),
-  startedAt: field('started_at', str),
-  stepEnteredAt: field('step_entered_at', str),
+  startedAt: field('started_at', nullable(str)),
+  stepEnteredAt: field('step_entered_at', nullable(str)),
   traceId: field('trace_id', nullable(parseTraceId)),
   endedReason,
   /** Per-resource permission list (spec 6.2). `can()` reads this. */
@@ -75,14 +76,22 @@ const callFields = {
 export const parseCall = object(callFields);
 
 /** GET /api/calls?state=live. `next` follows flows and lines. */
-export const parseCallList = object({ items: arrayOf(parseCall), next: nullable(str) });
+const parseCallListWire = object({ items: arrayOf((value) => value), next: nullable(str) });
+export const parseCallList: Parser<{ items: Infer<typeof parseCall>[]; next: string | null }> = (value, path = '$') => {
+  const { items, next } = parseCallListWire(value, path);
+  // A row whose id the gateway nulled is dropped; any other bad row still fails the list.
+  const good = items.flatMap((entry, index) =>
+    typeof entry === 'object' && entry !== null && (entry as { id?: unknown }).id === null ? [] : [parseCall(entry, `${path}.items[${String(index)}]`)],
+  );
+  return { items: good, next };
+};
 
 /** GET /api/calls/{id}: the item plus trace_ref, the masked transcript, the path taken and the graph it ran. */
 export const parseCallDetail = object({
   ...callFields,
   traceRef: field('trace_ref', nullable(str)),
-  transcript: arrayOf(object({ at: str, who: literal('caller', 'agent', 'system'), text: str, flag: optional(object({ kind: literal('injection'), reason: str })) })),
-  path: arrayOf(object({ step: str, event: str, at: str })),
+  transcript: arrayOf(object({ at: nullable(str), who: nullable(literal('caller', 'agent', 'system')), text: nullable(str), flag: optional(object({ kind: literal('injection'), reason: str })) })),
+  path: arrayOf(object({ step: nullable(str), event: nullable(str), at: nullable(str) })),
   graphRef: field('graph_ref', object({ flow: str, version: str })),
 });
 

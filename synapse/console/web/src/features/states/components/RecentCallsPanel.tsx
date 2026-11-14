@@ -10,9 +10,9 @@ const columns: readonly Column<Row>[] = [
   { id: 'id', header: 'Call', cell: (call) => <span className="mono">{call.id}</span>, sortValue: (call) => call.id },
   { id: 'line', header: 'Line', cell: (call) => call.line, sortValue: (call) => call.line },
   { id: 'flow', header: 'Flow', cell: (call) => <span className="mono">{`${call.flow}@${call.version}`}</span> },
-  { id: 'step', header: 'Step', cell: (call) => call.step },
-  { id: 'tier', header: 'Tier', cell: (call) => <Pill tone={call.tier === 'verified' ? 'verified' : 'unverified'}>{call.tier}</Pill> },
-  { id: 'time', header: 'Time', align: 'end', cell: (call) => <Timer since={call.startedMs} />, sortValue: (call) => call.startedMs },
+  { id: 'step', header: 'Step', cell: (call) => call.step ?? '-' },
+  { id: 'tier', header: 'Tier', cell: (call) => <Pill tone={call.tier === 'verified' ? 'verified' : 'unverified'}>{call.tier ?? 'Unknown'}</Pill> },
+  { id: 'time', header: 'Time', align: 'end', cell: (call) => (Number.isNaN(call.startedMs) ? '-' : <Timer since={call.startedMs} />), sortValue: (call) => call.startedMs },
 ];
 
 interface RecentCallsPanelProps {
@@ -66,7 +66,7 @@ function PanelBody({ query }: { readonly query: ReturnType<typeof useRecentCalls
         </EmptyState>
       );
     }
-    const rows = items.map((call) => ({ ...call, startedMs: Date.parse(call.startedAt) }));
+    const rows = items.map((call) => ({ ...call, startedMs: Date.parse(call.startedAt ?? '') }));
     return <Table label="Recent calls" columns={columns} rows={rows} getRowId={(call) => call.id} />;
   }
 

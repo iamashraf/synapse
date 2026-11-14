@@ -22,13 +22,12 @@ import {
   useToast,
   type IconName,
 } from '@/ui';
-import { formatClock as clock } from './clock';
+import { formatClock as clock, timeMs } from './clock';
 import { detailMessages as m, endedReasonText } from './messages';
 import { wallTestIds } from './testIds';
 import { useCallDetail } from './queries';
 import './detail.css';
 
-type PathEntry = CallDetail['path'][number];
 type Turn = CallDetail['transcript'][number];
 
 /** What app/ gives the slot: the flow, the version, the current step and the path taken. */
@@ -36,7 +35,8 @@ export interface FlowViewProps {
   readonly flow: string;
   readonly version: string;
   readonly currentStep: string | null;
-  readonly path: readonly PathEntry[];
+  /** Only the entries that are whole; the flow view cannot mark a step the gateway nulled. */
+  readonly path: readonly { readonly step: string; readonly event: string; readonly at: string }[];
 }
 
 interface CallDetailScreenProps {
@@ -85,8 +85,9 @@ function Trace({ label, what, value }: { readonly label: string; readonly what: 
   );
 }
 
-const turnIcon: Readonly<Record<Turn['who'], IconName>> = { caller: 'user', agent: 'bot', system: 'info' };
-const turnSource: Readonly<Record<Turn['who'], string>> = { caller: m.callerSaid, agent: m.agentWrote, system: m.systemSaid };
+type Who = NonNullable<Turn['who']> | 'unknown';
+const turnIcon: Readonly<Record<Who, IconName>> = { caller: 'user', agent: 'bot', system: 'info', unknown: 'info' };
+const turnSource: Readonly<Record<Who, string>> = { caller: m.callerSaid, agent: m.agentWrote, system: m.systemSaid, unknown: m.systemSaid };
 
 function Transcript({ turns }: { readonly turns: readonly Turn[] }) {
   const log = useRef<HTMLDivElement>(null);
@@ -136,17 +137,20 @@ function Transcript({ turns }: { readonly turns: readonly Turn[] }) {
           <span className="muted">{m.noTranscript}</span>
         ) : (
           <ol className="detail-turns">
-            {turns.map((turn, index) => (
-              <li key={`${turn.at}-${String(index)}`} data-testid={wallTestIds.detailTurn} data-who={turn.who} className={cx('detail-turn', turn.who === 'agent' ? 'ai' : turn.who === 'system' && 'system')}>
-                <header>
-                  <Icon name={turnIcon[turn.who]} size="sm" />
-                  <b>{m.who[turn.who]}</b>
-                  <time className="xs muted mono" dateTime={turn.at}>{clock(turn.at)}</time>
-                  <span className="xs muted">{turnSource[turn.who]}</span>
-                </header>
-                <UntrustedText text={turn.text} />
-              </li>
-            ))}
+            {turns.map((turn, index) => {
+              const who: Who = turn.who ?? 'unknown'; // a null speaker is shown as an Unknown system line
+              return (
+                <li key={`${turn.at ?? ''}-${String(index)}`} data-testid={wallTestIds.detailTurn} data-who={who} className={cx('detail-turn', who === 'agent' ? 'ai' : who !== 'caller' && 'system')}>
+                  <header>
+                    <Icon name={turnIcon[who]} size="sm" />
+                    <b>{m.who[who]}</b>
+                    {turn.at !== null && timeMs(turn.at) !== null && <time className="xs muted mono" dateTime={turn.at}>{clock(turn.at)}</time>}
+                    <span className="xs muted">{turnSource[who]}</span>
+                  </header>
+                  {turn.text === null ? <span className="muted">{m.removed}</span> : <UntrustedText text={turn.text} />}
+                </li>
+              );
+            })}
           </ol>
         )}
       </div>
@@ -169,23 +173,23 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
   const ended = call.state === 'ended';
   // An ended call has no current step: no mark in the path, none on the canvas.
   const currentStep = ended ? null : call.step;
-  const currentIndex = ended ? -1 : call.path.map((p) => p.step).lastIndexOf(call.step);
-  const started = Date.parse(call.startedAt);
-  const entered = Date.parse(call.stepEnteredAt);
+  const currentIndex = ended || call.step === null ? -1 : call.path.map((p) => p.step).lastIndexOf(call.step);
+  const started = timeMs(call.startedAt);
+  const entered = timeMs(call.stepEnteredAt);
 
   const facts = (
     <Panel title={m.factsTitle(call.id)}>
       <dl className="kv">
         <Fact label={m.facts.state}>{ended ? <Pill tone="unverified" icon="phone-off">{m.endedPill}</Pill> : <Pill tone="live">{m.live}</Pill>}</Fact>
         <Fact label={m.facts.verification}>
-          {call.tier === 'verified' ? <Pill tone="verified">{m.verified}</Pill> : call.tier === 'unverified' ? <Pill tone="unverified" icon="lock">{m.notVerified}</Pill> : <Pill tone="unverified" icon="info"><UntrustedText text={call.tier} /></Pill>}
+          {call.tier === 'verified' ? <Pill tone="verified">{m.verified}</Pill> : call.tier === 'unverified' ? <Pill tone="unverified" icon="lock">{m.notVerified}</Pill> : <Pill tone="unverified" icon="info">{call.tier === null ? m.unknownTier : <UntrustedText text={call.tier} />}</Pill>}
         </Fact>
         <Fact label={m.facts.line}><UntrustedText text={call.line} /></Fact>
         <Fact label={m.facts.flow}><span className="mono"><UntrustedText text={`${call.flow}@${call.version}`} /></span></Fact>
         <Fact label={m.facts.step}>{currentStep === null ? <span className="muted" data-testid={wallTestIds.detailStep}>{m.none}</span> : <span className="mono" data-testid={wallTestIds.detailStep}>{currentStep}</span>}</Fact>
         <Fact label={m.facts.handledBy}>{call.agent === null ? <span className="muted">{m.noAgent}</span> : <Pill tone="ai"><UntrustedText text={call.agent} /></Pill>}</Fact>
-        <Fact label={m.facts.time}>{ended ? <Timer seconds={(entered - started) / 1000} /> : <Timer since={started} frozen={frozen} />}</Fact>
-        {!ended && <Fact label={m.facts.inStep}><Timer since={entered} frozen={frozen} /></Fact>}
+        <Fact label={m.facts.time}>{started === null ? <span className="muted">{m.none}</span> : ended ? (entered === null ? <span className="muted">{m.none}</span> : <Timer seconds={(entered - started) / 1000} />) : <Timer since={started} frozen={frozen} />}</Fact>
+        {!ended && <Fact label={m.facts.inStep}>{entered === null ? <span className="muted">{m.none}</span> : <Timer since={entered} frozen={frozen} />}</Fact>}
         {call.traceId !== null && <Trace label={m.facts.traceId} what={m.traceId} value={call.traceId} />}
         {call.traceRef !== null && <Trace label={m.facts.traceRef} what={m.traceRef} value={call.traceRef} />}
         {call.traceId === null && call.traceRef === null && <Fact label={m.facts.trace}><span className="muted">{m.noTrace}</span></Fact>}
@@ -197,9 +201,9 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
     <Panel title={m.pathTitle}>
       <ol className="detail-list" aria-label={m.pathLabel}>
         {call.path.map((entry, index) => (
-          <li key={`${entry.at}-${String(index)}`} data-testid={wallTestIds.detailPathItem} aria-current={index === currentIndex ? 'step' : undefined}>
-            <time className="mono xs muted" dateTime={entry.at}>{clock(entry.at)}</time>
-            <span className="detail-step mono">{entry.step}</span>
+          <li key={`${entry.at ?? ''}-${String(index)}`} data-testid={wallTestIds.detailPathItem} aria-current={index === currentIndex ? 'step' : undefined}>
+            {entry.at !== null && timeMs(entry.at) !== null && <time className="mono xs muted" dateTime={entry.at}>{clock(entry.at)}</time>}
+            <span className="detail-step mono">{entry.step ?? m.unknownStep}</span>
             <span className="xs muted">{entry.event}</span>
             {index === currentIndex && call.agent !== null && <span className="xs"><UntrustedText text={call.agent} /></span>}
           </li>
@@ -211,10 +215,10 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
   const flow = (
     <Panel title={m.flowTitle}>
       {flowView ? (
-        flowView({ flow: call.graphRef.flow, version: call.graphRef.version, currentStep, path: call.path })
+        flowView({ flow: call.graphRef.flow, version: call.graphRef.version, currentStep, path: call.path.flatMap(({ step, event, at }) => (step === null || event === null || at === null ? [] : [{ step, event, at }])) })
       ) : (
         <ol className="detail-list" aria-label={m.stepsLabel}>
-          {[...new Set(call.path.map((p) => p.step))].map((step) => (
+          {[...new Set(call.path.flatMap((p) => (p.step === null ? [] : [p.step])))].map((step) => (
             <li key={step} aria-current={step === currentStep ? 'step' : undefined} className="mono">{step}</li>
           ))}
         </ol>

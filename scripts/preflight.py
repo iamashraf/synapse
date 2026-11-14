@@ -15,6 +15,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import traceback
 import threading
 import time
 from dataclasses import dataclass
@@ -56,6 +57,11 @@ def host_check(report: Report, base: str, port: int) -> None:
     refused = all(r.status_code == 403 and "host_not_allowed" in r.text for r in (other, evil))
     report.add("wrong host refused, own host:port accepted", "PASS" if ok and refused else "FAIL",
                "" if ok and refused else f"own {200 if ok else 'refused'}, other port {other.status_code}, other name {evil.status_code}")
+
+
+def frames(e: BaseException) -> str:
+    """Where an exception came from: one indented line per frame, file basename:line function. No message, no locals."""
+    return "".join(f"\n          {Path(f.filename).name}:{f.lineno} {f.name}" for f in traceback.extract_tb(e.__traceback__))
 
 
 def mask(card: str) -> str:
@@ -389,8 +395,8 @@ def main(argv=None) -> int:
             gw, wire, stop_sse, seen, sse_thread = httpx.Client(base_url=GW, timeout=10), None, threading.Event(), {}, None
             if a.wire_dir:
                 wire = Wire(REPO / a.wire_dir, [token, password])
-                login = gw.post("/api/login", headers={"Origin": GW}, json={"username": name, "password": password})
-                report.add("wire login", "PASS" if login.status_code == 204 else "FAIL", f"status {login.status_code}")
+                first = gw.post("/api/login", headers={"Origin": GW}, json={"username": name, "password": password})
+                report.add("wire login", "PASS" if first.status_code == 204 else "FAIL", f"status {first.status_code}")
                 fetch(gw, wire, report, "me", "/api/me")
                 fetch(gw, wire, report, "health", "/api/health")
                 fetch_flows(gw, wire, report)
@@ -446,7 +452,7 @@ def main(argv=None) -> int:
                     publish_and_bind(pub, wh, c, CS, hdr, w.handoff, w.root / "flows", report, wire)
             repo_flows_untouched(REPO, repo_flows, report)
         except Exception as e:  # a real failure of the script itself: name the type only
-            report.add("preflight", "FAIL", type(e).__name__)
+            report.add("preflight", "FAIL", type(e).__name__ + frames(e))
         finally:
             for p in procs:
                 stop(p)

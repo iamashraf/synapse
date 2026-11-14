@@ -619,3 +619,22 @@ def test_host_check_proves_both_sides_on_the_configured_port(monkeypatch):
         return rep.rows[0][1]
     assert run(8912, 8912) == "PASS"
     assert run(8912, 8900) == "FAIL"  # a gateway still pinned to 8900 is caught
+
+
+def test_main_assigns_no_name_that_a_module_level_import_or_def_provides():
+    """A local `login = ...` in main() hid the imported login() and raised TypeError only on the --wire-dir path."""
+    import ast
+    tree = ast.parse((Path(__file__).resolve().parents[1] / "scripts" / "preflight.py").read_text())
+    main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
+    module = {a.asname or a.name for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+    module |= {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
+    local = {n.id for n in ast.walk(main) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+    assert local & module == set()
+
+
+def test_report_frames_name_files_and_lines_but_no_message():
+    try:
+        raise TypeError("secret-message")
+    except TypeError as e:
+        out = preflight.frames(e)
+    assert "test_preflight.py:" in out and "secret-message" not in out

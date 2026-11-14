@@ -1,5 +1,5 @@
 /** The public surface of api/. */
-export { request, setCsrfToken, setTransport, buildUrl, type RequestOptions } from './client';
+export { request, setCsrfToken, setTransport, setUnauthenticatedHandler, buildUrl, type RequestOptions } from './client';
 export { apiQuery, createQueryClient } from './query';
 export { endpoints, foundationRoutes, routeCatalogue, type Endpoint, type Method, type PathParams } from './endpoints';
 export { ApiError, isApiError, type ApiErrorKind } from './errors';
@@ -26,6 +26,7 @@ export type {
   FlowSummary,
   FlowVersion,
   FlowVersionInfo,
+  Health,
   Line,
   LineList,
   LoginBody,

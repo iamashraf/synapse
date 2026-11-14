@@ -19,4 +19,9 @@ export const messages = {
     body: 'This account needs a second step that the console does not support yet. Ask an admin for help.',
   },
   ref: 'Error ref',
+  sessionEnded: 'Your session has ended. Sign in to carry on.',
+  devBanner: {
+    title: 'Demo posture:',
+    body: 'plain HTTP on this computer only (127.0.0.1). Do not enter a real password you use elsewhere.',
+  },
 } as const;

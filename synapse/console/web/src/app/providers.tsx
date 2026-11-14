@@ -1,6 +1,6 @@
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type ReactNode } from 'react';
-import { createQueryClient } from '@/api';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createQueryClient, setUnauthenticatedHandler } from '@/api';
 import { AuthProvider, useMe } from '@/auth';
 import { LiveProvider, type SourceFactory } from '@/live';
 import { RouterProvider, ToastProvider } from '@/ui';
@@ -45,13 +45,25 @@ interface AppProvidersProps {
 export function AppProviders({ children, queryClient, createSource }: AppProvidersProps) {
   const [client] = useState(() => queryClient ?? createQueryClient());
   const fallback = useDefaultSource(createSource !== undefined);
+  const [sessionEnded, setSessionEnded] = useState(false);
+  const ended = useRef(false);
+  // Any API call answered 401 sends the user to the sign-in form; the URL stays, so sign-in lands back on the same screen.
+  useEffect(() => {
+    setUnauthenticatedHandler(() => {
+      if (ended.current) return;
+      ended.current = true;
+      setSessionEnded(true);
+      void client.resetQueries();
+    });
+    return () => { setUnauthenticatedHandler(undefined); };
+  }, [client]);
   if (!fallback.ready) return null;
   return (
     <QueryClientProvider client={client}>
       <RouterProvider>
         <ToastProvider>
           <AuthProvider>
-            <SessionGate>
+            <SessionGate sessionEnded={sessionEnded} onSignedIn={() => { ended.current = false; setSessionEnded(false); }}>
               <SignedIn createSource={createSource ?? fallback.source}>{children}</SignedIn>
             </SessionGate>
           </AuthProvider>

@@ -51,6 +51,8 @@ interface TableProps<Row> {
    */
   readonly onActivate?: (row: Row) => void;
   readonly spine?: (row: Row) => Spine | undefined;
+  /** Extra attributes for a row, such as `data-testid`. */
+  readonly rowAttrs?: (row: Row) => Readonly<Record<`data-${string}`, string>>;
   /** Disconnected: data dims to 60 percent. */
   readonly stale?: boolean;
 }
@@ -65,6 +67,7 @@ export function Table<Row>({
   selectedId,
   onActivate,
   spine,
+  rowAttrs,
   stale = false,
 }: TableProps<Row>) {
   // The row that holds the one tab stop: the last focused, else the selected, else the first.
@@ -143,6 +146,7 @@ export function Table<Row>({
             return (
               <tr
                 key={id}
+                {...rowAttrs?.(row)}
                 className={cx(owner && `spine spine-${owner}`)}
                 aria-current={id === selectedId ? 'true' : undefined}
                 tabIndex={onActivate ? (id === tabbable ? 0 : -1) : undefined}

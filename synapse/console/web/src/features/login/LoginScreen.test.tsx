@@ -1,11 +1,13 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { setTransport, type Transport } from '@/api';
+import { endpoints, request as apiRequest, setTransport, type Transport } from '@/api';
+import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp, renderWithProviders } from '@/test/helpers';
 import LoginScreen from './LoginScreen';
 import { messages } from './messages';
+import { loginTestIds } from './testIds';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 const fail = (status: number, code: string) => json(status, { error: { code, message: 'internal words', ref: 'e-9' } });
@@ -137,7 +139,7 @@ describe('login screen', () => {
     renderWithProviders(<LoginScreen onSignedIn={onSignedIn} />);
     await fill('ari', 'pw');
     await submit();
-    expect((await screen.findByRole('status')).textContent).toContain(messages.secondFactor.title);
+    expect((await screen.findByTestId(loginTestIds.error)).textContent).toContain(messages.secondFactor.title);
     expect(onSignedIn).not.toHaveBeenCalled();
     expect(screen.queryByLabelText(/code/i)).toBeNull();
   });
@@ -190,5 +192,95 @@ describe('session gate', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('heading', { name: 'Sign in to Synapse console' })).toBeTruthy();
     expect(calls).toContain('/api/logout');
+  });
+});
+
+describe('dev banner', () => {
+  const health = (devBanner: boolean | 'fail') => {
+    setTransport((request) => {
+      if (request.url !== '/api/health') return fixtureTransport(request);
+      return Promise.resolve(devBanner === 'fail' ? fail(500, 'internal') : json(200, { ok: true, dev_banner: devBanner, extra: 1 }));
+    });
+  };
+
+  it('warns about the demo posture when /api/health says dev_banner', async () => {
+    health(true);
+    renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
+    const banner = await screen.findByTestId(loginTestIds.devBanner);
+    expect(banner.textContent).toBe('Demo posture: plain HTTP on this computer only (127.0.0.1). Do not enter a real password you use elsewhere.');
+  });
+
+  it('shows the banner from the fixture health answer', async () => {
+    setTransport(undefined);
+    renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
+    expect(await screen.findByTestId(loginTestIds.devBanner)).toBeTruthy();
+  });
+
+  it('shows nothing extra when dev_banner is false or the health call fails, and still signs in', async () => {
+    for (const answer of [false, 'fail'] as const) {
+      health(answer);
+      const onSignedIn = vi.fn();
+      const { unmount } = renderWithProviders(<LoginScreen onSignedIn={onSignedIn} />);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(screen.queryByTestId(loginTestIds.devBanner)).toBeNull();
+      await fill('ari', 'pw{Enter}');
+      await waitFor(() => { expect(onSignedIn).toHaveBeenCalledTimes(1); });
+      unmount();
+    }
+  });
+
+  it('exposes the form hooks', async () => {
+    loginReplies(() => fail(401, 'invalid_credentials'));
+    renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
+    expect(screen.getByTestId(loginTestIds.username)).toBe(screen.getByLabelText('Username'));
+    expect(screen.getByTestId(loginTestIds.password)).toBe(screen.getByLabelText('Password'));
+    expect(screen.getByTestId(loginTestIds.submit)).toBe(screen.getByRole('button', { name: 'Sign in' }));
+    await fill('ari', 'x{Enter}');
+    expect((await screen.findByTestId(loginTestIds.error)).textContent).toContain(messages.invalid.title);
+  });
+});
+
+describe('global 401', () => {
+  /** Signed in at the start unless `valid` is false; every /api call but login and health answers 401 while it is. */
+  function session(valid: boolean) {
+    const state = { valid };
+    setTransport((request) => {
+      if (request.url === '/api/login') {
+        if (request.body?.includes('wrong')) return Promise.resolve(fail(401, 'unauthenticated'));
+        state.valid = true;
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      if (request.url === '/api/health') return fixtureTransport(request);
+      return state.valid ? fixtureTransport(request) : Promise.resolve(fail(401, 'unauthenticated'));
+    });
+    return state;
+  }
+
+  it('returns to the sign-in form with a note, then back to the same route after sign-in', async () => {
+    const state = session(true);
+    setFixtureUser('supervisor');
+    renderApp('/wall');
+    await screen.findByRole('table', { name: 'Live calls' });
+    state.valid = false;
+    await act(async () => { await apiRequest(endpoints.calls).catch(() => undefined); });
+    expect(await screen.findByRole('heading', { name: 'Sign in to Synapse console' })).toBeTruthy();
+    expect(screen.getByText(messages.sessionEnded)).toBeTruthy();
+    expect(window.location.pathname).toBe('/wall');
+    await fill('ari', 'pw{Enter}');
+    expect(await screen.findByRole('table', { name: 'Live calls' })).toBeTruthy();
+    expect(window.location.pathname).toBe('/wall');
+    expect(screen.queryByText(messages.sessionEnded)).toBeNull();
+  });
+
+  it('keeps a wrong password on the form: a 401 from sign-in is not a lost session', async () => {
+    session(false);
+    renderApp('/wall');
+    expect(await screen.findByRole('heading', { name: 'Sign in to Synapse console' })).toBeTruthy();
+    expect(screen.queryByText(messages.sessionEnded)).toBeNull();
+    await fill('ari', 'wrong{Enter}');
+    await screen.findByTestId(loginTestIds.error);
+    expect(screen.getByRole('heading', { name: 'Sign in to Synapse console' })).toBeTruthy();
+    expect(screen.queryByText(messages.sessionEnded)).toBeNull();
+    expect(window.location.pathname).toBe('/wall');
   });
 });

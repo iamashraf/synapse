@@ -63,7 +63,7 @@ class FixtureEventSource implements EventSourceLike {
         this.emit('call.transcript', JSON.stringify({ id, at, who: 'caller', text: 'I lost my card.' }));
         return;
       case 4:
-        this.emit('call.ended', JSON.stringify({ id, at }));
+        this.emit('call.ended', JSON.stringify({ id, at, reason: 'hangup' }));
         return;
       default:
         this.waiting = (this.waiting + 1) % 5;

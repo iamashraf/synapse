@@ -16,10 +16,11 @@ from synapse import specialists
 from synapse.callstate.limits import env_setting
 from synapse.providers.factory import make_livekit_llm
 from synapse.tls.clients import openai_client
-from synapse.workers import fixed_audio
+from synapse.workers import fixed_audio, lines
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
+from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, flush_job, load_prompts,
-                                    log_turn_metrics, once, parse_job_meta, prewarm, report_caller_joined,
+                                    channel_of, log_turn_metrics, once, parse_channel, parse_job_meta, prewarm, report_caller_joined,
                                     report_closed, retry_first_report, save_call_memory)
 from synapse.workers.faults import (TTS_DOWN_WAV, DependencyHealth, default_probes, install_fault_handlers,
                                     load_fixed_audio)
@@ -82,13 +83,27 @@ def turn_handling() -> TurnHandlingOptions:
     )
 
 
-def room_options(call_id: str) -> room_io.RoomOptions:
+def room_options(call_id: str, channel: str = "voice") -> room_io.RoomOptions:
     """The only input is the audio of the caller whose token POST /calls made. No typed text (the default would
     accept `lk.chat` messages as turns), no video, no other kind of participant, no pre-connect audio buffer (the
-    default handler takes a buffer from any participant), no noise-cancellation service (the default is none)."""
+    default handler takes a buffer from any participant), no noise-cancellation service (the default is none).
+    Chat calls get no room text input either: their text arrives through the inbound-chat reader, not the room's
+    text stream. Their audio input and output exist but entrypoint starts them disabled, so a later switch to chat+voice only enables them (the STT and TTS plugins are built either way)."""
     return room_io.RoomOptions(
         text_input=False, audio_input=room_io.AudioInputOptions(pre_connect_audio=False), video_input=False,
         participant_identity=f"caller-{call_id}", participant_kinds=[rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD])
+
+
+def switch_to_voice(session, deps: CallDeps, raw) -> None:
+    """Room metadata set by call-state's voice leg (server-side; a client cannot write it): only chat -> chat+voice is
+    honoured, once. It enables audio on the same session; anything else, and a repeat, does nothing. A bank action
+    still needs a fresh classified yes to its own read-back: nothing here touches that."""
+    if deps.channel != "chat" or channel_of(raw) != "chat+voice":
+        return
+    deps.channel = "chat+voice"
+    deps.lines = lines.for_channel(deps.channel)
+    session.input.set_audio_enabled(True)
+    session.output.set_audio_enabled(True)
 
 
 # The only hosts the worker may send its API key and signed tokens to: the LiveKit server of the compose stack
@@ -178,14 +193,16 @@ async def entrypoint(ctx: JobContext):
     refuse_dev_mode(sys.argv, os.environ)  # also covers a worker started by another route than __main__ below
     meta = parse_job_meta(ctx)
     call_id, token = meta.call_id, meta.worker_token
+    channel = parse_channel(ctx)
     adopt_call_trace(ctx)  # the call's trace becomes the parent of every span this job starts
     evidence = TurnEvidence()  # the call's per-turn timings: the clients time their calls into it
     client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
     memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence, caller_sid=lambda: client.caller_sid)
     knowledge = KnowledgeClient(call_id, token, agent=specialists.FRONT_DOOR,  # KNOWLEDGE_URL, default http://127.0.0.1:8802
                                 caller_sid=lambda: client.caller_sid)
+    client.origin = "chat" if channel == "chat" else "voice"
     deps = CallDeps(call_id, client, memory, evidence=evidence, knowledge=knowledge,
-                    provider_report=ctx.proc.userdata.get("providers"))
+                    provider_report=ctx.proc.userdata.get("providers"), channel=channel)
     failures = deps.failures
     session = None  # set once the caller has joined
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
@@ -228,19 +245,24 @@ async def entrypoint(ctx: JobContext):
 
     # Each final caller utterance and agent line goes to call-state for the supervisor's view. One queue and one task keep
     # them in order; the call never waits for it (the client is bounded and returns False on failure).
-    transcript: asyncio.Queue[tuple[str, str]] = asyncio.Queue(TRANSCRIPT_QUEUE)
+    transcript: asyncio.Queue[tuple[str, str, str]] = asyncio.Queue(TRANSCRIPT_QUEUE)
 
     async def post_transcript() -> None:
         while True:
-            who, text = await transcript.get()
+            who, text, origin = await transcript.get()  # the origin was fixed when the line was queued
             try:
-                await client.transcript(who, text)
+                await client.transcript(who, text, origin=origin)
             except Exception as e:  # the type only, never the text
                 log.warning("call %s: transcript post failed: %s", call_id, type(e).__name__)
 
     # Nothing is spoken and no model is called until the caller is in the room: the session starts only after this.
+    # A chat call is the exception: POST /calls mints it no room token, so nobody joins; its typed text needs only the room.
+    caller = None
     try:
-        caller = await asyncio.wait_for(ctx.wait_for_participant(identity=f"caller-{call_id}"), CALLER_JOIN_TIMEOUT)
+        if channel == "chat":
+            await ctx.connect()
+        else:
+            caller = await asyncio.wait_for(ctx.wait_for_participant(identity=f"caller-{call_id}"), CALLER_JOIN_TIMEOUT)
     except Exception as e:  # a timeout, or a room that cannot be joined
         log.warning("caller never joined call %s (%s)", call_id, type(e).__name__)
         ctx.shutdown("caller never joined")  # the shutdown callback above reports /closed
@@ -253,7 +275,7 @@ async def entrypoint(ctx: JobContext):
         task.add_done_callback(background.discard)
         return task
 
-    reported = await report(caller.sid)  # the first join is recorded before anything else asks call-state
+    reported = caller is None or await report(caller.sid)  # the first join is recorded before anything else asks call-state
     # The fence (after the report: call-state's state read now needs the caller's sid), before anything is said: a worker whose token was replaced (a timed-out dispatch attempt, or the worker
     # a redispatch replaced) or whose call has ended (404, also after a call-state restart) leaves without a word.
     if not await owns_call(client):
@@ -266,9 +288,12 @@ async def entrypoint(ctx: JobContext):
         retry.add_done_callback(background.discard)
 
     @ctx.room.on("participant_connected")
-    def _(p):  # the same identity joining again (a new sid) is reported: call-state drops the old verification
-        if p.identity == f"caller-{call_id}" and p.sid != caller.sid:
+    def joined(p):  # the same identity joining again (a new sid) is reported: call-state drops the old verification
+        if p.identity == f"caller-{call_id}" and p.sid != client.caller_sid:  # on a chat call: the voice leg's joiner
             report(p.sid)
+    if caller is None:  # a voice leg's caller already in the room when this worker connected: no event comes for it
+        for p in list(ctx.room.remote_participants.values()):
+            joined(p)
 
     if await _has_flow(client):  # make_engine raises for a name that is not built: that is not caught here
         deps.engine = make_engine(os.environ.get("FLOW_ENGINE"), client=client, realiser=StepRealiser(client))
@@ -282,11 +307,14 @@ async def entrypoint(ctx: JobContext):
     first = FrontDoor()
     if deps.engine is not None:  # the flow's position names the first agent; a redispatch lands on its own step
         first = deps.engine.first_agent or first
+    consumed = 0  # last acked chat inbound id; a missing field or an unreadable record starts at 0
     before = None  # a task: what the call said before the line dropped
     if meta.resume:
         try:
             record = await fetch_record(client)
+            client.seed_seq(record)
             first = resumed_agent(record)
+            consumed = int(record.get("chat_consumed") or 0)
             before = asyncio.ensure_future(full_transcript(memory, "", True))
             t = asyncio.create_task(_set_attribute(ctx, record["active"]))
             background.add(t)
@@ -296,7 +324,9 @@ async def entrypoint(ctx: JobContext):
             first = ResumeFailed()
     else:
         try:  # a job re-dispatched mid-call (another replica): call-state's active agent is the one to start with
-            active = (await asyncio.wait_for(client.get_record(), RECORD_WAIT))["active"]
+            rec = await asyncio.wait_for(client.get_record(), RECORD_WAIT)
+            client.seed_seq(rec)
+            active, consumed = rec["active"], int(rec.get("chat_consumed") or 0)
             if active != specialists.FRONT_DOOR:
                 if deps.engine is None:  # with a flow the position decides
                     first = resolve(active)()
@@ -337,8 +367,10 @@ async def entrypoint(ctx: JobContext):
     def _(ev):
         item = ev.item
         if item.type == "message" and item.role in ("user", "assistant") and (text := getattr(item, "text_content", None)):
+            if item.role == "user":  # the reader marks a typed turn by its id before feeding it; anything else is audio
+                client.origin = "chat" if item.id in client.typed_ids or deps.channel == "chat" else "voice"
             try:
-                transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS]))
+                transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], client.origin))
             except asyncio.QueueFull:
                 log.warning("call %s: transcript line dropped, the queue is full", call_id)
         if item.type == "message":  # timings only, never the text; Task 7 reads these lines
@@ -358,10 +390,26 @@ async def entrypoint(ctx: JobContext):
             t.add_done_callback(background.discard)
 
     down = not await reachable()  # the chosen model's server does not answer and no fallback is set: say so, end the call
+    if channel == "chat":  # the room IO is built with audio; it stays off until the room metadata says chat+voice
+        session.input.set_audio_enabled(False)
+        session.output.set_audio_enabled(False)
+        switch = lambda *_: switch_to_voice(session, deps, ctx.room.metadata)  # noqa: E731  the SDK emits (old, new): read the room's own value
+        ctx.room.on("room_metadata_changed", switch)
+        switch()  # a voice leg set the metadata before this listener existed: no event comes for it
     await session.start(agent=Agent(instructions="") if down else first, room=ctx.room,
-                        room_options=room_options(call_id), **SESSION_START)
+                        room_options=room_options(call_id, channel), **SESSION_START)
     if down:
         await say_unavailable_and_end(session, ctx)
+        return
+
+    if channel != "voice":  # typed caller text is read for chat and chat+voice only
+        def post(who: str, text: str) -> bool:
+            try:
+                transcript.put_nowait((who, text[:TRANSCRIPT_CHARS], "chat"))
+                return True
+            except asyncio.QueueFull:
+                return False
+        background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed).run()))
 
 
 def _running() -> bool:

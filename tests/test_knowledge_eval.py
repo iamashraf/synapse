@@ -119,6 +119,7 @@ def test_evaluate_breaks_down_by_kind_and_flags_facts_in_other_documents(tmp_pat
     index = Index.build(load_corpus(tmp_path, count_words))
     monkeypatch.setattr(search, "METHOD", "keyword")
     monkeypatch.setattr(search, "GATE_SIGNAL", "bm25_top")
+    monkeypatch.setattr(search, "GATE_FLOOR", 0.0)   # the floor is the hard minimum; these fixtures use fake scores
     monkeypatch.setattr(search, "GATE_THRESHOLD", 1e-9)
     qs = [{**q("a", docs=["fees-a"], must=["£20"]), "question": "SWIFT sending costs"},
           {**q("b", docs=["cards-c"], must=["freeze"]), "question": "lost card"},
@@ -138,6 +139,7 @@ def test_evaluate_reports_counts(tmp_path, monkeypatch):
     write(tmp_path, "cards-c", "public", "# Cards\n## Lost\nFreeze a lost card in the app.")
     monkeypatch.setattr(search, "METHOD", "keyword")
     monkeypatch.setattr(search, "GATE_SIGNAL", "bm25_top")
+    monkeypatch.setattr(search, "GATE_FLOOR", 0.0)   # the floor is the hard minimum; these fixtures use fake scores
     monkeypatch.setattr(search, "GATE_THRESHOLD", 1e-9)
     qs = [{**q("a", docs=["fees-a"], must=["£20"]), "question": "SWIFT costs"},
           {**q("b", docs=["cards-c"], must=["freeze"]), "question": "weather"},

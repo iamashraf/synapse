@@ -363,6 +363,7 @@ def test_unverified_caller_gets_no_verified_only_passage(tmp_path, monkeypatch, 
     write(docs, "offers-x", "verified", f"# Existing customer loan offers\n## Loans\nWe offer a {secret} on loans.")
     monkeypatch.setattr(search, "METHOD", "fused")
     monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
+    monkeypatch.setattr(search, "GATE_FLOOR", 0.0)   # the floor is the hard minimum; these fixtures use fake scores
     monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
     q = "what loyalty rate on loans for existing customers"
     h = harness(tmp_path, start=ProductsLoans, active="products_loans", verified=verified,
@@ -429,6 +430,16 @@ def test_reply_posts_record_with_checks_and_tokens(tmp_path):
     assert r["spoken"].startswith("A SWIFT payment costs £15") and r["total_ms"] >= 0 and len(r["answer_id"]) == 32
     assert set(r["checks"]) == {"citation", "figures", "advice", "currency"} and r["escalation_eid"] is None
     assert len(h.knowledge.records) == 1
+
+
+def test_record_carries_doc_id_tag_and_gate_score_without_call_text(tmp_path):
+    tagged = {**ok(SWIFT_P), "passages": [{**SWIFT_P, "n": 1, "tags": ["fees", "international"]}]}
+    h = kharness(tmp_path, knowledge={Q: tagged}, responses=[say(Q, "A SWIFT payment costs £15 [1].")])
+    h.run(Q)
+    h.close()
+    r = h.knowledge.records[0]
+    assert r["gate_score"] == 0.9 and r["tags"] == ["fees", "international"] and r["passages"][0]["passage_id"] == "fees-international-payments#2"
+    assert "tags" not in r["passages"][0] or r["passages"][0]["tags"] != Q
 
 
 def test_failed_check_is_recorded(tmp_path):  # forced fake: a model that skips its citation

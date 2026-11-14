@@ -39,6 +39,7 @@ def client(tmp_path, monkeypatch):
     write(tmp_path, "offers-x", "verified", f"# Loyalty offers\n## Loans\nWe offer a {SECRET_SENTENCE} on loans.")
     monkeypatch.setattr(search, "METHOD", "fused")
     monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
+    monkeypatch.setattr(search, "GATE_FLOOR", 0.0)   # the floor is the hard minimum; these fixtures use fake scores
     monkeypatch.setattr(search, "GATE_THRESHOLD", 0.3)   # separates the fixture questions under FakeEmbedder
     index = Index.build(load_corpus(tmp_path, count_words), FakeEmbedder())
     return TestClient(create_app(index=index, callstate=FakeCallState()))
@@ -61,7 +62,7 @@ def test_search_returns_numbered_passages(client):
     r = post(client, "v", "how much is a SWIFT payment", "verified").json()
     assert r["status"] == "ok" and 1 <= len(r["passages"]) <= 3
     assert [p["n"] for p in r["passages"]] == list(range(1, len(r["passages"]) + 1))
-    assert set(r["passages"][0]) == {"n", "passage_id", "document", "heading_path", "effective_date", "superseded_by", "score", "text", "tokens"}
+    assert set(r["passages"][0]) == {"n", "passage_id", "document", "heading_path", "effective_date", "superseded_by", "tags", "score", "text", "tokens"}
     assert r["passages"][0]["passage_id"] == "fees-x#0"
 
 
@@ -73,6 +74,7 @@ def test_search_returns_dates_and_trimmed_text(client):
 def test_long_passage_is_trimmed_to_the_cap(tmp_path, monkeypatch):
     filler = " ".join(f"Filler sentence number {i} about nothing." for i in range(60))
     write(tmp_path, "fees", "public", f"# Fees\n## Abroad\n{filler} A SWIFT payment costs £20.")
+    monkeypatch.setattr(search, "GATE_FLOOR", 0.0)   # the floor is the hard minimum; these fixtures use fake scores
     monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
     c = TestClient(create_app(index=Index.build(load_corpus(tmp_path, count_words, max_tokens=1000), FakeEmbedder()),
                               callstate=FakeCallState(), count_tokens=count_words))
@@ -84,6 +86,7 @@ def test_superseded_edition_is_labelled(tmp_path, monkeypatch):
     write(tmp_path, "fees", "public", "# Fees\n## Abroad\nA SWIFT payment costs £20.")
     (tmp_path / "fees-2025.md").write_text("---\naudience: public\nsuperseded_by: fees\napproved_by: compliance\neffective_date: 2026-01-01\n---\n# Fees (2025, superseded)\n## Abroad\n"
                                            "A SWIFT payment cost £25.")
+    monkeypatch.setattr(search, "GATE_FLOOR", 0.0)   # the floor is the hard minimum; these fixtures use fake scores
     monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
     c = TestClient(create_app(index=Index.build(load_corpus(tmp_path, count_words), FakeEmbedder()), callstate=FakeCallState()))
     labels = {p["passage_id"]: p["superseded_by"] for p in post(c, "u", "SWIFT payment", "unverified").json()["passages"]}
@@ -273,6 +276,7 @@ def test_http_callstate_bad_body_is_connection_error():
 def test_unreachable_callstate_answers_503_quickly(tmp_path, monkeypatch):
     # the in-process smoke check: nothing listens on 127.0.0.1:1
     write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
+    monkeypatch.setattr(search, "GATE_FLOOR", 0.0)   # the floor is the hard minimum; these fixtures use fake scores
     monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
     index = Index.build(load_corpus(tmp_path, count_words), FakeEmbedder())
     c = TestClient(create_app(index=index, callstate=HttpCallState("http://127.0.0.1:1")))
@@ -343,6 +347,7 @@ def test_one_search_embeds_the_query_once(tmp_path, monkeypatch):
     seen.clear()   # index building embeds the passages
     monkeypatch.setattr(search, "METHOD", "fused")
     monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
+    monkeypatch.setattr(search, "GATE_FLOOR", 0.0)   # the floor is the hard minimum; these fixtures use fake scores
     monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
     assert search.search(index, "SWIFT payment fee", "unverified").status == "ok"
     assert seen == [["SWIFT payment fee"]]

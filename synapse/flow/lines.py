@@ -12,6 +12,7 @@ from typing import Literal
 from pydantic import ConfigDict, Field
 
 from synapse.flow import loader, store
+from synapse.flow.lock import flow_lock, locked
 from synapse.flow.model import FlowDoc
 from synapse.flow.store import FLOWS_ROOT
 from synapse.flow.validate import validate
@@ -105,16 +106,18 @@ def _require_bindable(root: Path, flow: str, version: str) -> str:
 def _write(ep: Entrypoints, root: Path, audit: Callable[[], None]) -> None:
     _check(Entrypoints.model_validate(ep.model_dump(mode="json")))
     path = _path(root)
-    old = store._snapshot(path)
-    root.mkdir(parents=True, exist_ok=True)
-    write_atomic(path, (json.dumps(ep.model_dump(mode="json"), indent=2) + "\n").encode())
-    try:
-        audit()
-    except BaseException:
-        store._restore(path, old)
-        raise
+    with flow_lock(root):
+        old = store._snapshot(path)
+        root.mkdir(parents=True, exist_ok=True)
+        write_atomic(path, (json.dumps(ep.model_dump(mode="json"), indent=2) + "\n").encode())
+        try:
+            audit()
+        except BaseException:
+            store._restore(path, old)
+            raise
 
 
+@locked
 def bind(line: str, flow: str, version: str, *, number: str | None, label: str, exposure: str, actor: str,
          channel: str, approval: str | None, now: Callable[[], datetime] = utcnow, root: Path = FLOWS_ROOT) -> None:
     sha = _require_bindable(root, flow, version)
@@ -125,6 +128,7 @@ def bind(line: str, flow: str, version: str, *, number: str | None, label: str, 
                                                 version=version, sha256=sha, reason=note))
 
 
+@locked
 def unbind(line: str, *, actor: str, channel: str, approval: str | None = None,
            now: Callable[[], datetime] = utcnow, root: Path = FLOWS_ROOT) -> None:
     ep = _read_entrypoints(root)
@@ -137,6 +141,7 @@ def unbind(line: str, *, actor: str, channel: str, approval: str | None = None,
                                                 flow=gone.flow, version=gone.version, sha256=sha, reason=note))
 
 
+@locked
 def rebind(flow: str, from_version: str, to_version: str, *, actor: str, channel: str, reason: str,
            now: Callable[[], datetime] = utcnow, root: Path = FLOWS_ROOT) -> list[str]:
     """Move every line of `flow` pinned to `from_version` to `to_version`: one write, one audit row per line.

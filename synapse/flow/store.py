@@ -17,6 +17,7 @@ from pydantic import ConfigDict, Field
 
 from synapse.flow import loader
 from synapse.flow.loader import FlowFormatError
+from synapse.flow.lock import flow_lock, locked
 from synapse.flow.model import FLOW_ID
 from synapse.flow.validate import Issue, validate
 from synapse.prompts.registry import PROMPTS_ROOT
@@ -306,21 +307,22 @@ def _snapshot(path: Path) -> bytes | None:
         return None
 
 
-# shortcut: one writer at a time is assumed (no file lock); add a lock before the studio can write at once
 def _commit(reg: FlowRegistry, root: Path, audit: Callable[[], None]) -> None:
     """Write the registry, then run `audit`; if either fails the registry on disk is put back."""
     _check_structure(FlowRegistry.model_validate(reg.model_dump(mode="json")))  # an invalid registry is never written
     path = _registry_path(root)
-    old = _snapshot(path)
-    root.mkdir(parents=True, exist_ok=True)
-    write_atomic(path, _dump(reg))
-    try:
-        audit()
-    except BaseException:
-        _restore(path, old)
-        raise
+    with flow_lock(root):
+        old = _snapshot(path)
+        root.mkdir(parents=True, exist_ok=True)
+        write_atomic(path, _dump(reg))
+        try:
+            audit()
+        except BaseException:
+            _restore(path, old)
+            raise
 
 
+@locked
 def add_candidate(flow: str, text: str, *, fmt: Literal["yaml", "json"], actor: str, channel: str,
                   now: Clock = utcnow, root: Path = FLOWS_ROOT, prompts_root: Path = PROMPTS_ROOT,
                   version: str | None = None) -> Change:
@@ -374,6 +376,7 @@ def add_candidate(flow: str, text: str, *, fmt: Literal["yaml", "json"], actor: 
                   f"flows: {flow} {version} added as candidate")
 
 
+@locked
 def publish(flow: str, version: str, *, actor: str, channel: str, approval: str | None, reason: str,
             now: Clock = utcnow, root: Path = FLOWS_ROOT, prompts_root: Path = PROMPTS_ROOT) -> Change:
     from synapse.flow import gate  # gate reads through this module
@@ -410,6 +413,7 @@ def publish(flow: str, version: str, *, actor: str, channel: str, approval: str 
                   f"flows: {flow} {version} candidate -> active ({reason})")
 
 
+@locked
 def reject(flow: str, version: str, reason: str, *, actor: str, channel: str, now: Clock = utcnow,
            root: Path = FLOWS_ROOT) -> Change:
     _who(actor, channel)
@@ -426,6 +430,7 @@ def reject(flow: str, version: str, reason: str, *, actor: str, channel: str, no
                   f"flows: {flow} {version} candidate -> rejected ({reason})")
 
 
+@locked
 def rollback(flow: str, reason: str, *, actor: str, channel: str, now: Clock = utcnow, root: Path = FLOWS_ROOT,
              prompts_root: Path = PROMPTS_ROOT, rebind: Callable[..., list[str]] | None = None) -> Change:
     """The active version becomes rejected and the previous one active again, and every line pinned to the

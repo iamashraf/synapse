@@ -101,3 +101,35 @@ def test_the_worker_client_sends_a_2000_character_cjk_line(tmp_path, monkeypatch
             await client.aclose()
     assert asyncio.run(go()) is True
     assert len(app.state.calls[call["call_id"]]["transcript"][0]["text"]) == 500
+
+
+def test_unauthenticated_oversize_posts_leave_no_row_and_no_table_entry(tmp_path, monkeypatch):
+    app, c, _ = build(tmp_path, monkeypatch)
+    real = new(c, app)
+    before = len(app.state.refusals)
+    for i in range(300):
+        assert c.post(f"/calls/{i:032x}/transcript", content=b"x" * (TRANSCRIPT_MAX_BODY + 1), headers=HDR).status_code == 413
+    bad = {"Authorization": "Bearer wrong-token"}
+    assert c.post(f"/calls/{real['call_id']}/transcript", content=b"x" * (TRANSCRIPT_MAX_BODY + 1), headers={**HDR, **bad}).status_code == 413
+    assert c.post(f"/calls/{real['call_id']}/transcript", content=b"x" * (TRANSCRIPT_MAX_BODY + 1), headers=HDR).status_code == 413
+    assert len(app.state.refusals) == before
+    assert not [r for r in rows(tmp_path) if r["reason"] == "body_too_large"]
+    assert post(c, real, "x" * TRANSCRIPT_MAX_BODY).status_code == 413  # the right token: one row, folded
+    assert post(c, real, "x" * TRANSCRIPT_MAX_BODY).status_code == 413
+    assert [r["call_id"] for r in rows(tmp_path) if r["reason"] == "body_too_large"] == [real["call_id"]]
+
+
+@pytest.mark.parametrize("method,path", [("POST", "/x/calls/{id}/transcript"), ("POST", "/calls/{id}/transcript/x"),
+                                         ("GET", "/calls/{id}/transcript"), ("PUT", "/calls/{id}/transcript")])
+def test_only_post_on_the_exact_transcript_path_gets_the_larger_limit(tmp_path, monkeypatch, method, path):
+    app, c, _ = build(tmp_path, monkeypatch)
+    call = new(c, app)
+    r = c.request(method, path.format(id=call["call_id"]), content=b"x" * 5000, headers=HDR)
+    assert r.status_code == 413 and r.json() == {"detail": "request body too large"}
+
+
+def test_a_5000_digit_content_length_is_413_not_500(tmp_path, monkeypatch):
+    app, c, _ = build(tmp_path, monkeypatch)
+    call = new(c, app)
+    r = c.post(f"/calls/{call['call_id']}/verify", content=b"{}", headers={**HDR, "content-length": "9" * 5000})
+    assert r.status_code == 413

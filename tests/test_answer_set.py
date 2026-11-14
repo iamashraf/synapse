@@ -601,3 +601,10 @@ def test_the_pin_script_is_referenced_by_no_test_module_or_ci():
         hits += [rel for line in path.read_text(encoding="utf-8", errors="ignore").splitlines()
                  if "pin_heldout_digest" in line and re.search(r"\bimport\b|runpy|subprocess|\bpython3?\b|\bsh\b|\bmake\b|\buv\b|\bpytest\b", line)]
     assert hits == []   # nothing under tests/ or synapse/, no CI config, Makefile or doc runs or imports it
+
+
+def test_load_pin_asks_the_tracked_function_it_is_given(tmp_path):
+    import synapse.evals.answer_set as mod
+    assert not hasattr(mod, "subprocess")   # the git check lives in synapse.gitcheck, not in synapse/evals
+    with pytest.raises(RuntimeError, match="missing"):
+        mod.load_pin(tmp_path / "heldout.pin", tracked=lambda f: True)

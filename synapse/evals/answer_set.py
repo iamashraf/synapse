@@ -26,7 +26,6 @@ import logging
 import os
 import re
 import stat
-import subprocess
 from pathlib import Path
 from typing import Literal
 
@@ -125,32 +124,12 @@ def write_pin(file: Path, pin: Path = PIN) -> None:
     os.replace(tmp, pin)
 
 
-def _tracked(file: Path) -> bool:
-    """Whether git has `file` in the index or in HEAD (so `git rm`/`git mv` of a committed file still counts). No .git above the
-    file: False. With one, only `ls-files --error-unmatch` exit 1 (and no HEAD history) means untracked; git missing (OSError) or
-    any other failure raises, so a broken git cannot switch the check off."""
-    if not any((d / ".git").exists() for d in (file.resolve().parent, *file.resolve().parent.parents)):
-        return False
-
-    def git(*args):
-        return subprocess.run(["git", *args], cwd=file.parent, capture_output=True, text=True)
-    r = git("ls-files", "--error-unmatch", "--", file.name)
-    if r.returncode == 0:
-        return True
-    if r.returncode != 1:
-        raise RuntimeError(f"cannot tell whether git tracks {file} (git ls-files exit {r.returncode}): {r.stderr.strip()}")
-    r = git("rev-parse", "-q", "--verify", "HEAD")
-    if r.returncode == 1:
-        return False   # no commits yet
-    if r.returncode != 0:
-        raise RuntimeError(f"cannot read git HEAD for {file} (exit {r.returncode}): {r.stderr.strip()}")
-    r = git("log", "-1", "--format=%H", "--", file.name)
-    if r.returncode != 0:
-        raise RuntimeError(f"cannot read git history of {file} (exit {r.returncode}): {r.stderr.strip()}")
-    return bool(r.stdout.strip())
+def _git_tracked():
+    from synapse.gitcheck import tracked   # lazy and outside synapse/evals: the git subprocess must not live in this package
+    return tracked
 
 
-def load_pin(pin: Path = PIN) -> Pin:
+def load_pin(pin: Path = PIN, tracked=None) -> Pin:
     """name -> (size, sha256 hex) for every pinned held-out file. Empty when there is no pin file and none was ever committed: the
     copy check is then inert, with one warning per process. Once git tracks the pin, a missing file raises RuntimeError (fails
     closed: deleting the pin must not switch the copy check off). A pin that exists but is malformed raises ValueError."""
@@ -158,7 +137,7 @@ def load_pin(pin: Path = PIN) -> Pin:
     try:
         text = pin.read_text(encoding="utf-8")
     except FileNotFoundError:
-        if _tracked(pin):
+        if (tracked or _git_tracked())(pin):
             raise RuntimeError(f"held-out pin {pin} is missing but git tracks it: restore it (git checkout) or re-run scripts/pin_heldout_digest.py") from None
         if not _WARNED_NO_PIN:
             _WARNED_NO_PIN = True

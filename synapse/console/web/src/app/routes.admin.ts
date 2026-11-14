@@ -1,8 +1,19 @@
-import { lazy } from 'react';
+import { createElement, lazy } from 'react';
 import type { RouteDef } from './routes';
+import { useTheme } from './theme';
 
 const NoDesign = lazy(() => import('./screens/NoDesign'));
 const NotBuilt = lazy(() => import('./screens/NotBuilt'));
+
+/** Settings takes the theme as props because features never import app/. This wrapper is the seam. */
+const Settings = lazy(async () => {
+  const { default: SettingsScreen } = await import('@/features/settings/SettingsScreen');
+  function ThemedSettings() {
+    const { theme, setTheme } = useTheme();
+    return createElement(SettingsScreen, { theme, onThemeChange: setTheme });
+  }
+  return { default: ThemedSettings };
+});
 
 /** Admin and set-up lane (U2): overview, flows, lines, knowledge, users, settings, audit. */
 export const adminRoutes = [
@@ -19,9 +30,11 @@ export const adminRoutes = [
   { path: '/flows/:name', title: 'Flow editor', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowEditorScreen')) },
   { path: '/builder', title: 'Builder chat', permission: 'flows.draft', component: lazy(() => import('@/features/builder/BuilderScreen')) },
   { path: '/lines', title: 'Phone numbers', permission: 'lines.read', component: lazy(() => import('@/features/lines/LinesScreen')), navPath: '/phone-numbers' },
-  { path: '/users', title: 'Users', permission: 'users.read', component: NotBuilt },
-  { path: '/users/:uid', title: 'User', permission: 'users.read', component: NotBuilt },
+  { path: '/users', title: 'Users', permission: 'users.read', component: lazy(() => import('@/features/users/UsersScreen')) },
+  { path: '/users/:uid', title: 'User', permission: 'users.read', component: lazy(() => import('@/features/users/UserDetailScreen')) },
   { path: '/admin/privacy', title: 'Privacy', permission: 'admin.erasure.run', component: NotBuilt },
   { path: '/audit', title: 'Audit log', permission: 'audit.read', component: NotBuilt },
-  { path: '/settings', title: 'Settings', permission: null, component: NotBuilt },
+  { path: '/settings', title: 'Settings', permission: null, component: Settings },
+  // Public. Renders only once SessionGate lets an unauthenticated /activate through (see docs/design/activate.md).
+  { path: '/activate', title: 'Activate your account', permission: null, component: lazy(() => import('@/features/activate/ActivateScreen')) },
 ] as const satisfies readonly RouteDef[];

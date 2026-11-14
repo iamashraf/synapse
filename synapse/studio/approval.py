@@ -58,7 +58,9 @@ def required_signers(risk: Risk, author: str, pool: frozenset[str], mode: str) -
 
 
 def satisfied(rule: Rule, rows: Sequence[ApprovalRow], *, author: str, owner_os_user: str | None, version_sha: str,
-              gate_sha: str | None, now: float, stepup_max_age: float = 300.0) -> Requirement:
+              gate_sha: str | None, now: float, stepup_max_age: float = 300.0,
+              authors: frozenset[str] = frozenset()) -> Requirement:
+    authors = authors | {author}  # every editor of the draft, not only the submitter
     if rule.blocked:
         return Requirement(False, rule.blocked)
     mine = [r for r in rows if r.version_sha == version_sha and r.gate_sha == gate_sha]
@@ -70,7 +72,7 @@ def satisfied(rule: Rule, rows: Sequence[ApprovalRow], *, author: str, owner_os_
         return r.channel == "shell" or (r.stepup_at is not None and 0 <= now - r.stepup_at <= stepup_max_age)
 
     def fits(who: str, r: ApprovalRow) -> bool:
-        return {"author": r.approver == author, "other": r.approver != author, "any": True,
+        return {"author": r.approver == author, "other": r.approver not in authors, "any": True,
                 "owner": owner_os_user is not None and r.approver == owner_os_user}[who]
 
     used: set[str] = set()
@@ -84,7 +86,7 @@ def satisfied(rule: Rule, rows: Sequence[ApprovalRow], *, author: str, owner_os_
             used.add(good[0].approver)
         elif cands:
             missing.append("fresh_stepup")
-        elif who == "other" and any(r.approver == author and r.channel == "browser" for r in approves):
+        elif who == "other" and any(r.approver in authors and r.channel == "browser" for r in approves):
             missing.append("self_approval")
         else:
             missing.append({"owner": "shell_cosign", "other": "second_approver" if others == 1 else "second_signature"}

@@ -8,6 +8,7 @@ from synapse.policy.model import Context, Resource, Subject
 from synapse.studio.approval import required_signers
 
 STEPUP_MAX_AGE = 300.0
+_NEVER_AUTHOR = ("guardrail", "tool", "policy")  # as in ops: the approver is never an editor, at any risk class
 REASON_CODES = frozenset({"manual", "watch_breach", "canary_fail", "superseded", "retired", "incident", "wording", "other_safe"})
 
 
@@ -35,7 +36,8 @@ def approver_eligible(s: Subject, r: Resource, c: Context) -> str | None:
     rule = required_signers(r.attrs["risk"], r.attrs["author"], frozenset(r.attrs["pool"]), r.attrs["mode"])
     if rule.blocked:
         return "second approver required"
-    if s.user == r.attrs["author"] and any(who == "other" for _, who in rule.needs):
+    authors = {r.attrs["author"], *r.attrs.get("editors", ())}
+    if r.attrs.get("kind") in _NEVER_AUTHOR and s.user in authors or s.user in authors and any(who == "other" for _, who in rule.needs):
         return "self approval refused"  # the author never fills an "other" seat
     return None
 

@@ -142,17 +142,21 @@ class Studio:
         ever = [t.version for t in self.store.transitions(v.kind, v.name) if t.to_state == "active" and t.version != v.version]
         return self.store.get_version(v.kind, v.name, ever[-1]) if ever else None
 
+    def _authors(self, v: Version) -> frozenset[str]:
+        return frozenset(v.editors) | {v.created_by}
+
     def _rule(self, v: Version):
         parent = self._parent(v)
         risk = lifecycle.risk_of(v.kind, parent.body if parent else None, v.body)
-        rule = required_signers(risk, v.created_by, frozenset(self.pool()) - {v.created_by}, self.mode)
+        rule = required_signers(risk, v.created_by, frozenset(self.pool()) - self._authors(v), self.mode)
         if v.kind in _NEVER_AUTHOR:  # ruling: the approver is never the author, at any risk class
             rule = replace(rule, needs=tuple((c, "other" if w in ("author", "any") and c == "browser" else w) for c, w in rule.needs))
         return rule
 
     def _requirement(self, v: Version, gate) -> Requirement:
         return satisfied(self._rule(v), self.store.approvals(v.kind, v.name, v.version), author=v.created_by,
-                         owner_os_user=self.owner, version_sha=v.sha256, gate_sha=gate.report_sha, now=self.clock())
+                         owner_os_user=self.owner, version_sha=v.sha256, gate_sha=gate.report_sha, now=self.clock(),
+                         authors=self._authors(v))
 
     def _move(self, v: Version, to: str, op: str, actor: str, reason: str | None) -> Version:
         if not lifecycle.can(v.state, to):
@@ -183,7 +187,7 @@ class Studio:
                 return Refused("invalid", issues=tuple(issues))
             parent = self.store.active_version(kind, name)
             v = self.store.add_version(kind, name, d.body, parent=parent.version if parent else None, locks=locks,
-                                       compiled_sha256=None, actor=subject.user)
+                                       compiled_sha256=None, actor=subject.user, editors=d.editors)
             self.store.add_transition(kind, name, v.version, None, "candidate", "submit", subject.user, None)
             return v
 
@@ -212,7 +216,7 @@ class Studio:
                 raise Refused("not_permitted")
             self._intact(v)
             g = self._gate(v)
-            if subject.user == v.created_by and not any(n in (("browser", "author"), ("browser", "any"))
+            if subject.user in self._authors(v) and not any(n in (("browser", "author"), ("browser", "any"))
                                                          for n in self._rule(v).needs):
                 raise Refused("self_approval")
             self.store.add_approval(kind, name, version, ApprovalRow(subject.user, "browser", "approve", self.clock(),

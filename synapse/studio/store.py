@@ -32,6 +32,7 @@ class Draft:
     updated_by: str
     updated_at: str
     last_validation: dict | None
+    editors: tuple[str, ...] = ()  # everyone who wrote this draft since it was created
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ class Version:
     disabled: bool
     created_by: str
     created_at: str
+    editors: tuple[str, ...] = ()  # every editor of the draft it came from, the submitter included
 
 
 @dataclass(frozen=True)
@@ -113,7 +115,11 @@ def _schema_v3(db: sqlite3.Connection) -> None:
     db.executescript((Path(__file__).with_name("schema_v3.sql")).read_text())
 
 
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_schema_v1, _schema_v2, _schema_v3]
+def _schema_v4(db: sqlite3.Connection) -> None:
+    db.executescript((Path(__file__).with_name("schema_v4.sql")).read_text())
+
+
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_schema_v1, _schema_v2, _schema_v3, _schema_v4]
 
 
 def _j(data) -> str | None:
@@ -155,17 +161,17 @@ def _cursor(key: str) -> str:
 
 
 def _draft(r) -> Draft:
-    return Draft(r[0], r[1], r[2], json.loads(r[3]), r[4], r[5], json.loads(r[6]) if r[6] else None)
+    return Draft(r[0], r[1], r[2], json.loads(r[3]), r[4], r[5], json.loads(r[6]) if r[6] else None, tuple(json.loads(r[7])))
 
 
 def _version(r) -> Version:
     return Version(r[0], r[1], r[2], r[3], r[4], json.loads(r[5]), json.loads(r[6]) if r[6] else None, r[7], r[8],
-                   r[9], bool(r[10]), r[11], r[12])
+                   r[9], bool(r[10]), r[11], r[12], tuple(json.loads(r[13])))
 
 
-_DRAFT_COLS = "kind, name, rev, body, updated_by, updated_at, last_validation"
+_DRAFT_COLS = "kind, name, rev, body, updated_by, updated_at, last_validation, editors"
 _VERSION_COLS = ("kind, name, version, parent, sha256, body, locks, compiled_sha256, state, retired_reason, disabled, "
-                 "created_by, created_at")
+                 "created_by, created_at, editors")
 
 
 class Store:
@@ -236,8 +242,8 @@ class Store:
                                      "SELECT 1 FROM versions WHERE kind=? AND name=?", (kind, name, kind, name)).fetchone()
             if taken:
                 raise StoreError("exists", f"{kind} {name}")
-            self._db.execute(f"INSERT INTO drafts ({_DRAFT_COLS}) VALUES (?,?,1,?,?,?,NULL)",
-                             (kind, name, text, actor, self._now()))
+            self._db.execute(f"INSERT INTO drafts ({_DRAFT_COLS}) VALUES (?,?,1,?,?,?,NULL,?)",
+                             (kind, name, text, actor, self._now(), _j([actor])))
             return self.get_draft(kind, name)
 
         return self._write(go)
@@ -252,8 +258,9 @@ class Store:
                 raise StoreError("not_found", f"{kind} {name}")
             if cur != expected_rev:
                 raise RevConflict(cur)
-            self._db.execute("UPDATE drafts SET rev=rev+1, body=?, updated_by=?, updated_at=?, last_validation=NULL "
-                             "WHERE kind=? AND name=?", (text, actor, self._now(), kind, name))
+            editors = sorted({*self.get_draft(kind, name).editors, actor})
+            self._db.execute("UPDATE drafts SET rev=rev+1, body=?, updated_by=?, updated_at=?, last_validation=NULL, "
+                             "editors=? WHERE kind=? AND name=?", (text, actor, self._now(), _j(editors), kind, name))
             return self.get_draft(kind, name)
 
         return self._write(go)
@@ -294,7 +301,7 @@ class Store:
         return self._page(f"SELECT {_DRAFT_COLS} FROM drafts WHERE kind=?", (kind,), after, limit, NAME, "name", _draft)
 
     def add_version(self, kind: str, name: str, body: dict, *, parent: str | None, locks: dict | None,
-                    compiled_sha256: str | None, actor: str) -> Version:
+                    compiled_sha256: str | None, actor: str, editors: tuple[str, ...] = ()) -> Version:
         _check(kind, name, parent)
         text, locks_text = _body_text(body), _j(locks)
         sha = version_sha(body, locks)
@@ -304,8 +311,9 @@ class Store:
             if n > 999:
                 raise StoreError("limit", "version v999 is the last")
             ver = f"v{n:03d}"
-            self._db.execute(f"INSERT INTO versions ({_VERSION_COLS}) VALUES (?,?,?,?,?,?,?,?,'candidate',NULL,0,?,?)",
-                             (kind, name, ver, parent, sha, text, locks_text, compiled_sha256, actor, self._now()))
+            self._db.execute(f"INSERT INTO versions ({_VERSION_COLS}) VALUES (?,?,?,?,?,?,?,?,'candidate',NULL,0,?,?,?)",
+                             (kind, name, ver, parent, sha, text, locks_text, compiled_sha256, actor, self._now(),
+                              _j(sorted({actor, *editors}))))
             return self.get_version(kind, name, ver)
 
         return self._write(go)

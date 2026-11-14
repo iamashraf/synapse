@@ -455,3 +455,13 @@ def test_concurrent_activate_one_wins(env):
     [t.start() for t in ts]
     [t.join() for t in ts]
     assert sorted(out) == ["ok", "state"] and env.store.meta_get("desired_seq") == "1"
+
+
+def test_every_editor_is_an_author_not_an_other_approver(env):
+    env.pool = {"alice", "bob", "carol"}
+    d = env.store.create_draft("guardrail", "g_one", BODY, actor="bob")
+    d = env.store.put_draft("guardrail", "g_one", {"title": "loosened"}, expected_rev=d.rev, actor="alice")
+    v = env.s.submit("guardrail", "g_one", expected_rev=d.rev, subject=BOB)
+    assert v.created_by == "bob" and set(v.editors) == {"alice", "bob"}
+    env.gate(v)
+    refused("self_approval", lambda: env.s.approve("guardrail", "g_one", v.version, subject=ALICE))

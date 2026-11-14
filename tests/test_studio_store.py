@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import threading
 from pathlib import Path
@@ -269,18 +270,28 @@ def test_clock_is_injected(tmp_path):
     s.close()
 
 
+def _old_rows(p):
+    """A draft and a version written before editors existed."""
+    db = sqlite3.connect(p)
+    db.execute("INSERT INTO drafts VALUES ('agent','alpha',1,?,'u1','t',NULL)", (json.dumps(BODY),))
+    db.execute("INSERT INTO versions VALUES ('agent','one','v001',NULL,?,?,NULL,NULL,'candidate',NULL,0,'u1','t')",
+               ("a" * 64, json.dumps(BODY)))
+    db.commit()
+    db.close()
+
+
 def test_v2_migration_upgrades_a_database_made_by_the_previous_migration(tmp_path, monkeypatch):
     p = tmp_path / "s.db"
     with monkeypatch.context() as m:
         m.setattr(store_mod, "MIGRATIONS", store_mod.MIGRATIONS[:1])
         s = Store(p)
-        s.create_draft("agent", "alpha", BODY, actor="u1")
-        v = add(s, "one")
         assert s.meta_get("schema_version") == "1"
         s.close()
+    _old_rows(p)
     s = Store(p)
+    v = s.get_version("agent", "one", "v001")
     assert s.meta_get("schema_version") == str(len(store_mod.MIGRATIONS)) and len(store_mod.MIGRATIONS) >= 2
-    assert s.get_draft("agent", "alpha").body == BODY and s.get_version("agent", "one", "v001") == v
+    assert s.get_draft("agent", "alpha").body == BODY and v.body == BODY and v.editors == ()
     assert s.approvals("agent", "one", "v001") == [] and s.get_gate("agent", "one", "v001") is None
     assert s.transitions("agent", "one") == []
     s.close()
@@ -304,9 +315,9 @@ def test_v3_migration_adds_idempotency_to_a_database_made_by_v2(tmp_path, monkey
     with monkeypatch.context() as m:
         m.setattr(store_mod, "MIGRATIONS", store_mod.MIGRATIONS[:2])
         s = Store(p)
-        s.create_draft("agent", "alpha", BODY, actor="u1")
         assert s.meta_get("schema_version") == "2"
         s.close()
+    _old_rows(p)
     s = Store(p)
     assert s.meta_get("schema_version") == str(len(store_mod.MIGRATIONS)) and len(store_mod.MIGRATIONS) >= 3
     assert s.get_draft("agent", "alpha").body == BODY

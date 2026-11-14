@@ -1,5 +1,6 @@
 """Worker-side escalation routes: escalate, long-poll directives, cancel. Authenticated with the call's worker token."""
 import asyncio
+import json
 import threading
 import time
 
@@ -124,3 +125,33 @@ def test_a_refused_escalate_closes_its_attempt_as_a_refusal_in_both_logs(tmp_pat
     assert [(r["kind"], r["decision"], r["reason"]) for r in rows] == [("attempt", "allow", "allowed"), ("outcome", "error", "body_too_large")]
     assert [(r["action"], r["outcome"], r["reason"]) for r in w.rows() if r["call_id"] == cid] == [("escalation.raise", "refused", "body_too_large")]
     assert not chain.degraded
+
+
+@pytest.mark.parametrize("field,value", [("trigger", "bogus"), ("reason", "pin 1234 card 4111111111111111"), ("reason", "bogus")])
+def test_trigger_and_reason_outside_the_closed_lists_are_422_and_close_the_attempt(tmp_path, monkeypatch, field, value):
+    from tests.test_callstate_policy import chain_rows, make_chain
+    chain = make_chain(tmp_path)
+    w = World(tmp_path, monkeypatch, audit_chain=chain)
+    cid, h = call_of(w)
+    assert esc(w, cid, h, **{field: value}).status_code == 422
+    rows = chain_rows(chain, action="escalation.raise", call_id=cid)
+    assert [(r["kind"], r["decision"]) for r in rows] == [("attempt", "allow"), ("outcome", "error")]
+    assert w.app.state.escalation.store.open_escalation_of(cid) is None and not chain.degraded
+
+
+@pytest.mark.parametrize("trigger,reason", [("regulated_topic", t) for t in
+                                            ("complaint", "bereavement", "fraud", "financial_difficulty", "vulnerability", "legal", "investment")]
+                         + [(t, t) for t in ("knowledge_refused", "regulated_topic", "low_confidence")])
+def test_the_knowledge_workers_triggers_and_reasons_are_accepted(w, trigger, reason):
+    cid, h = call_of(w)
+    assert esc(w, cid, h, trigger=trigger, reason=reason).status_code == 200
+
+
+def test_every_string_in_the_attachment_is_masked_before_it_is_stored(w):
+    cid, h = call_of(w)
+    att = {"question": "my pin is 4321", "summary": "card 4111 1111 1111 1111", "passages": [{"text": "pin four three two one"}],
+           "nested": {"deep": ["1234"]}}
+    assert esc(w, cid, h, attachment=att).status_code == 200
+    stored = json.dumps(w.app.state.escalation.store.open_escalation_of(cid).attachment)
+    for secret in ("4321", "4111", "four three two one", "1234"):
+        assert secret not in stored, secret

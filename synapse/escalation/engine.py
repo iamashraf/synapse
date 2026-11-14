@@ -34,6 +34,15 @@ _REASSURE_S = 45
 _MEDIA_LOST_S = 20
 
 
+def _masked(v):
+    """Every string leaf (and dict key) through mask_display: a card, a PIN or spoken digits in any field of the attachment."""
+    if isinstance(v, str):
+        return mask_display(v)
+    if isinstance(v, dict):
+        return {mask_display(str(k)): _masked(x) for k, x in v.items()}
+    return [_masked(x) for x in v] if isinstance(v, list) else v
+
+
 class EscalationRefused(Exception):
     """A move the table or the presence rules do not allow. `code` is fixed text."""
     def __init__(self, code: str):
@@ -241,8 +250,8 @@ class EscalationEngine:
     def trigger(self, call_id, agent_name, trigger, reason, *, attachment=None) -> Opened:
         if attachment is not None and len(json.dumps(attachment)) > _MAX_ATTACHMENT:
             raise EscalationRefused("attachment_too_large")
-        if attachment and isinstance(attachment.get("summary"), str):  # shown to a person: masked before it is stored
-            attachment = {**attachment, "summary": mask_display(attachment["summary"])}
+        if attachment is not None:  # shown to a person: every string masked before it is stored (ids included: withheld, never leaked)
+            attachment = _masked(attachment)
         return self._do(lambda op: self._trigger(op, call_id, agent_name, trigger, reason, attachment))
 
     def _trigger(self, op, call_id, agent_name, trigger, reason, attachment) -> Moved:

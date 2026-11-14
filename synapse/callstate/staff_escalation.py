@@ -22,7 +22,7 @@ from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 from synapse.escalation import presence as pres
 from synapse.escalation.engine import EscalationEngine, EscalationRefused
-from synapse.escalation.model import DISPOSITIONS, MediaUnavailable
+from synapse.escalation.model import DISPOSITIONS, MediaUnavailable, Reason, Trigger
 from synapse.escalation.store import EscalationStore, EscalationUnavailable
 from synapse.guard import mask_display
 from synapse.livekit_grants import AGENT_PREFIX, agent_token
@@ -120,8 +120,8 @@ class Presence(BaseModel):
 
 class Escalate(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    trigger: str = Field(max_length=32)
-    reason: str = Field(max_length=64)
+    trigger: Trigger  # closed lists: no caller text reaches the store or the console through these
+    reason: Reason
     attachment: dict[str, Any] | None = None
 
 

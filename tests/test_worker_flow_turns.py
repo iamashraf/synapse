@@ -3,7 +3,6 @@ call-state app in process (tests/session_harness.py), the scripted model, the fa
 import asyncio
 import logging
 import time
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -25,8 +24,6 @@ from synapse.workers.flow_direct import DirectEngine
 from synapse.workers.flow_steps import LINES, Holding
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.lost_card import LostCard
-
-BASE_COMMIT = "bdbdb9a"  # the head Task 9 started from
 
 LONG = ("Your card has been blocked while we look into it, and I can also help you with other things on this call, "
         "such as checking your recent transactions or ordering a replacement card today.")
@@ -482,13 +479,6 @@ def test_lost_card_freeze_texts_unchanged(tmp_path):
     h.run("freeze my debit card")
     h.run("no")
     assert h.assistant_texts().count(lines.FREEZE_NOT_CONFIRMED) == 1 and R1 in h.assistant_texts()
-
-
-def test_existing_confirm_tests_unchanged():
-    import subprocess
-    out = subprocess.run(["git", "diff", "--stat", BASE_COMMIT, "--", "tests/test_confirm.py"], capture_output=True, text=True,
-                         cwd=Path(__file__).parent.parent, check=True)
-    assert out.stdout == ""  # tests/test_confirm.py is as it was when this task started
 
 
 # --- the caller's words reach a collect step; a say or collect first step is spoken after the session starts

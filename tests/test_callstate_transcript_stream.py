@@ -211,3 +211,19 @@ def test_client_update_and_speaking_never_raise_and_do_not_retry():
     assert asyncio.run(c.transcript_update(0, "hello", final=True)) is False and len(seen) == 2
     assert asyncio.run(c.speaking("agent", True)) is False and len(seen) == 3
     assert seen[2] == ("POST", "/calls/c1/speaking", {"who": "agent", "on": True})
+
+
+def test_unauthenticated_flood_does_not_touch_a_real_calls_limits(tmp_path, monkeypatch):
+    app, c, clk, call = live(tmp_path, monkeypatch)
+    url = f"/calls/{call['call_id']}/speaking"
+    for i in range(3):
+        assert patch(c, call, 0, "a" * (i + 1)).status_code == 204
+    for i in range(5):
+        assert c.post(url, json={"who": "agent", "on": True}, headers=w(call)).status_code == 204
+    bad = {"Authorization": "Bearer nope"}
+    for i in range(2500):  # more than the 2000-key Window bound, all unauthenticated
+        assert c.patch(f"/calls/fake{i}/transcript/0", json={"text": "x", "final": False}, headers=bad).status_code in (403, 404)
+        assert c.post(f"/calls/fake{i}/speaking", json={"who": "agent", "on": True}, headers=bad).status_code in (403, 404)
+    assert [patch(c, call, 0, "a" * (4 + i)).status_code for i in range(3)] == [204, 204, 429]  # counters survived
+    codes = [c.post(url, json={"who": "agent", "on": i % 2 == 0}, headers=w(call)).status_code for i in range(6)]
+    assert codes == [204] * 5 + [429]

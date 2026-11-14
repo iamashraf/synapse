@@ -134,6 +134,8 @@ class Harness:
         real = CallStateClient(self.call_id, self.app.state.calls[self.call_id]["worker_token"], agent="front_door",
                                base_url=BASE, transport=transport, evidence=self.evidence)
         self._real_client = real
+        real.caller_sid = "PA_first"  # worker requests carry the caller's sid
+        await real.caller_joined("PA_first")  # verify needs a recorded participant
         if verified:
             r = await self.http.post(f"/calls/{self.call_id}/verify", headers={"X-Keypad-Token": call["keypad_token"]},
                                      json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"})
@@ -373,7 +375,11 @@ class FakeJobCtx:
         self.participant = participant
         self.job = SimpleNamespace(metadata=json.dumps({"call_id": "c1", "worker_token": "t"}))
         self.proc = SimpleNamespace(userdata={"vad": object()})
-        self.room = SimpleNamespace()
+        self.sids = []  # every sid the worker reported
+        self.failing_sids = set()
+        self.client = None  # the worker's call-state client (a fake)
+        self.room_handlers = {}
+        self.room = SimpleNamespace(on=lambda name: (lambda fn: self.room_handlers.setdefault(name, []).append(fn) or fn))
         self.add_shutdown_callback = self.shutdown_callbacks.append
 
     @property
@@ -384,7 +390,7 @@ class FakeJobCtx:
         self.shutdown_reason = reason
 
 
-def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1"), join_delay: float = 0.0,
+def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1", sid="PA_first"), join_delay: float = 0.0,
                  save_raises: bool = False, closed_raises: bool = False, start_raises: bool = False,
                  aclose_raises: bool = False, save_hangs: bool = False, closed_hangs: bool = False,
                  active: str | None = None):
@@ -413,11 +419,14 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
         call_id = "c1"
 
         def __init__(self, *a, **kw):
-            pass
+            ctx.client = ctx.client or self  # the first built is the call-state client
 
-        async def caller_joined(self):
+        async def caller_joined(self, sid):
+            if sid in ctx.failing_sids:  # the report for this participant raises
+                raise RuntimeError("call-state down")
             ctx.events.append("caller_joined")
             ctx.client_calls.append("caller_joined")
+            ctx.sids.append(sid)
 
         async def closed(self):
             ctx.events.append("closed")

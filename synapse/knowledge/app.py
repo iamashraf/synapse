@@ -19,6 +19,7 @@ from synapse.knowledge import search
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP, trim_passage
+from synapse.tls.clients import sync_transport
 
 log = logging.getLogger("synapse.knowledge")
 MAX_BODY = 4096
@@ -28,12 +29,12 @@ DEFAULT_DOCS = Path(__file__).resolve().parents[2] / "knowledge" / "docs"
 
 
 class CallStateClient(Protocol):
-    def get_state(self, call_id: str, token: str) -> dict:
+    def get_state(self, call_id: str, token: str, caller_sid: str = "") -> dict:
         """Return the call's state. Raise PermissionError on 401, 403 or 404, ConnectionError if call state is unreachable."""
 
 
 class HttpCallState:
-    # shortcut: its own retry and timeouts; move into the shared service client base when one exists
+    # shortcut: its own retry and timeouts, and plain http while SYNAPSE_REQUIRE_TLS is off; move into the shared service client base when one exists
     TIMEOUT = 2.0          # per phase (connect, read, ...)
     TOTAL_TIMEOUT = 4.0    # whole call including the retry, so /search answers within about 5 s
     RETRY_AFTER = 0.2
@@ -42,14 +43,14 @@ class HttpCallState:
     def __init__(self, url: str | None = None, transport: httpx.BaseTransport | None = None,
                  total_timeout: float = TOTAL_TIMEOUT):
         self._url = (url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")).rstrip("/")
-        self._client = httpx.Client(transport=transport, timeout=self.TIMEOUT)
+        self._client = httpx.Client(transport=transport or sync_transport(self._url), timeout=self.TIMEOUT)
         self._total = total_timeout
 
-    def _attempt(self, url: str, token: str, deadline: float) -> tuple[int, bytes] | None:
+    def _attempt(self, url: str, headers: dict, deadline: float) -> tuple[int, bytes] | None:
         """(status, body), or None on a transport error, a slow answer or an oversized one."""
         try:
             timeout = httpx.Timeout(max(0.01, min(self.TIMEOUT, deadline - time.monotonic())))
-            with self._client.stream("GET", url, headers={"Authorization": f"Bearer {token}"}, timeout=timeout) as r:
+            with self._client.stream("GET", url, headers=headers, timeout=timeout) as r:
                 body = b""
                 for chunk in r.iter_bytes():
                     body += chunk
@@ -59,11 +60,12 @@ class HttpCallState:
         except httpx.TransportError:
             return None
 
-    def get_state(self, call_id: str, token: str) -> dict:
+    def get_state(self, call_id: str, token: str, caller_sid: str = "") -> dict:
+        headers = {"Authorization": f"Bearer {token}", **({"X-Caller-Sid": caller_sid} if caller_sid else {})}
         url = f"{self._url}/calls/{urllib.parse.quote(call_id, safe='')}/state"
         deadline = time.monotonic() + self._total
         for attempt in range(2):   # a GET is safe to retry once
-            answer = self._attempt(url, token, deadline)
+            answer = self._attempt(url, headers, deadline)
             if answer is not None and answer[0] in (401, 403, 404):
                 raise PermissionError
             if answer is not None and answer[0] < 500:
@@ -147,7 +149,7 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         raise ValueError("index has no passages")
     count_tokens = count_tokens or _word_count
     callstate = callstate or HttpCallState()
-    app = FastAPI()
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(BodyLimit, limit=MAX_BODY)
     app.add_middleware(BearerShape)   # added last, so it runs first
 
@@ -164,13 +166,13 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         return {"status": "ok", "passages": len(index)}
 
     @app.post("/search")
-    def do_search(body: SearchBody, authorization: str = Header("")):
+    def do_search(body: SearchBody, authorization: str = Header(""), x_caller_sid: str = Header("")):
         started = time.perf_counter()
         token = authorization.removeprefix("Bearer ")
         try:
             if not token or len(token) > MAX_TOKEN:
                 raise PermissionError
-            state = callstate.get_state(body.call_id, token)
+            state = callstate.get_state(body.call_id, token, x_caller_sid)
             if state.get("state") == "ended":
                 raise PermissionError
         except PermissionError:

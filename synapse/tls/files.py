@@ -3,6 +3,8 @@ import ssl
 import time
 from pathlib import Path
 
+from synapse.tls.certdates import validity
+
 FILES = ("tls.crt", "tls.key", "ca.crt")
 
 
@@ -35,9 +37,8 @@ def _check_files(folder: Path) -> None:
 def _check_validity(folder: Path) -> None:
     """Refuse a certificate that is expired or not yet valid, which every peer would refuse anyway."""
     try:
-        info = ssl._ssl._test_decode_cert(str(folder / "tls.crt"))  # the only stdlib way to read a validity date
-        start, end = ssl.cert_time_to_seconds(info["notBefore"]), ssl.cert_time_to_seconds(info["notAfter"])
-    except (ssl.SSLError, ValueError, KeyError, OSError):
+        start, end = validity((folder / "tls.crt").read_bytes())
+    except (ValueError, OSError):
         raise ValueError(f"TLS folder {folder} has a certificate that cannot be read") from None
     now = time.time()
     if now >= end:

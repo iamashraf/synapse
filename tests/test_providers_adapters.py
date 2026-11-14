@@ -268,9 +268,12 @@ def test_anthropic_login_factory_passes_no_key_and_only_the_role_numbers(monkeyp
     reg = Providers(load_config(), env={})
     make_async_sdk("summariser", registry=reg)
     make_sdk("eval.judge", registry=reg)
+    for kw in seen.values():
+        assert kw.pop("http_client")
     assert seen == {"async": {"timeout": 3.5, "max_retries": 1}, "sync": {"timeout": 30.0, "max_retries": 2}}
     seen.clear()
     make_sdk("voice", registry=reg)
+    seen["sync"].pop("http_client")
     assert seen == {"sync": {}}  # a role with no numbers passes none: the SDK default stands
 
 
@@ -283,7 +286,7 @@ def test_anthropic_key_factory_passes_the_key_from_the_file(monkeypatch, tmp_pat
     cfg = ProvidersConfig.model_validate({"default": "k", "providers": {
         "k": {"kind": "anthropic-key", "model": "claude-haiku-5-5", "secret_file": str(key)}}})
     sdk = make_sdk("eval.judge", registry=Providers(cfg, env={}))
-    assert seen == {"api_key": "sk-SENTINEL", "timeout": 30.0, "max_retries": 2}
+    assert seen.pop("http_client") and seen == {"api_key": "sk-SENTINEL", "timeout": 30.0, "max_retries": 2}
     assert "SENTINEL" not in repr(sdk.resolved) and sdk.count_method == "api"
 
 

@@ -19,7 +19,7 @@ def test_default_sdk_has_timeout_and_bounded_retry(monkeypatch):
     seen = {}
     monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(kw) or object())
     ClaudeClient(budget_tokens=1000)
-    assert seen == {"timeout": 30.0, "max_retries": 2}
+    assert seen.pop("http_client") and seen == {"timeout": 30.0, "max_retries": 2}
 
 
 def test_usage_recorded_per_case():
@@ -112,7 +112,7 @@ def test_default_eval_client_resolves_to_todays_model_and_numbers(monkeypatch):
     seen = {}
     monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(kw) or object())
     client = ClaudeClient(10)
-    assert seen == {"timeout": 30.0, "max_retries": 2}
+    assert seen.pop("http_client") and seen == {"timeout": 30.0, "max_retries": 2}
     assert MODEL == "claude-haiku-5-5" and client.model == MODEL and client.count_method == "api"
 
 

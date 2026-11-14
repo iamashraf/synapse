@@ -14,10 +14,12 @@ from livekit.agents import (AgentServer, AgentSession, APIConnectOptions, JobCon
 
 from synapse import specialists
 from synapse.callstate.limits import env_setting
+from synapse.tls.clients import openai_client
+from synapse.tls.files import public_context
 from synapse.workers import fixed_audio
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
 from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, TurnEvidence, flush_job, load_prompts,
-                                    log_turn_metrics, no_load, once, parse_metadata, prewarm, report_caller_joined,
+                                    log_turn_metrics, no_load, once, parse_metadata, prewarm, report_caller_joined, retry_first_report,
                                     report_closed, save_call_memory)
 from synapse.workers.front_door import FrontDoor
 
@@ -125,11 +127,13 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
 
     return AgentSession(
         vad=vad,
-        stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local",
+        stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local", client=openai_client(os.environ["STT_URL"]),
                        model="mlx-community/whisper-large-v3-turbo-asr-fp16"),
         # the plugin insists on a key string even when given a client; the client's profile auth is what's used
         llm=anthropic.LLM(model="claude-haiku-5-5", max_tokens=1024,
-                          client=anthropic_sdk.AsyncAnthropic(max_retries=0), api_key="unused-profile-auth"),
+                          client=anthropic_sdk.AsyncAnthropic(
+                              max_retries=0, http_client=anthropic_sdk.DefaultAsyncHttpxClient(verify=public_context())),
+                          api_key="unused-profile-auth"),
         # one voice for every agent so the caller hears no change at handoff
         tts=fixed_audio.cached_tts(base_url=os.environ["TTS_URL"], api_key="local"),
         turn_handling=turn_handling(),
@@ -150,7 +154,7 @@ async def entrypoint(ctx: JobContext):
     call_id, token = parse_metadata(ctx)
     evidence = TurnEvidence()  # the call's per-turn timings: the clients time their calls into it
     client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
-    memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
+    memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence, caller_sid=lambda: client.caller_sid)
     deps = CallDeps(call_id, client, memory, evidence=evidence)
     failures = deps.failures
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
@@ -180,13 +184,27 @@ async def entrypoint(ctx: JobContext):
 
     # Nothing is spoken and no model is called until the caller is in the room: the session starts only after this.
     try:
-        await asyncio.wait_for(ctx.wait_for_participant(identity=f"caller-{call_id}"), CALLER_JOIN_TIMEOUT)
+        caller = await asyncio.wait_for(ctx.wait_for_participant(identity=f"caller-{call_id}"), CALLER_JOIN_TIMEOUT)
     except Exception as e:  # a timeout, or a room that cannot be joined
         log.warning("caller never joined call %s (%s)", call_id, type(e).__name__)
         ctx.shutdown("caller never joined")  # the shutdown callback above reports /closed
         return
-    joined = asyncio.create_task(report_caller_joined(client))
-    background.add(joined)
+    def report(sid):
+        client.caller_sid = sid  # set before the report, so later requests carry it even when the report fails
+        task = asyncio.create_task(report_caller_joined(client, sid))
+        background.add(task)
+        task.add_done_callback(background.discard)
+        return task
+
+    if not await report(caller.sid):  # the first join is recorded before anything else asks call-state
+        retry = asyncio.create_task(retry_first_report(client, caller.sid, ctx.shutdown))
+        background.add(retry)
+        retry.add_done_callback(background.discard)
+
+    @ctx.room.on("participant_connected")
+    def _(p):  # the same identity joining again (a new sid) is reported: call-state drops the old verification
+        if p.identity == f"caller-{call_id}" and p.sid != caller.sid:
+            report(p.sid)
 
     session = build_session(ctx.proc.userdata["vad"], deps)
     evidence.attach(session)

@@ -31,6 +31,8 @@ def run_call(tmp_path, scenario):
             tok = app.state.calls[call["call_id"]]["worker_token"]
             client = CallStateClient(call["call_id"], tok, agent="lost_card", base_url="http://127.0.0.1:8800", transport=t)
             try:
+                client.caller_sid = "PA_first"
+                await client.caller_joined("PA_first")  # verify needs a recorded participant
                 return await scenario(client, http, call)
             finally:
                 await client.aclose()
@@ -391,7 +393,22 @@ def test_the_call_is_reported_closed_even_when_the_session_cannot_start(monkeypa
 def test_the_worker_tells_call_state_when_the_caller_joins(monkeypatch):
     ctx = run_entry(monkeypatch)
     assert ctx.events.index("participant joined") < ctx.events.index("caller_joined")
-    assert ctx.client_calls.count("caller_joined") == 1
+    assert ctx.client_calls.count("caller_joined") == 1 and ctx.sids == ["PA_first"]
+
+
+def test_a_later_join_of_the_caller_identity_reports_its_new_sid(monkeypatch):
+    ctx = fake_job_ctx(monkeypatch)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        await asyncio.sleep(0.01)
+        (handler,) = ctx.room_handlers["participant_connected"]
+        handler(SimpleNamespace(identity="intruder", sid="PA_other"))  # not the caller: nothing reported
+        handler(SimpleNamespace(identity="caller-c1", sid="PA_second"))
+        await asyncio.sleep(0.01)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert ctx.sids == ["PA_first", "PA_second"]
 
 
 def test_a_handoff_publishes_the_active_agent_on_the_participant(monkeypatch):
@@ -420,11 +437,12 @@ def test_report_caller_joined_retries_once_and_never_raises(caplog):
     class Client:
         call_id = "c1"
 
-        async def caller_joined(self):
+        async def caller_joined(self, sid):
+            assert sid == "PA_1"
             tries.append(1)
             raise RuntimeError("down")
     with caplog.at_level("WARNING"):
-        asyncio.run(report_caller_joined(Client()))
+        asyncio.run(report_caller_joined(Client(), "PA_1"))
     assert len(tries) == 2 and "could not report the caller joined" in caplog.text
 
 
@@ -539,3 +557,134 @@ def test_recall_for_a_verified_caller_returns_entries():
     import httpx
     out = _recall(lambda req: httpx.Response(200, json={"entries": [{"ts": "2026-11-13T09:05:00+00:00", "kind": "summary", "text": "lost card at the bakery"}]}))
     assert "bakery" in out and "Refused" not in out
+
+
+# --- the caller's sid on worker requests
+
+def _recording_client(status=200, body=None):
+    import httpx
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path.rsplit("/", 1)[-1], request.headers.get("x-caller-sid")))
+        return httpx.Response(status, json=body if body is not None else {})
+    return CallStateClient("c1", "tok", agent="front_door", base_url="http://cs", transport=httpx.MockTransport(handler)), seen
+
+
+def test_the_caller_sid_is_sent_on_state_action_handoff_joined_and_record_only():
+    async def go():
+        c, seen = _recording_client()
+        c.caller_sid = "PA_x"
+        await c.get_state(); await c.closed(); await c.caller_joined("PA_x")
+        await c.get_record(); await c.mark_joined("lost_card"); await c.request_handoff("lost_card")
+        for fn in (c.list_cards, ):
+            await fn()
+        await c.request_freeze("card-1"); await c.confirm_freeze("card-1"); await c.freeze_card("card-1")
+        return seen
+    seen = asyncio.run(go())
+    assert [s for _, s, sid in seen if sid is None] == ["closed", "caller_joined"]
+    assert [s for _, s, sid in seen if sid == "PA_x"] == ["state", "record", "joined", "handoff", "list_cards", "request_freeze", "confirm_freeze", "freeze_card"]
+
+
+def test_a_reverify_answer_is_the_unverified_refusal_for_the_model():
+    async def go():
+        c, _ = _recording_client(409, {"detail": "reverify", "reverify": True})
+        return await c.list_cards()
+    assert asyncio.run(go()) == {"refused": "state is unverified"}
+
+
+def test_a_new_participant_sid_is_used_by_the_next_request_even_when_the_report_fails(monkeypatch):
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr("synapse.workers.common.asyncio.sleep", lambda s: real_sleep(0))
+    ctx = fake_job_ctx(monkeypatch)
+    ctx.failing_sids = {"PA_second"}
+
+    async def go():
+        await agent.entrypoint(ctx)
+        assert ctx.client.caller_sid == "PA_first"
+        (handler,) = ctx.room_handlers["participant_connected"]
+        handler(SimpleNamespace(identity="caller-c1", sid="PA_second"))
+        assert ctx.client.caller_sid == "PA_second"  # set before the report ran
+        await real_sleep(0.01)
+        assert ctx.client.caller_sid == "PA_second" and ctx.sids == ["PA_first"]  # and the failed report did not undo it
+        await run_shutdown(ctx)
+    asyncio.run(go())
+
+
+def test_a_record_read_that_meets_a_new_participant_is_read_again_and_says_unverified():
+    import httpx
+    answers = [httpx.Response(409, json={"detail": "reverify", "reverify": True}), httpx.Response(200, json={"tier": "unverified"})]
+    c = CallStateClient("c1", "tok", agent="front_door", base_url="http://cs", transport=httpx.MockTransport(lambda r: answers.pop(0)))
+    assert asyncio.run(c.get_record()) == {"tier": "unverified"}
+
+
+def test_the_entrypoint_gives_memory_the_call_state_clients_sid(monkeypatch):
+    ctx = fake_job_ctx(monkeypatch)
+    given = []
+    monkeypatch.setattr(agent, "MemoryClient", lambda *a, **kw: given.append(kw["caller_sid"]) or ctx.client)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        ctx.client.caller_sid = "PA_later"
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert given[0]() == "PA_later"
+
+
+def test_the_memory_client_sends_the_call_state_clients_current_sid():
+    import httpx
+    from synapse.workers.common import MemoryClient
+    seen = []
+    state = CallStateClient("c1", "tok", agent="front_door", base_url="http://cs", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})))
+
+    def handler(request):
+        seen.append((request.method, request.headers.get("x-caller-sid")))
+        return httpx.Response(200, json={"entries": []})
+    memory = MemoryClient("c1", "tok", agent="front_door", transport=httpx.MockTransport(handler), caller_sid=lambda: state.caller_sid)
+
+    async def go():
+        await memory.recall("x")  # no sid yet: no header
+        state.caller_sid = "PA_first"
+        await memory.recall("x"); await memory.save("summary", "s")
+        state.caller_sid = "PA_second"  # a rejoin: the next request carries the new one, nothing copied
+        await memory.recall("x")
+    asyncio.run(go())
+    assert seen == [("GET", None), ("GET", "PA_first"), ("POST", "PA_first"), ("GET", "PA_second")]
+
+
+def test_a_failing_first_report_is_retried_in_the_background_then_the_call_shuts_down(monkeypatch, caplog):
+    real_sleep = asyncio.sleep
+    slept = []
+
+    async def fast(s):
+        slept.append(s)
+        await real_sleep(0)
+    monkeypatch.setattr("synapse.workers.common.asyncio.sleep", fast)
+    ctx = fake_job_ctx(monkeypatch)
+    ctx.failing_sids = {"PA_first"}
+
+    async def go():
+        await agent.entrypoint(ctx)
+        await real_sleep(0.05)
+        reason = ctx.shutdown_reason
+        await run_shutdown(ctx)
+        return reason
+    with caplog.at_level("ERROR"):
+        assert asyncio.run(go()) == "caller join not recorded"
+    assert slept.count(2.0) == 3
+    assert [r.getMessage() for r in caplog.records if "first_report_failed" in r.getMessage()] == ["call_id=c1 event=first_report_failed tries=5 action=shutdown"]
+
+
+def test_a_first_report_that_succeeds_on_a_retry_keeps_the_call(monkeypatch):
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr("synapse.workers.common.asyncio.sleep", lambda s: real_sleep(0))
+    ctx = fake_job_ctx(monkeypatch)
+    ctx.failing_sids = {"PA_first"}
+
+    async def go():
+        await agent.entrypoint(ctx)
+        ctx.failing_sids = set()  # call-state is back before the first background retry
+        await real_sleep(0.05)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert ctx.sids == ["PA_first"] and not ctx.shutdown_reason

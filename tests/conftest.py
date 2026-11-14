@@ -96,3 +96,8 @@ def no_llm_prewarm(monkeypatch):
     async def nothing(self):
         return None
     monkeypatch.setattr("livekit.plugins.anthropic.LLM._prewarm_impl", nothing)
+
+
+@pytest.fixture(autouse=True)
+def audit_strict(monkeypatch):
+    monkeypatch.setenv("AUDIT_STRICT", "1")

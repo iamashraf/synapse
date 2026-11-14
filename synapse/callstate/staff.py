@@ -1,0 +1,66 @@
+"""Staff read routes: the call list and one call's detail, masked, no room, customer, token or memory facts."""
+from datetime import datetime, timezone
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Query
+
+from synapse.callstate.ctx import Ctx
+from synapse.callstate.staff_auth import staff_auth
+from synapse.callstate.transcript import view
+
+PATH_LAST = 50
+
+
+def _iso(t: float | None) -> str | None:
+    return None if t is None else datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _moves(call: dict) -> list[dict]:
+    flow = call.get("flow")
+    return [t for t in flow["trace"] if t["event"] != "spoken"] if flow else []
+
+
+def _item(ctx: Ctx, call: dict) -> dict:
+    flow, fv = call.get("flow"), ctx.flow_view(call)
+    moves = _moves(call)
+    step_type = fv["type"] if fv else None
+    return {"id": call["id"], "line": flow["line"] if flow else None, "flow": flow["name"] if flow else None,
+            "version": flow["version"] if flow else None, "step": fv["step"] if fv else None, "step_type": step_type,
+            "agent": call["record"].active if step_type == "agent" else None, "tier": call["record"].tier,
+            "state": "ended" if call["state"] == "ended" else "live", "started_at": _iso(call["created_at"]),
+            "step_entered_at": _iso(moves[-1]["at"] if moves else call["created_at"]) if flow else None,
+            "trace_id": call.get("trace_id")}
+
+
+def _ended_key(call: dict) -> float:
+    if call.get("ended_at") is not None:
+        return call["ended_at"]
+    trace = call["flow"]["trace"] if call.get("flow") else []
+    return trace[-1]["at"] if trace else call["created_at"]  # shortcut: a call without ended_at (older rows), last trace entry stands in
+
+
+def router(ctx: Ctx) -> APIRouter:
+    auth = staff_auth(ctx)
+    r = APIRouter(dependencies=[Depends(auth)])
+
+    @r.get("/staff/calls")
+    def calls(state: Literal["live", "ended", "all"] = "live", limit: int = Query(50, ge=1, le=50)):
+        every = ctx.fresh_all()
+        if state == "ended":
+            picked = sorted((c for c in every if c["state"] == "ended"), key=_ended_key, reverse=True)
+        else:
+            picked = sorted((c for c in every if state == "all" or c["state"] != "ended"),
+                            key=lambda c: c["created_at"], reverse=True)
+        return {"items": [_item(ctx, c) for c in picked[:limit]]}
+
+    @r.get("/staff/calls/{call_id}")
+    def detail(call_id: str):
+        call = ctx.fresh(call_id)
+        flow, fv = call.get("flow"), ctx.flow_view(call)
+        secrets = [t for t in (call.get("worker_token"), call.get("keypad_token"), auth.token) if t]
+        return {**_item(ctx, call), "transcript": view(call.get("transcript") or [], secrets),
+                "path": [{"step": t["step"], "event": t["event"], "at": _iso(t["at"])} for t in _moves(call)[-PATH_LAST:]],
+                "graph_ref": {"flow": flow["name"], "version": flow["version"]} if flow else None,
+                "deadline_in": fv["deadline_in"] if fv else None, "ended_reason": call.get("ended_reason")}
+
+    return r

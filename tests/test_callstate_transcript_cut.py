@@ -56,6 +56,14 @@ def test_feed_orders_line_then_cut_and_a_second_cut_adds_no_event(tmp_path, monk
     assert items[0]["seq"] < items[1]["seq"] < items[2]["seq"]
 
 
+def test_cut_event_carries_the_cut_lines_seq_not_the_latest_and_never_text(tmp_path, monkeypatch):
+    app, c, call = two_lines(tmp_path, monkeypatch)
+    line(c, call, "agent", "a later agent line", 2)
+    assert cut(c, call, 0).status_code == 204 and cut(c, call, 0).status_code == 204
+    cuts = [e for e in feed(c) if e["kind"] == "call.transcript_cut"]
+    assert [e["data"] for e in cuts] == [{"who": "agent", "seq": 0, "channel": "voice"}]  # earlier seq, once, no text
+
+
 def test_refusals(tmp_path, monkeypatch):
     app, c, call = two_lines(tmp_path, monkeypatch)
     n = len(feed(c))

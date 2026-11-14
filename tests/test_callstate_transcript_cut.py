@@ -32,7 +32,7 @@ def two_lines(tmp_path, monkeypatch):
 def test_pure_marker_and_view():
     lines = []
     add_line(lines, "agent", "hello", 0, "t")
-    assert view(lines)[0] == {"at": "t", "who": "agent", "text": "hello", "truncated": False}
+    assert view(lines)[0] == {"at": "t", "who": "agent", "text": "hello", "truncated": False, "final": True}
     assert mark_truncated(lines, 5) is None and mark_truncated(lines, 0) == "agent"
     assert mark_truncated(lines, 0) is None and view(lines)[0]["truncated"] is True
 

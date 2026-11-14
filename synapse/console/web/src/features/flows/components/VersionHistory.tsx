@@ -28,7 +28,7 @@ export function VersionHistory({ flow, id }: { readonly flow: FlowSummary; reado
       ),
     },
     { id: 'created', header: messages.history.created, cell: (v) => formatWhen(v.createdAt) },
-    { id: 'by', header: messages.history.by, cell: (v) => <UntrustedText text={v.by} /> },
+    { id: 'by', header: messages.history.by, cell: (v) => <span className="flows-nowrap"><UntrustedText text={v.by} /></span> },
     {
       id: 'open',
       header: '',

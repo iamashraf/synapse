@@ -1,7 +1,6 @@
 """Task 9: talk-over, silence, change of mind and confirmation outcomes through the direct engine. Fakes only: the real
 call-state app in process (tests/session_harness.py), the scripted model, the fake audio, and the engine's fake clock."""
 import asyncio
-import logging
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,7 +9,10 @@ import pytest
 from fake_llm import call, calls, say
 from session_harness import harness, lost_card_harness
 from test_worker_flow import events, flow_now, flows_for, settle_posts
-from test_worker_flow_engine import CALL, FakeClient, FakeSession, clock, d, engine, tick  # noqa: F401 (clock is a fixture)
+from test_worker_flow_engine import CALL, clock, d, engine, tick  # noqa: F401 (clock is a fixture)
+from test_worker_flow_steps import FakeClient as StepsClient
+from test_worker_flow_steps import FakeSession as StepsSession
+from test_worker_flow_steps import fixture as steps_fixture
 
 from livekit.agents import AgentTask
 from synapse.callstate import app as callstate_app
@@ -18,7 +20,8 @@ from synapse.flow import loader
 from synapse.flow.graphview import graph_view
 from synapse.flow.validate import validate
 from synapse.workers import confirm, flow_direct, lines, lost_card
-from synapse.workers.flow_steps import LINES
+from synapse.workers.flow_direct import DirectEngine
+from synapse.workers.flow_steps import LINES, Holding
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.lost_card import LostCard
 
@@ -484,3 +487,133 @@ def test_existing_confirm_tests_unchanged():
     out = subprocess.run(["git", "diff", "--stat", BASE_COMMIT, "--", "tests/test_confirm.py"], capture_output=True, text=True,
                          cwd=Path(__file__).parent.parent, check=True)
     assert out.stdout == ""  # tests/test_confirm.py is as it was when this task started
+
+
+# --- the caller's words reach a collect step; a say or collect first step is spoken after the session starts
+
+class TurnClient(StepsClient):
+    """The 8b fixture client with the turn and spoken posts, recording what each call carried."""
+    async def flow_turn(self):
+        self.calls.append(("turn",))
+        return self._view()
+
+    async def flow_spoken(self, step, interrupted, chars):
+        self.calls.append(("spoken", step, interrupted, chars))
+        return {}
+
+
+async def started(start, tries=2):
+    c = TurnClient(steps_fixture(start=start, tries=tries))
+    session = StepsSession()
+    e = DirectEngine(c)  # as in the worker: the engine starts before the session is built
+    await e.start()
+    e.session = session
+    return e, c, session
+
+
+async def settle_all(n=30):
+    for _ in range(n):
+        await asyncio.sleep(0)
+
+
+def test_a_collect_step_hears_the_callers_words_through_the_engine():
+    async def go():
+        e, c, session = await started("pick")
+        await e.session_started()
+        await settle_all()
+        assert session.said == [LINES["KEYPAD_ENTRY"]]
+        assert e.turn_completed("please freeze my card") is True  # taken: the model gets no reply for this turn
+        await settle_all()
+        assert c.events() == ["choice_freeze"] and c.step == "done"
+        assert "freeze my card" not in repr(c.calls)  # the label went to call-state, never the words
+        assert ("turn",) in c.calls
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_a_turn_with_no_collect_open_is_not_taken_and_is_counted():
+    async def go():
+        e, c, session = await started("greet")  # the first step is held back: no collect is open
+        assert e.turn_completed("hello") is False
+        await settle_all()
+        assert ("turn",) in c.calls and "hello" not in repr(c.calls)
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_the_callers_words_are_never_posted_to_call_state():
+    async def go():
+        e, c, session = await started("pick", tries=4)
+        await e.session_started()
+        await settle_all()
+        for words in ("hmm", "I would like to ask about my mortgage", "block my card"):
+            e.turn_completed(words)
+            await settle_all()
+        assert all(w not in repr(c.calls) for w in ("hmm", "mortgage", "block my card"))
+        assert c.events()[-1] == "choice_freeze"
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_a_live_agent_stops_its_model_reply_when_a_collect_took_the_turn(tmp_path):
+    class Taking:
+        texts: list[str] = []
+
+        def turn_completed(self, text=None):
+            self.texts.append(text)
+            return True
+    h = harness(tmp_path, responses=[say("freeze my card", "should not be said")])
+    h.deps.engine = Taking()
+    h.run("freeze my card")
+    assert Taking.texts == ["freeze my card"] and h.fake.requests == [] and "should not be said" not in h.assistant_texts()
+    h.deps.engine = None
+
+
+def test_first_step_say_is_spoken_after_the_session_starts_not_before():
+    async def go():
+        e, c, session = await started("greet")
+        assert session.said == [] and isinstance(e.first_agent, Holding)  # the session start takes this agent
+        await e.session_started()
+        await settle_all()
+        assert session.said[:2] == [LINES["GREETING"], LINES["KEYPAD_ENTRY"]]  # the line, then the collect after its ok
+        assert c.events() == ["ok"] and c.step == "pick"
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_first_step_collect_asks_after_the_session_starts_not_before():
+    async def go():
+        e, c, session = await started("pick")
+        assert session.said == [] and isinstance(e.first_agent, Holding)
+        await e.session_started()
+        await settle_all()
+        assert session.said == [LINES["KEYPAD_ENTRY"]]
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_the_holding_agent_gives_the_model_no_turn_and_passes_the_words_on(tmp_path):
+    class Watching:
+        texts: list[str] = []
+
+        def turn_completed(self, text=None):
+            self.texts.append(text)
+            return False
+    h = harness(tmp_path, start=Holding, responses=[say("hello", "should not be said")])
+    h.deps.engine = Watching()
+    h.run("hello")
+    assert Watching.texts == ["hello"] and h.fake.requests == [] and "should not be said" not in h.assistant_texts()
+    h.deps.engine = None
+
+
+def test_the_holding_agent_realises_the_held_back_step_when_the_session_starts(tmp_path):
+    class Engine:
+        calls = 0
+
+        async def session_started(self):
+            self.calls += 1
+    h = harness(tmp_path, start=Holding)
+    h.deps.engine = eng = Engine()
+    h.runner.run(h.session.current_agent.on_enter())  # what the session does when the agent becomes the current one
+    assert eng.calls == 1
+    h.deps.engine = None

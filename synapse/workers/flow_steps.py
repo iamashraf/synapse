@@ -3,7 +3,7 @@ call ends. Both flow engines call it; neither builds agents or speaks on its own
 import asyncio
 import logging
 
-from livekit.agents import AgentTask
+from livekit.agents import Agent, AgentTask, StopResponse
 
 from synapse.flow import classifier
 from synapse.flow.catalogue import DEFAULT as CATALOGUE
@@ -17,6 +17,23 @@ log = logging.getLogger(__name__)
 LINES: dict[str, str] = {i: getattr(lines, i) for i in sorted(CATALOGUE.line_ids)}
 
 
+class Holding(Agent):
+    """The session's first agent when the flow starts on a step that is not an agent step (say, collect, end). It has no
+    tools and never replies: the step is realised by the engine once the session has started, and the first agent step
+    replaces this one. The caller's words go to the engine, which hands them to an open collect."""
+    def __init__(self):
+        super().__init__(instructions="Wait. The system speaks.", tools=[])
+
+    async def on_enter(self) -> None:  # the session has started: the held-back first step is realised now
+        if (engine := getattr(self.session.userdata, "engine", None)) is not None:
+            await engine.session_started()
+
+    async def on_user_turn_completed(self, turn_ctx, new_message):
+        if (engine := getattr(self.session.userdata, "engine", None)) is not None:
+            engine.turn_completed(new_message.text_content)
+        raise StopResponse()
+
+
 class StepRealiser:
     def __init__(self, client):
         self.client = client
@@ -24,6 +41,7 @@ class StepRealiser:
         self.first_agent: SynapseAgent | None = None  # the agent the session starts with, when the call starts here
         self.background: set[asyncio.Task] = set()
         self._ask: dict | None = None  # the open collect: view, asks so far
+        self._first: PositionView | None = None  # a first step that is not an agent: realised once the session started
 
     def spawn(self, coro) -> None:
         t = asyncio.create_task(coro)
@@ -41,7 +59,9 @@ class StepRealiser:
 
     async def enter(self, view: PositionView, session, *, first: bool = False) -> None:
         self._ask = None
-        if view.type == "agent":
+        if first and view.type != "agent" and session is None:  # no session yet to speak on: see `started`
+            self.first_agent, self._first = Holding(), view
+        elif view.type == "agent":
             await self._agent(view, session, first)
         elif view.type == "say":
             self.spawn(self._say(view, session))
@@ -51,6 +71,12 @@ class StepRealiser:
             await self._end(view, session)
         # confirm: realised by request_freeze's ConfirmedAction, which the engine hears of through the flow field.
         # action: call-state runs it and the worker only observes. Nothing else in the committed flows.
+
+    async def started(self, session) -> None:
+        """The session has started: a first step that was held back (say, collect, end) is realised now."""
+        view, self._first = self._first, None
+        if view is not None:
+            await self.enter(view, session)
 
     async def _agent(self, view: PositionView, session, first: bool) -> None:
         step = self.engine.agent_step(view.step)
@@ -98,6 +124,10 @@ class StepRealiser:
             await self._speak(session, view.prompt_line)
             await self.entered(view.step)
         self._ask = {"view": view, "session": session, "asks": 1}
+
+    @property
+    def listening(self) -> bool:
+        return self._ask is not None
 
     async def heard(self, text: str) -> bool:
         """The caller's next turn, while a collect waits: a code classifier picks a label of the step's closed set (or

@@ -154,12 +154,16 @@ class SynapseAgent(Agent):
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
         self._claim = None
+        taken = False
         try:
             self.session.userdata.evidence.turn_ended()  # the first audio of the answer is timed from here
             if (engine := getattr(self.session.userdata, "engine", None)) is not None:
-                engine.turn_completed()  # counted in call-state in the background, never awaited here
+                # counted in call-state in the background, never awaited here; a waiting collect step may take the words
+                taken = engine.turn_completed(new_message.text_content)
         except Exception:  # no session (a hook run alone): nothing to time
             pass
+        if taken:
+            raise StopResponse()  # the answer was for a flow step, not for the model
         guard_turn(new_message)
         await self._tell_verification(turn_ctx)
 

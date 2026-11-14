@@ -73,6 +73,10 @@ class DirectEngine:
         await self.realiser.enter(self.view, self.session, first=True)
         return self.view
 
+    async def session_started(self) -> None:
+        """The session has started: a first step that is not an agent step is realised now, not before."""
+        await self.realiser.started(self.session)
+
     # --- the position
 
     async def deliver(self, event: str, detail: Mapping[str, str] | None = None, *, speak: bool = True) -> PositionView:
@@ -237,12 +241,16 @@ class DirectEngine:
             except Exception as e:  # logged; the call goes on
                 log.warning("call %s: flow post failed: %s", self.client.call_id, type(e).__name__)
 
-    def turn_completed(self) -> None:
-        """A caller turn ended: counted in call-state, in order, never awaited on the reply path."""
+    def turn_completed(self, text: str | None = None) -> bool:
+        """A caller turn ended: counted in call-state, in order, never awaited on the reply path. With the caller's
+        words, a collect step that is waiting takes them (True: the model gets no reply for this turn). The words go to
+        the classifier only: no call-state request carries them."""
+        taken = text is not None and not self._stopped and self.realiser.listening
         if not self._stopped:
-            self._enqueue(self._post_turn)
+            self._enqueue(lambda: self._post_turn(text if taken else None))
+        return taken
 
-    async def _post_turn(self) -> None:
+    async def _post_turn(self, heard: str | None = None) -> None:
         r = await self.client.flow_turn()
         if r.get("status") == 403:
             return await self._stop()
@@ -251,6 +259,8 @@ class DirectEngine:
             await self.observed(new)  # a `max_turns` move is a new position; otherwise the turn count
             if (new.step, new.seq) == (old.step, old.seq) and not self._stopped:
                 self._arm(new)  # a turn restarts the step's deadline in call-state: the timer follows it
+        if heard is not None:  # after the count, and as its own task: the answer may wait for a line to be said
+            self.realiser.spawn(self.realiser.heard(heard))
 
     def spoken(self, item) -> None:
         """What the caller heard of an assistant reply: a count, never text."""

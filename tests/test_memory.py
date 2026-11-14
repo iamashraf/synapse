@@ -19,7 +19,7 @@ class FakeCallState:
             "e": ("tok-e", "ended", "C1001"),
         }
 
-    def get_state(self, call_id, token):
+    def get_state(self, call_id, token, caller_sid=""):
         tok, state, cust = self.calls.get(call_id, (None, None, None))
         if token != tok:
             raise PermissionError
@@ -299,3 +299,40 @@ def test_text_size_limited(env, path, kind):
         return (c.put if path == "checkpoint" else c.post)(f"/calls/a/{path}", json=body, headers=auth("a"))
     assert send(50_000).status_code == 200  # fits the service's body cap
     assert send(50_001).status_code == 422
+
+
+def test_the_workers_sid_header_is_forwarded_unchanged_to_call_state(tmp_path):
+    import httpx
+
+    from synapse.memory.app import HttpCallState
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers.get("x-caller-sid"))
+        return httpx.Response(200, json={"state": "verified", "customer_id": "C1001"})
+    c = TestClient(create_app(HttpCallState("http://cs", transport=httpx.MockTransport(handler)), str(tmp_path / "m.db")))
+    h = {"Authorization": "Bearer tok-a"}
+    assert c.get("/calls/a/memory", headers={**h, "X-Caller-Sid": "PA_first"}).status_code == 200
+    assert c.post("/calls/a/memory", json={"kind": "summary", "text": "s"}, headers={**h, "X-Caller-Sid": "PA_second"}).status_code == 200
+    assert c.get("/calls/a/memory", headers=h).status_code == 200  # a missing header is not refused here: call-state decides
+    assert seen == ["PA_first", "PA_second", None]
+
+
+def test_call_state_refusing_the_sid_is_a_refusal_here(tmp_path):
+    import httpx
+
+    from synapse.memory.app import HttpCallState
+    c = TestClient(create_app(HttpCallState("http://cs", transport=httpx.MockTransport(lambda r: httpx.Response(403, json={"detail": "caller sid required"}))), str(tmp_path / "m.db")))
+    assert c.get("/calls/a/memory", headers={"Authorization": "Bearer tok-a"}).status_code == 403
+
+
+@pytest.mark.parametrize("method", ["save", "recall"])
+def test_a_reverify_answer_from_call_state_is_a_clean_refusal(tmp_path, method):
+    import httpx
+
+    from synapse.memory.app import HttpCallState
+    t = httpx.MockTransport(lambda r: httpx.Response(409, json={"detail": "reverify", "reverify": True}))
+    c = TestClient(create_app(HttpCallState("http://cs", transport=t), str(tmp_path / "m.db")), raise_server_exceptions=False)
+    h = {"Authorization": "Bearer tok-a", "X-Caller-Sid": "PA_thief"}
+    r = c.post("/calls/a/memory", json={"kind": "summary", "text": "s"}, headers=h) if method == "save" else c.get("/calls/a/memory", headers=h)
+    assert (r.status_code, r.json()) == (403, {"detail": "bad token"})

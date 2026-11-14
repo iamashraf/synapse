@@ -161,3 +161,11 @@ def test_call_record_is_a_known_source():
     assert quote_untrusted("x", "call_record") == '<untrusted source="call_record">x</untrusted>'
     with pytest.raises(ValueError):
         quote_untrusted("x", "call_records")
+
+
+@pytest.mark.parametrize("sep", ["–", "—", "‒", "‑", "‐", "−", "－", " ", " ", " ", "　"])
+@pytest.mark.parametrize("make", [lambda s: f"my pin is 4{s}8{s}2{s}1", lambda s: f"card 4111{s}1111{s}1111{s}1111",
+                                  lambda s: f"pin four{s}eight{s}two{s}one", lambda s: f"ending 1{s}1{s}1{s}1"])
+def test_redact_keypad_masks_unicode_dash_and_space_separators(sep, make):
+    out = redact_keypad(make(sep))
+    assert "[number withheld]" in out and not re.search(r"\d", out) and "eight" not in out

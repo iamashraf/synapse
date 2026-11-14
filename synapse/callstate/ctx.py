@@ -1,0 +1,31 @@
+"""What create_app hands to the routers that live in their own files (transcript_routes, staff, feed).
+
+Each such module offers `router(ctx: Ctx) -> APIRouter`; create_app includes it with one line. A router never reaches
+into app.py: it uses only these members, so it can be built and tested with a fake Ctx."""
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass(frozen=True)
+class Ctx:
+    store: Any  # synapse.callstate.store.Store
+    # `with ctx.mutate(call_id) as call:` is the ONE write path for a call (locked, one transaction, events written by
+    # create_app); a deliberate HTTPException inside keeps the changes made before it. Unknown id: HTTPException 404.
+    mutate: Callable[[str], AbstractContextManager[dict]]
+    # (call_id, Authorization header) -> the call dict; HTTPException 404 unknown id, 403 bad worker token.
+    worker_call: Callable[[str, str], dict]
+    # call_id -> a snapshot (deep copy) of the call after lazy flow expiry, safe to read without the lock; 404 unknown id.
+    fresh: Callable[[str], dict]
+    # () -> snapshots of every call, each after lazy flow expiry (the staff list).
+    fresh_all: Callable[[], list[dict]]
+    # (call snapshot) -> the worker/console flow view (flowstate.view) or None for a call with no flow.
+    flow_view: Callable[[dict], dict | None]
+    # (call snapshot or None, action, outcome, reason) -> one audit row for the call (call id and trace id attached).
+    audit: Callable[[dict | None, str, str, str], None]
+    wall: Callable[[], float]  # wall-clock seconds (time.time); tests inject a fixed one
+    # (action) -> the FastAPI dependency that authenticates the worker and decides `action` (create_app's worker_gate).
+    gate: Callable[[str], Any]
+    # (call, sid, read=False) -> None, or HTTPException: the participant check, called first inside a `mutate` block.
+    check_caller: Callable[..., None]

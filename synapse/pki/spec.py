@@ -45,6 +45,10 @@ IDENTITIES: dict[str, IdentitySpec] = {s.name: s for s in (
     _spec("studio", ("studio",), server=True, client=True),
     _spec("studio-runner", client=True),
     _spec("studio-assistant", client=True),
+    _spec("control", ("control",), server=True, client=True),
+    _spec("egress", client=True),
+    _spec("optimiser", client=True),
+    _spec("e2e", client=True),
 )}
 
 

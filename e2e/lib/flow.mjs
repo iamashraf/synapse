@@ -29,7 +29,7 @@ export async function endUnended(calls, { rows = audit, end = endCall } = {}) {
 }
 
 export function stackStatus(script = `${ROOT}/scripts/stack.sh`) {
-  const r = spawnSync(script, ['status'], { encoding: 'utf8', timeout: 30000 });
+  const r = spawnSync(script, ['status'], { encoding: 'utf8', timeout: 120000 });
   return { ok: r.status === 0, text: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? `\n${r.error.message}` : ''}` };
 }
 

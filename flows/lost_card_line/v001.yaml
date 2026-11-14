@@ -1,0 +1,26 @@
+schema: 1
+flow: lost_card_line          # [a-z][a-z0-9_]{0,31}
+description: Front door, then the lost-card team.   # at most 200 chars; never spoken, never sent to a model
+start: front
+steps:
+  front:
+    type: agent
+    agent: front_door
+    entry_line: GREETING        # id in the fixed-line table; spoken by code when the call starts here
+    tools: [check_verification]
+    max_turns: 200
+    timeout_s: 1800
+    on: {handoff_lost_card: lost_card, timeout: bye, max_turns: bye}
+  lost_card:
+    type: agent
+    agent: lost_card
+    tools: [list_cards, request_freeze, recall_memory]
+    max_turns: 200
+    timeout_s: 1800
+    on: {handoff_front_door: front, confirm_request_freeze: freeze_confirm, timeout: bye, max_turns: bye}
+  freeze_confirm:
+    type: confirm
+    action: request_freeze      # the catalogue tool this confirmation guards
+    timeout_s: 120
+    on: {yes: lost_card, no: lost_card, unclear: lost_card, failed: lost_card, timeout: lost_card}
+  bye: {type: end}

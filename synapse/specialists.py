@@ -4,6 +4,7 @@ No LiveKit import: the call-state service imports this module."""
 from dataclasses import dataclass
 
 FRONT_DOOR = "front_door"
+READ_ONLY: frozenset[str] = frozenset({"list_cards"})  # the only actions known not to change bank state; anything else is state-changing
 TIERS = ("unverified", "voice_verified", "strong_verified")
 
 
@@ -23,6 +24,10 @@ SPECIALISTS: tuple[Specialist, ...] = (
     Specialist("products_loans", "products and loans", "synapse.workers.knowledge:ProductsLoans", "unverified", frozenset()),
     Specialist("general_help", "general questions about the bank", "synapse.workers.knowledge:GeneralHelp", "unverified", frozenset()),
 )
+
+
+def state_changing(action: str) -> bool:
+    return action not in READ_ONLY
 
 
 def get(name: str) -> Specialist:

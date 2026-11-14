@@ -18,8 +18,8 @@ from synapse.tracing import AGENT_HEADER, inject_headers, make_provider, set_out
 
 
 class CallStateClient(Protocol):
-    def get_state(self, call_id: str, token: str) -> dict:
-        """Return {state, customer_id}. Raise PermissionError if the token is rejected."""
+    def get_state(self, call_id: str, token: str, caller_sid: str = "") -> dict:
+        """Return {state, customer_id}. Raise PermissionError if the token is rejected. `caller_sid` is the worker's, forwarded unchanged."""
 
 
 class HttpCallState:
@@ -28,9 +28,10 @@ class HttpCallState:
         self._url = (url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")).rstrip("/")
         self._client = httpx.Client(transport=transport or sync_transport(self._url), timeout=5)
 
-    def get_state(self, call_id, token):
-        r = self._client.get(f"{self._url}/calls/{call_id}/state", headers=inject_headers({"Authorization": f"Bearer {token}", AGENT_HEADER: "memory"}))
-        if r.status_code in (401, 403, 404):
+    def get_state(self, call_id, token, caller_sid=""):
+        headers = {"Authorization": f"Bearer {token}", AGENT_HEADER: "memory", **({"X-Caller-Sid": caller_sid} if caller_sid else {})}
+        r = self._client.get(f"{self._url}/calls/{call_id}/state", headers=inject_headers(headers))
+        if r.status_code in (401, 403, 404, 409):  # 409: call-state dropped the verification (a new participant)
             raise PermissionError
         r.raise_for_status()
         return r.json()
@@ -77,12 +78,12 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     if provider := tracer_provider or make_provider("memory"):
         trace_requests(app, "memory", provider)
 
-    def verified_customer(call_id, authorization, allow_ended=False):
+    def verified_customer(call_id, authorization, caller_sid, allow_ended=False):
         scheme, _, token = (authorization or "").partition(" ")
         if scheme != "Bearer" or not 1 <= len(token) <= 256:
             raise HTTPException(403, "bad token")
         try:
-            st = callstate.get_state(call_id, token)
+            st = callstate.get_state(call_id, token, caller_sid)
         except PermissionError:
             set_outcome("refused", "bad token")
             raise HTTPException(403, "bad token")
@@ -101,8 +102,8 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         return {"status": "ok"}
 
     @app.post("/calls/{call_id}/memory")
-    def save(call_id: str, body: SaveBody, authorization: str = Header("")):
-        cust = verified_customer(call_id, authorization, allow_ended=True)  # the summary is saved at hang-up
+    def save(call_id: str, body: SaveBody, authorization: str = Header(""), x_caller_sid: str = Header("")):
+        cust = verified_customer(call_id, authorization, x_caller_sid, allow_ended=True)  # the summary is saved at hang-up
         with lock:
             purge()
             cur = db.execute("INSERT INTO mem(text,customer_id,kind,ts) VALUES(?,?,?,?)",
@@ -133,8 +134,8 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         return {"text": redact_keypad(row[0])}
 
     @app.get("/calls/{call_id}/memory")
-    def recall(call_id: str, q: str = "", limit: int = Query(5, ge=1, le=50), authorization: str = Header("")):
-        cust = verified_customer(call_id, authorization)
+    def recall(call_id: str, q: str = "", limit: int = Query(5, ge=1, le=50), authorization: str = Header(""), x_caller_sid: str = Header("")):
+        cust = verified_customer(call_id, authorization, x_caller_sid)
         fq = _fts_query(q)
         with lock:
             purge()
@@ -157,8 +158,8 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
                 "entries": [{"id": r[0], "kind": r[1], "ts": r[2], "text": redact_keypad(r[3])} for r in rows]}
 
     @app.delete("/calls/{call_id}/memory")
-    def forget(call_id: str, authorization: str = Header("")):
-        cust = verified_customer(call_id, authorization)
+    def forget(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header("")):
+        cust = verified_customer(call_id, authorization, x_caller_sid)
         with lock:
             n = db.execute("DELETE FROM mem WHERE customer_id=?", (cust,)).rowcount
             n += db.execute("DELETE FROM checkpoints WHERE customer_id=?", (cust,)).rowcount

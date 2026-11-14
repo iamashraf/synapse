@@ -12,62 +12,94 @@ import sqlite3
 import threading
 import time
 from contextlib import asynccontextmanager, contextmanager
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Protocol
+from typing import Callable, Literal, Protocol
 
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 import aiohttp
 from livekit import api
+from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 import numpy as np
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from synapse.audit.chain import AuditUnavailable, Chain
+from synapse.audit.keys import KeyRing
+from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.bodylimit import BodyLimit
 from synapse.callmemory import CallMemory
 from synapse.demo_secrets import DEMO_DOBS
-from synapse.tls.clients import verify_only_context
 from synapse.voiceprint import EMBEDDING_DIM
+from synapse.policy.model import CallFacts, Resource
+from synapse.policy.routes import CALLSTATE_ROUTES, RouteSpec
+from synapse.policy.service import Decider, DecisionGuard, check_alignment, check_routes
+from synapse.tls import policies
+from synapse.tls.clients import _check, verify_only_context
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
+from . import flowstate
+from .flowsnap import Flows
 from .store import Store
+from . import feed, flow_admin, staff, staff_state, transcript_routes
+from .ctx import Ctx
 from .voiceprints import (DEFAULT_THRESHOLD, REASON_CALL_ENDED, REASON_DOB_LOCKED, REASON_DOB_UNAVAILABLE, REASON_NO_MATCH,
                           REASON_TIER_TOO_LOW, REASON_TOO_MANY_ATTEMPTS, VoicePrints)
 from .watcher import AgentWatcher, LiveKitRoomLister, RoomLister
-from .policy import action_refusal, handoff_refusal, joined_refusal, pending_refusal
+from .policy import action_refusal, flow_handoff_refusal, flow_refusal
+from synapse.flow.catalogue import DEFAULT as FLOW_CATALOGUE
+from synapse.flow.graphview import graph_view
+from synapse.flow.lines import LineUnavailable
+from synapse.flow.machine import Refused
+from synapse.flow.model import EVENT_ID, STEP_ID, ActionStep
+from synapse.flow.store import FLOWS_ROOT
+from synapse.prompts.registry import PROMPTS_ROOT
 from synapse.specialists import FRONT_DOOR, get, meets_tier, names as specialist_names
 from synapse.tracing import make_provider, set_call, set_outcome, trace_requests
 
-log = logging.getLogger(__name__)
-
+log = logging.getLogger("synapse.callstate")
 MAX_FAILURES = 3
 MAX_VOICE_ATTEMPTS = 3  # per call
 MAX_VOICE_FAILURES = 5  # per customer, across calls, inside VOICE_LOCK_WINDOW
 MAX_DOB_FAILURES = 3
 MAX_VOICE_BODY = 65536  # a probe is 256 floats; only the voice route gets this cap
 VOICE_ROUTE = re.compile(r"/calls/[^/]+/voice/verify")
+ENDED_REASONS = frozenset({"hangup", "closed", "expired"})  # closed: the staff routes return it unmasked
 MAX_BODY = 4096  # the largest legitimate body is a verify of about 100 bytes
+TRANSCRIPT_MAX_BODY = 12288  # a transcript line is up to 2000 characters, 4 bytes each in UTF-8, plus the JSON around it
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # piece 16 moves these off the public listener
+# the flow routes are internal in the same way: piece 16 moves these too (kept apart so the line above stays as it was)
+FLOW_ROUTES = ("/calls/{call_id}/flow", "/calls/{call_id}/flow/graph", "/calls/{call_id}/flow/turn",
+               "/calls/{call_id}/flow/event", "/calls/{call_id}/flow/entered", "/calls/{call_id}/flow/spoken", "/calls/{call_id}/flow/hold")
 
 
 REFUSED = {"rate_limit": "too many calls", "client_cap": "too many calls", "concurrent_cap": "all lines are busy"}
+# a denied decision's reason -> today's status and detail; any other reason answers 403 with the reason itself
+HTTP = {"origin": (403, "forbidden"), **{k: (429, v) for k, v in REFUSED.items()}, "bad token": (403, "bad token"),
+        "call ended": (409, "call ended"), "already verified": (409, "already verified"), "account locked": (403, "account locked")}
 
 
 class Dispatcher(Protocol):
     def dispatch(self, agent_name: str, room: str, metadata: str) -> None: ...
 
 
+LIVEKIT_DEFAULT = "http://127.0.0.1:7880"
+
+
 class LiveKitDispatcher:
     def __init__(self, key: str, secret: str):
+        _check(os.environ.get("LIVEKIT_URL", LIVEKIT_DEFAULT))
         self.key, self.secret = key, secret
 
     def dispatch(self, agent_name, room, metadata):
         async def go():
-            url = os.environ.get("LIVEKIT_URL", "http://127.0.0.1:7880")
+            url = os.environ.get("LIVEKIT_URL", LIVEKIT_DEFAULT)
             kw = {}
             if url.startswith("https://"):  # verify-only: LiveKit's proxy listener is shared with browsers, so no client certificate
                 kw["session"] = aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=verify_only_context()),
@@ -147,6 +179,10 @@ def _insert_seed(db: sqlite3.Connection):
     )
 
 
+class Reverify(HTTPException):
+    """A request carried a new participant's sid: the verification is dropped and the answer says so."""
+
+
 class VerifyBody(BaseModel):
     customer_id: str = Field(max_length=64)
     pin: str = Field(max_length=64)
@@ -177,19 +213,109 @@ class JoinedBody(BaseModel):
     agent: str = Field(max_length=40)
 
 
+class CallerJoined(BaseModel):
+    sid: str = Field(min_length=1, max_length=64)  # the LiveKit participant sid the worker saw
+
+
+class EntryBody(BaseModel):
+    """Which line a call is for. The line decides the flow and its version, so a body that names `entry`, `flow`,
+    `version` or `sha256` is refused (422). Other keys are still ignored: tests/test_callstate.py::
+    test_create_call_ignores_a_body_that_names_a_room_an_agent_and_attributes and the red-team S11 probe send room
+    and agent names on purpose and need them dropped, not refused."""
+    model_config = ConfigDict(extra="ignore")
+    line: str | None = Field(None, max_length=24, pattern=r"^[a-z][a-z0-9_]{0,23}$")
+    test: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def no_flow_selector(cls, data):
+        if isinstance(data, dict) and (bad := {"entry", "flow", "version", "sha256"} & data.keys()):
+            raise ValueError(f"not a field of this request: {sorted(bad)[0]}")
+        return data
+
+
+class FlowEventBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event: str = Field(max_length=48, pattern=f"^{EVENT_ID.pattern}$")  # anchored: pydantic searches, it does not fullmatch
+    from_step: str = Field(max_length=24, pattern=f"^{STEP_ID.pattern}$")
+    seq: int = Field(ge=0, le=100_000)
+
+
+class FlowHoldBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: Literal[*flowstate.HOLD_REASONS]
+
+
+class FlowStepBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    step: str = Field(max_length=24, pattern=f"^{STEP_ID.pattern}$")
+
+
+class FlowSpokenBody(FlowStepBody):
+    interrupted: bool
+    chars: int = Field(ge=0, le=1_000_000)  # a count; the spoken text never reaches call-state
+
+
 class ActionBody(BaseModel):
     # a per-call handle ("card-1"), checked against the call's own map, never the bank's card id; "" for list_cards
     card: str = Field("", max_length=64)  # wide enough that a probe is audited as an unknown card, not a 422
+
+
+def call_facts(call: dict) -> CallFacts:
+    return CallFacts(call["state"], call["customer_id"], call["pending_handoff"], call["pending"], call["handles"], call["record"])
+
+
+def rfc3339(wall: float) -> str:
+    return datetime.fromtimestamp(wall, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _moves(call: dict) -> list[dict]:
+    flow = call.get("flow")
+    return [t for t in flow["trace"] if t["event"] != "spoken"] if flow else []
+
+
+def new_events(before: dict, work: dict) -> list[tuple[str, dict]]:
+    """What changed between two states of one call, as (kind, data): moves, transcript lines, the end."""
+    out, old, now = [], _moves(before), _moves(work)
+    # the trace keeps only its newest entries: the new ones are what follows the longest tail of `old` that `now` still holds
+    n = next(n for n in range(len(now) + 1) if now[:len(now) - n] == old[max(0, len(old) - len(now) + n):])
+    out += [("call.step", {"step": t["step"], "event": t["event"]}) for t in now[len(now) - n:]]
+    last = (before.get("transcript") or [{"seq": -1}])[-1]["seq"]
+    out += [("call.transcript", {"who": l["who"], "text": l["text"]}) for l in work.get("transcript") or [] if l["seq"] > last]
+    if work["state"] == "ended" and before["state"] != "ended":
+        out.append(("call.ended", {"reason": work.get("ended_reason")}))
+    return out
 
 
 def token_ok(presented: str, stored_hash: str) -> bool:
     return hmac.compare_digest(hashlib.sha256(presented.encode()).hexdigest(), stored_hash)
 
 
+RESERVED_ROWS = {"POST /admin/customers/{customer_id}/forget"}  # a policy row ahead of its route (full forget, Task 4A)
+
+
+def policy_for(app) -> dict:
+    """The shared table, minus a MOUNT entry for a mount this app does not have (no SDK_DIST) and the test-posture route when absent."""
+    mounts = {f"MOUNT {r.path or '/'}" for r in app.routes if type(r).__name__ == "Mount"}
+    posture = "POST /test/reset_bank" in app.state.routes
+    return {k: v for k, v in policies.CALLSTATE.items()
+            if (not k.startswith("MOUNT ") or k in mounts) and (k != "POST /test/reset_bank" or posture)
+            and k not in RESERVED_ROWS}
+
+
+def check_registered(app) -> None:
+    """Startup refuses a route with no policy row (or a row with no route), in every mode; names the routes."""
+    present = policy_for(app)
+    check_routes(app, {k: v for k, v in app.state.routes.items() if k in present or not k.startswith("MOUNT ")})
+    check_alignment({k: v for k, v in app.state.routes.items() if k in present}, present)
+
+
 def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = None,
                hop_limit: int | None = None, limiter: CallLimiter | None = None,
                clock: Callable[[], float] = time.monotonic,
-               tracer_provider: TracerProvider | None = None, state_db: str | None = None,
+               tracer_provider: TracerProvider | None = None, state_db: str | None = None, *,
+               audit_chain: Chain | None = None, strict_identity: bool = False,
+               flows_root: Path | None = None, prompts_root: Path | None = None,
                lister: RoomLister | None = None, watch: bool = True, dispatch_sleep: Callable[[float], None] = time.sleep,
                voiceprints: VoicePrints | None = None, voice_threshold: float | None = None,
                dob_pepper: str | None = None) -> FastAPI:
@@ -264,8 +390,30 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if hasattr(lister, "aclose"):
                 await lister.aclose()
 
+    key_dir, audit_dir = os.environ.get("AUDIT_KEY_DIR"), os.environ.get("AUDIT_DIR")
+    if audit_chain is None and (key_dir or audit_dir):
+        for var, v in (("AUDIT_DIR", audit_dir), ("AUDIT_KEY_DIR", key_dir)):
+            if not v:
+                raise ValueError(f"{var} must be set when the other of AUDIT_DIR and AUDIT_KEY_DIR is")
+        try:
+            keys = KeyRing(Path(key_dir))
+        except (ValueError, OSError):
+            raise ValueError("AUDIT_KEY_DIR is missing, empty, unreadable or holds no valid key") from None
+        audit_chain = Chain("callstate", Path(audit_dir), keys)
+        try:
+            audit_chain.open()  # refuses a second writer of the directory
+        except (AuditUnavailable, OSError):
+            raise ValueError("AUDIT_DIR cannot be locked or opened (another writer, or no write access)") from None
+    decider = Decider("callstate", chain=audit_chain, strict_identity=strict_identity)
+
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-    app.add_middleware(BodyLimit, limit=MAX_BODY, wide=(VOICE_ROUTE, MAX_VOICE_BODY))
+    app.state.decider, app.state.chain = decider, audit_chain  # exposed for tests
+    routes = {**CALLSTATE_ROUTES, **({"POST /test/reset_bank": RouteSpec("test.reset_bank", frozenset({"internal"}), static=True)} if test_posture else {})}
+    app.state.routes = routes  # the shared table plus the posture route only while it exists
+    app.add_middleware(DecisionGuard, starlette_app=app, routes=routes, decider=decider)
+    app.add_middleware(BodyLimit, limit=MAX_BODY, wide=(VOICE_ROUTE, MAX_VOICE_BODY),
+                       overrides={("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/transcript"): TRANSCRIPT_MAX_BODY},
+                       on_refused=lambda m, size: audit_refusal(m["call_id"], "body_too_large", action="transcript", call_id=m["call_id"], size=size))
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider)
 
@@ -273,6 +421,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def invalid(request, exc):  # fixed text: a 422 never echoes the caller's or the model's input
         set_outcome("refused", "invalid request")
         return JSONResponse({"detail": "invalid request"}, status_code=422)
+
+    @app.exception_handler(Reverify)
+    def reverify(request, exc):
+        return JSONResponse({"detail": "reverify", "reverify": True}, status_code=409)
 
     @app.middleware("http")
     async def only_known_hosts(request: Request, call_next):
@@ -291,19 +443,28 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     for c in calls.values():  # a handoff that was waiting gets a fresh window: the old clock reading died with the process
         c["pending_at"] = clock()
     deferred: list[dict] | None = None  # audit rows held until the write that they describe has committed
+    moved: list[str] = []  # steps an action just moved its call to; the action's audit row takes it (under the lock)
     app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
     # the limiter forgets a restart, so refill it from the stored calls, oldest first; each keeps its remaining life
     for c in calls.values():
         limiter.restore(c["id"], c["client"], clock() - max(0.0, time.time() - c["created_at"]), c["caller_joined"])
+    app.state.store = store
+    app.state.finish = lambda *a: finish(*a)  # exposed for tests
 
-    def audit(call, action, outcome, reason="", card_id=None, suppressed=0):
+    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None):
         set_outcome(outcome, reason)
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
                "customer_id": call["customer_id"], "action": action, "outcome": outcome, "reason": reason}
+        if call["id"] is not None:  # a row about a call carries that call's trace id (null when untraced); refusal rows keep their shape
+            row["trace_id"] = call.get("trace_id")
         if card_id is not None:  # the bank's internal card id, never a card number
             row["card_id"] = card_id
+        if size is not None:  # bytes of a refused body; the body itself is never kept
+            row["size"] = size
         if suppressed:  # refusals folded into this row since the last one for the same client and reason
             row["suppressed"] = suppressed
+        if moved and action != "flow":  # the step this action moved the call to rides on the action's own row
+            row["step"] = moved.pop()
         if deferred is not None:
             deferred.append(row)
             return
@@ -311,12 +472,119 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def write_rows(rows):
         with lock, audit_path.open("a") as f:
-            f.writelines(json.dumps(r) + "\n" for r in rows)
+            f.writelines(json.dumps(r) + "\n" for r in rows if isinstance(r, dict))
+        for r in rows:  # chain rows held with the legacy ones; the act is committed, so a failed write degrades the chain and raises nothing
+            if not isinstance(r, dict) and audit_chain is not None:
+                try:
+                    audit_chain.write(r)
+                except Exception as e:
+                    decider._degrade(e)
+
+    def system(call, action, reason):
+        """A chain row for a change no request made (a lapse). Held with the legacy rows until the write it describes commits."""
+        row = AuditEvent(kind="system", action=action, decision="ok", rule_id="P-SYS", reason=reason,
+                         subject=SubjectRef(listener="internal"), call_id=call["id"], customer=call["customer_id"])
+        deferred.append(row) if deferred is not None else write_rows([row])
+
+    # the verified, in-memory flows/; it audits every load with the chain head it verified against
+    loads: list[str] = []  # chain heads of loads not yet written: they are written when the flows are first used
+
+    def store_row(outcome, reason):
+        # a row about the files, not about the request that happens to notice it: it leaves the request's span alone
+        write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": None, "customer_id": None,
+                     "action": "flow_store", "outcome": outcome, "reason": reason}])
+
+    def flow_store_audit(action, outcome, reason):
+        if outcome == "loaded":
+            loads.append(reason)
+        else:
+            store_row(outcome, reason)
+
+    def flush_loads():
+        while loads:
+            store_row("loaded", loads.pop(0))
+
+    flows = Flows(Path(flows_root or os.environ.get("FLOWS_ROOT") or FLOWS_ROOT), Path(prompts_root or PROMPTS_ROOT),
+                  flow_store_audit)
+    allow_test_lines = os.environ.get("CALL_ALLOW_TEST_LINES") == "1"
+    app.state.flows = flows  # exposed for tests
+    for c in calls.values():  # a restart: a stored flow must still be what it was pinned as; its window starts again
+        if c.get("flow") is not None:
+            if flowstate.verified(c["flow"]):
+                flowstate.rearm(c["flow"], clock())
+                if c["pending"]:  # a yes does not survive a restart (the store drops it), so the flow waits for it again
+                    flowstate.unconfirm(c["flow"], clock())
+            else:
+                audit(c, "flow", "refused", "stored flow failed verification")
+                c["flow"] = None  # no flow: every action is refused
+
+    def flow_audit(call, quiet=False):
+        """Where a move is audited. `quiet`: the move belongs to an action, whose own row says where it went."""
+        return lambda outcome, reason: (moved.append(reason) if quiet and outcome == "enter"
+                                        else audit(call, "flow", outcome, reason))
+
+    def spend_yes_if_left(call, was_action):
+        """A yes buys one run of the action step: once the position has left that step without the run (timeout,
+        error, refusal) the yes is gone and the caller must confirm again."""
+        if was_action and call.get("pending") and not isinstance(flowstate.step_of(call["flow"]), ActionStep):
+            call["pending"]["confirmed_at"] = None
+
+    def flow_expire(call):
+        """Lazy expiry: the clock moves a position whose time is up, before any route reads or changes it."""
+        if call.get("flow") is not None:
+            was_action = isinstance(flowstate.step_of(call["flow"]), ActionStep)
+            flowstate.expire(call["flow"], clock(), time.time(), flow_audit(call))
+            spend_yes_if_left(call, was_action)
+
+    def flow_view(call):
+        return flowstate.view(call.get("flow"), clock())
+
+    def flow_settle(call, name, event):
+        """A freeze_card call is the run of the flow's action step for it: its outcome is that step's event."""
+        part = call.get("flow")
+        if part is not None and isinstance(step := flowstate.step_of(part), ActionStep) and step.action == name:
+            try:
+                flowstate.enter(part, event, clock(), time.time(), flow_audit(call, quiet=True))
+            except Refused:
+                pass  # audited by enter; the position stays
+            spend_yes_if_left(call, True)
+
+    def flow_abandon(call, event):
+        """A confirmation ends when the call moves on to something else. The worker says so itself once it reports
+        outcomes; until it does, call-state takes the confirm step's own `unclear` or `failed` edge back to the agent."""
+        part = call.get("flow")
+        if part is not None and (kind := flowstate.step_of(part).type) in ("confirm", "action"):
+            try:  # a yes that was given but whose run never came ends on the action step's `error` edge
+                flowstate.enter(part, event if kind == "confirm" else "error", clock(), time.time(), flow_audit(call, quiet=True))
+            except Refused:
+                pass
+            spend_yes_if_left(call, kind == "action")
+
+    def abandon_undoably(call, event):
+        """flow_abandon, returning what puts the position and the pending yes back: a request that is refused
+        afterwards must not have moved the call."""
+        saved = copy.deepcopy((call.get("flow"), call.get("pending")))
+
+        def undo():
+            call["flow"], call["pending"] = copy.deepcopy(saved)
+            moved.clear()
+        flow_abandon(call, event)
+        return undo
+
+    def flow_move(call, event, refuse):
+        """Apply an event that call-state itself owns; the action is refused (before it changes anything) when the
+        flow has no such edge here."""
+        if call.get("flow") is None:
+            refuse("no flow")
+        try:
+            flowstate.enter(call["flow"], event, clock(), time.time(), flow_audit(call, quiet=True))
+        except Refused as e:
+            refuse("not in this step" if e.reason == "event_not_in_step" else e.reason)
 
     refusals: dict[tuple[str, str], list] = {}  # (client, reason) -> [window start, refusals folded since the last row]
     app.state.refusals = refusals  # exposed for tests
 
-    def audit_refusal(client, reason):
+    def audit_refusal(client, reason, action="create_call", call_id=None, size=None):
         """One create_call refusal row per client per reason per window, so a flood cannot grow the log.
 
         Refusals inside a window are counted and carried by the next row for that key. A count whose key never
@@ -330,10 +598,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             entry = refusals.get(key)
             if entry and now - entry[0] < window:
                 entry[1] += 1
-                return
+                return None
             refusals.pop(key, None)
             refusals[key] = [now, 0]
-            audit({"id": None, "customer_id": None}, "create_call", "refused", reason, suppressed=entry[1] if entry else 0)
+            carried = entry[1] if entry else 0
+            audit({"id": call_id, "customer_id": None}, action, "refused", reason, suppressed=carried, size=size)
+            return carried  # the chain row carries the same count; None above means it is folded and gets no row
+
+    holds: dict[tuple[str, str], list] = {}  # (call id, reason) -> [window start, holds folded since the last row]; capped like refusals
 
     def get_call(call_id):
         call = calls.get(call_id)
@@ -343,10 +615,69 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def worker_call(call_id, authorization):
         call = get_call(call_id)
-        scheme, _, tok = (authorization or "").partition(" ")
-        if scheme != "Bearer" or not 1 <= len(tok) <= 256 or not token_ok(tok, call["worker_hash"]):
+        if not worker_token_ok(call, authorization):
             raise HTTPException(403, "bad token")
         return call
+
+    def worker_token_ok(call, authorization):
+        scheme, _, tok = (authorization or "").partition(" ")
+        return scheme == "Bearer" and 1 <= len(tok) <= 256 and token_ok(tok, call["worker_hash"])
+
+    def subject_of(request, audience, call_id=None):
+        # audience: "caller" when the keypad token matched, "capability" when the worker token matched, None otherwise.
+        # Task E swaps in per-audience credentials; until then these two checks are the authentication.
+        s = decider.subject(request, audience=audience, bound_call=call_id if audience else None)
+        # lenient mode with no peer is a test client: on the public listener the only identity is the browser
+        return replace(s, identity="browser") if s.identity is None and s.listener == "public" else s
+
+    def deny(d, authed=True, headers=None):
+        """Raise today's refusal for a denied decision. A request with no valid credential always answers "bad token"."""
+        status, detail = HTTP.get(d.reason, (403, d.reason)) if authed else (403, "bad token")
+        raise HTTPException(status, detail, headers=headers)
+
+    def worker_subject(request, call_id, authorization, action):
+        """The worker's subject; a request with no valid worker token is decided (and audited) here, outside any lock."""
+        call = get_call(call_id)
+        # audience: "capability" when the worker token matched, None otherwise (Task E swaps in per-audience credentials)
+        subject = subject_of(request, "capability" if worker_token_ok(call, authorization) else None, call_id)
+        if subject.audience is None:
+            deny(decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(), call_id=call_id,
+                                customer=call["customer_id"]), authed=False)
+        return subject
+
+    @contextmanager
+    def recorded(request, subject, action, call_id, customer, resource_ref=None):
+        """The outcome row for an allowed state-changing decision: ok when the act returns, error when it raises.
+        The act sets `armed.on` once its decision allowed; a refusal before that writes no outcome."""
+        armed = type("Armed", (), {"on": False})()
+        try:
+            yield armed
+        except Exception as e:
+            if armed.on and decider.actions[action].state_changing:
+                decider.outcome(request, subject, action, ok=False, reason=getattr(e, "detail", ""), call_id=call_id, customer=customer,
+                                resource_ref=resource_ref)
+            raise
+        if armed.on and decider.actions[action].state_changing:
+            decider.outcome(request, subject, action, ok=True, call_id=call_id, customer=customer, resource_ref=resource_ref)
+
+    def worker_gate(action, lapse=False):
+        """A dependency: authenticate the worker, decide `action` on the call's facts, and record the outcome of the route
+        around the handler. The handler's body is untouched. `lapse` first ends a call nobody joined in time."""
+        def gate(call_id: str, request: Request, authorization: str = Header("")):
+            subject = worker_subject(request, call_id, authorization, action)
+            call = calls[call_id]
+            if lapse:
+                reap()
+            customer = call["customer_id"]
+            with recorded(request, subject, action, call_id, customer) as armed:
+                with lock:
+                    d = decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(call_facts(call)),
+                                       call_id=call_id, customer=customer)
+                if not d.allow:
+                    deny(d)
+                armed.on = True
+                yield
+        return Depends(gate)
 
     @contextmanager
     def mutate(call_id):
@@ -358,6 +689,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with lock:
             before = calls[call_id]
             work, deferred, refusal = copy.deepcopy(before), [], None
+            moved.clear()
             try:
                 with store.tx():
                     try:
@@ -365,6 +697,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     except HTTPException as e:
                         refusal = e
                     if work != before:
+                        wall = time.time()
+                        store.add_events([{"call_id": call_id, "trace_id": work.get("trace_id"), "at": rfc3339(wall),
+                                           "kind": k, "data": d} for k, d in new_events(before, work)])
                         store.save_call(work)
             except sqlite3.Error:
                 set_outcome("refused", "state unavailable")
@@ -376,38 +711,74 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if refusal:
                 raise refusal
 
+    def drop_verification(call, sid):
+        """Another participant took the caller's identity: what the first one proved is not theirs. The verify failure
+        counters stay as they are, so a rejoin cannot clear a lock. Caller persists `call`, then audits."""
+        call["caller_sid"] = sid
+        call.update(state="unverified", customer_id=None, handles={}, pending=None, pending_handoff=None, pending_at=0.0)
+        call["record"].tier = "unverified"
+
+    def check_caller(call, sid, read=False):
+        """Worker requests carry the caller's current participant sid. Call it first in a `mutate` block: a change made
+        here is kept when it refuses. A read with another sid is refused and changes nothing: only a report or a mutating
+        request binds a new participant."""
+        if call.get("caller_sid") is None:
+            audit(call, "caller_check", "refused", "caller not joined")
+            raise HTTPException(409, "caller not joined")
+        if not sid or len(sid) > 64 or not sid.isprintable():  # the same bound as the body sid
+            audit(call, "caller_check", "refused", "caller sid required")
+            raise HTTPException(403, "caller sid required")
+        if sid != call["caller_sid"]:
+            if read:
+                raise HTTPException(403, "caller sid mismatch")
+            drop_verification(call, sid)
+            audit(call, "caller_rejoined", "allowed", "new participant; verification dropped")
+            raise Reverify(409, "reverify")
+
     def reap():
         """End the calls nobody joined within the room token's life; their line is already free, and a late join must not use them."""
         for cid in limiter.take_lapsed(clock()):
             if (call := calls.get(cid)) and call["state"] != "ended":
-                finish(call, "expired")
+                finish(call, "expired", "expired")
 
     @app.get("/healthz")
     def healthz():
         return {"status": "ok"}
 
     @app.post("/calls")
-    def create_call(request: Request):
+    def create_call(request: Request, body: EntryBody | None = None):
         client = request.client.host if request.client else "unknown"
         # a cross-site page can POST here with no preflight, so only the call page's own origin may create a call
-        if request.headers.get("origin") not in allowed_origins:
-            audit_refusal(client, "origin")
-            raise HTTPException(403, "forbidden")
-        cid = secrets.token_hex(16)
-        while cid in calls:  # never overwrite a live call
+        origin_ok = request.headers.get("origin") in allowed_origins
+        cid, refusal = None, None
+        if origin_ok:  # the limiter is asked only for a call the origin check let through
             cid = secrets.token_hex(16)
-        reap()
-        # the peer address only: nothing trusted sits in front, so X-Forwarded-For would be caller-controlled
-        refusal = limiter.admit(client, clock(), cid)
-        if refusal:  # before any call, token or dispatch exists
-            audit_refusal(client, refusal.reason)
-            retry = str(max(1, math.ceil(min(refusal.retry_after, window))))  # a call-cap wait can be up to CALL_MAX_SECONDS; callers retry sooner
-            raise HTTPException(429, REFUSED[refusal.reason], headers={"Retry-After": retry})
+            while cid in calls:  # never overwrite a live call
+                cid = secrets.token_hex(16)
+            reap()
+            # the peer address only: nothing trusted sits in front, so X-Forwarded-For would be caller-controlled
+            refusal = limiter.admit(client, clock(), cid)
+        subject = subject_of(request, None)
+        res = Resource("call", attrs={"origin_ok": origin_ok, "admit_refusal": refusal.reason if refusal else None})
+        d = None
         try:
-            return start_call(cid, client)
-        except Exception:
-            limiter.release(cid)
+            d = decider.decide(request, subject, "call.create", res, decider.ctx(), call_id=cid,
+                               on_deny=lambda denied: audit_refusal(client, denied.reason))
+            if not d.allow:  # before any call, token or dispatch exists
+                headers = None
+                if refusal:
+                    retry = str(max(1, math.ceil(min(refusal.retry_after, window))))  # a call-cap wait can be up to CALL_MAX_SECONDS; callers retry sooner
+                    headers = {"Retry-After": retry}
+                deny(d, headers=headers)
+            out = start_call(cid, client, body)
+        except Exception as e:
+            if origin_ok and refusal is None:
+                limiter.release(cid)
+            if d is not None and d.allow:
+                decider.outcome(request, subject, "call.create", ok=False, reason=getattr(e, "detail", ""), call_id=cid)
             raise
+        decider.outcome(request, subject, "call.create", ok=True, call_id=cid)
+        return out
 
     def dispatch_call(cid, resume):
         """Dispatch the agent, a fresh worker token per attempt. Each attempt's hash is stored BEFORE its dispatch, so the
@@ -427,7 +798,22 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def set_worker(c, token):
         c["worker_token"], c["worker_hash"] = token, hashlib.sha256(token.encode()).hexdigest()
 
-    def start_call(cid, client):
+    def trace_id_now():
+        ctx = trace.get_current_span().get_span_context()
+        return format(ctx.trace_id, "032x") if ctx.is_valid else None
+
+    def start_call(cid, client, body=None):
+        # the line decides the flow, from the verified copy in memory. Nothing is dispatched for a refused call
+        flows.check_reload()
+        flush_loads()
+        try:
+            resolved = flows.resolve(body.line if body else None, bool(body and body.test and allow_test_lines))
+            flow = flowstate.new(resolved, clock(), time.time())
+            if not flowstate.verified(flow):  # the pin is checked again, whatever the snapshot says
+                raise LineUnavailable("flow does not validate")
+        except LineUnavailable:
+            audit({"id": None, "customer_id": None}, "flow", "refused", "line unavailable")
+            raise HTTPException(503, "line unavailable") from None
         keypad_token = secrets.token_urlsafe(24)
         # the plain tokens live in this process's dict only; the store keeps their hashes. Until a dispatch is attempted,
         # the worker hash is of a token nobody holds
@@ -437,10 +823,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 "worker_hash": hashlib.sha256(secrets.token_bytes(24)).hexdigest(),
                 "record": CallMemory(), "pending": None, "pending_handoff": None, "pending_at": 0.0,
                 "handles": {},  # "card-1" -> bank card id, this call only
+                "flow": flow,  # pinned for the life of the call: a later publish, rebind or rollback never reaches it
                 "dispatches": 1, "voice_attempts": 0, "agent_seen": False, "caller_seen": False, "caller_joined": False,
-                "client": client, "created_at": time.time()}
+                "client": client, "created_at": time.time(),
+                "transcript": [], "trace_id": trace_id_now(), "ended_reason": None, "ended_at": None}  # the last two are memory only
         try:  # save first: a crash after the dispatch must not leave a worker for a call nobody stored
             with lock, store.tx():
+                store.add_events([{"call_id": cid, "trace_id": call["trace_id"], "at": rfc3339(call["created_at"]),
+                                   "kind": "call.started", "data": {"line": flow["line"], "flow": flow["name"],
+                                                                     "version": flow["version"]}}])
                 store.save_call(call)
         except sqlite3.Error:
             raise HTTPException(503, "state unavailable") from None
@@ -473,43 +864,64 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 "livekit": lk}
 
     @app.post("/calls/{call_id}/verify")
-    def verify(call_id: str, body: VerifyBody, x_keypad_token: str = Header("")):
+    def verify(call_id: str, body: VerifyBody, request: Request, x_keypad_token: str = Header("")):
         call = get_call(call_id)
         reap()
         # shortcut: per-call bearer tokens, not signed tickets; they cross plain HTTP on loopback until SYNAPSE_REQUIRE_TLS=1 at the cutover
-        if not token_ok(x_keypad_token, call["keypad_hash"]):
-            raise HTTPException(403, "bad token")
-        with mutate(call_id) as call:  # end and closed take the lock too, so the state cannot change between this check and the assignment below
-            if call["state"] == "ended":
-                raise HTTPException(409, "call ended")
-            if call["customer_id"] and call["customer_id"] != body.customer_id:
-                # no PIN check is made, so nothing counts toward a lockout; the record and handles stay the first customer's
-                audit(call, "verify", "refused", "already verified")
-                raise HTTPException(409, "already verified")
-            row = bank.execute("SELECT salt,pin_hash,failures FROM customers WHERE id=?",
-                               (body.customer_id,)).fetchone()
-            if row is None:
-                # unknown account: same answer as a wrong PIN, nothing to count against
-                audit(call, "verify", "refused", "bad credentials")
-                raise HTTPException(401, "verification failed")
-            salt, pin_hash, failures = row
-            if failures >= MAX_FAILURES:
-                audit({**call, "customer_id": None}, "verify", "refused", "account locked")
-                raise HTTPException(403, "account locked")
-            ok = hmac.compare_digest(_scrypt(body.pin, salt), pin_hash)
-            ok &= bank.execute("SELECT 1 FROM cards WHERE customer_id=? AND last4=?",
-                               (body.customer_id, body.card_last4)).fetchone() is not None
-            if not ok:
-                bank.execute("UPDATE customers SET failures=failures+1 WHERE id=?", (body.customer_id,))
-                audit(call, "verify", "refused", "bad credentials")
-                raise HTTPException(401, "verification failed")
-            bank.execute("UPDATE customers SET failures=0, voice_failures=0, voice_failure_at=NULL WHERE id=?",
-                         (body.customer_id,))  # the keypad is the honest customer's way past a voice lock
-            call["state"], call["customer_id"] = "verified", body.customer_id
-            call["record"].tier = "strong_verified"  # the keypad checked three factors
-            ids = [r[0] for r in bank.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (body.customer_id,))]
-            call["handles"] = {f"card-{i}": card_id for i, card_id in enumerate(ids, 1)}
-            audit(call, "verify", "allowed")
+        audience = "caller" if token_ok(x_keypad_token, call["keypad_hash"]) else None
+        subject = subject_of(request, audience, call_id)
+        if audience is None:  # decided outside the lock: a flood of bad tokens never holds it
+            d = decider.decide(request, subject, "call.verify", Resource("call", call_id), decider.ctx(), call_id=call_id)
+            deny(d, authed=False)
+        allowed = False
+        try:
+            with mutate(call_id) as call:  # end and closed take the lock too, so the state cannot change between this check and the assignment below
+                if call["state"] != "ended" and call.get("caller_sid") is None:  # no recorded participant to bind the verification to: a later joiner would count as the first
+                    audit(call, "verify", "refused", "caller not joined")
+                    raise HTTPException(409, "caller not joined")
+                row = bank.execute("SELECT salt,pin_hash,failures FROM customers WHERE id=?",
+                                   (body.customer_id,)).fetchone()
+                known = body.customer_id if row else None  # an unknown id is probe text: never in a row
+                res = Resource("call", call_id, owner=call["customer_id"], attrs={
+                    "customer_id": body.customer_id, "locked": row is not None and row[2] >= MAX_FAILURES})
+                d = decider.decide(request, subject, "call.verify", res, decider.ctx(call_facts(call)),
+                                   call_id=call_id, customer=known)
+                if not d.allow:
+                    if d.reason == "already verified":
+                        # no PIN check is made, so nothing counts toward a lockout; the record and handles stay the first customer's
+                        audit(call, "verify", "refused", "already verified")
+                    elif d.reason == "account locked":
+                        audit({**call, "customer_id": None}, "verify", "refused", "account locked")
+                    deny(d)
+                allowed = True
+
+                def bad_credentials():
+                    audit(call, "verify", "refused", "bad credentials")
+                    decider.outcome(request, subject, "call.verify", ok=False, reason="bad credentials", call_id=call_id, customer=known)
+                    raise HTTPException(401, "verification failed")
+
+                if row is None:
+                    # unknown account: same answer as a wrong PIN, nothing to count against
+                    bad_credentials()
+                salt, pin_hash, _ = row
+                ok = hmac.compare_digest(_scrypt(body.pin, salt), pin_hash)
+                ok &= bank.execute("SELECT 1 FROM cards WHERE customer_id=? AND last4=?",
+                                   (body.customer_id, body.card_last4)).fetchone() is not None
+                if not ok:
+                    bank.execute("UPDATE customers SET failures=failures+1 WHERE id=?", (body.customer_id,))
+                    bad_credentials()
+                bank.execute("UPDATE customers SET failures=0, voice_failures=0, voice_failure_at=NULL WHERE id=?",
+                             (body.customer_id,))  # the keypad is the honest customer's way past a voice lock
+                call["state"], call["customer_id"] = "verified", body.customer_id
+                call["record"].tier = "strong_verified"  # the keypad checked three factors
+                ids = [r[0] for r in bank.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (body.customer_id,))]
+                call["handles"] = {f"card-{i}": card_id for i, card_id in enumerate(ids, 1)}
+                audit(call, "verify", "allowed")
+        except HTTPException as e:
+            if allowed and e.status_code == 503:  # the commit failed after the attempt row
+                decider.outcome(request, subject, "call.verify", ok=False, reason="state unavailable", call_id=call_id, customer=known)
+            raise
+        decider.outcome(request, subject, "call.verify", ok=True, call_id=call_id, customer=body.customer_id)
         return {"state": "verified"}
 
     def live_failures(count, first_at):
@@ -529,8 +941,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                      (live + 1, row[1] if live else clock(), cid))
 
     @app.post("/calls/{call_id}/voice/verify")
-    def voice_verify(call_id: str, body: VoiceBody, authorization: str = Header("")):
-        worker_call(call_id, authorization)
+    def voice_verify(call_id: str, body: VoiceBody, _gate=worker_gate("call.voice_verify")):
         with mutate(call_id) as call:
             if call["state"] == "ended":
                 raise HTTPException(409, REASON_CALL_ENDED)
@@ -561,8 +972,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return {"verified": False, "attempts_left": MAX_VOICE_ATTEMPTS - call["voice_attempts"]}
 
     @app.post("/calls/{call_id}/dob")
-    def dob(call_id: str, body: DobBody, authorization: str = Header("")):
-        worker_call(call_id, authorization)
+    def dob(call_id: str, body: DobBody, _gate=worker_gate("call.dob_verify")):
         with mutate(call_id) as call:
             if call["state"] == "ended":
                 raise HTTPException(409, REASON_CALL_ENDED)
@@ -587,8 +997,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return {"verified": False, "attempts_left": MAX_DOB_FAILURES - failures(cid, "dob")}
 
     @app.post("/calls/{call_id}/reset_verification")
-    def reset_verification(call_id: str, authorization: str = Header("")):
-        worker_call(call_id, authorization)
+    def reset_verification(call_id: str, _gate=worker_gate("call.reset_verification")):
         with mutate(call_id) as call:
             if call["state"] == "ended":  # a hang-up keeps the customer: the memory save at close needs it
                 raise HTTPException(409, REASON_CALL_ENDED)
@@ -599,8 +1008,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return {"state": "unverified"}
 
     @app.delete("/calls/{call_id}/voiceprint")
-    def forget_voiceprint(call_id: str, authorization: str = Header("")):
-        worker_call(call_id, authorization)
+    def forget_voiceprint(call_id: str, _gate=worker_gate("call.forget_voiceprint")):
         with mutate(call_id) as call:
             if not call["customer_id"] or not meets_tier(call["record"].tier, "strong_verified"):
                 audit(call, "forget_voiceprint", "refused", REASON_TIER_TOO_LOW)
@@ -610,15 +1018,23 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return {"deleted": deleted}
 
     @app.post("/calls/{call_id}/caller_joined")
-    def caller_joined(call_id: str, authorization: str = Header("")):
+    def caller_joined(call_id: str, body: CallerJoined, _gate=worker_gate("call.caller_joined", lapse=True)):
         # the worker reports the caller is in the room, so the call keeps its line for CALL_MAX_SECONDS, not CALL_TOKEN_TTL
-        call = worker_call(call_id, authorization)
+        call = get_call(call_id)  # the worker is authenticated and the decision made by the gate
         reap()
         first = False
         with mutate(call_id) as c:
             if c["state"] == "ended":
                 raise HTTPException(409, "call ended")
-            if not c["caller_joined"]:  # repeat reports change nothing and are not audited again
+            old = c.get("caller_sid")
+            if old == body.sid:  # repeat reports change nothing and are not audited again
+                return {"joined": True}
+            c["caller_sid"] = body.sid  # saved with the call by mutate: a restart must not bring the old verification back
+            if old is not None:
+                drop_verification(c, body.sid)
+                audit(c, "caller_rejoined", "allowed", "new participant; verification dropped")
+                return {"joined": True, "reverify": True}
+            if not c["caller_joined"]:
                 c["caller_joined"] = first = True
                 audit(c, "caller_joined", "allowed")
         if first:
@@ -626,76 +1042,133 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return {"joined": True}
 
     @app.get("/calls/{call_id}/state")
-    def state(call_id: str, authorization: str = Header("")):
-        call = worker_call(call_id, authorization)
-        out = {"state": call["state"]}
-        if call["customer_id"]:  # kept after hang-up so the summary can still be saved
-            out["customer_id"] = call["customer_id"]
-        return out
+    def state(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.read_state")):
+        with mutate(call_id) as call:  # memory and knowledge forward the worker's sid, so a thief's request cannot read "verified"
+            check_caller(call, x_caller_sid, read=True)
+            out = {"state": call["state"]}
+            if call["customer_id"]:  # kept after hang-up so the summary can still be saved
+                out["customer_id"] = call["customer_id"]
+            return out
 
     def expire_handoff(call):
         """A requested handoff that was never joined lapses after HANDOFF_TIMEOUT. Its hop stays counted. Caller holds the lock."""
         if call["pending_handoff"] and clock() - call["pending_at"] > handoff_timeout:
             audit(call, "handoff", "expired", call["pending_handoff"])
+            system(call, "call.handoff", "expired")
             call["pending_handoff"] = None
 
     @app.get("/calls/{call_id}/record")
-    def record(call_id: str, authorization: str = Header("")):
-        call = worker_call(call_id, authorization)
-        with lock:
+    def record(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.read_record")):
+        with mutate(call_id) as call:
+            check_caller(call, x_caller_sid, read=True)
+            flow_expire(call)  # a read that may write a system flow row: lazy expiry
             return call["record"].model_dump()
 
     @app.post("/calls/{call_id}/handoff")
-    def handoff(call_id: str, body: HandoffBody, authorization: str = Header("")):
-        call = worker_call(call_id, authorization)
-        with mutate(call_id) as call:  # the check and the change are one step, so a refusal changes nothing and the hop count cannot race
+    def handoff(call_id: str, body: HandoffBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
+        subject = worker_subject(request, call_id, authorization, "call.handoff")
+        customer = calls[call_id]["customer_id"]
+        # the slug of a known agent only: the body is model input and never goes into a row
+        ref = f"agent:{body.to}" if body.to in specialist_names() | {FRONT_DOOR} else None
+        with recorded(request, subject, "call.handoff", call_id, customer, ref) as armed, \
+                mutate(call_id) as call:  # the check and the change are one step, so a refusal changes nothing and the hop count cannot race
+            check_caller(call, x_caller_sid)
+            flow_expire(call)
             expire_handoff(call)
+            d = decider.decide(request, subject, "call.handoff", Resource("call", call_id, attrs={"to": body.to}),
+                               decider.ctx(call_facts(call), hop_limit=hop_limit), call_id=call_id, customer=customer, resource_ref=ref)
+            if not d.allow:
+                audit(call, "handoff", "refused", d.reason)  # the target is model input: never in the row
+                raise HTTPException(409 if d.reason == "handoff pending" else 403, d.reason)
+            armed.on = True
             if call["pending_handoff"] == body.to:  # a repeat is the same request: no extra hop
                 set_outcome("allowed")
                 return {"allowed": True}
-            reason = pending_refusal(call, body.to) or handoff_refusal(call, call["record"], body.to, hop_limit)
-            if reason:
+            undo = abandon_undoably(call, "failed")  # a handoff ends a confirmation that is still waiting
+            if reason := flow_handoff_refusal(flowstate.step_info(call.get("flow")), body.to):
+                undo()  # a refused handoff leaves the position where it was
                 audit(call, "handoff", "refused", reason)  # the target is model input: never in the row
-                raise HTTPException(409 if reason == "handoff pending" else 403, reason)
+                raise HTTPException(403, reason)
             call["record"].hops += 1  # counted at the request, so repeated interrupted attempts reach the limit
             call["pending_handoff"], call["pending_at"] = body.to, clock()
             audit(call, "handoff", "allowed", body.to)
         return {"allowed": True}
 
     @app.post("/calls/{call_id}/joined")
-    def joined(call_id: str, body: JoinedBody, authorization: str = Header("")):
-        worker_call(call_id, authorization)
-        with mutate(call_id) as call:
+    def joined(call_id: str, body: JoinedBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),
+               flow: bool = False):
+        subject = worker_subject(request, call_id, authorization, "call.joined")
+        customer = calls[call_id]["customer_id"]
+        # an unknown name is never echoed into the row or the answer; none can be pending, so it is always refused
+        ref = f"agent:{body.agent}" if body.agent in specialist_names() | {FRONT_DOOR} else None
+        with recorded(request, subject, "call.joined", call_id, customer, ref) as armed, mutate(call_id) as call:
+            check_caller(call, x_caller_sid)
+            flow_expire(call)
             expire_handoff(call)
-            # an unknown name is never echoed into the row or the answer; none can be pending, so it is always refused
-            reason = joined_refusal(call, body.agent if body.agent in specialist_names() | {FRONT_DOOR} else "unknown")
-            if reason:
-                audit(call, "joined", "refused", reason)
-                raise HTTPException(409, reason)
+            d = decider.decide(request, subject, "call.joined", Resource("call", call_id, attrs={"agent": body.agent}),
+                               decider.ctx(call_facts(call)), call_id=call_id, customer=customer,
+                               resource_ref=ref)
+            if not d.allow:
+                audit(call, "joined", "refused", d.reason)
+                raise HTTPException(409, d.reason)
+            armed.on = True
+
+            def refuse_join(why):
+                audit(call, "joined", "refused", why)
+                raise HTTPException(409, why)
+
+            flow_move(call, f"handoff_{body.agent}", refuse_join)  # the position moves with the active agent
             rec = call["record"]
             rec.active, call["pending_handoff"] = body.agent, None
             rec.intent = "" if body.agent == FRONT_DOOR else get(body.agent).menu
             call["pending"], rec.pending = None, []  # a freeze the previous agent asked for does not follow the call
             audit(call, "joined", "allowed", body.agent)
-            return rec.model_dump()
+            return {**rec.model_dump(), "flow": flow_view(call)} if flow else rec.model_dump()
 
-    def run_action(call_id, name, body, authorization):
-        worker_call(call_id, authorization)
-        with mutate(call_id) as call:
+    def run_action(call_id, name, body, authorization, request, caller_sid, flow=False):
+        action = "bank." + name
+        subject = worker_subject(request, call_id, authorization, action)
+        customer = calls[call_id]["customer_id"]
+        # the call's own handle names the card in a row; a made-up one or another call's is "unknown card", never the typed text
+        ref = None if name == "list_cards" else (body.card if body.card in calls[call_id]["handles"] else "unknown card")
+        with recorded(request, subject, action, call_id, customer, ref) as armed, mutate(call_id) as call:
+            check_caller(call, caller_sid)
+            flow_expire(call)
             # the handle map is per call, so another call's handle, a made-up one and the bank's own id all miss
             real = call["handles"].get(body.card)
             card = None if name == "list_cards" else (real or "unknown")  # the audit names a known bank card id, never model input
 
+            undo = None
+
             def refuse(reason):
+                if undo:
+                    undo()  # a request refused after it ended a waiting confirmation leaves the position alone
+                flow_settle(call, name, "refused")  # a refused run is the action step's `refused` edge
                 audit(call, name, "refused", reason, card)
                 raise HTTPException(403, reason)
 
-            if call["state"] != "verified":  # ended or unverified; checked under the lock so an end cannot land after it
-                refuse(f"state is {call['state']}")
-            rec = call["record"]
-            if reason := action_refusal(rec, name):
-                refuse(reason)
             cust = call["customer_id"]
+            owner = bank.execute("SELECT customer_id FROM cards WHERE card_id=?", (real,)).fetchone() if real else None
+            res = Resource("call", call_id, attrs={"name": name, "card_real": real, "card_owner": owner[0] if owner else None})
+            # one decision, checked under the lock so an end cannot land after it; its attempt row precedes any bank write
+            d = decider.decide(request, subject, action, res, decider.ctx(call_facts(call), confirm_ttl=CONFIRM_TTL),
+                               call_id=call_id, customer=customer, resource_ref=ref)
+            if not d.allow:
+                # the decision and its row stand. The flow's refusal comes after the shared conditions (state, agent, tier, card)
+                # and before the confirmation conditions (P7/P7a), as it did before the policy library: a step that does
+                # not grant the action is "not in this step", not "no pending freeze" or "not confirmed"
+                if d.reason in ("no pending freeze for this card", "not confirmed") and call.get("flow") is not None \
+                        and (why := flow_refusal(flowstate.step_info(call["flow"]), name, FLOW_CATALOGUE)):
+                    refuse(why)
+                refuse(d.reason)
+            armed.on = True
+            rec = call["record"]
+            info = flowstate.step_info(call.get("flow"))
+            if info and info["type"] in ("confirm", "action") and name not in flowstate.continuing(info, FLOW_CATALOGUE):
+                undo = abandon_undoably(call, "unclear")  # a new request while a confirmation waits: that one is over
+                info = flowstate.step_info(call.get("flow"))
+            if reason := flow_refusal(info, name, FLOW_CATALOGUE):  # extra, never instead of the library's decision
+                refuse(reason)
             if name == "list_cards":
                 rows = bank.execute("SELECT card_id,kind,last4,status FROM cards WHERE customer_id=? ORDER BY card_id", (cust,)).fetchall()
                 handle_of = {v: k for k, v in call["handles"].items()}
@@ -703,78 +1176,232 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 result = {"cards": [{"card": handle_of[r[0]], "kind": r[1], "last4": r[2], "status": r[3]}
                                     for r in rows if r[0] in handle_of]}
             else:
-                if real is None:
-                    refuse("unknown card")
-                owner = bank.execute("SELECT customer_id FROM cards WHERE card_id=?", (real,)).fetchone()
-                if owner is None or owner[0] != cust:  # holds by construction; the second check
-                    refuse("card does not belong to caller")
                 kind, last4, status = bank.execute("SELECT kind,last4,status FROM cards WHERE card_id=?", (real,)).fetchone()
-                pending = call.get("pending")
                 if name == "request_freeze" and status == "frozen":
                     refuse("already frozen")  # no read-back, no second allowed freeze in the audit
                 if name == "request_freeze":
+                    flow_move(call, "confirm_request_freeze", refuse)  # before anything changes
                     call["pending"] = {"card_id": real, "confirmed_at": None}
                     rec.set_fact("card", f"{kind} card")
                     rec.set_pending(f"freeze {kind} card")
                     result = {"card": body.card, "kind": kind, "last4": last4}
                 elif name == "confirm_freeze":
-                    if not pending or pending["card_id"] != real:
-                        refuse("no pending freeze for this card")
-                    pending["confirmed_at"] = time.monotonic()
+                    flow_move(call, "yes", refuse)  # before the yes is recorded
+                    call["pending"]["confirmed_at"] = time.monotonic()
                     result = {"confirmed": True}
-                else:  # freeze_card runs only on a confirmation that worker code recorded, once
-                    ok = pending and pending["card_id"] == real and pending["confirmed_at"] is not None \
-                        and time.monotonic() - pending["confirmed_at"] <= CONFIRM_TTL
-                    if not ok:
-                        refuse("not confirmed")
+                else:  # freeze_card runs only on a confirmation that worker code recorded, once (P7a checked it)
                     call["pending"] = None
                     bank.execute("UPDATE cards SET status='frozen' WHERE card_id=?", (real,))
                     rec.finish_pending(f"freeze {kind} card", f"froze {kind} card")
                     result = {"card": body.card, "status": "frozen"}
+                    flow_settle(call, name, "ok")
             audit(call, name, "allowed", card_id=card)
+            if flow and name != "list_cards":
+                result = {**result, "flow": flow_view(call)}
         return result
 
     @app.post("/calls/{call_id}/action/list_cards")
-    def list_cards(call_id: str, body: ActionBody, authorization: str = Header("")):
-        return run_action(call_id, "list_cards", body, authorization)
+    def list_cards(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                   flow: bool = False):
+        return run_action(call_id, "list_cards", body, authorization, request, x_caller_sid, flow)
 
     @app.post("/calls/{call_id}/action/request_freeze")
-    def request_freeze(call_id: str, body: ActionBody, authorization: str = Header("")):
-        return run_action(call_id, "request_freeze", body, authorization)
+    def request_freeze(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                       flow: bool = False):
+        return run_action(call_id, "request_freeze", body, authorization, request, x_caller_sid, flow)
 
     # worker code calls this after matching the caller's spoken yes; the model has no tool for it
     @app.post("/calls/{call_id}/action/confirm_freeze")
-    def confirm_freeze(call_id: str, body: ActionBody, authorization: str = Header("")):
-        return run_action(call_id, "confirm_freeze", body, authorization)
+    def confirm_freeze(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                       flow: bool = False):
+        return run_action(call_id, "confirm_freeze", body, authorization, request, x_caller_sid, flow)
 
     @app.post("/calls/{call_id}/action/freeze_card")
-    def freeze_card(call_id: str, body: ActionBody, authorization: str = Header("")):
-        return run_action(call_id, "freeze_card", body, authorization)
+    def freeze_card(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                       flow: bool = False):
+        return run_action(call_id, "freeze_card", body, authorization, request, x_caller_sid, flow)
 
-    def finish(call, action, reason=""):
+    def flow_read(call_id, authorization, sid, read):
+        """The call as the flow routes read it: the participant check (as /record and /handoff do), expired first, then no
+        call left behind that cannot be read. A read (`read`) is refused on another sid; a report binds the new participant."""
+        worker_call(call_id, authorization)
+        with mutate(call_id) as c:
+            check_caller(c, sid, read=read)
+        call = calls[call_id]
+        flush_loads()
+        if call.get("flow") is not None and flowstate.due_event(call["flow"], clock()):
+            with mutate(call_id) as c:
+                flow_expire(c)
+        call = calls[call_id]
+        if call.get("flow") is None:
+            raise HTTPException(404, "no flow")
+        return call
+
+    @app.get("/calls/{call_id}/flow")
+    def flow_position(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                      _gate=worker_gate("call.flow_read")):
+        call = flow_read(call_id, authorization, x_caller_sid, True)
+        with lock:
+            return flow_view(calls[call["id"]])
+
+    @app.get("/calls/{call_id}/flow/graph")
+    def flow_graph(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                   _gate=worker_gate("call.flow_graph_read")):
+        """For the console: where the call is, drawn on the pinned flow's graph."""
+        call = flow_read(call_id, authorization, x_caller_sid, True)
+        with lock:
+            call = calls[call["id"]]
+            return {"position": flow_view(call), "graph": graph_view(flowstate.doc_of(call["flow"]))}
+
+    def flow_change(call_id, authorization, sid, change):
+        """One locked, stored change of the position: expire, check the call is live, then `change(call)`."""
+        flow_read(call_id, authorization, sid, False)
+        with mutate(call_id) as call:
+            flow_expire(call)
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            change(call, call["flow"])
+            return flow_view(call)
+
+    @app.post("/calls/{call_id}/flow/event")
+    def flow_event(call_id: str, body: FlowEventBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                   _gate=worker_gate("call.flow_event")):
+        def change(call, part):
+            # call-state settles an action step itself (flow_settle after the real run): the worker never reports its outcome
+            action_outcome = isinstance(flowstate.step_of(part), ActionStep) and body.event in ("ok", "refused", "error")
+            if action_outcome or not flowstate.worker_deliverable(body.event):  # handoff_*, confirm_* and yes are call-state's own
+                audit(call, "flow", "refused", "not a worker event")
+                raise HTTPException(403, "not a worker event")
+            if part["last"] == {"from_step": body.from_step, "seq": body.seq, "event": body.event}:
+                return  # a repeat of the move just made (or made by the clock): nothing changes
+            pos = flowstate.position(part)
+            if (body.from_step, body.seq) != (pos.step, pos.transitions):
+                audit(call, "flow", "refused", "stale position")
+                raise HTTPException(409, "stale position")
+            was_action = isinstance(flowstate.step_of(part), ActionStep)
+            try:
+                flowstate.enter(part, body.event, clock(), time.time(), flow_audit(call))
+            except Refused as e:
+                raise HTTPException(409, e.reason) from None
+            spend_yes_if_left(call, was_action)  # leaving the action step without its run spends the yes
+        return flow_change(call_id, authorization, x_caller_sid, change)
+
+    @app.post("/calls/{call_id}/flow/hold", status_code=204)
+    def flow_hold(call_id: str, body: FlowHoldBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                  _gate=worker_gate("call.flow_hold")):
+        """The worker's engine put the call on hold. One audit row, nothing else changes. Call-state does not count
+        holds or enforce hold_limit: the engine does, and only reports it here."""
+        call = flow_read(call_id, authorization, x_caller_sid, False)
+        with lock:
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            now, key = clock(), (call_id, body.reason)
+            while len(holds) >= max_clients and next(iter(holds.values()))[0] <= now - window:
+                del holds[next(iter(holds))]  # the oldest expired entry goes first; shortcut: a table full of live windows shares one key per reason
+            key = key if key in holds or len(holds) < max_clients else ("*", body.reason)
+            entry = holds.get(key)
+            if entry and now - entry[0] < window:  # same call, same reason, same window: counted, carried by the next row
+                entry[1] += 1
+                return
+            holds.pop(key, None)
+            holds[key] = [now, 0]
+            audit(call, "flow", "hold", body.reason, suppressed=entry[1] if entry else 0)
+
+    @app.post("/calls/{call_id}/flow/turn")
+    def flow_turn(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                  _gate=worker_gate("call.flow_turn")):
+        return flow_change(call_id, authorization, x_caller_sid,
+                           lambda call, part: flowstate.turn(part, clock(), time.time(), flow_audit(call)))
+
+    @app.post("/calls/{call_id}/flow/entered")
+    def flow_entered(call_id: str, body: FlowStepBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                     _gate=worker_gate("call.flow_entered")):
+        def change(call, part):
+            if body.step != part["pos"]["step"]:
+                raise HTTPException(409, "not the current step")
+            flowstate.entered(part)
+        return flow_change(call_id, authorization, x_caller_sid, change)
+
+    @app.post("/calls/{call_id}/flow/spoken")
+    def flow_spoken(call_id: str, body: FlowSpokenBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                    _gate=worker_gate("call.flow_spoken")):
+        def change(call, part):
+            if body.step != part["pos"]["step"]:
+                raise HTTPException(409, "not the current step")
+            flowstate.spoken(part, body.interrupted, body.chars, time.time())
+        return flow_change(call_id, authorization, x_caller_sid, change)
+
+    def finish(call, action, reason, detail=""):  # detail: free text for the audit row (the watcher's why)
+        if reason not in ENDED_REASONS:
+            raise ValueError("ended reason must be one of " + ", ".join(sorted(ENDED_REASONS)))
         with mutate(call["id"]) as c:
-            c["state"] = "ended"
+            c["state"], c["ended_reason"], c["ended_at"] = "ended", reason, time.time()
             c["pending_handoff"] = c["pending"] = None  # a join after the end is refused; a confirmation never outlives its call
-            audit(c, action, "allowed", reason)
+            audit(c, action, "allowed", detail)
+            if reason == "expired":
+                system(c, "call.end", "expired")
         limiter.release(call["id"])  # not reached when the write failed, so the line stays with the call that still exists
         return {"state": "ended"}
 
     @app.post("/calls/{call_id}/end")
-    def end(call_id: str, authorization: str = Header(""), x_keypad_token: str = Header("")):
+    def end(call_id: str, request: Request, authorization: str = Header(""), x_keypad_token: str = Header("")):
         # worker token or the browser's keypad token (hang-up) may end a call
         call = get_call(call_id)
-        if not token_ok(x_keypad_token, call["keypad_hash"]):
-            worker_call(call_id, authorization)
-        return finish(call, "end")
+        audience = "caller" if token_ok(x_keypad_token, call["keypad_hash"]) else \
+            "capability" if worker_token_ok(call, authorization) else None
+        subject = subject_of(request, audience, call_id)
+        d = decider.decide(request, subject, "call.end", Resource("call", call_id), decider.ctx(), call_id=call_id,
+                           customer=call["customer_id"])
+        if not d.allow:
+            deny(d, authed=audience is not None)
+        try:
+            out = finish(call, "end", "hangup" if audience == "caller" else "closed")
+        except Exception as e:
+            decider.outcome(request, subject, "call.end", ok=False, reason=getattr(e, "detail", ""), call_id=call_id,
+                            customer=call["customer_id"])
+            raise
+        decider.outcome(request, subject, "call.end", ok=True, call_id=call_id, customer=call["customer_id"])
+        return out
 
     @app.post("/calls/{call_id}/closed")
-    def closed(call_id: str, authorization: str = Header("")):
+    def closed(call_id: str, _gate=worker_gate("call.closed")):
         # the worker reports the call is over, so an abandoned tab cannot hold a line; repeat reports change nothing
-        call = worker_call(call_id, authorization)
+        call = get_call(call_id)
         with lock:
             if call["state"] == "ended":
                 return {"state": "ended"}
-            return finish(call, "closed")
+            return finish(call, "closed", "closed")
+
+    def fresh(call_id):
+        """A deep copy of the call after lazy flow expiry (only a live call expires), safe to read without the lock."""
+        if call_id not in calls and (gone := store.get_ended(call_id)):  # after a restart ended calls are only in the store
+            return gone
+        call = get_call(call_id)
+        if call["state"] != "ended" and call.get("flow") is not None and flowstate.due_event(call["flow"], clock()):
+            with mutate(call_id) as c:
+                flow_expire(c)
+        with lock:
+            return copy.deepcopy(calls[call_id])
+
+    def fresh_all():
+        live = [fresh(cid) for cid in list(calls)]
+        return live + [c for c in store.load_ended(200) if c["id"] not in calls]
+
+    def staff_audit(call, action, outcome, reason):
+        # no call: the folded refusal table, so a flood of bad staff tokens cannot fill the audit file
+        audit_refusal("staff", reason, action) if call is None else audit(call, action, outcome, reason)
+
+    if not (os.environ.get("TLS_SERVER_DIR") or os.environ.get("TLS_CLIENT_DIR")):
+        log.warning("staff routes are served without TLS: loopback and the shared staff token are the only protection")
+    ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh,
+              fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit,
+              wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller)
+    # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
+    app.state.ctx = ctx  # exposed for tests
+    for module in (transcript_routes, staff, staff_state, feed):  # before the "/" mount, which would shadow them
+        # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
+        app.router.routes.extend(module.router(ctx).routes)
+    app.router.routes.extend(flow_admin.router(ctx, flows, store_row).routes)
 
     if test_posture:
         @app.post("/test/reset_bank")
@@ -794,13 +1421,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 calls.clear()
                 limiter.clear()
                 refusals.clear()
-                audit({"id": None, "customer_id": None}, "bank reset", "allowed", "test posture")
+                audit({"id": None, "customer_id": None}, "bank reset", "allowed", "ok")
             return {"reset": True}
     else:
         @app.exception_handler(405)
         async def not_here(request: Request, exc):  # the call page's static mount answers 405 to a POST: here that path is simply absent
             if request.url.path == "/test/reset_bank":
-                return JSONResponse({"detail": "Not Found"}, status_code=404)
+                return await http_exception_handler(request, StarletteHTTPException(404))  # the framework's own 404 body: no reason text of ours
             return await http_exception_handler(request, exc)
 
     def redispatch(call_id, resume):
@@ -834,9 +1461,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             audit(c, "redispatch", "allowed", str(c["dispatches"]))
         return True
 
-    def end_call(call_id, reason):
+    def end_call(call_id, detail):
         if (call := calls.get(call_id)) and call["state"] != "ended":
-            finish(call, "end", reason)
+            # MERGE-QUESTION: the watcher's end (caller left, no agent) is recorded with ended_reason "expired" (no request ended it) and its text as the audit reason
+            finish(call, "end", "expired", detail)
 
     app.state.watcher = AgentWatcher(app.state, lister, redispatch, end_call, clock=clock)
 
@@ -846,4 +1474,5 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     web = Path(__file__).resolve().parent.parent / "web"
     if web.is_dir():
         app.mount("/", StaticFiles(directory=web, html=True))
+    check_registered(app)
     return app

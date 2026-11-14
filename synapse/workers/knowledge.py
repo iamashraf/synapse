@@ -7,6 +7,7 @@ import json
 import logging
 import os
 from datetime import date
+from typing import Callable
 
 import httpx
 from livekit.agents import RunContext, StopResponse, function_tool, llm
@@ -47,8 +48,9 @@ class KnowledgeUnavailable(Exception):
 
 class KnowledgeClient:
     def __init__(self, call_id: str, worker_token: str, *, agent: str, base_url: str | None = None,
-                 transport: httpx.AsyncBaseTransport | None = None):
+                 transport: httpx.AsyncBaseTransport | None = None, caller_sid: Callable[[], str | None] = lambda: None):
         self.call_id = call_id
+        self._sid = caller_sid  # the call-state client's current sid on each request: the knowledge service forwards it to call-state
         self._http = httpx.AsyncClient(
             base_url=base_url or os.environ.get("KNOWLEDGE_URL", "http://127.0.0.1:8802"),
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
@@ -66,7 +68,7 @@ class KnowledgeClient:
         body = {"call_id": self.call_id, "query": query, "tier": "verified"}
         for attempt in range(2):
             try:
-                r = await self._http.post("/search", json=body)
+                r = await self._http.post("/search", json=body, headers={"X-Caller-Sid": sid} if (sid := self._sid()) else None)
                 break
             except httpx.TransportError:
                 if attempt:

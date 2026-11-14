@@ -6,7 +6,10 @@ from synapse.tls.files import server_context
 
 
 def require_tls(env=os.environ) -> bool:
-    return env.get("SYNAPSE_REQUIRE_TLS") == "1"
+    value = env.get("SYNAPSE_REQUIRE_TLS")
+    if value not in (None, "0", "1"):  # "true" or "yes" must not silently leave the stack on plain http
+        raise ValueError("SYNAPSE_REQUIRE_TLS must be unset, 0 or 1")
+    return value == "1"
 
 
 def server_folder(env=os.environ, *, calls_services: bool) -> Path | None:

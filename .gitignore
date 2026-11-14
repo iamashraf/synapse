@@ -8,3 +8,5 @@ models/
 e2e/node_modules/
 .DS_Store
 .pki/
+.secrets/
+flows/.lock

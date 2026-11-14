@@ -29,7 +29,7 @@ class FakeDispatcher:
 
 
 class FakeCallState:
-    def get_state(self, call_id, token):
+    def get_state(self, call_id, token, caller_sid=""):
         raise PermissionError
 
 
@@ -65,7 +65,8 @@ def test_every_route_has_a_policy_entry(tmp_path, knowledge_index, no_tls_env, m
     sdk = tmp_path / "sdk"
     sdk.mkdir()
     monkeypatch.setenv("SDK_DIST", str(sdk))
-    check_policy(callstate_app(dispatcher=FakeDispatcher()), CALLSTATE)
+    app = callstate_app(dispatcher=FakeDispatcher())
+    check_policy(app, callstate_main.policy_for(app))  # the posture row is dropped while its route is absent
     check_policy(memory_app(FakeCallState(), str(tmp_path / "m.db")), MEMORY)
     check_policy(knowledge_app(index=knowledge_index, callstate=FakeCallState()), KNOWLEDGE)
 
@@ -247,12 +248,45 @@ def test_callstate_internal_listener_by_identity(live):
     assert request(pki, iport, "GET", "/calls/x/state", "memory-client").status_code == 404   # past the policy, unknown call
     r = request(pki, iport, "POST", "/calls/x/handoff", "memory-client", json={"to": "lost_card"})
     assert r.status_code == 403 and r.json() == {"detail": "identity not allowed"}
-    for path in ("caller_joined", "closed"):
-        assert request(pki, iport, "POST", f"/calls/x/{path}", "agent-client").status_code == 404, path   # the handler's, not the policy's
-        assert request(pki, iport, "POST", f"/calls/x/{path}", "memory-client").status_code == 403, path
+    for path, body in (("caller_joined", {"sid": "PA_x"}), ("closed", None)):
+        assert request(pki, iport, "POST", f"/calls/x/{path}", "agent-client", json=body).status_code == 404, path   # the handler's, not the policy's
+        assert request(pki, iport, "POST", f"/calls/x/{path}", "memory-client", json=body).status_code == 403, path
 
 
 def test_callstate_internal_listener_needs_a_client_certificate(live):
     pki, _, iport = live
     with pytest.raises(httpx.TransportError):
         request(pki, iport, "GET", "/calls/x/state", None)
+
+
+# the switch accepts only unset, "0" or "1"
+
+@pytest.mark.parametrize("value", ["true", "yes", "1 ", "2", ""])
+def test_require_tls_rejects_any_other_value(value):
+    with pytest.raises(ValueError, match="SYNAPSE_REQUIRE_TLS"):
+        switch.require_tls({"SYNAPSE_REQUIRE_TLS": value})
+
+
+# call-state dispatches to LiveKit, so it needs the client folder when that hop is https or the switch is on
+
+def test_callstate_needs_a_client_folder_for_an_https_livekit(no_tls_env, monkeypatch, pki):
+    monkeypatch.setenv("TLS_SERVER_DIR", str(pki / "callstate-server"))
+    monkeypatch.setenv("LIVEKIT_URL", "https://livekit:9980")
+    with pytest.raises(ValueError, match="TLS_CLIENT_DIR is required"):
+        callstate_main.build_listeners()
+    monkeypatch.setenv("TLS_CLIENT_DIR", str(pki / "agent-client"))
+    assert len(callstate_main.build_listeners()) == 2
+
+
+def test_callstate_needs_a_client_folder_under_the_switch(no_tls_env, monkeypatch, pki):
+    monkeypatch.setenv("TLS_SERVER_DIR", str(pki / "callstate-server"))
+    monkeypatch.setenv("SYNAPSE_REQUIRE_TLS", "1")
+    with pytest.raises(ValueError, match="TLS_CLIENT_DIR is required"):
+        callstate_main.build_listeners()
+    monkeypatch.setenv("TLS_CLIENT_DIR", str(pki / "agent-client"))
+    assert len(callstate_main.build_listeners()) == 2
+
+
+def test_callstate_plain_legacy_start_needs_no_client_folder(no_tls_env, monkeypatch):
+    monkeypatch.setenv("LIVEKIT_URL", "http://livekit:7880")
+    assert callstate_main.build_listeners() == []

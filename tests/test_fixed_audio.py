@@ -151,7 +151,7 @@ def test_the_key_names_the_voice_settings():
     assert fixed_audio.key("Hello!", **base) != k
 
 
-def test_the_voice_the_session_uses_is_the_voice_the_cache_is_keyed_on(monkeypatch):
+def test_the_voice_the_session_uses_is_the_voice_the_cache_is_keyed_on(monkeypatch, no_llm_prewarm):
     import asyncio
 
     from synapse.workers import agent

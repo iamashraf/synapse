@@ -76,6 +76,12 @@ add("P0b", "health from browser", replace(BROWSER_ANON, listener="internal"), "h
 add("P0b", "health on public", BROWSER_ANON, "health.read", Resource("health"), ctx(), False, "P29", "wrong listener")
 add("P0b", "health with no identity", Subject(None, "internal"), "health.read", Resource("health"), ctx(), False, "P29", "identity not allowed")
 
+add("P0c", "test reset from e2e", Subject("e2e", "internal"), "test.reset_bank", Resource("test"), ctx(), True)
+for _who in ("agent", "ops", "memory", "console"):
+    add("P0c", f"test reset from {_who}", Subject(_who, "internal"), "test.reset_bank", Resource("test"), ctx(), False, "P29", "identity not allowed")
+add("P0c", "test reset on public", Subject("ops", "public"), "test.reset_bank", Resource("test"), ctx(), False, "P29", "wrong listener")
+add("P0c", "test reset with no identity", Subject(None, "internal"), "test.reset_bank", Resource("test"), ctx(), False, "P29", "identity not allowed")
+
 # P1 create
 add("P1", "good origin, admitted", BROWSER_ANON, "call.create", Resource("call", attrs={"origin_ok": True, "admit_refusal": None}), ctx(), True)
 add("P1", "bad origin", BROWSER_ANON, "call.create", Resource("call", attrs={"origin_ok": False, "admit_refusal": None}), ctx(), False, reason="origin")
@@ -198,6 +204,31 @@ for rule, subj in (("P10", AGENT_KNW), ("P10L", AGENT_CAP)):
     add(rule, "search ended call", subj, "knowledge.search", call_res(), ENDED, False, reason="forbidden")
     add(rule, "search from memory", replace(subj, identity="memory"), "knowledge.search", call_res(), OPEN, False, "P29", "identity not allowed")
 add("P10", "search with a memory ticket", AGENT_MEM, "knowledge.search", call_res(), OPEN, False, "P29", "wrong audience")
+
+# P4f flow reads, P5f the worker's flow and transcript writes
+FLOW_READS = ("call.flow_read", "call.flow_graph_read")
+FLOW_WRITES = ("call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write")
+for rule, acts in (("P4f", FLOW_READS), ("P5f", FLOW_WRITES)):
+    for act in acts:
+        add(rule, f"agent {act}", AGENT_CAP, act, call_res(), OPEN, True)
+        add(rule, f"{act} wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), act, call_res(), OPEN, False, reason="bad token")
+        add(rule, f"{act} from memory", MEMORY_CAP, act, call_res(), OPEN, False, "P29", "identity not allowed")
+        add(rule, f"{act} with a memory ticket", AGENT_MEM, act, call_res(), OPEN, False, "P29", "wrong audience")
+        add(rule, f"{act} on public", replace(AGENT_CAP, listener="public"), act, call_res(), OPEN, False, "P29", "wrong listener")
+        add(rule, f"{act} with no identity", Subject(None, "internal"), act, call_res(), OPEN, False, "P29", "identity not allowed")
+
+# P30 / P31 staff routes: identity only, no call binding
+STAFF_S1 = ("staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload")
+for act in STAFF_S1 + ("staff.call_state_read",):
+    rule, who = ("P31", ("console", "owner-cli", "e2e")) if act == "staff.call_state_read" else ("P30", ("console",))
+    for ident in who:
+        add(rule, f"{act} from {ident}", Subject(ident, "internal"), act, Resource("staff"), ctx(), True)
+    add(rule, f"{act} from the agent", AGENT_CAP, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
+    add(rule, f"{act} from the browser", replace(BROWSER_ANON, listener="internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
+    add(rule, f"{act} on public", Subject("console", "public"), act, Resource("staff"), ctx(), False, "P29", "wrong listener")
+    add(rule, f"{act} with no identity", Subject(None, "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
+for act in STAFF_S1:
+    add("P30", f"{act} from owner-cli", Subject("owner-cli", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
 
 add("P28", "nobody manages staff", Subject("staff-gateway", "internal", None, None, "u1", "admin"), "staff.manage", Resource("staff"), ctx(), False, "P28")
 add("P28", "not even the agent", AGENT_CAP, "staff.manage", Resource("staff"), ctx(), False, "P28")

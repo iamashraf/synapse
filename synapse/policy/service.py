@@ -42,10 +42,8 @@ def _app_keys(app) -> set[str]:
         if isinstance(route, Mount):
             keys.add(f"MOUNT {route.path or '/'}")
             continue
-        methods = set(getattr(route, "methods", None) or {"WEBSOCKET"})
-        if "GET" in methods:
-            methods.discard("HEAD")  # Starlette adds HEAD to every GET route
-        keys.update(f"{m} {route.path}" for m in methods)
+        # HEAD and OPTIONS never have an entry: piece 15's check_policy ignores them too
+        keys.update(f"{m} {route.path}" for m in (getattr(route, "methods", None) or {"WEBSOCKET"}) if m not in ("HEAD", "OPTIONS"))
     return keys
 
 
@@ -112,9 +110,9 @@ class DecisionGuard:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         state = scope.setdefault("state", {})
-        state["decided"] = False
         key = route_key(self.starlette_app, scope)
         spec = self.routes.get(key or "")
+        state["decided"] = False
         if spec is not None:
             state["action"], state["route_listeners"] = spec.action, spec.listeners
         if spec is not None and spec.static:
@@ -188,17 +186,27 @@ class Decider:
         return Context(now=self.clock(), wall=self.wall(), call=call_facts, limits=limits)
 
     def decide(self, request: Request, subject: Subject, action: str, resource: Resource, ctx: Context, *,
-               call_id: str | None = None, customer: str | None = None, resource_ref: str | None = None) -> Decision:
-        return self._decide(request.scope, subject, action, resource, ctx, call_id, customer, resource_ref)
+               call_id: str | None = None, customer: str | None = None, resource_ref: str | None = None,
+               on_deny: Callable[[Decision], int | None] | None = None) -> Decision:
+        """`on_deny` runs once for a refusal (chain or not) and returns the suppressed count the row carries, or None
+        when the row is folded into an earlier one and none is written."""
+        return self._decide(request.scope, subject, action, resource, ctx, call_id, customer, resource_ref, on_deny)
 
-    def _decide(self, scope, subject, action, resource, ctx, call_id=None, customer=None, resource_ref=None) -> Decision:
+    def _decide(self, scope, subject, action, resource, ctx, call_id=None, customer=None, resource_ref=None,
+                on_deny=None) -> Decision:
         d = authorize(subject, action, resource, ctx, rules=self.rules, actions=self.actions)
         spec = self.actions.get(action)
+        suppressed = 0
+        if on_deny is not None and not d.allow:
+            folded = on_deny(d)
+            if folded is None:  # folded into an earlier row: write none
+                return d
+            suppressed = folded
         if self.chain is not None and not (d.allow and spec is not None and not spec.audit_allow):
             kind = "attempt" if d.allow and spec is not None and spec.state_changing else "decision"
             try:
                 self.chain.write(event_from_decision(d, subject, kind=kind, call_id=call_id, customer=customer,
-                                                     resource=resource_ref))
+                                                     resource=resource_ref, suppressed=suppressed))
             except AuditUnavailable as e:
                 self._degrade(e)
                 if d.allow:  # nothing runs that could not be recorded
@@ -223,7 +231,14 @@ class Decider:
         except Exception as e:  # never raises: the act already happened
             self._degrade(e)
 
-    def decide_static(self, scope, action: str) -> Decision:
-        peer = scope.get("state", {}).get("peer")
-        subject = Subject(identity=peer, listener="public", audience=None)
-        return self._decide(scope, subject, action, Resource("page"), self.ctx())
+    def decide_static(self, scope, action: str, listener: str | None = None) -> Decision:
+        """A route decided with no handler. `listener` is the one the request arrived on; without it, the peer's, else the route's."""
+        state = scope.get("state", {})
+        peer = state.get("peer")
+        if listener is None:
+            routed = state.get("route_listeners") or frozenset()
+            listener = listener_of_peer(peer) if peer is not None else next(iter(routed)) if len(routed) == 1 else "public"
+        if peer is None and not self.strict:  # lenient, as subject(): no peer is a test client, so the listener names the identity
+            peer = ("browser" if listener == "public" else "e2e" if action == "test.reset_bank"
+                    else "console" if action.startswith("staff.") else "agent")
+        return self._decide(scope, Subject(identity=peer, listener=listener, audience=None), action, Resource("page"), self.ctx())

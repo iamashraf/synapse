@@ -7,12 +7,12 @@ from synapse.tls.client import AsyncRotatingTransport, ClientTls, RotatingTransp
 from synapse.tls.switch import require_tls
 
 
-def _check(url: str) -> bool:
-    """True for https. A plain http URL is refused once the switch is on."""
+def _check(url: str, env=os.environ) -> bool:
+    """True for https. A plain http URL is refused once the switch is on; the message never carries the URL."""
     if url.startswith("https://"):
         return True
-    if require_tls():
-        raise ValueError(f"{url} is plain http and SYNAPSE_REQUIRE_TLS=1")
+    if require_tls(env):
+        raise ValueError("a plain http URL is refused because SYNAPSE_REQUIRE_TLS=1")
     return False
 
 
@@ -35,7 +35,7 @@ def verify_only_context() -> ssl.SSLContext:
 def openai_client(url: str):
     """The speech plugins' client for an https service (mutual TLS, built per session so a new call has the new
     certificate), or None for plain http."""
-    if not url.startswith("https://"):
+    if not _check(url):
         return None
     import httpx2
     import openai

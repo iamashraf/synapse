@@ -191,12 +191,16 @@ class Studio:
             raise StoreError("invalid", "status")
 
         def go(v: Version) -> None:
-            self._expect(v, "candidate")
+            if not (v.state == "candidate" or v.state == "active" and v.regate):  # an active agent marked for a new gate
+                raise Refused("state")
             if not isinstance(report, dict) or hashlib.sha256(canonical_json(report)).hexdigest() != report_sha:
                 raise Refused("hash")
             self.store.put_gate(kind, name, version, status=status, version_sha=v.sha256, report_sha=report_sha,
                                 report=report, catalogue_sha256=report.get("catalogue_sha256"),
                                 floor_sha256=report.get("floor_sha256"), packs_sha256=report.get("packs_sha256"))
+            if v.regate and status == "passed":  # back in the next bundle
+                self.store.set_regate(kind, name, version, False)
+                self.store.meta_incr("desired_seq")
 
         self._version_run("studio.gate", kind, name, version, subject, go,
                           {"passed": "gate passed", "failed": "gate failed"}.get(status, "updated"))
@@ -300,6 +304,7 @@ class Studio:
         if bad:
             raise Refused("in_use", issues=tuple(BlockIssue("in_use", f"agent:{n}", "the new version breaks this active agent") for n in bad))
         for agent in regate:
+            self.store.set_regate("agent", agent.name, agent.version, True)  # inactive in the bundle until re-gated
             self.store.add_transition("agent", agent.name, agent.version, "active", "active", "regate", actor,
                                       f"{v.kind}:{v.name}@{v.version}")
 

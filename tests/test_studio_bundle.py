@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from test_studio_activeset import guardrail as _guardrail
 from test_studio_activeset import policy
+from test_studio_agent import body as agent_body
 
 from synapse.audit.keys import KeyRing, keygen
 from synapse.studio import bundle as B
@@ -402,19 +403,6 @@ def test_kill_survives_a_listed_body_file_that_cannot_be_read(env, damage):
     assert e.value.kill is True
 
 
-def test_an_agent_whose_only_issue_is_a_raised_tool_tier_does_not_make_the_bundle_invalid(env):
-    from test_studio_agent import body
-    env.put("agent", "card_replacement", body(entry_tier="unverified", grants=["list_cards"], prompt={
-        "role": "You help a caller replace a lost or stolen bank card.", "style": "Calm and brief.", "tool_notes": {}}))
-    env.bump()
-    env.write()
-    assert "card_replacement" in env.read().activeset.agents
-    env.put("agent", "other_one", body(name="other_one", entry_tier="unverified", guardrail="nope"))
-    env.bump()
-    env.write()
-    assert code(env.read) == "body_invalid"
-
-
 def _killed(env):
     env.store.meta_set("kill_switch", "1")
     env.bump()
@@ -504,3 +492,18 @@ def test_reconcile_rewrites_a_stale_kill_record_when_the_bundle_is_current(env):
     (env.root / "KILL").unlink()
     assert reconcile(env.store, env.root, env.keys, now=NOW) is None
     assert B.read_kill(env.root, env.keys) is True
+
+
+def test_an_agent_below_its_tool_tier_is_refused_by_the_reader_unless_marked_for_regate(env):
+    a = env.put("agent", "card_replacement", agent_body(entry_tier="unverified", guardrail="g_one"))
+    env.bump()
+    env.write()
+    assert code(env.read) == "body_invalid"  # the reader no longer tolerates entry_tier_below_grants
+    env.store.set_regate("agent", "card_replacement", a.version, True)
+    env.bump()
+    env.write()
+    assert "agent/card_replacement/v001" not in env.read().manifest.active and env.read().activeset.agents == {}
+    env.store.set_regate("agent", "card_replacement", a.version, False)  # a passed gate clears it
+    env.bump()
+    env.write()
+    assert code(env.read) == "body_invalid"

@@ -437,6 +437,7 @@ def test_a_tool_tier_raise_keeps_the_agent_active_and_marks_it_for_regate(env):
     v2 = env.ready(env.candidate("tool", "t_one", {**TOOL, "title": "two"}), approvers=(BOB,))
     assert env.s.activate("tool", "t_one", v2.version, subject=ALICE).state == "active"
     assert env.store.active_version("agent", "a_one").version == agent.version
+    assert env.store.active_version("agent", "a_one").regate is True
     assert [(t.op, t.reason) for t in env.store.transitions("agent", "a_one")][-1] == ("regate", "tool:t_one@v002")
 
 
@@ -489,3 +490,15 @@ def test_rollback_candidate_keeps_the_old_authors_so_they_cannot_approve_as_othe
     assert "alice" in v.editors
     env.gate(v)
     refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=ALICE))
+
+
+def test_a_marked_agent_is_back_after_a_new_gate_passes(env):
+    agent = _tool_and_agent(env)
+    env.issues["agent"] = [BlockIssue("entry_tier_below_grants", "entry_tier", "x")]
+    env.s.activate("tool", "t_one", env.ready(env.candidate("tool", "t_one", {**TOOL, "title": "two"}), approvers=(BOB,)).version,
+                   subject=ALICE)
+    assert env.store.get_version("agent", "a_one", agent.version).regate is True
+    seq = env.store.meta_get("desired_seq")
+    env.gate(agent)
+    assert env.store.get_version("agent", "a_one", agent.version).regate is False
+    assert int(env.store.meta_get("desired_seq")) == int(seq) + 1

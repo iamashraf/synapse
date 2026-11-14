@@ -51,6 +51,7 @@ class Version:
     created_by: str
     created_at: str
     editors: tuple[str, ...] = ()  # every editor of the draft it came from, the submitter included
+    regate: bool = False  # active but out of the bundle until a new gate passes (a raised tool tier broke its entry tier)
 
 
 @dataclass(frozen=True)
@@ -119,7 +120,11 @@ def _schema_v4(db: sqlite3.Connection) -> None:
     db.executescript((Path(__file__).with_name("schema_v4.sql")).read_text())
 
 
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_schema_v1, _schema_v2, _schema_v3, _schema_v4]
+def _schema_v5(db: sqlite3.Connection) -> None:
+    db.executescript((Path(__file__).with_name("schema_v5.sql")).read_text())
+
+
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_schema_v1, _schema_v2, _schema_v3, _schema_v4, _schema_v5]
 
 
 def _j(data) -> str | None:
@@ -166,12 +171,12 @@ def _draft(r) -> Draft:
 
 def _version(r) -> Version:
     return Version(r[0], r[1], r[2], r[3], r[4], json.loads(r[5]), json.loads(r[6]) if r[6] else None, r[7], r[8],
-                   r[9], bool(r[10]), r[11], r[12], tuple(json.loads(r[13])))
+                   r[9], bool(r[10]), r[11], r[12], tuple(json.loads(r[13])), bool(r[14]))
 
 
 _DRAFT_COLS = "kind, name, rev, body, updated_by, updated_at, last_validation, editors"
 _VERSION_COLS = ("kind, name, version, parent, sha256, body, locks, compiled_sha256, state, retired_reason, disabled, "
-                 "created_by, created_at, editors")
+                 "created_by, created_at, editors, regate")
 
 
 class Store:
@@ -312,7 +317,7 @@ class Store:
             if n > 999:
                 raise StoreError("limit", "version v999 is the last")
             ver = f"v{n:03d}"
-            self._db.execute(f"INSERT INTO versions ({_VERSION_COLS}) VALUES (?,?,?,?,?,?,?,?,'candidate',NULL,0,?,?,?)",
+            self._db.execute(f"INSERT INTO versions ({_VERSION_COLS}) VALUES (?,?,?,?,?,?,?,?,'candidate',NULL,0,?,?,?,0)",
                              (kind, name, ver, parent, sha, text, locks_text, compiled_sha256, actor, self._now(),
                               _j(sorted({actor, *editors}))))
             return self.get_version(kind, name, ver)
@@ -399,6 +404,12 @@ class Store:
             if not n:
                 raise StoreError("not_found", f"{kind} {name} {version}")
         return self.get_version(kind, name, version)
+
+    def set_regate(self, kind: str, name: str, version: str, flag: bool) -> None:
+        _check(kind, name, version)
+        with self._lock:
+            self._db.execute("UPDATE versions SET regate=? WHERE kind=? AND name=? AND version=?",
+                             (int(flag), kind, name, version))
 
     def set_disabled(self, kind: str, name: str, version: str) -> Version:
         """There is no way back: a disabled version is cleared only by cloning it into a new draft."""

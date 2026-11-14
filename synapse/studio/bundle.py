@@ -169,7 +169,7 @@ def _snapshot(store: Store):
     """One transaction, so the sequence number and the content agree."""
     def go():
         seq = int(store.meta_get("desired_seq") or 0)
-        active = store.all_active()
+        active = [v for v in store.all_active() if not v.regate]  # a marked agent is inactive until it is re-gated
         blocks = {(v.kind, v.name, v.version): v for v in active if v.kind != "binding"}
         for v in active:
             if v.kind == "flow":
@@ -418,8 +418,7 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
                   agents={n: a for n, (_, a) in agents.items()},
                   tags={t for _, a in agents.values() for t in a.knowledge_tags},
                   queues={a.routing.queue for _, a in agents.values() if a.routing})
-    # a raised tool tier below an agent's entry tier is not a bundle fault: the stricter tier is what the runtime enforces
-    if any(i.code != "entry_tier_below_grants" for _, a in agents.values() for i in validate_agent(a, d)):
+    if any(validate_agent(a, d) for _, a in agents.values()):
         raise BundleError("body_invalid")
     aset = ActiveSet(tools=tools, guardrails=pick["guardrail"], policies=pick["policy"], agents=agents,
                      templates=pick["template"], catalogue_sha256=m.catalogue_sha256, floor_sha256=m.floor_sha256,

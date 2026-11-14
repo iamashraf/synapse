@@ -7,7 +7,7 @@ from synapse.policy.model import Subject
 from synapse.studio.activeset import builtin_activeset
 from synapse.studio.api.errors import ApiError
 from synapse.studio.assistant import tools
-from synapse.studio.assistant.staging import Staging
+from synapse.studio.assistant.staging import Staging, apply_changes, diff_bodies
 from synapse.studio.assistant.store import AssistantStore
 from synapse.studio.assistant.tools import ToolContext, call_tool
 from synapse.studio.audit import StudioAudit
@@ -33,34 +33,6 @@ class Chain:
         self.events.append(event)
 
 
-class Differ:
-    """A top-level-key diff: one change per key that differs. Stands in for piece 36's diff."""
-
-    def diff(self, base, proposed):
-        keys = sorted(set(base) | set(proposed))
-        return {"changes": [{"id": f"c{i}", "path": k, "after": proposed.get(k), "removed": k not in proposed}
-                            for i, k in enumerate(keys) if base.get(k) != proposed.get(k)]}
-
-    def apply(self, base, diff, change_ids):
-        known = {c["id"]: c for c in diff["changes"]}
-        if not change_ids or set(change_ids) - set(known):
-            raise ValueError("change ids")
-        out = dict(base)
-        for cid in change_ids:
-            c = known[cid]
-            out.pop(c["path"], None) if c["removed"] else out.__setitem__(c["path"], c["after"])
-        return out
-
-
-class Runner:
-    def __init__(self):
-        self.calls = []
-
-    def run(self, kind, name, version, *, confirm, confirmed_by):
-        self.calls.append((kind, name, version, confirm, confirmed_by))
-        return {"status": "queued"}
-
-
 def validate(body, active):
     out = [BlockIssue("bad_key", "bad", "no") for _ in ("bad",) if "bad" in body]
     if ("a" in body) != ("b" in body):
@@ -70,11 +42,11 @@ def validate(body, active):
 
 class Env:
     def __init__(self, tmp_path):
-        self.store, self.chain, self.runner = Store(tmp_path / "s.db"), Chain(), Runner()
+        self.store, self.chain = Store(tmp_path / "s.db"), Chain()
         self.assistant = AssistantStore(self.store)
         self.studio = Studio(self.store, StudioAudit(self.chain), {k: validate for k in KINDS}, lambda: frozenset(),
                              builtin_activeset, owner_os_user="user", clock=lambda: NOW)
-        self.staging = Staging(self.studio, self.assistant, Differ(), self.chain, gate_runner=self.runner)
+        self.staging = Staging(self.studio, self.assistant, self.chain)
 
     def ctx(self, subject=ALICE) -> ToolContext:
         s = self.assistant.create_session(subject.user, subject.role)
@@ -213,33 +185,85 @@ def test_accepted_draft_still_needs_gate_approval_activation(env):
     assert env.store.active_version("agent", "card_agent") is None and env.rows("gates") == 0
 
 
+def draft_for(env, name="card_agent", actor="alice", kind="agent"):
+    return env.store.create_draft(kind, name, {"title": "x"}, actor=actor)
+
+
 def test_stage_gate_request_executes_nothing(env):
-    v = env.active("agent", "card_agent", BODY)
-    r = call_tool(env.ctx(), "gate.request", {"kind": "agent", "name": "card_agent", "version": v.version})
-    assert r.ok and r.data["status"] == "staged" and env.runner.calls == [] and env.rows("gates") == 0
+    draft_for(env)
+    r = call_tool(env.ctx(), "gate.request", {"kind": "agent", "name": "card_agent"})
+    assert r.ok and r.data["status"] == "staged" and r.data["rev"] == 1
+    assert env.store.list_versions("agent", "card_agent", after=None, limit=5).items == () and env.rows("gates") == 0
 
 
-def test_confirm_gate_request_needs_admin_route_and_sets_confirmed_by(env):
-    v = env.active("agent", "card_agent", BODY)
-    ctx = env.ctx()
-    req = env.staging.stage_gate_request(ctx, "agent", "card_agent", v.version)
+def test_confirm_gate_request_submits_the_draft_as_the_admin(env):
+    draft_for(env)
+    req = env.staging.stage_gate_request(env.ctx(), "agent", "card_agent")
     with pytest.raises(ApiError) as e:
         env.staging.confirm_gate_request(BOB, req["id"])
-    assert e.value.status == 404
-    env.staging.confirm_gate_request(ALICE, req["id"])
-    assert env.runner.calls == [("agent", "card_agent", v.version, True, "alice")]
+    assert e.value.status == 404 and env.store.active_version("agent", "card_agent") is None
+    out = env.staging.confirm_gate_request(ALICE, req["id"])
+    v = env.store.get_version("agent", "card_agent", out["version"])
+    assert (v.created_by, v.state) == ("alice", "candidate") and v.editors == ("alice",)
+    submitted = [e for e in env.chain.events if e.action == "studio.submit"]
+    assert submitted and all(e.subject.user == "alice" and e.subject.role == "admin" for e in submitted)
+    assert env.rows("gates") == 0 and env.rows("approvals") == 0 and env.store.active_version("agent", "card_agent") is None
     with pytest.raises(ApiError) as e:  # a request runs once
         env.staging.confirm_gate_request(ALICE, req["id"])
     assert e.value.status == 409
 
 
+def test_confirm_refuses_a_draft_that_changed_since_staging(env):
+    draft_for(env)
+    req = env.staging.stage_gate_request(env.ctx(), "agent", "card_agent")
+    env.store.put_draft("agent", "card_agent", {"title": "changed"}, expected_rev=1, actor="alice")
+    with pytest.raises(ApiError) as e:
+        env.staging.confirm_gate_request(ALICE, req["id"])
+    assert (e.value.status, e.value.code) == (409, "stale_hash") and env.store.list_versions("agent", "card_agent", after=None, limit=5).items == ()
+
+
+def test_confirm_invalid_draft_is_400_with_issues_and_no_version(env):
+    env.store.create_draft("agent", "card_agent", {"bad": 1}, actor="alice")
+    req = env.staging.stage_gate_request(env.ctx(), "agent", "card_agent")
+    with pytest.raises(ApiError) as e:
+        env.staging.confirm_gate_request(ALICE, req["id"])
+    assert (e.value.status, e.value.code) == (400, "validation_failed") and e.value.issues
+
+
+def test_confirm_checks_the_admins_own_permission(env):
+    draft_for(env)
+    auditor = Subject("staff-gateway", "internal", user="alice", role="auditor")
+    req = env.staging.stage_gate_request(env.ctx(), "agent", "card_agent")
+    with pytest.raises(ApiError) as e:
+        env.staging.confirm_gate_request(auditor, req["id"])
+    assert e.value.status == 403 and env.store.list_versions("agent", "card_agent", after=None, limit=5).items == ()
+
+
 def test_assistant_cannot_confirm(env):
-    v = env.active("agent", "card_agent", BODY)
-    req = env.staging.stage_gate_request(env.ctx(), "agent", "card_agent", v.version)
+    draft_for(env)
+    req = env.staging.stage_gate_request(env.ctx(), "agent", "card_agent")
     assert not any("confirm" in n for n in tools.TOOL_NAMES)
     with pytest.raises(ApiError) as e:
         env.staging.confirm_gate_request(ASSISTANT, req["id"])
-    assert e.value.status == 403 and env.runner.calls == []
+    assert e.value.status == 403 and env.store.list_versions("agent", "card_agent", after=None, limit=5).items == ()
+
+
+def test_diff_is_structural_with_stable_ids_and_apply_takes_a_subset():
+    base = {"title": "t", "prompt": {"role": "r", "style": "s"}, "grants": ["a"], "gone": 1}
+    new = {"title": "t", "prompt": {"role": "r2", "style": "s", "extra": "e"}, "grants": ["a", "b"], "added": {"k": 1}}
+    changes = diff_bodies(base, new)["changes"]
+    got = {c["path"]: (c["op"], c["before"], c["after"]) for c in changes}
+    assert got == {"added": ("add", None, {"k": 1}), "gone": ("remove", 1, None), "grants": ("replace", ["a"], ["a", "b"]),
+                   "prompt.extra": ("add", None, "e"), "prompt.role": ("replace", "r", "r2")}
+    assert [c["id"] for c in changes] == [f"c{i}" for i in range(5)] and diff_bodies(base, new) == {"changes": changes}
+    ids = {c["path"]: c["id"] for c in changes}
+    out = apply_changes(base, changes, [ids["prompt.role"], ids["gone"]])
+    assert out == {"title": "t", "prompt": {"role": "r2", "style": "s"}, "grants": ["a"]} and base["gone"] == 1  # base untouched
+    assert apply_changes(base, changes, list(ids.values())) == new
+    assert diff_bodies(new, new) == {"changes": []}
+    for bad in ([], ["c99"], ["c0", "c0"]):
+        with pytest.raises(ValueError):
+            apply_changes(base, changes, bad)
 
 
 def test_flow_proposal_runs_static_flow_gate_and_returns_walk(env):

@@ -5,7 +5,7 @@ import json
 import secrets
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import Any, Literal
 
 from synapse import specialists
 from synapse.audit.row import AuditEvent, SubjectRef
@@ -18,7 +18,7 @@ from synapse.studio.assistant.store import AssistantStore
 from synapse.studio.assistant.tools import ToolContext, effective_allowed
 from synapse.studio.blocks.common import BlockIssue, canonical_json, version_sha
 from synapse.studio.blocks.tool import builtin_tooldefs
-from synapse.studio.ops import Studio, _ref
+from synapse.studio.ops import Actor, Refused, Studio, _ref
 from synapse.studio.store import MAX_BODY_BYTES, Draft, RevConflict, StoreError
 
 MAX_FIX_ROUNDS = 3
@@ -26,20 +26,46 @@ GATEWAY = "staff-gateway"
 Status = Literal["staged", "accepted", "rejected", "invalid"]
 
 
-class Differ(Protocol):
-    """Piece 36 supplies this (its `diff` and `Change`); not on this base. A diff is a JSON-safe dict whose
-    "changes" list holds dicts that each carry a unique "id"."""
+def _walk(base: dict, new: dict, prefix: str, out: list[dict]) -> None:
+    for k in sorted(base.keys() | new.keys()):
+        path = f"{prefix}{k}"
+        if k not in base:
+            out.append({"path": path, "op": "add", "before": None, "after": new[k]})
+        elif k not in new:
+            out.append({"path": path, "op": "remove", "before": base[k], "after": None})
+        elif isinstance(base[k], dict) and isinstance(new[k], dict):
+            _walk(base[k], new[k], path + ".", out)
+        elif base[k] != new[k]:  # a list or a scalar changes as one unit
+            out.append({"path": path, "op": "replace", "before": base[k], "after": new[k]})
 
-    def diff(self, base: dict, proposed: dict) -> dict: ...
 
-    def apply(self, base: dict, diff: dict, change_ids: Sequence[str]) -> dict:
-        """The base with only the chosen changes applied. Raises ValueError for an unknown or empty id list."""
+def diff_bodies(base: dict, new: dict) -> dict:
+    """The structural difference of two bodies: one change per differing key, nested dicts walked, lists and scalars whole.
+    Ids are c0, c1, ... in path order, so the same two bodies always give the same ids. Pure code: nothing a model says."""
+    changes: list[dict] = []
+    _walk(base, new, "", changes)
+    return {"changes": [{"id": f"c{i}", **c} for i, c in enumerate(changes)]}
 
 
-class GateRunner(Protocol):
-    """Piece 36's gate route logic (and piece 33's run_flow_gate behind it); not on this base."""
-
-    def run(self, kind: str, name: str, version: str, *, confirm: bool, confirmed_by: str) -> dict: ...
+def apply_changes(base: dict, changes: Sequence[dict], change_ids: Sequence[str]) -> dict:
+    """A copy of base with only the chosen changes applied. ValueError for none, a repeated id or an unknown id."""
+    known = {c["id"]: c for c in changes}
+    if not change_ids or len(set(change_ids)) != len(change_ids) or set(change_ids) - known.keys():
+        raise ValueError("change ids")
+    out = json.loads(json.dumps(base))
+    for cid in change_ids:
+        c = known[cid]
+        *parents, leaf = c["path"].split(".")
+        node = out
+        for k in parents:
+            node = node.setdefault(k, {})
+            if not isinstance(node, dict):
+                raise ValueError("path")
+        if c["op"] == "remove":
+            node.pop(leaf, None)
+        else:
+            node[leaf] = json.loads(json.dumps(c["after"]))
+    return out
 
 
 @dataclass(frozen=True)
@@ -69,9 +95,8 @@ def _issues_json(issues) -> str:
 
 
 class Staging:
-    def __init__(self, studio: Studio, assistant: AssistantStore, differ: Differ, chain, *,
-                 gate_runner: GateRunner | None = None):
-        self.studio, self.assistant, self.differ, self.chain, self.runner = studio, assistant, differ, chain, gate_runner
+    def __init__(self, studio: Studio, assistant: AssistantStore, chain):
+        self.studio, self.assistant, self.chain = studio, assistant, chain
         self.store = studio.store
 
     # -- the assistant's side: stages only
@@ -106,7 +131,7 @@ class Staging:
             raise StoreError("limit", "fix rounds")
         base = self._base(kind, name, base_rev)
         issues = self._validate(kind, body)
-        diff = self.differ.diff(base, body)
+        diff = diff_bodies(base, body)
         if kind == "flow" and not issues:
             diff["walk"] = self._walk(body)
         active = self.store.active_version(kind, name)
@@ -128,16 +153,17 @@ class Staging:
         w = simulate.walk(doc, self.studio.activeset().to_flow_catalogue())
         return {"edges": w.edges, "edges_covered": w.edges_covered, "issues": [i.code for i in w.issues]}
 
-    def stage_gate_request(self, ctx: ToolContext, kind: str, name: str, version: str) -> dict:
-        v = self.store.get_version(kind, name, version)
-        if v is None:
-            raise StoreError("not_found", "version")
-        rid = "r" + secrets.token_hex(8)
+    def stage_gate_request(self, ctx: ToolContext, kind: str, name: str) -> dict:
+        """Stages "submit this draft as a candidate" at its current revision and content. Nothing runs."""
+        d = self.store.get_draft(kind, name)
+        if d is None:
+            raise StoreError("not_found", "draft")
+        rid, sha = "r" + secrets.token_hex(8), version_sha(d.body)
         with self.store._lock:
-            self.store._db.execute("INSERT INTO assistant_gate_requests (id, session, kind, name, version, version_sha, status, "
+            self.store._db.execute("INSERT INTO assistant_gate_requests (id, session, kind, name, rev, draft_sha, status, "
                                    "created_at) VALUES (?,?,?,?,?,?,'staged',?)",
-                                   (rid, ctx.session.id, kind, name, version, v.sha256, self.store._now()))
-        return {"id": rid, "status": "staged", "version_sha": v.sha256}
+                                   (rid, ctx.session.id, kind, name, d.rev, sha, self.store._now()))
+        return {"id": rid, "status": "staged", "rev": d.rev, "draft_sha": sha}
 
     # -- the admin's side
 
@@ -192,7 +218,7 @@ class Staging:
             raise ApiError(412, "stale_revision", current_rev=d.rev if d else 0)
         base = d.body if base_rev is not None else (self.store.active_version(kind, name) or _Empty).body
         try:
-            body = self.differ.apply(base, diff, change_ids)
+            body = apply_changes(base, diff["changes"], change_ids)
         except ValueError:
             raise ApiError(400, "bad_request") from None
         issues = self._validate(kind, body)
@@ -230,22 +256,38 @@ class Staging:
             self.store._db.execute("UPDATE assistant_proposals SET status='rejected' WHERE id=?", (proposal_id,))
 
     def confirm_gate_request(self, subject: Subject, request_id: str) -> dict:
+        """The admin's confirm click: submits the staged draft through ops.submit as the admin (never the assistant).
+        The gate run, the approvals and the activation stay with the runner and staff."""
         self._admin_only(subject)
-        kind, name, version, sha, status = self._row(
-            "assistant_gate_requests", "t.kind, t.name, t.version, t.version_sha, t.status", request_id, subject)
-        v = self.store.get_version(kind, name, version)
+        kind, name, rev, sha, status = self._row("assistant_gate_requests", "t.kind, t.name, t.rev, t.draft_sha, t.status",
+                                                 request_id, subject)
         if status != "staged":
             raise ApiError(409, "state_conflict")
-        if v is None or v.sha256 != sha:
-            raise ApiError(409, "stale_hash")
-        if not effective_allowed(subject, "gate.request", {"created_by": v.created_by}, now=self.studio.clock()):
+        d = self.store.get_draft(kind, name)
+        if d is None or d.rev != rev or version_sha(d.body) != sha:
+            raise ApiError(409, "stale_hash")  # the draft is not what the admin was shown
+        owner = subject.user if subject.user in d.editors else d.updated_by
+        if not effective_allowed(subject, "gate.request", {"created_by": owner}, now=self.studio.clock()):
             raise ApiError(403, "forbidden")
-        if self.runner is None:
-            raise StoreError("state", "gate runner")
-        with self.store._lock:  # claim the request first, so a second click cannot run it again
-            self.store._db.execute("UPDATE assistant_gate_requests SET status='confirmed', confirmed_by=? WHERE id=?",
-                                   (subject.user, request_id))
-        return self.runner.run(kind, name, version, confirm=True, confirmed_by=subject.user)
+        with self.store._lock:  # claim the request first, so a second click cannot submit again
+            claimed = self.store._db.execute("UPDATE assistant_gate_requests SET status='confirmed', confirmed_by=? "
+                                             "WHERE id=? AND status='staged'", (subject.user, request_id)).rowcount
+        if not claimed:
+            raise ApiError(409, "state_conflict")
+        actor = Actor(subject.user, subject.role, "browser", subject.stepup_at)
+        try:
+            v = self.studio.submit(kind, name, expected_rev=rev, subject=actor)
+        except Refused as e:
+            self._release(request_id)
+            raise (ApiError(400, "validation_failed", e.issues) if e.code == "invalid" else ApiError(409, "state_conflict")) from None
+        except RevConflict as e:
+            self._release(request_id)
+            raise ApiError(412, "stale_revision", current_rev=e.current_rev) from None
+        return {"kind": kind, "name": name, "version": v.version, "state": v.state}
+
+    def _release(self, request_id: str) -> None:
+        with self.store._lock:
+            self.store._db.execute("UPDATE assistant_gate_requests SET status='staged', confirmed_by=NULL WHERE id=?", (request_id,))
 
 
 class _Empty:

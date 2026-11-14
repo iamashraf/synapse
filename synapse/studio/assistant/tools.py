@@ -62,6 +62,11 @@ class _Sandbox(Strict):
     text: str = Field(max_length=500)
 
 
+class _Draft(Strict):
+    kind: _BodyKind
+    name: str = Field(**_NAME)
+
+
 class _Version(Strict):
     kind: _BodyKind
     name: str = Field(**_NAME)
@@ -74,7 +79,7 @@ class _Say(Strict):
 
 _MODELS: dict[str, type[Strict]] = {
     "catalogue.read": _Empty, "blocks.read": _BlocksRead, "flows.read": _Named, "bindings.read": _Empty,
-    "tags.read": _TagsRead, "draft.propose": _Propose, "sandbox.run": _Sandbox, "gate.request": _Version,
+    "tags.read": _TagsRead, "draft.propose": _Propose, "sandbox.run": _Sandbox, "gate.request": _Draft,
     "results.read": _Version, "say": _Say,
 }
 TOOL_NAMES: tuple[str, ...] = tuple(_MODELS)
@@ -94,7 +99,7 @@ _DOC = {
     "tags.read": "Read knowledge tags and at most three short excerpts.",
     "draft.propose": "Stage one complete body for the admin to accept. It writes nothing.",
     "sandbox.run": "Run one sandbox turn on a draft or version.",
-    "gate.request": "Ask for a gate run on a candidate. Only the admin can confirm it.",
+    "gate.request": "Ask the admin to submit a draft for the gate. Only the admin can confirm it.",
     "results.read": "Read the scores and issue codes of a gate run.",
     "say": "Say one short message to the admin. This ends your turn.",
 }
@@ -119,7 +124,7 @@ class Stager(Protocol):
     def propose(self, ctx: "ToolContext", kind: str, name: str, base_rev: int | None, body: dict) -> Any:
         """Returns an object with as_dict(), or a dict."""
 
-    def stage_gate_request(self, ctx: "ToolContext", kind: str, name: str, version: str) -> dict: ...
+    def stage_gate_request(self, ctx: "ToolContext", kind: str, name: str) -> dict: ...
 
 
 class Jobs(Protocol):
@@ -279,14 +284,13 @@ def _sandbox(ctx: ToolContext, a: _Sandbox) -> dict:
     return {"job": ctx.jobs.enqueue("sandbox_turn", payload, user=ctx.subject.user)}
 
 
-def _gate(ctx: ToolContext, a: _Version) -> dict:
-    v = ctx.store.get_version(a.kind, a.name, a.version)
-    if v is None:
-        raise StoreError("not_found", "version")
-    _need(ctx, "gate.request", {"created_by": v.created_by})
+def _gate(ctx: ToolContext, a: _Draft) -> dict:
+    if ctx.store.get_draft(a.kind, a.name) is None:
+        raise StoreError("not_found", "draft")
+    _need(ctx, "gate.request", {"created_by": _owner(ctx, a.kind, a.name)})
     if ctx.stager is None:
         raise StoreError("state", "stager")
-    return ctx.stager.stage_gate_request(ctx, a.kind, a.name, a.version)
+    return ctx.stager.stage_gate_request(ctx, a.kind, a.name)
 
 
 def _results(ctx: ToolContext, a: _Version) -> dict:

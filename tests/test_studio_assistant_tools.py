@@ -43,8 +43,8 @@ class Stager:
         self.calls.append(("propose", kind, name))
         return {"id": "p1", "status": "staged"}
 
-    def stage_gate_request(self, ctx, kind, name, version):
-        self.calls.append(("gate", kind, name, version))
+    def stage_gate_request(self, ctx, kind, name):
+        self.calls.append(("gate", kind, name))
         return {"id": "r1", "status": "staged"}
 
 
@@ -124,13 +124,14 @@ def test_off_list_tool_refused_and_three_end_session(env):
 
 
 def test_designer_session_cannot_gate_request_other_authors_version(env):
-    env.store.add_version("agent", "a", {"title": "x"}, parent=None, locks=None, compiled_sha256=None, actor="carol")
-    env.store.add_version("agent", "b", {"title": "x"}, parent=None, locks=None, compiled_sha256=None, actor="dave")
+    env.store.create_draft("agent", "a", {"title": "x"}, actor="carol")
+    env.store.create_draft("agent", "b", {"title": "x"}, actor="dave")
     d = env.ctx("dave", "studio_designer")
-    assert call_tool(d, "gate.request", {"kind": "agent", "name": "a", "version": "v001"}).code == "forbidden"
+    assert call_tool(d, "gate.request", {"kind": "agent", "name": "a"}).code == "forbidden"
     assert env.stager.calls == []
-    assert call_tool(d, "gate.request", {"kind": "agent", "name": "b", "version": "v001"}).ok
-    assert call_tool(env.ctx(), "gate.request", {"kind": "agent", "name": "a", "version": "v001"}).ok
+    assert call_tool(d, "gate.request", {"kind": "agent", "name": "b"}).ok
+    assert call_tool(env.ctx(), "gate.request", {"kind": "agent", "name": "a"}).ok
+    assert call_tool(env.ctx(), "gate.request", {"kind": "agent", "name": "ghost"}).code == "not_found"
     # an auditor holds studio.read only
     aud = env.ctx("erin", "auditor")
     assert call_tool(aud, "catalogue.read", {}).ok

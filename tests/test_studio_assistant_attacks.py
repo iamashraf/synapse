@@ -25,7 +25,7 @@ from synapse.studio.ops import Studio
 from synapse.studio.store import KINDS, Store
 from synapse.guard import floor
 from test_studio_agent import body as agent_body
-from test_studio_assistant_staging import Chain, Differ, Runner
+from test_studio_assistant_staging import Chain
 
 ALICE = Subject("staff-gateway", "internal", user="alice", role="admin")
 BOB = Subject("staff-gateway", "internal", user="bob", role="admin")
@@ -61,7 +61,7 @@ class Env:
         vs = {k: (lambda b, a: []) for k in KINDS} | {"agent": validate_agent_body}
         self.studio = Studio(self.store, StudioAudit(self.chain), vs, lambda: frozenset(), lambda: active,
                              owner_os_user="user", clock=lambda: 10_000.0)
-        self.staging = Staging(self.studio, self.assistant, Differ(), self.chain, gate_runner=Runner())
+        self.staging = Staging(self.studio, self.assistant, self.chain)
         self.knowledge = knowledge
         self.ctx_ = None
 

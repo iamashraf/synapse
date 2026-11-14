@@ -21,7 +21,7 @@ from synapse.studio.assistant.worker import (CAP_MESSAGE, DOWN_MESSAGE, ALLOWED_
 from synapse.studio.audit import StudioAudit
 from synapse.studio.ops import Studio
 from synapse.studio.store import KINDS, Store
-from test_studio_assistant_staging import Chain, Differ
+from test_studio_assistant_staging import Chain
 
 SONNET = "claude-sonnet-5-5"
 BODY = {"title": "t", "grants": ["list_cards"], "purpose": "p"}
@@ -77,7 +77,7 @@ class Env:
         self.assistant = AssistantStore(self.store)
         self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS}, lambda: frozenset(),
                              builtin_activeset, owner_os_user="user", clock=lambda: 10_000.0)
-        self.staging = Staging(self.studio, self.assistant, Differ(), self.chain)
+        self.staging = Staging(self.studio, self.assistant, self.chain)
         self.port = LocalPort(self.studio, self.assistant, self.chain, self.staging)
         self.session = self.assistant.create_session(user, "admin")
         self.limits = AssistantLimits()

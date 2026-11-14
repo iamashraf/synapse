@@ -19,7 +19,6 @@ from synapse.studio.ops import Studio
 from synapse.studio.routes import Reply, Route
 from synapse.studio.store import KINDS, Store
 from test_studio_api_foundation import Chain, Peer
-from test_studio_assistant_staging import Differ, Runner
 
 WALL = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
 NOW = WALL.timestamp()
@@ -48,20 +47,19 @@ class Clock:
 
 
 class Env:
-    def __init__(self, tmp_path, monkeypatch, extra_routes=(), extra_handlers=None):
+    def __init__(self, tmp_path, monkeypatch):
         monkeypatch.setattr(staff, "TEST_ENABLED", True)
-        self.clock, self.chain, self.turns, self.runner = Clock(), Chain(), Turns(), Runner()
+        self.clock, self.chain, self.turns = Clock(), Chain(), Turns()
         self.store = Store(tmp_path / "s.db", clock=self.clock)
         self.assistant = AssistantStore(self.store, clock=self.clock)
         self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS}, lambda: frozenset(),
                              builtin_activeset, owner_os_user="user", clock=lambda: NOW)
-        self.staging = Staging(self.studio, self.assistant, Differ(), self.chain, gate_runner=self.runner)
+        self.staging = Staging(self.studio, self.assistant, self.chain)
         svc = A.AssistantServices(self.assistant, self.staging, LocalPort(self.studio, self.assistant, self.chain, self.staging),
                                   self.turns)
         decider = R.studio_decider(self.chain, wall=lambda: WALL)
-        handlers = {**R.HANDLERS, **(extra_handlers or {})}
-        app = R.build_app(self.studio, None, staff.TestStaff(), decider=decider, routes=R.ROUTES + tuple(extra_routes),
-                          handlers=handlers, ports={80: "internal"}, assistant=svc)
+        app = R.build_app(self.studio, None, staff.TestStaff(), decider=decider, routes=R.ROUTES,
+                          handlers=R.HANDLERS, ports={80: "internal"}, assistant=svc)
         self.http = TestClient(Peer(app), raise_server_exceptions=False)
 
     def call(self, method, path, who=ALICE, peer="staff-gateway", **kw):
@@ -159,18 +157,19 @@ def test_accept_route_applies_selected_changes(env):
 
 
 def test_confirm_gate_request_only_by_admin_identity(env):
-    v = env.store.add_version("agent", "a", {"title": "x"}, parent=None, locks=None, compiled_sha256=None, actor="alice")
+    env.store.create_draft("agent", "a", {"title": "x"}, actor="alice")
     sid = env.session()
     s = env.assistant.session(sid)
     from synapse.policy.model import Subject
     from synapse.studio.assistant.tools import ToolContext
     req = env.staging.stage_gate_request(ToolContext(s, Subject("staff-gateway", user="alice", role="admin"), env.studio,
-                                                     env.assistant, env.chain), "agent", "a", v.version)
+                                                     env.assistant, env.chain), "agent", "a")
     url = f"/sessions/{sid}/gate-requests/{req['id']}/confirm"
-    assert env.call("POST", url, None, peer="studio-assistant").status_code in (401, 403) and env.runner.calls == []
+    assert env.call("POST", url, None, peer="studio-assistant").status_code in (401, 403)
+    assert env.store.list_versions("agent", "a", after=None, limit=5).items == ()
     assert env.call("POST", url, BOB).status_code == 404
-    assert env.call("POST", url).status_code == 200
-    assert env.runner.calls == [("agent", "a", "v001", True, "alice")]
+    r = env.call("POST", url)
+    assert r.status_code == 200 and env.store.get_version("agent", "a", r.json()["version"]).created_by == "alice"
 
 
 def test_tool_route_only_for_studio_assistant_identity(env):
@@ -193,23 +192,20 @@ def test_tool_route_refuses_when_no_running_job_for_the_session(env):
                     json={"session": "nope", "args": {}}).status_code == 404
 
 
-STAFF_ACTIONS = ("studio.approve", "studio.reject", "studio.activate", "studio.retire", "studio.disable", "studio.kill_switch",
-                 "studio.cosign", "studio.bind", "studio.draft", "studio.submit", "studio.gate_report", "studio.audit_read")
+ALLOWED_TO_ASSISTANT = {"studio.read", "studio.assistant_use", "health.read"}  # health is open to every identity
 
 
-def test_assistant_identity_cannot_do_staff_actions(tmp_path, monkeypatch):
-    rows = tuple(Route("POST", f"/x/{a.split('.')[1]}", a, "sweep", principal="machine") for a in STAFF_ACTIONS)
-    e = Env(tmp_path, monkeypatch, rows, {"sweep": lambda call: (call.authorize(), Reply({"ok": True}))[1]})
-    try:
-        for a in STAFF_ACTIONS:
-            r = e.http.post(f"/x/{a.split('.')[1]}", headers={"x-peer": "studio-assistant"})
-            assert r.status_code == 403, a
-        # the one machine route it has works, so the refusals are the policy's and not a broken peer
-        sid = e.session()
-        e.turns.live.add(sid)
-        assert e.call("POST", "/tools/catalogue.read", None, peer="studio-assistant", json={"session": sid, "args": {}}).status_code == 200
-    finally:
-        e.close()
+def test_assistant_identity_cannot_do_staff_actions():
+    """Done-when 2 as a sweep of the policy rows: studio-assistant is denied draft, submit, approve, activate and bind,
+    and every other action except read and assistant_use. Rights beyond the rows come from the session's admin."""
+    from synapse.policy.model import Context, Resource, Subject
+    s = Subject("studio-assistant", "internal", user="alice", role="admin")
+    ctx = Context(now=NOW, wall=WALL)
+    res = Resource("studio", attrs={"session_user": "alice", "created_by": "alice", "reason_code": "manual", "on": True})
+    for a in ("studio.draft", "studio.submit", "studio.approve", "studio.activate", "studio.bind"):
+        assert not policy_rows.decide(s, a, res, ctx).allow, a
+    allowed = {a for a in policy_rows.ACTIONS if policy_rows.decide(s, a, res, ctx).allow}
+    assert allowed == ALLOWED_TO_ASSISTANT
 
 
 def test_status_route_reports_down_when_no_heartbeat(env):

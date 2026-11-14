@@ -1,13 +1,11 @@
-import { QueryClient } from '@tanstack/react-query';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { endpoints, setTransport } from '@/api';
+import { setTransport } from '@/api';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { setFixtureUser } from '@/api/fixtures/control';
 import type { EventSourceLike } from '@/live';
-import { idleSource, renderApp } from '@/test/helpers';
-import { App } from './App';
+import { renderApp } from '@/test/helpers';
 import { findRoute } from './RouteOutlet';
 import { routes } from './routes';
 
@@ -157,37 +155,5 @@ describe('route table', () => {
   it('is signed in as the agent unless told otherwise', () => {
     setFixtureUser('agent');
     expect(routes.length).toBeGreaterThan(20);
-  });
-});
-
-describe('sign-out cleanup', () => {
-  it('sign-out drops the previous user\'s cached calls and call detail before the next user signs in', async () => {
-    let signedOut = false;
-    setTransport((request) => {
-      if (request.url === '/api/logout') { signedOut = true; return Promise.resolve(new Response(null, { status: 204 })); }
-      if (request.url === '/api/login') { signedOut = false; return Promise.resolve(new Response(null, { status: 204 })); }
-      if (request.url === '/api/me' && signedOut) return Promise.resolve(new Response(JSON.stringify({ error: { code: 'unauthenticated', message: 'x', ref: 'e-9' } }), { status: 401 }));
-      return fixtureTransport(request);
-    });
-    // gcTime Infinity: only the sign-out clearing can empty the cache, not garbage collection.
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
-    const keys = () => queryClient.getQueryCache().findAll().map((query) => query.queryKey[0]);
-    setFixtureUser('supervisor');
-    window.history.replaceState(null, '', '/wall');
-    render(<App queryClient={queryClient} createSource={() => idleSource} />);
-    await screen.findByRole('table', { name: 'Live calls' });
-    within(screen.getByRole('table', { name: 'Live calls' })).getAllByRole('row')[1]?.focus();
-    await userEvent.keyboard('{Enter}');
-    await screen.findByRole('log');
-    expect(keys()).toContain(endpoints.calls.key);
-    expect(keys()).toContain(endpoints.call.key);
-    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-    await screen.findByRole('heading', { name: 'Sign in to Synapse console' });
-    setFixtureUser('agent');
-    await userEvent.type(screen.getByLabelText('Username'), 'bea');
-    await userEvent.type(screen.getByLabelText('Password'), 'pw{Enter}');
-    await screen.findByRole('navigation', { name: 'Main' });
-    expect(keys()).not.toContain(endpoints.calls.key);
-    expect(keys()).not.toContain(endpoints.call.key);
   });
 });

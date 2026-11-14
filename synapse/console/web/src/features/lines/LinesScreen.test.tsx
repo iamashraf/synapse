@@ -1,0 +1,122 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { endpoints, request, setTransport, type Scenario } from '@/api';
+import { setFixtureUser } from '@/api/fixtures/control';
+import { fixtureTransport } from '@/api/fixtures/transport';
+import { renderApp } from '@/test/helpers';
+
+const scenarioFor = (path: RegExp, scenario: Scenario) => { setTransport((req) => fixtureTransport(path.test(req.url) ? { ...req, scenario } : req)); };
+const rowOf = async (name: string) => within(await screen.findByRole('table', { name: 'Phone numbers list' })).getAllByRole('row').find((r) => within(r).queryByText(name))!;
+const change = async (name: string) => { await userEvent.click(within(await rowOf(name)).getByRole('button', { name: `Change the version that ${name} runs` })); return screen.findByRole('dialog'); };
+
+describe('phone numbers page', () => {
+  it('lists each phone number with what it runs, in words', async () => {
+    setFixtureUser('admin');
+    renderApp('/phone-numbers');
+    await screen.findByRole('heading', { level: 1, name: 'Phone numbers' });
+    const main = within(await rowOf('Main line'));
+    expect(main.getByText('card-lost v2')).toBeTruthy();
+    expect(main.getByText('Callers')).toBeTruthy();
+    expect(within(await rowOf('Test line')).getByText('Test calls only')).toBeTruthy();
+    expect(within(screen.getByRole('table', { name: 'Phone numbers list' })).queryByText(/live/i)).toBeNull();
+  });
+
+  it('also opens at /lines', async () => {
+    setFixtureUser('admin');
+    renderApp('/lines');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Phone numbers' })).toBeTruthy();
+  });
+
+  it('hides the change button from a supervisor, who can still read', async () => {
+    setFixtureUser('supervisor');
+    renderApp('/phone-numbers');
+    await rowOf('Main line');
+    expect(screen.queryByRole('button', { name: /Change the version/ })).toBeNull();
+  });
+
+  it('states exactly what changes, then binds and shows the new version', async () => {
+    setFixtureUser('admin');
+    renderApp('/phone-numbers');
+    const dialog = await change('Main line');
+    expect(within(dialog).getByText(/Main line runs card-lost v2 now/)).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Switch to card-lost v2' }).getAttribute('aria-disabled')).toBe('true');
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v003');
+    expect(within(dialog).getByText(/Main line will run card-lost v3 instead of card-lost v2/)).toBeTruthy();
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v001');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Roll back to card-lost v1' }));
+    expect(await screen.findByText('Main line updated.')).toBeTruthy();
+    await waitFor(() => { expect(within(screen.getByRole('table', { name: 'Phone numbers list' })).getByText('card-lost v1')).toBeTruthy(); });
+  });
+
+  it('words an earlier version as a roll back', async () => {
+    setFixtureUser('admin');
+    renderApp('/phone-numbers');
+    const dialog = await change('Main line');
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v001');
+    expect(within(dialog).getByText(/earlier version of the same flow/)).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Roll back to card-lost v1' })).toBeTruthy();
+  });
+
+  it('keeps the dialog on stale_binding, refreshes what it shows and says nothing changed', async () => {
+    setFixtureUser('admin');
+    renderApp('/phone-numbers');
+    const dialog = await change('Main line');
+    // someone else binds it first
+    await request(endpoints.bindLine, { params: { id: 'main' }, body: { flow: 'card-lost', version: 'v001', expected: { flow: 'card-lost', version: 'v002' } } });
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v003');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Switch to card-lost v3' }));
+    expect(await within(dialog).findByText(/Someone changed this phone number first/)).toBeTruthy();
+    await waitFor(() => { expect(within(dialog).getByText(/Main line runs card-lost v1 now/)).toBeTruthy(); });
+  });
+
+  it('gives refusal reasons in words, never the code', async () => {
+    setFixtureUser('admin');
+    renderApp('/phone-numbers');
+    const dialog = await change('Main line');
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Flow' }), 'dispute-intake');
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v002');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Switch to dispute-intake v2' }));
+    expect(await within(dialog).findByText('This version is still a draft. Publish it first.')).toBeTruthy();
+    expect(within(dialog).getByText('This version has not passed the gate checks.')).toBeTruthy();
+    expect(within(dialog).queryByText(/version_candidate/)).toBeNull();
+  });
+
+  it('says the binding was put back when the call service is down', async () => {
+    setFixtureUser('admin');
+    renderApp('/phone-numbers');
+    const dialog = await change('Main line');
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v003');
+    setTransport((req) => fixtureTransport(req.url.endsWith("/bind") ? { ...req, scenario: 'unavailable' } : req));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Switch to card-lost v3' }));
+    expect(await within(dialog).findByText(/Phone numbers are not available/)).toBeTruthy();
+  });
+
+  it('closes on Escape and returns focus to the button that opened it', async () => {
+    setFixtureUser('admin');
+    renderApp('/phone-numbers');
+    const opener = within(await rowOf('Main line')).getByRole('button', { name: /Change the version/ });
+    await userEvent.click(opener);
+    await screen.findByRole('dialog');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => { expect(document.activeElement).toBe(opener); });
+  });
+
+  it.each([
+    ['empty', 'No phone numbers yet'],
+    ['error', 'Could not load phone numbers.'],
+    ['forbidden', /Not available/],
+  ] as const)('shows the %s state', async (scenario, text) => {
+    setFixtureUser('admin');
+    scenarioFor(/\/api\/lines$/, scenario);
+    renderApp('/phone-numbers');
+    expect(await screen.findByText(text)).toBeTruthy();
+  });
+
+  it('shows loading rows while the list is slow', async () => {
+    setFixtureUser('admin');
+    scenarioFor(/\/api\/lines$/, 'hang');
+    renderApp('/phone-numbers');
+    expect(await screen.findByRole('status', { name: 'Loading phone numbers' })).toBeTruthy();
+  });
+});

@@ -100,7 +100,7 @@ describe('route guard follows the nav', () => {
 
   it('opens the /lines alias for someone with Phone numbers', async () => {
     await openAs('admin', '/lines');
-    expect(await screen.findByText('This page is not built yet')).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Phone numbers' })).toBeTruthy();
   });
 });
 

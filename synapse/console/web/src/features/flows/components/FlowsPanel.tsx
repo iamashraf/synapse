@@ -59,6 +59,7 @@ export function FlowsPanel({ scenario }: { readonly scenario?: Scenario }) {
             <Pill tone="verified">{messages.active(formatVersion(flow.active))}</Pill>
           ),
       },
+      { id: 'bound', header: messages.bound.column, cell: (flow) => (flow.bindings?.length ? messages.bound.count(flow.bindings.length) : messages.bound.none) },
       { id: 'versions', header: messages.columns.versions, align: 'end', cell: (flow) => flow.versions.length },
       {
         id: 'latest',

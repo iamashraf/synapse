@@ -17,6 +17,8 @@ interface ConfirmDialogProps {
   readonly children?: ReactNode;
   /** A refusal or failure from the server (a Banner); the dialog stays open under it. */
   readonly problem?: ReactNode;
+  /** The action is not possible in this state: the button stays focusable and says why. */
+  readonly disabledReason?: string;
   /** The request is running: the action button shows busy and ignores clicks. */
   readonly busy?: boolean;
   readonly onConfirm: () => void;
@@ -31,6 +33,7 @@ function ConfirmForm({
   children,
   problem,
   busy = false,
+  disabledReason,
   onConfirm,
   onCancel,
 }: Omit<ConfirmDialogProps, 'open' | 'title'>) {
@@ -63,7 +66,7 @@ function ConfirmForm({
           variant={tone === 'danger' ? 'danger-solid' : 'primary'}
           loading={busy}
           onClick={onConfirm}
-          {...(mismatch ? { disabledReason: 'Type the name to enable this.' } : {})}
+          {...(mismatch ? { disabledReason: 'Type the name to enable this.' } : disabledReason !== undefined ? { disabledReason } : {})}
         >
           {confirmLabel}
         </Button>

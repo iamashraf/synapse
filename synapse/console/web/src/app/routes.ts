@@ -44,7 +44,7 @@ const appRoutes = [
   { path: '/agents', title: 'Specialist agents', permission: 'flows.draft', component: NotBuilt },
   { path: '/tools', title: 'Tools', permission: 'flows.draft', component: NoDesign },
   { path: '/policies', title: 'Policies', permission: 'flows.draft', component: NoDesign },
-  { path: '/phone-numbers', title: 'Phone numbers', permission: 'lines.read', component: NotBuilt },
+  { path: '/phone-numbers', title: 'Phone numbers', permission: 'lines.read', component: lazy(() => import('@/features/lines/LinesScreen')) },
   { path: '/people', title: 'Users', permission: 'admin.users.manage', component: NotBuilt },
 
   // Quality (own calls for agents, team for supervisors, read for auditors)
@@ -61,7 +61,7 @@ const appRoutes = [
   { path: '/flows', title: 'Flows', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowsScreen')) },
   { path: '/flows/:name', title: 'Flow editor', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowEditorScreen')) },
   { path: '/builder', title: 'Builder chat', permission: 'flows.draft', component: lazy(() => import('@/features/builder/BuilderScreen')) },
-  { path: '/lines', title: 'Phone numbers', permission: 'lines.read', component: NotBuilt, navPath: '/phone-numbers' },
+  { path: '/lines', title: 'Phone numbers', permission: 'lines.read', component: lazy(() => import('@/features/lines/LinesScreen')), navPath: '/phone-numbers' },
   { path: '/simulator', title: 'Caller simulator', permission: 'lines.read', component: lazy(() => import('@/features/simulator/SimulatorScreen')) },
 
   // Admin (separate chunk: gateway serves it only to sessions holding an admin permission)

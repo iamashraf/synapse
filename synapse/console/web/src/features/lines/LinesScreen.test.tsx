@@ -84,7 +84,7 @@ describe('phone numbers page', () => {
     expect(await within(dialog).findByText(/Someone else is changing the flows/)).toBeTruthy();
     expect(within(dialog).queryByText(/Someone changed this phone number first/)).toBeNull();
     expect(within(dialog).queryByText(/Not changed. The server refused/)).toBeNull();
-    expect((within(dialog).getByRole('combobox', { name: 'Version' }) as HTMLSelectElement).value).toBe('v003');
+    expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Version' }).value).toBe('v003');
     expect(within(dialog).getByRole('button', { name: 'Switch to card-lost v3' })).toBeTruthy();
   });
 

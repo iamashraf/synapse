@@ -90,7 +90,7 @@ describe('flows', () => {
   it('parses validation, draft and publish results', () => {
     expect(parseValidation({ ok: false, issues: [{ code: 'c', severity: 'warning', step: 'a', message: 'm' }], coverage: { edges: 2, covered: 1 } }).issues[0]?.step).toBe('a');
     expect(parseDraftAck({ version: 'v002', state: 'candidate', sha256: 's' }).version).toBe('v002');
-    expect(parsePublishResult({ state: 'active', gate: { ok: true, checks: [{ name: 'n', ok: true, detail: 'd' }] } }).gate.checks).toHaveLength(1);
+    expect(parsePublishResult({ state: 'active', gate: { ok: true, checks: [{ name: 'n', ok: true, detail: 'd' }] } }).gate?.checks).toHaveLength(1);
     expect(parsePublishResult({ state: 'active', gate: { ok: true, checks: [] } }).reload).toBeUndefined();
     expect(parsePublishResult({ reload: 'pending' })).toEqual({ reload: 'pending' });
     expect(parsePublishResult({ state: 'active' }).gate).toBeUndefined();

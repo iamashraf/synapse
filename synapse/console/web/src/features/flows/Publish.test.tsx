@@ -48,7 +48,7 @@ describe('publish, reject and compare', () => {
 
   it.each([[{ reload: 'pending' }, 'Published, call-state has not reloaded yet'], [{ reload: 'weird-server-string' }, 'Published v3']])('renders a publish answer %j with no gate and no empty checks list', async (body, title) => {
     await open('admin', '/flows/card-lost?version=v003');
-    setTransport(async (req) => (/\/publish$/.test(req.url) ? new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }) : fixtureTransport(req)));
+    setTransport(async (req) => (req.url.endsWith('/publish') ? new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }) : fixtureTransport(req)));
     await userEvent.click(await screen.findByRole('button', { name: 'Publish v3' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Publish v3' }));
     const done = await screen.findByRole('dialog', { name: title });
@@ -66,6 +66,16 @@ describe('publish, reject and compare', () => {
     expect(within(dialog).queryByText(/validation_failed/)).toBeNull();
     expect(within(dialog).getByText(/Not published/)).toBeTruthy();
     expect(screen.getByText('Draft', { selector: '.pill' })).toBeTruthy();
+  });
+
+  it('says the server gave no reason when a refused publish carries no reasons', async () => {
+    await open('admin', '/flows/card-lost?version=v003');
+    setTransport(async (req) => (req.url.endsWith('/publish')
+      ? new Response(JSON.stringify({ error: { code: 'publish_refused', message: 'm', ref: 'e-1', details: { reasons: [] } } }), { status: 409, headers: { 'content-type': 'application/json' } })
+      : fixtureTransport(req)));
+    await userEvent.click(await screen.findByRole('button', { name: 'Publish v3' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Publish v3' }));
+    expect(await screen.findByText('The server gave no reason and returned no gate checks.')).toBeTruthy();
   });
 
   it('says the flow store is not configured on a 503', async () => {

@@ -901,9 +901,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     pass  # the row stays and the reaper ends it after token_ttl
             raise HTTPException(502, "dispatch failed")
         set_call(cid)
-        jwt = caller_jwt(call)
         # worker_token stays server-side; workers get it only in dispatch metadata
-        return {"call_id": cid, "room": call["room"], "token": jwt, "keypad_token": keypad_token,
+        if call["channel"] == "chat":  # no room token (it carries mic rights): POST /calls/{id}/voice-leg is the only source
+            return {"call_id": cid, "room": call["room"], "keypad_token": keypad_token}
+        return {"call_id": cid, "room": call["room"], "token": caller_jwt(call), "keypad_token": keypad_token,
                 "livekit": livekit_info()}
 
     @app.post("/calls/{call_id}/verify")

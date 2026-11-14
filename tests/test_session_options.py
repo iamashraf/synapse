@@ -386,6 +386,58 @@ def test_fillers_are_fixed_lines_without_a_promise():
         assert not any(w in low for w in ("will", "i'll", "going to", "promise", "frozen", "done", "soon", "guarantee"))
 
 
+_PROMISE = ("will", "i'll", "going to", "promise", "frozen", "done", "soon", "guarantee")
+
+
+def _slow_cards(tmp_path, monkeypatch, turns=1, **env):
+    monkeypatch.delenv("SPEECH_FILLER_VARIANTS", raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    h = lost_card_harness(tmp_path, delay={"list_cards": 1.2},
+                          responses=[call("my cards", "list_cards")] * turns, **({"channel": env["channel"]} if "channel" in env else {}))
+    for _ in range(turns):
+        h.run("my cards")
+    return h
+
+
+def test_variants_are_off_by_default_so_the_first_filler_is_todays(tmp_path, monkeypatch):
+    h = _slow_cards(tmp_path, monkeypatch, turns=2)
+    assert [t for t in h.assistant_texts() if t in lines.FILLER_FIRST + lines.FILLER] == [lines.FILLER[0]] * 2
+
+
+def test_variants_rotate_one_two_three_one_per_slow_call(tmp_path, monkeypatch):
+    h = _slow_cards(tmp_path, monkeypatch, turns=4, SPEECH_FILLER_VARIANTS="1")
+    got = [t for t in h.assistant_texts() if t in lines.FILLER_FIRST]
+    assert got == [lines.FILLER_FIRST[i % 3] for i in range(4)] and len(set(got)) == 3
+
+
+def test_a_fast_call_does_not_use_up_a_variant(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPEECH_FILLER_VARIANTS", "1")
+    deps = SimpleNamespace(filler_fired=0)
+    src = lines.filler_source(deps, True)
+    assert deps.filler_fired == 0  # built when the tool starts, not counted until it fires
+    assert src(0) == lines.FILLER_FIRST[0] and src(1) == lines.FILLER[1] and src(2) is None and deps.filler_fired == 1
+
+
+def test_the_variants_are_fixed_lines_in_the_warm_set_without_a_promise():
+    from synapse.workers import fixed_audio
+    assert set(lines.FILLER_FIRST) <= set(lines.fixed_lines()) and set(lines.FILLER_FIRST) <= set(fixed_audio.sentences())
+    assert len(fixed_audio.fixed_keys()) <= 70
+    for text in lines.FILLER_FIRST:
+        assert not any(w in text.lower() for w in _PROMISE)
+
+
+def test_a_chat_call_speaks_no_filler(tmp_path, monkeypatch):
+    h = _slow_cards(tmp_path, monkeypatch, channel="chat", SPEECH_FILLER_VARIANTS="1")
+    assert not set(lines.FILLER + lines.FILLER_FIRST) & set(h.assistant_texts())
+
+
+def test_the_front_doors_verification_check_covers_a_slow_service(tmp_path):
+    h = harness(tmp_path, delay={"get_state": 1.2}, responses=[call("am i verified", "check_verification")])
+    h.run("am i verified")
+    assert h.assistant_texts().count(lines.FILLER[0]) == 1
+
+
 # --- turn metrics
 
 def fake_item(role, text, metrics):

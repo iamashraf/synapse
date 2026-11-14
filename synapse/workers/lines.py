@@ -34,7 +34,8 @@ STT_DOWN_TEXT = "Sorry, I'm having trouble hearing you. Please call back in a fe
 LAPSE = "I haven't heard from you, so I'm going to end the call now. Goodbye."  # before a hang-up after silence
 MODEL_UNAVAILABLE = "Sorry, we can't take your call right now. Please try again in a few minutes."
 FILLER = ("Let me check that.", "Still working on it, thanks for waiting.")
-FILLER_DELAY = 0.6  # seconds of silence before the first filler
+FILLER_FIRST = ("One moment.", "Let me check that.", "Just a moment.")  # first-fire variants, used only with SPEECH_FILLER_VARIANTS=1
+FILLER_DELAY = 0.6  # seconds of silence before the first filler (SPEECH_FILLER_DELAY)
 FILLER_INTERVAL = 3.4  # seconds between fillers
 from synapse.workers.escalation_lines import ESCALATION, UNAVAILABLE, escalation_line  # noqa: F401  (re-exported)
 RESUME_LINE = "Sorry, I lost the line for a moment. I'm back."
@@ -179,6 +180,17 @@ def filler(step: int) -> str | None:
     return FILLER[step] if 0 <= step < len(FILLER) else None
 
 
+def filler_source(deps, variants: bool):
+    """The callable for with_filler. With variants on, the first fire rotates through FILLER_FIRST by a count on the
+    call's deps, taken when it fires (a fast tool never uses one up); later fires and the default are FILLER."""
+    def source(step: int) -> str | None:
+        if variants and step == 0:
+            deps.filler_fired += 1
+            return FILLER_FIRST[(deps.filler_fired - 1) % len(FILLER_FIRST)]
+        return filler(step)
+    return source
+
+
 def fixed_lines() -> tuple[str, ...]:
     """Every line of constant text that code speaks (or the model's fixed lines inside a reply), the transfer lines
     included, in the order the text-to-speech cache is warmed. Lines with a variable part (the read-back) are not here.
@@ -188,7 +200,7 @@ def fixed_lines() -> tuple[str, ...]:
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, ORDER_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, RESUME_FAILED, STT_DOWN_TEXT, LAPSE,
             FILTER_APOLOGY, KNOWLEDGE_DOWN, BANK_DOWN, WAITING_NOTICE, ACK_LINE, MODEL_UNAVAILABLE,
-            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, *FILLER)
+            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, *FILLER, *FILLER_FIRST)
 
 
 # The written-text set for channel "chat": the same names as this module, so a call site reads `deps.lines.X` and gets

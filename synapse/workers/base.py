@@ -5,6 +5,7 @@ on_enter commits the move, and when it cannot, the session goes back to the prev
 a transfer, including every refusal and failure, is a fixed line from lines.py spoken by code; the model's response for
 that turn then stops. One thing changes state per turn: a transfer or a bank action, never both."""
 import asyncio
+import contextlib
 import functools
 import importlib
 import logging
@@ -17,7 +18,7 @@ from livekit.agents import Agent, RunContext, StopResponse, function_tool, get_j
 from synapse import specialists
 from synapse.flow.model import AgentStep
 from synapse.prompts import system_prompt
-from synapse.workers import lines
+from synapse.workers import lines, pace
 from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_turn
 from synapse.workers.handoff import handoff_context, handoff_reason
 from synapse.workers.human import make_request_human_tool
@@ -57,6 +58,7 @@ class CallDeps:
     engine: object | None = None  # the flow engine, when call-state holds a flow for this call; None: the old path
     provider_report: object = None  # the worker's start-up check of the model roles (None: not checked)
     channel: str = "voice"  # "voice", "chat" or "chat+voice": from the dispatch metadata, never from the client
+    filler_fired: int = 0  # first fillers spoken this call: picks the variant (a count, never text)
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 
     def __post_init__(self):
@@ -251,8 +253,12 @@ class SynapseAgent(Agent):
         """Wrap a slow bank or memory call: if the session stays idle that long, code speaks a fixed filler line (never
         model text, never a promise). The scheduler waits for the session to be idle, so it never talks over a fixed
         line or the confirmation's read-back, and it stops when the call returns or the turn is interrupted."""
-        return context.with_filler(lines.filler, delay=lines.FILLER_DELAY, interval=lines.FILLER_INTERVAL,
-                                   max_steps=len(lines.FILLER))
+        deps = context.session.userdata
+        if deps.lines is lines.CHAT:  # a typed turn: nothing is spoken, and "one moment" is not chat wording
+            return contextlib.nullcontext()
+        s = pace.settings()
+        return context.with_filler(lines.filler_source(deps, s.filler_variants), delay=s.filler_delay,
+                                   interval=lines.FILLER_INTERVAL, max_steps=len(lines.FILLER))
 
     def _claim_turn(self, kind: str) -> bool:
         """False when the other kind holds this turn. Synchronous, so tools running at once cannot both win."""

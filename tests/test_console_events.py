@@ -8,6 +8,7 @@ import time
 import pytest
 
 from console_fixtures import CALL, PLANTED, TRACE, calls_env
+from test_console_masking import SPOKEN, leaked
 from synapse.console import events
 from synapse.console.errors import ApiError
 
@@ -321,3 +322,52 @@ def test_poll_once_tolerates_omitted_fields(tmp_path):
     assert hub.cursor == 5
     poll(env)  # items, next and gap all omitted: nothing happens, the cursor stays, no failure
     assert hub.cursor == 5 and hub.fails == 0 and kinds(env) == []
+
+
+def test_spoken_forms_and_unsafe_fields_never_reach_the_stream(tmp_path):
+    env = calls_env(tmp_path)
+    poll(env)
+    env.cs.start(CALL)
+    env.cs.calls[CALL].update(agent=SPOKEN[0], step=SPOKEN[1], tier=SPOKEN[2], step_entered_at="PIN 4821")
+    for t in SPOKEN:
+        env.cs.say(CALL, "caller", t)
+    env.cs.step(CALL, SPOKEN[0], SPOKEN[1])
+    env.cs.end(CALL, reason=SPOKEN[0])
+    for e in env.cs.events_log:
+        e["at"] = "PIN 4821" if e["kind"] == "call.step" else e["at"]
+    poll(env)
+    text = sse(env, env.sup, "/api/events?last_event_id=0").text
+    assert not leaked(text), text
+    got = parse(text)
+    assert [g["event"] for g in got].count("call.transcript") == len(SPOKEN)
+    assert next(g for g in got if g["event"] == "call.step")["data"]["at"] is None
+
+
+def test_a_lease_releases_once_even_when_the_stream_never_starts(tmp_path):
+    hub = calls_env(tmp_path).app.state.hub
+    lease = hub.lease("s1")
+    lease.release()
+    lease.release()  # idempotent: must not free someone else's slot
+    hub.acquire("s1")
+    lease.release()
+    assert hub.streams == {"s1": 1}
+
+
+def test_slots_are_free_after_a_stream_ends(tmp_path):
+    env = calls_env(tmp_path)
+    sse(env, env.sup, after=0.2)
+    assert env.app.state.hub.streams == {}
+
+
+def test_a_global_cap_on_streams(tmp_path):
+    env = calls_env(tmp_path, max_total=2)
+    hub = env.app.state.hub
+    hub.acquire("a")
+    hub.acquire("b")
+    r = env.sup.get("/api/events")
+    assert r.status_code == 429 and r.json()["error"]["code"] == "too_many_streams"
+
+
+def test_an_agent_resuming_from_anyones_id_gets_no_call_events(tmp_path):
+    env = seeded(tmp_path)
+    assert parse(sse(env, env.agent, headers={"Last-Event-ID": "0"}).text) == []

@@ -269,6 +269,8 @@ def main() -> None:
     refuse_dev_mode(sys.argv, os.environ)
     if os.environ.get("FLOW_ENGINE", "direct") not in ENGINES:  # at start-up, not in the first call's job
         raise SystemExit(f"FLOW_ENGINE must be one of: {', '.join(ENGINES)}")
+    if os.environ.get("FLOW_ENGINE") == "langgraph":  # make_engine would fail every call's job behind a green health check
+        raise SystemExit("FLOW_ENGINE langgraph is not built yet (Task 10b): use direct")
     # Here, in the main process: a fault in a job process's own prewarm is only logged and the process respawned, while this
     # process stays registered and healthy, so every call would fail behind a green health check.
     load_prompts()

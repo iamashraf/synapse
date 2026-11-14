@@ -22,6 +22,16 @@ HOLD_REASONS = ("graph_mismatch", "agent_mismatch")  # the closed list: 10b (gra
 NO_PROGRESS_LIMIT = 3  # firings in a row that moved nothing: the timer stops (call-state's own clock still applies)
 
 
+def _graph_ok(g) -> bool:
+    """The shape the engine reads: lists of nodes (id, type) and edges (from, event, to)."""
+    try:
+        return (all(isinstance(n["id"], str) and isinstance(n["type"], str) for n in g["nodes"])
+                and all(isinstance(e["from"], str) and isinstance(e["event"], str) and isinstance(e["to"], str)
+                        for e in g["edges"]))
+    except (KeyError, TypeError):
+        return False
+
+
 class DirectEngine:
     def __init__(self, client, session=None, realiser: StepRealiser | None = None):
         self.client, self.session = client, session  # the session is bound after it is built (its model needs us)
@@ -63,9 +73,10 @@ class DirectEngine:
 
     async def start(self) -> PositionView:
         graph = await self.client.get_flow_graph()
-        if "refused" in graph:
+        pinned = graph.get("graph") if isinstance(graph, Mapping) else None
+        if "refused" in graph or not _graph_ok(pinned):  # refused or malformed: no body, so no tools; the worker goes legacy
             raise FlowRefused("flow_unavailable")
-        self._graph = graph["graph"]
+        self._graph = pinned
         d = await self.client.get_flow()
         if "refused" in d:
             raise FlowRefused("flow_unavailable")
@@ -93,6 +104,9 @@ class DirectEngine:
         except Exception as e:
             raise FlowRefused(f"call_state_{type(e).__name__}") from None
         match r.get("status"):
+            case 403 if r.get("refused") == "not a worker event":  # this event is refused: the worker is not stale
+                log.warning("call %s: event %s refused by call-state: not a worker event", self.client.call_id, event)
+                return self.view
             case 403:
                 await self._stop()
                 return self.view

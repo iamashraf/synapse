@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import os
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Protocol
@@ -16,6 +17,7 @@ from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS, NOT_GIVEN
 from synapse.workers.base import STEP_REFUSED_TOOL
 
 log = logging.getLogger(__name__)
+_TOOL_NAME = re.compile(r"[a-z0-9_]{1,40}")  # a model-chosen name is logged only in this shape
 ENGINES = ("direct", "langgraph")
 
 
@@ -163,7 +165,8 @@ class _GuardStream(llm.LLMStream):
         calls = []
         for c in chunk.delta.tool_calls:
             if c.name not in self._allowed:
-                log.warning("tool %s is not in this step's list: refused", c.name)  # the name only
+                name = c.name if _TOOL_NAME.fullmatch(c.name or "") else "unknown"  # never the arguments, never free text
+                log.warning("tool %s is not in this step's list: refused", name)
                 c = FunctionToolCall(name=STEP_REFUSED_TOOL, arguments="{}", call_id=c.call_id)
             calls.append(c)
         return chunk.model_copy(update={"delta": chunk.delta.model_copy(update={"tool_calls": calls})})

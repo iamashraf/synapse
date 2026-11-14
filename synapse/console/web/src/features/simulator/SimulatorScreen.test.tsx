@@ -1,97 +1,351 @@
-import { screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
-import { setTransport, type Scenario } from '@/api';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setFixtureUser } from '@/api/fixtures/control';
-import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
-import { callerBase } from './messages';
+import { setCallerTransportFactory, TransportError, type CallerEvent, type CallerTransport } from './callerTransport';
 
-function linesScenario(scenario: Scenario): void {
-  setTransport((request) => fixtureTransport(request.url === '/api/lines' ? { ...request, scenario } : request));
+/** A transport the test drives by hand. Every method is recorded. */
+function fake(overrides: Partial<CallerTransport> = {}) {
+  const listeners = new Set<(event: CallerEvent) => void>();
+  const calls: string[] = [];
+  const sent: string[] = [];
+  const verified: unknown[] = [];
+  const transport: CallerTransport = {
+    create: () => { calls.push('create'); return Promise.resolve({ ref: 'e-1234' }); },
+    send: (text) => { sent.push(text); return Promise.resolve(); },
+    switchToCall: () => { calls.push('switch'); return Promise.resolve(); },
+    verify: (v) => { verified.push(v); return Promise.resolve({ ok: true }); },
+    mute: (on) => { calls.push(on ? 'mute' : 'unmute'); },
+    hangup: () => { calls.push('hangup'); return Promise.resolve(); },
+    subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    ...overrides,
+  };
+  const emit = (event: CallerEvent) => { act(() => { listeners.forEach((l) => { l(event); }); }); };
+  return { transport, emit, calls, sent, verified };
 }
 
-const rowOf = (name: string) => within(screen.getByRole('table', { name: 'Lines you can call' })).getByText(name).closest('tr') as HTMLElement;
+const user = () => userEvent.setup();
+const start = async (u: ReturnType<typeof user>, name: RegExp | string) => {
+  await screen.findByRole('heading', { level: 2, name: 'Set up your test' });
+  await u.click(await screen.findByRole('button', { name }));
+};
+const chatChooser = (u: ReturnType<typeof user>) => u.click(screen.getByRole('radio', { name: /Chat with us/ }));
 
-describe('caller simulator', () => {
-  it('shows the banner verbatim and the explanation with a link to the wall', async () => {
-    setFixtureUser('supervisor');
+beforeEach(() => { setFixtureUser('admin'); });
+afterEach(() => { setCallerTransportFactory(undefined); });
+
+describe('caller page: ready', () => {
+  it('shows the banner verbatim and the chooser, line, customer, steps and one primary button', async () => {
     renderApp('/simulator');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Caller simulator' })).toBeTruthy();
-    expect(screen.getByText('Test traffic only.')).toBeTruthy();
-    expect(await screen.findByRole('region', { name: 'Lines' })).toBeTruthy();
-    expect(within(screen.getByRole('heading', { level: 1 }).parentElement ?? document.body).getByRole('link', { name: 'Live wall' }).getAttribute('href')).toBe('/wall');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Call or chat with the bank' })).toBeTruthy();
+    expect(screen.getByText('Caller simulator: test traffic only. Not a customer product.')).toBeTruthy();
+    await screen.findByText('Main line');
+    expect(screen.getByRole('radio', { name: /Call us/ })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /Chat with us/ })).toBeTruthy();
+    expect(await screen.findByText('Main line')).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Pretend to be' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'What happens next' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Call this line' })).toBeTruthy();
   });
 
-  it('lists the lines with flow@version and a Test only pill on the test line', async () => {
-    setFixtureUser('supervisor');
-    renderApp('/simulator');
-    await screen.findByRole('table', { name: 'Lines you can call' });
-    const main = await screen.findByText('Main line');
-    expect(main).toBeTruthy();
-    expect(rowOf('Main line').textContent).toContain('+1 555 0100');
-    expect(rowOf('Main line').textContent).toContain('card-lost v2');
-    expect(within(rowOf('Main line')).queryByText('Test only')).toBeNull();
-    expect(within(rowOf('Test line')).getByText('Test only')).toBeTruthy();
-    expect(rowOf('Branch line').textContent).toContain('branch-hours v1');
-  });
-
-  it('links each line to the caller page in a new tab with noopener noreferrer', async () => {
-    setFixtureUser('supervisor');
+  it('switches the primary button and steps when chat is chosen', async () => {
     renderApp('/simulator');
     await screen.findByText('Main line');
-    const link = within(rowOf('Test line')).getByRole('link', { name: 'Open caller page' });
-    expect(link.getAttribute('href')).toBe(`${callerBase}?line=test-line&test=1`);
-    expect(callerBase).toBe('https://call.localhost:8800/');
-    expect(link.getAttribute('target')).toBe('_blank');
-    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    await chatChooser(user());
+    expect(screen.getByRole('button', { name: 'Start chat' })).toBeTruthy();
+    expect(screen.getByText(/No microphone is used/)).toBeTruthy();
   });
 
-  it('gives a role without lines.read the forbidden screen and fetches no lines', async () => {
+  it('gives a role without lines.read the forbidden screen', async () => {
     setFixtureUser('agent');
-    const asked: string[] = [];
-    setTransport((request) => {
-      asked.push(request.url);
-      return fixtureTransport(request);
-    });
     renderApp('/simulator');
     expect(await screen.findByText('Not available')).toBeTruthy();
-    expect(asked).not.toContain('/api/lines');
-    expect(screen.queryByRole('heading', { name: 'Caller simulator' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Call this line' })).toBeNull();
+  });
+});
+
+describe('caller page: call', () => {
+  it('connects, shows the in-call state with no transcript, and focuses the state heading', async () => {
+    const f = fake();
+    setCallerTransportFactory(() => f.transport);
+    renderApp('/simulator');
+    const u = user();
+    await start(u, 'Call this line');
+    const heading = await screen.findByRole('heading', { level: 2, name: /You are connected to/ });
+    await waitFor(() => { expect(document.activeElement).toBe(heading); });
+    expect(screen.getByRole('button', { name: /Mute/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Hang up/ })).toBeTruthy();
+    expect(screen.queryByRole('log')).toBeNull();
+    expect(screen.queryByText('What you and the AI said')).toBeNull();
   });
 
-  it('shows the empty state', async () => {
-    setFixtureUser('supervisor');
-    linesScenario('empty');
+  it('shows Connecting with named steps while the call starts', async () => {
+    const f = fake({ create: () => new Promise(() => undefined) });
+    setCallerTransportFactory(() => f.transport);
     renderApp('/simulator');
-    expect(await screen.findByText('No lines yet')).toBeTruthy();
+    const u = user();
+    await start(u, 'Call this line');
+    expect(await screen.findByRole('heading', { level: 2, name: /Calling / })).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Progress' })).toBeTruthy();
+    await u.click(screen.getByRole('button', { name: 'Cancel the call' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Set up your test' })).toBeTruthy();
+    expect(f.calls).toContain('hangup');
   });
 
-  it('shows the error with its ref', async () => {
-    setFixtureUser('supervisor');
-    linesScenario('error');
+  it('mutes with the button and with Alt+M, and announces it politely', async () => {
+    const f = fake();
+    setCallerTransportFactory(() => f.transport);
     renderApp('/simulator');
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('Could not load the lines.');
-    expect(await screen.findByText(/Error ref /)).toBeTruthy();
+    const u = user();
+    await start(u, 'Call this line');
+    await screen.findByRole('heading', { level: 2, name: /You are connected to/ });
+    const status = screen.getByRole('status', { name: 'Microphone status' });
+    expect(status.textContent).toBe('Microphone on');
+    await u.click(screen.getByRole('button', { name: /Mute/ }));
+    expect(status.textContent).toBe('Microphone off');
+    fireEvent.keyDown(window, { code: 'KeyM', altKey: true });
+    expect(status.textContent).toBe('Microphone on');
+    expect(f.calls).toEqual(['create', 'mute', 'unmute']);
   });
 
-  it('shows forbidden when the API refuses the list', async () => {
-    setFixtureUser('supervisor');
-    linesScenario('forbidden');
+  it('hangs up to the Ended state', async () => {
+    const f = fake();
+    setCallerTransportFactory(() => f.transport);
     renderApp('/simulator');
-    expect(await screen.findByText(/The simulator needs a supervisor or an administrator/)).toBeTruthy();
+    const u = user();
+    await start(u, 'Call this line');
+    await u.click(await screen.findByRole('button', { name: /Hang up/ }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'The call has ended' })).toBeTruthy();
+    expect(screen.getByText(/You hung up/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Call again' })).toBeTruthy();
   });
 
-  it('shows a loading skeleton while pending', async () => {
-    setFixtureUser('supervisor');
-    linesScenario('hang');
+  it.each([
+    ['closed', /The AI closed the call/],
+    ['expired', /The call timed out/],
+    ['lost', /The connection was lost/],
+  ] as const)('ends with the %s reason in words', async (reason, words) => {
+    const f = fake();
+    setCallerTransportFactory(() => f.transport);
     renderApp('/simulator');
-    expect(await screen.findByRole('status', { name: 'Loading lines' })).toBeTruthy();
+    await start(user(), 'Call this line');
+    await screen.findByRole('heading', { level: 2, name: /You are connected to/ });
+    f.emit({ type: 'ended', reason });
+    expect(await screen.findByText(words)).toBeTruthy();
   });
 
-  it('adds a Simulator entry to the supervisor nav', async () => {
-    setFixtureUser('supervisor');
+  it('shows the Problem state with cause, nothing started, and Try again', async () => {
+    let n = 0;
+    const f = fake({ create: () => (n++ === 0 ? Promise.reject(new TransportError('mic', 'e-77')) : Promise.resolve({ ref: 'e-1' })) });
+    setCallerTransportFactory(() => f.transport);
     renderApp('/simulator');
-    expect((await screen.findAllByRole('link', { name: /Simulator/ })).length).toBeGreaterThan(0);
+    const u = user();
+    await start(u, 'Call this line');
+    expect(await screen.findByRole('heading', { level: 2, name: 'The call did not start' })).toBeTruthy();
+    expect(screen.getByText(/Your browser is blocking the microphone/)).toBeTruthy();
+    expect(screen.getByText(/Nothing was started/)).toBeTruthy();
+    expect(screen.getByText(/e-77/)).toBeTruthy();
+    await u.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { level: 2, name: /You are connected to/ })).toBeTruthy();
+  });
+
+  it('sends the PIN to verify only, clears it, and never puts it in the page', async () => {
+    const f = fake();
+    setCallerTransportFactory(() => f.transport);
+    renderApp('/simulator');
+    const u = user();
+    await start(u, 'Call this line');
+    await u.click(await screen.findByText('Check who you are'));
+    const pin = screen.getByLabelText<HTMLInputElement>(/^PIN/);
+    expect(pin.type).toBe('password');
+    await u.type(pin, '1357');
+    await u.click(screen.getByRole('button', { name: 'Check my details' }));
+    expect(await screen.findByText('Checked')).toBeTruthy();
+    expect(f.verified).toEqual([{ pin: '1357' }]);
+    expect(pin.value).toBe('');
+    expect(document.body.textContent).not.toContain('1357');
+    expect(f.sent).toEqual([]);
+  });
+
+  it('types the PIN with the number pad', async () => {
+    const f = fake();
+    setCallerTransportFactory(() => f.transport);
+    renderApp('/simulator');
+    const u = user();
+    await start(u, 'Call this line');
+    await u.click(await screen.findByText('Check who you are'));
+    for (const d of ['2', '4', '6', '8']) await u.click(screen.getByRole('button', { name: d }));
+    await u.click(screen.getByRole('button', { name: 'Delete last digit' }));
+    expect(screen.getByLabelText<HTMLInputElement>(/^PIN/).value).toBe('246');
+  });
+});
+
+describe('caller page: chat', () => {
+  const startChat = async (f: ReturnType<typeof fake>) => {
+    setCallerTransportFactory(() => f.transport);
+    renderApp('/simulator');
+    const u = user();
+    await screen.findByText('Main line');
+    await chatChooser(u);
+    await u.click(screen.getByRole('button', { name: 'Start chat' }));
+    await screen.findByRole('heading', { level: 2, name: /You are chatting on/ });
+    return u;
+  };
+
+  it('shows the thread, sends on Enter, and keeps lines as untrusted text', async () => {
+    const f = fake();
+    const u = await startChat(f);
+    f.emit({ type: 'message', message: { id: 'a1', from: 'ai', text: '<b>Hello</b>', at: 1_000 } });
+    const log = screen.getByRole('log', { name: 'Your chat' });
+    expect(within(log).getByText('<b>Hello</b>')).toBeTruthy();
+    expect(within(log).getByText(/Untrusted text/)).toBeTruthy();
+    await u.type(screen.getByLabelText('Your message to the bank'), 'hi there{Enter}');
+    expect(f.sent).toEqual(['hi there']);
+    expect(within(log).getByText('hi there')).toBeTruthy();
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Your message to the bank').value).toBe('');
+  });
+
+  it('Shift+Enter does not send', async () => {
+    const f = fake();
+    const u = await startChat(f);
+    await u.type(screen.getByLabelText('Your message to the bank'), 'a{Shift>}{Enter}{/Shift}b');
+    expect(f.sent).toEqual([]);
+  });
+
+  it('limits a message to 500 characters and counts them', async () => {
+    const f = fake();
+    const u = await startChat(f);
+    const box = screen.getByLabelText<HTMLTextAreaElement>('Your message to the bank');
+    await u.click(box);
+    await u.paste('a'.repeat(600));
+    expect(box.value.length).toBe(500);
+    expect(screen.getByText('500 of 500 characters')).toBeTruthy();
+  });
+
+  it('shows typing dots from the AI', async () => {
+    const f = fake();
+    await startChat(f);
+    f.emit({ type: 'typing', on: true });
+    expect(screen.getByText('The AI is typing')).toBeTruthy();
+    f.emit({ type: 'typing', on: false });
+    expect(screen.queryByText('The AI is typing')).toBeNull();
+  });
+
+  it('pins the person-joined banner outside the thread', async () => {
+    const f = fake();
+    await startChat(f);
+    f.emit({ type: 'personJoined', name: 'Sam Okafor', at: Date.UTC(2026, 10, 13, 14, 34, 41) });
+    const banner = screen.getByText('You are chatting with Sam Okafor, a person', { selector: 'b' });
+    expect(banner.closest('[role="log"]')).toBeNull();
+    expect(screen.getByText(/took over from the AI at/)).toBeTruthy();
+  });
+
+  it('keeps the PIN out of the thread and says only that it was received', async () => {
+    const f = fake();
+    const u = await startChat(f);
+    await u.type(screen.getByLabelText(/^PIN/), '2468');
+    await u.type(screen.getByLabelText(/^Last 4 digits/), '1357');
+    await u.click(screen.getByRole('button', { name: 'Check my details' }));
+    const log = screen.getByRole('log', { name: 'Your chat' });
+    expect(await within(log).findByText('PIN received. It is not shown in this chat.')).toBeTruthy();
+    expect(within(log).getByText('Last 4 digits of your card received. They are not shown in this chat.')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('2468');
+    expect(document.body.textContent).not.toContain('1357');
+    expect(f.sent).toEqual([]);
+    expect(f.verified).toEqual([{ pin: '2468', last4: '1357' }]);
+  });
+
+  it('waits behind a New lines chip when scrolled up', async () => {
+    const f = fake();
+    const u = await startChat(f);
+    const log = screen.getByRole('log', { name: 'Your chat' });
+    Object.defineProperty(log, 'scrollHeight', { configurable: true, value: 1000 });
+    Object.defineProperty(log, 'clientHeight', { configurable: true, value: 100 });
+    Object.defineProperty(log, 'scrollTop', { configurable: true, writable: true, value: 0 });
+    fireEvent.scroll(log);
+    f.emit({ type: 'message', message: { id: 'a2', from: 'ai', text: 'later', at: 2_000 } });
+    const chip = screen.getByRole('button', { name: 'New lines' });
+    await u.click(chip);
+    expect(screen.queryByRole('button', { name: 'New lines' })).toBeNull();
+  });
+
+  it('marks a message that failed and offers Send again', async () => {
+    let fail = true;
+    const f = fake({ send: (t) => { if (fail) return Promise.reject(new Error('x')); f.sent.push(t); return Promise.resolve(); } });
+    const u = await startChat(f);
+    await u.type(screen.getByLabelText('Your message to the bank'), 'hello{Enter}');
+    fail = false;
+    await u.click(await screen.findByRole('button', { name: 'Send again' }));
+    await waitFor(() => { expect(f.sent).toEqual(['hello']); });
+  });
+
+  it('switches to a call and keeps the thread', async () => {
+    const f = fake();
+    const u = await startChat(f);
+    f.emit({ type: 'message', message: { id: 'a1', from: 'ai', text: 'Earlier line', at: 1_000 } });
+    await u.click(screen.getByRole('button', { name: /Switch to a call/ }));
+    expect(await screen.findByRole('heading', { level: 2, name: /You are on a call on/ })).toBeTruthy();
+    expect(screen.getByText('Earlier line')).toBeTruthy();
+    expect(screen.getByText('You switched from chat to a call')).toBeTruthy();
+    expect(screen.getByText('Started as a chat')).toBeTruthy();
+    expect(screen.getByText(/e-1234/)).toBeTruthy();
+  });
+
+  it('can stay in the chat while switching', async () => {
+    const f = fake({ switchToCall: () => new Promise(() => undefined) });
+    const u = await startChat(f);
+    f.emit({ type: 'message', message: { id: 'a1', from: 'ai', text: 'Earlier line', at: 1_000 } });
+    await u.click(screen.getByRole('button', { name: /Switch to a call/ }));
+    expect(await screen.findByRole('heading', { level: 2, name: /Switching to a call/ })).toBeTruthy();
+    expect(screen.getByText('Earlier line')).toBeTruthy();
+    await u.click(screen.getByRole('button', { name: 'Stay in the chat' }));
+    expect(await screen.findByRole('heading', { level: 2, name: /You are chatting on/ })).toBeTruthy();
+  });
+
+  it('says you are still in the chat when the microphone is blocked on a switch', async () => {
+    const f = fake({ switchToCall: () => Promise.reject(new TransportError('mic')) });
+    const u = await startChat(f);
+    await u.click(screen.getByRole('button', { name: /Switch to a call/ }));
+    expect(await screen.findByText('You are still in the chat')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('ends the chat and keeps the thread, naming the person who helped', async () => {
+    const f = fake();
+    const u = await startChat(f);
+    f.emit({ type: 'message', message: { id: 'a1', from: 'ai', text: 'Kept line', at: 1_000 } });
+    f.emit({ type: 'personJoined', name: 'Sam Okafor', at: 2_000 });
+    await u.click(screen.getByRole('button', { name: /End chat/ }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'The chat has ended' })).toBeTruthy();
+    expect(screen.getByText('Kept line')).toBeTruthy();
+    expect(screen.getByText(/A person, Sam Okafor, helped with this chat/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Start a new chat' })).toBeTruthy();
+  });
+
+  it('shows the chat Problem state when the service is down', async () => {
+    const f = fake({ create: () => Promise.reject(new TransportError('service')) });
+    setCallerTransportFactory(() => f.transport);
+    renderApp('/simulator');
+    const u = user();
+    await screen.findByText('Main line');
+    await chatChooser(u);
+    await u.click(screen.getByRole('button', { name: 'Start chat' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'The chat ran into a problem' })).toBeTruthy();
+    expect(screen.getByText(/The chat service is not answering/)).toBeTruthy();
+  });
+});
+
+describe('fixture transport (default in fixture mode)', () => {
+  it('scripts an AI greeting and a person who joins after a keyword', async () => {
+    renderApp('/simulator');
+    const u = user();
+    await screen.findByText('Main line');
+    await chatChooser(u);
+    await u.click(screen.getByRole('button', { name: 'Start chat' }));
+    const log = await screen.findByRole('log', { name: 'Your chat' });
+    expect(await within(log).findByText(/you are through to Synapse Bank/)).toBeTruthy();
+    await u.type(screen.getByLabelText('Your message to the bank'), 'I want a person{Enter}');
+    expect(await screen.findByText('You are chatting with Sam Okafor, a person', { selector: 'b' })).toBeTruthy();
   });
 });

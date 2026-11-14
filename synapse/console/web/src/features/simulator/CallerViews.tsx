@@ -1,0 +1,340 @@
+import { useRef, useState, type ReactNode } from 'react';
+import type { Line } from '@/api';
+import { Banner, Button, ExternalLink, Field, Icon, Input, NumberPad, Panel, Pill, Select, Stepper, Thread, Timer, formatClock, formatVersion, useToast, UntrustedText, type ThreadMessage } from '@/ui';
+import type { Channel } from './callerTransport';
+import { messages } from './messages';
+import type { Problem, useCaller } from './useCaller';
+
+export type Caller = ReturnType<typeof useCaller>;
+export const customers = [messages.customers.marta, messages.customers.daniel] as const;
+
+/** Each state has one h2. Focus moves to it when the state changes (build rule 16). */
+export const StateHeading = ({ children }: { readonly children: ReactNode }) => (
+  <h2 tabIndex={-1}>{children}</h2>
+);
+
+const WallLink = ({ children }: { readonly children: ReactNode }) => (
+  <ExternalLink href="/wall" className="row"><Icon name="activity" />{children}<Icon name="arrow-up-right" size="sm" /> {messages.newTab}</ExternalLink>
+);
+
+const labels = (m: typeof messages.chat) => ({ ai: 'AI', you: 'You', person: 'Person', newLines: m.newLines, typing: m.typing, sendAgain: m.sendAgain });
+
+export function Ready({ lines, onStart }: { readonly lines: readonly Line[]; readonly onStart: (channel: Channel, line: Line, customer: string) => void }) {
+  const [channel, setChannel] = useState<Channel>('call');
+  const [lineId, setLineId] = useState(lines[0]?.id);
+  const [customer, setCustomer] = useState<string>(customers[0]);
+  const line = lines.find((l) => l.id === lineId) ?? lines[0];
+  const m = messages.ready;
+  const answered = (l: Line) => `${l.flow} ${formatVersion(l.version)}`;
+  return (
+    <div className="caller-cols">
+      <Panel title={m.heading} headingLevel={2}>
+        <div className="col g4">
+          <fieldset className="caller-opts">
+            <legend>{m.chooser}</legend>
+            {(['call', 'chat'] as const).map((c) => (
+              <label key={c} className="opt">
+                <input type="radio" name="mode" value={c} checked={channel === c} onChange={() => { setChannel(c); }} />
+                <Icon name={c === 'call' ? 'phone' : 'message'} />
+                <span><b>{m[c].title}</b><br /><span className="sm">{m[c].hint}</span></span>
+              </label>
+            ))}
+          </fieldset>
+          <fieldset className="caller-opts">
+            <legend>{m.line}</legend>
+            {lines.map((l) => (
+              <label key={l.id} className="opt">
+                <input type="radio" name="line" checked={l.id === line?.id} onChange={() => { setLineId(l.id); }} />
+                <span>
+                  <b><UntrustedText text={l.label} /></b> {l.testOnly && <Pill tone="warning">{messages.testOnly}</Pill>}
+                  <br /><span className="sm">{m.answeredBy} <UntrustedText text={answered(l)} /></span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          <Field label={m.pretend} hint={m.pretendHint}>
+            {(control) => (
+              <Select {...control} value={customer} onChange={(e) => { setCustomer(e.target.value); }}>
+                {customers.map((c) => <option key={c}>{c}</option>)}
+              </Select>
+            )}
+          </Field>
+          <div className="row g3 wrap">
+            <Button variant="primary" icon={channel === 'call' ? 'phone' : 'message'} onClick={() => { if (line) onStart(channel, line, customer); }}>
+              {channel === 'call' ? m.callButton : m.chatButton}
+            </Button>
+            <span className="sm">{channel === 'call' ? m.callNote : m.chatNote}</span>
+          </div>
+        </div>
+      </Panel>
+      <Panel title={m.next} headingLevel={3}>
+        <div className="col g3">
+          <ol className="caller-steps">
+            {(channel === 'call' ? m.callSteps : m.chatSteps).map((s, i) => (
+              <li key={s}>{s}{i === 2 && <> <WallLink>{messages.wall}</WallLink></>}</li>
+            ))}
+          </ol>
+          <p className="sm">{channel === 'call' ? m.speakers : m.noPins}</p>
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+export function Connecting({ c }: { readonly c: Caller }) {
+  const m = messages.connecting;
+  const t = c.target;
+  const call = t?.channel === 'call';
+  return (
+    <div className="caller-cols">
+      <Panel title={call ? m.callHeading(t.lineName) : m.chatHeading(t?.lineName ?? '')} headingLevel={2} actions={<Pill tone="live" icon={call ? 'phone' : 'message'}>{m.pill}</Pill>}>
+        <div className="col g3">
+          <p>{m.usually} {call ? m.asCall(t.customer) : m.asChat(t?.customer ?? '')}</p>
+          <Stepper label={messages.progress} steps={call ? m.callSteps : m.chatSteps} current={c.step} words={messages.stepWords} />
+          <div className="row g3 wrap">
+            <Button icon="x" onClick={c.cancel}>{call ? m.cancelCall : m.cancelChat}</Button>
+            <span className="sm">{call ? m.cancelCallHint : m.cancelChatHint}</span>
+          </div>
+        </div>
+      </Panel>
+      <Panel title={call ? m.micTitle : m.keptTitle}>
+        <p>{call ? m.micBody : m.keptBody}</p>
+      </Panel>
+    </div>
+  );
+}
+
+function VerifyForm({ chat, who, onVerify }: { readonly chat: boolean; readonly who: string; readonly onVerify: Caller['verify'] }) {
+  const m = messages.verify;
+  const [pin, setPin] = useState('');
+  const [last4, setLast4] = useState('');
+  const [status, setStatus] = useState<'idle' | 'busy' | 'ok' | 'failed'>('idle');
+  const digits = (v: string, max: number) => v.replace(/\D/g, '').slice(0, max);
+  const submit = async () => {
+    if (status === 'busy' || (!pin && !last4)) return;
+    setStatus('busy');
+    const input = { ...(pin ? { pin } : {}), ...(last4 ? { last4 } : {}) };
+    setPin(''); setLast4('');
+    try { setStatus((await onVerify(input)) ? 'ok' : 'failed'); } catch { setStatus('failed'); }
+  };
+  return (
+    <details open={chat}>
+      <summary><Icon name="shield-check" /> {m.summary}</summary>
+      <form className="col g3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <p className="sm">{m.checkingAs(who)} {chat ? m.chatWhere : m.callWhere}</p>
+        <Field label={m.pin}>
+          {(control) => <Input {...control} type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={pin} onChange={(e) => { setPin(digits(e.target.value, 6)); }} />}
+        </Field>
+        <NumberPad deleteLabel={m.deleteDigit} onDigit={(d) => { setPin((p) => (p + d).slice(0, 6)); }} onDelete={() => { setPin((p) => p.slice(0, -1)); }} />
+        <Field label={m.last4}>
+          {(control) => <Input {...control} inputMode="numeric" autoComplete="off" maxLength={4} value={last4} onChange={(e) => { setLast4(digits(e.target.value, 4)); }} />}
+        </Field>
+        <div className="row g3 wrap">
+          <Button type="submit" loading={status === 'busy'}>{m.submit}</Button>
+          <span className="sm" role="status">{status === 'idle' ? m.notSent : status === 'busy' ? m.checking : status === 'ok' ? m.ok : m.failed}</span>
+        </div>
+        <p className="sm">{chat ? m.neverShownChat : m.neverShown}</p>
+      </form>
+    </details>
+  );
+}
+
+function Strip({ c, chat }: { readonly c: Caller; readonly chat: boolean }) {
+  const t = c.target;
+  const who = t?.customer ?? '';
+  return (
+    <div className="caller-strip">
+      <div className="row g3 wrap">
+        <Pill tone="ai">{t?.lineName}</Pill>
+        {c.verified ? <Pill tone="verified">Verified</Pill> : <Pill tone="unverified">Not verified</Pill>}
+        {c.switched && <Pill tone="live" icon="message">{messages.call.startedAsChat}</Pill>}
+        <span>{chat ? messages.chat.chatting(who) : messages.call.calling(who)}</span>
+        {c.ref !== undefined && (chat || c.switched) && <span className="mono">{messages.problem.ref(c.ref)}</span>}
+      </div>
+      <div className="caller-timer"><Timer since={c.since} /><small>{chat ? messages.chat.length : messages.call.length}</small></div>
+    </div>
+  );
+}
+
+function PersonBanner({ c }: { readonly c: Caller }) {
+  if (!c.person) return null;
+  return (
+    <div className="alert tone-human" role="status">
+      <Icon name="headset" />
+      <div className="grow">
+        <b>{messages.person.joined(c.person.name)}</b> {messages.person.tookOverBy(c.person.name, formatClock(c.person.at))}
+      </div>
+    </div>
+  );
+}
+
+function ChatThread({ c, title }: { readonly c: Caller; readonly title: string }) {
+  return <Thread label={title} messages={c.thread} typing={c.typing} labels={labels(messages.chat)} onRetry={c.retry} />;
+}
+
+function Composer({ onSend }: { readonly onSend: (text: string) => void }) {
+  const m = messages.chat;
+  const [text, setText] = useState('');
+  const box = useRef<HTMLTextAreaElement>(null);
+  const submit = () => {
+    const value = text.trim();
+    if (!value) return;
+    onSend(value);
+    setText('');
+    box.current?.focus();
+  };
+  return (
+    <form className="col" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      <label htmlFor="caller-msg">{m.composer}</label>
+      <textarea
+        id="caller-msg"
+        ref={box}
+        className="in"
+        rows={2}
+        maxLength={500}
+        placeholder={m.placeholder}
+        value={text}
+        onChange={(e) => { setText(e.target.value.slice(0, 500)); }}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }}
+      />
+      <div className="row g3 wrap">
+        <span className="sm grow">{m.hint} <span>{m.count(text.length)}</span></span>
+        <Button type="submit" variant="primary" icon="arrow-right">{m.send}</Button>
+      </div>
+    </form>
+  );
+}
+
+export function Live({ c }: { readonly c: Caller }) {
+  const t = c.target;
+  const line = t?.lineName ?? '';
+  const who = t?.customer ?? '';
+  const chat = c.channel === 'chat';
+  const switching = c.phase === 'switching';
+  const m = messages.call;
+  const ch = messages.chat;
+  return (
+    <div className="col g4">
+      {switching ? <StateHeading>{ch.switchingHeading(line)}</StateHeading> : <StateHeading>{chat ? ch.heading(line) : c.switched ? m.onChatHeading(line) : m.heading(line)}</StateHeading>}
+      <Strip c={c} chat={chat} />
+      {chat && <PersonBanner c={c} />}
+      <div className="caller-cols">
+        {(chat || c.switched) && (
+          <Panel title={chat ? ch.thread : m.thread} headingLevel={3} actions={chat ? (c.person ? <Pill tone="human">{messages.person.joined(c.person.name)}</Pill> : <Pill tone="ai">{ch.withAi}</Pill>) : <Pill tone="ai">{m.withAi}</Pill>}>
+            <div className="col g3">
+              <ChatThread c={c} title={ch.thread} />
+              {chat && !switching && <Composer onSend={c.send} />}
+            </div>
+          </Panel>
+        )}
+        <div className="col g4">
+          {switching ? (
+            <Panel title={ch.switchingTitle} actions={<Pill tone="live" icon="phone">{messages.connecting.pill}</Pill>}>
+              <div className="col g3">
+                <p>{ch.switchingNote}</p>
+                <Stepper label={messages.progress} steps={ch.switchSteps} current={1} words={messages.stepWords} />
+                <div className="row g3 wrap"><Button icon="x" onClick={c.stay}>{ch.stay}</Button><span className="sm">{ch.stayHint}</span></div>
+              </div>
+            </Panel>
+          ) : (
+            <Panel title={m.controls}>
+              <div className="col g3">
+                {chat ? (
+                  <>
+                    {c.switchError && (
+                      <Banner tone="danger" title={ch.stillInChat} action={<Button onClick={() => { void c.switchToCall(); }}>{ch.tryAgain}</Button>}>{ch.switchFailed}</Banner>
+                    )}
+                    <div className="col"><Button icon="phone" onClick={() => { void c.switchToCall(); }}>{ch.switchButton}</Button><span className="sm">{ch.switchHint}</span></div>
+                    <div className="col"><Button variant="danger-solid" icon="x" onClick={() => { void c.hangup(); }}>{ch.endButton}</Button><span className="sm">{ch.endHint}</span></div>
+                  </>
+                ) : (
+                  <>
+                    <div className="col">
+                      <Button icon={c.muted ? 'mic-off' : 'mic'} aria-keyshortcuts="Alt+M" onClick={() => { c.setMute(!c.muted); }}>{c.muted ? m.unmute : m.mute}</Button>
+                      <span className="sm"><kbd>Alt</kbd>+<kbd>M</kbd> {m.shortcut}</span>
+                      <p className="sm" role="status" aria-label={m.muteStatus}>{c.muted ? m.micOff : m.micOn}</p>
+                    </div>
+                    <div className="col"><Button variant="danger-solid" icon="phone-off" onClick={() => { void c.hangup(); }}>{m.hangUp}</Button><span className="sm">{c.switched ? m.hangUpKept : m.hangUpHint}</span></div>
+                  </>
+                )}
+                <VerifyForm chat={chat} who={who} onVerify={c.verify} />
+                <WallLink>{chat ? ch.watch : m.watch}</WallLink>
+              </div>
+            </Panel>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function Ended({ c }: { readonly c: Caller }) {
+  const m = messages.ended;
+  const chat = c.target?.channel === 'chat';
+  const toast = useToast();
+  const copy = () => {
+    void navigator.clipboard.writeText(c.ref ?? '').then(() => { toast.push({ tone: 'success', title: m.copied }); }, () => undefined);
+  };
+  const t = c.target;
+  return (
+    <div className="caller-cols">
+      <Panel title={chat ? m.chatHeading : m.callHeading} headingLevel={2} actions={<Pill tone="locked" icon={chat ? 'message' : 'phone-off'}>{messages.ended.line}: {t?.lineName}</Pill>}>
+        <div className="col g3">
+          <p>{m.reason[chat ? 'chat' : 'call'][c.endReason]}</p>
+          {c.person && <p className="row"><Icon name="headset" /> {messages.person.helped(c.person.name)}</p>}
+          <dl className="caller-kv">
+            <dt>{chat ? messages.chat.length : messages.call.length}</dt><dd><Timer seconds={c.elapsed} /></dd>
+            <dt>{m.line}</dt><dd>{t?.lineName}</dd>
+            <dt>{m.support}</dt>
+            <dd><Button size="sm" icon="copy" onClick={copy}>{chat ? m.copyChat : m.copyCall}</Button> <span className="sm">{chat ? m.copyChatHint : m.copyCallHint}</span></dd>
+          </dl>
+          <div className="row g3 wrap">
+            <Button variant="primary" icon={chat ? 'message' : 'phone'} onClick={() => { if (t) void c.start(t); }}>{chat ? m.newChat : m.callAgain}</Button>
+            <Button variant="quiet" onClick={c.reset}>{m.change}</Button>
+            <WallLink>{chat ? m.seeChat : m.seeCall}</WallLink>
+          </div>
+        </div>
+      </Panel>
+      {chat && (
+        <Panel title={m.said}>
+          <p className="sm">{m.keptUntil}</p>
+          <ChatThread c={c} title={m.said} />
+        </Panel>
+      )}
+    </div>
+  );
+}
+
+export function ProblemView({ c, problem }: { readonly c: Caller; readonly problem: Problem }) {
+  const m = messages.problem;
+  const chat = c.target?.channel === 'chat';
+  const text = problem.kind === 'service' ? (chat ? m.cause.serviceChat : m.cause.serviceCall) : m.cause[problem.kind];
+  const t = c.target;
+  return (
+    <div className="caller-cols">
+      <Panel title={chat ? m.chatHeading : m.callHeading} headingLevel={2}>
+        <div className="col g3">
+          <p className="row"><Icon name={problem.kind === 'mic' ? 'mic-off' : problem.kind === 'signedout' ? 'alert' : 'x'} /> {text}</p>
+          {problem.kind === 'mic' && (
+            <div><b>{m.fixTitle}</b><ol className="caller-steps">{m.fix.map((s) => <li key={s}>{s}</li>)}</ol></div>
+          )}
+          <div className="row g3 wrap">
+            {problem.kind === 'signedout' ? (
+              <Button variant="primary" onClick={() => { window.location.reload(); }}>{m.signIn}</Button>
+            ) : problem.kind === 'session' ? (
+              <Button variant="primary" icon="message" onClick={() => { if (t) void c.start(t); }}>{messages.ended.newChat}</Button>
+            ) : (
+              <Button variant="primary" icon="repeat" onClick={() => { if (t) void c.start(t); }}>{m.tryAgain}</Button>
+            )}
+            {problem.ref !== undefined && <span className="sm"><span className="mono">{m.ref(problem.ref)}</span> {m.refHint}</span>}
+          </div>
+        </div>
+      </Panel>
+      {problem.kind === 'session' && (
+        <Panel title={messages.ended.said}><ChatThread c={c} title={messages.ended.said} /></Panel>
+      )}
+    </div>
+  );
+}
+
+export type { ThreadMessage };

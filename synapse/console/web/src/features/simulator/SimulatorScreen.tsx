@@ -1,44 +1,12 @@
-import { isApiError, type Line } from '@/api';
+import { useEffect, useRef } from 'react';
+import { isApiError } from '@/api';
 import { roleName, rolesFor, useMe } from '@/auth';
-import {
-  Banner,
-  EmptyState,
-  ErrorState,
-  ExternalLink,
-  ForbiddenNotice,
-  Link,
-  PageHeader,
-  Panel,
-  PanelErrorBoundary,
-  Pill,
-  SkeletonRows,
-  Table,
-  formatVersion,
-  UntrustedText,
-  type Column,
-} from '@/ui';
-import { callerUrl, messages } from './messages';
+import { Banner, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, PanelErrorBoundary, SkeletonRows } from '@/ui';
+import { Connecting, Ended, Live, ProblemView, Ready } from './CallerViews';
+import { messages } from './messages';
 import { useLines } from './queries';
-
-const columns: readonly Column<Line>[] = [
-  {
-    id: 'line',
-    header: messages.columns.line,
-    cell: (line) => (
-      <span className="row">
-        <UntrustedText text={line.label} />
-        {line.testOnly && <Pill tone="warning">{messages.testOnly}</Pill>}
-      </span>
-    ),
-  },
-  { id: 'number', header: messages.columns.number, cell: (line) => <UntrustedText text={line.number ?? messages.noNumber} /> },
-  { id: 'flow', header: messages.columns.flow, cell: (line) => <span className="mono"><UntrustedText text={`${line.flow} ${formatVersion(line.version)}`} /></span> },
-  {
-    id: 'action',
-    header: messages.columns.action,
-    cell: (line) => <ExternalLink href={callerUrl(line.id)}>{messages.open}</ExternalLink>,
-  },
-];
+import { useCaller } from './useCaller';
+import './caller.css';
 
 function Forbidden() {
   const me = useMe();
@@ -47,38 +15,49 @@ function Forbidden() {
 
 export default function SimulatorScreen() {
   const query = useLines();
+  const c = useCaller();
+  const stage = useRef<HTMLDivElement>(null);
+  const first = useRef(true);
+  const stateKey = `${c.phase}-${c.channel}-${String(c.switched)}`;
+
+  // Focus moves to the state heading on each state change (not on the first render).
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    const heading = stage.current?.querySelector('h2');
+    if (heading) { heading.tabIndex = -1; heading.focus(); }
+  }, [stateKey]);
+
+  // Alt+M mutes during a call. `code`, not `key`: Option+M types a different character on a Mac.
+  useEffect(() => {
+    if (c.phase !== 'live' || c.channel !== 'call') return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.altKey && event.code === 'KeyM') { event.preventDefault(); c.setMute(!c.muted); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('keydown', onKey); };
+  }, [c]);
+
+  const lines = query.data?.items;
   return (
     <>
       <PageHeader title={messages.title}>
-        {messages.explainer} <Link to="/wall">{messages.wall}</Link>.
+        {messages.purpose} <Link to="/wall">{messages.wall}</Link>.
       </PageHeader>
       <Banner tone="warning" title={messages.banner} />
-      <PanelErrorBoundary what="the lines">
-        {query.data ? (
-          <Panel title={messages.panelTitle} headingLevel={2} body="flat">
-          <Table
-            label={messages.tableLabel}
-            columns={columns}
-            rows={query.data.items}
-            getRowId={(line) => line.id}
-            empty={<EmptyState title={messages.empty.title}>{messages.empty.body}</EmptyState>}
-          />
-          </Panel>
-        ) : query.isError ? (
-          isApiError(query.error) && query.error.forbidden ? (
-            <Forbidden />
-          ) : (
-            <ErrorState
-              title={messages.error.title}
-              onRetry={() => { void query.refetch(); }}
-              reference={isApiError(query.error) ? query.error.ref : undefined}
-            >
-              {messages.error.body}
-            </ErrorState>
-          )
-        ) : (
-          <SkeletonRows label={messages.loading} />
-        )}
+      <PanelErrorBoundary what="the caller page">
+        <div ref={stage}>
+          {c.phase === 'connecting' ? <Connecting c={c} />
+            : c.phase === 'live' || c.phase === 'switching' ? <Live c={c} />
+            : c.phase === 'ended' ? <Ended c={c} />
+            : c.phase === 'problem' && c.problem ? <ProblemView c={c} problem={c.problem} />
+            : lines ? (
+              lines.length === 0 ? <EmptyState title={messages.empty.title}>{messages.empty.body}</EmptyState>
+              : <Ready lines={lines} onStart={(channel, line, customer) => { void c.start({ channel, lineId: line.id, lineName: line.label, customer }); }} />
+            ) : query.isError ? (
+              isApiError(query.error) && query.error.forbidden ? <Forbidden />
+              : <ErrorState title={messages.error.title} onRetry={() => { void query.refetch(); }} reference={isApiError(query.error) ? query.error.ref : undefined}>{messages.error.body}</ErrorState>
+            ) : <SkeletonRows label={messages.loading} />}
+        </div>
       </PanelErrorBoundary>
     </>
   );

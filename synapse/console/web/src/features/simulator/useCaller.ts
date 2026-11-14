@@ -1,0 +1,165 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ThreadMessage } from '@/ui';
+import { newCallerTransport, TransportError, type CallerEvent, type CallerTransport, type Channel, type EndReason, type FailureKind, type VerifyInput } from './callerTransport';
+import { messages } from './messages';
+
+export type Phase = 'ready' | 'connecting' | 'live' | 'switching' | 'ended' | 'problem';
+export interface Target {
+  readonly channel: Channel;
+  readonly lineId: string;
+  readonly lineName: string;
+  readonly customer: string;
+}
+export interface Problem {
+  readonly kind: FailureKind;
+  readonly ref?: string | undefined;
+}
+
+const kindOf = (error: unknown): FailureKind => (error instanceof TransportError ? error.kind : 'service');
+const refOf = (error: unknown): string | undefined => (error instanceof TransportError ? error.ref : undefined);
+
+/** All the caller page's state and its one transport. The page only renders this. */
+export function useCaller() {
+  const transport = useRef<CallerTransport | undefined>(undefined);
+  const unsubscribe = useRef<() => void>(() => undefined);
+  const run = useRef(0);
+  const phaseRef = useRef<Phase>('ready');
+  const startedAt = useRef(0);
+  const [phase, setPhaseState] = useState<Phase>('ready');
+  const [target, setTarget] = useState<Target | undefined>();
+  const [channel, setChannel] = useState<Channel>('chat');
+  const [switched, setSwitched] = useState(false);
+  const [step, setStep] = useState(0);
+  const [ref, setRef] = useState<string | undefined>();
+  const [thread, setThread] = useState<readonly ThreadMessage[]>([]);
+  const [typing, setTyping] = useState(false);
+  const [person, setPerson] = useState<{ readonly name: string; readonly at: number } | undefined>();
+  const [muted, setMuted] = useState(false);
+  const [verified, setVerified] = useState(false);
+  const [problem, setProblem] = useState<Problem | undefined>();
+  const [switchError, setSwitchError] = useState(false);
+  const [endReason, setEndReason] = useState<EndReason>('hangup');
+  const [elapsed, setElapsed] = useState(0);
+  const [since, setSince] = useState(0);
+  const seq = useRef(0);
+
+  const go = useCallback((next: Phase) => { phaseRef.current = next; setPhaseState(next); }, []);
+  const append = useCallback((m: Omit<ThreadMessage, 'id'>) => { setThread((t) => [...t, { ...m, id: `m${String(++seq.current)}` }]); }, []);
+
+  const finish = useCallback((reason: EndReason) => {
+    if (phaseRef.current !== 'live' && phaseRef.current !== 'switching') return;
+    setElapsed(Math.round((Date.now() - startedAt.current) / 1000));
+    setEndReason(reason);
+    setTyping(false);
+    go('ended');
+  }, [go]);
+
+  const onEvent = useCallback((event: CallerEvent) => {
+    switch (event.type) {
+      case 'progress': setStep(event.step); break;
+      case 'message': setThread((t) => [...t, event.message]); break;
+      case 'typing': setTyping(event.on); break;
+      case 'personJoined':
+        setPerson({ name: event.name, at: event.at });
+        append({ from: 'system', icon: 'headset', text: messages.person.joinedLine(event.name), at: event.at });
+        break;
+      case 'ended': finish(event.reason); break;
+    }
+  }, [append, finish]);
+
+  const start = useCallback(async (next: Target) => {
+    unsubscribe.current();
+    const id = ++run.current;
+    const t = newCallerTransport();
+    transport.current = t;
+    unsubscribe.current = t.subscribe((event) => { if (id === run.current) onEvent(event); });
+    setTarget(next); setChannel(next.channel); setSwitched(false); setStep(0); setThread([]); setTyping(false);
+    setPerson(undefined); setMuted(false); setVerified(false); setProblem(undefined); setSwitchError(false);
+    go('connecting');
+    try {
+      const made = await t.create(next.channel, next.lineId, next.customer);
+      if (id !== run.current) return;
+      setRef(made.ref);
+      startedAt.current = Date.now();
+      setSince(startedAt.current);
+      go('live');
+    } catch (error) {
+      if (id !== run.current) return;
+      setProblem({ kind: kindOf(error), ref: refOf(error) });
+      go('problem');
+    }
+  }, [go, onEvent]);
+
+  const hangup = useCallback(async () => {
+    try { await transport.current?.hangup(); } catch { /* the call is over either way */ }
+    finish('hangup');
+  }, [finish]);
+
+  /** Stops a start that is still connecting and returns to the form. */
+  const cancel = useCallback(() => {
+    run.current += 1;
+    void transport.current?.hangup().catch(() => undefined);
+    go('ready');
+  }, [go]);
+
+  const reset = useCallback(() => { run.current += 1; unsubscribe.current(); go('ready'); }, [go]);
+
+  const transmit = useCallback(async (id: string, text: string) => {
+    try {
+      await transport.current?.send(text);
+    } catch (error) {
+      if (kindOf(error) === 'session') { setProblem({ kind: 'session', ref: refOf(error) }); go('problem'); return; }
+      setThread((t) => t.map((m) => (m.id === id ? { ...m, failed: true } : m)));
+    }
+  }, [go]);
+
+  const send = useCallback((text: string) => {
+    const id = `m${String(++seq.current)}`;
+    setThread((t) => [...t, { id, from: 'you', text, at: Date.now() }]);
+    void transmit(id, text);
+  }, [transmit]);
+
+  const retry = useCallback((id: string) => {
+    const text = thread.find((m) => m.id === id)?.text;
+    if (text === undefined) return;
+    setThread((t) => t.map((m) => (m.id === id ? { ...m, failed: false } : m)));
+    void transmit(id, text);
+  }, [thread, transmit]);
+
+  const switchToCall = useCallback(async () => {
+    const id = ++run.current;
+    setSwitchError(false);
+    go('switching');
+    try {
+      await transport.current?.switchToCall();
+      if (id !== run.current) return;
+      append({ from: 'system', icon: 'phone', text: messages.call.switchedLine, at: Date.now() });
+      startedAt.current = Date.now();
+      setSince(startedAt.current);
+      setChannel('call'); setSwitched(true); setMuted(false);
+      go('live');
+    } catch {
+      if (id !== run.current) return;
+      setSwitchError(true);
+      go('live');
+    }
+  }, [append, go]);
+
+  const stay = useCallback(() => { run.current += 1; go('live'); }, [go]);
+
+  const setMute = useCallback((on: boolean) => { setMuted(on); transport.current?.mute(on); }, []);
+
+  const verify = useCallback(async (input: VerifyInput): Promise<boolean> => {
+    const { ok } = (await transport.current?.verify(input)) ?? { ok: false };
+    if (ok) setVerified(true);
+    if (channel === 'chat') {
+      if (input.pin) append({ from: 'system', icon: 'lock', text: messages.chat.pinReceived, at: Date.now() });
+      if (input.last4) append({ from: 'system', icon: 'lock', text: messages.chat.last4Received, at: Date.now() });
+    }
+    return ok;
+  }, [append, channel]);
+
+  useEffect(() => () => { run.current += 1; unsubscribe.current(); }, []);
+
+  return { phase, target, channel, switched, step, ref, thread, typing, person, muted, verified, problem, switchError, endReason, elapsed, since, start, hangup, cancel, reset, send, retry, switchToCall, stay, setMute, verify };
+}

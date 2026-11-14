@@ -1,0 +1,61 @@
+import { fixtureMode } from '@/api/mode';
+import { createFixtureCaller } from './fixtureCaller';
+import { createRealCaller } from './realCaller';
+
+export type Channel = 'call' | 'chat';
+/** `lost` is detected in the browser; the others are the server's reasons. */
+export type EndReason = 'hangup' | 'closed' | 'expired' | 'lost';
+export type Sender = 'ai' | 'you' | 'person' | 'system';
+
+export interface CallerMessage {
+  readonly id: string;
+  readonly from: Sender;
+  readonly text: string;
+  /** Epoch ms. */
+  readonly at: number;
+}
+
+export type CallerEvent =
+  | { readonly type: 'progress'; readonly step: number }
+  | { readonly type: 'message'; readonly message: CallerMessage }
+  | { readonly type: 'personJoined'; readonly name: string; readonly at: number }
+  | { readonly type: 'typing'; readonly on: boolean }
+  | { readonly type: 'ended'; readonly reason: EndReason };
+
+export interface VerifyInput {
+  readonly pin?: string;
+  readonly last4?: string;
+}
+
+/** Why a transport call failed, in terms the page can explain. `ref` is the support reference. */
+export type FailureKind = 'mic' | 'service' | 'signedout' | 'session';
+
+export class TransportError extends Error {
+  constructor(readonly kind: FailureKind, readonly ref?: string) {
+    super(`caller transport: ${kind}`);
+  }
+}
+
+/** The one seam between the caller page and whatever carries the call or chat. */
+export interface CallerTransport {
+  create(channel: Channel, line: string, customer: string): Promise<{ readonly ref: string }>;
+  send(text: string): Promise<void>;
+  switchToCall(): Promise<void>;
+  /** The PIN and last 4 go here and nowhere else: never as a chat message. */
+  verify(input: VerifyInput): Promise<{ readonly ok: boolean }>;
+  mute(on: boolean): void;
+  hangup(): Promise<void>;
+  subscribe(listener: (event: CallerEvent) => void): () => void;
+}
+
+let factory: (() => CallerTransport) | undefined;
+
+/** Tests inject their own transport; `undefined` restores the default. */
+export function setCallerTransportFactory(next: (() => CallerTransport) | undefined): void {
+  factory = next;
+}
+
+export function newCallerTransport(): CallerTransport {
+  if (factory) return factory();
+  return fixtureMode ? createFixtureCaller() : createRealCaller();
+}

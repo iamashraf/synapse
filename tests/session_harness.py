@@ -106,8 +106,9 @@ class _SkippingLoop(asyncio.SelectorEventLoop):
 
 class Harness:
     def __init__(self, tmp_path, *, responses, llm, start, active, verified, client, hop_limit, gate_handoff,
-                 instructions, stop_at_handoff, fail_on, delay, audio, tts):
+                 instructions, stop_at_handoff, fail_on, delay, audio, tts, engine=False):
         self.fail_on = fail_on
+        self.engine_on, self.engine = engine, None  # a DirectEngine on the call's flow (the start agent is then the flow's)
         self.audio = audio
         self.tts = tts
         self.delay = delay
@@ -159,10 +160,17 @@ class Harness:
                 await self.gate.wait()
                 return await plain(to)
             real.request_handoff = gated
-        self.deps = CallDeps(self.call_id, client or real, FakeMemory(), evidence=self.evidence)
+        if self.engine_on:
+            from synapse.workers.flow_direct import DirectEngine
+            from synapse.workers.flow_steps import StepRealiser
+            self.engine = DirectEngine(client or real, realiser=StepRealiser(client or real))
+        self.deps = CallDeps(self.call_id, client or real, FakeMemory(), evidence=self.evidence, engine=self.engine)
         if self.stop_at_handoff:  # no model call once the handoff has happened
             real_chat, empty = self.llm.chat, FakeLLM().chat
             self.llm.chat = lambda **kw: (empty if self.stopped else real_chat)(**kw)
+        self.fake = self.llm  # the scripted model; `llm` is the engine's guard around it when there is an engine
+        if self.engine:
+            self.llm = self.engine.llm(self.llm)
         self.tts = self.tts or (FakeTTS(self.audio) if self.audio else None)  # speech that takes `audio` seconds a sentence
         self.speaker = Speaker() if self.tts else None
         self.session = AgentSession(llm=self.llm, userdata=self.deps, **({"tts": self.tts} if self.tts else {}))
@@ -182,7 +190,18 @@ class Harness:
 
         agent_cls = start
         kw = {} if instructions is None else {"instructions": instructions}
-        await self.session.start(agent=agent_cls(**kw))
+        if self.engine:
+            self.engine.session = self.session
+
+            @self.session.on("conversation_item_added")  # as agent.entrypoint's handler does
+            def _(ev):
+                if ev.item.type == "message" and ev.item.role == "assistant":
+                    self.engine.spoken(ev.item)
+            await self.engine.start()
+            agent = self.engine.first_agent
+        else:
+            agent = agent_cls(**kw)
+        await self.session.start(agent=agent)
         await self._settle()
 
     async def _settle(self):
@@ -197,6 +216,8 @@ class Harness:
 
     def close(self):
         async def go():
+            if self.engine:
+                await self.engine.aclose()
             await self.session.aclose()
             await self._real_client.aclose()
             await self.http.aclose()
@@ -341,14 +362,14 @@ class Harness:
 
 def harness(tmp_path, *, responses=(), llm=None, start=FrontDoor, active="front_door", verified=False, client=None,
             hop_limit=6, gate_handoff=False, instructions=None, stop_at_handoff=False, fail_on=None,
-            delay=None, audio=0.0, tts=None) -> Harness:
+            delay=None, audio=0.0, tts=None, engine=False) -> Harness:
     """`instructions` applies to the start agent only. `stop_at_handoff=True` makes the model unavailable from the
     moment the handoff item appears, so a run ends before the new agent's first model call. `delay` maps a call-state
     method to the seconds it takes to answer. `audio` > 0 gives the session a fake voice and speaker (tests/fake_audio.py):
     every sentence takes that many seconds to play; `tts` gives the session that voice instead (with the fake speaker)."""
     return Harness(tmp_path, responses=list(responses), llm=llm, start=start, active=active, verified=verified,
                    client=client, hop_limit=hop_limit, gate_handoff=gate_handoff, instructions=instructions,
-                   stop_at_handoff=stop_at_handoff, fail_on=fail_on, delay=delay or {}, audio=audio, tts=tts)
+                   stop_at_handoff=stop_at_handoff, fail_on=fail_on, delay=delay or {}, audio=audio, tts=tts, engine=engine)
 
 
 def lost_card_harness(tmp_path, **kw) -> Harness:
@@ -387,7 +408,7 @@ class FakeJobCtx:
 def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1"), join_delay: float = 0.0,
                  save_raises: bool = False, closed_raises: bool = False, start_raises: bool = False,
                  aclose_raises: bool = False, save_hangs: bool = False, closed_hangs: bool = False,
-                 active: str | None = None):
+                 active: str | None = None, flow: dict | None = None):
     """A JobContext stand-in and fakes for everything agent.entrypoint builds, installed with monkeypatch.
 
     participant=None means the caller never joins; any other participant joins, but wait_for_participant returns it only
@@ -434,6 +455,9 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
 
         def set_agent(self, label):
             pass
+
+        async def get_flow(self):
+            return flow or {"refused": "no flow", "status": 404}
 
         async def get_record(self):
             if active is None:

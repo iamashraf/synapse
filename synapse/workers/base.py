@@ -43,6 +43,7 @@ class CallDeps:
     freeze_lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # one freeze confirmation in flight per call
     failures: LlmFailures = field(default_factory=LlmFailures)  # this call's failed model attempts
     evidence: TurnEvidence = field(default_factory=TurnEvidence)  # this call's timings since the last assistant line
+    engine: object | None = None  # the flow engine, when call-state holds a flow for this call; None: the old path
 
 
 def timed_tool(fn):
@@ -155,6 +156,8 @@ class SynapseAgent(Agent):
         self._claim = None
         try:
             self.session.userdata.evidence.turn_ended()  # the first audio of the answer is timed from here
+            if (engine := getattr(self.session.userdata, "engine", None)) is not None:
+                engine.turn_completed()  # counted in call-state in the background, never awaited here
         except Exception:  # no session (a hook run alone): nothing to time
             pass
         guard_turn(new_message)
@@ -222,7 +225,15 @@ class SynapseAgent(Agent):
                         return True
                     if refused:
                         return False
-                await deps.client.mark_joined(self.label)
+                if deps.engine is None:
+                    await deps.client.mark_joined(self.label)
+                else:  # the answer carries the new position: the engine takes it
+                    joined = await deps.client.mark_joined(self.label, flow=True)
+                    if joined.get("flow"):
+                        try:
+                            await deps.engine.observed(joined["flow"])
+                        except Exception as e:  # the join is committed: a fault here must not make it look failed
+                            log.warning("call %s: flow position not taken after join: %s", deps.call_id, type(e).__name__)
                 return True
             except Exception as e:  # the type only, never the text
                 log.warning("call %s: join as %s failed (try %d): %s", deps.call_id, self.label, attempt + 1, type(e).__name__)
@@ -275,7 +286,10 @@ class SynapseAgent(Agent):
             self.session.say(lines.TRANSFER_DID_NOT_HAPPEN)
             return
         if not self._by_handoff:
-            self.session.say(lines.GREETING)  # fixed line, no model call; the session starts only once the caller is in
+            if self._step is not None and deps.engine is not None:
+                await deps.engine.agent_entered(self)  # its entry line, when the position says it is due
+            else:
+                self.session.say(lines.GREETING)  # fixed line, no model call; the session starts only once the caller is in
             return
         if await self._join(deps):
             try:
@@ -288,7 +302,8 @@ class SynapseAgent(Agent):
                     log.warning("call %s: entry fallback line failed: %s", deps.call_id, type(e2).__name__)
             return
         label, ctx = self._previous  # the move did not happen: back to the agent call-state still holds
-        self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True))
+        step = deps.engine.agent_step() if deps.engine is not None else None  # the position did not move
+        self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True, **({"step": step} if step else {})))
 
     @function_tool
     @timed_tool
@@ -315,8 +330,10 @@ class SynapseAgent(Agent):
                 record = await client.get_record()
                 if not context.speech_handle.interrupted:  # the framework discards an interrupted handoff
                     ctx = handoff_context(context.session.history, record, handoff_reason(self.label, target), target)
+                    engine = getattr(context.userdata, "engine", None)
+                    step = engine.agent_step(self._step.on[f"handoff_{target}"]) if engine and self._step else None
                     return resolve(target)(chat_ctx=ctx, by_handoff=True, previous=(self.label, self.chat_ctx.copy()),
-                                                 tier=record["tier"])
+                                                 tier=record["tier"], **({"step": step} if step else {}))
         except Exception as e:  # any step: the caller hears one fixed line and the model says nothing more
             log.warning("call %s: handoff to %s failed: %s", context.userdata.call_id, target, type(e).__name__)
         context.session.say(line)

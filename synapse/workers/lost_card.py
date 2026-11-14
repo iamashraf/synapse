@@ -95,10 +95,17 @@ class LostCard(SynapseAgent):
             return await self._freeze(context, card)
 
     async def _freeze(self, context, card: str) -> str | ToolResult:
-        client = context.userdata.client
+        client, engine = context.userdata.client, context.userdata.engine
+        fl = {} if engine is None else {"flow": True}  # the answers then carry the new position
+
+        async def seen(call):
+            r = await call
+            if engine is not None and isinstance(r, dict) and r.get("flow"):
+                await engine.observed(r["flow"])
+            return r
         try:
             async with self.checking(context):  # the service request only: the confirmation below speaks no filler
-                r = await client.request_freeze(card)
+                r = await seen(client.request_freeze(card, **fl))
         except Exception:
             return "Cannot reach the bank right now. Tell the caller you cannot help at the moment."
         if r.get("refused") == "already frozen":  # said by code, as the other freeze lines are; the model says no more
@@ -110,19 +117,25 @@ class LostCard(SynapseAgent):
 
         async def freeze():
             try:
-                return await client.freeze_card(card)
+                return await seen(client.freeze_card(card, **fl))
             except Exception as e:  # a timeout or lost connection: the bank may have frozen it. Ask it, once.
                 log.warning("call %s: freeze request failed: %s", context.userdata.call_id, type(e).__name__)
                 return {"late": await self._status(client, card)}
+        if engine is not None:
+            engine.entered_after(readback(kind, last4))
         try:  # readback refuses a kind or last 4 that is not plain data: then nothing is read and nothing is frozen
-            outcome = await ConfirmedAction(readback(kind, last4), lambda: client.confirm_freeze(card), freeze,
+            outcome = await ConfirmedAction(readback(kind, last4), lambda: seen(client.confirm_freeze(card, **fl)), freeze,
                                             decide=lambda text: answer(text, kind, last4), ask_again=lines.FREEZE_ASK_AGAIN)
         except Exception as e:  # no read-back, or the task failed or was cancelled: nothing was frozen
             log.warning("call %s: freeze confirmation failed: %s", context.userdata.call_id, type(e).__name__)
+            if engine is not None:
+                await engine.confirm_over("failed")
             context.session.say(lines.FREEZE_FAILED)
             raise StopResponse()
         if outcome.result is None:  # no yes: said no, was unclear twice, stayed silent, or the read-back was cut off
             self._dropped = not outcome.decided  # no answer: the other cards waiting are not asked
+            if engine is not None:
+                await engine.confirm_over("no" if outcome.decided else "unclear")
             context.session.say(lines.FREEZE_NOT_CONFIRMED)
             raise StopResponse()
         if "late" in outcome.result:  # the request timed out after a yes: say what the bank says is true

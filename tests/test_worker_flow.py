@@ -277,3 +277,175 @@ def test_step_guard_label_and_model_come_from_inner():
     inner = Scripted([])
     guard = StepGuardLLM(inner, lambda: None)
     assert (guard.label, guard.model, guard.provider) == (inner.label, "scripted-model", "scripted-provider")
+
+
+# --- Task 8a-2: the engine on a real call-state (the default line, v002), the scripted model
+
+import time  # noqa: E402
+
+from fake_llm import calls  # noqa: E402,F401
+from session_harness import fake_job_ctx, run_shutdown  # noqa: E402
+
+from synapse.workers import agent as worker_agent  # noqa: E402
+from synapse.workers import lines  # noqa: E402
+from synapse.workers.flow_steps import LINES  # noqa: E402
+
+READBACK = lines.readback("debit", "1111")
+
+
+def flow_now(h) -> dict:
+    return h.runner.run(h._real_client.get_flow())
+
+
+def settle_posts(h) -> None:
+    h.runner.run(asyncio.sleep(0.1))  # the background posts (entered, turn, spoken) run on the harness's loop
+
+
+def events(h) -> list[str]:
+    return [t["event"] for t in flow_now(h)["path"] if t["event"] != "spoken"]
+
+
+def test_default_line_starts_front_door_with_greeting(tmp_path):
+    h = harness(tmp_path, engine=True)
+    settle_posts(h)
+    agent = h.session.current_agent
+    assert isinstance(agent, FrontDoor) and agent._step == FRONT and h.engine.view.step == "front"
+    assert h.assistant_texts() == [LINES["GREETING"]]
+    assert flow_now(h)["effects_done"] is True  # posted once the greeting had been spoken
+    assert {t.id for t in agent.tools} == {"check_verification", "transfer", STEP_REFUSED_TOOL}
+
+
+def test_greeting_text_equals_lines_greeting(tmp_path):
+    from synapse.workers.lines import GREETING
+    h = harness(tmp_path, engine=True)
+    assert h.assistant_texts()[0] == GREETING == LINES["GREETING"]
+
+
+def test_handoff_moves_position_and_engine_observes_it(tmp_path):
+    h = harness(tmp_path, engine=True, verified=True,
+                responses=[call("x", "transfer", target="lost_card"), say(lines.CONTINUE, "I can help.")])
+    h.run("x")
+    settle_posts(h)
+    agent = h.session.current_agent
+    assert isinstance(agent, LostCard) and agent._step == LOST  # the agent the transfer tool built: no second one
+    assert [i for i in h._items() if i.type == "agent_handoff" and i.old_agent_id is not None].__len__() == 1
+    pos = flow_now(h)
+    assert (pos["step"], h.engine.view.step, h.engine.view.seq) == ("lost_card", "lost_card", pos["seq"])
+    assert h.record()["active"] == "lost_card" and h.engine.view.tools == tuple(LOST.tools)
+    assert lines.transfer_line("lost_card") in h.assistant_texts() and lines.GREETING not in h.assistant_texts()[1:]
+
+
+def test_flow_true_responses_feed_observed_for_the_freeze(tmp_path):
+    h = lost_card_harness(tmp_path, engine=True, responses=[call("freeze my debit card", "request_freeze", card="card-1")])
+    assert h.engine.view.step == "lost_card"
+    h.run("freeze my debit card")
+    assert h.engine.view.step == "freeze_confirm" == flow_now(h)["step"]  # request_freeze's answer carried the position
+    h.run("Yes please")
+    settle_posts(h)
+    assert h.card() == "frozen" and h.engine.view.step == "lost_card" == flow_now(h)["step"]
+    assert events(h)[-3:] == ["confirm_request_freeze", "yes", "ok"]
+    assert not {"no", "unclear", "failed"} & set(events(h))  # nothing is posted by the worker after a yes
+    assert isinstance(h.session.current_agent, LostCard)
+
+
+def test_confirm_no_is_posted_once_and_the_position_goes_back(tmp_path):
+    h = lost_card_harness(tmp_path, engine=True, responses=[call("freeze my debit card", "request_freeze", card="card-1")])
+    h.run("freeze my debit card")
+    h.run("no")
+    settle_posts(h)
+    assert flow_now(h)["step"] == "lost_card" == h.engine.view.step and events(h)[-1] == "no"
+    assert h.assistant_texts().count(lines.FREEZE_NOT_CONFIRMED) == 1  # said by the existing code, not twice
+    assert h.card() == "active"
+
+
+def test_read_back_posts_entered_for_the_confirm_step(tmp_path):
+    h = lost_card_harness(tmp_path, engine=True, responses=[call("freeze my debit card", "request_freeze", card="card-1")])
+    h.run("freeze my debit card")
+    settle_posts(h)
+    assert READBACK in h.assistant_texts() and flow_now(h)["effects_done"] is True
+
+
+def test_turn_post_is_off_the_reply_path(tmp_path):
+    h = harness(tmp_path, engine=True, delay={"flow_turn": 3.0}, responses=[say("hello", "Hi there.")])
+    started = time.monotonic()
+    h.run("hello")
+    assert time.monotonic() - started < 2.0 and "Hi there." in h.assistant_texts()  # the slow post did not hold the reply
+
+
+def test_the_turn_is_counted_in_call_state(tmp_path):
+    h = harness(tmp_path, engine=True, responses=[say("hello", "Hi there.")])
+    h.run("hello")
+    settle_posts(h)
+    assert flow_now(h)["turns"] == 1
+
+
+def test_assistant_reply_length_is_posted_as_spoken(tmp_path):
+    h = harness(tmp_path, engine=True, responses=[say("hello", "Hi there.")])
+    h.run("hello")
+    settle_posts(h)
+    spoken = [t for t in h.app.state.calls[h.call_id]["flow"]["trace"] if t["event"] == "spoken"]
+    assert [t["chars"] for t in spoken] == [len(lines.GREETING), len("Hi there.")]
+
+
+def test_model_sees_only_the_steps_tools(tmp_path):
+    h = harness(tmp_path, engine=True, responses=[say("hello", "Hi there.")])
+    h.run("hello")
+    assert h.fake.tools[-1] == ["check_verification", "transfer"]
+
+
+# --- agent.py
+
+def entry_with(monkeypatch, flow, engine=None, **kw):
+    ctx = fake_job_ctx(monkeypatch, flow=flow, **kw)
+    made, decks = [], []
+    orig = worker_agent.build_session
+    monkeypatch.setattr(worker_agent, "build_session", lambda vad, deps: (decks.append(deps), orig(vad, deps))[1])
+    if engine is not None:
+        monkeypatch.setattr(worker_agent, "make_engine", lambda name, **k: (made.append((name, k)), engine)[1])
+    return ctx, made, decks
+
+
+def test_no_flow_call_uses_legacy_path(monkeypatch):
+    ctx, made, decks = entry_with(monkeypatch, None)
+    monkeypatch.setattr(worker_agent, "make_engine", lambda *a, **k: pytest.fail("an engine was built"))
+
+    async def go():
+        await worker_agent.entrypoint(ctx)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert decks[0].engine is None and ctx.session_started
+
+
+def test_flow_call_builds_the_engine_binds_the_session_and_starts_with_its_agent(monkeypatch):
+    class Eng:
+        session = None
+        first_agent = "the-flow-agent"
+        started = closed = False
+        spoken_items = []
+
+        async def start(self):
+            self.started = True
+
+        def spoken(self, item):
+            self.spoken_items.append(item)
+
+        async def aclose(self):
+            self.closed = True
+
+    eng = Eng()
+    monkeypatch.setenv("FLOW_ENGINE", "direct")
+    ctx, made, decks = entry_with(monkeypatch, {"step": "front"}, eng)
+
+    async def go():
+        await worker_agent.entrypoint(ctx)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert made[0][0] == "direct" and decks[0].engine is eng and eng.session is ctx.session
+    assert eng.started and ctx.start_kwargs["agent"] == "the-flow-agent" and eng.closed
+
+
+def test_langgraph_engine_name_raises_until_it_is_built(monkeypatch):
+    monkeypatch.setenv("FLOW_ENGINE", "langgraph")
+    ctx, _, _ = entry_with(monkeypatch, {"step": "front"})
+    with pytest.raises(NotImplementedError):
+        asyncio.run(worker_agent.entrypoint(ctx))

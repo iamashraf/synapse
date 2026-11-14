@@ -105,7 +105,7 @@ describe('flow fixtures', () => {
     expect(ok.gate.checks).toHaveLength(4);
     expect(ok.gate.checks.every((c) => c.ok)).toBe(true);
     const refused = await catchError(request(endpoints.publishVersion, { params: { name: 'dispute-intake', version: 'v002' }, body: { sha256: 'x' } }));
-    expect(reasonsOf(refused)).toEqual(['The gate checks failed for this version.']);
+    expect(reasonsOf(refused)).toEqual(['validation_failed']);
     await request(endpoints.rejectVersion, { params: { name: 'card-lost', version: 'v003' }, body: { reason: 'no' } });
   });
 
@@ -119,9 +119,9 @@ describe('flow fixtures', () => {
     const params = { id: 'main' };
     const expected = { flow: 'card-lost', version: 'v002' };
     expect((await request(endpoints.bindLine, { params, body: { flow: 'card-lost', version: 'v001', expected } })).version).toBe('v001');
-    expect(staleBinding(await catchError(request(endpoints.bindLine, { params, body: { flow: 'card-lost', version: 'v001', expected: { flow: 'card-lost', version: 'v001' } } })))).toBe(true);
-    const refused = await catchError(request(endpoints.bindLine, { params, body: { flow: 'dispute-intake', version: 'v002', expected } }));
-    expect(reasonsOf(refused)).toHaveLength(1);
+    expect(staleBinding(await catchError(request(endpoints.bindLine, { params, body: { flow: 'card-lost', version: 'v001', expected } })))).toBe(true);
+    const refused = await catchError(request(endpoints.bindLine, { params, body: { flow: 'dispute-intake', version: 'v002', expected: { flow: 'card-lost', version: 'v001' } } }));
+    expect(reasonsOf(refused)).toEqual(['version_candidate', 'version_unverified']);
   });
 
   it('shows the existing scenarios on the new GET routes, and keeps roles out', async () => {

@@ -22,7 +22,7 @@ const calls: Readonly<Record<string, () => Promise<unknown>>> = {
   flowVersion: () => request(endpoints.flowVersion, { params: ids }),
   validateFlow: () => request(endpoints.validateFlow, { body: { graph } }),
   createDraft: () => request(endpoints.createDraft, { params: { name: 'card-lost' }, body: { graph, base: { version: 'v003', sha256: 'x' } } }),
-  publishVersion: () => request(endpoints.publishVersion, { params: ids, body: { sha256: 'x' } }),
+  publishVersion: () => request(endpoints.publishVersion, { params: { name: 'card-lost', version: 'v003' }, body: { sha256: 'x' } }),
   rejectVersion: () => request(endpoints.rejectVersion, { params: ids, body: { reason: 'no' } }),
   lines: () => request(endpoints.lines),
   calls: () => request(endpoints.calls),
@@ -30,7 +30,7 @@ const calls: Readonly<Record<string, () => Promise<unknown>>> = {
   bindLine: () =>
     request(endpoints.bindLine, {
       params: { id: 'main' },
-      body: { flow: 'card-lost', version: 'v003', expected: { flow: 'card-lost', version: 'v002' } },
+      body: { flow: 'card-lost', version: 'v001', expected: { flow: 'card-lost', version: 'v002' } },
     }),
 };
 

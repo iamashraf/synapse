@@ -157,4 +157,5 @@ type Item = (typeof fixtureFlowList.items)[number];
 const wire = (item: Item) => ({
   ...item,
   versions: item.versions.map(({ createdAt, ...rest }) => ({ ...rest, created_at: createdAt })),
+  bindings: (item.bindings ?? []).map(({ testOnly, ...rest }) => ({ ...rest, test_only: testOnly })),
 });

@@ -8,7 +8,7 @@ import type { Transport, TransportRequest } from '../transport';
 import { assistantFixture } from './assistant';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
-  callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, wireCallDetail, wireCallList, fixtureCatalogue, fixtureFlowVersion, fixtureLatest, fixtureLines, fixtureQueues,
+  callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureQueues, fixtureReject, currentLines,
   fixtureStats, fixtureTeam, fixtureUsers, fixtureValidate,
 } from './data';
 import type { BindBody, DraftBody, FlowGraph, Me, PresenceAck } from '../types';
@@ -55,6 +55,7 @@ function failure(status: number, code: string, message: string, details?: Record
 
 /** The contract's snake_case wire names for the UI types the fixtures hold. */
 const wireVersionInfo = <T extends { createdAt: string }>({ createdAt, ...rest }: T) => ({ ...rest, created_at: createdAt });
+const wireBinding = ({ testOnly, ...rest }: { readonly testOnly: boolean; readonly line: string; readonly version: string }) => ({ ...rest, test_only: testOnly });
 const wireLine = <T extends { testOnly: boolean; boundAt: string | null }>({ testOnly, boundAt, ...rest }: T) => ({ ...rest, test_only: testOnly, bound_at: boundAt });
 const wireCatalogue = (c: typeof fixtureCatalogue) => ({
   step_types: c.stepTypes,
@@ -67,13 +68,19 @@ const wireCatalogue = (c: typeof fixtureCatalogue) => ({
 /** Per-user actions on a resource, from the permissions the signed-in fixture user holds. */
 const can = (permissions: readonly string[], ...actions: string[]) => actions.filter((a) => permissions.includes(a));
 
-/** Marker rule: a version whose sha contains "refuse", or one that was rejected, cannot be published or bound. */
-const refuseReasons = (name: string, version: string): string[] => {
+/** Marker rule: a version whose sha contains "refuse", or one that was rejected, cannot be published or bound. Reasons are the gateway's snake_case codes. */
+const refuseReasons = (name: string, version: string, use: 'publish' | 'bind'): string[] => {
   const found = fixtureFlowVersion(name, version);
   if (found === undefined) return [];
   const reasons: string[] = [];
-  if (found.sha256.includes('refuse')) reasons.push('The gate checks failed for this version.');
-  if (found.state === 'rejected') reasons.push('This version was rejected.');
+  if (use === 'publish') {
+    if (found.state !== 'candidate') reasons.push('not_a_candidate');
+    else if (found.sha256.includes('refuse')) reasons.push('validation_failed');
+  } else {
+    if (found.state === 'candidate') reasons.push('version_candidate');
+    if (found.state === 'rejected') reasons.push('version_rejected');
+    if (found.sha256.includes('refuse')) reasons.push('version_unverified');
+  }
   return reasons;
 };
 
@@ -120,7 +127,7 @@ const routes: readonly Route[] = [
   route('GET', '/api/flows', ({ empty, permissions }) => ({
     status: 200,
     body: {
-      items: empty ? [] : currentFlowList().items.map((f) => ({ ...f, versions: f.versions.map(wireVersionInfo), can: can(permissions, 'flows.read', 'flows.draft', 'flows.publish') })),
+      items: empty ? [] : currentFlowList().items.map(({ bindings, ...f }) => ({ ...f, versions: f.versions.map(wireVersionInfo), bindings: (bindings ?? []).map(wireBinding), can: can(permissions, 'flows.read', 'flows.draft', 'flows.publish') })),
       next: null,
     },
   }), 'flows.read'),
@@ -149,20 +156,25 @@ const routes: readonly Route[] = [
     const version = params['version'] ?? '';
     const found = fixtureFlowVersion(name, version);
     if (!found) return failure(404, 'not_found', 'There is no such flow version.');
-    const reasons = refuseReasons(name, version);
+    const reasons = refuseReasons(name, version, 'publish');
     if (reasons.length > 0) return failure(409, 'publish_refused', 'This version cannot be published.', { reasons });
     const checks = ['Schema is valid', 'Every step type is in the catalogue', 'Every edge event is covered', 'Replay passes'].map((check) => ({ name: check, ok: true, detail: 'ok' }));
+    fixturePublish(name, version);
     return { status: 200, body: { state: 'active', gate: { ok: true, checks } } };
   }, 'flows.publish'),
-  route('POST', '/api/flows/{name}/versions/{version}/reject', ({ params }) =>
-    fixtureFlowVersion(params['name'] ?? '', params['version'] ?? '') ? { status: 200, body: {} } : failure(404, 'not_found', 'There is no such flow version.'),
-  'flows.publish'),
+  route('POST', '/api/flows/{name}/versions/{version}/reject', ({ params }) => {
+    const name = params['name'] ?? '';
+    const version = params['version'] ?? '';
+    if (!fixtureFlowVersion(name, version)) return failure(404, 'not_found', 'There is no such flow version.');
+    fixtureReject(name, version);
+    return { status: 200, body: {} };
+  }, 'flows.publish'),
   route('GET', '/api/lines', ({ empty, permissions }) => ({
     status: 200,
-    body: { items: empty ? [] : fixtureLines.map((l) => ({ ...wireLine(l), can: can(permissions, 'lines.read', 'lines.bind') })), next: null },
+    body: { items: empty ? [] : currentLines().map((l) => ({ ...wireLine(l), can: can(permissions, 'lines.read', 'lines.bind') })), next: null },
   }), 'lines.read'),
   route('POST', '/api/lines/{id}/bind', ({ params, body, permissions }) => {
-    const line = fixtureLines.find((l) => l.id === params['id']);
+    const line = currentLines().find((l) => l.id === params['id']);
     if (!line) return failure(404, 'not_found', 'There is no such line.');
     const { flow, version, expected } = (body ?? {}) as Partial<BindBody>;
     if (flow === undefined || version === undefined || expected === undefined) return failure(422, 'invalid_body', 'Flow, version and expected are required.');
@@ -170,9 +182,10 @@ const routes: readonly Route[] = [
       return failure(409, 'stale_binding', 'The line was bound to something else meanwhile.');
     }
     if (!fixtureFlowVersion(flow, version)) return failure(404, 'not_found', 'There is no such flow version.');
-    const reasons = refuseReasons(flow, version);
+    const reasons = refuseReasons(flow, version, 'bind');
     if (reasons.length > 0) return failure(409, 'bind_refused', 'This version cannot be bound.', { reasons });
-    return { status: 200, body: { ...wireLine({ ...line, flow, version }), can: can(permissions, 'lines.read', 'lines.bind') } };
+    fixtureBind(line.id, flow, version);
+    return { status: 200, body: { ...wireLine({ ...line, flow, version, boundAt: new Date().toISOString() }), can: can(permissions, 'lines.read', 'lines.bind') } };
   }, 'lines.bind'),
   route('GET', '/api/assistant/status', () => assistantReply(assistantFixture.status()), 'flows.draft'),
   route('POST', '/api/assistant/sessions', () => assistantReply(assistantFixture.create()), 'flows.draft'),

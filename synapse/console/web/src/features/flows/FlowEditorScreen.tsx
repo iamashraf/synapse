@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { isApiError, type FlowVersionInfo } from '@/api';
 import { roleName, rolesFor, useCan, useMe } from '@/auth';
 import { Button, ConfirmDialog, EmptyState, ErrorState, ForbiddenNotice, Field, Icon, Link, PageHeader, Pill, Select, SkeletonRows, Tooltip, flowStateLabel, formatVersion, useParams, useRouter } from '@/ui';
+import { PublishControls } from './components/PublishControls';
+import { VersionDiff } from './components/VersionDiff';
 import { FlowEditable } from './editor/FlowEditable';
 import { newestFirst, shortSha, stateTone } from './format';
 import { messages } from './messages';
@@ -22,6 +24,7 @@ export default function FlowEditorScreen() {
   const can = useCan();
   const [chosen, setChosen] = useState(fromUrl);
   const [dirty, setDirty] = useState(false);
+  const [compare, setCompare] = useState('');
   // What the user asked for while edits are unsaved; it runs once they confirm.
   const [pending, setPending] = useState<(() => void) | null>(null);
   const leave = (action: () => void) => { if (dirty) setPending(() => action); else action(); };
@@ -101,7 +104,20 @@ export default function FlowEditorScreen() {
                 </Select>
               )}
             </Field>
+            {flow.versions.length > 1 && (
+              <Field label={messages.diff.compare}>
+                {(control) => (
+                  <Select {...control} value={compare === version ? '' : compare} onChange={(event) => { setCompare(event.target.value); }}>
+                    <option value="">{messages.diff.none}</option>
+                    {newestFirst(flow.versions).filter((v) => v.version !== version).map((v) => (
+                      <option key={v.version} value={v.version}>{formatVersion(v.version)}</option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+            )}
             <Pill tone={stateTone[info.state]}>{flowStateLabel(info.state)}</Pill>
+            <PublishControls key={version} flow={name} info={info} dirty={dirty} />
             <Tooltip text={messages.editor.sha(info.sha256)}>
               <span className="mono flows-editor-sha" tabIndex={0}>{shortSha(info.sha256)}</span>
             </Tooltip>
@@ -110,6 +126,7 @@ export default function FlowEditorScreen() {
       >
         {flow.description}
       </PageHeader>
+      {compare !== '' && compare !== version && flow.versions.some((v) => v.version === compare) && <VersionDiff flow={name} from={compare} to={version} />}
       {!editable && (
         <p className="flows-editor-reason">
           {reason}

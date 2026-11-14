@@ -12,7 +12,7 @@ export { Icon } from './Icon';
 export { IconButton } from './IconButton';
 export { IdText } from './IdText';
 export { iconNames, type IconName } from './icons';
-export { flowStateLabel, formatVersion, stepTypeLabel, tierLabel } from './labels';
+export { flowStateLabel, formatVersion, refusalLabel, stepTypeLabel, tierLabel } from './labels';
 export { PageHeader } from './PageHeader';
 export { Panel } from './Panel';
 export { PanelErrorBoundary } from './PanelErrorBoundary';

@@ -342,8 +342,24 @@ export const fixtureFlowNames = Object.keys(fixtureFlows);
 
 /** Drafts saved in this session (POST /api/flows/{name}/drafts), so the saved version can be opened. Reset by reloading or by tests. */
 let savedDrafts: Readonly<Record<string, readonly Stored[]>> = {};
-export const resetFixtureDrafts = (): void => { savedDrafts = {}; };
-const versionsOf = (name: string): readonly Stored[] => [...(fixtureFlows[name]?.versions ?? []), ...(savedDrafts[name] ?? [])];
+/** State changes made in this session by publish and reject, keyed `name@version`; a publish retires the old published version. */
+let stateChanges: Readonly<Record<string, FlowState>> = {};
+/** Line bindings made in this session, keyed by line id. */
+let rebound: Readonly<Record<string, Pick<Line, 'flow' | 'version' | 'boundAt' | 'by'>>> = {};
+export const resetFixtureDrafts = (): void => { savedDrafts = {}; stateChanges = {}; rebound = {}; };
+const versionsOf = (name: string): readonly Stored[] =>
+  [...(fixtureFlows[name]?.versions ?? []), ...(savedDrafts[name] ?? [])].map((v) => ({ ...v, state: stateChanges[`${name}@${v.version}`] ?? v.state }));
+
+/** Publishing makes the version active and the previously active one retired. */
+export function fixturePublish(name: string, version: string): void {
+  const changes: Record<string, FlowState> = {};
+  for (const v of versionsOf(name)) if (v.state === 'active') changes[`${name}@${v.version}`] = 'retired';
+  stateChanges = { ...stateChanges, ...changes, [`${name}@${version}`]: 'active' };
+}
+export const fixtureReject = (name: string, version: string): void => { stateChanges = { ...stateChanges, [`${name}@${version}`]: 'rejected' }; };
+export function fixtureBind(id: string, flow: string, version: string): void {
+  rebound = { ...rebound, [id]: { flow, version, boundAt: new Date().toISOString(), by: 'Ari Admin' } };
+}
 
 /** Saves a draft as the next version of a flow, new flows included. */
 export function fixtureSaveDraft(name: string, graph: FlowGraph, layout: FlowLayout): { readonly version: string; readonly sha256: string } {
@@ -354,6 +370,16 @@ export function fixtureSaveDraft(name: string, graph: FlowGraph, layout: FlowLay
   return { version, sha256 };
 }
 
+const baseLines: readonly Line[] = [
+  { id: 'main', label: 'Main line', number: '+1 555 0100', flow: 'card-lost', version: 'v002', testOnly: false, boundAt: T(8, 10), by: 'Ari Admin', can: ['lines.read'] },
+  { id: 'test-line', label: 'Test line', number: '+1 555 0101', flow: 'card-lost', version: 'v003', testOnly: true, boundAt: T(12, 11), by: 'Ari Admin', can: ['lines.read'] },
+  { id: 'branch', label: 'Branch line', number: '+1 555 0102', flow: 'branch-hours', version: 'v001', testOnly: false, boundAt: T(11, 15), by: 'Ari Admin', can: ['lines.read'] },
+];
+
+/** The lines as bound now, including bindings made in this session. */
+export const currentLines = (): readonly Line[] => baseLines.map((l) => ({ ...l, ...rebound[l.id] }));
+export const fixtureLines: readonly Line[] = baseLines;
+
 const listOf = (names: readonly string[]): FlowList => ({
   items: names.map((name) => {
     const versions = versionsOf(name);
@@ -362,6 +388,7 @@ const listOf = (names: readonly string[]): FlowList => ({
       description: fixtureFlows[name]?.description ?? '',
       active: versions.find((v) => v.state === 'active')?.version ?? null,
       versions: versions.map(({ version, state, sha256, createdAt, by }) => ({ version, state, sha256, createdAt, by })),
+      bindings: currentLines().filter((l) => l.flow === name).map(({ id, version, testOnly }) => ({ line: id, version, testOnly })),
       can: ['flows.read'],
     };
   }),
@@ -421,9 +448,3 @@ export function fixtureValidate(graph: FlowGraph): Validation {
   }
   return { ok: !issues.some((i) => i.severity === 'error'), issues, coverage: { edges: graph.edges.length, covered } };
 }
-
-export const fixtureLines: readonly Line[] = [
-  { id: 'main', label: 'Main line', number: '+1 555 0100', flow: 'card-lost', version: 'v002', testOnly: false, boundAt: T(8, 10), by: 'Ari Admin', can: ['lines.read'] },
-  { id: 'test-line', label: 'Test line', number: '+1 555 0101', flow: 'card-lost', version: 'v003', testOnly: true, boundAt: T(12, 11), by: 'Ari Admin', can: ['lines.read'] },
-  { id: 'branch', label: 'Branch line', number: '+1 555 0102', flow: 'branch-hours', version: 'v001', testOnly: false, boundAt: T(11, 15), by: 'Ari Admin', can: ['lines.read'] },
-];

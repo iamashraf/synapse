@@ -162,6 +162,8 @@ export const parseFlowList = object({
       versions: arrayOf(
         object({ version: str, state: literal(...FLOW_STATES), sha256: str, createdAt: field('created_at', str), by: str }),
       ),
+      /** Phone numbers bound to this flow (v1.5). Absent from an older server. */
+      bindings: optional(arrayOf(object({ line: str, version: str, testOnly: field('test_only', bool) }))),
       can: arrayOf(str),
     }),
   ),

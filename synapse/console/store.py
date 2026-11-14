@@ -4,10 +4,14 @@ import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS users(
-  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, role TEXT NOT NULL CHECK(role IN ('agent','supervisor','admin')),
-  pwhash TEXT NOT NULL, disabled INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL);
+USERS = """CREATE TABLE IF NOT EXISTS users(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+  role TEXT NOT NULL CHECK(role IN ('agent','supervisor','admin','superuser')),
+  pwhash TEXT NOT NULL, disabled INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL,
+  must_change_password INTEGER NOT NULL DEFAULT 0, staff_id TEXT UNIQUE);
+"""
+SCHEMA = USERS + """CREATE TABLE IF NOT EXISTS invites(user_id INTEGER PRIMARY KEY, code_hash TEXT NOT NULL, expires_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS counters(prefix TEXT PRIMARY KEY, n INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(
   id_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, csrf TEXT NOT NULL, created_at REAL NOT NULL, last_seen REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS devices(dev_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at REAL NOT NULL);
@@ -38,6 +42,30 @@ def tx(path: Path):
             raise
 
 
+PREFIX = {"superuser": "su", "admin": "adm", "supervisor": "sup", "agent": "agent"}
+
+
+def next_staff_id(c, role: str) -> str:
+    """The next id for the role's prefix, from the counters table: never reused (no user is ever deleted)."""
+    p = PREFIX[role]
+    c.execute("INSERT INTO counters VALUES(?,1) ON CONFLICT(prefix) DO UPDATE SET n=n+1", (p,))
+    return f"{p}-{c.execute('SELECT n FROM counters WHERE prefix=?', (p,)).fetchone()[0]:04d}"
+
+
+def _migrate(c) -> None:
+    """An old users table (no staff_id; role CHECK without superuser) is rebuilt once; staff ids follow creation order."""
+    if any(r[1] == "staff_id" for r in c.execute("PRAGMA table_info(users)")):
+        return
+    c.execute("BEGIN IMMEDIATE")
+    c.execute("ALTER TABLE users RENAME TO users_old")
+    c.execute(USERS.replace("IF NOT EXISTS ", ""))
+    for uid, name, role, pw, dis, at in c.execute("SELECT * FROM users_old ORDER BY id").fetchall():
+        c.execute("INSERT INTO users(id, name, role, pwhash, disabled, created_at, staff_id) VALUES(?,?,?,?,?,?,?)",
+                  (uid, name, role, pw, dis, at, next_staff_id(c, role)))
+    c.execute("DROP TABLE users_old")
+    c.execute("COMMIT")
+
+
 def init(data_dir: Path) -> Path:
     data_dir = Path(data_dir)
     data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -46,5 +74,8 @@ def init(data_dir: Path) -> Path:
     os.close(os.open(path, os.O_RDWR | os.O_CREAT, 0o600))
     os.chmod(path, 0o600)
     with closing(connect(path)) as c:
+        c.executescript("CREATE TABLE IF NOT EXISTS counters(prefix TEXT PRIMARY KEY, n INTEGER NOT NULL);")
+        if c.execute("SELECT 1 FROM sqlite_master WHERE name='users'").fetchone():
+            _migrate(c)
         c.executescript(SCHEMA)
     return path

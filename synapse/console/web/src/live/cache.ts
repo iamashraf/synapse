@@ -25,15 +25,12 @@ function updateCall(
   });
 }
 
-/** SSE ids already applied, per client: with an id, only the same id twice is a duplicate. */
-const seenEventIds = new WeakMap<QueryClient, Set<string>>();
-function firstTime(queryClient: QueryClient, eventId: string | undefined): boolean {
-  if (eventId === undefined) return true;
-  const seen = seenEventIds.get(queryClient) ?? new Set<string>();
-  seenEventIds.set(queryClient, seen);
-  if (seen.has(eventId)) return false;
-  seen.add(eventId);
-  return true;
+/** Per client: SSE ids already applied, and the turn objects a live event put in the cache (the rest came from a fetch). */
+const transcriptState = new WeakMap<QueryClient, { seenIds: Set<string>; liveTurns: WeakSet<object> }>();
+function stateOf(queryClient: QueryClient) {
+  const state = transcriptState.get(queryClient) ?? { seenIds: new Set<string>(), liveTurns: new WeakSet<object>() };
+  transcriptState.set(queryClient, state);
+  return state;
 }
 
 /**
@@ -64,12 +61,23 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
       return;
     }
     case 'call.transcript': {
-      if (!firstTime(queryClient, event.eventId)) return;
-      const byId = event.eventId !== undefined;
+      const { seenIds, liveTurns } = stateOf(queryClient);
+      const { eventId } = event;
+      if (eventId !== undefined) {
+        if (seenIds.has(eventId)) return;
+        seenIds.add(eventId);
+      }
       updateCall(queryClient, event.id, undefined, (detail) => {
         const turn = { at: event.at, who: event.who, text: event.text };
-        const known = !byId && detail.transcript.some((t) => t.at === turn.at && t.who === turn.who && t.text === turn.text);
-        return known ? detail : { ...detail, transcript: [...detail.transcript, turn] };
+        const same = (t: typeof turn) => t.at === turn.at && t.who === turn.who && t.text === turn.text;
+        // No id: any identical line is a duplicate. With an id: only the fetched snapshot's copy is (then it counts as live).
+        const known = detail.transcript.find((t) => same(t) && (eventId === undefined || !liveTurns.has(t)));
+        if (known) {
+          liveTurns.add(known);
+          return detail;
+        }
+        liveTurns.add(turn);
+        return { ...detail, transcript: [...detail.transcript, turn] };
       });
       return;
     }

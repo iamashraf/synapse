@@ -40,7 +40,7 @@ class Actor:
 
 class Refused(Exception):
     """code: state, hash, gate_missing, gate_failed, gate_stale, approval, shared_impact_unseen, revalidate, lock_stale,
-    invalid, self_approval, not_permitted, lock_unresolved (a lock the bundle writer would refuse), in_use
+    invalid, self_approval, authors_unknown (a pre-v4 draft or version: copy it into a new draft first), not_permitted, lock_unresolved (a lock the bundle writer would refuse), in_use
     (retire of a block an active agent uses; `issues` lists the agents). `missing` carries the approval codes; `issues` the block issues."""
 
     def __init__(self, code: str, *, missing: tuple[str, ...] = (), issues: tuple[BlockIssue, ...] = ()):
@@ -113,6 +113,8 @@ class Studio:
     def _intact(self, v: Version) -> None:
         if version_sha(v.body, v.locks) != v.sha256:
             raise Refused("hash")
+        if not v.editors:  # pre-v4 row: its authors are unknown, so nobody can be shown to be someone else
+            raise Refused("authors_unknown")
 
     def _gate(self, v: Version):
         g = self.store.get_gate(v.kind, v.name, v.version)
@@ -141,7 +143,7 @@ class Studio:
         rule = required_signers(risk, v.created_by, frozenset(self.pool()) - self._authors(v), self.mode)
         # re-activating after a retire or a kill: the approver is never an author
         had_history = parent is None and self.store.had_history(v.kind, v.name, besides=v.version)
-        if v.kind in _NEVER_AUTHOR or had_history or not v.editors:  # no editors = pre-v4 row, authors unknown: fail closed. ruling: the approver is never the author, at any risk class
+        if v.kind in _NEVER_AUTHOR or had_history:  # ruling: the approver is never the author, at any risk class
             rule = replace(rule, needs=tuple((c, "other" if w in ("author", "any") and c == "browser" else w) for c, w in rule.needs))
         return rule
 
@@ -169,6 +171,8 @@ class Studio:
                 raise StoreError("not_found", f"{kind} {name}")
             if d.rev != expected_rev:
                 raise RevConflict(d.rev)
+            if not d.editors:
+                return Refused("authors_unknown")
             check = self.validators.get(kind)
             if check is None:
                 return Refused("invalid")  # fail closed: no validator, no candidate
@@ -264,9 +268,6 @@ class Studio:
         req = self._requirement(v, g)
         if not req.ok:
             raise Refused("approval", missing=req.missing)
-        if not v.editors and any(r.approver == actor and r.decision == "approve"  # pre-v4: the approver never activates
-                                 for r in self.store.approvals(v.kind, v.name, v.version)):
-            raise Refused("self_approval")
         if v.kind == "agent":
             seen = self.store.impact_seen(v.kind, v.name, v.version)
             if any(r.approver not in seen for r in self.store.approvals(v.kind, v.name, v.version)

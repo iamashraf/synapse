@@ -471,15 +471,35 @@ def _pre_v4(env, v):
     env.store._db.execute("UPDATE versions SET editors='[]' WHERE kind=? AND name=? AND version=?", (v.kind, v.name, v.version))
 
 
-def test_a_version_with_no_recorded_editors_fails_closed(env):
+def test_a_version_with_no_recorded_editors_cannot_be_approved_or_activated(env):
     env.pool = {"bob", "carol"}
     v = env.candidate()
     _pre_v4(env, v)
     env.gate(v)
+    refused("authors_unknown", lambda: env.s.approve(v.kind, v.name, v.version, subject=BOB))
+    refused("authors_unknown", act(env, v, CAROL))
+
+
+def test_a_pre_v4_draft_cannot_be_submitted_and_its_copy_keeps_the_original_author_out_of_approval(env):
+    env.pool = {"bob", "carol"}
+    d = env.store.create_draft("guardrail", "g_one", {"screen": "lax"}, actor="alice")
+    env.store._db.execute("UPDATE drafts SET editors='[]'")  # a draft from before v4
+    refused("authors_unknown", lambda: env.s.submit("guardrail", "g_one", expected_rev=d.rev, subject=BOB))
+    d = env.store.put_draft("guardrail", "g_one", {"screen": "strict"}, expected_rev=d.rev, actor="bob")  # Bob copies it
+    assert d.editors == ("alice", "bob")
+    v = env.s.submit("guardrail", "g_one", expected_rev=d.rev, subject=BOB)
+    env.gate(v)
     refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=ALICE))
-    env.s.approve(v.kind, v.name, v.version, subject=BOB)
-    refused("self_approval", act(env, v, BOB))  # the approver is not the activator
-    assert env.s.activate(v.kind, v.name, v.version, subject=CAROL).state == "active"
+    refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=BOB))
+    env.s.approve(v.kind, v.name, v.version, subject=CAROL)
+
+
+def test_rollback_candidate_from_a_pre_v4_version_carries_its_creator(env):
+    env.pool = {"bob", "carol"}
+    old = env.candidate()
+    _pre_v4(env, old)
+    v = env.s.rollback_candidate("template", "t_one", old.version, subject=BOB)
+    assert v.editors == ("alice", "bob")
 
 
 def test_rollback_candidate_keeps_the_old_authors_so_they_cannot_approve_as_other(env):

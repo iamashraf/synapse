@@ -264,7 +264,8 @@ class Store:
                 raise StoreError("not_found", f"{kind} {name}")
             if cur != expected_rev:
                 raise RevConflict(cur)
-            editors = sorted({*self.get_draft(kind, name).editors, actor, *also_editors})
+            d = self.get_draft(kind, name)  # a pre-v4 draft (no editors) keeps its last writer: the copier does not erase the original
+            editors = sorted({*d.editors, actor, *also_editors, *(() if d.editors else (d.updated_by,))})
             self._db.execute("UPDATE drafts SET rev=rev+1, body=?, updated_by=?, updated_at=?, last_validation=NULL, "
                              "editors=? WHERE kind=? AND name=?", (text, actor, self._now(), _j(editors), kind, name))
             return self.get_draft(kind, name)

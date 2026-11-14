@@ -278,6 +278,9 @@ class CallStateClient:
     async def reset_verification(self) -> dict:
         return await self._voice_call("POST", "reset_verification")
 
+    async def voice_enrol(self, consent: bool, embeddings: list[list[float]]) -> dict:  # {"enrolled": bool} or {"refused": reason}
+        return await self._voice_call("POST", "voice/enrol", json={"consent": consent, "embeddings": embeddings})
+
     async def forget_voiceprint(self) -> dict:
         return await self._voice_call("DELETE", "voiceprint")
 

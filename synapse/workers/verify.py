@@ -7,6 +7,7 @@ result. Nothing here proves the voice is live: a recording or cloned voice of th
 record). Pattern: livekit-agents `AgentTask` and `TaskGroup` (Apache-2.0)."""
 import asyncio
 import logging
+import os
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
@@ -17,6 +18,7 @@ from livekit import rtc
 from livekit.agents import Agent, AgentTask, StopResponse
 from livekit.agents.beta.workflows import TaskGroup
 from synapse import specialists
+from synapse.voiceprint.features import to_16k_mono, trim_silence
 from synapse.workers import lines
 from synapse.workers.secret import divert_secret, parse_spoken_dob
 
@@ -25,6 +27,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 QUIET, HOLD = 2.0, 4.0  # after an outcome: seconds of quiet to wait for, and the most it waits past the playout
+ENROL_CLIPS, ENROL_MIN_SECONDS = 3, 3.0  # provisional (7e Q1 approved): clips of the caller's voice averaged into one template, and the least each holds
 MAX_MISSES = 3  # unparseable answers (an ID or a date) one step accepts before it gives up
 _NO_REPLY = {"preemptive_generation": {"enabled": False}}  # as ConfirmedAction: no early model request on these turns
 
@@ -215,6 +218,103 @@ class CallerVoiceTask(_Step):
             self.session.say(lines.VOICE_RETRY)
         else:
             await self._end("failed", lines.VOICE_FAILED)
+
+
+class EnrolCaptureTask(_Step):
+    """After a spoken yes: ENROL_CLIPS turns of at least ENROL_MIN_SECONDS each, embedded in memory. Everything the
+    caller says here is cut out of the stream (nothing reaches the model or the transcript). `clips` holds the vectors
+    for the caller of this task; the audio is zeroed after each embedding."""
+
+    def __init__(self, deps: "CallDeps"):
+        super().__init__(deps, _NO_REPLY, "Capture the caller's voice")
+        self._cap, self._tap, self._sid, self.clips = VoiceCapture(), False, None, []
+
+    def _cleanup(self) -> None:
+        self._tap = False
+        self._cap.clear()
+
+    def stt_node(self, audio, model_settings):
+        async def tapped():
+            try:
+                async for frame in audio:
+                    if self._tap:
+                        self._cap.feed(frame)
+                    yield frame
+            finally:
+                self._cleanup()
+        return divert_secret(Agent.default.stt_node(self, tapped(), model_settings), self._take)
+
+    async def on_enter(self) -> None:
+        if self._deps.embedder is None:
+            return await self._end("failed", lines.ENROL_FAILED)
+        sid = getattr(self._deps.client, "caller_sid", None)
+        self._tap, self._sid = True, sid if isinstance(sid, str) else None
+        self.session.say(lines.ENROL_SPEAK)
+
+    async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
+        await self._guarded(self._turn, lines.ENROL_FAILED)
+
+    async def _turn(self) -> None:
+        self._parts = []
+        sid = getattr(self._deps.client, "caller_sid", None)
+        if (sid if isinstance(sid, str) else None) != self._sid:  # another participant took the call
+            self._cap.clear()
+            return await self._end("failed", lines.ENROL_FAILED)
+        self._cap.snapshot()
+        taken = self._cap.take()
+        # speech time, not buffer time: the buffer also holds the silence around the answer
+        long_enough = taken is not None and len(trim_silence(to_16k_mono(*taken))) >= ENROL_MIN_SECONDS * 16000
+        if not long_enough:
+            if taken is not None:
+                taken[0][:] = 0
+            return await self._miss(lines.ENROL_MORE, lines.ENROL_FAILED)
+        try:
+            vec = await asyncio.to_thread(self._deps.embedder.embed_utterance, *taken)
+        finally:
+            taken[0][:] = 0
+        if vec is None:
+            return await self._miss(lines.ENROL_MORE, lines.ENROL_FAILED)
+        self.clips.append(vec.tolist())
+        if len(self.clips) >= ENROL_CLIPS:
+            await self._end("ok", lines.ENROL_CAPTURED)
+        else:
+            self.session.say(lines.ENROL_NEXT)
+
+
+async def offer_enrolment(deps: "CallDeps", session, *, tier: str | None = None) -> None:
+    """Once per call, only with SYNAPSE_VOICE_ENROL=1, only on the voice channel, only for a strong_verified caller who has no
+    voiceprint: ask in words; only a spoken yes (decided by code) captures anything. Silence or no sends only the decline.
+    Any failure says a fixed line and the call goes on; nothing here logs audio, a vector or the caller's words."""
+    if os.environ.get("SYNAPSE_VOICE_ENROL") != "1" or deps.embedder is None or deps.channel != "voice" or deps.enrol_offered:
+        return
+    deps.enrol_offered = True
+    from synapse.workers.common import answer
+    from synapse.workers.confirm import ConfirmedAction
+    try:
+        rec = await deps.client.get_record()
+        if not specialists.meets_tier(rec["tier"], "strong_verified") or rec.get("voice_enrolled") is not False:
+            return
+
+        async def nothing() -> dict:
+            return {}
+        outcome = await ConfirmedAction(lines.ENROL_ASK, nothing, nothing, decide=lambda t: answer(t, "", ""), ask_again=lines.ENROL_ASK_AGAIN)
+        if outcome.result is None:  # no, unclear or silence: nothing is captured; the decline is audited
+            await deps.client.voice_enrol(False, [])
+            return
+        task = EnrolCaptureTask(deps)
+        r = await task
+        clips, task.clips = task.clips, []
+        if r.status != "ok" or len(clips) < ENROL_CLIPS:
+            session.say(lines.ENROL_FAILED)
+            return
+        stored = await deps.client.voice_enrol(True, clips)
+        session.say(lines.ENROL_OK if stored.get("enrolled") is True else lines.ENROL_FAILED)
+    except Exception as e:  # the type only
+        log.warning("enrolment failed: %s", type(e).__name__)
+        try:
+            session.say(lines.ENROL_FAILED)
+        except Exception:
+            pass
 
 
 class DateOfBirthTask(_Step):

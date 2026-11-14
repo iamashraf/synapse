@@ -75,8 +75,8 @@ MAX_DOB_FAILURES = 3  # wrong dates one call may try
 OTP_TTL, MAX_OTP_ATTEMPTS, MAX_OTP_ISSUES = 300.0, 3, 3  # seconds a code lives; wrong codes it tolerates; codes one call may be sent
 DEMO_CONTACTS = {"C1001": "+44 7700 900101", "C1002": "+44 7700 900102"}  # the registered contact the code is "sent" to
 MAX_DOB_FAILURES_PER_CUSTOMER, DOB_WINDOW = 5, 86400.0  # inside a rolling day, then locked until staff unlock; no decay
-MAX_VOICE_BODY = 65536  # a probe is 256 floats; only the voice route gets this cap
-VOICE_ROUTE = re.compile(r"/calls/[^/]+/voice/verify")
+MAX_VOICE_BODY = 65536  # a probe is 256 floats and an enrolment up to five; only the voice routes get this cap
+VOICE_ROUTE = re.compile(r"/calls/[^/]+/voice/(verify|enrol)")
 ENDED_REASONS = frozenset({"hangup", "closed", "expired"})  # closed: the staff routes return it unmasked
 MAX_BODY = 4096  # the largest legitimate body is a verify of about 100 bytes
 TRANSCRIPT_MAX_BODY = 12288  # a transcript line is up to 2000 characters, 4 bytes each in UTF-8, plus the JSON around it
@@ -1516,7 +1516,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
                 check_caller(call, x_caller_sid, read=True)
             flow_expire(call)  # a read that may write a system flow row: lazy expiry
-            return {**call["record"].model_dump(), "dob_locked": bool(call["customer_id"] and dob_locked(call["customer_id"])),
+            extra = {"voice_enrolled": voiceprints.has(call["customer_id"])} if voice_enrol and call["customer_id"] else {}  # only with the flag: the shape is unchanged without it
+            return {**call["record"].model_dump(), **extra, "dob_locked": bool(call["customer_id"] and dob_locked(call["customer_id"])),
                     "chat_consumed": call.get("chat_consumed", 0),
                     "transcript_next_seq": (call["transcript"][-1]["seq"] + 1) if call.get("transcript") else 0}
 

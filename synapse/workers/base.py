@@ -56,6 +56,7 @@ class CallDeps:
     provider_report: object = None  # the worker's start-up check of the model roles (None: not checked)
     forgotten: bool = False  # the caller's data was deleted on this call: nothing of it is saved at hang-up
     embedder: "Embedder | None" = None  # the voiceprint model, loaded once per process; None: voice verification is unavailable
+    enrol_offered: bool = False  # the voice-enrolment question was asked (or ruled out) on this call: once only
     channel: str = "voice"  # "voice", "chat" or "chat+voice": from the dispatch metadata, never from the client
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 

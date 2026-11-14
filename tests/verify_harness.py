@@ -114,10 +114,10 @@ class Host(FrontDoor):
 
 
 class VerifyHarness:
-    def __init__(self, tmp_path, *, embedder, enrolled, tier, client, memory_delete=None):
+    def __init__(self, tmp_path, *, embedder, enrolled, tier, client, memory_delete=None, store=None):
         self.tmp_path, self.embedder, self.tier, self._client = tmp_path, embedder, tier, client
         self.audit_path = tmp_path / "audit.jsonl"
-        self.app = create_app(dispatcher=Dispatcher(), audit_path=str(self.audit_path), voiceprints=(vp := VoicePrints(enrolled)),
+        self.app = create_app(dispatcher=Dispatcher(), audit_path=str(self.audit_path), voiceprints=(vp := VoicePrints(enrolled, *(store or ()))),  # store: (sealed path, key) so an enrolment can be kept
                               dob_pepper=PEPPER, state_db=str(tmp_path / "state.db"),
                               **({"memory_delete": memory_delete} if memory_delete else {}))
         self.vp, self.enrolled, self.host, self.ready = vp, enrolled, None, False
@@ -150,7 +150,7 @@ class VerifyHarness:
     async def run(self, target, speeches: list[Speech], *, llm: FakeLLM | None = None, settle: float = 8.0) -> VoiceRun:
         """`target`: an AgentTask or a TaskGroup (hosted in a front door) or an agent (the start agent)."""
         await self._ready()
-        self.host = Host(target) if isinstance(target, (AgentTask, TaskGroup)) else target
+        self.host = Host(target) if isinstance(target, (AgentTask, TaskGroup)) or asyncio.iscoroutine(target) else target
         try:
             fakes = [FakeUserSpeech(start_time=sp.start, end_time=sp.end, transcript=sp.transcript, stt_delay=STT_DELAY)
                      for sp in speeches]
@@ -174,5 +174,5 @@ class VerifyHarness:
 
 
 def verify_harness(tmp_path, *, embedder, enrolled: dict[str, np.ndarray], tier="unverified", client=None,
-                   memory_delete=None) -> VerifyHarness:
-    return VerifyHarness(tmp_path, embedder=embedder, enrolled=enrolled, tier=tier, client=client, memory_delete=memory_delete)
+                   memory_delete=None, store=None) -> VerifyHarness:
+    return VerifyHarness(tmp_path, embedder=embedder, enrolled=enrolled, tier=tier, client=client, memory_delete=memory_delete, store=store)

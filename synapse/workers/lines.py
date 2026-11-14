@@ -67,6 +67,14 @@ REASK_ID = "Sorry, I didn't catch that. Please say your customer I D again."
 VOICE_RETRY = "That didn't match. Please say your customer I D once more."
 VOICE_OK = "Thanks, you're verified."
 VOICE_FAILED = "I couldn't verify you by voice. You can enter your details on the keypad on the page."
+ENROL_ASK = "Would you like me to recognise your voice next time?"
+ENROL_ASK_AGAIN = "Sorry, I need a plain yes or no. Would you like me to recognise your voice next time?"
+ENROL_SPEAK = "Thanks. Please say a few sentences about anything, for about ten seconds."
+ENROL_NEXT = "Good. Please keep going."
+ENROL_MORE = "I need a little more. Please keep talking."
+ENROL_CAPTURED = "Thanks, that's enough."
+ENROL_OK = "All set. I'll recognise your voice next time."
+ENROL_FAILED = "I couldn't set that up, so nothing was saved. We can carry on."
 ASK_DOB = "To confirm it's you, please say your date of birth."
 DOB_REASK = "Sorry, I didn't catch that. Please say your date of birth again."
 DOB_RETRY = "That didn't match. Please try your date of birth once more."
@@ -208,7 +216,7 @@ def fixed_lines() -> tuple[str, ...]:
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, RESUME_FAILED, STT_DOWN_TEXT, LAPSE,
             FILTER_APOLOGY, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK,
-            VOICE_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, ACK_LINE, MODEL_UNAVAILABLE,
+            VOICE_FAILED, ENROL_ASK, ENROL_ASK_AGAIN, ENROL_SPEAK, ENROL_NEXT, ENROL_MORE, ENROL_CAPTURED, ENROL_OK, ENROL_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, ACK_LINE, MODEL_UNAVAILABLE,
             ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, *FILLER)
 
 

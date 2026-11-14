@@ -7,6 +7,7 @@ import pytest
 from test_voice_callstate import (STAFF, audit, dob, keypad, make_env, second_call, staff_file, unit, voice)  # noqa: F401
 
 from synapse.callstate.voiceprints import VoicePrints
+from synapse.voiceprint import EMBEDDING_DIM
 
 KEY = b"k" * 32
 SAMPLES = [[float(x) for x in (unit(5) + 0.01 * unit(i))] for i in (6, 7, 8)]
@@ -118,3 +119,9 @@ def test_no_embedding_or_sample_value_reaches_the_audit_log_or_a_response(strong
     r = enrol(strong)
     text = strong.audit_path.read_text() + r.text
     assert "embedding" not in r.text and str(SAMPLES[0][5])[:8] not in text
+
+
+def test_real_sized_samples_pass_the_body_limit(strong):
+    rng = np.random.default_rng(1)
+    samples = [rng.normal(size=EMBEDDING_DIM).tolist() for _ in range(3)]  # full-precision floats: far over the 4 KiB default cap
+    assert len(str(samples)) > 4096 and enrol(strong, samples=samples).json() == {"enrolled": True}

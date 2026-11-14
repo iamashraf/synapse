@@ -9,7 +9,7 @@ from synapse.workers import lines
 from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
 from synapse.workers.common import answer
 from synapse.workers.confirm import ConfirmedAction
-from synapse.workers.verify import run_verification
+from synapse.workers.verify import offer_enrolment, run_verification
 
 
 class FrontDoor(SynapseAgent):
@@ -20,9 +20,12 @@ class FrontDoor(SynapseAgent):
     async def check_verification(self) -> str:
         """Check how far the caller has verified. Returns only unverified, voice_verified or strong_verified."""
         try:
-            return (await self.session.userdata.client.get_record())["tier"]
+            tier = (await self.session.userdata.client.get_record())["tier"]
         except Exception:
             return "Cannot check right now."
+        if tier == "strong_verified":  # keypad callers: once per call, only with the flag
+            await offer_enrolment(self.session.userdata, self.session)
+        return tier
 
     @function_tool
     @timed_tool
@@ -39,7 +42,10 @@ class FrontDoor(SynapseAgent):
             raise StopResponse()
         self._claim_turn("verify")
         try:
-            return await run_verification(context.userdata, level)
+            result = await run_verification(context.userdata, level)
+            if result == "verified: strong_verified":
+                await offer_enrolment(context.userdata, context.session)
+            return result
         finally:
             self._claim = None  # the flow is over: a transfer in the same turn may follow
 

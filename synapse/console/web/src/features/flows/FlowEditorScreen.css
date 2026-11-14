@@ -3,8 +3,9 @@
 .flows-editor-back .ic { transform: scaleX(-1); }
 .flows-editor-sha { color: var(--text-2); }
 .flows-editor-stage {
-  height: calc(100vh - var(--topbar-h) - var(--s-7) * 3);
-  min-height: var(--card-min);
+  /* Top bar, back link, header and toolbar sit above the stage. */
+  height: calc(100dvh - var(--topbar-h) - var(--s-7) * 6);
+  min-height: 24rem;
   border: var(--bw) solid var(--line); border-radius: var(--r-2); overflow: hidden;
 }
-.flows-editor-reason { margin: 0; color: var(--text-2); font-size: var(--fs-sm); }
+.flows-editor-reason { margin: 0; display: flex; align-items: center; gap: var(--s-3); color: var(--text-2); font-size: var(--fs-sm); }

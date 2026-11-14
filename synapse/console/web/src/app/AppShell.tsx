@@ -4,6 +4,7 @@ import { useMe } from '@/auth';
 import { LiveBanner } from '@/live';
 import { Avatar, Icon, IconButton, Link, Segmented, iconNames, useRouter, type IconName } from '@/ui';
 import { useTheme } from './theme';
+import { findRoute } from './RouteOutlet';
 import './AppShell.css';
 
 // Loaded only in fixture mode. The env check is spelled out so a normal build drops the chunk.
@@ -37,6 +38,8 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
   const { path } = useRouter();
   const { resolved, setTheme, density, setDensity } = useTheme();
   const current = me.nav.find((entry) => path === entry.path || path.startsWith(`${entry.path}/`));
+  // A screen below a nav entry names itself in the breadcrumb: Flows / Flow editor.
+  const crumb = current && path !== current.path ? findRoute(path)?.route.title ?? current.label : current?.label;
 
   return (
     <div className="app">
@@ -53,7 +56,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
         <nav className="crumb sm" aria-label="Breadcrumb">
           {current ? (
             <>
-              {current.group} / <b>{current.label}</b>
+              {current.group} / <b>{crumb}</b>
             </>
           ) : (
             <b>Synapse console</b>

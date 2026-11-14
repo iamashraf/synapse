@@ -204,9 +204,10 @@ const T = (day: number, hour = 9) => `2026-11-${String(day).padStart(2, '0')}T${
 const REFUSE_SHA = 'refuse'.padEnd(64, '0');
 const fakeSha = (seed: string) => Array.from(seed + '-fixture').map((c) => c.charCodeAt(0).toString(16)).join('').padEnd(64, '0').slice(0, 64);
 
+// Left to right, one layer per 260: every edge points forward, branches spread by 110.
 const cardLostLayout: NonNullable<FlowLayout> = {
-  greet: { x: 0, y: 0 }, ask_card: { x: 0, y: 120 }, assist: { x: 0, y: 240 }, confirm_block: { x: 0, y: 360 },
-  block: { x: 0, y: 480 }, blocked: { x: 0, y: 600 }, finish: { x: 0, y: 720 }, handoff: { x: 260, y: 360 },
+  greet: { x: 0, y: 0 }, ask_card: { x: 260, y: 0 }, assist: { x: 520, y: 0 }, confirm_block: { x: 780, y: 0 },
+  block: { x: 1040, y: 0 }, blocked: { x: 1300, y: 0 }, handoff: { x: 1300, y: 110 }, finish: { x: 1560, y: 0 },
 };
 
 interface Stored {

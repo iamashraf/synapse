@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { isApiError, type FlowVersionInfo } from '@/api';
 import { useCan, useMe } from '@/auth';
-import { ConfirmDialog, EmptyState, ErrorState, ForbiddenState, Field, Icon, Link, PageHeader, Pill, Select, SkeletonRows, Tooltip, useParams, useRouter } from '@/ui';
+import { Button, ConfirmDialog, EmptyState, ErrorState, ForbiddenState, Field, Icon, Link, PageHeader, Pill, Select, SkeletonRows, Tooltip, useParams, useRouter } from '@/ui';
 import { FlowReadOnly } from './canvas';
 import { FlowEditable } from './editor/FlowEditable';
 import { newestFirst, shortSha, stateTone } from './format';
@@ -58,9 +58,16 @@ export default function FlowEditorScreen() {
     );
   }
 
-  const isLatest = newestFirst(flow.versions)[0]?.version === version;
+  const latest = newestFirst(flow.versions)[0]?.version;
+  const isLatest = latest === version;
   const allowed = can('flows.draft', flow);
   const editable = isLatest && allowed;
+  const open = (next: string) => {
+    leave(() => {
+      setChosen(next);
+      navigate(`${path}?version=${encodeURIComponent(next)}`, { replace: true });
+    });
+  };
   const reason = allowed ? messages.editor.readOnly.notLatest : messages.editor.readOnly.noPermission;
   return (
     <div className="flows-editor">
@@ -75,13 +82,7 @@ export default function FlowEditorScreen() {
                   {...control}
                   value={version}
                   aria-label={messages.editor.versionLabel}
-                  onChange={(event) => {
-                    const next = event.target.value;
-                    leave(() => {
-                      setChosen(next);
-                      navigate(`${path}?version=${encodeURIComponent(next)}`, { replace: true });
-                    });
-                  }}
+                  onChange={(event) => { open(event.target.value); }}
                 >
                   {newestFirst(flow.versions).map((v) => (
                     <option key={v.version} value={v.version}>{v.version}{v.version === flow.active ? ` (${messages.state.active})` : ''}</option>
@@ -102,7 +103,12 @@ export default function FlowEditorScreen() {
         <FlowEditable flow={name} version={version} onDirtyChange={setDirty} />
       ) : (
         <>
-          <p className="flows-editor-reason">{reason}</p>
+          <p className="flows-editor-reason">
+            {reason}
+            {allowed && latest !== undefined && (
+              <Button variant="quiet" onClick={() => { open(latest); }}>{messages.editor.readOnly.openLatest(latest)}</Button>
+            )}
+          </p>
           <div className="flows-editor-stage">
             <FlowReadOnly flow={name} version={version} currentStep={null} path={[]} />
           </div>

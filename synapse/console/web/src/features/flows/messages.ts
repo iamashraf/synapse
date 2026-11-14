@@ -61,7 +61,7 @@ export const messages = {
     forbidden: (role: string) => `Call flows need the supervisor role. Your role is ${role}. Ask a supervisor if you need access.`,
     forbiddenPanel: 'Call flows need the supervisor role. Ask a supervisor if you need access.',
     notFound: (version: string) => `There is no version ${version} of this flow.`,
-    readOnly: { notLatest: 'Edit by opening the latest version', noPermission: 'No permission' },
+    readOnly: { notLatest: 'Edit by opening the latest version', openLatest: (version: string) => `Open latest (${version})`, noPermission: 'No permission' },
     toolbar: {
       label: 'Editing',
       undo: 'Undo',

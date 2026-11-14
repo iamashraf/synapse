@@ -1,6 +1,7 @@
 """A console app over temp flow and prompt roots, three signed-in users and a recording audit writer."""
 import json
 
+import httpx
 from fastapi.testclient import TestClient
 
 from flow_fixtures import EXAMPLE
@@ -91,6 +92,17 @@ TRACE = "4bf92f3577b34da6a3ce929d0e0e4736"
 SAY = f"my pin is {PIN} and card {CARD}, token {TOKEN}, {CUST}"
 
 
+SECRET = "stafftok_" + "Zq7" * 12  # a planted staff token (45 chars): must never appear anywhere
+URL = "http://callstate.test:8803"
+
+
+def staff_file(tmp_path, secret=SECRET, mode=0o600, name="staff_token"):
+    p = tmp_path / name
+    p.write_text(secret)
+    p.chmod(mode)
+    return str(p)
+
+
 class FakeCallState:
     """The call-state staff routes, in memory. Everything it returns is deliberately UNMASKED."""
 
@@ -163,6 +175,30 @@ class FakeCallState:
         items = [e for e in self.events_log if e["seq"] > after][:limit]
         return {"items": items, "next": items[-1]["seq"] if items else after, "gap": False}
 
+    def transport(self, secret=SECRET, status=None):
+        """call-state's HTTP face over this fake: 401 without the right X-Staff-Token, `status` forces an answer."""
+        self.seen = []
+
+        async def handler(req: httpx.Request) -> httpx.Response:
+            self.seen.append((req.url.host, req.headers.get("x-staff-token")))
+            if status:
+                return httpx.Response(status, json={"detail": "x"})
+            if req.headers.get("x-staff-token") != secret:
+                return httpx.Response(401, json={"detail": "unauthorized"})
+            p, q = req.url.path, dict(req.url.params)
+            try:
+                if p == "/staff/calls":
+                    return httpx.Response(200, json={"items": await self.list_calls(q.get("state", "live"))})
+                if p == "/staff/events":
+                    return httpx.Response(200, json=await self.events(int(q["after"]) if "after" in q else None))
+                if p.startswith("/staff/calls/"):
+                    c = await self.get_call(p.rsplit("/", 1)[1])
+                    return httpx.Response(200, json=c) if c else httpx.Response(404, json={})
+                return httpx.Response(200, json=await self.reload_flows())
+            except CallStateDown:
+                return httpx.Response(503, json={"detail": "down"})
+        return httpx.MockTransport(handler)
+
     async def reload_flows(self):
         self._go(("reload",))
         return {"verified": True, "set_sha": "0" * 64, "head": "x", "lines": {}}
@@ -175,4 +211,14 @@ def calls_env(tmp_path, seed=None, ring_size=1000, queue_size=256, **kw):
     env = Env(tmp_path, seed, calls=CallsConfig(client=cs, poll_interval=0.02, ping_interval=0.1, tick=0.05,
                                                 ring_size=ring_size, queue_size=queue_size), **kw)
     env.cs = cs
+    return env
+
+
+def staff_env(tmp_path, cs, token_file, status=None, secret=SECRET, **kw):
+    """An env whose call-state client speaks HTTP (with the staff header rules) to `cs`."""
+    from synapse.console.callstate_client import HttpCallState
+    http = httpx.AsyncClient(base_url=URL, transport=cs.transport(secret, status))
+    client = HttpCallState(URL, http, staff_token_file=token_file)
+    env = Env(tmp_path, calls=CallsConfig(client=client, poll_interval=0.02, ping_interval=0.1, tick=0.05, **kw))
+    env.cs, env.client = cs, client
     return env

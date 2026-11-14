@@ -17,7 +17,7 @@ DETAIL = ITEM | {"trace_ref", "transcript", "path", "graph_ref", "ended_reason"}
 # ---- the client ---------------------------------------------------------------------------------------------------
 
 def client(handler):
-    return HttpCallState("http://cs.test", httpx.AsyncClient(base_url="http://cs.test", transport=httpx.MockTransport(handler)))
+    return HttpCallState("http://cs.test", staff_token="t" * 40, client=httpx.AsyncClient(base_url="http://cs.test", transport=httpx.MockTransport(handler)))
 
 
 def test_client_calls_the_staff_routes_and_parses_json():
@@ -53,7 +53,7 @@ def test_client_maps_transport_errors_and_timeouts():
     with pytest.raises(CallStateDown) as e:
         asyncio.run(client(refuse).events(None))
     assert "1234" not in str(e.value)
-    t = HttpCallState("http://cs.test").client.timeout
+    t = HttpCallState("http://cs.test", staff_token="t" * 40).client.timeout
     assert (t.connect, t.read) == (2.0, 5.0)
 
 
@@ -138,11 +138,11 @@ def test_garbage_from_call_state_is_a_503_not_a_500(tmp_path):
     assert r.status_code == 503 and r.json()["error"]["code"] == "dependency_down"
 
 
-def test_without_a_call_state_the_routes_answer_503(tmp_path):
+def test_without_a_call_state_the_routes_answer_503_not_configured(tmp_path):
     env = Env(tmp_path)
     for url in ("/api/calls", f"/api/calls/{CALL}"):
         r = env.sup.get(url)
-        assert r.status_code == 503 and r.json()["error"]["code"] == "dependency_down"
+        assert r.status_code == 503 and r.json()["error"]["code"] == "not_configured"
 
 
 def test_guard_on_every_calls_route(tmp_path):
@@ -208,3 +208,23 @@ def test_the_route_table_lists_the_calls_routes():
     from synapse.console.routes_table import ROUTES
     assert {("GET", "/api/calls", "calls.read"), ("GET", "/api/calls/{call_id}", "calls.read"),
             ("GET", "/api/events", "calls.read")} <= set(ROUTES)
+
+
+def test_a_malformed_trace_id_becomes_null_for_that_row_only(tmp_path, caplog):
+    caplog.set_level(logging.INFO)
+    env = calls_env(tmp_path)
+    env.cs.start(CALL)
+    env.cs.start(CALL2)
+    env.cs.calls[CALL]["trace_id"] = "NOT-A-TRACE"
+    items = {i["id"]: i for i in env.sup.get("/api/calls").json()["items"]}
+    assert items[CALL]["trace_id"] is None and items[CALL2]["trace_id"] == TRACE
+    d = env.sup.get(f"/api/calls/{CALL}").json()
+    assert d["trace_id"] is None and d["trace_ref"] is None
+    assert any("bad_trace_id" in r.message and CALL in r.message for r in caplog.records)
+
+
+def test_extra_upstream_fields_are_ignored(tmp_path):
+    env = calls_env(tmp_path)
+    env.cs.start(CALL)
+    env.cs.calls[CALL].update(deadline_in=5, ended_at="x")
+    assert set(env.sup.get(f"/api/calls/{CALL}").json()) == DETAIL

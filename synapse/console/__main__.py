@@ -20,6 +20,9 @@ from .users import ROLES, Users
 HERE = Path(__file__).parent
 OPENAPI_PATH = HERE / "web" / "src" / "api" / "openapi.json"
 LOOPBACK = "127.0.0.1"
+# 0.0.0.0 exists only because a container's published port reaches the container's own address. The host side of
+# the publish stays 127.0.0.1:8900 (compose); the exact-Host and Origin checks still refuse any other name.
+LISTEN_HOSTS = (LOOPBACK, "0.0.0.0")
 
 
 def _render() -> str:
@@ -41,14 +44,14 @@ def openapi_check(path: Path = None) -> bool:
 
 def calls_config() -> CallsConfig | None:
     url = os.environ.get("CONSOLE_CALLSTATE_URL")
-    return CallsConfig(client=HttpCallState(url)) if url else None
+    return CallsConfig(client=HttpCallState(url, staff_token_file=os.environ.get("STAFF_TOKEN_FILE"))) if url else None
 
 
 def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
-    if host != LOOPBACK:
-        raise SystemExit(f"the console binds {LOOPBACK} only, not {host!r}")
+    if host not in LISTEN_HOSTS:
+        raise SystemExit("CONSOLE_LISTEN_HOST is not an allowed value: use 127.0.0.1 or 0.0.0.0")
     web_dir = Path(os.environ.get("CONSOLE_WEB_DIR", HERE / "web" / "dist"))
-    insecure = os.environ.get("CONSOLE_INSECURE_LOOPBACK_COOKIES") == "1"  # honoured: the bind is loopback only
+    insecure = os.environ.get("CONSOLE_INSECURE_LOOPBACK_COOKIES") == "1"  # plain-HTTP cookies: safe only because the host-side publish is 127.0.0.1 and the Host check holds
     app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure,
                      flows=FlowsConfig(), calls=calls_config(), port=port)
     serving.serve(app, host, port)
@@ -110,7 +113,7 @@ def main(argv: list[str]) -> int:
     if a.cmd == "users":
         return run_users(a)
     if a.cmd == "serve":
-        run_serve(port=a.port)
+        run_serve(host=os.environ.get("CONSOLE_LISTEN_HOST", LOOPBACK), port=a.port)
     elif a.check:
         if not openapi_check():
             print("openapi.json is stale: run python -m synapse.console openapi", file=sys.stderr)

@@ -17,12 +17,12 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response, StreamingResponse
 from opentelemetry import context as otel_context
 from opentelemetry.propagate import extract
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, ValidationInfo, field_validator
 
 from . import events, masking
 from .auth import Subject, require
 from .authz import authorize
-from .callstate_client import CallState, CallStateDown
+from .callstate_client import CallState, CallStateDown, NotConfigured
 from .errors import ApiError
 from .masking import Masked, Safe
 
@@ -56,6 +56,15 @@ class CallBase(BaseModel):
     started_at: Safe | None = None
     step_entered_at: Safe | None = None
     trace_id: Annotated[Safe, Field(pattern=r"^[0-9a-f]{32}$")] | None = None
+
+
+    @field_validator("trace_id", mode="before")
+    @classmethod
+    def _bad_trace_id_is_null(cls, v, info: ValidationInfo):
+        if v is None or (isinstance(v, str) and CALL_ID.fullmatch(v)):
+            return v
+        log.warning(json.dumps({"event": "bad_trace_id", "call_id": info.data.get("id")}))
+        return None
 
 
 class CallItem(CallBase):
@@ -151,14 +160,24 @@ def _trace(request: Request):
             otel_context.detach(token)
 
 
-def _down(request: Request, who: Subject, call_id: str | None) -> ApiError:
+MESSAGES = {"missing": "Live calls are not configured on this server.",
+            "rejected": "The gateway is not authorised to read live calls; check the staff token setting."}
+
+
+def _down(request: Request, who: Subject, call_id: str | None, cause: str = "down") -> ApiError:
     try:
         request.app.state.ctx.audit.write(who.user.id, "calls.read", request.url.path, "failure", call_id=call_id,
                                           reason="upstream_down")
     except Exception as e:
         log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
         return ApiError(503, "audit_unavailable", "The request cannot be recorded right now.")
+    if cause in MESSAGES:
+        return ApiError(503, "not_configured", MESSAGES[cause])
     return ApiError(503, "dependency_down", "Live call data is not available right now.")
+
+
+def _cause(e: Exception) -> str:
+    return e.reason if isinstance(e, NotConfigured) else "down"
 
 
 def _can(user) -> list[str]:
@@ -186,8 +205,8 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
                          who: Subject = Depends(require("calls.read"))):
         if not authorize(who.user, "calls.read", {}).allowed:
             return {"items": [], "next": None}  # call-state carries no owner, so an agent owns nothing
-        if client is None:
-            raise _down(request, who, None)
+        if hub.cause or client is None:
+            raise _down(request, who, None, hub.cause or "missing")
         try:
             with _trace(request):
                 rows = await client.list_calls(state, 50)
@@ -195,14 +214,14 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
             return CallList(items=[CallItem(**{**row, "can": can}) for row in rows]).model_dump()
         except (CallStateDown, ValidationError, TypeError) as e:
             log.warning(json.dumps({"event": "calls_upstream_failed", "error_type": type(e).__name__}))
-            raise _down(request, who, None) from None
+            raise _down(request, who, None, _cause(e)) from None
 
     @r.get("/calls/{call_id}", response_model=CallDetail)
     async def get_call(call_id: str, request: Request, who: Subject = Depends(require("calls.read"))):
         if not CALL_ID.fullmatch(call_id) or not authorize(who.user, "calls.read", {}).allowed:
             raise ApiError(404, "not_found", "Nothing was found here.")
-        if client is None:
-            raise _down(request, who, call_id)
+        if hub.cause or client is None:
+            raise _down(request, who, call_id, hub.cause or "missing")
         try:
             with _trace(request):
                 row = await client.get_call(call_id)
@@ -213,7 +232,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
                                 "transcript": [{**t, "flag": None} for t in row.get("transcript", [])]}).model_dump()
         except (CallStateDown, ValidationError, TypeError, AttributeError) as e:
             log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))
-            raise _down(request, who, call_id) from None
+            raise _down(request, who, call_id, _cause(e)) from None
         log.info(json.dumps({"event": "call_detail", "call_id": call_id}))
         return out
 
@@ -247,6 +266,8 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
                     if time.monotonic() - pinged >= calls.ping_interval:
                         pinged = time.monotonic()
                         yield ": ping\n\n"
+                        if hub.cause:
+                            yield ": not configured\n\n" if hub.cause in MESSAGES else ": upstream unavailable\n\n"
                     try:
                         await asyncio.wait_for(sub.wake.wait(), calls.tick)
                     except asyncio.TimeoutError:

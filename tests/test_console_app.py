@@ -189,7 +189,7 @@ def test_503_page_when_dir_absent_or_empty(tmp_path):
         assert r.status_code == 503 and r.headers["content-type"].startswith("text/html")
         assert "not built" in r.text.lower()
         check_headers(r, api=False)
-        assert c.get("/api/health").json() == {"ok": True}
+        assert c.get("/api/health").json() == {"ok": True, "dev_banner": False}
         error(c.get("/api/nope"), 404, "not_found")
 
 

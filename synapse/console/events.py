@@ -15,7 +15,7 @@ from typing import NamedTuple
 from pydantic import ValidationError
 
 from .authz import authorize
-from .callstate_client import CallState
+from .callstate_client import CallState, NotConfigured
 from .errors import ApiError
 from . import masking
 
@@ -75,7 +75,9 @@ class EventHub:
         self.client, self.m = client, models
         self.ring: deque[Event] = deque(maxlen=ring_size)
         self.queue_size, self.max_streams, self.poll_interval, self.backoff_cap = queue_size, max_streams, poll_interval, backoff_cap
-        self.next_id, self.cursor, self.backoff = 1, None, 0.0
+        self.next_id, self.cursor, self.backoff, self.fails = 1, None, 0.0, 0
+        # why live calls are unavailable, None while fine: "missing" or "rejected" (staff secret) or "down"
+        self.cause = None if client is not None and getattr(client, "configured", True) else "missing"
         self.subs: set[Subscriber] = set()
         self.streams: dict[str, int] = {}
         self.lock = threading.Lock()
@@ -146,16 +148,28 @@ class EventHub:
             return
         try:
             r = await self.client.events(self.cursor)
-            items, nxt, gap = r["items"], int(r["next"]), bool(r["gap"])
+            items, gap = r.get("items", []), bool(r.get("gap", False))
+            nxt = int(r["next"]) if r.get("next") is not None else self.cursor
             if not isinstance(items, list):
                 raise ValueError("items")
         except Exception as e:
             self.backoff = min(self.backoff_cap, max(1.0, self.backoff * 2))
             log.warning(json.dumps({"event": "poll_failed", "error_type": type(e).__name__, "retry_in": self.backoff}))
+            self.fails += 1
+            if self.fails >= 3:  # visible on the wall: one reset so UIs refetch, and the list routes answer 503
+                first = self.cause is None
+                self.cause = e.reason if isinstance(e, NotConfigured) else "down"
+                if first:
+                    self.publish("reset", {})
             return
-        self.backoff = 0.0
+        self.backoff, self.fails = 0.0, 0
+        if self.cause is not None and getattr(self.client, "configured", True):
+            self.cause = None
+            self.publish("reset", {})
         if self.cursor is None:
             self.cursor = nxt
+            return
+        if nxt is None:
             return
         if gap:
             self.publish("reset", {})

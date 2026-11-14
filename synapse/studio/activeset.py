@@ -57,7 +57,7 @@ class ActiveSet:
             granting = {n for n, (_, a) in self.agents.items() if name in a.grants}
             tools.append(Tool(name, frozenset(granting | (builtin.agents if builtin else set())), impl.call_actions))
         runnable = frozenset().union(*(catalogue.get(td.impl).call_actions for _, td in self.tools.values()
-                                       if catalogue.get(td.impl).kind == "lookup"))
+                                       if catalogue.get(td.impl).kind == "lookup")) & DEFAULT.runnable_actions  # 4b has vetted no more
         # 4b's state-changing step actions (freeze_card): flow validate still demands a confirmed yes before the step,
         # and call-state still applies the tier and confirmed_in_window rules when it runs
         present = frozenset().union(*(catalogue.get(td.impl).call_actions for _, td in self.tools.values()))

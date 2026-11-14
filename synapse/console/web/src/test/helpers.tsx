@@ -11,9 +11,9 @@ export function testQueryClient(): QueryClient {
 }
 
 /** Renders the whole app on a path, served by the fixture API. */
-export function renderApp(path: string, options: { readonly createSource?: SourceFactory } = {}) {
+export function renderApp(path: string, options: { readonly createSource?: SourceFactory; readonly queryClient?: QueryClient } = {}) {
   window.history.replaceState(null, '', path);
-  return render(<App queryClient={testQueryClient()} createSource={options.createSource ?? (() => idleSource)} />);
+  return render(<App queryClient={options.queryClient ?? testQueryClient()} createSource={options.createSource ?? (() => idleSource)} />);
 }
 
 /** A stream that never connects or speaks. Tests that care about live events pass their own. */

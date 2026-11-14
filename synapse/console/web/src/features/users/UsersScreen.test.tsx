@@ -1,12 +1,11 @@
 import { QueryClient } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransport, type Scenario, type Transport } from '@/api';
-import { App } from '@/app/App';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
-import { idleSource, renderApp } from '@/test/helpers';
+import { renderApp } from '@/test/helpers';
 import { resetUsersFixtures, setUsersFixtureViewer, withUsersFixtures } from './fixtureApi';
 import { messages, problemFor } from './messages';
 import './queries';
@@ -177,8 +176,7 @@ describe('invite: shown once, never kept', () => {
 
   it('is gone from the page, the caches, storage and the URL after unmount', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-    window.history.replaceState(null, '', '/users');
-    const view = render(<App queryClient={client} createSource={() => idleSource} />);
+    const view = renderApp('/users', { queryClient: client });
     await userEvent.click(await screen.findByRole('button', { name: 'Add supervisor' }));
     await userEvent.type(within(await dialogEl()).getByLabelText('Username'), 'n.haddad');
     await userEvent.click(within(await dialogEl()).getByRole('button', { name: 'Create user' }));

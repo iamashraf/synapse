@@ -177,7 +177,7 @@ class CallStateClient:
     async def transcript(self, who, text) -> bool:  # one spoken line for the live view; never raises
         seq, self._line_seq = self._line_seq, self._line_seq + 1  # a failed send leaves a gap, which the server accepts
         try:
-            r = await self._http.post(f"/calls/{self.call_id}/transcript", json={"who": who, "text": text[:500], "seq": seq})
+            r = await self._http.post(f"/calls/{self.call_id}/transcript", json={"who": who, "text": text[:2000], "seq": seq})
         except Exception:
             return False
         return r.status_code == 204

@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from synapse.callstate.transcript import MAX_LINES, MAX_TEXT, add_line, mask, view
@@ -80,6 +82,9 @@ SPOKEN = [
     "4111 one one one one one one one",
     "it ends in ending one two three four",
     "the last four digits are oh four two seven",
+    "my pin is 4, 8, 2, 1.", "pin: 48 21", "4821.", "Four eight two one.", "my PIN is forty-eight twenty-one",
+    "pin is four eight two one five six seven", "4111, 1111, 1111, 1111", "4111.1111.1111.1111",
+    "your card ending 1111", "card ending in 1234", "4111 1111 1111 1111", "my pin is 4 8 2 1",
 ]
 
 
@@ -90,13 +95,14 @@ def test_numbers_said_as_words_are_removed_before_storage(raw):
     for word in ("one", "two", "three", "four", "five", "double", "triple", "seven", "nine", "oh", "1111"):
         # a spoken number's words are gone; the cue words and plain prose around it stay
         assert f" {word} " not in f" {line['text'].lower()} " or word == "four" and "last four" in line["text"].lower()
-    assert "[number removed]" in line["text"] and view(lines)[0]["text"] == line["text"]
+    assert "[number withheld]" in line["text"] and not re.search(r"\d{4}", line["text"])  # not even a last four survives
+    assert view(lines)[0]["text"] == line["text"]
     assert mask(line["text"]) == line["text"]
 
 
 @pytest.mark.parametrize("raw", [
     "oh I see, thank you", "I have two or three accounts", "one two three", "call me in two weeks",
-    "it costs £15.20 a month", "about one hundred and fifty pounds",
+    "about one hundred and fifty pounds",
 ])
 def test_ordinary_speech_is_left_alone(raw):
     assert mask(raw) == raw

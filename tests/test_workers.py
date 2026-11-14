@@ -555,11 +555,11 @@ def test_transcript_seq_increments_only_on_send():
     async def go():
         c = transcript_client(handler)
         try:
-            return [await c.transcript("caller", "a"), await c.transcript("agent", "b" * 600)]
+            return [await c.transcript("caller", "a"), await c.transcript("agent", "b" * 2500)]
         finally:
             await c.aclose()
     assert asyncio.run(go()) == [True, True]
-    assert seen == [{"who": "caller", "text": "a", "seq": 0}, {"who": "agent", "text": "b" * 500, "seq": 1}]
+    assert seen == [{"who": "caller", "text": "a", "seq": 0}, {"who": "agent", "text": "b" * 2000, "seq": 1}]
 
 
 def test_transcript_false_on_failure_and_never_raises():

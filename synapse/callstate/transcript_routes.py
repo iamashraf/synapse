@@ -11,7 +11,7 @@ from .transcript import add_line
 class LineBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     who: Literal["caller", "agent"]
-    text: str = Field(max_length=500)
+    text: str = Field(max_length=2000)  # masked first, then cut to MAX_TEXT: a number split by the cut cannot leak
     seq: int = Field(ge=0)
 
 

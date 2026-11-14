@@ -71,7 +71,7 @@ def test_ended_call_409():
     assert r.status_code == 409 and "transcript" not in call
 
 
-@pytest.mark.parametrize("body", [{"who": "bot", "text": "a", "seq": 0}, {"who": "agent", "text": "x" * 501, "seq": 0},
+@pytest.mark.parametrize("body", [{"who": "bot", "text": "a", "seq": 0}, {"who": "agent", "text": "x" * 2001, "seq": 0},
                                   {"who": "agent", "text": "a", "seq": -1},
                                   {"who": "agent", "text": "a", "seq": 0, "extra": 1}])
 def test_bad_body_422(body):
@@ -84,3 +84,12 @@ def test_wrong_token_403():
     c, call = make()
     assert post(c, {"who": "caller", "text": "a", "seq": 0}, token="nope").status_code == 403
     assert "transcript" not in call
+
+
+def test_a_card_number_straddling_the_cut_is_masked_before_it_is_cut():  # mutation: cut before mask must fail this
+    from synapse.callstate.transcript import MAX_TEXT
+    c, call = make()
+    text = "x" * (MAX_TEXT - 9) + " 4111 1111 1111 1111 tail"
+    assert post(c, {"who": "caller", "text": text, "seq": 0}).status_code == 204
+    stored = call["transcript"][0]["text"]
+    assert len(stored) <= MAX_TEXT and not any(f in stored for f in ("4111", "1111111", "11111111"[:5]))

@@ -62,6 +62,7 @@ class FrontDoor(SynapseAgent):
             outcome = await ConfirmedAction(lines.FORGET_READBACK, nothing, deps.client.forget_me,
                                             decide=lambda text: answer(text, "", ""), ask_again=lines.FORGET_ASK_AGAIN)
         except Exception:
+            deps.forgotten = True  # data may be half gone: the hang-up must not write this call back; a retry still works
             context.session.say(lines.FORGET_PARTIAL)  # nothing was asked or the task failed: nothing is known to be deleted
             return ToolResult("partial", reply_required=False)
         result = outcome.result
@@ -74,5 +75,6 @@ class FrontDoor(SynapseAgent):
         if "refused" in result and result["refused"] == "tier too low":
             context.session.say(lines.FORGET_REFUSED)
             return ToolResult("not verified enough", reply_required=False)
+        deps.forgotten = True
         context.session.say(lines.FORGET_PARTIAL)  # also a bank-unavailable answer: never "done" while data may remain
         return ToolResult("partial", reply_required=False)

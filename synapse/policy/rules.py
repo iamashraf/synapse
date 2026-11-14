@@ -4,9 +4,10 @@ from pathlib import Path
 
 from synapse.specialists import SPECIALISTS
 
-from . import conditions as _conditions  # noqa: F401  (registers the conditions the rows name)
+from . import conditions as _conditions, conditions_escalation as _conditions_escalation  # noqa: F401  (register the conditions the rows name)
 from .engine import check_rules, policy_sha256 as _sha
 from .model import ActionSpec, Rule
+from .rules_escalation import RULES as ESCALATION_RULES
 
 F = frozenset
 BANK = {"bank." + a for s in SPECIALISTS for a in s.actions}  # a new registry action gets its rule row automatically
@@ -50,13 +51,15 @@ RULES: tuple[Rule, ...] = (
     Rule("P10L", KNOWLEDGE_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call", "call_not_ended"), legacy=True),
     Rule("P28", F({"staff.manage"}), effect="deny"),
-)
+) + ESCALATION_RULES
 
 _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff", "call.joined", "call.caller_joined",
-          "memory.save", "memory.forget"}
+          "memory.save", "memory.forget",
+          "escalation.raise", "escalation.cancel", "presence.set", "presence.offline", "escalation.accept",
+          "escalation.decline", "call.flag", "routing.edit", "escalation.move"}
 ACTIONS: dict[str, ActionSpec] = {
     a: ActionSpec(state_changing=a in _SAVES or (a.startswith("bank.") and a != "bank.list_cards"),
-                  audit_allow=a not in ("health.read", "page.read"))
+                  audit_allow=a not in ("health.read", "page.read", "presence.heartbeat"))
     for a in sorted({a for r in RULES for a in r.actions})
 }
 check_rules(RULES, ACTIONS)
@@ -66,4 +69,4 @@ check_rules(RULES, ACTIONS)
 def policy_sha256() -> str:
     """The rule table, the action table and the bytes of the code the rules run."""
     here = Path(__file__).parent
-    return _sha(RULES, ACTIONS, b"".join((here / n).read_bytes() for n in ("conditions.py", "calls.py")))
+    return _sha(RULES, ACTIONS, b"".join((here / n).read_bytes() for n in ("conditions.py", "calls.py", "conditions_escalation.py", "rules_escalation.py")))

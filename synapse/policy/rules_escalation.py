@@ -1,0 +1,33 @@
+"""The escalation rows P40 to P4C, one per route action, and the system rule for tick moves."""
+from .model import Rule
+
+F = frozenset
+INTERNAL, AGENT, CAP, STAFF_GW, STAFF = F({"internal"}), F({"agent"}), F({"capability"}), F({"staff-gateway"}), F({"staff"})
+AGENT_ROLE, SUPERVISOR, ADMIN = F({"agent"}), F({"supervisor"}), F({"admin"})
+
+
+def _worker(id_: str, action: str, *conditions: str) -> Rule:
+    return Rule(id_, F({action}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call", *conditions))
+
+
+def _staff(id_: str, action: str, roles: frozenset = F(), *conditions: str) -> Rule:
+    return Rule(id_, F({action}), listeners=INTERNAL, identities=STAFF_GW, audiences=STAFF, roles=roles, conditions=conditions)
+
+
+RULES: tuple[Rule, ...] = (
+    _worker("P40", "escalation.raise", "call_open"),
+    _worker("P41", "escalation.cancel", "escalation_waiting"),
+    _worker("P42", "escalation.read"),
+    _staff("P43", "presence.set", AGENT_ROLE, "presence_move_valid"),
+    _staff("P44", "presence.heartbeat", AGENT_ROLE),
+    _staff("P45", "presence.offline"),
+    _staff("P46", "queue.read", AGENT_ROLE | SUPERVISOR),
+    _staff("P47", "escalation.accept", AGENT_ROLE, "offered_to_user"),
+    _staff("P48", "escalation.decline", AGENT_ROLE, "offered_to_user"),
+    _staff("P49", "call.flag", SUPERVISOR, "same_team"),
+    _staff("P4A", "call.facts", AGENT_ROLE | SUPERVISOR, "assigned_or_team"),
+    _staff("P4B", "routing.read", ADMIN),
+    _staff("P4C", "routing.edit", ADMIN),
+    # documents the actor of a tick move (the engine's audit callable); never decided for a request
+    Rule("P-ESC-SYS", F({"escalation.move"}), listeners=INTERNAL, identities=F({"callstate"})),
+)

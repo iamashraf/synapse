@@ -50,7 +50,8 @@ def aki(cert: x509.Certificate) -> bytes:
 
 def test_identities_match_the_plan_table():
     assert list(IDENTITIES) == ["callstate", "memory", "knowledge", "tts", "stt", "agent", "livekit", "langfuse", "langfuse-redis",
-                                "langfuse-postgres", "langfuse-clickhouse", "langfuse-minio", "ops", "trace-relay", "retention", "console", "owner-cli", "studio", "studio-runner", "studio-assistant"]
+                                "langfuse-postgres", "langfuse-clickhouse", "langfuse-minio", "ops", "trace-relay", "retention", "console", "owner-cli", "studio", "studio-runner", "studio-assistant",
+                                "control", "egress", "optimiser", "e2e"]
     assert [n for n, s in IDENTITIES.items() if s.public_trust] == ["agent"]
     assert spiffe_id("agent") == "spiffe://synapse.internal/agent"
     assert not IDENTITIES["agent"].server and not IDENTITIES["stt"].client and not IDENTITIES["ops"].server
@@ -94,6 +95,16 @@ def test_new_identities_issue_and_clients_carry_spiffe(ca):
     assert IDENTITIES["console"].dns == ("console", "console.localhost", "traces.localhost") and IDENTITIES["studio"].dns == ("studio",)
     assert all(not IDENTITIES[n].server and IDENTITIES[n].dns == () for n in ("owner-cli", "studio-runner", "studio-assistant"))
     assert IDENTITIES["stt"].dns == ("egress", "host.containers.internal")
+
+
+def test_spec_identities_control_egress_optimiser_e2e_are_reserved():
+    c = IDENTITIES["control"]  # serves POST /calls/{id}/turns (spec HP9)
+    assert (c.dns, c.server, c.client) == (("control",), True, True)
+    for name in ("egress", "optimiser", "e2e"):
+        s = IDENTITIES[name]
+        assert (s.dns, s.server, s.client) == ((), False, True), name
+    assert "staff-gateway" not in IDENTITIES and "staff.localhost" not in {d for s in IDENTITIES.values() for d in s.dns}
+    assert spiffe_id("control") == "spiffe://synapse.internal/control"
 
 
 def test_host_cli_folders_cover_the_new_identities():

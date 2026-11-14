@@ -415,6 +415,27 @@ class EscalationEngine:
         with self.lock:
             return self.store.directives_after(call_id, after)
 
+    def directive_json(self, call_id, after):
+        """The worker poll's answer: each directive as JSON; a person_say names the owner's display name."""
+        with self.lock:
+            e = self.store.open_escalation_of(call_id)
+            p = self.store.presence(e.owner) if e and e.owner else None
+            name = p.display_name if p else ""
+            return [d.as_json(name if d.key == "person_say" else "") for d in self.store.directives_after(call_id, after)]
+
+    def say(self, user, eid, text) -> int:
+        """The owner's typed turn becomes a person_say directive. No transcript row: the worker writes those."""
+        with self.lock:
+            e = self.store.get(eid)
+            if e is None or e.owner != user or e.state not in ("connecting", "live"):
+                raise EscalationRefused("conflict")
+            with self.store.tx():
+                return self.store.add_directive(e.call_id, eid, "person_say", self.clock(), text)
+
+    def purge_text(self, older_than) -> int:
+        with self.lock:
+            return self.store.purge_directive_text(older_than)
+
     def facts(self, call_id) -> Facts:
         with self.lock:
             e = self.store.open_escalation_of(call_id)

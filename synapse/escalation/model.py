@@ -108,8 +108,13 @@ class Directive:
     call_id: str
     seq: int
     eid: str
-    key: LineKey
+    key: str  # a LineKey, or person_say
     ts: float
+    text: str | None = None  # chat text of a person_say; already masked
+
+    def as_json(self, display_name: str = "") -> dict:
+        d = {"seq": self.seq, "key": self.key, "display_name": display_name}
+        return {**d, "text": self.text} if self.text is not None else d
 
 
 class _Payload(BaseModel):

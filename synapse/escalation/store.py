@@ -62,7 +62,9 @@ class EscalationStore:
         last_heartbeat REAL, last_idle_at REAL, skills TEXT, team TEXT, display_name TEXT, wrapup_until REAL,
         wrapup_extended INT)""")
             self.conn.execute("""CREATE TABLE IF NOT EXISTS directives(call_id TEXT, seq INT, eid TEXT, key TEXT, ts REAL,
-        PRIMARY KEY(call_id, seq))""")
+        text TEXT, PRIMARY KEY(call_id, seq))""")
+            if "text" not in [r[1] for r in self.conn.execute("PRAGMA table_info(directives)")]:  # a database from before person_say
+                self.conn.execute("ALTER TABLE directives ADD COLUMN text TEXT")
             if not self.conn.execute("SELECT 1 FROM schema_version").fetchone():
                 self.conn.execute("INSERT INTO schema_version VALUES(?)", (1,))
             if not self.conn.execute("SELECT 1 FROM queues").fetchone():  # seed only on first run
@@ -196,18 +198,24 @@ class EscalationStore:
 
     # directives
     @_guard
-    def add_directive(self, call_id: str, eid: str, key: str, ts: float) -> int:
+    def add_directive(self, call_id: str, eid: str, key: str, ts: float, text: str | None = None) -> int:
         r = self.conn.execute(
-            "INSERT INTO directives SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ? FROM directives WHERE call_id = ? "
-            "RETURNING seq", (call_id, eid, key, ts, call_id)).fetchone()
+            "INSERT INTO directives(call_id, seq, eid, key, ts, text) SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ? "
+            "FROM directives WHERE call_id = ? RETURNING seq", (call_id, eid, key, ts, text, call_id)).fetchone()
         return r[0]
 
     @_guard
     def directives_after(self, call_id: str, seq: int) -> list[Directive]:
         return [Directive(*r) for r in self.conn.execute(
-            "SELECT call_id, seq, eid, key, ts FROM directives WHERE call_id = ? AND seq > ? ORDER BY seq",
+            "SELECT call_id, seq, eid, key, ts, text FROM directives WHERE call_id = ? AND seq > ? ORDER BY seq",
             (call_id, seq))]
 
     @_guard
     def purge_directives(self, older_than: float) -> None:
         self.conn.execute("DELETE FROM directives WHERE ts < ?", (older_than,))
+
+    @_guard
+    def purge_directive_text(self, older_than: float) -> int:
+        """Chat text keeps 30 days (chat-channel spec); the row stays. Returns how many were blanked."""
+        return self.conn.execute("UPDATE directives SET text = NULL WHERE ts < ? AND text IS NOT NULL",
+                                 (older_than,)).rowcount

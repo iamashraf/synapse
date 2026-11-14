@@ -351,3 +351,65 @@ def test_closing_a_call_with_a_queued_escalation_closes_it(w):
     assert w.c.post(f"/calls/{cid}/closed", headers={"Authorization": f"Bearer {token}"}).status_code == 200
     assert eng.store.open_escalation_of(cid) is None
     assert eng.store.get(eid).state == "closed"
+
+
+def _say(w, eid, text, user="ann"):
+    return w.c.post(f"/staff/escalations/{eid}/say", json={"text": text}, headers=w.h(user))
+
+
+def _transcript_rows(w):
+    return w.app.state.escalation.store.conn.execute("SELECT COUNT(*) FROM call_events WHERE kind LIKE '%transcript%'").fetchone()[0]
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_owner_say_in_connecting_and_live_reaches_the_worker_poll_masked(w, live):
+    eid = w.offer()
+    assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()).status_code == 200
+    eng = w.app.state.escalation
+    if live:
+        eng.track_seen(CALL)
+    assert eng.store.get(eid).state == ("live" if live else "connecting")
+    before = _transcript_rows(w)
+    assert _say(w, eid, "your card 4111 1111 1111 1111 pin 123456 ok").status_code == 200
+    (d,) = [x for x in eng.directive_json(CALL, 0) if x["key"] == "person_say"]
+    assert d["display_name"] == "Ann" and "4111 1111 1111 1111" not in d["text"] and "123456" not in d["text"]
+    assert all(set(x) == {"seq", "key", "display_name"} for x in eng.directive_json(CALL, 0) if x["key"] != "person_say")
+    assert _transcript_rows(w) == before
+    assert "4111" not in w.audit_path.read_text() and "123456" not in w.audit_path.read_text()
+    assert {"escalation person turn"} <= {r["reason"] for r in w.rows() if r.get("resource") == f"esc:{eid}"}
+
+
+def test_say_by_a_non_owner_or_unknown_escalation_is_409(w):
+    eid = w.offer()
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    w.ready("bob")
+    err(_say(w, eid, "hi", "bob"), 409, "conflict")
+    err(_say(w, "nope", "hi"), 409, "conflict")
+
+
+def test_say_is_refused_in_queued_offered_and_wrap_up(w):
+    w.ready()
+    eng = w.app.state.escalation
+    eng.trigger(CALL, "front_door", "caller_request", "asked_for_person")  # no free agent in this test's queue? then queued/offered
+    e = eng.store.open_escalation_of(CALL)
+    err(_say(w, e.eid, "hi"), 409, "conflict")  # queued or offered, never owned
+    eng.tick()
+    e = eng.store.open_escalation_of(CALL)
+    assert e.state == "offered"
+    err(_say(w, e.eid, "hi"), 409, "conflict")
+    w.c.post(f"/staff/escalations/{e.eid}/accept", headers=w.h())
+    eng.track_seen(CALL)
+    eng.hand_back(CALL)
+    assert eng.store.get(e.eid).state != "live"
+    err(_say(w, e.eid, "hi"), 409, "conflict")
+
+
+def test_say_text_must_be_1_to_1000_chars_and_nothing_else(w):
+    eid = w.offer()
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    assert _say(w, eid, "").status_code == 422
+    assert _say(w, eid, "x" * 1001).status_code == 422
+    assert _say(w, eid, "x" * 1000).status_code == 200
+    r = w.c.post(f"/staff/escalations/{eid}/say", json={"text": "hi", "extra": 1}, headers=w.h())
+    assert r.status_code == 422
+    assert w.c.post(f"/staff/escalations/{eid}/say", json={"text": "hi"}, headers={"X-Staff-User": "ann"}).status_code == 403

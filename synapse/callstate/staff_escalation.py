@@ -47,11 +47,15 @@ def _fail(code: str) -> JSONResponse:
 def start_ticker(eng: EscalationEngine, interval: float = 1.0):
     """Run eng.tick() every interval seconds on a daemon thread; returns stop(). tick takes the engine's lock (call-state's)."""
     stop = threading.Event()
+    last_purge = [float("-inf")]
 
     def loop():
         while not stop.wait(interval):
             try:
                 eng.tick()
+                if time.monotonic() - last_purge[0] >= PURGE_EVERY_S:
+                    last_purge[0] = time.monotonic()
+                    log.info("chat text purge blanked %d directives", eng.purge_text(eng.clock() - CHAT_TEXT_DAYS * 86400))
             except Exception as exc:  # the class only: a message could carry a row
                 log.error("escalation tick failed: %s", type(exc).__name__)
 
@@ -83,6 +87,15 @@ class Presence(BaseModel):
 class Wrapup(BaseModel):
     model_config = ConfigDict(extra="forbid")
     disposition: str = Field(max_length=32)
+
+
+class Say(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=1000)
+
+
+CHAT_TEXT_DAYS = 30  # chat-channel spec: chat text is kept 30 days
+PURGE_EVERY_S = 86400
 
 
 class _Sink:
@@ -212,6 +225,15 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
             m = eng.decline(user, eid)
             return {"eid": m.eid, "state": m.state}
         return run("escalation.decline", f, eid=eid, ok="escalation offer declined")
+
+    @r.post("/staff/escalations/{eid}/say")
+    def say(eid: str, body: Say, user: str | None = Depends(user_of)):
+        if user is None:
+            return _fail("bad_request")
+        def f():
+            eng.say(user, eid, mask_display(body.text))
+            return {"ok": True}
+        return run("escalation.say", f, eid=eid, ok="escalation person turn")
 
     @r.post("/staff/escalations/media")
     def media_event(body: Media):

@@ -124,3 +124,25 @@ def test_sql_is_parameterised():
             isinstance(n, ast.IfExp) and literal(n.body) and literal(n.orelse))
     for c in calls:
         assert literal(c.args[0]), ast.unparse(c)
+
+
+def test_old_schema_directives_table_gains_text_and_keeps_rows(tmp_path):
+    p = str(tmp_path / "old.db")
+    c = conn_at(p)
+    c.execute("CREATE TABLE directives(call_id TEXT, seq INT, eid TEXT, key TEXT, ts REAL, PRIMARY KEY(call_id, seq))")
+    c.execute("INSERT INTO directives VALUES('c1', 1, 'e1', 'queued', 1.0)")
+    c.close()
+    for _ in range(2):  # opening again is a no-op
+        s = EscalationStore(conn_at(p))
+        assert [(d.seq, d.key, d.text) for d in s.directives_after("c1", 0)] == [(1, "queued", None)]
+    assert s.add_directive("c1", "e1", "person_say", 2.0, "hello") == 2
+    assert s.directives_after("c1", 1)[0].text == "hello"
+
+
+def test_purge_directive_text_blanks_old_text_keeps_the_row():
+    s = EscalationStore(conn_at(":memory:"))
+    s.add_directive("c1", "e1", "person_say", 10.0, "old")
+    s.add_directive("c1", "e1", "person_say", 100.0, "new")
+    s.add_directive("c1", "e1", "queued", 10.0)
+    assert s.purge_directive_text(50.0) == 1
+    assert [(d.seq, d.text) for d in s.directives_after("c1", 0)] == [(1, None), (2, "new"), (3, None)]

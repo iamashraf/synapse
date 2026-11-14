@@ -171,6 +171,12 @@ def test_bank_counts_are_integers_behind_the_staff_token(tmp_path, monkeypatch):
     assert not any(x in r.text for x in ("C1001", "CARD-", "4821", "1111"))
 
 
+def test_bank_counts_with_no_peer_is_served_to_seed_over_plain_http(tmp_path, monkeypatch):
+    _, c, _ = build(tmp_path, monkeypatch)  # lenient guard, no certificate: what the compose stack runs today
+    assert c.get("/staff/bank/counts", headers=H).json() == {"customers": 2, "cards": 3}
+    assert c.get("/staff/bank/counts").status_code == 403
+
+
 def test_bank_counts_without_a_staff_token_file_is_503(tmp_path, monkeypatch):
     app, _, _ = build(tmp_path, monkeypatch, staff=False)
     assert peer_client(app, "e2e").get("/staff/bank/counts", headers=H).status_code == 503

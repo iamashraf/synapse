@@ -250,3 +250,25 @@ def test_same_length_revisions_of_a_split_pin_cannot_be_joined(tmp_path, monkeyp
     assert patch(c, call, 1, "my pin is 21 thanks", final=True).status_code == 204
     everything = raw_everything(app, c, call)
     assert "is 48" not in everything and "4821" not in everything  # only the final text keeps digits (the house 4-digit rule)
+
+
+def test_speaking_row_never_lands_after_the_call_ended(tmp_path, monkeypatch):
+    app, c, clk, call = live(tmp_path, monkeypatch)
+    ctx, real = app.state.ctx, app.state.ctx.worker_call
+
+    def ends_right_after_auth(cid, auth):  # the race: the call ends between the auth read and the write
+        got = real(cid, auth)
+        c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]})
+        return got
+    object.__setattr__(ctx, "worker_call", ends_right_after_auth)  # Ctx is frozen
+    r = c.post(f"/calls/{call['call_id']}/speaking", json={"who": "agent", "on": True}, headers=w(call))
+    object.__setattr__(ctx, "worker_call", real)
+    assert r.status_code == 409 and [e for e in feed(c) if e["kind"] == "call.speaking"] == []
+
+
+def test_rotating_seq_is_limited_per_call_and_made_up_seqs_count(tmp_path, monkeypatch):  # mutation: keying by seq, or limiting after the 404, must fail
+    app, c, clk, call = live(tmp_path, monkeypatch)
+    assert [patch(c, call, 100 + i, "x").status_code for i in range(7)] == [404] * 5 + [429] * 2
+    clk.t += 1.01
+    codes = [patch(c, call, 200 + i, "x", final=True).status_code for i in range(25)]
+    assert codes == [404] * 20 + [429] * 5  # final PATCHes to made-up seqs are bounded too

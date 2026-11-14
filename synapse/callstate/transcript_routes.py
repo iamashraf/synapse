@@ -57,7 +57,7 @@ class Window:
 
 def router(ctx: Ctx) -> APIRouter:
     r = APIRouter()
-    updates, speaking = Window(5, 1.0), Window(10, 1.0)  # per (call, line) and per call
+    updates, finals, speaking = Window(5, 1.0), Window(20, 1.0), Window(10, 1.0)  # all per call: a rotating seq is no new key
     busy = HTTPException(429, "too many requests", headers={"Retry-After": "1"})
 
     @r.post("/calls/{call_id}/transcript", status_code=204)
@@ -88,7 +88,7 @@ def router(ctx: Ctx) -> APIRouter:
     @r.patch("/calls/{call_id}/transcript/{seq}", status_code=204)
     def update(call_id: str, body: UpdateBody, seq: int = Path(ge=0), authorization: str = Header("")):
         ctx.worker_call(call_id, authorization)
-        if not body.final and not updates.admit((call_id, seq), ctx.clock()):  # final is never limited
+        if not (finals if body.final else updates).admit(call_id, ctx.clock()):  # after auth, before the 404: made-up seqs count
             raise busy
         with ctx.mutate(call_id) as call:
             if call["state"] == "ended":
@@ -103,14 +103,15 @@ def router(ctx: Ctx) -> APIRouter:
 
     @r.post("/calls/{call_id}/speaking", status_code=204)
     def speak(call_id: str, body: SpeakingBody, authorization: str = Header("")):
-        call = ctx.worker_call(call_id, authorization)
+        ctx.worker_call(call_id, authorization)
         if not speaking.admit(call_id, ctx.clock()):
             raise busy
-        if call["state"] == "ended":
-            raise HTTPException(409, "call ended")
-        at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.speaking",
-                               "data": {"who": body.who, "on": body.on}, "replaces": "who"}])  # nothing is stored on the call
+        with ctx.mutate(call_id) as call:  # the ended check and the row share one lock and one transaction
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.speaking",
+                                   "data": {"who": body.who, "on": body.on}, "replaces": "who"}])  # nothing is stored on the call
         return Response(status_code=204)
 
     return r

@@ -1,0 +1,300 @@
+import { describe, expect, it } from 'vitest';
+import { createRealCaller } from './realCaller';
+import { TransportError, type CallerEvent } from './callerTransport';
+
+type Handler = (url: string, init: RequestInit) => Response | Promise<Response>;
+
+const enc = new TextEncoder();
+/** A response whose body is the given chunks, then closes. */
+const sseResponse = (chunks: string[]) =>
+  new Response(new ReadableStream({ start(c) { chunks.forEach((x) => { c.enqueue(enc.encode(x)); }); c.close(); } }), { status: 200 });
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const msg = (seq: number, role: string, text: string) => `id: ${String(seq)}\nevent: message\ndata: ${JSON.stringify({ seq, role, text, ts: `2026-11-14T10:00:0${String(seq)}Z` })}\n\n`;
+
+function setup(handler: Handler, opts: { maxRetries?: number } = {}) {
+  const requests: { url: string; init: RequestInit }[] = [];
+  const fetchFake = ((url: string, init: RequestInit = {}) => { requests.push({ url, init }); return Promise.resolve(handler(url, init)); }) as unknown as typeof fetch;
+  const t = createRealCaller({ fetch: fetchFake, backoff: () => 0, ...opts });
+  const events: CallerEvent[] = [];
+  t.subscribe((e) => events.push(e));
+  return { t, requests, events };
+}
+const created = (url: string) => (url === '/calls' ? json({ call_id: 'c1', room: 'r', keypad_token: 'tok' }) : undefined);
+const callers = { callers: [{ name: 'Marta Lindqvist', customer_id: 'C1001', card_last4: '1111' }, { name: 'Daniel Osei', customer_id: 'C1002', card_last4: '3333' }] };
+const demo = (url: string) => (url === '/api/demo/simulator' ? json(callers) : undefined);
+const settle = () => new Promise((r) => setTimeout(r, 20));
+const bodyOf = (r?: { init: RequestInit }) => r?.init.body as string;
+const header = (init: RequestInit, name: string) => (init.headers as Record<string, string>)[name];
+
+describe('real caller: chat', () => {
+  it('creates a chat call and keeps the keypad token out of the URL', async () => {
+    const { t, requests } = setup((url) => created(url) ?? sseResponse([]), { maxRetries: 0 });
+    expect(await t.create('chat', 'line', 'cust')).toEqual({ ref: 'c1' });
+    expect(requests[0]?.url).toBe('/calls');
+    expect(JSON.parse(bodyOf(requests[0]))).toEqual({ channel: 'chat' });
+    await settle();
+    expect(requests.some((r) => r.url.includes('tok'))).toBe(false);
+    expect(header(requests[1]?.init ?? {}, 'X-Keypad-Token')).toBe('tok');
+    expect(header(requests[1]?.init ?? {}, 'Accept')).toBe('text/event-stream');
+  });
+
+  it('sends a message with the token header and maps refusals', async () => {
+    const status: { code: number; body: string } = { code: 200, body: '' };
+    const { t, requests } = setup((url) => created(url) ?? (url.endsWith('/messages') ? new Response(status.body, { status: status.code }) : new Promise<Response>(() => undefined)));
+    await t.create('chat', 'l', 'c');
+    await t.send('hi');
+    const sent = requests.find((r) => r.url === '/calls/c1/messages');
+    expect(JSON.parse(bodyOf(sent))).toEqual({ text: 'hi' });
+    expect(header(sent?.init ?? {}, 'X-Keypad-Token')).toBe('tok');
+    const fail = async (code: number, body = '') => {
+      status.code = code; status.body = body;
+      return t.send('x').then(() => undefined, (e: unknown) => e as TransportError);
+    };
+    expect((await fail(404))?.kind).toBe('session');
+    expect(await fail(409, JSON.stringify({ detail: 'This chat has ended.' }))).toMatchObject({ kind: 'session', line: 'This chat has ended.' });
+    expect(await fail(422, JSON.stringify({ detail: 'Use the secure field.' }))).toMatchObject({ kind: 'service', line: 'Use the secure field.' });
+    expect(await fail(409, 'not json')).toMatchObject({ kind: 'session', line: undefined });
+    expect(await fail(429, JSON.stringify({ detail: 'slow down' }))).toMatchObject({ kind: 'service', line: undefined, limit: 'rate' });
+    expect(await fail(413)).toMatchObject({ kind: 'service', limit: 'size' });
+    expect((await fail(500))?.limit).toBeUndefined();
+  });
+
+  it('maps stream messages to you/ai/person, drops unknown roles, ignores pings and unknown states', async () => {
+    const { t, events } = setup((url) => created(url) ?? sseResponse([
+      ': ping\n\n', msg(1, 'caller', 'hi'), msg(2, 'assistant', 'hello'),
+      msg(3, 'robot', 'x'),
+      msg(4, 'person', 'yo').slice(0, 20), msg(4, 'person', 'yo').slice(20),
+      'event: state\ndata: {"state":"mystery","channel":"chat"}\n\n',
+      'event: state\r\ndata: {"state":"person_joined","channel":"chat"}\r\n\r\n',
+      'event: state\ndata: {"state":"person_left","channel":"chat"}\n\n',
+      'event: state\ndata: {"state":"voice_leg","channel":"chat+voice"}\n\n',
+      msg(2, 'assistant', 'dup'),
+      'event: state\ndata: {"state":"ended","channel":"chat"}\n\n',
+    ]));
+    await t.create('chat', 'l', 'c');
+    await settle();
+    expect(events.map((e) => (e.type === 'message' ? `${e.message.from}:${e.message.id}:${e.message.text}` : e.type))).toEqual([
+      'you:s1:hi', 'ai:s2:hello', 'person:s4:yo', 'personJoined', 'personLeft', 'voiceLeg', 'ended',
+    ]);
+    expect(events.at(-1)).toEqual({ type: 'ended', reason: 'closed' });
+  });
+
+  it('reads the message time as an RFC3339 string and carries the ended reason', async () => {
+    const { t, events } = setup((url) => created(url) ?? sseResponse([msg(1, 'assistant', 'one'), 'event: state\ndata: {"state":"ended","channel":"chat","reason":"expired"}\n\n']));
+    await t.create('chat', 'l', 'c');
+    await settle();
+    expect(events[0]).toMatchObject({ type: 'message', message: { at: Date.parse('2026-11-14T10:00:01Z') } });
+    expect(events.at(-1)).toEqual({ type: 'ended', reason: 'expired' });
+  });
+
+  it('resumes with Last-Event-ID after a drop, then ends as lost after the retries', async () => {
+    let streams = 0;
+    const { t, requests, events } = setup((url) => {
+      if (url === '/calls') return json({ call_id: 'c1', room: 'r', keypad_token: 'tok' });
+      streams += 1;
+      return streams === 1 ? sseResponse([msg(1, 'assistant', 'one')]) : Promise.reject(new Error('down'));
+    }, { maxRetries: 2 });
+    await t.create('chat', 'l', 'c');
+    await settle();
+    const gets = requests.filter((r) => r.url.endsWith('/chat/stream'));
+    expect(gets.length).toBe(3); // the first stream, then two failed retries, then give up
+    expect(header(gets[1]?.init ?? {}, 'Last-Event-ID')).toBe('1');
+    expect(events.at(-1)).toEqual({ type: 'ended', reason: 'lost' });
+  });
+
+  it('ends the call on hangup and verifies through the verify route with the token', async () => {
+    let verifyRes = (): Response => json({ state: 'verified' });
+    const { t, requests } = setup((url) => created(url) ?? demo(url) ?? (url.endsWith('/verify') ? verifyRes() : url.endsWith('/end') ? json({}) : new Promise<Response>(() => undefined)));
+    await t.create('chat', 'l', 'Marta Lindqvist');
+    expect(await t.verify({ pin: '1234', card_last4: '4321' })).toEqual({ ok: true });
+    const v = requests.find((r) => r.url === '/calls/c1/verify');
+    expect(header(v?.init ?? {}, 'X-Keypad-Token')).toBe('tok');
+    expect(JSON.parse(bodyOf(v))).toEqual({ customer_id: 'C1001', pin: '1234', card_last4: '4321' });
+    for (const res of [() => json({ state: 'locked' }), () => json({}, 401), () => json({}, 500), () => json({ state: 'verified' }, 201)]) {
+      verifyRes = res;
+      expect(await t.verify({ pin: '1' })).toEqual({ ok: false });
+    }
+    await t.hangup();
+    expect(requests.some((r) => r.url === '/calls/c1/end' && r.init.method === 'POST')).toBe(true);
+  });
+
+  it('emits a state once across a reconnect replay, and no line for a person_left with no person_joined', async () => {
+    const st = (state: string) => `event: state\ndata: {"state":"${state}","channel":"chat"}\n\n`;
+    let streams = 0;
+    const { t, events } = setup((url) => {
+      if (url === '/calls') return json({ call_id: 'c1', room: 'r', keypad_token: 'tok' });
+      streams += 1;
+      if (streams === 1) return sseResponse([st('person_left'), st('person_joined'), st('voice_leg')]);
+      if (streams === 2) return sseResponse([st('voice_leg')]);
+      return sseResponse([st('ended')]);
+    });
+    await t.create('chat', 'l', 'c');
+    await settle();
+    expect(events.map((e) => e.type)).toEqual(['personJoined', 'voiceLeg', 'ended']);
+  });
+
+  it('retries a 408 or 429 on the stream, and still ends as closed on 403, 404 and 409', async () => {
+    for (const [status, ends] of [[408, false], [429, false], [403, true], [404, true], [409, true]] as const) {
+      let streams = 0;
+      const { t, events } = setup((url) => {
+        if (url === '/calls') return json({ call_id: 'c1', room: 'r', keypad_token: 'tok' });
+        streams += 1;
+        return streams === 1 ? json({}, status) : sseResponse([msg(1, 'assistant', 'back')]);
+      });
+      await t.create('chat', 'l', 'c');
+      await settle();
+      expect(streams > 1, String(status)).toBe(!ends);
+      expect(events.some((e) => e.type === 'message'), String(status)).toBe(!ends);
+      expect(events.at(-1), String(status)).toEqual(ends ? { type: 'ended', reason: 'closed' } : expect.objectContaining({ type: 'message' }));
+    }
+  });
+
+  it('leaves voice stubbed: voice create, switchToCall and mute say not wired', async () => {
+    const { t } = setup(() => json({}));
+    await expect(t.create('call', 'l', 'c')).rejects.toThrow(/not wired/);
+    await expect(t.switchToCall()).rejects.toThrow(/not wired/);
+    await expect(t.mute(true)).rejects.toBeInstanceOf(TransportError);
+  });
+});
+
+describe('real caller: verify identity from the demo route', () => {
+  const verifyBody = (requests: { url: string; init: RequestInit }[]) => requests.filter((r) => r.url.endsWith('/verify')).map((r) => JSON.parse(bodyOf(r)) as unknown);
+  const run = async (who: string, route: () => Response | Promise<Response>) => {
+    const h = setup((url) => created(url) ?? (url === '/api/demo/simulator' ? route() : url.endsWith('/verify') ? json({ state: 'verified' }) : new Promise<Response>(() => undefined)));
+    await h.t.create('chat', 'l', who);
+    return { ...h, result: await h.t.verify({ pin: '2468', card_last4: '9999' }) };
+  };
+
+  it('verifies with the selected entry and caches the route for the page', async () => {
+    const { t, requests, result } = await run('Daniel Osei', () => json(callers));
+    expect(result).toEqual({ ok: true });
+    expect(verifyBody(requests)).toEqual([{ customer_id: 'C1002', pin: '2468', card_last4: '9999' }]);
+    expect(JSON.stringify(verifyBody(requests))).not.toContain('3333');
+    await t.verify({ pin: '1' });
+    expect(requests.filter((r) => r.url === '/api/demo/simulator').length).toBe(1);
+  });
+
+  it('the demo ids win over fields in the input', async () => {
+    const h = setup((url) => created(url) ?? demo(url) ?? (url.endsWith('/verify') ? json({ state: 'verified' }) : new Promise<Response>(() => undefined)));
+    await h.t.create('chat', 'l', 'Daniel Osei');
+    await h.t.verify({ pin: '1', customer_id: 'EVIL', card_last4: '0000' } as never);
+    expect(verifyBody(h.requests)).toEqual([{ customer_id: 'C1002', pin: '1', card_last4: '0000' }]);
+  });
+
+  it('does not cache a failed fetch: the next verify retries', async () => {
+    let n = 0;
+    const { t, requests } = setup((url) => created(url) ?? (url === '/api/demo/simulator' ? (++n === 1 ? json({}, 500) : json(callers)) : url.endsWith('/verify') ? json({ state: 'verified' }) : new Promise<Response>(() => undefined)));
+    await t.create('chat', 'l', 'Daniel Osei');
+    expect(await t.verify({ pin: '1' })).toEqual({ ok: false, unavailable: true });
+    expect(await t.verify({ pin: '1' })).toEqual({ ok: true });
+    expect(verifyBody(requests)).toHaveLength(1);
+    await t.verify({ pin: '1' });
+    expect(n).toBe(2);
+  });
+
+  it.each([
+    ['404', () => json({}, 404)],
+    ['403', () => json({ detail: 'forbidden' }, 403)],
+    ['network error', () => Promise.reject(new Error('down'))],
+    ['malformed JSON', () => new Response('<html>', { status: 200 })],
+    ['wrong shape', () => json({ callers: 'x' })],
+    ['non-string values', () => json({ callers: [{ name: 'Marta Lindqvist', customer_id: 7, card_last4: '1111' }] })],
+    ['oversized values', () => json({ callers: [{ name: 'Marta Lindqvist', customer_id: 'C'.repeat(200), card_last4: '1111' }] })],
+  ])('does not send verify when the route answers %s', async (_n, route) => {
+    const { requests, result } = await run('Marta Lindqvist', route);
+    expect(result).toEqual({ ok: false, unavailable: true });
+    expect(verifyBody(requests)).toEqual([]);
+  });
+
+  it("sends the selected entry's customer_id, not another entry's", async () => {
+    const { requests } = await run('Marta Lindqvist', () => json(callers));
+    expect(verifyBody(requests)).toEqual([{ customer_id: 'C1001', pin: '2468', card_last4: '9999' }]);
+  });
+
+  it('lists the route names and treats two entries with one name as unavailable', async () => {
+    const h = setup((url) => demo(url) ?? sseResponse([]));
+    expect(await h.t.callers()).toEqual(['Marta Lindqvist', 'Daniel Osei']);
+    const dup = { callers: [{ name: 'Dan', customer_id: 'C1', card_last4: '1111' }, { name: 'Dan', customer_id: 'C2', card_last4: '2222' }] };
+    const d = setup((url) => created(url) ?? (url === '/api/demo/simulator' ? json(dup) : url.endsWith('/verify') ? json({ state: 'verified' }) : new Promise<Response>(() => undefined)));
+    expect(await d.t.callers()).toEqual([]);
+    await d.t.create('chat', 'l', 'Dan');
+    expect(await d.t.verify({ pin: '1' })).toEqual({ ok: false, unavailable: true });
+    expect(await d.t.identity?.()).toBeUndefined();
+    expect(verifyBody(d.requests)).toEqual([]);
+  });
+
+  it('treats a repeated name as unavailable even when the other copy is invalid', async () => {
+    const bad = { callers: [{ name: 'Dan', customer_id: 'C1', card_last4: '1111' }, { name: 'Dan', customer_id: 'C2', card_last4: 'xx' }] };
+    const h = setup((url) => (url === '/api/demo/simulator' ? json(bad) : sseResponse([])));
+    expect(await h.t.callers()).toEqual([]);
+  });
+
+  it('lists no names when the route is off', async () => {
+    expect(await setup(() => json({}, 404)).t.callers()).toEqual([]);
+  });
+
+  it.each([
+    ['wrong shape', () => json({ callers: 'x' })],
+    ['empty after validation', () => json({ callers: [{ name: 'Daniel Osei', customer_id: 7, card_last4: '1' }] })],
+  ])('does not cache a 200 with %s: the next verify retries', async (_n, bad) => {
+    let n = 0;
+    const { t } = setup((url) => created(url) ?? (url === '/api/demo/simulator' ? (++n === 1 ? bad() : json(callers)) : url.endsWith('/verify') ? json({ state: 'verified' }) : new Promise<Response>(() => undefined)));
+    await t.create('chat', 'l', 'Daniel Osei');
+    expect(await t.verify({ pin: '1' })).toEqual({ ok: false, unavailable: true });
+    expect(await t.verify({ pin: '1' })).toEqual({ ok: true });
+  });
+
+  it('does not cache a synchronous throw from fetch', async () => {
+    let n = 0;
+    const { t } = setup((url) => {
+      if (url === '/api/demo/simulator' && ++n === 1) throw new Error('sync');
+      return created(url) ?? demo(url) ?? (url.endsWith('/verify') ? json({ state: 'verified' }) : new Promise<Response>(() => undefined));
+    });
+    await t.create('chat', 'l', 'Daniel Osei');
+    expect(await t.verify({ pin: '1' })).toEqual({ ok: false, unavailable: true });
+    expect(await t.verify({ pin: '1' })).toEqual({ ok: true });
+  });
+
+  it.each(['123', '12345', '12a4', '１２３４', ' 123', '1234\n'])('drops an entry whose card_last4 is %j', async (bad) => {
+    const { requests, result } = await run('Daniel Osei', () => json({ callers: [{ name: 'Daniel Osei', customer_id: 'C1002', card_last4: bad }] }));
+    expect(result).toEqual({ ok: false, unavailable: true });
+    expect(verifyBody(requests)).toEqual([]);
+  });
+
+  it('does not send verify when no entry matches', async () => {
+    const { requests, result } = await run('Zed Nobody', () => json(callers));
+    expect(result).toEqual({ ok: false, unavailable: true });
+    expect(verifyBody(requests)).toEqual([]);
+  });
+});
+
+describe('real caller: identity', () => {
+  it('gives the matched customer last 4 only, never the customer id', async () => {
+    const h = setup((url) => created(url) ?? demo(url) ?? sseResponse([]));
+    await h.t.create('chat', 'l', 'Daniel Osei');
+    expect(await h.t.identity?.()).toEqual({ card_last4: '3333' });
+  });
+  it('is undefined when the route is off or nothing matches', async () => {
+    const h = setup((url) => created(url) ?? (url === '/api/demo/simulator' ? json({}, 403) : sseResponse([])));
+    await h.t.create('chat', 'l', 'Daniel Osei');
+    expect(await h.t.identity?.()).toBeUndefined();
+    const g = setup((url) => created(url) ?? demo(url) ?? sseResponse([]));
+    expect(await g.t.identity?.()).toBeUndefined();
+  });
+});
+
+describe('real caller: call id in paths', () => {
+  it('encodes an id with / or ? in every request path', async () => {
+    const id = 'a/b?c#d';
+    const enc = encodeURIComponent(id);
+    const { t, requests } = setup((url) => (url === '/calls' ? json({ call_id: id, room: 'r', keypad_token: 'tok' }) : demo(url) ?? (url.endsWith('/verify') ? json({ state: 'verified' }) : url.endsWith('/end') || url.endsWith('/messages') ? json({}) : sseResponse([]))));
+    await t.create('chat', 'l', 'Daniel Osei');
+    await t.send('hi');
+    await t.verify({ pin: '1' });
+    await t.hangup();
+    await settle();
+    const paths = requests.map((r) => r.url).filter((u) => u !== '/calls' && u !== '/api/demo/simulator');
+    expect(paths).toEqual(expect.arrayContaining([`/calls/${enc}/messages`, `/calls/${enc}/verify`, `/calls/${enc}/end`, `/calls/${enc}/chat/stream`]));
+    expect(paths.every((u) => u.startsWith(`/calls/${enc}/`))).toBe(true);
+  });
+});

@@ -13,3 +13,14 @@ describe('Transcript: unknown speaker', () => {
     expect(within(turn).getByText('beep').closest('.untrusted')).toBeTruthy();
   });
 });
+
+describe('Transcript: interrupted line', () => {
+  it('shows the word visibly (not screen-reader-only), apart from a caller\'s own ellipsis', () => {
+    render(<Transcript turns={[{ at: null, who: 'agent', text: 'I can explain', truncated: true }, { at: null, who: 'caller', text: 'well\u2026' }]} />);
+    const cuts = screen.getAllByTestId(transcriptTestIds.cut);
+    expect(cuts).toHaveLength(1);
+    expect(cuts[0]?.textContent).toBe('\u2026 interrupted');
+    expect(cuts[0]?.querySelector('.sr')).toBeNull();
+    expect(cuts[0]?.className).toContain('xs');
+  });
+});

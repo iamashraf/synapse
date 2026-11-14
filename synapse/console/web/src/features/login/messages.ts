@@ -5,6 +5,7 @@ export const messages = {
   username: 'Username',
   usernameHint: 'Your staff id.',
   usernameRequired: 'Enter your username.',
+  clearRecent: 'Clear recent usernames',
   password: 'Password',
   passwordRequired: 'Enter your password.',
   submit: 'Sign in',
@@ -26,9 +27,7 @@ export const messages = {
   ref: 'Error ref',
   sessionEnded: 'Your session has ended. Sign in to carry on.',
   devBanner: {
-    title: 'Demo posture:',
-    body: 'plain HTTP on this computer only (127.0.0.1). Do not enter a real password you use elsewhere.',
-    openAt: 'Open at:',
-    exact: 'Use this exact address; a different host name loses the session cookie.',
+    title: 'Test setup:',
+    body: (origin: string) => `this page runs without encryption on this computer only. Open it at exactly ${origin}.`,
   },
 } as const;

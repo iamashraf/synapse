@@ -241,3 +241,19 @@ def test_happy_path_roster_exec_has_no_forced_env(tmp_path):
     assert run(root, path).returncode == 0
     execs = [x for x in podman_log(tmp_path) if "synapse.console seed" in x]
     assert execs == ['exec synapse-console-1 sh -c umask 077; exec python -m synapse.console seed --out "$0" /tmp/demo-roster.md']
+
+def test_stack_demo_banner_only_when_exactly_1(tmp_path):
+    text = STACK.read_text()
+    fn = text[text.index("demo_banner() {"):text.index("project_containers() {")]
+
+    def err(demo):
+        env = {k: v for k, v in os.environ.items() if k != "STACK_DEMO"}
+        if demo is not None:
+            env["STACK_DEMO"] = demo
+        r = subprocess.run(["sh", "-c", f"set -eu\n{fn}\ndemo_banner\n"], capture_output=True, text=True, timeout=10, env=env)
+        assert r.returncode == 0 and r.stdout == ""
+        return r.stderr
+
+    assert err("1").startswith("DEMO MODE: STACK_DEMO=1, demo accounts and /demo/simulator are ON")
+    assert err(None) == err("0") == err("true") == ""
+    assert "  demo_banner\n" in text and "status() { demo_banner;" in text

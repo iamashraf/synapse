@@ -45,9 +45,9 @@ def posture() -> str | None:
     for var in ("SYNAPSE_DEMO_SEED", "CONSOLE_INSECURE_LOOPBACK_COOKIES"):
         if env.get(var) != "1":
             return var
-    if env.get("SYNAPSE_REQUIRE_TLS") == "1":
+    if env.get("SYNAPSE_REQUIRE_TLS", "") not in ("", "0"):  # an allowlist: any other value, even "true", is a TLS posture
         return "SYNAPSE_REQUIRE_TLS"
-    if env.get("SYNAPSE_ENV", "").strip().lower() in ("prod", "production"):
+    if env.get("SYNAPSE_ENV", "").strip().lower() not in ("", "dev", "demo", "local", "test"):
         return "SYNAPSE_ENV"
     return None
 
@@ -206,13 +206,13 @@ def _apply(acts: _Acts, users: Users, plan: dict, secrets_by_name: dict, marked:
         else:
             def redo():
                 uid = users.find(name)
-                users.mark_demo(uid)
-                users.enable(uid)
-                if invited:
+                if invited:  # the secret first, the mark and enable last: a failure leaves the account as it was
                     users.reset_to_invited(uid)
                     users.invite(uid, now, code)
                 else:
                     users.set_password(uid, pw)  # ends the account's sessions
+                users.mark_demo(uid)
+                users.enable(uid)
             acts.do("users.password_reset", name, redo, "password_reset")
         log.info(json.dumps({"event": "seed_user", "name": name, "state": state}))
     ours = marked | {n for n, s in plan.items() if s != "existing"}

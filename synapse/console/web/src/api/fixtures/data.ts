@@ -73,6 +73,9 @@ export const FIXTURE_NOW = Date.UTC(2026, 10, 13, 14, 2, 11);
  * Every step is a real node id of that flow version in `fixtureFlows` below (a test checks it).
  * Transcripts are fake: nothing here looks like a real name, card or phone number.
  */
+/** long-text: a 60-character step id and a 40-character agent id, for the fit-to-text checks (flow `long-names`). */
+export const LONG_STEP = 'collect_the_callers_full_card_number_and_the_expiry_date_now';
+export const LONG_AGENT = 'lost-card-and-fraud-disputes-agent-prime';
 const ago = (seconds: number) => new Date(FIXTURE_NOW - seconds * 1000).toISOString();
 const hex32 = (n: number) => n.toString(16).padStart(32, '0');
 
@@ -89,6 +92,7 @@ interface WallCall {
   readonly stepType: string;
   readonly agent: string | null;
   readonly tier?: string;
+  readonly channel?: 'voice' | 'chat';
   readonly state?: 'live' | 'ended';
   readonly endedReason?: string;
   readonly startedAgo: number;
@@ -99,7 +103,7 @@ interface WallCall {
 }
 
 const wallItem = (w: WallCall, index: number): CallSummary => ({
-  id: w.id, line: w.line, flow: w.flow, version: w.version, step: w.step, stepType: w.stepType, agent: w.agent,
+  id: w.id, channel: w.channel ?? 'voice', line: w.line, flow: w.flow, version: w.version, step: w.step, stepType: w.stepType, agent: w.agent,
   tier: w.tier ?? 'unverified', state: w.state ?? 'live', startedAt: ago(w.startedAgo), stepEnteredAt: ago(w.enteredAgo),
   traceId: w.traced === undefined ? null : hex32(0xa00 + index),
   endedReason: w.endedReason ?? null,
@@ -128,6 +132,8 @@ const wallCalls: readonly WallCall[] = [
     transcript: [turn(80, 'caller', 'Let me talk to a person.'), turn(60, 'person', 'Sure, I will take it from here.')], path: [visit(85, 'greet', 'start'), visit(30, 'handoff', 'failed')] },
   { id: 'e6a2', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_04', stepType: 'collect', agent: null, startedAgo: 150, enteredAgo: 25,
     transcript: [turn(140, 'agent', 'Hours question 1.'), turn(120, 'caller', 'The north branch.')], path: [visit(145, 'step_01', 'start'), visit(25, 'step_04', 'done')] },
+  { id: 'k1c7', channel: 'chat', line: 'main', flow: 'card-lost', version: 'v002', step: 'ask_card', stepType: 'collect', agent: null, startedAgo: 60, enteredAgo: 20,
+    transcript: [turn(55, 'caller', 'Hi, I lost my card.'), turn(50, 'agent', 'Sorry to hear that. Which card is it?')], path: [visit(58, 'greet', 'start'), visit(20, 'ask_card', 'done')] },
   { id: 'f7b3', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_01', stepType: 'say', agent: null, startedAgo: 12, enteredAgo: 12 },
   { id: 'g8c4', line: 'test-line', flow: 'card-lost', version: 'v003', step: 'finish', stepType: 'end', agent: null, state: 'ended', endedReason: 'hangup', startedAgo: 900, enteredAgo: 700, traced: 'both',
     transcript: [turn(890, 'caller', 'Thanks, that is all.')], path: [visit(895, 'greet', 'start'), visit(700, 'finish', 'no')] },
@@ -135,6 +141,16 @@ const wallCalls: readonly WallCall[] = [
     transcript: [turn(1190, 'caller', 'Thank you.')], path: [visit(1195, 'step_01', 'start'), visit(1100, 'step_40', 'failed')] },
   { id: 'i0e6', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_40', stepType: 'end', agent: null, state: 'ended', endedReason: 'expired', startedAgo: 1500, enteredAgo: 1400,
     transcript: [turn(1490, 'caller', 'Hello?')], path: [visit(1495, 'step_01', 'start'), visit(1400, 'step_40', 'done')] },
+  // long-text: a 60-character step, a 40-character agent id, an 80-character unbroken word, a long agent turn
+  { id: 'long-text-1', line: 'long-line', flow: 'long-names', version: 'v001', step: LONG_STEP, stepType: 'agent', agent: LONG_AGENT, startedAgo: 200, enteredAgo: 30, traced: 'both',
+    transcript: [
+      turn(190, 'caller', 'x'.repeat(80)),
+      turn(150, 'agent', 'I understand that you have lost your card and I am sorry about that. I can block the card straight away so that nobody else can use it. Afterwards I will order a replacement and tell you how long it will take to arrive.'),
+    ],
+    path: [visit(195, LONG_STEP, 'start')] },
+  // long-text: German-length line label
+  { id: 'long-text-2', line: 'de-line', flow: 'card-lost', version: 'v002', step: 'greet', stepType: 'say', agent: null, startedAgo: 80, enteredAgo: 80,
+    transcript: [turn(70, 'agent', 'Guten Tag, Sie sind mit der Kartenhotline verbunden.')], path: [visit(75, 'greet', 'start')] },
 ];
 
 export const fixtureCalls: readonly CallSummary[] = wallCalls.map(wallItem);
@@ -290,6 +306,17 @@ function disputeGraph(): FlowGraph {
   };
 }
 
+function longNamesGraph(): FlowGraph {
+  return {
+    schema: 1,
+    flow: 'long-names',
+    description: 'A flow with very long step and agent names.',
+    start: LONG_STEP,
+    nodes: [node(LONG_STEP, 'agent', { agent: LONG_AGENT, goal: 'Collect the card details.' }), node('finish', 'end', { outcome: 'resolved' })],
+    edges: [edge(LONG_STEP, 'done', 'finish')],
+  };
+}
+
 const T = (day: number, hour = 9) => `2026-11-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00Z`;
 
 /** A sha that contains "refuse" makes publish and bind answer 409 (see the transport). */
@@ -328,6 +355,10 @@ const fixtureFlows: Readonly<Record<string, { readonly description: string; read
   'branch-hours': {
     description: 'Branch opening hours.',
     versions: [stored('v001', 'candidate', fakeSha('branch-hours-v001'), T(11), longGraph(), null)],
+  },
+  'long-names': {
+    description: 'A flow with very long step and agent names.',
+    versions: [stored('v001', 'candidate', fakeSha('long-names-v001'), T(13), longNamesGraph(), null)],
   },
   'dispute-intake': {
     description: 'First details of a card dispute.',
@@ -374,6 +405,9 @@ const baseLines: readonly Line[] = [
   { id: 'main', label: 'Main line', number: '+1 555 0100', flow: 'card-lost', version: 'v002', testOnly: false, boundAt: T(8, 10), by: 'Ari Admin', can: ['lines.read'] },
   { id: 'test-line', label: 'Test line', number: '+1 555 0101', flow: 'card-lost', version: 'v003', testOnly: true, boundAt: T(12, 11), by: 'Ari Admin', can: ['lines.read'] },
   { id: 'branch', label: 'Branch line', number: '+1 555 0102', flow: 'branch-hours', version: 'v001', testOnly: false, boundAt: T(11, 15), by: 'Ari Admin', can: ['lines.read'] },
+  // long-text
+  { id: 'long-line', label: 'Lost and stolen card reporting, blocking and replacement ordering line for premium customers', number: '+1 555 0103', flow: 'long-names', version: 'v001', testOnly: true, boundAt: T(13, 8), by: 'Ari Admin', can: ['lines.read'] },
+  { id: 'de-line', label: 'Kreditkartenverlustmeldungsannahmelinie', number: '+1 555 0104', flow: 'long-names', version: 'v001', testOnly: true, boundAt: T(13, 8), by: 'Ari Admin', can: ['lines.read'] },
 ];
 
 /** The lines as bound now, including bindings made in this session. */

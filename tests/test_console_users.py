@@ -176,8 +176,9 @@ def test_cli_a_failed_change_writes_a_failure_row_without_its_message(clienv, mo
     monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
     assert cli.main(["users", "add", "bob", "--role", "agent"]) == 0
     monkeypatch.setattr(Users, "disable", lambda *a: (_ for _ in ()).throw(RuntimeError("secret detail")))
-    with pytest.raises(RuntimeError):
-        cli.main(["users", "disable", "bob"])
+    assert cli.main(["users", "disable", "bob"]) == 3
+    err = capsys.readouterr().err
+    assert "RuntimeError" in err and "secret detail" not in err and "Traceback" not in err
     assert [(r["outcome"], r["reason"]) for r in _rows(clienv) if r["action"] == "users.disable"] == [("attempt", "ok"), ("failure", "change_failed")]
     assert "secret detail" not in (clienv / "audit.jsonl").read_text()
 
@@ -193,3 +194,31 @@ def test_cli_reset_password_failure_leaves_no_one_time_password_on_file(clienv, 
     assert "reset" not in seedfile.read_section_names(out) and "RuntimeError" in capsys.readouterr().err
     assert [(r["outcome"], r["reason"]) for r in _rows(clienv) if r["action"] == "users.reset"] == [("attempt", "ok"), ("failure", "change_failed")]
     assert Users(init(clienv)).verify("bob", PW)  # the old password still works
+
+
+def test_cli_reset_password_unlock_failure_is_audited_and_says_the_password_was_changed(clienv, monkeypatch, capsys, tmp_path):
+    from synapse.console.throttle import Throttle
+    answers = iter([PW, PW])
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
+    assert cli.main(["users", "add", "bob", "--role", "agent"]) == 0
+    monkeypatch.setattr(Throttle, "unlock", lambda *a: (_ for _ in ()).throw(RuntimeError("secret detail")))
+    capsys.readouterr()
+    assert cli.main(["users", "reset-password", "bob", "--out", str(tmp_path / "reset.md")]) == 3
+    err = capsys.readouterr().err
+    assert "RuntimeError" in err and "WAS changed" in err and "secret detail" not in err and "Traceback" not in err
+    assert [(r["outcome"], r["reason"]) for r in _rows(clienv) if r["action"] == "users.reset"] == [("attempt", "ok"), ("failure", "change_failed")]
+    assert not Users(init(clienv)).verify("bob", PW)
+
+
+def test_cli_a_failed_unlock_or_create_exits_3_with_the_type_only(clienv, monkeypatch, capsys):
+    from synapse.console.throttle import Throttle
+    answers = iter([PW, PW, PW, PW])
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
+    assert cli.main(["users", "add", "bob", "--role", "agent"]) == 0
+    monkeypatch.setattr(Throttle, "unlock", lambda *a: (_ for _ in ()).throw(RuntimeError("secret detail")))
+    monkeypatch.setattr(Users, "add_user", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("secret detail")))
+    capsys.readouterr()
+    assert cli.main(["users", "unlock", "bob"]) == 3
+    assert cli.main(["users", "add", "carol", "--role", "agent"]) == 3
+    err = capsys.readouterr().err
+    assert err.count("RuntimeError") == 2 and "secret detail" not in err and "Traceback" not in err

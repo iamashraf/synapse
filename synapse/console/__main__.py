@@ -133,7 +133,12 @@ def reset_password(users: Users, name: str, out: Path) -> int:
         _failed(users, uid, "users.reset")
         print(f"reset stopped: {type(e).__name__}; the old password still applies", file=sys.stderr)
         return 3
-    Throttle(users.path, time.time).unlock(uid)
+    try:
+        Throttle(users.path, time.time).unlock(uid)
+    except Exception as e:
+        _failed(users, uid, "users.reset")
+        print(f"reset stopped: {type(e).__name__}; the password WAS changed (the one-time password in {out} is in effect) but the lockouts were not cleared", file=sys.stderr)
+        return 3
     print(f"one-time password file: {out}")
     return _audit(users, uid, "users.reset", "password_reset")
 
@@ -162,6 +167,11 @@ def _failed(users: Users, uid: int | None, action: str) -> None:
         pass  # the attempt row is on file; the caller's message and exit code carry the rest
 
 
+def _stopped(e: Exception) -> int:
+    print(f"stopped: {type(e).__name__}; see the audit log", file=sys.stderr)  # the type only: the text may hold a secret
+    return 3
+
+
 def _audit(users: Users, uid: int, action: str, reason: str) -> int:
     """The outcome row after a host-level change (actor "cli", no secrets). 0, or 3 when the row could not be written."""
     try:
@@ -188,9 +198,9 @@ def run_users(a) -> int:
             return 3
         try:
             Throttle(users.path, time.time).unlock(uid)
-        except Exception:
+        except Exception as e:
             _failed(users, uid, "users.unlock")
-            raise
+            return _stopped(e)
         print("unlocked")
         return _audit(users, uid, "users.unlock", "ok")
     if a.users_cmd == "reset-password":
@@ -211,9 +221,9 @@ def run_users(a) -> int:
                 pass  # the attempt row is already on file; the refusal below is what the owner needs
             print("refused: the last active superuser cannot be disabled", file=sys.stderr)
             return 1
-        except Exception:
+        except Exception as e:
             _failed(users, uid, "users.disable")
-            raise
+            return _stopped(e)
         print("disabled")
         return _audit(users, uid, "users.disable", "user_disabled")
     if not sys.stdin.isatty():
@@ -232,9 +242,9 @@ def run_users(a) -> int:
         _failed(users, None, "users.create")
         print(str(e), file=sys.stderr)
         return 1
-    except Exception:
+    except Exception as e:
         _failed(users, None, "users.create")
-        raise
+        return _stopped(e)
     print("user added")
     return _audit(users, u.id, "users.create", "user_created")
 

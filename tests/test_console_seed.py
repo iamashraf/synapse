@@ -303,10 +303,28 @@ def test_refuses_without_a_marker_and_names_it(env, monkeypatch, capsys, drop):
     assert drop in capsys.readouterr().err and not (env / "roster.md").exists() and users(env).list() == []
 
 
-@pytest.mark.parametrize("name,value", [("SYNAPSE_REQUIRE_TLS", "1"), ("SYNAPSE_ENV", "prod"), ("SYNAPSE_ENV", "production"), ("SYNAPSE_ENV", "Production")])
+@pytest.mark.parametrize("name,value", [("SYNAPSE_REQUIRE_TLS", v) for v in ("1", "true", " 1", "yes")]
+                         + [("SYNAPSE_ENV", v) for v in ("prod", "production", "Production", "prd", "staging", "anything")])
 def test_refuses_in_a_tls_or_production_posture(env, monkeypatch, capsys, name, value):
     monkeypatch.setenv(name, value)
     assert run(env) == 2 and name in capsys.readouterr().err and users(env).list() == []
+
+
+@pytest.mark.parametrize("name,value", [("SYNAPSE_REQUIRE_TLS", v) for v in ("", "0")]
+                         + [("SYNAPSE_ENV", v) for v in ("", "dev", "demo", "local", "test", " Demo ")])
+def test_posture_allows_the_listed_values(env, monkeypatch, name, value):
+    monkeypatch.setenv(name, value)
+    assert seedmod.posture() is None
+
+
+def test_a_failing_set_password_leaves_an_adopted_disabled_account_as_it_was(env, monkeypatch, capsys):
+    u = users(env)
+    u.add_user("demo-agent-1", usersmod.generate_password("demo-agent-1"), "agent", roles=("agent",))
+    u.disable("demo-agent-1")
+    monkeypatch.setattr(usersmod.Users, "set_password", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("x")))
+    assert run(env) == 3
+    u = users(env)
+    assert u.status(u.find("demo-agent-1")) == "disabled" and "demo-agent-1" not in {n for _, n, _ in u.demo_accounts()}
 
 
 def test_serve_refuses_outside_the_demo_posture_while_a_demo_account_is_enabled(env, monkeypatch, capsys):

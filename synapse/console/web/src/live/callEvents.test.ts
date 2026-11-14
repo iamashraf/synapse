@@ -55,6 +55,13 @@ describe('call events: parsing', () => {
     expect(event).toMatchObject({ type: 'call.started', call: { id: 'n', stepType: 'say', traceId: null } });
   });
 
+  it('call.started channel: absent is voice, chat is kept, an unknown string is kept', () => {
+    const wire = { id: 'n', line: 'main', flow: 'f', version: 'v1', step: 's', step_type: 'say', agent: null, tier: 'unverified', state: 'live', started_at: AT, step_entered_at: AT, trace_id: null, can: [] };
+    expect(mustParse('call.started', wire)).toMatchObject({ call: { channel: 'voice' } });
+    expect(mustParse('call.started', { ...wire, channel: 'chat' })).toMatchObject({ call: { channel: 'chat' } });
+    expect(mustParse('call.started', { ...wire, channel: 'fax' })).toMatchObject({ call: { channel: 'fax' } });
+  });
+
   it('reads person as person and an unknown transcript speaker as other', () => {
     expect(mustParse('call.transcript', { id: 'a', at: AT, who: 'person', text: 'x' })).toMatchObject({ who: 'person' });
     expect(mustParse('call.transcript', { id: 'a', at: AT, who: 'bot', text: 'x' })).toMatchObject({ who: 'other' });
@@ -154,6 +161,207 @@ describe('call events: cache', () => {
     applyLiveEvent(client, { type: 'call.transcript', id: 'a210', at: AT, who: 'caller', text: 'yes please' });
     expect(detail('a210')?.transcript).toHaveLength(before + 1);
     expect(detail('a210')?.transcript.at(-1)).toEqual({ at: AT, who: 'caller', text: 'yes please' });
+  });
+
+  describe('call.transcript_cut', () => {
+    const cut = (seq: number, eventId?: string, who: 'caller' | 'agent' = 'agent'): LiveEvent => ({ type: 'call.transcript_cut', id: 'a210', at: AT, who, seq, ...(eventId ? { eventId } : {}) });
+    const line = (seq: number, text: string, who: 'caller' | 'agent' = 'agent', eventId?: string): LiveEvent => ({ type: 'call.transcript', id: 'a210', at: AT, who, text, seq, ...(eventId ? { eventId } : {}) });
+    const turns = () => detail('a210')?.transcript ?? [];
+
+    it('parses {id, at, who, seq}, accepts person, ignores unknown fields, drops a missing or bad seq or who', () => {
+      expect(mustParse('call.transcript_cut', { id: 'a', at: AT, who: 'agent', seq: 3, future: 1 })).toEqual({ type: 'call.transcript_cut', id: 'a', at: AT, who: 'agent', seq: 3 });
+      expect(mustParse('call.transcript_cut', { id: 'a', at: AT, who: 'person', seq: 0 })).toMatchObject({ who: 'person', seq: 0 });
+      expect(mustParse('call.transcript_cut', { id: 'a', at: AT, who: 'robot', seq: 0 })).toMatchObject({ who: 'other' });
+      for (const seq of [undefined, null, -1, 1.5, '3', true, 1e20, Number.NaN]) {
+        expect(parseLiveEvent('call.transcript_cut', JSON.stringify({ id: 'a', at: AT, who: 'agent', seq }))).toBeUndefined();
+      }
+      expect(parseLiveEvent('call.transcript_cut', JSON.stringify({ id: 'a', at: AT, who: null, seq: 1 }))).toBeUndefined();
+      expect(parseLiveEvent('call.transcript_cut', '{')).toBeUndefined();
+    });
+
+    it('call.transcript keeps seq, final and channel when sent, and parses without them', () => {
+      expect(mustParse('call.transcript', { id: 'a', at: AT, who: 'agent', text: 'hi', seq: 4, final: true, channel: 'chat+voice' }))
+        .toEqual({ type: 'call.transcript', id: 'a', at: AT, who: 'agent', text: 'hi', seq: 4, final: true, channel: 'chat+voice' });
+      expect(mustParse('call.transcript', { id: 'a', at: AT, who: 'agent', text: 'hi' })).toEqual({ type: 'call.transcript', id: 'a', at: AT, who: 'agent', text: 'hi' });
+      // A bad seq on a line is read as missing: the line is never lost for it. Only the cut's seq is strict.
+      for (const seq of [1.5, 1e20, -1, '3']) {
+        expect(mustParse('call.transcript', { id: 'a', at: AT, who: 'agent', text: 'hi', seq })).toEqual({ type: 'call.transcript', id: 'a', at: AT, who: 'agent', text: 'hi' });
+      }
+      expect(parseLiveEvent('call.transcript', JSON.stringify({ id: 'a', at: AT, who: 'agent', text: 'hi', final: 'yes' }))).toBeUndefined();
+    });
+
+    it('a transcript line with seq, final and channel all null parses and no cut can match it', () => {
+      const parsed = mustParse('call.transcript', { id: 'a210', at: AT, who: 'agent', text: 'n', seq: null, final: null, channel: null });
+      expect(parsed).toMatchObject({ type: 'call.transcript', text: 'n' });
+      applyLiveEvent(client, parsed);
+      applyLiveEvent(client, cut(0));
+      expect(turns().at(-1)?.truncated).toBeUndefined();
+      expect(turns().some((t) => t.truncated === true)).toBe(false);
+    });
+
+    it('the cached line keeps seq, final and channel', () => {
+      applyLiveEvent(client, { ...line(7, 'x'), final: true, channel: 'voice' } as LiveEvent);
+      expect(turns().at(-1)).toEqual({ at: AT, who: 'agent', text: 'x', seq: 7, final: true, channel: 'voice' });
+    });
+
+    it('marks the line with the matching seq, not a later same-speaker line', () => {
+      applyLiveEvent(client, line(10, 'first'));
+      applyLiveEvent(client, line(11, 'wait', 'caller'));
+      applyLiveEvent(client, line(12, 'second'));
+      applyLiveEvent(client, cut(10));
+      expect(turns().filter((t) => t.truncated === true)).toHaveLength(1);
+      expect(turns().find((t) => t.seq === 10)?.truncated).toBe(true);
+      expect(turns().find((t) => t.seq === 12)?.truncated).toBeUndefined();
+    });
+
+    it('a cut while the call detail is not cached is ignored without throwing (lost by design)', () => {
+      client.removeQueries({ queryKey: detailKey('a210') });
+      expect(() => {
+        applyLiveEvent(client, cut(5));
+      }).not.toThrow();
+      applyLiveEvent(client, line(5, 'x'));
+      expect(turns()).toEqual([]);
+    });
+
+    it('a pending cut marks a live line that dedupes onto the fetched copy, and takes its seq', () => {
+      const fetched = { at: AT, who: 'agent' as const, text: 'fetched line' };
+      client.setQueryData(detailKey('a210'), (d) => (d ? { ...d, transcript: [...d.transcript, fetched] } : d));
+      applyLiveEvent(client, cut(9));
+      applyLiveEvent(client, line(9, 'fetched line', 'agent', '30'));
+      expect(turns().filter((t) => t.text === 'fetched line')).toEqual([{ ...fetched, seq: 9, truncated: true }]);
+      // No second copy and no stale pending cut.
+      applyLiveEvent(client, line(9, 'again', 'agent'));
+      expect(turns().find((t) => t.text === 'again')?.truncated).toBeUndefined();
+    });
+
+    it('a live line that dedupes onto the fetched copy gives it its seq so a later cut matches', () => {
+      const fetched = { at: AT, who: 'agent' as const, text: 'fetched two' };
+      client.setQueryData(detailKey('a210'), (d) => (d ? { ...d, transcript: [...d.transcript, fetched] } : d));
+      applyLiveEvent(client, line(14, 'fetched two', 'agent', '31'));
+      applyLiveEvent(client, cut(14));
+      expect(turns().find((t) => t.text === 'fetched two')).toMatchObject({ seq: 14, truncated: true });
+    });
+
+    it('a fetched copy with a different seq is not deduped onto: the live line is appended', () => {
+      const fetched = { at: AT, who: 'agent' as const, text: 'same words', seq: 4 };
+      client.setQueryData(detailKey('a210'), (d) => (d ? { ...d, transcript: [...d.transcript, fetched] } : d));
+      applyLiveEvent(client, line(5, 'same words', 'agent', '40'));
+      expect(turns().filter((t) => t.text === 'same words').map((t) => t.seq)).toEqual([4, 5]);
+    });
+
+    it('a live line dedupes onto an already truncated fetched copy and it stays marked once', () => {
+      const fetched = { at: AT, who: 'agent' as const, text: 'cut copy', seq: 6, truncated: true };
+      client.setQueryData(detailKey('a210'), (d) => (d ? { ...d, transcript: [...d.transcript, fetched] } : d));
+      applyLiveEvent(client, line(6, 'cut copy', 'agent', '41'));
+      expect(turns().filter((t) => t.text === 'cut copy')).toEqual([fetched]);
+    });
+
+    it('an interim that dedupes onto a fetched copy neither marks it nor consumes the pending cut', () => {
+      const fetched = { at: AT, who: 'agent' as const, text: 'interim words' };
+      client.setQueryData(detailKey('a210'), (d) => (d ? { ...d, transcript: [...d.transcript, fetched] } : d));
+      applyLiveEvent(client, cut(8));
+      applyLiveEvent(client, { ...line(8, 'interim words', 'agent', '42'), final: false } as LiveEvent);
+      expect(turns().find((t) => t.text === 'interim words')?.truncated).toBeUndefined();
+      applyLiveEvent(client, { ...line(8, 'interim words final'), final: true } as LiveEvent);
+      expect(turns().find((t) => t.text === 'interim words final')?.truncated).toBe(true);
+    });
+
+    it('known gap: after a refetch a REST copy with truncated keeps the mark, one without loses it', () => {
+      applyLiveEvent(client, line(70, 'marked live'));
+      applyLiveEvent(client, cut(70));
+      expect(turns().find((t) => t.seq === 70)?.truncated).toBe(true);
+      const refetch = (copy: { text: string; truncated?: boolean }) =>
+        client.setQueryData(detailKey('a210'), (d) => (d ? { ...d, transcript: [{ at: AT, who: 'agent' as const, ...copy }] } : d));
+      refetch({ text: 'marked live', truncated: true });
+      expect(turns()[0]?.truncated).toBe(true);
+      refetch({ text: 'marked live' });
+      expect(turns()[0]?.truncated).toBeUndefined();
+      // ...and a later live cut cannot find a REST line that has no seq.
+      applyLiveEvent(client, cut(70));
+      expect(turns()[0]?.truncated).toBeUndefined();
+    });
+
+    it('a fetched line carrying seq 9 is marked by a cut seq 9; a fetched truncated line stays marked', () => {
+      const fetched = [{ at: AT, who: 'agent' as const, text: 'rest nine', seq: 9 }, { at: AT, who: 'agent' as const, text: 'rest cut', seq: 3, truncated: true }];
+      client.setQueryData(detailKey('a210'), (d) => (d ? { ...d, transcript: [...d.transcript, ...fetched] } : d));
+      expect(turns().find((t) => t.text === 'rest cut')?.truncated).toBe(true);
+      applyLiveEvent(client, cut(9));
+      expect(turns().find((t) => t.text === 'rest nine')).toMatchObject({ seq: 9, truncated: true });
+      expect(turns().find((t) => t.seq === 3)?.truncated).toBe(true);
+    });
+
+    it('with an interim and a final line sharing a seq, the cut marks only the final', () => {
+      applyLiveEvent(client, { ...line(5, 'hel'), final: false } as LiveEvent);
+      applyLiveEvent(client, { ...line(5, 'hello'), final: true } as LiveEvent);
+      applyLiveEvent(client, cut(5));
+      expect(turns().find((t) => t.text === 'hel')?.truncated).toBeUndefined();
+      expect(turns().find((t) => t.text === 'hello')?.truncated).toBe(true);
+    });
+
+    it('a cut that comes first is not consumed by the interim; only the final is marked', () => {
+      applyLiveEvent(client, cut(5));
+      applyLiveEvent(client, { ...line(5, 'hel'), final: false } as LiveEvent);
+      applyLiveEvent(client, { ...line(5, 'hello'), final: true } as LiveEvent);
+      expect(turns().find((t) => t.text === 'hel')?.truncated).toBeUndefined();
+      expect(turns().find((t) => t.text === 'hello')?.truncated).toBe(true);
+    });
+
+    it('call.ended drops the call\'s pending cuts', () => {
+      applyLiveEvent(client, cut(60));
+      applyLiveEvent(client, { type: 'call.ended', id: 'a210', at: AT, reason: 'hangup' });
+      applyLiveEvent(client, line(60, 'after'));
+      expect(turns().find((t) => t.seq === 60)?.truncated).toBeUndefined();
+    });
+
+    it('reset drops pending cuts', () => {
+      applyLiveEvent(client, cut(61));
+      applyLiveEvent(client, { type: 'reset' });
+      applyLiveEvent(client, line(61, 'after'));
+      expect(turns().find((t) => t.seq === 61)?.truncated).toBeUndefined();
+    });
+
+    it('a cut for a later seq never marks an earlier same-speaker line', () => {
+      applyLiveEvent(client, line(10, 'first'));
+      applyLiveEvent(client, cut(12));
+      expect(turns().some((t) => t.truncated === true)).toBe(false);
+    });
+
+    it('a cut that arrives before its line marks the line when it arrives', () => {
+      applyLiveEvent(client, cut(20));
+      applyLiveEvent(client, line(20, 'late'));
+      expect(turns().at(-1)).toMatchObject({ seq: 20, text: 'late', truncated: true });
+      applyLiveEvent(client, line(21, 'next'));
+      expect(turns().at(-1)?.truncated).toBeUndefined();
+    });
+
+    it('a cut for a seq that never arrives marks nothing', () => {
+      applyLiveEvent(client, cut(30));
+      applyLiveEvent(client, line(31, 'other'));
+      expect(turns().some((t) => t.truncated === true)).toBe(false);
+    });
+
+    it('keeps at most 50 pending cuts per call, dropping the oldest', () => {
+      for (let seq = 100; seq < 151; seq += 1) applyLiveEvent(client, cut(seq));
+      applyLiveEvent(client, line(100, 'old'));
+      applyLiveEvent(client, line(150, 'new'));
+      expect(turns().find((t) => t.seq === 100)?.truncated).toBeUndefined();
+      expect(turns().find((t) => t.seq === 150)?.truncated).toBe(true);
+    });
+
+    it('a replayed cut (same event id) and a second cut are no-ops', () => {
+      applyLiveEvent(client, line(40, 'one'));
+      applyLiveEvent(client, cut(40, '7'));
+      const once = JSON.stringify(turns());
+      applyLiveEvent(client, cut(40, '7'));
+      applyLiveEvent(client, cut(40, '8'));
+      expect(JSON.stringify(turns())).toBe(once);
+    });
+
+    it('does nothing for an unknown call', () => {
+      const snapshot = JSON.stringify(turns());
+      applyLiveEvent(client, { type: 'call.transcript_cut', id: 'zzz', at: AT, who: 'agent', seq: 1 });
+      expect(JSON.stringify(turns())).toBe(snapshot);
+    });
   });
 
   describe('call.transcript dedupe', () => {

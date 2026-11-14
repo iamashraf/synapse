@@ -162,6 +162,16 @@ describe('call detail', () => {
     expect(screen.queryByRole('button', { name: /new turn/ })).toBeNull();
   });
 
+  it('shows the Type fact as a Chat pill and Chat length for a chat call, and a Call pill for voice', async () => {
+    await open('k1c7');
+    const facts = document.querySelector<HTMLElement>('.detail .kv');
+    if (!facts) throw new Error('no facts');
+    expect(within(facts).getByText('Type')).toBeTruthy();
+    expect(within(facts).getByText('Chat')).toBeTruthy();
+    expect(within(facts).getByText('Chat length')).toBeTruthy();
+    expect(within(facts).queryByText('Call length')).toBeNull();
+  });
+
   describe('live transcript', () => {
     const say = (who: 'caller' | 'agent', text: string, at = '2026-11-13T14:02:12Z', id = '') => { source.emit('call.transcript', { id: 'a210', at, who, text }, id); };
 
@@ -188,6 +198,29 @@ describe('call detail', () => {
       say('caller', 'yes', '2026-11-13T14:02:30Z', '101');
       say('caller', 'yes', '2026-11-13T14:02:30Z', '102');
       expect(turns()).toHaveLength(before + 2);
+    });
+
+    it('marks a live cut line with an interrupted label, text unchanged', async () => {
+      await open('a210');
+      source.emit('call.transcript', { id: 'a210', at: '2026-11-13T14:02:30Z', who: 'agent', text: 'I can explain the', seq: 9 }, '201');
+      source.emit('call.transcript_cut', { id: 'a210', at: '2026-11-13T14:02:31Z', who: 'agent', seq: 9 }, '202');
+      const turn = turns().at(-1);
+      expect(turn?.textContent).toContain('I can explain the');
+      expect(within(turn ?? document.body).getByTestId(wallTestIds.detailCut).textContent).toBe('… interrupted');
+    });
+
+    it('marks a fetched truncated line the same way', async () => {
+      setFixtureUser('supervisor');
+      setTransport(async (req) => {
+        const res = await fixtureTransport(req);
+        if (req.url !== '/api/calls/a210') return res;
+        const body = (await res.json()) as { transcript: Record<string, unknown>[] };
+        body.transcript[1] = { ...body.transcript[1], truncated: true };
+        return new Response(JSON.stringify(body), { status: 200 });
+      });
+      await open('a210');
+      expect(within(turns()[1] ?? document.body).getByTestId(wallTestIds.detailCut).textContent).toBe('… interrupted');
+      expect(screen.getAllByTestId(wallTestIds.detailCut)).toHaveLength(1);
     });
 
     it('drops the same SSE event delivered twice', async () => {

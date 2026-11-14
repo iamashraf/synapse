@@ -74,6 +74,20 @@ describe('phone numbers page', () => {
     await waitFor(() => { expect(within(dialog).getByText(/Main line runs card-lost v1 now/)).toBeTruthy(); });
   });
 
+  it('keeps the dialog and the chosen version on flows_busy, with retry copy and no refresh', async () => {
+    setFixtureUser('admin');
+    renderApp('/phone-numbers');
+    const dialog = await change('Main line');
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v003');
+    setTransport((req) => fixtureTransport(req.url.endsWith('/bind') ? { ...req, scenario: 'flows_busy' } : req));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Switch to card-lost v3' }));
+    expect(await within(dialog).findByText(/Someone else is changing the flows/)).toBeTruthy();
+    expect(within(dialog).queryByText(/Someone changed this phone number first/)).toBeNull();
+    expect(within(dialog).queryByText(/Not changed. The server refused/)).toBeNull();
+    expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Version' }).value).toBe('v003');
+    expect(within(dialog).getByRole('button', { name: 'Switch to card-lost v3' })).toBeTruthy();
+  });
+
   it('gives refusal reasons in words, never the code', async () => {
     setFixtureUser('admin');
     renderApp('/phone-numbers');
@@ -122,5 +136,51 @@ describe('phone numbers page', () => {
     scenarioFor(/\/api\/lines$/, 'hang');
     renderApp('/phone-numbers');
     expect(await screen.findByRole('status', { name: 'Loading phone numbers' })).toBeTruthy();
+  });
+
+  it('says so, and offers Retry, when the versions fail to load', async () => {
+    setFixtureUser('admin');
+    scenarioFor(/\/api\/flows$/, 'error');
+    renderApp('/phone-numbers');
+    expect(await screen.findByText('Could not load the versions.')).toBeTruthy();
+    const button = within(await rowOf('Main line')).getByRole('button', { name: /Change the version/ });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    setTransport(fixtureTransport);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => { expect(button.getAttribute('aria-disabled')).not.toBe('true'); });
+  });
+
+  it('keeps a flow and version the list no longer has as a labelled choice', async () => {
+    setFixtureUser('admin');
+    setTransport(async (req) => {
+      const res = await fixtureTransport(req);
+      if (!req.url.endsWith('/api/flows')) return res;
+      const body = (await res.json()) as { items: { name: string }[] };
+      return new Response(JSON.stringify({ ...body, items: body.items.filter((f) => f.name !== 'card-lost') }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    renderApp('/phone-numbers');
+    const dialog = await change('Main line');
+    expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Flow' }).value).toBe('card-lost');
+    expect(within(dialog).getByRole('option', { name: 'card-lost (not in the list)' })).toBeTruthy();
+    expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Version' }).value).toBe('v002');
+    expect(within(dialog).getByRole('option', { name: 'v2 (not in the list, current)' })).toBeTruthy();
+  });
+
+  it('restores the current version when the unlisted flow is picked again', async () => {
+    setFixtureUser('admin');
+    setTransport(async (req) => {
+      const res = await fixtureTransport(req);
+      if (!req.url.endsWith('/api/flows')) return res;
+      const body = (await res.json()) as { items: { name: string }[] };
+      return new Response(JSON.stringify({ ...body, items: body.items.filter((f) => f.name !== 'card-lost') }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    renderApp('/phone-numbers');
+    const dialog = await change('Main line');
+    const flow = within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Flow' });
+    const other = Array.from(flow.options).find((o) => o.value !== 'card-lost')?.value ?? '';
+    await userEvent.selectOptions(flow, other);
+    await userEvent.selectOptions(flow, 'card-lost');
+    expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Version' }).value).toBe('v002');
+    expect(within(dialog).getByRole('button', { name: 'Switch to card-lost v2' })).toBeTruthy();
   });
 });

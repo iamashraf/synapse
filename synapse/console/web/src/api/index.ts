@@ -5,7 +5,7 @@ export { assistantRoutes, endpoints, foundationRoutes, routeCatalogue, type Endp
 export { ApiError, isApiError, type ApiErrorKind } from './errors';
 export { issuesOf, reasonsOf, staleBase, staleBinding } from './flowErrors';
 export { fixtureMode } from './mode';
-export { parseCall, parseCallDetail, speaker } from './schemas';
+export { lenientSeq, parseCall, parseCallDetail, seqNum, speaker } from './schemas';
 export { arrayOf, bool, literal, nullable, num, object, optional, str, ShapeError, type JsonValue, type Parser } from './validate';
 export type { Scenario, Transport, TransportRequest } from './transport';
 export type {

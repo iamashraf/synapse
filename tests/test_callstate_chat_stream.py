@@ -2,6 +2,7 @@ import asyncio
 import json
 
 import pytest
+from fastapi import HTTPException
 
 from synapse.callstate import chat_routes
 from test_callstate_store import client, make_app
@@ -22,7 +23,7 @@ def say(app, call, seq, who, text, final=True):
 def stream(app, call, after=None, token=None):
     h = {"X-Keypad-Token": call["keypad_token"] if token is None else token}
     if after is not None:
-        h["Last-Event-ID"] = str(after)
+        h["Last-Event-ID"] = after if isinstance(after, bytes) else str(after)
     return client(app).get(f"/calls/{call['call_id']}/chat/stream", headers=h)
 
 
@@ -147,5 +148,87 @@ def test_ping_comment_while_idle(tmp_path, monkeypatch):
         gen = chat_routes.stream(app.state.ctx, call["call_id"], 0)
         await next_frame(gen)  # state ai
         assert (await asyncio.wait_for(gen.__anext__(), 5)) == ": ping\n\n"
+
+    run(body())
+
+
+@pytest.mark.parametrize("v", ["9" * 5000, "9" * 20, str(2**62 + 5)])
+def test_huge_last_event_id_clamps_and_never_500s(tmp_path, v):
+    app = make_app(tmp_path)
+    call = new_call(app)
+    say(app, call, 1, "caller", "one")
+    end(app, call)
+    r = stream(app, call, after=v)
+    assert r.status_code == 200 and messages(r.text) == []
+
+
+@pytest.mark.parametrize("v", ["-1", "1.5", "0x1", "\u0661".encode(), "abc", " "])
+def test_invalid_last_event_id_replays_from_zero(tmp_path, v):
+    app = make_app(tmp_path)
+    call = new_call(app)
+    say(app, call, 1, "caller", "one")
+    end(app, call)
+    assert [d["seq"] for _, d in messages(stream(app, call, after=v).text)] == [1]
+
+
+@pytest.mark.parametrize("reason", ["hangup", "closed", "expired"])
+def test_each_end_reason_is_emitted(tmp_path, reason):
+    app = make_app(tmp_path)
+    call = new_call(app)
+    end(app, call)
+    with app.state.ctx.mutate(call["call_id"]) as c:
+        c["ended_reason"] = reason
+    assert states(stream(app, call).text)[-1]["reason"] == reason
+
+
+def test_a_null_or_unknown_stored_reason_reads_as_hangup(tmp_path):
+    app = make_app(tmp_path)
+    call = new_call(app)
+    end(app, call)
+    for bad in (None, "bogus"):
+        app.state.calls[call["call_id"]]["ended_reason"] = bad
+        assert states(stream(app, call).text)[-1]["reason"] == "hangup"
+
+
+def test_a_row_with_an_unknown_who_is_skipped_not_fatal(tmp_path):
+    app = make_app(tmp_path)
+    call = new_call(app)
+    say(app, call, 1, "caller", "one")
+    say(app, call, 2, "caller", "two")
+    app.state.calls[call["call_id"]]["transcript"][0]["who"] = "system"
+    end(app, call)
+    assert [d["seq"] for _, d in messages(stream(app, call).text)] == [2]
+
+
+def endpoint(app):
+    """The stream route's own handler (its gate is the dependency default, not run), with a private open-stream count."""
+    return next(r.endpoint for r in chat_routes.router(app.state.ctx).routes if r.path.endswith("/chat/stream"))
+
+
+def test_per_call_stream_cap_429_a_closed_stream_frees_a_slot_and_other_calls_are_unaffected(tmp_path, monkeypatch):
+    monkeypatch.setattr(chat_routes, "POLL_S", 0.01)
+    app = make_app(tmp_path)
+    call, other = new_call(app), new_call(app)
+    open_ = endpoint(app)
+
+    async def body():
+        rs = [await open_(call["call_id"], "") for _ in range(chat_routes.MAX_STREAMS)]
+        for r in rs:
+            await r.body_iterator.__anext__()  # started: the first frame
+        with pytest.raises(HTTPException) as e:
+            await open_(call["call_id"], "")
+        assert (e.value.status_code, e.value.detail) == (429, "too many open streams")
+        await open_(other["call_id"], "")  # another call has its own count
+        await rs[0].body_iterator.aclose()  # a disconnect closes the generator: the slot is freed
+        r5 = await open_(call["call_id"], "")
+        await r5.body_iterator.__anext__()
+        with pytest.raises(HTTPException):
+            await open_(call["call_id"], "")
+        end(app, call)  # ending the call ends every stream, which frees all slots
+        for r in [r5, *rs[1:]]:
+            async for _ in r.body_iterator:
+                pass
+        for _ in range(chat_routes.MAX_STREAMS):
+            await open_(call["call_id"], "")
 
     run(body())

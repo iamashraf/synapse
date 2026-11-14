@@ -10,11 +10,13 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from .ctx import Ctx
+from .staff import ended_reason
 from .transcript import mask
 
 PING_S = 15.0  # tests shorten these
 POLL_S = 0.5  # shortcut: the stream polls the call snapshot; a push from the transcript write when polling cost matters
 _ROLE = {"caller": "caller", "agent": "assistant", "person": "person"}
+MAX_STREAMS = 4  # open streams per call
 
 
 def person_state(call: dict) -> str | None:
@@ -35,7 +37,7 @@ async def stream(ctx: Ctx, call_id: str, after: int):
         call = await asyncio.to_thread(ctx.fresh, call_id)
         secrets = (call.get("keypad_token", ""), call.get("worker_token", ""))
         for l in call.get("transcript") or []:
-            if l["seq"] > after and l.get("final", True) and l["seq"] not in sent:
+            if l["seq"] > after and l.get("final", True) and l["seq"] not in sent and l.get("who") in _ROLE:
                 sent.add(l["seq"])
                 yield _frame("message", {"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets), "ts": l["at"]}, l["seq"])
         channel = call.get("channel", "voice")
@@ -43,7 +45,7 @@ async def stream(ctx: Ctx, call_id: str, after: int):
                or ("voice_leg" if channel == "chat+voice" else "ai"), channel)
         if now != state:
             state = now
-            yield _frame("state", {"state": now[0], "channel": channel, **({"reason": call.get("ended_reason") or "hangup"} if now[0] == "ended" else {})})
+            yield _frame("state", {"state": now[0], "channel": channel, **({"reason": ended_reason(call) or "hangup"} if now[0] == "ended" else {})})
         if now[0] == "ended":
             return
         await asyncio.sleep(POLL_S)
@@ -59,6 +61,7 @@ class AckBody(BaseModel):
 
 def router(ctx: Ctx) -> APIRouter:
     r = APIRouter()
+    open_streams: dict[str, int] = {}  # per call; chat_stream is async so only the event loop touches it
 
     @r.get("/calls/{call_id}/chat/inbound")
     async def inbound(call_id: str, after: int = Query(0, ge=0, le=2**62), wait: float = Query(0, ge=0, le=25),
@@ -91,12 +94,26 @@ def router(ctx: Ctx) -> APIRouter:
             call["chat_consumed"] = max(call.get("chat_consumed", 0), min(body.upto, ctx.store.last_inbound(call_id)))
         return Response(status_code=204)
 
+    async def counted(call_id: str, after: int):
+        try:
+            async for f in stream(ctx, call_id, after):
+                yield f
+        finally:
+            if open_streams[call_id] <= 1:
+                del open_streams[call_id]
+            else:
+                open_streams[call_id] -= 1
+
     @r.get("/calls/{call_id}/chat/stream")
-    def chat_stream(call_id: str, last_event_id: str = Header(""), _gate=ctx.caller_gate("call.chat_stream")):
-        if ctx.fresh(call_id).get("channel", "voice") not in ("chat", "chat+voice"):
+    async def chat_stream(call_id: str, last_event_id: str = Header(""), _gate=ctx.caller_gate("call.chat_stream")):
+        if (await asyncio.to_thread(ctx.fresh, call_id)).get("channel", "voice") not in ("chat", "chat+voice"):
             raise HTTPException(409, "not a chat call")
-        after = int(last_event_id) if last_event_id.strip().isdigit() else 0
-        return StreamingResponse(stream(ctx, call_id, after), media_type="text/event-stream",
+        v = last_event_id.strip()
+        after = (2**62 if len(v) > 19 else min(int(v), 2**62)) if v.isascii() and v.isdigit() else 0  # no int() of a huge string
+        if open_streams.get(call_id, 0) >= MAX_STREAMS:
+            raise HTTPException(429, "too many open streams")
+        open_streams[call_id] = open_streams.get(call_id, 0) + 1
+        return StreamingResponse(counted(call_id, after), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     return r

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { isApiError, type CallSummary } from '@/api';
 import { useLiveState } from '@/live';
 import {
@@ -44,7 +44,7 @@ function Verification({ tier }: { readonly tier: string }) {
   );
 }
 
-function columns(fresh: ReadonlySet<string>): readonly Column<CallSummary>[] {
+function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<CallSummary>[] {
   return [
     {
       id: 'call',
@@ -84,7 +84,7 @@ function columns(fresh: ReadonlySet<string>): readonly Column<CallSummary>[] {
         return call.state === 'ended' ? (
           <span title={messages.endedTitle}><Timer seconds={(Date.parse(call.stepEnteredAt) - Date.parse(call.startedAt)) / 1000} /></span>
         ) : (
-          <Timer since={Date.parse(call.startedAt)} />
+          <Timer since={Date.parse(call.startedAt)} frozen={stale} />
         );
       },
     },
@@ -93,7 +93,7 @@ function columns(fresh: ReadonlySet<string>): readonly Column<CallSummary>[] {
       header: messages.columns.inStep,
       align: 'end',
       sortValue: (call) => (call.state === 'ended' ? -1 : Date.parse(call.stepEnteredAt)),
-      cell: (call) => (call.state === 'ended' ? dash : <span className="mono" title={messages.inStepTitle}><Timer since={Date.parse(call.stepEnteredAt)} /></span>),
+      cell: (call) => (call.state === 'ended' ? dash : <span className="mono" title={messages.inStepTitle}><Timer since={Date.parse(call.stepEnteredAt)} frozen={stale} /></span>),
     },
     { id: 'tier', header: messages.columns.verification, cell: (call) => <Verification tier={call.tier} /> },
   ];
@@ -109,9 +109,18 @@ export default function WallScreen() {
   // Sorting only on the user's click; live inserts never re-sort.
   const [sort, setSort] = useState<SortState | null>(null);
 
-  const scroller = () => body.current?.querySelector<HTMLElement>('[role="region"]');
+  // The app shell's main area is the one vertical scroll container.
+  const scroller = () => body.current?.closest<HTMLElement>('.main') ?? null;
   const isScrolled = useCallback(() => (scroller()?.scrollTop ?? 0) > 0, []);
   const { rows, heldCount, fresh, release, announcement } = useWallRows(query.data?.items, isScrolled);
+
+  useEffect(() => {
+    const main = scroller();
+    if (!main || heldCount === 0) return;
+    const onScroll = () => { if (main.scrollTop === 0) release(); };
+    main.addEventListener('scroll', onScroll);
+    return () => { main.removeEventListener('scroll', onScroll); };
+  }, [heldCount, release]);
 
   const shown = rows?.filter((call) => filter === 'all' || call.state === filter);
   const stale = live.status === 'reconnecting';
@@ -162,14 +171,11 @@ export default function WallScreen() {
             const id = event.target instanceof HTMLTableRowElement ? event.target.dataset['callId'] : null;
             if (id) setSelectedId(id);
           }}
-          onScrollCapture={(event) => {
-            if (event.target instanceof HTMLElement && event.target.scrollTop === 0 && heldCount > 0) release();
-          }}
         >
           {shown ? (
             <Table
               label={messages.tableLabel}
-              columns={columns(fresh)}
+              columns={columns(fresh, stale)}
               rows={shown}
               getRowId={(call) => call.id}
               rowAttrs={(call) => ({ 'data-testid': wallTestIds.row, 'data-call-id': call.id })}

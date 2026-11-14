@@ -260,14 +260,14 @@ describe('global 401', () => {
     const state = session(true);
     setFixtureUser('supervisor');
     renderApp('/wall');
-    await screen.findByRole('region', { name: 'Live calls' });
+    await screen.findByRole('table', { name: 'Live calls' });
     state.valid = false;
     await act(async () => { await apiRequest(endpoints.calls).catch(() => undefined); });
     expect(await screen.findByRole('heading', { name: 'Sign in to Synapse console' })).toBeTruthy();
     expect(screen.getByText(messages.sessionEnded)).toBeTruthy();
     expect(window.location.pathname).toBe('/wall');
     await fill('ari', 'pw{Enter}');
-    expect(await screen.findByRole('region', { name: 'Live calls' })).toBeTruthy();
+    expect(await screen.findByRole('table', { name: 'Live calls' })).toBeTruthy();
     expect(window.location.pathname).toBe('/wall');
     expect(screen.queryByText(messages.sessionEnded)).toBeNull();
   });

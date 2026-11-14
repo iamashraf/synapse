@@ -39,7 +39,7 @@ async function openWall(role: 'supervisor' | 'agent' = 'supervisor') {
   setFixtureUser(role);
   source = new FakeSource();
   renderApp('/wall', { createSource: () => source });
-  if (role === 'supervisor') await screen.findByRole('region', { name: 'Live calls' });
+  if (role === 'supervisor') await screen.findByRole('table', { name: 'Live calls' });
 }
 const template = () => {
   const first = fixtureCalls[0];
@@ -47,7 +47,7 @@ const template = () => {
   return first;
 };
 const started = (id: string, line = 'main') => { source.emit('call.started', wireCall({ ...template(), id, line, agent: null, state: 'live' })); };
-const table = () => within(screen.getByRole('region', { name: 'Live calls' })).getByRole('table');
+const table = () => screen.getByRole('table', { name: 'Live calls' });
 const wallRow = (rows: HTMLElement[], id: string): HTMLElement => {
   const found = rows.find((r) => r.getAttribute('data-call-id') === id);
   if (!found) throw new Error(`no row ${id}`);
@@ -104,7 +104,7 @@ describe('live wall', () => {
 
   it('holds new calls behind a "N new" chip while the user is scrolled down', async () => {
     await openWall();
-    const scroller = screen.getByRole('region', { name: 'Live calls' });
+    const scroller = table().closest('.main') as HTMLElement;
     Object.defineProperty(scroller, 'scrollTop', { configurable: true, writable: true, value: 120 });
     started('n1');
     started('n2');
@@ -209,7 +209,7 @@ describe('live wall', () => {
     await openWall();
     source.emit('open');
     source.emit('error');
-    const region = await screen.findByRole('region', { name: 'Live calls' });
+    const region = (await screen.findByRole('table', { name: 'Live calls' })).parentElement as HTMLElement;
     await waitFor(() => { expect(region.className).toContain('stale'); });
     expect(screen.getByText(/Last fresh \d\d:\d\d:\d\d/)).toBeTruthy();
   });
@@ -239,6 +239,6 @@ describe('live wall', () => {
     expect(marker()?.textContent).toBe('n1');
     await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
     expect(marker()).toBeNull();
-    fireEvent.scroll(screen.getByRole('region', { name: 'Live calls' }));
+    fireEvent.scroll(table().closest('.main') as HTMLElement);
   });
 });

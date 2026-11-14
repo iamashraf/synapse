@@ -1,5 +1,5 @@
 #!/bin/sh
-# Start, stop, reset or inspect the Synapse stack: thirteen containers (agent runs two replicas; six are Langfuse) (deploy/compose.yaml, compose project "synapse")
+# Start, stop, reset or inspect the Synapse stack: fourteen containers (agent runs two replicas; six are Langfuse) (deploy/compose.yaml, compose project "synapse")
 # plus native Whisper on 127.0.0.1:8711. Images are built by scripts/build_images.sh; scripts/setup.sh does both.
 # Usage: scripts/stack.sh up [--test] | down | reset [--yes] | status | logs [service]
 set -eu

@@ -82,8 +82,30 @@ def mask_text(text: str) -> str:
     return _RUN.sub(mask, text)
 
 
+# Default-deny: only these keys are exported as written (ids, counts, model names, timings, our own synapse.* spans, which
+# carry ids and counts only). Every other string value is masked, so a key livekit or a library adds later is covered
+# without being known here. The call, trace and span ids must be listed by key: masked as text they would be rewritten.
+PLAIN_KEYS = frozenset({
+    AGENT_KEY, "langfuse.session.id", "langfuse.observation.type", "langfuse.observation.completion_start_time",
+    "gen_ai.conversation.id", "gen_ai.operation.name", "gen_ai.request.model", "gen_ai.response.model", "gen_ai.response.id",
+    "gen_ai.response.time_to_first_chunk", "gen_ai.system", "gen_ai.provider.name", "gen_ai.agent.name", "gen_ai.token.type",
+    "gen_ai.output.type", "gen_ai.tool.name", "gen_ai.tool.type", "gen_ai.tool.call.id", "exception.type", "error.type",
+    "service.name",
+    # livekit ids, counts, timings and metrics (checked against livekit trace_types.py); none carries what was said
+    "lk.agent_name", "lk.parent_generation_id", "lk.generation_id", "lk.generation_count", "lk.speech_id", "lk.e2e_latency",
+    "lk.llm_metrics", "lk.tts_metrics", "lk.stt_metrics", "lk.realtime_model_metrics", "lk.response.ttft", "lk.retry_count",
+    "lk.interrupted", "lk.participant_id", "lk.room_sid", "lk.track_sid", "lk.room_name", "lk.job_id",
+    "lk.provider_request_ids", "lk.transcript_confidence", "lk.cloud_agent_id", "lk.deployment_id", "lk.dispatch_id",
+    "lk.function_tool.id", "lk.function_tool.name", "lk.input.base_span_id", "lk.keyterms.count",
+    "lk.pre_connect_audio.duration", "lk.room.remote_participant_count"})
+PLAIN_PREFIXES = ("synapse.", "gen_ai.usage.", "lk.blocking.", "lk.eou.", "lk.job.", "lk.interruption.", "lk.rpc.",
+                  "lk.amd.", "lk.speech.")
+
+
 def _is_content(key: str) -> bool:
-    return key in CONTENT_KEYS or is_pii_attribute(key)
+    if key in CONTENT_KEYS or is_pii_attribute(key):
+        return True
+    return not (key in PLAIN_KEYS or key.startswith(PLAIN_PREFIXES))
 
 
 def _mask_status(status: Status) -> Status:
@@ -98,10 +120,9 @@ def _mask(attrs: Mapping | None) -> dict:
 
 
 class MaskingExporter(SpanExporter):
-    """Last line of defence: masks PINs and long digit runs in content attributes before export.
-
-    Only content keys are masked; mask_output's number rule would corrupt ISO dates and long IDs elsewhere.
-    """
+    """Last line of defence: every string attribute and event value is masked before export unless its key is on the
+    short PLAIN_KEYS / PLAIN_PREFIXES allowlist (ids, counts, model names). With allow_pii=True the framework hands this
+    exporter the raw transcript and prompts; this is where they are masked, so the two go together."""
 
     def __init__(self, inner: SpanExporter):
         self._inner = inner

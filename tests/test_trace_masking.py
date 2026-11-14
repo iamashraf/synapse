@@ -133,3 +133,48 @@ def test_exported_text_keeps_no_pin_and_no_card_digits(text):
     words = r"(?i)\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|forty|double)\b"
     assert len(re.findall(words, out)) < 2, out
     assert "[" in out
+
+
+# default-deny: only a short allowlist of non-content keys is exported as written; every other string is masked
+CALL_ID = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+
+
+def export_one(attrs=None, event_attrs=None, status_text=None):
+    inner = InMemorySpanExporter()
+    p = TracerProvider()
+    p.add_span_processor(SimpleSpanProcessor(MaskingExporter(inner)))
+    with p.get_tracer("t").start_as_current_span("s", attributes=attrs or {}) as span:
+        if event_attrs:
+            span.add_event("e", event_attrs)
+    p.force_flush()
+    return inner.get_finished_spans()[0]
+
+
+def test_a_pin_under_an_unknown_attribute_key_is_masked():
+    s = export_one({"some.custom.key": "my pin is four eight two one", "x_notes": "it is 4821"},
+                   {"some.event.field": "sure, 4821"})
+    assert "four eight" not in str(s.attributes) and "4821" not in str(s.attributes)
+    assert "4821" not in str(s.events[0].attributes)
+
+
+def test_non_content_keys_pass_unchanged_and_the_call_id_is_not_rewritten():
+    attrs = {"langfuse.session.id": CALL_ID, "gen_ai.conversation.id": CALL_ID, "langfuse.observation.metadata.agent": "lost_card",
+             "gen_ai.request.model": "claude-haiku-5-5", "synapse.knowledge.passages": "fees-cards#3,fees-intl#2",
+             "synapse.knowledge.call_id": CALL_ID, "synapse.turn.total_ms": "12345.6", "gen_ai.usage.input_tokens": 12345}
+    assert dict(export_one(attrs).attributes) == attrs
+
+
+def test_exception_text_is_always_masked():
+    s = export_one(event_attrs={"exception.message": "bad pin 4821", "exception.stacktrace": "pin is four eight two one"})
+    assert "4821" not in str(s.events[0].attributes) and "four eight" not in str(s.events[0].attributes)
+
+
+def test_dates_in_exported_content_are_withheld_by_policy():  # accepted tightening: failing safe costs a masked date
+    assert "2026-11-13" not in mask_text("the card was frozen on 2026-11-13")
+
+
+@pytest.mark.parametrize("text", ["4111 1111 1111 1111", "four one one one one one one one one one one one one one one one",
+                                  "my pin is four eight two one", "debit card ending 1111", "ending one one one one"])
+def test_card_pin_and_last_four_forms_are_masked_in_attributes_too(text):
+    out = str(export_one({"gen_ai.input.messages": f"user said {text} ok"}).attributes)
+    assert not re.search(r"\d{4}|four eight|one one one", out)

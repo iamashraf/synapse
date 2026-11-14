@@ -45,6 +45,9 @@ export function clearSessionEnding(): void {
   ended.current = false;
 }
 
+/** Set when the sign-in form succeeds; the route guard reads it once to send the person home if the page they asked for is not one of their views. */
+export const signedInNow = { current: false };
+
 interface AppProvidersProps {
   readonly children: ReactNode;
   /** Tests pass their own client and event source. */
@@ -74,7 +77,7 @@ export function AppProviders({ children, queryClient, createSource }: AppProvide
       <RouterProvider>
         <ToastProvider>
           <AuthProvider>
-            <SessionGate sessionEnded={sessionEnded} onSignedIn={() => { ended.current = false; setSessionEnded(false); }}>
+            <SessionGate sessionEnded={sessionEnded} onSignedIn={() => { signedInNow.current = true; ended.current = false; setSessionEnded(false); }}>
               <SignedIn createSource={createSource ?? fallback.source}>{children}</SignedIn>
             </SessionGate>
           </AuthProvider>

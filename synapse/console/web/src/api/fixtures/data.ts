@@ -5,7 +5,7 @@
  */
 import type {
   Catalogue, CallDetail, CallList, CallSummary, FlowEdge, FlowGraph, FlowIssue, FlowLayout, FlowList, FlowNode, FlowState, FlowVersion, Line,
-  Me, MyStats, NavEntry, QueueList, Team, Validation,
+  Me, MyStats, NavEntry, Role, QueueList, Team, Validation,
 } from '../types';
 import type { FixtureUserKey } from './control';
 
@@ -14,45 +14,54 @@ export const FIXTURE_DATA_MARKER = 'synapse-fixture-data-v1';
 
 const FIXTURE_CSRF = `fixture-csrf-token:${FIXTURE_DATA_MARKER}`;
 
-const settingsNav: NavEntry = { id: 'settings', label: 'Settings', group: 'Account', path: '/settings', icon: 'sliders' };
-const statesNav: NavEntry = { id: 'states', label: 'Panel states', group: 'Tools', path: '/states', icon: 'layers' };
+const nav = (id: string, label: string, group: string, path: string, icon: string): NavEntry => ({ id, label, group, path, icon });
+const settingsNav = nav('settings', 'Settings', 'Account', '/settings', 'sliders');
+const statesNav = nav('states', 'Panel states', 'Tools', '/states', 'layers');
 
-const flowsNav: NavEntry = { id: 'flows', label: 'Flows', group: 'Flows', path: '/flows', icon: 'branch' };
-const linesNav: NavEntry = { id: 'lines', label: 'Lines', group: 'Flows', path: '/lines', icon: 'phone' };
-const simulatorNav: NavEntry = { id: 'simulator', label: 'Simulator', group: 'Flows', path: '/simulator', icon: 'phone' };
-const wallNav: NavEntry = { id: 'wall', label: 'Live wall', group: 'Work', path: '/wall', icon: 'activity' };
+// Entries follow the personas mockup: sections My work, Monitor, Set up, People.
+const deskNav = nav('desk', 'Desk', 'My work', '/desk', 'headset');
+const myCallsNav = nav('history', 'My calls', 'My work', '/my-calls', 'history');
+const wallNav = nav('wall', 'Live wall', 'Monitor', '/wall', 'activity');
+const queueNav = nav('queue', 'Queue and agents', 'Monitor', '/queue', 'users');
+const alertsNav = nav('alerts', 'Alerts', 'Monitor', '/alerts', 'bell');
+const overviewNav = nav('overview', 'Overview', 'Set up', '/overview', 'layers');
+const flowsNav = nav('flows', 'Flows', 'Set up', '/flows', 'branch');
+const agentsNav = nav('agents', 'Specialist agents', 'Set up', '/agents', 'layers');
+const toolsNav = nav('tools', 'Tools', 'Set up', '/tools', 'sliders');
+const policiesNav = nav('policies', 'Policies', 'Set up', '/policies', 'layers');
+const linesNav = nav('lines', 'Phone numbers', 'Set up', '/phone-numbers', 'phone');
+const simulatorNav = nav('simulator', 'Simulator', 'Set up', '/simulator', 'phone');
+const peopleNav = nav('users', 'Users', 'People', '/people', 'users');
+const teamNav = nav('users', 'Users', 'People', '/team', 'users');
 
-/** Permissions follow the contract's role table (slice-api-contract.md, "Permissions by role"). */
+/** Permissions follow the contract's role table (v1.6b): admins hold no calls.* permission. */
+const agentPermissions = ['calls.read'];
 const supervisorPermissions = ['calls.read', 'calls.watch', 'flows.read', 'lines.read'];
+const adminPermissions = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'admin.users.manage'];
+
+const supervisorNav = [wallNav, queueNav, alertsNav, flowsNav, linesNav, simulatorNav];
+const adminNav = [overviewNav, flowsNav, agentsNav, toolsNav, policiesNav, linesNav, simulatorNav];
+const tail = [statesNav, settingsNav];
+const person = (id: string, name: string, roles: readonly Role[], permissions: readonly string[], entries: readonly NavEntry[]): Me => ({
+  id,
+  name,
+  role: roles.includes('admin') ? 'admin' : roles.includes('supervisor') ? 'supervisor' : 'agent',
+  roles,
+  home: null,
+  permissions: [...new Set(permissions)],
+  nav: [...entries, ...tail],
+  csrf: FIXTURE_CSRF,
+  liveUpdates: true,
+});
 
 export const fixtureUsers: Readonly<Record<FixtureUserKey, Me>> = {
-  agent: {
-    id: 'u-agent-1',
-    name: 'Ava Agent',
-    role: 'agent',
-    permissions: ['calls.read'],
-    nav: [{ id: 'desk', label: 'Agent desk', group: 'Work', path: '/desk', icon: 'headset' }, statesNav, settingsNav],
-    csrf: FIXTURE_CSRF,
-    liveUpdates: true,
-  },
-  supervisor: {
-    id: 'u-sup-1',
-    name: 'Sol Supervisor',
-    role: 'supervisor',
-    permissions: supervisorPermissions,
-    nav: [wallNav, flowsNav, linesNav, simulatorNav, statesNav, settingsNav],
-    csrf: FIXTURE_CSRF,
-    liveUpdates: true,
-  },
-  admin: {
-    id: 'u-admin-1',
-    name: 'Ari Admin',
-    role: 'admin',
-    permissions: [...supervisorPermissions, 'flows.draft', 'flows.publish', 'lines.bind'],
-    nav: [wallNav, flowsNav, linesNav, simulatorNav, statesNav, settingsNav],
-    csrf: FIXTURE_CSRF,
-    liveUpdates: true,
-  },
+  agent: person('u-agent-1', 'Ava Agent', ['agent'], agentPermissions, [deskNav, myCallsNav]),
+  supervisor: person('u-sup-1', 'Sol Supervisor', ['supervisor'], supervisorPermissions, [...supervisorNav, teamNav]),
+  admin: person('u-admin-1', 'Ari Admin', ['admin'], adminPermissions, [...adminNav, peopleNav]),
+  'admin+supervisor': person('u-both-1', 'Noor Haddad', ['admin', 'supervisor'], [...supervisorPermissions, ...adminPermissions],
+    [wallNav, queueNav, alertsNav, overviewNav, flowsNav, agentsNav, toolsNav, policiesNav, linesNav, simulatorNav, peopleNav]),
+  'agent+supervisor': person('u-both-2', 'Dev Patel', ['agent', 'supervisor'], supervisorPermissions,
+    [deskNav, myCallsNav, wallNav, queueNav, alertsNav, flowsNav, linesNav, simulatorNav, teamNav]),
 };
 
 /** A fixed "now" keeps screenshots and tests stable. Wall calls started up to 20 minutes before it. */

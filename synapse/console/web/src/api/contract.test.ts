@@ -36,7 +36,7 @@ const calls: Readonly<Record<string, () => Promise<unknown>>> = {
 
 describe('contract coverage', () => {
   beforeEach(() => {
-    setFixtureUser('admin');
+    setFixtureUser('admin+supervisor');
   });
 
   const covered = routeCatalogue.filter((route) => !LATER(route));

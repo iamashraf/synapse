@@ -19,13 +19,13 @@ describe('shell', () => {
   it('draws only the navigation the server sent for this role', async () => {
     renderApp('/desk');
     await screen.findByRole('navigation', { name: 'Main' });
-    expect(navLinks()).toEqual(['Agent desk', 'Panel states', 'Settings']);
-    expect(screen.getByRole('link', { name: 'Agent desk' }).getAttribute('aria-current')).toBe('page');
+    expect(navLinks()).toEqual(['Desk', 'My calls', 'Panel states', 'Settings']);
+    expect(screen.getByRole('link', { name: 'Desk' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('sends "/" to the first navigation entry', async () => {
     renderApp('/');
-    await screen.findByText('This screen is not built yet');
+    await screen.findByText('This page is not built yet');
     expect(window.location.pathname).toBe('/desk');
   });
 
@@ -33,14 +33,14 @@ describe('shell', () => {
     renderApp('/desk');
     await screen.findByRole('main');
     expect(screen.getByRole('link', { name: 'Skip to content' }).getAttribute('href')).toBe('#main');
-    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('Work / Agent desk');
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('My work / Desk');
   });
 
   it('lets Alt+2 jump to the second navigation entry', async () => {
     renderApp('/desk');
     await screen.findByRole('main');
     await userEvent.keyboard('{Alt>}2{/Alt}');
-    expect(window.location.pathname).toBe('/states');
+    expect(window.location.pathname).toBe('/my-calls');
   });
 
   it('shows a not-found page for an unknown path', async () => {
@@ -168,7 +168,7 @@ describe('fixture user switcher', () => {
     await userEvent.selectOptions(switcher, 'supervisor');
     await screen.findByRole('link', { name: 'Live wall' });
     expect(navLinks()).toContain('Flows');
-    expect(navLinks()).not.toContain('Agent desk');
+    expect(navLinks()).not.toContain('Desk');
   });
 });
 

@@ -43,8 +43,8 @@ function route(method: Method, path: string, handle: Route['handle'], needs?: st
 }
 
 /** The contract's GET /api/me body: the flat UI session written back to its wire shape. */
-function meWire({ id, name, role, liveUpdates, ...rest }: Me) {
-  return { user: { id, name, role }, ...rest, live_updates: liveUpdates };
+function meWire({ id, name, role, liveUpdates, home, ...rest }: Me) {
+  return { user: { id, name, role }, ...rest, ...(home === null ? {} : { home }), live_updates: liveUpdates };
 }
 
 /** The contract's error body. */

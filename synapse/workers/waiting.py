@@ -38,6 +38,7 @@ class DirectivePump:
         self.mode = "active"
         self._failing_since: float | None = None
         self._tripped = False
+        self.malformed = 0
 
     def consumed(self, seq: int) -> None:
         """A tool already spoke directives up to seq."""
@@ -53,14 +54,20 @@ class DirectivePump:
                 await self._failed(e)
                 continue
             self._failing_since, self._tripped = None, False
-            for d in answer.get("directives", []):
-                if d["seq"] <= self.after:
-                    continue
-                self.after = d["seq"]
-                line = escalation_line(d["key"], d.get("display_name"))
-                if line:
-                    await self.say(line)
-            if answer.get("mode"):
+            for d in answer.get("directives", []) if isinstance(answer, dict) else []:
+                try:
+                    if d["seq"] <= self.after:
+                        continue
+                    self.after = d["seq"]
+                    line = escalation_line(d["key"], d.get("display_name"))
+                    if line:
+                        await self.say(line)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:  # a malformed directive is skipped; the pump keeps going (type only, never its text)
+                    self.malformed += 1
+                    log.warning("malformed directive skipped (%d so far): %s", self.malformed, type(e).__name__)
+            if isinstance(answer, dict) and answer.get("mode"):
                 self.mode = answer["mode"]
                 self.on_mode(self.mode)
 
@@ -73,6 +80,17 @@ class DirectivePump:
             log.warning("directive polls failing, back to active: %s", type(e).__name__)
             self.on_mode("active")
         await asyncio.sleep(self.backoff)
+
+
+def on_pump_done(on_mode: Callable[[str], None]):
+    """Done-callback for the pump task: if it ever dies, say so (type only) and hand the caller back to the agent."""
+    def cb(t: asyncio.Task) -> None:
+        if t.cancelled():
+            return
+        e = t.exception()
+        log.error("directive pump died: %s", type(e).__name__ if e else "returned")
+        on_mode("active")
+    return cb
 
 
 async def gate(deps, text: str) -> None:

@@ -29,7 +29,7 @@ from synapse.workers.front_door import FrontDoor
 from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
 from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
-from synapse.workers.waiting import DirectivePump
+from synapse.workers.waiting import DirectivePump, on_pump_done
 
 log = logging.getLogger(__name__)
 
@@ -388,6 +388,7 @@ async def entrypoint(ctx: JobContext):
         t = asyncio.create_task(deps.pump.run())
         background.add(t)  # cancelled with the other background tasks at shutdown
         t.add_done_callback(background.discard)
+        t.add_done_callback(on_pump_done(on_mode))
 
 
 def _running() -> bool:

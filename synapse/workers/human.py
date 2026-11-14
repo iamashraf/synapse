@@ -36,6 +36,8 @@ def make_request_human_tool():
                     deps.pump.consumed(d["seq"])
             if answer.get("mode"):
                 deps.mode = answer["mode"]
+                if getattr(deps, "pump", None) is not None:
+                    deps.pump.mode = answer["mode"]  # the pump's fail-safe is keyed on its own mode
         except Exception as e:
             log.warning("request_human failed: %s", type(e).__name__)
             session.say(lines.TRANSFER_NOT_POSSIBLE)

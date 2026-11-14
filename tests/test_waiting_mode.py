@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 from livekit.agents import StopResponse
 
-from synapse.workers.waiting import DirectivePump, gate, is_cancel
+from synapse.workers.waiting import DirectivePump, gate, is_cancel, on_pump_done
 
 
 pytestmark = pytest.mark.anyio
@@ -199,3 +199,54 @@ async def test_tool_spoken_directives_are_not_repeated_by_the_pump():
     await stop.wait()
     task.cancel()
     assert len(spoken) == 1
+
+
+async def test_tool_sets_pump_mode_so_failed_polls_trip_the_fail_safe_back_to_active():
+    from synapse.workers.human import make_request_human_tool
+    from test_request_human import setup
+    ctx, deps, _, _ = setup(answer={"mode": "waiting", "directives": []})
+    clock, modes, stop = Clock(), [], asyncio.Event()
+
+    class C(Script):
+        async def directives(self, after, wait):
+            clock.t += 30
+            return await super().directives(after, wait)
+
+    async def say(t):
+        pass
+
+    pump = DirectivePump(C([OSError()] * 5, stop), say, modes.append, clock=clock, backoff=0)
+    deps.pump = pump
+    with pytest.raises(StopResponse):
+        await make_request_human_tool()(ctx, reason="asked_for_person")
+    assert deps.mode == "waiting" and pump.mode == "waiting"
+    task = asyncio.create_task(pump.run())
+    await stop.wait()
+    task.cancel()
+    assert modes[:1] == ["active"]
+
+
+@pytest.mark.parametrize("bad", [{"key": "queued"}, {"seq": 1}, {"seq": "x", "key": "queued"}, None, "SECRET 4111111111111111"])
+async def test_malformed_directive_is_skipped_and_the_pump_keeps_going(bad, caplog):
+    answers = [{"mode": "waiting", "directives": [bad, {"seq": 2, "key": "queued"}]}, ans("active")]
+    pump, _, spoken, modes = await run_pump(answers)
+    assert len(spoken) == 1 and modes[:2] == ["waiting", "active"] and pump.malformed == 1
+    assert "4111111111111111" not in caplog.text and "malformed directive" in caplog.text
+
+
+async def test_a_non_dict_answer_does_not_kill_the_pump():
+    _, _, _, modes = await run_pump([["junk"], ans("waiting")])
+    assert modes[:1] == ["waiting"]
+
+
+async def test_a_dead_pump_task_hands_the_call_back_to_active(caplog):
+    modes = []
+
+    async def boom():
+        raise KeyError("seq")
+
+    t = asyncio.create_task(boom())
+    t.add_done_callback(on_pump_done(modes.append))
+    await asyncio.gather(t, return_exceptions=True)
+    await asyncio.sleep(0)
+    assert modes == ["active"] and "KeyError" in caplog.text

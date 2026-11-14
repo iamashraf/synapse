@@ -202,8 +202,8 @@ describe('call detail', () => {
 
     it('marks a live cut line with an interrupted label, text unchanged', async () => {
       await open('a210');
-      say('agent', 'I can explain the', '2026-11-13T14:02:30Z', '201');
-      source.emit('call.transcript_cut', { id: 'a210', at: '2026-11-13T14:02:31Z', who: 'agent' }, '202');
+      source.emit('call.transcript', { id: 'a210', at: '2026-11-13T14:02:30Z', who: 'agent', text: 'I can explain the', seq: 9 }, '201');
+      source.emit('call.transcript_cut', { id: 'a210', at: '2026-11-13T14:02:31Z', who: 'agent', seq: 9 }, '202');
       const turn = turns().at(-1);
       expect(turn?.textContent).toContain('I can explain the');
       expect(within(turn ?? document.body).getByTestId(wallTestIds.detailCut).textContent).toBe('… interrupted');

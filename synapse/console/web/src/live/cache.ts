@@ -25,10 +25,11 @@ function updateCall(
   });
 }
 
-/** Per client: SSE ids already applied, and the turn objects a live event put in the cache (the rest came from a fetch). */
-const transcriptState = new WeakMap<QueryClient, { seenIds: Set<string>; liveTurns: WeakSet<object> }>();
+/** Per client: SSE ids already applied, the turn objects a live event put in the cache (the rest came from a fetch), and per call the cut seqs whose line has not arrived yet (capped). */
+const MAX_PENDING_CUTS = 50;
+const transcriptState = new WeakMap<QueryClient, { seenIds: Set<string>; liveTurns: WeakSet<object>; pendingCuts: Map<string, number[]> }>();
 function stateOf(queryClient: QueryClient) {
-  const state = transcriptState.get(queryClient) ?? { seenIds: new Set<string>(), liveTurns: new WeakSet<object>() };
+  const state = transcriptState.get(queryClient) ?? { seenIds: new Set<string>(), liveTurns: new WeakSet<object>(), pendingCuts: new Map<string, number[]>() };
   transcriptState.set(queryClient, state);
   return state;
 }
@@ -61,40 +62,49 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
       return;
     }
     case 'call.transcript': {
-      const { seenIds, liveTurns } = stateOf(queryClient);
+      const { seenIds, liveTurns, pendingCuts } = stateOf(queryClient);
       const { eventId } = event;
       if (eventId !== undefined) {
         if (seenIds.has(eventId)) return;
         seenIds.add(eventId);
       }
       updateCall(queryClient, event.id, undefined, (detail) => {
-        const turn = { at: event.at, who: event.who, text: event.text };
-        const same = (t: typeof turn) => t.at === turn.at && t.who === turn.who && t.text === turn.text;
+        const { seq, final, channel } = event;
+        const turn = { at: event.at, who: event.who, text: event.text, ...(seq !== undefined && { seq }), ...(final !== undefined && { final }), ...(channel !== undefined && { channel }) };
+        const same = (t: Pick<typeof turn, 'at' | 'who' | 'text'>) => t.at === turn.at && t.who === turn.who && t.text === turn.text;
         // No id: any identical line is a duplicate. With an id: only the fetched snapshot's copy is (then it counts as live).
         const known = detail.transcript.find((t) => same(t) && (eventId === undefined || !liveTurns.has(t)));
         if (known) {
           liveTurns.add(known);
           return detail;
         }
-        liveTurns.add(turn);
-        return { ...detail, transcript: [...detail.transcript, turn] };
+        const waiting = pendingCuts.get(event.id) ?? [];
+        const cut = seq !== undefined && waiting.includes(seq);
+        if (cut) pendingCuts.set(event.id, waiting.filter((n) => n !== seq));
+        const added = cut ? { ...turn, truncated: true } : turn;
+        liveTurns.add(added);
+        return { ...detail, transcript: [...detail.transcript, added] };
       });
       return;
     }
     case 'call.transcript_cut': {
-      const { seenIds, liveTurns } = stateOf(queryClient);
+      const { seenIds, liveTurns, pendingCuts } = stateOf(queryClient);
       if (event.eventId !== undefined) {
         if (seenIds.has(event.eventId)) return;
         seenIds.add(event.eventId);
       }
       updateCall(queryClient, event.id, undefined, (detail) => {
-        const index = detail.transcript.map((t) => t.who).lastIndexOf(event.who);
-        const last = detail.transcript[index];
-        // The event has no line key (contract v1.6c: seq is internal), so: only an unmarked last line of that speaker, and never one stamped after the cut.
-        if (last === undefined || last.truncated === true) return detail;
-        if (event.at !== null && last.at !== null && Date.parse(last.at) > Date.parse(event.at)) return detail;
-        const cut = { ...last, truncated: true };
-        if (liveTurns.has(last)) liveTurns.add(cut);
+        const index = detail.transcript.findIndex((t) => t.seq === event.seq);
+        const line = detail.transcript[index];
+        if (line === undefined) {
+          // The cut came before its line: remember the seq (bounded) and mark the line when it arrives.
+          const waiting = pendingCuts.get(event.id) ?? [];
+          if (!waiting.includes(event.seq)) pendingCuts.set(event.id, [...waiting, event.seq].slice(-MAX_PENDING_CUTS));
+          return detail;
+        }
+        if (line.truncated === true) return detail;
+        const cut = { ...line, truncated: true };
+        if (liveTurns.has(line)) liveTurns.add(cut);
         return { ...detail, transcript: detail.transcript.map((t, i) => (i === index ? cut : t)) };
       });
       return;

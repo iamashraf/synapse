@@ -58,6 +58,10 @@ class ActiveSet:
             tools.append(Tool(name, frozenset(granting | (builtin.agents if builtin else set())), impl.call_actions))
         runnable = frozenset().union(*(catalogue.get(td.impl).call_actions for _, td in self.tools.values()
                                        if catalogue.get(td.impl).kind == "lookup"))
+        # 4b's state-changing step actions (freeze_card): flow validate still demands a confirmed yes before the step,
+        # and call-state still applies the tier and confirmed_in_window rules when it runs
+        present = frozenset().union(*(catalogue.get(td.impl).call_actions for _, td in self.tools.values()))
+        runnable |= DEFAULT.runnable_actions & present
         return Catalogue(tools=tuple(tools), line_ids=DEFAULT.line_ids, runnable_actions=runnable)
 
     def agent_names(self) -> frozenset[str]:

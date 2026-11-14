@@ -97,3 +97,13 @@ def test_lock_includes_tools_guardrail_and_policies_of_the_agent():
 def test_lock_unknown_agent_refused():
     with pytest.raises(ValueError):
         full().lock(["lost_card"])
+
+
+def test_freeze_card_runs_in_an_action_step_but_never_in_a_lookup():
+    from synapse.studio.blocks.template import TemplateDef, validate_template
+    cat = A.builtin_activeset().to_flow_catalogue()
+    assert "freeze_card" in cat.runnable_actions  # an action step may freeze (flow validate still demands a confirmed yes)
+    look = TemplateDef(name="blk", title="A block", kind="lookup_then", params={"action": "freeze_card", "timeout_s": 20})
+    assert "action_not_runnable" in {i.code for i in validate_template(look, cat)}
+    ok = TemplateDef(name="blk", title="A block", kind="lookup_then", params={"action": "list_cards", "timeout_s": 20})
+    assert validate_template(ok, cat) == []

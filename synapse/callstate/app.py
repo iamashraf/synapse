@@ -309,17 +309,21 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
             logging.getLogger(__name__).warning("CHAT_RETENTION_DAYS above %d: using %d", MAX_RETENTION_DAYS, MAX_RETENTION_DAYS)
             days = MAX_RETENTION_DAYS
         n = {"chat_inbound": 0, "transcript_lines": 0, "events": 0}
-        skipped = 0  # calls or sweeps that failed: a poison row must not stop the rest, so count it and go on
+        # failed: calls, batches or sweeps that raised (a poison row must not stop the rest). malformed: chat lines/events kept because
+        # their `at` is missing or not a timestamp. A permanent malformed row is not a failure, so it does not make the outcome "error".
+        failed = malformed = 0
 
         def purge(ids) -> int | None:  # one batch under one lock hold. None: the DB step failed, nothing changed. Else the cached calls not blanked
+            nonlocal malformed
             with lock:
                 try:
                     got = store.purge_chat_text(now(), days, ids)
                 except Exception:
                     return None
-                bad = got.pop("malformed")  # text with a malformed `at` is kept: counted as skipped
+                malformed += got.pop("malformed")
                 for k, v in got.items():  # the DB step committed: count it whatever the cache step does
                     n[k] += v
+                bad = 0
                 for cid in ids:
                     if c := calls.get(cid):
                         try:
@@ -331,23 +335,24 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
             try:
                 n["chat_inbound"] += store.purge_old_inbound(now(), days)  # first: every old row, orphans included
             except Exception:
-                skipped += 1
+                failed += 1
             try:
                 ids = store.call_ids()
             except Exception:  # the sweep above may have committed: still audit it
-                ids, skipped = [], skipped + 1
+                ids, failed = [], failed + 1
         for i in range(0, len(ids), PURGE_BATCH):  # the lock is free between batches
             batch = ids[i:i + PURGE_BATCH]
             if (bad := purge(batch)) is None:  # retry call by call so one bad row costs only its own call
                 bad = sum(1 if (r := purge([cid])) is None else r for cid in batch)
-            skipped += bad
-        if skipped:
-            logging.getLogger(__name__).warning("chat purge: %d call(s) or sweeps failed and were skipped", skipped)  # count only, never text
-        if any(n.values()) or skipped:
+            failed += bad
+        if failed or malformed:  # counts only, never text
+            logging.getLogger(__name__).warning("chat purge: %d call(s) or sweep(s) failed; %d chat line(s) or event(s) kept for a missing or malformed timestamp",
+                                                failed, malformed)
+        if any(n.values()) or failed or malformed:
             with lock:
                 audit([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": None, "customer_id": None,
-                        "action": "chat_purge", "outcome": "error" if skipped and not any(n.values()) else "ok",
-                        "reason": " ".join(f"{k}={v}" for k, v in n.items()) + (f" skipped={skipped}" if skipped else "")}])
+                        "action": "chat_purge", "outcome": "error" if failed else "ok",
+                        "reason": " ".join(f"{k}={v}" for k, v in n.items()) + (f" failed={failed}" if failed else "") + (f" malformed={malformed}" if malformed else "")}])
     while True:
         try:
             await asyncio.to_thread(run)

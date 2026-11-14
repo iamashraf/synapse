@@ -598,3 +598,19 @@ def test_events_payloads_hold_no_customer_id_or_free_text(env):
     for _, kind, payload in env.sink.events:
         assert all(isinstance(v, (str, int, float, type(None))) for v in payload.values())
     assert dataclasses.is_dataclass(env.eng.facts(CALL))
+
+
+def test_an_eid_never_holds_a_run_of_eight_digits(monkeypatch):
+    """The audit scan refuses a resource with 8 digits in a row (it looks like a card number): such an id made
+    the accept's outcome row vanish about 1 time in 12."""
+    from synapse.audit.row import AuditEvent, AuditRefused, SubjectRef, scan
+    from synapse.escalation import engine
+    draws = iter(["123456781234", "98765432abcd", "abcdef012345"])
+    monkeypatch.setattr(engine.secrets, "token_hex", lambda n: next(draws))
+    eid = engine._new_eid()
+    assert eid == "abcdef012345"
+    scan(AuditEvent(kind="outcome", action="staff.escalation_accept", decision="ok", rule_id="P4D", reason="ok",
+                    subject=SubjectRef(identity="console", listener="internal"), resource=f"esc:{eid}"))
+    with pytest.raises(AuditRefused):  # the cause: the shape a random eid used to take 1 time in 12
+        scan(AuditEvent(kind="outcome", action="staff.escalation_accept", decision="ok", rule_id="P4D", reason="ok",
+                        subject=SubjectRef(identity="console", listener="internal"), resource="esc:123456781234"))

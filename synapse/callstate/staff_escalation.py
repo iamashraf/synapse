@@ -290,6 +290,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                     raise Refused("session_expired")
                 m = eng.accept(user, eid)
                 token = media.tokens.pop((e.call_id, user), None)
+                if e.kind == "chat":  # a chat caller has no room track to wait for: the person is live at accept
+                    m = eng.track_seen(e.call_id)
             out = {"eid": m.eid, "state": m.state, "token": token, "room": f"call-{e.call_id}", "identity": f"{AGENT_PREFIX}{user}",
                    "kind": e.kind}
             if e.kind == "chat":  # the desk sees the chat so far, masked as the caller's own stream masks it

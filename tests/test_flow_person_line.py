@@ -217,3 +217,55 @@ def test_escalation_humans_is_set_only_by_the_demo_overlay():
     assert flag("deploy/compose.demo.yaml") == {"callstate": "1", "agent": "1"}
     assert "ESCALATION_HUMANS" not in (root / "scripts/stack.sh").read_text()
     assert not any("ESCALATION_HUMANS" in p.read_text() for p in (root / "deploy").glob("*") if p.is_file() and p.name != "compose.demo.yaml")
+
+
+# ---- a chat-kind escalation: live at accept, hand-back, call end, wrap-up ----
+
+def chat_accepted(tmp_path, monkeypatch):
+    w, cid, offers = chat_to_accept(tmp_path, monkeypatch, "chat")
+    eid = offers[0]["eid"]
+    assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()).status_code == 200
+    return w, cid, eid, w.app.state.escalation
+
+
+def esc_rows(w, eid):
+    return [r for r in w.rows() if r.get("resource") == f"esc:{eid}"]
+
+
+def test_a_chat_person_is_live_at_accept_and_is_not_requeued_for_want_of_a_track(tmp_path, monkeypatch):
+    w, cid, eid, eng = chat_accepted(tmp_path, monkeypatch)
+    assert eng.store.get(eid).state == "live" and eng.mode(cid) == "passive"  # the person talks, the AI listens
+    w.t += 60  # well past the connect window a voice call would have to meet
+    eng.tick()
+    assert eng.store.get(eid).state == "live" and eng.store.get(eid).owner == "ann"
+
+
+def test_chat_hand_back_returns_the_call_to_the_ai_and_wrap_up_saves(tmp_path, monkeypatch):
+    w, cid, eid, eng = chat_accepted(tmp_path, monkeypatch)
+    eng.hand_back(cid)
+    e = eng.store.get(eid)
+    assert e.state == "returned" and eng.mode(cid) == "active"
+    assert eng.store.presence("ann").state == "wrap_up"
+    assert step_of(w, cid) == "human"  # the flow has no edge back: the position stays (the AI agent carries on)
+    assert w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()).status_code == 200
+    assert eng.store.get(eid).outcome == "resolved" and eng.store.presence("ann").state == "ready"
+    assert "escalation wrap-up saved" in {r["reason"] for r in esc_rows(w, eid)}
+
+
+def test_chat_call_end_while_a_person_is_active_ends_the_escalation_and_wraps_up(tmp_path, monkeypatch):
+    w, cid, eid, eng = chat_accepted(tmp_path, monkeypatch)
+    keypad = w.app.state.calls[cid]["keypad_token"]
+    assert w.c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": keypad}).status_code == 200
+    e = eng.store.get(eid)
+    assert e.state == "closed" and e.outcome == "call_ended" and eng.store.presence("ann").state == "wrap_up"
+    assert w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()).status_code == 200
+
+
+def test_chat_call_end_while_waiting_closes_the_queued_escalation(tmp_path, monkeypatch):
+    w, cid, offers = chat_to_accept(tmp_path, monkeypatch, "chat")
+    eid = offers[0]["eid"]
+    keypad = w.app.state.calls[cid]["keypad_token"]
+    assert w.c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": keypad}).status_code == 200
+    eng = w.app.state.escalation
+    assert (eng.store.get(eid).state, eng.store.get(eid).outcome) == ("closed", "call_ended")
+    assert eng.store.open_escalation_of(cid) is None and eng.store.presence("ann").state == "ready"

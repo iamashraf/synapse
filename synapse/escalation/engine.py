@@ -3,6 +3,7 @@
 Events and audit rows go out after the commit; media hooks run after the lock is released. The one exception is
 accept(): its token is minted before the transaction, so a failed mint changes nothing."""
 import json
+import re
 import logging
 import secrets
 import threading
@@ -151,6 +152,15 @@ def _event_fields(ev, e: Escalation, now: float) -> Escalation:
     return e
 
 
+def _new_eid() -> str:
+    """12 random hex. An id with a run of 8 digits would look like a card number to the audit scan and its row would be
+    refused (about 1 in 12 ids), so such an id is drawn again."""
+    while True:
+        eid = secrets.token_hex(6)
+        if not re.search(r"[0-9]{8}", eid):
+            return eid
+
+
 class EscalationEngine:
     def __init__(self, store: EscalationStore, *, events, hooks: Hooks | None = None,
                  audit: Callable[[AuditEvent], None] | None = None, clock=time.time, lock=None):
@@ -274,7 +284,7 @@ class EscalationEngine:
         snap = Snapshot(q.ring_s, q.max_wait_s, q.sl_target_s, q.wrapup_s, q.skills, 60 if fb is None else fb, open_now)
         signed_in = any(pres.signed_in(p, now) for p in self.store.all_presence())
         m = machine.step(None, ev, None, machine.StepCtx(now, signed_in, open_now, snap))
-        e = Escalation(eid=secrets.token_hex(6), call_id=call_id, kind=kind, qid=q.qid, state="queued",
+        e = Escalation(eid=_new_eid(), call_id=call_id, kind=kind, qid=q.qid, state="queued",
                        priority=ev.priority, trigger=trigger, reason=reason, queued_at=now, offered_to=None,
                        offer_expires=None, owner=None, accepted_at=None, connect_deadline=None, live_at=None,
                        ended_at=None, outcome=None, declined_by=(), attachment=attachment, snapshot=snap,

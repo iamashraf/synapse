@@ -66,3 +66,37 @@ def test_bad_seq_rejected(seq):
 def test_view_shape_and_remask_on_read():
     lines = [{"seq": 0, "at": "t", "who": "agent", "text": f"raw {CARD} leaked into storage"}]
     assert view(lines) == [{"at": "t", "who": "agent", "text": view(lines)[0]["text"]}] and clean(view(lines)[0]["text"])
+
+
+SPOKEN = [
+    "my pin is one two three four",
+    "the pin is oh four double five",
+    "passcode: nine eight seven six five",
+    "my card is four one one one one one one one one one one one one one one one",
+    "card four one one one, one one one one, one one one one, one one one one",
+    "double four double four double four double four",
+    "triple seven triple seven two two",
+    "four one one one 1111 1111 one one one one",
+    "4111 one one one one one one one",
+    "it ends in ending one two three four",
+    "the last four digits are oh four two seven",
+]
+
+
+@pytest.mark.parametrize("raw", SPOKEN)
+def test_numbers_said_as_words_are_removed_before_storage(raw):
+    lines: list[dict] = []
+    line = add_line(lines, "caller", raw, 0, "t")
+    for word in ("one", "two", "three", "four", "five", "double", "triple", "seven", "nine", "oh", "1111"):
+        # a spoken number's words are gone; the cue words and plain prose around it stay
+        assert f" {word} " not in f" {line['text'].lower()} " or word == "four" and "last four" in line["text"].lower()
+    assert "[number removed]" in line["text"] and view(lines)[0]["text"] == line["text"]
+    assert mask(line["text"]) == line["text"]
+
+
+@pytest.mark.parametrize("raw", [
+    "oh I see, thank you", "I have two or three accounts", "one two three", "call me in two weeks",
+    "it costs £15.20 a month", "about one hundred and fifty pounds",
+])
+def test_ordinary_speech_is_left_alone(raw):
+    assert mask(raw) == raw

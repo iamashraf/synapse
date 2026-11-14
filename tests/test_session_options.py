@@ -360,7 +360,7 @@ def test_fillers_are_fixed_lines_without_a_promise():
 # --- turn metrics
 
 def fake_item(role, text, metrics):
-    return SimpleNamespace(type="message", role=role, text_content=text, metrics=metrics)
+    return SimpleNamespace(id="item_1", type="message", role=role, text_content=text, metrics=metrics)  # a real ChatMessage always has an id
 
 
 def test_turn_metrics_log_has_no_text(caplog):

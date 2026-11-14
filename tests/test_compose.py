@@ -247,7 +247,7 @@ def test_the_speech_settings_reach_the_containers_with_the_old_behaviour_as_defa
     assert env["SPEECH_STREAM_TTS"] == "${SPEECH_STREAM_TTS:-}" and env["SPEECH_MIN_SENTENCE_LEN"] == "${SPEECH_MIN_SENTENCE_LEN:-}"
 
 
-# studio-assistant (piece 41 T8): defined behind a profile, so `stack.sh up` does not start it until the studio service and job queue exist
+# studio and studio-assistant (piece 41 T8, pieces 36/37): defined behind a profile, so `stack.sh up` does not start them
 A = "studio-assistant"
 FORBIDDEN_NETS = {"lfdata"}
 
@@ -279,10 +279,29 @@ def mounts_claude(name: str) -> bool:
     return any(".config/anthropic" in str(v) for v in svc(name).get("volumes", []))
 
 
-def test_only_the_worker_and_the_assistant_mount_claude_credentials_and_the_assistant_one_is_read_only():
-    assert sorted(s for s in services() if mounts_claude(s)) == sorted(["agent", A])
-    assert [v for v in svc(A)["volumes"] if ".config/anthropic" in v][0].endswith(":ro")
+def test_only_the_worker_mounts_the_claude_login_and_the_assistant_mounts_only_its_own_key_file():
+    assert [s for s in services() if mounts_claude(s)] == ["agent"]
+    vols = svc(A)["volumes"]
+    key = [v for v in vols if v.endswith(":/run/studio/anthropic_key:ro")]
+    assert key and key[0].startswith("${STUDIO_ANTHROPIC_KEY_FILE:-/dev/null}")  # unset mounts /dev/null: no key
+    assert env(A)["STUDIO_ANTHROPIC_KEY_FILE"] == "/run/studio/anthropic_key"
+    assert env(A)["STUDIO_SPEND_CAP_USD"] == "${STUDIO_SPEND_CAP_USD:-20}"
     assert not svc(A)["volumes"] == svc("agent")["volumes"]  # its own mount list, not the worker's anchor
+
+
+def test_the_studio_service_is_behind_the_profile_internal_only_and_hardened():
+    d = svc("studio")
+    assert d["profiles"] == [A] and d["networks"] == ["offline"] and "ports" not in d
+    assert d["read_only"] is True and d["cap_drop"] == ["ALL"] and d["pull_policy"] == "never"
+    assert d["command"] == ["python", "-m", "synapse.studio"] and "depends_on" not in d
+    assert env("studio")["STUDIO_PORT"] == "8804" and env(A)["STUDIO_URL"] == "http://studio:8804"
+    assert not [k for k in env("studio") if SECRET_KEYS.search(k)]  # paths to files, never a secret in the definition
+    assert any(v.startswith("../.secrets/audit/studio:") and v.endswith(":ro") for v in d["volumes"])
+
+
+def test_the_default_stack_has_no_studio_service():
+    default = [n for n, d in services().items() if "profiles" not in d]
+    assert "studio" not in default and A not in default
 
 
 def test_the_fake_model_switch_is_not_in_the_default_definition():

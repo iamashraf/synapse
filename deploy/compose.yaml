@@ -315,19 +315,55 @@ services:
       retries: 5
       start_period: 60s
 
-  # The builder assistant (piece 41). Behind a profile: `__main__` refuses to start until the studio service and the job queue exist.
-  # Own container, own read-only Claude credentials mount, no port, no signing key, no tracing, no bank, call-state or voice route.
+  # The builder assistant (piece 41): two services behind the profile `studio-assistant`, so `stack.sh up` does not start them.
+  # Needs, made by hand before `compose --profile studio-assistant up` (git-ignored under .secrets/): the studio's audit key
+  # folder .secrets/audit/studio (scripts/audit_verify.py keygen), and a bearer token file .secrets/studio/token (mode 600) that
+  # both services mount read-only. Optional: STUDIO_ANTHROPIC_KEY_FILE, a mode-600 file holding the assistant's own key; unset,
+  # the assistant starts and refuses every model call. STUDIO_SPEND_CAP_USD caps live-call spend (default 20).
+  studio:
+    <<: *hardened
+    profiles: [studio-assistant]
+    image: localhost/synapse-app:latest
+    cpus: 0.5
+    mem_limit: 512m
+    networks: [offline]
+    command: ["python", "-m", "synapse.studio"]
+    environment:
+      STUDIO_HOST: 0.0.0.0
+      STUDIO_PORT: "8804"
+      STUDIO_DB: /data/studio.db
+      STUDIO_SERVICE_TOKEN_FILE: /run/studio/token
+      AUDIT_DIR: /audit
+      AUDIT_KEY_DIR: /run/audit-keys
+    volumes:
+      - studio-data:/data
+      - studio-audit:/audit
+      - ../.secrets/audit/studio:/run/audit-keys:ro
+      - ../.secrets/studio/token:/run/studio/token:ro
+    healthcheck:  # health needs the token too
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8804/healthz', headers={'Authorization': 'Bearer ' + open('/run/studio/token').read().strip()}), timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
   studio-assistant:
     <<: *hardened
     profiles: [studio-assistant]
-    restart: "no"  # it exits 2 until wired; a restart loop would only hide that
+    restart: unless-stopped  # it exits 0 only when stopped; the studio being down is retried inside it
     image: localhost/synapse-app:latest
     cpus: 0.5
     mem_limit: 512m
     networks: [offline, egress]
     command: ["python", "-m", "synapse.studio.assistant"]
+    environment:
+      STUDIO_URL: http://studio:8804
+      STUDIO_SERVICE_TOKEN_FILE: /run/studio/token
+      STUDIO_ANTHROPIC_KEY_FILE: /run/studio/anthropic_key
+      STUDIO_SPEND_CAP_USD: ${STUDIO_SPEND_CAP_USD:-20}
     volumes:
-      - ${HOME}/.config/anthropic:/home/app/.config/anthropic:ro
+      - ../.secrets/studio/token:/run/studio/token:ro
+      - ${STUDIO_ANTHROPIC_KEY_FILE:-/dev/null}:/run/studio/anthropic_key:ro  # /dev/null is refused as a key: no key, no model calls
       - ./providers.toml:/app/deploy/providers.toml:ro
 
   # Langfuse: the trace store and viewer. Only the web page is published, on loopback. The four stores sit on lfdata, which no
@@ -484,6 +520,8 @@ volumes:
   callstate_state:
   knowledge-data:
   callstate-audit:
+  studio-data:
+  studio-audit:
   console_data:
   langfuse_postgres_data:
   langfuse_clickhouse_data:

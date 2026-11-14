@@ -460,3 +460,16 @@ def test_a_failed_rotate_leaves_the_roster_holding_the_secrets_in_effect(env, mo
     assert not any(s in text or s[:4] in text for s in set(secrets_of(env)) | {v["password"] for v in first.values() if v["password"]})
     monkeypatch.setattr(usersmod.Users, "set_password", real)
     assert run(env, "--rotate") == 0
+
+
+def test_default_roster_dir_not_creatable_refuses_naming_the_path_and_out_and_leaves_no_accounts(env, capsys, monkeypatch):
+    ro = env / "ro"
+    ro.mkdir(mode=0o500)  # the container's /app: the app user cannot create secrets/ there
+    monkeypatch.chdir(ro)
+    try:
+        assert cli.main(["seed"]) == 2
+    finally:
+        ro.chmod(0o700)
+    err = capsys.readouterr().err
+    assert "secrets" in err and "--out" in err and "PermissionError" in err and "seed stopped" not in err
+    assert users(env).list() == [] and audit_rows(env) == []

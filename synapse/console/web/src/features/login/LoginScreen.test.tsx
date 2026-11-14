@@ -114,6 +114,7 @@ describe('login screen', () => {
       await submit();
       const alert = await screen.findByTestId(loginTestIds.error);
       expect(alert.textContent).toContain(messages.server.body);
+      expect(alert.textContent).toContain('e-9');
       expect(alert.textContent).not.toContain(messages.invalid.title);
       unmount();
     }
@@ -299,7 +300,7 @@ describe('dev banner', () => {
     health(true);
     renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
     const banner = await screen.findByTestId(loginTestIds.devBanner);
-    expect(banner.textContent).toBe(`Demo posture: plain HTTP on this computer only (127.0.0.1). Do not enter a real password you use elsewhere. Open at: ${window.location.origin}. Use this exact address; a different host name loses the session cookie.`);
+    expect(banner.textContent).toBe(`Test setup: this page runs without encryption on this computer only. Open it at exactly ${window.location.origin}.`);
   });
 
   it('shows the banner from the fixture health answer', async () => {

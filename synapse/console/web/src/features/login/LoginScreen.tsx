@@ -58,7 +58,7 @@ export default function LoginScreen({ onSignedIn, sessionEnded = false }: LoginS
       if (isApiError(error) && error.status === 429) setFailure({ kind: 'tooMany' });
       else if (isApiError(error) && (error.kind === 'network' || error.kind === 'timeout')) {
         setFailure({ kind: 'network', ...(error.ref !== undefined && { ref: error.ref }) });
-      } else if (isApiError(error) && ((error.status ?? 0) >= 500 || error.code === 'host_not_allowed')) setFailure({ kind: 'server' });
+      } else if (isApiError(error) && ((error.status ?? 0) >= 500 || error.code === 'host_not_allowed')) setFailure({ kind: 'server', ...(error.ref !== undefined && { ref: error.ref }) });
       else setFailure({ kind: 'invalid' });
     } finally {
       posting.current = false;
@@ -77,7 +77,7 @@ export default function LoginScreen({ onSignedIn, sessionEnded = false }: LoginS
           <h1>{messages.title}</h1>
           {health.data?.devBanner === true && (
             <div data-testid={loginTestIds.devBanner}>
-              <Banner tone="warning" title={messages.devBanner.title}>{messages.devBanner.body} {messages.devBanner.openAt} {window.location.origin}. {messages.devBanner.exact}</Banner>
+              <Banner tone="warning" title={messages.devBanner.title}>{messages.devBanner.body(window.location.origin)}</Banner>
             </div>
           )}
           {sessionEnded && <Banner tone="warning" title={messages.sessionEnded} />}

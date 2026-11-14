@@ -1,16 +1,19 @@
 import { isApiError, type Line } from '@/api';
+import { roleName, rolesFor, useMe } from '@/auth';
 import {
   Banner,
   EmptyState,
   ErrorState,
   ExternalLink,
-  ForbiddenState,
+  ForbiddenNotice,
   Link,
   PageHeader,
+  Panel,
   PanelErrorBoundary,
   Pill,
   SkeletonRows,
   Table,
+  formatVersion,
   UntrustedText,
   type Column,
 } from '@/ui';
@@ -29,7 +32,7 @@ const columns: readonly Column<Line>[] = [
     ),
   },
   { id: 'number', header: messages.columns.number, cell: (line) => <UntrustedText text={line.number ?? messages.noNumber} /> },
-  { id: 'flow', header: messages.columns.flow, cell: (line) => <span className="mono"><UntrustedText text={`${line.flow}@${line.version}`} /></span> },
+  { id: 'flow', header: messages.columns.flow, cell: (line) => <span className="mono"><UntrustedText text={`${line.flow} ${formatVersion(line.version)}`} /></span> },
   {
     id: 'action',
     header: messages.columns.action,
@@ -37,16 +40,22 @@ const columns: readonly Column<Line>[] = [
   },
 ];
 
+function Forbidden() {
+  const me = useMe();
+  return <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('lines.read')} yours={roleName(me.role)} />;
+}
+
 export default function SimulatorScreen() {
   const query = useLines();
   return (
     <>
-      <PageHeader title={messages.title} />
-      <Banner tone="warning" title={messages.banner}>
+      <PageHeader title={messages.title}>
         {messages.explainer} <Link to="/wall">{messages.wall}</Link>.
-      </Banner>
+      </PageHeader>
+      <Banner tone="warning" title={messages.banner} />
       <PanelErrorBoundary what="the lines">
         {query.data ? (
+          <Panel title={messages.panelTitle} headingLevel={2} body="flat">
           <Table
             label={messages.tableLabel}
             columns={columns}
@@ -54,9 +63,10 @@ export default function SimulatorScreen() {
             getRowId={(line) => line.id}
             empty={<EmptyState title={messages.empty.title}>{messages.empty.body}</EmptyState>}
           />
+          </Panel>
         ) : query.isError ? (
           isApiError(query.error) && query.error.forbidden ? (
-            <ForbiddenState>{messages.forbidden}</ForbiddenState>
+            <Forbidden />
           ) : (
             <ErrorState
               title={messages.error.title}

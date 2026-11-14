@@ -4,7 +4,7 @@ import { setTransport, type Scenario } from '@/api';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
-import { callerBase, messages } from './messages';
+import { callerBase } from './messages';
 
 function linesScenario(scenario: Scenario): void {
   setTransport((request) => fixtureTransport(request.url === '/api/lines' ? { ...request, scenario } : request));
@@ -17,8 +17,9 @@ describe('caller simulator', () => {
     setFixtureUser('supervisor');
     renderApp('/simulator');
     expect(await screen.findByRole('heading', { level: 1, name: 'Caller simulator' })).toBeTruthy();
-    expect(screen.getByText('Caller simulator: test traffic only. Not a customer product.')).toBeTruthy();
-    expect(within(screen.getByText(messages.banner).closest('.alert') ?? document.body).getByRole('link', { name: 'Live wall' }).getAttribute('href')).toBe('/wall');
+    expect(screen.getByText('Test traffic only.')).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Lines' })).toBeTruthy();
+    expect(within(screen.getByRole('heading', { level: 1 }).parentElement ?? document.body).getByRole('link', { name: 'Live wall' }).getAttribute('href')).toBe('/wall');
   });
 
   it('lists the lines with flow@version and a Test only pill on the test line', async () => {
@@ -28,10 +29,10 @@ describe('caller simulator', () => {
     const main = await screen.findByText('Main line');
     expect(main).toBeTruthy();
     expect(rowOf('Main line').textContent).toContain('+1 555 0100');
-    expect(rowOf('Main line').textContent).toContain('card-lost@v002');
+    expect(rowOf('Main line').textContent).toContain('card-lost v2');
     expect(within(rowOf('Main line')).queryByText('Test only')).toBeNull();
     expect(within(rowOf('Test line')).getByText('Test only')).toBeTruthy();
-    expect(rowOf('Branch line').textContent).toContain('branch-hours@v001');
+    expect(rowOf('Branch line').textContent).toContain('branch-hours v1');
   });
 
   it('links each line to the caller page in a new tab with noopener noreferrer', async () => {
@@ -78,7 +79,7 @@ describe('caller simulator', () => {
     setFixtureUser('supervisor');
     linesScenario('forbidden');
     renderApp('/simulator');
-    expect(await screen.findByText(/Lines need the supervisor role/)).toBeTruthy();
+    expect(await screen.findByText(/The simulator needs a supervisor or an administrator/)).toBeTruthy();
   });
 
   it('shows a loading skeleton while pending', async () => {

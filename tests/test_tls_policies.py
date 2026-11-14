@@ -45,6 +45,7 @@ CALLSTATE = {
     "POST /staff/flows/reload": C,
     "GET /staff/flows/adopted": C,
     "GET /healthz": W,
+    "POST /calls/{call_id}/chat/expect": {"agent"},  # only with SYNAPSE_CHAT_VERIFY=1; policy_for drops it otherwise
     "POST /calls/{call_id}/escalate": {"agent"},  # escalation routes: only with ESCALATION_HUMANS=1; policy_for drops them otherwise
     "POST /calls/{call_id}/escalation/cancel": {"agent"},
     "GET /calls/{call_id}/directives": {"agent"},

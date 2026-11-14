@@ -74,7 +74,7 @@ RULES: tuple[Rule, ...] = (
          conditions=("bound_to_call",)),
     # the worker's writes of the position, one audit row (hold) or the transcript; the route refuses an ended call itself
     Rule("P5f", F({"call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold",
-                   "call.transcript_write", "call.chat_ack"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
+                   "call.transcript_write", "call.chat_ack", "call.chat_expect"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     # staff routes: the console's identity only (X-Staff-Token is checked by call-state, outside the library); no call binding.
     # The call reads may write one system flow row (lazy expiry), flows_reload writes one flow_store/reloaded row and changes no call
     Rule("P30", F({"staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload",
@@ -93,7 +93,7 @@ _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff
           "memory.save", "memory.forget", "tool.connector_call",
           "escalation.raise", "escalation.cancel", "presence.set", "presence.offline", "escalation.accept",
           "escalation.decline", "call.flag", "routing.edit", "escalation.move",
-          "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.voice_leg", "call.chat_send",
+          "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.chat_expect", "call.voice_leg", "call.chat_send",
           "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
           "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol", "staff.customer_forget", "staff.dob_unlock",
           "staff.flows_reload", "staff.presence_set", "staff.wrapup", "staff.escalation_accept", "staff.escalation_decline",

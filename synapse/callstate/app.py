@@ -103,6 +103,8 @@ CHAT_LINES = {"rate": "Please wait a moment before sending another message.",
               "ended": "This chat has ended.",
               "pin_or_card": "Please never type your PIN or card number in the chat. Use the PIN field instead.",
               "not_chat": "This call does not take chat messages."}
+CHAT_HELD = {"id": "[customer ID withheld]", "dob": "[date of birth withheld]", "code": "[code withheld]"}  # what is stored for a secret
+CHAT_EXPECT_TTL = 360.0  # seconds an ask (and the raw text it took) lives
 CHAT_STATUS = {"rate": 429, "session_cap": 429, "too_long": 413, "pin_or_card": 422}
 
 
@@ -322,6 +324,11 @@ class ChatCodeBody(BaseModel):
     code: str = Field(pattern=r"^[0-9]{6}$")
 
 
+class ChatExpectBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["id", "dob", "code", "none"]
+
+
 class MessageBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1)  # the body limit caps it; past CHAT_MAX_CHARS the caller gets the fixed line, not a 422
@@ -518,7 +525,7 @@ def token_ok(presented: str, stored_hash: str) -> bool:
 
 
 ENROL_SAMPLES = 3  # clips averaged into one template (piece 11 plan)
-FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}"}  # rows whose route exists only behind an env flag
+FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}", "POST /calls/{call_id}/chat/expect"}  # rows whose route exists only behind an env flag
 
 # shortcut: rows merged ahead of their route (the chat lineage); create_app drops one whose route is absent. Empty it once the route lands
 PENDING_ROWS: set[str] = set()
@@ -605,6 +612,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     allowed_hosts = {h.lower() for h in env_list("CALL_ALLOWED_HOSTS", hosts, HOST)}
     # test posture: one switch, read once here, so no request can change it. Without it the reset route does not exist.
     test_posture = os.environ.get("SYNAPSE_TEST_POSTURE") == "1"
+    chat_verify = os.environ.get("SYNAPSE_CHAT_VERIFY") == "1"  # the worker may ask for a secret in chat; off: a number is always refused
+    chat_raw: dict[tuple[str, int], tuple[str, str, float]] = {}  # (call, row id) -> (kind, raw text, expiry); memory only, never stored
     demo_seed = os.environ.get("SYNAPSE_DEMO_SEED") == "1"  # likewise: without it /demo/simulator does not exist
     voice_enrol = os.environ.get("SYNAPSE_VOICE_ENROL") == "1"  # off by default: the route answers 404 without it
     simulator = os.environ.get("SYNAPSE_SIMULATOR") == "1"  # demo only: the phone panel route
@@ -652,7 +661,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.state.decider, app.state.chain = decider, audit_chain  # exposed for tests
     routes = {**CALLSTATE_ROUTES, **(ESCALATION_ROUTES if os.environ.get("ESCALATION_HUMANS") == "1" else {}), **({"POST /test/reset_bank": RouteSpec("test.reset_bank", frozenset({"internal"}), static=True)} if test_posture else {}),
               **({"GET /demo/simulator": RouteSpec("staff.demo_simulator", frozenset({"internal"}), static=True)} if demo_seed else {}),
-              **({"GET /staff/simulator/phone/{call_id}": RouteSpec("staff.simulator_phone", frozenset({"internal"}), static=True)} if simulator else {})}
+              **({"GET /staff/simulator/phone/{call_id}": RouteSpec("staff.simulator_phone", frozenset({"internal"}), static=True)} if simulator else {}),
+**({"POST /calls/{call_id}/chat/expect": RouteSpec("call.chat_expect", frozenset({"internal"}))} if chat_verify else {})}
     app.state.routes = routes  # the shared table plus the posture route only while it exists
     app.add_middleware(DecisionGuard, starlette_app=app, routes=routes, decider=decider)
     app.add_middleware(BodyLimit, limit=MAX_BODY, wide=(VOICE_ROUTE, MAX_VOICE_BODY),
@@ -1936,6 +1946,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise ValueError("ended reason must be one of " + ", ".join(sorted(ENDED_REASONS)))
         with mutate(call["id"]) as c:
             c["state"], c["ended_reason"], c["ended_at"] = "ended", reason, time.time()
+            c.pop("chat_expect", None)
+            for k in [k for k in chat_raw if k[0] == call["id"]]:  # a secret never outlives its call
+                del chat_raw[k]
             c["pending_handoff"] = c["pending"] = None  # a join after the end is refused; a confirmation never outlives its call
             for r, n in (c.get("chat") or {}).pop("refused", {}).items():  # before the end's own row, which sets the span outcome
                 if fold_left(n):
@@ -2026,6 +2039,21 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         decider.outcome(request, subject, "call.voice_leg", ok=True, call_id=call_id, customer=call["customer_id"])
         return out
 
+    if chat_verify:
+        @app.post("/calls/{call_id}/chat/expect")
+        def chat_expect(call_id: str, body: ChatExpectBody, _gate=worker_gate("call.chat_expect")):
+            """The worker is about to ask for a secret: the caller's next message is taken as `kind` (or `none` to stop)."""
+            with mutate(call_id) as call:
+                if call["state"] == "ended":
+                    raise HTTPException(409, "call ended")
+                if call.get("channel", "voice") not in ("chat", "chat+voice"):
+                    raise HTTPException(409, "not a chat call")
+                if body.kind == "none":
+                    call.pop("chat_expect", None)
+                else:
+                    call["chat_expect"] = {"kind": body.kind, "until": clock() + CHAT_EXPECT_TTL}
+            return {"kind": body.kind}
+
     @app.post("/calls/{call_id}/messages")
     def message(call_id: str, body: MessageBody, request: Request, x_keypad_token: str = Header("")):
         # order: token, channel, limits, then the PIN and card guard, then the masked turn is stored for the worker's long-poll
@@ -2059,7 +2087,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 reason = ("rate" if len(chat["recent"]) >= CHAT_RATE else "session_cap" if chat["count"] >= CHAT_MAX_MESSAGES
                           else "too_long" if len(body.text) > CHAT_MAX_CHARS else None)
                 # shortcut: any 4+ digit run is refused (a year or an amount too), the house's fail-safe redactor; narrow it if callers trip on it
-                guarded = reason is None and "[number withheld]" in redact_keypad(body.text, bare=False)
+                ask = call.get("chat_expect") if chat_verify else None
+                ask = ask["kind"] if ask and now < ask["until"] else None
+                guarded = reason is None and not ask and "[number withheld]" in redact_keypad(body.text, bare=False)
                 if not reason and not guarded:  # written before the counts and the store, so a failed write leaves both alone
                     decider.attempt(subject, d, call_id=call_id, customer=customer)
                 if not reason:  # a guarded message counts toward the limits, as an accepted one does
@@ -2079,7 +2109,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         fold_chat(call, reason, CHAT_FOLD)
                     raise HTTPException(CHAT_STATUS[reason], CHAT_LINES[reason])
                 try:  # in the counters' transaction; the store masks again, but only this call knows its own tokens
-                    store.add_inbound_chat(call_id, mask(body.text, (call.get("keypad_token", ""), call.get("worker_token", ""))))
+                    row = store.add_inbound_chat(call_id, CHAT_HELD[ask] if ask else mask(body.text, (call.get("keypad_token", ""), call.get("worker_token", ""))))
+                    for k in [k for k, v in chat_raw.items() if v[2] <= now]:
+                        del chat_raw[k]
+                    if ask:
+                        call.pop("chat_expect", None)  # one message per ask: the worker asks again before each
+                        chat_raw[(call_id, row["id"])] = (ask, body.text, now + CHAT_EXPECT_TTL)
                 except ValueError as e:
                     if str(e) == "unknown call":
                         raise HTTPException(404) from None
@@ -2120,9 +2155,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         log.warning("staff routes are served without TLS: loopback and the shared staff token are the only protection")
     ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh,
               fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit, caller_gate=caller_gate,
-              wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock)
+              wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw)
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
-    app.state.ctx = ctx  # exposed for tests
+    app.state.ctx, app.state.chat_raw = ctx, chat_raw  # exposed for tests
     staff_check = staff_auth(ctx)  # the admin routes above look it up when called
     for module in (transcript_routes, chat_routes, staff, staff_state, feed):  # before the "/" mount, which would shadow them
         # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route

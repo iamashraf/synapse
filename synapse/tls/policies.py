@@ -64,6 +64,7 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/chat/verify/start": {"agent"},
     "POST /calls/{call_id}/chat/verify/code": {"agent"},
     "GET /staff/simulator/phone/{call_id}": {"console"},  # demo only: policy_for drops it while the route is absent
+    "POST /calls/{call_id}/chat/expect": {"agent"},  # only with SYNAPSE_CHAT_VERIFY=1; policy_for drops it otherwise
     "POST /admin/customers/{customer_id}/forget": {"retention"},
     "POST /admin/customers/{customer_id}/dob_unlock": {"retention"},
     "POST /calls/{call_id}/escalate": {"agent"},  # the escalation routes exist only with ESCALATION_HUMANS=1; policy_for drops them otherwise

@@ -467,6 +467,8 @@ seed() {
   # The roster command runs in the console container (it writes the console user DB and audit file through its own path; this
   # script writes no database). Its output is discarded: the roster holds credentials. The container copy goes on every exit.
   c=synapse-console-1 rf=/tmp/demo-roster.md host="$ROOT/secrets/demo-roster.md"
+  # the console must have the demo flag (compose.demo.yaml); only the exact value 1 passes and no other value is printed
+  [ "$(command podman exec "$c" printenv SYNAPSE_DEMO_SEED 2>/dev/null)" = 1 ] || { echo "seed FAILED: console lacks SYNAPSE_DEMO_SEED=1 (start the stack with deploy/compose.demo.yaml)"; exit 1; }
   trap 'command podman exec "$c" rm -f "$rf" >/dev/null 2>&1' EXIT
   rc=0
   command podman exec -e SYNAPSE_DEMO_SEED=1 -e CONSOLE_INSECURE_LOOPBACK_COOKIES=1 "$c" sh -c 'umask 077; exec python -m synapse.console seed --out "$0"' "$rf" >/dev/null 2>&1 || rc=$?

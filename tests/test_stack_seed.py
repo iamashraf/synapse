@@ -13,7 +13,7 @@ def stub(d, name, body):
     (d / name).chmod(0o755)
 
 
-def setup(tmp_path, ignore=True, model=True, ready=True, bank_code=200, exec_exit=0, cp_fail=False, cp_nofile=False, no_response=False, chmod_fail=False, counts='{"customers":2,"cards":3}'):
+def setup(tmp_path, ignore=True, model=True, ready=True, bank_code=200, exec_exit=0, cp_fail=False, cp_nofile=False, no_response=False, chmod_fail=False, demo_seed="1", counts='{"customers":2,"cards":3}'):
     root = tmp_path / "root"
     (root / "knowledge" / "docs").mkdir(parents=True)
     (root / "knowledge" / "docs" / "a.md").write_text("x")
@@ -33,7 +33,7 @@ case "$1" in
   inspect) echo "running healthy";; port) echo x;;
   exec) case "$2" in
     -e) echo "{PASSWORD}"; echo "{PASSWORD}" >&2; [ {exec_exit} -eq 0 ] || exit {exec_exit}; echo "{PASSWORD}" > "{ctr}";;
-    synapse-console-1) rm -f "{ctr}";;
+    synapse-console-1) case "$3" in printenv) {"exit 1" if demo_seed is None else f"printf '%s\\n' '{demo_seed}'"};; *) rm -f "{ctr}";; esac;;
     *) echo '{{"status": "ok", "passages": 7}}';; esac;;
   cp) {"exit 1" if cp_fail else ":"}; {"exit 0" if cp_nofile else ":"}; cat "{ctr}" > "$3"; chmod 644 "$3";;
 esac""")
@@ -201,3 +201,18 @@ def test_stack_demo_layers_compose_demo_yaml_on_every_compose_call_and_is_off_by
     base = "compose --env-file /r/.env -f /r/deploy/compose.yaml"
     assert args(None) == args("0") == f"{base} up -d --wait"
     assert args("1") == f"{base} -f /r/deploy/compose.demo.yaml up -d --wait"
+
+
+def test_refuses_when_console_lacks_the_demo_seed_flag(tmp_path):
+    for flag in (None, "0", "true", " 1"):
+        root, path = setup(tmp_path / f"f{flag}".replace(" ", "_"), demo_seed=flag)
+        r = run(root, path)
+        assert r.returncode == 1 and "seed FAILED: console lacks SYNAPSE_DEMO_SEED=1 (start the stack with deploy/compose.demo.yaml)" in r.stdout, (flag, r.stdout)
+        log = (tmp_path / f"f{flag}".replace(" ", "_") / "podman.log").read_text()
+        assert "exec -e" not in log and "cp " not in log and "printenv SYNAPSE_DEMO_SEED" in log
+
+
+def test_flag_value_is_never_echoed(tmp_path):
+    root, path = setup(tmp_path, demo_seed="SECRETVALUE")
+    r = run(root, path)
+    assert r.returncode == 1 and "SECRETVALUE" not in r.stdout + r.stderr

@@ -286,14 +286,23 @@ def test_publish_failing_gate_by_prompt_names_the_reason(tmp_path):
     assert env.events == []
 
 
-def test_reload_failure_is_503_but_the_publish_stays_recorded(tmp_path):
+def test_reload_failure_is_a_200_with_reload_pending_and_the_publish_is_announced(tmp_path):
     def boom():
         raise RuntimeError("secret detail")
     env = Env(tmp_path, "candidate", reload=boom)
     r = env.admin.post(url(), json={"sha256": base_of(env)["sha256"]}, headers=env.admin.h)
-    assert r.status_code == 503 and codes(r) == "dependency_down" and "secret" not in r.text
+    assert r.status_code == 200 and r.json()["state"] == "active" and r.json()["reload"] == "pending"
+    assert set(r.json()) == {"state", "gate", "reload"} and set(r.json()["gate"]) == {"ok", "checks"}
+    assert "secret" not in r.text and r.json()["gate"]["ok"] is True and len(r.json()["gate"]["checks"]) == 3
     assert env.admin.get(f"/api/flows/{NAME}/versions/v001").json()["state"] == "active"
-    assert env.events == []
+    assert _terminals(env, "flows.publish") == [("attempt", "ok"), ("success", "ok")]
+    assert [k for k, _ in env.events] == ["flow.published"]  # the version is active, so the stream says so
+
+
+def test_a_reload_that_works_has_no_reload_key(tmp_path):
+    env = Env(tmp_path, "candidate", reload=lambda: None)
+    r = env.admin.post(url(), json={"sha256": base_of(env)["sha256"]}, headers=env.admin.h)
+    assert r.status_code == 200 and set(r.json()) == {"state", "gate"} and r.json()["state"] == "active"
 
 
 def test_a_failing_event_sink_never_undoes_a_publish(tmp_path):
@@ -554,3 +563,45 @@ def test_a_registry_fault_after_the_publish_commits_is_still_a_200_with_one_succ
     assert [k for k, _ in env.events] == ["flow.published"]
     state["done"] = False  # the fault is over: the version really is active
     assert env.admin.get(f"/api/flows/{NAME}/versions/v001").json()["state"] == "active"
+
+
+def test_a_malformed_stored_gate_after_the_publish_is_a_200_with_no_checks(tmp_path, monkeypatch):
+    from types import SimpleNamespace as NS
+    from synapse.console import flows_api
+    env = Env(tmp_path, "candidate")
+    real_publish, real_registry, state = store.publish, flows_api._registry, {"done": False}
+
+    def publish_then_mark(*a, **k):
+        out = real_publish(*a, **k)
+        state["done"] = True
+        return out
+
+    def registry(cfg):
+        if state["done"]:
+            return NS(flows={NAME: NS(versions={"v001": NS(gate={"agents": [{"agent": "a"}], "walk": {}})})})
+        return real_registry(cfg)
+    monkeypatch.setattr(store, "publish", publish_then_mark)
+    monkeypatch.setattr(flows_api, "_registry", registry)
+    r = env.admin.post(url(), json={"sha256": base_of(env)["sha256"]}, headers=env.admin.h)
+    assert r.status_code == 200 and r.json()["gate"] == {"ok": True, "checks": []}
+    assert _terminals(env, "flows.publish") == [("attempt", "ok"), ("success", "ok")]
+    assert [k for k, _ in env.events] == ["flow.published"]
+
+
+def test_a_draft_hash_failure_closes_the_attempt_and_writes_no_success_row(tmp_path, monkeypatch):
+    from synapse.console import flows_api
+
+    class Loader:
+        def __getattr__(self, n):
+            return getattr(loader, n)
+
+        @staticmethod
+        def sha256(doc):
+            raise RuntimeError("/secret/path detail")
+    env = Env(tmp_path)
+    monkeypatch.setattr(flows_api, "loader", Loader())
+    r = draft(env.admin, example_graph(), None)
+    assert r.status_code == 500 and "secret" not in r.text
+    assert _terminals(env, "flows.draft") == [("attempt", "ok"), ("error", "upstream_down")]
+    assert store._read_registry(env.root, missing_ok=True).flows == {}  # nothing was stored
+    assert "secret" not in json.dumps(env.audit.rows)

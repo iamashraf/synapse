@@ -1103,6 +1103,18 @@
           "gate": {
             "$ref": "#/components/schemas/GateOut"
           },
+          "reload": {
+            "anyOf": [
+              {
+                "const": "pending",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reload"
+          },
           "state": {
             "const": "active",
             "title": "State",

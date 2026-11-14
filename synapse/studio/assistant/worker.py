@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from synapse.audit.chain import AuditUnavailable
 from synapse.policy.model import Subject
+from synapse.providers.capabilities import ASSISTANT_MODELS
 from synapse.providers.errors import ModelRejected, ModelUnavailable
 from synapse.studio.assistant import tools
 from synapse.studio.assistant.limits import AssistantLimits
@@ -22,7 +23,7 @@ from synapse.studio.assistant.tools import ToolContext, ToolResult, current_role
 
 IDENTITY = "studio-assistant"
 JOB_KIND = "assistant_turn"
-ALLOWED_MODELS = frozenset({"claude-sonnet-5-5", "claude-haiku-5-5"})
+ALLOWED_MODELS = ASSISTANT_MODELS
 CAP_MESSAGE = "I have reached my limit for this chat. You can keep editing by hand."
 DOWN_MESSAGE = "The assistant is unavailable right now. Nothing was changed."
 HISTORY_MESSAGES = 20

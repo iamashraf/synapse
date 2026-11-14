@@ -212,7 +212,10 @@ def test_unusable_token_file_is_logged_once_with_the_reason_not_the_content(tmp_
 
 FORMS = ["card 4111.1111.1111.1111", "card 4111  1111  1111  1111", "card4111111111111111 ok", "card 4111111111111111111",
          "my pin is 4 8 2 1", "pin 48 21", "4821", "4821.", "your card ending 1111", "my pin is 4, 8, 2, 1.", "pin: 48 21",
-         "card 4111, 1111, 1111, 1111", "my PIN is forty-eight twenty-one", "my pin is one two three four"]
+         "card 4111, 1111, 1111, 1111", "my PIN is forty-eight twenty-one", "my pin is one two three four",
+         "my pin is 4\u20138\u20132\u20131", "my pin is 4\u20148\u20142\u20141", "my pin is 4\u20118\u20112\u20111",
+         "my pin is 4\u22128\u22122\u22121", "card 4111\u00a01111\u00a01111\u00a01111", "card 4111\u20091111\u20091111\u20091111",
+         "card 4111\u20131111\u20131111\u20131111"]
 
 
 @pytest.mark.parametrize("form", FORMS)

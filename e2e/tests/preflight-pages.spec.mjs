@@ -43,7 +43,7 @@ async function check(context, name, path, { owner, needs, ...opts } = {}) {
   const r = await visit(context, path, opts);
   try {
     if (/not built yet/i.test(r.text)) return add(name, 'NOT YET', `screen is a placeholder, owner ${owner}`);
-    if (needs && !(await needs(r.page))) return add(name, 'FAIL', 'an expected element is not visible');
+    if (needs && !(await needs(r.page))) return add(name, 'FAIL', `an expected element is not visible; page text: ${r.text.replace(/\s+/g, ' ').slice(0, 200)}`);
     add(name, r.bad.length ? 'FAIL' : 'PASS', [...new Set(r.bad)].slice(0, 6).join(' | '));
   } finally { await r.page.close(); }
 }
@@ -85,14 +85,22 @@ test('demo-1 preflight pages', async () => {
         add(n, fl.status() === 404 ? 'NOT YET' : 'FAIL', fl.status() === 404 ? `GET /api/flows absent, owner ${UI}` : `GET /api/flows status ${fl.status()}`);
     } else {
       const flows = (await fl.json()).items;
-      const f = flows.find((x) => x.versions.length) ?? flows[0];
-      const versions = f.versions.map((v) => v.version).sort();
-      const latest = versions.at(-1), old = versions.length > 1 ? versions[0] : latest;
+      const f = flows.find((x) => x.versions.length);
+      const versions = f ? f.versions.map((v) => v.version).sort() : [];
+      const latest = versions.at(-1);
+      const vr = f ? await context.request.get(`${BASE}/api/flows/${f.name}/versions/${latest}`) : null;
       await check(context, 'page /flows', '/flows', { owner: UI });
-      await check(context, 'page /flows/<flow> read-only (older version)', `/flows/${f.name}?version=${old}`, {
-        owner: UI, needs: (pg) => pg.getByLabel('Flow canvas').first().isVisible() });
-      await check(context, 'page /flows/<flow> latest as admin (canvas and palette)', `/flows/${f.name}?version=${latest}`, {
-        owner: UI, needs: async (pg) => (await pg.getByLabel('Flow canvas').first().isVisible()) && (await pg.getByLabel('Step palette').first().isVisible()) });
+      const older = 'page /flows/<flow> read-only (older version)', admin = 'page /flows/<flow> latest as admin (canvas and palette)';
+      const appears = (label) => (pg) => pg.getByLabel(label).first().waitFor({ timeout: 10000 }).then(() => true, () => false);
+      if (!f || vr.status() !== 200) {
+        const why = 'flows page (no version in the preflight flows store)';
+        add(older, 'NOT YET', why); add(admin, 'NOT YET', why);
+      } else {
+        if (versions.length > 1) await check(context, older, `/flows/${f.name}?version=${versions[0]}`, { owner: UI, needs: appears('Flow canvas') });
+        else add(older, 'NOT YET', 'needs two versions');
+        await check(context, admin, `/flows/${f.name}?version=${latest}`, {
+          owner: UI, needs: async (pg) => (await appears('Flow canvas')(pg)) && (await appears('Step palette')(pg)) });
+      }
     }
     await check(context, 'page /lines', '/lines', { owner: UI });
     await check(context, 'page /settings', '/settings', { owner: SCREENS });

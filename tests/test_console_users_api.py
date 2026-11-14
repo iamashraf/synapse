@@ -216,6 +216,8 @@ def test_disable_ends_sessions_and_enable_restores(w):
     assert victim.get("/api/me").status_code == 401
     assert w.client().post("/api/login", json={"username": "tgtagent", "password": PW}).status_code == 401
     assert w.post("supervisor", f"/api/users/{w.t['agent']}/enable").json()["user"]["status"] == "active"
+    assert victim.get("/api/me").status_code == 401  # the session is gone for good, not just hidden while disabled
+    assert w.users.raw("SELECT COUNT(*) FROM sessions WHERE user_id=?", (w.t["agent"],))[0][0] == 0
     w.session("tgtagent")
 
 

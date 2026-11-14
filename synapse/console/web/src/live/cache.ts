@@ -73,7 +73,8 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
         const turn = { at: event.at, who: event.who, text: event.text, ...(seq !== undefined && { seq }), ...(final !== undefined && { final }), ...(channel !== undefined && { channel }) };
         const same = (t: Pick<typeof turn, 'at' | 'who' | 'text'>) => t.at === turn.at && t.who === turn.who && t.text === turn.text;
         // No id: any identical line is a duplicate. With an id: only the fetched snapshot's copy is (then it counts as live).
-        const known = detail.transcript.find((t) => same(t) && (eventId === undefined || !liveTurns.has(t)));
+        // A copy that already has a different seq is another line, not this one.
+        const known = detail.transcript.find((t) => same(t) && (eventId === undefined || !liveTurns.has(t)) && (t.seq === undefined || seq === undefined || t.seq === seq));
         // An interim line (final === false) neither takes nor consumes a pending cut: the cut belongs to the final line.
         const waiting = pendingCuts.get(event.id) ?? [];
         const cut = seq !== undefined && final !== false && waiting.includes(seq);
@@ -156,7 +157,7 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
       return;
     case 'reset':
       stateOf(queryClient).pendingCuts.clear();
-      // shortcut: live truncated marks are lost on refetch until the REST item carries seq and truncated; drop this when the server adds them.
+      // shortcut: REST items carry `truncated` but not `seq` yet, so after a refetch a persisted mark still shows, but a later live cut cannot match a REST line without seq; drop this when the server sends seq.
       void queryClient.invalidateQueries();
       return;
     case 'offer':

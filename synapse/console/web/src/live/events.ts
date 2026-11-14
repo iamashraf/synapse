@@ -1,4 +1,4 @@
-import { bool, literal, nullable, num, object, optional, parseCall, seqNum as seq, ShapeError, speaker, str, type Parser } from '@/api';
+import { bool, lenientSeq, literal, nullable, num, object, optional, parseCall, seqNum as seq, ShapeError, speaker, str, type Parser } from '@/api';
 import type { CallSummary, Presence } from '@/api';
 
 /**
@@ -31,7 +31,7 @@ const parsers: { readonly [T in LiveEventType]: Parser<Extract<LiveEvent, { type
   'call.started': (value, path) => ({ type: 'call.started', call: parseCall(value, path) }),
   'call.step': (value, path) => ({ type: 'call.step', ...object({ id: str, step: nullable(str), event: nullable(str), at: nullable(str) })(value, path) }),
   'call.transcript': (value, path) =>
-    ({ type: 'call.transcript', ...object({ id: str, at: nullable(str), who: nullable(speaker), text: nullable(str), seq: optional(seq), final: optional(bool), channel: optional(str) })(value, path) }),
+    ({ type: 'call.transcript', ...object({ id: str, at: nullable(str), who: nullable(speaker), text: nullable(str), seq: lenientSeq, final: optional(bool), channel: optional(str) })(value, path) }),
   'call.transcript_cut': (value, path) =>
     ({ type: 'call.transcript_cut', ...object({ id: str, at: nullable(str), who: speaker, seq })(value, path) }),
   'call.ended': (value, path) => ({ type: 'call.ended', ...object({ id: str, at: nullable(str), reason: nullable(str) })(value, path) }),

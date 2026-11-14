@@ -258,3 +258,54 @@ def test_lapse_is_said_when_a_spoken_entry_follows_the_timeout_entry(clock, kind
         await e.aclose()
     asyncio.run(seen())
     asyncio.run(reread())
+
+
+# --- item 8: after a restart mid-confirmation the resumed agent must ask again before it confirms
+
+class RealOn(Real):
+    """Real, with the engine kind chosen (the direct engine has no graph to spy on)."""
+    def __init__(self, tmp_path, kind):
+        super().__init__(tmp_path)
+        self.kind = kind
+
+    def card_status(self):
+        return self.app.state.bank.execute("SELECT status FROM cards WHERE card_id='CARD-1001-A'").fetchone()[0]
+
+    async def open(self):
+        call = (await self.http.post("/calls")).json()
+        self.id = call["call_id"]
+        self.auth = {"Authorization": f"Bearer {self.app.state.calls[self.id]['worker_token']}"}
+        await self.http.post(f"/calls/{self.id}/verify", headers={"X-Keypad-Token": call["keypad_token"]},
+                             json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"})
+        client = CallStateClient(self.id, self.app.state.calls[self.id]["worker_token"], agent="front_door",
+                                 base_url=BASE, transport=httpx.ASGITransport(app=self.app))
+        self.engine = self.kind(client, FakeSession(FrontDoor(step=DOC.steps["front"])), Rec())
+        await self.engine.start()
+
+
+@pytest.mark.parametrize("kind", [DirectEngine, LangGraphEngine])
+def test_after_a_restart_confirm_freeze_needs_a_new_request_freeze(clock, tmp_path, kind):
+    async def go():
+        w = RealOn(tmp_path, kind)
+        await w.open()
+        await w.http.post(f"/calls/{w.id}/handoff", json={"to": "lost_card"}, headers=w.auth)
+        r = await w.http.post(f"/calls/{w.id}/joined?flow=true", json={"agent": "lost_card"}, headers=w.auth)
+        await w.engine.observed(r.json()["flow"])
+        call = w.app.state.calls[w.id]
+        await w.act("request_freeze")
+        await w.act("confirm_freeze")
+        assert w.engine.view.step == "freeze"
+        flowstate.unconfirm(call["flow"], w.clk())  # the restart: the yes is gone, the position is back at the confirm step
+        call["pending"] = None  # the resumed agent's join drops the freeze the previous one asked for
+        await w.engine.observed(await w.engine.client.get_flow())
+        assert w.engine.view.step == "freeze_confirm"
+        assert (await w.act("confirm_freeze")).status_code == 403  # it never asked the caller: refused
+        assert flowstate.step_of(call["flow"]).type == "confirm" and w.card_status() == "active"
+        assert (await w.act("request_freeze")).status_code == 200  # asks again, hears the read-back
+        assert w.engine.view.step == "freeze_confirm"
+        assert (await w.act("confirm_freeze")).status_code == 200  # the caller's yes
+        assert (await w.act("freeze_card")).status_code == 200
+        assert w.engine.view.step == "lost_card" and w.card_status() == "frozen" and w.engine.holds == 0
+        assert w.engine.session.said == []
+        await w.engine.aclose()
+    asyncio.run(go())

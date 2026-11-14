@@ -58,22 +58,22 @@ function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<Ca
         </span>
       ),
     },
-    { id: 'line', header: messages.columns.line, cell: (call) => <span title={call.line}><UntrustedText text={call.line} /></span> },
-    { id: 'flow', header: messages.columns.flow, cell: (call) => <span className="mono" title={`${call.flow}@${call.version}`}><UntrustedText text={`${call.flow}@${call.version}`} /></span> },
+    { id: 'line', header: messages.columns.line, cell: (call) => <span title={call.line}>{call.line}</span> },
+    { id: 'flow', header: messages.columns.flow, cell: (call) => <span className="mono" title={`${call.flow}@${call.version}`}>{`${call.flow}@${call.version}`}</span> },
     {
       id: 'step',
       header: messages.columns.step,
       cell: (call) => (
         <span title={`${call.step} (${call.stepType})`}>
-          {/* Plain text child (still escaped by React) so the spec reads exactly the step name. */}
-          <span data-testid={wallTestIds.rowStep}>{call.step}</span> <span className="xs muted"><UntrustedText text={call.stepType} /></span>
+          {/* Line, flow, step and agent names are admin-authored, so plain text (React escapes it). */}
+          <span data-testid={wallTestIds.rowStep}>{call.step}</span> <span className="xs muted">{call.stepType}</span>
         </span>
       ),
     },
     {
       id: 'agent',
       header: messages.columns.handledBy,
-      cell: (call) => (call.agent === null ? dash : <span title={call.agent}><Pill tone="ai"><UntrustedText text={call.agent} /></Pill></span>),
+      cell: (call) => (call.agent === null ? dash : <span title={call.agent}><Pill tone="ai">{call.agent}</Pill></span>),
     },
     {
       id: 'time',

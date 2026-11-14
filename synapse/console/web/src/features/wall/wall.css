@@ -1,7 +1,16 @@
 /* Live wall. Compact rows, tokens only. */
 .wall { --row-h: var(--row-h-compact); }
-/* The shell's main area scrolls, so the header sticks to it; the wrapper must not become its own scroller. */
-.wall .tblwrap { overflow: visible; }
+/* Wide table: scroll sideways inside the panel (no page-level horizontal scroll); the first column stays put.
+   shortcut: a sideways scroller cannot also let the header stick to the shell's scroll, so the header scrolls away with long lists. */
+.wall .tblwrap {
+  overflow-x: auto;
+  overflow-y: clip;
+  max-height: none;
+  /* Edge shadow on the right while there is more to scroll to; it fades once the last column is reached. */
+  background:
+    linear-gradient(to left, var(--bg-surface) var(--s-2), transparent) right / var(--s-6) 100% no-repeat local,
+    linear-gradient(to left, var(--line-strong), transparent) right / var(--s-2) 100% no-repeat scroll;
+}
 .wall-call { gap: var(--s-2); align-items: center; }
 .wall-wrap { position: relative; }
 /* Over the table's top edge, so it never pushes the rows being read. */

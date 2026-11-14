@@ -46,6 +46,7 @@ from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, en
 from . import flowstate
 from .flowsnap import Flows
 from .store import Store
+from .transcript import mask
 from . import chat_routes, feed, flow_admin, staff, staff_state, transcript_routes
 from .ctx import Ctx
 from .voiceprints import (DEFAULT_THRESHOLD, REASON_CALL_ENDED, REASON_DOB_LOCKED, REASON_DOB_UNAVAILABLE, REASON_NO_MATCH,
@@ -90,14 +91,10 @@ CHAT_LINES = {"rate": "Please wait a moment before sending another message.",
               "too_long": "Please keep each message under 500 characters.",
               "session_cap": "This chat has reached its message limit.",
               "ended": "This chat has ended.",
-              "pin_or_card": "Please never type your PIN or card number in the chat. Use the PIN field instead."}
+              "pin_or_card": "Please never type your PIN or card number in the chat. Use the PIN field instead.",
+              "not_chat": "This call does not take chat messages."}
 CHAT_STATUS = {"rate": 429, "session_cap": 429, "too_long": 413}
 
-
-def deliver_to_worker(call_id: str, text: str) -> None:
-    """Hand a stored, masked caller chat turn to the call's worker."""
-    # shortcut: stub, nothing is delivered; the turn sits in call["inbound_chat"] until d1's table lands. The LiveKit server API cannot send lk.chat streams, so this is either a gateway
-    # relay participant in the room or call-state inbound-chat events the worker reads; build it once sonnet-handoff rules.
 
 
 class Dispatcher(Protocol):
@@ -1457,41 +1454,48 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return out
 
     @app.post("/calls/{call_id}/messages")
-    def message(call_id: str, body: MessageBody, x_keypad_token: str = Header("")):
-        # order: limits, then the PIN and card guard, then the masked turn is stored, then it goes to the worker
+    def message(call_id: str, body: MessageBody, request: Request, x_keypad_token: str = Header("")):
+        # order: token, channel, limits, then the PIN and card guard, then the masked turn is stored for the worker's long-poll
         call = get_call(call_id)
         reap()
-        if not token_ok(x_keypad_token, call["keypad_hash"]):
-            raise HTTPException(403, "bad token")
-        now = clock()
-        with lock:
-            chat = call.get("chat")
-            lapsed = chat and (now - chat["last"] > CHAT_IDLE or now - chat["start"] > CHAT_MAX_SECONDS)
-            if lapsed and call["state"] != "ended":
-                finish(call, "message", "expired")
-        with mutate(call_id) as call:  # a refusal keeps the counts taken before it
-            if call["state"] == "ended":
-                raise HTTPException(409, CHAT_LINES["ended"])
-            chat = call.setdefault("chat", {"start": now, "last": now, "count": 0, "recent": []})
-            chat["recent"] = [t for t in chat["recent"] if now - t < CHAT_WINDOW]
-            reason = ("rate" if len(chat["recent"]) >= CHAT_RATE else "session_cap" if chat["count"] >= CHAT_MAX_MESSAGES
-                      else "too_long" if len(body.text) > CHAT_MAX_CHARS else None)
-            if reason:  # folded per call and reason, so a flood cannot grow the audit log
-                audit_refusal(call_id, reason, "message", call_id=call_id)
-                raise HTTPException(CHAT_STATUS[reason], CHAT_LINES[reason])
-            chat["recent"].append(now)
-            chat["count"] += 1
-            chat["last"] = now
-            # shortcut: any 4+ digit run is refused (a year or an amount too), the house's fail-safe redactor; narrow it if callers trip on it
-            if "[number withheld]" in redact_keypad(body.text):
-                audit(call, "message", "refused", "pin_or_card")
-                raise HTTPException(422, CHAT_LINES["pin_or_card"])
-            at = datetime.fromtimestamp(time.time(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            # not a transcript row: the worker owns transcript seq, so the turn waits as an inbound-chat event in its own id space
-            line = add_line([], "caller", body.text, 0, at, secrets=(call.get("keypad_token", ""), call.get("worker_token", "")))
-            inbound = call.setdefault("inbound_chat", [])
-            inbound.append({"id": len(inbound), "text": line["text"], "channel": "chat", "at": at})
-        deliver_to_worker(call_id, line["text"])
+        audience = "caller" if token_ok(x_keypad_token, call["keypad_hash"]) else None
+        subject = subject_of(request, audience, call_id)
+        with recorded(request, subject, "call.chat_send", call_id, call["customer_id"]) as armed:
+            with lock:
+                d = decider.decide(request, subject, "call.chat_send", Resource("call", call_id), decider.ctx(call_facts(call)),
+                                   call_id=call_id, customer=call["customer_id"])
+            if not d.allow:
+                deny(d, authed=audience is not None)
+            armed.on = True
+            if call.get("channel", "voice") not in ("chat", "chat+voice"):
+                raise HTTPException(409, CHAT_LINES["not_chat"])
+            now = clock()
+            with lock:
+                chat = call.get("chat")
+                lapsed = chat and (now - chat["last"] > CHAT_IDLE or now - chat["start"] > CHAT_MAX_SECONDS)
+                if lapsed and call["state"] != "ended":
+                    finish(call, "message", "expired")
+            with mutate(call_id) as call:  # a refusal keeps the counts taken before it
+                if call["state"] == "ended":
+                    raise HTTPException(409, CHAT_LINES["ended"])
+                chat = call.setdefault("chat", {"start": now, "last": now, "count": 0, "recent": []})
+                chat["recent"] = [t for t in chat["recent"] if now - t < CHAT_WINDOW]
+                reason = ("rate" if len(chat["recent"]) >= CHAT_RATE else "session_cap" if chat["count"] >= CHAT_MAX_MESSAGES
+                          else "too_long" if len(body.text) > CHAT_MAX_CHARS else None)
+                if reason:  # folded per call and reason, so a flood cannot grow the audit log
+                    audit_refusal(call_id, reason, "message", call_id=call_id)
+                    raise HTTPException(CHAT_STATUS[reason], CHAT_LINES[reason])
+                chat["recent"].append(now)
+                chat["count"] += 1
+                chat["last"] = now
+                # shortcut: any 4+ digit run is refused (a year or an amount too), the house's fail-safe redactor; narrow it if callers trip on it
+                if "[number withheld]" in redact_keypad(body.text):
+                    audit(call, "message", "refused", "pin_or_card")
+                    raise HTTPException(422, CHAT_LINES["pin_or_card"])
+                try:  # in the counters' transaction; the store masks again, but only this call knows its own tokens
+                    store.add_inbound_chat(call_id, mask(body.text, (call.get("keypad_token", ""), call.get("worker_token", ""))))
+                except ValueError as e:
+                    raise HTTPException(404) if str(e) == "unknown call" else HTTPException(409, CHAT_LINES["ended"]) from None
         return {"state": "sent"}
 
     @app.post("/calls/{call_id}/closed")

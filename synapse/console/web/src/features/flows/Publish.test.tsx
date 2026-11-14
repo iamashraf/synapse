@@ -57,6 +57,13 @@ describe('publish, reject and compare', () => {
     await waitFor(() => { expect(screen.getByText('Rejected', { selector: '.pill' })).toBeTruthy(); });
   });
 
+  it('caps the reject reason at the server limit of 200 characters', async () => {
+    await open('admin', '/flows/card-lost?version=v003');
+    await userEvent.click(await screen.findByRole('button', { name: 'Reject…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Reject card-lost v3?' });
+    expect(within(dialog).getByRole('textbox', { name: 'Reason' }).getAttribute('maxlength')).toBe('200');
+  });
+
   it('waits for unsaved edits before publishing', async () => {
     await open('admin', '/flows/card-lost?version=v003');
     await userEvent.click(await screen.findByRole('button', { name: 'Add step' }));

@@ -17,7 +17,7 @@ def mask(text: str, secrets: Sequence[str] = ()) -> str:
     return mask_output(redact_keypad(text))
 
 
-def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets: Sequence[str] = ()) -> dict | None:
+def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets: Sequence[str] = (), final: bool = True) -> dict | None:
     """Append one line, newest MAX_LINES kept. A seq at or below the last stored one is a repeat: nothing changes."""
     if who not in _WHO:
         raise ValueError("who must be caller or agent")
@@ -25,10 +25,25 @@ def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets:
         raise ValueError("seq must be an int >= 0")
     if lines and seq <= lines[-1]["seq"]:
         return None
-    line = {"seq": seq, "at": at, "who": who, "text": mask(text, secrets)[:MAX_TEXT]}  # cut after masking: a half number cannot leak
+    line = {"seq": seq, "at": at, "who": who, "text": mask(text, secrets)[:MAX_TEXT], "final": final}  # cut after masking: a half number cannot leak
     lines.append(line)
     del lines[:-MAX_LINES]
     return line
+
+
+def update_line(lines: list[dict], seq: int, text: str, final: bool, secrets: Sequence[str] = ()) -> str:
+    """Replace a non-final line's text with the masked, cut whole string. Returns "missing", "final" (already final),
+    "ignored" (masked text shorter than the stored one and not final) or "updated"."""
+    line = next((l for l in lines if l["seq"] == seq), None)
+    if line is None:
+        return "missing"
+    if line.get("final", True):
+        return "final"
+    new = mask(text, secrets)[:MAX_TEXT]  # the whole string each time: a number split over updates is masked as a whole
+    if len(new) < len(line["text"]) and not final:
+        return "ignored"
+    line["text"], line["final"] = new, final
+    return "updated"
 
 
 def mark_truncated(lines: list[dict], seq: int) -> str | None:
@@ -43,4 +58,4 @@ def mark_truncated(lines: list[dict], seq: int) -> str | None:
 
 
 def view(lines: list[dict], secrets: Sequence[str] = ()) -> list[dict]:
-    return [{"at": l["at"], "who": l["who"], "text": mask(l["text"], secrets), "truncated": bool(l.get("truncated"))} for l in lines]
+    return [{"at": l["at"], "who": l["who"], "text": mask(l["text"], secrets), "truncated": bool(l.get("truncated")), "final": l.get("final", True)} for l in lines]

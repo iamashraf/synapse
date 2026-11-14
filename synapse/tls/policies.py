@@ -39,6 +39,8 @@ CALLSTATE = _table({
     **{route: {"agent"} for route in FLOW_ROUTES},
     "POST /calls/{call_id}/transcript": {"agent"},
     "POST /calls/{call_id}/transcript/{seq}/cut": {"agent"},
+    "PATCH /calls/{call_id}/transcript/{seq}": {"agent"},
+    "POST /calls/{call_id}/speaking": {"agent"},
     "GET /staff/calls": {"console"},
     "GET /staff/calls/{call_id}": {"console"},
     "GET /staff/calls/{call_id}/state": {"console", "e2e"},

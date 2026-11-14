@@ -4,6 +4,7 @@ Each such module offers `router(ctx: Ctx) -> APIRouter`; create_app includes it 
 into app.py: it uses only these members, so it can be built and tested with a fake Ctx."""
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -29,3 +30,4 @@ class Ctx:
     gate: Callable[[str], Any]
     # (call, sid, read=False) -> None, or HTTPException: the participant check, called first inside a `mutate` block.
     check_caller: Callable[..., None]
+    clock: Callable[[], float] = time.monotonic  # for rate windows; create_app passes its injectable clock

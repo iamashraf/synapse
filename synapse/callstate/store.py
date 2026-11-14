@@ -26,6 +26,7 @@ COLUMNS = ("id, room, state, customer_id, keypad_hash, worker_hash, record, pend
            "client, caller_joined, voice_attempts, trace_span")
 END_REASONS = ("hangup", "closed", "expired")
 EVENT_KEYS = {"call_id", "trace_id", "at", "kind", "data"}
+REPLACES = ("seq", "who")  # an event row may name one data key: older rows of the same call and kind with that value go
 EVENT_CAP = 20000  # newest rows kept
 
 
@@ -80,12 +81,16 @@ class Store:
     def add_events(self, rows: list[dict]) -> None:
         """Append events and trim to the newest EVENT_CAP. Joins an open tx, else runs in its own."""
         for r in rows:
-            if set(r) != EVENT_KEYS:
+            if set(r) - {"replaces"} != EVENT_KEYS or r.get("replaces", "seq") not in REPLACES:
                 raise ValueError("event keys must be exactly " + ", ".join(sorted(EVENT_KEYS)))
-        args = [(r["call_id"], r["trace_id"], r["at"], r["kind"], json.dumps(r["data"])) for r in rows]
 
         def write():
-            self.conn.executemany("INSERT INTO call_events(call_id, trace_id, at, kind, data) VALUES(?,?,?,?,?)", args)
+            for r in rows:  # delete-then-insert in one transaction: the replacement gets a larger seq, so a cursor on the old row skips nothing
+                if key := r.get("replaces"):  # key is one of REPLACES, never caller text
+                    self.conn.execute(f"DELETE FROM call_events WHERE call_id=? AND kind=? AND json_extract(data, '$.{key}')=?",
+                                      (r["call_id"], r["kind"], r["data"][key]))
+                self.conn.execute("INSERT INTO call_events(call_id, trace_id, at, kind, data) VALUES(?,?,?,?,?)",
+                                  (r["call_id"], r["trace_id"], r["at"], r["kind"], json.dumps(r["data"])))
             self.conn.execute("DELETE FROM call_events WHERE seq <= "
                               "(SELECT seq FROM call_events ORDER BY seq DESC LIMIT 1 OFFSET ?)", (EVENT_CAP,))
         if self.conn.in_transaction:

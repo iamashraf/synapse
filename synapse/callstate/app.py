@@ -96,7 +96,7 @@ CHAT_STATUS = {"rate": 429, "session_cap": 429, "too_long": 413}
 
 def deliver_to_worker(call_id: str, text: str) -> None:
     """Hand a stored, masked caller chat turn to the call's worker."""
-    # shortcut: stub, nothing is delivered. The LiveKit server API cannot send lk.chat streams, so this is either a gateway
+    # shortcut: stub, nothing is delivered; the turn sits in call["inbound_chat"] until d1's table lands. The LiveKit server API cannot send lk.chat streams, so this is either a gateway
     # relay participant in the room or call-state inbound-chat events the worker reads; build it once sonnet-handoff rules.
 
 
@@ -1486,10 +1486,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if "[number withheld]" in redact_keypad(body.text):
                 audit(call, "message", "refused", "pin_or_card")
                 raise HTTPException(422, CHAT_LINES["pin_or_card"])
-            lines = call.setdefault("transcript", [])
             at = datetime.fromtimestamp(time.time(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            line = add_line(lines, "caller", body.text, lines[-1]["seq"] + 1 if lines else 0, at,
-                            secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), channel="chat")
+            # not a transcript row: the worker owns transcript seq, so the turn waits as an inbound-chat event in its own id space
+            line = add_line([], "caller", body.text, 0, at, secrets=(call.get("keypad_token", ""), call.get("worker_token", "")))
+            inbound = call.setdefault("inbound_chat", [])
+            inbound.append({"id": len(inbound), "text": line["text"], "channel": "chat", "at": at})
         deliver_to_worker(call_id, line["text"])
         return {"state": "sent"}
 

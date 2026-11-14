@@ -44,19 +44,19 @@ def say(c, call, text, token=None):
 
 
 def stored(c, call):
-    return c.app.state.calls[call["call_id"]]["transcript"]
+    return c.app.state.calls[call["call_id"]].get("inbound_chat", [])
 
 
 def test_happy_path_stores_a_chat_turn_and_delivers_it(env):
     c, clk, call, sent, _ = env
     r = say(c, call, "press 1 please")
     assert r.status_code == 200
-    assert stored(c, call) == [{"seq": 0, "at": stored(c, call)[0]["at"], "who": "caller", "text": "press 1 please",
-                                "channel": "chat"}]
+    assert stored(c, call) == [{"id": 0, "at": stored(c, call)[0]["at"], "text": "press 1 please", "channel": "chat"}]
+    assert not c.app.state.calls[call["call_id"]].get("transcript")  # the worker owns transcript seq
     assert sent == [(call["call_id"], "press 1 please")]
     clk.t += 3
     say(c, call, "and again")
-    assert [l["seq"] for l in stored(c, call)] == [0, 1]
+    assert [l["id"] for l in stored(c, call)] == [0, 1]
 
 
 def test_wrong_token_refused(env):

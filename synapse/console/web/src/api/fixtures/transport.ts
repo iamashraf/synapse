@@ -54,7 +54,7 @@ function failure(status: number, code: string, message: string, details?: Record
 
 /** The contract's snake_case wire names for the UI types the fixtures hold. */
 const wireVersionInfo = <T extends { createdAt: string }>({ createdAt, ...rest }: T) => ({ ...rest, created_at: createdAt });
-const wireLine = <T extends { testOnly: boolean; boundAt: string }>({ testOnly, boundAt, ...rest }: T) => ({ ...rest, test_only: testOnly, bound_at: boundAt });
+const wireLine = <T extends { testOnly: boolean; boundAt: string | null }>({ testOnly, boundAt, ...rest }: T) => ({ ...rest, test_only: testOnly, bound_at: boundAt });
 const wireCatalogue = (c: typeof fixtureCatalogue) => ({
   step_types: c.stepTypes,
   agents: c.agents.map(({ promptVersion, ...rest }) => ({ ...rest, prompt_version: promptVersion })),

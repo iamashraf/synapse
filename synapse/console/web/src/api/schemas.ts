@@ -106,7 +106,7 @@ export const parseCatalogue = object({
       }),
     ),
   ),
-  agents: arrayOf(object({ id: str, label: str, tools: arrayOf(str), promptVersion: field('prompt_version', str) })),
+  agents: arrayOf(object({ id: str, label: str, tools: arrayOf(str), promptVersion: field('prompt_version', nullable(str)) })),
   tools: arrayOf(object({ name: str, label: str, stateChanging: field('state_changing', bool) })),
   lines: arrayOf(object({ id: str, kind: literal('fixed', 'built'), label: str, text: optional(str) })),
   limits: recordOf(jsonValue),
@@ -140,8 +140,11 @@ const parseFlowNode: Parser<FlowNode> = (value, path = '$') => {
   return { ...record, id, type };
 };
 
+/** The gateway sends the integer 1 (Literal[1]); kept as received so a draft or validate request sends it back unchanged. */
+const parseFlowSchema: Parser<string | number> = (value, path = '$') => (typeof value === 'number' ? num(value, path) : str(value, path));
+
 export const parseFlowGraph = object({
-  schema: str,
+  schema: parseFlowSchema,
   flow: str,
   description: str,
   start: str,
@@ -184,12 +187,12 @@ export const parsePublishResult = object({
 export const parseLine = object({
   id: str,
   label: str,
-  number: str,
+  number: nullable(str),
   flow: str,
   version: str,
   testOnly: field('test_only', bool),
-  boundAt: field('bound_at', str),
-  by: str,
+  boundAt: field('bound_at', nullable(str)),
+  by: nullable(str),
   can: arrayOf(str),
 });
 

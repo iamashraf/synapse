@@ -24,6 +24,21 @@ def test_regulated_topic(text, topic):
     assert regulated_topic(text) == topic
 
 
+@pytest.mark.parametrize("text,topic", [
+    ("I have two complaints", "complaint"), ("I am complaining about the fee", "complaint"), ("I complained last week", "complaint"),
+    ("following a bereavement", "bereavement"), ("she is bereaved", "bereavement"), ("my dad passed away", "bereavement"),
+    ("he is deceased", "bereavement"), ("a death in the family", "bereavement"),
+    ("I am vulnerable", "vulnerability"), ("I have a vulnerability", "vulnerability"), ("I have a disability", "vulnerability"),
+    ("my son is disabled", "vulnerability"), ("I am one of the carers", "vulnerability"),
+    ("make an investment", "investment"), ("is investing safe", "investment"), ("I invested last year", "investment"),
+    ("my investments fell", "investment"), ("I want to invest", "investment"),
+    ("I was defrauded", "fraud"), ("it was a scam", "fraud"), ("these scams are common", "fraud"), ("a fraudulent payment", "fraud"),
+    ("it was fraud", "fraud"), ("scammers rang me", "fraud"),
+    ("please investigate this charge", None), ("can I disable my card", None), ("the investigator called", None), ("the careers page", None)])
+def test_regulated_topic_forms_and_near_misses(text, topic):
+    assert regulated_topic(text) == topic
+
+
 def test_every_topic_is_case_insensitive_and_named():
     assert set(REGULATED_TOPICS) == {"complaint", "bereavement", "fraud", "financial_difficulty", "vulnerability", "legal", "investment"}
     assert regulated_topic("COMPLAINT") == "complaint"

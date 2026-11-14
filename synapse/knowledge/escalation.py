@@ -8,21 +8,21 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 MAX_ATTACHMENT_BYTES = 12_288  # call-state's cap on the attachment; the model enforces the same number
 
 REGULATED_TOPICS: dict[str, re.Pattern] = {k: re.compile(rf"\b(?:{v})\b", re.I) for k, v in {
-    "complaint": r"complain|complaint|ombudsman",
-    "bereavement": r"died|death|passed away|deceased|bereave|executor|probate",
-    "fraud": r"scam|scammed|fraud|tricked|stolen money|unauthori[sz]ed",
+    "complaint": r"complain\w*|ombudsman",
+    "bereavement": r"died|deaths?|passed away|deceased|bereave\w*|executor|probate",
+    "fraud": r"scam\w*|(?:de)?fraud\w*|tricked|stolen money|unauthori[sz]ed",
     "financial_difficulty": r"can't pay|cannot pay|can't afford|arrears|in debt|missed (?:a )?payment|struggling to pay",
-    "vulnerability": r"disab|carer|mental health|vulnerab",
+    "vulnerability": r"disabled|disabilit(?:y|ies)|carers?|mental health|vulnerab\w*",
     "legal": r"solicitor|lawyer|court|power of attorney|bankrupt",
-    "investment": r"invest|shares|stocks|pension transfer|crypto",
+    "investment": r"invest(?:s|ed|ing|ment|ments|or|ors)?|shares|stocks|pension transfer|crypto",
 }.items()}
 
 Trigger = Literal["caller_request", "knowledge_refused", "regulated_topic", "low_confidence"]
 
 
 def regulated_topic(text: str) -> str | None:
-    """The first regulated topic the caller's words touch. shortcut: a word-bounded prefix such as "disab" or "invest"
-    only matches the whole word, so "disabled" is missed; widen the patterns when a real call shows it."""
+    """The first regulated topic the caller's words touch. Every pattern is word-bounded; stems take suffixes ("complain\\w*") or an
+    explicit list ("investing" and "investment", not "investigate"). shortcut: English forms only, widen when a real call shows a miss."""
     return next((k for k, p in REGULATED_TOPICS.items() if p.search(text.replace("’", "'"))), None)
 
 

@@ -208,3 +208,22 @@ def test_entrypoint_seeds_reader_from_record_chat_consumed(monkeypatch, consumed
     ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", "channel": "chat"})
     asyncio.run(agent.entrypoint(ctx))
     assert made == [expect]
+
+
+def test_client_seeds_line_seq_from_record_and_tolerates_bad_fields():
+    from synapse.workers.common import CallStateClient
+    c = CallStateClient("c1", "t", agent="front_door", base_url="http://x")
+    for rec, want in (({"transcript_next_seq": 7}, 7), ({}, 0), ({"transcript_next_seq": "junk"}, 0), (None, 0)):
+        c.seed_seq(rec)
+        assert c._line_seq == want
+
+
+@pytest.mark.parametrize("meta", [{}, {"resume": True}])
+def test_entrypoint_seeds_before_lines_on_redispatch_and_resume(monkeypatch, meta):
+    import json
+    from synapse.workers import agent
+    from tests.session_harness import fake_job_ctx
+    ctx = fake_job_ctx(monkeypatch, record={"active": "front_door", "transcript_next_seq": 5})
+    ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", **meta})
+    asyncio.run(agent.entrypoint(ctx))
+    assert ctx.seeded == [5]

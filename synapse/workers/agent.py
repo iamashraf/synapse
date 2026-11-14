@@ -303,6 +303,7 @@ async def entrypoint(ctx: JobContext):
     if meta.resume:
         try:
             record = await fetch_record(client)
+            client.seed_seq(record)
             first = resumed_agent(record)
             consumed = int(record.get("chat_consumed") or 0)
             before = asyncio.ensure_future(full_transcript(memory, "", True))
@@ -315,6 +316,7 @@ async def entrypoint(ctx: JobContext):
     else:
         try:  # a job re-dispatched mid-call (another replica): call-state's active agent is the one to start with
             rec = await asyncio.wait_for(client.get_record(), RECORD_WAIT)
+            client.seed_seq(rec)
             active, consumed = rec["active"], int(rec.get("chat_consumed") or 0)
             if active != specialists.FRONT_DOOR:
                 if deps.engine is None:  # with a flow the position decides

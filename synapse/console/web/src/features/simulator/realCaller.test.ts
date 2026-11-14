@@ -223,6 +223,12 @@ describe('real caller: verify identity from the demo route', () => {
     expect(verifyBody(d.requests)).toEqual([]);
   });
 
+  it('treats a repeated name as unavailable even when the other copy is invalid', async () => {
+    const bad = { callers: [{ name: 'Dan', customer_id: 'C1', card_last4: '1111' }, { name: 'Dan', customer_id: 'C2', card_last4: 'xx' }] };
+    const h = setup((url) => (url === '/api/demo/simulator' ? json(bad) : sseResponse([])));
+    expect(await h.t.callers()).toEqual([]);
+  });
+
   it('lists no names when the route is off', async () => {
     expect(await setup(() => json({}, 404)).t.callers()).toEqual([]);
   });

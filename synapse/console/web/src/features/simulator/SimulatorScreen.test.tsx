@@ -511,6 +511,16 @@ describe('caller page: chat', () => {
     expect(sys.closest('li.sys')?.querySelector('.untrusted')?.textContent).toContain('<b>Use the secure field.</b>');
   });
 
+  it('renders a route name with a bidi override through UntrustedText in the strip and the verify line', async () => {
+    const name = 'Marta\u202Egnp.exe';
+    const f = fake({ callers: () => Promise.resolve([name]) });
+    await startChat(f);
+    for (const lead of [/Chatting as/, /Checking as/]) {
+      const holder = screen.getByText(lead, { exact: false });
+      expect(holder.querySelector('.untrusted')?.textContent).toContain(name);
+    }
+  });
+
   it('renders the line name in the chat, call and switching headings through UntrustedText', async () => {
     let release: () => void = () => undefined;
     const f = fake({ switchToCall: () => new Promise<void>((r) => { release = r; }) });

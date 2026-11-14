@@ -80,7 +80,7 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
     if (token) headers[KEYPAD_HEADER] = token;
     return doFetch(path, { method: 'POST', signal: abort.signal, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   };
-  /** The demo route's callers by name. Invalid entries are dropped; a repeated name fails the whole response (empty). An empty result (any failure, wrong shape) is not cached: the next call retries. A non-empty one is cached for the page. */
+  /** The demo route's callers by name. Invalid entries are dropped; a repeated name (valid or not) fails the whole response (empty). An empty result (any failure, wrong shape) is not cached: the next call retries. A non-empty one is cached for the page. */
   const loadIdentities = () => {
     if (identities) return identities;
     const p = (async () => {
@@ -89,10 +89,12 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
       try {
         const res = await doFetch(callerEndpoints.demoCallers, { signal: abort.signal });
         const list = res.status === 200 ? ((await res.json()) as { callers?: unknown }).callers : undefined;
-        for (const c of Array.isArray(list) ? list : []) {
+        const raw: unknown[] = Array.isArray(list) ? list : [];
+        const names = raw.map((c) => (c as { name?: unknown } | null)?.name).filter((n) => typeof n === 'string');
+        if (new Set(names).size < names.length) duplicate = true; // before validating: an invalid twin still makes the name ambiguous
+        for (const c of duplicate ? [] : raw) {
           const { name, customer_id, card_last4 } = (c ?? {}) as Record<string, unknown>;
           if ([name, customer_id].every((v) => typeof v === 'string' && v.length > 0 && v.length <= 64) && typeof card_last4 === 'string' && /^[0-9]{4}$/.test(card_last4)) {
-            if (found.has(name as string)) { found.clear(); duplicate = true; break; }
             found.set(name as string, { customer_id: customer_id as string, card_last4 });
           }
         }

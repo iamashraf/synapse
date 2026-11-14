@@ -102,7 +102,7 @@ export function Connecting({ c }: { readonly c: Caller }) {
     <div className="caller-cols">
       <Panel title={call ? m.callHeading(<UntrustedText text={t.lineName} srLabel={messages.lineSr} />) : m.chatHeading(<UntrustedText text={t?.lineName ?? ''} srLabel={messages.lineSr} />)} headingLevel={2} actions={<Pill tone="live" icon={call ? 'phone' : 'message'}>{m.pill}</Pill>}>
         <div className="col g3">
-          <p>{m.usually} {call ? m.asCall(t.customer) : m.asChat(t?.customer ?? '')}</p>
+          <p>{m.usually} {call ? m.asCall(<UntrustedText text={t.customer} />) : m.asChat(<UntrustedText text={t?.customer ?? ''} />)}</p>
           <Stepper label={messages.progress} steps={call ? m.callSteps : m.chatSteps} current={c.step} words={messages.stepWords} />
           <div className="row g3 wrap">
             <Button icon="x" onClick={c.cancel}>{call ? m.cancelCall : m.cancelChat}</Button>
@@ -142,7 +142,7 @@ function VerifyForm({ chat, who, onVerify, onIdentity }: { readonly chat: boolea
       <summary><Icon name="shield-check" /> {m.summary}</summary>
       <form className="col g3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         {last4 !== undefined && <CallerCard name={last4 === null ? undefined : who} last4={last4 ?? undefined} />}
-        <p className="sm">{m.checkingAs(who)} {chat ? m.chatWhere : m.callWhere}</p>
+        <p className="sm">{m.checkingAs(<UntrustedText text={who} />)} {chat ? m.chatWhere : m.callWhere}</p>
         <Field label={m.pin}>
           {(control) => <Input {...control} ref={pinRef} type="password" inputMode="numeric" autoComplete="one-time-code" maxLength={6} onInput={(e) => { e.currentTarget.value = digits(e.currentTarget.value, 6); }} />}
         </Field>
@@ -169,7 +169,7 @@ function Strip({ c, chat }: { readonly c: Caller; readonly chat: boolean }) {
         <Pill tone="ai"><UntrustedText text={t?.lineName ?? ''} /></Pill>
         {c.verified ? <Pill tone="verified">Verified</Pill> : <Pill tone="unverified">Not verified</Pill>}
         {c.switched && <Pill tone="live" icon="message">{messages.call.startedAsChat}</Pill>}
-        <span>{chat ? messages.chat.chatting(who) : messages.call.calling(who)}</span>
+        <span>{(chat ? messages.chat.chatting : messages.call.calling)(<UntrustedText text={who} />)}</span>
         {c.ref !== undefined && (chat || c.switched) && <span className="mono">{messages.problem.ref(c.ref)}</span>}
       </div>
       <div className="caller-timer"><Timer since={c.since} /><small>{chat ? messages.chat.length : messages.call.length}</small></div>

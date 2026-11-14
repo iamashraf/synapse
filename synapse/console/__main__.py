@@ -70,15 +70,25 @@ def calls_config() -> CallsConfig | None:
     return CallsConfig(client=HttpCallState(url, staff_token_file=os.environ.get("STAFF_TOKEN_FILE"))) if url else None
 
 
-def studio_client():
-    """CONSOLE_STUDIO_URL names the studio; https gets mutual TLS under the console's certificate, which must carry the
-    identity staff-gateway (the studio trusts X-Synapse-Staff only from that peer)."""
-    url = os.environ.get("CONSOLE_STUDIO_URL")
+def studio_client(env=os.environ):
+    """CONSOLE_STUDIO_URL names the studio; https gets mutual TLS under the gateway certificate (identity staff-gateway, the only
+    peer the studio trusts X-Synapse-Staff from) in STUDIO_CLIENT_TLS_DIR. Unset, the console's own TLS_CLIENT_DIR is used,
+    but not under SYNAPSE_REQUIRE_TLS=1: the console identity would not be trusted, so it fails closed."""
+    url = env.get("CONSOLE_STUDIO_URL")
     if not url:
         return None
     import httpx
-    from synapse.tls.clients import async_transport
-    return httpx.AsyncClient(base_url=url, transport=async_transport(url), timeout=httpx.Timeout(10.0, connect=2.0))
+    from synapse.tls.client import AsyncRotatingTransport, ClientTls
+    from synapse.tls.clients import _check, async_transport
+    from synapse.tls.switch import require_tls
+    folder = env.get("STUDIO_CLIENT_TLS_DIR")
+    if folder and _check(url, env):
+        transport = AsyncRotatingTransport(ClientTls(Path(folder)))  # a missing folder stops startup with ValueError naming it
+    elif require_tls(env):
+        raise ValueError("STUDIO_CLIENT_TLS_DIR is required when SYNAPSE_REQUIRE_TLS=1: the studio trusts the staff role only from staff-gateway")
+    else:
+        transport = async_transport(url)
+    return httpx.AsyncClient(base_url=url, transport=transport, timeout=httpx.Timeout(10.0, connect=2.0))
 
 
 def configure_logging(stream=None) -> None:

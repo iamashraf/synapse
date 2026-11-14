@@ -195,3 +195,16 @@ def test_after_the_switch_worker_requests_need_the_voice_callers_sid(tmp_path, m
     assert run(cs.transcript("caller", "spoken after the join", origin="voice")) is not None and run(cs.get_record())
     assert [l["text"] for l in c.app.state.calls[c.cid]["transcript"]] == ["typed before", "spoken after the join"]
     run(cs.aclose())
+
+
+def test_pure_chat_call_state_read_and_handoff_are_refused_without_a_sid(tmp_path):
+    """Pins today's behaviour for c0/7e: only /record and the transcript routes exempt a chat call from check_caller. A pure
+    chat call has no participant sid, so the verification read is 409 (owns_call reads that as 'owns') and a handoff is refused."""
+    c = Chat(tmp_path, bind_sid=False)
+    cs = CallStateClient(c.cid, c.app.state.calls[c.cid]["worker_token"], agent="lost_card", base_url=BASE,
+                         transport=httpx.ASGITransport(app=c.app))
+    with pytest.raises(httpx.HTTPStatusError) as e:
+        c.h.runner.run(cs.get_state())
+    assert e.value.response.status_code == 409
+    assert c.h.runner.run(cs.request_handoff("front_door")) == {"refused": "caller not joined"}
+    c.h.runner.run(cs.aclose())

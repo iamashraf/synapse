@@ -20,7 +20,7 @@ const statesNav = nav('states', 'Panel states', 'Tools', '/states', 'layers');
 
 // Entries follow the personas mockup: sections My work, Monitor, Set up, People.
 const deskNav = nav('desk', 'Desk', 'My work', '/desk', 'headset');
-const myCallsNav = nav('history', 'My calls', 'My work', '/my-calls', 'history');
+const myCallsNav = nav('history', 'My calls', 'My work', '/desk/calls', 'history');
 const wallNav = nav('wall', 'Live wall', 'Monitor', '/wall', 'activity');
 const queueNav = nav('queue', 'Queue and agents', 'Monitor', '/queue', 'users');
 const alertsNav = nav('alerts', 'Alerts', 'Monitor', '/alerts', 'bell');
@@ -32,13 +32,13 @@ const toolsNav = nav('tools', 'Tools', 'Set up', '/tools', 'sliders');
 const policiesNav = nav('policies', 'Policies', 'Set up', '/policies', 'layers');
 const linesNav = nav('lines', 'Phone numbers', 'Set up', '/phone-numbers', 'phone');
 const simulatorNav = nav('simulator', 'Simulator', 'Set up', '/simulator', 'phone');
-const peopleNav = nav('users', 'Users', 'People', '/people', 'users');
+const peopleNav = nav('users', 'Users', 'People', '/users', 'users');
 const teamNav = nav('users', 'Users', 'People', '/team', 'users');
 
 /** Permissions follow the contract's role table (v1.6b): admins hold no calls.* permission. */
 const agentPermissions = ['calls.read', 'desk.handle'];
 const supervisorPermissions = ['calls.read', 'calls.watch', 'flows.read', 'lines.read'];
-const adminPermissions = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'admin.users.manage'];
+const adminPermissions = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage'];
 
 const supervisorNav = [wallNav, queueNav, alertsNav, flowsNav, linesNav, simulatorNav];
 const adminNav = [overviewNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, linesNav, simulatorNav];

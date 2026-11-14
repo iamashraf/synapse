@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Generic, TypeVar
 
+from synapse.studio.approval import ApprovalRow
 from synapse.studio.blocks.common import NAME, VERSION, canonical_json, version_sha
 from synapse.versioned import utcnow
 
@@ -56,6 +57,35 @@ class Page(Generic[T]):
     next: str | None  # opaque cursor: base64 of the last sort key
 
 
+@dataclass(frozen=True)
+class Gate:
+    kind: str
+    name: str
+    version: str
+    status: str
+    version_sha: str
+    report_sha: str
+    report: dict
+    catalogue_sha256: str | None
+    floor_sha256: str | None
+    packs_sha256: str | None
+    at: str
+
+
+@dataclass(frozen=True)
+class Transition:
+    seq: int
+    kind: str
+    name: str
+    version: str
+    from_state: str | None
+    to_state: str
+    op: str
+    actor: str
+    reason: str | None
+    at: str
+
+
 class RevConflict(Exception):
     def __init__(self, current_rev: int):
         super().__init__(f"stale revision, current is {current_rev}")
@@ -75,7 +105,11 @@ def _schema_v1(db: sqlite3.Connection) -> None:
 
 
 # Append-only. Entry N upgrades a database at schema_version N-1 to N; each runs inside one transaction at open.
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_schema_v1]
+def _schema_v2(db: sqlite3.Connection) -> None:
+    db.executescript((Path(__file__).with_name("schema_v2.sql")).read_text())
+
+
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_schema_v1, _schema_v2]
 
 
 def _j(data) -> str | None:
@@ -134,6 +168,7 @@ class Store:
     def __init__(self, path: Path, *, clock: Callable[[], datetime] = utcnow):
         self._clock = clock
         self._lock = threading.RLock()
+        self._in_tx = False
         self._db = sqlite3.connect(path, autocommit=True, check_same_thread=False)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA foreign_keys=ON")
@@ -166,7 +201,10 @@ class Store:
 
     def _write(self, fn):
         with self._lock:
+            if self._in_tx:  # a call made inside transaction(): it joins that transaction
+                return fn()
             self._db.execute("BEGIN IMMEDIATE")
+            self._in_tx = True
             try:
                 out = fn()
                 self._db.execute("COMMIT")
@@ -174,6 +212,12 @@ class Store:
             except BaseException:
                 self._db.execute("ROLLBACK")
                 raise
+            finally:
+                self._in_tx = False
+
+    def transaction(self, fn: Callable[[], T]) -> T:
+        """Run fn in one BEGIN IMMEDIATE transaction: it commits when fn returns and rolls back when fn raises."""
+        return self._write(fn)
 
     def _rev(self, kind: str, name: str) -> int | None:
         r = self._db.execute("SELECT rev FROM drafts WHERE kind=? AND name=?", (kind, name)).fetchone()
@@ -295,3 +339,106 @@ class Store:
         with self._lock:
             self._db.execute("INSERT INTO meta VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                              (key, value))
+
+    def meta_incr(self, key: str) -> int:
+        with self._lock:
+            n = int(self.meta_get(key) or 0) + 1
+            self.meta_set(key, str(n))
+        return n
+
+    def set_validation(self, kind: str, name: str, rev: int, result: dict) -> None:
+        _check(kind, name)
+        with self._lock:
+            self._db.execute("UPDATE drafts SET last_validation=? WHERE kind=? AND name=? AND rev=?",
+                             (_j(result), kind, name, rev))
+
+    def set_state(self, kind: str, name: str, version: str, state: str, reason: str | None) -> Version:
+        _check(kind, name, version)
+        with self._lock:
+            n = self._db.execute("UPDATE versions SET state=?, retired_reason=? WHERE kind=? AND name=? AND version=?",
+                                 (state, reason, kind, name, version)).rowcount
+            if not n:
+                raise StoreError("not_found", f"{kind} {name} {version}")
+        return self.get_version(kind, name, version)
+
+    def set_disabled(self, kind: str, name: str, version: str) -> Version:
+        """There is no way back: a disabled version is cleared only by cloning it into a new draft."""
+        _check(kind, name, version)
+        with self._lock:
+            self._db.execute("UPDATE versions SET disabled=1 WHERE kind=? AND name=? AND version=?", (kind, name, version))
+        return self.get_version(kind, name, version)
+
+    def previous_retired(self, kind: str, name: str, before: str) -> Version | None:
+        """The newest version below `before` that was superseded and is not disabled: what a rollback restores."""
+        _check(kind, name, before)
+        with self._lock:
+            r = self._db.execute(f"SELECT {_VERSION_COLS} FROM versions WHERE kind=? AND name=? AND version<? AND "
+                                 "state='retired' AND retired_reason='superseded' AND disabled=0 "
+                                 "ORDER BY version DESC LIMIT 1", (kind, name, before)).fetchone()
+        return _version(r) if r else None
+
+    def put_gate(self, kind: str, name: str, version: str, *, status: str, version_sha: str, report_sha: str,
+                 report: dict, catalogue_sha256: str | None, floor_sha256: str | None, packs_sha256: str | None) -> None:
+        _check(kind, name, version)
+        text = _body_text(report)
+
+        def go() -> None:
+            self._db.execute("INSERT INTO gates VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(kind, name, version) DO UPDATE SET "
+                             "status=excluded.status, version_sha=excluded.version_sha, report_sha=excluded.report_sha, "
+                             "report=excluded.report, catalogue_sha256=excluded.catalogue_sha256, "
+                             "floor_sha256=excluded.floor_sha256, packs_sha256=excluded.packs_sha256, at=excluded.at",
+                             (kind, name, version, status, version_sha, report_sha, text, catalogue_sha256, floor_sha256,
+                              packs_sha256, self._now()))
+
+        self._write(go)
+
+    def get_gate(self, kind: str, name: str, version: str) -> Gate | None:
+        _check(kind, name, version)
+        with self._lock:
+            r = self._db.execute("SELECT kind, name, version, status, version_sha, report_sha, report, catalogue_sha256, "
+                                 "floor_sha256, packs_sha256, at FROM gates WHERE kind=? AND name=? AND version=?",
+                                 (kind, name, version)).fetchone()
+        return Gate(*r[:6], json.loads(r[6]), *r[7:]) if r else None
+
+    def add_approval(self, kind: str, name: str, version: str, row: ApprovalRow) -> None:
+        _check(kind, name, version)
+        with self._lock:
+            self._db.execute("INSERT INTO approvals (kind, name, version, approver, channel, decision, at, stepup_at, "
+                             "version_sha, gate_sha) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                             (kind, name, version, row.approver, row.channel, row.decision, row.at, row.stepup_at,
+                              row.version_sha, row.gate_sha))
+
+    def approvals(self, kind: str, name: str, version: str) -> list[ApprovalRow]:
+        _check(kind, name, version)
+        with self._lock:
+            rows = self._db.execute("SELECT approver, channel, decision, at, stepup_at, version_sha, gate_sha FROM approvals "
+                                    "WHERE kind=? AND name=? AND version=? ORDER BY id", (kind, name, version)).fetchall()
+        return [ApprovalRow(*r) for r in rows]
+
+    def add_transition(self, kind: str, name: str, version: str, from_state: str | None, to_state: str, op: str,
+                       actor: str, reason: str | None) -> None:
+        _check(kind, name, version)
+        with self._lock:
+            self._db.execute("INSERT INTO transitions (kind, name, version, from_state, to_state, op, actor, reason, at) "
+                             "VALUES (?,?,?,?,?,?,?,?,?)", (kind, name, version, from_state, to_state, op, actor, reason,
+                                                            self._now()))
+
+    def transitions(self, kind: str, name: str) -> list[Transition]:
+        _check(kind, name)
+        with self._lock:
+            rows = self._db.execute("SELECT seq, kind, name, version, from_state, to_state, op, actor, reason, at FROM "
+                                    "transitions WHERE kind=? AND name=? ORDER BY seq", (kind, name)).fetchall()
+        return [Transition(*r) for r in rows]
+
+    def record_impact_seen(self, kind: str, name: str, version: str, user: str) -> None:
+        """Set by piece 36's impact route when an approver has viewed which flows share this agent."""
+        _check(kind, name, version)
+        with self._lock:
+            self._db.execute("INSERT OR IGNORE INTO impact_seen VALUES (?,?,?,?,?)", (kind, name, version, user, self._now()))
+
+    def impact_seen(self, kind: str, name: str, version: str) -> frozenset[str]:
+        _check(kind, name, version)
+        with self._lock:
+            rows = self._db.execute("SELECT user FROM impact_seen WHERE kind=? AND name=? AND version=?",
+                                    (kind, name, version)).fetchall()
+        return frozenset(r[0] for r in rows)

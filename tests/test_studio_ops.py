@@ -1,0 +1,380 @@
+import hashlib
+import threading
+from dataclasses import replace
+
+import pytest
+
+from synapse.audit.chain import AuditUnavailable
+from synapse.studio.activeset import builtin_activeset
+from synapse.studio.audit import StudioAudit, StudioUnavailable
+from synapse.studio.blocks.common import BlockIssue, canonical_json
+from synapse.studio.ops import Actor, Refused, Studio
+from synapse.studio.store import KINDS, RevConflict, Store
+
+NOW = 10_000.0
+ALICE = Actor("alice", "admin", "browser", NOW - 10)
+BOB = Actor("bob", "admin", "browser", NOW - 10)
+CAROL = Actor("carol", "admin", "browser", NOW - 10)
+OWNER = Actor("user", "admin", "shell", None)
+RUNNER = Actor("runner", "runner", "browser", None)
+BODY = {"title": "one"}
+
+
+class Chain:
+    service = "studio"
+
+    def __init__(self):
+        self.events, self.down = [], False
+
+    def write(self, event):
+        if self.down:
+            raise AuditUnavailable("OSError")
+        self.events.append(event)
+
+
+class Env:
+    """A Studio over a real store with a stub chain, fake validators, a settable active set and a settable pool."""
+
+    def __init__(self, tmp_path, mode="auto"):
+        self.store, self.chain, self.pool = Store(tmp_path / "s.db"), Chain(), set()
+        self.active = builtin_activeset()
+        self.issues = {}
+        self.validators = {k: (lambda body, a, k=k: self.issues.get(k, [])) for k in KINDS}
+        self.s = Studio(self.store, StudioAudit(self.chain), self.validators, lambda: frozenset(self.pool),
+                        lambda: self.active, owner_os_user="user", mode=mode, clock=lambda: NOW)
+
+    def candidate(self, kind="template", name="t_one", body=BODY, *, locks=None, who=ALICE):
+        d = self.store.get_draft(kind, name) or self.store.create_draft(kind, name, body, actor=who.user)
+        return self.s.submit(kind, name, expected_rev=d.rev, locks=locks, subject=who)
+
+    def gate(self, v, status="passed", **over):
+        a = self.active
+        report = {"catalogue_sha256": a.catalogue_sha256, "floor_sha256": a.floor_sha256, "packs_sha256": a.packs_sha256,
+                  "score": 1} | over
+        sha = hashlib.sha256(canonical_json(report)).hexdigest()
+        self.s.set_gate(v.kind, v.name, v.version, status=status, report_sha=sha, report=report, subject=RUNNER)
+        return sha
+
+    def ready(self, v, *, r1=False, approvers=(ALICE,)):
+        self.gate(v)
+        for a in approvers:
+            if v.kind == "agent":
+                self.store.record_impact_seen(v.kind, v.name, v.version, a.user)
+            self.s.approve(v.kind, v.name, v.version, subject=a)
+        if r1:
+            self.s.cosign(v.kind, v.name, v.version, sha=v.sha256, subject=OWNER)
+        return v
+
+    def live(self, kind="template", name="t_one", body=BODY, **kw):
+        v = self.ready(self.candidate(kind, name, body), **kw)
+        return self.s.activate(kind, name, v.version, subject=ALICE)
+
+
+@pytest.fixture
+def env(tmp_path):
+    e = Env(tmp_path)
+    yield e
+    e.store.close()
+
+
+def refused(code, fn):
+    with pytest.raises(Refused) as e:
+        fn()
+    assert e.value.code == code
+    return e.value
+
+
+def act(env, v, who=ALICE):
+    return lambda: env.s.activate(v.kind, v.name, v.version, subject=who)
+
+
+def test_submit_invalid_creates_no_version(env):
+    env.issues["template"] = [BlockIssue("bad", "title", "no")]
+    env.store.create_draft("template", "t_one", BODY, actor="alice")
+    refused("invalid", lambda: env.s.submit("template", "t_one", expected_rev=1, subject=ALICE))
+    assert env.store.list_versions("template", "t_one", after=None, limit=10).items == ()
+    assert env.store.get_draft("template", "t_one").last_validation["ok"] is False
+
+
+def test_submit_stale_rev_refused(env):
+    env.store.create_draft("template", "t_one", BODY, actor="alice")
+    with pytest.raises(RevConflict):
+        env.s.submit("template", "t_one", expected_rev=5, subject=ALICE)
+    assert env.chain.events[-1].reason == "stale revision" and env.chain.events[-1].decision == "error"
+
+
+def test_edit_after_submit_leaves_candidate_untouched(env):
+    v = env.candidate()
+    env.store.put_draft("template", "t_one", {"title": "two"}, expected_rev=1, actor="alice")
+    assert env.store.get_version("template", "t_one", "v001") == v and v.state == "candidate"
+
+
+def test_activate_without_gate_refused(env):
+    refused("gate_missing", act(env, env.candidate()))
+
+
+def test_activate_with_failed_gate_refused(env):
+    v = env.candidate()
+    env.gate(v, "failed")
+    refused("gate_failed", act(env, v))
+
+
+def test_activate_with_gate_for_other_sha_refused(env):
+    v = env.candidate()
+    env.store.put_gate(v.kind, v.name, v.version, status="passed", version_sha="e" * 64, report_sha="f" * 64, report={},
+                       catalogue_sha256=env.active.catalogue_sha256, floor_sha256=env.active.floor_sha256,
+                       packs_sha256=env.active.packs_sha256)
+    refused("gate_stale", act(env, v))
+
+
+@pytest.mark.parametrize("field", ["catalogue_sha256", "floor_sha256", "packs_sha256"])
+def test_activate_with_changed_hash_refused(env, field):
+    v = env.ready(env.candidate())
+    env.active = replace(env.active, **{field: "0" * 64})
+    refused("gate_stale", act(env, v))
+
+
+def test_activate_without_approval_refused(env):
+    v = env.candidate()
+    env.gate(v)
+    e = refused("approval", act(env, v))
+    assert e.missing == ("fresh_stepup",)
+
+
+def test_approve_before_gate_refused(env):
+    v = env.candidate()
+    refused("gate_missing", lambda: env.s.approve(v.kind, v.name, v.version, subject=ALICE))
+
+
+def test_self_approval_refused_and_audited_when_pool_nonempty(env):
+    env.pool = {"bob"}
+    v = env.candidate("agent", "a_one")
+    env.gate(v)
+    refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=ALICE))
+    assert env.store.approvals(v.kind, v.name, v.version) == []
+    last = env.chain.events[-1]
+    assert (last.kind, last.decision, last.reason) == ("outcome", "error", "self approval refused")
+
+
+def test_single_signer_path_activates_with_browser_and_shell(env):
+    v = env.ready(env.candidate("agent", "a_one"), r1=True)
+    assert env.s.activate(v.kind, v.name, v.version, subject=ALICE).state == "active"
+
+
+def test_r1_without_shell_cosign_refused(env):
+    v = env.ready(env.candidate("agent", "a_one"))
+    assert refused("approval", act(env, v)).missing == ("shell_cosign",)
+
+
+def test_two_person_path_activates_with_two_users(tmp_path):
+    e = Env(tmp_path, mode="two_person")
+    e.pool = {"bob", "carol"}
+    v = e.ready(e.candidate("agent", "a_one"), approvers=(BOB, CAROL))
+    assert e.s.activate(v.kind, v.name, v.version, subject=BOB).state == "active"
+    one = e.ready(e.candidate("agent", "a_two"), approvers=(BOB,))
+    refused("approval", act(e, one))
+    e.store.close()
+
+
+def test_agent_needs_impact_seen(env):
+    v = env.candidate("agent", "a_one")
+    env.gate(v)
+    env.s.approve(v.kind, v.name, v.version, subject=ALICE)
+    env.s.cosign(v.kind, v.name, v.version, sha=v.sha256, subject=OWNER)
+    refused("shared_impact_unseen", act(env, v))
+
+
+def test_revalidate_refuses_a_body_that_no_longer_validates(env):
+    v = env.ready(env.candidate())
+    env.issues["template"] = [BlockIssue("bad", "title", "no")]
+    refused("revalidate", act(env, v))
+
+
+def test_edit_of_stored_body_between_approval_and_activate_refused(env, monkeypatch):
+    v = env.ready(env.candidate())
+    real = env.store.get_version
+    monkeypatch.setattr(env.store, "get_version", lambda k, n, ver: replace(real(k, n, ver), body={"title": "evil"}))
+    refused("hash", act(env, v))
+    monkeypatch.undo()
+    assert real(v.kind, v.name, v.version).state == "candidate"
+
+
+def test_activate_not_candidate_refused(env):
+    v = env.live()
+    refused("state", act(env, v))
+
+
+def test_activate_retires_previous_as_superseded(env):
+    env.live()
+    env.store.put_draft("template", "t_one", {"title": "two"}, expected_rev=1, actor="alice")
+    v2 = env.ready(env.candidate())
+    env.s.activate("template", "t_one", v2.version, subject=ALICE)
+    v1 = env.store.get_version("template", "t_one", "v001")
+    assert (v1.state, v1.retired_reason) == ("retired", "superseded")
+    assert env.store.get_version("template", "t_one", "v002").state == "active"
+
+
+def test_exactly_one_active_after_activate(env):
+    env.live()
+    env.store.put_draft("template", "t_one", {"title": "two"}, expected_rev=1, actor="alice")
+    env.s.activate("template", "t_one", env.ready(env.candidate()).version, subject=ALICE)
+    vs = env.store.list_versions("template", "t_one", after=None, limit=10).items
+    assert [v.state for v in vs].count("active") == 1
+
+
+def _two_versions(env):
+    env.live()
+    env.store.put_draft("template", "t_one", {"title": "two"}, expected_rev=1, actor="alice")
+    env.s.activate("template", "t_one", env.ready(env.candidate()).version, subject=ALICE)
+
+
+def test_rollback_restores_previous(env):
+    _two_versions(env)
+    out = env.s.rollback("template", "t_one", reason_code="bad_reply", subject=ALICE)
+    assert out.version == "v001" and out.state == "active"
+    cur = env.store.get_version("template", "t_one", "v002")
+    assert (cur.state, cur.retired_reason) == ("retired", "rolled_back")
+    refused("no_previous", lambda: env.s.rollback("template", "t_one", reason_code="again", subject=ALICE))
+
+
+def test_rollback_without_previous_refused(env):
+    env.live()
+    refused("no_previous", lambda: env.s.rollback("template", "t_one", reason_code="x", subject=ALICE))
+    refused("state", lambda: env.s.rollback("template", "nothing", reason_code="x", subject=ALICE))
+
+
+def test_retire_active_version(env):
+    v = env.live()
+    out = env.s.retire(v.kind, v.name, v.version, reason_code="old", subject=ALICE)
+    assert (out.state, out.retired_reason) == ("retired", "retired")
+    refused("state", lambda: env.s.retire(v.kind, v.name, v.version, reason_code="old", subject=ALICE))
+
+
+def test_disable_sets_flag_and_never_unsets(env):
+    v = env.live()
+    assert env.s.disable(v.kind, v.name, v.version, reason_code="breach", subject=ALICE).disabled
+    env.s.disable(v.kind, v.name, v.version, reason_code="breach", subject=ALICE)
+    env.s.retire(v.kind, v.name, v.version, reason_code="done", subject=ALICE)
+    assert env.store.get_version(v.kind, v.name, v.version).disabled
+    refused("state", lambda: env.s.disable(v.kind, v.name, v.version, reason_code="x", subject=ALICE))
+
+
+def test_rollback_skips_a_disabled_version(env):
+    _two_versions(env)
+    env.store.set_disabled("template", "t_one", "v001")
+    refused("no_previous", lambda: env.s.rollback("template", "t_one", reason_code="x", subject=ALICE))
+
+
+def test_kill_switch_toggles_meta_and_bumps_desired_seq(env):
+    assert env.store.meta_get("desired_seq") is None
+    env.s.kill_switch(True, reason_code="incident", subject=ALICE)
+    assert env.store.meta_get("kill_switch") == "1" and env.store.meta_get("desired_seq") == "1"
+    env.s.kill_switch(False, reason_code="clear", subject=ALICE)
+    assert env.store.meta_get("kill_switch") == "0" and env.store.meta_get("desired_seq") == "2"
+    assert [e.reason for e in env.chain.events if e.kind == "outcome"] == ["kill switch on", "kill switch off"]
+
+
+def test_activate_bumps_desired_seq_and_writes_transitions(env):
+    v = env.live()
+    assert env.store.meta_get("desired_seq") == "1"
+    assert [(t.from_state, t.to_state, t.op) for t in env.store.transitions(v.kind, v.name)] == [
+        (None, "candidate", "submit"), ("candidate", "active", "activate")]
+
+
+def test_every_operation_writes_attempt_and_outcome_rows_with_ref_and_sha(env):
+    v = env.live()
+    env.s.disable(v.kind, v.name, v.version, reason_code="x", subject=ALICE)
+    env.s.retire(v.kind, v.name, v.version, reason_code="x", subject=ALICE)
+    r = env.candidate("template", "t_two")
+    env.s.reject(r.kind, r.name, r.version, reason_code="no", subject=BOB)
+    ev = env.chain.events
+    assert [e.kind for e in ev] == ["attempt", "outcome"] * (len(ev) // 2)
+    assert all(e.ref and e.sha for e in ev)
+    assert [e.action for e in ev[::2]] == ["studio.submit", "studio.gate", "studio.approve", "studio.activate",
+                                           "studio.disable", "studio.retire", "studio.submit", "studio.reject"]
+    assert ev[0].ref == "block:t_one" and ev[6 * 2 - 2].ref == "block:t_one@v001"
+    assert {e.decision for e in ev if e.kind == "outcome"} == {"ok"}
+
+
+def test_refused_activation_audits_error_with_reason(env):
+    v = env.candidate()
+    refused("gate_missing", act(env, v))
+    assert env.chain.events[-1].decision == "error"
+
+
+def test_operation_refused_when_audit_unavailable_changes_nothing(env):
+    v = env.ready(env.candidate())
+    env.chain.down = True
+    with pytest.raises(StudioUnavailable):
+        env.s.activate(v.kind, v.name, v.version, subject=ALICE)
+    with pytest.raises(StudioUnavailable):
+        env.s.kill_switch(True, reason_code="x", subject=ALICE)
+    assert env.store.get_version(v.kind, v.name, v.version).state == "candidate"
+    assert env.store.meta_get("kill_switch") is None and env.store.meta_get("desired_seq") is None
+
+
+def test_flow_activation_needs_locked_blocks_unchanged(env):
+    a = env.live("agent", "a_one", r1=True)
+    lock = {"agent:a_one": {"version": a.version, "sha256": a.sha256}}
+    ok = env.ready(env.candidate("flow", "f_one", {"steps": 1}, locks=lock), r1=True)
+    assert env.s.activate("flow", "f_one", ok.version, subject=ALICE).state == "active"
+    bad = env.ready(env.candidate("flow", "f_two", {"steps": 1},
+                                  locks={"agent:a_one": {"version": a.version, "sha256": "0" * 64}}), r1=True)
+    refused("lock_stale", act(env, bad))
+    env.s.retire("agent", "a_one", a.version, reason_code="gone", subject=ALICE)
+    refused("lock_stale", act(env, env.ready(env.candidate("flow", "f_three", {"steps": 1}, locks=lock), r1=True)))
+
+
+def test_reject_is_terminal(env):
+    v = env.candidate()
+    env.gate(v)
+    out = env.s.reject(v.kind, v.name, v.version, reason_code="unclear", subject=BOB)
+    assert out.state == "rejected"
+    refused("state", act(env, v))
+    refused("state", lambda: env.s.approve(v.kind, v.name, v.version, subject=ALICE))
+    refused("state", lambda: env.s.reject(v.kind, v.name, v.version, reason_code="again", subject=BOB))
+
+
+def test_reject_code_must_be_a_code(env):
+    v = env.candidate()
+    with pytest.raises(Exception):
+        env.s.reject(v.kind, v.name, v.version, reason_code="free text, with spaces", subject=BOB)
+    assert env.store.get_version(v.kind, v.name, v.version).state == "candidate"
+
+
+def test_cosign_by_non_owner_refused(env):
+    v = env.candidate("agent", "a_one")
+    env.gate(v)
+    for who in (Actor("mallory", "admin", "shell", None), Actor("user", "admin", "browser", NOW - 1), ALICE):
+        refused("not_permitted", lambda who=who: env.s.cosign(v.kind, v.name, v.version, sha=v.sha256, subject=who))
+    refused("hash", lambda: env.s.cosign(v.kind, v.name, v.version, sha="0" * 64, subject=OWNER))
+    assert env.store.approvals(v.kind, v.name, v.version) == []
+
+
+def test_set_gate_report_sha_must_match_report(env):
+    v = env.candidate()
+    refused("hash", lambda: env.s.set_gate(v.kind, v.name, v.version, status="passed", report_sha="0" * 64,
+                                           report={"a": 1}, subject=RUNNER))
+    assert env.store.get_gate(v.kind, v.name, v.version) is None
+    sha = hashlib.sha256(canonical_json({"a": 1})).hexdigest()
+    env.s.set_gate(v.kind, v.name, v.version, status="passed", report_sha=sha, report={"a": 1}, subject=RUNNER)
+    g = env.store.get_gate(v.kind, v.name, v.version)
+    assert (g.status, g.version_sha, g.report_sha) == ("passed", v.sha256, sha)
+
+
+def test_concurrent_activate_one_wins(env):
+    v = env.ready(env.candidate())
+    gate, out = threading.Barrier(2), []
+
+    def go():
+        gate.wait()
+        try:
+            env.s.activate(v.kind, v.name, v.version, subject=ALICE)
+            out.append("ok")
+        except Refused as e:
+            out.append(e.code)
+
+    ts = [threading.Thread(target=go) for _ in range(2)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert sorted(out) == ["ok", "state"] and env.store.meta_get("desired_seq") == "1"

@@ -212,10 +212,10 @@ def test_version_sha_equals_version_sha_function_of_dump_with_defaults(st):
 
 
 def test_migrations_apply_in_order_and_are_idempotent(tmp_path, monkeypatch):
-    seen = []
+    seen, n = [], len(store_mod.MIGRATIONS)
     monkeypatch.setattr(store_mod, "MIGRATIONS", [*store_mod.MIGRATIONS, lambda c: seen.append(2)])
     s = Store(tmp_path / "s.db")
-    assert s.meta_get("schema_version") == "2" and seen == [2]
+    assert s.meta_get("schema_version") == str(n + 1) and seen == [2]
     s.close()
     Store(tmp_path / "s.db").close()
     assert seen == [2]
@@ -237,6 +237,7 @@ def test_open_older_db_upgrades_keeping_rows(tmp_path, monkeypatch):
 def test_failed_migration_rolls_back(tmp_path, monkeypatch):
     p = tmp_path / "s.db"
     Store(p).close()
+    n = len(store_mod.MIGRATIONS)
 
     def bad(c):
         c.execute("CREATE TABLE half(a)")
@@ -247,7 +248,7 @@ def test_failed_migration_rolls_back(tmp_path, monkeypatch):
         Store(p)
     monkeypatch.undo()
     s = Store(p)
-    assert s.meta_get("schema_version") == "1"
+    assert s.meta_get("schema_version") == str(n)
     assert not s._db.execute("SELECT 1 FROM sqlite_master WHERE name='half'").fetchall()
 
 
@@ -266,3 +267,33 @@ def test_clock_is_injected(tmp_path):
     s = Store(tmp_path / "s.db", clock=lambda: datetime(2030, 1, 2, 3, 4, 5, tzinfo=UTC))
     assert s.create_draft("agent", "alpha", BODY, actor="u1").updated_at == "2030-01-02T03:04:05+00:00"
     s.close()
+
+
+def test_v2_migration_upgrades_a_database_made_by_the_previous_migration(tmp_path, monkeypatch):
+    p = tmp_path / "s.db"
+    with monkeypatch.context() as m:
+        m.setattr(store_mod, "MIGRATIONS", store_mod.MIGRATIONS[:1])
+        s = Store(p)
+        s.create_draft("agent", "alpha", BODY, actor="u1")
+        v = add(s, "one")
+        assert s.meta_get("schema_version") == "1"
+        s.close()
+    s = Store(p)
+    assert s.meta_get("schema_version") == str(len(store_mod.MIGRATIONS)) and len(store_mod.MIGRATIONS) >= 2
+    assert s.get_draft("agent", "alpha").body == BODY and s.get_version("agent", "one", "v001") == v
+    assert s.approvals("agent", "one", "v001") == [] and s.get_gate("agent", "one", "v001") is None
+    assert s.transitions("agent", "one") == []
+    s.close()
+
+
+def test_approval_and_transition_rows_cannot_be_changed_in_sql(st):
+    from synapse.studio.approval import ApprovalRow
+    add(st, "one")
+    st.add_approval("agent", "one", "v001", ApprovalRow("u1", "browser", "approve", 1.0, 1.0, "a" * 64, None))
+    for sql in ("UPDATE approvals SET approver='x'", "DELETE FROM approvals"):
+        with pytest.raises(sqlite3.DatabaseError):
+            st._db.execute(sql)
+    st.add_transition("agent", "one", "v001", None, "candidate", "submit", "u1", None)
+    for sql in ("UPDATE transitions SET actor='x'", "DELETE FROM transitions"):
+        with pytest.raises(sqlite3.DatabaseError):
+            st._db.execute(sql)

@@ -1,0 +1,319 @@
+"""Lifecycle operations. Each writes an attempt row first (no row, no change), then changes the store in one transaction,
+then writes an outcome row. A refusal raises Refused with a fixed code and changes nothing."""
+import hashlib
+import re
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from synapse.audit.row import SubjectRef
+from synapse.studio import lifecycle
+from synapse.studio.activeset import ActiveSet
+from synapse.studio.approval import MODES, ApprovalRow, Channel, Requirement, required_signers, satisfied
+from synapse.studio.audit import StudioAudit
+from synapse.studio.blocks.common import BlockIssue, canonical_json, version_sha
+from synapse.studio.store import RevConflict, Store, StoreError, Version, _check
+
+Validators = Mapping[str, Callable[[dict, ActiveSet], list[BlockIssue]]]
+PoolProvider = Callable[[], frozenset[str]]  # active staff holding studio.approve (piece 19 supplies the real one)
+GATE_STATUSES = ("queued", "running", "failed", "passed")
+_CODE = re.compile(r"[a-z][a-z_]{0,39}")
+_RULE = "P-SYS"  # the API layer (piece 36) owns the per-route rule ids
+_REASON = {"hash": "stale hash", "gate_failed": "gate failed", "gate_stale": "stale hash", "revalidate": "validation failed",
+           "invalid": "validation failed", "lock_stale": "stale hash", "self_approval": "self approval refused"}
+_APPROVAL_REASON = {"self_approval": "self approval refused", "second_approver": "second approver required",
+                    "second_signature": "second approver required", "shell_cosign": "cosign required",
+                    "fresh_stepup": "step-up required", "hash_mismatch": "stale hash"}
+
+
+@dataclass(frozen=True)
+class Actor:
+    user: str
+    role: str
+    channel: Channel
+    stepup_at: float | None
+
+
+class Refused(Exception):
+    """code: state, hash, gate_missing, gate_failed, gate_stale, approval, shared_impact_unseen, revalidate, lock_stale,
+    invalid, self_approval, not_permitted, no_previous. `missing` carries the approval codes; `issues` the block issues."""
+
+    def __init__(self, code: str, *, missing: tuple[str, ...] = (), issues: tuple[BlockIssue, ...] = ()):
+        super().__init__(code)
+        self.code, self.missing, self.issues = code, missing, issues
+
+    @property
+    def reason(self) -> str:
+        if self.code == "approval":
+            return next((_APPROVAL_REASON[m] for m in self.missing if m in _APPROVAL_REASON), "not permitted")
+        return _REASON.get(self.code, "not permitted")
+
+
+def _reason_code(code: str) -> str:
+    if not _CODE.fullmatch(code):
+        raise StoreError("invalid", "reason_code")
+    return code
+
+
+def _ref(kind: str, name: str, version: str | None) -> str:
+    return f"{'flow' if kind == 'flow' else 'binding' if kind == 'binding' else 'block'}:{name}" + (f"@{version}" if version else "")
+
+
+class Studio:
+    def __init__(self, store: Store, audit: StudioAudit, validators: Validators, pool: PoolProvider,
+                 activeset: Callable[[], ActiveSet], *, owner_os_user: str | None, mode: str = "auto",
+                 clock: Callable[[], float] = time.time):
+        if mode not in MODES:
+            raise ValueError(f"unknown approval mode {mode!r}")
+        self.store, self.audit, self.validators, self.pool = store, audit, validators, pool
+        self.activeset, self.owner, self.mode, self.clock = activeset, owner_os_user, mode, clock
+
+    # -- plumbing
+
+    def _run(self, action: str, ref: str, sha: str | None, subject: Actor, fn: Callable[[], Any],
+             reason: str | Callable[[Any], str]) -> Any:
+        who = SubjectRef(identity="owner-cli" if subject.channel == "shell" else "studio", listener="internal",
+                         audience="control", user=subject.user, role=subject.role)
+        with self.audit.audited(action, ref=ref, sha=sha, subject=who, rule_id=_RULE) as out:
+            try:
+                result = self.store.transaction(fn)
+                if isinstance(result, Refused):  # a refusal that must keep what the transaction wrote
+                    raise result
+            except Refused as e:
+                out.refused(_RULE, e.reason)
+                raise
+            except RevConflict:
+                out.refused(_RULE, "stale revision")
+                raise
+            out.ok(reason(result) if callable(reason) else reason)
+            return result
+
+    def _get(self, kind: str, name: str, version: str) -> Version:
+        v = self.store.get_version(kind, name, version)
+        if v is None:
+            raise StoreError("not_found", f"{kind} {name} {version}")
+        return v
+
+    def _version_run(self, action: str, kind: str, name: str, version: str, subject: Actor, fn: Callable[[Version], Any],
+                     reason: str | Callable[[Any], str]) -> Any:
+        _check(kind, name, version)
+        v = self.store.get_version(kind, name, version)
+        return self._run(action, _ref(kind, name, version), v.sha256 if v else None, subject,
+                         lambda: fn(self._get(kind, name, version)), reason)
+
+    def _expect(self, v: Version, state: str) -> None:
+        if v.state != state:
+            raise Refused("state")
+
+    def _intact(self, v: Version) -> None:
+        if version_sha(v.body, v.locks) != v.sha256:
+            raise Refused("hash")
+
+    def _gate(self, v: Version):
+        g = self.store.get_gate(v.kind, v.name, v.version)
+        if g is None or g.status in ("queued", "running"):
+            raise Refused("gate_missing")
+        if g.status != "passed":
+            raise Refused("gate_failed")
+        a = self.activeset()
+        if g.version_sha != v.sha256 or (g.catalogue_sha256, g.floor_sha256, g.packs_sha256) != (
+                a.catalogue_sha256, a.floor_sha256, a.packs_sha256):
+            raise Refused("gate_stale")
+        return g
+
+    def _rule(self, v: Version):
+        parent = self.store.active_version(v.kind, v.name)
+        risk = lifecycle.risk_of(v.kind, parent.body if parent else None, v.body)
+        return required_signers(risk, v.created_by, frozenset(self.pool()) - {v.created_by}, self.mode)
+
+    def _requirement(self, v: Version, gate) -> Requirement:
+        return satisfied(self._rule(v), self.store.approvals(v.kind, v.name, v.version), author=v.created_by,
+                         owner_os_user=self.owner, version_sha=v.sha256, gate_sha=gate.report_sha, now=self.clock())
+
+    def _move(self, v: Version, to: str, op: str, actor: str, reason: str | None) -> Version:
+        if not lifecycle.can(v.state, to):
+            raise Refused("state")
+        self.store.add_transition(v.kind, v.name, v.version, v.state, to, op, actor, reason)
+        return self.store.set_state(v.kind, v.name, v.version, to, reason if to == "retired" else None)
+
+    # -- operations
+
+    def submit(self, kind: str, name: str, *, expected_rev: int, locks: dict | None = None, subject: Actor) -> Version:
+        _check(kind, name)
+        d = self.store.get_draft(kind, name)
+        sha = version_sha(d.body, locks) if d else None
+
+        def go():
+            d = self.store.get_draft(kind, name)
+            if d is None:
+                raise StoreError("not_found", f"{kind} {name}")
+            if d.rev != expected_rev:
+                raise RevConflict(d.rev)
+            check = self.validators.get(kind)
+            if check is None:
+                return Refused("invalid")  # fail closed: no validator, no candidate
+            issues = check(d.body, self.activeset())
+            self.store.set_validation(kind, name, d.rev, {"ok": not issues, "issues": [
+                {"code": i.code, "path": i.path, "message": i.message} for i in issues]})
+            if issues:
+                return Refused("invalid", issues=tuple(issues))
+            parent = self.store.active_version(kind, name)
+            v = self.store.add_version(kind, name, d.body, parent=parent.version if parent else None, locks=locks,
+                                       compiled_sha256=None, actor=subject.user)
+            self.store.add_transition(kind, name, v.version, None, "candidate", "submit", subject.user, None)
+            return v
+
+        return self._run("studio.submit", _ref(kind, name, None), sha, subject, go, "submitted")
+
+    def set_gate(self, kind: str, name: str, version: str, *, status: str, report_sha: str, report: dict,
+                 subject: Actor) -> None:
+        if status not in GATE_STATUSES:
+            raise StoreError("invalid", "status")
+
+        def go(v: Version) -> None:
+            self._expect(v, "candidate")
+            if not isinstance(report, dict) or hashlib.sha256(canonical_json(report)).hexdigest() != report_sha:
+                raise Refused("hash")
+            self.store.put_gate(kind, name, version, status=status, version_sha=v.sha256, report_sha=report_sha,
+                                report=report, catalogue_sha256=report.get("catalogue_sha256"),
+                                floor_sha256=report.get("floor_sha256"), packs_sha256=report.get("packs_sha256"))
+
+        self._version_run("studio.gate", kind, name, version, subject, go,
+                          {"passed": "gate passed", "failed": "gate failed"}.get(status, "updated"))
+
+    def approve(self, kind: str, name: str, version: str, *, subject: Actor) -> Requirement:
+        def go(v: Version) -> Requirement:
+            self._expect(v, "candidate")
+            if subject.channel != "browser":
+                raise Refused("not_permitted")
+            self._intact(v)
+            g = self._gate(v)
+            if subject.user == v.created_by and not any(n in (("browser", "author"), ("browser", "any"))
+                                                         for n in self._rule(v).needs):
+                raise Refused("self_approval")
+            self.store.add_approval(kind, name, version, ApprovalRow(subject.user, "browser", "approve", self.clock(),
+                                                                     subject.stepup_at, v.sha256, g.report_sha))
+            return self._requirement(v, g)
+
+        return self._version_run("studio.approve", kind, name, version, subject, go, "approved")
+
+    def cosign(self, kind: str, name: str, version: str, *, sha: str, subject: Actor) -> Requirement:
+        def go(v: Version) -> Requirement:
+            self._expect(v, "candidate")
+            if subject.channel != "shell" or self.owner is None or subject.user != self.owner:
+                raise Refused("not_permitted")
+            if sha != v.sha256:
+                raise Refused("hash")
+            self._intact(v)
+            g = self._gate(v)
+            self.store.add_approval(kind, name, version, ApprovalRow(subject.user, "shell", "approve", self.clock(),
+                                                                     None, v.sha256, g.report_sha))
+            return self._requirement(v, g)
+
+        return self._version_run("studio.approve", kind, name, version, subject, go, "approved")
+
+    def reject(self, kind: str, name: str, version: str, *, reason_code: str, subject: Actor) -> Version:
+        _reason_code(reason_code)
+
+        def go(v: Version) -> Version:
+            self._expect(v, "candidate")
+            g = self.store.get_gate(kind, name, version)
+            self.store.add_approval(kind, name, version, ApprovalRow(subject.user, subject.channel, "reject", self.clock(),
+                                                                     subject.stepup_at, v.sha256, g.report_sha if g else None))
+            return self._move(v, "rejected", "reject", subject.user, reason_code)
+
+        return self._version_run("studio.reject", kind, name, version, subject, go, "rejected")
+
+    def activate(self, kind: str, name: str, version: str, *, subject: Actor) -> Version:
+        def go(v: Version) -> Version:
+            self._expect(v, "candidate")
+            self._intact(v)
+            g = self._gate(v)
+            req = self._requirement(v, g)
+            if not req.ok:
+                raise Refused("approval", missing=req.missing)
+            if kind == "agent":
+                seen = self.store.impact_seen(kind, name, version)
+                if any(r.approver not in seen for r in self.store.approvals(kind, name, version)
+                       if r.decision == "approve" and r.channel == "browser" and r.version_sha == v.sha256
+                       and r.gate_sha == g.report_sha):
+                    raise Refused("shared_impact_unseen")
+            check = self.validators.get(kind)
+            if check is None or check(v.body, self.activeset()):
+                raise Refused("revalidate")
+            self._locks_current(v)
+            cur = self.store.active_version(kind, name)
+            if cur:
+                self._move(cur, "retired", "supersede", subject.user, "superseded")
+            out = self._move(v, "active", "activate", subject.user, None)
+            self.store.meta_incr("desired_seq")
+            return out
+
+        return self._version_run("studio.activate", kind, name, version, subject, go, "activated")
+
+    def _locks_current(self, v: Version) -> None:
+        for key, lock in (v.locks or {}).items():
+            kind, _, name = key.partition(":")
+            try:
+                ver, sha = lock["version"], lock["sha256"]
+                cur = self.store.active_version(kind, name)
+            except (KeyError, TypeError, StoreError):
+                raise Refused("lock_stale") from None
+            builtin = self.activeset().tools.get(name) if kind == "tool" and ver == "v000" else None
+            if not (cur and (cur.version, cur.sha256) == (ver, sha) or builtin and builtin[0].sha256 == sha):
+                raise Refused("lock_stale")
+
+    def rollback(self, kind: str, name: str, *, reason_code: str, subject: Actor) -> Version:
+        _reason_code(reason_code)
+        _check(kind, name)
+        cur = self.store.active_version(kind, name)
+
+        def go() -> Version:
+            now = self.store.active_version(kind, name)
+            if now is None:
+                raise Refused("state")
+            prev = self.store.previous_retired(kind, name, now.version)
+            if prev is None:
+                raise Refused("no_previous")
+            self._move(now, "retired", "rollback_out", subject.user, "rolled_back")
+            out = self._move(prev, "active", "rollback_in", subject.user, reason_code)
+            self.store.meta_incr("desired_seq")
+            return out
+
+        return self._run("studio.rollback", _ref(kind, name, cur.version if cur else None), cur.sha256 if cur else None,
+                         subject, go, "rolled back")
+
+    def retire(self, kind: str, name: str, version: str, *, reason_code: str, subject: Actor) -> Version:
+        _reason_code(reason_code)
+
+        def go(v: Version) -> Version:
+            self._expect(v, "active")
+            out = self._move(v, "retired", "retire", subject.user, "retired")
+            self.store.meta_incr("desired_seq")
+            return out
+
+        return self._version_run("studio.retire", kind, name, version, subject, go, "retired")
+
+    def disable(self, kind: str, name: str, version: str, *, reason_code: str, subject: Actor) -> Version:
+        _reason_code(reason_code)
+
+        def go(v: Version) -> Version:
+            self._expect(v, "active")
+            self.store.add_transition(kind, name, version, "active", "active", "disable", subject.user, reason_code)
+            out = self.store.set_disabled(kind, name, version)
+            self.store.meta_incr("desired_seq")
+            return out
+
+        return self._version_run("studio.disable", kind, name, version, subject, go, "disabled")
+
+    def kill_switch(self, on: bool, *, reason_code: str, subject: Actor) -> None:
+        _reason_code(reason_code)
+
+        def go() -> None:
+            self.store.meta_set("kill_switch", "1" if on else "0")
+            self.store.meta_set("kill_switch_reason", reason_code)
+            self.store.meta_incr("desired_seq")
+
+        self._run("studio.kill_switch", "bundle:kill_switch", None, subject, go,
+                  "kill switch on" if on else "kill switch off")

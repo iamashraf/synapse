@@ -696,6 +696,22 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 armed.on = True
                 yield
         return Depends(gate)
+    def caller_gate(action):
+        """A dependency: the call's browser caller (keypad token) is decided for `action` on the call's facts. An ended call
+        evicted from memory is read from the store, so its stream can still replay."""
+        def gate(call_id: str, request: Request, x_keypad_token: str = Header("")):
+            call = calls.get(call_id) or store.get_ended(call_id)
+            if call is None:
+                raise HTTPException(404)
+            audience = "caller" if token_ok(x_keypad_token, call["keypad_hash"]) else None
+            subject = subject_of(request, audience, call_id)
+            with lock:
+                d = decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(call_facts(call)),
+                                   call_id=call_id, customer=call["customer_id"])
+            if not d.allow:
+                deny(d, authed=audience is not None)
+        return Depends(gate)
+
     def refuse_oversize(call_id, size, authorization):
         """An oversized transcript body is audited (call id and size, never the text) only for the call's own worker;
         any other caller gets the plain 413 and leaves no row and no table entry."""
@@ -1478,7 +1494,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     if not (os.environ.get("TLS_SERVER_DIR") or os.environ.get("TLS_CLIENT_DIR")):
         log.warning("staff routes are served without TLS: loopback and the shared staff token are the only protection")
     ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh,
-              fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit,
+              fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit, caller_gate=caller_gate,
               wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock)
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx = ctx  # exposed for tests

@@ -526,6 +526,7 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "GET /calls/{call_id}/chat/inbound": ("call.chat_read", ("internal",), False),
         "POST /calls/{call_id}/chat/inbound/ack": ("call.chat_ack", ("internal",), False),
         "POST /calls/{call_id}/voice-leg": ("call.voice_leg", ("public",), False),
+        "GET /calls/{call_id}/chat/stream": ("call.chat_stream", ("public",), False),
         "POST /calls/{call_id}/voice/verify": ("call.voice_verify", ("internal",), False),
         "POST /calls/{call_id}/dob": ("call.dob_verify", ("internal",), False),
         "POST /calls/{call_id}/reset_verification": ("call.reset_verification", ("internal",), False),

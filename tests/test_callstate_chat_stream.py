@@ -1,0 +1,151 @@
+import asyncio
+import json
+
+import pytest
+
+from synapse.callstate import chat_routes
+from test_callstate_store import client, make_app
+
+
+def new_call(app, channel="chat"):
+    call = client(app).post("/calls", json={"channel": channel}).json()
+    call["worker_token"] = app.state.calls[call["call_id"]]["worker_token"]
+    return call
+
+
+def say(app, call, seq, who, text, final=True):
+    r = client(app).post(f"/calls/{call['call_id']}/transcript", json={"who": who, "text": text, "seq": seq, "final": final},
+                         headers={"Authorization": f"Bearer {call['worker_token']}"})
+    assert r.status_code == 204, r.text
+
+
+def stream(app, call, after=None, token=None):
+    h = {"X-Keypad-Token": call["keypad_token"] if token is None else token}
+    if after is not None:
+        h["Last-Event-ID"] = str(after)
+    return client(app).get(f"/calls/{call['call_id']}/chat/stream", headers=h)
+
+
+def frames(text):
+    out = []
+    for block in text.split("\n\n"):
+        f = {}
+        for line in block.splitlines():
+            k, _, v = line.partition(": ")
+            f[k or "comment"] = v
+        if f:
+            out.append(f)
+    return out
+
+
+def end(app, call):
+    client(app).post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]})
+
+
+def messages(text):
+    return [(f["id"], json.loads(f["data"])) for f in frames(text) if f.get("event") == "message"]
+
+
+def states(text):
+    return [json.loads(f["data"]) for f in frames(text) if f.get("event") == "state"]
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+async def next_frame(gen, timeout=5):
+    return frames(await asyncio.wait_for(gen.__anext__(), timeout))[0]
+
+
+def test_replay_all_roles_ts_and_close_after_ended_state(tmp_path):
+    app = make_app(tmp_path)
+    call = new_call(app)
+    say(app, call, 1, "caller", "hello")
+    say(app, call, 2, "agent", "hi there")
+    say(app, call, 3, "person", "a human here")
+    end(app, call)
+    r = stream(app, call)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+    m = messages(r.text)
+    assert [(i, d["seq"], d["role"], d["text"]) for i, d in m] == [("1", 1, "caller", "hello"), ("2", 2, "assistant", "hi there"), ("3", 3, "person", "a human here")]
+    assert all(set(d) == {"seq", "role", "text", "ts"} and d["ts"].endswith("Z") for _, d in m)
+    assert states(r.text) == [{"state": "ended", "channel": "chat"}]
+    assert "id" not in [f for f in frames(r.text) if f.get("event") == "state"][0]
+
+
+def test_replay_after_last_event_id_and_non_final_lines_not_sent(tmp_path):
+    app = make_app(tmp_path)
+    call = new_call(app)
+    say(app, call, 1, "caller", "one")
+    say(app, call, 2, "agent", "two")
+    say(app, call, 3, "agent", "three", final=False)
+    end(app, call)
+    assert [d["seq"] for _, d in messages(stream(app, call, after=1).text)] == [2]
+    assert [d["seq"] for _, d in messages(stream(app, call).text)] == [1, 2]
+
+
+def test_auth_wrong_cross_call_unknown_and_voice(tmp_path):
+    app = make_app(tmp_path)
+    a, b, v = new_call(app), new_call(app), new_call(app, "voice")
+    assert stream(app, a, token="nope").status_code == 403
+    assert stream(app, a, token=b["keypad_token"]).status_code == 403
+    assert stream(app, a, token="").status_code == 403
+    assert client(app).get("/calls/nope/chat/stream", headers={"X-Keypad-Token": "x"}).status_code == 404
+    assert stream(app, v).status_code == 409
+
+
+def test_masking_card_number_never_leaves(tmp_path):
+    app = make_app(tmp_path)
+    call = new_call(app)
+    say(app, call, 1, "caller", f"my card is 4111 1111 1111 1111 and token {call['keypad_token']}")
+    app.state.calls[call["call_id"]]["transcript"][0]["text"] = f"4111111111111111 {call['keypad_token']}"  # a row stored unmasked
+    end(app, call)
+    text = stream(app, call).text
+    assert "4111" not in text and call["keypad_token"] not in text
+
+
+def test_live_push_state_changes_voice_leg_person_seam_and_ended(tmp_path, monkeypatch):
+    monkeypatch.setattr(chat_routes, "POLL_S", 0.01)
+    monkeypatch.setattr(chat_routes, "person_state", lambda call: call.get("fake_person"))  # SEAM: no escalation source in the store yet
+    app = make_app(tmp_path)
+    call = new_call(app)
+    cid, ctx = call["call_id"], app.state.ctx
+
+    async def body():
+        gen = chat_routes.stream(ctx, cid, 0)
+        assert json.loads((await next_frame(gen))["data"]) == {"state": "ai", "channel": "chat"}  # replay empty, then the state once
+        say(app, call, 1, "caller", "hi")
+        f = await next_frame(gen)
+        assert (f["event"], f["id"], json.loads(f["data"])["role"]) == ("message", "1", "caller")
+        say(app, call, 2, "agent", "partial", final=False)
+        with ctx.mutate(cid) as c:
+            c["fake_person"] = "person_joined"
+        assert json.loads((await next_frame(gen))["data"])["state"] == "person_joined"  # the non-final line was skipped
+        with ctx.mutate(cid) as c:
+            c["fake_person"] = "person_left"
+        assert json.loads((await next_frame(gen))["data"])["state"] == "person_left"
+        with ctx.mutate(cid) as c:
+            c["fake_person"] = None
+            c["channel"] = "chat+voice"
+        assert json.loads((await next_frame(gen))["data"]) == {"state": "voice_leg", "channel": "chat+voice"}
+        end(app, call)
+        assert json.loads((await next_frame(gen))["data"]) == {"state": "ended", "channel": "chat+voice"}
+        with pytest.raises(StopAsyncIteration):
+            await gen.__anext__()
+
+    run(body())
+
+
+def test_ping_comment_while_idle(tmp_path, monkeypatch):
+    monkeypatch.setattr(chat_routes, "POLL_S", 0.01)
+    monkeypatch.setattr(chat_routes, "PING_S", 0.05)
+    app = make_app(tmp_path)
+    call = new_call(app)
+
+    async def body():
+        gen = chat_routes.stream(app.state.ctx, call["call_id"], 0)
+        await next_frame(gen)  # state ai
+        assert (await asyncio.wait_for(gen.__anext__(), 5)) == ": ping\n\n"
+
+    run(body())

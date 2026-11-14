@@ -18,7 +18,7 @@ sleep = asyncio.sleep  # a name of this module, so a test can run the timer on a
 RETRY_FLOOR = 0.5  # seconds before a timer that call-state answered "not due" tries again
 SPOKEN_WAIT = 1.0  # seconds deliver() waits at most for the report of a reply that started and is not yet reported
 LAPSE_EVENTS = ("timeout", "max_turns")  # an `end` step reached by one of these, with no line of its own, says LAPSE first
-HOLD_REASONS = ("graph_mismatch", "agent_mismatch")  # the closed list: 10b (graph vs call-state), 11 (agent vs step)
+HOLD_REASONS = ("graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit")  # the closed list
 NO_PROGRESS_LIMIT = 3  # firings in a row that moved nothing: the timer stops (call-state's own clock still applies)
 
 
@@ -83,8 +83,15 @@ class DirectEngine:
         self.view = self._view(d)
         self._arm(self.view)
         self._trace("start", "start")
-        await self.realiser.enter(self.view, self.session, first=True)
+        await self._first(self.view)
         return self.view
+
+    async def _first(self, view: PositionView) -> None:
+        await self.realiser.enter(view, self.session, first=True)
+
+    async def _enter(self, view: PositionView) -> None:
+        """Realise the position call-state holds."""
+        await self.realiser.enter(view, self.session)
 
     async def session_started(self) -> None:
         """The session has started: a first step that is not an agent step is realised now, not before."""
@@ -105,10 +112,13 @@ class DirectEngine:
             raise FlowRefused(f"call_state_{type(e).__name__}") from None
         match r.get("status"):
             case 403 if r.get("refused") == "not a worker event":  # this event is refused: the worker is not stale
-                log.warning("call %s: event %s refused by call-state: not a worker event", self.client.call_id, event)
+                log.warning("call %s: event %s refused by call-state: not a worker event (event_refused)", self.client.call_id, event)
                 return self.view
             case 403:
                 await self._stop()
+                return self.view
+            case 409 if r.get("refused") == "too_many_transitions":
+                await self.hold("transition_limit")
                 return self.view
             case 409:
                 await self._reread()
@@ -156,7 +166,7 @@ class DirectEngine:
         self._arm(new)
         if new.type == "end" and not new.line and not said and event in LAPSE_EVENTS:
             self.session.say(lines.LAPSE)  # a hang-up after silence is never silent; the end step then drains and closes
-        await self.realiser.enter(new, self.session)
+        await self._enter(new)
 
     async def _reread(self) -> None:
         d = await self.client.get_flow()
@@ -222,6 +232,7 @@ class DirectEngine:
         if self.holds == 1:
             self.session.say(lines.MODEL_TROUBLE)
         else:
+            log.warning("call %s: hold_limit, the call ends", self.client.call_id)
             self.session.say(lines.MODEL_CLOSING)
             self.session.shutdown(drain=True)
 

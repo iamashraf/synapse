@@ -7,7 +7,7 @@ import logging
 import os
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from livekit.agents import llm
@@ -56,6 +56,7 @@ class PositionView:
     prompt_line: str | None = None  # collect: the question's line id
     tries: int = 1  # collect: asks in total
     options: tuple[tuple[str, tuple[str, ...]], ...] = ()  # collect: label -> phrases
+    path: tuple[tuple[str, str], ...] = field(default=(), compare=False)  # the moves so far, oldest first: (destination step, event)
 
     @classmethod
     def from_view(cls, d: Mapping, graph: Mapping | None = None) -> PositionView:
@@ -72,7 +73,8 @@ class PositionView:
             "lines": tuple((e["event"], e["line"]) for e in edges if "line" in e)}
         return cls(flow=d["flow"], version=d["version"], sha256=d["sha256"], step=d["step"], type=d["type"],
                    deadline_in=None if deadline is None else float(deadline), turns=d["turns"],
-                   effects_done=bool(d["effects_done"]), seq=d["seq"], **body)
+                   effects_done=bool(d["effects_done"]), seq=d["seq"], **body,
+                   path=tuple((t["step"], t["event"]) for t in d.get("path") or () if t["event"] not in ("spoken", "start")))
 
     @property
     def handoffs(self) -> tuple[str, ...]:
@@ -106,7 +108,8 @@ def make_engine(name: str | None = None, **kw) -> FlowEngine:
     if name not in ENGINES:
         raise SystemExit(f"FLOW_ENGINE must be one of: {', '.join(ENGINES)}")
     if name == "langgraph":
-        raise NotImplementedError("FLOW_ENGINE langgraph is not built yet (Task 10b)")
+        from synapse.workers.flow_langgraph import LangGraphEngine  # the langgraph group is imported only when asked for
+        return LangGraphEngine(**kw)
     from synapse.workers.flow_direct import DirectEngine  # Task 8a-2
     return DirectEngine(**kw)
 

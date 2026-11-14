@@ -1,0 +1,400 @@
+"""Task 10b-1: the LangGraph engine. Call-state decides every move; the graph replays it and checks it. A scripted
+call-state (the DirectEngine's fake) for the mismatch and replay cases, the real call-state app in process for the freeze."""
+import asyncio
+import logging
+
+import httpx
+import pytest
+from flow_registry_fixtures import v002_flows
+from session_harness import BASE, FakeDispatcher
+from test_worker_flow_engine import CALL, DOC, FakeClient, FakeSession, clock, d, tick  # noqa: F401 (clock is a fixture)
+
+from synapse.callstate.app import create_app
+from synapse.workers import agent as worker_agent
+from synapse.workers import flow_direct, lines
+from synapse.workers.common import CallStateClient
+from synapse.workers.flow_engine import make_engine
+from synapse.workers.front_door import FrontDoor
+from synapse.workers.flow_langgraph import LangGraphEngine
+
+
+def P(*pairs):
+    """A call-state path: (step, event) pairs; an event "spoken" is a count entry."""
+    return [{"step": s, "event": e, "at": 1, **({"interrupted": False, "chars": 3} if e == "spoken" else {})}
+            for s, e in pairs]
+
+
+class Rec:
+    """The realiser as the engine sees it: records every step it is asked to realise."""
+    first_agent = None
+    listening = False
+
+    def __init__(self):
+        self.entered, self.engine, self.background = [], None, set()
+
+    async def enter(self, view, session, *, first=False):
+        self.entered.append((view.step, first))
+
+    async def started(self, session):
+        pass
+
+
+def lg(client=None, **kw):
+    c = client or FakeClient(**kw)
+    r = Rec()
+    e = LangGraphEngine(c, FakeSession(FrontDoor(step=DOC.steps["front"])), r)
+    visited, orig = [], e._effect
+
+    async def spy(sid, state):
+        visited.append(sid)
+        return await orig(sid, state)
+    e._effect = spy
+    return e, c, r, visited
+
+
+async def at(e):
+    return (await e._lg.aget_state(e._cfg)).next
+
+
+def events_posted(c):
+    return [x for x in c.calls if x[0] == "event"]
+
+
+# --- mismatch
+
+def test_graph_next_step_mismatch_holds(clock):
+    async def go():
+        e, c, r, visited = lg(events=[d("lost_card", seq=1, path=P(("lost_card", "timeout")))])  # the graph says bye
+        await e.start()
+        await e.deliver("timeout")
+        assert e.holds == 1 and e.session.said == [lines.MODEL_TROUBLE]
+        assert visited == ["bye"]
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_mismatch_holds_step_speaks_model_trouble_and_logs_hold_code(clock, caplog):
+    async def go():
+        e, c, r, _ = lg(events=[d("lost_card", seq=1, path=P(("lost_card", "timeout")))])
+        await e.start()
+        with caplog.at_level(logging.WARNING):
+            await e.deliver("timeout")
+        assert e.session.said == [lines.MODEL_TROUBLE] and e.session.shut == []
+        assert any("graph_mismatch" in m and CALL in m for m in (r.getMessage() for r in caplog.records))
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_second_mismatch_ends_the_call(clock):
+    async def go():
+        e, c, r, _ = lg(events=[d("lost_card", seq=1, path=P(("lost_card", "timeout"))),
+                               d("front", seq=2, path=P(("front", "timeout")))])
+        await e.start()
+        await e.deliver("timeout")
+        await e.deliver("timeout")
+        assert e.session.said == [lines.MODEL_TROUBLE, lines.MODEL_CLOSING] and e.session.shut == [{"drain": True}]
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_mismatch_adopts_callstate_position_and_never_moves_it_back(clock):
+    async def go():
+        e, c, r, visited = lg(events=[d("lost_card", seq=1, path=P(("lost_card", "timeout")))])
+        await e.start()
+        await e.deliver("timeout")
+        assert (e.view.step, e.view.seq) == ("lost_card", 1) and await at(e) == ("lost_card__wait",)
+        assert r.entered[-1] == ("lost_card", False) and len(events_posted(c)) == 1  # nothing posted back
+        await e.observed(d("freeze_confirm", seq=2, deadline_in=100.0, path=P(("freeze_confirm", "confirm_request_freeze"))))
+        assert e.holds == 1 and await at(e) == ("freeze_confirm__wait",)  # the graph goes on from the adopted step
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_a_call_state_move_the_graph_refuses_is_a_mismatch(clock):
+    async def go():
+        e, c, r, _ = lg()
+        await e.start()  # front: the graph has no `no` edge here
+        await e.observed(d("lost_card", seq=1, path=P(("lost_card", "no"))))
+        assert e.holds == 1 and (e.view.step, await at(e)) == ("lost_card", ("lost_card__wait",))
+        await e.aclose()
+    asyncio.run(go())
+
+
+# --- repeat, replay, resync
+
+def test_event_repeat_is_noop_through_the_graph(clock):
+    async def go():
+        moved = d("lost_card", seq=3, path=P(("lost_card", "no")))
+        e, c, r, visited = lg(flow=d("freeze_confirm", seq=2, deadline_in=100.0), events=[moved, moved])
+        await e.start()
+        await e.deliver("no")
+        await e.deliver("no")  # call-state answers the repeat with the position it already holds
+        assert visited == ["lost_card"] and r.entered == [("freeze_confirm", True), ("lost_card", False)]
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_observed_replays_path_entries_in_order(clock):
+    async def go():
+        e, c, r, visited = lg(flow=d("lost_card", seq=2))
+        await e.start()
+        path = P(("front", "start"), ("freeze_confirm", "confirm_request_freeze"), ("lost_card", "spoken"), ("lost_card", "no"))
+        await e.observed(d("lost_card", seq=4, path=path))
+        assert visited == ["freeze_confirm", "lost_card"] and e.holds == 0 and await at(e) == ("lost_card__wait",)
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_observed_resyncs_when_seq_jumped_past_the_path(clock):
+    async def go():
+        e, c, r, visited = lg(flow=d("lost_card", seq=2))
+        await e.start()
+        await e.observed(d("freeze_confirm", seq=60, deadline_in=100.0, path=P(("freeze_confirm", "confirm_request_freeze"))))
+        assert e.holds == 0 and e.session.said == [] and visited == []  # effects_done: only waits
+        assert await at(e) == ("freeze_confirm__wait",) and r.entered[-1] == ("freeze_confirm", False)
+        await e.observed(d("lost_card", seq=61, path=P(("freeze_confirm", "x"), ("lost_card", "no"))))
+        assert e.holds == 0 and await at(e) == ("lost_card__wait",)
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_multi_move_replay_runs_one_realiser_effect(clock):
+    async def go():
+        e, c, r, visited = lg(flow=d("lost_card", seq=2))
+        await e.start()
+        await e.observed(d("lost_card", seq=4, path=P(("freeze_confirm", "confirm_request_freeze"), ("lost_card", "no"))))
+        assert visited == ["freeze_confirm", "lost_card"] and r.entered == [("lost_card", True), ("lost_card", False)]
+        await e.aclose()
+    asyncio.run(go())
+
+
+# --- the action step stalls the graph
+
+def test_action_step_stall_waits_for_the_settled_event(clock):
+    async def go():
+        e, c, r, visited = lg(flow=d("freeze_confirm", seq=2, deadline_in=100.0))
+        await e.start()
+        await e.observed(d("freeze", seq=3, deadline_in=30.0, path=P(("freeze", "yes"))))
+        assert await at(e) == ("freeze_confirm__wait",) and visited == [] and r.entered[-1] == ("freeze", False)
+        await e.observed(d("lost_card", seq=4, path=P(("freeze", "yes"), ("lost_card", "ok"))))
+        assert visited == ["freeze", "lost_card"] and await at(e) == ("lost_card__wait",) and e.holds == 0
+        assert [s for s, _ in r.entered] == ["freeze_confirm", "freeze", "lost_card"]
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_resync_into_an_action_step_waits_at_the_confirm_step(clock):
+    async def go():
+        e, c, r, visited = lg(flow=d("freeze", seq=3, deadline_in=30.0, path=P(("freeze", "yes"))))
+        await e.start()
+        assert await at(e) == ("freeze_confirm__wait",) and visited == []
+        await e.observed(d("lost_card", seq=4, path=P(("freeze", "yes"), ("lost_card", "refused"))))
+        assert e.holds == 0 and visited == ["freeze", "lost_card"]
+        await e.aclose()
+    asyncio.run(go())
+
+
+class Clk:
+    t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+class Real:
+    """The real call-state in process, on v002, with a worker client and the engine under test."""
+    def __init__(self, tmp_path):
+        self.clk = Clk()
+        self.app = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "audit.jsonl"), clock=self.clk,
+                              flows_root=v002_flows(tmp_path))
+        transport = httpx.ASGITransport(app=self.app)
+        self.http = httpx.AsyncClient(transport=transport, base_url=BASE, headers={"Origin": BASE})
+
+    async def open(self):
+        call = (await self.http.post("/calls")).json()
+        self.id = call["call_id"]
+        self.auth = {"Authorization": f"Bearer {self.app.state.calls[self.id]['worker_token']}"}
+        await self.http.post(f"/calls/{self.id}/verify", headers={"X-Keypad-Token": call["keypad_token"]},
+                             json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"})
+        client = CallStateClient(self.id, self.app.state.calls[self.id]["worker_token"], agent="front_door",
+                                 base_url=BASE, transport=httpx.ASGITransport(app=self.app))
+        r = Rec()
+        self.engine = LangGraphEngine(client, FakeSession(FrontDoor(step=DOC.steps["front"])), r)
+        self.rec, self.visited, orig = r, [], self.engine._effect
+
+        async def spy(sid, state):
+            self.visited.append(sid)
+            return await orig(sid, state)
+        self.engine._effect = spy
+        await self.engine.start()
+
+    async def act(self, name, card="card-1"):
+        r = await self.http.post(f"/calls/{self.id}/action/{name}?flow=true", json={"card": card}, headers=self.auth)
+        if r.status_code == 200:
+            await self.engine.observed(r.json()["flow"])
+        return r
+
+    async def to_action_step(self):
+        await self.open()
+        await self.http.post(f"/calls/{self.id}/handoff", json={"to": "lost_card"}, headers=self.auth)
+        r = await self.http.post(f"/calls/{self.id}/joined?flow=true", json={"agent": "lost_card"}, headers=self.auth)
+        await self.engine.observed(r.json()["flow"])
+        await self.act("request_freeze")
+        await self.act("confirm_freeze")
+        assert self.engine.view.step == "freeze" and await at(self.engine) == ("freeze_confirm__wait",)
+
+    def finish(self, step="lost_card"):
+        e = self.engine
+        assert (e.view.step, e.holds, e.session.said) == (step, 0, [])
+        return e.aclose()
+
+
+def test_freeze_ok_replays_yes_then_ok(clock, tmp_path):
+    async def go():
+        w = Real(tmp_path)
+        await w.to_action_step()
+        assert w.visited == ["front", "lost_card", "freeze_confirm"]  # the yes is not replayed yet
+        assert (await w.act("freeze_card")).status_code == 200
+        assert w.visited[-2:] == ["freeze", "lost_card"] and await at(w.engine) == ("lost_card__wait",)
+        assert [s for s, _ in w.rec.entered] == ["front", "lost_card", "freeze_confirm", "freeze", "lost_card"]
+        await w.finish()
+    asyncio.run(go())
+
+
+def test_freeze_refused_and_expiry_error_replay(clock, tmp_path):
+    async def go():
+        w = Real(tmp_path)  # a refused run
+        await w.to_action_step()
+        w.app.state.calls[w.id]["pending"]["confirmed_at"] -= 10_000  # the yes went stale: freeze_card is refused
+        assert (await w.act("freeze_card")).status_code == 403
+        r = await w.engine.client.get_flow()
+        await w.engine.observed(r)
+        assert w.visited[-2:] == ["freeze", "lost_card"] and await at(w.engine) == ("lost_card__wait",)
+        await w.finish()
+        w = Real(tmp_path)  # an action step that is never run: call-state's clock settles it as `error`
+        await w.to_action_step()
+        w.clk.t += 31
+        await w.engine.observed(await w.engine.client.get_flow())
+        assert w.visited[-2:] == ["freeze", "lost_card"] and await at(w.engine) == ("lost_card__wait",)
+        await w.finish()
+    asyncio.run(go())
+
+
+# --- one driver
+
+def test_graph_is_driven_by_one_task_not_the_caller_task(clock):
+    async def go():
+        e, c, r, visited = lg(flow=d("freeze_confirm", seq=2, deadline_in=100.0), events=[d("lost_card", seq=3, path=P(("lost_card", "no")))])
+        gate, started, ran = asyncio.Event(), asyncio.Event(), []
+        orig = e._effect
+
+        async def slow(sid, state):
+            started.set()
+            await gate.wait()
+            ran.append((sid, asyncio.current_task()))
+            return await orig(sid, state)
+        e._effect = slow
+        await e.start()
+        caller = asyncio.create_task(e.deliver("no"))
+        await started.wait()
+        caller.cancel()
+        await asyncio.gather(caller, return_exceptions=True)
+        gate.set()
+        await tick(20)
+        assert caller.cancelled() and [s for s, _ in ran] == ["lost_card"]
+        assert ran[0][1] is not caller and await at(e) == ("lost_card__wait",)
+        await e.aclose()
+        await tick()
+        assert e._driver.done()
+    asyncio.run(go())
+
+
+# --- entering at a recorded step
+
+def test_resume_after_start_at_a_recorded_step(clock):
+    async def go():
+        e, c, r, visited = lg(flow=d("lost_card", seq=2, effects_done=False))
+        await e.start()
+        assert visited == ["lost_card"] and r.entered == [("lost_card", True)] and await at(e) == ("lost_card__wait",)
+        await e.aclose()
+        e, c, r, visited = lg(flow=d("lost_card", seq=2, effects_done=True))
+        await e.start()
+        assert visited == [] and r.entered == [("lost_card", True)] and await at(e) == ("lost_card__wait",)
+        await e.observed(d("freeze_confirm", seq=3, deadline_in=100.0, path=P(("freeze_confirm", "confirm_request_freeze"))))
+        assert visited == ["freeze_confirm"] and await at(e) == ("freeze_confirm__wait",)  # a resume still works
+        await e.aclose()
+    asyncio.run(go())
+
+
+# --- the factory and the worker
+
+def test_langgraph_engine_accepted_by_make_engine():
+    assert isinstance(make_engine("langgraph", client=FakeClient()), LangGraphEngine)
+    assert isinstance(make_engine("direct", client=FakeClient()), flow_direct.DirectEngine)
+
+
+def test_unknown_engine_still_exits(monkeypatch):
+    with pytest.raises(SystemExit):
+        make_engine("nope")
+    monkeypatch.setenv("FLOW_ENGINE", "nope")
+    with pytest.raises(SystemExit) as e:
+        worker_agent.main()
+    assert "FLOW_ENGINE" in str(e.value)
+
+
+def test_main_accepts_the_langgraph_engine(monkeypatch):
+    monkeypatch.setenv("FLOW_ENGINE", "langgraph")
+    monkeypatch.setattr(worker_agent, "refuse_dev_mode", lambda *a: None)
+
+    def went_on():
+        raise RuntimeError("start-up went on")
+    monkeypatch.setattr(worker_agent, "load_prompts", went_on)
+    with pytest.raises(RuntimeError, match="went on"):
+        worker_agent.main()
+
+
+# --- traceability and the hold codes
+
+def test_langgraph_engine_logs_call_id_flow_step_event(clock, caplog, monkeypatch):
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(flow_direct, "tracer", provider.get_tracer("test"))
+
+    async def go():
+        e, c, r, _ = lg(events=[d("lost_card", seq=1, path=P(("lost_card", "handoff_lost_card")))])
+        with caplog.at_level(logging.INFO):
+            await e.start()
+            await e.observed(d("lost_card", seq=1, path=P(("lost_card", "handoff_lost_card"))))
+        await e.aclose()
+    asyncio.run(go())
+    spans = [s for s in exporter.get_finished_spans() if s.name == "flow.transition"]
+    graph = [s for s in spans if s.attributes["synapse.flow.via"] == "graph"]
+    assert [(s.attributes["synapse.flow.step"], s.attributes["synapse.flow.event"]) for s in graph] == [
+        ("lost_card", "handoff_lost_card")]
+    for s in graph:
+        assert s.attributes["langfuse.session.id"] == CALL and s.attributes["synapse.flow"] == "lost_card_line@v002"
+    logged = [m for m in (r.getMessage() for r in caplog.records) if "via graph" in m]
+    assert len(logged) == 1 and f"call {CALL}:" in logged[0] and "lost_card_line@v002" in logged[0]
+    assert "step lost_card event handoff_lost_card via graph" in logged[0]
+
+
+def test_hold_codes_for_refused_event_transition_limit_and_second_hold(clock, caplog):
+    async def go():
+        e, c, r, _ = lg(events=[{"refused": "not a worker event", "status": 403},
+                                {"refused": "too_many_transitions", "status": 409}])
+        await e.start()
+        with caplog.at_level(logging.WARNING):
+            await e.deliver("yes")
+            assert e.session.said == []  # a refused event only logs its code
+            await e.deliver("timeout")
+            assert e.holds == 1 and e.session.said == [lines.MODEL_TROUBLE]
+            await e.hold("graph_mismatch")
+        msgs = [r.getMessage() for r in caplog.records]
+        for code in ("event_refused", "transition_limit", "hold_limit"):
+            assert any(code in m and CALL in m for m in msgs), code
+        await e.aclose()
+    asyncio.run(go())

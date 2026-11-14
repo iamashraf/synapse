@@ -142,20 +142,26 @@ _SPEECH_VAR = ("livekit.agents.voice.agent_activity", "_SpeechHandleContextVar")
 _WARNED_NO_SPEECH_HANDLE = False
 
 
-def _reply_speech():
-    """The speech handle of the reply being generated, which carries what llm_node yields. Not session.current_speech: the model
-    starts before the reply's speech does, so that can be the advice disclosure or a filler. The library sets this context
-    variable for the reply's task. It is private: if a library upgrade removes or changes it this returns None, which arms no
-    offer (the call goes on, a human is not offered), with one warning that names the exception type."""
+def _speech_var():
+    """The library's private context variable that holds the reply's speech handle, or None (one warning, naming the exception
+    type) when a library upgrade removed or changed it."""
     global _WARNED_NO_SPEECH_HANDLE
     try:
         module, name = _SPEECH_VAR
-        return getattr(importlib.import_module(module), name).get(None)
+        return getattr(importlib.import_module(module), name)
     except Exception as e:  # the type only
         if not _WARNED_NO_SPEECH_HANDLE:
             _WARNED_NO_SPEECH_HANDLE = True
             log.warning("no offer is armed: the library's speech handle lookup failed: %s", type(e).__name__)
         return None
+
+
+def _reply_speech():
+    """The speech handle of the reply being generated, which carries what llm_node yields. Not session.current_speech: the model
+    starts before the reply's speech does, so that can be the advice disclosure or a filler. If the library's private symbol is
+    gone this returns None, which arms no offer (the call goes on); `_can_escalate` then also stops the lines offering a human."""
+    var = _speech_var()
+    return None if var is None else var.get(None)
 
 
 _YES = {"yes", "yeah", "yep", "yes please", "yeah please", "yes pass it on", "pass it on", "please do", "yes please do", "sure", "sure please",
@@ -256,8 +262,9 @@ class KnowledgeAgent(SynapseAgent):
         self._low = self._low or body.get("low_confidence") is True
 
     def _can_escalate(self) -> bool:
-        """Offer a human only when this call's client can hand one the call (call-state's gets `escalate` in piece 22)."""
-        return callable(getattr(self.session.userdata.client, "escalate", None))
+        """Offer a human only when this call's client can hand one the call (call-state's gets `escalate` in piece 22), and the offer
+        can be armed: with the library's speech handle symbol gone a "yes" would do nothing, so no line offers it."""
+        return _speech_var() is not None and callable(getattr(self.session.userdata.client, "escalate", None))
 
     def _refusal_line(self) -> str:
         """The refusal with the human offer after it; the service-down line, or a call that cannot escalate, gets no offer."""

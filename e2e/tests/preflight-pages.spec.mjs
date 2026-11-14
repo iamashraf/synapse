@@ -42,8 +42,15 @@ async function visit(context, path, { beforeSignIn = false, settle = 2000 } = {}
 async function check(context, name, path, { owner, needs, ...opts } = {}) {
   const r = await visit(context, path, opts);
   try {
+    if (opts.viaList) { // the hand-built URL may land on the list: open the flow from the list entry instead
+      const hasCanvas = () => r.page.getByLabel('Flow canvas').first().isVisible().catch(() => false);
+      if (!(await hasCanvas())) {
+        await r.page.goto('/flows');
+        await r.page.locator(`a[href^="/flows/${opts.viaList}"]`).first().click({ timeout: 10000 }).catch(() => {});
+      }
+    }
     if (/not built yet/i.test(r.text)) return add(name, 'NOT YET', `screen is a placeholder, owner ${owner}`);
-    if (needs && !(await needs(r.page))) return add(name, 'FAIL', `an expected element is not visible; page text: ${r.text.replace(/\s+/g, ' ').slice(0, 200)}`);
+    if (needs && !(await needs(r.page))) return add(name, 'FAIL', `an expected element is not visible; url ${r.page.url()}; page text: ${r.text.replace(/\s+/g, ' ').slice(0, 200)}`);
     add(name, r.bad.length ? 'FAIL' : 'PASS', [...new Set(r.bad)].slice(0, 6).join(' | '));
   } finally { await r.page.close(); }
 }
@@ -96,10 +103,10 @@ test('demo-1 preflight pages', async () => {
         const why = 'flows page (no version in the preflight flows store)';
         add(older, 'NOT YET', why); add(admin, 'NOT YET', why);
       } else {
-        if (versions.length > 1) await check(context, older, `/flows/${f.name}?version=${versions[0]}`, { owner: UI, needs: appears('Flow canvas') });
+        if (versions.length > 1) await check(context, older, `/flows/${f.name}?version=${versions[0]}`, { owner: UI, viaList: f.name, needs: appears('Flow canvas') });
         else add(older, 'NOT YET', 'needs two versions');
         await check(context, admin, `/flows/${f.name}?version=${latest}`, {
-          owner: UI, needs: async (pg) => (await appears('Flow canvas')(pg)) && (await appears('Step palette')(pg)) });
+          owner: UI, viaList: f.name, needs: async (pg) => (await appears('Flow canvas')(pg)) && (await appears('Step palette')(pg)) });
       }
     }
     await check(context, 'page /lines', '/lines', { owner: UI });

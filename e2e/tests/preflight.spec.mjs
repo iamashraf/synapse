@@ -52,10 +52,20 @@ test('demo-1 preflight: login, wall, masked detail, ended', async () => {
     } else if (list.status() !== 200) {
       for (const s of [wall, detail, ended]) add(s, 'FAIL', `GET /api/calls status ${list.status()}`);
     } else {
+      // The wall lists state=live only (useWallCalls), so the call to look for is the LIVE one: the first call has already ended.
+      const settled = page.waitForResponse((r) => r.url().includes('/api/calls?state='), { timeout: 10000 }).catch(() => null);
       await page.goto('/wall');
-      const row = page.locator(`[data-testid="wall-row"][data-call-id="${id}"]`);
-      if ((await row.first().isVisible({ timeout: 10000 }).catch(() => false))) add(wall, 'PASS');
-      else add(wall, 'FAIL', 'the API lists calls but the wall has no row for it');
+      await settled;
+      const anyRow = page.locator('[data-testid="wall-row"]');
+      await anyRow.first().waitFor({ timeout: 10000 }).catch(() => {});
+      const row = page.locator(`[data-testid="wall-row"][data-call-id="${live}"]`);
+      if ((await row.first().isVisible({ timeout: 5000 }).catch(() => false))) add(wall, 'PASS');
+      else {
+        const ids = await anyRow.evaluateAll((els) => els.slice(0, 5).map((e) => e.getAttribute('data-call-id')));
+        const text = (await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200);
+        const filt = await page.getByRole('radio', { checked: true }).first().innerText().catch(() => 'n/a');
+        add(wall, 'FAIL', `the API lists calls but the wall has no row for the live call; url ${page.url()}, rows ${await anyRow.count()}, ids ${ids.join(',')}, filter ${filt}, text: ${text}`);
+      }
       const d = await api(`/api/calls/${id}`);
       if (d.status() === 404) { notYet(detail, 'GET /api/calls/{id}', 'gateway synapse-42'); notYet(ended, 'GET /api/calls/{id}', 'gateway synapse-42'); }
       else if (d.status() !== 200) { add(detail, 'FAIL', `status ${d.status()}`); add(ended, 'FAIL', `status ${d.status()}`); }

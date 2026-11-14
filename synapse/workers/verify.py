@@ -388,7 +388,10 @@ async def run_verification(deps: "CallDeps", level: Literal["voice", "strong"]) 
     have = await tier()
     if have is not None and not specialists.tier_ok(have, "verify", need):
         try:
-            await build_verification(deps, strong=level == "strong", voice=not specialists.meets_tier(have, "voice_verified"))
+            if deps.chat_gate is not None:  # a typed chat call: the gate takes the answers, no model turn
+                await deps.chat_gate.run()
+            else:
+                await build_verification(deps, strong=level == "strong", voice=not specialists.meets_tier(have, "voice_verified"))
         except Exception as e:  # a step that raised leaves the tier as it was
             log.warning("verification group failed: %s", type(e).__name__)
         have = await tier()

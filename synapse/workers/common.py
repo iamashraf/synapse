@@ -334,6 +334,16 @@ class CallStateClient:
     async def forget_me(self) -> dict:  # {"done": bool, "remaining": [...]} or {"refused": reason}
         return await self._voice_call("POST", "forget")
 
+    async def chat_expect(self, kind: str) -> None:  # the caller's next typed message is a secret of this kind ("none": stop); raises on any refusal
+        r = await self._http.post(f"/calls/{self.call_id}/chat/expect", json={"kind": kind})
+        r.raise_for_status()
+
+    async def chat_verify_start(self, customer_id: str, dob_iso: str) -> dict:  # {"sent": True}, {"verified": False, "attempts_left": n} or {"refused": reason}
+        return await self._voice_call("POST", "chat/verify/start", json={"customer_id": customer_id, "dob": dob_iso})
+
+    async def chat_verify_code(self, code: str) -> dict:  # {"verified": bool, "attempts_left"?: n} or {"refused": reason}
+        return await self._voice_call("POST", "chat/verify/code", json={"code": code})
+
     async def chat_inbound(self, after: int, wait: int = 25) -> list[dict]:  # long-poll: typed caller text, ascending by id
         r = await self._http.get(f"/calls/{self.call_id}/chat/inbound", params={"after": after, "wait": wait},
                                  timeout=wait + 5.0)  # above the server's wait

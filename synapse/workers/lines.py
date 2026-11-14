@@ -270,6 +270,18 @@ CHAT.source_line = lambda passages: source_line(passages) + "\nSources: " + ", "
 _CHAT_PROMPT_NOTE = ("Channel: this is a written chat, not a phone call. Reply in short written text. Do not use spoken-style "
                     "fillers (\"um\", \"let me see\", \"one moment\"), and do not talk about hearing or speaking.")
 CHAT.PROMPT_NOTE = _CHAT_PROMPT_NOTE
+# the only text the chat verification gate says or posts (workers/chat_verify.py); HELD is what the transcript shows for a secret
+CHAT.VERIFY = SimpleNamespace(
+    ASK_ID="To check who you are, please type your customer ID (it starts with C).",
+    ASK_DOB="Thanks. Now please type your date of birth, for example 3 June 1975.",
+    ASK_CODE="I've sent a 6-digit code to the demo phone panel. Please type it here.",
+    ID_RETRY="I couldn't read that. Please type your customer ID again (C and four digits).",
+    DOB_RETRY="That didn't match. Please type your date of birth once more.",
+    CODE_RETRY="That code didn't match. Please type it again.",
+    CODE_DEAD="That code can't be used any more. I'll send a new one: please type your date of birth again.",
+    REFUSED="I couldn't confirm who you are, so I can't continue with that request.",
+    DOWN=SYSTEMS_DOWN,
+    HELD={"id": "[customer ID withheld]", "dob": "[date of birth withheld]", "code": "[code withheld]"})
 
 
 def for_channel(channel: str):

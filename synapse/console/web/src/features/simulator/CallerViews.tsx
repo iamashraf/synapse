@@ -116,19 +116,16 @@ function VerifyForm({ chat, who, onVerify }: { readonly chat: boolean; readonly 
   const m = messages.verify;
   // Uncontrolled: a controlled input mirrors its value into the DOM `value` attribute, which would put the PIN in the markup.
   const pinRef = useRef<HTMLInputElement>(null);
-  const last4Ref = useRef<HTMLInputElement>(null);
-  const clear = () => { if (pinRef.current) pinRef.current.value = ''; if (last4Ref.current) last4Ref.current.value = ''; };
-  const [status, setStatus] = useState<'idle' | 'busy' | 'ok' | 'failed'>('idle');
+  const clear = () => { if (pinRef.current) pinRef.current.value = ''; };
+  const [status, setStatus] = useState<'idle' | 'busy' | 'ok' | 'failed' | 'unavailable'>('idle');
   const digits = (v: string, max: number) => v.replace(/\D/g, '').slice(0, max);
   const submit = async () => {
     const pin = pinRef.current?.value ?? '';
-    const last4 = last4Ref.current?.value ?? '';
-    if (status === 'busy' || (!pin && !last4)) return;
+    if (status === 'busy' || !pin) return;
     setStatus('busy');
-    const input = { ...(pin ? { pin } : {}), ...(last4 ? { card_last4: last4 } : {}) };
     clear();
-    // customer_id will be added to this input once the page knows the caller's id.
-    try { setStatus((await onVerify(input)) ? 'ok' : 'failed'); } catch { setStatus('failed'); }
+    // The transport adds the customer id and card digits itself; the page never sees them.
+    try { const r = await onVerify({ pin }); setStatus(r === 'unavailable' ? 'unavailable' : r ? 'ok' : 'failed'); } catch { setStatus('failed'); }
   };
   return (
     <details open={chat} onToggle={(e) => { if (!e.currentTarget.open) clear(); }}>
@@ -139,12 +136,9 @@ function VerifyForm({ chat, who, onVerify }: { readonly chat: boolean; readonly 
           {(control) => <Input {...control} ref={pinRef} type="password" inputMode="numeric" autoComplete="one-time-code" maxLength={6} onInput={(e) => { e.currentTarget.value = digits(e.currentTarget.value, 6); }} />}
         </Field>
         <NumberPad deleteLabel={m.deleteDigit} onDigit={(d) => { if (pinRef.current) pinRef.current.value = (pinRef.current.value + d).slice(0, 6); }} onDelete={() => { if (pinRef.current) pinRef.current.value = pinRef.current.value.slice(0, -1); }} />
-        <Field label={m.last4}>
-          {(control) => <Input {...control} ref={last4Ref} inputMode="numeric" autoComplete="off" maxLength={4} onInput={(e) => { e.currentTarget.value = digits(e.currentTarget.value, 4); }} />}
-        </Field>
         <div className="row g3 wrap">
           <Button type="submit" loading={status === 'busy'}>{m.submit}</Button>
-          <span className="sm" role="status">{status === 'idle' ? m.notSent : status === 'busy' ? m.checking : status === 'ok' ? m.ok : m.failed}</span>
+          <span className="sm" role="status">{status === 'idle' ? m.notSent : status === 'busy' ? m.checking : status === 'ok' ? m.ok : status === 'unavailable' ? m.unavailable : m.failed}</span>
         </div>
         <p className="sm">{chat ? m.neverShownChat : m.neverShown}</p>
       </form>

@@ -102,6 +102,7 @@ export function useCaller() {
     try {
       const made = await t.create(next.channel, next.lineId, next.customer);
       if (id !== run.current) return;
+      if (phaseRef.current === 'ended') return;
       setRef(made.ref);
       startedAt.current = Date.now();
       setSince(startedAt.current);
@@ -187,14 +188,13 @@ export function useCaller() {
     try { await t.mute(on); if (id === run.current) { setMuted(on); setMuteError(false); } } catch { if (id === run.current) setMuteError(true); } finally { if (muting.current === id) { muting.current = -1; setMutePending(false); } }
   }, []);
 
-  const verify = useCallback(async (input: VerifyInput): Promise<boolean> => {
-    const { ok } = (await transport.current?.verify(input).catch(() => ({ ok: false }))) ?? { ok: false };
+  const verify = useCallback(async (input: VerifyInput): Promise<boolean | 'unavailable'> => {
+    const { ok, unavailable } = (await transport.current?.verify(input).catch(() => ({ ok: false, unavailable: undefined }))) ?? { ok: false, unavailable: undefined };
     if (ok) setVerified(true);
     if (channel === 'chat') {
       if (input.pin) append({ from: 'system', icon: 'lock', text: messages.chat.pinReceived, at: Date.now() });
-      if (input.card_last4) append({ from: 'system', icon: 'lock', text: messages.chat.last4Received, at: Date.now() });
     }
-    return ok;
+    return unavailable ? 'unavailable' : ok;
   }, [append, channel]);
 
   useEffect(() => () => { run.current += 1; unsubscribe.current(); }, []);

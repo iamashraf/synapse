@@ -20,6 +20,8 @@ function setup(handler: Handler, opts: { maxRetries?: number } = {}) {
   return { t, requests, events };
 }
 const created = (url: string) => (url === '/calls' ? json({ call_id: 'c1', room: 'r', keypad_token: 'tok' }) : undefined);
+const callers = { callers: [{ name: 'Marta', customer_id: 'C1001', card_last4: '1111' }, { name: 'Daniel', customer_id: 'C1002', card_last4: '3333' }] };
+const demo = (url: string) => (url === '/api/demo/simulator' ? json(callers) : undefined);
 const settle = () => new Promise((r) => setTimeout(r, 20));
 const bodyOf = (r?: { init: RequestInit }) => r?.init.body as string;
 const header = (init: RequestInit, name: string) => (init.headers as Record<string, string>)[name];
@@ -102,12 +104,12 @@ describe('real caller: chat', () => {
 
   it('ends the call on hangup and verifies through the verify route with the token', async () => {
     let verifyRes = (): Response => json({ state: 'verified' });
-    const { t, requests } = setup((url) => created(url) ?? (url.endsWith('/verify') ? verifyRes() : url.endsWith('/end') ? json({}) : new Promise<Response>(() => undefined)));
-    await t.create('chat', 'l', 'c');
-    expect(await t.verify({ pin: '1234', card_last4: '4321' })).toEqual({ ok: true });
+    const { t, requests } = setup((url) => created(url) ?? demo(url) ?? (url.endsWith('/verify') ? verifyRes() : url.endsWith('/end') ? json({}) : new Promise<Response>(() => undefined)));
+    await t.create('chat', 'l', 'Marta Lindqvist (test customer)');
+    expect(await t.verify({ pin: '1234' })).toEqual({ ok: true });
     const v = requests.find((r) => r.url === '/calls/c1/verify');
     expect(header(v?.init ?? {}, 'X-Keypad-Token')).toBe('tok');
-    expect(JSON.parse(bodyOf(v))).toEqual({ pin: '1234', card_last4: '4321' });
+    expect(JSON.parse(bodyOf(v))).toEqual({ customer_id: 'C1001', pin: '1234', card_last4: '1111' });
     for (const res of [() => json({ state: 'locked' }), () => json({}, 401), () => json({}, 500), () => json({ state: 'verified' }, 201)]) {
       verifyRes = res;
       expect(await t.verify({ pin: '1' })).toEqual({ ok: false });
@@ -152,5 +154,42 @@ describe('real caller: chat', () => {
     await expect(t.create('call', 'l', 'c')).rejects.toThrow(/not wired/);
     await expect(t.switchToCall()).rejects.toThrow(/not wired/);
     await expect(t.mute(true)).rejects.toBeInstanceOf(TransportError);
+  });
+});
+
+describe('real caller: verify identity from the demo route', () => {
+  const verifyBody = (requests: { url: string; init: RequestInit }[]) => requests.filter((r) => r.url.endsWith('/verify')).map((r) => JSON.parse(bodyOf(r)) as unknown);
+  const run = async (who: string, route: () => Response | Promise<Response>) => {
+    const h = setup((url) => created(url) ?? (url === '/api/demo/simulator' ? route() : url.endsWith('/verify') ? json({ state: 'verified' }) : new Promise<Response>(() => undefined)));
+    await h.t.create('chat', 'l', who);
+    return { ...h, result: await h.t.verify({ pin: '2468' }) };
+  };
+
+  it('matches by first name and caches the route for the page', async () => {
+    const { t, requests, result } = await run('Daniel Okoye (test customer)', () => json(callers));
+    expect(result).toEqual({ ok: true });
+    expect(verifyBody(requests)).toEqual([{ customer_id: 'C1002', pin: '2468', card_last4: '3333' }]);
+    await t.verify({ pin: '1' });
+    expect(requests.filter((r) => r.url === '/api/demo/simulator').length).toBe(1);
+  });
+
+  it.each([
+    ['404', () => json({}, 404)],
+    ['403', () => json({ detail: 'forbidden' }, 403)],
+    ['network error', () => Promise.reject(new Error('down'))],
+    ['malformed JSON', () => new Response('<html>', { status: 200 })],
+    ['wrong shape', () => json({ callers: 'x' })],
+    ['non-string values', () => json({ callers: [{ name: 'Marta', customer_id: 7, card_last4: '1111' }] })],
+    ['oversized values', () => json({ callers: [{ name: 'Marta', customer_id: 'C'.repeat(200), card_last4: '1111' }] })],
+  ])('does not send verify when the route answers %s', async (_n, route) => {
+    const { requests, result } = await run('Marta Lindqvist (test customer)', route);
+    expect(result).toEqual({ ok: false, unavailable: true });
+    expect(verifyBody(requests)).toEqual([]);
+  });
+
+  it('does not send verify when no entry matches', async () => {
+    const { requests, result } = await run('Zed Nobody', () => json(callers));
+    expect(result).toEqual({ ok: false, unavailable: true });
+    expect(verifyBody(requests)).toEqual([]);
   });
 });

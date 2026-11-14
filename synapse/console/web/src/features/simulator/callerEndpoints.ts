@@ -5,6 +5,8 @@ export const callerEndpoints = {
   stream: (callId: string) => `/calls/${callId}/chat/stream`,
   end: (callId: string) => `/calls/${callId}/end`,
   verify: (callId: string) => `/calls/${callId}/verify`,
+  /** Demo seed only: the test callers' ids. 404 when the demo is off. */
+  demoCallers: '/api/demo/simulator',
   /** In the contract but not wired: livekit-client is not installed. */
   voiceLeg: (callId: string) => `/calls/${callId}/voice-leg`,
 } as const;

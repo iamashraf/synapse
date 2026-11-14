@@ -68,6 +68,8 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
   let token: string | undefined; // in memory only
   let lastSeq = 0;
   let lastState: string | undefined; // the stream re-sends the current state after replay on every reconnect
+  let customerName = '';
+  let identities: Promise<Map<string, { customer_id: string; card_last4: string }>> | undefined;
   let joined = false;
   let closed = false;
   const abort = new AbortController();
@@ -78,6 +80,19 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
     if (token) headers[KEYPAD_HEADER] = token;
     return doFetch(path, { method: 'POST', signal: abort.signal, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   };
+  /** The demo route's callers by first name. Anything not a short string is dropped; failures give an empty map. Cached for the page. */
+  const loadIdentities = () => (identities ??= (async () => {
+    const found = new Map<string, { customer_id: string; card_last4: string }>();
+    try {
+      const res = await doFetch(callerEndpoints.demoCallers, { signal: abort.signal });
+      const list = res.status === 200 ? ((await res.json()) as { callers?: unknown }).callers : undefined;
+      for (const c of Array.isArray(list) ? list : []) {
+        const { name, customer_id, card_last4 } = (c ?? {}) as Record<string, unknown>;
+        if ([name, customer_id, card_last4].every((v) => typeof v === 'string' && v.length > 0 && v.length <= 64)) found.set(name as string, { customer_id: customer_id as string, card_last4: card_last4 as string });
+      }
+    } catch { /* unavailable */ }
+    return found;
+  })());
   const finish = (reason: EndReason) => { if (closed) return; closed = true; abort.abort(); emit({ type: 'ended', reason }); };
 
   const onEvent = (name: string, raw: string) => {
@@ -122,13 +137,14 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
   }
 
   return {
-    async create(channel) {
+    async create(channel, _line, customer) {
       if (channel !== 'chat') return notWired('a voice call');
       const res = await call(callerEndpoints.create, { channel: 'chat' }).catch(() => { throw new TransportError('service'); });
       if (!res.ok) throw await refusal(res);
       const made = (await res.json().catch(() => ({}))) as { call_id?: unknown; keypad_token?: unknown };
       if (typeof made.call_id !== 'string' || typeof made.keypad_token !== 'string') throw new TransportError('service');
       callId = made.call_id;
+      customerName = customer;
       token = made.keypad_token;
       void follow(callId);
       return { ref: callId };
@@ -141,7 +157,9 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
     switchToCall: () => notWired('switching to a call'),
     async verify(input) {
       if (!callId) throw new TransportError('session');
-      const res = await call(callerEndpoints.verify(callId), input).catch(() => { throw new TransportError('service'); });
+      const who = (await loadIdentities()).get(customerName.trim().split(/\s+/)[0] ?? '');
+      if (!who) return { ok: false, unavailable: true };
+      const res = await call(callerEndpoints.verify(callId), { customer_id: who.customer_id, ...input, card_last4: who.card_last4 }).catch(() => { throw new TransportError('service'); });
       // Any non-200 is the uniform cannot-verify answer.
       const body = res.status === 200 ? ((await res.json().catch(() => ({}))) as { state?: unknown }) : {};
       return { ok: body.state === 'verified' };

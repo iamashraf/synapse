@@ -207,12 +207,31 @@ describe('caller page: call', () => {
     await act(async () => { made(); await started; });
   });
 
+  it('an ended emitted inside create leaves the page ended', async () => {
+    const f = fake();
+    f.transport.create = () => { f.emit({ type: 'ended', reason: 'closed' }); return Promise.resolve({ ref: 'e-1' }); };
+    setCallerTransportFactory(() => f.transport);
+    const { result } = renderHook(() => useCaller());
+    await act(async () => { await result.current.start(target); });
+    expect(result.current.phase).toBe('ended');
+  });
+
+  it('verify says unavailable when the transport says so', async () => {
+    const f = fake({ verify: () => Promise.resolve({ ok: false, unavailable: true }) });
+    setCallerTransportFactory(() => f.transport);
+    const { result } = renderHook(() => useCaller());
+    await act(async () => { await result.current.start(target); });
+    let r: boolean | 'unavailable' = true;
+    await act(async () => { r = await result.current.verify({ pin: '1' }); });
+    expect(r).toBe('unavailable');
+  });
+
   it('verify returns ok:false when the transport throws', async () => {
     const f = fake({ verify: () => Promise.reject(new TransportError('service')) });
     setCallerTransportFactory(() => f.transport);
     const { result } = renderHook(() => useCaller());
     await act(async () => { await result.current.start(target); });
-    let ok = true;
+    let ok: boolean | 'unavailable' = true;
     await act(async () => { ok = await result.current.verify({ pin: '1' }); });
     expect(ok).toBe(false);
   });
@@ -472,12 +491,10 @@ describe('caller page: chat', () => {
     const f = fake();
     const u = await startChat(f);
     await u.type(screen.getByLabelText(/^PIN/), '2468');
-    await u.type(screen.getByLabelText(/^Last 4 digits/), '1357');
     const root = document.body;
     // Attributes and text are the whole markup; a typed value that is only a DOM property is fine.
     const markup = [...root.querySelectorAll('*')].flatMap((el) => [...el.attributes].map((a) => a.value)).join('|') + root.textContent;
     expect(markup).not.toContain('2468');
-    expect(markup).not.toContain('1357');
     expect(screen.getByLabelText<HTMLInputElement>(/^PIN/).value).toBe('2468');
   });
 
@@ -498,15 +515,13 @@ describe('caller page: chat', () => {
     const f = fake();
     const u = await startChat(f);
     await u.type(screen.getByLabelText(/^PIN/), '2468');
-    await u.type(screen.getByLabelText(/^Last 4 digits/), '1357');
+    expect(screen.queryByLabelText(/^Last 4 digits/)).toBeNull();
     await u.click(screen.getByRole('button', { name: 'Check my details' }));
     const log = screen.getByRole('log', { name: 'Your chat' });
     expect(await within(log).findByText('PIN received. It is not shown in this chat.')).toBeTruthy();
-    expect(within(log).getByText('Last 4 digits of your card received. They are not shown in this chat.')).toBeTruthy();
     expect(document.body.textContent).not.toContain('2468');
-    expect(document.body.textContent).not.toContain('1357');
     expect(f.sent).toEqual([]);
-    expect(f.verified).toEqual([{ pin: '2468', card_last4: '1357' }]);
+    expect(f.verified).toEqual([{ pin: '2468' }]);
   });
 
   it('waits behind a New lines chip when scrolled up', async () => {

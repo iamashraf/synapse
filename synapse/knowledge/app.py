@@ -29,7 +29,7 @@ DEFAULT_DOCS = Path(__file__).resolve().parents[2] / "knowledge" / "docs"
 
 
 class CallStateClient(Protocol):
-    def get_state(self, call_id: str, token: str) -> dict:
+    def get_state(self, call_id: str, token: str, caller_sid: str = "") -> dict:
         """Return the call's state. Raise PermissionError on 401, 403 or 404, ConnectionError if call state is unreachable."""
 
 
@@ -46,11 +46,11 @@ class HttpCallState:
         self._client = httpx.Client(transport=transport or sync_transport(self._url), timeout=self.TIMEOUT)
         self._total = total_timeout
 
-    def _attempt(self, url: str, token: str, deadline: float) -> tuple[int, bytes] | None:
+    def _attempt(self, url: str, headers: dict, deadline: float) -> tuple[int, bytes] | None:
         """(status, body), or None on a transport error, a slow answer or an oversized one."""
         try:
             timeout = httpx.Timeout(max(0.01, min(self.TIMEOUT, deadline - time.monotonic())))
-            with self._client.stream("GET", url, headers={"Authorization": f"Bearer {token}"}, timeout=timeout) as r:
+            with self._client.stream("GET", url, headers=headers, timeout=timeout) as r:
                 body = b""
                 for chunk in r.iter_bytes():
                     body += chunk
@@ -60,11 +60,12 @@ class HttpCallState:
         except httpx.TransportError:
             return None
 
-    def get_state(self, call_id: str, token: str) -> dict:
+    def get_state(self, call_id: str, token: str, caller_sid: str = "") -> dict:
+        headers = {"Authorization": f"Bearer {token}", **({"X-Caller-Sid": caller_sid} if caller_sid else {})}
         url = f"{self._url}/calls/{urllib.parse.quote(call_id, safe='')}/state"
         deadline = time.monotonic() + self._total
         for attempt in range(2):   # a GET is safe to retry once
-            answer = self._attempt(url, token, deadline)
+            answer = self._attempt(url, headers, deadline)
             if answer is not None and answer[0] in (401, 403, 404):
                 raise PermissionError
             if answer is not None and answer[0] < 500:
@@ -165,13 +166,13 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         return {"status": "ok", "passages": len(index)}
 
     @app.post("/search")
-    def do_search(body: SearchBody, authorization: str = Header("")):
+    def do_search(body: SearchBody, authorization: str = Header(""), x_caller_sid: str = Header("")):
         started = time.perf_counter()
         token = authorization.removeprefix("Bearer ")
         try:
             if not token or len(token) > MAX_TOKEN:
                 raise PermissionError
-            state = callstate.get_state(body.call_id, token)
+            state = callstate.get_state(body.call_id, token, x_caller_sid)
             if state.get("state") == "ended":
                 raise PermissionError
         except PermissionError:

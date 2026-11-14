@@ -660,3 +660,30 @@ def test_a_kill_record_whose_mac_lacks_the_domain_prefix_does_not_verify(env):
     assert B.read_kill(env.root, env.keys) is None
     B._write_kill(env.root, env.keys, True, 5)
     assert B.read_kill(env.root, env.keys) is True  # the same record with the prefix does verify
+
+
+def test_a_second_publisher_at_an_already_published_seq_rewrites_nothing(env):
+    started, out = threading.Event(), []
+
+    def second():
+        started.set()
+        out.append(env.write())
+
+    env.root.mkdir(parents=True)
+    with B._publisher_lock(env.root, 10):
+        t = threading.Thread(target=second)
+        t.start()
+        assert started.wait(10)
+        first = B._publish(env.store, env.root, env.keys, NOW)  # the first publisher finishes under the lock
+    t.join(10)
+    assert out == [first] and (env.root / "CURRENT").read_text() == "bundle-000001 1\n"  # no second pointer swap
+
+
+def test_a_leftover_final_dir_that_current_does_not_name_is_replaced_by_the_fresh_bundle(env):
+    env.write()
+    (env.current_dir() / "stale.txt").write_text("x")
+    (env.root / "CURRENT").unlink()
+    env.store.meta_set("published_seq", "0")
+    env.write()
+    assert env.read().manifest.seq == 1 and not (env.current_dir() / "stale.txt").exists()
+    assert not [p for p in env.root.iterdir() if p.name.startswith((".old-bundle-", ".tmp-bundle-"))]

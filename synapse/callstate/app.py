@@ -46,7 +46,7 @@ from synapse.tls.clients import _check, verify_only_context
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 from . import flowstate
 from .flowsnap import Flows
-from .store import Store, blank_chat, cutoff_of
+from .store import Store
 from . import chat_routes, feed, flow_admin, staff, staff_state, transcript_routes
 from .staff_auth import staff_auth
 from .ctx import Ctx
@@ -312,6 +312,16 @@ PURGE_BATCH = 50  # calls per app-lock hold
 MAX_RETENTION_DAYS = 36500  # 100 years: effectively never, and far from datetime overflow
 
 
+def blank_cached(store: Store, call_id: str, call: dict) -> None:
+    """Blank the cached copy of every transcript line the DB purge just blanked (same seq, text now empty), so a later save
+    cannot write purged text back. Driven by the DB row, not by re-judging each cached `at`: a bad cached `at` cannot leave text."""
+    row = store.conn.execute("SELECT transcript FROM calls WHERE id=?", (call_id,)).fetchone()
+    gone = {l["seq"] for l in json.loads(row[0]) if "seq" in l and l.get("text") == ""} if row else set()
+    for l in call.get("transcript") or []:
+        if l.get("seq") in gone and l.get("text"):
+            l["text"] = ""
+
+
 async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetime.now(timezone.utc)) -> None:
     """Daily retention purge of chat text (CHAT_RETENTION_DAYS, an int >= 1, else 30; capped at MAX_RETENTION_DAYS). Runs in a thread, PURGE_BATCH calls per
     app-lock hold (the store's one connection is shared with the request threads) and blanks the in-memory `calls` cache in the
@@ -330,34 +340,42 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
         n = {"chat_inbound": 0, "transcript_lines": 0, "events": 0}
         skipped = 0  # calls or sweeps that failed: a poison row must not stop the rest, so count it and go on
 
-        def purge(ids) -> bool:  # one batch under one lock hold; DB and cache are blanked together, False on any failure
+        def purge(ids) -> int | None:  # one batch under one lock hold. None: the DB step failed, nothing changed. Else the cached calls not blanked
             with lock:
                 try:
                     got = store.purge_chat_text(now(), days, ids)
-                    for cid in ids:
-                        if c := calls.get(cid):
-                            blank_chat(c.get("transcript") or [], c.get("channel", "voice"), cutoff_of(now(), days))
                 except Exception:
-                    return False
-                for k, v in got.items():
+                    return None
+                bad = got.pop("malformed")  # text with a malformed `at` is kept: counted as skipped
+                for k, v in got.items():  # the DB step committed: count it whatever the cache step does
                     n[k] += v
-                return True
+                for cid in ids:
+                    if c := calls.get(cid):
+                        try:
+                            blank_cached(store, cid, c)
+                        except Exception:
+                            bad += 1
+                return bad
         with lock:
             try:
                 n["chat_inbound"] += store.purge_old_inbound(now(), days)  # first: every old row, orphans included
             except Exception:
                 skipped += 1
-            ids = store.call_ids()
+            try:
+                ids = store.call_ids()
+            except Exception:  # the sweep above may have committed: still audit it
+                ids, skipped = [], skipped + 1
         for i in range(0, len(ids), PURGE_BATCH):  # the lock is free between batches
             batch = ids[i:i + PURGE_BATCH]
-            if not purge(batch):  # retry call by call so one bad row costs only its own call
-                skipped += sum(not purge([cid]) for cid in batch)
+            if (bad := purge(batch)) is None:  # retry call by call so one bad row costs only its own call
+                bad = sum(1 if (r := purge([cid])) is None else r for cid in batch)
+            skipped += bad
         if skipped:
             logging.getLogger(__name__).warning("chat purge: %d call(s) or sweeps failed and were skipped", skipped)  # count only, never text
         if any(n.values()) or skipped:
             with lock:
                 audit([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": None, "customer_id": None,
-                        "action": "chat_purge", "outcome": "ok",
+                        "action": "chat_purge", "outcome": "error" if skipped and not any(n.values()) else "ok",
                         "reason": " ".join(f"{k}={v}" for k, v in n.items()) + (f" skipped={skipped}" if skipped else "")}])
     while True:
         try:

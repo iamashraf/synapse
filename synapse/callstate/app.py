@@ -93,7 +93,9 @@ CHAT_LINES = {"rate": "Please wait a moment before sending another message.",
               "ended": "This chat has ended.",
               "pin_or_card": "Please never type your PIN or card number in the chat. Use the PIN field instead.",
               "not_chat": "This call does not take chat messages."}
-CHAT_STATUS = {"rate": 429, "session_cap": 429, "too_long": 413}
+CHAT_STATUS = {"rate": 429, "session_cap": 429, "too_long": 413, "pin_or_card": 422}
+# refusals per call and reason: the first CHAT_AUDITED each get rows, the rest are folded into one row per CHAT_FOLD and at call end
+CHAT_AUDITED, CHAT_FOLD = 5, 100
 
 
 
@@ -517,6 +519,17 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         row = AuditEvent(kind="system", action=action, decision="ok", rule_id="P-SYS", reason=reason,
                          subject=SubjectRef(listener="internal"), call_id=call["id"], customer=call["customer_id"])
         deferred.append(row) if deferred is not None else write_rows([row])
+
+    def fold_chat(call, reason, count):
+        """One row for `count` chat refusals past the audited ones: the reason and the count, never the text."""
+        audit(call, "message", "refused", reason, suppressed=count)
+        row = AuditEvent(kind="system", action="call.chat_send", decision="error", rule_id="P-SYS", reason=reason,
+                         subject=SubjectRef(listener="internal"), call_id=call["id"], customer=call["customer_id"],
+                         suppressed=count)
+        deferred.append(row) if deferred is not None else write_rows([row])
+
+    def fold_left(n):  # refusals folded since the last fold row, for a reason refused n times in all
+        return (n - CHAT_AUDITED) % CHAT_FOLD if n > CHAT_AUDITED else 0
 
     # the verified, in-memory flows/; it audits every load with the chain head it verified against
     loads: list[str] = []  # chain heads of loads not yet written: they are written when the flows are first used
@@ -1396,6 +1409,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with mutate(call["id"]) as c:
             c["state"], c["ended_reason"], c["ended_at"] = "ended", reason, time.time()
             c["pending_handoff"] = c["pending"] = None  # a join after the end is refused; a confirmation never outlives its call
+            for r, n in (c.get("chat") or {}).pop("refused", {}).items():  # before the end's own row, which sets the span outcome
+                if fold_left(n):
+                    fold_chat(c, r, fold_left(n))
             audit(c, action, "allowed", detail)
             if reason == "expired":
                 system(c, "call.end", "expired")
@@ -1460,14 +1476,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         reap()
         audience = "caller" if token_ok(x_keypad_token, call["keypad_hash"]) else None
         subject = subject_of(request, audience, call_id)
-        with recorded(request, subject, "call.chat_send", call_id, call["customer_id"]) as armed:
-            with lock:
+        customer = call["customer_id"]
+        with recorded(request, subject, "call.chat_send", call_id, customer) as armed:
+            with lock:  # an allow's row is held back: a refused message past the first few must not grow the chain
                 d = decider.decide(request, subject, "call.chat_send", Resource("call", call_id), decider.ctx(call_facts(call)),
-                                   call_id=call_id, customer=call["customer_id"])
+                                   call_id=call_id, customer=customer, defer=True)
             if not d.allow:
                 deny(d, authed=audience is not None)
             armed.on = True
             if call.get("channel", "voice") not in ("chat", "chat+voice"):
+                decider.attempt(subject, d, call_id=call_id, customer=customer)
                 raise HTTPException(409, CHAT_LINES["not_chat"])
             now = clock()
             with lock:
@@ -1477,21 +1495,32 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     finish(call, "message", "expired")
             with mutate(call_id) as call:  # a refusal keeps the counts taken before it
                 if call["state"] == "ended":
+                    decider.attempt(subject, d, call_id=call_id, customer=customer)
                     raise HTTPException(409, CHAT_LINES["ended"])
                 chat = call.setdefault("chat", {"start": now, "last": now, "count": 0, "recent": []})
                 chat["recent"] = [t for t in chat["recent"] if now - t < CHAT_WINDOW]
                 reason = ("rate" if len(chat["recent"]) >= CHAT_RATE else "session_cap" if chat["count"] >= CHAT_MAX_MESSAGES
                           else "too_long" if len(body.text) > CHAT_MAX_CHARS else None)
-                if reason:  # folded per call and reason, so a flood cannot grow the audit log
-                    audit_refusal(call_id, reason, "message", call_id=call_id)
-                    raise HTTPException(CHAT_STATUS[reason], CHAT_LINES[reason])
-                chat["recent"].append(now)
-                chat["count"] += 1
-                chat["last"] = now
                 # shortcut: any 4+ digit run is refused (a year or an amount too), the house's fail-safe redactor; narrow it if callers trip on it
-                if "[number withheld]" in redact_keypad(body.text):
-                    audit(call, "message", "refused", "pin_or_card")
-                    raise HTTPException(422, CHAT_LINES["pin_or_card"])
+                guarded = reason is None and "[number withheld]" in redact_keypad(body.text)
+                if not reason and not guarded:  # written before the counts and the store, so a failed write leaves both alone
+                    decider.attempt(subject, d, call_id=call_id, customer=customer)
+                if not reason:  # a guarded message counts toward the limits, as an accepted one does
+                    chat["recent"].append(now)
+                    chat["count"] += 1
+                    chat["last"] = now
+                    reason = "pin_or_card" if guarded else None
+                if reason:  # the first few per reason are audited; the rest are counted and folded, never with the text
+                    armed.on = False  # this route writes the refusal's row itself, with the reason and not the caller's line
+                    n = chat.setdefault("refused", {}).get(reason, 0) + 1
+                    chat["refused"][reason] = n
+                    set_outcome("refused", reason)
+                    if n <= CHAT_AUDITED:
+                        audit(call, "message", "refused", reason)
+                        decider.outcome(request, subject, "call.chat_send", ok=False, reason=reason, call_id=call_id, customer=customer)
+                    elif fold_left(n) == 0:
+                        fold_chat(call, reason, CHAT_FOLD)
+                    raise HTTPException(CHAT_STATUS[reason], CHAT_LINES[reason])
                 try:  # in the counters' transaction; the store masks again, but only this call knows its own tokens
                     store.add_inbound_chat(call_id, mask(body.text, (call.get("keypad_token", ""), call.get("worker_token", ""))))
                 except ValueError as e:

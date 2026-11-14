@@ -153,3 +153,98 @@ def test_keypad_token_pasted_in_chat_is_masked(env):
     c, _, call, tmp = env
     assert say(c, call, f"my token {call['keypad_token']}").status_code == 200
     assert call["keypad_token"] not in json.dumps(stored(c, call)) and "[removed]" in stored(c, call)[0]
+
+
+# ---- audit: every accepted message, the first 5 refusals per reason, then folded counts ---------------------------
+
+from synapse.audit.chain import AuditUnavailable, Chain  # noqa: E402
+from synapse.audit.keys import KeyRing, keygen  # noqa: E402
+from synapse.audit.verify import verify_dir  # noqa: E402
+
+MARK = "zebrapin"  # planted with a card number in every flooded message: it must reach no audit row
+
+
+@pytest.fixture
+def chained(tmp_path, monkeypatch):
+    clk = Clock()
+    monkeypatch.setenv("CALL_MAX_SECONDS", "100000")
+    keygen(tmp_path / "keys")
+    chain = Chain("callstate", tmp_path / "chain", KeyRing(tmp_path / "keys"))
+    chain.open()
+    app = create_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "audit.jsonl"), clock=clk,
+                     state_db=str(tmp_path / "state.db"), audit_chain=chain)
+    c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+    call = c.post("/calls", json={"channel": "chat"}).json()
+    worker = c.app.state.calls[call["call_id"]]["worker_token"]
+    assert c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers={"Authorization": f"Bearer {worker}"}).status_code == 200
+    return c, clk, call, tmp_path, chain
+
+
+def chat_rows(chain):
+    rows = [json.loads(line) for f in sorted(chain.log_dir.glob("audit-*.jsonl")) for line in f.read_text().splitlines()]
+    return [r for r in rows if r["action"] == "call.chat_send"]
+
+
+def legacy_rows(tmp):
+    return [r for r in map(json.loads, (tmp / "audit.jsonl").read_text().splitlines()) if r["action"] == "message"]
+
+
+def test_a_flood_of_refusals_is_folded_and_carries_no_text(chained):
+    c, clk, call, tmp, chain = chained
+    text = f"{MARK} {CARD}"
+    codes = [say(c, call, "hello").status_code for _ in range(5)]  # accepted
+    codes += [say(c, call, f"{MARK} hi").status_code for _ in range(250)]  # rate
+    clk.t += 10
+    codes += [say(c, call, text + "a" * 500).status_code for _ in range(250)]  # too_long
+    for _ in range(195):  # pin_or_card, slow enough to pass the rate limit; each counts toward the 200
+        codes.append(say(c, call, text).status_code)
+        clk.t += 2
+    for _ in range(300):  # session_cap
+        codes.append(say(c, call, f"{MARK} hi").status_code)
+        clk.t += 2
+    assert len(codes) == 1000 and codes.count(200) == 5
+    assert codes.count(429) == 550 and codes.count(413) == 250 and codes.count(422) == 195
+    before_end = chat_rows(chain)
+    assert c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
+    rows = chat_rows(chain)
+
+    assert [r["kind"] for r in rows if r["decision"] in ("allow", "ok")] == ["attempt", "outcome"] * 5  # every accepted one
+    refused = [r for r in rows if r["kind"] == "outcome" and r["decision"] == "error"]
+    assert sorted((r["reason"], r["rule_id"]) for r in refused) == sorted(
+        (reason, "P3c") for reason in ("rate", "too_long", "pin_or_card", "session_cap") for _ in range(5))
+    folds = [r for r in rows if r["kind"] == "system"]
+    mid = [(r["reason"], r["suppressed"]) for r in folds if r in before_end]
+    end = [(r["reason"], r["suppressed"]) for r in folds if r not in before_end]
+    assert sorted(mid) == sorted([("rate", 100)] * 2 + [("too_long", 100)] * 2 + [("pin_or_card", 100)] + [("session_cap", 100)] * 2)
+    assert sorted(end) == sorted([("rate", 45), ("too_long", 45), ("pin_or_card", 90), ("session_cap", 95)])
+    assert 20 + sum(n for _, n in mid + end) == 995  # every refusal is accounted for
+    assert len(rows) == 10 + 20 + 11  # 1000 messages: 41 chain rows, not 2000
+    assert len(legacy_rows(tmp)) == 20 + 11
+
+    assert verify_dir(chain.log_dir, chain.keys).ok and not chain.degraded
+    for f in [tmp / "audit.jsonl", *chain.log_dir.glob("audit-*.jsonl")]:
+        assert MARK not in f.read_text() and CARD not in f.read_text()
+
+
+def test_the_fold_is_written_at_call_end(chained):
+    c, clk, call, tmp, chain = chained
+    for _ in range(8):
+        assert say(c, call, "a" * 501).status_code == 413
+    assert not [r for r in chat_rows(chain) if r["kind"] == "system"]
+    assert [r for r in legacy_rows(tmp) if r.get("suppressed")] == []
+    assert c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
+    [fold] = [r for r in chat_rows(chain) if r["kind"] == "system"]
+    assert (fold["reason"], fold["suppressed"], fold["decision"]) == ("too_long", 3, "error")
+    assert [(r["reason"], r["suppressed"]) for r in legacy_rows(tmp) if r.get("suppressed")] == [("too_long", 3)]
+    assert verify_dir(chain.log_dir, chain.keys).ok and not chain.degraded
+
+
+def test_an_accepted_message_is_not_stored_when_its_audit_row_fails(chained, monkeypatch):
+    c, clk, call, tmp, chain = chained
+
+    def broken(event):
+        raise AuditUnavailable("down")
+    monkeypatch.setattr(chain, "write", broken)
+    r = say(c, call, "hello")
+    assert (r.status_code, r.json()["detail"]) == (503, "audit unavailable")
+    assert stored(c, call) == [] and c.app.state.calls[call["call_id"]].get("chat", {}).get("count", 0) == 0

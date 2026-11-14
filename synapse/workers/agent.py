@@ -18,6 +18,7 @@ from synapse.providers.factory import make_livekit_llm
 from synapse.tls.clients import openai_client
 from synapse.workers import fixed_audio
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
+from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, flush_job, load_prompts,
                                     log_turn_metrics, once, parse_channel, parse_job_meta, prewarm, report_caller_joined,
                                     report_closed, retry_first_report, save_call_memory)
@@ -366,6 +367,16 @@ async def entrypoint(ctx: JobContext):
                         room_options=room_options(call_id, channel), **SESSION_START)
     if down:
         await say_unavailable_and_end(session, ctx)
+        return
+
+    if channel != "voice":  # typed caller text is read for chat and chat+voice only
+        def post(who: str, text: str) -> bool:
+            try:
+                transcript.put_nowait((who, text[:TRANSCRIPT_CHARS]))
+                return True
+            except asyncio.QueueFull:
+                return False
+        background.add(asyncio.create_task(ChatReader(client, session, post).run()))
 
 
 def _running() -> bool:

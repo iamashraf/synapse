@@ -422,57 +422,7 @@ logs() {
   esac
 }
 
-# seed: verify the bank and knowledge data, load the demo roster. Never resets or downloads; the script writes no database itself.
-# 60s (SEED_WAIT_SECS) in total for the services to answer; exit 2 on not-ready, 1 on a failure, 0 when all is loaded or present.
-seed_ready() {
-  case "$1" in
-    callstate) curl -sf -o /dev/null -m 2 http://127.0.0.1:8800/ ;;
-    console) curl -sf -o /dev/null -m 2 http://127.0.0.1:8900/api/health ;;
-    *) case "$(service_line "$1-1")" in "running healthy "*) return 0 ;; *) return 1 ;; esac ;;  # memory, knowledge, tts publish no host port
-  esac
-}
-
-seed() {
-  end=$(( $(date +%s) + ${SEED_WAIT_SECS:-60} ))
-  for s in callstate console memory knowledge tts; do
-    until seed_ready "$s"; do
-      [ "$(date +%s)" -lt "$end" ] || { echo "seed FAILED: $s not ready"; exit 2; }
-      sleep 1
-    done
-  done
-  # the token reaches curl on stdin only (header name, then the file), never as an argument, so `sh -x` cannot show it
-  out="$({ printf 'X-Staff-Token: '; cat "$OUT/staff_token" 2>/dev/null; } | curl -s -m 5 -w '\n%{http_code}' -H @- http://127.0.0.1:8800/staff/bank/counts 2>/dev/null)" || out=""
-  code="$(printf '%s\n' "$out" | tail -n 1)"
-  case "$code" in
-    200) ;;
-    403 | 503) echo "seed FAILED: bank auth (HTTP $code)"; exit 1 ;;
-    "" | 000) echo "seed FAILED: bank check failed (no response)"; exit 1 ;;
-    *) echo "seed FAILED: bank check failed (HTTP $code)"; exit 1 ;;
-  esac
-  set -- $(printf '%s\n' "$out" | sed -n 's/.*"customers": *\([0-9][0-9]*\).*"cards": *\([0-9][0-9]*\).*/\1 \2/p')
-  [ "${1:-0}" -gt 0 ] && [ "${2:-0}" -gt 0 ] || { echo "seed FAILED: bank empty"; exit 1; }
-  echo "bank: already present $1 customers, $2 cards"
-  docs="$(ls "$ROOT"/knowledge/docs/*.md 2>/dev/null | wc -l | tr -d ' ')"
-  [ "$docs" -gt 0 ] || { echo "seed FAILED: no knowledge docs"; exit 1; }
-  [ -d "$ROOT/models/bge-small-en-v1.5" ] || { echo "seed FAILED: knowledge model missing, run scripts/fetch_models.py"; exit 1; }
-  echo "knowledge: already present $docs"
-  p="$(command podman exec synapse-knowledge-1 python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8802/healthz', timeout=3).read().decode())" 2>/dev/null | sed -n 's/.*"passages": *\([0-9][0-9]*\).*/\1/p')"
-  [ -z "$p" ] || echo "knowledge: passages $p"
-  mkdir -m 700 -p "$ROOT/secrets"
-  git -C "$ROOT" check-ignore -q secrets/demo-roster.md || { echo "seed FAILED: secrets/ not gitignored"; exit 1; }
-  # all output discarded: the roster holds credentials. The roster command writes the console user DB and audit file through its own
-  # path (data/console); this script writes no database itself. umask 077 so the file is never group or world readable.
-  rc=0
-  (umask 077; python -m synapse.console seed --out "$ROOT/secrets/demo-roster.md" >/dev/null 2>&1) || rc=$?
-  [ "$rc" -eq 0 ] || { echo "seed FAILED: roster seed exited $rc"; exit 1; }
-  [ -f "$ROOT/secrets/demo-roster.md" ] || { echo "seed FAILED: roster file not created"; exit 1; }
-  mode="$(stat -c %a "$ROOT/secrets/demo-roster.md" 2>/dev/null || stat -f %Lp "$ROOT/secrets/demo-roster.md")"
-  [ "$mode" = 600 ] || { rm -f "$ROOT/secrets/demo-roster.md"; echo "seed FAILED: roster file mode is $mode, not 600"; exit 1; }
-  echo "roster: ok (counts are not reported: the command's output is discarded)"
-  echo "seed ok"
-}
-
-usage() { echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service] | seed" >&2; exit 64; }
+usage() { echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service]" >&2; exit 2; }
 
 cmd="${1:-}"
 [ $# -gt 0 ] && shift
@@ -481,7 +431,6 @@ case "$cmd" in
   down) placeholders_for_missing; ensure_staff_token; down ;;
   reset) placeholders_for_missing; ensure_staff_token; reset "$@" ;;
   status) status ;;
-  seed) seed ;;
   logs) placeholders_for_missing; ensure_staff_token; logs "$@" ;;
   *) usage ;;
 esac

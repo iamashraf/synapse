@@ -268,3 +268,18 @@ def test_a_masking_error_withholds_that_one_value_and_keeps_the_rest(monkeypatch
     monkeypatch.setattr(tracing, "mask_text", lambda t: (_ for _ in ()).throw(RuntimeError("boom")) if "BOOM" in t else real(t))
     s = export_one({"lk.pii.chat_ctx": "BOOM pin 4821", "gen_ai.input.messages": "pin 4821"})
     assert s.attributes["lk.pii.chat_ctx"] == tracing.WITHHELD and "4821" not in s.attributes["gen_ai.input.messages"]
+
+
+from tests.test_guard import SECRETS  # noqa: E402  (the same planted tokens as the display masker)
+
+
+@pytest.mark.parametrize("text,fragment", SECRETS)
+def test_tokens_and_keys_are_withheld_by_mask_text_and_in_exported_attributes(text, fragment):
+    assert fragment not in mask_text(text)
+    out = export_one({"gen_ai.input.messages": _json.dumps([{"role": "user", "content": text}])}).attributes
+    assert fragment not in str(out)
+
+
+def test_the_call_id_attribute_is_untouched_but_the_same_id_in_content_is_withheld():
+    s = export_one({"langfuse.session.id": CALL_ID, "gen_ai.input.messages": f"the call is {CALL_ID}"})
+    assert s.attributes["langfuse.session.id"] == CALL_ID and CALL_ID not in s.attributes["gen_ai.input.messages"]

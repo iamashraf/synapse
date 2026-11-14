@@ -878,8 +878,8 @@ def test_transcript_seq_increments_only_on_send():
             return [await c.transcript("caller", "a"), await c.transcript("agent", "b" * 2500)]
         finally:
             await c.aclose()
-    assert asyncio.run(go()) == [True, True]
-    assert seen == [{"who": "caller", "text": "a", "seq": 0}, {"who": "agent", "text": "b" * 2000, "seq": 1}]
+    assert asyncio.run(go()) == [0, 1]  # the seq used; 0 is a valid result
+    assert seen == [{"who": "caller", "text": "a", "seq": 0, "final": True}, {"who": "agent", "text": "b" * 2000, "seq": 1, "final": True}]
 
 
 def test_transcript_false_on_failure_and_never_raises():
@@ -894,7 +894,7 @@ def test_transcript_false_on_failure_and_never_raises():
             return [await c.transcript("caller", "x"), await c.transcript("caller", "slow")]
         finally:
             await c.aclose()
-    assert asyncio.run(go()) == [False, False]
+    assert asyncio.run(go()) == [None, None]
 
 
 def test_transcript_seq_moves_on_after_a_failed_send():  # a lost reply must not turn the next line into a repeat
@@ -910,4 +910,4 @@ def test_transcript_seq_moves_on_after_a_failed_send():  # a lost reply must not
             return [await c.transcript("caller", "a"), await c.transcript("caller", "b")]
         finally:
             await c.aclose()
-    assert asyncio.run(go()) == [False, True] and seen == [0, 1]
+    assert asyncio.run(go()) == [None, 1] and seen == [0, 1]

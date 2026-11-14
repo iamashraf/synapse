@@ -392,3 +392,19 @@ def test_a_missing_or_null_at_is_kept_and_counted(tmp_path):
     assert [l["text"] for l in json.loads(s.conn.execute("SELECT transcript FROM calls").fetchone()[0])] == ["KEEP0", "KEEP1"]
     assert [l["text"] for l in cache["c1"]["transcript"]] == ["KEEP0", "KEEP1"]
     assert rows[0]["reason"] == "chat_inbound=0 transcript_lines=0 events=0 malformed=2" and "KEEP" not in json.dumps(rows)
+
+
+LOOKALIKES = ("2020-01-01T00:00:00Zx", "2020-01-01T00:00:00.123Z", "2020-01-01T00:00:00+00:00", "2020-01-01 00:00:00Z", "12020-01-01T00:00:00Z")
+
+
+def test_lookalike_timestamps_are_never_valid_or_purged_in_lines_and_events(tmp_path):
+    from synapse.callstate.store import valid_at
+    assert not any(valid_at(x) for x in LOOKALIKES) and valid_at("2020-01-01T00:00:00Z")  # fullmatch: trailing junk is out
+    s = Store(str(tmp_path / "s.db"))
+    lines = [{"seq": i, "at": at, "who": "caller", "text": f"KEEP{i}"} for i, at in enumerate(LOOKALIKES)]
+    s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES('c1', 'chat', ?)", (json.dumps(lines),))
+    for at in LOOKALIKES:  # every one sorts below the cutoff as a string, so a loose GLOB would purge it
+        s.conn.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES('c1', ?, 'call.transcript', ?)", (at, json.dumps({"text": "EVKEEP", "seq": 0})))
+    n = s.purge_chat_text(NOW)
+    assert n == {"chat_inbound": 0, "transcript_lines": 0, "events": 0, "malformed": 10}
+    assert all("KEEP" in l["text"] for l in json.loads(s.conn.execute("SELECT transcript FROM calls").fetchone()[0]))

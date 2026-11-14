@@ -1,4 +1,4 @@
-"""The account tools and order_replacement_card: reads, and a state-changing action that runs only after a spoken yes."""
+"""The account tools and order_replacement_card: reads, a dispute that is refused, and an order that runs only after a spoken yes."""
 import asyncio
 import contextlib
 from types import SimpleNamespace
@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from livekit.agents import StopResponse
 
-from synapse.workers import account_tools, lost_card, lines
+from synapse.workers import lost_card, lines
 from synapse.workers.confirm import ActionOutcome
 
 CARDS = {"cards": [{"card": "card-1", "kind": "debit", "last4": "1111", "status": "active"}]}
@@ -30,6 +30,14 @@ class Client:
         self.did.append(("dispute", txn, reason))
         return {"disputed": txn}
 
+    async def request_order_card(self, card):
+        self.did.append(("ask", card))
+        return {"card": card, "kind": "debit", "last4": "1111"} if card == "card-1" else {"refused": "unknown card"}
+
+    async def confirm_order_card(self, card):
+        self.did.append(("yes", card))
+        return {"confirmed": True}
+
     async def order_card(self, card):
         self.did.append(("order", card))
         return {"card": card, "ordered": True}
@@ -38,7 +46,7 @@ class Client:
 def ctx(client):
     said = []
     session = SimpleNamespace(say=said.append)
-    deps = SimpleNamespace(client=client, freeze_lock=asyncio.Lock(), call_id="c1", channel="voice")
+    deps = SimpleNamespace(client=client, freeze_lock=asyncio.Lock(), call_id="c1", engine=None)
     return SimpleNamespace(userdata=deps, session=session, with_filler=lambda *a, **k: contextlib.nullcontext()), said
 
 
@@ -59,13 +67,16 @@ def yes(monkeypatch, outcome=None):
 
     class Fake:
         def __init__(self, readback, confirm, act, **kw):
-            seen["readback"], self.act = readback, act
+            seen["readback"], self.confirm, self.act = readback, confirm, act
 
         def __await__(self):
-            async def go():
-                return outcome or ActionOutcome(True, await self.act(), True)
+            async def go():  # as ConfirmedAction: the yes is recorded first, the action runs only if that was not refused
+                if outcome:
+                    return outcome
+                r = await self.confirm()
+                return ActionOutcome(True, r if "refused" in r else await self.act(), True)
             return go().__await__()
-    monkeypatch.setattr(account_tools, "ConfirmedAction", Fake)
+    monkeypatch.setattr(lost_card, "ConfirmedAction", Fake)
     return seen
 
 
@@ -75,25 +86,12 @@ def test_balance_and_transactions(agent):
     assert "txn-1: 2026-11-11, -189.99, Northwind Electronics" in call(agent, "list_transactions", c)
 
 
-def test_dispute_needs_a_listed_transaction_and_a_yes(agent, monkeypatch):
-    client = Client()
-    c, said = ctx(client)
-    assert "unknown transaction" in call(agent, "open_dispute", c, "txn-1", "not mine")
-    call(agent, "list_transactions", c)
-    seen = yes(monkeypatch)
-    call(agent, "open_dispute", c, "txn-1", "not mine")
-    assert client.did == [("dispute", "txn-1", "not mine")]
-    assert "Northwind Electronics" in seen["readback"] and said == [lines.dispute_done()]
-
-
-def test_dispute_without_a_yes_does_nothing(agent, monkeypatch):
+def test_dispute_is_refused_without_asking_the_caller(agent):
     client = Client()
     c, said = ctx(client)
     call(agent, "list_transactions", c)
-    yes(monkeypatch, ActionOutcome(False, None, True))
-    with pytest.raises(StopResponse):
-        call(agent, "open_dispute", c, "txn-1", "not mine")
-    assert client.did == [] and said == [lines.action_not_confirmed()]
+    assert "not available" in call(agent, "open_dispute", c, "txn-1", "not mine")
+    assert client.did == [] and said == []
 
 
 def test_order_replacement_card_reads_back_the_card_then_orders_it(agent, monkeypatch):
@@ -101,7 +99,7 @@ def test_order_replacement_card_reads_back_the_card_then_orders_it(agent, monkey
     c, said = ctx(client)
     seen = yes(monkeypatch)
     call(agent, "order_replacement_card", c, "card-1")
-    assert client.did == [("order", "card-1")] and "debit card ending one one one one" in seen["readback"]
+    assert client.did == [("ask", "card-1"), ("yes", "card-1"), ("order", "card-1")] and "debit card ending one one one one" in seen["readback"]
     assert said == [lines.order_done("debit", "1111")]
 
 
@@ -113,4 +111,21 @@ def test_order_replacement_card_refuses_an_unknown_handle_and_a_no(agent, monkey
     agent._claim = None
     with pytest.raises(StopResponse):
         call(agent, "order_replacement_card", c, "card-1")
-    assert client.did == [] and said == [lines.action_not_confirmed()]
+    assert client.did == [("ask", "card-9"), ("ask", "card-1")] and said == [lines.action_not_confirmed()]
+
+
+def test_order_end_to_end_through_call_state(tmp_path):
+    """The real confirmation task and the real call-state: asked, the yes recorded, then the order runs, once."""
+    import shutil
+    from fake_llm import call as asks
+    from session_harness import lost_card_harness
+    from synapse.flow import store
+    flows = shutil.copytree(store.FLOWS_ROOT, tmp_path / "flows")  # the committed binding: main_line v002 grants the tool
+    h = lost_card_harness(tmp_path, flows_root=flows, responses=[asks("replace my debit card", "order_replacement_card", card="card-1"),
+                                                                 asks("replace it again", "order_replacement_card", card="card-1")])
+    for text in ("replace my debit card", "Yes please", "replace it again"):
+        h.run(text)
+    assert [a for a in h.allowed_actions() if "order" in a] == ["request_order_card", "confirm_order_card", "order_card"]
+    assert h.app.state.bank.execute("SELECT COUNT(*) FROM card_orders").fetchone()[0] == 1  # the second ask: already ordered
+    assert lines.order_done("debit", "1111") in h.assistant_texts()
+    assert h.app.state.calls[h.call_id]["pending"] is None

@@ -34,7 +34,7 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/action/request_freeze": {"agent"},
     "POST /calls/{call_id}/action/confirm_freeze": {"agent"},
     "POST /calls/{call_id}/action/freeze_card": {"agent"},
-    **{f"POST /calls/{{call_id}}/action/{n}": {"agent"} for n in ("get_balance", "list_transactions", "open_dispute", "order_card")},
+    **{f"POST /calls/{{call_id}}/action/{n}": {"agent"} for n in ("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card", "order_card")},
     "POST /calls/{call_id}/caller_joined": {"agent"},
     "POST /calls/{call_id}/closed": {"agent"},
     **{route: {"agent"} for route in FLOW_ROUTES},

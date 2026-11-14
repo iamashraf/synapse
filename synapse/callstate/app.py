@@ -1327,6 +1327,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         and (why := flow_refusal(flowstate.step_info(call["flow"]), name, FLOW_CATALOGUE)):
                     refuse(why)
                 refuse(d.reason)
+            if name == "open_dispute":  # off until disputes get their own confirmation: refused for every caller, nothing written
+                refuse("not available")
             armed.on = True
             rec = call["record"]
             info = flowstate.step_info(call.get("flow"))
@@ -1344,15 +1346,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 call["txns"] = {f"txn-{i}": r[0] for i, r in enumerate(rows, 1)}  # this call's handles; the bank's id stays here
                 result = {"transactions": [{"txn": f"txn-{i}", "posted": r[1], "amount": f"{r[2] / 100:,.2f}", "description": r[3]}
                                            for i, r in enumerate(rows, 1)]}
-            elif name == "open_dispute":
-                txn_id = call.get("txns", {}).get(body.txn)
-                if not txn_id or not bank.execute("SELECT 1 FROM transactions WHERE txn_id=? AND customer_id=?", (txn_id, cust)).fetchone():
-                    refuse("unknown transaction")
-                bank.execute("INSERT INTO disputes(txn_id, customer_id, reason) VALUES(?,?,?)", (txn_id, cust, body.reason))
-                result = {"disputed": body.txn}
-            elif name == "order_card":
-                bank.execute("INSERT INTO card_orders(card_id, customer_id) VALUES(?,?)", (real, cust))
-                result = {"card": body.card, "ordered": True}
             elif name == "list_cards":
                 rows = bank.execute("SELECT card_id,kind,last4,status FROM cards WHERE customer_id=? ORDER BY card_id", (cust,)).fetchall()
                 handle_of = {v: k for k, v in call["handles"].items()}
@@ -1363,9 +1356,29 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 kind, last4, status = bank.execute("SELECT kind,last4,status FROM cards WHERE card_id=?", (real,)).fetchone()
                 if name == "request_freeze" and status == "frozen":
                     refuse("already frozen")  # no read-back, no second allowed freeze in the audit
-                if name == "request_freeze":
+                if name in ("request_order_card", "order_card"):
+                    if status not in ("active", "frozen"):
+                        refuse("card not eligible")
+                    if bank.execute("SELECT 1 FROM card_orders WHERE card_id=?", (real,)).fetchone():
+                        refuse("already ordered")  # one open order per card: a replay or a double submit writes nothing
+                if name == "request_order_card":  # the freeze's own record, naming the order: one pending action per call
+                    flow_move(call, "confirm_order_replacement_card", refuse)
+                    call["pending"] = {"card_id": real, "confirmed_at": None, "action": "order_card"}
+                    rec.set_pending(f"replace {kind} card")
+                    result = {"card": body.card, "kind": kind, "last4": last4}
+                elif name == "confirm_order_card":
+                    flow_move(call, "yes", refuse)
+                    call["pending"]["confirmed_at"] = time.monotonic()
+                    result = {"confirmed": True}
+                elif name == "order_card":  # on a confirmation worker code recorded for this card, once (P7a checked it)
+                    call["pending"] = None
+                    bank.execute("INSERT INTO card_orders(card_id, customer_id) VALUES(?,?)", (real, cust))
+                    rec.finish_pending(f"replace {kind} card", f"ordered a replacement {kind} card")
+                    result = {"card": body.card, "ordered": True}
+                    flow_settle(call, name, "ok")
+                elif name == "request_freeze":
                     flow_move(call, "confirm_request_freeze", refuse)  # before anything changes
-                    call["pending"] = {"card_id": real, "confirmed_at": None}
+                    call["pending"] = {"card_id": real, "confirmed_at": None, "action": "freeze_card"}
                     rec.set_fact("card", f"{kind} card")
                     rec.set_pending(f"freeze {kind} card")
                     result = {"card": body.card, "kind": kind, "last4": last4}
@@ -1389,7 +1402,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                    flow: bool = False):
         return run_action(call_id, "list_cards", body, authorization, request, x_caller_sid, flow)
 
-    for _name in ("get_balance", "list_transactions", "open_dispute", "order_card"):
+    for _name in ("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card", "order_card"):
         def _route(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),
                    flow: bool = False, _name=_name):
             return run_action(call_id, _name, body, authorization, request, x_caller_sid, flow)

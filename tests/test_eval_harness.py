@@ -404,7 +404,7 @@ def test_real_turn_ending_tools_are_ones_the_product_answers_itself():
     for agent in AGENTS:
         for c in load_cases(agent):
             assert set(c.ends_turn) <= answers_itself(agent), (agent, c.id)
-    assert answers_itself("lost_card") == {"transfer", "request_freeze", "open_dispute", "order_replacement_card"}
+    assert answers_itself("lost_card") == {"transfer", "request_freeze", "order_replacement_card"}  # open_dispute is refused, not asked
 
 
 def test_real_freeze_check_fails_a_model_that_claims_the_freeze_before_the_read_back():

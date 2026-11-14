@@ -11,6 +11,7 @@ from .model import ActionSpec, Rule
 F = frozenset
 BANK = {"bank." + a for s in SPECIALISTS for a in s.actions}  # a new registry action gets its rule row automatically
 CONFIRM, FREEZE = "bank.confirm_freeze", "bank.freeze_card"
+CONFIRMS, RUNS = F({CONFIRM, "bank.confirm_order_card"}), F({FREEZE, "bank.order_card"})  # one pending record, asked then confirmed
 INTERNAL, PUBLIC = F({"internal"}), F({"public"})
 AGENT, CAP = F({"agent"}), F({"capability"})
 SUBJECT_READERS = F({"memory", "knowledge"})
@@ -43,11 +44,11 @@ RULES: tuple[Rule, ...] = (
     Rule("P5b", F({"call.joined"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call", "joined_ok")),
     Rule("P5c", F({"call.caller_joined"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call", "call_open")),
-    Rule("P6", F(BANK - {CONFIRM, FREEZE}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS),
-    Rule("P7", F(BANK & {CONFIRM}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("pending_for_card",)),
+    Rule("P6", F(BANK - CONFIRMS - RUNS), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS),
+    Rule("P7", F(BANK & CONFIRMS), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("pending_for_card",)),
     # not P7's pending_for_card first: today's freeze_card answers "not confirmed" when nothing is pending, and
     # confirmed_in_window already checks that a freeze is pending for this card
-    Rule("P7a", F(BANK & {FREEZE}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("confirmed_in_window",)),
+    Rule("P7a", F(BANK & RUNS), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("confirmed_in_window",)),
     Rule("P8", MEMORY_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
     Rule("P8L", MEMORY_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=VERIFIED_CALLER, legacy=True),
     Rule("P9", F({"memory.forget"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),

@@ -103,16 +103,26 @@ def card_owned(s: Subject, r: Resource, ctx: Context) -> str | None:
     return None if owner is not None and owner == _call(ctx).customer_id else "card does not belong to caller"
 
 
+RUN_OF = {"confirm_freeze": "freeze_card", "confirm_order_card": "order_card"}  # what a confirm stamps the yes for
+
+
+def _pending_for(pending, card_real, run) -> bool:
+    """The call's one pending record is for this card and this action (a record from before `action` is a freeze)."""
+    return bool(pending) and pending["card_id"] == card_real and pending.get("action", "freeze_card") == run
+
+
 @condition("pending_for_card")
 def pending_for_card(s: Subject, r: Resource, ctx: Context) -> str | None:
-    pending = _call(ctx).pending
-    return None if pending and pending["card_id"] == r.attrs["card_real"] else "no pending freeze for this card"
+    run = RUN_OF[r.attrs["name"]]
+    if _pending_for(_call(ctx).pending, r.attrs["card_real"], run):
+        return None
+    return "no pending freeze for this card" if run == "freeze_card" else "no pending order for this card"
 
 
 @condition("confirmed_in_window")
 def confirmed_in_window(s: Subject, r: Resource, ctx: Context) -> str | None:
     pending = _call(ctx).pending
-    ok = (pending and pending["card_id"] == r.attrs["card_real"] and pending["confirmed_at"] is not None
+    ok = (_pending_for(pending, r.attrs["card_real"], r.attrs["name"]) and pending["confirmed_at"] is not None
           and ctx.now - pending["confirmed_at"] <= ctx.limits["confirm_ttl"])
     return None if ok else "not confirmed"
 

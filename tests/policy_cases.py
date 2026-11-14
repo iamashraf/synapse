@@ -28,6 +28,8 @@ PENDING_FRESH = {"card_id": "CARD-1001-A", "confirmed_at": NOW - 120.0}  # on th
 PENDING_STALE = {"card_id": "CARD-1001-A", "confirmed_at": NOW - 121.0}
 PENDING_UNCONFIRMED = {"card_id": "CARD-1001-A", "confirmed_at": None}
 PENDING_OTHER_CARD = {"card_id": "CARD-1001-B", "confirmed_at": NOW}
+ORDER_FRESH = {**PENDING_FRESH, "action": "order_card"}  # the same record, naming the order
+ORDER_UNCONFIRMED = {**PENDING_UNCONFIRMED, "action": "order_card"}
 
 
 def facts(state="verified", customer="C1001", pending_handoff=None, pending=None, active="lost_card",
@@ -173,7 +175,8 @@ def bank_case(rule, name, action, *, subject=AGENT_CAP, allow, decided=None, rea
 
 P6_ACTS = ("list_cards", "request_freeze")
 for rule, act, extra in (("P6", "list_cards", {}), ("P6", "request_freeze", {}), ("P7", "confirm_freeze", {"pending": PENDING_UNCONFIRMED}),
-                         ("P7a", "freeze_card", {"pending": PENDING_FRESH})):
+                         ("P7a", "freeze_card", {"pending": PENDING_FRESH}), ("P6", "request_order_card", {}),
+                         ("P7", "confirm_order_card", {"pending": ORDER_UNCONFIRMED}), ("P7a", "order_card", {"pending": ORDER_FRESH})):
     bank_case(rule, f"{act} allowed", act, allow=True, **extra)
     bank_case(rule, f"{act} from memory", act, subject=MEMORY_CAP, allow=False, decided="P29", reason="identity not allowed", **extra)
     bank_case(rule, f"{act} with a memory ticket", act, subject=AGENT_MEM, allow=False, decided="P29", reason="wrong audience", **extra)
@@ -196,6 +199,15 @@ for rule, act in (("P7", "confirm_freeze"), ("P7a", "freeze_card")):
 bank_case("P7a", "freeze_card not confirmed", "freeze_card", allow=False, reason="not confirmed", pending=PENDING_UNCONFIRMED)
 bank_case("P7a", "freeze_card confirmed 121 s ago", "freeze_card", allow=False, reason="not confirmed", pending=PENDING_STALE)
 bank_case("P7a", "freeze_card confirmed 120.0 s ago", "freeze_card", allow=True, pending=PENDING_FRESH)
+# the order shares the freeze's record: each needs a record naming its own action, for this card, confirmed in the window
+bank_case("P7", "confirm_order_card no pending order", "confirm_order_card", allow=False, reason="no pending order for this card")
+bank_case("P7", "confirm_order_card on a pending freeze", "confirm_order_card", allow=False, reason="no pending order for this card", pending=PENDING_UNCONFIRMED)
+bank_case("P7", "confirm_freeze on a pending order", "confirm_freeze", allow=False, reason="no pending freeze for this card", pending=ORDER_UNCONFIRMED)
+bank_case("P7a", "order_card on a confirmed freeze", "order_card", allow=False, reason="not confirmed", pending=PENDING_FRESH)
+bank_case("P7a", "freeze_card on a confirmed order", "freeze_card", allow=False, reason="not confirmed", pending=ORDER_FRESH)
+bank_case("P7a", "order_card confirmed for another card", "order_card", allow=False, reason="not confirmed", pending={**ORDER_FRESH, "card_id": "CARD-1001-B"})
+bank_case("P7a", "order_card not confirmed", "order_card", allow=False, reason="not confirmed", pending=ORDER_UNCONFIRMED)
+bank_case("P7a", "order_card confirmed 121 s ago", "order_card", allow=False, reason="not confirmed", pending={**ORDER_FRESH, "confirmed_at": NOW - 121.0})
 bank_case("P7a", "freeze_card confirmed a moment ago", "freeze_card", allow=True, pending={"card_id": "CARD-1001-A", "confirmed_at": NOW})
 
 # P8 / P9 / P10 (and the legacy rows)

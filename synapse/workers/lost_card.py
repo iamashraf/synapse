@@ -7,7 +7,7 @@ from livekit.agents import RunContext, StopResponse, function_tool, llm
 from livekit.agents.llm import ToolResult
 
 from synapse.workers import lines
-from synapse.workers.account_tools import AccountTools, DOWN, _yes_confirmed
+from synapse.workers.account_tools import AccountTools
 from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
 from synapse.workers.common import answer, format_memory, safe_tool_result
 from synapse.workers.confirm import ConfirmedAction
@@ -206,23 +206,54 @@ class LostCard(AccountTools, SynapseAgent):
         """
         if not self._claim_turn("action"):
             raise StopResponse()
-        client = context.userdata.client
+        async with context.userdata.freeze_lock:  # one confirmation at a time per call: call-state holds one pending record
+            return await self._order(context, card)
+
+    async def _order(self, context, card: str) -> str | ToolResult:
+        """As _freeze: call-state records the ask, the caller's yes is recorded by code, then call-state runs the order once."""
+        client, engine = context.userdata.client, context.userdata.engine
+        fl = {} if engine is None else {"flow": True}
+
+        async def seen(call):
+            r = await call
+            if engine is not None and isinstance(r, dict) and r.get("flow"):
+                await engine.observed(r["flow"])
+            return r
         try:
             async with self.checking(context):
-                r = await client.list_cards()
+                r = await seen(client.request_order_card(card, **fl))
         except Exception:
-            return DOWN
+            return "Cannot reach the bank right now. Tell the caller you cannot help at the moment."
         if "refused" in r:
             return self._refusal(r)
-        c = next((c for c in r["cards"] if c["card"] == card), None)
-        if c is None:
-            return "Refused: unknown card. Call list_cards and use a handle from it."
-        async with context.userdata.freeze_lock:  # one confirmation at a time per call
-            out = await _yes_confirmed(context, lines.order_readback(c["kind"], c["last4"]), c["kind"], c["last4"],
-                                       lambda: client.order_card(card))
-        if "refused" in out:
-            context.session.say(lines.action_failed())
-            raise StopResponse()
-        context.session.say(lines.order_done(c["kind"], c["last4"]))
-        return ToolResult(f"The replacement for the {c['kind']} card ending {c['last4']} was ordered and the system has already "
-                          "told the caller. Do not repeat it.", reply_required=False)
+        kind, last4 = r["kind"], r["last4"]
+        over: str | None = "failed"  # what call-state is told if the confirmation ends without an order (None: it ran)
+        try:
+            try:
+                text = lines.order_readback(kind, last4)
+                if engine is not None:
+                    engine.entered_after(text)
+                outcome = await ConfirmedAction(text, lambda: seen(client.confirm_order_card(card, **fl)),
+                                                lambda: seen(client.order_card(card, **fl)),
+                                                decide=lambda t: answer(t, kind, last4), ask_again=lines.action_ask_again())
+            except Exception as e:  # no read-back, or the task failed or was cancelled: nothing was ordered
+                log.warning("call %s: order confirmation failed: %s", context.userdata.call_id, type(e).__name__)
+                context.session.say(lines.action_failed())
+                raise StopResponse()
+            if outcome.result is None:
+                over = "no" if outcome.decided else "unclear"
+                context.session.say(lines.action_not_confirmed())
+                raise StopResponse()
+            if "refused" in outcome.result:
+                context.session.say(lines.action_failed())
+                raise StopResponse()
+            over = None
+            context.session.say(lines.order_done(kind, last4))
+            return ToolResult(f"The replacement for the {kind} card ending {last4} was ordered and the system has already "
+                              "told the caller. Do not repeat it.", reply_required=False)
+        finally:
+            if over is not None:  # only while call-state still shows the confirm step: after a yes it moved the position itself
+                if engine is not None:
+                    await engine.confirm_over(over)
+                else:
+                    await confirm_over_without_engine(client, over)

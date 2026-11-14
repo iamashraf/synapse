@@ -132,6 +132,7 @@ services:
     image: localhost/synapse-tts:latest
     environment:
       TTS_HOST: 0.0.0.0
+      TTS_STREAM: ${TTS_STREAM:-}  # "1" answers pcm as chunked batches; empty is off
       ORT_DISABLE_TELEMETRY: "1"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8712/healthz', timeout=3)"]
@@ -294,6 +295,9 @@ services:
     environment:
       <<: *worker-env
       WORKER_PORT: "8821"
+      SPEECH_VAD_SILENCE: ${SPEECH_VAD_SILENCE:-0.40}  # an empty value is refused at start, so the default is spelled out
+      SPEECH_STREAM_TTS: ${SPEECH_STREAM_TTS:-}
+      SPEECH_MIN_SENTENCE_LEN: ${SPEECH_MIN_SENTENCE_LEN:-}
     healthcheck:
       # the worker answers 503 until it has registered with LiveKit
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8821/', timeout=3)"]

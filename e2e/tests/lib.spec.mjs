@@ -7,6 +7,7 @@ import { createServer } from 'node:net';
 import { joinWavs, longestSilenceMs, saysDebitFrozen, speechBounds, trimWav } from '../lib/caller.mjs';
 import { AGENT_DESTINATIONS, SOCKETS, clearSuiteMemory, bankSince, hasPin, intruderToken, lsof, redact, testResetToken, unexpectedDestinations } from '../lib/stack.mjs';
 import { leaks, parseSse, streamingProblems } from '../lib/console.mjs';
+import { THRESHOLDS, compare, percentile, summarize, verdict } from '../lib/first-speech.mjs';
 import { summaryText } from '../lib/summary-reporter.mjs';
 import { PLACES, REAL_AUDIO, boundMisses, freezeTurns, freezeWindow, modelTrips, parseTurnMetrics, callsPlaced, realAudioShortfalls, redactJson, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, resetBank, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
@@ -604,6 +605,58 @@ test('leaks names the planted PIN, card number and tokens, and a hex id that mer
   const planted = { pin: '4821', card: '4111111111111111', tokens: ['tok-0123456789abcdef-xyz'] };
   expect(leaks('{"id":"ab48214cde","step":"verify"}', planted)).toEqual([]);
   expect(leaks('my pin is 4821 and 4111 1111-1111 1111 with tok-0123456789abcdef-xyz', planted)).toEqual(['pin', 'card number', 'token 1']);
+});
+
+// first-speech.mjs: the pass/fail rules of the first-speech measurement
+const rep = (n, v) => Array(n).fill(v);
+const GOOD = { greeting: rep(10, 0.8), content: rep(20, 1.0), tool: rep(8, 2.0), hangs: 0, cutIns: 0 };
+const status = (v, name) => v.checks.find((c) => c.name === name).status;
+
+test('percentile is nearest rank and summarize reports seconds', () => {
+  expect(percentile([3], 50)).toBe(3);
+  expect(percentile([3], 95)).toBe(3);
+  expect(percentile([1, 2], 50)).toBe(1);
+  expect(percentile([1, 2], 95)).toBe(2);
+  expect(percentile([1, 2, 3, 4], 50)).toBe(2);
+  expect(summarize([3, 1, 2])).toEqual({ n: 3, p50: 2, p95: 3, max: 3 });
+  expect(summarize([])).toEqual({ n: 0, p50: null, p95: null, max: null });
+});
+
+test('verdict passes when every limit holds, and a failing check makes the whole fail', () => {
+  const ok = verdict(GOOD, { load: 1 });
+  expect(ok.overall).toBe('pass');
+  expect(ok.checks.every((c) => c.status === 'pass')).toBe(true);
+  expect(THRESHOLDS.content.p50).toBe(1.5);
+  expect(status(verdict({ ...GOOD, greeting: rep(10, 1.2) }, { load: 1 }), 'greeting p50')).toBe('fail');
+  expect(status(verdict({ ...GOOD, content: [...rep(18, 1.0), 3, 3] }, { load: 1 }), 'content p95')).toBe('fail');
+  expect(status(verdict({ ...GOOD, tool: rep(8, 2.6) }, { load: 1 }), 'tool p50')).toBe('fail');
+  expect(status(verdict({ ...GOOD, hangs: 1 }, { load: 1 }), 'hang')).toBe('fail');
+  const cut = verdict({ ...GOOD, cutIns: 1 }, { load: 1 });
+  expect(status(cut, 'cut-ins')).toBe('fail');
+  expect(cut.overall).toBe('fail');
+});
+
+test('verdict is inconclusive with too few turns or a busy machine, and a fail still wins', () => {
+  const few = verdict({ ...GOOD, content: rep(19, 1.0), tool: rep(7, 2.0) }, { load: 1 });
+  expect(status(few, 'content p50')).toBe('inconclusive');
+  expect(status(few, 'tool p95')).toBe('inconclusive');
+  expect(few.overall).toBe('inconclusive');
+  const busy = verdict(GOOD, { load: 4.5 });
+  expect(busy.checks.filter((c) => /p50|p95/.test(c.name)).every((c) => c.status === 'inconclusive')).toBe(true);
+  expect(status(busy, 'hang')).toBe('pass');
+  expect(busy.overall).toBe('inconclusive');
+  expect(verdict(GOOD, { load: 4 }).overall).toBe('pass'); // above 4, not at 4
+  expect(verdict({ ...GOOD, hangs: 1 }, { load: 9 }).overall).toBe('fail');
+  expect(verdict({ ...GOOD, greeting: [] }, { load: 1 }).overall).toBe('inconclusive');
+});
+
+test('compare fails on more cut-ins or a slower content p50, else passes', () => {
+  const s = (p50, cutIns) => ({ content: { p50 }, cutIns });
+  expect(compare(s(1.2, 1), s(1.1, 1)).overall).toBe('pass');
+  expect(compare(s(1.2, 1), s(1.2, 0)).overall).toBe('pass');
+  expect(compare(s(1.2, 0), s(1.2, 1)).overall).toBe('fail');
+  expect(compare(s(1.2, 0), s(1.3, 0)).overall).toBe('fail');
+  expect(compare(s(null, 0), s(1.3, 0)).overall).toBe('inconclusive');
 });
 
 test('streamingProblems flags batched events, a late page, and a line that never showed; a spread, prompt stream has none', () => {

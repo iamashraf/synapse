@@ -233,3 +233,11 @@ def test_demo_flag_lives_in_compose_demo_yaml_only():
     demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]
     assert {n for n, s in demo.items() if "SYNAPSE_DEMO_SEED" in s.get("environment", {})} == {"console", "callstate"}
     assert all(s["environment"]["SYNAPSE_DEMO_SEED"] == "1" for s in demo.values() if "SYNAPSE_DEMO_SEED" in s["environment"])
+
+
+def test_the_speech_settings_reach_the_containers_with_the_old_behaviour_as_default():
+    s = services()
+    assert s["tts"]["environment"]["TTS_STREAM"] == "${TTS_STREAM:-}"
+    env = s["agent"]["environment"]
+    assert env["SPEECH_VAD_SILENCE"] == "${SPEECH_VAD_SILENCE:-0.40}"  # empty would be refused by the worker
+    assert env["SPEECH_STREAM_TTS"] == "${SPEECH_STREAM_TTS:-}" and env["SPEECH_MIN_SENTENCE_LEN"] == "${SPEECH_MIN_SENTENCE_LEN:-}"

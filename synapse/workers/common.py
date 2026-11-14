@@ -749,6 +749,20 @@ VAD_PREFIX_PADDING = 0.5  # seconds; the silero detector's own default, set here
 # The confirmation's grace window uses VAD_PREFIX_PADDING above, not this.
 VAD_MIN_SILENCE = 0.40
 
+
+def vad_min_silence() -> float:
+    """SPEECH_VAD_SILENCE (seconds, 0.2 to 0.6) or VAD_MIN_SILENCE. A bad value stops the worker at start."""
+    raw = os.environ.get("SPEECH_VAD_SILENCE")
+    if raw is None:
+        return VAD_MIN_SILENCE
+    try:
+        value = float(raw)
+    except ValueError:
+        value = float("nan")
+    if not 0.2 <= value <= 0.6:  # nan fails this too
+        raise ValueError(f"SPEECH_VAD_SILENCE must be a number from 0.2 to 0.6, not {raw!r}")
+    return value
+
 TURN_METRIC_KEYS = ("transcription_delay", "end_of_turn_delay", "on_user_turn_completed_delay", "llm_node_ttft",
                     "tts_node_ttfb", "e2e_latency")
 
@@ -814,13 +828,15 @@ def load_prompts() -> None:
 
 def prewarm(proc):
     from livekit import local_inference
-    from livekit.plugins import silero
+    from livekit.plugins import anthropic, openai, silero  # noqa: F401  # build_session imports them per call, 461 ms on the loop
+
+    import anthropic as anthropic_sdk  # noqa: F401
 
     from synapse.providers.factory import refuse_foreign_anthropic_base_url
     refuse_foreign_anthropic_base_url()
     load_prompts()
     proc.userdata["providers"] = check_providers()  # raises when the front door has no usable model: the worker does not start
 
-    proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING, min_silence_duration=VAD_MIN_SILENCE)
+    proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING, min_silence_duration=vad_min_silence())
     local_inference.init_eot()  # the end-of-turn weights are inside the installed package: load them before the first call
     setup_tracing(proc)

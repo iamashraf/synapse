@@ -56,6 +56,8 @@ def main(argv: list[str]) -> int:
     strict = "--strict" in argv[1:]
     failures = 0
     for e in manifest.get("file", []):
+        if e.get("optional") and not _path(e).exists():
+            continue  # not fetched on this machine; a file that is on disk still gets the full check
         if e.get("url") and not _path(e).exists():
             print(f"not fetched: {e['name']}")
             failures += strict

@@ -22,7 +22,7 @@ from livekit.agents.voice.agent_activity import _transcripts_equivalent
 from livekit.agents.voice.audio_recognition import _PreemptiveGenerationInfo
 from livekit.agents._exceptions import APIStatusError
 from synapse.guard import quote_untrusted
-from synapse.workers import agent, lines
+from synapse.workers import agent, common, lines
 from synapse.workers.agent import LLM_CONN, SESSION_START, refuse_dev_mode, room_options, turn_handling
 from synapse.workers.common import LlmFailures, log_turn_metrics
 
@@ -465,3 +465,87 @@ def test_the_greeting_can_be_interrupted_once_the_warm_up_is_over(tmp_path):
     h = harness(tmp_path)
     assert "allow_interruptions" not in vars(h.said(lines.GREETING))  # not made uninterruptible
     assert h.session._activity.allow_interruptions is True and h.session.options.interruption["enabled"] is True
+
+
+def _stt_model(monkeypatch, value=None):
+    monkeypatch.setenv("STT_URL", "http://127.0.0.1:1/v1")
+    monkeypatch.setenv("TTS_URL", "http://127.0.0.1:2/v1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.delenv("STT_MODEL", raising=False)
+    value is None or monkeypatch.setenv("STT_MODEL", value)
+
+    async def build():
+        return agent.build_session(None, SimpleNamespace())
+    return asyncio.run(build()).stt.model
+
+
+def test_the_stt_model_defaults_and_can_be_overridden(monkeypatch):
+    assert agent.STT_MODEL_DEFAULT == "mlx-community/whisper-large-v3-turbo-asr-fp16"
+    assert _stt_model(monkeypatch) == agent.STT_MODEL_DEFAULT
+    assert _stt_model(monkeypatch, "/models/parakeet-tdt-0.6b-v3") == "/models/parakeet-tdt-0.6b-v3"
+
+
+def test_a_bad_stt_model_stops_the_worker_without_echoing_the_value(monkeypatch):
+    import pytest
+    for bad in ("", "a b", "a\tb", "a\nb", "a\x01b", "x" * 301):
+        monkeypatch.setenv("STT_MODEL", bad)
+        with pytest.raises(ValueError, match="STT_MODEL") as e:
+            agent.stt_model()
+        assert bad.strip() == "" or bad not in str(e.value)
+    monkeypatch.setenv("STT_MODEL", "x" * 300)
+    assert agent.stt_model() == "x" * 300
+
+
+def test_main_validates_stt_model_at_start(monkeypatch):
+    import pytest
+    monkeypatch.setenv("STT_MODEL", "a b")
+    monkeypatch.setattr(agent, "refuse_dev_mode", lambda *a: None)
+    monkeypatch.setattr(agent, "load_prompts", lambda: None)
+    with pytest.raises(ValueError, match="STT_MODEL"):
+        agent.main()
+
+
+def test_prewarm_imports_the_plugins_a_call_would_import_at_session_start():
+    # a call's build_session imported them on the event loop (461 ms measured in the owner's call, before the greeting)
+    import subprocess
+    import sys
+    code = ("import sys; from types import SimpleNamespace; from synapse.workers import common; "
+            "common.prewarm(SimpleNamespace(userdata={})); "
+            "print(all(m in sys.modules for m in ('livekit.plugins.openai', 'livekit.plugins.anthropic', 'anthropic')))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert out.stdout.strip().endswith("True"), out.stderr[-500:]
+
+
+def test_the_voice_detectors_silence_is_one_validated_setting_defaulting_to_today(monkeypatch):
+    monkeypatch.delenv("SPEECH_VAD_SILENCE", raising=False)
+    assert common.vad_min_silence() == common.VAD_MIN_SILENCE == 0.40
+    monkeypatch.setenv("SPEECH_VAD_SILENCE", "0.30")
+    assert common.vad_min_silence() == 0.30
+    for bad in ("", "abc", "0.1", "0.7", "nan", "-1"):
+        monkeypatch.setenv("SPEECH_VAD_SILENCE", bad)
+        with pytest.raises(ValueError, match="SPEECH_VAD_SILENCE"):
+            common.vad_min_silence()
+
+
+def _session_tts(monkeypatch, **env):
+    from livekit.agents import tts as tts_lib
+    for k in ("SPEECH_STREAM_TTS", "SPEECH_MIN_SENTENCE_LEN"):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setenv("STT_URL", "http://127.0.0.1:1/v1")
+    monkeypatch.setenv("TTS_URL", "http://127.0.0.1:2/v1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+
+    async def build():
+        return agent.build_session(None, SimpleNamespace()).tts
+    return asyncio.run(build()), tts_lib.StreamAdapter
+
+
+def test_the_stream_adapter_is_off_by_default_and_on_only_with_a_min_sentence_length(monkeypatch):
+    tts, adapter = _session_tts(monkeypatch)
+    assert not isinstance(tts, adapter)
+    tts, adapter = _session_tts(monkeypatch, SPEECH_STREAM_TTS="1")
+    assert not isinstance(tts, adapter)  # the adapter is keyed on SPEECH_MIN_SENTENCE_LEN alone
+    tts, adapter = _session_tts(monkeypatch, SPEECH_MIN_SENTENCE_LEN="8")
+    assert isinstance(tts, adapter)

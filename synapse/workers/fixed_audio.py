@@ -38,12 +38,31 @@ WARM_BACKOFF = (2.0, 5.0, 10.0, 20.0, 30.0)  # seconds before attempts 2 to 6: a
 _memory: dict[str, bytes] = {}  # key -> the service's WAV answer; only ever holds keys of fixed sentences
 
 
+def stream_settings() -> tuple[bool, int | None]:
+    """(SPEECH_STREAM_TTS on, SPEECH_MIN_SENTENCE_LEN or None). Both default off; a bad value stops the worker at start."""
+    flag = os.environ.get("SPEECH_STREAM_TTS", "")
+    if flag not in ("", "0", "1"):
+        raise ValueError(f"SPEECH_STREAM_TTS must be 0 or 1, not {flag!r}")
+    raw = os.environ.get("SPEECH_MIN_SENTENCE_LEN", "")
+    if not raw:
+        return flag == "1", None
+    if not raw.isdecimal() or int(raw) < 1:
+        raise ValueError(f"SPEECH_MIN_SENTENCE_LEN must be an integer of 1 or more, not {raw!r}")
+    return flag == "1", int(raw)
+
+
+def sentence_tokenizer():
+    """The one splitter: the session's explicit adapter and the fixed-line keys must agree on where sentences end."""
+    from livekit.agents import tokenize
+
+    n = stream_settings()[1]
+    return tokenize.blingfire.SentenceTokenizer(retain_format=True, **({"min_sentence_len": n} if n else {}))
+
+
 def sentences() -> tuple[str, ...]:
     """The text the text-to-speech service is asked for when a fixed line is spoken: the library splits a reply
     into sentences with this tokenizer and sends each one stripped."""
-    from livekit.agents import tokenize
-
-    tokenizer = tokenize.blingfire.SentenceTokenizer(retain_format=True)
+    tokenizer = sentence_tokenizer()
     found = (s.strip() for line in lines.fixed_lines() for s in tokenizer.tokenize(line))
     return tuple(dict.fromkeys(s for s in found if s))
 
@@ -156,10 +175,12 @@ def cached_tts(**kw):
             output_emitter.push(self._body)
             output_emitter.flush()
 
+    live_format = "pcm" if stream_settings()[0] else VOICE["response_format"]  # cache keys stay on the WAV format
+
     class CachedTTS(openai.TTS):
         def synthesize(self, text, *, conn_options=DEFAULT_API_CONNECT_OPTIONS):
             o = self._opts
-            body = lookup(key(text, model=o.model, voice=o.voice, response_format=o.response_format,
+            body = lookup(key(text, model=o.model, voice=o.voice, response_format=VOICE["response_format"],
                               sample_rate=self.sample_rate, speed=o.speed))
             if body is None:
                 return super().synthesize(text, conn_options=conn_options)
@@ -167,4 +188,4 @@ def cached_tts(**kw):
 
     if kw.get("client") is None and kw.get("base_url"):  # https: a per-session mutual-TLS client; http: the plugin's own
         kw["client"] = openai_client(kw["base_url"])
-    return CachedTTS(**VOICE, sample_rate=SAMPLE_RATE, speed=SPEED, **kw)
+    return CachedTTS(**{**VOICE, "response_format": live_format}, sample_rate=SAMPLE_RATE, speed=SPEED, **kw)

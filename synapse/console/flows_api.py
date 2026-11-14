@@ -188,6 +188,7 @@ class GateOut(_Out):
 class PublishOut(_Out):
     state: Literal["active"]
     gate: GateOut
+    reload: Literal["pending"] | None = None  # set when the version is active but call-state has not picked it up
 
 
 class RejectOut(_Out):
@@ -523,9 +524,10 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 raise _refuse(who, request, action, f"{name}@new", "invalid_flow", 400, "invalid_flow",
                               "The flow is not valid.", {"issues": issues})
             audit(ctx, who.user.id, action, f"{name}@new", "attempt", "ok")
-            text = json.dumps(doc.model_dump(mode="json"), indent=2)  # step order is kept: it is the canvas order
             try:
                 with _close_attempt(ctx, who, action, f"{name}@new"), _store_errors():
+                    text = json.dumps(doc.model_dump(mode="json"), indent=2)  # step order is kept: it is the canvas order
+                    digest = loader.sha256(doc)  # before the commit and the success row
                     change = store.add_candidate(name, text, fmt="json", actor=_actor(who), channel=CHANNEL,
                                                  root=cfg.root, prompts_root=cfg.prompts_root)
             except store.PublishRefused as e:
@@ -540,9 +542,9 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 except OSError as e:  # positions are cosmetic: the candidate stands without them
                     log.error(json.dumps({"event": "layout_not_written", "error_type": type(e).__name__}))
             audit(ctx, who.user.id, action, f"{name}@{change.version}", "success", "ok")
-            return {"version": change.version, "state": "candidate", "sha256": loader.sha256(doc)}
+            return {"version": change.version, "state": "candidate", "sha256": digest}
 
-    @r.post("/flows/{name}/versions/{version}/publish", response_model=PublishOut)
+    @r.post("/flows/{name}/versions/{version}/publish", response_model=PublishOut, response_model_exclude_none=True)
     def publish(name: str, version: str, body: PublishIn, request: Request,
                 who: Subject = Depends(require("flows.publish"))):
         ctx, action, res = request.app.state.ctx, "flows.publish", f"{name}@{version}"
@@ -560,20 +562,26 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 raise _refuse(who, request, action, res, "publish_refused", 409, "publish_refused",
                               "The gate refused this version.", {"reasons": list(e.reasons)}) from None
             audit(ctx, who.user.id, action, res, "success", "ok")
-            gate = _registry(cfg).flows[name].versions[version].gate or {}
-            agents, walk = gate.get("agents", []), gate.get("walk", {})
-            checks = [{"name": "validation", "ok": True, "detail": "no issues"},
-                      {"name": "prompts_active", "ok": True,
-                       "detail": ", ".join(f"{a['agent']}@{a['prompt_version']}" for a in agents) or "no agent steps"},
-                      {"name": "walk", "ok": True, "detail": f"{walk.get('edges_covered')} of {walk.get('edges')} edges covered"}]
+            try:
+                with _store_errors():
+                    gate = _registry(cfg).flows[name].versions[version].gate or {}
+                agents, walk = gate.get("agents", []), gate.get("walk", {})
+                checks = [{"name": "validation", "ok": True, "detail": "no issues"},
+                          {"name": "prompts_active", "ok": True,
+                           "detail": ", ".join(f"{a['agent']}@{a['prompt_version']}" for a in agents) or "no agent steps"},
+                          {"name": "walk", "ok": True, "detail": f"{walk.get('edges_covered')} of {walk.get('edges')} edges covered"}]
+            except Exception as e:  # committed and audited: answer without the gate detail rather than report failure
+                log.error(json.dumps({"event": "publish_gate_read_failed", "error_type": type(e).__name__}))
+                checks = []
+            out = {"state": "active", "gate": {"ok": True, "checks": checks}}
             if cfg.reload is not None:
                 try:
                     cfg.reload()
-                except Exception as e:  # the publish stays recorded; call-state has not picked it up
+                except Exception as e:  # the publish stays recorded and is reported as done; call-state is behind
                     log.error(json.dumps({"event": "reload_failed", "error_type": type(e).__name__}))
-                    raise ApiError(503, "dependency_down", "The version is published but call-state has not reloaded.") from None
+                    out["reload"] = "pending"
         _emit(cfg, "flow.published", {"flow": name, "version": version, "sha256": v.sha256})
-        return {"state": "active", "gate": {"ok": True, "checks": checks}}
+        return out
 
     @r.post("/flows/{name}/versions/{version}/reject", response_model=RejectOut)
     def reject(name: str, version: str, body: RejectIn, request: Request,

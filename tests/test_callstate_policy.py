@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.audit.keys import KeyRing, keygen
 from synapse.audit.verify import verify_dir
-from synapse.callstate.app import RESERVED_ROWS, create_app
+from synapse.callstate.app import PENDING_ROWS, RESERVED_ROWS, create_app
 from synapse.callstate.limits import InMemoryCallLimiter
 from synapse.policy.routes import CALLSTATE_ROUTES, ESCALATION_ROUTES, RouteSpec
-from synapse.policy.service import Decider, check_alignment, check_routes
+from synapse.policy.service import Decider, _app_keys, check_alignment, check_routes
 from synapse.tls.policies import CALLSTATE
 
 ORIGIN = "http://127.0.0.1:8800"
@@ -535,6 +535,7 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "GET /calls/{call_id}/chat/inbound": ("call.chat_read", ("internal",), False),
         "POST /calls/{call_id}/chat/inbound/ack": ("call.chat_ack", ("internal",), False),
         "POST /calls/{call_id}/voice-leg": ("call.voice_leg", ("public",), False),
+        "POST /calls/{call_id}/messages": ("call.chat_send", ("public",), False),
         "GET /calls/{call_id}/chat/stream": ("call.chat_stream", ("public",), False),
         "POST /calls/{call_id}/voice/verify": ("call.voice_verify", ("internal",), False),
         "POST /calls/{call_id}/dob": ("call.dob_verify", ("internal",), False),
@@ -1041,8 +1042,10 @@ def test_the_chain_verifies_after_a_full_call(env):
 def test_the_call_state_app_has_no_route_without_an_entry_and_the_table_agrees_with_the_tls_table(tmp_path, monkeypatch):
     monkeypatch.setenv("SDK_DIST", str(tmp_path))  # the /sdk mount exists only then
     app = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
-    check_routes(app, CALLSTATE_ROUTES)  # raises naming any route with no entry and any entry with no route
-    check_alignment(CALLSTATE_ROUTES, {k: v for k, v in CALLSTATE.items() if k not in ("POST /test/reset_bank", "GET /demo/simulator", *RESERVED_ROWS, *ESCALATION_ROUTES)})  # flag rows: see test_callstate_store and test_callstate_demo_simulator
+    pending = PENDING_ROWS - _app_keys(app)  # rows ahead of their route: see test_callstate_startup_check
+    table = {k: v for k, v in CALLSTATE_ROUTES.items() if k not in pending}
+    check_routes(app, table)  # raises naming any route with no entry and any entry with no route
+    check_alignment(table, {k: v for k, v in CALLSTATE.items() if k not in ("POST /test/reset_bank", "GET /demo/simulator", *RESERVED_ROWS, *ESCALATION_ROUTES, *pending)})  # flag rows: see test_callstate_store and test_callstate_demo_simulator
     for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card"):
         spec = CALLSTATE_ROUTES[f"POST /calls/{{call_id}}/action/{n}"]
         assert (spec.action, spec.listeners, spec.static) == (f"bank.{n}", frozenset({"internal"}), False)

@@ -2,7 +2,7 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SkeletonRows } from './Skeleton';
-import { EmptyState, ErrorState, ForbiddenState } from './States';
+import { EmptyState, ErrorState, ForbiddenNotice, ForbiddenState } from './States';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -54,5 +54,14 @@ describe('SkeletonRows', () => {
     });
     expect(container.querySelectorAll('.skel-row')).toHaveLength(3);
     expect(status.getAttribute('aria-busy')).toBe('true');
+  });
+});
+
+describe('ForbiddenNotice', () => {
+  it('writes the one sentence: what needs whom, who you are, who to ask', () => {
+    render(<ForbiddenNotice what="the flows page" needed="a supervisor or an administrator" yours="an agent" />);
+    expect(screen.getByRole('status').textContent).toContain(
+      'The flows page needs a supervisor or an administrator. You are signed in as an agent. Ask an administrator if you need access.',
+    );
   });
 });

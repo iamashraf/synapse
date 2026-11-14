@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Banner } from './Banner';
 import { Button } from './Button';
 import { Icon } from './Icon';
+import { messages } from './messages';
 import './States.css';
 
 interface EmptyStateProps {
@@ -70,4 +71,18 @@ export function ForbiddenState({ children }: ForbiddenStateProps) {
       <span className="sm">{children}</span>
     </div>
   );
+}
+
+interface ForbiddenNoticeProps {
+  /** What is closed, as a noun phrase: "the flows page". */
+  readonly what: string;
+  /** Who may open it: "a supervisor or an administrator". */
+  readonly needed: string;
+  /** The viewer's own role: "an agent". */
+  readonly yours: string;
+}
+
+/** ForbiddenState with the one sentence pattern: what needs whom, who you are, who to ask. */
+export function ForbiddenNotice({ what, needed, yours }: ForbiddenNoticeProps) {
+  return <ForbiddenState>{messages.forbidden(what, needed, yours)}</ForbiddenState>;
 }

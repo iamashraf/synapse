@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { setTransport } from '@/api';
@@ -76,6 +76,55 @@ describe('shell', () => {
     await screen.findByRole('main');
     act(() => { listeners.get('error')?.(new MessageEvent('error')); });
     expect(await screen.findByText('Live updates paused.')).toBeTruthy();
+  });
+});
+
+describe('navigation drawer', () => {
+  // jsdom has no layout: the CSS hides the button at wide widths, so the button is found by its label. This checks the behaviour behind it.
+  const open = async () => {
+    renderApp('/desk');
+    const button = await screen.findByLabelText('Open navigation');
+    button.style.display = 'inline-flex'; // what the narrow-width CSS does; jsdom will not focus a display:none element
+    fireEvent.click(button);
+    return button;
+  };
+
+  it('has a menu button that names the drawer and reports its state', async () => {
+    renderApp('/desk');
+    const button = await screen.findByLabelText('Open navigation');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(button.getAttribute('aria-controls')).toBe(document.querySelector('aside')?.id);
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('moves focus into the drawer on open', async () => {
+    await open();
+    expect(document.activeElement).toBe(within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link')[0]);
+  });
+
+  it('closes on Escape and returns focus to the button', async () => {
+    const button = await open();
+    await userEvent.keyboard('{Escape}');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('closes on a click outside, on the scrim', async () => {
+    const button = await open();
+    const scrim = document.querySelector('.scrim');
+    if (!scrim) throw new Error('no scrim');
+    fireEvent.click(scrim);
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelector('.scrim')).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('closes when a navigation link is clicked', async () => {
+    const button = await open();
+    await userEvent.click(screen.getByRole('link', { name: 'Panel states' }));
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(window.location.pathname).toBe('/states');
   });
 });
 

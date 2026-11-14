@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { apiQuery, endpoints, isApiError, type FlowVersion } from '@/api';
-import { ErrorState, ForbiddenState, PanelErrorBoundary, SkeletonRows } from '@/ui';
+import { roleName, rolesFor, useMe } from '@/auth';
+import { ErrorState, ForbiddenNotice, PanelErrorBoundary, SkeletonRows } from '@/ui';
 import { messages } from '../messages';
 import { FlowCanvas, type CanvasSelection } from './FlowCanvas';
 import type { PathStep } from './model';
@@ -11,6 +12,8 @@ interface FlowReadOnlyProps {
   readonly version: string;
   readonly currentStep: string | null;
   readonly path: readonly PathStep[];
+  /** 'tall' (36rem, the default) or 'compact' (22rem) for a panel beside other content. */
+  readonly size?: 'compact' | 'tall';
 }
 
 const none: CanvasSelection = { kind: null, id: null };
@@ -30,7 +33,7 @@ export function VersionData({ flow, version, children }: { readonly flow: string
   if (query.data) return children(query.data);
   if (query.isError) {
     const error = query.error;
-    if (isApiError(error) && error.forbidden) return <ForbiddenState>{messages.editor.forbiddenPanel}</ForbiddenState>;
+    if (isApiError(error) && error.forbidden) return <FlowForbidden />;
     return (
       <ErrorState
         title={messages.editor.error.title}
@@ -44,14 +47,20 @@ export function VersionData({ flow, version, children }: { readonly flow: string
   return <SkeletonRows label={messages.editor.loading} />;
 }
 
-function Loaded({ flow, version, currentStep, path }: FlowReadOnlyProps) {
+/** Its own component so the session is read only when this shows. */
+function FlowForbidden() {
+  const me = useMe();
+  return <ForbiddenNotice what={messages.editor.forbiddenWhat} needed={rolesFor('flows.read')} yours={roleName(me.role)} />;
+}
+
+function Loaded({ flow, version, currentStep, path, size = 'tall' }: FlowReadOnlyProps) {
   // The catalogue only names the steps. Without it the canvas shows step ids.
   const catalogue = useQuery(apiQuery(endpoints.catalogue)).data;
   const [selection, setSelection] = useState<CanvasSelection>(none);
   return (
     <VersionData flow={flow} version={version}>
       {(data) => (
-        <div className="flows-canvas-frame">
+        <div className={`flows-canvas-frame${size === 'compact' ? ' is-compact' : ''}`}>
         <FlowCanvas
           graph={data.graph}
           layout={data.layout}

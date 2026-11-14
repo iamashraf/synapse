@@ -22,7 +22,7 @@ describe('FlowReadOnly', () => {
     );
     const canvas = await screen.findByRole('group', { name: 'Flow canvas' });
     const current = await within(canvas).findByRole('button', { current: 'step' });
-    expect(current.getAttribute('aria-label')).toBe('Shall I block it now?, confirm');
+    expect(current.getAttribute('aria-label')).toBe('Shall I block it now?, Confirm');
     expect(canvas.querySelectorAll('.flows-canvas-edge-label.is-path')).toHaveLength(3);
   });
 
@@ -31,5 +31,13 @@ describe('FlowReadOnly', () => {
     renderWithProviders(<FlowReadOnly flow="card-lost" version="v002" currentStep={null} path={[]} />);
     const canvas = await screen.findByRole('group', { name: 'Flow canvas' });
     expect(canvas.closest('.flows-canvas-frame')).not.toBeNull();
+    expect(canvas.closest('.flows-canvas-frame')?.classList.contains('is-compact')).toBe(false);
+  });
+
+  it('has a compact size', async () => {
+    setFixtureUser('supervisor');
+    renderWithProviders(<FlowReadOnly flow="card-lost" version="v002" currentStep={null} path={[]} size="compact" />);
+    const canvas = await screen.findByRole('group', { name: 'Flow canvas' });
+    expect(canvas.closest('.flows-canvas-frame')?.classList.contains('is-compact')).toBe(true);
   });
 });

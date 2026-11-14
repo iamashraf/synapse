@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { formatDateTime } from '@/ui';
 import { formatWhen, newestFirst, shortSha } from './format';
 
 describe('flows format', () => {
-  it('writes times in UTC', () => {
-    expect(formatWhen('2026-11-08T09:00:00Z')).toBe('8 Nov 2026, 09:00');
+  it('writes times in the viewer\'s zone', () => {
+    expect(formatWhen('2026-11-08T09:00:00Z')).toBe(formatDateTime('2026-11-08T09:00:00Z'));
   });
   it('keeps text it cannot read as a date', () => {
     expect(formatWhen('soon')).toBe('soon');

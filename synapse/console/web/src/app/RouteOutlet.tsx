@@ -1,6 +1,6 @@
 import { Suspense, useEffect } from 'react';
-import { useCan, useMe } from '@/auth';
-import { EmptyState, ForbiddenState, PanelErrorBoundary, ParamsProvider, SkeletonRows, matchPath, useRouter } from '@/ui';
+import { roleName, rolesFor, useCan, useMe } from '@/auth';
+import { EmptyState, ForbiddenNotice, PanelErrorBoundary, ParamsProvider, SkeletonRows, matchPath, useRouter } from '@/ui';
 import { routes, type RouteDef } from './routes';
 
 /** Finds the route for a path. Exported for the shell's breadcrumb and for tests. */
@@ -35,7 +35,7 @@ export function RouteOutlet() {
 
   const { route, params } = found;
   if (route.permission !== null && !can(route.permission)) {
-    return <ForbiddenState>Your role does not include {route.title.toLowerCase()}. Ask an administrator if you need access.</ForbiddenState>;
+    return <ForbiddenNotice what={`the ${route.title.toLowerCase()} page`} needed={rolesFor(route.permission)} yours={roleName(me.role)} />;
   }
 
   const Screen = route.component;

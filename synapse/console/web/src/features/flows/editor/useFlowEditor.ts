@@ -25,9 +25,9 @@ export function useFlowEditor(source: Source, catalogue: Catalogue | undefined) 
       [catalogue],
     ),
     connect: useCallback(
-      (from: string, to: string) => {
+      (from: string, to: string, event?: string) => {
         const type = graph.nodes.find((n) => n.id === from)?.type;
-        dispatch({ type: 'connect', from, to, fixedEvents: catalogue?.stepTypes.find((t) => t.type === type)?.events.fixed ?? [] });
+        dispatch({ type: 'connect', from, to, fixedEvents: catalogue?.stepTypes.find((t) => t.type === type)?.events.fixed ?? [], ...(event === undefined ? {} : { event }) });
       },
       [catalogue, graph],
     ),

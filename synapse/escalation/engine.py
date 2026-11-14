@@ -23,6 +23,11 @@ from .store import EscalationStore
 
 log = logging.getLogger("synapse.escalation")
 
+# One fixed, registered audit reason per state: never built from data.
+MOVE_REASON = {"queued": "escalation queued", "offered": "escalation offered", "connecting": "escalation connecting",
+               "live": "escalation live", "returned": "escalation returned", "unstaffed": "escalation unstaffed",
+               "closed": "escalation closed"}
+
 _HIGH = ("ai_flag", "supervisor_flag", "consult_take_call")
 _MAX_ATTACHMENT = 12288
 _REASSURE_S = 45
@@ -164,7 +169,7 @@ class EscalationEngine:
             return
         try:  # shortcut: no `resource` (esc:<eid> fails the row pattern); fix when Task 7 widens it
             self.audit(AuditEvent(kind="outcome", action="escalation.move", decision="ok", rule_id="P-ESC-SYS",
-                                  reason=f"escalation moved to {e.state}", subject=SubjectRef(identity="callstate"),
+                                  reason=MOVE_REASON[e.state], subject=SubjectRef(identity="callstate"),
                                   call_id=e.call_id))
         except Exception as exc:
             log.error("escalation audit failed: %s", type(exc).__name__)

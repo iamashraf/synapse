@@ -2,23 +2,18 @@ import dataclasses
 import logging
 import sqlite3
 import threading
+from typing import get_args
 
 import pytest
 
 from synapse.audit import reasons
 from synapse.escalation import machine
-from synapse.escalation.engine import EscalationEngine, EscalationRefused
-from synapse.escalation.model import EscalationEvent, MediaUnavailable
+from synapse.escalation.engine import MOVE_REASON, EscalationEngine, EscalationRefused
+from synapse.escalation.model import EscalationEvent, MediaUnavailable, State
 from synapse.escalation.store import EscalationStore, EscalationUnavailable
 
 CALL, CALL2, CALL3, CALL4 = "a" * 32, "b" * 32, "c" * 32, "d" * 32
 T0 = 1_000_000.0
-
-
-@pytest.fixture(autouse=True)
-def _reason_vocabulary(monkeypatch):
-    # Task 7 registers "escalation moved to <state>"; until then the check is off here.
-    monkeypatch.setattr(reasons, "check", lambda v: v)
 
 
 class Sink:
@@ -391,11 +386,24 @@ def test_every_move_writes_one_event_and_one_audit_event(env):
     for _, _, payload in env.sink.kinds("escalation"):
         assert set(payload) == set(EscalationEvent.model_fields)  # ids, states, times only
     a = env.audit[0]
-    assert (a.action, a.reason, a.subject.identity, a.call_id) == ("escalation.move", "escalation moved to queued",
+    assert (a.action, a.reason, a.subject.identity, a.call_id) == ("escalation.move", "escalation queued",
                                                                   "callstate", CALL)
-    assert [x.reason for x in env.audit] == ["escalation moved to queued", "escalation moved to offered",
-                                              "escalation moved to queued"]
+    assert [x.reason for x in env.audit] == ["escalation queued", "escalation offered", "escalation queued"]
     assert all(k in ("escalation", "presence", "queue") for _, k, _ in env.sink.events)
+
+
+def test_every_state_has_a_registered_move_reason(env, monkeypatch, caplog):
+    assert set(MOVE_REASON) == set(get_args(State)) and all(reasons.registered(v) for v in MOVE_REASON.values())
+    monkeypatch.setenv("AUDIT_STRICT", "1")
+    env.sign_in("u1")
+    r = env.trigger()
+    env.eng.tick()
+    env.eng.accept("u1", r.eid)
+    env.eng.track_seen(CALL)
+    env.eng.hand_back(CALL)
+    assert {a.reason for a in env.audit} >= {"escalation queued", "escalation offered", "escalation connecting", "escalation live",
+                                              "escalation returned"}
+    assert all(a.reason in MOVE_REASON.values() for a in env.audit) and "escalation audit failed" not in caplog.text
 
 
 def test_a_rolled_back_move_emits_no_event_and_no_audit_row(tmp_path):

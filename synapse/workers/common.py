@@ -12,6 +12,8 @@ from datetime import datetime
 import httpx
 from livekit.agents import get_job_context
 from livekit.agents.telemetry import set_tracer_provider, tracer
+from opentelemetry import context as otel_context
+from opentelemetry import propagate
 from opentelemetry.trace import Status, StatusCode
 
 from synapse.guard import mask_output, quote_untrusted, redact_keypad, screen
@@ -376,6 +378,26 @@ def parse_metadata(ctx):
         return meta["call_id"], meta["worker_token"]
     except (ValueError, KeyError, TypeError) as e:
         raise ValueError("job metadata must be JSON with call_id and worker_token") from e
+
+
+_TRACEPARENT = re.compile(r"00-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-[0-9a-f]{2}")
+
+
+def parse_traceparent(ctx) -> str | None:
+    """The call's W3C traceparent from the job metadata, only when well formed; else None. Never raises, never reads the token."""
+    try:
+        tp = json.loads(ctx.job.metadata).get("traceparent")
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return tp if isinstance(tp, str) and _TRACEPARENT.fullmatch(tp) else None
+
+
+def adopt_call_trace(ctx) -> None:
+    """Make the call's trace the current context so the session's root span, its children and `summarise` nest under it.
+    Attached once and never detached: each job runs in its own process, which ends with the job."""
+    tp = parse_traceparent(ctx)
+    if tp:
+        otel_context.attach(propagate.extract({"traceparent": tp}))
 
 
 def job_call(ctx) -> tuple[str, str] | None:

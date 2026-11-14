@@ -43,6 +43,10 @@ _TEMPLATES = [
     # library and chain
     "wrong audience", "identity not allowed", "wrong listener", "role not allowed", "unknown action", "policy error",
     "audit unavailable", "new participant; verification dropped", "allowed", "denied by rule", "no policy decision", "missing credential", "chain broken", "listener mismatch",
+    # routing
+    "route skill match", "route skill fallback", "route no skill needed", "route no agent",
+    "route scored skill match", "route scored skill fallback", "route scored no skill needed",
+    "route history short skill match", "route history short skill fallback", "route history short no skill needed",
     # studio store and lifecycle
     "created", "updated", "submitted", "validation failed", "gate passed", "gate failed", "approved", "rejected",
     "activated", "superseded", "rolled back", "retired", "disabled", "kill switch on", "kill switch off", "published",

@@ -5,6 +5,7 @@ under the real KnowledgeClient, so the request body, headers and failure mapping
 import asyncio
 import hmac
 import json
+import re
 import logging
 
 import httpx
@@ -488,7 +489,8 @@ def test_question_is_masked_before_it_leaves_the_worker(tmp_path):
     h.run(q)
     h.close()
     sent = json.dumps(h.knowledge.records) + CAPLOG.text
-    assert h.knowledge.records and "4111 1111 1111 1111" not in sent and "4821" not in sent
+    assert h.knowledge.records and "4111 1111 1111 1111" not in sent \
+        and not re.search(r"\b4821\b", sent)  # word-bounded: a random call id in the log can hold those four digits
 
 
 def test_log_line_has_tokens_and_timings(tmp_path):

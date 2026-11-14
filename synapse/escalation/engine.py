@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from synapse.audit.row import AuditEvent, SubjectRef
+from synapse.guard import mask_display
 
 from . import machine, presence as pres
 from .hours import is_open, parse_hours
@@ -235,6 +236,8 @@ class EscalationEngine:
     def trigger(self, call_id, agent_name, trigger, reason, *, attachment=None) -> Opened:
         if attachment is not None and len(json.dumps(attachment)) > _MAX_ATTACHMENT:
             raise EscalationRefused("attachment_too_large")
+        if attachment and isinstance(attachment.get("summary"), str):  # shown to a person: masked before it is stored
+            attachment = {**attachment, "summary": mask_display(attachment["summary"])}
         return self._do(lambda op: self._trigger(op, call_id, agent_name, trigger, reason, attachment))
 
     def _trigger(self, op, call_id, agent_name, trigger, reason, attachment) -> Moved:
@@ -340,9 +343,12 @@ class EscalationEngine:
             raise EscalationRefused("not_in_wrap_up")
         return p
 
-    def wrapup_saved(self, user) -> None:
+    def wrapup_saved(self, user, disposition: str | None = None) -> None:
         def f(op):
-            self._ready(op, self._wrapping(user))
+            p = self._wrapping(user)
+            if disposition is not None and (e := self.store.last_final_owned_by(user)):
+                self.store.put(replace(e, outcome=disposition))
+            self._ready(op, p)
         self._do(f)
 
     def extend_wrapup(self, user) -> None:

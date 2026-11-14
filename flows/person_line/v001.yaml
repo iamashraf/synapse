@@ -1,0 +1,17 @@
+schema: 1
+flow: person_line
+description: Caller asks for a person. A handoff_human edge reaches the escalate step, live only with ESCALATION_HUMANS=1. No bank tools, no verification.
+start: front
+steps:
+  front:
+    type: agent
+    agent: front_door
+    entry_line: GREETING
+    tools: []
+    max_turns: 500
+    timeout_s: 1800
+    on: {handoff_human: human, timeout: bye, max_turns: bye}
+  human:
+    type: escalate
+    queue: general
+  bye: {type: end}

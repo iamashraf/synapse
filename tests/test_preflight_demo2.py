@@ -51,6 +51,11 @@ def test_an_account_flow_that_grants_a_state_changing_tool_fails_read_only(tmp_p
     assert verdicts(ACCOUNT, tmp_path)[f"{ACCOUNT.name}: read-only"] == "FAIL"
 
 
+def test_the_repo_person_line_flow_passes_its_case():
+    got = verdicts(p.CASES[3], p.store.FLOWS_ROOT)
+    assert got and set(got.values()) == {"PASS"}, got
+
+
 def test_a_flow_that_grants_a_forbidden_tool_fails(tmp_path):
     put(tmp_path, "product_line", "v001.yaml", (p.REPO / "flows/main_line/v001.yaml").read_text())
     got = verdicts(PRODUCT, tmp_path)

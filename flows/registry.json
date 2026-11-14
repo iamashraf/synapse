@@ -333,6 +333,51 @@
           "reason": "candidate added"
         }
       ]
+    },
+    "person_line": {
+      "versions": {
+        "v001": {
+          "state": "active",
+          "sha256": "576b5e8f35fc1664ca544e7e6b44d1b8571c84e73a5375d2903966dd565b4781",
+          "file_sha256": "88323e18d425bb0e542cf8e98890b4593d4692d2c12d471e6b858e6743db8739",
+          "parent": null,
+          "state_changed_at": "2026-11-14T15:47:26Z",
+          "replaced": null,
+          "gate": {
+            "ok": true,
+            "agents": [
+              {
+                "agent": "front_door",
+                "prompt_version": "v006",
+                "system_sha256": "17cd898d27c9eb0b8c4e595c80f3927a87ad82ae2567c8a45131ec95384dd0a8"
+              }
+            ],
+            "walk": {
+              "edges": 3,
+              "edges_covered": 3
+            }
+          },
+          "by": "user",
+          "channel": "shell",
+          "approval": null
+        }
+      },
+      "transitions": [
+        {
+          "version": "v001",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-14T15:47:26Z",
+          "reason": "candidate added"
+        },
+        {
+          "version": "v001",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-11-14T15:47:26Z",
+          "reason": "person_line for A3/K4: handoff_human to an escalate step behind ESCALATION_HUMANS"
+        }
+      ]
     }
   }
 }

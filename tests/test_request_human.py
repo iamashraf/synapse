@@ -7,7 +7,6 @@ from livekit.agents import StopResponse
 from livekit.agents.llm.utils import build_legacy_openai_schema
 from synapse.workers.escalation_lines import escalation_line
 from synapse.workers.human import make_request_human_tool
-from synapse.workers.lines import TRANSFER_NOT_POSSIBLE
 
 
 class Client:
@@ -73,7 +72,7 @@ def test_failed_call_speaks_transfer_not_possible_and_stops():
     ctx, deps, said, _ = setup(boom=True)
     with pytest.raises(StopResponse):
         run(ctx)
-    assert said == [TRANSFER_NOT_POSSIBLE] and deps.mode == "active"
+    assert said == [escalation_line("unavailable")] and deps.mode == "active"
 
 
 def test_not_in_one_turn_with_transfer():

@@ -4,7 +4,6 @@ from typing import Literal
 
 from livekit.agents import RunContext, StopResponse, function_tool
 
-from . import lines
 from .escalation_lines import escalation_line
 
 log = logging.getLogger(__name__)
@@ -40,6 +39,7 @@ def make_request_human_tool():
                     deps.pump.mode = answer["mode"]  # the pump's fail-safe is keyed on its own mode
         except Exception as e:
             log.warning("request_human failed: %s", type(e).__name__)
-            session.say(lines.TRANSFER_NOT_POSSIBLE)
+            # a flow edge to a person with the flag off lands here (no route): the caller is told and the agent carries on
+            session.say(escalation_line("unavailable"))
         raise StopResponse()
     return request_human

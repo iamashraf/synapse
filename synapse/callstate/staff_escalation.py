@@ -16,12 +16,14 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from synapse.audit.row import AuditEvent, SubjectRef
+from synapse.callstate import flowstate
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 from synapse.escalation import presence as pres
 from synapse.escalation.engine import EscalationEngine, EscalationRefused
 from synapse.escalation.model import DISPOSITIONS, MediaUnavailable, Reason, Trigger
 from synapse.escalation.store import EscalationStore, EscalationUnavailable
+from synapse.flow.machine import Refused as FlowRefused
 from synapse.guard import mask_display
 from synapse.knowledge.escalation import KnowledgeAttachment
 from synapse.livekit_grants import AGENT_PREFIX, agent_token
@@ -348,6 +350,13 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         m = refusing(lambda: eng.trigger(call_id, call["record"].active, body.trigger, body.reason,
                                          attachment=body.attachment and body.attachment.model_dump()))
         rec.eid = m.eid
+        if m.mode == "waiting":  # queued for a person: a flow step with a handoff_human edge moves to its escalate step
+            with ctx.mutate(call_id) as c:
+                if c.get("flow") is not None and "handoff_human" in flowstate.step_of(c["flow"]).on:
+                    try:
+                        flowstate.enter(c["flow"], "handoff_human", ctx.clock(), ctx.wall(), lambda o, r: ctx.audit(c, "flow", o, r))
+                    except FlowRefused:
+                        pass  # audited by enter; the escalation stands and the position stays
         return {"eid": m.eid, "state": m.state, "mode": m.mode, "directives": eng.directive_json(call_id, 0)}
 
     @w.post("/calls/{call_id}/escalation/cancel")

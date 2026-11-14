@@ -458,19 +458,19 @@ seed() {
   echo "knowledge: already present $docs"
   p="$(command podman exec synapse-knowledge-1 python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8802/healthz', timeout=3).read().decode())" 2>/dev/null | sed -n 's/.*"passages": *\([0-9][0-9]*\).*/\1/p')"
   [ -z "$p" ] || echo "knowledge: passages $p"
-  mkdir -m 700 -p "$ROOT/secrets"
+  mkdir -m 700 -p "$ROOT/secrets" && chmod 700 "$ROOT/secrets"  # mkdir -m leaves an existing directory as it was
   git -C "$ROOT" check-ignore -q secrets/demo-roster.md || { echo "seed FAILED: secrets/ not gitignored"; exit 1; }
   # The roster command runs in the console container (it writes the console user DB and audit file through its own path; this
   # script writes no database). Its output is discarded: the roster holds credentials. The container copy goes on every exit.
   c=synapse-console-1 rf=/tmp/demo-roster.md host="$ROOT/secrets/demo-roster.md"
   trap 'command podman exec "$c" rm -f "$rf" >/dev/null 2>&1' EXIT
   rc=0
-  command podman exec -e SYNAPSE_DEMO_SEED=1 -e CONSOLE_INSECURE_LOOPBACK_COOKIES=1 "$c" python -m synapse.console seed --out "$rf" >/dev/null 2>&1 || rc=$?
+  command podman exec -e SYNAPSE_DEMO_SEED=1 -e CONSOLE_INSECURE_LOOPBACK_COOKIES=1 "$c" sh -c 'umask 077; exec python -m synapse.console seed --out "$0"' "$rf" >/dev/null 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || { echo "seed FAILED: roster seed exited $rc"; exit 1; }
   # cp makes the file with the container's mode: copy under umask 077 into the 0700 directory, then fix and check the mode
   (umask 077; command podman cp "$c:$rf" "$host" >/dev/null 2>&1) || { rm -f "$host"; echo "seed FAILED: roster copy failed"; exit 1; }
   [ -f "$host" ] || { echo "seed FAILED: roster file not created"; exit 1; }
-  chmod 600 "$host"
+  chmod 600 "$host" || { rm -f "$host"; echo "seed FAILED: roster file chmod failed"; exit 1; }
   mode="$(stat -c %a "$host" 2>/dev/null || stat -f %Lp "$host")"
   [ "$mode" = 600 ] || { rm -f "$host"; echo "seed FAILED: roster file mode is $mode, not 600"; exit 1; }
   echo "roster: ok (counts are not reported: the command's output is discarded)"

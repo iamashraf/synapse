@@ -200,6 +200,22 @@ def test_uncited_answer_replaced_by_refusal(tmp_path, placement):  # forced fake
     assert h.knowledge_log()[-1]["status"] == "replaced"
 
 
+def test_service_settings_reach_the_model_call_and_the_citation_check(tmp_path, placement):
+    """The search answer's settings block: temperature goes to the model request; citation_required false lets a figure-free sentence through."""
+    h = kharness(tmp_path, knowledge={Q: {**SWIFT, "settings": {"temperature": 0.2, "citation_required": False}}},
+                 responses=[say(Q, "Payments abroad go through the international desk.")])
+    h.run(Q)
+    assert h.assistant_texts()[-1] == "Payments abroad go through the international desk."
+    assert h.llm.extra_kwargs[-1] == {"extra_body": {"temperature": 0.2}}
+
+
+def test_defaults_send_no_sampling_and_keep_citations_required(tmp_path, placement):
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "Payments abroad go through the international desk.")])
+    h.run(Q)
+    assert h.assistant_texts()[-1] == knowledge_refusal() + " " + HUMAN_OFFER
+    assert not isinstance(h.llm.extra_kwargs[-1], dict)
+
+
 def test_tricked_model_altered_fee_refused_in_session(tmp_path, placement):
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £5 [1].")])
     h.run(Q)

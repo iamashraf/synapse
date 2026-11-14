@@ -22,6 +22,7 @@ dependencies = [
     "colorama==0.4.6",
     "docstring-parser==0.18.0",
     "eval-type-backport==0.4.0",
+    "faiss-cpu==1.12.0",
     "fastapi==0.162.4",
     "filelock==4.2.9",
     "flatbuffers==25.12.19",

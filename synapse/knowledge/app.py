@@ -22,7 +22,9 @@ from synapse.bodylimit import BodyLimit
 from synapse.knowledge import search
 from synapse.knowledge.answerlog import AnswerLog, AnswerRecord
 from synapse.knowledge.index import Index
-from synapse.knowledge.passages import load_corpus
+from synapse.knowledge.index import INDEX_TYPES
+from synapse.knowledge.passages import SCOPE, SHARED, load_corpus
+from synapse.knowledge.settings import RetrievalSettings, load_settings
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP, trim_passage
 from synapse.tls.clients import sync_transport
 
@@ -130,7 +132,8 @@ def _tier(body_tier: str, state: str) -> str:
     return "verified" if body_tier == state_tier == "verified" else "unverified"
 
 
-def response_body(result: search.SearchResult, query: str, count_tokens: Callable[[str], int], cap: int = PASSAGE_TOKEN_CAP) -> dict:
+def response_body(result: search.SearchResult, query: str, count_tokens: Callable[[str], int], cap: int = PASSAGE_TOKEN_CAP,
+                  settings: RetrievalSettings = RetrievalSettings()) -> dict:
     """The /search answer: each passage trimmed to `cap` tokens around the query."""
     passages = []
     for n, (p, s) in enumerate(result.passages, 1):
@@ -139,15 +142,19 @@ def response_body(result: search.SearchResult, query: str, count_tokens: Callabl
                          "effective_date": p.effective_date, "superseded_by": p.superseded_by, "score": float(s),
                          "text": text, "tokens": count_tokens(text)})
     return {"status": result.status, "gate_score": result.gate_score, "passages": passages,
+            "settings": {**settings.model_kwargs(), "citation_required": settings.citation_required},
             "low_confidence": result.status == "ok" and result.gate_score < search.GATE_THRESHOLD + search.LOW_CONFIDENCE_MARGIN}
 
 
 def _build_index() -> tuple[Index, Callable[[str], int]]:
     docs = Path(os.environ.get("KNOWLEDGE_DOCS") or DEFAULT_DOCS)
     from synapse.knowledge.embed import BgeEmbedder, TokenCounter, model_dir   # a missing model file stops startup
+    index_type = os.environ.get("KNOWLEDGE_INDEX_TYPE", "flat")   # flat (exact) unless the owner turns an approximate index on
+    if index_type not in INDEX_TYPES:
+        raise ValueError(f"KNOWLEDGE_INDEX_TYPE must be one of {INDEX_TYPES}")
     if search.needs_embedder():
         embedder = BgeEmbedder(model_dir())
-        return Index.build(load_corpus(docs, embedder.count_tokens), embedder), embedder.count_tokens
+        return Index.build(load_corpus(docs, embedder.count_tokens), embedder, index_type), embedder.count_tokens
     counter = TokenCounter(model_dir())
     return Index.build(load_corpus(docs, counter.count_tokens)), counter.count_tokens
 
@@ -157,7 +164,8 @@ def _word_count(text: str) -> int:
 
 
 def create_app(index: Index | None = None, callstate: CallStateClient | None = None,
-               count_tokens: Callable[[str], int] | None = None, answer_log: AnswerLog | None = None) -> FastAPI:
+               count_tokens: Callable[[str], int] | None = None, answer_log: AnswerLog | None = None,
+               settings: dict[str, RetrievalSettings] | None = None) -> FastAPI:
     """`count_tokens` is the counter the index was built with; an index passed in without one is counted in words."""
     if index is None:
         start = time.perf_counter()
@@ -167,6 +175,7 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         raise ValueError("index has no passages")
     count_tokens = count_tokens or _word_count
     callstate = callstate or HttpCallState()
+    settings = load_settings() if settings is None else settings
     answer_log = answer_log or AnswerLog(Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")))
     answer_log.purge()
     last_purge = time.monotonic()
@@ -178,16 +187,17 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
     def invalid(request, exc):   # fixed text: a 422 never echoes the caller's input
         return JSONResponse({"detail": "invalid request"}, status_code=422)
 
-    def done(call_id: str, status: str, started: float, score: float | None = None, ids: list[str] = ()) -> None:
-        log.info("call_id=%s status=%s gate_score=%s passages=%s ms=%.1f", call_id, status,
-                 "-" if score is None else f"{score:.4f}", ",".join(ids) or "-", (time.perf_counter() - started) * 1000)
+    def done(call_id: str, status: str, started: float, score: float | None = None, ids: list[str] = (), scope: str = "-", top_k: int = 0) -> None:
+        log.info("call_id=%s status=%s gate_score=%s passages=%s scope=%s top_k=%d ms=%.1f", call_id, status,
+                 "-" if score is None else f"{score:.4f}", ",".join(ids) or "-", scope, top_k, (time.perf_counter() - started) * 1000)
 
     @app.get("/healthz")
     def healthz():
         return {"status": "ok", "passages": len(index)}
 
     @app.post("/search")
-    def do_search(body: SearchBody, authorization: str = Header(""), x_caller_sid: str = Header("")):
+    def do_search(body: SearchBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                  x_synapse_agent: str = Header("")):
         started = time.perf_counter()
         token = authorization.removeprefix("Bearer ")
         try:
@@ -203,12 +213,14 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
             done(body.call_id, "callstate_unavailable", started)
             return JSONResponse({"detail": "call state unavailable"}, status_code=503)
         try:
-            result = search.search(index, body.query, _tier(body.tier, str(state.get("state"))))
+            scope = x_synapse_agent if SCOPE.fullmatch(x_synapse_agent) else SHARED   # the agent label names the scope; any other value sees shared only
+            cfg = settings.get(scope, RetrievalSettings())
+            result = search.search(index, body.query, _tier(body.tier, str(state.get("state"))), scope, cfg.top_k)
         except Exception:
             done(body.call_id, "search_error", started)
             return JSONResponse({"detail": "search unavailable"}, status_code=503)
-        done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages])
-        return response_body(result, body.query, count_tokens)
+        done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages], scope, cfg.top_k)
+        return response_body(result, body.query, count_tokens, settings=cfg)
 
     @app.post("/answers")
     def store_answer(body: AnswerRecord, request: Request, authorization: str = Header("")):

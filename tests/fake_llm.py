@@ -54,6 +54,7 @@ class FakeLLM(LLM):
             self._queues[r.key].append(r)
         self.requests: list[ChatContext] = []  # a copy of the chat context of every model call, in order
         self.request_times: list[float] = []  # time.monotonic() of each of those calls
+        self.extra_kwargs: list = []  # the extra_kwargs of every model call (NOT_GIVEN when none)
         self.tools: list[list[str]] = []  # the names of the tools each of those calls was given, sorted
 
     def next_response(self, key: str) -> Response | None:
@@ -71,6 +72,7 @@ class FakeLLM(LLM):
         extra_kwargs: NotGivenOr[dict[str, Any]] = NOT_GIVEN,
     ) -> LLMStream:
         self.requests.append(chat_ctx.copy())
+        self.extra_kwargs.append(extra_kwargs)
         self.request_times.append(time.monotonic())
         self.tools.append(sorted(t.id for t in tools or []))
         return FakeLLMStream(self, chat_ctx=chat_ctx, tools=tools or [], conn_options=conn_options)

@@ -66,7 +66,7 @@ export function Button(props: ButtonProps) {
   return (
     <>
       {button}
-      <span id={reasonId} className="btn-reason sm t-warn">
+      <span id={reasonId} className="btn-reason sm">
         <Icon name="lock" size="sm" /> {disabledReason}
       </span>
     </>

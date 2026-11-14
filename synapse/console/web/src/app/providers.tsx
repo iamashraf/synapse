@@ -1,15 +1,27 @@
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { createQueryClient } from '@/api';
 import { AuthProvider, useMe } from '@/auth';
 import { LiveProvider, type SourceFactory } from '@/live';
-import { createFixtureSource } from '@/live/fixtureSource';
 import { RouterProvider, ToastProvider } from '@/ui';
 import { SessionGate } from './SessionGate';
 import { ThemeProvider } from './theme';
 
-// The env check is spelled out so a normal build drops the fixture source.
-const defaultSource: SourceFactory | undefined = import.meta.env.VITE_FIXTURES === '1' ? createFixtureSource : undefined;
+/**
+ * Fixture mode loads the fake event source lazily. The env check is spelled out so a normal build
+ * drops the import and the fixture data with it (npm run build runs scripts/check-dist.mjs).
+ * Real mode is synchronous: ready on the first render, no factory (the provider uses EventSource).
+ */
+function useDefaultSource(skip: boolean): { readonly ready: boolean; readonly source: SourceFactory | undefined } {
+  const [loaded, setLoaded] = useState<SourceFactory>();
+  useEffect(() => {
+    if (skip || import.meta.env.VITE_FIXTURES !== '1') return;
+    void import('@/live/fixtureSource').then((module) => {
+      setLoaded(() => module.createFixtureSource);
+    });
+  }, [skip]);
+  return { ready: skip || import.meta.env.VITE_FIXTURES !== '1' || loaded !== undefined, source: loaded };
+}
 
 function SignedIn({ createSource, children }: { readonly createSource: SourceFactory | undefined; readonly children: ReactNode }) {
   const me = useMe();
@@ -30,15 +42,17 @@ interface AppProvidersProps {
 }
 
 /** Query client, router, toasts, session, theme and live updates, in the order they depend on each other. */
-export function AppProviders({ children, queryClient, createSource = defaultSource }: AppProvidersProps) {
+export function AppProviders({ children, queryClient, createSource }: AppProvidersProps) {
   const [client] = useState(() => queryClient ?? createQueryClient());
+  const fallback = useDefaultSource(createSource !== undefined);
+  if (!fallback.ready) return null;
   return (
     <QueryClientProvider client={client}>
       <RouterProvider>
         <ToastProvider>
           <AuthProvider>
             <SessionGate>
-              <SignedIn createSource={createSource}>{children}</SignedIn>
+              <SignedIn createSource={createSource ?? fallback.source}>{children}</SignedIn>
             </SessionGate>
           </AuthProvider>
         </ToastProvider>

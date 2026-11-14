@@ -6,6 +6,9 @@ export const NODE_W = 176;
 export const NODE_H = 56;
 const COLUMN_GAP = 250;
 const ROW_GAP = 100;
+/** A long chain wraps after this many layers, so it never becomes one unreadable row. */
+const LAYERS_PER_BAND = 8;
+const BAND_GAP = 80;
 const MAX_TEXT = 28;
 
 export interface ViewNode {
@@ -34,7 +37,7 @@ export interface ViewModel {
 
 export type Positions = Readonly<Record<string, { readonly x: number; readonly y: number }>>;
 
-/** Layered left to right: depth is the BFS distance from `start`; steps start cannot reach go last. */
+/** Layered left to right: depth is the BFS distance from `start`; steps start cannot reach go last. Wraps into bands of 8 layers. */
 export function autoLayout(graph: FlowGraph): Positions {
   const ids = graph.nodes.map((node) => node.id);
   const known = new Set(ids);
@@ -55,12 +58,23 @@ export function autoLayout(graph: FlowGraph): Positions {
   const last = Math.max(-1, ...depth.values()) + 1;
   for (const id of ids) if (!depth.has(id)) { depth.set(id, last); order.push(id); }
   const rows = new Map<number, number>();
-  const positions: Record<string, { x: number; y: number }> = {};
+  const placed: { id: string; layer: number; row: number }[] = [];
   for (const id of order) {
-    const column = depth.get(id) ?? 0;
-    const row = rows.get(column) ?? 0;
-    rows.set(column, row + 1);
-    positions[id] = { x: column * COLUMN_GAP, y: row * ROW_GAP };
+    const layer = depth.get(id) ?? 0;
+    const row = rows.get(layer) ?? 0;
+    rows.set(layer, row + 1);
+    placed.push({ id, layer, row });
+  }
+  // Each band is as tall as its tallest layer; the next band starts below it.
+  const bandTop: number[] = [0];
+  for (const [layer, count] of [...rows].sort((a, b) => a[0] - b[0])) {
+    const band = Math.floor(layer / LAYERS_PER_BAND);
+    const bottom = (bandTop[band] ?? 0) + count * ROW_GAP;
+    bandTop[band + 1] = Math.max(bandTop[band + 1] ?? 0, bottom + BAND_GAP);
+  }
+  const positions: Record<string, { x: number; y: number }> = {};
+  for (const { id, layer, row } of placed) {
+    positions[id] = { x: (layer % LAYERS_PER_BAND) * COLUMN_GAP, y: (bandTop[Math.floor(layer / LAYERS_PER_BAND)] ?? 0) + row * ROW_GAP };
   }
   return positions;
 }

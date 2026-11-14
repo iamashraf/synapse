@@ -38,6 +38,13 @@ describe('flow editing', () => {
     expect(screen.getByText('Edit by opening the latest version')).toBeTruthy();
   });
 
+  it('opens the latest version from the read-only notice', async () => {
+    await open('admin', '/flows/card-lost?version=v001');
+    await userEvent.click(screen.getByRole('button', { name: 'Open latest (v003)' }));
+    expect(await screen.findByRole('toolbar', { name: 'Editing' })).toBeTruthy();
+    expect(window.location.search).toBe('?version=v003');
+  });
+
   it('adds a step, marks the page dirty, announces it, and undoes and redoes by button and shortcut', async () => {
     await open();
     const before = nodes().length;

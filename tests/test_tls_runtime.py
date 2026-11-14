@@ -158,6 +158,7 @@ def test_every_callstate_route_is_in_the_policy_table(tmp_path):
                                    "POST /calls/{call_id}/flow/hold"])
     assert all(CALLSTATE[k] == {"agent"} for k in flow)
     assert CALLSTATE["POST /calls/{call_id}/transcript"] == {"agent"}
+    assert CALLSTATE["PATCH /calls/{call_id}/transcript/{seq}"] == CALLSTATE["POST /calls/{call_id}/speaking"] == {"agent"}
     assert {k: v for k, v in CALLSTATE.items() if "/staff/" in k} == {
         "GET /staff/calls": {"console"}, "GET /staff/calls/{call_id}": {"console"},
         "GET /staff/calls/{call_id}/state": {"console", "e2e"}, "GET /staff/events": {"console"},

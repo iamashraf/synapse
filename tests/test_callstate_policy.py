@@ -1,5 +1,6 @@
 """Call-state public routes (create, verify, end, the pages) decided by the policy library and written to the chain."""
 import json
+import re
 
 import pytest
 from fastapi import FastAPI
@@ -52,6 +53,25 @@ def chain_rows(chain, **match):
 
 def all_text(chain):
     return "".join(f.read_text() for f in chain.log_dir.glob("audit-*.jsonl"))
+
+
+DIGEST_FIELDS = {"mac", "prev", "ts", "seq", "kid", "v", "call_id"}  # hashes, counters, clock and random ids: a short PIN can sit in them by chance
+
+
+def short_secret_text(rows) -> str:
+    """Every value of every row that is real text: a short secret (a 4-digit PIN) is searched for here, never in a hex digest."""
+    return "\n".join(str(v) for r in rows for k, v in r.items() if k not in DIGEST_FIELDS and not re.fullmatch(r"[0-9a-f]{16,}", str(v)))
+
+
+def all_rows(chain):
+    return [json.loads(line) for f in sorted(chain.log_dir.glob("audit-*.jsonl")) for line in f.read_text().splitlines()]
+
+
+def test_the_short_secret_search_sees_text_fields_and_skips_digests():
+    row = {"action": "call.verify", "reason": "x", "resource": "call:1", "mac": "a" * 12 + PIN + "b" * 48, "prev": PIN * 16, "ts": f"2026-11-13T10:48:21.{PIN}00Z"}
+    assert PIN not in short_secret_text([row])
+    assert PIN in short_secret_text([{**row, "reason": f"pin {PIN} rejected"}])
+    assert PIN in short_secret_text([{**row, "resource": f"card:{PIN}"}])
 
 
 @pytest.fixture
@@ -278,7 +298,8 @@ def test_public_rows_never_contain_the_pin_or_a_token(env):
     verify(c, call, token=call["worker_token"])
     end(c, call, **{"X-Keypad-Token": call["keypad_token"]})
     text = all_text(chain)
-    for secret in (PIN, "wr0ng-pin", call["keypad_token"], call["worker_token"], call["token"]):
+    assert PIN not in short_secret_text(all_rows(chain))
+    for secret in ("wr0ng-pin", call["keypad_token"], call["worker_token"], call["token"]):
         assert secret not in text
 
 
@@ -898,7 +919,9 @@ def test_action_rows_never_carry_last4_or_pin_or_tokens(env):
     for n in ("list_cards", "request_freeze"):
         act(c, call, n, "card-1")
     text = all_text(chain)
-    for secret in (PIN, "1111", call["keypad_token"], call["worker_token"]):
+    for secret in (PIN, "1111"):
+        assert secret not in short_secret_text(all_rows(chain))
+    for secret in (call["keypad_token"], call["worker_token"]):
         assert secret not in text
 
 

@@ -294,25 +294,38 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
         if days < 1:  # 0 or less would wipe live chat
             logging.getLogger(__name__).warning("CHAT_RETENTION_DAYS must be an integer >= 1: using 30")
             days = 30
-        with lock:
-            ids = store.call_ids()
         n = {"chat_inbound": 0, "transcript_lines": 0, "events": 0}
-        try:
-            for i in range(0, len(ids), PURGE_BATCH):  # the lock is free between batches; each batch blanks DB and cache together
-                batch = ids[i:i + PURGE_BATCH]
-                with lock:
-                    for k, v in store.purge_chat_text(now(), days, batch).items():
-                        n[k] += v
-                    for cid in batch:
+        skipped = 0  # calls or sweeps that failed: a poison row must not stop the rest, so count it and go on
+
+        def purge(ids) -> bool:  # one batch under one lock hold; DB and cache are blanked together, False on any failure
+            with lock:
+                try:
+                    got = store.purge_chat_text(now(), days, ids)
+                    for cid in ids:
                         if c := calls.get(cid):
                             blank_chat(c.get("transcript") or [], c.get("channel", "voice"), cutoff_of(now(), days))
+                except Exception:
+                    return False
+                for k, v in got.items():
+                    n[k] += v
+                return True
+        with lock:
+            try:
+                n["chat_inbound"] += store.purge_old_inbound(now(), days)  # first: every old row, orphans included
+            except Exception:
+                skipped += 1
+            ids = store.call_ids()
+        for i in range(0, len(ids), PURGE_BATCH):  # the lock is free between batches
+            batch = ids[i:i + PURGE_BATCH]
+            if not purge(batch):  # retry call by call so one bad row costs only its own call
+                skipped += sum(not purge([cid]) for cid in batch)
+        if skipped:
+            logging.getLogger(__name__).warning("chat purge: %d call(s) or sweeps failed and were skipped", skipped)  # count only, never text
+        if any(n.values()) or skipped:
             with lock:
-                n["chat_inbound"] += store.purge_old_inbound(now(), days)  # every old row, orphans included
-        finally:  # a failed batch still audits what the completed ones did (counts only), then the error propagates
-            if any(n.values()):
-                with lock:
-                    audit([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": None, "customer_id": None,
-                            "action": "chat_purge", "outcome": "ok", "reason": " ".join(f"{k}={v}" for k, v in n.items())}])
+                audit([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": None, "customer_id": None,
+                        "action": "chat_purge", "outcome": "ok",
+                        "reason": " ".join(f"{k}={v}" for k, v in n.items()) + (f" skipped={skipped}" if skipped else "")}])
     while True:
         try:
             await asyncio.to_thread(run)

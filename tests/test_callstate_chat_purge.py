@@ -162,28 +162,41 @@ def test_an_old_inbound_row_whose_call_is_gone_is_purged_and_counted(tmp_path):
     assert rows[0]["reason"] == "chat_inbound=1 transcript_lines=0 events=0"
 
 
-def test_a_failed_batch_still_audits_the_counts_of_the_completed_ones(tmp_path, monkeypatch):
+def test_a_failed_batch_is_retried_call_by_call_and_the_audit_counts_the_skipped(tmp_path, monkeypatch):
     import synapse.callstate.app as a
     s = Store(str(tmp_path / "s.db"))
     for i in range(120):
         s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES(?, 'chat', ?)",
                        (f"c{i}", json.dumps([{"seq": 0, "at": OLD, "who": "caller", "text": "t"}])))
     monkeypatch.setattr(a, "PURGE_BATCH", 50)
-    real, seen = s.purge_chat_text, []
+    real = s.purge_chat_text
 
     def flaky(now, days, ids):
-        seen.append(1)
-        if len(seen) == 2:
+        if "c60" in ids:
             raise sqlite3.OperationalError("disk full")
         return real(now, days, ids)
     monkeypatch.setattr(s, "purge_chat_text", flaky)
     rows = []
     run_once(s, {}, rows)
-    assert len(rows) == 1 and rows[0]["reason"] == "chat_inbound=0 transcript_lines=50 events=0"
+    assert len(rows) == 1 and rows[0]["reason"] == "chat_inbound=0 transcript_lines=119 events=0 skipped=1"
     rows.clear()
     monkeypatch.setattr(s, "purge_chat_text", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("x")))
     run_once(s, {}, rows)
-    assert rows == []  # nothing completed: no row
+    assert len(rows) == 1 and rows[0]["reason"] == "chat_inbound=0 transcript_lines=0 events=0 skipped=120"
+
+
+def test_a_poison_row_does_not_stop_later_rows_or_the_orphan_sweep(tmp_path, caplog):
+    s = Store(str(tmp_path / "s.db"))
+    ok = json.dumps([{"seq": 0, "at": OLD, "who": "caller", "text": "SECRET-ok"}])
+    for cid, raw in (("bad-json", "{not json"), ("bad-at", json.dumps([{"seq": 0, "at": 5, "who": "caller", "text": "POISON"}])), ("good", ok)):
+        s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES(?, 'chat', ?)", (cid, raw))
+    s.conn.execute("INSERT INTO chat_inbound(call_id, text, ts) VALUES('gone', 'ORPHAN', ?)", (OLD,))
+    rows = []
+    run_once(s, {}, rows)
+    assert json.loads(s.conn.execute("SELECT transcript FROM calls WHERE id='good'").fetchone()[0])[0]["text"] == ""
+    assert s.conn.execute("SELECT COUNT(*) FROM chat_inbound").fetchone()[0] == 0
+    assert rows[0]["reason"] == "chat_inbound=1 transcript_lines=1 events=0 skipped=2"
+    assert "SECRET" not in caplog.text and "POISON" not in caplog.text
 
 
 def test_a_line_without_at_is_skipped(tmp_path):

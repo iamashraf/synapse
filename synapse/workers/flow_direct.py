@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable, Mapping
 
 from opentelemetry import trace
 
+from synapse.callstate.flowstate import worker_deliverable
 from synapse.flow.model import AgentStep
 from synapse.tracing import call_attributes
 from synapse.workers import lines
@@ -106,6 +107,8 @@ class DirectEngine:
         due, so it is read again and nothing is said. 403: this worker is stale (a redispatch took the call)."""
         if self._stopped:
             return self.view
+        if not worker_deliverable(event):  # handoff_*, confirm_* and yes are call-state's own
+            raise FlowRefused("event_refused")
         await self._after_report()
         before = self.view
         try:

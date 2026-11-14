@@ -182,5 +182,6 @@ class LangGraphEngine(DirectEngine):
         if self._driver is not None:
             self._driver.cancel()
             while not self._jobs.empty():  # no waiter stays parked on a run that will never happen
-                self._jobs.get_nowait()[2].set_result(None)
+                if not (fut := self._jobs.get_nowait()[2]).done():
+                    fut.set_result(None)
         await super().aclose()

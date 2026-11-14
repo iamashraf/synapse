@@ -52,7 +52,7 @@ def test_feed_orders_line_then_cut_and_a_second_cut_adds_no_event(tmp_path, monk
     items = [e for e in feed(c) if e["kind"].startswith("call.transcript")]
     assert [(e["kind"], e["data"].get("who")) for e in items] == [
         ("call.transcript", "agent"), ("call.transcript", "caller"), ("call.transcript_cut", "agent")]
-    assert items[0]["data"]["seq"] == 0 and items[2]["data"] == {"who": "agent", "seq": 0}
+    assert items[0]["data"]["seq"] == 0 and items[2]["data"] == {"who": "agent", "seq": 0, "channel": "voice"}
     assert items[0]["seq"] < items[1]["seq"] < items[2]["seq"]
 
 

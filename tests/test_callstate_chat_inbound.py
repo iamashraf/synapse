@@ -128,3 +128,22 @@ def test_migration_adds_chat_consumed_and_inbound_table_with_a_ts_index_twice(tm
         idx = {r[1] for r in s.conn.execute("PRAGMA index_list(chat_inbound)")}
         assert "chat_inbound_ts" in idx
         s.conn.close()
+
+
+def test_inbound_masks_the_calls_own_keypad_and_worker_tokens(tmp_path):
+    app = make_app(tmp_path)
+    call = chat_call(app)
+    live = app.state.calls[call["call_id"]]
+    app.state.store.add_inbound_chat(call["call_id"], f"k {live['keypad_token']} w {live['worker_token']} ok")
+    rows = client(app).get(path(call), headers=W(call)).json()
+    assert rows[0]["text"] == "k [removed] w [removed] ok"
+
+
+def test_record_reports_transcript_next_seq(tmp_path):
+    app = make_app(tmp_path)
+    call = chat_call(app)
+    get = lambda: client(app).get(path(call, "record"), headers=W(call)).json()["transcript_next_seq"]
+    assert get() == 0
+    for seq in (0, 1, 4):
+        assert client(app).post(path(call, "transcript"), json={"who": "agent", "text": "hi", "seq": seq}, headers=W(call)).status_code == 204
+    assert get() == 5

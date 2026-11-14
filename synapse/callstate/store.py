@@ -45,6 +45,7 @@ class Store:
         p.parent.mkdir(parents=True, exist_ok=True)
         os.close(os.open(p, os.O_RDWR | os.O_CREAT, 0o600))  # owner only; SQLite gives its journal the same mode
         os.chmod(p, 0o600)
+        self.secrets_of = lambda call_id: ()  # create_app swaps in the call's live tokens (only the hashes are stored)
         self.conn = sqlite3.connect(p, isolation_level=None, check_same_thread=False)
         for pragma in ("journal_mode=DELETE", "synchronous=FULL", "busy_timeout=5000"):
             self.conn.execute(f"PRAGMA {pragma}")
@@ -135,11 +136,12 @@ class Store:
             raise ValueError("unknown call")
         if row[0] == "ended":
             raise ValueError("call ended")
+        text = mask(text, self.secrets_of(call_id))  # the call's own keypad and worker tokens too, as add_line does
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         def write():
             return self.conn.execute("INSERT INTO chat_inbound(call_id, text, channel, ts) VALUES(?,?,'chat',?)",
-                                     (call_id, mask(text), ts)).lastrowid
+                                     (call_id, text, ts)).lastrowid
         if self.conn.in_transaction:
             rid = write()
         else:

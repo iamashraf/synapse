@@ -153,8 +153,6 @@ class CallStateClient:
         self._rereport: asyncio.Future | None = None
         self._rereport_at = -REREPORT_EVERY
         self._last_seq: dict[str, int] = {}  # who -> seq of the last line sent for them, for transcript_cut
-        self.origin = "voice"  # "chat" | "voice": origin of the last caller turn, set by agent.py; agent lines follow it
-        self.typed_ids: set[str] = set()  # ids of the typed turns the chat reader is feeding; any other caller turn is audio
         self._line_seq = 0  # next transcript seq; taken before each send, so a lost reply never makes the next line a repeat
         base_url = base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")
         self._http = httpx.AsyncClient(
@@ -217,13 +215,12 @@ class CallStateClient:
                 raise
             return await self._read("state", {"state": "unverified"})  # call-state dropped the verification on this request: the state now says so
 
-    async def transcript(self, who, text, final=True, origin=None) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
+    async def transcript(self, who, text, final=True) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
         seq, self._line_seq = self._line_seq, self._line_seq + 1  # a failed send leaves a gap, which the server accepts
         self._last_seq[who] = seq
         try:
             r = await self._http.post(f"/calls/{self.call_id}/transcript",
-                                      json={"who": who, "text": text[:2000], "seq": seq, "final": final,
-                                            "channel": origin or self.origin},
+                                      json={"who": who, "text": text[:2000], "seq": seq, "final": final},
                                       headers=self._sid())
         except Exception:
             return None
@@ -279,19 +276,6 @@ class CallStateClient:
     async def forget_voiceprint(self) -> dict:
         return await self._voice_call("DELETE", "voiceprint")
 
-    async def chat_inbound(self, after: int, wait: int = 25) -> list[dict]:  # long-poll: typed caller text, ascending by id
-        r = await self._http.get(f"/calls/{self.call_id}/chat/inbound", params={"after": after, "wait": wait},
-                                 timeout=wait + 5.0)  # above the server's wait
-        r.raise_for_status()
-        return r.json()
-
-    async def ack_chat(self, upto: int) -> None:  # the id whose transcript line is queued; monotonic and idempotent server-side
-        r = await self._http.post(f"/calls/{self.call_id}/chat/inbound/ack", json={"upto": upto})
-        if r.status_code in (404, 409):  # unknown or ended call: the reader carries on
-            log.warning("chat ack %s: status %s", upto, r.status_code)
-            return
-        r.raise_for_status()
-
     async def request_handoff(self, to):  # a refusal comes back as {"refused": reason}; success is {"allowed": True}
         r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to}, headers=self._sid())
         if r.status_code in (403, 409):  # 409: another handoff is still pending
@@ -301,12 +285,6 @@ class CallStateClient:
 
     async def mark_joined(self, agent, flow=False):  # commits the handoff; returns the call record (flow=True: and its `flow` position)
         return await self._call("POST", "joined", caller=True, json={"agent": agent}, **_flow_query(flow))
-
-    def seed_seq(self, record) -> None:  # continue the stored transcript's numbering after a restart; call before any line is sent
-        try:
-            self._line_seq = max(0, int(record.get("transcript_next_seq") or 0))
-        except (TypeError, ValueError, AttributeError):
-            self._line_seq = 0
 
     async def get_record(self):
         try:
@@ -625,24 +603,6 @@ def adopt_call_trace(ctx) -> None:
     tp = parse_traceparent(ctx)
     if tp and format(trace.get_current_span().get_span_context().trace_id, "032x") != tp[3:35]:
         otel_context.attach(propagate.extract({"traceparent": tp}))
-
-
-CHANNELS = ("voice", "chat", "chat+voice")
-
-
-def channel_of(raw) -> str:
-    """The channel named by a metadata JSON string; voice when it is missing, malformed or not one of CHANNELS."""
-    try:
-        channel = json.loads(raw)["channel"]
-    except (ValueError, KeyError, TypeError):
-        return "voice"
-    return channel if channel in CHANNELS else "voice"
-
-
-def parse_channel(ctx) -> str:
-    """The call's channel from the dispatch metadata only (set by call-state, never by the client); voice when it is
-    missing or not one of CHANNELS."""
-    return channel_of(ctx.job.metadata)
 
 
 def job_call(ctx) -> tuple[str, str] | None:

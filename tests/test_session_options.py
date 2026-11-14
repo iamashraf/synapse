@@ -22,7 +22,7 @@ from livekit.agents.voice.agent_activity import _transcripts_equivalent
 from livekit.agents.voice.audio_recognition import _PreemptiveGenerationInfo
 from livekit.agents._exceptions import APIStatusError
 from synapse.guard import quote_untrusted
-from synapse.workers import agent, common, lines
+from synapse.workers import agent, common, lines, pace
 from synapse.workers.agent import LLM_CONN, SESSION_START, refuse_dev_mode, room_options, turn_handling
 from synapse.workers.common import LlmFailures, log_turn_metrics
 
@@ -47,6 +47,35 @@ def test_starting_values():
     assert th["interruption"]["min_duration"] == 0.25
     assert th["interruption"]["enabled"] is True
     assert th["interruption"].get("discard_audio_if_uninterruptible", True) is True  # audio over a read-back is dropped
+
+
+_TODAY = {"min_delay": 0.3, "max_delay": 2.5}
+
+
+def test_unset_speech_settings_give_exactly_todays_turn_handling(monkeypatch):
+    for k in ("SPEECH_ENDPOINTING", "SPEECH_ENDPOINT_MIN", "SPEECH_ENDPOINT_MAX"):
+        monkeypatch.delenv(k, raising=False)
+    th = turn_handling()
+    assert th["endpointing"] == _TODAY and "mode" not in th["endpointing"]  # no key the library did not already get
+    assert th["preemptive_generation"] == {"enabled": False}
+
+
+def test_endpointing_settings_reach_the_session_and_dynamic_is_opt_in(monkeypatch):
+    monkeypatch.setenv("SPEECH_ENDPOINT_MIN", "0.4")
+    monkeypatch.setenv("SPEECH_ENDPOINT_MAX", "3.0")
+    assert turn_handling()["endpointing"] == {"min_delay": 0.4, "max_delay": 3.0}
+    monkeypatch.setenv("SPEECH_ENDPOINTING", "dynamic")
+    th = turn_handling()
+    assert th["endpointing"] == {"mode": "dynamic", "min_delay": 0.4, "max_delay": 3.0}
+    assert th["preemptive_generation"] == {"enabled": False}  # the A/B flag never touches early generation
+
+
+def test_main_validates_the_speech_turn_settings_at_start(monkeypatch):
+    monkeypatch.setenv("SPEECH_FILLER_DELAY", "99")
+    monkeypatch.setattr(agent, "refuse_dev_mode", lambda *a: None)
+    monkeypatch.setattr(agent, "load_prompts", lambda: None)
+    with pytest.raises(ValueError, match="SPEECH_FILLER_DELAY"):
+        agent.main()
 
 
 def test_the_built_session_is_local_and_its_model_call_settings_are_explicit(monkeypatch, no_llm_prewarm):
@@ -355,6 +384,58 @@ def test_fillers_are_fixed_lines_without_a_promise():
     for text in lines.FILLER:
         low = text.lower()
         assert not any(w in low for w in ("will", "i'll", "going to", "promise", "frozen", "done", "soon", "guarantee"))
+
+
+_PROMISE = ("will", "i'll", "going to", "promise", "frozen", "done", "soon", "guarantee")
+
+
+def _slow_cards(tmp_path, monkeypatch, turns=1, **env):
+    monkeypatch.delenv("SPEECH_FILLER_VARIANTS", raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    h = lost_card_harness(tmp_path, delay={"list_cards": 1.2},
+                          responses=[call("my cards", "list_cards")] * turns, **({"channel": env["channel"]} if "channel" in env else {}))
+    for _ in range(turns):
+        h.run("my cards")
+    return h
+
+
+def test_variants_are_off_by_default_so_the_first_filler_is_todays(tmp_path, monkeypatch):
+    h = _slow_cards(tmp_path, monkeypatch, turns=2)
+    assert [t for t in h.assistant_texts() if t in lines.FILLER_FIRST + lines.FILLER] == [lines.FILLER[0]] * 2
+
+
+def test_variants_rotate_one_two_three_one_per_slow_call(tmp_path, monkeypatch):
+    h = _slow_cards(tmp_path, monkeypatch, turns=4, SPEECH_FILLER_VARIANTS="1")
+    got = [t for t in h.assistant_texts() if t in lines.FILLER_FIRST]
+    assert got == [lines.FILLER_FIRST[i % 3] for i in range(4)] and len(set(got)) == 3
+
+
+def test_a_fast_call_does_not_use_up_a_variant(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPEECH_FILLER_VARIANTS", "1")
+    deps = SimpleNamespace(filler_fired=0)
+    src = lines.filler_source(deps, True)
+    assert deps.filler_fired == 0  # built when the tool starts, not counted until it fires
+    assert src(0) == lines.FILLER_FIRST[0] and src(1) == lines.FILLER[1] and src(2) is None and deps.filler_fired == 1
+
+
+def test_the_variants_are_fixed_lines_in_the_warm_set_without_a_promise():
+    from synapse.workers import fixed_audio
+    assert set(lines.FILLER_FIRST) <= set(lines.fixed_lines()) and set(lines.FILLER_FIRST) <= set(fixed_audio.sentences())
+    assert len(fixed_audio.fixed_keys()) <= 70
+    for text in lines.FILLER_FIRST:
+        assert not any(w in text.lower() for w in _PROMISE)
+
+
+def test_a_chat_call_speaks_no_filler(tmp_path, monkeypatch):
+    h = _slow_cards(tmp_path, monkeypatch, channel="chat", SPEECH_FILLER_VARIANTS="1")
+    assert not set(lines.FILLER + lines.FILLER_FIRST) & set(h.assistant_texts())
+
+
+def test_the_front_doors_verification_check_covers_a_slow_service(tmp_path):
+    h = harness(tmp_path, delay={"get_state": 1.2}, responses=[call("am i verified", "check_verification")])
+    h.run("am i verified")
+    assert h.assistant_texts().count(lines.FILLER[0]) == 1
 
 
 # --- turn metrics

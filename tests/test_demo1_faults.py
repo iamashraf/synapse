@@ -44,7 +44,6 @@ def _events(tap, n):
     return [f for f in frames if "event" in f]
 
 
-@pytest.mark.xfail(strict=True, reason="gateway has no call-state client or GET /api/calls on this branch")
 def test_calls_list_answers_503_dependency_down_when_callstate_is_down(tmp_path):
     def boom(*a, **k):
         raise ConnectionError("call-state down")
@@ -55,7 +54,6 @@ def test_calls_list_answers_503_dependency_down_when_callstate_is_down(tmp_path)
     _assert_error(r, 503, "dependency_down")
 
 
-@pytest.mark.xfail(strict=True, reason="gateway has no call-state client or GET /api/calls on this branch")
 def test_calls_list_answers_503_dependency_down_when_callstate_hangs(tmp_path):
     w = _world(tmp_path, transport=lambda *a, **k: time.sleep(60))  # missing: the gateway never calls w.transport yet
     r = w.session().get("/api/calls")
@@ -107,7 +105,6 @@ def test_sse_resume_from_an_id_older_than_the_buffer_gets_reset(tmp_path):
     assert events[0]["event"] == "reset"
 
 
-@pytest.mark.xfail(strict=True, reason="no GET /api/events SSE route or staff session on this branch")
 def test_stream_ends_with_no_data_after_the_session_expires(tmp_path):
     w = _world(tmp_path)
     tap = Tap(w.session())

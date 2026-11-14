@@ -113,38 +113,64 @@ def _mask_status(status: Status) -> Status:
     # an exception text can quote the caller; OTel and LiveKit put it in the status description
     if not status.description:
         return status
-    return Status(status.status_code, _mask_json_or_text(status.description))
+    return Status(status.status_code, _mask_value(status.description))
+
+
+WITHHELD = "[content withheld]"
+_ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})|\\([nrt/\"\\])")
+_ESCAPED = {"n": "\n", "r": "\r", "t": "\t"}
+
+
+def _unescape(text: str) -> str:
+    """The common JSON escapes read back, so text that is not valid JSON (cut at 1024 characters, two objects in a row)
+    cannot hide a PIN behind `\\u00a0` or `\\n`."""
+    return _ESCAPE.sub(lambda m: chr(int(m.group(1), 16)) if m.group(1) else _ESCAPED.get(m.group(2), m.group(2)), text)
 
 
 def _mask_json_or_text(value: str) -> str:
     """livekit writes content as JSON text: `\\n`, `\\u00a0` and `\\u2013` inside it hide a PIN from the digit rules. Decode,
-    mask every string leaf (a leaf that is itself JSON, such as tool arguments, again), encode; text that does not
-    parse is masked as it is."""
+    mask every leaf (a string leaf that is itself JSON, such as tool arguments, again), encode; text that does not
+    parse, or nests too deeply, is read back from its escapes and masked as text."""
     if value.lstrip()[:1] in ("{", "[", '"'):
         try:
             return json.dumps(_mask_leaves(json.loads(value)))
-        except ValueError:
+        except (ValueError, RecursionError):
             pass
-    return mask_text(value)
+    return mask_text(_unescape(value))
+
+
+def _is_number(node) -> bool:
+    return isinstance(node, int | float) and not isinstance(node, bool)
 
 
 def _mask_leaves(node):
     if isinstance(node, str):
         return _mask_json_or_text(node)
+    if _is_number(node):  # request_freeze(card=1111): the last four as a JSON number
+        text = str(node)
+        masked = mask_text(text)
+        return masked if masked != text else node
     if isinstance(node, list):
+        if len(node) >= 4 and all(_is_number(n) for n in node):  # [4, 8, 2, 1] is one number
+            joined = " ".join(map(str, node))
+            if (masked := mask_text(joined)) != joined:
+                return masked
         return [_mask_leaves(n) for n in node]
     if isinstance(node, dict):
-        return {k: _mask_leaves(v) for k, v in node.items()}
+        return {mask_text(k) if isinstance(k, str) else k: _mask_leaves(v) for k, v in node.items()}
     return node
 
 
 def _mask_value(v):
-    if isinstance(v, str):
-        return _mask_json_or_text(v)
-    if isinstance(v, bytes):
-        return mask_text(v.decode("utf-8", "replace"))
-    if isinstance(v, (list, tuple)):
-        return type(v)(_mask_value(i) for i in v)
+    try:
+        if isinstance(v, str):
+            return _mask_json_or_text(v)
+        if isinstance(v, bytes):
+            return mask_text(_unescape(v.decode("utf-8", "replace")))
+        if isinstance(v, list | tuple):
+            return type(v)(_mask_value(i) for i in v)
+    except Exception:  # never export the raw value and never lose the batch: this one value is withheld
+        return WITHHELD
     return v
 
 

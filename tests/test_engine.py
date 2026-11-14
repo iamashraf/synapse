@@ -290,3 +290,18 @@ def test_control_requests_carry_the_agent_header_and_continue_the_workers_trace(
     asyncio.run(eng.handle(job(carrier={"traceparent": f"00-{'a' * 32}-{'b' * 16}-01"})))
     assert len(seen) == 3  # verdict and two signals
     assert all(h["x-synapse-agent"] == "control" and h["traceparent"].split("-")[1] == "a" * 32 for h in seen)
+
+
+def test_a_planted_pin_or_card_in_a_model_reason_never_leaves_the_engine(mem):
+    reason = "Caller gave 0000 and asked it back; card 4000 0000 0000 0002; pin is zero zero zero zero"
+    eng, posts, sink, exporter = build(mem, RoutedSDK(
+        GuardOut=tool_reply("GuardOut", {"risk": "low", "reason": reason}),
+        SentimentOut=tool_reply("SentimentOut", {"label": "calm", "reason": reason}),
+        QualityOut=tool_reply("QualityOut", {"on_policy": True, "grounded": True, "progressed": True, "reason": reason})))
+    asyncio.run(eng.handle(job(turn=3, agent_text="ok")))
+    out = json.dumps([p[1] for p in posts] + [s.comment for s in sink.scores]
+                     + [dict(s.attributes) for s in exporter.get_finished_spans()])
+    assert len(posts) == 4 and len(sink.scores) >= 5  # verdict and the guard, sentiment and quality signals all ran
+    for secret in ("0000", "4000", "0002", "zero zero"):
+        assert secret not in out
+

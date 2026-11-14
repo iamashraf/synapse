@@ -330,3 +330,29 @@ def test_a_restart_preserves_a_frozen_card_even_in_test_posture(tmp_path, monkey
 def test_reset_body_is_size_limited(tmp_path, monkeypatch):
     a = posture_app(tmp_path, monkeypatch)
     assert reset(a, content=b"x" * 5000).status_code == 413
+
+
+def test_the_route_tables_are_total_with_the_posture_off_and_on(tmp_path, monkeypatch):
+    from synapse.callstate.__main__ import policy_for
+    from synapse.policy.routes import CALLSTATE_ROUTES
+    from synapse.policy.service import check_alignment, check_routes
+    from synapse.tls.asgi import check_policy
+    monkeypatch.setenv("SDK_DIST", str(tmp_path))
+    for on in ("", "1"):
+        a = posture_app(tmp_path, monkeypatch, on=on)
+        has = "POST /test/reset_bank" in a.state.routes
+        assert has == (on == "1") and ("POST /test/reset_bank" in policy_for(a)) == has
+        assert a.state.routes == {**CALLSTATE_ROUTES, **({"POST /test/reset_bank": a.state.routes["POST /test/reset_bank"]} if has else {})}
+        check_routes(a, a.state.routes)
+        check_policy(a, policy_for(a))
+        check_alignment(a.state.routes, policy_for(a))
+    spec = a.state.routes["POST /test/reset_bank"]
+    assert (spec.action, spec.listeners, spec.static) == ("test.reset_bank", frozenset({"internal"}), True)
+
+
+def test_the_reset_answers_unchanged_under_the_guard(tmp_path, monkeypatch):
+    a = posture_app(tmp_path, monkeypatch)
+    r = reset(a)
+    assert (r.status_code, r.json()) == (200, {"reset": True})
+    r = reset(a, token="wrong")
+    assert (r.status_code, r.json()) == (403, {"detail": "forbidden"})

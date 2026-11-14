@@ -65,7 +65,8 @@ def test_every_route_has_a_policy_entry(tmp_path, knowledge_index, no_tls_env, m
     sdk = tmp_path / "sdk"
     sdk.mkdir()
     monkeypatch.setenv("SDK_DIST", str(sdk))
-    check_policy(callstate_app(dispatcher=FakeDispatcher()), CALLSTATE)
+    app = callstate_app(dispatcher=FakeDispatcher())
+    check_policy(app, callstate_main.policy_for(app))  # the posture row is dropped while its route is absent
     check_policy(memory_app(FakeCallState(), str(tmp_path / "m.db")), MEMORY)
     check_policy(knowledge_app(index=knowledge_index, callstate=FakeCallState()), KNOWLEDGE)
 

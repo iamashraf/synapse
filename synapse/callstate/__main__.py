@@ -23,9 +23,11 @@ def build_listeners(env=os.environ) -> list[Listener]:
 
 
 def policy_for(app) -> dict:
-    """The shared table, minus a MOUNT entry for a mount this app does not have (no SDK_DIST). Every real route keeps its entry."""
+    """The shared table, minus a MOUNT entry for a mount this app does not have (no SDK_DIST) and the test-posture route when absent."""
     mounts = {f"MOUNT {r.path or '/'}" for r in app.routes if type(r).__name__ == "Mount"}
-    return {k: v for k, v in policies.CALLSTATE.items() if not k.startswith("MOUNT ") or k in mounts}
+    posture = "POST /test/reset_bank" in app.state.routes
+    return {k: v for k, v in policies.CALLSTATE.items()
+            if (not k.startswith("MOUNT ") or k in mounts) and (k != "POST /test/reset_bank" or posture)}
 
 
 def own_audit_dir(env=os.environ) -> None:

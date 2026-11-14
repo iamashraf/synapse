@@ -32,7 +32,7 @@ from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.bodylimit import BodyLimit
 from synapse.callmemory import CallMemory
 from synapse.policy.model import CallFacts, Resource
-from synapse.policy.routes import CALLSTATE_ROUTES
+from synapse.policy.routes import CALLSTATE_ROUTES, RouteSpec
 from synapse.policy.service import Decider, DecisionGuard
 from synapse.tls.clients import _check, verify_only_context
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
@@ -197,7 +197,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.decider, app.state.chain = decider, audit_chain  # exposed for tests
-    app.add_middleware(DecisionGuard, starlette_app=app, routes=CALLSTATE_ROUTES, decider=decider)
+    routes = {**CALLSTATE_ROUTES, **({"POST /test/reset_bank": RouteSpec("test.reset_bank", frozenset({"internal"}), static=True)} if test_posture else {})}
+    app.state.routes = routes  # the shared table plus the posture route only while it exists
+    app.add_middleware(DecisionGuard, starlette_app=app, routes=routes, decider=decider)
     app.add_middleware(BodyLimit, limit=MAX_BODY)
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider)

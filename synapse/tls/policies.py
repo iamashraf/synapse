@@ -25,6 +25,7 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/action/confirm_freeze": {"agent"},
     "POST /calls/{call_id}/action/freeze_card": {"agent"},
     "GET /healthz": {"*"},
+    "POST /test/reset_bank": {"ops"},  # test posture only; policy_for drops it while the route is absent
 })
 
 MEMORY = _table({

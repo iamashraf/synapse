@@ -76,6 +76,10 @@ add("P0b", "health from browser", replace(BROWSER_ANON, listener="internal"), "h
 add("P0b", "health on public", BROWSER_ANON, "health.read", Resource("health"), ctx(), False, "P29", "wrong listener")
 add("P0b", "health with no identity", Subject(None, "internal"), "health.read", Resource("health"), ctx(), False, "P29", "identity not allowed")
 
+add("P0c", "test reset from ops", Subject("ops", "internal"), "test.reset_bank", Resource("test"), ctx(), True)
+add("P0c", "test reset on public", Subject("ops", "public"), "test.reset_bank", Resource("test"), ctx(), False, "P29", "wrong listener")
+add("P0c", "test reset with no identity", Subject(None, "internal"), "test.reset_bank", Resource("test"), ctx(), False, "P29", "identity not allowed")
+
 # P1 create
 add("P1", "good origin, admitted", BROWSER_ANON, "call.create", Resource("call", attrs={"origin_ok": True, "admit_refusal": None}), ctx(), True)
 add("P1", "bad origin", BROWSER_ANON, "call.create", Resource("call", attrs={"origin_ok": False, "admit_refusal": None}), ctx(), False, reason="origin")

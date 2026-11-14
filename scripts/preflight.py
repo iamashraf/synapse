@@ -24,6 +24,7 @@ from pathlib import Path
 import httpx
 
 REPO = Path(__file__).resolve().parent.parent
+SID = "PA_preflight"  # the participant sid the worker reports for the caller; flow routes check it
 sys.path.insert(0, str(REPO))  # run as a script
 from scripts.preflight_publish import login, publish_and_bind, repo_flows_untouched, tree_hash  # noqa: E402
 from scripts.preflight_wire import Wire, capture_sse, fetch, fetch_flows, sse_live, sse_resume, sse_summary, wrong_password_login  # noqa: E402
@@ -211,15 +212,15 @@ def play_call(c: httpx.Client, base: str, handoff: Path, report: Report, staff_t
     if meta.get("call_id") != cid:
         out["end"] = report.add("worker token handoff", "FAIL", "the fake dispatcher wrote nothing for this call")
         return out
-    auth = {"Authorization": f"Bearer {meta['worker_token']}"}
+    auth = {"Authorization": f"Bearer {meta['worker_token']}", "X-Caller-Sid": SID}
 
     def worker(step, path, body=None, what="status"):
         v, code = probe(c, "POST", f"/calls/{cid}/{path}", headers=auth, **({"json": body} if body is not None else {}))
         return out.setdefault(step, report.add(step, v, f"{what} {code}" if v == "FAIL" else ""))
 
-    worker("caller joined", "caller_joined")
+    worker("caller joined", "caller_joined", {"sid": SID})
     time.sleep(pause)
-    # lost_card_line v001: front -> (handoff_lost_card) -> lost_card, the way the worker moves the pinned flow
+    # the bound flow: front -> (handoff_lost_card) -> lost_card (main_line and lost_card_line share it), the way the worker moves the pinned flow
     worker("handoff", "handoff", {"to": "lost_card"})
     time.sleep(pause)
     worker("joined", "joined", {"agent": "lost_card"})
@@ -227,8 +228,9 @@ def play_call(c: httpx.Client, base: str, handoff: Path, report: Report, staff_t
     r = c.get(f"/calls/{cid}/flow", headers=auth)
     pos = r.json() if r.status_code == 200 else {}
     out["flow_step"] = pos.get("step")
-    good = (pos.get("flow"), pos.get("version"), pos.get("step")) == ("lost_card_line", "v001", "lost_card")
-    report.add("call pinned to lost_card_line v001 and moved to step lost_card", "PASS" if good else "FAIL",
+    bound = json.loads((REPO / "flows" / "entrypoints.json").read_text())["lines"]["main"]  # the line the call asked for
+    good = (pos.get("flow"), pos.get("version"), pos.get("step")) == (bound["flow"], bound["version"], "lost_card")
+    report.add(f"call pinned to {bound['flow']} {bound['version']} and moved to step lost_card", "PASS" if good else "FAIL",
                "" if good else f"flow {pos.get('flow')} {pos.get('version')} step {pos.get('step')} (status {r.status_code})")
     time.sleep(pause)
     for seq, (who, text) in enumerate((("caller", f"my card is {CARD} and my pin is {PIN}"), ("agent", "thanks, I can help with that card"))):
@@ -249,8 +251,9 @@ def play_unpinned(c: httpx.Client, base: str, handoff: Path) -> str | None:
     if r.status_code != 200:
         return None
     cid = r.json()["call_id"]
-    auth = {"Authorization": "Bearer " + json.loads(handoff.read_text())["worker_token"]}
-    ok = all(c.post(f"/calls/{cid}/{p}", headers=auth).status_code == 200 for p in ("caller_joined", "end"))
+    auth = {"Authorization": "Bearer " + json.loads(handoff.read_text())["worker_token"], "X-Caller-Sid": SID}
+    ok = all(c.post(f"/calls/{cid}/{p}", headers=auth, json={"sid": SID} if p == "caller_joined" else None).status_code == 200
+             for p in ("caller_joined", "end"))
     return cid if ok else None
 
 
@@ -423,8 +426,8 @@ def main(argv=None) -> int:
             with httpx.Client(base_url=CS, timeout=10) as c:  # a second call, left live, for the live detail page
                 live = c.post("/calls", headers={"Origin": CS}, json={"line": "main"})
                 if live.status_code == 200:  # it is in the flow's second step, like a real live call
-                    live_auth = {"Authorization": "Bearer " + json.loads(w.handoff.read_text())["worker_token"]}
-                    c.post(f"/calls/{live.json()['call_id']}/caller_joined", headers=live_auth)
+                    live_auth = {"Authorization": "Bearer " + json.loads(w.handoff.read_text())["worker_token"], "X-Caller-Sid": SID}
+                    c.post(f"/calls/{live.json()['call_id']}/caller_joined", headers=live_auth, json={"sid": SID})
                     worker_flow_walk(c, live.json()["call_id"], live_auth)
             web = {"PREFLIGHT_USER": name, "PREFLIGHT_PASSWORD": password, "PREFLIGHT_CALL_ID": call.get("id", ""),
                    "PREFLIGHT_LIVE_ID": live.json().get("call_id", "") if live.status_code == 200 else "",

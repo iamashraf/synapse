@@ -220,6 +220,9 @@ def play_call(c: httpx.Client, base: str, handoff: Path, report: Report, staff_t
 
     worker("caller joined", "caller_joined", {"sid": SID})
     time.sleep(pause)
+    # the handoff gate needs a verified caller; the customer is the planted one the CARD and PIN above belong to
+    probe(c, "POST", f"/calls/{cid}/verify", headers={"X-Keypad-Token": r.json()["keypad_token"]},
+          json={"customer_id": "C1001", "pin": PIN, "card_last4": CARD[-4:]})
     # the bound flow: front -> (handoff_lost_card) -> lost_card (main_line and lost_card_line share it), the way the worker moves the pinned flow
     worker("handoff", "handoff", {"to": "lost_card"})
     time.sleep(pause)

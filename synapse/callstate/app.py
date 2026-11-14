@@ -94,6 +94,14 @@ CHAT_LINES = {"rate": "Please wait a moment before sending another message.",
               "pin_or_card": "Please never type your PIN or card number in the chat. Use the PIN field instead.",
               "not_chat": "This call does not take chat messages."}
 CHAT_STATUS = {"rate": 429, "session_cap": 429, "too_long": 413, "pin_or_card": 422}
+
+
+class ChatRefused(HTTPException):
+    """A fixed chat line for the caller, and a registered code (never the line or any caller text) for the audit row."""
+
+    def __init__(self, status: int, reason: str):
+        super().__init__(status, CHAT_LINES[reason])
+        self.audit_reason = reason
 # refusals per call and reason: the first CHAT_AUDITED each get rows, the rest are folded into one row per CHAT_FOLD and at call end
 CHAT_AUDITED, CHAT_FOLD = 5, 100
 
@@ -701,8 +709,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             yield armed
         except Exception as e:
             if armed.on and decider.actions[action].state_changing:
-                decider.outcome(request, subject, action, ok=False, reason=getattr(e, "detail", ""), call_id=call_id, customer=customer,
-                                resource_ref=resource_ref)
+                decider.outcome(request, subject, action, ok=False, reason=getattr(e, "audit_reason", getattr(e, "detail", "")), call_id=call_id,
+                                customer=customer, resource_ref=resource_ref)
             raise
         if armed.on and decider.actions[action].state_changing:
             decider.outcome(request, subject, action, ok=True, call_id=call_id, customer=customer, resource_ref=resource_ref)
@@ -1486,7 +1494,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             armed.on = True
             if call.get("channel", "voice") not in ("chat", "chat+voice"):
                 decider.attempt(subject, d, call_id=call_id, customer=customer)
-                raise HTTPException(409, CHAT_LINES["not_chat"])
+                raise ChatRefused(409, "not_chat")
             now = clock()
             with lock:
                 chat = call.get("chat")
@@ -1496,7 +1504,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             with mutate(call_id) as call:  # a refusal keeps the counts taken before it
                 if call["state"] == "ended":
                     decider.attempt(subject, d, call_id=call_id, customer=customer)
-                    raise HTTPException(409, CHAT_LINES["ended"])
+                    raise ChatRefused(409, "ended")
                 chat = call.setdefault("chat", {"start": now, "last": now, "count": 0, "recent": []})
                 chat["recent"] = [t for t in chat["recent"] if now - t < CHAT_WINDOW]
                 reason = ("rate" if len(chat["recent"]) >= CHAT_RATE else "session_cap" if chat["count"] >= CHAT_MAX_MESSAGES
@@ -1524,7 +1532,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 try:  # in the counters' transaction; the store masks again, but only this call knows its own tokens
                     store.add_inbound_chat(call_id, mask(body.text, (call.get("keypad_token", ""), call.get("worker_token", ""))))
                 except ValueError as e:
-                    raise HTTPException(404) if str(e) == "unknown call" else HTTPException(409, CHAT_LINES["ended"]) from None
+                    raise HTTPException(404) if str(e) == "unknown call" else ChatRefused(409, "ended") from None
         return {"state": "sent"}
 
     @app.post("/calls/{call_id}/closed")

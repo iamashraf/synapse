@@ -250,3 +250,17 @@ def test_an_accepted_message_is_not_stored_when_its_audit_row_fails(chained, mon
     r = say(c, call, "hello")
     assert (r.status_code, r.json()["detail"]) == (503, "audit unavailable")
     assert stored(c, call) == [] and c.app.state.calls[call["call_id"]].get("chat", {}).get("count", 0) == 0
+
+
+def test_ended_and_voice_refusals_audit_a_registered_reason_and_no_text(chained):
+    c, _, call, tmp, chain = chained
+    text = f"{MARK} {CARD}"
+    voice = c.post("/calls").json()
+    assert say(c, voice, text).status_code == 409
+    assert c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
+    assert say(c, call, text).status_code == 409
+    rows = chat_rows(chain)
+    assert {"not_chat", "ended"} <= {r.get("reason") for r in rows}
+    blob = "".join(f.read_text() for f in [*chain.log_dir.glob("audit-*.jsonl"), tmp / "audit.jsonl"])
+    assert MARK not in blob and CARD not in blob and cs_app.CHAT_LINES["ended"] not in blob
+    assert verify_dir(chain.log_dir, KeyRing(tmp / "keys")).ok

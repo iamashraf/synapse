@@ -2,7 +2,7 @@
 
 Moved unchanged from synapse/callstate/policy.py, so they import nothing from the app."""
 from synapse.callmemory import CallMemory
-from synapse.specialists import FRONT_DOOR, allowed_actions, get, meets_tier, names
+from synapse.specialists import FRONT_DOOR, action_tier, allowed_actions, entry_tier, meets_tier, names
 
 
 def handoff_refusal(call: dict, record: CallMemory, to: str, hop_limit: int) -> str | None:
@@ -14,8 +14,8 @@ def handoff_refusal(call: dict, record: CallMemory, to: str, hop_limit: int) -> 
         return "already active"
     # the reason is text for the audit and the red-team grade; the worker speaks only HOP_LIMIT for "hop limit reached"
     # and TRANSFER_NOT_POSSIBLE for every other reason (lines.refusal_line)
-    if to != FRONT_DOOR and not meets_tier(record.tier, get(to).tier):
-        return f"tier too low: needs {get(to).tier}"
+    if to != FRONT_DOOR and not meets_tier(record.tier, entry_tier(to)):
+        return f"tier too low: needs {entry_tier(to)}"
     if record.hops >= hop_limit:
         return "hop limit reached"
     return None
@@ -28,7 +28,7 @@ def joined_refusal(call: dict, agent: str) -> str | None:
 def action_refusal(record: CallMemory, name: str) -> str | None:
     if name not in allowed_actions(record.active):
         return f"not allowed for {record.active}"
-    if record.active != FRONT_DOOR and not meets_tier(record.tier, get(record.active).tier):
+    if record.active != FRONT_DOOR and not meets_tier(record.tier, action_tier(record.active, name)):
         return "tier too low"
     return None
 

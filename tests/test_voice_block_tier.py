@@ -1,0 +1,75 @@
+"""7e ruling (spec C2/R1): with voice enrolment on, an enrolled voice match is enough for the lost-card BLOCK step only
+(entry to lost_card, list_cards, request/confirm/freeze). Everything else stays strong_verified. See ADR 0066 addendum."""
+import pytest
+from test_voice_callstate import DOB, act, dob, handoff, keypad, make_env, record, second_call, unit, voice
+from test_voice_callstate import staff_file  # noqa: F401
+
+from synapse.callstate.voiceprints import VoicePrints
+from synapse.specialists import SPECIALISTS, action_tier, entry_tier
+
+STRONG_ONLY = ("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card", "order_card")
+BLOCK = ("list_cards", "request_freeze", "confirm_freeze", "freeze_card")
+
+
+@pytest.fixture
+def on(monkeypatch):
+    monkeypatch.setenv("SYNAPSE_VOICE_ENROL", "1")
+
+
+def joined_by_voice(env):
+    assert voice(env, "C1001", unit(0)).json() == {"verified": True} and record(env)["tier"] == "voice_verified"
+    assert handoff(env, "lost_card").json() == {"allowed": True}
+    env.c.post(f"/calls/{env.id}/joined", json={"agent": "lost_card"}, headers=env.auth)
+
+
+def test_an_enrolled_voice_blocks_a_card_without_the_date_of_birth(tmp_path, on):
+    env = make_env(tmp_path)
+    joined_by_voice(env)
+    for name in BLOCK:
+        assert act(env, name, "card-1").status_code == 200, name
+
+
+def test_the_same_voice_is_still_refused_account_data_replacement_order_and_dispute(tmp_path, on):
+    env = make_env(tmp_path)
+    joined_by_voice(env)
+    for name in STRONG_ONLY:
+        r = act(env, name, "card-1")
+        assert r.status_code == 403 and "tier too low" in r.json()["detail"], name
+    assert dob(env, DOB).status_code == 200 and record(env)["tier"] == "strong_verified"
+    assert act(env, "request_order_card", "card-1").status_code != 403  # the date of birth opens it
+
+
+def test_flag_off_nothing_changes_voice_alone_is_refused_everything(tmp_path, monkeypatch):
+    monkeypatch.delenv("SYNAPSE_VOICE_ENROL", raising=False)
+    env = make_env(tmp_path)
+    assert voice(env, "C1001", unit(0)).json() == {"verified": True}
+    r = handoff(env, "lost_card")
+    assert r.status_code == 403 and "tier too low: needs strong_verified" in r.json()["detail"]
+    assert entry_tier("lost_card") == "strong_verified" and all(action_tier("lost_card", a) == "strong_verified" for a in BLOCK + STRONG_ONLY)
+
+
+def test_an_unenrolled_caller_and_a_voice_below_the_threshold_are_still_asked(tmp_path, on):
+    env = make_env(tmp_path, VoicePrints({"C1002": unit(1)}))  # C1001 has no voiceprint
+    assert voice(env, "C1001", unit(0)).json()["verified"] is False
+    assert handoff(env, "lost_card").status_code == 403
+    env = make_env(tmp_path, name="b")
+    assert voice(env, "C1001", unit(3)).json()["verified"] is False  # a different voice: score 0 under the 0.5 threshold
+    assert handoff(env, "lost_card").status_code == 403 and record(env)["tier"] == "unverified"
+
+
+def test_the_table_the_registry_gives(on):
+    lost = next(s for s in SPECIALISTS if s.name == "lost_card")
+    assert lost.tier == "strong_verified" and lost.voice_actions == frozenset(BLOCK)  # the strong default is untouched
+    assert entry_tier("lost_card") == "voice_verified"
+    assert {a: action_tier("lost_card", a) for a in BLOCK + STRONG_ONLY} == {**dict.fromkeys(BLOCK, "voice_verified"),
+                                                                              **dict.fromkeys(STRONG_ONLY, "strong_verified")}
+    assert entry_tier("products_loans") == "unverified" and entry_tier("general_help") == "unverified"
+
+
+def test_forget_my_voice_then_the_next_call_asks_the_questions_again(tmp_path, on):
+    env = make_env(tmp_path)
+    assert keypad(env).status_code == 200  # forget needs strong
+    assert env.c.delete(f"/calls/{env.id}/voiceprint", headers=env.auth).json() == {"deleted": True}
+    nxt = second_call(env)
+    assert voice(nxt, "C1001", unit(0)).json()["verified"] is False
+    assert handoff(nxt, "lost_card").status_code == 403

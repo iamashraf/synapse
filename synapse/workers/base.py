@@ -286,16 +286,16 @@ class SynapseAgent(Agent):
         if self.label == specialists.FRONT_DOOR:  # a hand-back: the front door cannot act on the request, so code asks
             self.session.say(lines.BACK_AT_MENU)  # what else is needed and the model answers the next turn only
             return
-        if self._tier is not None and not specialists.meets_tier(self._tier, specialists.get(self.label).tier):
+        if self._tier is not None and not specialists.meets_tier(self._tier, specialists.entry_tier(self.label)):
             # the tier was read before the old agent's speech drained and before this line plays (seconds): the caller
             # may have verified since. Say the line out first, then read the record again, so the keypad line is never
             # said to a caller who has just entered their details
             await line
             self._tier = await self._tier_now(deps)
-            if specialists.meets_tier(self._tier, specialists.get(self.label).tier):
+            if specialists.meets_tier(self._tier, specialists.entry_tier(self.label)):
                 # the handoff note and instructions still say "not verified": say what is true before the model replies
                 await self._tell_verification(llm.ChatContext.empty())
-        if self._tier is not None and not specialists.meets_tier(self._tier, specialists.get(self.label).tier):
+        if self._tier is not None and not specialists.meets_tier(self._tier, specialists.entry_tier(self.label)):
             # the model could only call a tool that call-state refuses and then tell the caller to use the keypad:
             # two model rounds for a fixed answer. Code says it, and the model answers the caller's next turn
             self.session.say(deps.lines.KEYPAD_ENTRY)

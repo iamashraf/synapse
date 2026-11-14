@@ -108,7 +108,7 @@ def refusal_line(reason: str) -> str:
 def verify_first(target: str) -> str:
     """The tool text for a handoff refused on the tier; the level is the target's own tier in the registry, never
     call-state's reason text and never the caller's words."""
-    level = "strong" if specialists.get(target).tier == "strong_verified" else "voice"
+    level = "strong" if specialists.entry_tier(target) == "strong_verified" else "voice"
     return f'Refused: the caller must verify first. Call verify_caller with level "{level}", then transfer again.'
 
 

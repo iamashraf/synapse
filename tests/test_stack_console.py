@@ -152,3 +152,36 @@ def test_console_listens_on_all_interfaces_inside_but_is_published_on_loopback_o
     d = svc("console")
     assert d["environment"]["CONSOLE_LISTEN_HOST"] == "0.0.0.0"  # inside the container; a loopback-only bind is unreachable through a published port
     assert all(p.startswith("127.0.0.1:") for p in d["ports"])
+
+
+def fn_of(name):
+    text = STACK.read_text()
+    start = text.index(f"{name}() {{")
+    return text[start:text.index("\n}\n", start) + 3]
+
+
+def test_ready_prints_exactly_one_console_line_with_the_exact_address():
+    r = subprocess.run(["/bin/sh", "-c", f"service_line() {{ echo down; }}\n{fn_of('ready')}\nready\n"], capture_output=True, text=True,
+                       env={"PATH": os.environ["PATH"]})
+    lines = [ln for ln in r.stdout.splitlines() if ln.startswith("Console")]
+    assert lines == ["Console: http://127.0.0.1:8900 (open this exact address)"]
+
+
+def run_cookie_check(tmp_path, compose_text):
+    (tmp_path / "deploy").mkdir(exist_ok=True)
+    (tmp_path / "deploy" / "compose.yaml").write_text(compose_text)
+    return subprocess.run(["/bin/sh", "-c", f'ROOT="{tmp_path}"\n{fn_of("check_console_cookies")}\ncheck_console_cookies\n'],
+                          capture_output=True, text=True, env={"PATH": os.environ["PATH"]})
+
+
+def test_up_refuses_when_the_console_cookie_setting_is_not_one(tmp_path):
+    ok = run_cookie_check(tmp_path, '      CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"\n')
+    assert ok.returncode == 0, ok.stderr
+    for bad in ('      CONSOLE_INSECURE_LOOPBACK_COOKIES: "0"\n', "      OTHER: x\n"):
+        r = run_cookie_check(tmp_path, bad)
+        assert r.returncode != 0 and "CONSOLE_INSECURE_LOOPBACK_COOKIES" in r.stderr
+
+
+def test_up_calls_the_cookie_check_before_starting_anything():
+    up = fn_of("up")
+    assert up.index("check_console_cookies") < up.index("ensure_env")

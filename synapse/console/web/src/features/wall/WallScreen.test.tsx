@@ -74,7 +74,11 @@ describe('live wall', () => {
   it('shows a Call pill on voice rows and a Chat pill on chat rows', async () => {
     await openWall();
     const rows = within(table()).getAllByRole('row');
-    const rowOf = (id: string) => rows.find((r) => r.textContent.includes(id))!;
+    const rowOf = (id: string) => {
+      const found = rows.find((r) => r.textContent.includes(id));
+      if (!found) throw new Error(id);
+      return found;
+    };
     expect(within(rowOf('a210')).getByText('Call')).toBeTruthy();
     expect(within(rowOf('k1c7')).getByText('Chat')).toBeTruthy();
   });

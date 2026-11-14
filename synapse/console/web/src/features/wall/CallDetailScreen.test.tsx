@@ -40,7 +40,8 @@ describe('call detail', () => {
   it('shows Chat on <line>, the Chat length fact and the Chat pill for a chat call', async () => {
     await open('k1c7');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Chat on Main line');
-    const facts = document.querySelector<HTMLElement>('.detail-facts')!;
+    const facts = screen.getByText('Chat length').closest('dl');
+    if (!facts) throw new Error('no facts');
     expect(within(facts).getByText('Chat length')).toBeTruthy();
     expect(within(facts).getByText('Chat')).toBeTruthy();
   });

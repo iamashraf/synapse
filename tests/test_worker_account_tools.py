@@ -86,12 +86,8 @@ def test_balance_and_transactions(agent):
     assert "txn-1: 2026-11-11, -189.99, Northwind Electronics" in call(agent, "list_transactions", c)
 
 
-def test_dispute_is_refused_without_asking_the_caller(agent):
-    client = Client()
-    c, said = ctx(client)
-    call(agent, "list_transactions", c)
-    assert "not available" in call(agent, "open_dispute", c, "txn-1", "not mine")
-    assert client.did == [] and said == []
+def test_the_model_is_not_offered_open_dispute(agent):
+    assert not hasattr(agent, "open_dispute")
 
 
 def test_order_replacement_card_reads_back_the_card_then_orders_it(agent, monkeypatch):

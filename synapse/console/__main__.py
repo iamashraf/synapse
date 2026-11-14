@@ -107,6 +107,8 @@ def reset_password(users: Users, name: str, out: Path) -> int:
         print("no such user", file=sys.stderr)
         return 1
     pw = generate_password(name)
+    if not _attempt(users, uid, "users.reset"):
+        return 3
     try:
         seedfile.write_section(out, "reset", [(name, name, pw)])
     except (seedfile.SeedFileError, OSError) as e:
@@ -118,11 +120,26 @@ def reset_password(users: Users, name: str, out: Path) -> int:
     return _audit(users, uid, "users.reset", "password_reset")
 
 
-def _audit(users: Users, uid: int, action: str, reason: str) -> int:
-    """One audit row for a host-level change (actor "cli", no secrets). 0, or 3 when the row could not be written."""
+def _row(users: Users, uid: int | None, action: str, outcome: str, reason: str) -> None:
     from .audit import JsonlAudit
+    res = "user" if uid is None else f"user:{users.get_any(uid).staff_id}"  # a user not yet created has no id
+    JsonlAudit(data_dir() / "audit.jsonl", time.time).write("cli", action, res, outcome, reason=reason)
+
+
+def _attempt(users: Users, uid: int | None, action: str) -> bool:
+    """The attempt row, written before the change (as the API routes do). False, with a message, when it cannot be: the caller then changes nothing."""
     try:
-        JsonlAudit(data_dir() / "audit.jsonl", time.time).write("cli", action, f"user:{users.get_any(uid).staff_id}", "success", reason=reason)
+        _row(users, uid, action, "attempt", "ok")
+    except Exception as e:
+        print(f"refused: the audit row could not be written ({type(e).__name__}); nothing was changed", file=sys.stderr)
+        return False
+    return True
+
+
+def _audit(users: Users, uid: int, action: str, reason: str) -> int:
+    """The outcome row after a host-level change (actor "cli", no secrets). 0, or 3 when the row could not be written."""
+    try:
+        _row(users, uid, action, "success", reason)
     except Exception as e:
         print(f"the change is made but the audit row failed: {type(e).__name__}", file=sys.stderr)
         return 3
@@ -140,15 +157,23 @@ def run_users(a) -> int:
         if uid is None:
             print("no such user", file=sys.stderr)
             return 1
+        if not _attempt(users, uid, "users.unlock"):
+            return 3
         Throttle(users.path, time.time).unlock(uid)
         print("unlocked")
         return _audit(users, uid, "users.unlock", "ok")
     if a.users_cmd == "reset-password":
         return reset_password(users, a.name, Path(a.out))
     if a.users_cmd == "disable":
-        ok = users.disable(a.name)
-        print("disabled" if ok else "no such user", file=sys.stderr if not ok else sys.stdout)
-        return _audit(users, users.find(a.name), "users.disable", "user_disabled") if ok else 1
+        uid = users.find(a.name)
+        if uid is None:
+            print("no such user", file=sys.stderr)
+            return 1
+        if not _attempt(users, uid, "users.disable"):
+            return 3
+        users.disable(a.name)
+        print("disabled")
+        return _audit(users, uid, "users.disable", "user_disabled")
     if not sys.stdin.isatty():
         print("a password can only be typed at a terminal", file=sys.stderr)
         return 1
@@ -156,6 +181,8 @@ def run_users(a) -> int:
     if first != again:
         print("the passwords differ", file=sys.stderr)
         return 1
+    if not _attempt(users, None, "users.create"):
+        return 3
     try:
         roles = [x.strip() for x in a.roles.split(",")] if a.roles else None
         u = users.add_user(a.name, first, a.role or (roles or [""])[0], roles=roles)

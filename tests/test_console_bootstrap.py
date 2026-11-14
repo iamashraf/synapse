@@ -240,8 +240,64 @@ def test_cli_user_commands_write_audit_rows_without_secrets(clienv, monkeypatch,
     assert cli.main(["users", "unlock", "bob"]) == 0
     assert cli.main(["users", "disable", "bob"]) == 0
     rows = _audit_rows(clienv)
-    assert [(r["action"], r["reason"]) for r in rows] == [("users.create", "user_created"), ("users.reset", "password_reset"),
-                                                         ("users.unlock", "ok"), ("users.disable", "user_disabled")]
-    assert all(r["actor"] == "cli" and r["resource"] == "user:adm-0001" for r in rows)
+    assert [(r["action"], r["outcome"], r["reason"]) for r in rows] == [
+        ("users.create", "attempt", "ok"), ("users.create", "success", "user_created"),
+        ("users.reset", "attempt", "ok"), ("users.reset", "success", "password_reset"),
+        ("users.unlock", "attempt", "ok"), ("users.unlock", "success", "ok"),
+        ("users.disable", "attempt", "ok"), ("users.disable", "success", "user_disabled")]
+    assert all(r["actor"] == "cli" for r in rows)
+    assert {r["resource"] for r in rows[2:]} == {"user:adm-0001"}
     pw = out.read_text().splitlines()[1].split("\t")[2]
     assert pw not in json.dumps(rows) and "correct horse" not in json.dumps(rows)
+
+
+def _fail_audit(monkeypatch, outcome):
+    from synapse.console.audit import JsonlAudit
+    real = JsonlAudit.write
+
+    def write(self, actor, action, resource, oc, **k):
+        if oc == outcome:
+            raise OSError("disk full")
+        return real(self, actor, action, resource, oc, **k)
+    monkeypatch.setattr(JsonlAudit, "write", write)
+
+
+def _cmd(clienv, monkeypatch, which):
+    """Run one CLI command against a store that already holds bob; returns (argv, state()) where state is a snapshot of bob."""
+    from synapse.console.store import init
+    from synapse.console.users import Users
+    users = Users(init(clienv / "cd"))
+    users.add_user("bob", "correct horse battery", "admin")
+    out = clienv / "reset"
+    out.write_text("")
+    out.chmod(0o600)
+    if which == "add":
+        answers = iter(["correct horse battery"] * 2)
+        monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
+        monkeypatch.setattr("sys.stdin", type("T", (), {"isatty": lambda s: True})())
+        return ["users", "add", "carl", "--role", "admin"], lambda: (users.find("carl"), out.read_text())
+    argv = {"reset-password": ["users", "reset-password", "bob", "--out", str(out)],
+            "unlock": ["users", "unlock", "bob"], "disable": ["users", "disable", "bob"]}[which]
+    return argv, lambda: (users.raw("SELECT * FROM users"), users.raw("SELECT * FROM sessions"), out.read_text())
+
+
+@pytest.mark.parametrize("which", ["add", "reset-password", "unlock", "disable"])
+def test_cli_refuses_the_change_when_the_attempt_row_fails(clienv, monkeypatch, capsys, which):
+    argv, state = _cmd(clienv, monkeypatch, which)
+    before = state()
+    _fail_audit(monkeypatch, "attempt")
+    assert cli.main(argv) != 0
+    assert state() == before
+    assert "refused" in capsys.readouterr().err
+    assert _audit_rows(clienv) == []
+
+
+@pytest.mark.parametrize("which", ["add", "reset-password", "unlock", "disable"])
+def test_cli_says_so_when_only_the_outcome_row_fails(clienv, monkeypatch, capsys, which):
+    argv, state = _cmd(clienv, monkeypatch, which)
+    before = state()
+    _fail_audit(monkeypatch, "success")
+    assert cli.main(argv) != 0
+    assert "the change is made but the audit row failed" in capsys.readouterr().err
+    assert state() != before
+    assert [(r["action"], r["outcome"]) for r in _audit_rows(clienv)] == [(f"users.{ {'add': 'create', 'reset-password': 'reset'}.get(which, which) }", "attempt")]

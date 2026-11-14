@@ -29,7 +29,6 @@ from synapse.workers.front_door import FrontDoor
 from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
 from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
-from synapse.workers.verify import reset_on_rejoin
 
 log = logging.getLogger(__name__)
 
@@ -271,8 +270,6 @@ async def entrypoint(ctx: JobContext):
     def _(p):  # the same identity joining again (a new sid) is reported: call-state drops the old verification
         if p.identity == f"caller-{call_id}" and p.sid != caller.sid:
             report(p.sid)
-
-    reset_on_rejoin(ctx.room, deps)  # a rejoin also clears this call's verification
 
     if await _has_flow(client):  # make_engine raises for a name that is not built: that is not caught here
         deps.engine = make_engine(os.environ.get("FLOW_ENGINE"), client=client, realiser=StepRealiser(client))

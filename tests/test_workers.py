@@ -403,7 +403,7 @@ def test_a_later_join_of_the_caller_identity_reports_its_new_sid(monkeypatch):
     async def go():
         await agent.entrypoint(ctx)
         await asyncio.sleep(0.01)
-        handler = ctx.room_handlers["participant_connected"][0]  # the first is the worker's own; reset_on_rejoin adds a second
+        handler = ctx.room_handlers["participant_connected"][0]
         handler(SimpleNamespace(identity="intruder", sid="PA_other"))  # not the caller: nothing reported
         handler(SimpleNamespace(identity="caller-c1", sid="PA_second"))
         await asyncio.sleep(0.01)
@@ -616,7 +616,7 @@ def test_a_new_participant_sid_is_used_by_the_next_request_even_when_the_report_
     async def go():
         await agent.entrypoint(ctx)
         assert ctx.client.caller_sid == "PA_first"
-        handler = ctx.room_handlers["participant_connected"][0]  # the first is the worker's own; reset_on_rejoin adds a second
+        handler = ctx.room_handlers["participant_connected"][0]
         handler(SimpleNamespace(identity="caller-c1", sid="PA_second"))
         assert ctx.client.caller_sid == "PA_second"  # set before the report ran
         await real_sleep(0.01)

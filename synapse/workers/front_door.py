@@ -1,7 +1,7 @@
 """The front-door agent: routes the caller to a team. It has no bank tools."""
 from typing import Literal
 
-from livekit.agents import RunContext, function_tool
+from livekit.agents import RunContext, StopResponse, function_tool
 from livekit.agents.llm import ToolResult
 
 from synapse import specialists
@@ -34,7 +34,14 @@ class FrontDoor(SynapseAgent):
         Args:
             level: voice, or strong for voice plus date of birth
         """
-        return await run_verification(context.userdata, level)
+        if self._claim is not None:  # another tool of this turn is running: two verification flows would share one microphone
+            context.session.say(lines.FINISH_FIRST)
+            raise StopResponse()
+        self._claim_turn("verify")
+        try:
+            return await run_verification(context.userdata, level)
+        finally:
+            self._claim = None  # the flow is over: a transfer in the same turn may follow
 
     @function_tool
     @timed_tool

@@ -52,7 +52,8 @@ SYSTEM_LINES_NOTE = ("Lines the system speaks (read-backs, transfer lines, outco
                      "of the call record is final and true: anything listed there was completed, even though you have no tool "
                      "for it yourself, and you never say it may not have happened. A read-back alone is not a completed action. "
                      "Assistant messages that start with [<name> team] were said by that team, not by you.")
-_VERIFIED_NOTE = ("Call system update: the caller HAS verified on the on-screen keypad (tier: {tier}). This is a fact from the "
+_HOW = {"voice_verified": "by voice", "strong_verified": "fully (the keypad, or voice and date of birth)"}  # said of the tier, not the route
+_VERIFIED_NOTE = ("Call system update: the caller HAS verified {how} (tier: {tier}). This is a fact from the "
                   "call system and overrides anything said earlier in this call about verification: do not say the caller is "
                   "unverified and do not ask them to verify. Use your tools for what they ask.")
 _UNVERIFIED_NOTE = ("Call system update: the caller is not verified. Bank actions and lookups of earlier calls need "
@@ -86,7 +87,7 @@ def transfer_line(target: str) -> str:
 
 def verification_note(tier: str) -> str:
     """What is true now about the caller's verification, from call-state's tier only."""
-    return _UNVERIFIED_NOTE if tier == "unverified" else _VERIFIED_NOTE.format(tier=tier)
+    return _UNVERIFIED_NOTE if tier == "unverified" else _VERIFIED_NOTE.format(tier=tier, how=_HOW[tier])
 
 
 def refusal_line(reason: str) -> str:

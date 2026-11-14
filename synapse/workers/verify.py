@@ -293,30 +293,3 @@ async def run_verification(deps: "CallDeps", level: Literal["voice", "strong"]) 
             log.warning("verification group failed: %s", type(e).__name__)
         have = await tier()
     return f"verified: {have}" if have is not None and specialists.meets_tier(have, need) else _NOT_VERIFIED
-
-
-def reset_on_rejoin(room, deps: "CallDeps") -> None:
-    """A caller who drops and comes back starts unverified: the line may be someone else's. A hang-up resets nothing."""
-    identity, state = f"caller-{deps.call_id}", {"dropped": False}
-    tasks: set[asyncio.Task] = set()
-
-    async def reset() -> None:
-        try:
-            await deps.client.reset_verification()
-        except Exception as e:
-            log.warning("call %s: verification reset failed: %s", deps.call_id, type(e).__name__)
-
-    def gone(participant) -> None:
-        if participant.identity == identity:
-            state["dropped"] = True
-
-    def back(participant) -> None:
-        if participant.identity == identity and state["dropped"]:
-            state["dropped"] = False
-            log.info("call %s: the caller rejoined; verification reset", deps.call_id)
-            task = asyncio.ensure_future(reset())
-            tasks.add(task)
-            task.add_done_callback(tasks.discard)
-
-    room.on("participant_disconnected", gone)
-    room.on("participant_connected", back)

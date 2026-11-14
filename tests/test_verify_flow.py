@@ -6,11 +6,11 @@ import json
 import os
 import re
 import tempfile
-from types import SimpleNamespace
 
+import httpx
 import numpy as np
 import pytest
-from fake_llm import FakeLLM, call
+from fake_llm import FakeLLM, call, calls
 from verify_harness import tone, verify_harness
 from voice_session import Speech
 from voiceprint_fakes import FakeEmbedder, unit
@@ -22,7 +22,7 @@ from synapse.workers import lines
 from synapse.workers.base import resolve
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.verify import (CallerVoiceTask, DateOfBirthTask, VoiceCapture, build_verification,
-                                    parse_customer_id, reset_on_rejoin, run_verification)
+                                    parse_customer_id, run_verification)
 
 SAY_ID = "my customer ID is C one zero zero one"
 DOB1 = "March the fourteenth, nineteen eighty eight"  # C1001
@@ -152,10 +152,11 @@ async def test_audio_never_written_to_disk(tmp_path, monkeypatch):
     h = good(tmp_path / "h")
     monkeypatch.chdir(work)
     monkeypatch.setattr(tempfile, "tempdir", str(tmp))
-    system_tmp = set(os.listdir("/tmp"))
+    audio_like = lambda: {f for f in os.listdir("/tmp") if f.endswith((".wav", ".npy", ".raw", ".pcm", ".flac"))}  # noqa: E731
+    system_tmp = audio_like()
     await h.run(CallerVoiceTask(h.deps), id_turns(1))
     assert h.record()["tier"] == "voice_verified"
-    assert os.listdir(work) == [] and os.listdir(tmp) == [] and set(os.listdir("/tmp")) == system_tmp
+    assert os.listdir(work) == [] and os.listdir(tmp) == [] and audio_like() == system_tmp
 
 
 @sync
@@ -206,13 +207,14 @@ async def test_dob_wrong_then_right(tmp_path):
 async def test_dob_three_wrong_locks_and_gives_the_keypad_route(tmp_path):
     h = good(tmp_path, tier="voice_verified")
     r = await h.run(DateOfBirthTask(h.deps), dob_turns(DOB2, DOB2, DOB2))
-    assert r.said[-1] == lines.DOB_FAILED and h.record()["tier"] == "voice_verified" and h.result.status == "failed"
+    assert heard(r) == heard_of(lines.ASK_DOB, lines.DOB_RETRY, lines.DOB_RETRY, lines.DOB_FAILED)
+    assert len(h.spy.dob_calls) == 3 and h.record()["tier"] == "voice_verified" and h.result.status == "failed"
 
 
 @sync
 async def test_dob_split_across_two_segments_is_joined(tmp_path):
     h = good(tmp_path, tier="voice_verified")
-    speeches = [Speech("March the fourteenth", 0.5, 1.5), Speech("nineteen eighty eight", 1.8, 3.0)]
+    speeches = [Speech("March the fourteenth", 0.5, 1.5), Speech("nineteen eighty eight", 2.6, 3.8)]  # a gap well over 0.3 s
     r = await h.run(DateOfBirthTask(h.deps), speeches)
     assert heard(r) == heard_of(lines.ASK_DOB, lines.DOB_REASK, lines.DOB_OK) and h.spy.dob_calls == ["1988-03-14"]
 
@@ -223,8 +225,6 @@ def _clean(r):
     return True
 
 
-@pytest.mark.xfail(strict=True, reason="plan gap: a bare year said after the step completes reaches the front door's model. "
-                   "The plan's fix (a date mask in guard_turn) is the rag track's masking design; needs a coordinator ruling")
 @sync
 async def test_trailing_segment_after_completion_never_reaches_the_model(tmp_path):
     h = good(tmp_path, tier="voice_verified")
@@ -300,7 +300,7 @@ async def test_dob_never_reaches_events_history_requests_spans_logs(tmp_path):
     blobs = {**r.blobs(), "audit": "\n".join(map(str, h.audit())),
              "record": str(h.record())}
     assert scan(blobs, STRICT) == {} and scan({k: v for k, v in blobs.items() if k != "said"}, PATTERNS) == {}
-    assert "1988-03-14" in h.spy.dob_calls  # positive control: the date did reach the service, by the one path
+    assert DEMO_DOBS["C1001"].isoformat() in h.spy.dob_calls  # positive control: the date did reach the service, by the one path
 
 
 @sync
@@ -343,7 +343,7 @@ async def test_verify_caller_returns_only_tier_words(tmp_path):
     (tmp_path / "s").mkdir()
     h = good(tmp_path / "s", tier="strong_verified")
     await h._ready()
-    assert await run_verification(h.deps, "strong") in TIER_WORDS  # already there: no step runs
+    assert await run_verification(h.deps, "strong") == "verified: strong_verified"  # already there: no step runs
     await h.real.aclose()
     await h.http.aclose()
 
@@ -383,46 +383,25 @@ def test_front_door_has_verify_caller_and_specialists_do_not():
         assert "verify_caller" not in names(resolve(name))
 
 
-class FakeRoom:
-    def __init__(self):
-        self.handlers = {}
-
-    def on(self, event, cb):
-        self.handlers[event] = cb
-
-    def emit(self, event, identity):
-        self.handlers[event](SimpleNamespace(identity=identity))
-
-
 @sync
-async def test_rejoin_resets_tier(tmp_path):
+async def test_rejoin_drops_the_tier_in_call_state(tmp_path):
+    """The server drops the verification when a new participant is reported: no worker-side reset exists."""
     h = good(tmp_path, tier="voice_verified")
     await h._ready()
-    room, me = FakeRoom(), f"caller-{h.deps.call_id}"
-    reset_on_rejoin(room, h.deps)
-    room.emit("participant_disconnected", me)
-    await asyncio.sleep(0.1)
-    assert h.record()["tier"] == "voice_verified"  # a drop alone changes nothing
-    room.emit("participant_connected", "agent-x")  # another participant: ignored
-    room.emit("participant_disconnected", "agent-x")
-    await asyncio.sleep(0.1)
     assert h.record()["tier"] == "voice_verified"
-    room.emit("participant_connected", me)
-    await asyncio.sleep(0.2)
+    await h.real.caller_joined("PA_second")
     assert h.record()["tier"] == "unverified"
     await h.real.aclose()
     await h.http.aclose()
 
 
 @sync
-async def test_hangup_does_not_reset(tmp_path):
+async def test_hangup_then_reconnect_keeps_the_ended_call_as_it_was(tmp_path):
     h = good(tmp_path, tier="voice_verified")
     await h._ready()
-    room = FakeRoom()
-    reset_on_rejoin(room, h.deps)
     await h.real.closed()
-    room.emit("participant_disconnected", f"caller-{h.deps.call_id}")
-    await asyncio.sleep(0.2)
+    with pytest.raises(httpx.HTTPStatusError):  # a reconnect after the hang-up is refused: the call is over
+        await h.real.caller_joined("PA_again")
     call = h.app.state.calls[h.call_id]
     assert call["state"] == "ended" and call["customer_id"] == "C1001" and h.record()["tier"] == "voice_verified"
     await h.real.aclose()

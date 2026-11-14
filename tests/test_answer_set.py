@@ -403,23 +403,67 @@ def test_os_system_with_a_command_naming_the_protected_file_is_refused(standin, 
 
 
 def _git_dir(tmp_path):
-    import subprocess
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    for k, v in (("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false"), ("core.hooksPath", "/dev/null")):
+        subprocess.run(["git", "config", k, v], cwd=tmp_path, check=True)
     return tmp_path / "heldout.pin"
 
 
-def test_a_missing_pin_fails_closed_once_it_is_committed_and_is_inert_before(tmp_path):
-    import subprocess
+def _committed_pin(tmp_path):
+    pin = _git_dir(tmp_path)
+    pin.write_text('{"files": {}}')
+    subprocess.run(["git", "add", "heldout.pin"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-qm", "pin"], cwd=tmp_path, check=True)
+    return pin
+
+
+def test_a_missing_pin_fails_closed_once_it_is_committed_and_is_inert_before(tmp_path, monkeypatch):
     import synapse.evals.answer_set as mod
     pin = _git_dir(tmp_path)
-    mod._WARNED_NO_PIN = True
-    assert mod.load_pin(pin) == {}   # no pin yet, none tracked: today's behaviour
+    monkeypatch.setattr(mod, "_WARNED_NO_PIN", True)
+    assert mod.load_pin(pin) == {}   # no pin yet, none tracked, no commits: today's behaviour
     pin.write_text('{"files": {}}')
     subprocess.run(["git", "add", "heldout.pin"], cwd=tmp_path, check=True)
     assert mod.load_pin(pin) == {}   # tracked and present
     pin.unlink()
     with pytest.raises(RuntimeError, match="missing"):
         mod.load_pin(pin)
+
+
+def test_a_missing_pin_with_no_repository_at_all_is_inert(tmp_path, monkeypatch):
+    import synapse.evals.answer_set as mod
+    monkeypatch.setattr(mod, "_WARNED_NO_PIN", True)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    assert mod.load_pin(tmp_path / "heldout.pin") == {}
+
+
+def test_a_missing_pin_stays_untracked_inert_in_a_repo_with_commits(tmp_path, monkeypatch):
+    import synapse.evals.answer_set as mod
+    monkeypatch.setattr(mod, "_WARNED_NO_PIN", True)
+    _committed_pin(tmp_path)
+    assert mod.load_pin(tmp_path / "other.pin") == {}
+
+
+def test_git_rm_of_a_committed_pin_still_counts_as_tracked(tmp_path):
+    import synapse.evals.answer_set as mod
+    pin = _committed_pin(tmp_path)
+    subprocess.run(["git", "rm", "-q", "heldout.pin"], cwd=tmp_path, check=True)   # gone from index and disk, still in HEAD
+    with pytest.raises(RuntimeError, match="missing"):
+        mod.load_pin(pin)
+
+
+def test_git_that_cannot_answer_fails_closed_when_a_repo_is_there(tmp_path, monkeypatch):
+    import synapse.evals.answer_set as mod
+    pin = _committed_pin(tmp_path)
+    pin.unlink()
+    with monkeypatch.context() as m:   # git binary missing
+        m.setenv("PATH", str(tmp_path / "nobin"))
+        with pytest.raises(OSError):
+            mod.load_pin(pin)
+    with monkeypatch.context() as m:   # exit 128: stray GIT_DIR
+        m.setenv("GIT_DIR", str(tmp_path / "nowhere"))
+        with pytest.raises(RuntimeError, match="git"):
+            mod.load_pin(pin)
 
 
 def test_the_pin_holds_only_a_size_and_a_digest_and_a_malformed_one_raises(tmp_path):

@@ -15,6 +15,7 @@ FLOW_ROUTES = (  # the worker's flow routes of call-state, for the agent only
     "POST /calls/{call_id}/flow/turn",
     "POST /calls/{call_id}/flow/entered",
     "POST /calls/{call_id}/flow/spoken",
+    "POST /calls/{call_id}/flow/hold",
 )
 
 CALLSTATE = _table({
@@ -39,7 +40,10 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/transcript": {"agent"},
     "GET /staff/calls": {"console"},
     "GET /staff/calls/{call_id}": {"console"},
+    "GET /staff/calls/{call_id}/state": {"console", "owner-cli", "e2e"},
     "GET /staff/events": {"console"},
+    "POST /staff/flows/reload": {"console"},
+    "GET /staff/flows/adopted": {"console"},
     "GET /healthz": {"*"},
     "POST /test/reset_bank": {"e2e"},  # test posture only; policy_for drops it while the route is absent
 })

@@ -6,7 +6,6 @@ import json
 import logging
 import math
 import os
-import re
 import secrets
 import sqlite3
 import threading
@@ -15,7 +14,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Protocol
+from typing import Callable, Literal, Protocol
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
@@ -43,7 +42,7 @@ from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, en
 from . import flowstate
 from .flowsnap import Flows
 from .store import Store
-from . import feed, staff, transcript_routes
+from . import feed, flow_admin, staff, staff_state, transcript_routes
 from .ctx import Ctx
 from .policy import action_refusal, flow_handoff_refusal, flow_refusal
 from synapse.flow.catalogue import DEFAULT as FLOW_CATALOGUE
@@ -59,13 +58,12 @@ from synapse.tracing import make_provider, set_call, set_outcome, trace_requests
 log = logging.getLogger("synapse.callstate")
 MAX_FAILURES = 3
 ENDED_REASONS = frozenset({"hangup", "closed", "expired"})  # closed: the staff routes return it unmasked
-TRACE_ID = re.compile(r"[0-9a-f]{32}")
 MAX_BODY = 4096  # the largest legitimate body is a verify of about 100 bytes
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # piece 16 moves these off the public listener
 # the flow routes are internal in the same way: piece 16 moves these too (kept apart so the line above stays as it was)
 FLOW_ROUTES = ("/calls/{call_id}/flow", "/calls/{call_id}/flow/graph", "/calls/{call_id}/flow/turn",
-               "/calls/{call_id}/flow/event", "/calls/{call_id}/flow/entered", "/calls/{call_id}/flow/spoken")
+               "/calls/{call_id}/flow/event", "/calls/{call_id}/flow/entered", "/calls/{call_id}/flow/spoken", "/calls/{call_id}/flow/hold")
 
 
 REFUSED = {"rate_limit": "too many calls", "client_cap": "too many calls", "concurrent_cap": "all lines are busy"}
@@ -181,6 +179,11 @@ class FlowEventBody(BaseModel):
     event: str = Field(max_length=48, pattern=f"^{EVENT_ID.pattern}$")  # anchored: pydantic searches, it does not fullmatch
     from_step: str = Field(max_length=24, pattern=f"^{STEP_ID.pattern}$")
     seq: int = Field(ge=0, le=100_000)
+
+
+class FlowHoldBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: Literal[*flowstate.HOLD_REASONS]
 
 
 class FlowStepBody(BaseModel):
@@ -350,6 +353,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         set_outcome(outcome, reason)
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
                "customer_id": call["customer_id"], "action": action, "outcome": outcome, "reason": reason}
+        if call["id"] is not None:  # a row about a call carries that call's trace id (null when untraced); refusal rows keep their shape
+            row["trace_id"] = call.get("trace_id")
         if card_id is not None:  # the bank's internal card id, never a card number
             row["card_id"] = card_id
         if suppressed:  # refusals folded into this row since the last one for the same client and reason
@@ -671,8 +676,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def trace_id_now():
         ctx = trace.get_current_span().get_span_context()
-        tid = format(ctx.trace_id, "032x") if ctx.is_valid else None
-        return tid if tid and TRACE_ID.fullmatch(tid) else None
+        return format(ctx.trace_id, "032x") if ctx.is_valid else None
 
     def start_call(cid, body=None):
         # the line decides the flow, from the verified copy in memory. Nothing is dispatched for a refused call
@@ -1030,7 +1034,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @app.post("/calls/{call_id}/flow/event")
     def flow_event(call_id: str, body: FlowEventBody, authorization: str = Header("")):
         def change(call, part):
-            if not flowstate.worker_deliverable(body.event):  # handoff_*, confirm_* and yes are call-state's own
+            # call-state settles an action step itself (flow_settle after the real run): the worker never reports its outcome
+            action_outcome = isinstance(flowstate.step_of(part), ActionStep) and body.event in ("ok", "refused", "error")
+            if action_outcome or not flowstate.worker_deliverable(body.event):  # handoff_*, confirm_* and yes are call-state's own
                 audit(call, "flow", "refused", "not a worker event")
                 raise HTTPException(403, "not a worker event")
             if part["last"] == {"from_step": body.from_step, "seq": body.seq, "event": body.event}:
@@ -1046,6 +1052,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 raise HTTPException(409, e.reason) from None
             spend_yes_if_left(call, was_action)  # leaving the action step without its run spends the yes
         return flow_change(call_id, authorization, change)
+
+    @app.post("/calls/{call_id}/flow/hold", status_code=204)
+    def flow_hold(call_id: str, body: FlowHoldBody, authorization: str = Header("")):
+        """The worker's engine put the call on hold. One audit row, nothing else changes. Call-state does not count
+        holds or enforce hold_limit: the engine does, and only reports it here."""
+        call = flow_read(call_id, authorization)
+        with lock:
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            audit(call, "flow", "hold", body.reason)
 
     @app.post("/calls/{call_id}/flow/turn")
     def flow_turn(call_id: str, authorization: str = Header("")):
@@ -1111,12 +1127,18 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def fresh(call_id):
         """A deep copy of the call after lazy flow expiry (only a live call expires), safe to read without the lock."""
+        if call_id not in calls and (gone := store.get_ended(call_id)):  # after a restart ended calls are only in the store
+            return gone
         call = get_call(call_id)
         if call["state"] != "ended" and call.get("flow") is not None and flowstate.due_event(call["flow"], clock()):
             with mutate(call_id) as c:
                 flow_expire(c)
         with lock:
             return copy.deepcopy(calls[call_id])
+
+    def fresh_all():
+        live = [fresh(cid) for cid in list(calls)]
+        return live + [c for c in store.load_ended(200) if c["id"] not in calls]
 
     def staff_audit(call, action, outcome, reason):
         # no call: the folded refusal table, so a flood of bad staff tokens cannot fill the audit file
@@ -1125,12 +1147,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     if not (os.environ.get("TLS_SERVER_DIR") or os.environ.get("TLS_CLIENT_DIR")):
         log.warning("staff routes are served without TLS: loopback and the shared staff token are the only protection")
     ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh,
-              fresh_all=lambda: [fresh(cid) for cid in list(calls)], flow_view=flow_view, audit=staff_audit,
+              fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit,
               wall=lambda: time.time())
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
-    for module in (transcript_routes, staff, feed):  # before the "/" mount, which would shadow them
+    app.state.ctx = ctx  # exposed for tests
+    for module in (transcript_routes, staff, staff_state, feed):  # before the "/" mount, which would shadow them
         # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
         app.router.routes.extend(module.router(ctx).routes)
+    app.router.routes.extend(flow_admin.router(ctx, flows, store_row).routes)
 
     if test_posture:
         @app.post("/test/reset_bank")

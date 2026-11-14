@@ -15,6 +15,7 @@ function fake(overrides: Partial<CallerTransport> = {}) {
   const verified: unknown[] = [];
   const transport: CallerTransport = {
     create: () => { calls.push('create'); return Promise.resolve({ ref: 'e-1234' }); },
+    callers: () => Promise.resolve(['Marta Lindqvist', 'Daniel Osei']),
     send: (text) => { sent.push(text); return Promise.resolve(); },
     switchToCall: () => { calls.push('switch'); return Promise.resolve(); },
     verify: (v) => { verified.push(v); return Promise.resolve({ ok: true }); },
@@ -51,6 +52,33 @@ describe('caller page: ready', () => {
     expect(screen.getByRole('button', { name: 'Call this line' })).toBeTruthy();
   });
 
+  it('lists the route names as plain text, starts with the selected one, and shows no customer id', async () => {
+    const created: string[] = [];
+    const f = fake({ callers: () => Promise.resolve(['Marta <b>X</b>', 'Daniel Osei']), create: (_c, _l, who) => { created.push(who); return Promise.resolve({ ref: 'e-1' }); } });
+    setCallerTransportFactory(() => f.transport);
+    const u = user();
+    renderApp('/simulator');
+    const pick = await screen.findByRole('combobox', { name: 'Pretend to be' });
+    await within(pick).findByRole('option', { name: 'Marta <b>X</b>' });
+    expect(pick.querySelector('b')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/customer_id|C100\d/);
+    await u.selectOptions(pick, 'Daniel Osei');
+    await u.click(screen.getByRole('button', { name: 'Call this line' }));
+    await waitFor(() => { expect(created).toEqual(['Daniel Osei']); });
+  });
+
+  it('shows the unavailable line and still starts the chat when the demo has no callers', async () => {
+    const f = fake({ callers: () => Promise.resolve([]) });
+    setCallerTransportFactory(() => f.transport);
+    const u = user();
+    renderApp('/simulator');
+    expect(await screen.findByText('Test customer details are not available in this demo.')).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: 'Pretend to be' })).toBeNull();
+    await chatChooser(u);
+    await u.click(screen.getByRole('button', { name: 'Start chat' }));
+    await waitFor(() => { expect(f.calls).toContain('create'); });
+  });
+
   it('switches the primary button and steps when chat is chosen', async () => {
     renderApp('/simulator');
     await screen.findByText('Main line');
@@ -70,11 +98,11 @@ describe('caller page: ready', () => {
 describe('caller page: ready lines', () => {
   const line = (id: string, label: string) => ({ id, label, number: '+1', flow: 'card-lost', version: 'v001', testOnly: false, boundAt: 0, by: 'x', can: [] }) as never;
   it('shows one line as a fact row and several as radios', () => {
-    const { unmount } = render(<Ready lines={[line('a', 'Only line')]} onStart={() => undefined} />);
+    const { unmount } = render(<Ready callers={[]} lines={[line('a', 'Only line')]} onStart={() => undefined} />);
     expect(screen.getByText('Only line')).toBeTruthy();
     expect(screen.queryByRole('radio', { name: /Only line/ })).toBeNull();
     unmount();
-    render(<Ready lines={[line('a', 'One'), line('b', 'Two')]} onStart={() => undefined} />);
+    render(<Ready callers={[]} lines={[line('a', 'One'), line('b', 'Two')]} onStart={() => undefined} />);
     expect(screen.getByRole('radio', { name: /Two/ })).toBeTruthy();
   });
 });

@@ -7,7 +7,6 @@ import { messages } from './messages';
 import type { Problem, useCaller } from './useCaller';
 
 export type Caller = ReturnType<typeof useCaller>;
-export const customers = [messages.customers.marta, messages.customers.daniel] as const;
 
 /** Each state has one h2. Focus moves to it when the state changes (build rule 16). */
 export const StateHeading = ({ children }: { readonly children: ReactNode }) => (
@@ -21,10 +20,11 @@ const WallLink = ({ children }: { readonly children: ReactNode }) => (
 const personName = (name?: string) => (name ? <UntrustedText text={name} /> : undefined);
 const labels = (m: typeof messages.chat) => ({ ai: 'AI', you: 'You', person: 'Person', newLines: m.newLines, typing: m.typing, sendAgain: m.sendAgain });
 
-export function Ready({ lines, onStart }: { readonly lines: readonly Line[]; readonly onStart: (channel: Channel, line: Line, customer: string) => void }) {
+export function Ready({ lines, callers, onStart }: { readonly lines: readonly Line[]; readonly callers: readonly string[] | undefined; readonly onStart: (channel: Channel, line: Line, customer: string) => void }) {
   const [channel, setChannel] = useState<Channel>('call');
   const [lineId, setLineId] = useState(lines[0]?.id);
-  const [customer, setCustomer] = useState<string>(customers[0]);
+  const [customer, setCustomer] = useState('');
+  const who = callers?.includes(customer) ? customer : callers?.[0] ?? '';
   const line = lines.find((l) => l.id === lineId) ?? lines[0];
   const m = messages.ready;
   const answered = (l: Line) => `${l.flow} ${formatVersion(l.version)}`;
@@ -61,15 +61,19 @@ export function Ready({ lines, onStart }: { readonly lines: readonly Line[]; rea
               <dd><b><UntrustedText text={line.label} /></b> {line.testOnly && <Pill tone="warning">{messages.testOnly}</Pill>} <span className="sm">{m.answeredBy} <UntrustedText text={answered(line)} /></span></dd>
             </dl>
           )}
-          <Field label={m.pretend} hint={m.pretendHint}>
-            {(control) => (
-              <Select {...control} value={customer} onChange={(e) => { setCustomer(e.target.value); }}>
-                {customers.map((c) => <option key={c}>{c}</option>)}
-              </Select>
-            )}
-          </Field>
+          {callers && (callers.length === 0 ? (
+            <p className="sm"><Icon name="info" /> <span>{messages.card.unavailable}</span></p>
+          ) : (
+            <Field label={m.pretend} hint={m.pretendHint}>
+              {(control) => (
+                <Select {...control} value={who} onChange={(e) => { setCustomer(e.target.value); }}>
+                  {callers.map((c) => <option key={c}>{c}</option>)}
+                </Select>
+              )}
+            </Field>
+          ))}
           <div className="row g3 wrap">
-            <Button variant="primary" icon={channel === 'call' ? 'phone' : 'message'} onClick={() => { if (line) onStart(channel, line, customer); }}>
+            <Button variant="primary" icon={channel === 'call' ? 'phone' : 'message'} onClick={() => { if (line) onStart(channel, line, who); }}>
               {channel === 'call' ? m.callButton : m.chatButton}
             </Button>
             <span className="sm">{channel === 'call' ? m.callNote : m.chatNote}</span>

@@ -1,3 +1,4 @@
+import { messages } from './messages';
 import type { CallerEvent, CallerMessage, CallerTransport, Sender } from './callerTransport';
 
 /** Fake values the fixture accepts. Made up; no real customer has them. */
@@ -22,6 +23,7 @@ export function createFixtureCaller({ delay = 400 }: { readonly delay?: number }
   };
 
   return {
+    callers: () => Promise.resolve([messages.customers.marta, messages.customers.daniel]),
     create: () => new Promise((resolve) => {
       emit({ type: 'progress', step: 1 });
       later(delay, () => {

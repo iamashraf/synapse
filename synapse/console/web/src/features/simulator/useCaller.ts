@@ -24,6 +24,8 @@ const refOf = (error: unknown): string | undefined => (error instanceof Transpor
 /** All the caller page's state and its one transport. The page only renders this. */
 export function useCaller() {
   const transport = useRef<CallerTransport | undefined>(undefined);
+  const idle = useRef<CallerTransport | undefined>(undefined); // lists the callers on the ready form; the next start reuses it
+  const [callers, setCallers] = useState<readonly string[] | undefined>();
   const unsubscribe = useRef<() => void>(() => undefined);
   const run = useRef(0);
   const muting = useRef(-1); // the run a mute is pending for
@@ -92,7 +94,8 @@ export function useCaller() {
   const start = useCallback(async (next: Target) => {
     unsubscribe.current();
     const id = ++run.current;
-    const t = newCallerTransport();
+    const t = idle.current ?? newCallerTransport();
+    idle.current = undefined;
     transport.current = t;
     unsubscribe.current = t.subscribe((event) => { if (id === run.current) onEvent(event); });
     pending.current = [];
@@ -202,7 +205,15 @@ export function useCaller() {
 
   const identity = useCallback(async () => (await transport.current?.identity?.().catch(() => undefined)) ?? undefined, []);
 
+  useEffect(() => {
+    if (phase !== 'ready') return;
+    let live = true;
+    const t = (idle.current ??= newCallerTransport());
+    t.callers().then((n) => { if (live) setCallers(n); }, () => { if (live) setCallers([]); });
+    return () => { live = false; };
+  }, [phase]);
+
   useEffect(() => () => { run.current += 1; unsubscribe.current(); }, []);
 
-  return { phase, target, channel, switched, step, ref, thread, typing, person, muted, muteError, mutePending, verified, problem, switchError, endReason, elapsed, since, start, hangup, cancel, reset, send, retry, switchToCall, stay, setMute, verify, identity };
+  return { callers, phase, target, channel, switched, step, ref, thread, typing, person, muted, muteError, mutePending, verified, problem, switchError, endReason, elapsed, since, start, hangup, cancel, reset, send, retry, switchToCall, stay, setMute, verify, identity };
 }

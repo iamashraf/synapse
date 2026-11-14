@@ -80,26 +80,30 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
     if (token) headers[KEYPAD_HEADER] = token;
     return doFetch(path, { method: 'POST', signal: abort.signal, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   };
-  /** The demo route's callers by full name. Anything not a short string is dropped. An empty result (any failure, wrong shape) is not cached: the next verify retries. A non-empty one is cached for the page. */
+  /** The demo route's callers by name. Invalid entries are dropped; a repeated name fails the whole response (empty). An empty result (any failure, wrong shape) is not cached: the next call retries. A non-empty one is cached for the page. */
   const loadIdentities = () => {
     if (identities) return identities;
     const p = (async () => {
       const found = new Map<string, { customer_id: string; card_last4: string }>();
+      let duplicate = false;
       try {
         const res = await doFetch(callerEndpoints.demoCallers, { signal: abort.signal });
         const list = res.status === 200 ? ((await res.json()) as { callers?: unknown }).callers : undefined;
         for (const c of Array.isArray(list) ? list : []) {
           const { name, customer_id, card_last4 } = (c ?? {}) as Record<string, unknown>;
-          if ([name, customer_id].every((v) => typeof v === 'string' && v.length > 0 && v.length <= 64) && typeof card_last4 === 'string' && /^[0-9]{4}$/.test(card_last4)) found.set(name as string, { customer_id: customer_id as string, card_last4 });
+          if ([name, customer_id].every((v) => typeof v === 'string' && v.length > 0 && v.length <= 64) && typeof card_last4 === 'string' && /^[0-9]{4}$/.test(card_last4)) {
+            if (found.has(name as string)) { found.clear(); duplicate = true; break; }
+            found.set(name as string, { customer_id: customer_id as string, card_last4 });
+          }
         }
       } catch { /* unavailable, retried next time */ }
-      return found;
+      return duplicate ? new Map<string, { customer_id: string; card_last4: string }>() : found;
     })();
     identities = p;
     void p.then((m) => { if (!m.size && identities === p) identities = undefined; });
     return p;
   };
-  const findWho = async () => [...(await loadIdentities())].filter(([name]) => customerName === name || customerName.startsWith(`${name} `)).sort((x, y) => y[0].length - x[0].length)[0]?.[1];
+  const findWho = async () => (await loadIdentities()).get(customerName);
   const finish = (reason: EndReason) => { if (closed) return; closed = true; abort.abort(); emit({ type: 'ended', reason }); };
 
   const onEvent = (name: string, raw: string) => {
@@ -144,6 +148,7 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
   }
 
   return {
+    callers: async () => [...(await loadIdentities()).keys()],
     async create(channel, _line, customer) {
       if (channel !== 'chat') return notWired('a voice call');
       const res = await call(callerEndpoints.create, { channel: 'chat' }).catch(() => { throw new TransportError('service'); });

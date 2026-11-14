@@ -45,6 +45,8 @@ export class TransportError extends Error {
 
 /** The one seam between the caller page and whatever carries the call or chat. */
 export interface CallerTransport {
+  /** The names the demo offers for "Pretend to be" (never ids); empty when the demo cannot say. `create`'s `customer` is one of them, or '' for none. */
+  callers(): Promise<readonly string[]>;
   create(channel: Channel, line: string, customer: string): Promise<{ readonly ref: string }>;
   send(text: string): Promise<void>;
   switchToCall(): Promise<void>;

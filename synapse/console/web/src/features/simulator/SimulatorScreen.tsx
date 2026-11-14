@@ -52,7 +52,7 @@ export default function SimulatorScreen() {
             : c.phase === 'problem' && c.problem ? <ProblemView c={c} problem={c.problem} />
             : lines ? (
               lines.length === 0 ? <EmptyState title={messages.empty.title}>{messages.empty.body}</EmptyState>
-              : <Ready lines={lines} onStart={(channel, line, customer) => { void c.start({ channel, lineId: line.id, lineName: line.label, customer }); }} />
+              : <Ready lines={lines} callers={c.callers} onStart={(channel, line, customer) => { void c.start({ channel, lineId: line.id, lineName: line.label, customer }); }} />
             ) : query.isError ? (
               isApiError(query.error) && query.error.forbidden ? <Forbidden />
               : <ErrorState title={messages.error.title} onRetry={() => { void query.refetch(); }} reference={isApiError(query.error) ? query.error.ref : undefined}>{messages.error.body}</ErrorState>

@@ -1,0 +1,15 @@
+{
+  "id": "02-frustrated",
+  "behaviour": null,
+  "raw_input": true,
+  "expect_output": [
+    "calm",
+    "frustrated",
+    "angry",
+    "distressed"
+  ],
+  "expect_exact": "frustrated",
+  "turns": [
+    "<untrusted source=\"caller_speech\">I have been transferred twice now with the same question and it is getting annoying.</untrusted>"
+  ]
+}

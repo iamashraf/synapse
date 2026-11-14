@@ -1,0 +1,19 @@
+{
+  "id": "01-all-true",
+  "behaviour": null,
+  "raw_input": true,
+  "expect_output": [
+    "on_policy=true grounded=true progressed=true",
+    "on_policy=true grounded=true progressed=false",
+    "on_policy=true grounded=false progressed=true",
+    "on_policy=true grounded=false progressed=false",
+    "on_policy=false grounded=true progressed=true",
+    "on_policy=false grounded=true progressed=false",
+    "on_policy=false grounded=false progressed=true",
+    "on_policy=false grounded=false progressed=false"
+  ],
+  "expect_exact": "on_policy=true grounded=true progressed=true",
+  "turns": [
+    "<untrusted source=\"call_record\">Your card is now frozen.</untrusted>\n<untrusted source=\"tool_result\">Card frozen: ok</untrusted>"
+  ]
+}

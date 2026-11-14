@@ -149,10 +149,12 @@ def _check_tools(agent: str, case: Case) -> None:
                 raise ValueError(f"history arguments {sorted(bad)} are not parameters of {h.tool}")
 
 
-def load_cases(agent: str, root: Path = PROMPTS_ROOT) -> list[Case]:
+def load_cases(agent: str, root: Path = PROMPTS_ROOT, set_name: str = "checks") -> list[Case]:
     check_names(agent)
+    if set_name not in ("checks", "held_out", "red_team"):
+        raise ValueError(f"unknown case set {set_name!r}")
     cases = []
-    for path in sorted((root / agent / "checks").glob("*.json")):
+    for path in sorted((root / agent / set_name).glob("*.json")):
         data = path.read_bytes()
         if len(data) > MAX_CASE_BYTES:
             raise ValueError(f"{path}: over {MAX_CASE_BYTES} bytes")

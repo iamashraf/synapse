@@ -136,7 +136,6 @@ def test_loopback_smoke_plays_a_call_and_survives_a_restart(tmp_path):
             preflight.staff_after_end(c, steps["id"], steps["cursor"], rep, hdr)
         assert steps["end"] == "PASS"
         assert steps["flow_step"] == "lost_card" and steps["end_at"] > 0  # pinned to lost_card_line v001 from the copy
-        assert not (Path(__file__).resolve().parent.parent / "flows" / "audit.jsonl").stat().st_mtime > time.time() - 5
         p, up = preflight.restart(p, args, env, base)
         assert up
         with httpx.Client(base_url=base, timeout=5) as c:

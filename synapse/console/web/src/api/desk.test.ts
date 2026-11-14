@@ -41,6 +41,16 @@ describe('desk parsers', () => {
     expect(() => parseAcceptHandoff(noHistory)).toThrow(ShapeError);
     expect(() => parseAcceptHandoff({ ...voice, token: null })).toThrow(ShapeError);
   });
+  it('parses history_dropped, defaults it to 0, and rejects a negative or fractional count', () => {
+    expect(parseAcceptHandoff({ ...chat, history_dropped: 3 })).toMatchObject({ historyDropped: 3 });
+    expect(parseAcceptHandoff(chat)).toMatchObject({ historyDropped: 0 });
+    expect(() => parseAcceptHandoff({ ...chat, history_dropped: -1 })).toThrow(ShapeError);
+    expect(() => parseAcceptHandoff({ ...chat, history_dropped: 1.5 })).toThrow(ShapeError);
+  });
+  it('accepts a chat handoff with the token absent', () => {
+    const { token: _t, ...noToken } = chat;
+    expect(parseAcceptHandoff(noToken).kind).toBe('chat');
+  });
   it('rejects an unknown history role', () => {
     expect(() => parseAcceptHandoff({ ...chat, history: [{ seq: 1, role: 'system', text: 't', ts: 'x' }] })).toThrow(ShapeError);
   });

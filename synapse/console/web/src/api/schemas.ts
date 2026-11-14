@@ -298,7 +298,9 @@ export const parseOfferList: Parser<{ offers: Infer<typeof parseOffer>[] }> = (v
 const parseHandoffBase = { eid: str, state: str, room: str, identity: str };
 const parseHistoryLine = object({ seq: num, role: literal('caller', 'agent', 'person'), text: str, ts: str });
 const parseVoiceHandoff = object({ ...parseHandoffBase, kind: literal('voice'), token: str });
-const parseChatHandoff = object({ ...parseHandoffBase, kind: literal('chat'), history: arrayOf(parseHistoryLine) });
+const parseChatHandoff = object({ ...parseHandoffBase, kind: literal('chat'), history: arrayOf(parseHistoryLine),
+  historyDropped: field('history_dropped', (value, path = '$') => (value === undefined || value === null ? 0 : seqNum(value, path))),
+});
 
 /** Accept's answer. `kind` decides the shape: voice needs the LiveKit token and ignores history; chat needs history (text only) and has no token. */
 export const parseAcceptHandoff: Parser<Infer<typeof parseVoiceHandoff> | Infer<typeof parseChatHandoff>> = (value, path = '$') => {

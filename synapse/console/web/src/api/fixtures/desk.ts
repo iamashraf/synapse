@@ -36,7 +36,7 @@ export function fixtureAccept(eid: string): Record<string, unknown> | undefined 
   if (eid === VOICE) return { ...base, token: 'fixture-token', room: 'call-a210', kind: 'voice' };
   if (eid !== CHAT) return undefined;
   return {
-    ...base, token: null, room: 'call-c310', kind: 'chat',
+    ...base, token: null, room: 'call-c310', kind: 'chat', history_dropped: 3,
     history: [
       { seq: 1, role: 'caller', text: 'I do not recognise a payment of 40.00 on my card.', ts: '2026-11-13T14:00:02Z' },
       { seq: 2, role: 'agent', text: 'I can help with that. Let me bring in a colleague.', ts: '2026-11-13T14:00:09Z' },

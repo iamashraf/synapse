@@ -1,0 +1,104 @@
+"""The agent desk: /api/agent/* proxies call-state's /staff escalation routes for the signed-in agent.
+
+The staff token proves the gateway; X-Staff-User is the session's user name, never anything the browser sent.
+Presence, accept, decline and wrap-up are audited (an attempt row before call-state is asked, so an audit outage
+blocks the change, then the outcome). Accept's LiveKit token goes to the caller untouched and is never logged.
+"""
+import json
+import logging
+import re
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import masking
+from .auth import Subject, audit, require
+from .calls_api import CallsConfig, _cause, _down
+from .callstate_client import CallStateDown, Refused
+from .errors import ApiError
+
+log = logging.getLogger("synapse.console")
+EID = re.compile(r"[0-9a-f]{12}")  # call-state's escalation id: secrets.token_hex(6)
+ACTION = "desk.handle"
+
+
+class Presence(BaseModel):  # the same fields and limits as call-state's
+    model_config = ConfigDict(extra="forbid")
+    state: str = Field(max_length=16)
+    reason: str | None = Field(None, max_length=16)
+    display_name: str | None = Field(None, max_length=64)
+    team: str | None = Field(None, max_length=32)
+    skills: list[str] | None = Field(None, max_length=8)
+
+
+class Wrapup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    disposition: Literal["resolved", "callback_needed", "transferred", "no_answer"]
+
+
+def build_router(calls: CallsConfig) -> APIRouter:
+    r = APIRouter(prefix="/api/agent")
+    client = calls.client
+
+    async def proxy(request: Request, who: Subject, method: str, path: str, body: dict | None = None,
+                    audited: str | None = None) -> dict:
+        if audited:
+            audit(request.app.state.ctx, who.user.id, audited, request.url.path, "attempt", "ok")
+        if client is None:
+            raise _down(request, who, None, "missing", audited or ACTION)
+        try:
+            out = await client.desk(method, path, who.user.name, body)
+        except Refused as e:
+            if audited:
+                _outcome(request, who, audited, "refused", "denied")
+            raise ApiError(e.status, e.code, e.message) from None
+        except CallStateDown as e:
+            log.warning(json.dumps({"event": "desk_upstream_failed", "error_type": type(e).__name__}))
+            raise _down(request, who, None, _cause(e), audited or ACTION) from None
+        if audited:
+            _outcome(request, who, audited, "success", "ok")
+        return out
+
+    def eid_of(eid: str) -> str:
+        if not EID.fullmatch(eid):
+            raise ApiError(404, "not_found", "Nothing was found here.")
+        return eid
+
+    @r.put("/presence")
+    async def presence(body: Presence, request: Request, who: Subject = Depends(require(ACTION))):
+        return await proxy(request, who, "PUT", "/staff/presence", body.model_dump(exclude_unset=True), "agent.presence")
+
+    @r.post("/heartbeat")
+    async def heartbeat(request: Request, who: Subject = Depends(require(ACTION))):
+        return await proxy(request, who, "POST", "/staff/heartbeat")  # not audited, as in call-state: one row every few seconds
+
+    @r.get("/escalations/offers")
+    async def offers(request: Request, who: Subject = Depends(require(ACTION))):
+        out = await proxy(request, who, "GET", "/staff/escalations/offers")
+        try:
+            return {"offers": [{**o, "summary": masking.mask_text(str(o.get("summary", "")))} for o in out["offers"]]}
+        except (KeyError, TypeError, AttributeError):
+            raise _down(request, who, None, "down", ACTION) from None
+
+    @r.post("/escalations/{eid}/accept")
+    async def accept(eid: str, request: Request, who: Subject = Depends(require(ACTION))):
+        return await proxy(request, who, "POST", f"/staff/escalations/{eid_of(eid)}/accept", audited="agent.accept")
+
+    @r.post("/escalations/{eid}/decline")
+    async def decline(eid: str, request: Request, who: Subject = Depends(require(ACTION))):
+        return await proxy(request, who, "POST", f"/staff/escalations/{eid_of(eid)}/decline", audited="agent.decline")
+
+    @r.post("/wrapup")
+    async def wrapup(body: Wrapup, request: Request, who: Subject = Depends(require(ACTION))):
+        return await proxy(request, who, "POST", "/staff/wrapup", body.model_dump(), "agent.wrapup")
+
+    return r
+
+
+def _outcome(request: Request, who: Subject, action: str, outcome: str, reason: str) -> None:
+    """The outcome row after call-state acted: best effort, since failing now would lose an accept's token, not undo it."""
+    try:
+        request.app.state.ctx.audit.write(who.user.id, action, request.url.path, outcome, reason=reason)
+    except Exception as e:
+        log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))

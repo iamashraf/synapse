@@ -7,7 +7,7 @@ from synapse.console.authz import ACTIONS, authorize, permissions
 from synapse.console.users import User
 
 TABLE = {
-    "agent": {"calls.read"},
+    "agent": {"calls.read", "desk.handle"},
     "supervisor": {"calls.read", "calls.watch", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset"},
     "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "users.reset", "teams.manage"},

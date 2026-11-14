@@ -107,6 +107,7 @@
     ],
     "permissions": [
       "calls.read",
+      "desk.handle",
       "flows.read",
       "lines.read",
       "users.read",
@@ -201,7 +202,8 @@
       }
     ],
     "permissions": [
-      "calls.read"
+      "calls.read",
+      "desk.handle"
     ]
   },
   "agent+supervisor": {
@@ -252,6 +254,7 @@
     ],
     "permissions": [
       "calls.read",
+      "desk.handle",
       "calls.watch",
       "flows.read",
       "lines.read",

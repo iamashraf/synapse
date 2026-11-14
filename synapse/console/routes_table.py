@@ -5,7 +5,7 @@ registered /api route is missing from ROUTES. A later policy adapter can turn ea
 Later tasks add their routes here, and add their actions to ROLE_PERMISSIONS.
 """
 ROLE_PERMISSIONS = {
-    "agent": ("calls.read",),
+    "agent": ("calls.read", "desk.handle"),
     "supervisor": ("calls.read", "calls.watch", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "users.reset", "teams.manage"),
@@ -45,6 +45,12 @@ ROUTES = (  # (method, path, action)
     ("GET", "/api/calls", "calls.read"),
     ("GET", "/api/calls/{call_id}", "calls.read"),
     ("GET", "/api/events", "calls.read"),
+    ("PUT", "/api/agent/presence", "desk.handle"),
+    ("POST", "/api/agent/heartbeat", "desk.handle"),
+    ("GET", "/api/agent/escalations/offers", "desk.handle"),
+    ("POST", "/api/agent/escalations/{eid}/accept", "desk.handle"),
+    ("POST", "/api/agent/escalations/{eid}/decline", "desk.handle"),
+    ("POST", "/api/agent/wrapup", "desk.handle"),
 )
 
 # What /api/me offers each role as navigation, in the groups below (the server orders it, groups first, then this table):

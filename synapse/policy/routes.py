@@ -74,7 +74,8 @@ ESCALATION_ROUTES: dict[str, RouteSpec] = {
         "PUT /staff/presence": "staff.presence_set", "POST /staff/heartbeat": "staff.heartbeat",
         "POST /staff/wrapup": "staff.wrapup", "GET /staff/escalations/offers": "staff.offers_read", "GET /staff/monitor": "staff.monitor_read",
         "POST /staff/escalations/{eid}/accept": "staff.escalation_accept", "POST /staff/escalations/{eid}/decline": "staff.escalation_decline",
-        "POST /staff/escalations/{eid}/say": "staff.escalation_say", "POST /staff/escalations/media": "staff.escalation_media"}.items()},
+        "POST /staff/escalations/{eid}/say": "staff.escalation_say", "POST /staff/escalations/media": "staff.escalation_media",
+        "GET /staff/routing/mode": "staff.routing_mode_read", "PUT /staff/routing/mode": "staff.routing_mode_set"}.items()},
 }
 MEMORY_ROUTES: dict[str, RouteSpec] = {}
 KNOWLEDGE_ROUTES: dict[str, RouteSpec] = {}

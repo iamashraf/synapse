@@ -71,7 +71,7 @@ CALLSTATE = _table({
     **{route: {"console"} for route in (
         "PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/wrapup", "GET /staff/escalations/offers", "GET /staff/monitor",
         "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline", "POST /staff/escalations/{eid}/say",
-        "POST /staff/escalations/media")},
+        "POST /staff/escalations/media", "GET /staff/routing/mode", "PUT /staff/routing/mode")},
     "GET /healthz": {"*"},
     "GET /demo/simulator": {"console"},  # demo seed only; policy_for drops it while the route is absent
     "POST /test/reset_bank": {"e2e"},  # test posture only; policy_for drops it while the route is absent

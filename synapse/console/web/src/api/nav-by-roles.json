@@ -45,6 +45,7 @@
       "users.create",
       "users.disable",
       "users.reset",
+      "routing.mode",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -115,6 +116,7 @@
       "users.create",
       "users.disable",
       "users.reset",
+      "routing.mode",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -178,6 +180,7 @@
       "users.create",
       "users.disable",
       "users.reset",
+      "routing.mode",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -264,7 +267,8 @@
       "users.read",
       "users.create",
       "users.disable",
-      "users.reset"
+      "users.reset",
+      "routing.mode"
     ]
   },
   "superuser": {
@@ -359,7 +363,8 @@
       "users.read",
       "users.create",
       "users.disable",
-      "users.reset"
+      "users.reset",
+      "routing.mode"
     ]
   }
 }

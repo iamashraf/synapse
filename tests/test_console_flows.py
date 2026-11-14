@@ -603,4 +603,5 @@ def test_a_draft_hash_failure_closes_the_attempt_and_writes_no_success_row(tmp_p
     r = draft(env.admin, example_graph(), None)
     assert r.status_code == 500 and "secret" not in r.text
     assert _terminals(env, "flows.draft") == [("attempt", "ok"), ("error", "upstream_down")]
+    assert store._read_registry(env.root, missing_ok=True).flows == {}  # nothing was stored
     assert "secret" not in json.dumps(env.audit.rows)

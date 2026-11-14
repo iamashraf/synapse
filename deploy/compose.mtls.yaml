@@ -1,0 +1,113 @@
+# mutual TLS between Synapse services. OFF by default: scripts/stack.sh layers this file only when STACK_MTLS=1.
+#   STACK_MTLS=1 scripts/stack.sh up      (certificates come from the local CA: scripts/pki.py, .pki/live/<name>-<role>/)
+# Each service mounts only its own certificate folders, read-only. Not wired here: Whisper (STT, host process) and the Langfuse
+# stores and trace hops stay plain http; the console's own listener (8900) stays plain http. SYNAPSE_REQUIRE_TLS stays unset.
+# The paths below honour SYNAPSE_PKI_DIR (default ../.pki, relative to this file).
+x-tls: &tls  # every TLS server and client in this file reloads renewed certificates
+  TLS_RELOAD_SECONDS: "30"
+
+services:
+  livekit:
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7880/"]  # signalling is on loopback behind the proxy
+    volumes:
+      - ./livekit.mtls.yaml:/etc/livekit.yaml:ro  # same target as the base mount, so it replaces it
+
+  # TLS in front of LiveKit's signalling port; shares livekit's network namespace and owns the published 9980.
+  livekit-tls:
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    pull_policy: never
+    image: localhost/synapse-app:latest
+    network_mode: "service:livekit"
+    command: ["python", "-m", "synapse.tls.proxy", "--upstream", "127.0.0.1:7880", "--listen", "0.0.0.0:9980:/run/synapse/tls/server"]
+    environment: *tls
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/livekit-server:/run/synapse/tls/server:ro
+    depends_on:
+      livekit: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:9980/", "--server-name", "livekit", "--no-client-cert", "--ca", "/run/synapse/tls/server/ca.crt"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  tts:
+    environment:
+      <<: *tls
+      TLS_SERVER_DIR: /run/synapse/tls/server
+      TLS_CLIENT_DIR: /run/synapse/tls/client
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/tts-server:/run/synapse/tls/server:ro
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/tts-client:/run/synapse/tls/client:ro
+    healthcheck:
+      test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:8712/healthz", "--server-name", "tts"]
+
+  callstate:
+    environment:
+      <<: *tls
+      TLS_SERVER_DIR: /run/synapse/tls/server
+      TLS_CLIENT_DIR: /run/synapse/tls/client
+      LIVEKIT_URL: https://livekit:9980
+      LIVEKIT_WS_URL: wss://127.0.0.1:9980
+      CALL_ALLOWED_ORIGINS: "https://127.0.0.1:8800,https://localhost:8800"
+      # 8800 is the browser listener (https, no client certificate), 8803 the internal one (mTLS); the bare "callstate" is the Host the probe sends
+      CALL_ALLOWED_HOSTS: "127.0.0.1:8800,localhost:8800,[::1]:8800,callstate:8803,127.0.0.1:8803,callstate"
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/callstate-server:/run/synapse/tls/server:ro
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/callstate-client:/run/synapse/tls/client:ro
+    healthcheck:
+      test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:8803/healthz", "--server-name", "callstate"]
+    depends_on:
+      livekit-tls: {condition: service_healthy}
+
+  memory:
+    environment:
+      <<: *tls
+      CALLSTATE_URL: https://callstate:8803
+      TLS_SERVER_DIR: /run/synapse/tls/server
+      TLS_CLIENT_DIR: /run/synapse/tls/client
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/memory-server:/run/synapse/tls/server:ro
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/memory-client:/run/synapse/tls/client:ro
+    healthcheck:
+      test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:8801/healthz", "--server-name", "memory"]
+
+  knowledge:
+    environment:
+      <<: *tls
+      CALLSTATE_URL: https://callstate:8803
+      TLS_SERVER_DIR: /run/synapse/tls/server
+      TLS_CLIENT_DIR: /run/synapse/tls/client
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/knowledge-server:/run/synapse/tls/server:ro
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/knowledge-client:/run/synapse/tls/client:ro
+    healthcheck:
+      test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:8802/healthz", "--server-name", "knowledge"]
+
+  console:
+    environment:
+      <<: *tls
+      CONSOLE_CALLSTATE_URL: https://callstate:8803
+      TLS_CLIENT_DIR: /run/synapse/tls/client
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/console-client:/run/synapse/tls/client:ro
+
+  agent:
+    environment:
+      <<: *tls
+      LIVEKIT_URL: wss://livekit:9980
+      CALLSTATE_URL: https://callstate:8803
+      MEMORY_URL: https://memory:8801
+      KNOWLEDGE_URL: https://knowledge:8802
+      TTS_URL: https://tts:8712/v1
+      TLS_CLIENT_DIR: /run/synapse/tls/client
+      SSL_CERT_FILE: /run/synapse/tls/client/trust.pem  # public CAs plus the local CA: wss to LiveKit and the Anthropic API both verify
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/agent-client:/run/synapse/tls/client:ro
+    depends_on:
+      livekit-tls: {condition: service_healthy}

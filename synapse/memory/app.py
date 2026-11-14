@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import sqlite3
@@ -7,7 +8,7 @@ from pathlib import Path
 from typing import Literal, Protocol
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Path as PathParam, Query
 from opentelemetry.sdk.trace import TracerProvider
 from pydantic import BaseModel, Field
 
@@ -59,13 +60,14 @@ def _fts_query(q: str) -> str:
 
 def create_app(callstate: CallStateClient | None = None, db_path: str | None = None,
                retention_days: int | None = None, now=None,
-               tracer_provider: TracerProvider | None = None) -> FastAPI:
+               tracer_provider: TracerProvider | None = None, audit_path: str | None = None) -> FastAPI:
     callstate = callstate or HttpCallState()
     db_path = Path(db_path or os.environ.get("MEMORY_DB", "results/memory.db"))
     db_path.parent.mkdir(parents=True, exist_ok=True)
     if retention_days is None:
         retention_days = int(os.environ.get("RETENTION_DAYS", "90"))
     now = now or (lambda: datetime.now(timezone.utc))
+    audit_path = Path(audit_path or db_path.parent / "audit.jsonl")
 
     db = sqlite3.connect(db_path, check_same_thread=False)
     db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS mem USING fts5"
@@ -164,6 +166,17 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             n = db.execute("DELETE FROM mem WHERE customer_id=?", (cust,)).rowcount
             n += db.execute("DELETE FROM checkpoints WHERE customer_id=?", (cust,)).rowcount
             db.commit()
+        return {"deleted": n}
+
+    @app.delete("/customers/{customer_id}/memory")
+    def forget_customer(customer_id: str = PathParam(pattern=r"^[A-Za-z0-9_-]{1,32}$")):
+        # who may call this (call-state, the staff identity) is the mutual-TLS route policy's job: there is no token here
+        with lock:
+            n = db.execute("DELETE FROM mem WHERE customer_id=?", (customer_id,)).rowcount
+            db.commit()
+            row = {"ts": now().isoformat(timespec="seconds"), "action": "forget_customer", "customer_id": customer_id, "deleted": n}
+            with audit_path.open("a") as f:  # the customer and the count, never the content
+                f.write(json.dumps(row) + "\n")
         return {"deleted": n}
 
     return app

@@ -26,6 +26,9 @@ from synapse.workers.providers_wiring import provider_ok
 if TYPE_CHECKING:
     from synapse.workers.knowledge import KnowledgeClient
 
+if TYPE_CHECKING:
+    from synapse.voiceprint.embedder import Embedder
+
 log = logging.getLogger(__name__)
 NO_SUCH_AGENT = "No such agent. Use a name from your Tools section."
 STEP_REFUSED = "That is not available at this step. Nothing was done. Do not tell the caller it was done."
@@ -51,6 +54,8 @@ class CallDeps:
     knowledge: "KnowledgeClient | None" = None  # the knowledge service client; None when there is none (a knowledge agent then refuses)
     engine: object | None = None  # the flow engine, when call-state holds a flow for this call; None: the old path
     provider_report: object = None  # the worker's start-up check of the model roles (None: not checked)
+    forgotten: bool = False  # the caller's data was deleted on this call: nothing of it is saved at hang-up
+    embedder: "Embedder | None" = None  # the voiceprint model, loaded once per process; None: voice verification is unavailable
 
 
 def timed_tool(fn):
@@ -363,6 +368,9 @@ class SynapseAgent(Agent):
         try:
             r = await client.request_handoff(target)
             if "refused" in r:
+                if r["refused"].startswith("tier too low"):  # the model can fix this one: verify, then ask again
+                    self._claim = None
+                    return lines.verify_first(r["refused"])
                 line = lines.refusal_line(r["refused"])
             else:
                 record = await client.get_record()

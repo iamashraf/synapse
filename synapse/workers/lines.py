@@ -57,6 +57,22 @@ _VERIFIED_NOTE = ("Call system update: the caller HAS verified on the on-screen 
                   "unverified and do not ask them to verify. Use your tools for what they ask.")
 _UNVERIFIED_NOTE = ("Call system update: the caller is not verified. Bank actions and lookups of earlier calls need "
                     "verification on the on-screen keypad first.")
+SYSTEMS_DOWN = "Sorry, I can't check that right now. Please use the keypad on the page."
+ASK_CUSTOMER_ID = "To verify you by voice, please say your customer I D."
+REASK_ID = "Sorry, I didn't catch that. Please say your customer I D again."
+VOICE_RETRY = "That didn't match. Please say your customer I D once more."
+VOICE_OK = "Thanks, you're verified."
+VOICE_FAILED = "I couldn't verify you by voice. You can enter your details on the keypad on the page."
+ASK_DOB = "To confirm it's you, please say your date of birth."
+DOB_REASK = "Sorry, I didn't catch that. Please say your date of birth again."
+DOB_RETRY = "That didn't match. Please try your date of birth once more."
+DOB_FAILED = "I couldn't confirm your date of birth, so I can't continue with that request."
+DOB_OK = "Thank you."
+FORGET_READBACK = "I'll delete your saved call history and your voice profile. This can't be undone. Shall I go ahead?"
+FORGET_OK = "Done. Your call history and voice profile are deleted."
+FORGET_PARTIAL = "Part of that didn't finish, so some data is still there. Please ask me to try again."
+FORGET_REFUSED = "I can only do that once you are fully verified."
+FORGET_ASK_AGAIN = "Sorry, I need a plain yes or no. Shall I delete it?"
 CARD_STATUSES = ("active", "frozen")  # the statuses in the bank's seed data
 CARD_KINDS = ("debit", "credit")  # the kinds in the bank's seed data (synapse/callstate/app.py); code speaks only these
 
@@ -75,6 +91,12 @@ def verification_note(tier: str) -> str:
 def refusal_line(reason: str) -> str:
     """What the caller hears when call-state refuses a handoff; the reason is call-state's own text, never spoken."""
     return HOP_LIMIT if reason == "hop limit reached" else TRANSFER_NOT_POSSIBLE
+
+
+def verify_first(reason: str) -> str:
+    """The tool text for a handoff refused on the tier; the level comes from call-state's reason, never from the caller."""
+    level = "strong" if "needs strong_verified" in reason else "voice"
+    return f'Refused: the caller must verify first. Call verify_caller with level "{level}", then transfer again.'
 
 
 def _card_words(kind: str, last4: str) -> str:
@@ -146,5 +168,6 @@ def fixed_lines() -> tuple[str, ...]:
     return (GREETING, *(transfer_line(t) for t in targets), BACK_AT_MENU, ENTRY_FAILED, KEYPAD_ENTRY, HOP_LIMIT, TRANSFER_NOT_POSSIBLE,
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, RESUME_FAILED, STT_DOWN_TEXT, LAPSE,
-            FILTER_APOLOGY, KNOWLEDGE_DOWN, ACK_LINE, MODEL_UNAVAILABLE,
+            FILTER_APOLOGY, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK,
+            VOICE_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, ACK_LINE, MODEL_UNAVAILABLE,
             ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, *FILLER)

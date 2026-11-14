@@ -55,7 +55,8 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/dob": {"agent"},
     "POST /calls/{call_id}/reset_verification": {"agent"},
     "DELETE /calls/{call_id}/voiceprint": {"agent"},
-    "POST /admin/customers/{customer_id}/forget": {"retention"},  # the route itself arrives with the full forget (Task 4A)
+    "POST /calls/{call_id}/forget": {"agent"},
+    "POST /admin/customers/{customer_id}/forget": {"retention"},
     "GET /healthz": {"*"},
     "POST /test/reset_bank": {"e2e"},  # test posture only; policy_for drops it while the route is absent
 })
@@ -66,6 +67,7 @@ MEMORY = _table({
     "DELETE /calls/{call_id}/memory": {"agent"},
     "PUT /calls/{call_id}/checkpoint": {"agent"},
     "GET /calls/{call_id}/checkpoint": {"agent"},
+    "DELETE /customers/{customer_id}/memory": {"callstate", "retention"},
     "GET /healthz": {"*"},
 })
 

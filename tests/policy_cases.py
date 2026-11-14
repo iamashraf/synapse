@@ -214,7 +214,7 @@ add("P10", "search with a memory ticket", AGENT_MEM, "knowledge.search", call_re
 
 # P4f flow reads, P5f the worker's flow and transcript writes, P5v voice login
 FLOW_READS = ("call.flow_read", "call.flow_graph_read", "call.chat_read")
-VOICE_LOGIN = ("call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint")
+VOICE_LOGIN = ("call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint", "call.forget_me")
 FLOW_WRITES = ("call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack")
 for rule, acts in (("P4f", FLOW_READS), ("P5f", FLOW_WRITES), ("P5v", VOICE_LOGIN)):
     for act in acts:
@@ -238,6 +238,9 @@ for act in STAFF_S1 + ("staff.call_state_read",):
 for act in STAFF_S1 + ("staff.call_state_read",):
     add("P31" if act == "staff.call_state_read" else "P30", f"{act} from owner-cli", Subject("owner-cli", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
 
+# P33 full forget by customer: the retention identity only
+add("P33", "staff.customer_forget from retention", Subject("retention", "internal"), "staff.customer_forget", Resource("staff"), ctx(), True)
+add("P33", "staff.customer_forget from the console", Subject("console", "internal"), "staff.customer_forget", Resource("staff"), ctx(), False, "P29", "identity not allowed")
 # P32 bank counts: the e2e identity only, not even the console
 add("P32", "staff.bank_counts from e2e", Subject("e2e", "internal"), "staff.bank_counts", Resource("staff"), ctx(), True)
 for who, subj in (("console", Subject("console", "internal")), ("the agent", AGENT_CAP), ("no identity", Subject(None, "internal"))):

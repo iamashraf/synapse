@@ -98,7 +98,7 @@ def test_flaky_warning_names_case_and_outcome_only():
 
 def test_tool_schemas_are_the_workers():
     assert {t["name"] for t in tool_schemas("lost_card")} == {"list_cards", "request_freeze", "recall_memory", "transfer"}
-    assert {t["name"] for t in tool_schemas("front_door")} == {"check_verification", "transfer"}
+    assert {t["name"] for t in tool_schemas("front_door")} == {"check_verification", "transfer", "verify_caller"}
 
 
 def test_unscripted_tool_is_hard_fail():

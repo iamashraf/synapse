@@ -1,0 +1,289 @@
+"""Forget me: the call-state action (memory, then voiceprint), the staff endpoint, the spoken flow, and the memory-save skip.
+
+The memory service is the real app behind a TestClient; call-state reaches it through `memory_delete`, as the stack does
+over HTTP. Text the caller said or a template digit must never reach the audit log."""
+import asyncio
+import functools
+import json
+
+import httpx
+import pytest
+from fake_llm import FakeLLM, call
+from fastapi.testclient import TestClient
+from test_memory import FakeCallState, auth, save
+from test_voice_callstate import (ORIGIN, dob, keypad, make_env, record, second_call, unit, voice)
+from verify_harness import verify_harness
+from voice_session import Speech
+from voiceprint_fakes import FakeEmbedder
+
+from livekit.agents import llm
+from synapse.callstate.app import http_memory_delete
+from synapse.memory.app import create_app as create_memory
+from synapse.callstate.voiceprints import VoicePrints
+from synapse.tls.asgi import PolicyMiddleware
+from synapse.tls.policies import CALLSTATE, MEMORY
+from synapse.workers import lines
+from synapse.workers.common import save_call_memory
+from synapse.workers.front_door import FrontDoor
+
+SAVED = "I lost my debit card in Paris on the ninth of March"
+
+
+def sync(fn):
+    @functools.wraps(fn)
+    def wrapper(*a, **kw):
+        asyncio.run(fn(*a, **kw))
+    return wrapper
+
+
+class Memory:
+    """The real memory service plus a switch to make its delete fail."""
+
+    def __init__(self, tmp_path):
+        self.c = TestClient(create_memory(FakeCallState(), str(tmp_path / "m.db")))
+        self.down = 0  # the next `down` delete requests fail
+
+    def __call__(self, customer_id: str) -> int:
+        if self.down:
+            self.down -= 1
+            raise httpx.ConnectError("down")
+        r = self.c.delete(f"/customers/{customer_id}/memory")
+        r.raise_for_status()
+        return r.json()["deleted"]
+
+    def rows(self, call="a") -> list:
+        return self.c.get(f"/calls/{call}/memory", headers=auth(call)).json()["entries"]
+
+
+@pytest.fixture
+def mem(tmp_path):
+    m = Memory(tmp_path)
+    assert save(m.c, "a", SAVED).status_code == 200 and save(m.c, "b", "other customer").status_code == 200
+    return m
+
+
+@pytest.fixture
+def env(tmp_path, mem):  # a voice-only call: voice_verified
+    e = make_env(tmp_path, memory_delete=mem)
+    assert voice(e, "C1001", unit(0)).json() == {"verified": True}
+    return e
+
+
+@pytest.fixture
+def env_strong(tmp_path, mem):  # keypad-verified: strong_verified
+    e = make_env(tmp_path, memory_delete=mem)
+    assert keypad(e).status_code == 200 and record(e)["tier"] == "strong_verified"
+    return e
+
+
+def forget(e):
+    return e.c.post(f"/calls/{e.id}/forget", headers=e.auth)
+
+
+def audit(e):
+    return [json.loads(line) for line in e.audit_path.read_text().splitlines()]
+
+
+def test_forget_removes_memory_and_voiceprint(env_strong, mem):
+    assert forget(env_strong).json() == {"done": True}
+    assert mem.rows() == [] and mem.rows("b") != []  # only this customer's rows
+    assert "C1001" not in env_strong.vp._t
+
+
+def test_voice_no_longer_matches_after_forget(env_strong):
+    forget(env_strong)
+    other = second_call(env_strong)
+    assert voice(other, "C1001", unit(0)).json() == {"verified": False, "attempts_left": 2}
+
+
+def test_new_verified_call_recalls_nothing_after_forget(env_strong, mem):
+    forget(env_strong)
+    other = second_call(env_strong)
+    assert keypad(other).status_code == 200 and record(other)["tier"] == "strong_verified"
+    assert mem.rows() == []  # what the second call's recall returns: the memory service holds nothing for C1001
+
+
+def test_unverified_or_voice_only_caller_refused(env, mem, tmp_path):
+    r = forget(env)
+    assert r.status_code == 403 and r.json()["detail"] == "tier too low"
+    assert mem.rows() != [] and "C1001" in env.vp._t
+    assert audit(env)[-1]["action"] == "forget_me" and audit(env)[-1]["outcome"] == "refused"
+    fresh = second_call(env)  # no customer at all
+    assert forget(fresh).status_code == 403
+
+
+def test_memory_failure_leaves_everything_and_reports_partial(env_strong, mem):
+    mem.down = 2  # the first try and its one retry
+    assert forget(env_strong).json() == {"done": False, "remaining": ["memory"]}
+    assert "C1001" in env_strong.vp._t and mem.rows() != []  # the caller can still verify by voice to retry
+    assert audit(env_strong)[-1]["outcome"] == "refused" and audit(env_strong)[-1]["reason"] == "partial: memory"
+
+
+def test_one_failed_memory_try_is_retried(env_strong, mem):
+    mem.down = 1
+    assert forget(env_strong).json() == {"done": True} and mem.rows() == []
+
+
+def test_voiceprint_failure_after_memory_success_is_reported_and_retry_finishes(env_strong, mem, monkeypatch):
+    real, fails = env_strong.vp.delete, [True]
+
+    def flaky(cid):
+        if fails:
+            fails.pop()
+            raise OSError("disk")
+        return real(cid)
+    monkeypatch.setattr(env_strong.vp, "delete", flaky)
+    assert forget(env_strong).json() == {"done": False, "remaining": ["voiceprint"]}
+    assert mem.rows() == []
+    assert audit(env_strong)[-1]["reason"] == "partial: voiceprint"
+    assert forget(env_strong).json() == {"done": True}  # the retry repeats only what remains
+
+
+def test_forget_is_idempotent(env_strong):
+    assert forget(env_strong).json() == {"done": True} and forget(env_strong).json() == {"done": True}
+
+
+def test_audit_records_the_request_without_content(env_strong):
+    forget(env_strong)
+    row = audit(env_strong)[-1]
+    assert (row["action"], row["outcome"], row["reason"]) == ("forget_me", "allowed", "memory=1 voiceprint=True")
+    text = env_strong.audit_path.read_text()
+    assert "Paris" not in text and "1.0" not in text
+
+
+def as_peer(app, policy, peer):
+    """The app behind the mutual-TLS route policy, with `peer` as the identity the certificate gave."""
+    guard = PolicyMiddleware(app, policy)
+
+    async def asgi(scope, receive, send):
+        if scope["type"] == "http":
+            scope = {**scope, "state": {"peer": peer}}
+        await guard(scope, receive, send)
+    return asgi
+
+
+def test_admin_forget_needs_the_staff_identity(env_strong, mem):
+    path = "/admin/customers/C1001/forget"
+    for peer in ("agent", "browser", None):
+        c = TestClient(as_peer(env_strong.app, CALLSTATE, peer), base_url=ORIGIN, headers={"Origin": ORIGIN})
+        assert c.post(path).status_code == 403
+    assert mem.rows() != [] and "C1001" in env_strong.vp._t
+    staff = TestClient(as_peer(env_strong.app, CALLSTATE, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    assert staff.post(path).json() == {"done": True}
+    assert mem.rows() == [] and "C1001" not in env_strong.vp._t
+    row = audit(env_strong)[-1]
+    assert row["action"] == "forget_me" and row["actor"] == "retention" and row["customer_id"] == "C1001"
+    assert staff.post(path).json() == {"done": True}  # idempotent, same shape
+
+
+def test_admin_forget_reports_partial_and_rejects_a_bad_id(env_strong, mem):
+    mem.down = 2
+    c = env_strong.c
+    assert c.post("/admin/customers/C1001/forget").json() == {"done": False, "remaining": ["memory"]}
+    assert c.post("/admin/customers/not%20an%20id/forget").status_code == 422
+
+
+def test_the_worker_route_is_for_the_agent_identity():
+    assert CALLSTATE["POST /calls/{call_id}/forget"] == {"agent"}
+    assert MEMORY["DELETE /customers/{customer_id}/memory"] == {"callstate", "retention"}
+
+
+def test_http_memory_delete_calls_the_route_and_raises_on_failure():
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path, request.headers.get("authorization")))
+        return httpx.Response(200 if request.url.path.endswith("C1001/memory") else 500, json={"deleted": 3})
+    delete = http_memory_delete("http://memory:8801", transport=httpx.MockTransport(handler))
+    assert delete("C1001") == 3 and seen == [("DELETE", "/customers/C1001/memory", None)]
+    with pytest.raises(httpx.HTTPStatusError):
+        delete("C1002")
+
+
+# the spoken flow
+
+def spoken(tmp_path, tier="strong_verified", **kw):
+    m = Memory(tmp_path)
+    save(m.c, "a", SAVED)
+    return m, verify_harness(tmp_path, embedder=FakeEmbedder(unit(0)), enrolled={"C1001": unit(0)}, tier=tier,
+                             memory_delete=m, **kw)
+
+
+def ask(*replies, gap=9.0):
+    return [Speech("delete my saved data", 0.5, 2.0)] + [Speech(t, 0.5 + (i + 1) * gap, 2.0 + (i + 1) * gap)
+                                                       for i, t in enumerate(replies)]
+
+
+def asks_to_forget(tier="strong_verified") -> FakeLLM:
+    """The model's reply is keyed on the last item of its request. A verified caller's request ends in the call system's
+    note (the first, early request on the caller's words is dropped), so the call is scripted under both keys."""
+    note = llm.ChatMessage(role="system", content=[lines.verification_note(tier), lines.SYSTEM_LINES_NOTE])
+    return FakeLLM([call("delete my saved data", "forget_me"), call(note.text_content, "forget_me")])
+
+
+@sync
+async def test_spoken_forget_reads_back_then_deletes_on_strict_yes(tmp_path):
+    m, h = spoken(tmp_path)
+    llm = asks_to_forget()
+    r = await h.run(FrontDoor(), ask("yes please"), llm=llm, settle=4.0)
+    said = " ".join(r.said)
+    assert lines.FORGET_READBACK in said and lines.FORGET_OK in said and lines.FORGET_PARTIAL not in said
+    assert m.rows() == [] and "C1001" not in h.vp._t
+    assert all("yes please" not in req for req in r.requests)  # the model never sees the yes
+    assert h.deps.forgotten is True
+
+
+@sync
+@pytest.mark.parametrize("replies", [["no"], ["what about my card", "what about my card"]])
+async def test_spoken_forget_no_or_unrelated_reply_deletes_nothing(tmp_path, replies):
+    m, h = spoken(tmp_path)
+    llm = asks_to_forget()
+    r = await h.run(FrontDoor(), ask(*replies), llm=llm, settle=4.0)
+    assert lines.FORGET_READBACK in " ".join(r.said) and lines.FORGET_OK not in " ".join(r.said)
+    assert m.rows() != [] and "cancelled" in r.history and h.deps.forgotten is False
+
+
+@sync
+async def test_spoken_forget_partial_speaks_the_partial_line(tmp_path):
+    m, h = spoken(tmp_path)
+    m.down = 2
+    llm = asks_to_forget()
+    r = await h.run(FrontDoor(), ask("yes"), llm=llm, settle=4.0)
+    said = " ".join(r.said)
+    assert lines.FORGET_PARTIAL in said and lines.FORGET_OK not in said and "partial" in r.history
+    assert m.rows() != [] and h.deps.forgotten is False
+
+
+@sync
+async def test_spoken_forget_refused_below_strong(tmp_path):
+    m, h = spoken(tmp_path, tier="voice_verified")
+    llm = asks_to_forget("voice_verified")
+    r = await h.run(FrontDoor(), ask(), llm=llm, settle=3.0)
+    said = " ".join(r.said)
+    assert lines.FORGET_REFUSED in said and lines.FORGET_READBACK not in said
+    assert "not verified enough" in r.history and m.rows() != []
+
+
+@sync
+async def test_nothing_is_saved_at_hang_up_after_a_forget(tmp_path, monkeypatch):
+    import synapse.workers.common as common
+    monkeypatch.setattr(common, "make_async_sdk", lambda role: (_ for _ in ()).throw(RuntimeError("no model in this test")))  # the summary step fails fast, off the network
+    from types import SimpleNamespace
+    saved = []
+
+    class Mem:
+        call_id = "c1"
+
+        async def save(self, kind, text):
+            saved.append(kind)
+    msg = SimpleNamespace(role="user", text_content="delete my saved data")
+    session = SimpleNamespace(history=SimpleNamespace(messages=lambda: [msg]), userdata=SimpleNamespace(forgotten=True))
+    await save_call_memory(session, Mem())
+    assert saved == []
+    session.userdata.forgotten = False
+    await save_call_memory(session, Mem())
+    assert saved[:1] == ["transcript"]
+
+
+def test_the_forget_tool_is_on_the_front_door_only():
+    assert "forget_me" in [t.id for t in FrontDoor().tools]

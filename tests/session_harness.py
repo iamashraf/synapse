@@ -457,7 +457,7 @@ class FakeJobCtx:
         self.failing_sids = set()
         self.client = None  # the worker's call-state client (a fake)
         self.room_handlers = {}
-        self.room = SimpleNamespace(on=lambda name: (lambda fn: self.room_handlers.setdefault(name, []).append(fn) or fn))
+        self.room = SimpleNamespace(on=lambda name, fn=None: (self.room_handlers.setdefault(name, []).append(fn) or fn) if fn else (lambda f: self.room_handlers.setdefault(name, []).append(f) or f))
         self.add_shutdown_callback = self.shutdown_callbacks.append
 
     @property

@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.audit.keys import KeyRing, keygen
 from synapse.audit.verify import verify_dir
-from synapse.callstate.app import RESERVED_ROWS, create_app
+from synapse.callstate.app import create_app
 from synapse.callstate.limits import InMemoryCallLimiter
 from synapse.policy.routes import CALLSTATE_ROUTES, RouteSpec
 from synapse.policy.service import Decider, check_alignment, check_routes
@@ -539,6 +539,8 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "POST /calls/{call_id}/dob": ("call.dob_verify", ("internal",), False),
         "POST /calls/{call_id}/reset_verification": ("call.reset_verification", ("internal",), False),
         "DELETE /calls/{call_id}/voiceprint": ("call.forget_voiceprint", ("internal",), False),
+        "POST /calls/{call_id}/forget": ("call.forget_me", ("internal",), False),
+        "POST /admin/customers/{customer_id}/forget": ("staff.customer_forget", ("internal",), True),
         **{f"{m} /staff/{n}": (a, ("internal",), True)  # decided by the guard on the peer's identity; the staff token is the route's own
            for m, n, a in (("GET", "bank/counts", "staff.bank_counts"), ("GET", "calls", "staff.calls_list"),("GET", "calls/{call_id}", "staff.call_read"),
                            ("GET", "calls/{call_id}/state", "staff.call_state_read"), ("GET", "events", "staff.events_read"),
@@ -1041,7 +1043,7 @@ def test_the_call_state_app_has_no_route_without_an_entry_and_the_table_agrees_w
     monkeypatch.setenv("SDK_DIST", str(tmp_path))  # the /sdk mount exists only then
     app = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
     check_routes(app, CALLSTATE_ROUTES)  # raises naming any route with no entry and any entry with no route
-    check_alignment(CALLSTATE_ROUTES, {k: v for k, v in CALLSTATE.items() if k not in ("POST /test/reset_bank", *RESERVED_ROWS)})  # posture row: see test_callstate_store
+    check_alignment(CALLSTATE_ROUTES, {k: v for k, v in CALLSTATE.items() if k not in ("POST /test/reset_bank",)})  # posture row: see test_callstate_store
     for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card"):
         spec = CALLSTATE_ROUTES[f"POST /calls/{{call_id}}/action/{n}"]
         assert (spec.action, spec.listeners, spec.static) == (f"bank.{n}", frozenset({"internal"}), False)

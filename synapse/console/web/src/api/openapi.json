@@ -91,7 +91,6 @@
           "agent": {
             "anyOf": [
               {
-                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -102,7 +101,6 @@
           },
           "can": {
             "items": {
-              "maxLength": 200,
               "type": "string"
             },
             "title": "Can",
@@ -111,7 +109,6 @@
           "ended_reason": {
             "anyOf": [
               {
-                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -123,7 +120,6 @@
           "flow": {
             "anyOf": [
               {
-                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -143,15 +139,12 @@
             ]
           },
           "id": {
-            "maxLength": 200,
-            "pattern": "^[0-9a-f]{32}$",
             "title": "Id",
             "type": "string"
           },
           "line": {
             "anyOf": [
               {
-                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -170,7 +163,6 @@
           "started_at": {
             "anyOf": [
               {
-                "maxLength": 200,
                 "type": "string"
               },
               {
@@ -190,7 +182,6 @@
           "step": {
             "anyOf": [
               {
-                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -202,7 +193,6 @@
           "step_entered_at": {
             "anyOf": [
               {
-                "maxLength": 200,
                 "type": "string"
               },
               {
@@ -214,7 +204,6 @@
           "step_type": {
             "anyOf": [
               {
-                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -226,7 +215,6 @@
           "tier": {
             "anyOf": [
               {
-                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -238,8 +226,6 @@
           "trace_id": {
             "anyOf": [
               {
-                "maxLength": 200,
-                "pattern": "^[0-9a-f]{32}$",
                 "type": "string"
               },
               {
@@ -251,7 +237,6 @@
           "trace_ref": {
             "anyOf": [
               {
-                "maxLength": 200,
                 "type": "string"
               },
               {
@@ -270,7 +255,6 @@
           "version": {
             "anyOf": [
               {
-                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -295,7 +279,6 @@
           "agent": {
             "anyOf": [
               {
-                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -306,7 +289,6 @@
           },
           "can": {
             "items": {
-              "maxLength": 200,
               "type": "string"
             },
             "title": "Can",
@@ -315,7 +297,6 @@
           "flow": {
             "anyOf": [
               {
-                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -325,15 +306,12 @@
             "title": "Flow"
           },
           "id": {
-            "maxLength": 200,
-            "pattern": "^[0-9a-f]{32}$",
             "title": "Id",
             "type": "string"
           },
           "line": {
             "anyOf": [
               {
-                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -345,7 +323,6 @@
           "started_at": {
             "anyOf": [
               {
-                "maxLength": 200,
                 "type": "string"
               },
               {
@@ -365,7 +342,6 @@
           "step": {
             "anyOf": [
               {
-                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -377,7 +353,6 @@
           "step_entered_at": {
             "anyOf": [
               {
-                "maxLength": 200,
                 "type": "string"
               },
               {
@@ -389,7 +364,6 @@
           "step_type": {
             "anyOf": [
               {
-                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -401,7 +375,6 @@
           "tier": {
             "anyOf": [
               {
-                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -413,8 +386,6 @@
           "trace_id": {
             "anyOf": [
               {
-                "maxLength": 200,
-                "pattern": "^[0-9a-f]{32}$",
                 "type": "string"
               },
               {
@@ -426,7 +397,6 @@
           "version": {
             "anyOf": [
               {
-                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -456,7 +426,6 @@
           "next": {
             "anyOf": [
               {
-                "maxLength": 200,
                 "type": "string"
               },
               {
@@ -820,20 +789,28 @@
       "GraphRef": {
         "properties": {
           "flow": {
-            "maxLength": 2000,
-            "title": "Flow",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow"
           },
           "version": {
-            "maxLength": 2000,
-            "title": "Version",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
-        "required": [
-          "flow",
-          "version"
-        ],
         "title": "GraphRef",
         "type": "object"
       },
@@ -1048,26 +1025,39 @@
       "PathItem": {
         "properties": {
           "at": {
-            "maxLength": 200,
-            "title": "At",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
           },
           "event": {
-            "maxLength": 2000,
-            "title": "Event",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event"
           },
           "step": {
-            "maxLength": 2000,
-            "title": "Step",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
           }
         },
-        "required": [
-          "step",
-          "event",
-          "at"
-        ],
         "title": "PathItem",
         "type": "object"
       },
@@ -1209,9 +1199,15 @@
       "TranscriptItem": {
         "properties": {
           "at": {
-            "maxLength": 200,
-            "title": "At",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
           },
           "flag": {
             "title": "Flag",
@@ -1233,7 +1229,6 @@
           }
         },
         "required": [
-          "at",
           "who",
           "text"
         ],

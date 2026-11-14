@@ -69,11 +69,25 @@ def visible(user, kind: str, data: dict) -> bool:
     return False
 
 
+class Lease:
+    """One stream slot. release() is idempotent, so it can run from the generator's finally and from the response's
+    background task: a stream whose generator never starts still gives its slot back, and never twice."""
+
+    def __init__(self, hub, sid: str):
+        self.hub, self.sid, self.done = hub, sid, False
+
+    def release(self) -> None:
+        if not self.done:
+            self.done = True
+            self.hub.release(self.sid)
+
+
 class EventHub:
-    def __init__(self, client: CallState | None, models, *, ring_size=1000, queue_size=256, max_streams=3,
+    def __init__(self, client: CallState | None, models, *, ring_size=1000, queue_size=256, max_streams=3, max_total=50,
                  poll_interval=1.0, backoff_cap=10.0):
         self.client, self.m = client, models
         self.ring: deque[Event] = deque(maxlen=ring_size)
+        self.max_total = max_total
         self.queue_size, self.max_streams, self.poll_interval, self.backoff_cap = queue_size, max_streams, poll_interval, backoff_cap
         self.next_id, self.cursor, self.backoff, self.fails = 1, None, 0.0, 0
         # why live calls are unavailable, None while fine: "missing" or "rejected" (staff secret) or "down"
@@ -131,9 +145,13 @@ class EventHub:
 
     def acquire(self, sid: str) -> None:
         with self.lock:
-            if self.streams.get(sid, 0) >= self.max_streams:
+            if self.streams.get(sid, 0) >= self.max_streams or sum(self.streams.values()) >= self.max_total:
                 raise ApiError(429, "too_many_streams", "This session already has the most live streams it can have.")
             self.streams[sid] = self.streams.get(sid, 0) + 1
+
+    def lease(self, sid: str) -> "Lease":
+        self.acquire(sid)
+        return Lease(self, sid)
 
     def release(self, sid: str) -> None:
         with self.lock:
@@ -194,13 +212,13 @@ class EventHub:
                 payload = self.m.CallBase.model_validate({
                     "state": "live", "started_at": at, "trace_id": item.get("trace_id"), **d,
                     **{k: call.get(k) for k in ("step", "step_type", "agent", "tier", "step_entered_at") if k in call},
-                    "id": id})
+                    "id": id}, context={"call_id": id})
             elif kind == "call.step":
-                payload = self.m.StepEvent.model_validate({"id": id, "at": at, "step": d["step"], "event": d["event"]})
+                payload = self.m.StepEvent.model_validate({"id": id, "at": at, "step": d["step"], "event": d["event"]}, context={"call_id": id})
             elif kind == "call.transcript":
-                payload = self.m.TranscriptEvent.model_validate({"id": id, "at": at, "who": d["who"], "text": d["text"]})
+                payload = self.m.TranscriptEvent.model_validate({"id": id, "at": at, "who": d["who"], "text": d["text"]}, context={"call_id": id})
             else:
-                payload = self.m.EndedEvent.model_validate({"id": id, "at": at, "reason": d["reason"]})
+                payload = self.m.EndedEvent.model_validate({"id": id, "at": at, "reason": d["reason"]}, context={"call_id": id})
         except (KeyError, TypeError, ValueError, ValidationError) as e:
             log.warning(json.dumps({"event": "event_skipped", "error_type": type(e).__name__}))
             return

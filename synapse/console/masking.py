@@ -1,43 +1,69 @@
 """Masking for everything that leaves the gateway about a call. Defence in depth: call-state masks too.
 
-`Masked` fields run `mask_text` on validation; `Safe` fields are format-constrained (ids, times, enums).
-`check_models` refuses a response model with any other `str` field, so new free text cannot slip through.
+ONE masker: the house `synapse.guard.mask_display`; `mask_text` is a thin wrapper and there is no second regex set.
+`Masked` fields run it on validation. `safe(pattern)` fields are format-checked instead (ids, times, names, enums):
+strict ones reject a bad value, lenient ones become null with one log line carrying the call id and never the value.
+`check_models` refuses a response model with any other `str` field, or a Safe field declared without a pattern.
 """
+import json
+import logging
 import re
 import typing
 from typing import Annotated, Any
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field
 
-_PIN = re.compile(r"(?i)(\b(?:pin|passcode)\b[^\d\n]{0,15})\d{3,8}\b")
-_CARD = re.compile(r"\b\d(?:[ -]?\d){12,18}\b")
-_TOKEN = re.compile(r"(?i)\b(?:bearer|token)\b([\s:=]+)[A-Za-z0-9._~+/=-]{8,}|\b(?:sk|tok|pk)_[A-Za-z0-9_]{8,}")
-_CUST = re.compile(r"(?i)\bcust(?:omer)?(?:[ _-]?id)?[ :=_-]*[A-Za-z]{0,3}[-_]?\d{3,}\b")
+from synapse.guard import mask_display
+
+log = logging.getLogger("synapse.console")
 
 
 def mask_text(text: str) -> str:
-    text = _PIN.sub(lambda m: m.group(1) + "****", text)
-    text = _TOKEN.sub("[token]", text)
-    text = _CUST.sub("[customer]", text)
-    return _CARD.sub(lambda m: "****" + re.sub(r"\D", "", m.group(0))[-4:], text)
+    return mask_display(text)
 
 
-def mask_value(v: Any) -> Any:
+# values under these keys are format-checked ids, times and enums: never passed through the masker (it would rewrite a 32-hex id)
+FORMAT_KEYS = frozenset({"id", "trace_id", "trace_ref", "sha256", "at", "started_at", "step_entered_at", "can", "state", "who",
+                         "flag", "next"})
+
+
+def mask_value(v: Any, key: str | None = None) -> Any:
+    if key in FORMAT_KEYS:
+        return v
     if isinstance(v, str):
         return mask_text(v)
     if isinstance(v, dict):
-        return {k: mask_value(x) for k, x in v.items()}
+        return {k: mask_value(x, k) for k, x in v.items()}
     if isinstance(v, list):
-        return [mask_value(x) for x in v]
+        return [mask_value(x, key) for x in v]
     return v
 
 
 class _Safe:
-    pass
+    def __init__(self, pattern: str | None):
+        self.pattern = pattern
 
 
 Masked = Annotated[str, AfterValidator(mask_text), Field(max_length=2000)]
-Safe = Annotated[str, _Safe(), Field(max_length=200)]
+Safe = Annotated[str, _Safe(None)]  # a bare marker: check_models refuses it (no pattern)
+
+
+def safe(pattern: str, *, lenient: bool = False, mask: bool = False):
+    """A str that must fully match `pattern`. lenient: a mismatch becomes None (and one log line); else it is an error.
+    mask: the matching value also goes through the house masker (a name such as pin_4821 still matches an identifier)."""
+    rx = re.compile(pattern)
+
+    def check(v, info):
+        if v is None and lenient:
+            return None
+        if isinstance(v, str) and rx.fullmatch(v):
+            return mask_text(v) if mask else v
+        if not lenient:
+            raise ValueError("format")
+        call_id = (info.context or {}).get("call_id") or (info.data or {}).get("id")
+        log.warning(json.dumps({"event": "unsafe_field", "field": info.field_name, "call_id": call_id}))
+        return None
+    return Annotated[str | None if lenient else str, _Safe(pattern), BeforeValidator(check)]
 
 
 def _bare_str(ann) -> bool:
@@ -53,6 +79,14 @@ def _bare_str(ann) -> bool:
     return any(_bare_str(a) for a in typing.get_args(ann))
 
 
+def _walk(ann):
+    yield ann
+    for a in typing.get_args(ann):
+        yield from _walk(a)
+    if typing.get_origin(ann) is Annotated:
+        yield from (m for m in typing.get_args(ann)[1:])
+
+
 def check_models(models) -> None:
     seen, todo = set(), list(models)
     while todo:
@@ -62,12 +96,9 @@ def check_models(models) -> None:
         seen.add(m)
         for name, f in m.model_fields.items():
             ann = typing.Annotated[(f.annotation, *f.metadata)] if f.metadata else f.annotation
+            nodes = list(_walk(ann))
+            if any(isinstance(n, _Safe) and not n.pattern for n in nodes):
+                raise ValueError(f"{m.__name__}.{name} is a Safe field without a pattern")
             if _bare_str(ann):
                 raise ValueError(f"{m.__name__}.{name} is free text not marked Masked or Safe")
-            todo += [a for a in _walk(ann) if isinstance(a, type) and issubclass(a, BaseModel)]
-
-
-def _walk(ann):
-    yield ann
-    for a in typing.get_args(ann):
-        yield from _walk(a)
+            todo += [a for a in nodes if isinstance(a, type) and issubclass(a, BaseModel)]

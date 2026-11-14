@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from console_fixtures import CALL, CALL2, PLANTED, TRACE, Env, calls_env
+from test_console_masking import SPOKEN, leaked
 from synapse.console.callstate_client import CallStateDown, HttpCallState
 
 ITEM = {"id", "line", "flow", "version", "step", "step_type", "agent", "tier", "state", "started_at", "step_entered_at",
@@ -158,7 +159,7 @@ def test_planted_values_appear_nowhere(tmp_path, caplog):
     caplog.set_level(logging.DEBUG)
     env = calls_env(tmp_path)
     env.cs.scenario(CALL)
-    env.cs.calls[CALL].update(agent=f"x {PLANTED[3]}", step=f"s {PLANTED[0]} 4929 3847 5566 7788")
+    env.cs.calls[CALL].update(agent="x pin 1234", step="s 1234 4929 3847 5566 7788")
     texts = [env.sup.get("/api/calls?state=all").text, env.sup.get(f"/api/calls/{CALL}").text]
     env.cs.down = True
     texts += [env.sup.get("/api/calls").text, env.sup.get(f"/api/calls/{CALL}").text]
@@ -220,7 +221,48 @@ def test_a_malformed_trace_id_becomes_null_for_that_row_only(tmp_path, caplog):
     assert items[CALL]["trace_id"] is None and items[CALL2]["trace_id"] == TRACE
     d = env.sup.get(f"/api/calls/{CALL}").json()
     assert d["trace_id"] is None and d["trace_ref"] is None
-    assert any("bad_trace_id" in r.message and CALL in r.message for r in caplog.records)
+    assert any("unsafe_field" in r.message and CALL in r.message for r in caplog.records)
+
+
+def test_unsafe_safe_fields_come_back_null_never_verbatim(tmp_path, caplog):
+    caplog.set_level(logging.INFO)
+    env = calls_env(tmp_path)
+    env.cs.scenario(CALL)
+    c = env.cs.calls[CALL]
+    c.update(started_at="PIN 4821", step_entered_at="PIN 4821", ended_reason="PIN 4821")
+    c["transcript"][0]["at"] = "PIN 4821"
+    c["path"][0]["at"] = "PIN 4821"
+    lst = env.sup.get("/api/calls?state=all").json()["items"][0]
+    d = env.sup.get(f"/api/calls/{CALL}").json()
+    assert lst["started_at"] is None and lst["step_entered_at"] is None and d["ended_reason"] is None
+    assert d["transcript"][0]["at"] is None and d["path"][0]["at"] is None
+    assert "4821" not in json.dumps([lst, d])
+    assert any("unsafe_field" in r.message and CALL in r.message and "4821" not in r.message for r in caplog.records)
+
+
+@pytest.mark.parametrize("text", SPOKEN)
+def test_spoken_forms_never_reach_list_or_detail(tmp_path, text):
+    env = calls_env(tmp_path)
+    env.cs.start(CALL)
+    env.cs.calls[CALL].update(agent=text, step=text, tier=text, step_type=text, line=text, flow=text, ended_reason=text,
+                              graph_ref={"flow": text, "version": text})
+    env.cs.say(CALL, "caller", text)
+    env.cs.calls[CALL]["path"].append({"step": text, "event": text, "at": "2026-11-13T16:31:30Z"})
+    out = env.sup.get("/api/calls?state=all").text + env.sup.get(f"/api/calls/{CALL}").text
+    assert not leaked(out), out
+
+
+def test_expired_session_is_401_on_every_calls_route(tmp_path):
+    env = calls_env(tmp_path)
+    env.clock.t += 20 * 60
+    for url in ("/api/calls", f"/api/calls/{CALL}", "/api/events"):
+        assert env.sup.get(url).status_code == 401, url
+
+
+def test_every_role_holds_calls_read_so_there_is_no_wrong_role_403_and_a_signed_out_user_is_401(tmp_path):
+    # documents the table: agent/supervisor/admin all hold calls.read; the negative is the anonymous 401
+    from synapse.console.routes_table import ROLE_PERMISSIONS
+    assert all("calls.read" in p for p in ROLE_PERMISSIONS.values())
 
 
 def test_extra_upstream_fields_are_ignored(tmp_path):

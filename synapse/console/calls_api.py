@@ -15,20 +15,27 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response, StreamingResponse
+from starlette.background import BackgroundTask
 from opentelemetry import context as otel_context
 from opentelemetry.propagate import extract
-from pydantic import BaseModel, Field, ValidationError, ValidationInfo, field_validator
+from pydantic import BaseModel, ValidationError
 
 from . import events, masking
 from .auth import Subject, require
 from .authz import authorize
 from .callstate_client import CallState, CallStateDown, NotConfigured
 from .errors import ApiError
-from .masking import Masked, Safe
+from .masking import Masked, safe
 
 log = logging.getLogger("synapse.console")
 CALL_ID = re.compile(r"[0-9a-f]{32}")
-Id = Annotated[Safe, Field(pattern=r"^[0-9a-f]{32}$")]
+Id = safe(r"[0-9a-f]{32}")
+Stamp = safe(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z", lenient=True)  # RFC 3339 UTC
+Name = safe(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}", lenient=True, mask=True)
+Reason = safe(r"hangup|closed|expired", lenient=True)
+TraceId = safe(r"[0-9a-f]{32}", lenient=True)
+Sha = safe(r"[0-9a-f]{64}")
+Can = safe(r"[a-z]+\.[a-z]+")
 
 
 @dataclass
@@ -40,78 +47,70 @@ class CallsConfig:
     ring_size: int = 1000
     queue_size: int = 256
     max_streams: int = 3
+    max_total: int = 50
     backoff_cap: float = 10.0
 
 
 class CallBase(BaseModel):
     id: Id
-    line: Masked | None = None
-    flow: Masked | None = None
-    version: Masked | None = None
-    step: Masked | None = None
-    step_type: Masked | None = None
-    agent: Masked | None = None
-    tier: Masked | None = None
+    line: Name = None
+    flow: Name = None
+    version: Name = None
+    step: Name = None
+    step_type: Name = None
+    agent: Name = None
+    tier: Name = None
     state: Literal["live", "ended"]
-    started_at: Safe | None = None
-    step_entered_at: Safe | None = None
-    trace_id: Annotated[Safe, Field(pattern=r"^[0-9a-f]{32}$")] | None = None
-
-
-    @field_validator("trace_id", mode="before")
-    @classmethod
-    def _bad_trace_id_is_null(cls, v, info: ValidationInfo):
-        if v is None or (isinstance(v, str) and CALL_ID.fullmatch(v)):
-            return v
-        log.warning(json.dumps({"event": "bad_trace_id", "call_id": info.data.get("id")}))
-        return None
+    started_at: Stamp = None
+    step_entered_at: Stamp = None
+    trace_id: TraceId = None
 
 
 class CallItem(CallBase):
-    can: list[Safe]
+    can: list[Can]
 
 
 class TranscriptItem(BaseModel):
-    at: Safe
+    at: Stamp = None
     who: Literal["caller", "agent", "system"]
     text: Masked
     flag: None = None
 
 
 class PathItem(BaseModel):
-    step: Masked
-    event: Masked
-    at: Safe
+    step: Name = None
+    event: Name = None
+    at: Stamp = None
 
 
 class GraphRef(BaseModel):
-    flow: Masked
-    version: Masked
+    flow: Name = None
+    version: Name = None
 
 
 class CallDetail(CallItem):
-    trace_ref: Safe | None = None
+    trace_ref: safe(r"trace:[0-9a-f]{32}") | None = None
     transcript: list[TranscriptItem]
     path: list[PathItem]
     graph_ref: GraphRef | None = None
-    ended_reason: Masked | None = None
+    ended_reason: Reason = None
 
 
 class CallList(BaseModel):
     items: list[CallItem]
-    next: Safe | None = None
+    next: safe(r"[A-Za-z0-9_-]{1,64}") | None = None
 
 
 class StepEvent(BaseModel):
     id: Id
-    step: Masked
-    event: Masked
-    at: Safe
+    step: Name = None
+    event: Name = None
+    at: Stamp = None
 
 
 class TranscriptEvent(BaseModel):
     id: Id
-    at: Safe
+    at: Stamp = None
     who: Literal["caller", "agent", "system"]
     text: Masked
     flag: None = None
@@ -119,20 +118,20 @@ class TranscriptEvent(BaseModel):
 
 class EndedEvent(BaseModel):
     id: Id
-    at: Safe
-    reason: Masked
+    at: Stamp = None
+    reason: Reason = None
 
 
 class FlowPublished(BaseModel):
-    flow: Masked
-    version: Masked
-    sha256: Safe
+    flow: Name = None
+    version: Name = None
+    sha256: Sha
 
 
 class LineBound(BaseModel):
-    line: Masked
-    flow: Masked
-    version: Masked
+    line: Name = None
+    flow: Name = None
+    version: Name = None
 
 
 MODELS = [CallList, CallDetail, StepEvent, TranscriptEvent, EndedEvent, FlowPublished, LineBound]
@@ -145,7 +144,7 @@ class _Models:
 
 def make_hub(calls: CallsConfig) -> events.EventHub:
     return events.EventHub(calls.client, _Models, ring_size=calls.ring_size, queue_size=calls.queue_size,
-                           max_streams=calls.max_streams, poll_interval=calls.poll_interval, backoff_cap=calls.backoff_cap)
+                           max_streams=calls.max_streams, max_total=calls.max_total, poll_interval=calls.poll_interval, backoff_cap=calls.backoff_cap)
 
 
 @contextmanager
@@ -211,7 +210,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
             with _trace(request):
                 rows = await client.list_calls(state, 50)
             can = _can(who.user)
-            return CallList(items=[CallItem(**{**row, "can": can}) for row in rows]).model_dump()
+            return CallList(items=[CallItem.model_validate({**row, "can": can}, context={"call_id": row.get("id")}) for row in rows]).model_dump()
         except (CallStateDown, ValidationError, TypeError) as e:
             log.warning(json.dumps({"event": "calls_upstream_failed", "error_type": type(e).__name__}))
             raise _down(request, who, None, _cause(e)) from None
@@ -227,8 +226,9 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
                 row = await client.get_call(call_id)
             if row is None:
                 raise ApiError(404, "not_found", "Nothing was found here.")
-            out = CallDetail(**{**row, "can": _can(who.user), "trace_ref": None,
-                                "transcript": [{**t, "flag": None} for t in row.get("transcript", [])]})
+            out = CallDetail.model_validate({**row, "can": _can(who.user), "trace_ref": None,
+                                             "transcript": [{**t, "flag": None} for t in row.get("transcript", [])]},
+                                            context={"call_id": call_id})
             out.trace_ref = f"trace:{out.trace_id}" if out.trace_id else None  # only from the validated id, never invented
             out = out.model_dump()
         except (CallStateDown, ValidationError, TypeError, AttributeError) as e:
@@ -242,7 +242,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
     async def stream(request: Request, who: Subject = Depends(require("calls.read"))):
         ctx = request.app.state.ctx
         last, invalid = _last_id(request)
-        hub.acquire(who.sid)
+        lease = hub.lease(who.sid)
 
         async def gen():
             sub = None
@@ -276,8 +276,9 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
             finally:
                 if sub is not None:
                     hub.unsubscribe(sub)
-                hub.release(who.sid)
+                lease.release()
 
-        return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+        return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+                                 background=BackgroundTask(lease.release))
 
     return r

@@ -125,3 +125,11 @@ def test_real_sized_samples_pass_the_body_limit(strong):
     rng = np.random.default_rng(1)
     samples = [rng.normal(size=EMBEDDING_DIM).tolist() for _ in range(3)]  # full-precision floats: far over the 4 KiB default cap
     assert len(str(samples)) > 4096 and enrol(strong, samples=samples).json() == {"enrolled": True}
+
+
+def test_the_consent_audit_row_carries_the_time_the_consent_row_was_stamped(strong):
+    from datetime import datetime
+    enrol(strong)
+    row = next(r for r in audit(strong) if r["action"] == "voice_enrol_consent")
+    (_, granted, _), = consent_rows(strong)
+    assert abs(datetime.fromisoformat(row["ts"]).timestamp() - granted) < 5

@@ -264,6 +264,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         set_outcome(outcome, reason)
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
                "customer_id": call["customer_id"], "action": action, "outcome": outcome, "reason": reason}
+        if call["id"] is not None:  # a row about a call carries that call's trace id (null when untraced); refusal rows keep their shape
+            row["trace_id"] = call.get("trace_id")
         if card_id is not None:  # the bank's internal card id, never a card number
             row["card_id"] = card_id
         if suppressed:  # refusals folded into this row since the last one for the same client and reason

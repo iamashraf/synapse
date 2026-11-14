@@ -429,3 +429,21 @@ def test_the_ended_reason_sets_are_exactly_the_three_values():
     from synapse.callstate import app as app_mod, store
     assert app_mod.ENDED_REASONS == {"hangup", "closed", "expired"}
     assert set(store.END_REASONS) == {"hangup", "closed", "expired"}
+
+
+def test_every_audit_row_of_a_call_carries_its_trace_id_and_an_untraced_call_has_null(tmp_path, monkeypatch, mem):
+    provider, _ = mem
+    out = {}
+    for name, prov, hdrs in (("traced", provider, {"traceparent": TP, "Authorization": "Bearer x"}), ("plain", None, {})):
+        d = tmp_path / name
+        d.mkdir()
+        app, c, _ = flow_app(d, monkeypatch, provider=prov)
+        call = new(c, app, **hdrs)
+        go_lost_card(c, call)
+        assert c.post(f"/calls/{call['call_id']}/flow/hold", json={"reason": "hold_limit"}, headers=w(call)).status_code == 204
+        rows = [json.loads(x) for x in (d / "audit.jsonl").read_text().splitlines() if call["call_id"] in x]
+        out[name] = (c.get(f"/staff/calls/{call['call_id']}", headers=H).json()["trace_id"], rows)
+    detail, rows = out["traced"]
+    assert detail == TP_ID and {r["trace_id"] for r in rows} == {TP_ID}
+    assert {r["action"] for r in rows} >= {"flow", "handoff", "joined"} and any(r["outcome"] == "hold" for r in rows)
+    assert out["plain"][0] is None and {r["trace_id"] for r in out["plain"][1]} == {None}

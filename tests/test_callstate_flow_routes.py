@@ -613,7 +613,7 @@ def test_a_hold_is_204_with_exactly_one_audit_row(env, code):
     assert r.status_code == 204 and r.content == b""
     (row,) = hold_rows(tmp)
     assert row == {"ts": row["ts"], "call_id": call["call_id"], "customer_id": "C1001", "action": "flow",
-                   "outcome": "hold", "reason": code}
+                   "outcome": "hold", "reason": code, "trace_id": None}  # no tracer in this fixture
 
 
 @pytest.mark.parametrize("body", [{"reason": "PIN 4821"}, {"reason": ""}, {}, {"reason": "hold_limit", "x": 1}, None])

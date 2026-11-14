@@ -5,6 +5,7 @@
  */
 import type { Method } from '../endpoints';
 import type { Transport, TransportRequest } from '../transport';
+import { assistantFixture } from './assistant';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
   callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, wireCallDetail, wireCallList, fixtureCatalogue, fixtureFlowVersion, fixtureLatest, fixtureLines, fixtureQueues,
@@ -76,6 +77,10 @@ const refuseReasons = (name: string, version: string): string[] => {
   return reasons;
 };
 
+
+/** An assistant fixture outcome as a reply. */
+const assistantReply = (outcome: ReturnType<typeof assistantFixture.status>): Reply =>
+  outcome.ok ? { status: outcome.status, body: outcome.body } : failure(outcome.error.status, outcome.error.code, outcome.error.message);
 
 /** Presence the agent set in this session. Reset by reloading. */
 let myPresence: PresenceAck['presence'] = 'ready';
@@ -169,6 +174,14 @@ const routes: readonly Route[] = [
     if (reasons.length > 0) return failure(409, 'bind_refused', 'This version cannot be bound.', { reasons });
     return { status: 200, body: { ...wireLine({ ...line, flow, version }), can: can(permissions, 'lines.read', 'lines.bind') } };
   }, 'lines.bind'),
+  route('GET', '/api/assistant/status', () => assistantReply(assistantFixture.status()), 'flows.draft'),
+  route('POST', '/api/assistant/sessions', () => assistantReply(assistantFixture.create()), 'flows.draft'),
+  route('DELETE', '/api/assistant/sessions/{sid}', ({ params }) => assistantReply(assistantFixture.end(params['sid'] ?? '')), 'flows.draft'),
+  route('POST', '/api/assistant/sessions/{sid}/messages', ({ params, body }) => assistantReply(assistantFixture.post(params['sid'] ?? '', body)), 'flows.draft'),
+  route('GET', '/api/assistant/sessions/{sid}/messages', ({ params }) => assistantReply(assistantFixture.messages(params['sid'] ?? '')), 'flows.draft'),
+  route('GET', '/api/assistant/sessions/{sid}/proposals', ({ params }) => assistantReply(assistantFixture.proposals(params['sid'] ?? '')), 'flows.draft'),
+  route('POST', '/api/assistant/sessions/{sid}/proposals/{pid}/accept', ({ params, body }) => assistantReply(assistantFixture.accept(params['sid'] ?? '', params['pid'] ?? '', body)), 'flows.draft'),
+  route('POST', '/api/assistant/sessions/{sid}/proposals/{pid}/reject', ({ params }) => assistantReply(assistantFixture.reject(params['sid'] ?? '', params['pid'] ?? '')), 'flows.draft'),
   route('GET', '/api/team', ({ empty }) => ({ status: 200, body: empty ? { members: [] } : fixtureTeam }), 'calls.watch'),
 ];
 

@@ -26,6 +26,7 @@ const queueNav = nav('queue', 'Queue and agents', 'Monitor', '/queue', 'users');
 const alertsNav = nav('alerts', 'Alerts', 'Monitor', '/alerts', 'bell');
 const overviewNav = nav('overview', 'Overview', 'Set up', '/overview', 'layers');
 const flowsNav = nav('flows', 'Flows', 'Set up', '/flows', 'branch');
+const builderNav = nav('builder', 'Builder chat', 'Set up', '/builder', 'sparkle');
 const agentsNav = nav('agents', 'Specialist agents', 'Set up', '/agents', 'layers');
 const toolsNav = nav('tools', 'Tools', 'Set up', '/tools', 'sliders');
 const policiesNav = nav('policies', 'Policies', 'Set up', '/policies', 'layers');
@@ -40,7 +41,7 @@ const supervisorPermissions = ['calls.read', 'calls.watch', 'flows.read', 'lines
 const adminPermissions = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'admin.users.manage'];
 
 const supervisorNav = [wallNav, queueNav, alertsNav, flowsNav, linesNav, simulatorNav];
-const adminNav = [overviewNav, flowsNav, agentsNav, toolsNav, policiesNav, linesNav, simulatorNav];
+const adminNav = [overviewNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, linesNav, simulatorNav];
 const tail = [statesNav, settingsNav];
 const person = (id: string, name: string, roles: readonly Role[], permissions: readonly string[], entries: readonly NavEntry[]): Me => ({
   id,
@@ -59,7 +60,7 @@ export const fixtureUsers: Readonly<Record<FixtureUserKey, Me>> = {
   supervisor: person('u-sup-1', 'Sol Supervisor', ['supervisor'], supervisorPermissions, [...supervisorNav, teamNav]),
   admin: person('u-admin-1', 'Ari Admin', ['admin'], adminPermissions, [...adminNav, peopleNav]),
   'admin+supervisor': person('u-both-1', 'Noor Haddad', ['admin', 'supervisor'], [...supervisorPermissions, ...adminPermissions],
-    [wallNav, queueNav, alertsNav, overviewNav, flowsNav, agentsNav, toolsNav, policiesNav, linesNav, simulatorNav, peopleNav]),
+    [wallNav, queueNav, alertsNav, overviewNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, linesNav, simulatorNav, peopleNav]),
   'agent+supervisor': person('u-both-2', 'Dev Patel', ['agent', 'supervisor'], supervisorPermissions,
     [deskNav, myCallsNav, wallNav, queueNav, alertsNav, flowsNav, linesNav, simulatorNav, teamNav]),
 };

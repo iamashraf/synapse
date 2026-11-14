@@ -51,8 +51,8 @@ describe('each role sees exactly its nav items', () => {
   it.each([
     ['agent', ['Desk', 'My calls']],
     ['supervisor', ['Live wall', 'Queue and agents', 'Alerts', 'Flows', 'Phone numbers', 'Simulator', 'Users']],
-    ['admin', ['Overview', 'Flows', 'Specialist agents', 'Tools', 'Policies', 'Phone numbers', 'Simulator', 'Users']],
-    ['admin+supervisor', ['Live wall', 'Queue and agents', 'Alerts', 'Overview', 'Flows', 'Specialist agents', 'Tools', 'Policies', 'Phone numbers', 'Simulator', 'Users']],
+    ['admin', ['Overview', 'Flows', 'Builder chat', 'Specialist agents', 'Tools', 'Policies', 'Phone numbers', 'Simulator', 'Users']],
+    ['admin+supervisor', ['Live wall', 'Queue and agents', 'Alerts', 'Overview', 'Flows', 'Builder chat', 'Specialist agents', 'Tools', 'Policies', 'Phone numbers', 'Simulator', 'Users']],
     ['agent+supervisor', ['Desk', 'My calls', 'Live wall', 'Queue and agents', 'Alerts', 'Flows', 'Phone numbers', 'Simulator', 'Users']],
   ] as const)('%s', async (user, expected) => {
     await openAs(user, '/settings');

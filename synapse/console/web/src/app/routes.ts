@@ -60,6 +60,7 @@ const appRoutes = [
   // Flows and lines (the slice: supervisors read, admins edit)
   { path: '/flows', title: 'Flows', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowsScreen')) },
   { path: '/flows/:name', title: 'Flow editor', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowEditorScreen')) },
+  { path: '/builder', title: 'Builder chat', permission: 'flows.draft', component: lazy(() => import('@/features/builder/BuilderScreen')) },
   { path: '/lines', title: 'Phone numbers', permission: 'lines.read', component: NotBuilt, navPath: '/phone-numbers' },
   { path: '/simulator', title: 'Caller simulator', permission: 'lines.read', component: lazy(() => import('@/features/simulator/SimulatorScreen')) },
 

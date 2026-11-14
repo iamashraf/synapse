@@ -143,6 +143,21 @@ def _is_number(node) -> bool:
     return isinstance(node, int | float) and not isinstance(node, bool)
 
 
+def _digit_scalars(node: list) -> list[str] | None:
+    """Every scalar of a list, nested lists included, as text, when all of them are numbers or digit strings; else None."""
+    out: list[str] = []
+    for n in node:
+        if isinstance(n, list):
+            if (inner := _digit_scalars(n)) is None:
+                return None
+            out += inner
+        elif _is_number(n) or (isinstance(n, str) and n.isdecimal()):
+            out.append(str(n))
+        else:
+            return None
+    return out
+
+
 def _mask_leaves(node):
     if isinstance(node, str):
         return _mask_json_or_text(node)
@@ -151,10 +166,8 @@ def _mask_leaves(node):
         masked = mask_text(text)
         return masked if masked != text else node
     if isinstance(node, list):
-        if len(node) >= 4 and all(_is_number(n) for n in node):  # [4, 8, 2, 1] is one number
-            joined = " ".join(map(str, node))
-            if (masked := mask_text(joined)) != joined:
-                return masked
+        if (digits := _digit_scalars(node)) and (masked := mask_text(joined := " ".join(digits))) != joined:
+            return masked  # [4, 8, 2, 1], ["4", "8", "2", "1"], [48, 21], [[4, 8], [2, 1]]: one number, the whole list goes
         return [_mask_leaves(n) for n in node]
     if isinstance(node, dict):
         return {mask_text(k) if isinstance(k, str) else k: _mask_leaves(v) for k, v in node.items()}

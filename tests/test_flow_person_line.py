@@ -112,7 +112,7 @@ def test_a_step_without_the_edge_has_no_human_tool():
 def test_flag_off_request_human_says_a_person_is_unavailable_and_offers_to_continue():
     import asyncio
     from livekit.agents import StopResponse
-    from synapse.workers.escalation_lines import escalation_line
+    from synapse.workers.escalation_lines import UNAVAILABLE, escalation_line
     from synapse.workers.human import make_request_human_tool
     said = []
 
@@ -124,7 +124,7 @@ def test_flag_off_request_human_says_a_person_is_unavailable_and_offers_to_conti
     ctx = SimpleNamespace(userdata=SimpleNamespace(client=Client(), pump=None), session=SimpleNamespace(say=said.append, current_agent=ag))
     with pytest.raises(StopResponse):
         asyncio.run(make_request_human_tool()(ctx, reason="asked_for_person"))
-    assert said == [escalation_line("unavailable")]
+    assert said == [UNAVAILABLE]
     assert "keep helping" in said[0] and not any(c.isdigit() for c in said[0])
 
 

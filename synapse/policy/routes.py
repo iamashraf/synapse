@@ -54,6 +54,7 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "GET /staff/flows/adopted": RouteSpec("staff.flows_adopted", _I, static=True),
     "POST /staff/flows/reload": RouteSpec("staff.flows_reload", _I, static=True),
     "POST /admin/customers/{customer_id}/forget": RouteSpec("staff.customer_forget", _I, static=True),  # the retention identity only
+    "POST /admin/customers/{customer_id}/dob_unlock": RouteSpec("staff.dob_unlock", _I, static=True),  # same identity
     "MOUNT /": RouteSpec("page.read", _P, static=True),
     "MOUNT /sdk": RouteSpec("page.read", _P, static=True),
     "GET /healthz": RouteSpec("health.read", _I, static=True),

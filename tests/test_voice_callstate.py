@@ -357,11 +357,36 @@ def _lock_dob(env):
 def test_five_wrong_dates_in_24_hours_lock_the_customer_and_nothing_lapses(tmp_path):
     clock = Clock()
     env = make_env(tmp_path, clock=clock)
+    other = _lock_dob(env)
+    assert dob(other, DOB).status_code == 403
+    assert json.loads(env.c.get(f"/calls/{other.id}/record", headers=other.auth).text)["dob_locked"] is True
+    clock.t += 30 * 86400  # no decay
+    third = second_call(env)
+    voice(third, "C1001", unit(0))
+    assert dob(third, DOB).status_code == 403
+
+
+def test_wrong_dates_older_than_24_hours_do_not_count(tmp_path):
+    env = make_env(tmp_path)
     voice(env, "C1001", unit(0))
     for _ in range(3):
         dob(env, WRONG_DOB)
-    clock.t += 901
-    assert dob(env, DOB).json() == {"verified": True}
+    env.app.state.bank.execute("UPDATE dob_failure_log SET at = at - 90000")  # a day and an hour ago
+    other = second_call(env)
+    voice(other, "C1001", unit(0))
+    assert dob(other, WRONG_DOB).json() == {"verified": False, "attempts_left": 2}
+
+
+def test_staff_unlock_clears_the_lock_and_is_audited(tmp_path):
+    env = make_env(tmp_path)
+    other = _lock_dob(env)
+    r = env.c.post("/admin/customers/C1001/dob_unlock")
+    assert r.status_code == 200 and r.json() == {"unlocked": True}
+    assert any(row["action"] == "dob_unlock" and row["outcome"] == "allowed" for row in audit(env))
+    third = second_call(env)
+    voice(third, "C1001", unit(0))
+    assert dob(third, DOB).json() == {"verified": True}
+    assert env.c.post("/admin/customers/C1001/dob_unlock").json() == {"unlocked": False}
 
 
 def test_no_dob_in_plain_text_in_bank(env):
@@ -429,7 +454,7 @@ def test_old_schema_file_is_migrated_once(tmp_path):
     app = open_app()
     b = app.state.bank
     cols = {r[1] for r in b.execute("PRAGMA table_info(customers)")}
-    assert {"dob_salt", "dob_hash", "voice_failures", "dob_failures", "voice_failure_at", "dob_failure_at"} <= cols
+    assert {"dob_salt", "dob_hash", "voice_failures", "dob_failures", "voice_failure_at", "dob_failure_at", "dob_locked_at"} <= cols
     assert "voice_attempts" in {r[1] for r in b.execute("PRAGMA table_info(calls)")}
     rows = b.execute("SELECT id,salt,pin_hash,failures,dob_salt,dob_hash,voice_failures FROM customers ORDER BY id").fetchall()
     assert rows[0][:4] == ("C1001", b"\x01", b"\x02", 2) and rows[1][:4] == ("C1002", b"\x03", b"\x04", 0)

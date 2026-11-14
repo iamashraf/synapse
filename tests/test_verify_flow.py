@@ -230,9 +230,50 @@ async def test_trailing_segment_after_completion_never_reaches_the_model(tmp_pat
     h = good(tmp_path, tier="voice_verified")
     speeches = [Speech("March the fourteenth", 0.5, 1.5), Speech("nineteen eighty eight", 1.8, 3.0),
                 Speech("nineteen eighty eight", 4.0, 5.0)]
-    r = await h.run(DateOfBirthTask(h.deps), speeches, settle=3.0)
-    assert h.result.status == "ok"
-    assert scan({"requests": "\n".join(r.requests), "history": r.history, "events": "\n".join(r.events)}, PATTERNS) == {}
+    r = await h.run(DateOfBirthTask(h.deps), speeches, settle=6.0)
+    assert h.result.status == "ok" and _clean(r) and r.requests == []
+
+
+@sync
+async def test_trailing_segment_after_failure_never_reaches_the_model(tmp_path):
+    h = good(tmp_path, tier="voice_verified")
+    speeches = dob_turns(DOB2, DOB2, DOB2) + [Speech("nineteen eighty eight", 9.3, 10.0)]  # within 2 s of the last answer
+    r = await h.run(DateOfBirthTask(h.deps), speeches, settle=6.0)
+    assert h.result.status == "failed" and _clean(r) and r.requests == []
+
+
+@sync
+async def test_two_trailing_turns_both_held_back(tmp_path):
+    h = good(tmp_path, tier="voice_verified")
+    speeches = [Speech(DOB1, 0.5, 2.0), Speech("nineteen eighty eight", 2.6, 3.2), Speech("March the fourteenth", 4.2, 4.8)]
+    r = await h.run(DateOfBirthTask(h.deps), speeches, settle=6.0)
+    assert h.result.status == "ok" and _clean(r) and r.requests == []
+
+
+@sync
+async def test_date_said_in_the_voice_turn_is_in_no_events_or_spans(tmp_path):
+    h = good(tmp_path)
+    r = await h.run(CallerVoiceTask(h.deps), id_turns(1, text=f"{SAY_ID}, born {DOB1}"))
+    assert heard(r) == heard_of(lines.ASK_CUSTOMER_ID, lines.REASK_ID)  # "eight" makes two runs of digit words: no ID
+    assert _clean(r) and r.requests == []
+
+
+@sync
+async def test_a_locked_customer_is_not_asked_for_the_date(tmp_path):
+    h = good(tmp_path, tier="voice_verified")
+    await h._ready()
+    h.app.state.bank.execute("UPDATE customers SET dob_locked_at=1 WHERE id='C1001'")
+    r = await h.run(DateOfBirthTask(h.deps), dob_turns(DOB1))
+    assert heard(r) == heard_of(lines.DOB_FAILED) and h.spy.dob_calls == [] and h.result.status == "failed"
+
+
+@sync
+async def test_a_pause_inside_the_year_is_read_as_the_year_so_far(tmp_path):
+    """"nineteen eighty [pause] eight": the first turn is a whole date (1980). It is tried and counted as a wrong date;
+    the late word never completes it. Pinned so a change to the parser or the carry is a decision."""
+    h = good(tmp_path, tier="voice_verified")
+    r = await h.run(DateOfBirthTask(h.deps), [Speech("March the fourteenth nineteen eighty", 0.5, 2.0), Speech("eight", 3.0, 3.5)])
+    assert h.spy.dob_calls[:1] == ["1980-03-14"] and h.record()["tier"] == "voice_verified" and r.requests == []
 
 
 @sync

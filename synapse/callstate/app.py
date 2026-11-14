@@ -67,7 +67,8 @@ log = logging.getLogger("synapse.callstate")
 MAX_FAILURES = 3
 MAX_VOICE_ATTEMPTS = 3  # per call
 MAX_VOICE_FAILURES = 5  # per customer, across calls, inside VOICE_LOCK_WINDOW
-MAX_DOB_FAILURES = 3
+MAX_DOB_FAILURES = 3  # wrong dates one call may try
+MAX_DOB_FAILURES_PER_CUSTOMER, DOB_WINDOW = 5, 86400.0  # inside a rolling day, then locked until staff unlock; no decay
 MAX_VOICE_BODY = 65536  # a probe is 256 floats; only the voice route gets this cap
 VOICE_ROUTE = re.compile(r"/calls/[^/]+/voice/verify")
 ENDED_REASONS = frozenset({"hangup", "closed", "expired"})  # closed: the staff routes return it unmasked
@@ -149,9 +150,11 @@ def _migrate(db: sqlite3.Connection, pepper: str | None):
     for the demo customers when a pepper is given. A later start with a pepper fills what an earlier start without one left."""
     have = {r[1] for r in db.execute("PRAGMA table_info(customers)")}
     for col, decl in (("dob_salt", "BLOB"), ("dob_hash", "BLOB"), ("voice_failures", "INT DEFAULT 0"),
-                      ("dob_failures", "INT DEFAULT 0"), ("voice_failure_at", "REAL"), ("dob_failure_at", "REAL")):
+                      ("dob_failures", "INT DEFAULT 0"), ("voice_failure_at", "REAL"), ("dob_failure_at", "REAL"),
+                      ("dob_locked_at", "REAL")):
         if col not in have:
             db.execute(f"ALTER TABLE customers ADD COLUMN {col} {decl}")
+    db.execute("CREATE TABLE IF NOT EXISTS dob_failure_log(customer_id TEXT, call_id TEXT, at REAL)")  # wall-clock seconds
     if pepper:
         for cid, dob in DEMO_DOBS.items():
             if db.execute("SELECT 1 FROM customers WHERE id=? AND dob_hash IS NULL", (cid,)).fetchone():
@@ -1033,6 +1036,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             audit(call, "voice_verify", "refused", REASON_NO_MATCH)
             return {"verified": False, "attempts_left": MAX_VOICE_ATTEMPTS - call["voice_attempts"]}
 
+    def dob_locked(cid) -> bool:
+        row = bank.execute("SELECT dob_locked_at FROM customers WHERE id=?", (cid,)).fetchone()
+        return bool(row and row[0])
+
+    def dob_count(col, val, since=0.0) -> int:  # col is "customer_id" or "call_id", never caller input
+        return bank.execute(f"SELECT COUNT(*) FROM dob_failure_log WHERE {col}=? AND at>?", (val, since)).fetchone()[0]
+
     @app.post("/calls/{call_id}/dob")
     def dob(call_id: str, body: DobBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.dob_verify")):
         with mutate(call_id) as call:
@@ -1043,21 +1053,26 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if not cid or not meets_tier(call["record"].tier, "voice_verified"):
                 audit(call, "dob_verify", "refused", REASON_TIER_TOO_LOW)
                 raise HTTPException(403, REASON_TIER_TOO_LOW)
-            if failures(cid, "dob") >= MAX_DOB_FAILURES:
+            if dob_locked(cid) or dob_count("call_id", call_id) >= MAX_DOB_FAILURES:
                 audit(call, "dob_verify", "refused", REASON_DOB_LOCKED)
                 raise HTTPException(403, REASON_DOB_LOCKED)
             salt, stored = bank.execute("SELECT dob_salt,dob_hash FROM customers WHERE id=?", (cid,)).fetchone()
             if dob_pepper is None or stored is None:  # no hash can exist: refuse closed in the wrong-date shape, count nothing
                 audit(call, "dob_verify", "refused", REASON_DOB_UNAVAILABLE)
-                return {"verified": False, "attempts_left": MAX_DOB_FAILURES - failures(cid, "dob")}
+                return {"verified": False, "attempts_left": MAX_DOB_FAILURES - dob_count("call_id", call_id)}
             if hmac.compare_digest(_dob_hash(body.dob, salt, dob_pepper), stored):
-                bank.execute("UPDATE customers SET dob_failures=0, dob_failure_at=NULL WHERE id=?", (cid,))
+                bank.execute("DELETE FROM dob_failure_log WHERE customer_id=?", (cid,))
                 call["record"].tier = "strong_verified"
                 audit(call, "dob_verify", "allowed")
                 return {"verified": True}
-            note_failure(cid, "dob")
+            now = time.time()  # wall clock: the rolling day and the lock outlive a restart
+            bank.execute("INSERT INTO dob_failure_log VALUES(?,?,?)", (cid, call_id, now))
             audit(call, "dob_verify", "refused", REASON_NO_MATCH)
-            return {"verified": False, "attempts_left": MAX_DOB_FAILURES - failures(cid, "dob")}
+            if dob_count("customer_id", cid, now - DOB_WINDOW) >= MAX_DOB_FAILURES_PER_CUSTOMER:
+                bank.execute("UPDATE customers SET dob_locked_at=? WHERE id=?", (now, cid))
+                audit(call, "dob_locked", "allowed", "locked until staff unlock")
+                return {"verified": False, "attempts_left": 0}
+            return {"verified": False, "attempts_left": MAX_DOB_FAILURES - dob_count("call_id", call_id)}
 
     @app.post("/calls/{call_id}/reset_verification")
     def reset_verification(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.reset_verification")):
@@ -1110,6 +1125,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         result, reason = forget_customer(snapshot["customer_id"])  # outside the lock: it waits on another service
         audit(snapshot, "forget_me", "allowed" if result["done"] else "refused", reason)
         return result
+
+    @app.post("/admin/customers/{customer_id}/dob_unlock")
+    def admin_dob_unlock(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None):
+        # the staff identity is the mutual-TLS route policy's job; the audit names the identity it saw
+        was = dob_locked(customer_id)
+        bank.execute("UPDATE customers SET dob_locked_at=NULL WHERE id=?", (customer_id,))
+        bank.execute("DELETE FROM dob_failure_log WHERE customer_id=?", (customer_id,))
+        audit({"id": None, "customer_id": customer_id}, "dob_unlock", "allowed" if was else "refused",
+              "unlocked" if was else "was not locked", actor=request.scope.get("state", {}).get("peer") or "admin")
+        return {"unlocked": was}
 
     @app.post("/admin/customers/{customer_id}/forget")
     def admin_forget(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), request: Request = None):
@@ -1165,7 +1190,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
                 check_caller(call, x_caller_sid, read=True)
             flow_expire(call)  # a read that may write a system flow row: lazy expiry
-            return {**call["record"].model_dump(), "chat_consumed": call.get("chat_consumed", 0),
+            return {**call["record"].model_dump(), "dob_locked": bool(call["customer_id"] and dob_locked(call["customer_id"])),
+                    "chat_consumed": call.get("chat_consumed", 0),
                     "transcript_next_seq": (call["transcript"][-1]["seq"] + 1) if call.get("transcript") else 0}
 
     @app.post("/calls/{call_id}/handoff")

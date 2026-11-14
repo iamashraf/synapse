@@ -232,12 +232,15 @@ class DateOfBirthTask(_Step):
 
     async def on_enter(self) -> None:
         try:
-            tier = (await self._deps.client.get_record())["tier"]
+            rec = await self._deps.client.get_record()
+            tier = rec["tier"]
         except Exception as e:
             log.warning("verification step failed: %s", type(e).__name__)
             return await self._end("failed", lines.SYSTEMS_DOWN)
         if tier == "strong_verified" or not specialists.meets_tier(tier, "voice_verified"):
             self.complete(StepResult("skipped"))
+        elif rec.get("dob_locked"):  # locked until staff unlock: the date is not asked for, so nothing is guessed at
+            await self._end("failed", lines.DOB_FAILED)
         else:
             self.session.say(lines.ASK_DOB)
 

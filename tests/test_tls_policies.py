@@ -48,6 +48,7 @@ CALLSTATE = {
     "DELETE /calls/{call_id}/voiceprint": A,
     "POST /calls/{call_id}/forget": A,
     "POST /admin/customers/{customer_id}/forget": {"retention"},
+    "POST /admin/customers/{customer_id}/dob_unlock": {"retention"},
 }
 MEMORY = {
     "GET /calls/{call_id}/memory": A,

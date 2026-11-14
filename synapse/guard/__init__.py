@@ -113,6 +113,10 @@ _CUE = re.compile(r"(?i)(?<![a-z])(?:p[ .\-]{0,2}i[ .\-]{0,2}n(?: ?code)?s?|pass
 # the bar to 3 digits on that line instead of withholding every number. Decision: "area code 020" and "error code 404" are
 # masked too (failing safe); "postcode" is not a cue; "code 12" and "one of three" stay readable.
 _CODE_CUE = re.compile(r"(?i)(?<![a-z])code(?![a-z])")
+# a date of birth with a 2- or 4-digit year ("14 March 88", "14th of March '88"): the year was masked at 4 digits only, the day and month never.
+# Also masks a time-like "3rd of June 20 people" (failing safe); "5 May 10:30" and "5 May 10 am" stay readable.
+_DOB = re.compile(r"(?i)(?<![\w])\d{1,2}(?:st|nd|rd|th)?[\s,-]+(?:of[\s,-]+)?(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|"
+                  r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?[\s,-]+['\u2019]?\d{2}(?:\d{2})?(?![\d:]|\s*[ap]\.?m\b)")
 _CUED_ITEM = rf"(?:{_ITEM}|\b(?:hundred|thousand)\b)"
 _CUED_RUN = re.compile(rf"(?i){_CUED_ITEM}(?:[\s,.\-/;:_+]+(?:and\s+)?{_CUED_ITEM})*")
 
@@ -152,7 +156,7 @@ def redact_keypad(text: str, min_digits: int = 4) -> str:
         if _CUE.search(line):
             return _CUED_RUN.sub("[number withheld]", line)
         return _RUN.sub(lambda m: mask(m, min(3, min_digits)), line) if _CODE_CUE.search(line) else line
-    text = "\n".join(cue_line(line) for line in text.split("\n"))
+    text = "\n".join(cue_line(line) for line in _DOB.sub("[number withheld]", text).split("\n"))
     return _RUN.sub(mask, text)
 
 

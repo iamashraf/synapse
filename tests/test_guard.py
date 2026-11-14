@@ -360,6 +360,18 @@ def test_mask_display_cue_code_leaves_ordinary_lines_readable(text):
     assert mask_display(text) == text
 
 
+# --- a 2-digit-year date of birth loses day and month too
+@pytest.mark.parametrize("text", ["14 March 88", "born on 14 March 88", "14th of March '88", "3 Sept 91", "1st Jan 05", "22, February, 79", "14 March 1988"])
+def test_mask_display_withholds_a_two_digit_year_dob(text):
+    out = mask_display(text)
+    assert not re.search(r"14|22|March|Sept|Jan|February|88|91|79|1988", out.replace("born on", "")), out
+
+
+@pytest.mark.parametrize("text", ["I have 3 cards", "at 10 past 4", "the 14th of March", "March 88", "see you 5 May at 10", "5 May 10:30", "5 May 10 am", "on 14 March I called"])
+def test_mask_display_dob_rule_leaves_ordinary_dates_readable(text):
+    assert mask_display(text) == text
+
+
 @pytest.mark.parametrize("unit", ["pin ", "one-", "one", "one ", "pin1 ", "cvv 4 ", "one time ", "p i n ", "security ", "otp1,"])
 def test_cue_rules_are_linear_on_long_hostile_input(unit):
     import time

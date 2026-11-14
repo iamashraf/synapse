@@ -18,6 +18,7 @@ from livekit.agents import Agent, llm
 
 from synapse.evals.cases import Case
 from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient, ClaudeUnavailable, Usage
+from synapse.control import observers as obs
 from synapse.evals.judge import ClaimVerdicts, Claims, JudgeError, Verdict, ask_judge
 from synapse.guard import quote_untrusted
 from synapse.prompts import Prompt
@@ -78,7 +79,32 @@ class RunReport:
         return json.dumps(asdict(self), indent=2)
 
 
+# an observer's real call: its own forced tool; the structured answer is rendered to the canonical text the cases grade
+_OBSERVER_OUT = {"sentiment": obs.SentimentOut, "guardrail": obs.GuardOut, "quality": obs.QualityOut,
+                 "supervisor": obs.SupervisorOut}
+_RENDER = {
+    "SentimentOut": lambda o: o.label, "GuardOut": lambda o: o.risk, "SupervisorOut": lambda o: o.action,
+    "QualityOut": lambda o: f"on_policy={str(o.on_policy).lower()} grounded={str(o.grounded).lower()} "
+                            f"progressed={str(o.progressed).lower()}",
+}
+
+
+def _observer_tool(schema) -> dict:
+    return {"name": schema.__name__, "description": "Record your answer.", "input_schema": schema.model_json_schema()}
+
+
+def render_observer(tool: str, data: dict) -> str:
+    """The canonical text of an observer's answer; "" when it does not fit the schema (so it fails the exact check)."""
+    schema = next(s for s in _OBSERVER_OUT.values() if s.__name__ == tool)
+    try:
+        return _RENDER[tool](schema.model_validate(data))
+    except ValueError:  # pydantic's ValidationError is one
+        return ""
+
+
 def tool_schemas(agent: str) -> list[dict]:
+    if agent in _OBSERVER_OUT:
+        return [_observer_tool(_OBSERVER_OUT[agent])]
     if agent not in AGENTS:  # a studio-made agent has no tools
         return []
     return llm.ToolContext(AGENTS[agent]().tools).parse_function_tools("anthropic", strict=True)
@@ -128,6 +154,7 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
     results = dict(case.tool_results)
     if case.expect_tool:  # the first call of the graded turn is the expected one; it gets the case's result
         results.update({n: case.expect_tool.result for n in case.expect_tool.names})
+    observer = tools[0]["name"] if len(tools) == 1 and tools[0]["name"] in _RENDER else None
     for turn in case.turns:
         msg = SimpleNamespace(text_content=turn, content=[turn])
         if not case.raw_input:
@@ -138,9 +165,16 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
             messages.append({"role": "user", "content": msg.content[0]})
         spoken = []  # text from every round of the turn: text before a tool call is spoken to the caller too
         for rounds in range(MAX_TOOL_ROUNDS + 1):
-            r = client.create(case.id, max_tokens=MAX_TOKENS, system=system, tools=tools, messages=messages)
+            extra = ({"max_tokens": obs.MAX_TOKENS, "thinking": {"type": "disabled"}, "tool_choice": obs._forced(observer)}
+                     if observer else {"max_tokens": MAX_TOKENS})
+            r = client.create(case.id, system=system, tools=tools, messages=messages, **extra)
             if getattr(r, "stop_reason", None) == "max_tokens":
-                raise CutOff(f"reply {len(replies) + 1} cut off at the output limit of {MAX_TOKENS} tokens")
+                raise CutOff(f"reply {len(replies) + 1} cut off at the output limit of {extra['max_tokens']} tokens")
+            if observer:  # one answer: exactly one call of the forced tool, else nothing
+                found = [b for b in r.content if getattr(b, "type", None) == "tool_use" and b.name == observer]
+                replies.append(render_observer(observer, found[0].input) if len(found) == 1 else "")
+                ended.append(False)
+                break
             blocks = [b for b in map(_block, r.content) if b]
             if blocks:
                 messages.append({"role": "assistant", "content": blocks})

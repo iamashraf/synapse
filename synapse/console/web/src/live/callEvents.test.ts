@@ -195,6 +195,23 @@ describe('call events: cache', () => {
       expect(turns().at(-1)?.truncated).toBeUndefined();
     });
 
+    it('a cut stamped before its own line marks nothing and does not throw', () => {
+      const before = JSON.stringify(turns());
+      applyLiveEvent(client, { type: 'call.transcript', id: 'a210', at: '2026-11-13T14:05:00Z', who: 'agent', text: 'later line' });
+      expect(() => { applyLiveEvent(client, { type: 'call.transcript_cut', id: 'a210', at: '2026-11-13T14:04:00Z', who: 'agent' }); }).not.toThrow();
+      expect(turns().some((t) => t.truncated === true)).toBe(false);
+      expect(JSON.stringify(turns())).not.toBe(before);
+    });
+
+    it('a replayed cut (new event id) after the speaker spoke again leaves the newer line alone', () => {
+      applyLiveEvent(client, { type: 'call.transcript', id: 'a210', at: '2026-11-13T14:05:00Z', who: 'agent', text: 'one' });
+      applyLiveEvent(client, { type: 'call.transcript_cut', id: 'a210', at: '2026-11-13T14:05:01Z', who: 'agent', eventId: '8' });
+      applyLiveEvent(client, { type: 'call.transcript', id: 'a210', at: '2026-11-13T14:06:00Z', who: 'agent', text: 'two' });
+      applyLiveEvent(client, { type: 'call.transcript_cut', id: 'a210', at: '2026-11-13T14:05:01Z', who: 'agent', eventId: '9' });
+      expect(turns().at(-1)?.truncated).toBeUndefined();
+      expect(turns().at(-2)).toMatchObject({ text: 'one', truncated: true });
+    });
+
     it('does nothing for an unknown call', () => {
       const snapshot = JSON.stringify(turns());
       applyLiveEvent(client, { type: 'call.transcript_cut', id: 'zzz', at: AT, who: 'agent' });

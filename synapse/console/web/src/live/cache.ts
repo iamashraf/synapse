@@ -90,7 +90,9 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
       updateCall(queryClient, event.id, undefined, (detail) => {
         const index = detail.transcript.map((t) => t.who).lastIndexOf(event.who);
         const last = detail.transcript[index];
+        // The event has no line key (contract v1.6c: seq is internal), so: only an unmarked last line of that speaker, and never one stamped after the cut.
         if (last === undefined || last.truncated === true) return detail;
+        if (event.at !== null && last.at !== null && Date.parse(last.at) > Date.parse(event.at)) return detail;
         const cut = { ...last, truncated: true };
         if (liveTurns.has(last)) liveTurns.add(cut);
         return { ...detail, transcript: detail.transcript.map((t, i) => (i === index ? cut : t)) };

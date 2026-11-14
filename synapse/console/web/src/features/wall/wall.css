@@ -26,5 +26,5 @@
   .wall tbody tr:has(.wall-fresh) td { animation: none; background: var(--accent-bg); }
 }
 /* Long names wrap inside their cell instead of widening the column; rows grow with the text. */
-.wall .tbl td { overflow-wrap: anywhere; }
+.wall .tbl .wall-long { overflow-wrap: anywhere; } /* only the id and flow path spans; on every td it would let timers and pills break mid-word */
 .wall .tbl td .pill { white-space: normal; height: auto; min-height: var(--pill-h); padding-block: var(--s-1); text-align: start; }

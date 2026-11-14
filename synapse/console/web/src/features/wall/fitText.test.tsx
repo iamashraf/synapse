@@ -56,6 +56,7 @@ describe('long-text fixtures', () => {
   it('css: no fixed height on boxes, values wrap', () => {
     expect(detailCss).toMatch(/overflow-wrap:\s*anywhere/);
     expect(wallCss).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(wallCss).not.toMatch(/\.tbl td\s*\{[^}]*overflow-wrap/); // not on every cell: timers and pills must not break mid-word
     expect(/[^-]height:\s*[\d.]+px/.test(detailCss + wallCss)).toBe(false);
   });
 });

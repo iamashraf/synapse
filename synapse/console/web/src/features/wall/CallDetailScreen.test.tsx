@@ -206,7 +206,7 @@ describe('call detail', () => {
       source.emit('call.transcript_cut', { id: 'a210', at: '2026-11-13T14:02:31Z', who: 'agent' }, '202');
       const turn = turns().at(-1);
       expect(turn?.textContent).toContain('I can explain the');
-      expect(within(turn ?? document.body).getByTestId(wallTestIds.detailCut).textContent).toBe('…interrupted');
+      expect(within(turn ?? document.body).getByTestId(wallTestIds.detailCut).textContent).toBe('… interrupted');
     });
 
     it('marks a fetched truncated line the same way', async () => {
@@ -219,7 +219,7 @@ describe('call detail', () => {
         return new Response(JSON.stringify(body), { status: 200 });
       });
       await open('a210');
-      expect(within(turns()[1] ?? document.body).getByTestId(wallTestIds.detailCut).textContent).toBe('…interrupted');
+      expect(within(turns()[1] ?? document.body).getByTestId(wallTestIds.detailCut).textContent).toBe('… interrupted');
       expect(screen.getAllByTestId(wallTestIds.detailCut)).toHaveLength(1);
     });
 

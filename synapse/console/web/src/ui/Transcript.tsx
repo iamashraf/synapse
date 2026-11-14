@@ -81,7 +81,7 @@ export function Transcript({ turns }: { readonly turns: readonly Turn[] }) {
                     <span className="xs muted">{turnSource[who]}</span>
                   </header>
                   {turn.text === null ? <span className="muted">{m.removed}</span> : <UntrustedText text={turn.text} />}
-                  {turn.truncated === true && <span className="muted" data-testid={transcriptTestIds.cut}>…<span className="sr">{m.interrupted}</span></span>}
+                  {turn.truncated === true && <span className="xs muted" data-testid={transcriptTestIds.cut}>… {m.interrupted}</span>}
                 </li>
               );
             })}

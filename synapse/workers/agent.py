@@ -16,7 +16,7 @@ from synapse import specialists
 from synapse.callstate.limits import env_setting
 from synapse.providers.factory import make_livekit_llm
 from synapse.tls.clients import openai_client
-from synapse.workers import fixed_audio, lines
+from synapse.workers import fixed_audio, lines, pace
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
 from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, flush_job, load_prompts,
@@ -86,12 +86,15 @@ def fixed_line_say(session):
 
 
 def turn_handling() -> TurnHandlingOptions:
-    """The conversation-quality starting values (plan, "Starting values"); Task 7 measures them."""
+    """The conversation-quality starting values (plan, "Starting values"); Task 7 measures them. SPEECH_ENDPOINT* change
+    the delays and opt in to the library's dynamic mode; unset, the dict is exactly the fixed 0.3 / 2.5."""
+    s = pace.settings()
     return TurnHandlingOptions(
         # explicit v1-mini: the SDK's automatic choice is the cloud v1 under dev mode or LIVEKIT_REMOTE_EOT_URL
         # (agents inference/eot/detector.py:56-62); the weights are compiled into livekit-local-inference
         turn_detection=inference.TurnDetector(version="v1-mini"),
-        endpointing={"min_delay": 0.3, "max_delay": 2.5},
+        endpointing={**({"mode": "dynamic"} if s.endpointing == "dynamic" else {}),
+                     "min_delay": s.endpoint_min, "max_delay": s.endpoint_max},
         # off: an early reply sends the raw transcript to the model before guard_turn masks it (PIN/PAN leak); a
         # masked-preemptive variant is a later option. Explicit: the library's default is on.
         preemptive_generation={"enabled": False},
@@ -503,6 +506,7 @@ def main() -> None:
     load_prompts()
     stt_model()  # a bad STT_MODEL stops the worker here too
     vad_min_silence()  # a bad SPEECH_VAD_SILENCE stops the worker here too
+    pace.settings()  # a bad SPEECH_ENDPOINT*, SPEECH_DIGIT* or SPEECH_FILLER* value stops the worker here too
     fixed_audio.stream_settings()  # a bad SPEECH_* value stops the worker here, not on the first call
     check_providers()  # likewise: a front door with no usable model stops the worker here, with the reasons in its log
     fixed_frames()  # stops the worker here, not mid-call, when the recorded line is missing

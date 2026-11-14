@@ -22,7 +22,7 @@ from livekit.agents.voice.agent_activity import _transcripts_equivalent
 from livekit.agents.voice.audio_recognition import _PreemptiveGenerationInfo
 from livekit.agents._exceptions import APIStatusError
 from synapse.guard import quote_untrusted
-from synapse.workers import agent, common, lines
+from synapse.workers import agent, common, lines, pace
 from synapse.workers.agent import LLM_CONN, SESSION_START, refuse_dev_mode, room_options, turn_handling
 from synapse.workers.common import LlmFailures, log_turn_metrics
 
@@ -47,6 +47,35 @@ def test_starting_values():
     assert th["interruption"]["min_duration"] == 0.25
     assert th["interruption"]["enabled"] is True
     assert th["interruption"].get("discard_audio_if_uninterruptible", True) is True  # audio over a read-back is dropped
+
+
+_TODAY = {"min_delay": 0.3, "max_delay": 2.5}
+
+
+def test_unset_speech_settings_give_exactly_todays_turn_handling(monkeypatch):
+    for k in ("SPEECH_ENDPOINTING", "SPEECH_ENDPOINT_MIN", "SPEECH_ENDPOINT_MAX"):
+        monkeypatch.delenv(k, raising=False)
+    th = turn_handling()
+    assert th["endpointing"] == _TODAY and "mode" not in th["endpointing"]  # no key the library did not already get
+    assert th["preemptive_generation"] == {"enabled": False}
+
+
+def test_endpointing_settings_reach_the_session_and_dynamic_is_opt_in(monkeypatch):
+    monkeypatch.setenv("SPEECH_ENDPOINT_MIN", "0.4")
+    monkeypatch.setenv("SPEECH_ENDPOINT_MAX", "3.0")
+    assert turn_handling()["endpointing"] == {"min_delay": 0.4, "max_delay": 3.0}
+    monkeypatch.setenv("SPEECH_ENDPOINTING", "dynamic")
+    th = turn_handling()
+    assert th["endpointing"] == {"mode": "dynamic", "min_delay": 0.4, "max_delay": 3.0}
+    assert th["preemptive_generation"] == {"enabled": False}  # the A/B flag never touches early generation
+
+
+def test_main_validates_the_speech_turn_settings_at_start(monkeypatch):
+    monkeypatch.setenv("SPEECH_FILLER_DELAY", "99")
+    monkeypatch.setattr(agent, "refuse_dev_mode", lambda *a: None)
+    monkeypatch.setattr(agent, "load_prompts", lambda: None)
+    with pytest.raises(ValueError, match="SPEECH_FILLER_DELAY"):
+        agent.main()
 
 
 def test_the_built_session_is_local_and_its_model_call_settings_are_explicit(monkeypatch, no_llm_prewarm):

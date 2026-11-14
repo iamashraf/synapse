@@ -1,0 +1,57 @@
+"""Turn-taking settings (SPEECH_*): parsed in one place, strict, and unset means today's behaviour. A bad value stops
+the worker at start; the error names the setting and never echoes the value."""
+import math
+import os
+from dataclasses import dataclass
+
+# (env name, default, low, high). Defaults are today's values: tests pin them against turn_handling() and lines.py.
+_NUM = {
+    "endpoint_min": ("SPEECH_ENDPOINT_MIN", 0.3, 0.2, 0.6),
+    "endpoint_max": ("SPEECH_ENDPOINT_MAX", 2.5, 1.5, 4.0),
+    "digit_min": ("SPEECH_DIGIT_MIN", 1.2, 0.8, 2.5),
+    "digit_max": ("SPEECH_DIGIT_MAX", 4.0, 2.0, 6.0),
+    "digit_window": ("SPEECH_DIGIT_WINDOW", 20.0, 5.0, 60.0),
+    "filler_delay": ("SPEECH_FILLER_DELAY", 0.6, 0.3, 3.0),
+}
+_FLAGS = {"digit_pace": "SPEECH_DIGIT_PACE", "filler_variants": "SPEECH_FILLER_VARIANTS"}
+
+
+@dataclass(frozen=True)
+class Settings:
+    endpointing: str = "fixed"  # "dynamic" is an opt-in A/B flag: the library adapts min_delay to the caller's own pauses
+    endpoint_min: float = 0.3
+    endpoint_max: float = 2.5
+    digit_pace: bool = False
+    digit_min: float = 1.2
+    digit_max: float = 4.0
+    digit_window: float = 20.0
+    filler_variants: bool = False
+    filler_delay: float = 0.6
+
+
+def settings(env=None) -> Settings:
+    env = os.environ if env is None else env
+    out: dict = {}
+    if (raw := env.get("SPEECH_ENDPOINTING")) is not None:
+        if raw not in ("fixed", "dynamic"):
+            raise ValueError("SPEECH_ENDPOINTING must be fixed or dynamic")
+        out["endpointing"] = raw
+    for key, name in _FLAGS.items():
+        if (raw := env.get(name)) is not None:
+            if raw not in ("0", "1"):
+                raise ValueError(f"{name} must be 0 or 1")
+            out[key] = raw == "1"
+    for key, (name, _default, low, high) in _NUM.items():
+        if (raw := env.get(name)) is None:
+            continue
+        try:
+            value = float(raw)
+        except ValueError:
+            value = math.nan
+        if not low <= value <= high:  # nan fails this; inf is outside every range
+            raise ValueError(f"{name} must be a number from {low} to {high}")
+        out[key] = value
+    s = Settings(**out)
+    if s.digit_min > s.digit_max:
+        raise ValueError("SPEECH_DIGIT_MIN must not be above SPEECH_DIGIT_MAX")
+    return s

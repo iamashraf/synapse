@@ -5,6 +5,7 @@ import json
 import logging
 import re
 
+import anthropic
 import pytest
 from fake_openai_server import FakeOpenAI, Status
 from livekit.agents import APIError
@@ -160,9 +161,8 @@ def test_anthropic_error_body_is_in_no_log_no_exception_and_no_span(kind, tmp_pa
         entry = {"kind": kind, "model": "claude-haiku-5-5"}
         if kind == "anthropic-key":
             entry |= {"secret_file": str(key), "base_url": srv.base_url}
-        else:  # the login reads its profile; only the host is pointed at the fake
-            monkeypatch.setenv("ANTHROPIC_BASE_URL", srv.base_url)
-            monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-fake")  # the SDK needs some credential to send; the entry itself never reads it
+        else:  # the login reads its profile; only the host (and a credential the SDK needs to send) is pointed at the fake
+            redirect_anthropic(monkeypatch, srv.base_url)
         reg = providers({"a": entry})
 
         async def go():
@@ -187,3 +187,160 @@ def test_anthropic_error_body_is_in_no_log_no_exception_and_no_span(kind, tmp_pa
     for planted in PLANTED:
         assert planted not in text and planted.replace(" ", "") not in text
     assert exporter.get_finished_spans(), "the model call spans were recorded, so the check above looked at something"
+
+
+class FakeSSEError:
+    """Answers 200 with a streaming reply whose only event is an error that echoes planted caller text. No response hook
+    sees a status to blank: the SDK builds its exception from the event."""
+
+    def __init__(self, shape: str):
+        self.shape = shape
+
+    def __enter__(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        err = {"message": PLANTED[0], "type": "overloaded_error"}
+        body = ("event: error\ndata: " + json.dumps({"type": "error", "error": err}) + "\n\n" if self.shape == "anthropic"
+                else "data: " + json.dumps({"error": err}) + "\n\n").encode()
+
+        class H(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("content-length", 0)))
+                self.send_response(200)
+                self.send_header("content-type", "text/event-stream")
+                self.send_header("content-length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.base_url = f"http://127.0.0.1:{self.srv.server_port}"
+        return self
+
+    def __exit__(self, *exc):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
+def redirect_anthropic(monkeypatch, base_url):
+    """Point the SDK's client at a loopback server without the environment variable the start-up check refuses."""
+    for name in ("AsyncAnthropic", "Anthropic"):
+        real = getattr(anthropic, name)
+        monkeypatch.setattr(anthropic, name, lambda real=real, **kw: real(**{**kw, "base_url": base_url, "api_key": "sk-fake"}))
+
+
+@pytest.mark.parametrize("kind", ["openai-compatible", "anthropic-key", "anthropic-login"])
+def test_an_error_event_inside_a_200_stream_is_in_no_log_no_exception_and_no_span(kind, tmp_path, monkeypatch, caplog, mem, livekit_tracer):
+    from livekit.agents.telemetry import tracer as lk_tracer
+    provider, exporter = mem
+    lk_tracer.set_provider(provider)
+    caplog.set_level(logging.DEBUG)
+    key = tmp_path / "k"
+    key.write_text("sk-fake")
+    key.chmod(0o600)
+    seen = []
+    with FakeSSEError("openai" if kind == "openai-compatible" else "anthropic") as srv:
+        if kind == "openai-compatible":
+            entry = compat(srv.base_url)
+        elif kind == "anthropic-key":
+            entry = {"kind": kind, "model": "claude-haiku-5-5", "secret_file": str(key), "base_url": srv.base_url}
+        else:
+            entry = {"kind": kind, "model": "claude-haiku-5-5"}
+            redirect_anthropic(monkeypatch, srv.base_url)
+        reg = providers({"a": entry})
+
+        async def go():
+            try:
+                await drain(make_livekit_llm("voice", registry=reg).chat(chat_ctx=ctx(), conn_options=RETRIES))
+            except Exception as e:
+                seen.append(everything(e))
+            sdk = make_async_sdk("voice", registry=reg)
+            try:
+                await sdk.create(max_tokens=8, messages=[{"role": "user", "content": "hi"}])
+            except Exception as e:
+                seen.append(everything(e))
+            await sdk.close()
+        asyncio.run(go())
+    assert seen and "provider error: " in seen[0], seen  # the neutral anthropic create reads no stream: it may not raise at all
+    text = "\n".join([*seen, caplog.text, spans_text(exporter), *(r.getMessage() for r in caplog.records)])
+    for planted in PLANTED:
+        assert planted not in text and planted.replace(" ", "") not in text
+    assert exporter.get_finished_spans()
+
+
+def test_the_log_filter_cuts_a_caused_by_line_with_no_exc_info(caplog):
+    caplog.set_level(logging.DEBUG)
+    logging.getLogger("livekit.agents").warning(
+        "failed to generate LLM completion: Connection error. (caused by APIError: %s), retrying in 0.1s", PLANTED[0])
+    line = caplog.records[-1].getMessage()
+    assert line == "failed to generate LLM completion: Connection error. (caused by APIError), retrying in 0.1s"
+
+
+def test_the_log_filter_sees_the_exception_being_handled_even_when_the_record_has_no_exc_info(caplog):
+    caplog.set_level(logging.DEBUG)
+    try:
+        raise APIError("x", body={"error": PLANTED[0]})
+    except APIError:
+        logging.getLogger("livekit.agents").warning("failed: %s", "opaque")
+    assert "opaque" not in caplog.records[-1].getMessage() and PLANTED[2] not in caplog.text
+
+
+class PlantedStatus:
+    """Every request, GET or POST, is answered with `status` and a body that echoes the planted caller text."""
+
+    def __init__(self, status=400):
+        self.status = status
+
+    def __enter__(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        body, status = json.dumps({"error": {"message": PLANTED[0], "type": "x"}}).encode(), self.status
+
+        class H(BaseHTTPRequestHandler):
+            def answer(self):
+                self.rfile.read(int(self.headers.get("content-length", 0)))
+                self.send_response(status)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            do_GET = do_POST = answer
+
+            def log_message(self, *a):
+                pass
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.base_url = f"http://127.0.0.1:{self.srv.server_port}/v1"
+        return self
+
+    def __exit__(self, *exc):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
+def test_the_call_start_ping_logs_the_exception_type_and_never_the_reply(caplog):
+    from synapse.workers import providers_wiring as pw
+    caplog.set_level(logging.DEBUG)
+    with PlantedStatus(400) as srv:
+        assert asyncio.run(pw.reachable(providers({"o": compat(srv.base_url)}))) is False
+    (line,) = [r.getMessage() for r in caplog.records if "call-start check" in r.getMessage()]
+    assert line == "call-start check of entry o failed: ModelRejected"  # not "... failed: status 400", which is the exception's text
+    assert not any(p in caplog.text for p in PLANTED)
+
+
+@pytest.mark.parametrize("status", [400, 500])
+def test_list_models_raises_our_error_without_the_reply(status):
+    async def go(srv):
+        sdk = make_async_sdk("voice", registry=providers({"o": compat(srv.base_url)}))
+        try:
+            with pytest.raises(Exception) as e:
+                await sdk.list_models()
+        finally:
+            await sdk.close()
+        return e.value
+    with PlantedStatus(status) as srv:
+        err = asyncio.run(go(srv))
+    assert type(err).__module__ == "synapse.providers.errors", type(err)
+    assert not any(p in everything(err) for p in PLANTED)

@@ -289,7 +289,7 @@ def test_anthropic_key_factory_passes_the_key_from_the_file(monkeypatch, tmp_pat
     cfg = ProvidersConfig.model_validate({"default": "k", "providers": {
         "k": {"kind": "anthropic-key", "model": "claude-haiku-5-5", "secret_file": str(key)}}})
     sdk = make_sdk("eval.judge", registry=Providers(cfg, env={}))
-    assert seen == {"api_key": "sk-SENTINEL", "timeout": 30.0, "max_retries": 2}
+    assert seen == {"api_key": "sk-SENTINEL", "timeout": 30.0, "max_retries": 2, "base_url": "https://api.anthropic.com"}
     assert "SENTINEL" not in repr(sdk.resolved) and sdk.count_method == "api"
 
 

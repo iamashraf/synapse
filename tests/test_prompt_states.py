@@ -432,3 +432,20 @@ def test_a_model_gate_count_is_used_for_that_model_and_does_not_replace_the_lega
     v = load_registry(reg).agents["lost_card"].versions["v001"]
     assert states.counted_tokens(v, "lost_card", text, "m") == 3
     assert states.counted_tokens(v, "lost_card", text, "claude-haiku-5-5") == 7
+
+
+def test_promote_recomputes_tokens_ok_on_the_gates_own_model(reg):
+    def count_for(version, model, n):
+        text = system_prompt("lost_card", version, reg).text
+        record_measurement("lost_card", version, token_count=n, root=reg, token_model=model,
+                           token_input_sha256=token_input_sha256("lost_card", text, model))
+    add_candidate("lost_card", read_raw("lost_card", "v001", reg) + "\nKeep it short.", "v001", "run-1", None, root=reg)
+    gate = gate_for(reg, model="m")  # the gate names a model that is not the default
+    for v in ("v001", "v002"):
+        measure(reg, v, 300)  # counts exist for the default model only
+    with pytest.raises(ValueError, match="tokens_ok"):
+        change_state("lost_card", "v002", "active", "r", gate=gate, root=reg)
+    for v in ("v001", "v002"):
+        count_for(v, "m", 300)
+    change_state("lost_card", "v002", "active", "r", gate=gate, root=reg)
+    assert load_registry(reg).agents["lost_card"].versions["v002"].state == "active"

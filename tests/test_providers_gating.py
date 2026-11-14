@@ -106,3 +106,7 @@ def test_gated_models_rules():
     assert gated_models(promoted.model_copy(update={"gate": {**promoted.gate, "model": "m1"},
                                                     "model_gates": {"m2": {"decision": "promote"},
                                                                     "m3": {"decision": "reject"}}})) == {"m1", "m2"}
+    # only an un-parented seed counts for the legacy model: a version with a reject gate and no seed counts for none
+    plain = promoted.model_copy(update={"gate": {**promoted.gate, "decision": "reject"}, "seed": None, "model_gates": {}})
+    assert gated_models(plain) == set()
+    assert gated_models(plain.model_copy(update={"seed": seed.seed, "parent": "v001"})) == set()  # a seed with a parent is no seed

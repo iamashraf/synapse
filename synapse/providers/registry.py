@@ -18,6 +18,7 @@ from synapse.providers.secrets import SecretFileError, read_secret_file
 log = logging.getLogger(__name__)
 LOCAL_HOSTS = frozenset({"localhost", "host.containers.internal", "host.docker.internal"})
 LOGIN_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+ANTHROPIC_URL = "https://api.anthropic.com"
 DEFAULT_HOSTS = {"anthropic-login": "api.anthropic.com", "anthropic-key": "api.anthropic.com",
                  "openai": "api.openai.com"}
 
@@ -160,6 +161,9 @@ class Providers:
                 if var in self.env:
                     return (f"role {role}: entry {name} uses the login but {var} is set; "
                             f"unset it or use kind anthropic-key")
+        if e.kind.startswith("anthropic") and self._foreign_base_url_in_env():
+            return (f"role {role}: entry {name} talks to Anthropic but ANTHROPIC_BASE_URL is set to an address the "
+                    f"providers file does not declare; unset it or declare it as the base_url of an anthropic-key entry")
         if e.secret_file:
             try:
                 read_secret_file(e.secret_file, entry=name)
@@ -186,6 +190,16 @@ class Providers:
             if not egress.allows(host, port):
                 return f"role {role}: entry {name} needs {host}:{port}, which the egress allow-list does not include"
         return None
+
+    def _foreign_base_url_in_env(self) -> bool:
+        """ANTHROPIC_BASE_URL redirects the SDK, with the login token or key and the caller's speech. It is accepted
+        only when unset, the Anthropic default, or a base_url the providers file itself declares on an anthropic entry."""
+        url = self.env.get("ANTHROPIC_BASE_URL")
+        if not url:
+            return False
+        ok = {ANTHROPIC_URL, *(e.base_url.rstrip("/") for e in self.cfg.providers.values()
+                               if e.kind.startswith("anthropic") and e.base_url)}
+        return url.rstrip("/") not in ok
 
     def _gate_problems(self, role: str, agent: str, entries: Iterable[tuple[str, str]]) -> list[str]:
         """Step 9: the agent's active prompt must be gated for the model of each entry (the primary, then each fallback).

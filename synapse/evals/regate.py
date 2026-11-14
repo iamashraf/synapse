@@ -44,6 +44,10 @@ def build_client(registry: Providers, entry: str, budget_tokens: int, *, judge_s
     if entry not in registry.cfg.providers:
         raise Refused(f"entry {entry} is not in providers")
     judge_entry = registry.resolve("eval.judge").entry_name
+    j, sub = registry.cfg.providers[judge_entry], registry.cfg.providers[entry]
+    if judge_entry == entry or (j.model, j.base_url) == (sub.model, sub.base_url):  # a model does not grade itself
+        raise Refused(f"eval.judge is entry {judge_entry} and the subject is entry {entry}: the same model on the same "
+                      f"endpoint would grade itself; set [roles.\"eval.judge\"] to another entry")
     for role, name in (("eval.judge", judge_entry), ("voice", entry)):  # the judge forces tools, the subject is a voice model
         if problem := registry._entry_problem(role, name, egress=None):
             raise Refused(problem)

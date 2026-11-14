@@ -6,10 +6,12 @@ from typing import Any
 import anthropic
 import httpx2
 import openai
+from livekit.agents import APIConnectionError, APIError, APIStatusError, APITimeoutError
+from livekit.agents.llm import LLM
 
 from synapse.providers.adapters import AsyncOpenAICompatSDK, OpenAICompatSDK
 from synapse.providers.config import load_config
-from synapse.providers.registry import Providers, Resolved
+from synapse.providers.registry import ANTHROPIC_URL, Providers, Resolved
 from synapse.providers.secrets import read_secret_file
 
 
@@ -45,8 +47,8 @@ def _anthropic_kwargs(r: Resolved, *, is_async: bool = True) -> dict:
         event_hooks={"response": [_blank_error_body if is_async else _blank_error_body_sync]})}
     if r.kind == "anthropic-key":
         kw["api_key"] = read_secret_file(r.secret_file, entry=r.entry_name).reveal()
-    if r.base_url:  # only anthropic-key can have one (the config refuses it for the login)
-        kw["base_url"] = r.base_url
+    if r.kind == "anthropic-key":  # never None: the SDK would read ANTHROPIC_BASE_URL (the config refuses a base_url on the login)
+        kw["base_url"] = r.base_url or ANTHROPIC_URL
     if r.timeout_s is not None:
         kw["timeout"] = r.timeout_s
     if r.retries is not None:
@@ -96,6 +98,47 @@ def _blank_error_body_sync(response) -> None:
         response._content = b"{}"  # same shortcut as _blank_error_body
 
 
+def _scrubbed(e: Exception) -> Exception | None:
+    """Our own error for one a provider SDK or a livekit plugin raised: class and status only, no text. A provider can
+    send an error inside a 200 streaming reply (an SSE error event), which no response hook sees; the SDK puts that
+    text in its exception and livekit prints the exception's cause. None for any other exception."""
+    if not isinstance(e, (APIError, openai.APIError, anthropic.APIError)):
+        return None
+    root = e.__cause__ or e
+    status = getattr(e, "status_code", None) or getattr(root, "status_code", None)
+    retryable = getattr(e, "retryable", True)
+    text = f"provider error: {type(root).__name__}" + (f" [status {status}]" if status is not None else "")
+    if isinstance(e, APITimeoutError):
+        return APITimeoutError(text, retryable=retryable)
+    if isinstance(e, APIStatusError) or isinstance(status, int):
+        return APIStatusError(text, status_code=status if isinstance(status, int) else -1, retryable=retryable)
+    return APIConnectionError(text, retryable=retryable)
+
+
+def _safe_errors(model):
+    """The model with every stream it opens raising `_scrubbed` errors, `from None`. Done on the stream's own run, so
+    the retry log line, the span and the exception livekit raises all see the scrubbed one."""
+    if not isinstance(model, LLM):
+        return model
+    chat = model.chat
+
+    def safe_chat(*a, **kw):
+        stream = chat(*a, **kw)
+        run = stream._run
+
+        async def _run():
+            try:
+                await run()
+            except Exception as e:
+                if (clean := _scrubbed(e)) is None:
+                    raise
+                raise clean from None
+        stream._run = _run
+        return stream
+    model.chat = safe_chat
+    return model
+
+
 def _openai_client(r: Resolved, key) -> "openai.AsyncClient":
     """What livekit's openai LLM builds for itself, with the error-body hook added (same pool limits, redirects)."""
     return openai.AsyncClient(
@@ -114,13 +157,13 @@ def _livekit_one(r: Resolved, caching: bool):
         kw = {"max_retries": 0, **_anthropic_kwargs(r)}
         key = kw.get("api_key", "unused-profile-auth")  # the plugin insists on a key string; the login profile is what is used
         extra = {"caching": "ephemeral"} if caching and r.capabilities.caching == "ephemeral" else {}
-        return lk_anthropic.LLM(model=r.model, max_tokens=1024, client=anthropic.AsyncAnthropic(**kw), api_key=key, **extra)
+        return _safe_errors(lk_anthropic.LLM(model=r.model, max_tokens=1024, client=anthropic.AsyncAnthropic(**kw), api_key=key, **extra))
     key = read_secret_file(r.secret_file, entry=r.entry_name) if r.secret_file else None
     compat = r.kind == "openai-compatible"
-    return lk_openai.LLM(
+    return _safe_errors(lk_openai.LLM(
         model=r.model, api_key=key.reveal() if key else "local", base_url=r.base_url or "https://api.openai.com/v1",
         timeout=httpx2.Timeout(r.timeout_s or 30.0, connect=r.connect_timeout_s), max_retries=r.retries or 0,
-        client=_openai_client(r, key), _strict_tool_schema=not compat, **({"prompt_cache_breakpoints": False} if compat else {}))
+        client=_openai_client(r, key), _strict_tool_schema=not compat, **({"prompt_cache_breakpoints": False} if compat else {})))
 
 
 def make_livekit_llm(role: str, *, agent: str | None = None, registry: Providers | None = None, caching: bool = False,

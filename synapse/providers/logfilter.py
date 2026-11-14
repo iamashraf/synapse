@@ -10,6 +10,7 @@ import sys
 
 LOGGER = "livekit.agents"
 _ERROR = re.compile(r"message=.*?status_code=(-?\d+)", re.S)  # how livekit's APIStatusError prints itself
+_CAUSED = re.compile(r" \(caused by (\w+)(?:: .*?)?\)(?=, retrying in [0-9.]+s$|$)", re.S)  # how APIConnectionError prints its cause
 _RETRY = re.compile(r", retrying in [0-9.]+s$")  # the one thing livekit appends after the error; anchored at the end
 
 
@@ -24,12 +25,16 @@ def _bodied(exc: BaseException | None) -> BaseException | None:
 
 class ErrorBodyFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
-        raised = record.exc_info[1] if record.exc_info else None
+        raised = record.exc_info[1] if record.exc_info else sys.exc_info()[1]  # livekit logs from inside its except block
         text = record.getMessage()
-        m = _ERROR.search(text)
-        if not (m or _bodied(raised)):
+        m, c = _ERROR.search(text), _CAUSED.search(text)
+        if not (m or c or _bodied(raised)):
             return True
-        shown = _bodied(raised or sys.exc_info()[1])  # livekit logs from inside its except block
+        if c and not m:  # keep the line, drop what the cause printed
+            record.msg = text[:c.start()] + f" (caused by {c.group(1)})" + text[c.end():]
+            record.args, record.exc_info, record.exc_text, record.stack_info = None, None, None, None
+            return True
+        shown = _bodied(raised)
         name = type(shown).__name__ if shown else "APIStatusError"
         status = getattr(shown, "status_code", None) if shown else None
         status = int(m.group(1)) if status is None and m else status

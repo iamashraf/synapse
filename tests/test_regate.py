@@ -30,7 +30,8 @@ def judge_for(reg, extra=()):
 
 
 def setup(srv, reg, tmp_path, **entry):
-    p = openai_providers(srv, tmp_path, **entry)
+    judge = {"kind": "anthropic-login", "model": "claude-haiku-5-5", "base_url": None, "capabilities": {}}  # never the subject
+    p = openai_providers(srv, tmp_path, roles={"eval.judge": {"provider": "judge"}}, extra={"judge": judge}, **entry)
     p.prompts_root = reg
     return p
 
@@ -156,3 +157,14 @@ def test_cli_argument_errors(argv):
 def test_cli_refuses_an_unknown_provider_without_calling_anything(capsys):  # the committed config has one entry
     assert rg.main(["lost_card", "--provider", "nope", "--held-out", "pass", "--red-team", "pass"]) == 2
     assert "nope" in capsys.readouterr().err
+
+
+def test_regate_refuses_before_any_call_when_the_judge_would_be_the_subject(reg, tmp_path):
+    from synapse.providers.config import ProvidersConfig
+    from synapse.providers.registry import Providers
+    one = {"kind": "openai-compatible", "model": "fake-model", "base_url": "http://127.0.0.1:9/v1",
+           "capabilities": {"streaming": True, "tools": True, "forced_tool": True, "usage": "exact"}}
+    for entries, subject in (({"a": one}, "a"), ({"a": one, "b": dict(one)}, "b")):  # the same entry; two entries, one model and endpoint
+        cfg = ProvidersConfig.model_validate({"default": "a", "providers": entries, "roles": {"eval.judge": {"provider": "a"}}})
+        with pytest.raises(rg.Refused, match=r"entry a.*entry %s.*eval\.judge" % subject):
+            rg.build_client(Providers(cfg, env={}, root=tmp_path), subject, 1000)

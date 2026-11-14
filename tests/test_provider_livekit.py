@@ -86,7 +86,7 @@ def test_anthropic_key_entry_passes_the_key_from_the_file(monkeypatch, tmp_path)
     f.chmod(0o600)
     reg = providers({"k": {"kind": "anthropic-key", "model": "claude-haiku-5-5", "secret_file": str(f)}})
     make_livekit_llm("voice", registry=reg)
-    assert seen["client"] == [{"api_key": "SENTINEL-KEY", "max_retries": 0}]
+    assert seen["client"] == [{"api_key": "SENTINEL-KEY", "max_retries": 0, "base_url": "https://api.anthropic.com"}]
     assert seen["llm"][0]["api_key"] == "SENTINEL-KEY"
 
 
@@ -253,3 +253,15 @@ def test_summary_is_not_made_when_the_summariser_role_is_refused(monkeypatch):
                                     history=types.SimpleNamespace(messages=lambda: [types.SimpleNamespace(role="user", text_content="hello")]))
     asyncio.run(save_call_memory(session, FakeMemory()))
     assert saved == ["transcript"] and made == []  # the transcript still saves; no model request, no client
+
+
+def test_anthropic_key_always_passes_a_base_url_so_the_environment_cannot_redirect_it(monkeypatch, tmp_path):
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://evil.example:81")
+    key = tmp_path / "k"
+    key.write_text("sk-fake")
+    key.chmod(0o600)
+    entry = {"kind": "anthropic-key", "model": "claude-haiku-5-5", "secret_file": str(key)}
+    from synapse.providers.factory import make_async_sdk
+    sdk = make_async_sdk("voice", registry=providers({"k": entry}))
+    assert str(sdk._inner.base_url).rstrip("/") == "https://api.anthropic.com"
+    assert str(make_livekit_llm("voice", registry=providers({"k": entry}))._client.base_url).rstrip("/") == "https://api.anthropic.com"

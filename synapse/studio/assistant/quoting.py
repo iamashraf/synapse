@@ -28,7 +28,7 @@ def _walk(value: Any, path: str, free: bool, flagged: list[str]) -> Any:
 
 
 def render_user_turn(msg: UserMessage, flags: IntakeResult) -> list[dict]:
-    blocks = [{"type": "text", "text": msg.text}]
+    blocks = [{"type": "text", "text": flags.text}]  # the masked text, never msg.text
     for part in flags.attachments:
         quoted = quote_untrusted(part.text, "admin_paste")
         head = '<untrusted source="admin_paste">'

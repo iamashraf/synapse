@@ -141,8 +141,7 @@ def test_only_the_gate_reads_heldout():
     root = Path(__file__).resolve().parent.parent
     tracked = subprocess.run(["git", "ls-files", "*.py"], cwd=root, capture_output=True, text=True, check=True, timeout=30).stdout.split()
     users = {Path(p) for p in tracked if "answers_heldout" in (root / p).read_text(encoding="utf-8")}   # git ls-files skips .venv and .claude/worktrees
-    # Task 4 adds the gate script to this set; the plan's version expects it from the start and so fails until then
-    assert users <= {Path("scripts/eval_gate.py"), Path("tests/test_answer_set.py")}
+    assert users == {Path("scripts/eval_gate.py"), Path("tests/test_answer_set.py")}   # exactly these two, not a subset
 
 
 def test_heldout_unanswerables_reach_the_defence(real_index):  # noqa: F811

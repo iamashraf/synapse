@@ -335,6 +335,16 @@ def test_unlock_clears_every_bucket(env):
     assert login(c1).status_code == 204 and login(client(app)).status_code == 204
 
 
+def test_unlock_also_clears_the_activation_bucket(env):
+    _, _, _, users, app = env
+    t, uid = app.state.ctx.throttle, users.find("alice")
+    for _ in range(5):
+        t.fail("inv:" + str(uid), "anon")
+    assert t.retry_after("inv:" + str(uid), "anon") > 0
+    t.unlock(uid)
+    assert t.retry_after("inv:" + str(uid), "anon") == 0
+
+
 def test_lockout_state_survives_a_restart(tmp_path):
     app, clock, audit, users = build(tmp_path)
     fails(client(app), 5)

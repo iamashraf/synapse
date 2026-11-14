@@ -779,3 +779,69 @@ def test_a_lost_takeover_report_is_made_up_by_the_mismatch_read(tmp_path):
     run_call(tmp_path, scenario)
     rows = [json.loads(line) for line in (tmp_path / "a.jsonl").read_text().splitlines()]
     assert [r["action"] for r in rows].count("caller_rejoined") == 1
+
+
+def test_the_in_flight_guard_allows_one_report_at_a_time(monkeypatch):
+    import httpx
+    monkeypatch.setattr("synapse.workers.common.REREPORT_EVERY", 0)  # only the in-flight guard is left
+    posts = []
+
+    async def handler(request):
+        if request.url.path.endswith("/caller_joined"):
+            posts.append(1)
+            await asyncio.sleep(0.1)  # a slow report
+            return httpx.Response(200, json={"joined": True})
+        return httpx.Response(403, json={"detail": "caller sid mismatch"})
+
+    class T(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            return await handler(request)
+    c = CallStateClient("c1", "tok", agent="front_door", base_url="http://cs", transport=T())
+    c.caller_sid = "PA_mine"
+
+    async def go():
+        for _ in range(5):
+            await c.get_state()
+        await asyncio.sleep(0.2)
+    asyncio.run(go())
+    assert len(posts) == 1
+
+
+@pytest.mark.parametrize("detail", ["caller sid required", "forbidden"])
+def test_only_a_sid_mismatch_refusal_starts_a_report(detail):
+    import httpx
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.path.rsplit("/", 1)[-1])
+        return httpx.Response(403, json={"detail": detail})
+    c = CallStateClient("c1", "tok", agent="front_door", base_url="http://cs", transport=httpx.MockTransport(handler))
+    c.caller_sid = "PA_mine"
+
+    async def go():
+        with pytest.raises(httpx.HTTPStatusError):
+            await c.get_state()
+        await asyncio.sleep(0.05)
+    asyncio.run(go())
+    assert seen == ["state"]
+
+
+def test_aclose_cancels_a_pending_report():
+    import httpx
+
+    class T(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            if request.url.path.endswith("/caller_joined"):
+                await asyncio.sleep(30)
+            return httpx.Response(403, json={"detail": "caller sid mismatch"})
+    c = CallStateClient("c1", "tok", agent="front_door", base_url="http://cs", transport=T())
+    c.caller_sid = "PA_mine"
+
+    async def go():
+        await c.get_state()
+        await asyncio.sleep(0.02)
+        task = c._rereport
+        await c.aclose()
+        await asyncio.sleep(0)
+        return task.cancelled()  # judged here, before the loop's own teardown cancels what is left
+    assert asyncio.run(go())

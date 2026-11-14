@@ -82,11 +82,31 @@ class AssistantStore:
         items = tuple({"id": r[0], "role": r[1], "payload": json.loads(r[2]), "at": r[3]} for r in rows[:limit])
         return Page(items, str(items[-1]["id"]) if len(rows) > limit else None)
 
+    def session(self, sid: str) -> Session | None:
+        """Any session, for the worker that holds the job; routes use get_session."""
+        return self._get(sid)
+
+    def _day_key(self, user: str) -> str:
+        return f"assistant_day:{user}:{self._clock().date().isoformat()}"
+
+    def daily_tokens(self, user: str) -> int:
+        return int(self._s.meta_get(self._day_key(user)) or 0)
+
     def add_usage(self, sid: str, tokens: int, turns: int = 1) -> Session:
         with self._s._lock:
             self._s._db.execute("UPDATE assistant_sessions SET tokens=tokens+?, turns=turns+?, last_at=? WHERE id=?",
                                 (tokens, turns, self._now(), sid))
-        return self._get(sid)
+            s = self._get(sid)
+            self._s.meta_set(self._day_key(s.user), str(self.daily_tokens(s.user) + tokens))
+        return s
+
+    def beat(self) -> None:
+        """The worker's heartbeat; the studio service reads its age."""
+        self._s.meta_set("assistant_heartbeat", self._now())
+
+    def heartbeat_age(self, now: datetime) -> float | None:
+        last = self._s.meta_get("assistant_heartbeat")
+        return None if last is None else (now - datetime.fromisoformat(last)).total_seconds()
 
     def set_status(self, sid: str, status: str) -> Session:
         with self._s._lock:

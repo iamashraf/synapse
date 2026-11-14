@@ -86,6 +86,33 @@ ACTION_OF: Mapping[str, str | None] = {
 }
 
 
+_DOC = {
+    "catalogue.read": "Read the tools, limits and guardrail floor you may build with.",
+    "blocks.read": "Read the active blocks of one kind and your own drafts.",
+    "flows.read": "Read a flow as a graph with its validator issues.",
+    "bindings.read": "Read the lines, numbers and exposure.",
+    "tags.read": "Read knowledge tags and at most three short excerpts.",
+    "draft.propose": "Stage one complete body for the admin to accept. It writes nothing.",
+    "sandbox.run": "Run one sandbox turn on a draft or version.",
+    "gate.request": "Ask for a gate run on a candidate. Only the admin can confirm it.",
+    "results.read": "Read the scores and issue codes of a gate run.",
+    "say": "Say one short message to the admin. This ends your turn.",
+}
+
+
+def wire_name(name: str) -> str:
+    return name.replace(".", "_")  # the API allows letters, digits, _ and - in tool names
+
+
+def from_wire(name: str) -> str:
+    return next((n for n in TOOL_NAMES if wire_name(n) == name), name)  # an unknown name stays as it came
+
+
+def wire_schemas() -> list[dict]:
+    """The tool list in the API's form, for the model call and for the eval harness."""
+    return [{"name": wire_name(n), "description": _DOC[n], "input_schema": SCHEMAS[n]} for n in TOOL_NAMES]
+
+
 class Stager(Protocol):
     """Task 3 (staging.py) supplies this. Both calls only stage; neither writes a draft or runs a gate."""
 

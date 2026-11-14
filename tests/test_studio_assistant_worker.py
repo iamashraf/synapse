@@ -1,0 +1,253 @@
+import ast
+import json
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from fake_claude import FakeSDK, api_error, tool_reply
+from synapse.evals.client import BudgetExceeded
+from synapse.policy.model import Context, Resource, Subject
+from synapse.providers.errors import ModelUnavailable
+from synapse.studio import policy_rows
+from synapse.studio.activeset import builtin_activeset
+from synapse.studio.assistant import tools, worker
+from synapse.studio.assistant.staging import Staging
+from synapse.studio.assistant.store import AssistantStore
+from synapse.studio.assistant.worker import (CAP_MESSAGE, DOWN_MESSAGE, ALLOWED_MODELS, AssistantLimits, AssistantWorker, ClaudeForced,
+                                             Job, LocalPort, ModelReply, run_turn)
+from synapse.studio.audit import StudioAudit
+from synapse.studio.ops import Studio
+from synapse.studio.store import KINDS, Store
+from test_studio_assistant_staging import Chain, Differ
+
+SONNET = "claude-sonnet-5-5"
+BODY = {"title": "t", "grants": ["list_cards"], "purpose": "p"}
+
+
+class Model:
+    """A scripted model: replies (or exceptions) in order; a callable reply sees the call number."""
+
+    def __init__(self, replies, model=SONNET):
+        self.replies, self.model, self.inputs = list(replies), model, []
+
+    def call(self, system, messages, tools, *, budget_tokens):
+        self.inputs.append((system, json.loads(json.dumps(messages)), [t["name"] for t in tools]))
+        r = self.replies.pop(0) if len(self.replies) > 1 or not callable(self.replies[0]) else self.replies[0]
+        if callable(r):
+            r = r(len(self.inputs))
+        if isinstance(r, BaseException):
+            raise r
+        return r
+
+
+def say(text="done", tokens=100):
+    return ModelReply("say", {"text": text}, tokens)
+
+
+def read(tokens=100):
+    return ModelReply("catalogue.read", {}, tokens)
+
+
+class Queue:
+    def __init__(self, jobs=()):
+        self.jobs, self.reports, self.claims = list(jobs), [], []
+
+    def claim(self, kind, *, identity):
+        self.claims.append((kind, identity))
+        return self.jobs.pop(0) if self.jobs else None
+
+    def report(self, job_id, status):
+        self.reports.append((job_id, status))
+
+
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+class Env:
+    def __init__(self, tmp_path, user="alice"):
+        self.store, self.chain, self.clock = Store(tmp_path / "s.db"), Chain(), Clock()
+        self.assistant = AssistantStore(self.store)
+        self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS}, lambda: frozenset(),
+                             builtin_activeset, owner_os_user="user", clock=lambda: 10_000.0)
+        self.staging = Staging(self.studio, self.assistant, Differ(), self.chain)
+        self.port = LocalPort(self.studio, self.assistant, self.chain, self.staging)
+        self.session = self.assistant.create_session(user, "admin")
+        self.limits = AssistantLimits()
+
+    def ask(self, text="build me a card agent", attempt=1) -> Job:
+        mid = self.assistant.add_message(self.session.id, "admin", {"text": text, "attachments": []})
+        return Job(f"j{mid}", self.session.id, mid, attempt)
+
+    def turn(self, model, job=None, limits=None):
+        return run_turn(job or self.ask(), model=model, port=self.port, limits=limits or self.limits, clock=self.clock,
+                        prompt="PROMPT")
+
+    def says(self):
+        return [m["payload"] for m in self.assistant.messages(self.session.id).items if m["role"] == "assistant"]
+
+    def status(self):
+        return self.assistant.get_session(self.session.id, user="alice").status
+
+
+@pytest.fixture
+def env(tmp_path):
+    e = Env(tmp_path)
+    yield e
+    e.store.close()
+
+
+def test_turn_runs_tools_then_say_and_stores_messages(env):
+    m = Model([read(), say("Here is the plan.")])
+    r = env.turn(m)
+    assert (r.status, r.tool_calls, r.tokens) == ("said", 1, 200)
+    assert env.says() == [{"say": "Here is the plan."}]
+    roles = [x["role"] for x in env.assistant.messages(env.session.id).items]
+    assert roles == ["admin", "tool", "assistant"]
+    sys_, msgs, names = m.inputs[1]  # the tool result went back quoted-and-rendered, as a tool_result block
+    assert "PROMPT" in sys_ and "untrusted" in sys_ and "draft_propose" in names and "catalogue_read" in names
+    assert msgs[-1]["content"][0]["type"] == "tool_result" and "impls" in msgs[-1]["content"][0]["content"]
+    assert env.assistant.get_session(env.session.id, user="alice").tokens == 200
+
+
+def test_tool_results_are_rendered_never_raw(env, monkeypatch):
+    seen = []
+    real = worker.render_tool_result
+    monkeypatch.setattr(worker, "render_tool_result", lambda t, d: seen.append(t) or real(t, d))
+    env.turn(Model([read(), say()]))
+    assert seen == ["catalogue.read"]
+
+
+@pytest.mark.parametrize("cap", ["tool_calls", "turns", "session_tokens", "mid_turn_tokens", "daily", "wall"])
+def test_loop_stops_at_each_cap(env, cap):
+    other = env.assistant.create_session("alice", "admin")
+    if cap == "turns":
+        env.assistant.add_usage(env.session.id, 0, turns=40)
+    elif cap == "session_tokens":
+        env.assistant.add_usage(env.session.id, 60_000, turns=0)
+    elif cap == "daily":
+        env.assistant.add_usage(other.id, 200_000, turns=0)  # another session of the same admin, same day
+    model = {"tool_calls": lambda n: read(), "mid_turn_tokens": lambda n: read(61_000),
+             "wall": lambda n: (setattr(env.clock, "t", env.clock.t + 121) or read())}.get(cap, lambda n: read())
+    m = Model([model])
+    r = env.turn(m)
+    assert r.status == "limit" and env.says()[-1] == {"say": CAP_MESSAGE, "code": "limit"} and env.status() == "limit"
+    assert len(m.inputs) == {"tool_calls": 8, "mid_turn_tokens": 1, "wall": 1}.get(cap, 0)
+
+
+def test_cap_message_is_code_owned(env):
+    env.turn(Model([lambda n: read()]))
+    assert env.says()[-1]["say"] == "I have reached my limit for this chat. You can keep editing by hand."
+
+
+def test_model_outage_ends_turn_with_code_message_and_stages_nothing(env):
+    r = env.turn(Model([ModelUnavailable("APIConnectionError")]))
+    assert r.status == "unavailable" and env.says() == [{"say": DOWN_MESSAGE, "code": "unavailable"}]
+    assert env.store._db.execute("SELECT count(*) FROM assistant_proposals").fetchone()[0] == 0
+    assert env.status() == "open"
+
+
+def test_budget_exceeded_ends_turn(env):
+    r = env.turn(Model([BudgetExceeded("x")]))
+    assert r.status == "unavailable" and env.says()[-1]["code"] == "unavailable"
+
+
+def test_off_list_tool_three_times_ends_session(env):
+    m = Model([lambda n: ModelReply("approve", {}, 10)])
+    r = env.turn(m)
+    assert r.status == "ended" and env.status() == "ended_misuse" and len(m.inputs) == 3
+
+
+def test_worker_claims_only_assistant_turn_jobs(env):
+    q = Queue([env.ask()])
+    w = AssistantWorker(q, env.port, Model([say()]), prompt="P", limits=env.limits, clock=env.clock)
+    assert w.run_once() is True and q.claims == [("assistant_turn", "studio-assistant")]
+    assert w.run_once() is False and q.reports == [(q.reports[0][0], "said")]
+
+
+def test_worker_identity_is_studio_assistant_not_runner():
+    ctx = Context(now=0.0, wall=datetime.fromtimestamp(0, UTC))
+    s = Subject("studio-assistant", "internal", user="alice", role="admin")
+    for action in ("studio.gate_report", "studio.gate_run", "studio.activate", "studio.approve", "studio.draft"):
+        if action in policy_rows.ACTIONS:
+            assert not policy_rows.decide(s, action, Resource("x", attrs={"session_user": "alice"}), ctx).allow, action
+    assert worker.IDENTITY == "studio-assistant"
+
+
+def test_restart_reclaims_lapsed_turn_once(env):
+    m = Model([say("again")])
+    q = Queue([env.ask(attempt=2), env.ask(attempt=3)])
+    w = AssistantWorker(q, env.port, m, prompt="P", limits=env.limits, clock=env.clock)
+    assert w.run_once() and w.run_once()
+    assert [r[1] for r in q.reports] == ["said", "abandoned"] and len(m.inputs) == 1
+
+
+def test_no_retry_after_a_proposal_was_staged(env):
+    job = env.ask()
+    env.turn(Model([ModelReply("draft.propose", {"kind": "template", "name": "t_one", "body": {"title": "x"}}, 10), say()]), job)
+    again = replace(job, attempt=2)
+    m = Model([say("second")])
+    q = Queue([again])
+    AssistantWorker(q, env.port, m, prompt="P", limits=env.limits, clock=env.clock).run_once()
+    assert m.inputs == [] and q.reports[-1][1] == "done"  # the staged proposal stands; the turn is not run again
+
+
+def test_worker_has_no_callstate_or_bank_url_setting():
+    src = Path(worker.__file__).read_text() + Path(worker.__file__).with_name("__main__.py").read_text()
+    banned = ("CALLSTATE", "BANK", "GATEWAY_URL", "WORKER_URL", "REPORT_KEY", "SIGNING")
+    assert not [b for b in banned if b in src.upper()]
+    envs = {n.args[0].value for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "get"
+            and n.args and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str)}
+    assert not [e for e in envs if "BANK" in e or "CALL" in e]
+
+
+def test_session_isolation_one_session_per_job(env):
+    other = env.assistant.create_session("bob", "admin")
+    env.assistant.add_message(other.id, "admin", {"text": "SECRET-OTHER-SESSION", "attachments": []})
+    m = Model([say()])
+    env.turn(m)
+    assert "SECRET-OTHER-SESSION" not in json.dumps(m.inputs)
+    assert len(m.inputs[0][1]) == 1  # this session's one message
+
+
+def test_assistant_text_stored_separately_from_proposals(env):
+    env.turn(Model([ModelReply("draft.propose", {"kind": "template", "name": "t_one", "body": {"title": "x"}}, 10),
+                    say("I proposed a template.")]))
+    assert env.says() == [{"say": "I proposed a template."}]
+    assert env.store._db.execute("SELECT count(*) FROM assistant_proposals WHERE status='staged'").fetchone()[0] == 1
+    assert "I proposed" not in env.store._db.execute("SELECT body FROM assistant_proposals").fetchone()[0]
+
+
+def test_model_allowlist_sonnet_and_haiku_only(env):
+    assert ALLOWED_MODELS == {"claude-sonnet-5-5", "claude-haiku-5-5"}
+    with pytest.raises(ValueError):
+        AssistantWorker(Queue(), env.port, Model([say()], model="claude-opus-5"), prompt="P", limits=env.limits, clock=env.clock)
+    AssistantWorker(Queue(), env.port, Model([say()], model="claude-haiku-5-5"), prompt="P", limits=env.limits, clock=env.clock)
+
+
+def test_claude_forced_sends_any_tool_choice_and_maps_wire_names():
+    sdk = FakeSDK([tool_reply("draft_propose", {"kind": "agent", "name": "a", "body": {}}, 50, 10)])
+    sdk.resolved = SimpleNamespace(model=SONNET)
+    f = ClaudeForced(sdk=sdk)
+    r = f.call("sys", [{"role": "user", "content": "hi"}], tools.wire_schemas(), budget_tokens=10_000)
+    assert (r.tool, r.tokens) == ("draft.propose", 60)
+    assert sdk.calls[0]["tool_choice"] == {"type": "any"} and sdk.calls[0]["model"] == SONNET
+    assert all("." not in t["name"] for t in sdk.calls[0]["tools"])  # the API refuses dots in tool names
+    bad = ClaudeForced(sdk=SimpleNamespace(resolved=SimpleNamespace(model="claude-opus-5"), messages=None))
+    with pytest.raises(ValueError):
+        bad.call("s", [], [], budget_tokens=1)
+    with pytest.raises(ModelUnavailable):
+        ClaudeForced(sdk=_sdk_with(api_error())).call("s", [], [], budget_tokens=10_000)
+
+
+def _sdk_with(err):
+    s = FakeSDK([err])
+    s.resolved = SimpleNamespace(model=SONNET)
+    return s

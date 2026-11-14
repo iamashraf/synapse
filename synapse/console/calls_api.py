@@ -36,9 +36,11 @@ Reason = safe(r"hangup|closed|expired", lenient=True)
 TraceId = safe(r"[0-9a-f]{32}", lenient=True)
 Sha = safe(r"[0-9a-f]{64}")
 Chan = safe(r"(?=.{1,16}$)[a-z]+(\+[a-z]+)?", lenient=True)
-Seq = Annotated[int, Field(strict=True, ge=0)]  # strict: a bool or "3" is an error, not a coerced 1 or 3
+# 2**31-1, not 2**53-1: mask_value does not mask ints, and a 13-19 digit card number fits under 2**53 but not under this
+SEQ_MAX = 2 ** 31 - 1
+Seq = Annotated[int, Field(strict=True, ge=0, le=SEQ_MAX)]  # strict: a bool or "3" is an error, not a coerced 1 or 3
 # detail items from older rows lack these; a missing or wrong-typed value is null, never an error that drops the line
-LenientSeq = Annotated[int | None, BeforeValidator(lambda v: v if type(v) is int and v >= 0 else None)]
+LenientSeq = Annotated[int | None, BeforeValidator(lambda v: v if type(v) is int and 0 <= v <= SEQ_MAX else None)]
 LenientBool = Annotated[bool | None, BeforeValidator(lambda v: v if type(v) is bool else None)]
 Can = safe(r"[a-z]+\.[a-z]+")
 
@@ -157,6 +159,7 @@ masking.check_models(MODELS)  # at import: a free-text field nobody marked stops
 
 class _Models:
     CallBase, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent = CallBase, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent
+    SEQ_MAX = SEQ_MAX
 
 
 def make_hub(calls: CallsConfig) -> events.EventHub:

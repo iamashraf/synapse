@@ -220,7 +220,7 @@ class EventHub:
                 seq, final = d.get("seq"), d.get("final")  # a bad seq or final is dropped, the line still shows
                 payload = self.m.TranscriptEvent.model_validate({
                     "id": id, "at": at, "who": d["who"], "text": d["text"], "channel": d.get("channel"),
-                    "seq": seq if type(seq) is int and seq >= 0 else None, "final": final if type(final) is bool else None},
+                    "seq": seq if type(seq) is int and 0 <= seq <= self.m.SEQ_MAX else None, "final": final if type(final) is bool else None},
                     context={"call_id": id})
             elif kind == "call.transcript_cut":
                 payload = self.m.TranscriptCutEvent.model_validate({"id": id, "at": at, "who": d["who"], "seq": d["seq"]}, context={"call_id": id})

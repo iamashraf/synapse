@@ -62,6 +62,7 @@ class CallState(Protocol):
     async def reload_flows(self) -> dict: ...
     async def adopted(self) -> dict: ...
     async def desk(self, method: str, path: str, user: str, body: dict | None = None) -> dict: ...
+    async def simulator(self) -> dict: ...
 
 
 class HttpCallState:
@@ -144,6 +145,10 @@ class HttpCallState:
     async def desk(self, method: str, path: str, user: str, body: dict | None = None) -> dict:
         """An agent-desk /staff route on behalf of `user` (the signed-in console user, which only the gateway vouches for)."""
         return await self._call(method, path, user=user, body=body)
+
+    async def simulator(self) -> dict:
+        """The demo callers (ids only matter downstream); call-state serves this only in its own demo posture."""
+        return await self._call("GET", "/demo/simulator")
 
     async def aclose(self) -> None:
         await self.client.aclose()

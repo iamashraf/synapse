@@ -2157,6 +2157,22 @@
         "summary": "Get Catalogue"
       }
     },
+    "/api/demo/simulator": {
+      "get": {
+        "operationId": "simulator_api_demo_simulator_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Simulator"
+      }
+    },
     "/api/events": {
       "get": {
         "operationId": "stream_api_events_get",

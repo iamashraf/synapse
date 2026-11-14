@@ -459,3 +459,16 @@ def test_no_checkpoint_is_written_once_the_call_is_forgotten():
         await cp.maybe()
     asyncio.run(go())
     assert len(memory.written) == 1  # the one before the forget; the late write is refused
+
+
+def test_no_checkpoint_is_written_when_the_forget_finishes_while_the_turn_is_reading():  # the second check, before the write
+    memory, session = Memory(), session_with(("user", "x"))
+    session.userdata = SimpleNamespace(forgotten=False)
+
+    async def go():
+        async def slow_prefix():
+            session.userdata.forgotten = True  # the forget lands after the first check, before the write
+            return "before the drop"
+        await Checkpointer(Client(done=["a"]), memory, session, prefix=asyncio.ensure_future(slow_prefix())).maybe()
+    asyncio.run(go())
+    assert memory.written == []

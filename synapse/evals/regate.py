@@ -1,4 +1,4 @@
-"""Grade the ACTIVE prompt of an agent on another model and record the verdict under that model (decision 0060).
+"""Grade the ACTIVE prompt of an agent on another model and record the verdict under that model (decision 0069).
 
 The prompt text does not change, so nothing is compared with a parent: the checks run on the subject model, the prompt's
 token count is measured on it, and the registry keeps the verdict in model_gates. The active version stays active.

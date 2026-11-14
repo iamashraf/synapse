@@ -389,7 +389,7 @@ def test_lost_card_v002_keeps_every_other_frozen_block():
     assert "freeze_card" not in new[1] and "request_freeze" in new[1]
 
 
-# --- the model in the gate and in the token count (decision 0060) ------------------------------------------------------
+# --- the model in the gate and in the token count (decision 0069) ------------------------------------------------------
 
 def test_committed_registry_loads_unchanged_and_active_versions_are_gated_for_the_legacy_model():
     from synapse.prompts.registry import LEGACY_MODEL, gated_models

@@ -9,9 +9,10 @@ MIN_PEPPER = 32  # characters
 
 
 def make_app():
-    """Voice login is on when DOB_PEPPER_FILE names the pepper file (mode 600, at least 32 characters; never an
-    environment value). A bad file stops the start: a service that cannot hash dates of birth must not run with voice
-    login on. With no file configured the service starts with voice login off and date-of-birth checks refuse."""
+    """The date-of-birth step is on when DOB_PEPPER_FILE names the pepper file (mode 600, at least 32 characters; never
+    an environment value). A bad file stops the start. With no file configured the service starts with the
+    date-of-birth step off: /dob refuses, so no caller can reach strong_verified by voice (the voice match itself is
+    unchanged and reaches no bank action)."""
     path = os.environ.get("DOB_PEPPER_FILE")
     if not path:
         return create_app()

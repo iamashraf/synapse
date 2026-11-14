@@ -384,17 +384,6 @@ def test_a_later_start_with_a_pepper_fills_missing_hashes(tmp_path):
     assert env2.app.state.bank.execute("SELECT dob_hash FROM customers ORDER BY id").fetchall() == first
 
 
-def test_service_entry_point_refuses_without_a_pepper(monkeypatch):
-    from synapse.callstate.__main__ import make_app
-    monkeypatch.delenv("DOB_PEPPER", raising=False)
-    with pytest.raises(SystemExit, match="DOB_PEPPER"):
-        make_app()
-    monkeypatch.setenv("DOB_PEPPER", "short-secret-value")
-    with pytest.raises(SystemExit) as e:
-        make_app()
-    assert "short-secret-value" not in str(e.value)
-
-
 # ---- migration of an old file ----
 
 OLD_SCHEMA = [

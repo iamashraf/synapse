@@ -845,3 +845,55 @@ def test_aclose_cancels_a_pending_report():
         await asyncio.sleep(0)
         return task.cancelled()  # judged here, before the loop's own teardown cancels what is left
     assert asyncio.run(go())
+
+
+def transcript_client(handler):
+    return CallStateClient("c1", "tok", agent="lost_card", base_url="http://x", transport=httpx.MockTransport(handler))
+
+
+def test_transcript_seq_increments_only_on_send():
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(204)
+
+    async def go():
+        c = transcript_client(handler)
+        try:
+            return [await c.transcript("caller", "a"), await c.transcript("agent", "b" * 2500)]
+        finally:
+            await c.aclose()
+    assert asyncio.run(go()) == [True, True]
+    assert seen == [{"who": "caller", "text": "a", "seq": 0}, {"who": "agent", "text": "b" * 2000, "seq": 1}]
+
+
+def test_transcript_false_on_failure_and_never_raises():
+    def handler(request):
+        if request.content and json.loads(request.content)["text"] == "slow":
+            raise httpx.ReadTimeout("t")
+        return httpx.Response(500)
+
+    async def go():
+        c = transcript_client(handler)
+        try:
+            return [await c.transcript("caller", "x"), await c.transcript("caller", "slow")]
+        finally:
+            await c.aclose()
+    assert asyncio.run(go()) == [False, False]
+
+
+def test_transcript_seq_moves_on_after_a_failed_send():  # a lost reply must not turn the next line into a repeat
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content)["seq"])
+        return httpx.Response(500 if len(seen) == 1 else 204)
+
+    async def go():
+        c = transcript_client(handler)
+        try:
+            return [await c.transcript("caller", "a"), await c.transcript("caller", "b")]
+        finally:
+            await c.aclose()
+    assert asyncio.run(go()) == [False, True] and seen == [0, 1]

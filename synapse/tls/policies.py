@@ -8,6 +8,15 @@ def _table(rows: dict[str, set[str]]) -> dict[str, frozenset[str]]:
     return {key: frozenset(who) for key, who in rows.items()}
 
 
+FLOW_ROUTES = (  # the worker's flow routes of call-state, for the agent only
+    "GET /calls/{call_id}/flow",
+    "GET /calls/{call_id}/flow/graph",  # the console will read this one later; the agent only for now
+    "POST /calls/{call_id}/flow/event",
+    "POST /calls/{call_id}/flow/turn",
+    "POST /calls/{call_id}/flow/entered",
+    "POST /calls/{call_id}/flow/spoken",
+)
+
 CALLSTATE = _table({
     "POST /calls": {"browser"},
     "POST /calls/{call_id}/verify": {"browser"},
@@ -24,6 +33,13 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/action/request_freeze": {"agent"},
     "POST /calls/{call_id}/action/confirm_freeze": {"agent"},
     "POST /calls/{call_id}/action/freeze_card": {"agent"},
+    "POST /calls/{call_id}/caller_joined": {"agent"},
+    "POST /calls/{call_id}/closed": {"agent"},
+    **{route: {"agent"} for route in FLOW_ROUTES},
+    "POST /calls/{call_id}/transcript": {"agent"},
+    "GET /staff/calls": {"console"},
+    "GET /staff/calls/{call_id}": {"console"},
+    "GET /staff/events": {"console"},
     "GET /healthz": {"*"},
     "POST /test/reset_bank": {"e2e"},  # test posture only; policy_for drops it while the route is absent
 })

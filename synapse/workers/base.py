@@ -15,6 +15,7 @@ from typing import ClassVar
 from livekit.agents import Agent, RunContext, StopResponse, function_tool, get_job_context, llm
 
 from synapse import specialists
+from synapse.flow.model import AgentStep
 from synapse.prompts import system_prompt
 from synapse.workers import lines
 from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_turn
@@ -22,6 +23,8 @@ from synapse.workers.handoff import handoff_context, handoff_reason
 
 log = logging.getLogger(__name__)
 NO_SUCH_AGENT = "No such agent. Use a name from your Tools section."
+STEP_REFUSED = "That is not available at this step. Nothing was done. Do not tell the caller it was done."
+STEP_REFUSED_TOOL = "step_refused"  # a tool call for a tool outside the step's list is renamed to this (StepGuardLLM)
 # Seconds a model call may take to produce its first token before the caller hears the fixed trouble line. Under the
 # 5 s attempt timeout (agent.LLM_CONN), so the caller is told before the first attempt gives up; well over the 1.5 s
 # reply target plus a normal first token (under 1 s).
@@ -40,6 +43,7 @@ class CallDeps:
     freeze_lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # one freeze confirmation in flight per call
     failures: LlmFailures = field(default_factory=LlmFailures)  # this call's failed model attempts
     evidence: TurnEvidence = field(default_factory=TurnEvidence)  # this call's timings since the last assistant line
+    engine: object | None = None  # the flow engine, when call-state holds a flow for this call; None: the old path
 
 
 def timed_tool(fn):
@@ -60,6 +64,11 @@ def timed_tool(fn):
     return run
 
 
+@function_tool(name=STEP_REFUSED_TOOL, description="Not offered to the model: the answer to a tool call the step does not allow.")
+async def step_refused() -> str:
+    return STEP_REFUSED
+
+
 def resolve(name: str) -> type["SynapseAgent"]:
     """The agent class for a registry name, imported from the registry's dotted path."""
     if name == specialists.FRONT_DOOR:
@@ -74,16 +83,30 @@ class SynapseAgent(Agent):
 
     def __init__(self, *, chat_ctx: llm.ChatContext | None = None, by_handoff: bool = False,
                  instructions: str | None = None, previous: tuple[str, llm.ChatContext] | None = None,
-                 rejoin: bool = False, tier: str | None = None):
+                 rejoin: bool = False, tier: str | None = None, step: AgentStep | None = None):
         """by_handoff: entered by a transfer, so on_enter commits it; `previous` (label, context) is where the session
         returns if that cannot be committed. rejoin: that return; call-state still holds this agent, so no join.
-        tier: the caller's verification tier in call-state's record at the handoff."""
+        tier: the caller's verification tier in call-state's record at the handoff.
+        step: the flow step this agent serves; its tools are the step's list (plus `transfer` for a handoff edge)."""
         # instructions= lets a marked test (and piece 10) grade a candidate version without activating it
         # id= is the label, so the handoff item names the agent the registry and call-state know
         self._base_instructions = system_prompt(self.label).text if instructions is None else instructions
         super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label)
         self._by_handoff, self._previous, self._rejoin, self._tier = by_handoff, previous, rejoin, tier
         self._claim: str | None = None  # "transfer" or "action": what this turn has started
+        self._step, self._all_tools = step, list(self._tools)
+        if step is not None:  # the same as update_tools before the agent runs (it is not awaitable here)
+            self._tools = self._step_tools(step)
+            self._chat_ctx = self._chat_ctx.copy(tools=self._tools)
+
+    def _step_tools(self, step: AgentStep) -> list:
+        keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") for e in step.on) else set())
+        return [t for t in self._all_tools if t.id in keep] + [step_refused]
+
+    async def use_step(self, step: AgentStep) -> None:
+        """The live agent follows the position to another step it serves: that step's tools from now on."""
+        self._step = step
+        await self.update_tools(self._step_tools(step))
 
     async def llm_node(self, chat_ctx, tools, model_settings):
         """The model call, with two fixed lines of ours in the same reply. No first token within the deadline: the
@@ -131,10 +154,16 @@ class SynapseAgent(Agent):
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
         self._claim = None
+        taken = False
         try:
             self.session.userdata.evidence.turn_ended()  # the first audio of the answer is timed from here
+            if (engine := getattr(self.session.userdata, "engine", None)) is not None:
+                # counted in call-state in the background, never awaited here; a waiting collect step may take the words
+                taken = engine.turn_completed(new_message.text_content)
         except Exception:  # no session (a hook run alone): nothing to time
             pass
+        if taken:
+            raise StopResponse()  # the answer was for a flow step, not for the model
         guard_turn(new_message)
         await self._tell_verification(turn_ctx)
 
@@ -200,7 +229,15 @@ class SynapseAgent(Agent):
                         return True
                     if refused:
                         return False
-                await deps.client.mark_joined(self.label)
+                if deps.engine is None:
+                    await deps.client.mark_joined(self.label)
+                else:  # the answer carries the new position: the engine takes it
+                    joined = await deps.client.mark_joined(self.label, flow=True)
+                    if joined.get("flow"):
+                        try:
+                            await deps.engine.observed(joined["flow"])
+                        except Exception as e:  # the join is committed: a fault here must not make it look failed
+                            log.warning("call %s: flow position not taken after join: %s", deps.call_id, type(e).__name__)
                 return True
             except Exception as e:  # the type only, never the text
                 log.warning("call %s: join as %s failed (try %d): %s", deps.call_id, self.label, attempt + 1, type(e).__name__)
@@ -253,7 +290,10 @@ class SynapseAgent(Agent):
             self.session.say(lines.TRANSFER_DID_NOT_HAPPEN)
             return
         if not self._by_handoff:
-            self.session.say(lines.GREETING)  # fixed line, no model call; the session starts only once the caller is in
+            if self._step is not None and deps.engine is not None:
+                await deps.engine.agent_entered(self)  # its entry line, when the position says it is due
+            else:
+                self.session.say(lines.GREETING)  # fixed line, no model call; the session starts only once the caller is in
             return
         if await self._join(deps):
             try:
@@ -266,7 +306,8 @@ class SynapseAgent(Agent):
                     log.warning("call %s: entry fallback line failed: %s", deps.call_id, type(e2).__name__)
             return
         label, ctx = self._previous  # the move did not happen: back to the agent call-state still holds
-        self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True))
+        step = deps.engine.agent_step() if deps.engine is not None else None  # the position did not move
+        self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True, **({"step": step} if step else {})))
 
     @function_tool
     @timed_tool
@@ -276,8 +317,9 @@ class SynapseAgent(Agent):
         Args:
             target: the team name, for example lost_card
         """
-        if target == self.label or target not in specialists.names() | {specialists.FRONT_DOOR}:
-            return NO_SUCH_AGENT  # no service call for a name the model made up
+        if target == self.label or target not in specialists.names() | {specialists.FRONT_DOOR} \
+                or (self._step is not None and f"handoff_{target}" not in self._step.on):
+            return NO_SUCH_AGENT  # no service call for a name the model made up, or one the step has no edge to
         if self._claim == "transfer":  # a second transfer in one turn: the first is the only one, and says its own line
             raise StopResponse()
         if not self._claim_turn("transfer"):  # a bank request already started this turn
@@ -292,8 +334,10 @@ class SynapseAgent(Agent):
                 record = await client.get_record()
                 if not context.speech_handle.interrupted:  # the framework discards an interrupted handoff
                     ctx = handoff_context(context.session.history, record, handoff_reason(self.label, target), target)
+                    engine = getattr(context.userdata, "engine", None)
+                    step = engine.agent_step(self._step.on[f"handoff_{target}"]) if engine and self._step else None
                     return resolve(target)(chat_ctx=ctx, by_handoff=True, previous=(self.label, self.chat_ctx.copy()),
-                                                 tier=record["tier"])
+                                                 tier=record["tier"], **({"step": step} if step else {}))
         except Exception as e:  # any step: the caller hears one fixed line and the model says nothing more
             log.warning("call %s: handoff to %s failed: %s", context.userdata.call_id, target, type(e).__name__)
         context.session.say(line)

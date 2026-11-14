@@ -142,6 +142,11 @@ def _timer(evidence: TurnEvidence | None):
     return done
 
 
+def _flow_query(flow: bool) -> dict:
+    """The request keywords that ask call-state to add the new flow position to its answer; none when off."""
+    return {"params": {"flow": "true"}} if flow else {}
+
+
 REREPORT_EVERY = 2.0  # seconds between the reports a refused read may start
 
 
@@ -152,6 +157,7 @@ class CallStateClient:
         self.caller_sid: str | None = None  # the caller's current participant sid, set by agent.py; sent on worker requests
         self._rereport: asyncio.Future | None = None
         self._rereport_at = -REREPORT_EVERY
+        self._line_seq = 0  # next transcript seq; taken before each send, so a lost reply never makes the next line a repeat
         base_url = base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")
         self._http = httpx.AsyncClient(
             base_url=base_url,
@@ -196,8 +202,8 @@ class CallStateClient:
                 return unverified
             raise
 
-    async def _action(self, name, **body):
-        r = await self._http.post(f"/calls/{self.call_id}/action/{name}", json=body, headers=self._sid())
+    async def _action(self, name, *, flow=False, **body):
+        r = await self._http.post(f"/calls/{self.call_id}/action/{name}", json=body, headers=self._sid(), **_flow_query(flow))
         if r.status_code == 409 and r.json().get("reverify"):  # a new participant: the caller is unverified now
             return {"refused": "state is unverified"}
         if r.status_code == 403:  # policy refusal: data for the model, not an error
@@ -213,6 +219,14 @@ class CallStateClient:
                 raise
             return await self._read("state", {"state": "unverified"})  # call-state dropped the verification on this request: the state now says so
 
+    async def transcript(self, who, text) -> bool:  # one spoken line for the live view; never raises
+        seq, self._line_seq = self._line_seq, self._line_seq + 1  # a failed send leaves a gap, which the server accepts
+        try:
+            r = await self._http.post(f"/calls/{self.call_id}/transcript", json={"who": who, "text": text[:2000], "seq": seq})
+        except Exception:
+            return False
+        return r.status_code == 204
+
     async def request_handoff(self, to):  # a refusal comes back as {"refused": reason}; success is {"allowed": True}
         r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to}, headers=self._sid())
         if r.status_code in (403, 409):  # 409: another handoff is still pending
@@ -220,8 +234,8 @@ class CallStateClient:
         r.raise_for_status()
         return r.json()
 
-    async def mark_joined(self, agent):  # commits the handoff; returns the call record
-        return await self._call("POST", "joined", caller=True, json={"agent": agent})
+    async def mark_joined(self, agent, flow=False):  # commits the handoff; returns the call record (flow=True: and its `flow` position)
+        return await self._call("POST", "joined", caller=True, json={"agent": agent}, **_flow_query(flow))
 
     async def get_record(self):
         try:
@@ -238,17 +252,45 @@ class CallStateClient:
         return await self._call("POST", "closed")
 
     # the card argument is a per-call handle ("card-1"); the bank's card id never reaches a worker
-    async def list_cards(self):
-        return await self._action("list_cards", card="")
+    async def list_cards(self, flow=False):
+        return await self._action("list_cards", card="", flow=flow)
 
-    async def request_freeze(self, card):
-        return await self._action("request_freeze", card=card)
+    async def request_freeze(self, card, flow=False):
+        return await self._action("request_freeze", card=card, flow=flow)
 
-    async def confirm_freeze(self, card):  # worker code only, after a spoken yes; no model tool calls this
-        return await self._action("confirm_freeze", card=card)
+    async def confirm_freeze(self, card, flow=False):  # worker code only, after a spoken yes; no model tool calls this
+        return await self._action("confirm_freeze", card=card, flow=flow)
 
-    async def freeze_card(self, card):
-        return await self._action("freeze_card", card=card)
+    async def freeze_card(self, card, flow=False):
+        return await self._action("freeze_card", card=card, flow=flow)
+
+    # the flow routes: 403 and 409 are data ({"refused": detail, "status": code}); 409 means the position moved or the
+    # event was not due, so the engine re-reads it
+    async def _flow(self, method, path, **kw):
+        try:
+            return await self._call(method, path, **kw)
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code in (403, 409):
+                return {"refused": e.response.json().get("detail", "refused"), "status": e.response.status_code}
+            raise
+
+    async def get_flow(self):
+        return await self._flow("GET", "flow")
+
+    async def get_flow_graph(self):  # {"position": view, "graph": the pinned flow's nodes and edges}; it never changes in a call
+        return await self._flow("GET", "flow/graph")
+
+    async def flow_turn(self):
+        return await self._flow("POST", "flow/turn")
+
+    async def flow_event(self, event, from_step, seq):
+        return await self._flow("POST", "flow/event", json={"event": event, "from_step": from_step, "seq": seq})
+
+    async def flow_entered(self, step):
+        return await self._flow("POST", "flow/entered", json={"step": step})
+
+    async def flow_spoken(self, step, interrupted, chars):
+        return await self._flow("POST", "flow/spoken", json={"step": step, "interrupted": interrupted, "chars": chars})
 
 
 class MemoryClient:

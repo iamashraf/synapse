@@ -21,6 +21,8 @@ from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
 from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, TurnEvidence, flush_job, load_prompts,
                                     log_turn_metrics, no_load, once, parse_metadata, prewarm, report_caller_joined, retry_first_report,
                                     report_closed, save_call_memory)
+from synapse.workers.flow_engine import ENGINES, make_engine
+from synapse.workers.flow_steps import StepRealiser
 from synapse.workers.front_door import FrontDoor
 
 log = logging.getLogger(__name__)
@@ -125,15 +127,16 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
     import anthropic as anthropic_sdk
     from livekit.plugins import anthropic, openai
 
+    model = anthropic.LLM(model="claude-haiku-5-5", max_tokens=1024,
+                          client=anthropic_sdk.AsyncAnthropic(
+                              max_retries=0, http_client=anthropic_sdk.DefaultAsyncHttpxClient(verify=public_context())),
+                          api_key="unused-profile-auth")
     return AgentSession(
         vad=vad,
         stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local", client=openai_client(os.environ["STT_URL"]),
                        model="mlx-community/whisper-large-v3-turbo-asr-fp16"),
         # the plugin insists on a key string even when given a client; the client's profile auth is what's used
-        llm=anthropic.LLM(model="claude-haiku-5-5", max_tokens=1024,
-                          client=anthropic_sdk.AsyncAnthropic(
-                              max_retries=0, http_client=anthropic_sdk.DefaultAsyncHttpxClient(verify=public_context())),
-                          api_key="unused-profile-auth"),
+        llm=model if getattr(deps, "engine", None) is None else deps.engine.llm(model),  # with a flow: only the step's tools
         # one voice for every agent so the caller hears no change at handoff
         tts=fixed_audio.cached_tts(base_url=os.environ["TTS_URL"], api_key="local"),
         turn_handling=turn_handling(),
@@ -174,6 +177,8 @@ async def entrypoint(ctx: JobContext):
             after.push_async_callback(flush_job, ctx)
             after.push_async_callback(memory.aclose)
             after.push_async_callback(client.aclose)
+            if deps.engine is not None:
+                after.push_async_callback(deps.engine.aclose)
             if save:
                 after.push_async_callback(bounded, "memory save", SAVE_BUDGET, save)
             after.push_async_callback(bounded, "closed report", CLOSED_BUDGET, lambda: report_closed(client))
@@ -206,7 +211,17 @@ async def entrypoint(ctx: JobContext):
         if p.identity == f"caller-{call_id}" and p.sid != caller.sid:
             report(p.sid)
 
+    if await _has_flow(client):  # make_engine raises for a name that is not built: that is not caught here
+        deps.engine = make_engine(os.environ.get("FLOW_ENGINE"), client=client, realiser=StepRealiser(client))
+        try:  # before the session: its model is wrapped only for a call that has a working engine
+            await deps.engine.start()
+        except Exception as e:  # the type only: the caller still gets a call, on the old path
+            log.warning("call %s: flow engine did not start, continuing without it: %s", call_id, type(e).__name__)
+            await deps.engine.aclose()
+            deps.engine = None
     session = build_session(ctx.proc.userdata["vad"], deps)
+    if deps.engine is not None:
+        deps.engine.session = session
     evidence.attach(session)
     # save once: the session closes when the caller leaves and starts the save; shutdown waits for that same save
     # (the summary takes a Claude request) before it closes the memory client
@@ -220,6 +235,11 @@ async def entrypoint(ctx: JobContext):
     def _(ev):
         failures.add(ev)
 
+    @session.on("agent_state_changed")
+    def _(ev):
+        if deps.engine is not None:
+            deps.engine.agent_state(ev)  # a reply started: the next transition waits (briefly) for its report
+
     @session.on("conversation_item_added")
     def _(ev):
         item = ev.item
@@ -227,6 +247,8 @@ async def entrypoint(ctx: JobContext):
             log_turn_metrics(item, call_id, ctx.proc.userdata.get("synapse_agent", specialists.FRONT_DOOR),
                              failures.take() if item.role == "assistant" else None,
                              evidence.take(item) if item.role == "assistant" else None)
+            if deps.engine is not None and item.role == "assistant":
+                deps.engine.spoken(item)  # what the caller heard of the reply: a count, in order with the turn posts
         if item.type == "agent_handoff" and item.new_agent_id in specialists.names() | {specialists.FRONT_DOOR}:
             # the page shows which team the caller is with; the confirmation task's own handoff items are skipped
             t = asyncio.create_task(_set_attribute(ctx, item.new_agent_id))
@@ -234,13 +256,24 @@ async def entrypoint(ctx: JobContext):
             t.add_done_callback(background.discard)
 
     first = FrontDoor()
+    if deps.engine is not None:  # the flow's position names the first agent; a redispatch lands on its own step
+        first = deps.engine.first_agent or first
     try:  # a job re-dispatched mid-call (another replica): call-state's active agent is the one to start with
         active = (await asyncio.wait_for(client.get_record(), RECORD_WAIT))["active"]
-        if active != specialists.FRONT_DOOR:
+        if active != specialists.FRONT_DOOR and deps.engine is None:  # with a flow the position decides, above
             first = resolve(active)()
     except Exception as e:  # the type only; the front door is the safe start
         log.warning("call %s: could not read the active agent: %s", call_id, type(e).__name__)
     await session.start(agent=first, room=ctx.room, room_options=room_options(call_id), **SESSION_START)
+
+
+async def _has_flow(client) -> bool:
+    """Whether call-state holds a flow for this call (it answers 404 when it does not)."""
+    try:
+        return "step" in await client.get_flow()
+    except Exception as e:  # the type only: no flow, or none that can be read, is the old path
+        log.info("call %s: no flow position: %s", client.call_id, type(e).__name__)
+        return False
 
 
 async def _set_attribute(ctx: JobContext, agent_id: str) -> None:
@@ -252,6 +285,10 @@ async def _set_attribute(ctx: JobContext, agent_id: str) -> None:
 
 def main() -> None:
     refuse_dev_mode(sys.argv, os.environ)
+    if os.environ.get("FLOW_ENGINE", "direct") not in ENGINES:  # at start-up, not in the first call's job
+        raise SystemExit(f"FLOW_ENGINE must be one of: {', '.join(ENGINES)}")
+    if os.environ.get("FLOW_ENGINE") == "langgraph":  # make_engine would fail every call's job behind a green health check
+        raise SystemExit("FLOW_ENGINE langgraph is not built yet (Task 10b): use direct")
     # Here, in the main process: a fault in a job process's own prewarm is only logged and the process respawned, while this
     # process stays registered and healthy, so every call would fail behind a green health check.
     load_prompts()

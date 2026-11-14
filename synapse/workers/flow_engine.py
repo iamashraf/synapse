@@ -38,6 +38,10 @@ class PositionView:
     on: tuple[tuple[str, str], ...] = ()  # event -> next step
     lines: tuple[tuple[str, str], ...] = ()  # event -> the edge's line id
     line: str | None = None  # an `end` (or `say`) step's own line id
+    required: bool = False  # say: repeat the line once if the caller cut it off
+    prompt_line: str | None = None  # collect: the question's line id
+    tries: int = 1  # collect: asks in total
+    options: tuple[tuple[str, tuple[str, ...]], ...] = ()  # collect: label -> phrases
 
     @classmethod
     def from_view(cls, d: Mapping, graph: Mapping | None = None) -> PositionView:
@@ -48,7 +52,9 @@ class PositionView:
         edges = [e for e in (graph or {}).get("edges", ()) if node is not None and e["from"] == d["step"]]
         body = {} if node is None else {
             "agent": node.get("agent"), "tools": tuple(node.get("tools") or ()), "entry_line": node.get("entry_line"),
-            "line": node.get("line"), "on": tuple((e["event"], e["to"]) for e in edges),
+            "line": node.get("line"), "required": bool(node.get("required")), "prompt_line": node.get("prompt_line"),
+            "tries": node.get("tries", 1), "options": tuple((k, tuple(v)) for k, v in (node.get("options") or {}).items()),
+            "on": tuple((e["event"], e["to"]) for e in edges),
             "lines": tuple((e["event"], e["line"]) for e in edges if "line" in e)}
         return cls(flow=d["flow"], version=d["version"], sha256=d["sha256"], step=d["step"], type=d["type"],
                    deadline_in=None if deadline is None else float(deadline), turns=d["turns"],

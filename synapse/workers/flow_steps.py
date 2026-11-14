@@ -5,6 +5,7 @@ import logging
 
 from livekit.agents import AgentTask
 
+from synapse.flow import classifier
 from synapse.flow.catalogue import DEFAULT as CATALOGUE
 from synapse.workers import lines
 from synapse.workers.base import SynapseAgent, resolve
@@ -22,6 +23,7 @@ class StepRealiser:
         self.engine = None  # set by the engine: it provides `agent_step(step_id)`
         self.first_agent: SynapseAgent | None = None  # the agent the session starts with, when the call starts here
         self.background: set[asyncio.Task] = set()
+        self._ask: dict | None = None  # the open collect: view, asks so far
 
     def spawn(self, coro) -> None:
         t = asyncio.create_task(coro)
@@ -38,12 +40,17 @@ class StepRealiser:
             log.warning("could not post flow entered: %s", type(e).__name__)
 
     async def enter(self, view: PositionView, session, *, first: bool = False) -> None:
+        self._ask = None
         if view.type == "agent":
             await self._agent(view, session, first)
+        elif view.type == "say":
+            self.spawn(self._say(view, session))
+        elif view.type == "collect":
+            self.spawn(self._collect(view, session))
         elif view.type == "end":
             await self._end(view, session)
         # confirm: realised by request_freeze's ConfirmedAction, which the engine hears of through the flow field.
-        # action: call-state runs it. Nothing else in the committed flows.
+        # action: call-state runs it and the worker only observes. Nothing else in the committed flows.
 
     async def _agent(self, view: PositionView, session, first: bool) -> None:
         step = self.engine.agent_step(view.step)
@@ -73,3 +80,43 @@ class StepRealiser:
         if text := LINES.get(view.line):
             await session.say(text)
         session.shutdown(drain=True)
+
+    async def _speak(self, session, line_id: str, *, repeat: bool = False) -> None:
+        """Say a fixed line and wait for the speech. `repeat`: say it once more if the caller cut it off."""
+        text = LINES[line_id]
+        if (await session.say(text)).interrupted and repeat:
+            await session.say(text)
+
+    async def _say(self, view: PositionView, session) -> None:
+        if not view.effects_done:  # a redispatch to a line already said does not say it again
+            await self._speak(session, view.line, repeat=view.required)
+            await self.entered(view.step)
+        await self._deliver("ok", view)
+
+    async def _collect(self, view: PositionView, session) -> None:
+        if not view.effects_done:
+            await self._speak(session, view.prompt_line)
+            await self.entered(view.step)
+        self._ask = {"view": view, "session": session, "asks": 1}
+
+    async def heard(self, text: str) -> bool:
+        """The caller's next turn, while a collect waits: a code classifier picks a label of the step's closed set (or
+        `unclear`), and only that label is posted. False when no collect is open."""
+        ask, self._ask = self._ask, None
+        if ask is None:
+            return False
+        view = ask["view"]
+        label = classifier.classify(text, dict(view.options))
+        if label == "unclear" and ask["asks"] < view.tries:
+            ask["asks"] += 1
+            self._ask = ask  # open again before the line is said: the next turn may come as soon as it ends
+            await self._speak(ask["session"], view.prompt_line)
+            return True
+        await self._deliver(label if label == "unclear" else f"choice_{label}", view)
+        return True
+
+    async def _deliver(self, event: str, view: PositionView) -> None:
+        try:
+            await self.engine.deliver(event)
+        except Exception as e:  # the type only: a refused event leaves the call-state position as it is
+            log.warning("call %s: step %s event %s not delivered: %s", self.client.call_id, view.step, event, type(e).__name__)

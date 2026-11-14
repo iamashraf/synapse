@@ -214,7 +214,13 @@ async def test_dob_split_across_two_segments_is_joined(tmp_path):
     h = good(tmp_path, tier="voice_verified")
     speeches = [Speech("March the fourteenth", 0.5, 1.5), Speech("nineteen eighty eight", 1.8, 3.0)]
     r = await h.run(DateOfBirthTask(h.deps), speeches)
-    assert heard(r) == heard_of(lines.ASK_DOB, lines.DOB_OK) and h.spy.dob_calls == ["1988-03-14"]
+    assert heard(r) == heard_of(lines.ASK_DOB, lines.DOB_REASK, lines.DOB_OK) and h.spy.dob_calls == ["1988-03-14"]
+
+
+def _clean(r):
+    leaks = scan({"requests": "\n".join(r.requests), "history": r.history, "events": "\n".join(r.events)}, PATTERNS)
+    assert leaks == {}  # keys only name the blob
+    return True
 
 
 @pytest.mark.xfail(strict=True, reason="plan gap: a bare year said after the step completes reaches the front door's model. "

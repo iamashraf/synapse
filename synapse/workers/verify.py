@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from synapse.workers.base import CallDeps
 
 log = logging.getLogger(__name__)
+QUIET, HOLD = 2.0, 4.0  # after an outcome: seconds of quiet to wait for, and the most it waits past the playout
 MAX_MISSES = 3  # unparseable answers (an ID or a date) one step accepts before it gives up
 _NO_REPLY = {"preemptive_generation": {"enabled": False}}  # as ConfirmedAction: no early model request on these turns
 
@@ -99,6 +100,13 @@ class _Step(AgentTask[StepResult]):
     def __init__(self, deps: "CallDeps", turn_handling: dict, what: str):
         super().__init__(instructions=f"{what} by code. No model reply.", tools=[], llm=None, turn_handling=turn_handling)
         self._deps, self._misses = deps, 0
+        self._parts: list[str] = []  # the caller's finals this turn, cut out of the stream (never reach the session)
+        self._closing, self._last_final = False, 0.0
+
+    def _take(self, text: str) -> None:
+        self._last_final = asyncio.get_running_loop().time()
+        if not self._closing:  # after an outcome every final is dropped: the answer is already given
+            self._parts.append(text)  # a pause can split the answer across two final transcripts
 
     def _cleanup(self) -> None:
         pass
@@ -110,25 +118,38 @@ class _Step(AgentTask[StepResult]):
     async def on_exit(self) -> None:
         self._cleanup()
 
-    def _end(self, status: str, line: str) -> None:
-        if not self.done():
-            self.session.say(line)
+    async def _end(self, status: str, line: str) -> None:
+        """Say the line, then hold the floor until playout is done and the caller has been quiet for QUIET seconds (at most
+        HOLD): a trailing segment of the answer is diverted and dropped here, not heard by the next agent's model."""
+        if self.done() or self._closing:
+            return
+        self._closing = True
+        self._parts.clear()
+        loop = asyncio.get_running_loop()
+        try:
+            await self.session.say(line).wait_for_playout()
+        except Exception as e:  # a say that failed still ends the step
+            log.warning("verification line failed: %s", type(e).__name__)
+        end = self._last_final = max(self._last_final, loop.time())
+        while loop.time() - self._last_final < QUIET and loop.time() - end < HOLD:
+            await asyncio.sleep(0.1)
+        if not self.done():  # the call may have ended while it waited
             self.complete(StepResult(status))
 
-    def _miss(self, again: str, failed: str) -> None:
+    async def _miss(self, again: str, failed: str) -> None:
         """An unparseable answer: ask again, a bounded number of times."""
         self._misses += 1
-        self.session.say(again) if self._misses < MAX_MISSES else self._end("failed", failed)
+        self.session.say(again) if self._misses < MAX_MISSES else await self._end("failed", failed)
 
     async def _guarded(self, turn, down: str) -> None:
         """Run one turn. Any failure (the service down, a bug) fails the step with the systems line; the model never runs."""
-        if self.done():
+        if self.done() or self._closing:
             raise StopResponse()
         try:
             await turn()
         except Exception as e:  # the type only: the exception could carry a probe or a date
             log.warning("verification step failed: %s", type(e).__name__)
-            self._end("failed", down)
+            await self._end("failed", down)
         raise StopResponse()
 
 
@@ -150,47 +171,45 @@ class CallerVoiceTask(_Step):
                     yield frame
             finally:
                 self._cleanup()
-        return Agent.default.stt_node(self, tapped(), model_settings)
+        return divert_secret(Agent.default.stt_node(self, tapped(), model_settings), self._take, lines.ID_PLACEHOLDER)
 
     async def on_enter(self) -> None:
         if self._deps.embedder is None:  # no model: say so and fail, never listen
-            return self._end("failed", lines.VOICE_FAILED)
+            return await self._end("failed", lines.VOICE_FAILED)
         self._tap = True
         self.session.say(lines.ASK_CUSTOMER_ID)
 
     async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
-        await self._guarded(lambda: self._turn(new_message.text_content or ""), lines.SYSTEMS_DOWN)
+        await self._guarded(self._turn, lines.SYSTEMS_DOWN)
 
-    async def _turn(self, text: str) -> None:
+    async def _turn(self) -> None:
+        text, self._parts = " ".join(self._parts), []
         self._cap.snapshot()
         cid = parse_customer_id(text)
+        del text
         taken = self._cap.take()
         if cid is None or taken is None:
-            return self._miss(lines.REASK_ID, lines.VOICE_FAILED)
+            return await self._miss(lines.REASK_ID, lines.VOICE_FAILED)
         try:
             vec = await asyncio.to_thread(self._deps.embedder.embed_utterance, *taken)
         finally:
             taken[0][:] = 0
         if vec is None:  # too short or too quiet: no service call, no attempt used
-            return self._miss(lines.REASK_ID, lines.VOICE_FAILED)
+            return await self._miss(lines.REASK_ID, lines.VOICE_FAILED)
         r = await self._deps.client.voice_verify(cid, vec.tolist())
         if r.get("verified"):
-            self._end("ok", lines.VOICE_OK)
+            await self._end("ok", lines.VOICE_OK)
         elif r.get("attempts_left", 0) > 0:  # the same line whatever the cause: unknown, not enrolled, wrong voice
             self.session.say(lines.VOICE_RETRY)
         else:
-            self._end("failed", lines.VOICE_FAILED)
+            await self._end("failed", lines.VOICE_FAILED)
 
 
 class DateOfBirthTask(_Step):
     def __init__(self, deps: "CallDeps"):
         # Task 1 spike (decision stt-node-diversion): "vad" turn detection, or the text detector waits the full max_delay
         super().__init__(deps, {"turn_detection": "vad", **_NO_REPLY}, "Confirm the caller's date of birth")
-        self._parts: list[str] = []
         self._carry = ""  # the last turn's text when it did not parse: a pause can end a turn in the middle of a date
-
-    def _take(self, text: str) -> None:
-        self._parts.append(text)  # a pause can split the date across two final transcripts
 
     def _cleanup(self) -> None:
         self._parts.clear()
@@ -204,7 +223,7 @@ class DateOfBirthTask(_Step):
             tier = (await self._deps.client.get_record())["tier"]
         except Exception as e:
             log.warning("verification step failed: %s", type(e).__name__)
-            return self._end("failed", lines.SYSTEMS_DOWN)
+            return await self._end("failed", lines.SYSTEMS_DOWN)
         if tier == "strong_verified" or not specialists.meets_tier(tier, "voice_verified"):
             self.complete(StepResult("skipped"))
         else:
@@ -219,14 +238,14 @@ class DateOfBirthTask(_Step):
         self._carry = "" if d else text  # one turn back only: stale words never pile up
         del text
         if d is None:
-            return self._miss(lines.DOB_REASK, lines.DOB_FAILED)
+            return await self._miss(lines.DOB_REASK, lines.DOB_FAILED)
         r = await self._deps.client.verify_dob(d.isoformat())
         if r.get("verified"):
-            self._end("ok", lines.DOB_OK)
+            await self._end("ok", lines.DOB_OK)
         elif "refused" not in r and r.get("attempts_left", 0) > 0:
             self.session.say(lines.DOB_RETRY)
         else:
-            self._end("failed", lines.DOB_FAILED)
+            await self._end("failed", lines.DOB_FAILED)
 
 
 def build_verification(deps: "CallDeps", *, strong: bool, voice: bool = True) -> TaskGroup:

@@ -58,6 +58,7 @@ _VERIFIED_NOTE = ("Call system update: the caller HAS verified on the on-screen 
 _UNVERIFIED_NOTE = ("Call system update: the caller is not verified. Bank actions and lookups of earlier calls need "
                     "verification on the on-screen keypad first.")
 SYSTEMS_DOWN = "Sorry, I can't check that right now. Please use the keypad on the page."
+ID_PLACEHOLDER = "[customer ID]"  # what the session sees in place of the spoken ID (and anything said with it)
 ASK_CUSTOMER_ID = "To verify you by voice, please say your customer I D."
 REASK_ID = "Sorry, I didn't catch that. Please say your customer I D again."
 VOICE_RETRY = "That didn't match. Please say your customer I D once more."

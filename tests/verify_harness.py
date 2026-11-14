@@ -146,7 +146,8 @@ class VerifyHarness:
         self.spy._inner = self._client or real
         self.deps.call_id = self.call_id
 
-    async def run(self, target, speeches: list[Speech], *, llm: FakeLLM | None = None, settle: float = 3.0) -> VoiceRun:
+    # settle 8: an outcome holds the floor up to 2 s of quiet (4 s at most) after its line
+    async def run(self, target, speeches: list[Speech], *, llm: FakeLLM | None = None, settle: float = 8.0) -> VoiceRun:
         """`target`: an AgentTask or a TaskGroup (hosted in a front door) or an agent (the start agent)."""
         await self._ready()
         self.host = Host(target) if isinstance(target, (AgentTask, TaskGroup)) else target

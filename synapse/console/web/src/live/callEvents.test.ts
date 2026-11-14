@@ -55,10 +55,14 @@ describe('call events: parsing', () => {
     expect(event).toMatchObject({ type: 'call.started', call: { id: 'n', stepType: 'say', traceId: null } });
   });
 
+  it('reads an unknown transcript speaker as other', () => {
+    expect(mustParse('call.transcript', { id: 'a', at: AT, who: 'bot', text: 'x' })).toMatchObject({ who: 'other' });
+  });
+
   it('ignores call.upsert, bad shapes and the old payloads', () => {
     expect(parseLiveEvent('call.upsert', '{}')).toBeUndefined();
     expect(parseLiveEvent('call.step', '{"id":"a"}')).toBeUndefined();
-    expect(parseLiveEvent('call.transcript', JSON.stringify({ id: 'a', at: AT, who: 'bot', text: 'x' }))).toBeUndefined();
+    expect(parseLiveEvent('call.transcript', JSON.stringify({ id: 'a', at: AT, who: 7, text: 'x' }))).toBeUndefined();
     expect(parseLiveEvent('call.ended', '{"callId":"a"}')).toBeUndefined();
     expect(parseLiveEvent('call.started', '{"id":"n"}')).toBeUndefined();
   });

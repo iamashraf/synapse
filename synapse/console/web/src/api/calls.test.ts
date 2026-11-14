@@ -20,10 +20,11 @@ const detail = {
 };
 
 describe('call parser: speakers', () => {
-  it('accepts who person and still rejects an unknown speaker', () => {
+  it('accepts who person and reads an unknown speaker as other', () => {
     const withWho = (who: string) => ({ ...detail, transcript: [{ at: null, who, text: 'hi' }] });
     expect(parseCallDetail(withWho('person')).transcript[0]?.who).toBe('person');
-    expect(() => parseCallDetail(withWho('staff'))).toThrow(ShapeError);
+    expect(parseCallDetail(withWho('staff')).transcript[0]?.who).toBe('other');
+    expect(() => parseCallDetail({ ...detail, transcript: [{ at: null, who: 7, text: 'hi' }] })).toThrow(ShapeError);
   });
 });
 

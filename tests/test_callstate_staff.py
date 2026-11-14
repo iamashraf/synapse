@@ -1,0 +1,149 @@
+import logging
+import os
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from synapse.callstate.ctx import Ctx
+from synapse.callstate.staff import router
+
+STAFF = "stAffT0kenZ9xQ2mLpV7sWd4Yc8Zr1AbCdE"
+WORKER, KEYPAD = "wOrKerTok3nQ9xLpV7sWd4Yc8Zr1Ab", "kEyPadTok3nQ9xLpV7sWd4Yc8Zr1Ab"
+PIN, CARD = "4821", "4111111111111111"
+PLANTED = (STAFF, WORKER, KEYPAD, PIN, CARD, "cust-777", "call-room-secret", "FACT-SECRET", "hash-deadbeef")
+T0 = 1_794_000_000.0  # 2026-11-06T...Z
+
+
+def mkcall(cid, ended=False, flow=True, trace_id="a" * 32, n=0):
+    trace = [{"step": "s0", "event": "start", "at": int(T0) + n}, {"step": "s0", "event": "spoken", "at": int(T0) + n + 1},
+             {"step": "s1", "event": "next", "at": int(T0) + n + 2}]
+    return {"id": cid, "state": "ended" if ended else "verified", "created_at": T0 + n, "room": "call-room-secret",
+            "customer_id": "cust-777", "worker_token": WORKER, "keypad_token": KEYPAD, "worker_hash": "hash-deadbeef",
+            "record": SimpleNamespace(tier="strong_verified", active="billing", facts={"k": "FACT-SECRET"}),
+            "flow": {"line": "main", "name": "greet", "version": 3, "trace": trace} if flow else None,
+            "trace_id": trace_id, "ended_reason": "hangup" if ended else None,
+            "transcript": [{"seq": 0, "at": "2026-11-06T00:00:00Z", "who": "caller", "text": f"pin {PIN} card {CARD}"},
+                           {"seq": 1, "at": "2026-11-06T00:00:01Z", "who": "agent", "text": f"token {STAFF}"}]}
+
+
+def build(tmp_path, calls, token=STAFF, mode=0o600, monkeypatch=None):
+    audits = []
+    if token is not None:
+        f = tmp_path / "staff"
+        f.write_text(token + "\n")
+        os.chmod(f, mode)
+        monkeypatch.setenv("STAFF_TOKEN_FILE", str(f))
+    else:
+        monkeypatch.setenv("STAFF_TOKEN_FILE", str(tmp_path / "missing"))
+    by_id = {c["id"]: c for c in calls}
+
+    def fresh(cid):
+        from fastapi import HTTPException
+        if cid not in by_id:
+            raise HTTPException(404)
+        return by_id[cid]
+
+    def flow_view(c):
+        return {"step": "s1", "type": "agent" if c["id"] != "c-menu" else "menu", "deadline_in": 12.5} if c["flow"] else None
+
+    ctx = Ctx(store=None, mutate=None, worker_call=None, fresh=fresh, fresh_all=lambda: list(by_id.values()),
+              flow_view=flow_view, audit=lambda *a: audits.append(a), wall=lambda: T0)
+    app = FastAPI()
+    app.include_router(router(ctx))
+    return TestClient(app), audits
+
+
+ROUTES = ["/staff/calls", "/staff/calls/c1"]
+CALLS = lambda: [mkcall("c1"), mkcall("c2", ended=True, n=10), mkcall("c3", ended=True, n=20), mkcall("c-menu", n=5, trace_id=None)]
+
+
+@pytest.mark.parametrize("path", ROUTES)
+@pytest.mark.parametrize("hdr", [None, "", "wrong", WORKER, KEYPAD, "Bearer " + STAFF, STAFF[:-1]])
+def test_bad_token_403(tmp_path, monkeypatch, caplog, path, hdr):
+    c, audits = build(tmp_path, CALLS(), monkeypatch=monkeypatch)
+    r = c.get(path, headers={} if hdr is None else {"X-Staff-Token": hdr})
+    assert r.status_code == 403 and r.json() == {"detail": "forbidden"}
+    assert audits == [(None, "staff", "refused", "forbidden")]
+    assert STAFF not in r.text and STAFF not in repr(audits)
+
+
+@pytest.mark.parametrize("path", ROUTES)
+@pytest.mark.parametrize("tok", [None, "short"])
+def test_unavailable_503(tmp_path, monkeypatch, path, tok):
+    c, _ = build(tmp_path, CALLS(), token=tok, monkeypatch=monkeypatch)
+    r = c.get(path, headers={"X-Staff-Token": STAFF})
+    assert r.status_code == 503 and r.json() == {"detail": "staff access unavailable"}
+
+
+def test_loose_mode_503(tmp_path, monkeypatch):
+    c, _ = build(tmp_path, CALLS(), mode=0o644, monkeypatch=monkeypatch)
+    assert c.get("/staff/calls", headers={"X-Staff-Token": STAFF}).status_code == 503
+
+
+def ok(tmp_path, monkeypatch, calls=None):
+    c, audits = build(tmp_path, calls or CALLS(), monkeypatch=monkeypatch)
+    c.headers["X-Staff-Token"] = STAFF
+    return c, audits
+
+
+def test_list_filters_and_order(tmp_path, monkeypatch):
+    c, audits = ok(tmp_path, monkeypatch)
+    ids = lambda q: [i["id"] for i in c.get("/staff/calls" + q).json()["items"]]
+    assert sorted(ids("")) == ["c-menu", "c1"] and sorted(ids("?state=live")) == ["c-menu", "c1"]
+    assert ids("?state=ended") == ["c3", "c2"]
+    assert sorted(ids("?state=all")) == ["c-menu", "c1", "c2", "c3"]
+    assert ids("?state=ended&limit=1") == ["c3"]
+    for bad in ("?limit=0", "?limit=51", "?state=bogus"):
+        assert c.get("/staff/calls" + bad).status_code == 422
+    assert audits == []
+
+
+def test_list_limit_50(tmp_path, monkeypatch):
+    c, _ = ok(tmp_path, monkeypatch, [mkcall(f"x{i}", n=i) for i in range(60)])
+    assert len(c.get("/staff/calls").json()["items"]) == 50
+
+
+def test_item_shape_and_traceability(tmp_path, monkeypatch):
+    c, _ = ok(tmp_path, monkeypatch)
+    item = c.get("/staff/calls/c1").json()
+    assert item["id"] == "c1" and item["line"] == "main" and item["flow"] == "greet" and item["version"] == 3
+    assert (item["step"], item["step_type"], item["agent"], item["tier"], item["state"]) == ("s1", "agent", "billing", "strong_verified", "live")
+    assert item["started_at"] == "2026-11-06T09:20:00Z" or item["started_at"].endswith("Z")
+    assert item["step_entered_at"].endswith("Z") and item["trace_id"] == "a" * 32
+    assert [p["event"] for p in item["path"]] == ["start", "next"] and item["graph_ref"] == {"flow": "greet", "version": 3}
+    assert item["deadline_in"] == 12.5 and item["ended_reason"] is None
+    assert [t["who"] for t in item["transcript"]] == ["caller", "agent"] and set(item["transcript"][0]) == {"at", "who", "text"}
+    for i in c.get("/staff/calls?state=all").json()["items"]:
+        assert c.get(f"/staff/calls/{i['id']}").json()["id"] == i["id"]
+
+
+def test_menu_has_no_agent_and_untraced_key_present(tmp_path, monkeypatch):
+    c, _ = ok(tmp_path, monkeypatch)
+    item = c.get("/staff/calls/c-menu").json()
+    assert item["agent"] is None and "trace_id" in item and item["trace_id"] is None
+
+
+def test_no_flow_call(tmp_path, monkeypatch):
+    c, _ = ok(tmp_path, monkeypatch, [mkcall("n1", flow=False)])
+    item = c.get("/staff/calls/n1").json()
+    for k in ("line", "flow", "version", "step", "step_type", "step_entered_at", "graph_ref", "deadline_in"):
+        assert item[k] is None
+    assert item["path"] == []
+
+
+def test_ended_reason_and_404(tmp_path, monkeypatch):
+    c, _ = ok(tmp_path, monkeypatch)
+    assert c.get("/staff/calls/c2").json()["ended_reason"] == "hangup"
+    a, b = c.get("/staff/calls/nope"), c.get("/nothing-here")
+    assert a.status_code == 404 and a.json() == b.json()
+
+
+def test_nothing_planted_leaks(tmp_path, monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+    c, audits = ok(tmp_path, monkeypatch)
+    texts = [c.get(p).text for p in ("/staff/calls?state=all", "/staff/calls/c1", "/staff/calls/c2", "/staff/calls/c-menu")]
+    blob = "\n".join(texts) + repr(audits) + caplog.text
+    for p in PLANTED:
+        assert p not in blob, p

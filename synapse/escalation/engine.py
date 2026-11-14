@@ -4,6 +4,7 @@ Events and audit rows go out after the commit; media hooks run after the lock is
 accept(): its token is minted before the transaction, so a failed mint changes nothing."""
 import json
 import logging
+import re
 import secrets
 import threading
 import time
@@ -34,12 +35,20 @@ _REASSURE_S = 45
 _MEDIA_LOST_S = 20
 
 
+_SHAPES = {"answer_id": re.compile(r"[0-9a-f]{32}"), "effective_date": re.compile(r"\d{4}-\d{2}-\d{2}")}
+
+
+def _is_shape(k, v) -> bool:
+    """An id or date that fullmatches its fixed shape is kept (the mask would withhold it); anything else under that key is masked."""
+    return isinstance(v, str) and k in _SHAPES and _SHAPES[k].fullmatch(v) is not None
+
+
 def _masked(v):
     """Every string leaf (and dict key) through mask_display: a card, a PIN or spoken digits in any field of the attachment."""
     if isinstance(v, str):
         return mask_display(v)
     if isinstance(v, dict):
-        return {mask_display(str(k)): _masked(x) for k, x in v.items()}
+        return {mask_display(str(k)): x if _is_shape(k, x) else _masked(x) for k, x in v.items()}
     return [_masked(x) for x in v] if isinstance(v, list) else v
 
 
@@ -252,6 +261,8 @@ class EscalationEngine:
             raise EscalationRefused("attachment_too_large")
         if attachment is not None:  # shown to a person: every string masked before it is stored (ids included: withheld, never leaked)
             attachment = _masked(attachment)
+            if len(json.dumps(attachment)) > _MAX_ATTACHMENT:  # masking can lengthen text ("[number withheld]")
+                raise EscalationRefused("attachment_too_large")
         return self._do(lambda op: self._trigger(op, call_id, agent_name, trigger, reason, attachment))
 
     def _trigger(self, op, call_id, agent_name, trigger, reason, attachment) -> Moved:

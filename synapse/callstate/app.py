@@ -757,7 +757,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             yield armed
         except Exception as e:
             if armed.on and decider.actions[action].state_changing:
-                decider.outcome(request, subject, action, ok=False, reason=getattr(e, "audit_reason", getattr(e, "detail", "")),
+                decider.outcome(request, subject, action, ok=False, reason=getattr(e, "audit_reason", getattr(e, "detail", "")) or staff_escalation.reason_of(e),
                                 call_id=call_id, customer=customer, resource_ref=resource_ref)
             raise
         if armed.on and decider.actions[action].state_changing:

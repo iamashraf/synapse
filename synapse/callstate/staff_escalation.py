@@ -10,8 +10,6 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from typing import Any
-
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -25,6 +23,7 @@ from synapse.escalation.engine import EscalationEngine, EscalationRefused
 from synapse.escalation.model import DISPOSITIONS, MediaUnavailable, Reason, Trigger
 from synapse.escalation.store import EscalationStore, EscalationUnavailable
 from synapse.guard import mask_display
+from synapse.knowledge.escalation import KnowledgeAttachment
 from synapse.livekit_grants import AGENT_PREFIX, agent_token
 
 log = logging.getLogger(__name__)
@@ -122,7 +121,7 @@ class Escalate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     trigger: Trigger  # closed lists: no caller text reaches the store or the console through these
     reason: Reason
-    attachment: dict[str, Any] | None = None
+    attachment: KnowledgeAttachment | None = None  # typed and extra=forbid: no numeric leaf or free key reaches the store
 
 
 class Wrapup(BaseModel):
@@ -337,13 +336,19 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         e = eng.store.open_escalation_of(call_id)
         return {"waiting": e is not None and e.state == "queued"}  # the only state a cancel moves
 
-    @w.post("/calls/{call_id}/escalate")
-    def escalate(call_id: str, body: Escalate, request: Request, authorization: str = Header(""), _gate=ctx.gate("escalation.raise")):
-        call = ctx.worker_call(call_id, authorization)
+    def raise_logged(call_id: str, request: Request):
+        """A dependency, so the legacy row also covers a body that fails validation (422) and an unexpected error (500)."""
         with logged(request, Rec("escalation.raise", call_id=call_id, ok="escalation queued")) as rec:
-            m = refusing(lambda: eng.trigger(call_id, call["record"].active, body.trigger, body.reason, attachment=body.attachment))
-            rec.eid = m.eid
-            return {"eid": m.eid, "state": m.state, "mode": m.mode, "directives": eng.directive_json(call_id, 0)}
+            yield rec
+
+    @w.post("/calls/{call_id}/escalate")
+    def escalate(call_id: str, body: Escalate, request: Request, authorization: str = Header(""), _gate=ctx.gate("escalation.raise"),
+                 rec: Rec = Depends(raise_logged)):
+        call = ctx.worker_call(call_id, authorization)
+        m = refusing(lambda: eng.trigger(call_id, call["record"].active, body.trigger, body.reason,
+                                         attachment=body.attachment and body.attachment.model_dump()))
+        rec.eid = m.eid
+        return {"eid": m.eid, "state": m.state, "mode": m.mode, "directives": eng.directive_json(call_id, 0)}
 
     @w.post("/calls/{call_id}/escalation/cancel")
     def cancel(call_id: str, request: Request, authorization: str = Header(""), _gate=ctx.gate("escalation.cancel", attrs=waiting)):

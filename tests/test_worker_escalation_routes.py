@@ -23,13 +23,23 @@ def call_of(w, ready=True):
     return cid, {"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}
 
 
+AID, DAY = "0123456789abcdef0123456789abcdef", "2025-01-31"
+PASSAGE = {"passage_id": "p", "document": "d", "heading_path": "h", "effective_date": DAY, "text": "x" * 1200}
+
+
+def att(**kw):
+    """A valid knowledge attachment, as the knowledge worker sends it."""
+    return {"question": "hello", "agent": "faq", "answer_id": AID, "status": "replaced", "gate_score": 0.4, "cited": [],
+            "passages": [], **kw}
+
+
 def esc(w, cid, h, **kw):
     return w.c.post(f"/calls/{cid}/escalate", headers=h, json={"trigger": "caller_request", "reason": "asked_for_person", **kw})
 
 
 def test_escalate_then_directives(w):
     cid, h = call_of(w)
-    r = esc(w, cid, h, attachment={"summary": "card 4111 1111 1111 1111 lost"})
+    r = esc(w, cid, h, attachment=att(question="card 4111 1111 1111 1111 lost"))
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["mode"] == "waiting" and body["state"] in ("queued", "offered") and body["directives"]
@@ -90,7 +100,7 @@ def test_worker_client_end_to_end(w):
 
 def test_escalate_body_cap_is_16k(w):
     cid, h = call_of(w)
-    big = {"trigger": "caller_request", "reason": "asked_for_person", "attachment": {"summary": "x" * 6000}}
+    big = {"trigger": "caller_request", "reason": "asked_for_person", "attachment": att(passages=[PASSAGE] * 5)}
     assert w.c.post(f"/calls/{cid}/escalate", headers=h, json=big).status_code == 200  # was 413 at 4096
     huge = {**big, "attachment": {"summary": "x" * 17000}}
     assert w.c.post(f"/calls/{cid}/escalate", headers=h, json=huge).status_code == 413
@@ -119,12 +129,12 @@ def test_a_refused_escalate_closes_its_attempt_as_a_refusal_in_both_logs(tmp_pat
     chain = make_chain(tmp_path)
     w = World(tmp_path, monkeypatch, audit_chain=chain)
     cid, h = call_of(w)
-    r = esc(w, cid, h, attachment={"summary": "x" * 13000})  # over the engine's 12288, under the 16k body cap
-    assert r.status_code == 400 and r.json()["error"]["code"] == "bad_request"
-    rows = chain_rows(chain, action="escalation.raise", call_id=cid)
-    assert [(r["kind"], r["decision"], r["reason"]) for r in rows] == [("attempt", "allow", "allowed"), ("outcome", "error", "body_too_large")]
-    assert [(r["action"], r["outcome"], r["reason"]) for r in w.rows() if r["call_id"] == cid] == [("escalation.raise", "refused", "body_too_large")]
-    assert not chain.degraded
+    eng = w.app.state.escalation  # the model caps the attachment (a 422); the engine's own cap is the second line
+    for a in ({"x": "x" * 13000}, {"x": "1234 a " * 1700}):  # the second is under the cap raw, over it once the digits are masked
+        with pytest.raises(Exception, match="attachment_too_large"):
+            eng.trigger(cid, "front_door", "caller_request", "asked_for_person", attachment=a)
+    assert eng.store.open_escalation_of(cid) is None
+    assert esc(w, cid, h, attachment=att(passages=[PASSAGE] * 7)).status_code == 422
 
 
 @pytest.mark.parametrize("field,value", [("trigger", "bogus"), ("reason", "pin 1234 card 4111111111111111"), ("reason", "bogus")])
@@ -148,10 +158,60 @@ def test_the_knowledge_workers_triggers_and_reasons_are_accepted(w, trigger, rea
 
 
 def test_every_string_in_the_attachment_is_masked_before_it_is_stored(w):
-    cid, h = call_of(w)
-    att = {"question": "my pin is 4321", "summary": "card 4111 1111 1111 1111", "passages": [{"text": "pin four three two one"}],
-           "nested": {"deep": ["1234"]}}
-    assert esc(w, cid, h, attachment=att).status_code == 200
+    cid, _ = call_of(w)
+    a = {"question": "my pin is 4321", "summary": "card 4111 1111 1111 1111", "passages": [{"text": "pin four three two one"}],
+         "nested": {"deep": ["1234"]}}
+    w.app.state.escalation.trigger(cid, "front_door", "caller_request", "asked_for_person", attachment=a)  # the engine takes any dict
     stored = json.dumps(w.app.state.escalation.store.open_escalation_of(cid).attachment)
     for secret in ("4321", "4111", "four three two one", "1234"):
         assert secret not in stored, secret
+
+
+def _closed_422(w, chain, cid, h, **kw):
+    from tests.test_callstate_policy import chain_rows
+    assert esc(w, cid, h, **kw).status_code == 422
+    assert w.app.state.escalation.store.open_escalation_of(cid) is None and not chain.degraded
+    assert chain_rows(chain, action="escalation.raise", call_id=cid, kind="outcome")[0]["reason"] == "invalid request"
+    assert [(r["outcome"], r["reason"]) for r in w.rows() if r["call_id"] == cid] == [("refused", "invalid request")]
+
+
+@pytest.mark.parametrize("bad", [{"num_card": 4111111111111111, "num_pin": 1357}, {"card 4111111111111111": "x"}, {"answer_id": 4111111111111111},
+                                 {"answer_id": "4111111111111111"}, {"gate_score": "x"}])
+def test_numeric_leaves_arbitrary_keys_and_bad_ids_in_the_attachment_are_422_and_nothing_is_stored(tmp_path, monkeypatch, bad):
+    from tests.test_callstate_policy import make_chain
+    chain = make_chain(tmp_path)
+    w = World(tmp_path, monkeypatch, audit_chain=chain)
+    cid, h = call_of(w)
+    _closed_422(w, chain, cid, h, attachment={**att(), **bad})
+    assert "4111111111111111" not in json.dumps(w.rows()) and "1357" not in json.dumps(w.rows())
+
+
+def test_a_valid_knowledge_attachment_keeps_its_id_and_date_and_masks_its_text(w):
+    cid, h = call_of(w)
+    p = {**PASSAGE, "text": "card 4111 1111 1111 1111"}
+    assert esc(w, cid, h, attachment=att(question="my pin is 4321", passages=[p])).status_code == 200
+    a = w.app.state.escalation.store.open_escalation_of(cid).attachment
+    assert a["answer_id"] == AID and a["passages"][0]["effective_date"] == DAY
+    assert "4321" not in a["question"] and "4111" not in a["passages"][0]["text"]
+
+
+def test_an_unexpected_error_in_escalate_is_a_registered_reason_and_one_legacy_row(tmp_path, monkeypatch):
+    from tests.test_callstate_policy import chain_rows, make_chain
+    chain = make_chain(tmp_path)
+    w = World(tmp_path, monkeypatch, audit_chain=chain)
+    cid, h = call_of(w)
+    def boom(*a, **k):
+        raise RuntimeError("secret 4111111111111111")
+    monkeypatch.setattr(w.app.state.escalation, "trigger", boom)
+    with pytest.raises(RuntimeError):
+        esc(w, cid, h)
+    assert chain_rows(chain, action="escalation.raise", call_id=cid, kind="outcome")[0]["reason"] == "state unavailable"
+    assert [(r["outcome"], r["reason"]) for r in w.rows() if r["call_id"] == cid] == [("error", "state unavailable")]
+
+
+def test_key_masking_in_the_engine_is_defence_in_depth(w):
+    cid, _ = call_of(w)
+    w.app.state.escalation.trigger(cid, "front_door", "caller_request", "asked_for_person",
+                                   attachment={"4111 1111 1111 1111": "a", "five five five five": "b"})
+    stored = json.dumps(w.app.state.escalation.store.open_escalation_of(cid).attachment)
+    assert "4111" not in stored and "five five" not in stored

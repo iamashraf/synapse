@@ -13,7 +13,7 @@ def stub(d, name, body):
     (d / name).chmod(0o755)
 
 
-def setup(tmp_path, ignore=True, model=True, mode="600", ready=True, bank_code=200, create=True, py_exit=0, no_response=False, counts='{"customers":2,"cards":3}'):
+def setup(tmp_path, ignore=True, model=True, ready=True, bank_code=200, exec_exit=0, cp_fail=False, cp_nofile=False, no_response=False, counts='{"customers":2,"cards":3}'):
     root = tmp_path / "root"
     (root / "knowledge" / "docs").mkdir(parents=True)
     (root / "knowledge" / "docs" / "a.md").write_text("x")
@@ -26,8 +26,17 @@ def setup(tmp_path, ignore=True, model=True, mode="600", ready=True, bank_code=2
     b = tmp_path / "bin"
     b.mkdir()
     stub(b, "curl", f"cat > \"{tmp_path}/curl_stdin\"; " + f"case \"$*\" in *bank/counts*) " + ("exit 7; " if no_response else "") + f"echo '{counts}';; esac; case \"$*\" in *http_code*) printf '\\n{bank_code}\\n';; esac; " + ("exit 0" if ready else "exit 22"))
-    stub(b, "podman", 'case "$1" in inspect) echo "running healthy";; port) echo "x";; exec) echo \'{"status": "ok", "passages": 7}\';; esac')
-    stub(b, "python", f'echo "{PASSWORD}"; echo "{PASSWORD}" >&2; ' + (f'touch "$5"; [ {mode} = 600 ] || chmod {mode} "$5"' if create else "true") + f"; exit {py_exit}")  # python -m synapse.console seed --out FILE
+    log, ctr = tmp_path / "podman.log", tmp_path / "container_roster"
+    # exec -e ... = the roster command (writes the container copy, prints a password); exec <ctr> rm = the cleanup; other exec = the knowledge health
+    stub(b, "podman", f"""echo "$*" >> "{log}"
+case "$1" in
+  inspect) echo "running healthy";; port) echo x;;
+  exec) case "$2" in
+    -e) echo "{PASSWORD}"; echo "{PASSWORD}" >&2; [ {exec_exit} -eq 0 ] || exit {exec_exit}; echo "{PASSWORD}" > "{ctr}";;
+    synapse-console-1) rm -f "{ctr}";;
+    *) echo '{{"status": "ok", "passages": 7}}';; esac;;
+  cp) {"exit 1" if cp_fail else ":"}; {"exit 0" if cp_nofile else ":"}; cat "{ctr}" > "$3"; chmod 644 "$3";;
+esac""")
     (root / "results" / "stack").mkdir(parents=True)
     (root / "results" / "stack" / "staff_token").write_text("STAFFTOKEN-" + "x" * 40 + "\n")
     return root, f"{b}:{os.environ['PATH']}"
@@ -73,12 +82,6 @@ def test_unignored_secrets_exits_1(tmp_path):
     assert r.returncode == 1 and "seed FAILED: secrets/ not gitignored" in r.stdout
 
 
-def test_roster_file_not_0600_exits_1(tmp_path):
-    root, path = setup(tmp_path, mode="644")
-    r = run(root, path)
-    assert r.returncode == 1 and "not 600" in r.stdout and PASSWORD not in r.stdout + r.stderr
-
-
 def test_repo_ignores_secrets():
     assert subprocess.run(["git", "-C", str(REPO), "check-ignore", "-q", "secrets/demo-roster.md"]).returncode == 0
 
@@ -89,31 +92,9 @@ def test_token_never_appears_under_sh_x(tmp_path):
     assert r.returncode == 0 and "STAFFTOKEN" not in r.stdout + r.stderr
 
 
-def test_roster_file_is_created_0600_under_umask_077(tmp_path):
-    root, path = setup(tmp_path)  # the stub never chmods: the mode is the umask's
-    old = os.umask(0o022)
-    try:
-        r = run(root, path)
-    finally:
-        os.umask(old)
-    assert r.returncode == 0 and (root / "secrets" / "demo-roster.md").stat().st_mode & 0o777 == 0o600
-    assert (root / "secrets").stat().st_mode & 0o777 == 0o700
-
-
-def test_bad_mode_removes_the_roster_file(tmp_path):
-    root, path = setup(tmp_path, mode="644")
-    assert run(root, path).returncode == 1 and not (root / "secrets" / "demo-roster.md").exists()
-
-
 def test_bank_auth_and_empty_messages_differ(tmp_path):
     root, path = setup(tmp_path, bank_code=403, counts="{}")
     assert run(root, path).stdout.strip().endswith("seed FAILED: bank auth (HTTP 403)")
-
-
-def test_roster_exit_0_without_a_file_says_so(tmp_path):
-    root, path = setup(tmp_path, create=False)
-    r = run(root, path)
-    assert r.returncode == 1 and "seed FAILED: roster file not created" in r.stdout
 
 
 def test_curl_stdin_is_exactly_the_header_and_token(tmp_path):
@@ -130,7 +111,51 @@ def test_bank_503_other_codes_and_no_response_are_told_apart(tmp_path):
         assert r.returncode == 1 and r.stdout.strip().endswith("seed FAILED: " + want), (kw, r.stdout)
 
 
-def test_roster_command_exit_2_is_reported_as_exit_1(tmp_path):
-    root, path = setup(tmp_path, py_exit=2)
+def podman_log(tmp_path):
+    return (tmp_path / "podman.log").read_text().splitlines()
+
+
+CLEANUP = "exec synapse-console-1 rm -f /tmp/demo-roster.md"
+
+
+def test_roster_is_copied_to_a_0600_file_in_a_0700_dir_and_the_container_copy_removed(tmp_path):
+    root, path = setup(tmp_path)  # the stub's cp leaves the file 0644, as a container's would
+    old = os.umask(0o022)
+    try:
+        r = run(root, path)
+    finally:
+        os.umask(old)
+    assert r.returncode == 0 and (root / "secrets" / "demo-roster.md").stat().st_mode & 0o777 == 0o600
+    assert (root / "secrets").stat().st_mode & 0o777 == 0o700
+    log = podman_log(tmp_path)
+    assert any(x.startswith("exec -e SYNAPSE_DEMO_SEED=1 -e CONSOLE_INSECURE_LOOPBACK_COOKIES=1 synapse-console-1 python -m synapse.console seed --out /tmp/demo-roster.md") for x in log)
+    assert log[-1] == CLEANUP and not (tmp_path / "container_roster").exists()
+    assert PASSWORD not in r.stdout + r.stderr + " ".join(log)
+
+
+def test_failed_exec_exits_1_and_still_removes_the_container_copy(tmp_path):
+    root, path = setup(tmp_path, exec_exit=2)
     r = run(root, path)
-    assert r.returncode == 1 and "roster seed exited 2" in r.stdout
+    assert r.returncode == 1 and "roster seed exited 2" in r.stdout and PASSWORD not in r.stdout + r.stderr
+    assert podman_log(tmp_path)[-1] == CLEANUP and not (root / "secrets" / "demo-roster.md").exists()
+
+
+def test_failed_cp_exits_1_removes_the_host_file_and_the_container_copy(tmp_path):
+    root, path = setup(tmp_path, cp_fail=True)
+    (root / "secrets").mkdir()
+    (root / "secrets" / "demo-roster.md").write_text("half")
+    r = run(root, path)
+    assert r.returncode == 1 and "seed FAILED: roster copy failed" in r.stdout
+    assert podman_log(tmp_path)[-1] == CLEANUP and not (root / "secrets" / "demo-roster.md").exists()
+
+
+def test_cp_that_leaves_no_file_says_so_and_cleans_up(tmp_path):
+    root, path = setup(tmp_path, cp_nofile=True)
+    r = run(root, path)
+    assert r.returncode == 1 and "seed FAILED: roster file not created" in r.stdout and podman_log(tmp_path)[-1] == CLEANUP
+
+
+def test_sh_x_shows_no_secret(tmp_path):
+    root, path = setup(tmp_path)
+    r = run(root, path, flags="-x")
+    assert r.returncode == 0 and PASSWORD not in r.stdout + r.stderr

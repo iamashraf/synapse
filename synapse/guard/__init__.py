@@ -82,6 +82,12 @@ _REPEAT_RE = re.compile(rf"(?i){_REPEAT}")
 _ONES_RE = re.compile(rf"(?i)\b{_ONES}\b")
 
 
+# A short secret named by its context: "cvv 482", "the code on the back is 482", "pin 482", "security code four eight two".
+# Only a run of 3 or more digits right after the cue is withheld, so "press 1" and "2 cards" stay readable.
+_CUE = r"\b(?:pin|passcode|cvv2?|cvc2?|csc|security code|code on the back|(?:three|3)[\s-]*digit code)\b"
+_CONTEXT = re.compile(rf"(?i)({_CUE}[^\d\n]{{0,20}}?)({_RUN.pattern.removeprefix('(?i)')})")
+
+
 def _weight(item: str) -> int:
     """How many digits an item stands for: "48" is 2, "twenty-one" is 2, "one" is 1."""
     if item[0] in "dDtT" and _REPEAT_RE.match(item):
@@ -109,7 +115,9 @@ def redact_keypad(text: str) -> str:
 
     def mask(m):
         return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= 4 else m.group()
-    return _RUN.sub(mask, text)
+    def mask_after_cue(m):
+        return m.group(1) + ("[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group(2))) >= 3 else m.group(2))
+    return _RUN.sub(mask, _CONTEXT.sub(mask_after_cue, text))
 
 
 _B64 = r"[A-Za-z0-9_-]"

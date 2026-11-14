@@ -246,3 +246,19 @@ def test_masking_is_linear_on_long_hostile_input(unit):  # caller-controlled tex
         start = time.perf_counter()
         fn(text)
         assert time.perf_counter() - start < 1.5, (fn.__name__, unit)
+
+
+# --- short secrets given in context (a CVV, a 3-digit PIN) on final lines; bare short numbers stay readable
+@pytest.mark.parametrize("text", [
+    "the code on the back is 482", "pin 482", "my pin is 482", "cvv 482", "CVV: 482", "cvc 482", "cvv2 482",
+    "security code four eight two", "security code is 482 thanks", "the three digit code is 4 8 2", "3 digit code 482",
+    "my pin is four eight two", "the code on the back is four eight two", "the security code is four, eight, two"])
+def test_mask_display_withholds_a_short_secret_given_in_context(text):
+    out = mask_display(text)
+    assert "[number withheld]" in out and not re.search(r"\d{2,}|four|eight| 4 | 8 ", out), out
+
+
+@pytest.mark.parametrize("text", ["press 1 for cards", "I have 2 cards", "press 1 then 2", "pin", "the pin is wrong", "security code",
+                                  "the code is one of three", "I need 3 cards", "code 12", "you have 482 pounds", "pin 12"])
+def test_mask_display_context_rule_leaves_ordinary_short_numbers_readable(text):
+    assert mask_display(text) == text

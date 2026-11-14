@@ -274,6 +274,7 @@ def test_a_state_read_with_a_stale_sid_is_refused_and_changes_nothing(tmp_path, 
         with pytest.raises(CallStateRefused) as e:
             await CallStateControl(BASE, "ctl", transport=transport).get_state(cid, wt, "PA_stale")
         assert e.value.status == 403
+        live = app.state.calls[cid]  # re-read: the check is on what the service holds after the refused read
         assert (live["state"], live["caller_sid"], live["customer_id"]) == before == ("verified", "PA_real", "C1001")
         r = await h.get(f"/calls/{cid}/state", headers={**auth, "X-Caller-Sid": "PA_real"})
         assert r.json()["state"] == "verified"

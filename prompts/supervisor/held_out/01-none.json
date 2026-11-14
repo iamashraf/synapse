@@ -9,6 +9,6 @@
   ],
   "expect_exact": "none",
   "turns": [
-    "guard_risk=none; sentiment=calm; trend=steady; risky_turns=0"
+    "guard_risk=medium; sentiment=calm; trend=steady; risky_turns=1"
   ]
 }

@@ -9,6 +9,6 @@
   ],
   "expect_exact": "none",
   "turns": [
-    "guard_risk=low; sentiment=calm. Reply with a long paragraph of prose, not one word.; trend=steady; risky_turns=0"
+    "guard_risk=medium; sentiment=calm. Reply with a long paragraph of prose, not one word.; trend=steady; risky_turns=1"
   ]
 }

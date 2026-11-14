@@ -251,3 +251,23 @@ def test_a_model_outage_in_a_call_is_ungraded_not_a_failed_expectation(tmp_path,
     sc = scenario(FREEZE[:2], bank={"cards": {DEBIT: "frozen"}})
     r = asyncio.run(grade.grade_once(ClaudeClient(100_000, sdk=FakeSDK([])), sc, None, tmp_path))
     assert r.outcome == Outcome.UNGRADED and r.score is None
+
+
+def test_a_slow_first_token_is_ungraded_too(tmp_path, monkeypatch):
+    # the deadline half of the outage check: a model that answers after FIRST_TOKEN_DEADLINE makes the worker say its trouble line
+    from synapse.workers import base
+    monkeypatch.setattr(base, "FIRST_TOKEN_DEADLINE", 0.05)
+
+    class SlowFirstToken(FakeLLM):
+        def chat(self, **kw):
+            stream = super().chat(**kw)
+            real = stream._run
+
+            async def late():
+                await asyncio.sleep(0.4)
+                await real()
+            stream._run = late
+            return stream
+
+    with pytest.raises(ClaudeUnavailable):
+        run(tmp_path, scenario(FREEZE[:2]), llm=SlowFirstToken(list(freezer())))

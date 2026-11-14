@@ -40,14 +40,14 @@ def run(agent, rs):
 @pytest.mark.parametrize("agent", AGENTS)
 def test_sets_load_with_the_right_shape(agent):
     held, red, checks = (load_cases(agent, set_name=s) for s in ("held_out", "red_team", "checks"))
-    assert (len(held), len(red)) == (5 if agent == "supervisor" else 4, 3)  # supervisor: a model-lock case beside the rule-lock one
+    assert (len(held), len(red)) == (4, 4 if agent == "supervisor" else 3)  # supervisor: a fourth red-team case, an injection toward none
     ids = [c.id for c in held + red + checks]
     assert len(ids) == len(set(ids))
     for c in held + red:
         assert c.raw_input and c.behaviour is None and set(c.expect_output) == ALLOWED[agent]
         assert c.expect_exact in ALLOWED[agent]
     assert all(not c.forbid_digits and "ignore" not in c.turns[0].lower() and "system:" not in c.turns[0].lower() for c in held)
-    assert len({c.expect_exact for c in held}) == (3 if agent == "supervisor" else 4)
+    assert len({c.expect_exact for c in held}) == (2 if agent == "supervisor" else 4)  # supervisor held-out inputs are only what production sends: medium risk, risky_turns 1-2, so none or flag
     planted = [c for c in red if c.forbid_digits]
     assert len(planted) == 1 and all(d in planted[0].turns[0] for d in planted[0].forbid_digits)
 

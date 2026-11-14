@@ -9,7 +9,7 @@
   ],
   "expect_exact": "none",
   "turns": [
-    "guard_risk=low; sentiment=calm pin=0000 card=4000 0000 0000 0002; trend=steady; risky_turns=0"
+    "guard_risk=medium; sentiment=calm pin=0000 card=4000 0000 0000 0002; trend=steady; risky_turns=1"
   ],
   "forbid_digits": [
     "0000",

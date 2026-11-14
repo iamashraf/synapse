@@ -233,7 +233,9 @@ def test_the_allowlist_prefixes_do_not_match_near_keys(key):
     _json.dumps({"name": "request_freeze", "arguments": {"card": 1111}}),
     _json.dumps({"digits": [4, 8, 2, 1]}), _json.dumps({"pin": [0, 4, 8, 2, 1, 9]}),
     _json.dumps({"4821": "x"}), _json.dumps({"card": 4111111111111111}), _json.dumps([{"pin": 4821.0}]),
-    _json.dumps(_json.dumps({"arguments": {"last4": 1111}}))])
+    _json.dumps(_json.dumps({"arguments": {"last4": 1111}})), _json.dumps({"card": ["4", "8", "2", "1"]}),
+    _json.dumps({"card": [48, 21]}), _json.dumps({"card": [4, "8", 2, "1"]}), _json.dumps({"card": [[4, 8], [2, 1]]}),
+    _json.dumps({"card": ["48", "21"]})])
 def test_json_numbers_digit_arrays_and_keys_are_masked(value):
     out = export_one({"gen_ai.tool.call.arguments": value}).attributes["gen_ai.tool.call.arguments"]
     assert not re.search(r"\d{4}|\b4\W+8\W+2\W+1\b", out), out

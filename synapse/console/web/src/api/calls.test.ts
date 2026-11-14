@@ -39,6 +39,16 @@ describe('call parser: speakers', () => {
   });
 });
 
+describe('call parser: transcript seq and truncated', () => {
+  const withLine = (extra: object) => ({ ...detail, transcript: [{ at: null, who: 'agent', text: 'hi', ...extra }] });
+  it('reads null as missing, keeps a real seq and truncated, rejects a bad seq', () => {
+    expect(parseCallDetail(withLine({ seq: null, truncated: null })).transcript[0]).toEqual({ at: null, who: 'agent', text: 'hi' });
+    expect(parseCallDetail(withLine({ seq: 9, truncated: true })).transcript[0]).toMatchObject({ seq: 9, truncated: true });
+    for (const seq of [1e20, 1.5, -1, '3', true]) expect(() => parseCallDetail(withLine({ seq }))).toThrow(ShapeError);
+    expect(() => parseCallDetail(withLine({ truncated: 'yes' }))).toThrow(ShapeError);
+  });
+});
+
 describe('call parsers: nulls from the gateway', () => {
   it('accepts a null line, flow and version on an item and a detail; a number is still a failure', () => {
     const nulls = { line: null, flow: null, version: null };

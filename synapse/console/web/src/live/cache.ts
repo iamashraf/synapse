@@ -74,13 +74,24 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
         const same = (t: Pick<typeof turn, 'at' | 'who' | 'text'>) => t.at === turn.at && t.who === turn.who && t.text === turn.text;
         // No id: any identical line is a duplicate. With an id: only the fetched snapshot's copy is (then it counts as live).
         const known = detail.transcript.find((t) => same(t) && (eventId === undefined || !liveTurns.has(t)));
-        if (known) {
-          liveTurns.add(known);
-          return detail;
-        }
+        // An interim line (final === false) neither takes nor consumes a pending cut: the cut belongs to the final line.
         const waiting = pendingCuts.get(event.id) ?? [];
-        const cut = seq !== undefined && waiting.includes(seq);
-        if (cut) pendingCuts.set(event.id, waiting.filter((n) => n !== seq));
+        const cut = seq !== undefined && final !== false && waiting.includes(seq);
+        if (cut) {
+          const rest = waiting.filter((n) => n !== seq);
+          if (rest.length > 0) pendingCuts.set(event.id, rest);
+          else pendingCuts.delete(event.id);
+        }
+        if (known) {
+          // The fetched copy has no seq: give it the live one (and the cut) so a later cut can match it.
+          const marked = { ...known, ...(known.seq === undefined && seq !== undefined && { seq }), ...(cut && { truncated: true }) };
+          if (marked.seq === known.seq && marked.truncated === known.truncated) {
+            liveTurns.add(known);
+            return detail;
+          }
+          liveTurns.add(marked);
+          return { ...detail, transcript: detail.transcript.map((t) => (t === known ? marked : t)) };
+        }
         const added = cut ? { ...turn, truncated: true } : turn;
         liveTurns.add(added);
         return { ...detail, transcript: [...detail.transcript, added] };
@@ -94,8 +105,10 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
         seenIds.add(event.eventId);
       }
       updateCall(queryClient, event.id, undefined, (detail) => {
-        const index = detail.transcript.findIndex((t) => t.seq === event.seq);
-        const line = detail.transcript[index];
+        // Interim and final lines can share a seq: the cut marks the last final one, never an interim.
+        const lines = detail.transcript.filter((t) => t.seq === event.seq && t.final !== false);
+        const line = lines.findLast((t) => t.final === true) ?? lines.at(-1);
+        const index = line === undefined ? -1 : detail.transcript.indexOf(line);
         if (line === undefined) {
           // The cut came before its line: remember the seq (bounded) and mark the line when it arrives.
           const waiting = pendingCuts.get(event.id) ?? [];
@@ -110,6 +123,7 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
       return;
     }
     case 'call.ended':
+      stateOf(queryClient).pendingCuts.delete(event.id);
       updateCall(queryClient, event.id, (call) => (call.state === 'ended' && call.endedReason !== null ? call : { ...call, state: 'ended', endedReason: event.reason }));
       return;
     case 'flow.published':
@@ -141,6 +155,8 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
       );
       return;
     case 'reset':
+      stateOf(queryClient).pendingCuts.clear();
+      // shortcut: live truncated marks are lost on refetch until the REST item carries seq and truncated; drop this when the server adds them.
       void queryClient.invalidateQueries();
       return;
     case 'offer':

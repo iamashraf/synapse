@@ -1,4 +1,4 @@
-import { bool, literal, nullable, num, object, optional, parseCall, ShapeError, speaker, str, type Parser } from '@/api';
+import { bool, literal, nullable, num, object, optional, parseCall, seqNum as seq, ShapeError, speaker, str, type Parser } from '@/api';
 import type { CallSummary, Presence } from '@/api';
 
 /**
@@ -23,11 +23,6 @@ export type LiveEvent =
   | { readonly type: 'reset' };
 
 export type LiveEventType = LiveEvent['type'];
-
-const seq: Parser<number> = (value, path = '$') => {
-  if (typeof value === 'number' && Number.isInteger(value) && value >= 0) return value;
-  throw new ShapeError(path, 'non-negative integer');
-};
 
 const parsers: { readonly [T in LiveEventType]: Parser<Extract<LiveEvent, { type: T }>> } = {
   presence: (value, path) =>

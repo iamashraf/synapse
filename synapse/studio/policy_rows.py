@@ -1,7 +1,7 @@
-"""The studio permission rows (plan 36 P30 to P42), added to the production table without touching it.
+"""The studio permission rows (plan 36 P50 to P62), added to the production table without touching it.
 
 `RULES` and `ACTIONS` here are the production rows plus these. Pass them to `authorize(..., rules=RULES, actions=ACTIONS)`
-or use `decide`. P43 (`call.view_flow`, `flow.view_stats`) is written by piece 33 Task 9, which owns those actions."""
+or use `decide`. P63 (`call.view_flow`, `flow.view_stats`) is written by piece 33 Task 9, which owns those actions."""
 
 from synapse.policy import rules as production
 from synapse.policy.engine import authorize, check_rules, policy_sha256 as _sha
@@ -20,23 +20,23 @@ def _staff(id_: str, actions: set[str], roles: set[str], *conditions: str) -> Ru
 
 
 STUDIO_RULES: tuple[Rule, ...] = (
-    Rule("P30", F({"studio.read"}), listeners=INTERNAL, identities=STAFF, roles=READERS),
-    Rule("P41A", F({"studio.read", "studio.assistant_use"}), listeners=INTERNAL, identities=F({"studio-assistant"}),
+    Rule("P50", F({"studio.read"}), listeners=INTERNAL, identities=STAFF, roles=READERS),
+    Rule("P61A", F({"studio.read", "studio.assistant_use"}), listeners=INTERNAL, identities=F({"studio-assistant"}),
          conditions=("session_owner",)),
-    _staff("P31", {"studio.draft"}, {A, D}, "not_builtin", "draft_owner_or_admin"),
-    _staff("P32", {"studio.submit"}, {A, D}, "draft_owner_or_admin"),
-    Rule("P33", F({"studio.gate_report"}), listeners=INTERNAL, identities=F({"studio-runner"})),
-    _staff("P34", {"studio.approve", "studio.reject"}, {A}, "stepup_fresh", "approver_eligible", "impact_seen"),
-    Rule("P35", F({"studio.cosign"}), listeners=INTERNAL, identities=F({"owner-cli"})),
-    _staff("P36", {"studio.activate"}, {A}, "stepup_fresh"),
-    _staff("P37", {"studio.retire"}, {A}, "stepup_fresh", "reason_code_valid"),
-    _staff("P38", {"studio.disable"}, {A, S}, "stepup_fresh", "reason_code_valid"),
-    _staff("P39", {"studio.kill_switch"}, {A}, "stepup_fresh", "reason_code_valid"),
-    Rule("P39W", F({"studio.kill_switch"}), listeners=INTERNAL, identities=F({"studio-watch"}),
+    _staff("P51", {"studio.draft"}, {A, D}, "not_builtin", "draft_owner_or_admin"),
+    _staff("P52", {"studio.submit"}, {A, D}, "draft_owner_or_admin"),
+    Rule("P53", F({"studio.gate_report"}), listeners=INTERNAL, identities=F({"studio-runner"})),
+    _staff("P54", {"studio.approve", "studio.reject"}, {A}, "stepup_fresh", "approver_eligible", "impact_seen"),
+    Rule("P55", F({"studio.cosign"}), listeners=INTERNAL, identities=F({"owner-cli"})),
+    _staff("P56", {"studio.activate"}, {A}, "stepup_fresh"),
+    _staff("P57", {"studio.retire"}, {A}, "stepup_fresh", "reason_code_valid"),
+    _staff("P58", {"studio.disable"}, {A, S}, "stepup_fresh", "reason_code_valid"),
+    _staff("P59", {"studio.kill_switch"}, {A}, "stepup_fresh", "reason_code_valid"),
+    Rule("P59W", F({"studio.kill_switch"}), listeners=INTERNAL, identities=F({"studio-watch"}),
          conditions=("kill_on_only", "reason_code_valid")),  # the watcher turns kill ON; it has no step-up and no off
-    _staff("P40", {"studio.bind"}, {A, D}, "draft_owner_or_admin"),
-    _staff("P41", {"studio.assistant_use"}, {A, D}, "session_owner"),
-    _staff("P42", {"studio.audit_read"}, {A, U}),
+    _staff("P60", {"studio.bind"}, {A, D}, "draft_owner_or_admin"),
+    _staff("P61", {"studio.assistant_use"}, {A, D}, "session_owner"),
+    _staff("P62", {"studio.audit_read"}, {A, U}),
 )
 _CHANGING = {"studio.draft", "studio.submit", "studio.gate_report", "studio.approve", "studio.reject", "studio.cosign",
              "studio.activate", "studio.retire", "studio.disable", "studio.kill_switch", "studio.bind"}

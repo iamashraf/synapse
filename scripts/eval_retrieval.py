@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script
+from synapse.evals.stats import wilson  # noqa: E402,F401  (moved to synapse.evals.stats; tests import it from here)
 from synapse.knowledge import search  # noqa: E402
 from synapse.knowledge.index import Index  # noqa: E402
 from synapse.knowledge.passages import Passage, load_corpus  # noqa: E402
@@ -192,14 +193,6 @@ def gate_counts(scores: dict[str, float], qs: list[dict], threshold: float) -> d
     hit = {"false_refusal": lambda s: s < threshold}
     return {name: [sum(hit.get(name, lambda s: s >= threshold)(scores[q["id"]]) for q in group), len(group)]
             for name, group in groups.items()}
-
-
-def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
-    """95% Wilson score interval for k successes in n trials."""
-    p = k / n
-    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
-    half = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / (1 + z * z / n)
-    return max(0.0, centre - half), min(1.0, centre + half)
 
 
 def frozen_commit(cwd: Path = ROOT) -> str:

@@ -1,0 +1,61 @@
+// Fails the build if fixture data reached dist/. Usage: node scripts/check-dist.mjs [dir]
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/* global console, process */
+export const FORBIDDEN = ['synapse-fixture-data-v1', 'fixtureTransport', 'Ari Admin', 'card-lost'];
+
+/** Pure: returns "file: marker" for every forbidden string found in any entry. */
+export function scanEntries(entries) {
+  return entries.flatMap(({ file, text }) => FORBIDDEN.filter((marker) => text.includes(marker)).map((marker) => `${file}: ${marker}`));
+}
+
+/** Directives a <meta> policy cannot carry, so only the header has them. */
+export const HEADER_ONLY = ['frame-ancestors'];
+
+const directivesOf = (policy) => policy.split(';').map((d) => d.trim()).filter(Boolean);
+
+/** Pure: problems where the header policy and the meta policy differ in any shared directive, or the meta carries a header-only one. */
+export function cspDrift(header, meta) {
+  const shared = directivesOf(header).filter((d) => !HEADER_ONLY.includes(d.split(' ')[0]));
+  const metaDirectives = directivesOf(meta);
+  return [
+    ...shared.filter((d) => !metaDirectives.includes(d)).map((d) => `meta lacks or changes: ${d}`),
+    ...metaDirectives.filter((d) => !shared.includes(d)).map((d) => `meta has beyond the header: ${d}`),
+  ];
+}
+
+/** Reads every file under dir. */
+export function readDist(dir) {
+  return readdirSync(dir, { withFileTypes: true, recursive: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => {
+      const file = join(entry.parentPath, entry.name);
+      return { file, text: readFileSync(file, 'utf8') };
+    });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const hits = scanEntries(readDist(process.argv[2] ?? 'dist'));
+  if (hits.length > 0) {
+    console.error(`Fixture data found in the build:\n${hits.join('\n')}`);
+    process.exit(1);
+  }
+  const dir = process.argv[2] ?? 'dist';
+  const headerFile = join(dir, 'csp-header.txt');
+  if (!existsSync(headerFile)) {
+    console.error('dist/csp-header.txt is missing (run scripts/write-csp.mjs)');
+    process.exit(1);
+  }
+  const meta = /<meta[^>]*http-equiv="Content-Security-Policy"[^>]*content="([^"]*)"/.exec(readFileSync(join(dir, 'index.html'), 'utf8'))?.[1];
+  const drift =
+    meta === undefined
+      ? ['index.html has no CSP meta tag']
+      : cspDrift(readFileSync(headerFile, 'utf8').trim(), meta.replaceAll('&#39;', "'").replaceAll('&amp;', '&'));
+  if (drift.length > 0) {
+    console.error(`CSP header and meta differ:\n${drift.join('\n')}`);
+    process.exit(1);
+  }
+  console.log('check-dist: no fixture data in the build');
+}

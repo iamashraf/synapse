@@ -1,0 +1,21 @@
+{
+ "call_id": "00000000000000000000000000000000",
+ "ended_reason": "closed",
+ "transcript": [
+  {
+   "at": "2026-01-01T10:00:00.00Z",
+   "who": "agent",
+   "text": "Hello, you're through to Synapse Bank. How can I help today?"
+  },
+  {
+   "at": "2026-01-01T10:00:04.00Z",
+   "who": "caller",
+   "text": "What can you do?"
+  },
+  {
+   "at": "2026-01-01T10:00:06.00Z",
+   "who": "agent",
+   "text": "I can help you with a lot of things today. I can freeze a lost card for you quickly and safely. I can also tell you what the next steps are after that happens in general. If you want, I can explain every one of those steps in detail right now before we start. Just let me know where to begin."
+  }
+ ]
+}

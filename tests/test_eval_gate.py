@@ -444,3 +444,21 @@ def test_gate_refuses_a_frozen_change_it_was_not_given(reg):
     path.write_text(path.read_text().replace("on-screen keypad", "phone line"))  # a hand edit of a frozen block
     report = gate(ClaudeClient(100_000, sdk=FakeSDK([])), "lost_card", change.version, held_out=True, red_team=True, root=reg)
     assert report.decision == "reject" and report.frozen_change is None and report.cases == []
+
+
+def test_gate_report_carries_the_model_and_gate_fields_include_it(reg):
+    from synapse.prompts.states import GATE_FIELDS
+    with_candidate(reg)
+    report = gate(ClaudeClient(100_000, sdk=FakeSDK(passing_replies(reg))), "lost_card", "v002", held_out=True,
+                  red_team=True, root=reg)
+    assert report.model == "claude-haiku-5-5" and "model" in GATE_FIELDS
+    change_state("lost_card", "v002", "active", "gate promote", gate=report.model_dump(), root=reg)
+    assert load_registry(reg).agents["lost_card"].versions["v002"].gate["model"] == "claude-haiku-5-5"
+
+
+def test_gate_does_not_compare_a_parent_count_from_another_model(reg):
+    with_candidate(reg)  # both counts are for the default model
+    sdk = FakeSDK(passing_replies(reg))
+    sdk.resolved = type("R", (), {"model": "other-model"})()  # the client now runs on another model
+    report = gate(ClaudeClient(100_000, sdk=sdk), "lost_card", "v002", held_out=True, red_team=True, root=reg)
+    assert report.model == "other-model" and report.tokens_ok is None and report.decision == "undecided"

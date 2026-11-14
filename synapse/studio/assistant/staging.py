@@ -279,12 +279,12 @@ class Staging:
         who = SubjectRef(identity="studio", listener="internal", audience="control", user=subject.user, role=subject.role)
         ref, audit = _ref(kind, name, None), self.studio.audit
         try:  # attempt rows first, outcome rows after, as ops does: no attempt row, no change
-            with audit.audited("studio.assistant_accept", ref=ref, sha=version_sha(diff), subject=who, rule_id="P41"):
-                with audit.audited("studio.draft_save", ref=ref, sha=version_sha(body), subject=who, rule_id="P31") as out:
+            with audit.audited("studio.assistant_accept", ref=ref, sha=version_sha(diff), subject=who, rule_id="P61"):
+                with audit.audited("studio.draft_save", ref=ref, sha=version_sha(body), subject=who, rule_id="P51") as out:
                     try:
                         saved = self.store.transaction(write)
                     except RevConflict:
-                        out.refused("P31", "stale revision")
+                        out.refused("P51", "stale revision")
                         raise
                     out.ok("created" if base_rev is None else "updated")
         except RevConflict as e:

@@ -75,36 +75,34 @@ def test_tool_result_reply_and_caller_turn_export_masked(tmp_path, provider, sai
 
 
 @pytest.mark.parametrize("number", CARD[:1])
-def test_unspaced_digits_keep_only_the_last_four(number):
-    assert mask_text(f"card {number} now") == "card " + "*" * 12 + "1234 now"
+def test_unspaced_card_digits_are_withheld_whole(number):  # the last four is a verify factor: not exported either
+    assert mask_text(f"card {number} now") == "card [number withheld] now"
 
 
 @pytest.mark.parametrize("number", CARD[1:3])
-def test_spaced_and_dashed_digits_are_masked_and_the_last_four_stay(number):
-    out = mask_text(f"card {number} now")
-    assert "4111" not in out and "1111" not in out and out.endswith("1234 now")
+def test_spaced_and_dashed_digits_are_withheld_whole(number):
+    assert mask_text(f"card {number} now") == "card [number withheld] now"
 
 
-def test_spoken_card_number_keeps_the_last_four_words():
-    assert mask_text(f"card {CARD[3]} now") == "card [number masked] one two three four now"
+def test_spoken_card_number_is_withheld_whole():
+    assert mask_text(f"card {CARD[3]} now") == "card [number withheld] now"
 
 
-@pytest.mark.parametrize("text", ["code 1234", "pin one two three four people", "ten twenty",
-                                  "one two three four five six seven"])
+@pytest.mark.parametrize("text", ["code 12", "step one two", "call me in 2 days about 3 cards", "ten", "one two three"])
 def test_short_runs_survive(text):
     assert mask_text(text) == text
 
 
 @pytest.mark.parametrize("text,masked", [
-    ("debit card ending 1111, active", "debit card ending [last four masked], active"),
-    ("the card ending one one one one.", "the card ending [last four masked]."),
-    ("ending one, one two-three", "ending [last four masked]"),
+    ("debit card ending 1111, active", "debit card ending [number withheld], active"),
+    ("the card ending one one one one.", "the card ending [number withheld]."),
+    ("ending one, one two-three", "ending [number withheld]"),
 ])
 def test_card_last_four_after_ending_is_masked_in_both_forms(text, masked):
     assert mask_text(text) == masked
 
 
-@pytest.mark.parametrize("text", ["on 13 November at 1111", "pin one two", "ending soon, one two three", "ending 12345 units"])
+@pytest.mark.parametrize("text", ["on 13 November at 11", "step one two", "ending soon, one two three", "ending 12 units"])
 def test_other_numbers_and_words_near_ending_survive(text):
     assert mask_text(text) == text
 
@@ -117,3 +115,187 @@ def test_the_cards_note_and_a_read_back_export_without_the_last_four(tmp_path, p
     text = exported_text(provider.inner.get_finished_spans())
     assert "debit card" in text and "Your debit card ending" in text  # content still exported
     assert not re.search(r"ending (1111|2222|one one one one|two two two two)", text)
+
+
+# what a caller says or the speech-to-text writes for a PIN or a card (the review's inputs and the transcript corpus)
+PIN_AND_CARD_FORMS = ["sure, 4821", "it is 4821", "my pin is four eight two one", "my pin is 4, 8, 2, 1.", "pin: 48 21",
+                      "my PIN is forty-eight twenty-one", "4–8–2–1", "4—8—2—1", "4821.",
+                      "4111, 1111, 1111, 1111", "4111.1111.1111.1111", "card ending 1111", "your card ending in 1234",
+                      "the pin is oh four double five", "passcode: nine eight seven six five",
+                      "double four double four double four double four", "pin is four eight two one five six seven",
+                      "my pin is 4 8 2 1"]
+
+
+@pytest.mark.parametrize("text", PIN_AND_CARD_FORMS)
+def test_exported_text_keeps_no_pin_and_no_card_digits(text):
+    out = mask_text(text)
+    assert not re.search(r"\d{4}|\d[ ,.–—-]+\d[ ,.–—-]+\d", out), out
+    words = r"(?i)\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|forty|double)\b"
+    assert len(re.findall(words, out)) < 2, out
+    assert "[" in out
+
+
+# default-deny: only a short allowlist of non-content keys is exported as written; every other string is masked
+CALL_ID = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+
+
+def export_one(attrs=None, event_attrs=None, status_text=None):
+    inner = InMemorySpanExporter()
+    p = TracerProvider()
+    p.add_span_processor(SimpleSpanProcessor(MaskingExporter(inner)))
+    with p.get_tracer("t").start_as_current_span("s", attributes=attrs or {}) as span:
+        if event_attrs:
+            span.add_event("e", event_attrs)
+    p.force_flush()
+    return inner.get_finished_spans()[0]
+
+
+def test_a_pin_under_an_unknown_attribute_key_is_masked():
+    s = export_one({"some.custom.key": "my pin is four eight two one", "x_notes": "it is 4821"},
+                   {"some.event.field": "sure, 4821"})
+    assert "four eight" not in str(s.attributes) and "4821" not in str(s.attributes)
+    assert "4821" not in str(s.events[0].attributes)
+
+
+def test_non_content_keys_pass_unchanged_and_the_call_id_is_not_rewritten():
+    attrs = {"langfuse.session.id": CALL_ID, "gen_ai.conversation.id": CALL_ID, "langfuse.observation.metadata.agent": "lost_card",
+             "gen_ai.request.model": "claude-haiku-5-5", "synapse.knowledge.passages": "fees-cards#3,fees-intl#2",
+             "synapse.knowledge.call_id": CALL_ID, "synapse.turn.total_ms": "12345.6", "gen_ai.usage.input_tokens": 12345}
+    assert dict(export_one(attrs).attributes) == attrs
+
+
+def test_exception_text_is_always_masked():
+    s = export_one(event_attrs={"exception.message": "bad pin 4821", "exception.stacktrace": "pin is four eight two one"})
+    assert "4821" not in str(s.events[0].attributes) and "four eight" not in str(s.events[0].attributes)
+
+
+def test_dates_in_exported_content_are_withheld_by_policy():  # accepted tightening: failing safe costs a masked date
+    assert "2026-11-13" not in mask_text("the card was frozen on 2026-11-13")
+
+
+@pytest.mark.parametrize("text", ["4111 1111 1111 1111", "four one one one one one one one one one one one one one one one",
+                                  "my pin is four eight two one", "debit card ending 1111", "ending one one one one"])
+def test_card_pin_and_last_four_forms_are_masked_in_attributes_too(text):
+    out = str(export_one({"gen_ai.input.messages": f"user said {text} ok"}).attributes)
+    assert not re.search(r"\d{4}|four eight|one one one", out)
+
+
+# livekit puts content into JSON text (escaped) and lists before the exporter sees it
+import json as _json  # noqa: E402
+from opentelemetry.trace import Status, StatusCode  # noqa: E402
+
+
+def leaked(out: str) -> bool:
+    text = _json.dumps(out) if not isinstance(out, str) else out
+    plain = text
+    for _ in range(3):  # a PIN can be escaped twice (JSON inside JSON)
+        if "\\u" in plain or "\\n" in plain or "\\t" in plain:
+            plain = plain.encode().decode("unicode_escape", errors="ignore")
+    return bool(re.search(r"[4４][^0-9a-z]{0,8}[8８][^0-9a-z]{0,8}[2２][^0-9a-z]{0,8}[1１]", plain)
+                or re.search(r"(?i)four\W+eight\W+two\W+one", plain))
+
+
+JSON_PINS = ["4 8 2 1", "4\n8\n2\n1", "4–8–2–1", "4​8​2​1", "４８２１",
+             "four\neight\ntwo\none", "4\t8\t2\t1", "4821"]
+
+
+@pytest.mark.parametrize("key", ["lk.pii.chat_ctx", "gen_ai.input.messages", "gen_ai.output.messages", "gen_ai.tool.call.arguments"])
+@pytest.mark.parametrize("pin", JSON_PINS)
+def test_a_pin_inside_json_text_is_masked(key, pin):
+    chat = _json.dumps([{"role": "user", "content": [f"my pin is {pin} thanks"]}, {"role": "assistant", "content": "ok"}])
+    nested = _json.dumps({"arguments": _json.dumps({"note": f"pin {pin}"})})
+    for value in (chat, nested):
+        out = export_one({key: value}).attributes[key]
+        assert not leaked(out), out
+        assert _json.loads(out)  # still valid JSON for the viewer
+
+
+def test_list_and_bytes_values_under_content_keys_are_masked():
+    s = export_one({"some.key": ["my pin is 4821", "ok"], "other.key": b"pin 4821"})
+    assert "4821" not in str(s.attributes)
+
+
+def test_status_description_is_masked():
+    inner = InMemorySpanExporter()
+    p = TracerProvider()
+    p.add_span_processor(SimpleSpanProcessor(MaskingExporter(inner)))
+    with p.get_tracer("t").start_as_current_span("s") as span:
+        span.set_status(Status(StatusCode.ERROR, "failed for pin 4821"))
+    assert "4821" not in inner.get_finished_spans()[0].status.description
+
+
+@pytest.mark.parametrize("key", ["lk.user_text", "lk.something.else", "synapse", "synapsex.text", "gen_ai.usagex"])
+def test_the_allowlist_prefixes_do_not_match_near_keys(key):
+    assert "4821" not in str(export_one({key: "pin 4821"}).attributes)
+
+
+@pytest.mark.parametrize("value", [
+    _json.dumps({"name": "request_freeze", "arguments": {"card": 1111}}),
+    _json.dumps({"digits": [4, 8, 2, 1]}), _json.dumps({"pin": [0, 4, 8, 2, 1, 9]}),
+    _json.dumps({"4821": "x"}), _json.dumps({"card": 4111111111111111}), _json.dumps([{"pin": 4821.0}]),
+    _json.dumps(_json.dumps({"arguments": {"last4": 1111}})), _json.dumps({"card": ["4", "8", "2", "1"]}),
+    _json.dumps({"card": [48, 21]}), _json.dumps({"card": [4, "8", 2, "1"]}), _json.dumps({"card": [[4, 8], [2, 1]]}),
+    _json.dumps({"card": ["48", "21"]})])
+def test_json_numbers_digit_arrays_and_keys_are_masked(value):
+    out = export_one({"gen_ai.tool.call.arguments": value}).attributes["gen_ai.tool.call.arguments"]
+    assert not re.search(r"\d{4}|\b4\W+8\W+2\W+1\b", out), out
+    assert _json.loads(out) is not None
+
+
+@pytest.mark.parametrize("value", [
+    '{"role": "user", "content": "pin 4\\u00a08\\u00a02\\u00a01"} trailing', '{"content": "pin 4\\n8\\n2\\n1"}{"b": 1}',
+    '{"content": "pin 4\\u20138\\u20132\\u20131", "cut', '{"a": "x"}\n{"content": "pin 4\\n8\\n2\\n1"}'])
+def test_json_that_does_not_parse_still_has_its_escapes_read_before_masking(value):
+    out = export_one({"lk.pii.chat_ctx": value}).attributes["lk.pii.chat_ctx"]
+    assert not leaked(out), out
+
+
+def test_deeply_nested_json_does_not_break_the_export():
+    deep = "[" * 10000 + '"pin 4821"' + "]" * 10000
+    out = export_one({"lk.pii.chat_ctx": deep}).attributes["lk.pii.chat_ctx"]
+    assert "4821" not in out
+
+
+def test_a_pin_escaped_twice_is_masked():
+    inner = _json.dumps({"content": "pin 4\u00a08\u00a02\u00a01 and 4\n8\n2\n1"})
+    out = export_one({"gen_ai.input.messages": _json.dumps({"arguments": inner})}).attributes["gen_ai.input.messages"]
+    assert not leaked(out) and "[number withheld]" in _json.dumps(out)
+
+
+def test_a_masking_error_withholds_that_one_value_and_keeps_the_rest(monkeypatch):
+    import synapse.tracing as tracing
+    real = tracing.mask_text
+    monkeypatch.setattr(tracing, "mask_text", lambda t: (_ for _ in ()).throw(RuntimeError("boom")) if "BOOM" in t else real(t))
+    s = export_one({"lk.pii.chat_ctx": "BOOM pin 4821", "gen_ai.input.messages": "pin 4821"})
+    assert s.attributes["lk.pii.chat_ctx"] == tracing.WITHHELD and "4821" not in s.attributes["gen_ai.input.messages"]
+
+
+from tests.test_guard import SECRETS  # noqa: E402  (the same planted tokens as the display masker)
+
+
+@pytest.mark.parametrize("text,fragment", SECRETS)
+def test_tokens_and_keys_are_withheld_by_mask_text_and_in_exported_attributes(text, fragment):
+    assert fragment not in mask_text(text)
+    out = export_one({"gen_ai.input.messages": _json.dumps([{"role": "user", "content": text}])}).attributes
+    assert fragment not in str(out)
+
+
+def test_the_call_id_attribute_is_untouched_but_the_same_id_in_content_is_withheld():
+    s = export_one({"langfuse.session.id": CALL_ID, "gen_ai.input.messages": f"the call is {CALL_ID}"})
+    assert s.attributes["langfuse.session.id"] == CALL_ID and CALL_ID not in s.attributes["gen_ai.input.messages"]
+
+
+# --- a JSON key is the cue for its value: {"cvv": "482"} masks like "cvv: 482" does as text
+@pytest.mark.parametrize("value", [
+    {"cvv": "482"}, {"pin": 482}, {"otp": "482"}, {"security_code": "482"}, {"securityCode": 482}, {"card": {"cvv2": 482}},
+    {"pin": [4, 8, 2]}, {"verification-code": ["4", "8", "2"]}, {"items": [{"pin": "four eight two"}]}, {"PIN": "4 8 2"}])
+def test_a_json_key_is_the_cue_for_its_value(value):
+    out = export_one({"gen_ai.tool.call.arguments": _json.dumps(value)}).attributes["gen_ai.tool.call.arguments"]
+    assert "[number withheld]" in out and not re.search(r"482|\b4\b|four|eight", out), out
+    assert _json.loads(out) is not None
+
+
+@pytest.mark.parametrize("value", [{"count": 482}, {"step": 2, "items": 3}, {"spin": 482}, {"pin": "wrong"}, {"note": "press 1"}])
+def test_json_values_under_other_keys_keep_short_numbers(value):
+    out = export_one({"gen_ai.tool.call.arguments": _json.dumps(value)}).attributes["gen_ai.tool.call.arguments"]
+    assert _json.loads(out) == value

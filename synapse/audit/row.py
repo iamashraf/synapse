@@ -32,7 +32,7 @@ class AuditEvent(_Frozen):
     kind: Literal["decision", "attempt", "outcome", "system"]
     action: Annotated[str, StringConstraints(pattern=r"^[a-z_]+\.[a-z_]+$")]
     decision: Literal["allow", "deny", "ok", "error"]
-    rule_id: Annotated[str, StringConstraints(pattern=r"^P[0-9A-Z-]{1,8}$")]
+    rule_id: Annotated[str, StringConstraints(pattern=r"^P[0-9A-Za-z-]{1,8}$")]
     reason: str
     subject: SubjectRef
     call_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")] | None = None

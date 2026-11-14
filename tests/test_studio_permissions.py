@@ -117,7 +117,7 @@ def test_designer_cannot_edit_other_designers_draft_admin_can():
 
 def test_author_cannot_approve_when_second_approver_exists_audited():
     d = decide(staff("admin", "dee"), "studio.approve", risk="R1")
-    assert (d.allow, d.reason, d.rule_id) == (False, "self approval refused", "P34")  # the row id is what the audit records
+    assert (d.allow, d.reason, d.rule_id) == (False, "self approval refused", "P54")  # the row id is what the audit records
     assert decide(staff("admin", "ann"), "studio.approve", risk="R1").allow
 
 

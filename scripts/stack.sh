@@ -173,6 +173,14 @@ ensure_test_token() {
   echo "added to .env (mode 600): TEST_RESET_TOKEN"
 }
 
+# The MAC key of call-state's hash-chained audit log: one 32-byte key, created once, owner-only, git-ignored (.secrets/),
+# mounted read-only at /run/audit-keys (deploy/compose.yaml). Never overwritten, never printed.
+AUDIT_KEYS="${AUDIT_KEYS:-$ROOT/.secrets/audit/callstate}"
+ensure_audit_key() {
+  "$ROOT/.venv/bin/python" "$ROOT/scripts/audit_verify.py" keygen --key-dir "$AUDIT_KEYS" --if-absent >/dev/null \
+    || { echo "could not create the audit key (AUDIT_KEY_DIR source folder)" >&2; exit 1; }
+}
+
 # down, reset and logs only read or tear down, but compose still needs every ${VAR:?} to parse. On a .env from before
 # the Langfuse keys, give the missing ones a placeholder in the environment only: nothing is generated or written to .env.
 placeholders_for_missing() {
@@ -193,8 +201,47 @@ langfuse_port_ok() {
 
 # synapse-app carries the label synapse.src (scripts/app_src_id.sh at build time). Stale = the image has no label or an older one.
 app_image_stale() { [ -z "$1" ] || [ "$1" != "$2" ]; }
+# sets want (the id of the code the image copies) and have (the label of the image on this machine)
+app_image_ids() {
+  want="$("$ROOT/scripts/app_src_id.sh" "$ROOT")"
+  have="$(command podman image inspect --format '{{index .Labels "synapse.src"}}' localhost/synapse-app:latest 2>/dev/null || true)"
+}
+
+# The console web app is built on the host (no node image). Rebuilds when dist is missing or older than src or package-lock.json.
+WEB="${WEB:-$ROOT/synapse/console/web}"
+build_console_web() {
+  if [ -d "$WEB/dist" ] && [ -z "$(find "$WEB/src" "$WEB/package-lock.json" -newer "$WEB/dist" 2>/dev/null | head -1)" ]; then return 0; fi
+  command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1 || { echo "node and npm are needed to build the console web app (synapse/console/web); install them and run scripts/stack.sh up again" >&2; exit 1; }
+  echo "building the console web app"
+  (cd "$WEB" && npm ci --ignore-scripts && npm run build) || { echo "console web build failed" >&2; exit 1; }
+}
+
+# The staff token shared by console and call-state: created once (48 random hex digits, mode 600), never overwritten, never printed.
+# Compose reads it as a secret file, so every command that runs compose calls this first.
+ensure_staff_token() {
+  f="$OUT/staff_token"
+  if [ ! -f "$f" ]; then
+    mkdir -p "$OUT"
+    t="$(openssl rand -hex 24)" || t=""
+    [ "${#t}" -eq 48 ] || { echo "could not generate the staff token (openssl failed)" >&2; exit 1; }
+    (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
+  fi
+  chmod 600 "$f"
+}
+
+# call-state takes a shared lock on flows/.lock and the console an exclusive one; an absent file reads as unlocked, so make it
+ensure_flows_lock() {
+  [ -e "$ROOT/flows/.lock" ] || (umask 077; : > "$ROOT/flows/.lock")
+  chmod 600 "$ROOT/flows/.lock"
+}
+
+# plain-HTTP demo mode: the login cookie holds only on 127.0.0.1:8900 when the console runs with this setting
+check_console_cookies() {
+  grep -q '^ *CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"' "$ROOT/deploy/compose.yaml" || { echo "deploy/compose.yaml: the console service must set CONSOLE_INSECURE_LOOPBACK_COOKIES to \"1\"; refusing to start" >&2; exit 1; }
+}
 
 up() {
+  check_console_cookies
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
   if ! command podman info >/dev/null 2>&1; then
     echo "starting the Podman VM"
@@ -203,13 +250,22 @@ up() {
 
   # first: compose needs every key in .env, even to remove leftovers
   ensure_env
+  ensure_audit_key
+  ensure_staff_token
+  ensure_flows_lock
   # the posture comes from the command line only, never from .env: a plain `up` after `up --test` runs the product posture
   case "${1:-}" in
     --test) ensure_test_token; export SYNAPSE_TEST_POSTURE=1 ;;
-    "") export SYNAPSE_TEST_POSTURE= ;;
+    "") export SYNAPSE_TEST_POSTURE= TEST_RESET_TOKEN= ;;
     *) usage ;;
   esac
   if report >/dev/null; then
+    # recreating call-state alone onto a newer image would leave the workers on older code: refuse, a down then up rebuilds
+    app_image_ids
+    if app_image_stale "$have" "$want"; then
+      echo "the stack is up on a stale synapse-app image (label ${have:-none}, code $want): run scripts/stack.sh down, then up" >&2
+      exit 1
+    fi
     # compose recreates call-state only if its posture changed
     compose up -d --no-deps --wait callstate || { echo "compose up failed; see: scripts/stack.sh logs" >&2; exit 1; }
     langfuse_port_ok || { echo "Langfuse is healthy in its container but 127.0.0.1:3000 does not answer (Podman's port forward is stuck); run: scripts/stack.sh down, then up" >&2; exit 1; }
@@ -234,8 +290,7 @@ up() {
       echo "image $img is missing: run scripts/build_images.sh" >&2; exit 1; }
   done
   # `up` never rebuilds on its own otherwise, so a worker could run older code than the tree; build (cached) only the app image
-  want="$("$ROOT/scripts/app_src_id.sh" "$ROOT")"
-  have="$(command podman image inspect --format '{{index .Labels "synapse.src"}}' localhost/synapse-app:latest 2>/dev/null || true)"
+  app_image_ids
   if app_image_stale "$have" "$want"; then
     echo "rebuilding synapse-app: its source label (${have:-none}) is not the id of the code the image copies ($want)"
     "$ROOT/scripts/build_images.sh" app || { echo "synapse-app build failed" >&2; exit 1; }
@@ -245,7 +300,11 @@ up() {
     command podman image exists "$ref" || { echo "image $ref is missing: run scripts/setup.sh" >&2; exit 1; }
   done
 
-  mkdir -p "$OUT/callstate" "$OUT/memory"
+  mkdir -p "$OUT/callstate" "$OUT/memory" "$ROOT/results/providers"
+  build_console_web
+
+  # the model providers against compose: egress hosts, key-file mounts, read-only config. It only reports; EGRESS_ALLOW is the owner's to edit.
+  "$ROOT/.venv/bin/python" -m synapse.providers check --stack || { echo "provider stack check failed (above); nothing started" >&2; exit 1; }
 
   "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved || { echo "manifest: unapproved entries" >&2; exit 1; }
   "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" files --strict || { echo "manifest: file check failed" >&2; exit 1; }
@@ -277,6 +336,8 @@ ready() {
   case "$(service_line langfuse-web-1)" in running*)
     echo "Langfuse:  http://127.0.0.1:3000/"
     echo "Langfuse login: admin@synapse.local, password in .env (LANGFUSE_ADMIN_PASSWORD)" ;; esac
+  echo "Console: http://127.0.0.1:8900 (open this exact address)"
+  echo "First admin: podman exec -it synapse-console-1 python -m synapse.console users add NAME --role admin (needs a terminal)"
   echo "Test customer: C1001, PIN 4821, card ending 1111"
 }
 
@@ -361,15 +422,66 @@ logs() {
   esac
 }
 
-usage() { echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service]" >&2; exit 2; }
+# seed: verify the bank and knowledge data, load the demo roster. Never resets or downloads; the script writes no database itself.
+# 60s (SEED_WAIT_SECS) in total for the services to answer; exit 2 on not-ready, 1 on a failure, 0 when all is loaded or present.
+seed_ready() {
+  case "$1" in
+    callstate) curl -sf -o /dev/null -m 2 http://127.0.0.1:8800/ ;;
+    console) curl -sf -o /dev/null -m 2 http://127.0.0.1:8900/api/health ;;
+    *) case "$(service_line "$1-1")" in "running healthy "*) return 0 ;; *) return 1 ;; esac ;;  # memory, knowledge, tts publish no host port
+  esac
+}
+
+seed() {
+  end=$(( $(date +%s) + ${SEED_WAIT_SECS:-60} ))
+  for s in callstate console memory knowledge tts; do
+    until seed_ready "$s"; do
+      [ "$(date +%s)" -lt "$end" ] || { echo "seed FAILED: $s not ready"; exit 2; }
+      sleep 1
+    done
+  done
+  # the token reaches curl on stdin only (header name, then the file), never as an argument, so `sh -x` cannot show it
+  out="$({ printf 'X-Staff-Token: '; cat "$OUT/staff_token" 2>/dev/null; } | curl -s -m 5 -w '\n%{http_code}' -H @- http://127.0.0.1:8800/staff/bank/counts 2>/dev/null)" || out=""
+  code="$(printf '%s\n' "$out" | tail -n 1)"
+  case "$code" in
+    200) ;;
+    403 | 503) echo "seed FAILED: bank auth (HTTP $code)"; exit 1 ;;
+    "" | 000) echo "seed FAILED: bank check failed (no response)"; exit 1 ;;
+    *) echo "seed FAILED: bank check failed (HTTP $code)"; exit 1 ;;
+  esac
+  set -- $(printf '%s\n' "$out" | sed -n 's/.*"customers": *\([0-9][0-9]*\).*"cards": *\([0-9][0-9]*\).*/\1 \2/p')
+  [ "${1:-0}" -gt 0 ] && [ "${2:-0}" -gt 0 ] || { echo "seed FAILED: bank empty"; exit 1; }
+  echo "bank: already present $1 customers, $2 cards"
+  docs="$(ls "$ROOT"/knowledge/docs/*.md 2>/dev/null | wc -l | tr -d ' ')"
+  [ "$docs" -gt 0 ] || { echo "seed FAILED: no knowledge docs"; exit 1; }
+  [ -d "$ROOT/models/bge-small-en-v1.5" ] || { echo "seed FAILED: knowledge model missing, run scripts/fetch_models.py"; exit 1; }
+  echo "knowledge: already present $docs"
+  p="$(command podman exec synapse-knowledge-1 python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8802/healthz', timeout=3).read().decode())" 2>/dev/null | sed -n 's/.*"passages": *\([0-9][0-9]*\).*/\1/p')"
+  [ -z "$p" ] || echo "knowledge: passages $p"
+  mkdir -m 700 -p "$ROOT/secrets"
+  git -C "$ROOT" check-ignore -q secrets/demo-roster.md || { echo "seed FAILED: secrets/ not gitignored"; exit 1; }
+  # all output discarded: the roster holds credentials. The roster command writes the console user DB and audit file through its own
+  # path (data/console); this script writes no database itself. umask 077 so the file is never group or world readable.
+  rc=0
+  (umask 077; python -m synapse.console seed --out "$ROOT/secrets/demo-roster.md" >/dev/null 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] || { echo "seed FAILED: roster seed exited $rc"; exit 1; }
+  [ -f "$ROOT/secrets/demo-roster.md" ] || { echo "seed FAILED: roster file not created"; exit 1; }
+  mode="$(stat -c %a "$ROOT/secrets/demo-roster.md" 2>/dev/null || stat -f %Lp "$ROOT/secrets/demo-roster.md")"
+  [ "$mode" = 600 ] || { rm -f "$ROOT/secrets/demo-roster.md"; echo "seed FAILED: roster file mode is $mode, not 600"; exit 1; }
+  echo "roster: ok (counts are not reported: the command's output is discarded)"
+  echo "seed ok"
+}
+
+usage() { echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service] | seed" >&2; exit 64; }
 
 cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
   up) up "$@" ;;
-  down) placeholders_for_missing; down ;;
-  reset) placeholders_for_missing; reset "$@" ;;
+  down) placeholders_for_missing; ensure_staff_token; down ;;
+  reset) placeholders_for_missing; ensure_staff_token; reset "$@" ;;
   status) status ;;
-  logs) placeholders_for_missing; logs "$@" ;;
+  seed) seed ;;
+  logs) placeholders_for_missing; ensure_staff_token; logs "$@" ;;
   *) usage ;;
 esac

@@ -22,7 +22,6 @@ def money(monkeypatch):
     """A catalogue with one more runnable, state-changing action, and a policy that lets lost_card run it."""
     monkeypatch.setattr(specialists, "SPECIALISTS", (replace(
         specialists.SPECIALISTS[0], actions=specialists.SPECIALISTS[0].actions | {"move_money"}),))
-    monkeypatch.setattr(specialists, "STATE_CHANGING", specialists.STATE_CHANGING | {"move_money"})
     return Catalogue(tools=DEFAULT.tools + (Tool("move_money", frozenset({"lost_card"}), frozenset({"move_money"})),),
                      line_ids=DEFAULT.line_ids, runnable_actions=DEFAULT.runnable_actions | {"move_money"})
 
@@ -107,6 +106,35 @@ def test_confirm_returning_to_agent_without_the_tool_refused():
     assert got == [("confirm_not_returning", "freeze_confirm")]
 
 
+def test_confirm_timeout_must_return_to_a_granting_agent_or_end():
+    assert issues(mutate(lambda d: steps(d)["freeze_confirm"]["on"].update(timeout="bye"))) == []  # an end step
+    got = issues(mutate(lambda d: steps(d)["freeze_confirm"]["on"].update(timeout="front")))  # grants no freeze tool
+    assert got == [("confirm_not_returning", "freeze_confirm")]
+
+
+def test_confirm_timeout_may_not_run_the_action(money):
+    def f(d):
+        pay_flow(d)
+        steps(d)["pay_confirm"]["on"]["timeout"] = "pay"
+    assert ("confirm_not_returning", "pay_confirm") in issues(mutate(f), money)
+
+
+def test_yes_must_run_an_action_of_the_confirmed_tool(money):
+    def f(d):
+        pay_flow(d)
+        steps(d)["pay"]["action"] = "freeze_card"  # runnable, but not a call action of move_money
+    assert ("confirm_not_returning", "pay_confirm") in issues(mutate(f), money)
+
+
+def test_a_second_action_step_after_one_yes_is_unconfirmed(money):
+    def f(d):
+        pay_flow(d)
+        steps(d)["pay2"] = dict(steps(d)["pay"])
+        steps(d)["pay"]["on"]["ok"] = "pay2"  # one yes, two runs
+    got = issues(mutate(f), money)
+    assert ("action_unconfirmed", "pay2") in got and ("action_unconfirmed", "pay") not in got
+
+
 def test_action_step_reached_without_confirm(money):
     got = issues(mutate(lambda d: pay_flow(d, pay_in=("front",))), money)
     assert ("action_unconfirmed", "pay") in got
@@ -131,7 +159,7 @@ def test_action_step_reached_by_confirm_no_is_unconfirmed(money):
 
 def test_action_not_runnable():
     def f(d):
-        steps(d)["act"] = {"type": "action", "action": "freeze_card", "timeout_s": 10,
+        steps(d)["act"] = {"type": "action", "action": "confirm_freeze", "timeout_s": 10,
                            "on": {"ok": "bye", "refused": "bye", "error": "bye"}}
         steps(d)["freeze_confirm"]["on"]["yes"] = "act"
     assert ("action_not_runnable", "act") in issues(mutate(f))
@@ -206,8 +234,8 @@ def test_validate_matches_its_two_halves():
 
 def test_every_action_outside_state_changing_is_read_only():
     for tool in DEFAULT.tools:
-        for action in tool.call_actions - specialists.STATE_CHANGING:
-            assert not tool.state_changing, (tool.name, action)
+        for action in tool.call_actions & specialists.READ_ONLY:
+            assert action == "list_cards", (tool.name, action)
     assert not {f.name for f in dataclasses.fields(Tool)} & {"read_only", "state_changing"}
     assert [t.name for t in DEFAULT.tools if t.state_changing] == ["request_freeze"]
 
@@ -215,5 +243,18 @@ def test_every_action_outside_state_changing_is_read_only():
 def test_state_changing_matches_what_call_state_may_run():
     # every action the specialists may run is either state-changing or runnable read-only in the catalogue
     for name in specialists.names():
-        for action in specialists.allowed_actions(name) - specialists.STATE_CHANGING:
+        for action in specialists.allowed_actions(name) & specialists.READ_ONLY:
             assert any(action in t.call_actions for t in DEFAULT.tools)
+
+
+def test_read_only_is_an_explicit_short_list_and_everything_else_changes_state():
+    assert specialists.READ_ONLY == {"list_cards"}
+    assert specialists.state_changing("move_money") and not specialists.state_changing("list_cards")
+    every = set().union(*(s.actions for s in specialists.SPECIALISTS), *(t.call_actions for t in DEFAULT.tools))
+    assert all(specialists.state_changing(a) for a in every - {"list_cards"})
+
+
+def test_a_tool_is_read_only_only_if_every_action_it_runs_is():
+    tool = lambda *acts: Tool("t", frozenset({"lost_card"}), frozenset(acts))  # noqa: E731
+    assert tool("list_cards", "move_money").state_changing and tool("move_money").state_changing
+    assert not tool("list_cards").state_changing and not tool().state_changing

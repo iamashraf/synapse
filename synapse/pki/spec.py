@@ -25,19 +25,30 @@ def _spec(name: str, dns: tuple[str, ...] = (), *, ip: bool = False, server: boo
 
 
 IDENTITIES: dict[str, IdentitySpec] = {s.name: s for s in (
-    _spec("callstate", ("callstate",), ip=True, server=True, client=True),
+    _spec("callstate", ("callstate", "call.localhost"), ip=True, server=True, client=True),
     _spec("memory", ("memory",), server=True, client=True),
     _spec("knowledge", ("knowledge",), server=True, client=True),
     _spec("tts", ("tts",), server=True, client=True),
-    _spec("stt", ("host.containers.internal",), ip=True, server=True),
+    _spec("stt", ("egress", "host.containers.internal"), ip=True, server=True),
     _spec("agent", client=True, public_trust=True),
-    _spec("livekit", ("livekit",), ip=True, server=True),
+    _spec("livekit", ("livekit", "call.localhost"), ip=True, server=True),
     _spec("langfuse", ("langfuse-web",), ip=True, server=True, client=True),
     _spec("langfuse-redis", ("langfuse-redis",), server=True, client=True),
     _spec("langfuse-postgres", ("langfuse-postgres",), server=True),
     _spec("langfuse-clickhouse", ("langfuse-clickhouse",), server=True),
     _spec("langfuse-minio", ("langfuse-minio",), server=True),
     _spec("ops", client=True),
+    _spec("trace-relay", ("trace-relay",), server=True, client=True),
+    _spec("retention", client=True),
+    _spec("console", ("console", "console.localhost", "traces.localhost"), server=True, client=True),
+    _spec("owner-cli", client=True),
+    _spec("studio", ("studio",), server=True, client=True),
+    _spec("studio-runner", client=True),
+    _spec("studio-assistant", client=True),
+    _spec("control", ("control",), server=True, client=True),
+    _spec("egress", client=True),
+    _spec("optimiser", client=True),
+    _spec("e2e", client=True),
 )}
 
 

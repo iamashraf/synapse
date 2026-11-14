@@ -3,7 +3,7 @@ import json
 import pytest
 
 from flow_registry_fixtures import ACTOR, CHANNEL, EXAMPLE_V2, add, clock, publish, roots, two_published
-from synapse.flow import lines, store
+from synapse.flow import lines, lock, store
 from synapse.flow.lines import LineUnavailable
 
 
@@ -253,7 +253,7 @@ def test_every_registry_and_line_writer_refuses_while_another_writer_holds_the_f
     import fcntl
     root, prompts = rp
     two_published(root, prompts)
-    monkeypatch.setattr(store, "LOCK_WAIT", 0.1)
+    _short_lock_wait(monkeypatch)
     calls = {
         "publish": lambda: publish(root, prompts, "v001"),
         "rollback": lambda: store.rollback("lost_card_line", "bad", actor=ACTOR, channel=CHANNEL, now=clock, root=root,
@@ -265,5 +265,10 @@ def test_every_registry_and_line_writer_refuses_while_another_writer_holds_the_f
     }
     with open(root / ".lock", "a") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
-        with pytest.raises(store.FlowRegistryError, match="held by another writer"):
+        with pytest.raises(lock.LockTimeout):
             calls[op]()
+
+
+def _short_lock_wait(monkeypatch):
+    real = lock._flock
+    monkeypatch.setattr(lock, "_flock", lambda fd, shared, timeout: real(fd, shared, 0.1))

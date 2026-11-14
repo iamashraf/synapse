@@ -331,7 +331,7 @@ def test_request_id_header_present(env):
 def test_state_changing_request_writes_attempt_and_outcome(env):
     assert env.post("/n", json={"title": "a"}).status_code == 201
     kinds = [(x.kind, x.decision, x.rule_id) for x in env.chain.rows if x.action == "studio.draft"]
-    assert kinds == [("attempt", "allow", "P31"), ("outcome", "ok", "P31")]
+    assert kinds == [("attempt", "allow", "P51"), ("outcome", "ok", "P51")]
 
 
 def test_audit_unavailable_gives_503_and_no_change(env):

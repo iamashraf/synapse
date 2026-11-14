@@ -7,8 +7,10 @@ RUN pip install --require-hashes --no-deps --only-binary=:all: -r /tmp/requireme
 WORKDIR /app
 COPY synapse/ synapse/
 COPY prompts/ prompts/
+# the model roles; the worker refuses to start without it (synapse/providers/config.py reads /app/deploy/providers.toml)
+COPY deploy/providers.toml deploy/providers.toml
 # states.py writes registry.json as 0600 (mkstemp); the non-root app user must be able to read the prompts
 RUN chmod -R a+rX /app/prompts
 # a named volume copies this folder's owner on first use; without it the volume is root's and the app cannot write call state
-RUN mkdir /state && chown app /state
+RUN mkdir -p /state /data /data/console && chown app /state /data /data/console
 USER app

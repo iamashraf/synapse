@@ -5,7 +5,7 @@ import pytest
 from flow_fixtures import EXAMPLE
 from flow_registry_fixtures import ACTOR, CHANNEL, EXAMPLE_V2, add, clock, publish, roots, two_published
 from synapse import specialists
-from synapse.flow import store
+from synapse.flow import lock, store
 from synapse.flow.store import AuditChainError, FlowRegistryError, PublishRefused
 
 
@@ -102,7 +102,7 @@ def test_publish_refuses_when_walk_fails(rp, monkeypatch):
 def test_publish_refuses_a_flow_that_no_longer_validates(rp, monkeypatch):
     root, prompts = rp
     add(root, prompts)
-    monkeypatch.setattr(specialists, "STATE_CHANGING", frozenset())  # the policy moved on since the flow was added
+    monkeypatch.setattr(specialists, "READ_ONLY", specialists.READ_ONLY | {"request_freeze", "confirm_freeze", "freeze_card"})  # the policy moved on since the flow was added
     with pytest.raises(PublishRefused) as e:
         publish(root, prompts, "v001")
     assert "validation_failed" in e.value.reasons
@@ -366,12 +366,12 @@ def test_writers_take_the_flows_lock(rp, monkeypatch):
     import fcntl
     root, prompts = rp
     add(root, prompts)
-    monkeypatch.setattr(store, "LOCK_WAIT", 0.1)
+    _short_lock_wait(monkeypatch)
     with open(root / ".lock", "a") as held:
         fcntl.flock(held, fcntl.LOCK_EX)  # another writer holds it
-        with pytest.raises(FlowRegistryError, match="held by another writer"):
+        with pytest.raises(lock.LockTimeout):
             add(root, prompts, EXAMPLE_V2)
-        with pytest.raises(FlowRegistryError):
+        with pytest.raises(lock.LockTimeout):
             store.reject("lost_card_line", "v001", "no", actor=ACTOR, channel=CHANNEL, now=clock, root=root)
     assert add(root, prompts, EXAMPLE_V2).version == "v002"  # released: the writer goes through
     assert states(root) == {"v001": "candidate", "v002": "candidate"}
@@ -381,19 +381,19 @@ def test_the_flows_lock_depth_is_per_thread(rp, monkeypatch):
     import threading
     root, prompts = rp
     add(root, prompts)
-    monkeypatch.setattr(store, "LOCK_WAIT", 0.1)
+    _short_lock_wait(monkeypatch)
     held, done, out = threading.Event(), threading.Event(), []
 
     def holder():
-        with store._flock(root):
+        with lock.flow_lock(root):
             held.set()
             done.wait(5)
 
     def other():
         try:
-            with store._flock(root):
+            with lock.flow_lock(root):
                 out.append("entered")
-        except FlowRegistryError:
+        except lock.LockTimeout:
             out.append("refused")
 
     t = threading.Thread(target=holder)
@@ -405,3 +405,8 @@ def test_the_flows_lock_depth_is_per_thread(rp, monkeypatch):
     done.set()
     t.join(5)
     assert out == ["refused"]
+
+
+def _short_lock_wait(monkeypatch):
+    real = lock._flock
+    monkeypatch.setattr(lock, "_flock", lambda fd, shared, timeout: real(fd, shared, 0.1))

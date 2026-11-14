@@ -6,5 +6,11 @@ __pycache__/
 models/
 .venv-stt/
 e2e/node_modules/
+synapse/console/web/node_modules/
+synapse/console/web/dist/
 .DS_Store
 .pki/
+.secrets/
+data/console/
+flows/.lock
+secrets/

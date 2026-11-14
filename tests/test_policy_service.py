@@ -20,6 +20,7 @@ from synapse.policy.service import (Decider, DecisionGuard, ListenerGate, check_
 
 def make_chain(tmp_path):
     """A real Chain with a fresh key."""
+    tmp_path = tmp_path / f"c{len(list(tmp_path.glob('c[0-9]*')))}"  # one directory per chain: one writer per log dir
     keys = tmp_path / "keys"
     keygen(keys)
     chain = Chain("toy", tmp_path / "log", KeyRing(keys))

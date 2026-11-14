@@ -1,4 +1,114 @@
+import os
+
 import pytest
+
+
+@pytest.fixture
+def allow_heldout(request):
+    """Only tests/test_answer_set.py asks for this; see heldout_read_guard."""
+    request.config.heldout_allowed = True
+    yield
+    request.config.heldout_allowed = False
+
+
+def install_heldout_guard(monkeypatch, protected) -> None:
+    """Make every way of opening a file raise for a path or descriptor that `protected(file)` accepts: open, io.open, Path.open
+    (so read_text and read_bytes), _io.open, io.open_code, os.open, io.FileIO, _io.FileIO, os.fdopen, tarfile's bound open, and a
+    subprocess, posix_spawn or os.system whose argv names one. A descriptor is also checked by file identity after the real open,
+    so dir_fd and opener= are caught. 
+    shortcut: not covered are sqlite3.connect, mmap of an earlier descriptor, reads before the fixture, a command that builds the
+    name itself (glob, `$(...)`) and anything below Python; upgrade if one becomes a real route (full list in is_protected)."""
+    import _io
+    import builtins
+    import io
+    import os
+    import pathlib
+    import subprocess
+    import tarfile
+
+    def check(file):
+        if protected(file):
+            raise PermissionError("refusing to open a held-out answer file outside the gate")
+
+    def check_fd(fd):
+        """After the real open: the name told nothing (dir_fd, opener=), so test the file the descriptor leads to."""
+        if protected(fd):
+            raise PermissionError("refusing to open a held-out answer file outside the gate")
+
+    def guarded_os_open(real):
+        def wrapper(file, *a, **kw):
+            check(file)
+            fd = real(file, *a, **kw)
+            try:
+                check_fd(fd)
+            except PermissionError:
+                os.close(fd)
+                raise
+            return fd
+        return wrapper
+
+    def guarded(real):
+        def wrapper(file, *a, **kw):
+            check(file)
+            f = real(file, *a, **kw)
+            try:
+                check_fd(f.fileno())
+            except PermissionError:
+                f.close()
+                raise
+            return f
+        return wrapper
+
+    class GuardedFileIO(io.FileIO):
+        def __init__(self, file, *a, **kw):
+            check(file)
+            super().__init__(file, *a, **kw)
+            try:
+                check_fd(self.fileno())
+            except PermissionError:
+                self.close()
+                raise
+    def named_in(argv, cwd=None):
+        """A command line that names a protected file (a list, or a shell string split on whitespace) is refused before it runs."""
+        for tok in (argv.split() if isinstance(argv, str) else list(argv)):
+            try:
+                tok = os.fsdecode(tok)
+                check(tok if os.path.isabs(tok) or not cwd else os.path.join(cwd, tok))
+            except (ValueError, TypeError):
+                continue
+
+    real_init, real_spawn, real_system = subprocess.Popen.__init__, os.posix_spawn, os.system
+
+    def popen_init(self, args, *a, **kw):
+        named_in(args, kw.get("cwd"))
+        real_init(self, args, *a, **kw)
+
+    monkeypatch.setattr(subprocess.Popen, "__init__", popen_init)
+    monkeypatch.setattr(os, "posix_spawn", lambda path, argv, *a, **kw: (named_in(argv), real_spawn(path, argv, *a, **kw))[1])
+    monkeypatch.setattr(os, "system", lambda cmd: (named_in(cmd), real_system(cmd))[1])
+    monkeypatch.setattr(os, "open", guarded_os_open(os.open))
+    for owner, name in ((builtins, "open"), (io, "open"), (_io, "open"), (os, "fdopen"), (io, "open_code"), (_io, "open_code"),
+                        (tarfile, "bltn_open")):
+        monkeypatch.setattr(owner, name, guarded(getattr(owner, name)))
+    monkeypatch.setattr(io, "FileIO", GuardedFileIO)
+    monkeypatch.setattr(_io, "FileIO", GuardedFileIO)
+    real_open = pathlib.Path.open
+    monkeypatch.setattr(pathlib.Path, "open", lambda self, *a, **kw: (check(self), real_open(self, *a, **kw))[1])
+
+
+@pytest.fixture(autouse=True)
+def heldout_read_guard(request, monkeypatch):
+    """Runtime backstop of the held-out rule: any open of an answers_* file in knowledge/eval other than the tuning file raises
+    (by name in any case, and by file identity, so a link or another descriptor for it raises too), unless the test asked for
+    `allow_heldout`. A static scan of the source cannot see every way to build that name; this sees what is opened."""
+    try:
+        from synapse.evals.answer_set import active_pin, is_protected, load_pin
+    except ImportError:   # test_network_guard runs a copy of this file in a bare directory
+        return
+    # Names, sizes and digests only: this harness never reads a held-out file. No pin yet: copy check inert, one warning. Pin tracked
+    # by git but missing, or malformed: raises. A stale pin (file size changed): raises when SYNAPSE_PIN_STRICT=1 (the gate sets it), else a loud warning and inert.
+    pin = active_pin(load_pin(), strict=os.environ.get("SYNAPSE_PIN_STRICT") == "1")
+    install_heldout_guard(monkeypatch, lambda f: not getattr(request.config, "heldout_allowed", False) and is_protected(f, pin=pin))
 
 
 @pytest.fixture(autouse=True)
@@ -46,3 +156,83 @@ def close_session_harnesses():
 @pytest.fixture(autouse=True)
 def audit_strict(monkeypatch):
     monkeypatch.setenv("AUDIT_STRICT", "1")
+
+
+@pytest.fixture(autouse=True)
+def no_outside_network(request, monkeypatch):
+    """Fail any test that connects, sends a datagram or resolves a name outside loopback; opt out with
+    @pytest.mark.network. Covers TCP and UDP sockets and the name lookups in this process; subprocesses are out of scope."""
+    if request.node.get_closest_marker("network") or request.node.get_closest_marker("claude"):
+        return
+    import ipaddress
+    import socket
+
+    def check(host):
+        if isinstance(host, bytes):
+            host = host.decode()
+        if host in (None, "", "localhost"):
+            return
+        try:
+            ip = ipaddress.ip_address(host.split("%")[0])
+        except ValueError:
+            ip = None
+        if ip is None or not (ip.is_loopback or ip.is_unspecified):
+            raise AssertionError(
+                f"network guard: test tried to reach {host!r}, which is not loopback; "
+                "mark the test @pytest.mark.network (deselected by default) if it must"
+            )
+
+    def guard_address(sock, address):
+        if sock.family in (socket.AF_INET, socket.AF_INET6) and isinstance(address, tuple):
+            check(address[0])
+
+    def wrap(real, address_of):
+        """A socket method that checks the destination address `address_of(args)` before it runs."""
+        def method(self, *args, **kwargs):
+            if (address := address_of(args, kwargs)) is not None:
+                guard_address(self, address)
+            return real(self, *args, **kwargs)
+        return method
+
+    def sendto_address(args, kwargs):  # sendto(data, address) or sendto(data, flags, address)
+        return kwargs.get("address", args[-1] if len(args) >= 2 else None)
+
+    def sendmsg_address(args, kwargs):  # sendmsg(buffers, ancdata, flags, address)
+        return kwargs.get("address", args[3] if len(args) >= 4 else None)
+
+    def first(args, kwargs):
+        return args[0] if args else None
+
+    for name, address_of in (("connect", first), ("connect_ex", first), ("sendto", sendto_address),
+                             ("sendmsg", sendmsg_address)):
+        monkeypatch.setattr(socket.socket, name, wrap(getattr(socket.socket, name), address_of))
+
+    def named(real):
+        """A module-level lookup whose first argument is the host name or address."""
+        def lookup(host, *args, **kwargs):
+            check(host)
+            return real(host, *args, **kwargs)
+        return lookup
+
+    for name in ("getaddrinfo", "gethostbyname", "gethostbyname_ex", "gethostbyaddr"):
+        monkeypatch.setattr(socket, name, named(getattr(socket, name)))
+
+
+@pytest.fixture
+def no_llm_prewarm(monkeypatch):
+    """The anthropic plugin's LLM warms its connection (a request to the provider) when a session is built; tests that
+    build a real session must not send it. It returns the list of calls, so a test can assert the warm-up really ran
+    (livekit swallows an error raised inside it, so a guard failure there would go unseen)."""
+    calls = []
+
+    async def nothing(self):
+        calls.append(self)
+    monkeypatch.setattr("livekit.plugins.anthropic.LLM._prewarm_impl", nothing)
+    return calls
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    from contract_world import build_world
+
+    return build_world(tmp_path, monkeypatch=monkeypatch)

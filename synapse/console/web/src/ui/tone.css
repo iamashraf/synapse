@@ -1,0 +1,9 @@
+/* Sets --fg, --bg and --bd for any element that carries a tone class. */
+.tone-verified { --fg: var(--verified); --bg: var(--verified-bg); --bd: var(--verified-bd); }
+.tone-unverified { --fg: var(--unverified); --bg: var(--unverified-bg); --bd: var(--unverified-bd); }
+.tone-ai { --fg: var(--ai); --bg: var(--ai-bg); --bd: var(--ai-bd); }
+.tone-human { --fg: var(--human); --bg: var(--human-bg); --bd: var(--human-bd); }
+.tone-warning { --fg: var(--warning); --bg: var(--warning-bg); --bd: var(--warning-bd); }
+.tone-danger { --fg: var(--danger); --bg: var(--danger-bg); --bd: var(--danger-bd); }
+.tone-locked { --fg: var(--locked); --bg: var(--locked-bg); --bd: var(--locked-bd); }
+.tone-live { --fg: var(--live); --bg: var(--live-bg); --bd: var(--live-bd); }

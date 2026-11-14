@@ -25,7 +25,7 @@ from synapse.studio.ops import Studio
 from synapse.studio.store import KINDS, StoreError
 
 MAX_MISUSE = 3
-_RULE = "P41A"
+_RULE = "P61A"
 _NAME = {"pattern": f"^{NAME.pattern}$", "max_length": 32}
 _BodyKind = Literal["tool", "guardrail", "policy", "template", "agent", "flow", "binding"]
 assert _BodyKind.__args__ == KINDS

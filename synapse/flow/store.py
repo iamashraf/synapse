@@ -3,16 +3,11 @@
 A version file is immutable once added. A state change is written to registry.json first and to the audit log second;
 if the audit write fails the registry is put back, so no change exists without its row. Every action names an actor
 and a channel (`shell` until the studio exists)."""
-import fcntl
-import functools
 import hashlib
 import json
 import os
 import re
-import threading
-import time
 from collections.abc import Callable
-from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +17,7 @@ from pydantic import ConfigDict, Field
 
 from synapse.flow import loader
 from synapse.flow.loader import FlowFormatError
+from synapse.flow.lock import flow_lock, locked
 from synapse.flow.model import FLOW_ID
 from synapse.flow.validate import Issue, validate
 from synapse.prompts.registry import PROMPTS_ROOT
@@ -311,65 +307,19 @@ def _snapshot(path: Path) -> bytes | None:
         return None
 
 
-LOCK_WAIT = 10.0
-_held = threading.local()
-
-
-@contextmanager
-def _flock(root: Path):
-    """Exclusive flock on <root>/.lock, re-entrant in this thread (rollback calls lines.rebind). A lock held past
-    LOCK_WAIT raises FlowRegistryError instead of hanging a publish."""
-    key = str(root)
-    depth = _held.__dict__.setdefault("d", {})
-    if not root.is_dir():  # shortcut: a root that does not exist yet is not locked (the first add_candidate creates it; "x" refuses an overwrite)
-        yield
-        return
-    if depth.get(key):
-        depth[key] += 1
-        try:
-            yield
-        finally:
-            depth[key] -= 1
-        return
-    with open(root / ".lock", "a") as f:
-        end = time.monotonic() + LOCK_WAIT
-        while True:
-            try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() > end:
-                    raise FlowRegistryError(f"the flows lock {root / '.lock'} is held by another writer") from None
-                time.sleep(0.02)
-        depth[key] = 1
-        try:
-            yield
-        finally:
-            depth[key] = 0
-            fcntl.flock(f, fcntl.LOCK_UN)
-
-
-def locked(fn):
-    """A writer takes the flows lock for its whole read-modify-write. `root` is keyword-only in every writer."""
-    @functools.wraps(fn)
-    def run(*a, **kw):
-        with _flock(Path(kw.get("root", FLOWS_ROOT))):
-            return fn(*a, **kw)
-    return run
-
-
 def _commit(reg: FlowRegistry, root: Path, audit: Callable[[], None]) -> None:
     """Write the registry, then run `audit`; if either fails the registry on disk is put back."""
     _check_structure(FlowRegistry.model_validate(reg.model_dump(mode="json")))  # an invalid registry is never written
     path = _registry_path(root)
-    old = _snapshot(path)
-    root.mkdir(parents=True, exist_ok=True)
-    write_atomic(path, _dump(reg))
-    try:
-        audit()
-    except BaseException:
-        _restore(path, old)
-        raise
+    with flow_lock(root):
+        old = _snapshot(path)
+        root.mkdir(parents=True, exist_ok=True)
+        write_atomic(path, _dump(reg))
+        try:
+            audit()
+        except BaseException:
+            _restore(path, old)
+            raise
 
 
 @locked

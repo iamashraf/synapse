@@ -5,7 +5,7 @@
     "main": {
       "label": "Main line",
       "number": null,
-      "flow": "lost_card_line",
+      "flow": "main_line",
       "version": "v001",
       "exposure": "public"
     }

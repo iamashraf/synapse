@@ -25,12 +25,12 @@ class Stub:
 
 def test_audited_writes_attempt_then_outcome():
     c = Stub()
-    with StudioAudit(c).audited("studio.create", ref="block:alpha@v001", sha=SHA, subject=SUBJECT, rule_id="P41") as o:
+    with StudioAudit(c).audited("studio.create", ref="block:alpha@v001", sha=SHA, subject=SUBJECT, rule_id="P61") as o:
         assert len(c.events) == 1
         o.ok("created")
     a, b = c.events
-    assert (a.kind, a.decision, a.action, a.rule_id) == ("attempt", "allow", "studio.create", "P41")
-    assert (b.kind, b.decision, b.reason, b.rule_id) == ("outcome", "ok", "created", "P41")
+    assert (a.kind, a.decision, a.action, a.rule_id) == ("attempt", "allow", "studio.create", "P61")
+    assert (b.kind, b.decision, b.reason, b.rule_id) == ("outcome", "ok", "created", "P61")
     for e in (a, b):
         assert e.ref == "block:alpha@v001" and e.sha == SHA and e.subject == SUBJECT
 

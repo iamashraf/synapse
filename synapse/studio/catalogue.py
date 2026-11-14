@@ -1,6 +1,6 @@
 """The closed tool catalogue: the only tools an admin can grant. Code, never data.
 
-Piece 9's specialists.is_state_changing is not merged: state_changing derives from specialists.STATE_CHANGING (4b Task 3).
+state_changing derives from specialists.state_changing: any action not in specialists.READ_ONLY changes state.
 attack_tags are real control names from synapse.redteam.attacks.CONTROLS."""
 import hashlib
 import re
@@ -33,7 +33,7 @@ class Impl:
 
     @property
     def state_changing(self) -> bool:
-        return bool(self.call_actions & specialists.STATE_CHANGING)
+        return any(specialists.state_changing(a) for a in self.call_actions)
 
 
 IMPLS: tuple[Impl, ...] = (

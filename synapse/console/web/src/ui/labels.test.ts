@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import { flowStateLabel, formatVersion, stepTypeLabel, tierLabel } from './labels';
+
+describe('labels', () => {
+  it('names flow states', () => {
+    expect(['candidate', 'active', 'retired', 'rejected'].map(flowStateLabel)).toEqual(['Draft', 'Published', 'Retired', 'Rejected']);
+    expect(flowStateLabel('on_hold')).toBe('On hold');
+  });
+  it('names step types, the AI as AI', () => {
+    expect(['say', 'collect', 'agent', 'confirm', 'action', 'end', 'escalate'].map(stepTypeLabel)).toEqual(['Say', 'Collect', 'AI', 'Confirm', 'Action', 'End', 'Hand to a person']);
+    expect(stepTypeLabel('look-up_order')).toBe('Look up order');
+  });
+  it('names tiers', () => {
+    expect(tierLabel('unverified')).toBe('Not verified');
+    expect(tierLabel('verified')).toBe('Verified');
+    expect(tierLabel('partly_known')).toBe('Partly known');
+  });
+  it('shortens version names', () => {
+    expect(formatVersion('v002')).toBe('v2');
+    expect(formatVersion('v10')).toBe('v10');
+    expect(formatVersion('v000')).toBe('v0');
+    expect(formatVersion('draft')).toBe('draft');
+    expect(formatVersion('v1a')).toBe('v1a');
+  });
+});

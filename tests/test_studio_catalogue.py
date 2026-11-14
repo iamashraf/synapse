@@ -34,7 +34,7 @@ def test_incomplete_entry_fails_check_complete():
 def test_state_changing_is_derived_not_set(monkeypatch):
     assert "state_changing" not in {f.name for f in dataclasses.fields(cat.Impl)}
     assert cat.get("request_freeze").state_changing and not cat.get("list_cards").state_changing
-    monkeypatch.setattr(specialists, "STATE_CHANGING", frozenset())
+    monkeypatch.setattr(specialists, "READ_ONLY", specialists.READ_ONLY | cat.get("request_freeze").call_actions)
     assert not cat.get("request_freeze").state_changing
 
 

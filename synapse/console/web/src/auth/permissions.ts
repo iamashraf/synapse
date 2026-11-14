@@ -1,0 +1,40 @@
+import type { Me, Permission, Role } from '@/api';
+
+/** Anything the server sent with a `can` list (spec 6.2): a call, a document, a review. */
+export interface Resource {
+  readonly can: readonly string[];
+}
+
+/**
+ * The one place the console decides what to show. It reads only lists the server sent:
+ * the user's permissions from /api/me and, when given, the resource's own `can` list.
+ * Both must allow the action. An action nobody listed is denied, so unknown actions deny.
+ *
+ * This only hides or disables controls. The server enforces everything.
+ */
+export function can(me: Pick<Me, 'permissions'> | undefined, action: Permission, resource?: Resource): boolean {
+  if (me === undefined) return false;
+  if (!me.permissions.includes(action)) return false;
+  return resource === undefined || resource.can.includes(action);
+}
+
+// The contract's role table (v1.2). Each role holds its own list; admin holds all of them.
+const READ = ['calls.read'] as const;
+const SUPERVISE = [...READ, 'calls.watch', 'flows.read', 'lines.read'] as const;
+const rolePermissions: Readonly<Record<Role, readonly string[]>> = {
+  agent: READ,
+  supervisor: SUPERVISE,
+  admin: [...SUPERVISE, 'flows.draft', 'flows.publish', 'lines.bind'],
+};
+const roleNames: Readonly<Record<Role, string>> = { agent: 'an agent', supervisor: 'a supervisor', admin: 'an administrator' };
+
+/** "a supervisor" for the role name, for a sentence. */
+export const roleName = (role: Role): string => roleNames[role];
+
+/** The roles that hold a permission, as one phrase: "a supervisor or an administrator". Unlisted permissions are the administrator's. */
+export function rolesFor(permission: Permission): string {
+  const names = (Object.keys(rolePermissions) as Role[]).filter((role) => rolePermissions[role].includes(permission)).map(roleName);
+  if (names.length === 0) return roleNames.admin;
+  const last = names.pop();
+  return names.length === 0 ? (last ?? '') : `${names.join(', ')} or ${last ?? ''}`;
+}

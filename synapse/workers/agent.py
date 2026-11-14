@@ -9,19 +9,31 @@ from contextlib import AsyncExitStack
 from urllib.parse import urlparse
 
 from livekit import rtc
-from livekit.agents import (AgentServer, AgentSession, APIConnectOptions, JobContext, SessionConnectOptions,
+from livekit.agents import (Agent, AgentServer, AgentSession, APIConnectOptions, JobContext, SessionConnectOptions,
                             TurnHandlingOptions, cli, inference, room_io)
 
 from synapse import specialists
 from synapse.callstate.limits import env_setting
+from synapse.providers.factory import make_livekit_llm
+from synapse.tls.clients import openai_client
 from synapse.workers import fixed_audio
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
-from synapse.workers.common import (LOAD_THRESHOLD, CallStateClient, MemoryClient, TurnEvidence, flush_job, load_prompts,
-                                    log_turn_metrics, no_load, once, parse_metadata, prewarm, report_caller_joined,
-                                    report_closed, save_call_memory)
+from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, flush_job, load_prompts,
+                                    log_turn_metrics, once, parse_job_meta, prewarm, report_caller_joined,
+                                    report_closed, retry_first_report, save_call_memory)
+from synapse.workers.faults import (TTS_DOWN_WAV, DependencyHealth, default_probes, install_fault_handlers,
+                                    load_fixed_audio)
+from synapse.workers.flow_engine import ENGINES, make_engine
+from synapse.workers.flow_steps import StepRealiser
 from synapse.workers.front_door import FrontDoor
+from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
+from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
+from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
 
 log = logging.getLogger(__name__)
+
+TRANSCRIPT_QUEUE = 100  # lines waiting to be posted; past this a line is dropped (logged), never waited for
+TRANSCRIPT_CHARS = 2000  # the most call-state accepts; it masks the whole line first and cuts to 500 itself, so a number is never split by a cut here
 
 # shortcut: plain HTTP on loopback to the call-state and memory services; upgrade before leaving localhost
 # shortcut: per-call worker token arrives in dispatch metadata; no per-worker credentials yet
@@ -30,6 +42,7 @@ CALLER_JOIN_TIMEOUT = env_setting("CALLER_JOIN_TIMEOUT", "60", float, 10, 600)  
 # 2 + the memory save 5 + the trace flush 2 = 9 s, so the report and the flush always fit; the clients close at once.
 CLOSED_BUDGET = 2.0
 SAVE_BUDGET = 5.0
+ANSWER_BUDGET = 5.0  # the last answer record: two tries of 2 s
 
 
 # The model call: the framework owns retries (the vendor client's are off, so they do not multiply). Slow turns seen in
@@ -120,16 +133,15 @@ def refuse_dev_mode(argv: list[str], env: Mapping[str, str]) -> None:
 
 
 def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
-    import anthropic as anthropic_sdk
-    from livekit.plugins import anthropic, openai
+    from livekit.plugins import openai
 
+    model = make_livekit_llm("voice", agent=specialists.FRONT_DOOR, pinned=pinned_by(deps))
     return AgentSession(
         vad=vad,
-        stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local",
+        stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local", client=openai_client(os.environ["STT_URL"]),
                        model="mlx-community/whisper-large-v3-turbo-asr-fp16"),
-        # the plugin insists on a key string even when given a client; the client's profile auth is what's used
-        llm=anthropic.LLM(model="claude-haiku-5-5", max_tokens=1024,
-                          client=anthropic_sdk.AsyncAnthropic(max_retries=0), api_key="unused-profile-auth"),
+        # the model comes from the voice role in deploy/providers.toml; the default is Claude through the login profile
+        llm=model if getattr(deps, "engine", None) is None else deps.engine.llm(model),  # with a flow: only the step's tools
         # one voice for every agent so the caller hears no change at handoff
         tts=fixed_audio.cached_tts(base_url=os.environ["TTS_URL"], api_key="local"),
         turn_handling=turn_handling(),
@@ -139,20 +151,43 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
     )
 
 
+# The server's load: 1.0 while speech input or output is down (0007 reported zero), so no new call lands on a worker
+# that cannot speak or hear. main() starts the probe thread.
+dependency_health = DependencyHealth(default_probes())
+
+_frames = None  # the recorded line for a voice outage, loaded once per process
+
+
+def fixed_frames():
+    global _frames
+    if _frames is None:
+        try:
+            _frames = load_fixed_audio(TTS_DOWN_WAV)
+        except (FileNotFoundError, ValueError) as e:  # a worker that cannot say it must not take calls
+            raise SystemExit(f"cannot load the recorded line {TTS_DOWN_WAV.name}: {type(e).__name__}") from None
+    return _frames
+
+
 server = AgentServer(host=os.environ.get("WORKER_HOST", "127.0.0.1"), port=int(os.environ.get("WORKER_PORT", "8821")),
-                     num_idle_processes=1, setup_fnc=prewarm, load_threshold=LOAD_THRESHOLD, load_fnc=no_load,
+                     num_idle_processes=1, setup_fnc=prewarm, load_threshold=0.7, load_fnc=dependency_health.load,
                      drain_timeout=int(os.environ.get("DRAIN_TIMEOUT", "3600")))
 
 
 @server.rtc_session(agent_name="agent")
 async def entrypoint(ctx: JobContext):
     refuse_dev_mode(sys.argv, os.environ)  # also covers a worker started by another route than __main__ below
-    call_id, token = parse_metadata(ctx)
+    meta = parse_job_meta(ctx)
+    call_id, token = meta.call_id, meta.worker_token
+    adopt_call_trace(ctx)  # the call's trace becomes the parent of every span this job starts
     evidence = TurnEvidence()  # the call's per-turn timings: the clients time their calls into it
     client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
-    memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
-    deps = CallDeps(call_id, client, memory, evidence=evidence)
+    memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence, caller_sid=lambda: client.caller_sid)
+    knowledge = KnowledgeClient(call_id, token, agent=specialists.FRONT_DOOR,  # KNOWLEDGE_URL, default http://127.0.0.1:8802
+                                caller_sid=lambda: client.caller_sid)
+    deps = CallDeps(call_id, client, memory, evidence=evidence, knowledge=knowledge,
+                    provider_report=ctx.proc.userdata.get("providers"))
     failures = deps.failures
+    session = None  # set once the caller has joined
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
     background: set[asyncio.Task] = set()
 
@@ -165,11 +200,24 @@ async def entrypoint(ctx: JobContext):
     # Registered before anything can fail. Runs: report the call closed (frees its slot; the memory service accepts
     # a save for an ended call), save, close the clients, and last the trace flush, each step even when an earlier
     # one raised and each bounded so the report and the flush fit the supervisor's window.
+    async def flush_answer() -> None:
+        try:
+            agent = session.current_agent
+        except Exception:  # no session was started: no answer to post
+            return
+        if isinstance(agent, KnowledgeAgent):
+            await agent.flush_answer()
+
     async def finish():
+        adopt_call_trace(ctx)  # the framework runs this callback in a context of its own
         async with AsyncExitStack() as after:  # runs last-pushed first
             after.push_async_callback(flush_job, ctx)
+            after.push_async_callback(knowledge.aclose)
+            after.push_async_callback(bounded, "answer record", ANSWER_BUDGET, flush_answer)
             after.push_async_callback(memory.aclose)
             after.push_async_callback(client.aclose)
+            if deps.engine is not None:
+                after.push_async_callback(deps.engine.aclose)
             if save:
                 after.push_async_callback(bounded, "memory save", SAVE_BUDGET, save)
             after.push_async_callback(bounded, "closed report", CLOSED_BUDGET, lambda: report_closed(client))
@@ -178,51 +226,159 @@ async def entrypoint(ctx: JobContext):
 
     ctx.add_shutdown_callback(finish)
 
+    # Each final caller utterance and agent line goes to call-state for the supervisor's view. One queue and one task keep
+    # them in order; the call never waits for it (the client is bounded and returns False on failure).
+    transcript: asyncio.Queue[tuple[str, str]] = asyncio.Queue(TRANSCRIPT_QUEUE)
+
+    async def post_transcript() -> None:
+        while True:
+            who, text = await transcript.get()
+            try:
+                await client.transcript(who, text)
+            except Exception as e:  # the type only, never the text
+                log.warning("call %s: transcript post failed: %s", call_id, type(e).__name__)
+
     # Nothing is spoken and no model is called until the caller is in the room: the session starts only after this.
     try:
-        await asyncio.wait_for(ctx.wait_for_participant(identity=f"caller-{call_id}"), CALLER_JOIN_TIMEOUT)
+        caller = await asyncio.wait_for(ctx.wait_for_participant(identity=f"caller-{call_id}"), CALLER_JOIN_TIMEOUT)
     except Exception as e:  # a timeout, or a room that cannot be joined
         log.warning("caller never joined call %s (%s)", call_id, type(e).__name__)
         ctx.shutdown("caller never joined")  # the shutdown callback above reports /closed
         return
-    joined = asyncio.create_task(report_caller_joined(client))
-    background.add(joined)
+
+    def report(sid):
+        client.caller_sid = sid  # set before the report, so later requests carry it even when the report fails
+        task = asyncio.create_task(report_caller_joined(client, sid))
+        background.add(task)
+        task.add_done_callback(background.discard)
+        return task
+
+    reported = await report(caller.sid)  # the first join is recorded before anything else asks call-state
+    # The fence (after the report: call-state's state read now needs the caller's sid), before anything is said: a worker whose token was replaced (a timed-out dispatch attempt, or the worker
+    # a redispatch replaced) or whose call has ended (404, also after a call-state restart) leaves without a word.
+    if not await owns_call(client):
+        log.warning("call %s: this worker does not own the call; leaving", call_id)
+        ctx.shutdown("not the call's agent")
+        return
+    if not reported:
+        retry = asyncio.create_task(retry_first_report(client, ctx.shutdown))
+        background.add(retry)
+        retry.add_done_callback(background.discard)
+
+    @ctx.room.on("participant_connected")
+    def _(p):  # the same identity joining again (a new sid) is reported: call-state drops the old verification
+        if p.identity == f"caller-{call_id}" and p.sid != caller.sid:
+            report(p.sid)
+
+    if await _has_flow(client):  # make_engine raises for a name that is not built: that is not caught here
+        deps.engine = make_engine(os.environ.get("FLOW_ENGINE"), client=client, realiser=StepRealiser(client))
+        try:  # before the session: its model is wrapped only for a call that has a working engine
+            await deps.engine.start()
+        except Exception as e:  # the type only: the caller still gets a call, on the old path
+            log.warning("call %s: flow engine did not start, continuing without it: %s", call_id, type(e).__name__)
+            await deps.engine.aclose()
+            deps.engine = None
+
+    first = FrontDoor()
+    if deps.engine is not None:  # the flow's position names the first agent; a redispatch lands on its own step
+        first = deps.engine.first_agent or first
+    before = None  # a task: what the call said before the line dropped
+    if meta.resume:
+        try:
+            record = await fetch_record(client)
+            first = resumed_agent(record)
+            before = asyncio.ensure_future(full_transcript(memory, "", True))
+            t = asyncio.create_task(_set_attribute(ctx, record["active"]))
+            background.add(t)
+            t.add_done_callback(background.discard)
+        except Exception as e:  # the caller is in the room and must not get silence
+            log.warning("call %s: could not resume: %s", call_id, type(e).__name__)
+            first = ResumeFailed()
+    else:
+        try:  # a job re-dispatched mid-call (another replica): call-state's active agent is the one to start with
+            active = (await asyncio.wait_for(client.get_record(), RECORD_WAIT))["active"]
+            if active != specialists.FRONT_DOOR:
+                if deps.engine is None:  # with a flow the position decides
+                    first = resolve(active)()
+        except Exception as e:  # the type only; the front door is the safe start
+            log.warning("call %s: could not read the active agent: %s", call_id, type(e).__name__)
 
     session = build_session(ctx.proc.userdata["vad"], deps)
+    if deps.engine is not None:
+        deps.engine.session = session
+    poster = asyncio.create_task(post_transcript())
+    background.add(poster)
     evidence.attach(session)
+    checkpointer = Checkpointer(client, memory, session, before)
+
+    async def save_all():
+        extra = {"prefix": await before} if before else {}
+        await save_call_memory(session, memory, **extra)
     # save once: the session closes when the caller leaves and starts the save; shutdown waits for that same save
     # (the summary takes a Claude request) before it closes the memory client
-    save = once(lambda: save_call_memory(session, memory))
+    save = once(save_all)
 
     @session.on("close")
     def _(ev):
         save()
 
+    install_fault_handlers(session, fixed_frames())
+
     @session.on("error")
     def _(ev):
         failures.add(ev)
 
+    @session.on("agent_state_changed")
+    def _(ev):
+        if deps.engine is not None:
+            deps.engine.agent_state(ev)  # a reply started: the next transition waits (briefly) for its report
+
     @session.on("conversation_item_added")
     def _(ev):
         item = ev.item
+        if item.type == "message" and item.role in ("user", "assistant") and (text := getattr(item, "text_content", None)):
+            try:
+                transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS]))
+            except asyncio.QueueFull:
+                log.warning("call %s: transcript line dropped, the queue is full", call_id)
         if item.type == "message":  # timings only, never the text; Task 7 reads these lines
             log_turn_metrics(item, call_id, ctx.proc.userdata.get("synapse_agent", specialists.FRONT_DOOR),
                              failures.take() if item.role == "assistant" else None,
                              evidence.take(item) if item.role == "assistant" else None)
+        if item.type == "message" and item.role == "assistant" and _running():  # off the reply path; finish() cancels it
+            c = asyncio.create_task(checkpointer.maybe())
+            background.add(c)
+            c.add_done_callback(background.discard)
+        if item.type == "message" and deps.engine is not None and item.role == "assistant":
+            deps.engine.spoken(item)  # what the caller heard of the reply: a count, in order with the turn posts
         if item.type == "agent_handoff" and item.new_agent_id in specialists.names() | {specialists.FRONT_DOOR}:
             # the page shows which team the caller is with; the confirmation task's own handoff items are skipped
             t = asyncio.create_task(_set_attribute(ctx, item.new_agent_id))
             background.add(t)
             t.add_done_callback(background.discard)
 
-    first = FrontDoor()
-    try:  # a job re-dispatched mid-call (another replica): call-state's active agent is the one to start with
-        active = (await asyncio.wait_for(client.get_record(), RECORD_WAIT))["active"]
-        if active != specialists.FRONT_DOOR:
-            first = resolve(active)()
-    except Exception as e:  # the type only; the front door is the safe start
-        log.warning("call %s: could not read the active agent: %s", call_id, type(e).__name__)
-    await session.start(agent=first, room=ctx.room, room_options=room_options(call_id), **SESSION_START)
+    down = not await reachable()  # the chosen model's server does not answer and no fallback is set: say so, end the call
+    await session.start(agent=Agent(instructions="") if down else first, room=ctx.room,
+                        room_options=room_options(call_id), **SESSION_START)
+    if down:
+        await say_unavailable_and_end(session, ctx)
+
+
+def _running() -> bool:
+    try:
+        asyncio.get_running_loop()
+        return True
+    except RuntimeError:  # a handler called outside the loop: there is nothing to start a task on
+        return False
+
+
+async def _has_flow(client) -> bool:
+    """Whether call-state holds a flow for this call (it answers 404 when it does not)."""
+    try:
+        return "step" in await client.get_flow()
+    except Exception as e:  # the type only: no flow, or none that can be read, is the old path
+        log.info("call %s: no flow position: %s", client.call_id, type(e).__name__)
+        return False
 
 
 async def _set_attribute(ctx: JobContext, agent_id: str) -> None:
@@ -234,9 +390,18 @@ async def _set_attribute(ctx: JobContext, agent_id: str) -> None:
 
 def main() -> None:
     refuse_dev_mode(sys.argv, os.environ)
+    if os.environ.get("FLOW_ENGINE", "direct") not in ENGINES:  # at start-up, not in the first call's job
+        raise SystemExit(f"FLOW_ENGINE must be one of: {', '.join(ENGINES)}")
+    if os.environ.get("FLOW_ENGINE") == "langgraph":  # make_engine would fail every call's job behind a green health check
+        raise SystemExit("FLOW_ENGINE langgraph is not built yet (Task 10b): use direct")
+    from synapse.providers.factory import refuse_foreign_anthropic_base_url
+    refuse_foreign_anthropic_base_url()
     # Here, in the main process: a fault in a job process's own prewarm is only logged and the process respawned, while this
     # process stays registered and healthy, so every call would fail behind a green health check.
     load_prompts()
+    check_providers()  # likewise: a front door with no usable model stops the worker here, with the reasons in its log
+    fixed_frames()  # stops the worker here, not mid-call, when the recorded line is missing
+    dependency_health.start()
     # the fixed lines are synthesised once, here, in the background: the worker registers and takes calls at once, and a
     # line not yet on disk is synthesised live. Each call's process loads the finished ones (fixed_audio.py).
     fixed_audio.choose_directory()

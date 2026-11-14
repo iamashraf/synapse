@@ -17,7 +17,7 @@ have="$(uv --version | cut -d' ' -f2)"
 [ -n "$want" ] && [ "$have" = "$want" ] || { echo "uv $want is required (found uv ${have:-unknown}); install that version" >&2; exit 1; }
 
 echo "== .venv (Synapse, from uv.lock)"
-uv sync --locked --group pki
+uv sync --locked --group pki --group langgraph
 echo "== .venv-stt (Whisper, from deploy/stt/uv.lock)"
 UV_PROJECT_ENVIRONMENT="$ROOT/.venv-stt" uv sync --locked --project "$ROOT/deploy/stt"
 

@@ -1,10 +1,11 @@
 """Temp flow and prompt roots, a fixed clock, and shortcuts to add and publish the example flow."""
+import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 
 from flow_fixtures import EXAMPLE
 from registry_fixture import build_fixture_registry
-from synapse.flow import store
+from synapse.flow import lines, store
 
 ACTOR, CHANNEL = "tester", "shell"
 EXAMPLE_V2 = EXAMPLE.replace("Front door, then the lost-card team.", "Front door, then the lost-card team (v2).")
@@ -34,3 +35,13 @@ def two_published(root: Path, prompts: Path) -> None:
     publish(root, prompts, "v001")
     add(root, prompts, EXAMPLE_V2)
     publish(root, prompts, "v002")
+
+
+def v002_flows(tmp: Path) -> Path:
+    """A temp copy of the committed flows/ with `main` bound to lost_card_line v002 (the committed `main` is main_line v001)."""
+    root = tmp / "flows"
+    if not root.exists():
+        shutil.copytree(store.FLOWS_ROOT, root)
+        lines.bind("main", "lost_card_line", "v002", number=None, label="Main line", exposure="public", approval=None,
+                   actor=ACTOR, channel=CHANNEL, root=root)
+    return root

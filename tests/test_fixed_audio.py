@@ -60,7 +60,7 @@ async def spoken(tts, text: str) -> None:
 
 
 def test_every_constant_line_is_in_the_fixed_set_and_the_read_back_is_not():
-    constants = {v for k, v in vars(lines).items() if k.isupper() and not k.startswith("_") and isinstance(v, str)} - {lines.CONTINUE, lines.SYSTEM_LINES_NOTE}
+    constants = {v for k, v in vars(lines).items() if k.isupper() and not k.startswith("_") and isinstance(v, str)} - {lines.CONTINUE, lines.RESUME_CONTINUE, lines.SYSTEM_LINES_NOTE, lines.TTS_DOWN_TEXT}  # TTS_DOWN_TEXT is played from a recording: the voice is what is down
     constants |= set(lines.FILLER)
     assert constants <= set(lines.fixed_lines())
     assert {lines.transfer_line(t) for t in [specialists.FRONT_DOOR, *specialists.names()]} <= set(lines.fixed_lines())
@@ -69,7 +69,7 @@ def test_every_constant_line_is_in_the_fixed_set_and_the_read_back_is_not():
 
 
 def test_the_fixed_set_is_small_and_the_cache_never_holds_more(tmp_path):
-    assert 0 < len(fixed_audio.fixed_keys()) <= 40
+    assert 0 < len(fixed_audio.fixed_keys()) <= 60
     service = Service()
     assert fixed_audio.warm("http://tts/v1", transport=service.transport) == len(fixed_audio.fixed_keys())
     assert len(list((tmp_path / "fixed").glob("*.wav"))) == len(fixed_audio.fixed_keys())
@@ -151,7 +151,7 @@ def test_the_key_names_the_voice_settings():
     assert fixed_audio.key("Hello!", **base) != k
 
 
-def test_the_voice_the_session_uses_is_the_voice_the_cache_is_keyed_on(monkeypatch):
+def test_the_voice_the_session_uses_is_the_voice_the_cache_is_keyed_on(monkeypatch, no_llm_prewarm):
     import asyncio
 
     from synapse.workers import agent
@@ -162,6 +162,7 @@ def test_the_voice_the_session_uses_is_the_voice_the_cache_is_keyed_on(monkeypat
     async def build():
         return agent.build_session(None, None)
     t = asyncio.run(build()).tts
+    assert no_llm_prewarm, "the plugin's warm-up ran, and this fixture took it"
     o = t._opts
     assert {"model": o.model, "voice": o.voice, "response_format": o.response_format} == fixed_audio.VOICE
     assert t.sample_rate == fixed_audio.SAMPLE_RATE and o.speed == fixed_audio.SPEED
@@ -191,6 +192,8 @@ def test_the_worker_starts_serving_while_the_fixed_lines_are_still_being_synthes
         order.append("warm done")
     monkeypatch.setattr(agent, "refuse_dev_mode", lambda argv, env: None)
     monkeypatch.setattr(agent, "load_prompts", lambda: None)
+    monkeypatch.setattr(agent, "fixed_frames", lambda: [])  # the recorded wav is not in the repository until Task 6
+    monkeypatch.setattr(agent.dependency_health, "start", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "choose_directory", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "warm", slow_warm)
     monkeypatch.setattr(agent.cli, "run_app", lambda server: order.append("serving"))
@@ -275,6 +278,8 @@ def test_the_worker_starts_the_retrying_warm_up_in_a_daemon_thread(monkeypatch):
         seen.set()
     monkeypatch.setattr(agent, "refuse_dev_mode", lambda argv, env: None)
     monkeypatch.setattr(agent, "load_prompts", lambda: None)
+    monkeypatch.setattr(agent, "fixed_frames", lambda: [])  # the recorded wav is not in the repository until Task 6
+    monkeypatch.setattr(agent.dependency_health, "start", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "choose_directory", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "warm_retrying", retrying)
     monkeypatch.setattr(agent.cli, "run_app", lambda server: None)

@@ -48,6 +48,17 @@ licence = "MIT"
 format_checked = "JSON tokenizer definition, data only; loaded with tokenizers.Tokenizer.from_file"
 approved = true
 
+[[file]]
+name = "wespeaker-resnet34-lm"
+path = "models/wespeaker-resnet34-lm.onnx"
+sha256 = "7bb2f06e9df17cdf1ef14ee8a15ab08ed28e8d0ef5054ee135741560df2ec068"
+url = "https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM/resolve/f0c48c298fd835726c27956a5d617bad7115627e/voxceleb_resnet34_LM.onnx"
+source = "huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM, revision f0c48c298fd835726c27956a5d617bad7115627e; sha256 approved by the controller (26530309 bytes)"
+revision = "f0c48c298fd835726c27956a5d617bad7115627e"
+licence = "CC-BY-4.0 (model card front matter, license: cc-by-4.0, read 2026-11-13); WeSpeaker code Apache-2.0"
+format_checked = "ONNX graph, loaded from hash-verified bytes by onnxruntime; no pickle"
+approved = true
+
 [[image]]
 name = "golang"
 ref = "golang:1.27.3-alpine3.24@sha256:f2c872bcee949b7be9c490efd02b48a8a2fbf947cdf533f1c58525ec9d8170fd"

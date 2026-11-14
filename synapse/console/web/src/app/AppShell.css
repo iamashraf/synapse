@@ -78,11 +78,10 @@
   display: flex;
   align-items: center;
   gap: var(--s-3);
-  height: var(--callbar-h);
+  min-height: var(--callbar-h);
   padding: 0 var(--s-4);
   background: var(--callbar-bg);
   color: var(--callbar-fg);
-  overflow: hidden;
 }
 .callbar .btn { background: transparent; color: var(--callbar-fg); border-color: var(--callbar-line); }
 .callbar .btn:hover { background: var(--callbar-hover); }
@@ -111,6 +110,6 @@
 }
 @media (max-width: 767.98px) {
   .brand { width: auto; }
-  .crumb { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .crumb { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
   .top-end, .top-end .row { flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 }

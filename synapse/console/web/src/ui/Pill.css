@@ -2,7 +2,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--s-1);
-  height: var(--pill-h);
+  min-height: var(--pill-h);
   padding: 0 var(--s-2) 0 var(--s-1);
   border-radius: var(--r-pill);
   font-size: var(--fs-xs);
@@ -13,12 +13,13 @@
   background: var(--bg, var(--bg-sunken));
   color: var(--fg, var(--text-2));
 }
+.pill.wrap { white-space: normal; overflow-wrap: anywhere; min-width: 0; line-height: var(--lh-xs); }
 .pill.solid { background: var(--fg); color: var(--bg-surface); border-color: var(--fg); }
 .cnt {
   display: inline-grid;
   place-items: center;
   min-width: var(--count-h);
-  height: var(--count-h);
+  min-height: var(--count-h);
   padding: 0 var(--s-1);
   border-radius: var(--r-pill);
   background: var(--bg-sunken);

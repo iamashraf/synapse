@@ -376,3 +376,32 @@ describe('global 401', () => {
     expect(window.location.pathname).toBe('/wall');
   });
 });
+
+describe('sign-out failure and cleanup', () => {
+  it.each([429, 500])('a logout answered %i shows a toast, keeps the user signed in, and a later attempt works', async (status) => {
+    let failing = true;
+    let signedOut = false;
+    setTransport((request) => {
+      if (request.url === '/api/logout') {
+        if (failing) return Promise.resolve(fail(status, 'rate_limited'));
+        signedOut = true;
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      if (request.url === '/api/me' && signedOut) return Promise.resolve(fail(401, 'unauthenticated'));
+      return fixtureTransport(request);
+    });
+    setFixtureUser('supervisor');
+    renderApp('/wall');
+    await screen.findByRole('table', { name: 'Live calls' });
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe('Could not sign out. You are still signed in. Try again.');
+    expect(alert.textContent).not.toContain('internal words');
+    expect(await screen.findByRole('table', { name: 'Live calls' })).toBeTruthy();
+    expect(screen.queryByText(messages.sessionEnded)).toBeNull();
+    failing = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in to Synapse console' })).toBeTruthy();
+    expect(screen.queryByText(messages.sessionEnded)).toBeNull();
+  });
+});

@@ -354,3 +354,64 @@ def test_four_case_lines_are_bound_each_to_its_own_flow():  # account_line does 
         "lost_card": "lost_card_line", "product": "product_line", "person": "person_line", "chat_to_call": "chat_to_call_line"}
     for k in rows:
         assert lines.resolve_line(k).flow == rows[k]["flow"]
+
+
+# ---- every public line stays inside main's tools ----
+
+def runtime_tools(doc):
+    """The tool ids each agent step's agent really holds (step list + transfer / request_human as workers/base.py adds
+    them, humans on), the way the worker builds the agent. step_refused is the always-present stub."""
+    from synapse.workers.base import resolve
+    out = set()
+    for step in doc.steps.values():
+        if step.type == "agent":
+            out |= {t.id for t in resolve(step.agent)(step=step, humans=True)._step_tools(step)}
+    return out - {"step_refused"}
+
+
+def public_line_tools():
+    from synapse.flow import lines
+    got = {}
+    for row in lines.list_lines():
+        if row["exposure"] == "public":
+            got[row["id"]] = runtime_tools(lines.resolve_line(row["id"]).doc)
+    return got
+
+
+def outside_main(got):
+    return {line: tools - got["main"] for line, tools in got.items() if not tools <= got["main"]}
+
+
+def test_every_public_line_uses_only_tools_main_has():
+    # main's own set (main_line v003, the union over all its agent steps) is the ceiling: main is what a caller reaches today
+    got = public_line_tools()
+    assert set(got) >= {"main", "lost_card", "product", "person", "chat_to_call"}
+    assert outside_main(got) == {}
+
+
+def test_a_public_line_with_a_tool_main_lacks_is_caught(monkeypatch):
+    from synapse.flow import lines
+    real = lines.resolve_line
+
+    def main_without_recall_memory(line_id, **kw):
+        r = real(line_id, **kw)
+        if line_id == "main":
+            r.doc.steps["lost_card"].tools.remove("recall_memory")
+        return r
+    monkeypatch.setattr(lines, "resolve_line", main_without_recall_memory)
+    assert outside_main(public_line_tools()) == {"lost_card": {"recall_memory"}}
+
+
+def test_history_masks_before_it_cuts_so_a_pan_over_the_cut_does_not_leak(tmp_path, monkeypatch):
+    from synapse.callstate import staff_escalation as se
+    w = World(tmp_path, monkeypatch, flows_root=flows_with_person_line(tmp_path))
+    w.ready()
+    cid, h = new_call(w, "chat")
+    text = "ok " * 332 + " 4111111111111111 thanks"  # the PAN starts at char 997: cut first, 3 digits ("411") would be left and not masked
+    assert text.index("4111") == 997 and se.HISTORY_CHARS == 1000
+    w.app.state.calls[cid]["transcript"] = [{"seq": 0, "at": "2025-01-01T00:00:00Z", "who": "caller", "text": text, "final": True}]
+    assert ask(w, cid, h).status_code == 200
+    w.app.state.escalation.tick()
+    eid = w.c.get("/staff/escalations/offers", headers=w.h()).json()["offers"][0]["eid"]
+    shown = w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()).json()["history"][0]["text"]
+    assert not any(c.isdigit() for c in shown), shown[-30:]

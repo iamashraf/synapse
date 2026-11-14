@@ -97,7 +97,9 @@ class LangGraphEngine(DirectEngine):
             gap = view.seq - self._gseq
             if gap <= 0:
                 return  # a position the graph already holds: a repeat
-            if gap > len(view.path):  # seq jumped past what the path holds: not a mismatch
+            if gap > len(view.path) or view.path[-1][0] != view.step:
+                # seq jumped past what the path holds, or the position changed without a move (a call-state restart
+                # put it back to a confirm step): not a mismatch
                 await self._resync(job)
             else:
                 job.entries = list(view.path[-gap:])

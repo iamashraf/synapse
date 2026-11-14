@@ -120,7 +120,7 @@ def test_events_for_start_a_move_and_the_end(tmp_path, monkeypatch, mem):
     c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]})
     rows = events(app)
     assert [r["kind"] for r in rows] == ["call.started", "call.step", "call.ended"]
-    assert rows[0]["data"].keys() == {"line", "flow", "version"}
+    assert rows[0]["data"].keys() == {"channel", "line", "flow", "version"}
     assert rows[1]["data"]["event"] == "handoff_lost_card" and rows[1]["data"]["step"]
     assert rows[2]["data"] == {"reason": "hangup"}
     assert {r["call_id"] for r in rows} == {call["call_id"]} and {r["trace_id"] for r in rows} == {tid}
@@ -164,7 +164,7 @@ def test_the_transcript_route_is_served_and_its_lines_become_events(tmp_path, mo
                headers=w(call))
     assert r.status_code == 204
     kinds = [(e["kind"], e["data"]) for e in events(app)]
-    assert kinds[-1] == ("call.transcript", {"who": "caller", "text": "hello, I lost my card"})
+    assert kinds[-1] == ("call.transcript", {"who": "caller", "text": "hello, I lost my card", "seq": 0})
 
 
 def test_staff_routes_without_a_token_file_are_503_and_the_rest_works(tmp_path, monkeypatch):

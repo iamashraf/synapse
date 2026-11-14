@@ -281,7 +281,10 @@ def new_events(before: dict, work: dict) -> list[tuple[str, dict]]:
     n = next(n for n in range(len(now) + 1) if now[:len(now) - n] == old[max(0, len(old) - len(now) + n):])
     out += [("call.step", {"step": t["step"], "event": t["event"]}) for t in now[len(now) - n:]]
     last = (before.get("transcript") or [{"seq": -1}])[-1]["seq"]
-    out += [("call.transcript", {"who": l["who"], "text": l["text"]}) for l in work.get("transcript") or [] if l["seq"] > last]
+    out += [("call.transcript", {"who": l["who"], "text": l["text"], "seq": l["seq"]}) for l in work.get("transcript") or [] if l["seq"] > last]
+    was = {l["seq"]: bool(l.get("truncated")) for l in before.get("transcript") or []}
+    out += [("call.transcript_cut", {"who": l["who"], "seq": l["seq"]}) for l in work.get("transcript") or []
+            if l.get("truncated") and was.get(l["seq"]) is False]
     if work["state"] == "ended" and before["state"] != "ended":
         out.append(("call.ended", {"reason": work.get("ended_reason")}))
     return out
@@ -849,7 +852,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         try:  # save first: a crash after the dispatch must not leave a worker for a call nobody stored
             with lock, store.tx():
                 store.add_events([{"call_id": cid, "trace_id": call["trace_id"], "at": rfc3339(call["created_at"]),
-                                   "kind": "call.started", "data": {"line": flow["line"], "flow": flow["name"],
+                                   "kind": "call.started", "data": {"channel": "voice", "line": flow["line"], "flow": flow["name"],
                                                                      "version": flow["version"]}}])
                 store.save_call(call)
         except sqlite3.Error:

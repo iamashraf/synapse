@@ -31,5 +31,16 @@ def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets:
     return line
 
 
+def mark_truncated(lines: list[dict], seq: int) -> str | None:
+    """Mark the line the caller cut off. Returns its `who` when newly marked; None when already marked or absent."""
+    for l in lines:
+        if l["seq"] == seq:
+            if l.get("truncated"):
+                return None
+            l["truncated"] = True  # old stored lines have no key: they read as False
+            return l["who"]
+    return None
+
+
 def view(lines: list[dict], secrets: Sequence[str] = ()) -> list[dict]:
-    return [{"at": l["at"], "who": l["who"], "text": mask(l["text"], secrets)} for l in lines]
+    return [{"at": l["at"], "who": l["who"], "text": mask(l["text"], secrets), "truncated": bool(l.get("truncated"))} for l in lines]

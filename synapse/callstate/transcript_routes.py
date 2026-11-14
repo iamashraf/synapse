@@ -1,11 +1,11 @@
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Header, HTTPException, Response
+from fastapi import APIRouter, Header, HTTPException, Path, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from .ctx import Ctx
-from .transcript import add_line
+from .transcript import add_line, mark_truncated
 
 
 class LineBody(BaseModel):
@@ -30,5 +30,17 @@ def router(ctx: Ctx) -> APIRouter:
             add_line(call.setdefault("transcript", []), body.who, body.text, body.seq, at,
                      secrets=(call.get("keypad_token", ""), call.get("worker_token", "")))
         return Response(status_code=204)  # events are written by create_app's mutate, which diffs the list
+
+    @r.post("/calls/{call_id}/transcript/{seq}/cut", status_code=204)
+    def cut(call_id: str, seq: int = Path(ge=0), authorization: str = Header("")):
+        ctx.worker_call(call_id, authorization)
+        with ctx.mutate(call_id) as call:
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            lines = call.get("transcript") or []
+            if not any(l["seq"] == seq for l in lines):
+                raise HTTPException(404, "no such line")
+            mark_truncated(lines, seq)  # already cut: nothing changes, so no event and no write
+        return Response(status_code=204)  # the event comes from create_app's mutate diff; no audit row
 
     return r

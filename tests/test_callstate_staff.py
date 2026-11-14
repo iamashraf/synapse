@@ -116,7 +116,7 @@ def test_item_shape_and_traceability(tmp_path, monkeypatch):
     assert item["step_entered_at"].endswith("Z") and item["trace_id"] == "a" * 32
     assert [p["event"] for p in item["path"]] == ["start", "next"] and item["graph_ref"] == {"flow": "greet", "version": 3}
     assert item["deadline_in"] == 12.5 and item["ended_reason"] is None
-    assert [t["who"] for t in item["transcript"]] == ["caller", "agent"] and set(item["transcript"][0]) == {"at", "who", "text"}
+    assert [t["who"] for t in item["transcript"]] == ["caller", "agent"] and set(item["transcript"][0]) == {"at", "who", "text", "truncated"}
     for i in c.get("/staff/calls?state=all").json()["items"]:
         assert c.get(f"/staff/calls/{i['id']}").json()["id"] == i["id"]
 

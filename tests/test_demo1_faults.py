@@ -1,8 +1,7 @@
 """Demo-1 failure paths: what the supervisor wall sees when things go wrong.
 
-The staff/gateway surface is not built on this branch, so those cases are strict xfails written to the contract
-(notes/sdd/tracks/slice-api-contract.md v1.3). They flip to a hard failure when the surface lands.
-The world comes from tests/contract_world.py.
+Written to the slice API contract (notes/sdd/tracks/slice-api-contract.md, v1.4). The gateway and call-state
+surfaces are merged, so every case runs for real. The world comes from tests/contract_world.py.
 """
 import json
 import logging

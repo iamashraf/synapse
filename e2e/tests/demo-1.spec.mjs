@@ -24,7 +24,7 @@ test('demo 1: a call shows live on the wall, step by step, masked, and ends with
   expect(added, 'the admin is made by the local command').toBe('exit=0');
 
   const browser = await chromium.launch({ channel: 'chromium', args: ['--mute-audio'] });
-  const context = await browser.newContext();
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } }); // below ~1100 px the call detail hides Path and Transcript behind tabs
   const page = await context.newPage();
   const bodies = [];
   page.on('response', async (r) => { // the page's own event stream never ends: skip it (the spec reads its own copy)
@@ -36,10 +36,12 @@ test('demo 1: a call shows live on the wall, step by step, masked, and ends with
   try {
     await test.step('1 sign in on the console (plain HTTP on loopback; the page has no banner for it, see DEMO-1-ASSUMPTIONS.md)', async () => {
       await page.goto(CONSOLE); // timeouts: Playwright's 30 s action default on each line below
-      await page.getByLabel('Username').fill(name);
-      await page.getByLabel('Password').fill(password);
-      await page.getByRole('button', { name: 'Sign in' }).click();
-      await expect(page.getByLabel('Password'), 'the sign-in form is gone').toHaveCount(0, { timeout: 30000 });
+      // data-testid hooks (console-screens 48f1f97) first, the visible labels as the fallback for a console build without them
+      const field = (testId, label) => page.getByTestId(testId).or(page.getByLabel(label));
+      await field('login-username', 'Username').fill(name);
+      await field('login-password', 'Password').fill(password);
+      await page.getByTestId('login-submit').or(page.getByRole('button', { name: 'Sign in' })).click();
+      await expect(field('login-password', 'Password'), 'the sign-in form is gone').toHaveCount(0, { timeout: 30000 });
       await page.goto(`${CONSOLE}/wall`);
       await expect(page.getByRole('heading', { name: 'Live wall' }), 'the admin may watch the wall').toBeVisible({ timeout: 30000 });
     });
@@ -67,7 +69,7 @@ test('demo 1: a call shows live on the wall, step by step, masked, and ends with
       if (!r.ok()) throw new Error(`GET ${path.split('?')[0].replace(/[0-9a-f]{32}/, ':id')} answered ${r.status()}`);
       return r.json();
     };
-    const row = (id) => page.getByRole('row').filter({ hasText: id }); // the wall row; a row has no link, it opens on double-click or Enter
+    const row = (id) => page.locator(`[data-testid="wall-row"][data-call-id="${id}"]`).or(page.getByRole('row').filter({ hasText: id })); // the wall row; a row has no link, it opens on double-click or Enter
     const waitFor = (fn, ms = 60000) => expect.poll(fn, { timeout: ms, intervals: [500] });
 
     await test.step('2 a caller starts a call on line main and the wall row appears', async () => {
@@ -91,10 +93,11 @@ test('demo 1: a call shows live on the wall, step by step, masked, and ends with
       const detail = await api(`/api/calls/${id}`);
       expect(detail.path.every((p) => p.step && p.at), 'each path entry has a step and a time').toBe(true);
       expect(events.some((e) => e.event === 'call.step' && e.data?.id === id), 'call.step on the stream').toBe(true);
-      await row(id).dblclick();
+      await row(id).click(); // a click opens the call on a console with the hooks; the older build needs a double click
+      await page.waitForURL(new RegExp(`/wall/${id}$`), { timeout: 5000 }).catch(() => row(id).dblclick());
       await expect(page, 'the row opened the call detail').toHaveURL(new RegExp(`/wall/${id}$`), { timeout: 30000 });
       const lastStep = detail.path[detail.path.length - 1].step;
-      await expect(page.getByRole('list', { name: 'Path taken' }).getByText(lastStep).first(), 'the detail path shows the latest step').toBeVisible({ timeout: 30000 });
+      await expect(page.getByTestId('call-detail-path-item').or(page.getByRole('list', { name: 'Path taken' })).getByText(lastStep).first(), 'the detail path shows the latest step').toBeVisible({ timeout: 30000 });
       expect(first, 'the step the call started on is known').toBeTruthy();
     });
 
@@ -103,7 +106,7 @@ test('demo 1: a call shows live on the wall, step by step, masked, and ends with
       const detail = await api(`/api/calls/${id}`);
       expect(detail.transcript.some((t) => t.who === 'agent'), 'an agent line too').toBe(true);
       expect(events.some((e) => e.event === 'call.transcript' && e.data?.id === id)).toBe(true);
-      await expect(page.getByRole('log', { name: 'Call transcript' }).getByText('Caller', { exact: true }).first(), 'the page shows a caller turn').toBeVisible({ timeout: 30000 });
+      await expect(page.locator('[data-testid="call-detail-turn"][data-who="caller"]').or(page.getByRole('log', { name: 'Call transcript' }).getByText('Caller', { exact: true })).first(), 'the page shows a caller turn').toBeVisible({ timeout: 30000 });
       expect(leaks(JSON.stringify(detail.transcript), { pin: PIN, card: CARD }), 'masked server-side').toEqual([]);
     });
 
@@ -114,7 +117,10 @@ test('demo 1: a call shows live on the wall, step by step, masked, and ends with
       expect(REASONS).toContain(detail.ended_reason);
       expect(events.find((e) => e.event === 'call.ended' && e.data?.id === id)?.data.reason, 'call.ended carries the same reason').toBe(detail.ended_reason);
       // the page does not show the reason (the console parses no ended_reason): it shows the ended banner; the reason is read from the API and stream above
-      await expect(page.getByText('Call ended', { exact: true }), 'the detail page says the call ended').toBeVisible({ timeout: 30000 });
+      await expect(page.getByTestId('call-detail-ended').or(page.getByText('Call ended', { exact: true })), 'the detail page says the call ended').toBeVisible({ timeout: 30000 });
+      if (await page.getByTestId('call-detail-ended').count()) {
+        await expect(page.getByTestId('call-detail-ended'), 'the page shows the same reason as the API').toHaveAttribute('data-reason', detail.ended_reason);
+      }
     });
 
     await test.step('6 nothing unmasked reached the browser', async () => {

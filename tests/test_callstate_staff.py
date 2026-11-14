@@ -155,3 +155,21 @@ def test_ended_list_sorts_on_ended_at_first(tmp_path, monkeypatch):
     c, _ = ok(tmp_path, monkeypatch, calls=[a, b])
     assert [i["id"] for i in c.get("/staff/calls?state=ended").json()["items"]] == ["eb", "ea"]
     assert "ended_at" not in c.get("/staff/calls?state=ended").json()["items"][0]
+
+
+def test_call_tokens_in_a_transcript_line_are_masked(tmp_path, monkeypatch):
+    call = mkcall("c1")
+    call["transcript"] = [{"seq": 0, "at": "2026-11-06T00:00:00Z", "who": "agent", "text": f"w {WORKER} k {KEYPAD}"}]
+    c, _ = ok(tmp_path, monkeypatch, calls=[call])
+    body = c.get("/staff/calls/c1").text
+    assert WORKER not in body and KEYPAD not in body
+
+
+@pytest.mark.parametrize("path", ROUTES)
+@pytest.mark.parametrize("sent", [STAFF + "x", STAFF[:-1], STAFF[: len(STAFF) // 2]])
+def test_staff_token_must_match_exactly(tmp_path, monkeypatch, path, sent):
+    c, audits = ok(tmp_path, monkeypatch)
+    c.headers["X-Staff-Token"] = sent
+    r = c.get(path)
+    assert r.status_code == 403 and r.json() == {"detail": "forbidden"}
+    assert sent not in r.text and len(audits) == 1

@@ -33,9 +33,9 @@ ROUTES = (  # (method, path, action)
     ("GET", "/api/events", "calls.read"),
 )
 
-# What /api/me offers each role as navigation: (id, label, group, icon, action the role must hold). The path is /<id>.
+# What /api/me offers each role as navigation: (id, label, group, icon, action the role must hold). The path is /<id> (the UI route).
 NAV = (
     ("flows", "Flows", "Build", "flows", "flows.read"),
     ("lines", "Lines", "Build", "lines", "lines.read"),
-    ("calls", "Calls", "Operate", "calls", "calls.read"),
+    ("wall", "Live wall", "Operate", "calls", "calls.read"),
 )

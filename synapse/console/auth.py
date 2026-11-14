@@ -195,7 +195,7 @@ def build_router() -> APIRouter:
     @r.get("/me")
     def me(who: Subject = Depends(require("session.read"))):
         u = who.user
-        return {"user": {"id": u.id, "name": u.name, "role": u.role}, "permissions": permissions(u.role), "nav": nav(u.role),
+        return {"user": {"id": str(u.id), "name": u.name, "role": u.role}, "permissions": permissions(u.role), "nav": nav(u.role),
                 "live_updates": True, "csrf": who.csrf}
 
     return r

@@ -50,7 +50,7 @@ def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
     web_dir = Path(os.environ.get("CONSOLE_WEB_DIR", HERE / "web" / "dist"))
     insecure = os.environ.get("CONSOLE_INSECURE_LOOPBACK_COOKIES") == "1"  # honoured: the bind is loopback only
     app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure,
-                     flows=FlowsConfig(), calls=calls_config())
+                     flows=FlowsConfig(), calls=calls_config(), port=port)
     serving.serve(app, host, port)
 
 

@@ -5,6 +5,7 @@ import json
 import os
 import re
 import threading
+import time
 from contextlib import asynccontextmanager
 from collections.abc import Callable, Mapping, Sequence
 from typing import Literal
@@ -283,6 +284,7 @@ class _TraceRequests:
     def __init__(self, app, service: str, provider: TracerProvider,
                  stored_trace: Callable[[str], tuple[str, str] | None] | None = None):
         self.app, self.service, self.tracer = app, service, provider.get_tracer("synapse.service")
+        self.scratch = TracerProvider().get_tracer("synapse.scratch")  # no processor, no exporter: nothing here is ever sent
         self.stored_trace = stored_trace  # call id -> (trace id, parent span id): the call's own trace
 
     def _parent(self, path: str, method: str) -> otel_context.Context:
@@ -327,9 +329,15 @@ class _TraceRequests:
                 status = message["status"]
             await send(message)
 
-        with self.tracer.start_as_current_span(
+        parent = self._parent(path, scope["method"])
+        stored = trace.get_current_span(parent).get_span_context().is_valid
+        # a stored-trace span is kept off the export path until the status is known: a refused request (401, 403, ...) came
+        # from anyone who knows the call id, so it must not land in the call's trace. Only a request that succeeded does.
+        tracer = self.scratch if stored else self.tracer
+        started = time.time_ns()
+        with tracer.start_as_current_span(
                 f"{self.service} {scope['method']} unmatched", kind=SpanKind.SERVER,
-                context=self._parent(path, scope["method"]), links=self._claimed_link(scope),
+                context=otel_context.Context() if stored else parent, links=self._claimed_link(scope),
                 attributes=attrs, record_exception=False, set_status_on_exception=False) as span:
             failed = False
             try:
@@ -340,8 +348,15 @@ class _TraceRequests:
             finally:
                 try:  # tracing must never fail a request or replace the handler's own exception
                     self._finish(span, scope, status, failed)
+                    if stored:
+                        self._export_scratch(span, parent if status < 400 and not failed else otel_context.Context(), started)
                 except Exception:
                     pass
+
+    def _export_scratch(self, scratch, context, started: int) -> None:
+        real = self.tracer.start_span(scratch.name, kind=SpanKind.SERVER, context=context, links=scratch.links,
+                                      attributes=dict(scratch.attributes), start_time=started)
+        real.end()
 
     def _finish(self, span, scope, status: int, failed: bool) -> None:
         if not span.is_recording():

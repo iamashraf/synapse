@@ -228,3 +228,14 @@ def test_old_schema_gains_trace_span(tmp_path):
     old.close()
     s = Store(str(db))
     assert [r[1] for r in s.conn.execute("PRAGMA table_info(calls)")].count("trace_span") == 1
+
+
+def test_an_anonymous_request_never_lands_a_span_in_the_calls_trace(env):  # mutation: parent chosen before the status must fail
+    app, c, exp, _ = env
+    call = c.post("/calls").json()
+    tid = app.state.calls[call["call_id"]]["trace_id"]
+    r = c.get(f"/calls/{call['call_id']}/state", headers={"traceparent": FORGED_TP})
+    assert r.status_code in (401, 403)
+    s = [s for s in exp.get_finished_spans() if s.name.endswith("/state")][0]
+    assert format(s.context.trace_id, "032x") != tid and s.parent is None
+    assert s.attributes["http.response.status_code"] == r.status_code and s.attributes["synapse.outcome"] == "refused"

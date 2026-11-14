@@ -19,7 +19,7 @@ from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor, TracerPr
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
 from opentelemetry.trace import SpanKind, Status
 
-from synapse.guard import _ITEM_RE, _RUN, _weight, mask_output, redact_keypad
+from synapse.guard import _ITEM_RE, _RUN, _weight, mask_output, redact_keypad, redact_secrets
 
 AGENT_KEY = "langfuse.observation.metadata.agent"
 AGENT_HEADER = "X-Synapse-Agent"
@@ -69,7 +69,7 @@ def mask_text(text: str) -> str:
     and spaces of any kind, in any mix, is withheld (a PIN, a card's last four, a card number), so no PIN is exported as
     text. It also withholds a year or an amount in content text: failing safe costs a masked year. The older rules stay
     on top: a card's last four after "ending" and a long run of digit words."""
-    text = _LAST4.sub(r"\1[last four masked]", mask_output(redact_keypad(text)))
+    text = _LAST4.sub(r"\1[last four masked]", mask_output(redact_keypad(redact_secrets(text))))
 
     def mask(m: re.Match) -> str:
         items = list(_ITEM_RE.finditer(m.group()))

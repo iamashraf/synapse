@@ -112,9 +112,36 @@ def redact_keypad(text: str) -> str:
     return _RUN.sub(mask, text)
 
 
+_B64 = r"[A-Za-z0-9_-]"
+_SECRET_RULES = (
+    # a JWT: three base64url parts holding a digit
+    (re.compile(rf"(?<!{_B64})(?=\S*\d){_B64}{{8,}}\.{_B64}{{8,}}\.{_B64}{{8,}}(?!{_B64})"), "[token]"),
+    (re.compile(r"(?i)\bbearer\s+\S{6,}"), "[token]"),
+    # name=value or name: value, where the name says it is a secret (X-Keypad-Token=..., api_key = ..., password: ...)
+    (re.compile(r"(?i)\b(?:[\w-]*token|api[_-]?key|key|secret|password|passwd|authorization)\b\s*[:=]\s*\S{8,}"), "[token]"),
+    (re.compile(r"(?i)\btoken\s+(?=\S*\d)\S{8,}"), "[token]"),
+    # known prefixes: always a token; key_, secret_, api_ and pat_ only with a digit (so "key_worker" is a name)
+    (re.compile(r"(?i)\b(?:tok|sk|pk|ghp|gho|xox[bap])_[A-Za-z0-9_]{6,}|\b(?:sk|pk|tok)-(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{6,}"), "[token]"),
+    (re.compile(r"(?i)\b(?:key|secret|api|pat)[_-](?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{6,}"), "[token]"),
+    (re.compile(r"(?i)\bcust(?:omer)?(?:[ _-]?id)?[ :=_-]*[A-Za-z]{0,3}[-_]?\d{3,}\b"), "[customer]"),
+    # long random runs: 32 or more hex digits, or 28 or more URL-safe characters with a letter and a digit (token_urlsafe)
+    (re.compile(r"(?<![0-9A-Za-z])[0-9a-fA-F]{32,}(?![0-9A-Za-z])"), "[token]"),
+    (re.compile(rf"(?<!{_B64})(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z]){_B64}{{28,}}(?!{_B64})"), "[token]"),
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Whole tokens, keys and customer ids withheld: bearer and JWT values, name=value pairs whose name says secret, known
+    prefixes (tok_, sk_, pk_, key_ with a digit), customer ids, long hex runs and long random URL-safe runs. Ordinary words
+    ("token expired", "customer service", "key worker") are left alone. Idempotent."""
+    for rule, replacement in _SECRET_RULES:
+        text = rule.sub(replacement, text)
+    return text
+
+
 def mask_display(text: str) -> str:
     """The one masker for text shown to a person (the console, the wall, the transcript view): mask_output(redact_keypad(text)),
-    the chain the stored call summary, the transcript and the trace export use. A PIN, a card's last four and a card number
+    the chain the stored call summary, the transcript and the trace export use. Tokens, keys and customer ids are withheld whole (redact_secrets). A PIN, a card's last four and a card number
     are withheld in any written or spoken form; ordinary words and short names ("lost_card", "unverified", "step 2") are
     unchanged. Do not pass ids (a 32-hex call id would be partly rewritten): show those as they are, by key."""
-    return mask_output(redact_keypad(text))
+    return mask_output(redact_keypad(redact_secrets(text)))

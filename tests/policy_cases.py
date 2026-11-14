@@ -220,15 +220,15 @@ for rule, acts in (("P4f", FLOW_READS), ("P5f", FLOW_WRITES)):
 # P30 / P31 staff routes: identity only, no call binding
 STAFF_S1 = ("staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload")
 for act in STAFF_S1 + ("staff.call_state_read",):
-    rule, who = ("P31", ("console", "owner-cli", "e2e")) if act == "staff.call_state_read" else ("P30", ("console",))
+    rule, who = ("P31", ("console", "e2e")) if act == "staff.call_state_read" else ("P30", ("console",))
     for ident in who:
         add(rule, f"{act} from {ident}", Subject(ident, "internal"), act, Resource("staff"), ctx(), True)
     add(rule, f"{act} from the agent", AGENT_CAP, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
     add(rule, f"{act} from the browser", replace(BROWSER_ANON, listener="internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
     add(rule, f"{act} on public", Subject("console", "public"), act, Resource("staff"), ctx(), False, "P29", "wrong listener")
     add(rule, f"{act} with no identity", Subject(None, "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
-for act in STAFF_S1:
-    add("P30", f"{act} from owner-cli", Subject("owner-cli", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
+for act in STAFF_S1 + ("staff.call_state_read",):
+    add("P31" if act == "staff.call_state_read" else "P30", f"{act} from owner-cli", Subject("owner-cli", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
 
 add("P28", "nobody manages staff", Subject("staff-gateway", "internal", None, None, "u1", "admin"), "staff.manage", Resource("staff"), ctx(), False, "P28")
 add("P28", "not even the agent", AGENT_CAP, "staff.manage", Resource("staff"), ctx(), False, "P28")

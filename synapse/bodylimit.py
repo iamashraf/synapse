@@ -11,7 +11,7 @@ class BodyLimit:
                  overrides: dict[tuple[str, str], int] | None = None, on_refused=None):
         """wide: (path pattern, larger cap) for the routes that need one, any method.
         overrides: {(method, path regex): limit} for routes that need more than `limit`.
-        on_refused(match, size): called when an override route refuses a body; size is the bytes seen so far."""
+        on_refused(match, size, headers): called when an override route refuses a body; size is the bytes seen so far."""
         self.app, self.limit, self.wide, self.on_refused = app, limit, wide, on_refused
         self.overrides = [(m, re.compile(p), n) for (m, p), n in (overrides or {}).items()]
 
@@ -25,9 +25,11 @@ class BodyLimit:
             if scope["method"] == method and (match := pattern.fullmatch(scope["path"])):
                 limit = n
                 break
-        length = dict(scope["headers"]).get(b"content-length")
-        if length is not None and (not length.isdigit() or int(length) > limit):
-            self._refused(match, int(length) if length.isdigit() else 0)
+        headers = dict(scope["headers"])
+        length = headers.get(b"content-length")
+        # a length of more than 12 digits is refused before int() sees it
+        if length is not None and (not length.isdigit() or len(length) > 12 or int(length) > limit):
+            self._refused(match, int(length) if length.isdigit() and len(length) <= 12 else 0, headers)
             return await self._too_large(scope, receive, send)
         body, more = b"", True
         while more:
@@ -37,7 +39,7 @@ class BodyLimit:
             body += message.get("body", b"")
             more = message.get("more_body", False)
             if len(body) > limit:
-                self._refused(match, len(body))
+                self._refused(match, len(body), headers)
                 return await self._too_large(scope, receive, send)
         sent = False
 
@@ -49,9 +51,9 @@ class BodyLimit:
             return await receive()
         await self.app(scope, replay, send)
 
-    def _refused(self, match, size):
+    def _refused(self, match, size, headers):
         if match and self.on_refused:
-            self.on_refused(match, size)
+            self.on_refused(match, size, headers)
 
     @staticmethod
     async def _too_large(scope, receive, send):

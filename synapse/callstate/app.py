@@ -306,8 +306,9 @@ def policy_for(app) -> dict:
 def check_registered(app) -> None:
     """Startup refuses a route with no policy row (or a row with no route), in every mode; names the routes."""
     present = policy_for(app)
-    check_routes(app, {k: v for k, v in app.state.routes.items() if k in present or not k.startswith("MOUNT ")})
-    check_alignment({k: v for k, v in app.state.routes.items() if k in present}, present)
+    routes = {k: v for k, v in app.state.routes.items() if k in present or not k.startswith("MOUNT ")}
+    check_routes(app, routes)
+    check_alignment(routes, present)  # a route the identity table lacks must show here, so it is not filtered by `present`
 
 
 def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = None,
@@ -413,7 +414,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.add_middleware(DecisionGuard, starlette_app=app, routes=routes, decider=decider)
     app.add_middleware(BodyLimit, limit=MAX_BODY, wide=(VOICE_ROUTE, MAX_VOICE_BODY),
                        overrides={("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/transcript"): TRANSCRIPT_MAX_BODY},
-                       on_refused=lambda m, size: audit_refusal(m["call_id"], "body_too_large", action="transcript", call_id=m["call_id"], size=size))
+                       on_refused=lambda m, size, h: refuse_oversize(m["call_id"], size, h.get(b"authorization", b"").decode("latin-1")))
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider)
 
@@ -678,6 +679,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 armed.on = True
                 yield
         return Depends(gate)
+    def refuse_oversize(call_id, size, authorization):
+        """An oversized transcript body is audited (call id and size, never the text) only for the call's own worker;
+        any other caller gets the plain 413 and leaves no row and no table entry."""
+        try:
+            worker_call(call_id, authorization)
+        except HTTPException:
+            return
+        audit_refusal(call_id, "body_too_large", action="transcript", call_id=call_id, size=size)
 
     @contextmanager
     def mutate(call_id):

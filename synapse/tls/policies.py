@@ -40,7 +40,7 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/transcript": {"agent"},
     "GET /staff/calls": {"console"},
     "GET /staff/calls/{call_id}": {"console"},
-    "GET /staff/calls/{call_id}/state": {"console", "owner-cli", "e2e"},
+    "GET /staff/calls/{call_id}/state": {"console", "e2e"},
     "GET /staff/events": {"console"},
     "POST /staff/flows/reload": {"console"},
     "GET /staff/flows/adopted": {"console"},

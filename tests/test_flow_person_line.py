@@ -345,3 +345,12 @@ def test_every_flow_agent_step_gets_request_human_when_the_flag_is_on():
     d = load_file(__import__("pathlib").Path("flows/lost_card_line/v002.yaml"))[0]
     for cls, sid in ((FrontDoor, "front"), (LostCard, "lost_card")):
         assert "request_human" in {t.id for t in cls(step=d.steps[sid], humans=True)._step_tools(d.steps[sid])}
+
+
+def test_four_case_lines_are_bound_each_to_its_own_flow():  # account_line does not exist yet
+    from synapse.flow import lines
+    rows = {r["id"]: r for r in lines.list_lines()}
+    assert {k: rows[k]["flow"] for k in ("lost_card", "product", "person", "chat_to_call")} == {
+        "lost_card": "lost_card_line", "product": "product_line", "person": "person_line", "chat_to_call": "chat_to_call_line"}
+    for k in rows:
+        assert lines.resolve_line(k).flow == rows[k]["flow"]

@@ -1,0 +1,199 @@
+"""Staff routes for a human agent (piece 22, T7): presence, offers, accept, decline, wrap-up. Mounted only when
+ESCALATION_HUMANS=1. X-Staff-Token proves the gateway; X-Staff-User names the signed-in console user the gateway vouches for."""
+import re
+import secrets
+import threading
+import time
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, Header
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from synapse.audit.row import AuditEvent, SubjectRef
+from synapse.callstate.ctx import Ctx
+from synapse.callstate.staff_auth import staff_auth
+from synapse.escalation import presence as pres
+from synapse.escalation.engine import EscalationEngine, EscalationRefused
+from synapse.escalation.model import DISPOSITIONS, MediaUnavailable
+from synapse.escalation.store import EscalationStore, EscalationUnavailable
+from synapse.guard import mask_display
+from synapse.livekit_grants import AGENT_PREFIX, agent_token
+
+USER = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+TOKEN_TTL = 60
+# code -> (status, fixed message); nothing the caller sent is ever echoed
+ERRORS = {
+    "bad_request": (400, "The request is not valid."),
+    "not_offered_to_you": (403, "This call is not offered to you."),
+    "session_expired": (409, "Your session expired. Send a heartbeat and set ready again."),
+    "move_not_allowed": (422, "That presence change is not allowed."),
+    "invalid_disposition": (422, "The disposition is not one of the allowed values."),
+    "not_in_wrap_up": (409, "You are not in wrap-up."),
+    "conflict": (409, "The request conflicts with the current state."),
+    "media_unavailable": (503, "Call audio is not available."),
+    "unavailable": (503, "State is not available."),
+}
+REFUSED = {"not_offered_to_user": "not_offered_to_you", "not_in_wrap_up": "not_in_wrap_up"}
+
+
+def _fail(code: str) -> JSONResponse:
+    status, message = ERRORS[code]
+    return JSONResponse({"error": {"code": code, "message": message, "ref": secrets.token_hex(6)}}, status_code=status)
+
+
+class Presence(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    state: str = Field(max_length=16)
+    reason: str | None = Field(None, max_length=16)
+    display_name: str | None = Field(None, max_length=64)
+    team: str | None = Field(None, max_length=32)
+    skills: list[str] | None = Field(None, max_length=8)
+
+
+class Wrapup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    disposition: str = Field(max_length=32)
+
+
+class _Sink:
+    """Engine events go into call-state's event log inside the engine's transaction (a rollback takes them back)."""
+    def __init__(self, store, wall):
+        self.store, self.wall = store, wall
+
+    def append(self, call_id, kind, payload):
+        at = datetime.fromtimestamp(self.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.store.add_events([{"call_id": call_id or "-", "trace_id": None, "at": at, "kind": kind, "data": payload}])
+        return self.store.conn.execute("SELECT MAX(seq) FROM call_events").fetchone()[0]
+
+    def publish(self):
+        pass
+
+    def discard(self):
+        pass
+
+
+class _Media:
+    """The Hooks seam: accept mints the agent's LiveKit token (identity agent-human-<user>, room call-<id>, 60 s)."""
+    def __init__(self, key, secret):
+        self.key, self.secret, self.tokens = key, secret, {}
+
+    def mint_token(self, call_id, user):
+        try:
+            self.tokens[(call_id, user)] = agent_token(self.key, self.secret, call_id, user, TOKEN_TTL)
+        except ValueError:
+            raise MediaUnavailable("cannot mint") from None
+
+    def revoke_token(self, call_id, user):
+        self.tokens.pop((call_id, user), None)
+
+    def on_live(self, call_id, user):
+        pass
+
+    def on_returned(self, call_id, outcome):
+        pass
+
+
+def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, lk_secret: str) -> tuple[APIRouter, EscalationEngine]:
+    media = _Media(lk_key, lk_secret)
+    eng = EscalationEngine(EscalationStore(store.conn), events=_Sink(store, ctx.wall), hooks=media, clock=lambda: ctx.wall(),
+                           lock=lock)
+    auth = staff_auth(ctx)
+    r = APIRouter(dependencies=[Depends(auth)])
+
+    def user_of(x_staff_user: str = Header("")) -> str | None:
+        return x_staff_user if USER.fullmatch(x_staff_user) and not x_staff_user.startswith("caller-") else None
+
+    def audit(action, decision, reason, eid=None, call_id=None, user=None):
+        try:
+            ev = AuditEvent(kind="outcome", action=action, decision=decision, rule_id="P-ESC-STF", reason=reason,
+                            subject=SubjectRef(identity="staff-gateway"), call_id=call_id,
+                            resource=f"esc:{eid}" if eid else None)
+        except Exception:
+            return  # an audit row that fails its own checks is dropped, never written unchecked
+        write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": ev.call_id,
+                     "customer_id": None, "action": ev.action, "outcome": ev.decision, "reason": ev.reason,
+                     "resource": ev.resource}])
+
+    def run(action, fn, *, eid=None, call_id=None, ok="ok"):
+        """fn() or the refusal as the fixed error body, audited either way."""
+        try:
+            out = fn()
+        except EscalationRefused as e:
+            code = REFUSED.get(e.code, "conflict")
+            audit(action, "deny", "forbidden" if code == "not_offered_to_you" else "invalid request", eid, call_id)
+            return _fail(code)
+        except EscalationUnavailable:
+            audit(action, "error", "state unavailable", eid, call_id)
+            return _fail("unavailable")
+        except MediaUnavailable:
+            audit(action, "error", "state unavailable", eid, call_id)
+            return _fail("media_unavailable")
+        audit(action, "ok", ok, eid, call_id)
+        return out
+
+    @r.put("/staff/presence")
+    def set_presence(body: Presence, user: str | None = Depends(user_of)):
+        if user is None:
+            return _fail("bad_request")
+        def f():
+            try:
+                eng.set_presence(user, body.state, body.reason, skills=body.skills, team=body.team, display_name=body.display_name)
+            except EscalationRefused:
+                return _fail("move_not_allowed")
+            return {"state": body.state}
+        return run("presence.set", f)
+
+    @r.post("/staff/heartbeat")
+    def heartbeat(user: str | None = Depends(user_of)):
+        if user is None:
+            return _fail("bad_request")
+        eng.heartbeat(user)  # not audited: one row a few seconds per agent would drown the log
+        return {"ok": True}
+
+    @r.get("/staff/escalations/offers")
+    def offers(user: str | None = Depends(user_of)):
+        if user is None:
+            return _fail("bad_request")
+        return {"offers": [{"eid": e.eid, "call_id": e.call_id, "priority": e.priority, "trigger": e.trigger,
+                            "reason": e.reason, "offer_expires": e.offer_expires,
+                            "summary": mask_display(str((e.attachment or {}).get("summary", "")))}
+                           for e in eng.queue_view("agent", user).escalations if e.state == "offered"]}
+
+    @r.post("/staff/escalations/{eid}/accept")
+    def accept(eid: str, user: str | None = Depends(user_of)):
+        if user is None:
+            return _fail("bad_request")
+        def f():
+            with eng.lock:  # one accept at a time: the second sees the first's move, and the token stays with the winner
+                e = eng.store.get(eid)
+                p = eng.store.presence(user)
+                if e and e.state == "offered" and e.offered_to == user and not (p and pres.signed_in(p, ctx.wall())):
+                    return _fail("session_expired")
+                m = eng.accept(user, eid)
+                token = media.tokens.pop((e.call_id, user), None)
+            return {"eid": m.eid, "state": m.state, "token": token, "room": f"call-{e.call_id}", "identity": f"{AGENT_PREFIX}{user}"}
+        return run("escalation.accept", f, eid=eid, ok="escalation offer accepted")
+
+    @r.post("/staff/escalations/{eid}/decline")
+    def decline(eid: str, user: str | None = Depends(user_of)):
+        if user is None:
+            return _fail("bad_request")
+        def f():
+            m = eng.decline(user, eid)
+            return {"eid": m.eid, "state": m.state}
+        return run("escalation.decline", f, eid=eid, ok="escalation offer declined")
+
+    @r.post("/staff/wrapup")
+    def wrapup(body: Wrapup, user: str | None = Depends(user_of)):
+        if user is None:
+            return _fail("bad_request")
+        if body.disposition not in DISPOSITIONS:
+            return _fail("invalid_disposition")
+        def f():
+            eng.wrapup_saved(user, body.disposition)
+            return {"state": "ready", "disposition": body.disposition}
+        last = eng.store.last_final_owned_by(user)
+        return run("escalation.wrapup", f, eid=last and last.eid, call_id=last and last.call_id, ok="escalation wrap-up saved")
+
+    return r, eng

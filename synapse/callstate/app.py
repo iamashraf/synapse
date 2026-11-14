@@ -32,7 +32,7 @@ from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, en
 from . import flowstate
 from .flowsnap import Flows
 from .store import Store
-from . import feed, staff, transcript_routes
+from . import feed, staff, staff_escalation, transcript_routes
 from .ctx import Ctx
 from .policy import action_refusal, flow_handoff_refusal, flow_refusal, handoff_refusal, joined_refusal, pending_refusal
 from synapse.flow.catalogue import DEFAULT as FLOW_CATALOGUE
@@ -892,6 +892,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     for module in (transcript_routes, staff, feed):  # before the "/" mount, which would shadow them
         # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
         app.router.routes.extend(module.router(ctx).routes)
+
+    if os.environ.get("ESCALATION_HUMANS") == "1":  # human agents: off unless set
+        esc_router, app.state.escalation = staff_escalation.router(ctx, store=store, lock=lock, write_rows=write_rows,
+                                                                    lk_key=lk_key, lk_secret=lk_secret)
+        app.router.routes.extend(esc_router.routes)
 
     if test_posture:
         @app.post("/test/reset_bank")

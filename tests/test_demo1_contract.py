@@ -291,9 +291,6 @@ def test_the_staff_token_is_in_no_body_frame_log_or_audit_row(world, caplog):
 
 # 10. contract v1.4 ----------------------------------------------------------------------------------------------------
 
-G4C = pytest.mark.xfail(strict=True, reason="gateway synapse-42: G4c delta (contract v1.4) not landed")
-
-
 def test_v14_every_id_on_the_wire_is_a_json_string(world):
     gw = world.session()
     call = world.start_call()
@@ -310,9 +307,13 @@ def test_v14_me_nav_calls_path_is_wall(world):
     assert next(n for n in nav if n["id"] == "calls")["path"] == "/wall"
 
 
-# assumed: dev_banner is a string (the banner text) or null (no banner); the contract names the key, not its type
-@G4C
-def test_v14_health_has_ok_and_dev_banner_without_a_session(world):
+# agreed shape: dev_banner is true exactly in the plain-HTTP loopback posture (this world's), false in the HTTPS posture
+def test_v14_health_has_ok_and_dev_banner_without_a_session(world, tmp_path):
     r = world._client(world.gw, GW_ORIGIN).get("/api/health")
     assert r.status_code == 200
-    must(r.json(), {"ok": bool, "dev_banner": (str, type(None))}, world.notes)
+    must(r.json(), {"ok": bool, "dev_banner": bool}, world.notes)
+    assert r.json()["dev_banner"] is True
+    from fastapi.testclient import TestClient
+    from synapse.console.app import create_app
+    https = TestClient(create_app(data_dir=tmp_path / "https"), base_url="https://console.localhost:8900")
+    assert https.get("/api/health").json() == {"ok": True, "dev_banner": False}

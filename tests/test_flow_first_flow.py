@@ -117,8 +117,8 @@ def test_catalogue_call_actions_equal_policy():
 
 def test_state_changing_set_matches_catalogue():
     every = frozenset().union(*(t.call_actions for t in DEFAULT.tools))
-    assert every - specialists.READ_ONLY == {"request_freeze", "confirm_freeze", "freeze_card"}  # written out, not derived
-    assert {t.name for t in DEFAULT.tools if t.state_changing} == {"request_freeze"}
+    assert every - specialists.READ_ONLY == {"request_freeze", "confirm_freeze", "freeze_card", "open_dispute", "order_card"}  # written out, not derived
+    assert {t.name for t in DEFAULT.tools if t.state_changing} == {"request_freeze", "open_dispute", "order_replacement_card"}
     assert DEFAULT.runnable_actions <= frozenset().union(*(t.call_actions for t in DEFAULT.tools))
 
 

@@ -85,16 +85,19 @@ def action_allowed(s: Subject, r: Resource, ctx: Context) -> str | None:
     return calls.action_refusal(_call(ctx).record, r.attrs["name"])
 
 
+CARDLESS = {"list_cards", "get_balance", "list_transactions", "open_dispute"}  # actions that name no card; open_dispute names a transaction, which call-state checks
+
+
 @condition("card_known")
 def card_known(s: Subject, r: Resource, ctx: Context) -> str | None:
-    if r.attrs["name"] == "list_cards":
+    if r.attrs["name"] in CARDLESS:
         return None
     return "unknown card" if r.attrs["card_real"] is None else None
 
 
 @condition("card_owned")
 def card_owned(s: Subject, r: Resource, ctx: Context) -> str | None:
-    if r.attrs["name"] == "list_cards":
+    if r.attrs["name"] in CARDLESS:
         return None
     owner = r.attrs["card_owner"]
     return None if owner is not None and owner == _call(ctx).customer_id else "card does not belong to caller"

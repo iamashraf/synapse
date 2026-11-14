@@ -9,7 +9,8 @@ from synapse.workers.lines import FILLER, filler, readback, transfer_line
 def test_registry_lists_lost_card():
     s = get("lost_card")
     assert s.tier == "strong_verified" and s.agent == "synapse.workers.lost_card:LostCard"
-    assert allowed_actions("lost_card") == {"list_cards", "request_freeze", "confirm_freeze", "freeze_card"}
+    assert allowed_actions("lost_card") == {"list_cards", "request_freeze", "confirm_freeze", "freeze_card", "get_balance",
+                                                   "list_transactions", "open_dispute", "order_card"}
     assert allowed_actions(FRONT_DOOR) == frozenset()
     assert names() == {"lost_card", "products_loans", "general_help"}
     with pytest.raises(KeyError):
@@ -55,3 +56,9 @@ def test_registry_lists_the_knowledge_specialists():
         s = get(name)
         assert s.tier == "unverified" and s.actions == frozenset() and s.menu == menu
         assert allowed_actions(name) == frozenset() and issubclass(resolve(name), KnowledgeAgent)
+
+
+def test_account_reads_are_read_only_and_writes_are_state_changing():
+    from synapse.specialists import state_changing
+    assert not state_changing("get_balance") and not state_changing("list_transactions")
+    assert state_changing("open_dispute") and state_changing("order_card")

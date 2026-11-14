@@ -128,10 +128,59 @@ def test_valid_switch_sets_voice_lines_and_chat_plus_voice_never_downgrades():
     fn(s, d, '{"channel":"chat"}')
     fn(s, d, '{"channel":"voice"}')
     assert d.channel == "chat+voice" and len(calls) == 2
-    assert d.client.channel == "chat+voice"  # transcript lines now carry the switched channel
 
 
 def test_voice_call_ignores_the_switch():
     fn, s, d, calls = _deps("voice")
     fn(s, d, '{"channel":"chat+voice"}')
     assert calls == [] and d.channel == "voice"
+
+
+def _turns(monkeypatch, channel, steps):
+    """Run the entrypoint, then play steps through the real conversation_item_added listener; returns the posted lines."""
+    from types import SimpleNamespace
+
+    from synapse.workers import agent
+
+    async def go():
+        ctx = _entry_ctx(monkeypatch, channel)
+        await agent.entrypoint(ctx)
+        fire, client = ctx.session.handlers["conversation_item_added"], ctx.client
+        for kind, text in steps:
+            if kind == "switch":
+                ctx.room_handlers["room_metadata_changed"][0]('{"channel":"chat+voice"}')
+                continue
+            if kind == "typed":
+                client.next_caller_origin = "chat"  # what ChatReader does before feeding the turn
+            role = "assistant" if kind == "agent" else "user"
+            fire(SimpleNamespace(item=SimpleNamespace(type="message", role=role, text_content=text, metrics={})))
+        await asyncio.sleep(0.05)
+        return [(w, o) for w, _, o in ctx.lines]
+    return asyncio.run(go())
+
+
+def _entry_ctx(monkeypatch, channel):
+    import json
+
+    from tests.session_harness import fake_job_ctx
+    ctx = fake_job_ctx(monkeypatch)
+    ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", "channel": channel})
+    return ctx
+
+
+def test_pure_chat_call_every_line_is_chat(monkeypatch):
+    got = _turns(monkeypatch, "chat", [("typed", "a"), ("agent", "b"), ("typed", "c"), ("agent", "d")])
+    assert got == [("caller", "chat"), ("agent", "chat")] * 2
+
+
+def test_voice_call_every_line_is_voice(monkeypatch):
+    got = _turns(monkeypatch, "voice", [("audio", "a"), ("agent", "b")])
+    assert got == [("caller", "voice"), ("agent", "voice")]
+
+
+def test_switched_call_lines_follow_each_turns_origin_never_chat_plus_voice(monkeypatch):
+    got = _turns(monkeypatch, "chat", [("typed", "a"), ("agent", "b"), ("switch", ""), ("audio", "c"), ("agent", "d"),
+                                       ("typed", "e"), ("agent", "f")])
+    assert got == [("caller", "chat"), ("agent", "chat"), ("caller", "voice"), ("agent", "voice"),
+                   ("caller", "chat"), ("agent", "chat")]
+    assert all(o in ("chat", "voice") for _, o in got)

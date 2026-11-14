@@ -153,7 +153,8 @@ class CallStateClient:
         self._rereport: asyncio.Future | None = None
         self._rereport_at = -REREPORT_EVERY
         self._last_seq: dict[str, int] = {}  # who -> seq of the last line sent for them, for transcript_cut
-        self.channel: str | None = None  # the call's current channel, set by agent.py; sent on every transcript line
+        self.origin = "voice"  # "chat" | "voice": origin of the last caller turn, set by agent.py; agent lines follow it
+        self.next_caller_origin: str | None = None  # set to "chat" by the chat reader just before it feeds a typed turn
         self._line_seq = 0  # next transcript seq; taken before each send, so a lost reply never makes the next line a repeat
         base_url = base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")
         self._http = httpx.AsyncClient(
@@ -216,13 +217,13 @@ class CallStateClient:
                 raise
             return await self._read("state", {"state": "unverified"})  # call-state dropped the verification on this request: the state now says so
 
-    async def transcript(self, who, text, final=True) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
+    async def transcript(self, who, text, final=True, origin=None) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
         seq, self._line_seq = self._line_seq, self._line_seq + 1  # a failed send leaves a gap, which the server accepts
         self._last_seq[who] = seq
         try:
             r = await self._http.post(f"/calls/{self.call_id}/transcript",
                                       json={"who": who, "text": text[:2000], "seq": seq, "final": final,
-                                            **({"channel": self.channel} if self.channel else {})},
+                                            "channel": origin or self.origin},
                                       headers=self._sid())
         except Exception:
             return None

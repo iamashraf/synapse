@@ -50,6 +50,7 @@ class ChatReader:
         self._seen.add(eid)
         sess = self._session
         msg = llm.ChatMessage(role="user", content=[str(ev["text"])])
+        self._source.next_caller_origin = "chat"  # the house listener posts this turn's line as typed
         recorded = asyncio.Event()  # the session recorded this turn: the house listener queues its transcript line
 
         def on_item(e):
@@ -74,6 +75,7 @@ class ChatReader:
                     return
                 self._post("caller", msg.text_content or "")  # ignored by code, recorded by nobody else
         finally:
+            self._source.next_caller_origin = None  # an ignored or unrecorded turn must not tag a later audio turn
             sess.off("conversation_item_added", on_item)
         self.cursor = eid
         self._seen.discard(eid)

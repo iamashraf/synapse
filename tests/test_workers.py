@@ -879,10 +879,11 @@ def test_transcript_seq_increments_only_on_send():
         finally:
             await c.aclose()
     assert asyncio.run(go()) == [0, 1]  # the seq used; 0 is a valid result
-    assert seen == [{"who": "caller", "text": "a", "seq": 0, "final": True}, {"who": "agent", "text": "b" * 2000, "seq": 1, "final": True}]
+    assert seen == [{"who": "caller", "text": "a", "seq": 0, "final": True, "channel": "voice"},
+                    {"who": "agent", "text": "b" * 2000, "seq": 1, "final": True, "channel": "voice"}]
 
 
-def test_transcript_line_carries_the_calls_channel_when_set():
+def test_transcript_line_carries_client_origin_or_the_queued_one():
     seen = []
 
     def handler(request):
@@ -892,14 +893,15 @@ def test_transcript_line_carries_the_calls_channel_when_set():
     async def go():
         c = transcript_client(handler)
         try:
-            c.channel = "chat"
+            c.origin = "chat"
             await c.transcript("caller", "a")
-            c.channel = "chat+voice"  # the switch flips it for the lines after
+            c.origin = "voice"
             await c.transcript("agent", "b")
+            await c.transcript("caller", "c", origin="chat")  # the poster passes the origin fixed when the line was queued
         finally:
             await c.aclose()
     asyncio.run(go())
-    assert [m["channel"] for m in seen] == ["chat", "chat+voice"]
+    assert [m["channel"] for m in seen] == ["chat", "voice", "chat"]
 
 
 def test_transcript_false_on_failure_and_never_raises():

@@ -100,7 +100,7 @@ def switch_to_voice(session, deps: CallDeps, raw) -> None:
     still needs a fresh classified yes to its own read-back: nothing here touches that."""
     if deps.channel != "chat" or channel_of(raw) != "chat+voice":
         return
-    deps.channel = deps.client.channel = "chat+voice"
+    deps.channel = "chat+voice"
     deps.lines = lines.for_channel(deps.channel)
     session.input.set_audio_enabled(True)
     session.output.set_audio_enabled(True)
@@ -200,7 +200,7 @@ async def entrypoint(ctx: JobContext):
     memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence, caller_sid=lambda: client.caller_sid)
     knowledge = KnowledgeClient(call_id, token, agent=specialists.FRONT_DOOR,  # KNOWLEDGE_URL, default http://127.0.0.1:8802
                                 caller_sid=lambda: client.caller_sid)
-    client.channel = channel
+    client.origin = "chat" if channel == "chat" else "voice"
     deps = CallDeps(call_id, client, memory, evidence=evidence, knowledge=knowledge,
                     provider_report=ctx.proc.userdata.get("providers"), channel=channel)
     failures = deps.failures
@@ -245,13 +245,13 @@ async def entrypoint(ctx: JobContext):
 
     # Each final caller utterance and agent line goes to call-state for the supervisor's view. One queue and one task keep
     # them in order; the call never waits for it (the client is bounded and returns False on failure).
-    transcript: asyncio.Queue[tuple[str, str]] = asyncio.Queue(TRANSCRIPT_QUEUE)
+    transcript: asyncio.Queue[tuple[str, str, str]] = asyncio.Queue(TRANSCRIPT_QUEUE)
 
     async def post_transcript() -> None:
         while True:
-            who, text = await transcript.get()
+            who, text, origin = await transcript.get()  # the origin was fixed when the line was queued
             try:
-                await client.transcript(who, text)
+                await client.transcript(who, text, origin=origin)
             except Exception as e:  # the type only, never the text
                 log.warning("call %s: transcript post failed: %s", call_id, type(e).__name__)
 
@@ -359,8 +359,10 @@ async def entrypoint(ctx: JobContext):
     def _(ev):
         item = ev.item
         if item.type == "message" and item.role in ("user", "assistant") and (text := getattr(item, "text_content", None)):
+            if item.role == "user":  # the reader marks a typed turn before feeding it; anything else is audio
+                client.origin, client.next_caller_origin = client.next_caller_origin or "voice", None
             try:
-                transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS]))
+                transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], client.origin))
             except asyncio.QueueFull:
                 log.warning("call %s: transcript line dropped, the queue is full", call_id)
         if item.type == "message":  # timings only, never the text; Task 7 reads these lines
@@ -393,7 +395,7 @@ async def entrypoint(ctx: JobContext):
     if channel != "voice":  # typed caller text is read for chat and chat+voice only
         def post(who: str, text: str) -> bool:
             try:
-                transcript.put_nowait((who, text[:TRANSCRIPT_CHARS]))
+                transcript.put_nowait((who, text[:TRANSCRIPT_CHARS], "chat"))
                 return True
             except asyncio.QueueFull:
                 return False

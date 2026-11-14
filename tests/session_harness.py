@@ -493,7 +493,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
     from synapse.workers import agent
 
     ctx = FakeJobCtx(participant)
-    ctx.checkpoints, ctx.save_kwargs, ctx.checkpoint_cancelled, ctx.seeded = [], {}, False, []
+    ctx.checkpoints, ctx.save_kwargs, ctx.checkpoint_cancelled, ctx.seeded, ctx.lines = [], {}, False, [], []
     if metadata is not None:
         ctx.job.metadata = json.dumps(metadata)
 
@@ -507,6 +507,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
 
     class Client:
         call_id = "c1"
+        origin, next_caller_origin = "voice", None
 
         def __init__(self, *a, **kw):
             ctx.client = ctx.client or self  # the first built is the call-state client
@@ -554,6 +555,9 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
             ctx.events.append("aclose")
             if aclose_raises:
                 raise RuntimeError("close failed")
+
+        async def transcript(self, who, text, final=True, origin=None):
+            ctx.lines.append((who, text, origin or self.origin))
 
         def seed_seq(self, rec):
             ctx.seeded.append(rec.get("transcript_next_seq"))

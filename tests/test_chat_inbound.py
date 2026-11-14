@@ -227,3 +227,36 @@ def test_entrypoint_seeds_before_lines_on_redispatch_and_resume(monkeypatch, met
     ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", **meta})
     asyncio.run(agent.entrypoint(ctx))
     assert ctx.seeded == [5]
+
+
+def test_reader_marks_the_turn_typed_before_the_listener_and_clears_it_after(tmp_path):
+    h, r, _ = mk(tmp_path)
+    seen = []
+    h.session.on("conversation_item_added", lambda e: e.item.role == "user" and seen.append(r._source.next_caller_origin))
+    feed(h, r, ev(1, "freeze my debit card"))
+    assert seen == ["chat"] and r._source.next_caller_origin is None
+
+
+def test_ignored_turn_is_posted_by_the_reader_with_chat_origin(monkeypatch):
+    import json
+
+    from synapse.workers import agent
+    from tests.session_harness import fake_job_ctx
+    ctx = fake_job_ctx(monkeypatch)
+    ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", "channel": "chat"})
+    seen = []
+
+    class Rec:
+        def __init__(self, src, session, post, **kw):
+            seen.append(post)
+
+        async def run(self):
+            pass
+    monkeypatch.setattr(agent, "ChatReader", Rec)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        seen[0]("caller", "ignored text")
+        await asyncio.sleep(0.05)
+    asyncio.run(go())
+    assert ctx.lines == [("caller", "ignored text", "chat")]

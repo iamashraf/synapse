@@ -1,7 +1,10 @@
 FROM docker.io/library/python:3.14-slim-trixie@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 HOME=/home/app
-COPY deploy/requirements.lock /tmp/requirements.lock
-RUN pip install --require-hashes --no-deps --only-binary=:all: -r /tmp/requirements.lock && rm /tmp/requirements.lock \
+COPY deploy/requirements.lock deploy/requirements-langgraph.lock /tmp/
+# the LangGraph flow engine (dependency group langgraph) is a second lock; the pins they share are identical, so pip skips them
+RUN pip install --require-hashes --no-deps --only-binary=:all: -r /tmp/requirements.lock \
+ && pip install --require-hashes --no-deps --only-binary=:all: -r /tmp/requirements-langgraph.lock \
+ && rm /tmp/requirements.lock /tmp/requirements-langgraph.lock \
  && python -m pip uninstall -y pip setuptools wheel \
  && useradd --uid 1000 --create-home --home-dir /home/app --shell /usr/sbin/nologin app
 WORKDIR /app

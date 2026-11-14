@@ -11,6 +11,7 @@ import { renderApp, testQueryClient } from '@/test/helpers';
 import CallDetailScreen, { type FlowViewProps } from './CallDetailScreen';
 import { wallTestIds } from './testIds';
 import detailCss from './detail.css?raw';
+import { rolesFor } from '@/auth';
 
 type Listener = (event: MessageEvent<string>) => void;
 class FakeSource implements EventSourceLike {
@@ -471,7 +472,7 @@ describe('call detail', () => {
       req.url.startsWith('/api/calls/') ? Promise.resolve(new Response('{}', { status: 403 })) : fixtureTransport(req));
     setFixtureUser('supervisor');
     renderApp('/wall/a210');
-    expect(await screen.findByText(/The live wall needs a supervisor or an administrator/)).toBeTruthy();
+    expect(await screen.findByText(new RegExp(`The live wall needs ${rolesFor('calls.watch')}`))).toBeTruthy();
   });
 
   it('fetches nothing for a role without calls.watch', async () => {

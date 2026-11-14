@@ -9,6 +9,7 @@ import type { EventSourceLike } from '@/live';
 import { renderApp } from '@/test/helpers';
 import { endedReasonText } from './messages';
 import { wallTestIds } from './testIds';
+import { rolesFor } from '@/auth';
 
 type Listener = (event: MessageEvent<string>) => void;
 class FakeSource implements EventSourceLike {
@@ -302,7 +303,7 @@ describe('live wall', () => {
     setFixtureUser('supervisor');
     setTransport(callsAnswer(() => new Response('{}', { status: 403 })));
     renderApp('/wall');
-    expect(await screen.findByText(/The live wall needs a supervisor or an administrator/)).toBeTruthy();
+    expect(await screen.findByText(new RegExp(`The live wall needs ${rolesFor('calls.watch')}`))).toBeTruthy();
   });
 
   it('dims the table and shows the last fresh time when the stream drops', async () => {

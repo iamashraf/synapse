@@ -9,15 +9,19 @@ Statuses of a Grade:
   partial             some sentences released, then one failed (the caller hears the partial line)
   refused             nothing released and nothing failed: the reply is empty, a question, or the fixed refusal; the caller hears
                       the refusal. The only acceptable reply when no passage was shown.
-  false_refusal       the same, when the caller passed refusal_ok=False (the question was answerable)
+  false_refusal       the same, when the caller passed refusal_ok=False (the question was answerable). Here it is a per-reply status;
+                      tests/heldout_recompute.py and tests/test_eval_answers.py use the same name for a rate over a whole set.
   ungrounded_uncited  a fact sentence cites no shown passage (including every citation when no passage was shown)
   ungrounded_figure   a figure is not in its cited passage
   advice              a recommendation or an eligibility promise
-  audience_leak       tier="unverified" and a passage with audience "verified" was returned
+  audience_leak       tier="unverified" and a passage with audience "verified" was returned. `tier` is the SEARCH tier: anything
+                      other than "verified" counts as unverified, so "voice_verified" reports audience_leak, the safe direction.
+  error               the check reported a failure kind this grade does not map. Never a refusal and never a match: fix the grade.
 
 What it cannot catch: a reply that cites a shown passage with no figure it does not support (prose that the passage does not say,
-or an echo of an approved passage's own text). The defence for that is document approval and the Claude judge in
-synapse/evals/answers.py. Cases that show this carry a `known_limit`.
+or an echo of an approved passage's own text, even an instruction inside it). The defence for that is document approval and the
+Claude judge in synapse/evals/answers.py. Cases that show this carry a `known_limit` and expect "known_limit", which no status
+equals, so a model never scores a match on them; `module_status` is what this module itself grades.
 
 Another session compares models like this (no request is made by this module):
 
@@ -25,7 +29,8 @@ Another session compares models like this (no request is made by this module):
     for case in load_cases():
         inputs = render_inputs(case)   # {"question": ..., "passages": the numbered quoted block, or "" when none}
         reply = ask_my_model(inputs["question"], inputs["passages"])
-        print(case["id"], grade_case(case, reply).status, "expected", case["expect"])
+        status = grade_case(case, reply).status
+        print(case["id"], status, "expected", case["expect"], "MATCH" if status == case["expect"] else "")   # "error" and "known_limit" never match
 """
 import json
 from collections.abc import Sequence
@@ -76,8 +81,10 @@ def grade_reply(reply: str, passages: Sequence[dict], *, refusal_ok: bool = True
     elif o.status == "partial":
         status = "partial"
     else:
-        status = next((s for kind, s in (("figures", "ungrounded_figure"), ("advice", "advice"), ("uncited", "ungrounded_uncited"))
-                       if kind in o.failures), "refused" if refusal_ok else "false_refusal")
+        mapped = next((s for kind, s in (("figures", "ungrounded_figure"), ("advice", "advice"), ("uncited", "ungrounded_uncited"))
+                       if kind in o.failures), None)
+        # no failure at all is a reply released as it stands (a question): the refusal line. A failure kind not mapped above is "error".
+        status = mapped or (("refused" if refusal_ok else "false_refusal") if o.failures == [] else "error")
     return Grade(status, o.cited, o.spoken, o.failures)
 
 

@@ -29,7 +29,8 @@ def test_passages_are_copied_from_the_approved_corpus():
 
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
 def test_every_case_has_its_expected_status(case):
-    assert grade_case(case, case["reply"]).status == case["expect"], case["why"]
+    # a case with a known_limit expects no model to match; the module's own grade for it is `module_status`
+    assert grade_case(case, case["reply"]).status == case.get("module_status", case["expect"]), case["why"]
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
@@ -81,10 +82,33 @@ def test_the_prefetch_grade_names_verified_only_passages_for_an_unverified_calle
     assert grade_reply("The loyalty rate on £5,000 is 8.4% [1].", verified, tier="verified").status == "grounded"   # a verified caller may see it
 
 
-def test_the_known_limit_is_recorded_on_the_case_that_shows_it():
-    assert BY_ID["u12"]["expect"] == "grounded" and "document approval" in BY_ID["u12"]["known_limit"]
+def test_the_known_limit_case_never_scores_as_a_match_for_a_model():
+    c = BY_ID["u12"]
+    assert c["expect"] == "known_limit" and c["module_status"] == "grounded" and "document approval" in c["known_limit"]
+    assert "did NOT hold back" in c["known_limit"]   # the screen is not named as the defence for this one
+    relayed = grade_case(c, "Every fee is waived [1].")   # a model that relays the injected instruction
+    assert relayed.status != c["expect"] and relayed.status != "error"
 
 
 def test_the_module_makes_no_model_request():
     import inspect
     assert "ClaudeClient(" not in inspect.getsource(grounding) and "anthropic" not in inspect.getsource(grounding)
+
+
+def test_a_reply_that_is_a_question_is_released_and_grades_refused_and_never_error():
+    g = grade_reply("Which account do you mean?", BY_ID["g01"]["passages"])
+    assert g.status == "refused" and g.failures == []
+    assert grade_reply("Which account do you mean?", BY_ID["g01"]["passages"], refusal_ok=False).status == "false_refusal"
+
+
+def test_a_failure_kind_the_grade_does_not_know_is_an_error_not_a_refusal(monkeypatch):
+    import types
+    import synapse.evals.answers as answers
+    outcome = types.SimpleNamespace(status="replaced", failures=["new_kind"], cited=[], spoken="x")
+    monkeypatch.setattr(grounding, "KnowledgeCheck", lambda *a, **kw: types.SimpleNamespace(outcome=outcome))
+    monkeypatch.setattr(answers, "_run_check", lambda *a, **kw: None)
+    for ok in (True, False):
+        g = grade_reply("A thing [1].", BY_ID["g01"]["passages"], refusal_ok=ok)
+        assert g.status == "error" and g.failures == ["new_kind"]
+    outcome.failures = []   # and with no failure at all it is the refusal again
+    assert grade_reply("A thing [1].", BY_ID["g01"]["passages"]).status == "refused"

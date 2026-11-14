@@ -60,7 +60,7 @@ def test_create_call_span_has_session(traced):
     assert s.name == "callstate POST /calls"
 
 
-def test_refused_action_records_reason_and_agent(traced):
+def test_refused_action_records_reason_and_no_label_from_the_header(traced):
     c, exp, app = traced
     call = c.post("/calls").json()
     tok = app.state.calls[call["call_id"]]["worker_token"]
@@ -70,7 +70,7 @@ def test_refused_action_records_reason_and_agent(traced):
     s = by_route(exp, "/calls/{call_id}/action/list_cards")[0]
     assert s.attributes["synapse.outcome"] == "refused"
     assert s.attributes["synapse.refusal_reason"] == "state is unverified"
-    assert s.attributes["langfuse.observation.metadata.agent"] == "lost_card"
+    assert "langfuse.observation.metadata.agent" not in s.attributes  # X-Synapse-Agent is forgeable: it never labels a span
     assert s.attributes["http.response.status_code"] == 403
     assert s.name == "callstate POST /calls/{call_id}/action/list_cards"
 
@@ -92,20 +92,15 @@ def test_unaudited_4xx_is_refused_with_http_status(traced):
 
 
 @pytest.mark.parametrize("value", ["Lost Card!", "x" * 33, "../etc"])
-def test_bad_agent_header_recorded_as_unknown(traced, value):
+def test_agent_header_value_never_reaches_the_span(traced, value):
     c, exp, app = traced
     call = c.post("/calls").json()
     tok = app.state.calls[call["call_id"]]["worker_token"]
     c.get(f"/calls/{call['call_id']}/state", headers={"Authorization": f"Bearer {tok}", "X-Synapse-Agent": value})
     found = by_route(exp, "/calls/{call_id}/state")
     assert len(found) == 1
-    assert found[0].attributes["langfuse.observation.metadata.agent"] == "unknown"
+    assert "langfuse.observation.metadata.agent" not in found[0].attributes
     assert value not in json.dumps(dict(found[0].attributes))
-
-
-def test_newline_agent_header_is_unknown():
-    from synapse.tracing import _agent
-    assert _agent({"headers": [(b"x-synapse-agent", b"lost_card\nfoo")]}) == "unknown"
 
 
 def test_health_and_static_not_traced(traced):
@@ -113,15 +108,6 @@ def test_health_and_static_not_traced(traced):
     c.get("/")
     c.get("/healthz")
     assert len(spans(exp)) == 0  # get_finished_spans returns a tuple
-
-
-def test_parent_trace_is_continued(traced):
-    c, exp, _ = traced
-    tp = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
-    c.get("/calls/" + "a" * 32 + "/state", headers={"traceparent": tp, "Authorization": "Bearer x"})  # no stored trace for it
-    s = by_route(exp, "/calls/{call_id}/state")[0]
-    assert format(s.context.trace_id, "032x") == "0af7651916cd43dd8448eb211c80319c"
-    assert format(s.parent.span_id, "016x") == "b7ad6b7169203331"
 
 
 def test_no_secret_in_service_spans(traced):
@@ -147,7 +133,7 @@ def test_memory_refusal_records_reason(tmp_path, mem):
     assert r.status_code == 403
     s = by_route(exp, "/calls/{call_id}/memory")[0]
     assert s.attributes["synapse.outcome"] == "refused" and s.attributes["synapse.refusal_reason"] == "caller not verified"
-    assert s.attributes["langfuse.session.id"] == "abcdef02abcdef02abcdef02abcdef02" and s.attributes["langfuse.observation.metadata.agent"] == "lost_card"
+    assert s.attributes["langfuse.session.id"] == "abcdef02abcdef02abcdef02abcdef02" and "langfuse.observation.metadata.agent" not in s.attributes
 
 
 def test_memory_bad_token_records_reason(tmp_path, mem):
@@ -229,12 +215,14 @@ def test_unmatched_route_and_bad_call_id_are_not_recorded_raw(traced):
     assert spans(exp)[0].attributes["http.route"] == "unmatched"
 
 
-def test_agent_header_ignored_without_bearer(traced):
+def test_agent_header_never_labels_a_span(traced):
     c, exp, _ = traced
     call = c.post("/calls", headers={"X-Synapse-Agent": "lost_card"}).json()
     c.post(f"/calls/{call['call_id']}/verify", json={"customer_id": "C1001", "pin": "0", "card_last4": "1"},
            headers={"X-Keypad-Token": call["keypad_token"], "X-Synapse-Agent": "lost_card"})
-    assert all(s.attributes["langfuse.observation.metadata.agent"] == "caller" for s in spans(exp))
+    created = by_route(exp, "/calls")[0]
+    assert created.attributes["langfuse.observation.metadata.agent"] == "caller"  # the creation route is the caller's, whatever the header says
+    assert all("langfuse.observation.metadata.agent" not in s.attributes for s in spans(exp) if s is not created)
 
 
 def test_exception_status_is_masked_on_export():
@@ -306,7 +294,7 @@ def test_closed_is_traced_like_the_other_worker_routes(traced):
     assert s.name == "callstate POST /calls/{call_id}/closed"
     assert s.attributes["synapse.outcome"] == "allowed"
     assert s.attributes["langfuse.session.id"] == call["call_id"]
-    assert s.attributes["langfuse.observation.metadata.agent"] == "front_door"
+    assert "langfuse.observation.metadata.agent" not in s.attributes
 
 
 @pytest.mark.parametrize("which", ["callstate", "memory"])
@@ -524,3 +512,54 @@ def test_rotated_client_leaf_is_used_by_the_next_new_connection(tmp_path, keep_a
         provider.shutdown()
         srv_.shutdown()
     assert [s[3] for s in seen] == expected
+
+
+FORGED_ID = "0af7651916cd43dd8448eb211c80319c"
+
+
+def assert_fresh_root_with_one_link(s):
+    assert s.parent is None and format(s.context.trace_id, "032x") != FORGED_ID
+    assert "langfuse.observation.metadata.agent" not in s.attributes
+    assert [format(l.context.trace_id, "032x") for l in s.links] == [FORGED_ID]
+
+
+def test_memory_junk_bearer_and_forged_traceparent_is_refused_on_a_fresh_root_with_a_link(tmp_path, mem):
+    provider, exp = mem
+    c = TestClient(create_memory_app(FakeCallState(), str(tmp_path / "m.db"), tracer_provider=provider))
+    r = c.get("/calls/abcdef01abcdef01abcdef01abcdef01/memory",
+              headers={"Authorization": "Bearer junk", "X-Synapse-Agent": "lost_card", "traceparent": TP_SAMPLED})
+    assert r.status_code == 403
+    assert_fresh_root_with_one_link(by_route(exp, "/calls/{call_id}/memory")[0])
+
+
+def test_callstate_junk_bearer_and_forged_traceparent_is_refused_on_a_fresh_root_with_a_link(traced):
+    c, exp, _ = traced
+    r = c.get(f"/calls/{'a' * 32}/state", headers={"Authorization": "Bearer junk", "traceparent": TP_SAMPLED})
+    assert r.status_code in (403, 404)
+    assert_fresh_root_with_one_link(by_route(exp, "/calls/{call_id}/state")[0])
+
+
+def test_a_service_without_the_hook_never_adopts_a_header_even_with_a_valid_credential(mem):
+    from fastapi import FastAPI
+
+    from synapse.tracing import trace_requests
+    provider, exp = mem
+    app = FastAPI()
+
+    @app.get("/calls/{call_id}/state")
+    def state(call_id: str):
+        return {}
+    trace_requests(app, "svc", provider)
+    for tp in (TP_SAMPLED, TP_UNSAMPLED):  # an unsampled claim does not switch recording off
+        TestClient(app).get("/calls/" + "a" * 32 + "/state", headers={"Authorization": "Bearer ok", "traceparent": tp})
+    found = by_route(exp, "/calls/{call_id}/state")
+    assert len(found) == 2
+    for s in found:
+        assert_fresh_root_with_one_link(s)
+        assert s.context.trace_flags.sampled
+
+
+def test_a_malformed_traceparent_gives_no_link(traced):
+    c, exp, _ = traced
+    c.get(f"/calls/{'a' * 32}/state", headers={"traceparent": "00-xyz-1-01"})
+    assert by_route(exp, "/calls/{call_id}/state")[0].links == ()

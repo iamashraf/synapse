@@ -18,13 +18,12 @@ from opentelemetry.propagate import extract, inject
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
-from opentelemetry.trace import SpanKind, Status
+from opentelemetry.trace import Link, SpanKind, Status
 
 from synapse.guard import _ITEM_RE, _RUN, _weight, mask_output, redact_keypad, redact_secrets
 
 AGENT_KEY = "langfuse.observation.metadata.agent"
 AGENT_HEADER = "X-Synapse-Agent"
-_AGENT_RE = re.compile(r"[a-z_]{1,32}")
 _CALL_PATH = re.compile(r"/(?:staff/)?calls/([0-9a-f]{32})(?:/|$)")
 _TRACE_ID_RE, _SPAN_ID_RE = re.compile(r"[0-9a-f]{32}"), re.compile(r"[0-9a-f]{16}")
 _CALL_ID_RE = re.compile(r"[0-9a-f]{32}")  # what call-state's create_call generates (token_hex(16))
@@ -275,42 +274,33 @@ def set_call(call_id: str) -> None:
     span.set_attributes(call_attributes(call_id, agent))
 
 
-def _agent(scope) -> str:
-    for k, v in scope["headers"]:
-        if k == AGENT_HEADER.lower().encode():
-            value = v.decode("latin-1")
-            return value if _AGENT_RE.fullmatch(value) else "unknown"
-    return "caller"
-
-
-def _has_bearer(scope) -> bool:
-    return any(k == b"authorization" and v[:7].lower() == b"bearer " for k, v in scope["headers"])
-
-
 class _TraceRequests:
-    """Pure ASGI middleware: one SERVER span per /calls request. Never records headers, queries or bodies.
+    """Pure ASGI middleware: one SERVER span per call request. Never records headers, queries or bodies.
 
-    Only a request with a bearer token (service to service) may name an agent or join a trace; anyone else is
-    `caller` on a fresh root span, so an anonymous client cannot forge a label or switch sampling off.
-    """
+    The span is a fresh root (call-state: under the call's stored trace). An incoming traceparent is a link, and the
+    X-Synapse-Agent header never labels a span: both are forgeable before any credential is checked."""
 
     def __init__(self, app, service: str, provider: TracerProvider,
                  stored_trace: Callable[[str], tuple[str, str] | None] | None = None):
         self.app, self.service, self.tracer = app, service, provider.get_tracer("synapse.service")
         self.stored_trace = stored_trace  # call id -> (trace id, parent span id): the call's own trace
 
-    def _parent(self, path: str, method: str, trusted: bool, carrier: dict) -> otel_context.Context:
-        """With the stored-trace hook (call-state): a call's own trace wins over any header, and the creation request
-        is always a fresh root (nothing authenticates it). Where no stored trace exists, or without the hook, a bearer
-        request's own traceparent is continued, else a fresh root."""
-        if self.stored_trace:
-            if method == "POST" and path == "/calls":
-                return otel_context.Context()
-            if (m := _CALL_PATH.match(path)) and (ctx := self._stored_context(m.group(1))) is not None:
-                return ctx
-        if trusted and (ctx := extract(carrier)) and trace.get_current_span(ctx).get_span_context().is_valid:
-            return ctx
+    def _parent(self, path: str, method: str) -> otel_context.Context:
+        """Every request span is a fresh root, except a call's own requests on a service with the stored-trace hook
+        (call-state), which hang under the call's stored trace. A header is never a parent: see _claimed_link."""
+        if self.stored_trace and not (method == "POST" and path == "/calls") and (m := _CALL_PATH.match(path)):
+            return self._stored_context(m.group(1)) or otel_context.Context()
         return otel_context.Context()
+
+    @staticmethod
+    def _claimed_link(scope) -> list[Link]:
+        """A syntactically valid traceparent is only a claim: it becomes a link, never the parent."""
+        try:
+            carrier = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"] if k == b"traceparent"}
+            sc = trace.get_current_span(extract(carrier)).get_span_context()
+            return [Link(sc)] if sc.is_valid else []
+        except Exception:
+            return []
 
     def _stored_context(self, call_id: str) -> otel_context.Context | None:
         try:  # tracing must never fail a request: a bad stored value or a store error means no stored trace
@@ -328,9 +318,7 @@ class _TraceRequests:
         path = scope.get("path", "")
         if scope["type"] != "http" or not (path == "/calls" or path.startswith("/calls/") or _CALL_PATH.match(path)):
             return await self.app(scope, receive, send)
-        trusted = _has_bearer(scope)
-        carrier = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"] if k == b"traceparent"}
-        agent = "console" if path.startswith("/staff/") else _agent(scope) if trusted else "caller"
+        attrs = {AGENT_KEY: "console"} if path.startswith("/staff/") else {}  # never a label taken from a request header
         status = 500
 
         async def send_wrapper(message):
@@ -341,8 +329,8 @@ class _TraceRequests:
 
         with self.tracer.start_as_current_span(
                 f"{self.service} {scope['method']} unmatched", kind=SpanKind.SERVER,
-                context=self._parent(path, scope["method"], trusted, carrier),
-                attributes={AGENT_KEY: agent}, record_exception=False, set_status_on_exception=False) as span:
+                context=self._parent(path, scope["method"]), links=self._claimed_link(scope),
+                attributes=attrs, record_exception=False, set_status_on_exception=False) as span:
             failed = False
             try:
                 await self.app(scope, receive, send_wrapper)
@@ -351,11 +339,11 @@ class _TraceRequests:
                 raise
             finally:
                 try:  # tracing must never fail a request or replace the handler's own exception
-                    self._finish(span, scope, agent, status, failed)
+                    self._finish(span, scope, status, failed)
                 except Exception:
                     pass
 
-    def _finish(self, span, scope, agent: str, status: int, failed: bool) -> None:
+    def _finish(self, span, scope, status: int, failed: bool) -> None:
         if not span.is_recording():
             return
         route = getattr(scope.get("route"), "path", "unmatched")  # never the raw caller-controlled path
@@ -364,7 +352,7 @@ class _TraceRequests:
                              "http.response.status_code": status})
         call_id = scope.get("path_params", {}).get("call_id")
         if isinstance(call_id, str) and _CALL_ID_RE.fullmatch(call_id):
-            span.set_attributes(call_attributes(call_id, agent))
+            span.set_attributes({k: v for k, v in call_attributes(call_id, "").items() if k != AGENT_KEY})
         if "synapse.outcome" not in span.attributes:
             outcome = "error" if failed or status >= 500 else "refused" if status >= 400 else "allowed"
             span.set_attribute("synapse.outcome", outcome)

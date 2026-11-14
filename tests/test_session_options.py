@@ -49,7 +49,7 @@ def test_starting_values():
     assert th["interruption"].get("discard_audio_if_uninterruptible", True) is True  # audio over a read-back is dropped
 
 
-def test_the_built_session_is_local_and_its_model_call_settings_are_explicit(monkeypatch):
+def test_the_built_session_is_local_and_its_model_call_settings_are_explicit(monkeypatch, no_llm_prewarm):
     monkeypatch.setenv("STT_URL", "http://127.0.0.1:1/v1")
     monkeypatch.setenv("TTS_URL", "http://127.0.0.1:2/v1")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
@@ -445,7 +445,7 @@ def test_the_voice_detector_waits_0_40_s_of_silence_and_the_confirmation_grace_i
     assert confirm.VAD_PREFIX_PADDING == common.VAD_PREFIX_PADDING
 
 
-def test_the_echo_warm_up_is_set_explicitly_to_half_a_second(monkeypatch):
+def test_the_echo_warm_up_is_set_explicitly_to_half_a_second(monkeypatch, no_llm_prewarm):
     monkeypatch.setenv("STT_URL", "http://127.0.0.1:1/v1")
     monkeypatch.setenv("TTS_URL", "http://127.0.0.1:2/v1")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")

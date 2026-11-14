@@ -222,6 +222,56 @@
           "reason": "replaced by v002"
         }
       ]
+    },
+    "product_line": {
+      "versions": {
+        "v001": {
+          "state": "candidate",
+          "sha256": "b0917ec1c8989cdee35001a3d054d61854e8db4a55e651ef47399ab0efeb6c24",
+          "file_sha256": "f511cdf7a1da68df08ccdcb9f804c9d0f7e1c7799cb20acd31890147b25eb44a",
+          "parent": null,
+          "state_changed_at": "2026-11-14T11:07:56Z",
+          "replaced": null,
+          "gate": null,
+          "by": "user",
+          "channel": "shell",
+          "approval": null
+        }
+      },
+      "transitions": [
+        {
+          "version": "v001",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-14T11:07:56Z",
+          "reason": "candidate added"
+        }
+      ]
+    },
+    "chat_to_call_line": {
+      "versions": {
+        "v001": {
+          "state": "candidate",
+          "sha256": "a3e52aff7b01b0b137221640101e3f7b7fb64e1f33ffb786614551f139e1df17",
+          "file_sha256": "fe400ff12778e2ebcb2491e512affdc1bede5a0337413a6da6ac88713bf2031a",
+          "parent": null,
+          "state_changed_at": "2026-11-14T11:07:56Z",
+          "replaced": null,
+          "gate": null,
+          "by": "user",
+          "channel": "shell",
+          "approval": null
+        }
+      },
+      "transitions": [
+        {
+          "version": "v001",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-14T11:07:56Z",
+          "reason": "candidate added"
+        }
+      ]
     }
   }
 }

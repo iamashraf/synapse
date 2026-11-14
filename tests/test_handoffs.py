@@ -649,7 +649,7 @@ def test_label_header_and_tools_follow_a_handoff_and_a_hand_back(tmp_path, monke
 
 
 FRONT_DOOR_TOOLS = ["check_verification", "transfer"]
-LOST_CARD_TOOLS = ["list_cards", "recall_memory", "request_freeze", "transfer"]
+LOST_CARD_TOOLS = ["check_balance", "list_cards", "list_transactions", "open_dispute", "order_replacement_card", "recall_memory", "request_freeze", "transfer"]
 NO_SUCH = "No such agent. Use a name from your Tools section."
 
 

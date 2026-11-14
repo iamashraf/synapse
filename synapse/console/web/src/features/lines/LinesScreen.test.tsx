@@ -7,7 +7,11 @@ import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
 
 const scenarioFor = (path: RegExp, scenario: Scenario) => { setTransport((req) => fixtureTransport(path.test(req.url) ? { ...req, scenario } : req)); };
-const rowOf = async (name: string) => within(await screen.findByRole('table', { name: 'Phone numbers list' })).getAllByRole('row').find((r) => within(r).queryByText(name))!;
+const rowOf = async (name: string) => {
+  const row = within(await screen.findByRole('table', { name: 'Phone numbers list' })).getAllByRole('row').find((r) => within(r).queryByText(name));
+  if (!row) throw new Error(`no row for ${name}`);
+  return row;
+};
 const change = async (name: string) => { await userEvent.click(within(await rowOf(name)).getByRole('button', { name: `Change the version that ${name} runs` })); return screen.findByRole('dialog'); };
 
 describe('phone numbers page', () => {

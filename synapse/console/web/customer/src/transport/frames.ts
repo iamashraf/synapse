@@ -1,0 +1,54 @@
+import type { Expect, From, Tier, TransportEvent } from './types';
+
+const ROLES: Readonly<Record<string, From>> = { caller: 'you', assistant: 'assistant', person: 'agent' };
+const TIERS: ReadonlySet<string> = new Set<Tier>(['none', 'voice_verified', 'strong_verified']);
+const EXPECTS: ReadonlySet<string> = new Set(['id', 'dob', 'code', 'pin']);
+
+type Frame = Record<string, unknown>;
+
+const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+
+/**
+ * Maps one gateway SSE frame to page events. `message` and `state` (state, channel, reason) exist on call-state today.
+ * The extra `state` fields (verification, expect, queue_position, eta_minutes, agent, on, attempts_left) are the
+ * planned B9 shape: a frame without them still parses.
+ */
+export function mapFrame(name: string, raw: string): TransportEvent[] {
+  let data: Frame;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return [];
+    data = parsed as Frame;
+  } catch {
+    return [];
+  }
+  if (name === 'message') {
+    const from = ROLES[str(data['role']) ?? ''];
+    const seq = num(data['seq']);
+    const text = str(data['text']);
+    return from && seq !== undefined && text !== undefined ? [{ type: 'message', id: `s${String(seq)}`, from, text }] : [];
+  }
+  if (name !== 'state') return [];
+  const out: TransportEvent[] = [];
+  const state = str(data['state']);
+  const verification = str(data['verification']);
+  if (verification !== undefined && TIERS.has(verification)) out.push({ type: 'verification', tier: verification as Tier });
+  if ('expect' in data) {
+    const kind = str(data['expect']);
+    out.push({ type: 'expect', kind: kind !== undefined && EXPECTS.has(kind) ? (kind as Expect) : null });
+  }
+  const left = num(data['attempts_left']);
+  if (state === 'secret_wrong') out.push({ type: 'secret_error', reason: 'wrong', ...(left === undefined ? {} : { attemptsLeft: left }) });
+  else if (state === 'secret_dead') out.push({ type: 'secret_error', reason: 'dead' });
+  else if (state === 'person_joined') out.push({ type: 'agent', state: 'joined', name: str(data['agent']) ?? 'A colleague' });
+  else if (state === 'person_left') out.push({ type: 'agent', state: 'left' });
+  else if (state === 'queued') {
+    const position = num(data['queue_position']);
+    const eta = num(data['eta_minutes']);
+    if (position !== undefined) out.push({ type: 'queue', position, ...(eta === undefined ? {} : { etaMinutes: eta }) });
+  } else if (state === 'typing') out.push({ type: 'typing', on: data['on'] !== false });
+  else if (state === 'idle_warning') out.push({ type: 'idle_warning', on: true });
+  else if (state === 'ended') out.push({ type: 'ended' });
+  return out;
+}

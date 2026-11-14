@@ -1,0 +1,125 @@
+/** Plays the demo path with no gateway. Built only under VITE_FIXTURES; the production build drops this module. */
+import { FALLBACK_LINES } from './lines';
+import type { CallerTransport, DemoPhone, From, SecretKind, TransportEvent } from './types';
+
+/** The code the fixture phone shows and the fixture accepts. */
+export const FIXTURE_CODE = '482913';
+export const fixtureDemoPhone: DemoPhone = { read: () => Promise.resolve({ code: FIXTURE_CODE, contactLast2: '42' }) };
+
+const PLACEHOLDERS: Record<SecretKind, string> = { id: '[customer ID withheld]', dob: '[date of birth withheld]', code: '[code withheld]' };
+const SAY = {
+  greet: 'Hello. I am the Synapse Bank automated assistant. I can help with cards, balances and a lost or stolen card. What do you need?',
+  callGreet: 'Hello, this is the Synapse Bank automated assistant. How can I help?',
+  askId: 'I am sorry to hear that. First I need to confirm it is you. What is your customer ID?',
+  askDob: 'Thank you. What is your date of birth?',
+  askCode: 'We have sent a code by text message to your phone ending 42. Type the 6 digits here.',
+  ok: 'Thank you. We have confirmed it is you.',
+  pin: 'To block the card I need your PIN. Do not type it here. Use the secure keypad.',
+  blocked: 'Thank you. Your card is blocked and a new one is on its way.',
+  handoff: 'I will pass you to a person now. They will see this chat, so you will not need to repeat yourself.',
+  agent: 'Hello, this is Sam. I can see you want to block a lost debit card. Which card is it?',
+  other: 'I can help with cards, balances and a lost or stolen card. What do you need?',
+};
+
+export function createFixtureTransport({ delay = 400 }: { delay?: number } = {}): CallerTransport {
+  const listeners = new Set<(event: TransportEvent) => void>();
+  const log: string[] = ['Synapse Bank chat transcript', ''];
+  let started = false;
+  let ids = 0;
+  let wrongTries = 0;
+  const emit = (event: TransportEvent) => {
+    listeners.forEach((l) => { l(event); });
+  };
+  const later = (fn: () => void, n = 1) => { setTimeout(fn, delay * n); };
+  const say = (from: From, text: string, secret = false) => {
+    ids += 1;
+    log.push(`${from === 'you' ? 'You' : from === 'agent' ? 'Sam, a person' : 'Automated assistant'}: ${text}`);
+    emit({ type: 'message', id: `f${String(ids)}`, from, text, ...(secret ? { secret } : {}) });
+  };
+  const assistant = (text: string, then?: () => void) => {
+    emit({ type: 'typing', on: true });
+    later(() => {
+      emit({ type: 'typing', on: false });
+      say('assistant', text);
+      then?.();
+    });
+  };
+  const goLive = () => {
+    emit({ type: 'mic', status: 'prompt' });
+    later(() => { emit({ type: 'call', state: 'connecting' }); }, 1);
+    later(() => { emit({ type: 'call', state: 'live' }); }, 2);
+  };
+
+  return {
+    lines: () => Promise.resolve(FALLBACK_LINES),
+    start(channel) {
+      if (started) return Promise.reject(new Error('the fixture session is already started'));
+      started = true;
+      emit({ type: 'started', ref: 'f1xture0', channel });
+      if (channel === 'chat') assistant(SAY.greet);
+      else {
+        goLive();
+        later(() => { say('assistant', SAY.callGreet); }, 3);
+        later(() => { emit({ type: 'verification', tier: 'voice_verified' }); }, 4);
+      }
+      return Promise.resolve();
+    },
+    send(text) {
+      say('you', text);
+      if (/person|human|agent/i.test(text)) {
+        assistant(SAY.handoff, () => {
+          emit({ type: 'queue', position: 2, etaMinutes: 1 });
+          later(() => {
+            emit({ type: 'agent', state: 'joined', name: 'Sam' });
+            say('agent', SAY.agent);
+          }, 3);
+        });
+      } else if (/lost|stolen|card/i.test(text)) {
+        assistant(SAY.askId, () => { emit({ type: 'expect', kind: 'id' }); });
+      } else assistant(SAY.other);
+      return Promise.resolve();
+    },
+    submitSecret(kind, value) {
+      say('you', PLACEHOLDERS[kind], true);
+      if (kind === 'id') assistant(SAY.askDob, () => { emit({ type: 'expect', kind: 'dob' }); });
+      else if (kind === 'dob') assistant(SAY.askCode, () => { emit({ type: 'expect', kind: 'code' }); });
+      else if (value === FIXTURE_CODE) {
+        emit({ type: 'verification', tier: 'strong_verified' });
+        assistant(SAY.ok, () => {
+          say('assistant', SAY.pin);
+          emit({ type: 'expect', kind: 'pin' });
+        });
+      } else {
+        wrongTries += 1;
+        emit(wrongTries >= 3 ? { type: 'secret_error', reason: 'dead' } : { type: 'secret_error', reason: 'wrong', attemptsLeft: 3 - wrongTries });
+      }
+      return Promise.resolve();
+    },
+    keypad(input) {
+      if (input.pin !== undefined) {
+        emit({ type: 'expect', kind: null });
+        assistant(SAY.blocked);
+      }
+      return Promise.resolve();
+    },
+    switchChannel(to) {
+      emit({ type: 'switched', to });
+      if (to === 'call') goLive();
+      return Promise.resolve();
+    },
+    mute: () => Promise.resolve(),
+    hangup() {
+      started = false;
+      wrongTries = 0;
+      emit({ type: 'ended' });
+      return Promise.resolve();
+    },
+    download: () => Promise.resolve(new Blob([log.join('\n')], { type: 'text/plain' })),
+    forgetVoice: () => Promise.resolve(),
+    feedback: () => Promise.resolve(),
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+  };
+}

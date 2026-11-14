@@ -1,0 +1,275 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createRealTransport } from './realTransport';
+import type { JoinRoom, RoomHooks } from './livekit';
+import { mapFrame } from './frames';
+import { TransportError, type TransportEvent } from './types';
+
+interface Seen {
+  url: string;
+  init: RequestInit;
+  body: unknown;
+}
+
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const sse = (text: string, status = 200) =>
+  new Response(new ReadableStream({ start: (c) => { c.enqueue(new TextEncoder().encode(text)); c.close(); } }), { status });
+
+/** A fake gateway: `routes` maps "METHOD path" to a response (or a function of the call count). */
+function gateway(routes: Record<string, (n: number) => Response>) {
+  const seen: Seen[] = [];
+  const counts: Record<string, number> = {};
+  const fetchFn = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = input as string;
+    const key = `${init?.method ?? 'GET'} ${url}`;
+    counts[key] = (counts[key] ?? 0) + 1;
+    seen.push({ url, init: init ?? {}, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
+    const route = routes[key];
+    return Promise.resolve(route ? route(counts[key]) : json(404, { error: 'not_found' }));
+  });
+  return { fetch: fetchFn as unknown as typeof fetch, seen, count: (key: string) => counts[key] ?? 0 };
+}
+
+// an open stream that never ends, like a quiet real one
+const quiet = { 'GET /customer/events': () => new Response(new ReadableStream({ start: () => undefined }), { status: 200 }) };
+const make = (routes: Record<string, (n: number) => Response>, extra = {}) => {
+  const gw = gateway({ 'POST /customer/session': () => json(200, { ref: 'ab12cd34', channel: 'chat', line: 'main' }), ...quiet, ...routes });
+  const events: TransportEvent[] = [];
+  const transport = createRealTransport({ fetch: gw.fetch, backoff: () => 0, maxRetries: 3, ...extra });
+  transport.subscribe((e) => events.push(e));
+  return { gw, transport, events };
+};
+
+describe('requests', () => {
+  it('start posts the line and channel with the CSRF header, JSON type and same-origin credentials, then follows events', async () => {
+    const { gw, transport, events } = make({});
+    await transport.start('chat', 'lost_card');
+    const post = gw.seen.find((s) => s.url === '/customer/session');
+    expect(post?.body).toEqual({ line: 'lost_card', channel: 'chat' });
+    expect(post?.init.credentials).toBe('same-origin');
+    expect(post?.init.headers).toMatchObject({ 'X-Synapse-Customer': '1', 'Content-Type': 'application/json' });
+    expect(events[0]).toEqual({ type: 'started', ref: 'ab12cd34', channel: 'chat' });
+    await vi.waitFor(() => { expect(gw.count('GET /customer/events')).toBeGreaterThan(0); });
+  });
+  it('every POST route sends the CSRF header and a JSON body', async () => {
+    const ok = () => json(200, {});
+    const { gw, transport } = make({ 'POST /customer/chat/messages': ok, 'POST /customer/voice/forget': ok, 'POST /customer/feedback': ok, 'POST /customer/end': ok });
+    await transport.start('chat', 'main');
+    await transport.send('hello');
+    await transport.forgetVoice();
+    await transport.feedback(4, 'fine');
+    await transport.hangup();
+    const posts = gw.seen.filter((s) => s.init.method === 'POST');
+    expect(posts.map((p) => p.url)).toEqual(['/customer/session', '/customer/chat/messages', '/customer/voice/forget', '/customer/feedback', '/customer/end']);
+    for (const p of posts) expect(p.init.headers).toMatchObject({ 'X-Synapse-Customer': '1', 'Content-Type': 'application/json' });
+    expect(posts[1]?.body).toEqual({ text: 'hello' });
+    expect(posts[3]?.body).toEqual({ rating: 4, comment: 'fine' });
+  });
+  it('keypad posts customer_id, pin and card_last4 once, in the body only', async () => {
+    const { gw, transport } = make({ 'POST /customer/keypad': () => json(200, { verified: true }) });
+    await transport.start('chat', 'main');
+    await transport.keypad({ pin: '4821', customerId: 'C1042', cardLast4: '7788' });
+    const call = gw.seen.find((s) => s.url === '/customer/keypad');
+    expect(call?.body).toEqual({ customer_id: 'C1042', pin: '4821', card_last4: '7788' });
+    expect(JSON.stringify(gw.seen.map((s) => [s.url, s.init.headers]))).not.toMatch(/4821|C1042|7788/);
+  });
+  it('lines falls back to the five known lines when the gateway fails', async () => {
+    const { transport } = make({ 'GET /customer/lines': () => json(503, { error: 'unavailable' }) });
+    expect((await transport.lines()).map((l) => l.key)).toEqual(['main', 'lost_card', 'product', 'person', 'chat_to_call']);
+  });
+  it('lines reads the gateway list', async () => {
+    const { transport } = make({ 'GET /customer/lines': () => json(200, { lines: [{ key: 'main', label: 'Main line' }, { nope: 1 }], demo_phone: false }) });
+    expect(await transport.lines()).toEqual([{ key: 'main', label: 'Main line' }]);
+  });
+  it('download returns the server text as a text/plain Blob', async () => {
+    const { transport } = make({ 'GET /customer/transcript': () => new Response('Assistant: hi\nYou: [date of birth withheld]', { status: 200 }) });
+    await transport.start('chat', 'main');
+    const blob = await transport.download();
+    expect(blob.type).toBe('text/plain');
+    expect(await blob.text()).toContain('[date of birth withheld]');
+  });
+});
+
+describe('secrets', () => {
+  it('id is held, dob completes one verify/start body, code goes to verify/code; nothing in a URL, header or console', async () => {
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) => vi.spyOn(console, m));
+    const { gw, transport, events } = make({
+      'POST /customer/chat/verify/start': () => json(200, {}),
+      'POST /customer/chat/verify/code': () => json(200, { verified: true }),
+    });
+    await transport.start('chat', 'main');
+    await transport.submitSecret('id', 'C1042');
+    expect(gw.seen.filter((s) => s.url.includes('verify'))).toHaveLength(0);
+    await transport.submitSecret('dob', '1990-04-02');
+    await transport.submitSecret('code', '482913');
+    const verify = gw.seen.filter((s) => s.url.includes('/verify/'));
+    expect(verify.map((v) => [v.url, v.body])).toEqual([
+      ['/customer/chat/verify/start', { customer_id: 'C1042', dob: '1990-04-02' }],
+      ['/customer/chat/verify/code', { code: '482913' }],
+    ]);
+    const everythingElse = JSON.stringify(gw.seen.map((s) => [s.url, s.init.headers, s.init.method]));
+    expect(everythingElse).not.toMatch(/C1042|1990|482913/);
+    expect(JSON.stringify(events)).not.toMatch(/C1042|1990|482913/);
+    expect(events.filter((e) => e.type === 'message').map((e) => (e as { text: string }).text)).toEqual(['[customer ID withheld]', '[date of birth withheld]', '[code withheld]']);
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+  it('a wrong code answer becomes a secret_error with the tries left', async () => {
+    const { transport, events } = make({ 'POST /customer/chat/verify/code': () => json(200, { verified: false, attempts_left: 2 }) });
+    await transport.start('chat', 'main');
+    await transport.submitSecret('code', '111111');
+    expect(events).toContainEqual({ type: 'secret_error', reason: 'wrong', attemptsLeft: 2 });
+  });
+  it('a failed verify call throws a code-only error that holds no secret', async () => {
+    const { transport } = make({ 'POST /customer/chat/verify/start': () => json(503, { error: 'unavailable' }) });
+    await transport.start('chat', 'main');
+    await transport.submitSecret('id', 'C1042');
+    const error = await transport.submitSecret('dob', '1990-04-02').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TransportError);
+    expect(String(error) + JSON.stringify(error)).not.toMatch(/C1042|1990/);
+  });
+});
+
+describe('gateway codes', () => {
+  it.each([
+    [429, undefined, 'rate'],
+    [413, undefined, 'too_long'],
+    [422, undefined, 'refused'],
+    [410, undefined, 'expired'],
+    [409, undefined, 'conflict'],
+    [403, undefined, 'forbidden'],
+    [400, undefined, 'bad_request'],
+    [503, undefined, 'unavailable'],
+    [429, 'rate', 'rate'],
+    [500, 'something_else', 'unavailable'],
+  ])('status %i with error %s maps to %s', async (status, error, code) => {
+    const { transport } = make({ 'POST /customer/chat/messages': () => json(status, error === undefined ? {} : { error }) });
+    await transport.start('chat', 'main');
+    await expect(transport.send('hi')).rejects.toMatchObject({ code });
+  });
+  it('a network failure is unavailable', async () => {
+    const t = createRealTransport({ fetch: (() => Promise.reject(new Error('down'))) as unknown as typeof fetch });
+    await expect(t.start('chat', 'main')).rejects.toMatchObject({ code: 'unavailable' });
+  });
+  it('server text never travels on', async () => {
+    const { transport } = make({ 'POST /customer/chat/messages': () => json(422, { error: 'refused', detail: 'SECRET DETAIL' }) });
+    await transport.start('chat', 'main');
+    const error = await transport.send('x').catch((e: unknown) => e);
+    expect(JSON.stringify(error) + String(error)).not.toContain('SECRET DETAIL');
+  });
+});
+
+describe('event stream', () => {
+  it('resumes with Last-Event-ID after a drop and maps frames', async () => {
+    const first = 'event: message\nid: 5\ndata: {"seq":5,"role":"assistant","text":"hello","ts":1}\n\n';
+    const { gw, transport, events } = make({
+      'GET /customer/events': (n) => (n === 1 ? sse(first) : n === 2 ? sse(': ping\n\n') : sse('', 404)),
+    });
+    await transport.start('chat', 'main');
+    await vi.waitFor(() => { expect(gw.count('GET /customer/events')).toBeGreaterThanOrEqual(3); });
+    const opens = gw.seen.filter((s) => s.url === '/customer/events');
+    expect(opens[0]?.init.headers).not.toHaveProperty('Last-Event-ID');
+    expect(opens[1]?.init.headers).toMatchObject({ 'Last-Event-ID': '5' });
+    expect(events).toContainEqual({ type: 'message', id: 's5', from: 'assistant', text: 'hello' });
+    await vi.waitFor(() => { expect(events).toContainEqual({ type: 'failed', code: 'unavailable' }); });
+  });
+  it('a 410 on the stream is the expired state', async () => {
+    const { events, transport } = make({ 'GET /customer/events': () => sse('', 410) });
+    await transport.start('chat', 'main');
+    await vi.waitFor(() => { expect(events).toContainEqual({ type: 'failed', code: 'expired' }); });
+  });
+});
+
+describe('frames', () => {
+  const frame = (name: string, body: unknown) => mapFrame(name, JSON.stringify(body));
+  it('maps roles, tiers and expects', () => {
+    expect(frame('message', { seq: 2, role: 'person', text: 'hi' })).toEqual([{ type: 'message', id: 's2', from: 'agent', text: 'hi' }]);
+    expect(frame('state', { state: 'ai', verification: 'voice_verified', expect: 'code' })).toEqual([
+      { type: 'verification', tier: 'voice_verified' },
+      { type: 'expect', kind: 'code' },
+    ]);
+    expect(frame('state', { state: 'ai', verification: 'strong_verified' })).toEqual([{ type: 'verification', tier: 'strong_verified' }]);
+    expect(frame('state', { state: 'ai', expect: 'none' })).toEqual([{ type: 'expect', kind: null }]);
+    expect(frame('state', { state: 'queued', queue_position: 2, eta_minutes: 1 })).toEqual([{ type: 'queue', position: 2, etaMinutes: 1 }]);
+    expect(frame('state', { state: 'person_joined', agent: 'Sam' })).toEqual([{ type: 'agent', state: 'joined', name: 'Sam' }]);
+    expect(frame('state', { state: 'ended', reason: 'hangup' })).toEqual([{ type: 'ended' }]);
+  });
+  it('ignores junk and unknown tiers', () => {
+    expect(mapFrame('message', 'not json')).toEqual([]);
+    expect(frame('state', { state: 'ai', verification: 'god_mode' })).toEqual([]);
+    expect(frame('message', { seq: 'x', role: 'assistant', text: 'a' })).toEqual([]);
+    expect(frame('other', {})).toEqual([]);
+  });
+});
+
+describe('call', () => {
+  const joinOk = () => {
+    const calls: { url: string; token: string }[] = [];
+    let hooks: RoomHooks | undefined;
+    const handle = { setMuted: vi.fn(() => Promise.resolve()), leave: vi.fn(() => Promise.resolve()) };
+    const join: JoinRoom = (url, token, h) => {
+      calls.push({ url, token });
+      hooks = h;
+      h.onMicGranted();
+      h.onConnected();
+      return Promise.resolve(handle);
+    };
+    return { join, calls, handle, hooks: () => hooks };
+  };
+  const tokenRoute = { 'POST /customer/call/token': () => json(200, { token: 'tok123', livekit_url: 'ws://call.localhost:9980' }) };
+
+  it('start(call) asks for a token, joins with it and reports prompt, connecting, live', async () => {
+    const room = joinOk();
+    const { transport, events } = make(tokenRoute, { join: room.join });
+    await transport.start('call', 'main');
+    expect(room.calls).toEqual([{ url: 'ws://call.localhost:9980', token: 'tok123' }]);
+    expect(events.map((e) => (e.type === 'call' ? e.state : e.type === 'mic' ? `mic:${e.status}` : e.type))).toEqual(['started', 'mic:prompt', 'connecting', 'live']);
+  });
+  it('mic denied is the denied state, not a failure page', async () => {
+    const join: JoinRoom = () => Promise.reject(Object.assign(new Error('mic_denied'), { name: 'MicDeniedError' }));
+    const { transport, events } = make(tokenRoute, { join });
+    await transport.start('call', 'main');
+    expect(events).toContainEqual({ type: 'mic', status: 'denied' });
+    expect(events.some((e) => e.type === 'failed')).toBe(false);
+  });
+  it('a join failure is the unavailable page', async () => {
+    const { transport, events } = make(tokenRoute, { join: () => Promise.reject(new Error('ws down')) });
+    await transport.start('call', 'main');
+    expect(events).toContainEqual({ type: 'failed', code: 'unavailable', start: true });
+  });
+  it('reconnect events map to reconnecting and back to live', async () => {
+    const room = joinOk();
+    const { transport, events } = make(tokenRoute, { join: room.join });
+    await transport.start('call', 'main');
+    room.hooks()?.onReconnecting();
+    room.hooks()?.onReconnected();
+    expect(events.slice(-2)).toEqual([{ type: 'call', state: 'reconnecting' }, { type: 'call', state: 'live' }]);
+  });
+  it('switching never creates a second session; call to chat leaves the room, chat to call gets a token', async () => {
+    const room = joinOk();
+    const { gw, transport, events } = make({ ...tokenRoute, 'POST /customer/chat/switch': () => json(200, {}) }, { join: room.join });
+    await transport.start('call', 'main');
+    await transport.switchChannel('chat');
+    expect(room.handle.leave).toHaveBeenCalledOnce();
+    await transport.switchChannel('call');
+    expect(gw.count('POST /customer/session')).toBe(1);
+    expect(gw.count('POST /customer/chat/switch')).toBe(1);
+    expect(gw.count('POST /customer/call/token')).toBe(2);
+    expect(events.filter((e) => e.type === 'switched').map((e) => (e as { to: string }).to)).toEqual(['chat', 'call']);
+  });
+  it('mute goes to the room', async () => {
+    const room = joinOk();
+    const { transport } = make(tokenRoute, { join: room.join });
+    await transport.start('call', 'main');
+    await transport.mute(true);
+    expect(room.handle.setMuted).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('no phone', () => {
+  it('the real transport object has no phone or demo member', () => {
+    const t = createRealTransport();
+    const keys = Object.keys(t).map((k) => k.toLowerCase());
+    expect(keys.filter((k) => /phone|demo|otp/.test(k))).toEqual([]);
+    expect('phone' in t).toBe(false);
+    expect('demoPhone' in t).toBe(false);
+  });
+});

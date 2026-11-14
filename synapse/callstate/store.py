@@ -217,7 +217,9 @@ class Store:
         args = tuple(call_ids or ())
         own, ev, inbound = ("", "", "") if call_ids is None else (f" WHERE id IN ({marks})", f" AND e.call_id IN ({marks})", f" AND call_id IN ({marks})")
         n = {"chat_inbound": 0, "transcript_lines": 0, "events": 0}
-        self.conn.execute("PRAGMA secure_delete=ON")  # freed and overwritten bytes are zeroed on disk: this text can hold a secret
+        # secure_delete zeroes freed pages in the main db file only. journal_mode=DELETE leaves the old page images (plaintext)
+        # in the -journal file until it is unlinked, and unlinking does not erase them. Copies (backups, disk) may remain.
+        self.conn.execute("PRAGMA secure_delete=ON")
         with self.tx():
             n["chat_inbound"] = self.conn.execute("DELETE FROM chat_inbound WHERE ts < ?" + inbound, (cutoff, *args)).rowcount
             for cid, chan, raw in self.conn.execute("SELECT id, channel, transcript FROM calls" + own, args).fetchall():

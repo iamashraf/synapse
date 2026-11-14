@@ -298,6 +298,12 @@ class CallStateClient:
     async def mark_joined(self, agent, flow=False):  # commits the handoff; returns the call record (flow=True: and its `flow` position)
         return await self._call("POST", "joined", caller=True, json={"agent": agent}, **_flow_query(flow))
 
+    def seed_seq(self, record) -> None:  # continue the stored transcript's numbering after a restart; call before any line is sent
+        try:
+            self._line_seq = max(0, int(record.get("transcript_next_seq") or 0))
+        except (TypeError, ValueError, AttributeError):
+            self._line_seq = 0
+
     async def get_record(self):
         try:
             return await self._read("record", {"tier": "unverified"})

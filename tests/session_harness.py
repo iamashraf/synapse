@@ -489,7 +489,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
     from synapse.workers import agent
 
     ctx = FakeJobCtx(participant)
-    ctx.checkpoints, ctx.save_kwargs, ctx.checkpoint_cancelled = [], {}, False
+    ctx.checkpoints, ctx.save_kwargs, ctx.checkpoint_cancelled, ctx.seeded = [], {}, False, []
     if metadata is not None:
         ctx.job.metadata = json.dumps(metadata)
 
@@ -550,6 +550,9 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
             ctx.events.append("aclose")
             if aclose_raises:
                 raise RuntimeError("close failed")
+
+        def seed_seq(self, rec):
+            ctx.seeded.append(rec.get("transcript_next_seq"))
 
         def set_agent(self, label):
             pass

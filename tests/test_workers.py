@@ -284,7 +284,7 @@ def tool_names(a):
 
 
 def test_agents_expose_only_their_tools():
-    assert tool_names(FrontDoor()) == {"check_verification", "transfer", "verify_caller"}
+    assert tool_names(FrontDoor()) == {"check_verification", "forget_me", "transfer", "verify_caller"}
     assert tool_names(LostCard()) == {"list_cards", "request_freeze", "recall_memory", "transfer"}
 
 

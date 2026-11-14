@@ -342,7 +342,7 @@ def format_memory(entries) -> str:
 
 async def save_call_memory(session, memory):
     """At hang-up: save the masked transcript and a short summary. A failure never blocks shutdown."""
-    if getattr(session.userdata, "forgotten", False):  # the caller had their data deleted: this call is not saved either
+    if getattr(getattr(session, "userdata", None), "forgotten", False):  # the caller had their data deleted: this call is not saved either
         return
     lines = [f"{m.role}: {m.text_content}" for m in session.history.messages() if m.text_content]
     if not lines:

@@ -167,6 +167,38 @@ def sse(world, client, path="/api/events", headers=None, after=0.5):
     return parse_frames(r.text)
 
 
+class Tap:
+    """Reads `GET /api/events` in a thread (the stream never ends). `wait(n)` blocks until n non-retry frames arrived."""
+
+    def __init__(self, client, path="/api/events", headers=None):
+        self.raw, self._stop = "", threading.Event()
+        self.t = threading.Thread(target=self._run, args=(client, path, headers or {}), daemon=True)
+        self.t.start()
+
+    def _run(self, client, path, headers):
+        with client.stream("GET", path, headers=headers) as r:
+            self.status = r.status_code
+            for chunk in r.iter_text():
+                self.raw += chunk
+                client.bodies.append(chunk)
+                if self._stop.is_set():
+                    return
+
+    def frames(self):
+        return parse_frames(self.raw)
+
+    def wait(self, n, timeout=8.0):
+        end = threading.Event()
+        for _ in range(int(timeout * 20)):
+            if len([f for f in self.frames() if "event" in f]) >= n:
+                break
+            end.wait(0.05)
+        return self.frames()
+
+    def stop(self):
+        self._stop.set()
+
+
 @dataclass
 class World:
     root: object
@@ -234,6 +266,35 @@ class World:
         return self.browser.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]})
 
 
+class CallableTransport(httpx.AsyncBaseTransport):
+    """Lets a test pass a plain function as `transport`: it gets the httpx request and returns a response or raises. It runs
+    in a daemon thread and is given `timeout` seconds, so a function that hangs ends as an httpx.ReadTimeout (call-state down)."""
+
+    def __init__(self, fn, timeout=5.0):
+        self.fn, self.timeout = fn, timeout
+
+    async def handle_async_request(self, request):
+        loop, fut = asyncio.get_running_loop(), asyncio.get_running_loop().create_future()
+
+        def run():
+            try:
+                out = ("ok", self.fn(request))
+            except BaseException as e:  # noqa: BLE001 - handed to the caller whatever it is
+                out = ("err", e)
+            loop.call_soon_threadsafe(lambda: fut.done() or (fut.set_result(out)))
+
+        threading.Thread(target=run, daemon=True).start()
+        try:
+            kind, val = await asyncio.wait_for(fut, self.timeout)
+        except asyncio.TimeoutError:
+            raise httpx.ReadTimeout("call-state did not answer", request=request) from None
+        if kind == "err":
+            if isinstance(val, OSError):  # what a real httpx transport does with a socket error
+                raise httpx.ConnectError(str(val), request=request) from None
+            raise val
+        return val
+
+
 class Clock:
     """ONE clock for both apps: the gateway (session expiry) and call-state (call expiry). `advance(seconds)` moves both."""
 
@@ -255,7 +316,8 @@ def build_world(tmp_path, *, transport=None, clock=None, staff_secret=DEFAULT_ST
                 monkeypatch=None) -> World:
     """The real gateway over the real call-state, in memory.
 
-    transport: replaces the in-memory ASGI transport between gateway and call-state (a test passes one that raises or hangs).
+    transport: replaces the in-memory ASGI transport between gateway and call-state: an httpx async transport, or a plain
+    function(request) -> response that may raise or hang (a hang is cut off after 5 s as a timeout).
     clock: a callable, or an object with advance(seconds); given to both apps. Default: a fresh Clock.
     staff_secret: what the gateway presents as X-Staff-Token; a test may pass a wrong or empty one.
     staff_token_file: the token call-state holds in its mode-600 STAFF_TOKEN_FILE (default: DEFAULT_STAFF_SECRET); a short
@@ -281,6 +343,8 @@ def build_world(tmp_path, *, transport=None, clock=None, staff_secret=DEFAULT_ST
     disp = Dispatcher()
     cs = callstate_app(dispatcher=disp, audit_path=str(tmp_path / "audit.jsonl"), flows_root=root, prompts_root=prompts,
                        clock=clock, limiter=InMemoryCallLimiter(1000, 60.0, 1000, 1800.0, 100, 1000, 600.0))
+    if callable(transport) and not isinstance(transport, httpx.AsyncBaseTransport):
+        transport = CallableTransport(transport)
     transport = transport or httpx.ASGITransport(app=Peer(PolicyMiddleware(cs, CALLSTATE), "console"))
     client = httpx.AsyncClient(transport=transport, base_url=CS_ORIGIN, timeout=5,
                                headers={"Origin": CS_ORIGIN, "X-Staff-Token": staff_secret})

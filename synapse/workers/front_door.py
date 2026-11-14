@@ -1,5 +1,5 @@
 """The front-door agent: routes the caller to a team. It has no bank tools."""
-from livekit.agents import function_tool
+from livekit.agents import StopResponse, function_tool
 
 from synapse.workers.base import SynapseAgent, timed_tool
 
@@ -14,5 +14,6 @@ class FrontDoor(SynapseAgent):
         try:
             state = (await self.session.userdata.client.get_state())["state"]
         except Exception:
-            return "Cannot check right now."
+            self.session.say(self.session.userdata.lines.BANK_DOWN)
+            raise StopResponse()
         return "verified" if state == "verified" else "unverified"

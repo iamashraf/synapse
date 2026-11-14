@@ -7,7 +7,7 @@ from livekit.agents import RunContext, StopResponse, function_tool, llm
 from livekit.agents.llm import ToolResult
 
 from synapse.workers import lines
-from synapse.workers.account_tools import AccountTools
+from synapse.workers.account_tools import AccountTools, bank_down
 from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
 from synapse.workers.common import answer, format_memory, safe_tool_result
 from synapse.workers.confirm import ConfirmedAction
@@ -67,7 +67,7 @@ class LostCard(AccountTools, SynapseAgent):
             async with self.checking(context):
                 r = await context.userdata.client.list_cards()
         except Exception:
-            return "Cannot reach the bank right now. Tell the caller you cannot help at the moment."
+            bank_down(context)
         if "refused" in r:
             return self._refusal(r)
         return safe_tool_result("\n".join(f"{c['card']}: {c['kind']} card ending {c['last4']}, {c['status']}" for c in r["cards"]))
@@ -108,7 +108,7 @@ class LostCard(AccountTools, SynapseAgent):
             async with self.checking(context):  # the service request only: the confirmation below speaks no filler
                 r = await seen(client.request_freeze(card, **fl))
         except Exception:
-            return "Cannot reach the bank right now. Tell the caller you cannot help at the moment."
+            bank_down(context)
         if r.get("refused") == "already frozen":  # said by code, as the other freeze lines are; the model says no more
             context.session.say(context.userdata.lines.FREEZE_ALREADY)
             raise StopResponse()
@@ -232,7 +232,10 @@ class LostCard(AccountTools, SynapseAgent):
             async with self.checking(context):
                 r = await seen(client.request_order_card(card, **fl))
         except Exception:
-            return "Cannot reach the bank right now. Tell the caller you cannot help at the moment."
+            bank_down(context)
+        if r.get("refused") == "already ordered":  # said by code, as FREEZE_ALREADY; the model says no more
+            context.session.say(context.userdata.lines.ORDER_ALREADY)
+            raise StopResponse()
         if "refused" in r:
             return self._refusal(r)
         kind, last4 = r["kind"], r["last4"]

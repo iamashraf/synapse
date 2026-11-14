@@ -18,6 +18,7 @@ FREEZE_ASK_AGAIN = "Sorry, I need a plain yes or no. Shall I freeze it?"
 FREEZE_OTHER_DROPPED = "I haven't asked about your other card. Tell me if you still want it frozen."
 FREEZE_DONE_LATE = "The bank was slow to answer, but your card is frozen."
 FREEZE_ALREADY = "That card is already frozen."
+ORDER_ALREADY = "A replacement for that card has already been ordered."
 FREEZE_UNKNOWN = ("I can't tell whether your card was frozen. Please don't assume either way. "
                   "Check your card in the banking app, or ask me again in a moment.")
 KEYPAD_ENTRY = ("First I need to check who you are. Please enter your details on the on-screen keypad, "
@@ -35,12 +36,15 @@ MODEL_UNAVAILABLE = "Sorry, we can't take your call right now. Please try again 
 FILLER = ("Let me check that.", "Still working on it, thanks for waiting.")
 FILLER_DELAY = 0.6  # seconds of silence before the first filler
 FILLER_INTERVAL = 3.4  # seconds between fillers
-from synapse.workers.escalation_lines import ESCALATION, escalation_line  # noqa: F401  (re-exported)
+from synapse.workers.escalation_lines import ESCALATION, UNAVAILABLE, escalation_line  # noqa: F401  (re-exported)
 RESUME_LINE = "Sorry, I lost the line for a moment. I'm back."
 RESUME_FAILED = "Sorry, I can't pick this call back up. Please call back in a few minutes. Goodbye."
 RESUME_CONTINUE = ("The line dropped and you took over. Use the handoff note. Do not repeat anything already done. "
                    "Ask the caller what they still need.")
 KNOWLEDGE_DOWN = "Sorry, I can't look that up right now. Please try again in a moment."
+WAITING_NOTICE = ("Our team hasn't picked up yet, and I can't help while you wait. You can keep holding, or say carry on and I'll "
+                  "help you myself. You can also start a chat or call back later.")
+BANK_DOWN = "Sorry, I can't reach the bank right now. Please try again in a moment."
 ACK_LINE = "You're welcome. Let me know if there's anything else."
 ADVICE_DISCLOSURE = "I can tell you about our products, but I can't give advice or say what's right for you."
 PARTIAL_LINE = "I can't confirm the rest of that from our information."
@@ -182,9 +186,9 @@ def fixed_lines() -> tuple[str, ...]:
     targets = [specialists.FRONT_DOOR, *sorted(specialists.names())]
     return (GREETING, *(transfer_line(t) for t in targets), BACK_AT_MENU, ENTRY_FAILED, KEYPAD_ENTRY, HOP_LIMIT, TRANSFER_NOT_POSSIBLE,
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
-            FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, RESUME_FAILED, STT_DOWN_TEXT, LAPSE,
-            FILTER_APOLOGY, KNOWLEDGE_DOWN, ACK_LINE, MODEL_UNAVAILABLE,
-            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, *FILLER)
+            FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, ORDER_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, RESUME_FAILED, STT_DOWN_TEXT, LAPSE,
+            FILTER_APOLOGY, KNOWLEDGE_DOWN, BANK_DOWN, WAITING_NOTICE, ACK_LINE, MODEL_UNAVAILABLE,
+            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, *FILLER)
 
 
 # The written-text set for channel "chat": the same names as this module, so a call site reads `deps.lines.X` and gets

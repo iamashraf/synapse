@@ -1,0 +1,159 @@
+import sqlite3
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from synapse.studio import store as store_mod
+from synapse.studio.assistant.store import AssistantStore
+from synapse.studio.store import Store, StoreError
+
+T0 = datetime(2026, 11, 13, tzinfo=UTC)
+
+
+class Clock:
+    def __init__(self):
+        self.t = T0
+
+    def __call__(self):
+        return self.t
+
+
+@pytest.fixture
+def env(tmp_path):
+    clock = Clock()
+    st = Store(tmp_path / "studio.db", clock=clock)
+    yield AssistantStore(st, clock=clock), st, clock
+    st.close()
+
+
+def test_create_session_limit_three_open(env):
+    a, _, _ = env
+    for _ in range(3):
+        a.create_session("alice", "admin")
+    with pytest.raises(StoreError) as e:
+        a.create_session("alice", "admin")
+    assert e.value.code == "limit"
+    a.create_session("bob", "admin")  # the limit is per user
+
+
+def test_messages_append_ordered_and_paged(env):
+    a, _, _ = env
+    s = a.create_session("alice", "admin")
+    ids = [a.add_message(s.id, "admin", {"text": str(i)}) for i in range(5)]
+    assert ids == sorted(ids)
+    p = a.messages(s.id, limit=2)
+    assert [m["payload"]["text"] for m in p.items] == ["0", "1"] and p.next
+    p2 = a.messages(s.id, after=int(p.next), limit=10)
+    assert [m["payload"]["text"] for m in p2.items] == ["2", "3", "4"] and p2.next is None
+
+
+def test_get_session_other_user_none(env):
+    a, _, _ = env
+    s = a.create_session("alice", "admin")
+    assert a.get_session(s.id, user="alice") == s
+    assert a.get_session(s.id, user="bob") is None
+    assert a.get_session("nope", user="alice") is None
+
+
+def test_usage_accumulates(env):
+    a, _, clock = env
+    s = a.create_session("alice", "admin")
+    clock.t += timedelta(minutes=1)
+    a.add_usage(s.id, 100)
+    s = a.add_usage(s.id, 50, turns=2)
+    assert (s.turns, s.tokens) == (3, 150) and s.last_at > s.created_at
+
+
+def test_purge_deletes_sessions_messages_proposals_older_than_30_days_and_keeps_newer(env):
+    a, st, clock = env
+    old = a.create_session("alice", "admin")
+    a.add_message(old.id, "admin", {"text": "x"})
+    st._db.execute("INSERT INTO assistant_proposals (id, session, kind, name, body, diff, risk, status, issues, created_at) "
+                   "VALUES ('p1', ?, 'agent', 'a', '{}', '{}', 'R0', 'staged', '[]', 'x')",
+                   (old.id,))
+    clock.t += timedelta(days=31)
+    new = a.create_session("alice", "admin")
+    a.add_message(new.id, "admin", {"text": "y"})
+    assert a.purge(now=clock.t) == 1
+    assert a.get_session(old.id, user="alice") is None and a.get_session(new.id, user="alice")
+    for table, n in (("assistant_messages", 1), ("assistant_proposals", 0)):
+        assert st._db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == n
+
+
+def test_retention_job_runs_at_startup_and_daily(tmp_path):
+    clock = Clock()
+    st = Store(tmp_path / "s.db", clock=clock)
+    a = AssistantStore(st, clock=clock)
+    s = a.create_session("alice", "admin")
+    clock.t += timedelta(days=31)
+    assert AssistantStore(st, clock=clock).get_session(s.id, user="alice") is None  # startup purge
+    s2 = a.create_session("alice", "admin")
+    clock.t += timedelta(hours=1)
+    assert a.purge_if_due(now=clock.t) == 0
+    clock.t += timedelta(days=30)
+    assert a.purge_if_due(now=clock.t) == 1 and a.get_session(s2.id, user="alice") is None
+    st.close()
+
+
+def test_migration_opens_a_database_made_by_the_previous_migration(tmp_path):
+    path = tmp_path / "old.db"
+    db = sqlite3.connect(path, autocommit=True)
+    for m in store_mod.MIGRATIONS[:-1]:
+        m(db)
+    db.execute("INSERT INTO meta VALUES ('schema_version', ?)", (str(len(store_mod.MIGRATIONS) - 1),))
+    db.execute("INSERT INTO drafts (kind, name, rev, body, updated_by, updated_at, editors) "
+               "VALUES ('agent', 'a', 1, '{}', 'u', 'x', '[]')")
+    db.close()
+    st = Store(path)
+    assert st.get_draft("agent", "a").rev == 1
+    assert st._db.execute("SELECT proposed_by FROM drafts").fetchone() == (None,)
+    AssistantStore(st).create_session("alice", "admin")
+    st.close()
+
+
+def test_idle_session_expires_and_does_not_count_as_open(env):
+    a, _, clock = env
+    old = [a.create_session("alice", "admin") for _ in range(3)]
+    clock.t += timedelta(hours=9)
+    assert a.get_session(old[0].id, user="alice").status == "expired"
+    a.create_session("alice", "admin")  # the three idle ones no longer fill the limit
+    live = a.create_session("bob", "admin")
+    clock.t += timedelta(hours=7)
+    a.add_message(live.id, "admin", {"text": "still here"})  # activity refreshes the idle clock
+    clock.t += timedelta(hours=7)
+    assert a.get_session(live.id, user="bob").status == "open"
+
+
+def test_pending_turn_clears_after_ten_minutes(env):
+    a, _, clock = env
+    sid = a.create_session("alice", "admin").id
+    assert not a.has_pending_turn(sid)
+    a.add_message(sid, "admin", {"text": "hi"})
+    assert a.has_pending_turn(sid)
+    clock.t += timedelta(minutes=9)
+    assert a.has_pending_turn(sid)
+    clock.t += timedelta(minutes=2)  # the worker died; the session is not stuck
+    assert not a.has_pending_turn(sid)
+
+
+def test_add_admin_message_unless_pending_is_one_step(env):
+    a, _, _ = env
+    sid = a.create_session("alice", "admin").id
+    assert a.add_admin_message_unless_pending(sid, {"text": "one"}) is not None
+    assert a.add_admin_message_unless_pending(sid, {"text": "two"}) is None
+    a.add_message(sid, "assistant", {"say": "done"})
+    assert a.add_admin_message_unless_pending(sid, {"text": "three"}) is not None
+
+
+def test_idle_and_pending_limits_are_settings(tmp_path):
+    clock = Clock()
+    st = Store(tmp_path / "s.db", clock=clock)
+    a = AssistantStore(st, clock=clock, idle=timedelta(minutes=5), pending_max=timedelta(minutes=1))
+    sid = a.create_session("alice", "admin").id
+    a.add_message(sid, "admin", {"text": "hi"})
+    clock.t += timedelta(seconds=90)
+    assert not a.has_pending_turn(sid)  # one minute, not ten
+    assert a.get_session(sid, user="alice").status == "open"
+    clock.t += timedelta(minutes=5)
+    assert a.get_session(sid, user="alice").status == "expired"  # five minutes, not eight hours
+    st.close()

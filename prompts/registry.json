@@ -798,6 +798,118 @@
           "reason": "seed recorded: piece 8b task 4: first record of the new knowledge specialist seed; system hash none -> 21c1433b485c25a0ce9b2dad5f5c7b17438c929a0a7cd1b3363668dff76043dd; first record"
         }
       ]
+    },
+    "guardrail": {
+      "versions": {
+        "v001": {
+          "parent": null,
+          "run": "observer-import",
+          "scores": {},
+          "token_count": null,
+          "state": "candidate",
+          "state_changed_at": "2026-11-13T22:29:16Z",
+          "replaced": null,
+          "gate": null,
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": null,
+          "frozen_change": null,
+          "frozen_blocks": []
+        }
+      },
+      "transitions": [
+        {
+          "version": "v001",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-13T22:29:16Z",
+          "reason": "new agent from run observer-import"
+        }
+      ]
+    },
+    "quality": {
+      "versions": {
+        "v001": {
+          "parent": null,
+          "run": "observer-import",
+          "scores": {},
+          "token_count": null,
+          "state": "candidate",
+          "state_changed_at": "2026-11-13T22:29:16Z",
+          "replaced": null,
+          "gate": null,
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": null,
+          "frozen_change": null,
+          "frozen_blocks": []
+        }
+      },
+      "transitions": [
+        {
+          "version": "v001",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-13T22:29:16Z",
+          "reason": "new agent from run observer-import"
+        }
+      ]
+    },
+    "sentiment": {
+      "versions": {
+        "v001": {
+          "parent": null,
+          "run": "observer-import",
+          "scores": {},
+          "token_count": null,
+          "state": "candidate",
+          "state_changed_at": "2026-11-13T22:29:16Z",
+          "replaced": null,
+          "gate": null,
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": null,
+          "frozen_change": null,
+          "frozen_blocks": []
+        }
+      },
+      "transitions": [
+        {
+          "version": "v001",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-13T22:29:16Z",
+          "reason": "new agent from run observer-import"
+        }
+      ]
+    },
+    "supervisor": {
+      "versions": {
+        "v001": {
+          "parent": null,
+          "run": "observer-import",
+          "scores": {},
+          "token_count": null,
+          "state": "candidate",
+          "state_changed_at": "2026-11-13T22:29:16Z",
+          "replaced": null,
+          "gate": null,
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": null,
+          "frozen_change": null,
+          "frozen_blocks": []
+        }
+      },
+      "transitions": [
+        {
+          "version": "v001",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-13T22:29:16Z",
+          "reason": "new agent from run observer-import"
+        }
+      ]
     }
   }
 }

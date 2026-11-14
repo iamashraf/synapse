@@ -33,6 +33,17 @@ _TEMPLATES = [
     # library and chain
     "wrong audience", "identity not allowed", "wrong listener", "role not allowed", "unknown action", "policy error",
     "audit unavailable", "new participant; verification dropped", "allowed", "denied by rule", "no policy decision", "missing credential", "chain broken", "listener mismatch",
+    # studio store and lifecycle
+    "created", "updated", "submitted", "validation failed", "gate passed", "gate failed", "approved", "rejected",
+    "activated", "superseded", "rolled back", "retired", "disabled", "kill switch on", "kill switch off", "published",
+    "publish failed", "bound", "rebound", "unbound", "self approval refused", "second approver required",
+    "cosign required", "stale hash", "stale revision", "step-up required", "not permitted",
+    # studio: an admin policy narrowed a code-level allow (synapse/studio/blocks/policy.py)
+    # studio permission conditions (synapse/studio/conditions.py)
+    "not a built-in edit", "not your draft", "impact not seen", "reason code not allowed", "not your session",
+    "narrowed: tier too low", "narrowed: call limit", "narrowed: not permitted", "narrowed: outside hours",
+    # studio assistant tool calls (synapse/studio/assistant/tools.py)
+    "refused", "off list", "misuse",
 ]
 
 

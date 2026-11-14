@@ -48,7 +48,7 @@ class Env:
         return read_bundle(self.root, self.keys, expect=EXPECT, **kw)
 
     def current_dir(self):
-        return self.root / (self.root / "CURRENT").read_text().strip()
+        return self.root / (self.root / "CURRENT").read_text().split()[0]
 
 
 @pytest.fixture
@@ -73,7 +73,7 @@ def test_write_then_read_round_trip(env):
     assert set(vb.activeset.guardrails) == {"g_one"} and set(vb.activeset.policies) == {"p_one"}
     assert set(vb.activeset.tools) == set(A.tools)  # the built-in ToolDefs come from code, not the bundle
     assert vb.flows == {} and vb.bindings == {} and (env.current_dir() / "bindings.json").read_text() == "{}"
-    assert (env.root / "CURRENT").read_text() == "bundle-000001\n"
+    assert (env.root / "CURRENT").read_text() == "bundle-000001 1\n"
     assert env.store.meta_get("published_seq") == "1"
 
 
@@ -269,6 +269,62 @@ def test_pointer_swap_is_atomic(env):
     assert errors == [] and max(seen) <= 51 and seen
 
 
+def test_a_second_writer_waits_for_the_first_and_times_out_with_a_clear_error(env, monkeypatch):
+    inside, go, real = threading.Event(), threading.Event(), B._publish
+
+    def held(*a):
+        inside.set()
+        assert go.wait(10)
+        return real(*a)
+
+    monkeypatch.setattr(B, "_publish", held)
+    t = threading.Thread(target=env.write)
+    t.start()
+    assert inside.wait(10)
+    assert code(lambda: write_bundle(env.store, env.root, env.keys, now=NOW, lock_timeout=0.1)) == "publish_locked"
+    go.set()
+    t.join()
+    monkeypatch.undo()
+    assert env.read().generation == 1
+    assert write_bundle(env.store, env.root, env.keys, now=NOW, lock_timeout=0.1).seq == 1  # the lock was released
+
+
+def test_concurrent_writers_serialise_and_every_pointer_swap_gets_its_own_generation(env):
+    errors = []
+
+    def writer():
+        try:
+            for _ in range(10):
+                write_bundle(env.store, env.root, env.keys, now=NOW, lock_timeout=60)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    ts = [threading.Thread(target=writer) for _ in range(2)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert errors == [] and env.read().generation == 20
+    assert not [p for p in env.root.iterdir() if p.name.startswith(".tmp-current")]
+
+
+def test_a_pointer_older_than_one_already_seen_is_refused(env):
+    env.write()
+    env.bump()
+    env.write()
+    assert env.read().generation == 2 and env.read(min_generation=2).manifest.seq == 2
+    assert code(lambda: env.read(min_generation=3)) == "pointer_stale"
+    (env.root / "CURRENT").write_text("bundle-000001 1\n")  # an older pointer swapped back in
+    assert code(lambda: env.read(min_generation=2)) == "pointer_stale"
+
+
+def test_a_pointer_naming_a_bundle_of_another_seq_is_refused(env):
+    env.write()
+    os.rename(env.root / "bundle-000001", env.root / "bundle-000009")
+    (env.root / "CURRENT").write_text("bundle-000009 5\n")
+    assert code(env.read) == "pointer_inconsistent"
+    (env.root / "CURRENT").write_text("bundle-000009\n")  # no generation at all
+    assert code(env.read) == "current_missing"
+
+
 def test_only_five_bundles_kept_and_only_ours_removed(env):
     (env.root).mkdir(exist_ok=True)
     (env.root / "bundle-unrelated-dir").mkdir()
@@ -289,7 +345,7 @@ def test_key_rotation_old_bundle_still_verifies(env):
     new = env.write()
     assert (old.kid, new.kid) == ("k0001", "k0002") and env.read().manifest.kid == "k0002"
     # an old bundle signed with k0001 still verifies with the rotated ring
-    (env.root / "CURRENT").write_text("bundle-000001\n")
+    (env.root / "CURRENT").write_text("bundle-000001 1\n")
     assert env.read().manifest.kid == "k0001"
 
 

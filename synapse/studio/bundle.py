@@ -2,15 +2,18 @@
 instead of the database. write_bundle builds a directory and swings the CURRENT pointer atomically; read_bundle verifies
 everything and raises BundleError(code) on the first failure. Call-state imports this module: no langgraph here, and a flow
 is checked only through the injected validate_flow_body and verify_locks, never compiled."""
+import contextlib
+import fcntl
 import hashlib
 import hmac
 import json
 import os
 import re
 import shutil
+import time
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -32,6 +35,7 @@ from synapse.studio.store import Store
 SCHEMA = 1
 KEEP = 5
 _POINTER = re.compile(r"bundle-[0-9]{6,}")
+_CURRENT = re.compile(r"(bundle-[0-9]{6,}) ([0-9]+)")  # the pointer file: bundle name, then a generation that only grows
 _BLOCK_PATH = re.compile(r"blocks/(tool|guardrail|policy|template|agent)/([a-z][a-z0-9_]{0,39})/(v[0-9]{3})\.json")
 _FLOW_PATH = re.compile(r"flows/([a-z][a-z0-9_]{0,39})/(v[0-9]{3})\.json")
 _LOCKS_PATH = re.compile(r"flows/([a-z][a-z0-9_]{0,39})/(v[0-9]{3})\.locks\.json")
@@ -41,7 +45,9 @@ _RETRIES = 4  # a reader that loses the race with retention re-reads CURRENT
 
 class BundleError(Exception):
     """code: current_missing, manifest_mac, file_hash, extra_file, stale_image, body_invalid, lock_unresolved,
-    flow_unchecked (flows are present and no flow validator was injected).
+    flow_unchecked (flows are present and no flow validator was injected), pointer_stale (the pointer is older than one
+    the reader already saw), pointer_inconsistent (the pointer names a bundle whose manifest has another seq),
+    publish_locked (another publisher held the lock past the timeout).
     `manifest` is set once the MAC verified. Its kill switch is then trustworthy even though a body failed to load, so
     a reader that fails toward kill uses `kill` and does not wait for a good bundle."""
 
@@ -93,6 +99,7 @@ class VerifiedBundle:
     flows: Mapping[tuple[str, str], FlowEntry]
     bindings: Mapping[str, dict]
     disabled: frozenset[str]
+    generation: int = 0  # of the CURRENT pointer this was read through
 
 
 FlowCheck = Callable[[dict, ActiveSet], list]  # returns the issues; empty means valid
@@ -147,7 +154,39 @@ def _snapshot(store: Store):
     return store.transaction(go)
 
 
-def write_bundle(store: Store, out_root: Path, keys: KeyRing, *, now: datetime) -> Manifest:
+def _generation(root: Path) -> int:
+    try:
+        return int(_CURRENT.fullmatch((root / "CURRENT").read_text().strip()).group(2))
+    except (OSError, AttributeError):
+        return 0
+
+
+@contextlib.contextmanager
+def _publisher_lock(root: Path, timeout: float):
+    """One publisher at a time, across processes: snapshot, write, pointer swap and meta all happen under it."""
+    with open(root / ".lock", "a") as f:
+        end = time.monotonic() + timeout
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= end:
+                    raise BundleError("publish_locked") from None
+                time.sleep(0.02)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def write_bundle(store: Store, out_root: Path, keys: KeyRing, *, now: datetime, lock_timeout: float = 10.0) -> Manifest:
+    out_root.mkdir(parents=True, exist_ok=True)
+    with _publisher_lock(out_root, lock_timeout):
+        return _publish(store, out_root, keys, now)
+
+
+def _publish(store: Store, out_root: Path, keys: KeyRing, now: datetime) -> Manifest:
     seq, active, versions, disabled, kill = _snapshot(store)
     files: dict[str, bytes] = {"bindings.json": b"{}"}  # empty until piece 33
     for (kind, name, ver), v in versions.items():
@@ -178,8 +217,9 @@ def write_bundle(store: Store, out_root: Path, keys: KeyRing, *, now: datetime) 
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
         raise
-    _write_file(out_root / "CURRENT.tmp", f"{final.name}\n".encode())
-    os.replace(out_root / "CURRENT.tmp", out_root / "CURRENT")
+    ptr = out_root / f".tmp-current-{uuid.uuid4().hex}"  # never a shared name: two writers must not truncate each other's
+    _write_file(ptr, f"{final.name} {_generation(out_root) + 1}\n".encode())
+    os.replace(ptr, out_root / "CURRENT")
     _fsync_dir(out_root)
     store.meta_set("published_seq", str(seq))
     _retain(out_root, final.name)
@@ -205,26 +245,31 @@ def reconcile(store: Store, out_root: Path, keys: KeyRing, *, now: datetime) -> 
 
 
 def read_bundle(root: Path, keys: KeyRing, *, expect: Expected, validate_flow_body: FlowCheck | None = None,
-                verify_locks: FlowCheck | None = None) -> VerifiedBundle:
+                verify_locks: FlowCheck | None = None, min_generation: int = 0) -> VerifiedBundle:
+    """min_generation: the newest pointer generation this reader has already seen; an older pointer is refused."""
     for attempt in range(_RETRIES):
         try:
-            return _read(Path(root), keys, expect, validate_flow_body, verify_locks)
+            return _read(Path(root), keys, expect, validate_flow_body, verify_locks, min_generation)
         except FileNotFoundError:  # retention removed the bundle between the pointer read and the file reads
             if attempt == _RETRIES - 1:
                 raise BundleError("current_missing") from None
     raise AssertionError("unreachable")
 
 
-def _read(root: Path, keys: KeyRing, expect: Expected, vfb: FlowCheck | None, vl: FlowCheck | None) -> VerifiedBundle:
+def _read(root: Path, keys: KeyRing, expect: Expected, vfb: FlowCheck | None, vl: FlowCheck | None,
+          min_generation: int) -> VerifiedBundle:
     try:
-        name = (root / "CURRENT").read_text().strip()
+        text = (root / "CURRENT").read_text().strip()
     except OSError:
         raise BundleError("current_missing") from None
-    if not _POINTER.fullmatch(name):
+    if not (mt := _CURRENT.fullmatch(text)):
         raise BundleError("current_missing")
+    name, gen = mt.group(1), int(mt.group(2))
+    if gen < min_generation:
+        raise BundleError("pointer_stale")
     d = root / name
     if not (d / "manifest.json").is_file():
-        if (root / "CURRENT").read_text().strip() != name:
+        if (root / "CURRENT").read_text().strip() != text:
             raise FileNotFoundError(name)  # the pointer moved while we read
         raise BundleError("current_missing")
     try:
@@ -237,7 +282,9 @@ def _read(root: Path, keys: KeyRing, expect: Expected, vfb: FlowCheck | None, vl
     if m is None:
         raise BundleError("manifest_mac")
     try:
-        return _verify(d, m, expect, vfb, vl)
+        if name != f"bundle-{m.seq:06d}":
+            raise BundleError("pointer_inconsistent")
+        return replace(_verify(d, m, expect, vfb, vl), generation=gen)
     except BundleError as e:
         e.manifest = m
         raise

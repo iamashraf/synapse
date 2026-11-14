@@ -140,3 +140,129 @@ def test_tts_requires_tls_dir(monkeypatch, tmp_path):
         server.main()
     with pytest.raises(ValueError, match="TLS folder .*absent"):
         server.TlsServer(("127.0.0.1", 0), tmp_path / "absent", 30)
+
+
+# streamed PCM: one HTTP chunk per phoneme batch, behind TTS_STREAM
+
+import asyncio
+
+PCM = b'{"input":"hello","voice":"af_heart","response_format":"pcm"}'
+BATCHES = [np.full(2400, v, dtype=np.float32) for v in (0.1, 0.2, 0.3)]
+
+
+class StreamingKokoro(StubKokoro):
+    def __init__(self, batches=BATCHES, fail_at=None):
+        super().__init__()
+        self.batches, self.fail_at, self.gate, self.yielded = batches, fail_at, None, 0
+
+    def create(self, text, voice, speed, lang):
+        return np.concatenate(self.batches), 24000
+
+    async def create_stream(self, text, voice, speed, lang):
+        for i, b in enumerate(self.batches):
+            if i == self.fail_at:
+                raise RuntimeError("secret text must not be logged")
+            if i == 1 and self.gate is not None:
+                await asyncio.to_thread(self.gate.wait, 10)
+            self.yielded += 1
+            yield b, 24000
+            await asyncio.sleep(0.01)
+
+
+@pytest.fixture
+def streaming(tts, monkeypatch):
+    tts.stub = StreamingKokoro()
+    monkeypatch.setattr(server, "kokoro", tts.stub)
+    monkeypatch.setattr(server, "STREAM", True)
+    return tts
+
+
+def raw_post(tts, body=PCM):
+    ctx = raw_ctx(tts.live, "agent-client")
+    raw = socket.create_connection(("127.0.0.1", tts.port), timeout=10)
+    s = ctx.wrap_socket(raw, server_hostname="tts")
+    s.sendall(b"POST /v1/audio/speech HTTP/1.1\r\nHost: tts\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+    f = s.makefile("rb")
+    head = []
+    while (line := f.readline()) not in (b"\r\n", b""):
+        head.append(line.decode().strip())
+    return s, f, head
+
+
+def next_chunk(f):
+    size = int(f.readline(), 16)
+    data = f.read(size)
+    f.readline()
+    return data
+
+
+def test_stream_sends_one_chunk_per_batch_equal_to_the_whole_pcm(streaming):
+    s, f, head = raw_post(streaming)
+    assert head[0].endswith("200 OK") and "Transfer-Encoding: chunked" in head and "Content-Type: audio/pcm" in head
+    chunks = []
+    while chunk := next_chunk(f):
+        chunks.append(chunk)
+    assert chunks == [server.encode(b, 24000, "pcm")[0] for b in BATCHES]
+    assert b"".join(chunks) == server.encode(np.concatenate(BATCHES), 24000, "pcm")[0]
+    s.close()
+
+
+def test_stream_first_chunk_arrives_before_the_second_batch_exists(streaming):
+    streaming.stub.gate = threading.Event()
+    s, f, _ = raw_post(streaming)
+    assert len(next_chunk(f)) == 4800  # readable while the fake is still holding batch two
+    assert streaming.stub.yielded == 1
+    streaming.stub.gate.set()
+    assert len(next_chunk(f)) == 4800
+    s.close()
+
+
+def test_stream_releases_the_lock_after_a_client_disconnect(streaming):
+    streaming.stub.batches = BATCHES * 40
+    s, f, _ = raw_post(streaming)
+    next_chunk(f)
+    f.close()
+    s.close()
+    deadline = time.monotonic() + 5
+    while server.synth_lock.locked():
+        assert time.monotonic() < deadline, "the lock was never released"
+        time.sleep(0.05)
+    assert streaming.stub.yielded < 120
+
+
+def test_stream_failure_after_headers_ends_the_body_and_logs_only_the_type(streaming, caplog):
+    streaming.stub.fail_at = 1
+    s, f, head = raw_post(streaming)
+    assert head[0].endswith("200 OK")
+    assert len(next_chunk(f)) == 4800 and next_chunk(f) == b""  # terminal chunk
+    assert "RuntimeError" in caplog.text and "secret" not in caplog.text
+    s.close()
+
+
+def test_stream_failure_before_the_first_batch_is_a_500(streaming):
+    streaming.stub.fail_at = 0
+    assert call(streaming, "agent-client", body=PCM).status_code == 500
+
+
+def test_stream_switch_off_or_wav_keeps_content_length(streaming, monkeypatch):
+    r = call(streaming, "agent-client", body=SPEECH)
+    assert r.status_code == 200 and r.headers["content-length"] and "transfer-encoding" not in r.headers
+    monkeypatch.setattr(server, "STREAM", False)
+    r = call(streaming, "agent-client", body=PCM)
+    assert r.headers["content-length"] == str(len(np.concatenate(BATCHES)) * 2)
+
+
+def _load_server(monkeypatch, value):
+    monkeypatch.delenv("TTS_STREAM", raising=False)
+    value is None or monkeypatch.setenv("TTS_STREAM", value)
+    spec = importlib.util.spec_from_file_location("tts_server_env", Path(__file__).parent.parent / "deploy" / "tts" / "server.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_stream_is_off_unless_tts_stream_is_exactly_1(monkeypatch):
+    assert _load_server(monkeypatch, None).STREAM is False
+    assert _load_server(monkeypatch, "").STREAM is False
+    assert _load_server(monkeypatch, "0").STREAM is False
+    assert _load_server(monkeypatch, "1").STREAM is True

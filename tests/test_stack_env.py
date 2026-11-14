@@ -162,10 +162,10 @@ def test_the_warm_up_posts_one_wav_to_the_transcription_route_with_the_workers_m
         srv.shutdown()
     assert r.returncode == 0 and "warmed Whisper" in r.stdout, r.stderr
     (path, body, ctype), = seen
-    agent_src = (STACK.parents[1] / "synapse" / "workers" / "agent.py").read_text()
+    from synapse.workers.agent import STT_MODEL_DEFAULT
     assert path == "/v1/audio/transcriptions" and ctype.startswith("multipart/form-data")
-    assert b"RIFF" in body and b'name="model"' in body and b"mlx-community/whisper-large-v3-turbo-asr-fp16" in body
-    assert 'model="mlx-community/whisper-large-v3-turbo-asr-fp16"' in agent_src  # the same model the worker asks for
+    assert b"RIFF" in body and b'name="model"' in body and STT_MODEL_DEFAULT.encode() in body  # the warm-up asks for the worker's default model
+    assert f'STT_MODEL="${{STT_MODEL:-{STT_MODEL_DEFAULT}}}"' in STACK.read_text()  # and that is stack.sh's own default
     assert not (tmp_path / "warm-stt.wav").exists()  # the clip is removed
 
 

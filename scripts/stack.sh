@@ -45,7 +45,7 @@ stt_healthy() { curl -s -o /dev/null -m 2 http://127.0.0.1:8711/v1/models; }
 # transcription route, this model, a WAV file) and the first caller turn is not the cold one. Bounded by -m; a failure
 # is reported and never fails the start. The clip is made on the spot; nothing is downloaded.
 STT_BASE="${STT_BASE:-http://127.0.0.1:8711/v1}"
-STT_MODEL="mlx-community/whisper-large-v3-turbo-asr-fp16"  # the model synapse/workers/agent.py asks for (a test compares)
+STT_MODEL="${STT_MODEL:-mlx-community/whisper-large-v3-turbo-asr-fp16}"  # the model synapse/workers/agent.py asks for (a test compares the default)
 warm_stt() {
   clip="$OUT/warm-stt.wav"
   if "$ROOT/.venv/bin/python" -c 'import math, struct, sys, wave

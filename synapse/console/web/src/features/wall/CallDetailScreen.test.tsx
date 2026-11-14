@@ -164,9 +164,9 @@ describe('call detail', () => {
   it('shows a person line as "person" through UntrustedText', async () => {
     await open('d5f1');
     const turn = screen.getAllByTestId(transcriptTestIds.turn).find((t) => t.getAttribute('data-who') === 'person');
-    expect(turn).toBeTruthy();
-    expect(within(turn!).getByText('person')).toBeTruthy();
-    expect(within(turn!).getByText('Sure, I will take it from here.').closest('.untrusted')).toBeTruthy();
+    if (!turn) throw new Error('no person turn');
+    expect(within(turn).getByText('person')).toBeTruthy();
+    expect(within(turn).getByText('Sure, I will take it from here.').closest('.untrusted')).toBeTruthy();
   });
 
   it('shows a Call ended banner and no live indicator for an ended call', async () => {

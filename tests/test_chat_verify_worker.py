@@ -131,6 +131,17 @@ async def test_a_wrong_code_is_asked_again_then_the_right_one_verifies(r, caplog
     assert await r.task == "verified: strong_verified"
 
 
+@rig_test
+async def test_three_wrong_codes_is_refused_not_reissued(r, caplog):
+    await r.type("C1001")
+    await r.type(DOB_TEXT)
+    wrong = "000000" if r.code() != "000000" else "000001"
+    for _ in range(3):
+        await r.type(wrong)
+    assert await r.task == NOT_VERIFIED and ("agent", V.REFUSED) in r.posts and r.tier() == "unverified"
+    assert ("agent", V.CODE_DEAD) not in r.posts
+
+
 @rig_test(lifetime=0.5)
 async def test_the_code_step_alone_never_verifies_and_the_gate_times_out(r, caplog):
     await r.type("C1001")

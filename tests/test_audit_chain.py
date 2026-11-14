@@ -480,3 +480,11 @@ def test_chain_verifies_after_one_row_per_escalation_state(chain):
                                   "reason": f"escalation {st}", "resource": "esc:0a1b2c3d4e5f"}))
     r = verify(chain)
     assert r.ok and r.rows == len(states) + 1
+
+
+def test_editing_an_esc_resource_breaks_the_mac(chain):
+    chain.write(AuditEvent(**{**GOOD, "kind": "outcome", "decision": "ok", "action": "escalation.move",
+                              "reason": "escalation live", "resource": "esc:0a1b2c3d4e5f"}))
+    edit_line(chain.log_dir, line=2, field="resource", to="esc:0a1b2c3d4e60")
+    r = verify(chain)
+    assert not r.ok and r.error.code == "mac"

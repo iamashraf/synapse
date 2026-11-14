@@ -451,7 +451,7 @@ def test_locked_attempts_are_audited_as_locked(env):
 
 def test_reason_is_a_closed_set():
     assert set(REASONS) == {"sign_in_failed", "rate_limit", "locked", "sha_mismatch", "stale_base", "invalid_flow",
-                            "publish_refused", "stale_binding", "bind_refused", "denied", "csrf_invalid", "upstream_down", "ok"}
+                            "publish_refused", "stale_binding", "bind_refused", "denied", "csrf_invalid", "upstream_down", "flows_busy", "ok"}
 
 
 def test_default_audit_file_jsonl_mode_sorted_and_rejects_free_text(tmp_path):

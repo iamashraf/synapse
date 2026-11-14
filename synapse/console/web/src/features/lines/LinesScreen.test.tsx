@@ -74,6 +74,20 @@ describe('phone numbers page', () => {
     await waitFor(() => { expect(within(dialog).getByText(/Main line runs card-lost v1 now/)).toBeTruthy(); });
   });
 
+  it('keeps the dialog and the chosen version on flows_busy, with retry copy and no refresh', async () => {
+    setFixtureUser('admin');
+    renderApp('/phone-numbers');
+    const dialog = await change('Main line');
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v003');
+    setTransport((req) => fixtureTransport(req.url.endsWith('/bind') ? { ...req, scenario: 'flows_busy' } : req));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Switch to card-lost v3' }));
+    expect(await within(dialog).findByText(/Someone else is changing the flows/)).toBeTruthy();
+    expect(within(dialog).queryByText(/Someone changed this phone number first/)).toBeNull();
+    expect(within(dialog).queryByText(/Not changed. The server refused/)).toBeNull();
+    expect((within(dialog).getByRole('combobox', { name: 'Version' }) as HTMLSelectElement).value).toBe('v003');
+    expect(within(dialog).getByRole('button', { name: 'Switch to card-lost v3' })).toBeTruthy();
+  });
+
   it('gives refusal reasons in words, never the code', async () => {
     setFixtureUser('admin');
     renderApp('/phone-numbers');

@@ -8,6 +8,7 @@ const err = (status: number, code: string, kind: 'http' | 'network' | 'timeout' 
 
 describe('bindProblem', () => {
   it.each([
+    [409, 'flows_busy', p.flowsBusy.title],
     [404, 'not_found', p.notFound.title],
     [400, 'invalid', p.invalid.title],
     [403, 'csrf_invalid', p.csrf.title],

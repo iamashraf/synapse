@@ -228,6 +228,7 @@ function handle(request: TransportRequest): Reply {
     return failure(500, 'internal', 'Fixture failure');
   }
   if (request.scenario === 'unavailable') return failure(503, 'not_configured', 'The service is not configured.');
+  if (request.scenario === 'flows_busy') return failure(409, 'flows_busy', 'The flows are being changed by someone else. Try again in a moment.');
   if (request.scenario === 'forbidden') return failure(403, 'forbidden', 'Your role cannot do this.');
 
   for (const candidate of routes) {

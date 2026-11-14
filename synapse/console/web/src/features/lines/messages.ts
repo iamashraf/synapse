@@ -44,6 +44,7 @@ export const messages = {
     forbidden: (needed: string) => ({ title: 'Not changed. You cannot change phone numbers.', body: `Changing a phone number needs ${needed}.` }),
     csrf: { title: 'Not changed. Your session check failed.', body: 'Reload the page and try again.' },
     signedOut: { title: 'Not changed. You are signed out.', body: 'Sign in again, then try again.' },
+    flowsBusy: { title: 'Not changed. Someone else is changing the flows.', body: 'Try again in a moment. The phone number still runs what it ran before.' },
     busy: { title: 'Not changed. Too many requests.', body: 'Wait a moment and try again.' },
     notConfigured: { title: 'Not changed. Phone numbers are not available.', body: 'The console cannot reach the call service: the stack is not configured. The phone number still runs what it ran before.' },
     down: { title: 'Not changed. The call service is not responding.', body: 'The change was put back. The phone number still runs what it ran before. Try again in a moment.' },

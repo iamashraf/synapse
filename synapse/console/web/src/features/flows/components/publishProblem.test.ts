@@ -10,6 +10,7 @@ describe('publishProblem', () => {
   it.each([
     [409, 'publish_refused', p.refused.title],
     [409, 'sha_mismatch', p.changed.title],
+    [409, 'flows_busy', p.flowsBusy.title],
     [404, 'x', p.notFound.title],
     [403, 'csrf_invalid', p.csrf.title],
     [401, 'x', p.signedOut.title],

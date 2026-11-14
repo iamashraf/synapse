@@ -19,6 +19,7 @@ export function publishProblem(error: unknown): PublishProblem {
   const make = (text: { readonly title: string; readonly body: string }, reasons?: readonly string[]): PublishProblem => ({ ...text, ref, ...(reasons ? { reasons } : {}) });
   if (code === 'publish_refused') return make(p.refused, reasonsOf(error) ?? []);
   if (code === 'sha_mismatch') return make(p.changed);
+  if (code === 'flows_busy') return make(p.flowsBusy);
   if (status === 404) return make(p.notFound);
   if (status === 403) return make(code === 'csrf_invalid' ? p.csrf : p.forbidden(rolesFor('flows.publish')));
   if (status === 401) return make(p.signedOut);

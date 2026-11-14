@@ -135,3 +135,14 @@ describe('error helpers', () => {
     expect(reasonsOf(http(409, 'bind_refused'))).toBeUndefined();
   });
 });
+
+describe('flows_busy wire shapes', () => {
+  it.each([
+    [{ error: { code: 'flows_busy' } }],
+    [{ error: { reason: 'flows_busy' } }],
+    [{ reason: 'flows_busy' }],
+  ])('reads %j as code flows_busy', async (body) => {
+    const { httpError } = await import('./client');
+    expect(httpError('x', 409, body).code).toBe('flows_busy');
+  });
+});

@@ -43,7 +43,7 @@ mtls_prepare() {
     && "$py" "$ROOT/scripts/pki.py" check --min-hours 1 || { echo "certificates not ready (above); nothing started" >&2; exit 1; }
   if ! { [ -f "$PKI_PIDFILE" ] && ps -p "$(cat "$PKI_PIDFILE")" -o command= 2>/dev/null | grep -q 'scripts/pki[.]py watch'; }; then
     mkdir -p "$OUT"
-    nohup "$py" "$ROOT/scripts/pki.py" watch --interval 3600 < /dev/null > "$OUT/pki-watch.log" 2>&1 &
+    nohup "$py" "$ROOT/scripts/pki.py" watch --interval 3600 --on-renew "$ROOT/scripts/restart_langfuse.sh" < /dev/null > "$OUT/pki-watch.log" 2>&1 &
     echo "$!" > "$PKI_PIDFILE"
     echo "started the certificate renewer (pid $!, log $OUT/pki-watch.log)"
   fi
@@ -54,24 +54,34 @@ stt_pid() {
   [ -f "$PIDFILE" ] || return 1
   pid="$(cat "$PIDFILE")"
   case "$pid" in '' | *[!0-9]*) return 1 ;; esac
-  ps -p "$pid" -o command= 2>/dev/null | grep -q 'mlx_audio[.]server' || return 1
+  ps -p "$pid" -o command= 2>/dev/null | grep -Eq 'mlx_audio[.]server|synapse[.]tls[.]serve_stt' || return 1
   echo "$pid"
 }
 
-stt_healthy() { curl -s -o /dev/null -m 2 http://127.0.0.1:8711/v1/models; }
+stt_healthy() { stt_curl ops -s -o /dev/null -m 2 "$(stt_scheme)://127.0.0.1:8711/v1/models"; }
+stt_scheme() { if [ "${STACK_MTLS:-0}" = 1 ]; then echo https; else echo http; fi; }
 
 # Whisper loads its model on the first request, and one first caller turn took about 5 s for it (the Task 7 analysis).
 # So after it reports healthy, one short synthetic clip goes through the route the worker uses (the OpenAI
 # transcription route, this model, a WAV file) and the first caller turn is not the cold one. Bounded by -m; a failure
 # is reported and never fails the start. The clip is made on the spot; nothing is downloaded.
 STT_BASE="${STT_BASE:-http://127.0.0.1:8711/v1}"
+[ "${STACK_MTLS:-0}" = 1 ] && STT_BASE="https://${STT_BASE#http://}"
+# STACK_MTLS=1: Whisper is synapse.tls.serve_stt (mTLS); the host's own calls present the ops (health) or agent (warm-up) certificate
+live_pki="${SYNAPSE_PKI_DIR:-$ROOT/.pki}/live"
+stt_curl() {  # stt_curl IDENTITY curl-args...
+  if [ "${STACK_MTLS:-0}" = 1 ]; then
+    id="$1"; shift
+    curl --cacert "$live_pki/$id-client/ca.crt" --cert "$live_pki/$id-client/tls.crt" --key "$live_pki/$id-client/tls.key" "$@"
+  else shift; curl "$@"; fi
+}
 STT_MODEL="${STT_MODEL:-mlx-community/whisper-large-v3-turbo-asr-fp16}"  # the model synapse/workers/agent.py asks for (a test compares the default)
 warm_stt() {
   clip="$OUT/warm-stt.wav"
   if "$ROOT/.venv/bin/python" -c 'import math, struct, sys, wave
 w = wave.open(sys.argv[1], "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
 w.writeframes(b"".join(struct.pack("<h", int(2000 * math.sin(2 * math.pi * 220 * i / 16000))) for i in range(16000)))' "$clip" \
-    && curl -s -o /dev/null -m 60 --fail -F "file=@$clip;type=audio/wav" -F "model=$STT_MODEL" -F response_format=json "$STT_BASE/audio/transcriptions"; then
+    && stt_curl agent -s -o /dev/null -m 60 --fail -F "file=@$clip;type=audio/wav" -F "model=$STT_MODEL" -F response_format=json "$STT_BASE/audio/transcriptions"; then
     echo "warmed Whisper with one synthetic clip"
   else
     echo "could not warm Whisper (the first caller turn may be slow); the start goes on" >&2
@@ -219,7 +229,11 @@ placeholders_for_missing() {
 # while the container is healthy, so a healthy container is not enough.
 langfuse_port_ok() {
   for t in 1 2 3; do
-    curl -s -o /dev/null -m 5 --fail http://127.0.0.1:3000/api/public/health && return 0
+    if [ "${STACK_MTLS:-0}" = 1 ]; then  # langfuse-tls serves the page over TLS (server-only)
+      curl -s -o /dev/null -m 5 --fail --cacert "$live_pki/ops-client/ca.crt" https://127.0.0.1:3000/api/public/health && return 0
+    else
+      curl -s -o /dev/null -m 5 --fail http://127.0.0.1:3000/api/public/health && return 0
+    fi
     [ "$t" -lt 3 ] && sleep 2
   done
   return 1
@@ -339,9 +353,15 @@ up() {
 
   if ! stt_pid >/dev/null; then
     # a simple command, so $! is the server's own pid (nohup execs it)
-    HF_HUB_OFFLINE=1 MLX_AUDIO_ALLOWED_ORIGINS=http://127.0.0.1 nohup \
-      "$ROOT/.venv-stt/bin/python" -m mlx_audio.server --host 127.0.0.1 --port 8711 --log-dir "$OUT/stt-logs" \
-      < /dev/null > "$OUT/stt.log" 2>&1 &
+    if [ "${STACK_MTLS:-0}" = 1 ]; then
+      HF_HUB_OFFLINE=1 MLX_AUDIO_ALLOWED_ORIGINS=http://127.0.0.1 nohup \
+        "$ROOT/.venv-stt/bin/python" -m synapse.tls.serve_stt --folder "$live_pki/stt-server" \
+        < /dev/null > "$OUT/stt.log" 2>&1 &
+    else
+      HF_HUB_OFFLINE=1 MLX_AUDIO_ALLOWED_ORIGINS=http://127.0.0.1 nohup \
+        "$ROOT/.venv-stt/bin/python" -m mlx_audio.server --host 127.0.0.1 --port 8711 --log-dir "$OUT/stt-logs" \
+        < /dev/null > "$OUT/stt.log" 2>&1 &
+    fi
     echo "$!" > "$PIDFILE"
     echo "started Whisper (pid $(cat "$PIDFILE"), log $OUT/stt.log)"
   fi
@@ -362,7 +382,7 @@ up() {
 ready() {
   if [ "${STACK_MTLS:-0}" = 1 ]; then echo "Call page: https://127.0.0.1:8800/"; else echo "Call page: http://127.0.0.1:8800/"; fi
   case "$(service_line langfuse-web-1)" in running*)
-    echo "Langfuse:  http://127.0.0.1:3000/"
+    echo "Langfuse:  $([ "${STACK_MTLS:-0}" = 1 ] && echo https || echo http)://127.0.0.1:3000/"
     echo "Langfuse login: admin@synapse.local, password in .env (LANGFUSE_ADMIN_PASSWORD)" ;; esac
   echo "Console: http://127.0.0.1:8900 (open this exact address)"
   echo "First admin: podman exec -it synapse-console-1 python -m synapse.console users add NAME --role admin (needs a terminal)"

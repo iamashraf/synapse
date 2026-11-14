@@ -1,0 +1,28 @@
+<!-- Langfuse's ClickHouse (deploy/compose.yaml): HTTPS 8443 and native TLS 9440 with a local-CA certificate; the plain ports are
+     removed. No client certificate (Langfuse's ClickHouse client takes no TLS option); docs/decisions/0074-langfuse-store-tls.md.
+     clickhouse-client in the health check reads openSSL.client from this file. -->
+<clickhouse>
+    <http_port remove="1"/>
+    <tcp_port remove="1"/>
+    <mysql_port remove="1"/>
+    <postgresql_port remove="1"/>
+    <interserver_http_port remove="1"/>
+    <https_port>8443</https_port>
+    <tcp_port_secure>9440</tcp_port_secure>
+    <openSSL>
+        <server>
+            <certificateFile>/run/synapse/tls/server/tls.crt</certificateFile>
+            <privateKeyFile>/run/synapse/tls/server/tls.key</privateKeyFile>
+            <caConfig>/run/synapse/tls/server/ca.crt</caConfig>
+            <verificationMode>none</verificationMode>
+            <loadDefaultCAFile>false</loadDefaultCAFile>
+            <disableProtocols>sslv2,sslv3,tlsv1,tlsv1_1</disableProtocols>
+        </server>
+        <client>
+            <caConfig>/run/synapse/tls/server/ca.crt</caConfig>
+            <loadDefaultCAFile>false</loadDefaultCAFile>
+            <verificationMode>strict</verificationMode>
+            <invalidCertificateHandler><name>RejectCertificateHandler</name></invalidCertificateHandler>
+        </client>
+    </openSSL>
+</clickhouse>

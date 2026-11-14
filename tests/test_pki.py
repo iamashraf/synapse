@@ -52,7 +52,7 @@ def aki(cert: x509.Certificate) -> bytes:
 def test_identities_match_the_plan_table():
     assert list(IDENTITIES) == ["callstate", "memory", "knowledge", "tts", "stt", "agent", "livekit", "langfuse", "langfuse-redis",
                                 "langfuse-postgres", "langfuse-clickhouse", "langfuse-minio", "ops", "trace-relay", "retention", "console", "owner-cli", "studio", "studio-runner", "studio-assistant",
-                                "control", "egress", "optimiser", "e2e"]
+                                "control", "egress", "optimiser", "e2e", "staff-gateway"]
     assert [n for n, s in IDENTITIES.items() if s.public_trust] == ["agent"]
     assert spiffe_id("agent") == "spiffe://synapse.internal/agent"
     assert not IDENTITIES["agent"].server and not IDENTITIES["stt"].client and not IDENTITIES["ops"].server
@@ -104,7 +104,7 @@ def test_spec_identities_control_egress_optimiser_e2e_are_reserved():
     for name in ("egress", "optimiser", "e2e"):
         s = IDENTITIES[name]
         assert (s.dns, s.server, s.client) == ((), False, True), name
-    assert "staff-gateway" not in IDENTITIES and "staff.localhost" not in {d for s in IDENTITIES.values() for d in s.dns}
+    assert "staff.localhost" not in {d for s in IDENTITIES.values() for d in s.dns}
     assert spiffe_id("control") == "spiffe://synapse.internal/control"
 
 
@@ -302,6 +302,21 @@ def test_watch_renews_by_wall_clock(root, capsys):
     pki.watch(root, 3600, now_fn=lambda: clock[0], sleep_fn=sleep, iterations=4)
     out = capsys.readouterr().out.splitlines()
     assert sum(l.startswith("renewed ") for l in out) == 2 * len(FOLDERS)  # at start, then once on waking
+
+
+def test_watch_runs_the_on_renew_program_only_after_a_pass_that_renewed(root, tmp_path):
+    pki_main(["init"], now=NOW)
+    hook = tmp_path / "hook.sh"
+    hook.write_text(f'#!/bin/sh\necho x >> {tmp_path}/ran\n')
+    hook.chmod(0o755)
+    clock = [NOW]
+    steps = iter([60, 17 * 3600, 60, 60])
+
+    def sleep(_: float) -> None:
+        clock[0] += timedelta(seconds=next(steps))
+
+    pki.watch(root, 3600, now_fn=lambda: clock[0], sleep_fn=sleep, iterations=4, on_renew=str(hook))
+    assert (tmp_path / "ran").read_text().count("x") == 2  # the first pass issues leaves, the wake after 17 h renews them; the idle passes run nothing
 
 
 def test_cli_never_prints_keys(root, capsys):

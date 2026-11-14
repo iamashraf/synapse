@@ -1347,7 +1347,7 @@ def test_a_request_without_the_sid_is_refused_and_changes_nothing(tmp_path, rout
     assert ("caller_check", "refused", "caller sid required") in [(x["action"], x["outcome"], x["reason"]) for x in rows(audit)]
 
 
-@pytest.mark.parametrize("route", ROUTES, ids=lambda r: r[1])
+@pytest.mark.parametrize("route", ROUTES[:-2], ids=lambda r: r[1])  # the mutating routes: a read never drops
 def test_a_request_with_a_new_sid_and_no_report_drops_verification(tmp_path, route):
     c, _, audit = clocked(tmp_path)
     call = mk(c)
@@ -1422,3 +1422,16 @@ def test_a_reload_after_a_rejoin_shows_the_new_sid_unverified(tmp_path):
     caller_joined(c, call, SID2)
     r = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"), state_db=db).state.calls[call["call_id"]]
     assert (r["caller_sid"], r["state"], r["customer_id"], r["handles"]) == ("PA_second", "unverified", None, {})
+
+
+@pytest.mark.parametrize("route", [ROUTES[-1], ROUTES[-2]], ids=lambda r: r[1])
+def test_a_read_with_a_stale_sid_is_refused_and_changes_nothing(tmp_path, route):
+    c, _, audit = clocked(tmp_path)
+    call = mk(c)
+    assert verify(c, call).status_code == 200
+    before, n = copy.deepcopy(c.app.state.calls[call["call_id"]]), len(rows(audit))
+    r = hit(c, call, route, "PA_stale")
+    assert (r.status_code, r.json()) == (403, {"detail": "caller sid mismatch"})
+    assert c.app.state.calls[call["call_id"]] == before and len(rows(audit)) == n
+    assert c.app.state.calls[call["call_id"]]["caller_sid"] == "PA_first"
+    assert hit(c, call, ("GET", "state", None)).json() == {"state": "verified", "customer_id": "C1001"}

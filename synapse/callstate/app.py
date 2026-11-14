@@ -1364,7 +1364,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with mutate(call_id) as call:
             if call["state"] == "ended":
                 raise HTTPException(409, REASON_CALL_ENDED)
-            check_caller(call, x_caller_sid)
+            if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
+                check_caller(call, x_caller_sid)
             if call["customer_id"]:
                 audit(call, "chat_verify_start", "refused", "already verified")
                 raise HTTPException(409, "already verified")
@@ -1394,7 +1395,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with mutate(call_id) as call:
             if call["state"] == "ended":
                 raise HTTPException(409, REASON_CALL_ENDED)
-            check_caller(call, x_caller_sid)
+            if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
+                check_caller(call, x_caller_sid)
             row = bank.execute("SELECT rowid,customer_id,code_hash,expires_at,attempts FROM otp WHERE call_id=? AND used=0",
                                (call_id,)).fetchone()
             dead = {"verified": False, "attempts_left": 0}

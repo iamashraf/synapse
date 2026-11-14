@@ -769,7 +769,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     if work != before:
                         wall = time.time()
                         store.add_events([{"call_id": call_id, "trace_id": work.get("trace_id"), "at": rfc3339(wall),
-                                           "kind": k, "data": {"channel": work.get("channel", "voice"), **d}, **({"replaces": "seq"} if k == "call.transcript_update" else {})}
+                                           "kind": k, "data": d if k == "call.transcript_cut" else {"channel": work.get("channel", "voice"), **d}, **({"replaces": "seq"} if k == "call.transcript_update" else {})}
                                           for k, d in new_events(before, work)])
                         store.save_call(work)
             except sqlite3.Error:

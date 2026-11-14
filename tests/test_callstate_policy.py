@@ -1,6 +1,7 @@
 """Call-state public routes (create, verify, end, the pages) decided by the policy library and written to the chain."""
 import json
 import re
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -340,10 +341,55 @@ def test_create_app_builds_the_chain_from_the_environment(tmp_path, monkeypatch)
         app.state.chain.close()
 
 
-def test_create_app_with_only_one_of_the_two_variables_has_no_chain(tmp_path, monkeypatch):
+@pytest.mark.parametrize("have,missing", [("AUDIT_DIR", "AUDIT_KEY_DIR"), ("AUDIT_KEY_DIR", "AUDIT_DIR")])
+def test_create_app_with_only_one_of_the_two_variables_refuses(tmp_path, monkeypatch, have, missing):
+    monkeypatch.setenv(have, str(tmp_path / "x"))
+    monkeypatch.delenv(missing, raising=False)
+    with pytest.raises(ValueError, match=missing):
+        create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
+
+
+@pytest.mark.parametrize("make", ["absent", "empty", "unreadable"])
+def test_create_app_refuses_a_bad_key_dir_naming_the_variable_not_a_path(tmp_path, monkeypatch, make):
+    keys = tmp_path / "secretkeys"
+    if make != "absent":
+        keys.mkdir()
+    if make == "unreadable":
+        keygen(keys)
+        keys.chmod(0)
+    monkeypatch.setenv("AUDIT_KEY_DIR", str(keys))
     monkeypatch.setenv("AUDIT_DIR", str(tmp_path / "audit"))
-    monkeypatch.delenv("AUDIT_KEY_DIR", raising=False)
-    assert create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl")).state.chain is None
+    try:
+        with pytest.raises(ValueError, match="AUDIT_KEY_DIR") as e:
+            create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
+    finally:
+        keys.exists() and keys.chmod(0o700)
+    assert "secretkeys" not in str(e.value)
+
+
+def test_create_app_refuses_a_locked_audit_dir_and_an_unopenable_one(tmp_path, monkeypatch):
+    keygen(tmp_path / "keys")
+    monkeypatch.setenv("AUDIT_KEY_DIR", str(tmp_path / "keys"))
+    monkeypatch.setenv("AUDIT_DIR", str(tmp_path / "audit"))
+    first = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
+    try:
+        with pytest.raises(ValueError, match="AUDIT_DIR"):
+            create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "b.jsonl"))
+    finally:
+        first.state.chain.close()
+    (tmp_path / "file").write_text("")
+    monkeypatch.setenv("AUDIT_DIR", str(tmp_path / "file" / "sub"))
+    with pytest.raises(ValueError, match="AUDIT_DIR"):
+        create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "c.jsonl"))
+
+
+def test_a_key_made_by_the_setup_helper_is_accepted_by_the_key_ring(tmp_path):
+    import subprocess, sys
+    from synapse.audit.keys import KeyRing
+    root = Path(__file__).resolve().parents[1]
+    out = subprocess.run([sys.executable, str(root / "scripts" / "audit_verify.py"), "keygen", "--key-dir", str(tmp_path / "audit" / "callstate"), "--if-absent"],
+                         capture_output=True, text=True, check=True).stdout
+    assert out.strip() == "k0001" and KeyRing(tmp_path / "audit" / "callstate").kids() == ["k0001"]
 
 
 def test_main_gives_call_state_its_own_audit_directory(tmp_path):

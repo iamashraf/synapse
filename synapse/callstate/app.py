@@ -26,7 +26,7 @@ from livekit import api
 from opentelemetry.sdk.trace import TracerProvider
 from pydantic import BaseModel, Field
 
-from synapse.audit.chain import Chain
+from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.audit.keys import KeyRing
 from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.bodylimit import BodyLimit
@@ -206,9 +206,20 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         raise ValueError("TEST_RESET_TOKEN must be set to at least 32 characters when SYNAPSE_TEST_POSTURE=1")
     limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client, token_ttl)
 
-    if audit_chain is None and (key_dir := os.environ.get("AUDIT_KEY_DIR")) and (audit_dir := os.environ.get("AUDIT_DIR")):
-        audit_chain = Chain("callstate", Path(audit_dir), KeyRing(Path(key_dir)))
-        audit_chain.open()  # refuses a second writer of the directory
+    key_dir, audit_dir = os.environ.get("AUDIT_KEY_DIR"), os.environ.get("AUDIT_DIR")
+    if audit_chain is None and (key_dir or audit_dir):
+        for var, v in (("AUDIT_DIR", audit_dir), ("AUDIT_KEY_DIR", key_dir)):
+            if not v:
+                raise ValueError(f"{var} must be set when the other of AUDIT_DIR and AUDIT_KEY_DIR is")
+        try:
+            keys = KeyRing(Path(key_dir))
+        except (ValueError, OSError):
+            raise ValueError("AUDIT_KEY_DIR is missing, empty, unreadable or holds no valid key") from None
+        audit_chain = Chain("callstate", Path(audit_dir), keys)
+        try:
+            audit_chain.open()  # refuses a second writer of the directory
+        except (AuditUnavailable, OSError):
+            raise ValueError("AUDIT_DIR cannot be locked or opened (another writer, or no write access)") from None
     decider = Decider("callstate", chain=audit_chain, strict_identity=strict_identity)
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)

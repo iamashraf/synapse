@@ -55,6 +55,12 @@ const parseTraceId: Parser<string> = (value, path = '$') => {
   return text;
 };
 
+/** A speaker this console does not know shows as 'other' and never fails the parse; a non-string still does. */
+export const speaker: Parser<'caller' | 'agent' | 'system' | 'person' | 'other'> = (value, path = '$') => {
+  const s = str(value, path);
+  return s === 'caller' || s === 'agent' || s === 'system' || s === 'person' ? s : 'other';
+};
+
 /** Why a call ended: `hangup`, `closed` or `expired`; any other string is kept and shown generically. Null while live or when absent. */
 const endedReason = field('ended_reason', (value, path = '$') => (value === undefined ? null : nullable(str)(value, path)));
 
@@ -96,7 +102,7 @@ export const parseCallList: Parser<{ items: Infer<typeof parseCall>[]; next: str
 export const parseCallDetail = object({
   ...callFields,
   traceRef: field('trace_ref', nullable(str)),
-  transcript: arrayOf(object({ at: nullable(str), who: nullable(literal('caller', 'agent', 'system')), text: nullable(str), flag: optional(object({ kind: literal('injection'), reason: str })) })),
+  transcript: arrayOf(object({ at: nullable(str), who: nullable(speaker), text: nullable(str), flag: optional(object({ kind: literal('injection'), reason: str })) })),
   path: arrayOf(object({ step: nullable(str), event: nullable(str), at: nullable(str) })),
   graphRef: field('graph_ref', nullable(object({ flow: nullable(str), version: nullable(str) }))),
 });
@@ -221,8 +227,10 @@ export const parseValidation = object({
 export const parseDraftAck = object({ version: str, state: literal('candidate'), sha256: str });
 
 export const parsePublishResult = object({
-  state: literal('active'),
-  gate: object({ ok: bool, checks: arrayOf(object({ name: str, ok: bool, detail: str })) }),
+  // A committed publish must never read as failed: state and gate may be absent (contract v1.6i), wrong types still fail.
+  state: optional(literal('active')),
+  reload: optional(str),
+  gate: optional(object({ ok: bool, checks: arrayOf(object({ name: str, ok: bool, detail: str })) })),
 });
 
 export const parseLine = object({

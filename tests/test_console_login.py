@@ -90,7 +90,7 @@ def test_login_me_logout_cycle(env):
     assert r.status_code == 204 and r.content == b""
     me = c.get("/api/me").json()
     assert me["user"]["name"] == "alice" and me["user"]["role"] == "admin" and "flows.publish" in me["permissions"]
-    assert set(me["user"]) == {"id", "name", "role"} and me["csrf"]
+    assert set(me["user"]) == {"id", "staff_id", "name", "role", "roles"} and me["csrf"]
     assert isinstance(me["user"]["id"], str) and me["user"]["id"].isdigit()  # a string on the wire
     assert c.post("/api/logout").status_code == 403  # csrf required
     assert c.post("/api/logout", headers={"X-CSRF-Token": me["csrf"]}).status_code == 204
@@ -101,9 +101,9 @@ def test_login_me_logout_cycle(env):
 
 
 NAV = {
-    "admin": ["flows", "lines", "calls"],
-    "supervisor": ["calls", "flows", "lines"],
-    "agent": ["calls"],
+    "admin": ["flows", "lines", "overview", "settings", "users"],  # v1.6b: no calls view for an admin
+    "supervisor": ["calls", "flows", "lines", "users"],
+    "agent": ["desk", "mycalls"],
 }
 
 
@@ -114,7 +114,7 @@ def test_me_carries_nav_decided_by_role_and_live_updates(env, name, role):
     me = c.get("/api/me").json()
     assert sorted(i["id"] for i in me["nav"]) == sorted(NAV[role]) and me["live_updates"] is True
     for i in me["nav"]:
-        assert set(i) == {"id", "label", "group", "path", "icon"} and i["path"] == ("/wall" if i["id"] == "calls" else "/" + i["id"])
+        assert set(i) == {"id", "label", "group", "path", "icon"} and i["path"] == {"calls": "/wall", "mycalls": "/desk/calls"}.get(i["id"], "/" + i["id"])
     assert [i["label"] for i in me["nav"] if i["id"] == "calls"] in ([], ["Live wall"])
 
 
@@ -335,6 +335,16 @@ def test_unlock_clears_every_bucket(env):
     assert login(c1).status_code == 204 and login(client(app)).status_code == 204
 
 
+def test_unlock_also_clears_the_activation_bucket(env):
+    _, _, _, users, app = env
+    t, uid = app.state.ctx.throttle, users.find("alice")
+    for _ in range(5):
+        t.fail("inv:" + str(uid), "anon")
+    assert t.retry_after("inv:" + str(uid), "anon") > 0
+    t.unlock(uid)
+    assert t.retry_after("inv:" + str(uid), "anon") == 0
+
+
 def test_lockout_state_survives_a_restart(tmp_path):
     app, clock, audit, users = build(tmp_path)
     fails(client(app), 5)
@@ -451,7 +461,11 @@ def test_locked_attempts_are_audited_as_locked(env):
 
 def test_reason_is_a_closed_set():
     assert set(REASONS) == {"sign_in_failed", "rate_limit", "locked", "sha_mismatch", "stale_base", "invalid_flow",
-                            "publish_refused", "stale_binding", "bind_refused", "denied", "csrf_invalid", "upstream_down", "flows_busy", "ok"}
+                            "publish_refused", "stale_binding", "bind_refused", "denied", "csrf_invalid", "upstream_down", "flows_busy", "ok",
+                            "user_created", "user_disabled", "user_enabled", "password_reset", "password_changed",
+                            "bootstrap_created", "last_superuser", "role_denied", "invite_created", "invite_used",
+                            "invite_refused", "roles_changed", "team_created", "team_assigned", "change_failed",
+                            "demo_posture"}
 
 
 def test_default_audit_file_jsonl_mode_sorted_and_rejects_free_text(tmp_path):

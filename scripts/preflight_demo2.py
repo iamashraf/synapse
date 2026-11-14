@@ -2,7 +2,7 @@
 pass the gate's static checks and carry the tools and handoffs that case needs? No stack, no model, no request.
 
 Run: .venv/bin/python scripts/preflight_demo2.py [--strict]   Prints PASS / NOT YET / FAIL per check; exits 1 only on a FAIL (with --strict, on a NOT YET too).
-NOT YET means 1a's flow for that case is not on this branch. Tool names are 1a's; flow folder names and the handoff event are provisional until 1a edits CASES."""
+NOT YET means 1a's flow for that case is not on this branch. Tool names, flow folders and the handoff event are 1a's; person_line does not exist yet."""
 import re
 import sys
 from dataclasses import dataclass
@@ -31,11 +31,13 @@ class Case:
 
 
 CASES = (
-    Case("lost or stolen card", "lost_card_line", needs=(VERIFY, "request_freeze", "order_replacement_card")),
-    Case("account question", "account_line", needs=(VERIFY, "check_balance", "list_transactions"), read_only=True),
+    # the lost-card case runs on the active main line (main_line v003), not the older lost_card_line folder
+    Case("lost or stolen card", "main_line", needs=(VERIFY, "request_freeze", "order_replacement_card")),
+    # open_dispute is state-changing in the catalogue, so this case is not read-only
+    Case("account question", "account_line", needs=(VERIFY, "verify_caller", "check_balance", "list_transactions", "open_dispute")),
     Case("product question from the knowledge base", "product_line", needs=("search_knowledge",), forbids=(VERIFY,), read_only=True),
-    Case("ask for a person", "person_line", handoff_event="handoff_human"),
-    Case("chat that switches to a call", "chat_to_call_line"),
+    Case("ask for a person", "person_line", handoff_event="handoff_human"),  # flow not written yet: NOT YET
+    Case("chat that switches to a call", "chat_to_call_line"),  # the switch is call-state room metadata, not a flow edge
 )
 
 

@@ -85,14 +85,16 @@ function parseJson(text: string): unknown {
 /** The contract's error body: `{"error": {code, message, ref, details?}}`. */
 export function httpError(describe: string, status: number, payload: unknown): ApiError {
   const outer = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>)['error'] : undefined;
-  const fields = typeof outer === 'object' && outer !== null ? (outer as Record<string, unknown>) : {};
+  // The flows API may name a 409 by `reason` (contract v1.6h) rather than `code`, inside `error` or at the top: read both.
+  const top = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {};
+  const fields = typeof outer === 'object' && outer !== null ? (outer as Record<string, unknown>) : top;
   const text = (key: string) => (typeof fields[key] === 'string' ? fields[key] : undefined);
   const details = fields['details'];
   return new ApiError(
     'http',
     `${describe} failed with ${String(status)}`,
     status,
-    text('code'),
+    text('code') ?? text('reason'),
     text('ref'),
     typeof details === 'object' && details !== null && !Array.isArray(details) ? (details as Record<string, unknown>) : undefined,
     text('message'),

@@ -1,3 +1,5 @@
+import pytest
+
 from scripts import preflight_demo2 as p
 from scripts.preflight import Report
 
@@ -8,23 +10,39 @@ def verdicts(case, root):
     return {s: v for s, v, _ in r.rows}
 
 
+ROOT = p.store.FLOWS_ROOT
+LOST, ACCOUNT, PRODUCT, PERSON, CHAT = p.CASES
+
+
 def test_a_missing_flow_is_not_yet_not_a_failure(tmp_path):
-    (v,) = verdicts(p.CASES[1], tmp_path).values()
+    (v,) = verdicts(PERSON, tmp_path).values()
     assert v == "NOT YET"
 
 
-def test_the_repo_lost_card_flow_passes_its_case():
-    got = verdicts(p.CASES[0], p.store.FLOWS_ROOT)
-    assert got and set(got.values()) <= {"PASS", "NOT YET"} and "FAIL" not in got.values(), got  # order_replacement_card is unbuilt
+def test_person_line_does_not_exist_yet_so_it_stays_not_yet():
+    assert list(verdicts(PERSON, ROOT).values()) == ["NOT YET"]
+
+
+@pytest.mark.parametrize("case", [LOST, ACCOUNT, PRODUCT, CHAT], ids=["lost_card", "account", "product", "chat"])
+def test_no_repo_case_fails_it_is_pass_or_not_yet(case):  # holds on any base: missing flows and tools are NOT YET
+    got = verdicts(case, ROOT)
+    assert got and set(got.values()) <= {"PASS", "NOT YET"}, got
+
+
+def test_the_lost_card_case_reads_the_active_main_line_not_the_old_folder():
+    assert LOST.flow == "main_line" and p.latest("main_line", ROOT) is not None
+
+
+def test_account_is_not_read_only_because_open_dispute_changes_state():
+    assert not ACCOUNT.read_only and "open_dispute" in ACCOUNT.needs and "verify_caller" in ACCOUNT.needs
+    assert f"{ACCOUNT.name}: read-only" not in verdicts(ACCOUNT, ROOT)
 
 
 def test_a_flow_that_grants_a_forbidden_tool_fails(tmp_path):
-    d = tmp_path / "product_line"
-    d.mkdir()
-    (d / "v001.yaml").write_text((p.REPO / "flows/lost_card_line/v002.yaml").read_text())
-    got = verdicts(p.CASES[2], tmp_path)
-    assert got[f"{p.CASES[2].name}: does not grant check_verification"] == "FAIL"
-    assert got[f"{p.CASES[2].name}: read-only"] == "FAIL"
+    put(tmp_path, "product_line", "v001.yaml", (p.REPO / "flows/main_line/v001.yaml").read_text())
+    got = verdicts(PRODUCT, tmp_path)
+    assert got[f"{PRODUCT.name}: does not grant check_verification"] == "FAIL"
+    assert got[f"{PRODUCT.name}: read-only"] == "FAIL"
 
 
 def put(tmp_path, folder, name, text):
@@ -35,17 +53,18 @@ def put(tmp_path, folder, name, text):
 
 def test_a_malformed_flow_file_fails_to_load(tmp_path):
     put(tmp_path, "account_line", "v001.yaml", "schema: [unclosed")
-    assert list(verdicts(p.CASES[1], tmp_path).values()) == ["FAIL"]
+    assert list(verdicts(ACCOUNT, tmp_path).values()) == ["FAIL"]
 
 
 def test_a_tool_missing_from_the_catalogue_is_not_yet(tmp_path):
-    put(tmp_path, "account_line", "v001.yaml", (p.REPO / "flows/lost_card_line/v002.yaml").read_text())
-    assert verdicts(p.CASES[1], tmp_path)[f"{p.CASES[1].name}: grants check_balance"] == "NOT YET"
+    put(tmp_path, "f", "v001.yaml", (p.REPO / "flows/main_line/v001.yaml").read_text())
+    got = verdicts(p.Case("x", "f", needs=("no_such_tool",)), tmp_path)
+    assert got["x: grants no_such_tool"] == "NOT YET"
 
 
 def test_the_handoff_edge_is_checked(tmp_path):
-    put(tmp_path, "person_line", "v001.yaml", (p.REPO / "flows/lost_card_line/v002.yaml").read_text())
-    assert verdicts(p.CASES[3], tmp_path)[f"{p.CASES[3].name}: has a handoff_human edge"] == "FAIL"
+    put(tmp_path, "person_line", "v001.yaml", (p.REPO / "flows/main_line/v001.yaml").read_text())
+    assert verdicts(PERSON, tmp_path)[f"{PERSON.name}: has a handoff_human edge"] == "FAIL"
 
 
 def test_latest_sorts_versions_numerically(tmp_path):
@@ -58,3 +77,8 @@ def test_strict_turns_not_yet_into_a_failing_exit(tmp_path, capsys):
     assert p.main([], tmp_path) == 0
     assert p.main(["--strict"], tmp_path) == 1
     assert "not demo-ready" in capsys.readouterr().out
+
+
+def test_the_repo_has_no_fail(capsys):
+    assert p.main([]) == 0
+    assert ", 0 FAIL" in capsys.readouterr().out

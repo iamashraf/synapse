@@ -40,13 +40,14 @@ def test_every_request_of_a_call_shares_its_creation_trace(env):
     cid, call_obj = call["call_id"], app.state.calls[call["call_id"]]
     tid, sid = call_obj["trace_id"], call_obj["trace_span"]
     assert len(tid) == 32 and len(sid) == 16
-    wk = {"Authorization": f"Bearer {call_obj['worker_token']}"}
+    wk = {"Authorization": f"Bearer {call_obj['worker_token']}", "X-Caller-Sid": "PA_first"}
+    assert c.post(f"/calls/{cid}/caller_joined", json={"sid": "PA_first"}, headers=wk).status_code == 200
     assert c.post(f"/calls/{cid}/transcript", json={"who": "caller", "text": "hi", "seq": 0}, headers=wk).status_code == 204
     assert c.get(f"/staff/calls/{cid}", headers={"X-Staff-Token": STAFF}).json()["trace_id"] == tid
     assert c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
     assert c.post(f"/calls/{cid}/closed", headers=wk).status_code == 200
     spans = exp.get_finished_spans()
-    assert len(spans) == 5 and {format(s.context.trace_id, "032x") for s in spans} == {tid}
+    assert len(spans) == 6 and {format(s.context.trace_id, "032x") for s in spans} == {tid}
     for s in spans:
         if "end" in s.name or "closed" in s.name or "transcript" in s.name or "staff" in s.name:
             assert format(s.parent.span_id, "016x") == sid
@@ -59,7 +60,7 @@ def test_dispatch_metadata_carries_the_call_trace(env):
     cid = c.post("/calls").json()["call_id"]
     call = app.state.calls[cid]
     assert cap.metas[0]["traceparent"] == f"00-{call['trace_id']}-{call['trace_span']}-01"
-    assert set(cap.metas[0]) == {"call_id", "worker_token", "traceparent"}
+    assert set(cap.metas[0]) == {"call_id", "worker_token", "resume", "traceparent"}
 
 
 def test_a_header_never_moves_a_call_route_out_of_the_calls_trace(env):
@@ -160,7 +161,7 @@ def test_without_a_tracer_provider_the_metadata_has_no_traceparent(tmp_path, mon
     monkeypatch.delenv("LANGFUSE_HOST", raising=False)
     app = create_app(dispatcher=cap, audit_path=str(tmp_path / "audit.jsonl"))
     TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}).post("/calls")
-    assert set(cap.metas[0]) == {"call_id", "worker_token"}
+    assert set(cap.metas[0]) == {"call_id", "worker_token", "resume"}
 
 
 def test_forged_traceparent_without_bearer_is_ignored(env):
@@ -239,3 +240,21 @@ def test_an_anonymous_request_never_lands_a_span_in_the_calls_trace(env):  # mut
     s = [s for s in exp.get_finished_spans() if s.name.endswith("/state")][0]
     assert format(s.context.trace_id, "032x") != tid and s.parent is None
     assert s.attributes["http.response.status_code"] == r.status_code and s.attributes["synapse.outcome"] == "refused"
+
+
+def test_an_authenticated_refusal_stays_in_the_calls_trace_but_a_wrong_call_token_does_not(env):
+    app, c, exp, _ = env
+    a, b = c.post("/calls").json(), c.post("/calls").json()
+    cid, tid = a["call_id"], app.state.calls[a["call_id"]]["trace_id"]
+    wk = {"Authorization": f"Bearer {app.state.calls[cid]['worker_token']}", "X-Caller-Sid": "PA_first"}
+    assert c.post(f"/calls/{cid}/caller_joined", json={"sid": "PA_first"}, headers=wk).status_code == 200
+    wrong = {"Authorization": f"Bearer {app.state.calls[b['call_id']]['worker_token']}"}
+    assert c.patch(f"/calls/{cid}/transcript/99", json={"text": "x", "final": False}, headers=wk).status_code == 404  # authenticated, refused
+    assert c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": a["keypad_token"]}).status_code == 200
+    assert c.post(f"/calls/{cid}/transcript", json={"who": "caller", "text": "hi", "seq": 0}, headers=wk).status_code == 409  # ended: 409
+    assert c.get(f"/calls/{cid}/state", headers=wrong).status_code == 403  # a token of another call
+    spans = exp.get_finished_spans()
+    refused = [s for s in spans if s.attributes.get("http.response.status_code") in (404, 409) and s.attributes["http.route"].startswith("/calls/{call_id}/transcript")]
+    assert len(refused) == 2 and all(format(s.context.trace_id, "032x") == tid for s in refused)
+    bad = [s for s in spans if s.attributes.get("http.response.status_code") == 403][0]
+    assert format(bad.context.trace_id, "032x") != tid and bad.parent is None

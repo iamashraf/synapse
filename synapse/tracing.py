@@ -28,6 +28,7 @@ AGENT_HEADER = "X-Synapse-Agent"
 _CALL_PATH = re.compile(r"/(?:staff/)?calls/([0-9a-f]{32})(?:/|$)")
 _TRACE_ID_RE, _SPAN_ID_RE = re.compile(r"[0-9a-f]{32}"), re.compile(r"[0-9a-f]{16}")
 _CALL_ID_RE = re.compile(r"[0-9a-f]{32}")  # what call-state's create_call generates (token_hex(16))
+CALL_AUTHED = "synapse.call_authed"  # scope key: the call id a valid credential bound to, set by the service once it matched
 
 # Transcript-bearing keys that is_pii_attribute() does not cover (checked against livekit trace_types.py):
 # exception text can quote what the model or a caller said.
@@ -331,8 +332,9 @@ class _TraceRequests:
 
         parent = self._parent(path, scope["method"])
         stored = trace.get_current_span(parent).get_span_context().is_valid
-        # a stored-trace span is kept off the export path until the status is known: a refused request (401, 403, ...) came
-        # from anyone who knows the call id, so it must not land in the call's trace. Only a request that succeeded does.
+        # a stored-trace span is kept off the export path until the handler says whether the request carried a valid credential
+        # bound to this call: that one joins the call's trace whatever its outcome (a refused 404/409/429 included); an
+        # unauthenticated or wrong-call request came from anyone who knows the call id and gets a fresh root.
         tracer = self.scratch if stored else self.tracer
         started = time.time_ns()
         with tracer.start_as_current_span(
@@ -349,7 +351,9 @@ class _TraceRequests:
                 try:  # tracing must never fail a request or replace the handler's own exception
                     self._finish(span, scope, status, failed)
                     if stored:
-                        self._export_scratch(span, parent if status < 400 and not failed else otel_context.Context(), started)
+                        joined = scope.get(CALL_AUTHED) == _CALL_PATH.match(path).group(1) or (  # staff reads have no call-bound credential: success only
+                            path.startswith("/staff/") and status < 400 and not failed)
+                        self._export_scratch(span, parent if joined else otel_context.Context(), started)
                 except Exception:
                     pass
 

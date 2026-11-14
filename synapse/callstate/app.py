@@ -60,7 +60,7 @@ from synapse.flow.model import EVENT_ID, STEP_ID, ActionStep
 from synapse.flow.store import FLOWS_ROOT
 from synapse.prompts.registry import PROMPTS_ROOT
 from synapse.specialists import FRONT_DOOR, get, meets_tier, names as specialist_names
-from synapse.tracing import make_provider, set_call, set_outcome, trace_requests
+from synapse.tracing import CALL_AUTHED, make_provider, set_call, set_outcome, trace_requests
 
 log = logging.getLogger("synapse.callstate")
 MAX_FAILURES = 3
@@ -635,6 +635,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # audience: "caller" when the keypad token matched, "capability" when the worker token matched, None otherwise.
         # Task E swaps in per-audience credentials; until then these two checks are the authentication.
         s = decider.subject(request, audience=audience, bound_call=call_id if audience else None)
+        if audience and call_id:
+            request.scope[CALL_AUTHED] = call_id  # the tracing middleware joins the call's trace for a request that got this far
         # lenient mode with no peer is a test client: on the public listener the only identity is the browser
         return replace(s, identity="browser") if s.identity is None and s.listener == "public" else s
 

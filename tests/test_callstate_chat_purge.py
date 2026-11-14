@@ -207,6 +207,21 @@ def test_a_huge_retention_is_clamped_not_an_overflow(tmp_path, monkeypatch):
     assert rows == [] and s.conn.execute("SELECT COUNT(*) FROM chat_inbound").fetchone()[0] == 2  # ran, and kept everything
 
 
+def test_a_line_exactly_at_the_cutoff_is_kept_and_one_second_older_goes(tmp_path):
+    cut = NOW - timedelta(days=30)
+    fmt = "%Y-%m-%dT%H:%M:%SZ"
+    s = Store(str(tmp_path / "s.db"))
+    lines = [{"seq": 0, "at": cut.strftime(fmt), "who": "caller", "text": "edge"},
+             {"seq": 1, "at": (cut - timedelta(seconds=1)).strftime(fmt), "who": "caller", "text": "older"}]
+    s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES('c1', 'chat', ?)", (json.dumps(lines),))
+    for t, ts in (("edge", cut), ("older", cut - timedelta(seconds=1))):
+        s.conn.execute("INSERT INTO chat_inbound(call_id, text, ts) VALUES('c1', ?, ?)", (t, ts.strftime(fmt)))
+    s.purge_chat_text(NOW)
+    assert [l["text"] for l in json.loads(s.conn.execute("SELECT transcript FROM calls").fetchone()[0])] == ["edge", ""]
+    assert [r[0] for r in s.conn.execute("SELECT text FROM chat_inbound")] == ["edge"]
+    assert s.purge_old_inbound(NOW) == 0  # the sweep keeps the edge row too
+
+
 def test_a_line_without_at_is_skipped(tmp_path):
     s = Store(str(tmp_path / "s.db"))
     s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES('c1', 'chat', ?)",
@@ -265,6 +280,8 @@ def test_batches_cover_every_call_and_release_the_lock_between_them(tmp_path, mo
         def __exit__(self, *e):
             pass
     monkeypatch.setattr(a, "PURGE_BATCH", 50)
+    sizes, real = [], s.purge_chat_text
+    monkeypatch.setattr(s, "purge_chat_text", lambda now, days, ids: (sizes.append(len(ids)), real(now, days, ids))[1])
     rows = []
 
     async def stop(_):
@@ -274,4 +291,4 @@ def test_batches_cover_every_call_and_release_the_lock_between_them(tmp_path, mo
         asyncio.run(a.purge_loop(s, Lock(), rows.extend, {}, now=lambda: NOW))
     except asyncio.CancelledError:
         pass
-    assert len(holds) >= 3 and rows[0]["reason"] == "chat_inbound=0 transcript_lines=120 events=0"
+    assert sizes == [50, 50, 20] and len(holds) >= 3 and rows[0]["reason"] == "chat_inbound=0 transcript_lines=120 events=0"

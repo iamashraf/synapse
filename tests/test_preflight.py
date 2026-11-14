@@ -71,23 +71,72 @@ def test_fake_dispatcher_writes_the_handoff_file(tmp_path):
     assert stat.S_IMODE(f.stat().st_mode) == 0o600
 
 
-def test_loopback_smoke_plays_a_call(tmp_path):
+def test_staff_checks_map_status_and_never_echo_the_body():
+    def run(handler):
+        c = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://x")
+        r = preflight.Report()
+        preflight.staff_live(c, "id1", r, {"X-Staff-Token": "t"})
+        return r
+
+    absent = run(lambda q: httpx.Response(404))
+    assert {v for _, v, _ in absent.rows} == {"NOT YET"}
+    broken = run(lambda q: httpx.Response(500, text="secret body"))
+    assert {v for _, v, _ in broken.rows} == {"FAIL"} and "secret" not in broken.summary()
+    leaky = run(lambda q: httpx.Response(200, json={"items": [], "transcript": [{"text": f"card {CARD}"}]}))
+    assert [v for s, v, _ in leaky.rows if "masks" in s] == ["FAIL"]  # a raw card number is a FAIL
+    assert [v for s, v, _ in leaky.rows if "refuses" in s] == ["FAIL", "FAIL"]  # 200 without a valid token is a FAIL
+
+
+def test_feed_check_needs_every_kind_and_a_trace_key():
+    def run(items):
+        c = httpx.Client(transport=httpx.MockTransport(lambda q: httpx.Response(200, json={"items": items, "state": "ended", "ended_reason": "x"})), base_url="http://x")
+        r = preflight.Report()
+        preflight.staff_after_end(c, "id1", 0, r, {})
+        return [v for s, v, _ in r.rows if "feed" in s]
+
+    full = [{"id": "id1", "kind": k, "trace_id": None} for k in ("call.started", "call.step", "call.transcript", "call.ended")]
+    assert run(full) == ["PASS"]
+    assert run(full[:3]) == ["FAIL"]
+    assert run([{k: v for k, v in e.items() if k != "trace_id"} for e in full]) == ["FAIL"]
+
+
+def test_restart_starts_the_command_again_on_the_same_env(tmp_path):
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    q, up = preflight.restart(p, [sys.executable, "-c", f"import time; time.sleep(30)"], {}, "http://127.0.0.1:9", 1)
+    try:
+        assert p.poll() is not None and q.poll() is None and not up  # nothing listens on port 9: the helper reports it
+    finally:
+        preflight.stop(q)
+
+
+def test_loopback_smoke_plays_a_call_and_survives_a_restart(tmp_path):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    env = {**os.environ, "CALLSTATE_PORT": str(port), "LIVEKIT_API_KEY": "fake-key",
+    token = tmp_path / "staff.token"
+    fd = os.open(token, os.O_WRONLY | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("ab" * 24)
+    hdr = {"X-Staff-Token": "ab" * 24}
+    env = {**os.environ, "CALLSTATE_PORT": str(port), "LIVEKIT_API_KEY": "fake-key", "STAFF_TOKEN_FILE": str(token),
            "LIVEKIT_API_SECRET": "fake-secret-" + "x" * 32, "STATE_DB": str(tmp_path / "s.db"),
            "AUDIT_LOG": str(tmp_path / "a.jsonl"), "HANDOFF_FILE": str(tmp_path / "h.json")}
-    p = subprocess.Popen([sys.executable, "scripts/preflight_callstate.py"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    args = [sys.executable, "scripts/preflight_callstate.py"]
+    p = preflight.start(args, env)
     try:
         base = f"http://127.0.0.1:{port}"
         assert preflight.wait_ready(base, 10)
-        with httpx.Client(base_url=base) as c:
-            steps = preflight.play_call(c, base, tmp_path / "h.json", preflight.Report())
+        rep = preflight.Report()
+        with httpx.Client(base_url=base, timeout=5) as c:
+            steps = preflight.play_call(c, base, tmp_path / "h.json", rep, "ab" * 24)
+            preflight.staff_after_end(c, steps["id"], steps["cursor"], rep, hdr)
         assert steps["end"] == "PASS"
+        p, up = preflight.restart(p, args, env, base)
+        assert up
+        with httpx.Client(base_url=base, timeout=5) as c:
+            d = c.get(f"/staff/calls/{steps['id']}", headers=hdr).json()
+        assert d["state"] == "ended" and d["ended_reason"] is not None
+        assert "FAIL" not in {v for _, v, _ in rep.rows}, rep.summary()
+        assert CARD not in rep.summary()
     finally:
-        p.terminate()
-        try:
-            p.wait(5)
-        except subprocess.TimeoutExpired:
-            p.kill()
+        preflight.stop(p)

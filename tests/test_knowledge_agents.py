@@ -169,6 +169,29 @@ def test_cited_answer_spoken_without_markers_with_dated_source(tmp_path, placeme
     assert log["status"] == "cited" and log["passages"] == ["fees-international-payments#2"] and log["model_calls"] == 1
 
 
+def test_chat_answer_ends_with_the_cited_sources_by_number_and_heading(tmp_path, placement):
+    swift = ok(psg("fees-international-payments#2", "International payment fees > SWIFT", "A SWIFT payment costs £15.",
+                   document="International payment fees"))
+    h = kharness(tmp_path, knowledge={Q: swift, "premier swift fee": PREMIER}, channel="chat",
+                 responses=[call(Q, "search_knowledge", query="premier swift fee"),
+                            say(tool_out(PREMIER_P, start=2), "A SWIFT payment costs £15 [1]. Premier ones are free [2].")])
+    h.run(Q)
+    assert h.assistant_texts()[-1].endswith("effective 1 January 2026.\nSources: International payment fees > SWIFT, H")
+    from synapse.workers.lines import CHAT
+    same = [{**SWIFT_P, "n": 3, "heading_path": "A"}, {**PREMIER_P, "n": 1, "heading_path": "B"}, {**ISA_P, "n": 2, "heading_path": "A"}]
+    assert CHAT.source_line(same).endswith("\nSources: B, A")  # in n order, a shared heading once
+
+
+def test_chat_refusal_and_voice_answer_have_no_sources_line(tmp_path, placement):
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, channel="chat", responses=[say(Q, "A SWIFT payment costs £15.")])
+    h.run(Q)  # forced fake: no marker, so the answer is replaced
+    assert h.knowledge_log()[-1]["status"] == "replaced" and not any("Sources:" in t for t in h.assistant_texts())
+    (tmp_path / "v").mkdir()
+    v = kharness(tmp_path / "v", knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15 [1].")])
+    v.run(Q)
+    assert v.knowledge_log()[-1]["status"] == "cited" and not any("Sources:" in t for t in v.assistant_texts())
+
+
 def test_uncited_answer_replaced_by_refusal(tmp_path, placement):  # forced fake: a model that skips its citation
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15.")])
     h.run(Q)
@@ -907,3 +930,23 @@ def test_when_the_speech_handle_symbol_is_missing_the_refusal_offers_no_human(tm
     assert h.escalations() == []
     warns = [r for r in CAPLOG.records if r.levelname == "WARNING" and "speech handle" in r.getMessage()]
     assert len(warns) == 1   # one per process still holds
+
+
+def test_typed_turn_through_the_reader_gets_the_hooks_passage_in_the_model_call(tmp_path, placement):
+    from synapse.workers.chat_inbound import ChatReader
+
+    class Src:
+        typed_ids = set()
+
+        async def ack_chat(self, upto):
+            pass
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, channel="chat", responses=[say(Q, "A SWIFT payment costs £15 [1].")])
+    r = ChatReader(Src(), h.session, lambda w, t: True)
+
+    async def go():
+        await r.handle({"id": 1, "text": Q, "ts": "t", "channel": "chat"})
+        await h._settle_after_stop()
+    h.runner.run(go())
+    sent = h.llm.requests[0]
+    assert any(i.id.startswith(knowledge.BLOCK_ID) and "SWIFT payment costs" in (i.text_content or "") for i in sent.items)
+    assert len(h.knowledge.calls) == 1 and h.knowledge_log()[-1]["status"] == "cited"

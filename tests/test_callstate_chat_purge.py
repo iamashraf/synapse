@@ -293,3 +293,27 @@ def test_batches_cover_every_call_and_release_the_lock_between_them(tmp_path, mo
     except asyncio.CancelledError:
         pass
     assert sizes == [50, 50, 20] and len(holds) >= 3 and rows[0]["reason"] == "chat_inbound=0 transcript_lines=120 events=0"
+
+
+def cached_poison(tmp_path):
+    s = Store(str(tmp_path / "s.db"))
+    s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES('c1', 'chat', ?)",
+                   (json.dumps([{"seq": 0, "at": OLD, "who": "caller", "text": "SECRET"}]),))
+    return s, {"c1": {"channel": "chat", "transcript": [{"seq": 0, "at": 5, "who": "caller", "text": "SECRET"}]}}  # a bad `at` in the cached copy only
+
+
+def test_a_bad_at_in_the_cached_copy_cannot_leave_purged_text_in_the_cache(tmp_path):
+    s, calls = cached_poison(tmp_path)
+    rows = []
+    run_once(s, calls, rows)
+    assert calls["c1"]["transcript"][0]["text"] == ""  # a later save writes nothing back
+    assert rows[0]["reason"] == "chat_inbound=0 transcript_lines=1 events=0"  # counted, not skipped
+
+
+def test_a_failing_cache_step_still_counts_the_db_purge(tmp_path, monkeypatch):
+    import synapse.callstate.app as a
+    s, calls = cached_poison(tmp_path)
+    monkeypatch.setattr(a, "blank_cached", lambda *x: (_ for _ in ()).throw(TypeError("boom")))
+    rows = []
+    run_once(s, calls, rows)
+    assert rows[0]["reason"] == "chat_inbound=0 transcript_lines=1 events=0 skipped=1"

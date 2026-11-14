@@ -347,3 +347,53 @@ def test_a_live_transcript_event_with_an_unknown_who_is_skipped_and_the_next_arr
         live = [e.data for e in env.app.state.hub.ring if e.kind == "call.transcript"]
         assert [x["who"] for x in live] == ["caller"], who
         assert "secret words" not in json.dumps(live), who
+
+
+def _live(env, kind):
+    return [e.data for e in env.app.state.hub.ring if e.kind == kind]
+
+
+def _emit(env, kind, **data):
+    env.cs.emit(kind, CALL, **data)
+    asyncio.run(env.app.state.hub.poll_once())
+
+
+def test_a_live_transcript_event_carries_seq_final_and_channel(tmp_path):
+    env = calls_env(tmp_path)
+    asyncio.run(env.app.state.hub.poll_once())
+    env.cs.start(CALL)
+    _emit(env, "call.transcript", who="caller", text="hi", seq=2, final=False, channel="chat+voice")
+    ev = _live(env, "call.transcript")[0]
+    assert (ev["seq"], ev["final"], ev["channel"], ev["text"]) == (2, False, "chat+voice", "hi")
+
+
+def test_a_bad_channel_is_omitted_and_a_card_in_the_text_is_still_masked(tmp_path):
+    from console_fixtures import CARD
+    env = calls_env(tmp_path)
+    asyncio.run(env.app.state.hub.poll_once())
+    env.cs.start(CALL)
+    for ch in ("Chat", "voice+", "a" * 17, "x y", 5):
+        _emit(env, "call.transcript", who="caller", text=f"card {CARD}", seq=0, final=True, channel=ch)
+    live = _live(env, "call.transcript")
+    assert len(live) == 5 and all(x["channel"] is None for x in live) and CARD not in json.dumps(live)
+
+
+def test_a_cut_event_carries_who_and_seq_and_no_text(tmp_path):
+    env = calls_env(tmp_path)
+    asyncio.run(env.app.state.hub.poll_once())
+    env.cs.start(CALL)
+    _emit(env, "call.transcript_cut", who="person", seq=4)
+    (ev,) = _live(env, "call.transcript_cut")
+    assert ev == {"id": CALL, "at": ev["at"], "who": "person", "seq": 4} and "text" not in ev
+
+
+def test_a_bad_cut_event_is_skipped_and_the_next_arrives(tmp_path):
+    env = calls_env(tmp_path)
+    asyncio.run(env.app.state.hub.poll_once())
+    env.cs.start(CALL)
+    for bad in ({"who": "caller", "seq": -1}, {"who": "caller", "seq": True}, {"who": "caller", "seq": "3"},
+                {"who": "caller", "seq": None}, {"who": "caller"}, {"who": "robot", "seq": 1}, {"seq": 1}):
+        _emit(env, "call.transcript_cut", **bad)
+    assert _live(env, "call.transcript_cut") == []
+    _emit(env, "call.transcript_cut", who="agent", seq=0)
+    assert [x["seq"] for x in _live(env, "call.transcript_cut")] == [0]

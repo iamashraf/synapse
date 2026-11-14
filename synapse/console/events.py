@@ -21,7 +21,7 @@ from . import masking
 
 log = logging.getLogger("synapse.console")
 CALL_ID = re.compile(r"[0-9a-f]{32}")
-CALL_KINDS = ("call.started", "call.step", "call.transcript", "call.ended")
+CALL_KINDS = ("call.started", "call.step", "call.transcript", "call.transcript_cut", "call.ended")
 
 
 class Event(NamedTuple):
@@ -217,7 +217,13 @@ class EventHub:
             elif kind == "call.step":
                 payload = self.m.StepEvent.model_validate({"id": id, "at": at, "step": d["step"], "event": d["event"]}, context={"call_id": id})
             elif kind == "call.transcript":
-                payload = self.m.TranscriptEvent.model_validate({"id": id, "at": at, "who": d["who"], "text": d["text"]}, context={"call_id": id})
+                seq, final = d.get("seq"), d.get("final")  # a bad seq or final is dropped, the line still shows
+                payload = self.m.TranscriptEvent.model_validate({
+                    "id": id, "at": at, "who": d["who"], "text": d["text"], "channel": d.get("channel"),
+                    "seq": seq if type(seq) is int and seq >= 0 else None, "final": final if type(final) is bool else None},
+                    context={"call_id": id})
+            elif kind == "call.transcript_cut":
+                payload = self.m.TranscriptCutEvent.model_validate({"id": id, "at": at, "who": d["who"], "seq": d["seq"]}, context={"call_id": id})
             else:
                 payload = self.m.EndedEvent.model_validate({"id": id, "at": at, "reason": d["reason"]}, context={"call_id": id})
         except (KeyError, TypeError, ValueError, ValidationError) as e:

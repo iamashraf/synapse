@@ -18,7 +18,7 @@ from fastapi.responses import Response, StreamingResponse
 from starlette.background import BackgroundTask
 from opentelemetry import context as otel_context
 from opentelemetry.propagate import extract
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from . import events, masking
 from .auth import Subject, require
@@ -35,6 +35,8 @@ Name = safe(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}", lenient=True, mask=True)
 Reason = safe(r"hangup|closed|expired", lenient=True)
 TraceId = safe(r"[0-9a-f]{32}", lenient=True)
 Sha = safe(r"[0-9a-f]{64}")
+Chan = safe(r"(?=.{1,16}$)[a-z]+(\+[a-z]+)?", lenient=True)
+Seq = Annotated[int, Field(strict=True, ge=0)]  # strict: a bool or "3" is an error, not a coerced 1 or 3
 Can = safe(r"[a-z]+\.[a-z]+")
 
 
@@ -114,6 +116,16 @@ class TranscriptEvent(BaseModel):
     who: Literal["caller", "agent", "system", "person"]
     text: Masked
     flag: None = None
+    seq: Seq | None = None
+    final: bool | None = None
+    channel: Chan = None
+
+
+class TranscriptCutEvent(BaseModel):
+    id: Id
+    at: Stamp = None
+    who: Literal["caller", "agent", "system", "person"]
+    seq: Seq
 
 
 class EndedEvent(BaseModel):
@@ -134,12 +146,12 @@ class LineBound(BaseModel):
     version: Name = None
 
 
-MODELS = [CallList, CallDetail, StepEvent, TranscriptEvent, EndedEvent, FlowPublished, LineBound]
+MODELS = [CallList, CallDetail, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent, FlowPublished, LineBound]
 masking.check_models(MODELS)  # at import: a free-text field nobody marked stops the gateway from starting
 
 
 class _Models:
-    CallBase, StepEvent, TranscriptEvent, EndedEvent = CallBase, StepEvent, TranscriptEvent, EndedEvent
+    CallBase, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent = CallBase, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent
 
 
 def make_hub(calls: CallsConfig) -> events.EventHub:

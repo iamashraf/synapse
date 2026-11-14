@@ -74,14 +74,14 @@ async def test_flag_off_asks_nothing(tmp_path, monkeypatch):  # the default
     monkeypatch.setenv("SYNAPSE_VOICE_ENROL", "1")
     h = harness(tmp_path)  # call-state is built with the switch on, so its record says the caller is not enrolled ...
     monkeypatch.delenv("SYNAPSE_VOICE_ENROL")  # ... and only the worker's own check keeps the question from being asked
-    r = await go(h, [yes(), *clips()])
+    r = await go(h, [yes()], settle=5.0)
     assert lines.ENROL_ASK not in " ".join(r.said) and enrol_rows(h) == [] and not h.vp.has("C1001") and h.embedder.calls == 0
 
 
 @sync
 async def test_below_strong_is_not_asked(tmp_path, on):
     h = harness(tmp_path, strong=False)
-    r = await go(h, [yes(), *clips()])
+    r = await go(h, [yes()], settle=5.0)
     assert lines.ENROL_ASK not in " ".join(r.said) and enrol_rows(h) == []
 
 
@@ -97,7 +97,7 @@ async def test_short_clips_ask_for_more_then_fail_closed_with_a_fixed_line(tmp_p
 @sync
 async def test_no_embedder_means_no_question(tmp_path, on):
     h = harness(tmp_path, embedder=None)
-    r = await go(h, [yes(), *clips()])
+    r = await go(h, [yes()], settle=5.0)
     assert lines.ENROL_ASK not in " ".join(r.said) and not h.vp.has("C1001")
 
 

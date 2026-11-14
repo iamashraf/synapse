@@ -8,6 +8,9 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:customer": "VITE_FIXTURES=1 vite --config vite.customer.config.ts",
+    "build:customer": "vite build --config vite.customer.config.ts && node scripts/write-csp-customer.mjs && node scripts/check-dist-customer.mjs",
+    "test:customer": "vitest run --config vitest.customer.config.ts",
     "build": "vite build && node scripts/write-csp.mjs && node scripts/check-dist.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",

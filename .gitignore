@@ -14,3 +14,4 @@ synapse/console/web/dist/
 data/console/
 flows/.lock
 secrets/
+synapse/console/web/dist-customer/

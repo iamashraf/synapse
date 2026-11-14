@@ -195,13 +195,23 @@ def test_caller_joined_is_posted_once_and_every_worker_request_carries_the_sid(t
 
 
 def test_a_wrong_sid_in_the_runner_path_is_refused(tmp_path, monkeypatch):
-    orig = runner.CallStateClient.caller_joined
+    answers = []
+    orig_joined, orig_handoff = runner.CallStateClient.caller_joined, runner.CallStateClient.request_handoff
 
     async def joined_then_drift(self, sid):
-        out = await orig(self, sid)
-        self.caller_sid = "someone-else"
+        out = await orig_joined(self, sid)
+        self.caller_sid = "someone-else"  # a different participant took the identity
         return out
 
+    async def spy(self, to):
+        answers.append(await orig_handoff(self, to))
+        return answers[-1]
+
     monkeypatch.setattr(runner.CallStateClient, "caller_joined", joined_then_drift)
-    with pytest.raises((AssertionError, httpx.HTTPStatusError)):
+    monkeypatch.setattr(runner.CallStateClient, "request_handoff", spy)
+    with pytest.raises(AssertionError):  # the runner's own check that the handoff was allowed
         run(tmp_path, scenario(FREEZE), freezer())
+    # the participant-check contract: a different sid is a 409 "reverify" on the first worker request, nothing else
+    assert answers == [{"refused": "reverify"}]
+    audit = "".join(f.read_text() for f in tmp_path.rglob("*.jsonl"))
+    assert "caller_rejoined" in audit and "request_freeze" not in audit and "freeze_card" not in audit  # no state changed

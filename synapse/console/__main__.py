@@ -2,6 +2,7 @@
 import argparse
 import getpass
 import json
+import logging
 import os
 import sys
 import tempfile
@@ -19,6 +20,8 @@ from .users import ROLES, Users
 
 HERE = Path(__file__).parent
 OPENAPI_PATH = HERE / "web" / "src" / "api" / "openapi.json"
+NAV_FIXTURE_PATH = HERE / "web" / "src" / "api" / "nav-by-roles.json"
+NAV_COMBOS = (("superuser",), ("admin",), ("supervisor",), ("agent",), ("admin", "supervisor"), ("agent", "supervisor"), ("admin", "agent"))
 LOOPBACK = "127.0.0.1"
 # 0.0.0.0 exists only because a container's published port reaches the container's own address. The host side of
 # the publish stays 127.0.0.1:8900 (compose); the exact-Host and Origin checks still refuse any other name.
@@ -27,7 +30,11 @@ LISTEN_HOSTS = (LOOPBACK, "0.0.0.0")
 
 def _render() -> str:
     with tempfile.TemporaryDirectory() as d:  # the staff routes only mount with a data dir
-        schema = create_app(data_dir=Path(d), flows=FlowsConfig(root=Path(d) / "flows")).openapi()
+        logging.disable(logging.WARNING)  # the temporary app has no bootstrap file: its notice is not news
+        try:
+            schema = create_app(data_dir=Path(d), flows=FlowsConfig(root=Path(d) / "flows")).openapi()
+        finally:
+            logging.disable(logging.NOTSET)
     return json.dumps(schema, indent=2, sort_keys=True) + "\n"
 
 
@@ -42,23 +49,73 @@ def openapi_check(path: Path = None) -> bool:
     return path.is_file() and path.read_text() == _render()
 
 
+def _nav_render() -> str:
+    """What the UI's tests read: for each role combination (key = sorted roles joined with +) the nav and permissions /api/me returns."""
+    from .authz import home, nav, permissions
+    out = {"+".join(sorted(c)): {"home": home(c), "nav": nav(c), "permissions": permissions(c)} for c in NAV_COMBOS}
+    return json.dumps(out, indent=2, sort_keys=True) + "\n"
+
+
+def nav_fixture_write(path: Path = None) -> None:
+    (path or NAV_FIXTURE_PATH).write_text(_nav_render())
+
+
+def nav_fixture_check(path: Path = None) -> bool:
+    path = path or NAV_FIXTURE_PATH
+    return path.is_file() and path.read_text() == _nav_render()
+
+
 def calls_config() -> CallsConfig | None:
     url = os.environ.get("CONSOLE_CALLSTATE_URL")
     return CallsConfig(client=HttpCallState(url, staff_token_file=os.environ.get("STAFF_TOKEN_FILE"))) if url else None
 
 
+def configure_logging(stream=None) -> None:
+    """INFO for synapse.console, one JSON line per record on stderr. The records are already JSON (ids only, no
+    caller text), so the format is the bare message, as the other services print it. Safe to call twice."""
+    log = logging.getLogger("synapse.console")
+    log.setLevel(logging.INFO)
+    if not any(getattr(h, "_console", False) for h in log.handlers):
+        h = logging.StreamHandler(stream or sys.stderr)
+        h.setFormatter(logging.Formatter("%(message)s"))
+        h._console = True
+        log.addHandler(h)
+
+
 def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
     if host not in LISTEN_HOSTS:
         raise SystemExit("CONSOLE_LISTEN_HOST is not an allowed value: use 127.0.0.1 or 0.0.0.0")
+    configure_logging()
     web_dir = Path(os.environ.get("CONSOLE_WEB_DIR", HERE / "web" / "dist"))
     insecure = os.environ.get("CONSOLE_INSECURE_LOOPBACK_COOKIES") == "1"  # plain-HTTP cookies: safe only because the host-side publish is 127.0.0.1 and the Host check holds
     app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure,
-                     flows=FlowsConfig(), calls=calls_config(), port=port)
+                     flows=FlowsConfig(), calls=calls_config(), port=port,
+                     bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None)
     serving.serve(app, host, port)
 
 
 def data_dir() -> Path:
     return Path(os.environ.get("CONSOLE_DATA_DIR", "data/console"))
+
+
+def reset_password(users: Users, name: str, out: Path) -> int:
+    """Owner command: a new one-time password into a 0600 file (written first), flag set, sessions ended, lockouts cleared."""
+    from synapse import seedfile
+    from .users import generate_password
+    uid = users.find(name)
+    if uid is None:
+        print("no such user", file=sys.stderr)
+        return 1
+    pw = generate_password(name)
+    try:
+        seedfile.write_section(out, "reset", [(name, name, pw)])
+    except (seedfile.SeedFileError, OSError) as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
+    users.set_password(uid, pw, must_change=True)  # ends the user's sessions
+    Throttle(users.path, time.time).unlock(uid)
+    print(f"one-time password file: {out}")
+    return 0
 
 
 def run_users(a) -> int:
@@ -75,6 +132,8 @@ def run_users(a) -> int:
         Throttle(users.path, time.time).unlock(uid)
         print("unlocked")
         return 0
+    if a.users_cmd == "reset-password":
+        return reset_password(users, a.name, Path(a.out))
     if a.users_cmd == "disable":
         ok = users.disable(a.name)
         print("disabled" if ok else "no such user", file=sys.stderr if not ok else sys.stdout)
@@ -87,7 +146,8 @@ def run_users(a) -> int:
         print("the passwords differ", file=sys.stderr)
         return 1
     try:
-        users.add_user(a.name, first, a.role)
+        roles = [x.strip() for x in a.roles.split(",")] if a.roles else None
+        users.add_user(a.name, first, a.role or (roles or [""])[0], roles=roles)
     except ValueError as e:
         print(str(e), file=sys.stderr)
         return 1
@@ -109,11 +169,24 @@ def main(argv: list[str]) -> int:
     u = sub.add_parser("users").add_subparsers(dest="users_cmd", required=True)
     add = u.add_parser("add")
     add.add_argument("name")
-    add.add_argument("--role", required=True, choices=ROLES)
+    g = add.add_mutually_exclusive_group(required=True)
+    g.add_argument("--role", choices=ROLES)
+    g.add_argument("--roles", help="comma list, e.g. admin,supervisor")
+    u.add_parser("reset-password").add_argument("name")
+    u.choices["reset-password"].add_argument("--out", required=True)
     u.add_parser("list")
     u.add_parser("disable").add_argument("name")
     u.add_parser("unlock").add_argument("name")
+    nf = sub.add_parser("nav-fixture")
+    nf.add_argument("--check", action="store_true")
     a = ap.parse_args(argv)
+    if a.cmd == "nav-fixture":
+        if not a.check:
+            nav_fixture_write()
+        elif not nav_fixture_check():
+            print("nav-by-roles.json is stale: run python -m synapse.console nav-fixture", file=sys.stderr)
+            return 1
+        return 0
     if a.cmd == "seed":
         from . import seed
         return seed.run(Path(a.out), reset=a.reset_passwords, forget=a.forget, data_dir=data_dir())

@@ -8,8 +8,11 @@ from synapse.console.users import User
 
 TABLE = {
     "agent": {"calls.read"},
-    "supervisor": {"calls.read", "calls.watch", "flows.read", "lines.read"},
-    "admin": {"calls.read", "calls.watch", "flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage"},
+    "supervisor": {"calls.read", "calls.watch", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset"},
+    "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
+              "users.read", "users.create", "users.disable", "users.reset"},
+    "superuser": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
+                  "users.read", "users.create", "users.disable", "users.reset"},
 }
 
 
@@ -80,4 +83,4 @@ def test_require_refuses_an_action_not_in_the_table():
 
 def test_me_permissions_come_from_the_table():
     from synapse.console.routes_table import ROLE_PERMISSIONS
-    assert permissions("admin") == list(ROLE_PERMISSIONS["admin"])
+    assert set(permissions("admin")) == set(ROLE_PERMISSIONS["admin"])

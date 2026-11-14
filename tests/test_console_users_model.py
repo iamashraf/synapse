@@ -91,3 +91,39 @@ def test_hierarchy_table():
         for t in R:
             assert authz.can_create(a, t) == ((a, t) in creates)
             assert authz.controls(a, t) == ((a, t) in controls)
+
+
+def test_several_roles_highest_is_the_role_and_the_staff_prefix(users):
+    u = users.add_user("both", PW, "agent", roles=("supervisor", "admin"))
+    assert u.role == "admin" and u.roles == ("admin", "supervisor") and u.staff_id == "adm-0001"
+    got = users.get(u.id)
+    assert got == u and got.roles == ("admin", "supervisor")
+    assert users.create_invited("inv", "agent", roles=("agent", "supervisor")).staff_id == "sup-0001"
+    with pytest.raises(ValueError):
+        users.add_user("bad", PW, "agent", roles=("agent", "root"))
+
+
+def test_set_roles_keeps_the_staff_id(users):
+    u = users.add_user("both", PW, "agent", roles=("supervisor", "agent"))
+    assert users.set_roles(u.id, ("supervisor",))
+    got = users.get(u.id)
+    assert got.roles == ("supervisor",) and got.staff_id == "sup-0001"
+
+
+def test_migration_gives_roles_equal_to_role(tmp_path):
+    d = tmp_path / "d"
+    d.mkdir(mode=0o700)
+    c = sqlite3.connect(d / "console.sqlite3")
+    c.execute(OLD)
+    c.execute("INSERT INTO users(name, role, pwhash, created_at) VALUES('a1','admin','h',1.0)")
+    c.commit(); c.close()
+    assert Users(init(d)).raw("SELECT role, roles FROM users") == [("admin", "admin")]
+
+
+def test_permissions_are_the_union_and_admins_have_no_calls():
+    for r in ("admin", "superuser"):
+        assert not {"calls.read", "calls.watch"} & set(authz.permissions(r))
+    union = set(authz.permissions(["admin", "supervisor"]))
+    assert {"calls.read", "calls.watch", "flows.publish"} <= union
+    assert [n["id"] for n in authz.nav(["admin"])] == ["overview", "flows", "lines", "settings", "users"]
+    assert "calls" in [n["id"] for n in authz.nav(["admin", "supervisor"])]

@@ -6,11 +6,14 @@ Later tasks add their routes here, and add their actions to ROLE_PERMISSIONS.
 """
 ROLE_PERMISSIONS = {
     "agent": ("calls.read",),
-    "supervisor": ("calls.read", "calls.watch", "flows.read", "lines.read"),
-    "admin": ("calls.read", "calls.watch", "flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage"),
+    "supervisor": ("calls.read", "calls.watch", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset"),
+    "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
+              "users.read", "users.create", "users.disable", "users.reset"),
+    "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
+                  "users.read", "users.create", "users.disable", "users.reset"),
 }
-PUBLIC = frozenset({"health.read", "session.login"})                 # no session needed
-SIGNED_IN = frozenset({"session.logout", "session.read"})            # any signed-in user, no role check
+PUBLIC = frozenset({"health.read", "session.login", "session.activate"})                 # no session needed
+SIGNED_IN = frozenset({"session.logout", "session.read", "session.password"})            # any signed-in user, no role check
 ROLE_ACTIONS = frozenset(a for perms in ROLE_PERMISSIONS.values() for a in perms)
 ALL_ACTIONS = ROLE_ACTIONS | PUBLIC | SIGNED_IN
 
@@ -19,6 +22,14 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/login", "session.login"),
     ("POST", "/api/logout", "session.logout"),
     ("GET", "/api/me", "session.read"),
+    ("POST", "/api/me/password", "session.password"),
+    ("POST", "/api/activate", "session.activate"),
+    ("GET", "/api/users", "users.read"),
+    ("POST", "/api/users", "users.create"),
+    ("POST", "/api/users/{id}/disable", "users.disable"),
+    ("POST", "/api/users/{id}/enable", "users.disable"),
+    ("POST", "/api/users/{id}/reset-password", "users.reset"),
+    ("POST", "/api/users/{id}/roles", "users.create"),
     ("GET", "/api/catalogue", "flows.read"),
     ("GET", "/api/flows", "flows.read"),
     ("GET", "/api/flows/{name}/versions/{version}", "flows.read"),
@@ -33,9 +44,18 @@ ROUTES = (  # (method, path, action)
     ("GET", "/api/events", "calls.read"),
 )
 
-# What /api/me offers each role as navigation: (id, label, group, icon, action the role must hold, path = the UI route; contract v1.4: the calls entry keeps id `calls`, path /wall).
+# What /api/me offers each role as navigation, in the groups below (the server orders it, groups first, then this table):
+# (id, label, group, icon, action the person must hold, path = the UI route, roles that may see it or None = any holder).
+# Contract v1.4 keeps the wall's id `calls` (path /wall). The desk entries are the agent's: calls.read is held by supervisors too, so they are role-gated.
+NAV_GROUPS = ("My work", "Monitor", "Set up", "People")
 NAV = (
-    ("flows", "Flows", "Build", "flows", "flows.read", "/flows"),
-    ("lines", "Lines", "Build", "lines", "lines.read", "/lines"),
-    ("calls", "Live wall", "Operate", "calls", "calls.read", "/wall"),
+    ("desk", "Desk", "My work", "desk", "calls.read", "/desk", ("agent",)),
+    ("mycalls", "My calls", "My work", "calls", "calls.read", "/desk/calls", ("agent",)),
+    ("calls", "Live wall", "Monitor", "calls", "calls.watch", "/wall", None),
+    ("overview", "Overview", "Set up", "overview", "flows.draft", "/overview", None),
+    ("flows", "Flows", "Set up", "flows", "flows.read", "/flows", None),
+    ("lines", "Lines", "Set up", "lines", "lines.read", "/lines", None),
+    ("settings", "Settings", "Set up", "settings", "users.manage", "/settings", None),
+    ("users", "Users", "People", "users", "users.read", "/users", None),
 )
+HOME = {"superuser": "/overview", "admin": "/overview", "supervisor": "/wall", "agent": "/desk"}

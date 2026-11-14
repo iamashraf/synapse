@@ -8,7 +8,8 @@ USERS = """CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
   role TEXT NOT NULL CHECK(role IN ('agent','supervisor','admin','superuser')),
   pwhash TEXT NOT NULL, disabled INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL,
-  must_change_password INTEGER NOT NULL DEFAULT 0, staff_id TEXT UNIQUE);
+  must_change_password INTEGER NOT NULL DEFAULT 0, staff_id TEXT UNIQUE,
+  roles TEXT NOT NULL DEFAULT '');  -- `role` is the highest of `roles` (comma list, highest first)
 """
 SCHEMA = USERS + """CREATE TABLE IF NOT EXISTS invites(user_id INTEGER PRIMARY KEY, code_hash TEXT NOT NULL, expires_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS counters(prefix TEXT PRIMARY KEY, n INTEGER NOT NULL);
@@ -54,14 +55,14 @@ def next_staff_id(c, role: str) -> str:
 
 def _migrate(c) -> None:
     """An old users table (no staff_id; role CHECK without superuser) is rebuilt once; staff ids follow creation order."""
-    if any(r[1] == "staff_id" for r in c.execute("PRAGMA table_info(users)")):
+    if any(r[1] == "roles" for r in c.execute("PRAGMA table_info(users)")):
         return
     c.execute("BEGIN IMMEDIATE")
     c.execute("ALTER TABLE users RENAME TO users_old")
     c.execute(USERS.replace("IF NOT EXISTS ", ""))
     for uid, name, role, pw, dis, at in c.execute("SELECT * FROM users_old ORDER BY id").fetchall():
-        c.execute("INSERT INTO users(id, name, role, pwhash, disabled, created_at, staff_id) VALUES(?,?,?,?,?,?,?)",
-                  (uid, name, role, pw, dis, at, next_staff_id(c, role)))
+        c.execute("INSERT INTO users(id, name, role, pwhash, disabled, created_at, staff_id, roles) VALUES(?,?,?,?,?,?,?,?)",
+                  (uid, name, role, pw, dis, at, next_staff_id(c, role), role))
     c.execute("DROP TABLE users_old")
     c.execute("COMMIT")
 

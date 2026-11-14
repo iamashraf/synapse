@@ -11,11 +11,13 @@ from pathlib import Path
 from typing import Protocol
 
 REASONS = frozenset({"sign_in_failed", "rate_limit", "locked", "sha_mismatch", "stale_base", "invalid_flow",
-                     "publish_refused", "stale_binding", "bind_refused", "denied", "csrf_invalid", "upstream_down", "flows_busy", "ok"})
+                     "publish_refused", "stale_binding", "bind_refused", "denied", "csrf_invalid", "upstream_down", "flows_busy", "ok",
+                     "user_created", "user_disabled", "user_enabled", "password_reset", "password_changed", "bootstrap_created",
+                     "last_superuser", "role_denied", "invite_created", "invite_used", "invite_refused", "roles_changed"})
 
 
 class AuditWriter(Protocol):
-    def write(self, actor: int | None, action: str, resource: str, outcome: str,
+    def write(self, actor: int | str | None, action: str, resource: str, outcome: str,
               call_id: str | None = None, reason: str | None = None) -> None: ...
 
 

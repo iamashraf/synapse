@@ -196,7 +196,7 @@ def test_acceptance_a_whole_call_over_one_stream_masked(tmp_path, caplog):
     assert ids == sorted(ids) and len(set(ids)) == 5
     assert got[0]["data"]["can"] == ["calls.watch"] and got[0]["data"]["id"] == CALL
     assert got[3]["data"]["text"].count("[number withheld]") >= 2 and got[4]["data"]["reason"] == "hangup"
-    detail, listing = env.admin.get(f"/api/calls/{CALL}").text, env.admin.get("/api/calls?state=all").text
+    detail, listing = env.sup.get(f"/api/calls/{CALL}").text, env.sup.get("/api/calls?state=all").text
     for text in (r.text, detail, listing, caplog.text, json.dumps(env.audit.rows)):
         for bad in PLANTED:
             assert bad not in text, bad

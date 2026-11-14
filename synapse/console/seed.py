@@ -6,7 +6,6 @@ path, user names and roles: never a password, part of one or a hash. Refuses out
 import json
 import logging
 import os
-import secrets
 import sys
 import time
 from pathlib import Path
@@ -14,11 +13,12 @@ from pathlib import Path
 from synapse import seedfile
 from .audit import JsonlAudit
 from .store import init
-from .users import Users, check_password_rule
+from .users import Users, generate_password
 
 log = logging.getLogger("synapse.console")
 DEMO = (("demo-admin", "admin"), ("demo-supervisor", "supervisor"), ("demo-agent-1", "agent"),
         ("demo-agent-2", "agent"), ("demo-agent-3", "agent"))
+EXTRA_ROLES = {"demo-admin": ("admin", "supervisor")}  # v1.6b: an admin alone has no wall; one login for flows and the wall
 ACTOR = "seed"
 SECTION = "console"
 
@@ -37,13 +37,7 @@ def _posture() -> str | None:
 
 
 def _password(name: str) -> str:
-    while True:
-        pw = secrets.token_urlsafe(18)
-        try:
-            check_password_rule(name, pw)
-            return pw
-        except ValueError:
-            continue
+    return generate_password(name)
 
 
 def run(out: Path, *, reset: bool, forget: bool, data_dir: Path) -> int:
@@ -72,9 +66,10 @@ def run(out: Path, *, reset: bool, forget: bool, data_dir: Path) -> int:
             pw = _password(name)
             if exists:
                 users.set_password(name, pw)
+                users.set_roles(users.find(name), EXTRA_ROLES.get(name, (role,)))
                 state, action = "reset", "users.password_reset"
             else:
-                users.add_user(name, pw, role)
+                users.add_user(name, pw, role, roles=EXTRA_ROLES.get(name))
                 state, action = "created", "users.create"
             audit.write(ACTOR, action, name, "success", reason="ok")
             log.info(json.dumps({"event": "seed_user", "name": name, "role": role, "state": state}))

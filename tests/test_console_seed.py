@@ -60,7 +60,9 @@ def test_a_seeded_password_logs_in_through_the_real_app_and_a_wrong_one_does_not
     app = create_app(data_dir=env / "data", insecure_loopback_cookies=True)
     c = TestClient(app, base_url="http://localhost:8900", headers={"Origin": "http://localhost:8900"})
     assert c.post("/api/login", json={"username": "demo-admin", "password": pw["demo-admin"]}).status_code == 204
-    assert c.get("/api/me").json()["user"]["role"] == "admin"
+    me = c.get("/api/me").json()
+    assert me["user"]["role"] == "admin" and me["user"]["roles"] == ["admin", "supervisor"]  # v1.6b: one login for flows and the wall
+    assert "calls" in [n["id"] for n in me["nav"]] and me["home"] == "/overview"
     c2 = TestClient(app, base_url="http://localhost:8900", headers={"Origin": "http://localhost:8900"})
     assert c2.post("/api/login", json={"username": "demo-admin", "password": pw["demo-agent-1"]}).status_code == 401
 

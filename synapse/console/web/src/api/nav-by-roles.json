@@ -1,0 +1,356 @@
+{
+  "admin": {
+    "home": "/overview",
+    "nav": [
+      {
+        "group": "Set up",
+        "icon": "overview",
+        "id": "overview",
+        "label": "Overview",
+        "path": "/overview"
+      },
+      {
+        "group": "Set up",
+        "icon": "flows",
+        "id": "flows",
+        "label": "Flows",
+        "path": "/flows"
+      },
+      {
+        "group": "Set up",
+        "icon": "lines",
+        "id": "lines",
+        "label": "Lines",
+        "path": "/lines"
+      },
+      {
+        "group": "Set up",
+        "icon": "settings",
+        "id": "settings",
+        "label": "Settings",
+        "path": "/settings"
+      },
+      {
+        "group": "People",
+        "icon": "users",
+        "id": "users",
+        "label": "Users",
+        "path": "/users"
+      }
+    ],
+    "permissions": [
+      "flows.read",
+      "lines.read",
+      "users.read",
+      "users.create",
+      "users.disable",
+      "users.reset",
+      "flows.draft",
+      "flows.publish",
+      "lines.bind",
+      "users.manage"
+    ]
+  },
+  "admin+agent": {
+    "home": "/overview",
+    "nav": [
+      {
+        "group": "My work",
+        "icon": "desk",
+        "id": "desk",
+        "label": "Desk",
+        "path": "/desk"
+      },
+      {
+        "group": "My work",
+        "icon": "calls",
+        "id": "mycalls",
+        "label": "My calls",
+        "path": "/desk/calls"
+      },
+      {
+        "group": "Set up",
+        "icon": "overview",
+        "id": "overview",
+        "label": "Overview",
+        "path": "/overview"
+      },
+      {
+        "group": "Set up",
+        "icon": "flows",
+        "id": "flows",
+        "label": "Flows",
+        "path": "/flows"
+      },
+      {
+        "group": "Set up",
+        "icon": "lines",
+        "id": "lines",
+        "label": "Lines",
+        "path": "/lines"
+      },
+      {
+        "group": "Set up",
+        "icon": "settings",
+        "id": "settings",
+        "label": "Settings",
+        "path": "/settings"
+      },
+      {
+        "group": "People",
+        "icon": "users",
+        "id": "users",
+        "label": "Users",
+        "path": "/users"
+      }
+    ],
+    "permissions": [
+      "calls.read",
+      "flows.read",
+      "lines.read",
+      "users.read",
+      "users.create",
+      "users.disable",
+      "users.reset",
+      "flows.draft",
+      "flows.publish",
+      "lines.bind",
+      "users.manage"
+    ]
+  },
+  "admin+supervisor": {
+    "home": "/overview",
+    "nav": [
+      {
+        "group": "Monitor",
+        "icon": "calls",
+        "id": "calls",
+        "label": "Live wall",
+        "path": "/wall"
+      },
+      {
+        "group": "Set up",
+        "icon": "overview",
+        "id": "overview",
+        "label": "Overview",
+        "path": "/overview"
+      },
+      {
+        "group": "Set up",
+        "icon": "flows",
+        "id": "flows",
+        "label": "Flows",
+        "path": "/flows"
+      },
+      {
+        "group": "Set up",
+        "icon": "lines",
+        "id": "lines",
+        "label": "Lines",
+        "path": "/lines"
+      },
+      {
+        "group": "Set up",
+        "icon": "settings",
+        "id": "settings",
+        "label": "Settings",
+        "path": "/settings"
+      },
+      {
+        "group": "People",
+        "icon": "users",
+        "id": "users",
+        "label": "Users",
+        "path": "/users"
+      }
+    ],
+    "permissions": [
+      "calls.read",
+      "calls.watch",
+      "flows.read",
+      "lines.read",
+      "users.read",
+      "users.create",
+      "users.disable",
+      "users.reset",
+      "flows.draft",
+      "flows.publish",
+      "lines.bind",
+      "users.manage"
+    ]
+  },
+  "agent": {
+    "home": "/desk",
+    "nav": [
+      {
+        "group": "My work",
+        "icon": "desk",
+        "id": "desk",
+        "label": "Desk",
+        "path": "/desk"
+      },
+      {
+        "group": "My work",
+        "icon": "calls",
+        "id": "mycalls",
+        "label": "My calls",
+        "path": "/desk/calls"
+      }
+    ],
+    "permissions": [
+      "calls.read"
+    ]
+  },
+  "agent+supervisor": {
+    "home": "/wall",
+    "nav": [
+      {
+        "group": "My work",
+        "icon": "desk",
+        "id": "desk",
+        "label": "Desk",
+        "path": "/desk"
+      },
+      {
+        "group": "My work",
+        "icon": "calls",
+        "id": "mycalls",
+        "label": "My calls",
+        "path": "/desk/calls"
+      },
+      {
+        "group": "Monitor",
+        "icon": "calls",
+        "id": "calls",
+        "label": "Live wall",
+        "path": "/wall"
+      },
+      {
+        "group": "Set up",
+        "icon": "flows",
+        "id": "flows",
+        "label": "Flows",
+        "path": "/flows"
+      },
+      {
+        "group": "Set up",
+        "icon": "lines",
+        "id": "lines",
+        "label": "Lines",
+        "path": "/lines"
+      },
+      {
+        "group": "People",
+        "icon": "users",
+        "id": "users",
+        "label": "Users",
+        "path": "/users"
+      }
+    ],
+    "permissions": [
+      "calls.read",
+      "calls.watch",
+      "flows.read",
+      "lines.read",
+      "users.read",
+      "users.create",
+      "users.disable",
+      "users.reset"
+    ]
+  },
+  "superuser": {
+    "home": "/overview",
+    "nav": [
+      {
+        "group": "Set up",
+        "icon": "overview",
+        "id": "overview",
+        "label": "Overview",
+        "path": "/overview"
+      },
+      {
+        "group": "Set up",
+        "icon": "flows",
+        "id": "flows",
+        "label": "Flows",
+        "path": "/flows"
+      },
+      {
+        "group": "Set up",
+        "icon": "lines",
+        "id": "lines",
+        "label": "Lines",
+        "path": "/lines"
+      },
+      {
+        "group": "Set up",
+        "icon": "settings",
+        "id": "settings",
+        "label": "Settings",
+        "path": "/settings"
+      },
+      {
+        "group": "People",
+        "icon": "users",
+        "id": "users",
+        "label": "Users",
+        "path": "/users"
+      }
+    ],
+    "permissions": [
+      "flows.read",
+      "lines.read",
+      "users.read",
+      "users.create",
+      "users.disable",
+      "users.reset",
+      "flows.draft",
+      "flows.publish",
+      "lines.bind",
+      "users.manage"
+    ]
+  },
+  "supervisor": {
+    "home": "/wall",
+    "nav": [
+      {
+        "group": "Monitor",
+        "icon": "calls",
+        "id": "calls",
+        "label": "Live wall",
+        "path": "/wall"
+      },
+      {
+        "group": "Set up",
+        "icon": "flows",
+        "id": "flows",
+        "label": "Flows",
+        "path": "/flows"
+      },
+      {
+        "group": "Set up",
+        "icon": "lines",
+        "id": "lines",
+        "label": "Lines",
+        "path": "/lines"
+      },
+      {
+        "group": "People",
+        "icon": "users",
+        "id": "users",
+        "label": "Users",
+        "path": "/users"
+      }
+    ],
+    "permissions": [
+      "calls.read",
+      "calls.watch",
+      "flows.read",
+      "lines.read",
+      "users.read",
+      "users.create",
+      "users.disable",
+      "users.reset"
+    ]
+  }
+}

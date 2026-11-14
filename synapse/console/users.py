@@ -11,7 +11,8 @@ from pathlib import Path
 from .store import connect, next_staff_id, tx
 
 PASSWORD_MIN, PASSWORD_MAX = 12, 256
-ROLES = ("agent", "supervisor", "admin", "superuser")
+ROLES = ("agent", "supervisor", "admin", "superuser")  # lowest first
+RANK = ROLES
 INVITE_TTL = 24 * 3600
 INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0 O 1 I L; 16 chars of 31 = 79 bits
 LOG_N, R, P = 15, 8, 1  # n = 2**15
@@ -27,6 +28,11 @@ class User:
     role: str
     staff_id: str = ""
     must_change_password: bool = False
+    roles: tuple = ()  # all the roles, highest first; empty means just `role`
+
+    @property
+    def all_roles(self) -> tuple:
+        return self.roles or (self.role,)
 
 
 def fold(name: str) -> str:
@@ -54,6 +60,28 @@ def code_hash(code: str) -> str:
     return hashlib.sha256(normalize_code(code).encode()).hexdigest()
 
 
+def password_reasons(name: str, password: str, current: str | None = None) -> list[str]:
+    """Closed codes for what is wrong with a new password (the same rule as check_password_rule, plus 'same as current')."""
+    out = []
+    if not PASSWORD_MIN <= len(password) <= PASSWORD_MAX:
+        out.append("length")
+    if fold(name) in password.casefold():
+        out.append("contains_username")
+    if len(set(password)) < DISTINCT_MIN:
+        out.append("too_few_distinct")
+    if current is not None and password == current:
+        out.append("same_as_current")
+    return out
+
+
+def generate_password(name: str) -> str:
+    """A random one-time password that satisfies the rule."""
+    while True:
+        pw = secrets.token_urlsafe(18)
+        if not password_reasons(name, pw):
+            return pw
+
+
 class LastSuperuser(Exception):
     pass
 
@@ -68,7 +96,7 @@ def check_password_rule(name: str, password: str) -> None:
 
 
 class Users:
-    COLS = "id, name, role, staff_id, must_change_password"
+    COLS = "id, name, role, staff_id, must_change_password, roles"
 
     def __init__(self, path: Path):
         self.path = path
@@ -82,7 +110,15 @@ class Users:
 
     @staticmethod
     def _user(row) -> User:
-        return User(row[0], row[1], row[2], row[3] or "", bool(row[4]))
+        return User(row[0], row[1], row[2], row[3] or "", bool(row[4]), tuple(row[5].split(",")) if row[5] else (row[2],))
+
+    @staticmethod
+    def norm_roles(role: str, roles) -> tuple:
+        """The role set, highest first, no duplicates; `roles` (if given) wins over `role`."""
+        got = tuple(roles) if roles else ((role,) if role else ())
+        if not got or any(r not in ROLES for r in got):
+            raise ValueError(f"the role must be one of {', '.join(ROLES)}")
+        return tuple(sorted(set(got), key=RANK.index, reverse=True))
 
     @staticmethod
     def _find(c, ref):
@@ -91,27 +127,38 @@ class Users:
                         (ref if isinstance(ref, int) else fold(ref),)).fetchone()
         return row[0] if row else None
 
-    def _insert(self, name: str, role: str, pwhash: str, must_change: bool = False) -> User:
+    def _insert(self, name: str, role: str, pwhash: str, must_change: bool = False, roles=None) -> User:
         name = fold(name)
         if not name or len(name) > 64:
             raise ValueError("the name must be 1 to 64 characters")
-        if role not in ROLES:
-            raise ValueError(f"the role must be one of {', '.join(ROLES)}")
+        roles = self.norm_roles(role, roles)
+        role = roles[0]
         with tx(self.path) as c:
             if c.execute("SELECT 1 FROM users WHERE name=?", (name,)).fetchone():
                 raise ValueError("that user already exists")
             sid = next_staff_id(c, role)
-            cur = c.execute("INSERT INTO users(name, role, pwhash, created_at, must_change_password, staff_id) VALUES(?,?,?,?,?,?)",
-                            (name, role, pwhash, time.time(), int(must_change), sid))
-            return User(cur.lastrowid, name, role, sid, must_change)
+            cur = c.execute("INSERT INTO users(name, role, pwhash, created_at, must_change_password, staff_id, roles) VALUES(?,?,?,?,?,?,?)",
+                            (name, role, pwhash, time.time(), int(must_change), sid, ",".join(roles)))
+            return User(cur.lastrowid, name, role, sid, must_change, roles)
 
-    def add_user(self, name: str, password: str, role: str, must_change: bool = False) -> User:
+    def add_user(self, name: str, password: str, role: str, must_change: bool = False, roles=None) -> User:
         check_password_rule(fold(name), password)
-        return self._insert(name, role, make_hash(password), must_change)
+        self.norm_roles(role, roles)  # refuse a bad role before the slow hash
+        return self._insert(name, role, make_hash(password), must_change, roles)
 
-    def create_invited(self, name: str, role: str) -> User:
+    def create_invited(self, name: str, role: str, roles=None) -> User:
         """A user with no password yet: status `invited` until the invite is used."""
-        return self._insert(name, role, "")
+        return self._insert(name, role, "", roles=roles)
+
+    def set_roles(self, uid: int, roles) -> bool:
+        """Replace the role set. The staff id never changes; `role` stays the highest of the new set."""
+        roles = self.norm_roles("", roles)
+        with tx(self.path) as c:
+            if c.execute("SELECT 1 FROM users WHERE id=?", (uid,)).fetchone() is None:
+                return False
+            c.execute("UPDATE users SET roles=?, role=? WHERE id=?", (",".join(roles), roles[0], uid))
+            c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+            return True
 
     def invite(self, uid: int, now: float) -> tuple[str, float]:
         """A fresh code replaces any live one. Only its hash is stored; the code is returned once."""
@@ -134,9 +181,7 @@ class Users:
             match = hmac.compare_digest(code_hash(code), want)
             if not (row and inv and match and not row[2] and not row[3] and now < inv[1]):
                 return "invalid"
-            try:
-                check_password_rule(row[1], password)
-            except ValueError:
+            if password_reasons(row[1], password):
                 return "weak"
             c.execute("UPDATE users SET pwhash=?, must_change_password=0 WHERE id=?", (make_hash(password), row[0]))
             c.execute("DELETE FROM invites WHERE user_id=?", (row[0],))
@@ -169,8 +214,8 @@ class Users:
 
     def verify(self, name: str, password: str) -> User | None:
         rows = self.raw(f"SELECT {self.COLS}, pwhash, disabled FROM users WHERE name=?", (fold(name),))
-        if rows and rows[0][5]:
-            user, stored, disabled = self._user(rows[0]), rows[0][5], rows[0][6]
+        if rows and rows[0][6]:
+            user, stored, disabled = self._user(rows[0]), rows[0][6], rows[0][7]
         else:  # unknown or invited user: do the same work against a dummy hash so timing does not show existence
             user, stored, disabled = None, self._dummy, 1
         self.compares += 1
@@ -187,7 +232,7 @@ class Users:
 
     def all(self) -> list[tuple[User, str, float]]:
         """Every user with status and creation time, oldest first."""
-        return [(self._user(r), "disabled" if r[5] else "active" if r[6] else "invited", r[7])
+        return [(self._user(r), "disabled" if r[6] else "active" if r[7] else "invited", r[8])
                 for r in self.raw(f"SELECT {self.COLS}, disabled, pwhash, created_at FROM users ORDER BY id")]
 
     def list(self) -> list[tuple[str, str, bool]]:

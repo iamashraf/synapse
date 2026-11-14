@@ -48,7 +48,7 @@ def test_fields_and_events_come_from_the_models_and_tables(tmp_path):
 def test_agents_tools_lines_limits(tmp_path):
     _, c = catalogue(tmp_path)
     agents = {a["id"]: a for a in c["agents"]}
-    assert agents["lost_card"]["tools"] == ["list_cards", "recall_memory", "request_freeze"]
+    assert agents["lost_card"]["tools"] == ["check_balance", "list_cards", "list_transactions", "order_replacement_card", "recall_memory", "request_freeze"]
     assert agents["front_door"]["prompt_version"] == "v001"
     assert {t["name"]: t["state_changing"] for t in c["tools"]}["request_freeze"] is True
     assert {t["name"]: t["state_changing"] for t in c["tools"]}["list_cards"] is False

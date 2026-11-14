@@ -28,13 +28,14 @@ describe('flow fixtures', () => {
     await request(endpoints.logout);
   });
 
-  it('lists the three flows with the version states the screens need', async () => {
+  it('lists the flows with the version states the screens need', async () => {
     const { items } = await request(endpoints.flows);
     const states = Object.fromEntries(items.map((f) => [f.name, f.versions.map((v) => v.state)]));
     expect(states).toEqual({
       'card-lost': ['retired', 'active', 'candidate'],
       'branch-hours': ['candidate'],
       'dispute-intake': ['rejected', 'candidate'],
+      'long-names': ['candidate'],
     });
     expect(items[0]?.active).toBe('v002');
   });
@@ -82,28 +83,48 @@ describe('flow fixtures', () => {
     expect(issuesOf(invalid)?.[0]).toMatchObject({ severity: 'error', step: 'x' });
   });
 
+  it('a saved draft is listed and readable, and the next save must base on it', async () => {
+    const graph = fixtureGraph('card-lost');
+    const params = { name: 'card-lost' };
+    const ack = await request(endpoints.createDraft, { params, body: { graph, base: { version: 'v003', sha256: 'x' } } });
+    expect(ack.version).toBe('v004');
+    const list = await request(endpoints.flows);
+    expect(list.items.find((f) => f.name === 'card-lost')?.versions.map((v) => v.version)).toContain('v004');
+    expect((await request(endpoints.flowVersion, { params: { ...params, version: 'v004' } })).sha256).toBe(ack.sha256);
+    expect(staleBase(await catchError(request(endpoints.createDraft, { params, body: { graph, base: { version: 'v003', sha256: 'x' } } })))).toBe(true);
+  });
+
+  it('the unavailable scenario answers 503 not_configured on the save and validate routes', async () => {
+    const graph = fixtureGraph('card-lost');
+    const saved = await catchError(request(endpoints.createDraft, { params: { name: 'card-lost' }, body: { graph, base: null }, scenario: 'unavailable' }));
+    expect(saved).toMatchObject({ status: 503, code: 'not_configured' });
+    expect(await catchError(request(endpoints.validateFlow, { body: { graph }, scenario: 'unavailable' }))).toMatchObject({ status: 503 });
+  });
+
   it('publish: gate with 4 ok checks, publish_refused with reasons for the marked version, reject ok', async () => {
     const ok = await request(endpoints.publishVersion, { params: { name: 'card-lost', version: 'v003' }, body: { sha256: 'x' } });
-    expect(ok.gate.checks).toHaveLength(4);
-    expect(ok.gate.checks.every((c) => c.ok)).toBe(true);
+    expect(ok.gate?.checks).toHaveLength(4);
+    expect(ok.gate?.checks.every((c) => c.ok)).toBe(true);
     const refused = await catchError(request(endpoints.publishVersion, { params: { name: 'dispute-intake', version: 'v002' }, body: { sha256: 'x' } }));
-    expect(reasonsOf(refused)).toEqual(['The gate checks failed for this version.']);
+    expect(reasonsOf(refused)).toEqual(['validation_failed']);
     await request(endpoints.rejectVersion, { params: { name: 'card-lost', version: 'v003' }, body: { reason: 'no' } });
   });
 
-  it('lines: three bound lines, bind ok, stale_binding, bind_refused', async () => {
+  it('lines: bound lines, bind ok, stale_binding, bind_refused', async () => {
     const { items } = await request(endpoints.lines);
     expect(items.map((l) => [l.id, l.flow, l.version, l.testOnly])).toEqual([
       ['main', 'card-lost', 'v002', false],
       ['test-line', 'card-lost', 'v003', true],
       ['branch', 'branch-hours', 'v001', false],
+      ['long-line', 'long-names', 'v001', true],
+      ['de-line', 'long-names', 'v001', true],
     ]);
     const params = { id: 'main' };
     const expected = { flow: 'card-lost', version: 'v002' };
     expect((await request(endpoints.bindLine, { params, body: { flow: 'card-lost', version: 'v001', expected } })).version).toBe('v001');
-    expect(staleBinding(await catchError(request(endpoints.bindLine, { params, body: { flow: 'card-lost', version: 'v001', expected: { flow: 'card-lost', version: 'v001' } } })))).toBe(true);
-    const refused = await catchError(request(endpoints.bindLine, { params, body: { flow: 'dispute-intake', version: 'v002', expected } }));
-    expect(reasonsOf(refused)).toHaveLength(1);
+    expect(staleBinding(await catchError(request(endpoints.bindLine, { params, body: { flow: 'card-lost', version: 'v001', expected } })))).toBe(true);
+    const refused = await catchError(request(endpoints.bindLine, { params, body: { flow: 'dispute-intake', version: 'v002', expected: { flow: 'card-lost', version: 'v001' } } }));
+    expect(reasonsOf(refused)).toEqual(['version_candidate', 'version_unverified']);
   });
 
   it('shows the existing scenarios on the new GET routes, and keeps roles out', async () => {

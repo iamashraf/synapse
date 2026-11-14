@@ -18,6 +18,7 @@ from synapse.workers.secret import PLACEHOLDER, SecretHandlerError, divert_secre
 
 SPOKEN = "March the fourteenth, nineteen eighty eight"
 PATTERNS = dob_patterns(DEMO_DOBS["C1001"])
+LATE = 3.0  # preemptive generation is off: the model is called only once endpointing commits the turn
 
 
 def sync(fn):
@@ -137,7 +138,7 @@ def leaked(run) -> dict:
 @sync
 async def test_bare_speech_reaches_the_model_without_diversion():
     """The control for everything below: with no diversion the same speech is a user message to the model."""
-    run = await run_voice_session(Agent(instructions="plain"), [Speech(SPOKEN, 0.2, 0.8)])
+    run = await run_voice_session(Agent(instructions="plain"), [Speech(SPOKEN, 0.2, 0.8)], settle=LATE)
     assert leaked(run) != {}
     assert any(p.search(r) for r in run.requests for p in PATTERNS)
 
@@ -212,5 +213,5 @@ async def test_ready_made_dob_task_sends_value_to_model():
         async def on_enter(self):
             with contextlib.suppress(ToolError):
                 await GetDOBTask()
-    run = await run_voice_session(AskHost(), [Speech(SPOKEN, 0.2, 0.8)])
+    run = await run_voice_session(AskHost(), [Speech(SPOKEN, 0.2, 0.8)], settle=LATE)
     assert any(p.search(r) for r in run.requests for p in PATTERNS)

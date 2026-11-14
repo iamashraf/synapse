@@ -16,7 +16,23 @@ from synapse.tracing import inject_headers
 log = logging.getLogger("synapse.console")
 TIMEOUT = httpx.Timeout(5.0, connect=2.0)
 STAFF_SECRET_HEADER = "X-Staff-Token"  # the one place the header name lives
+STAFF_USER_HEADER = "X-Staff-User"
 MIN_SECRET = 32
+# call-state's escalation refusal codes (synapse/callstate/staff_escalation.py ERRORS): only these pass through
+REFUSALS = frozenset({"bad_request", "not_offered_to_you", "session_expired", "move_not_allowed", "invalid_disposition",
+                      "not_in_wrap_up", "conflict", "media_unavailable", "unavailable"})
+
+
+def _refusal(r: httpx.Response) -> tuple[str, str, str] | None:
+    """(code, message, ref) of a call-state error body whose code is one of REFUSALS (their messages are fixed there);
+    anything else keeps the usual mapping."""
+    try:
+        e = r.json()["error"]
+        code, message = e["code"], e["message"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    ref = e.get("ref")
+    return (code, message, ref if isinstance(ref, str) and len(ref) <= 32 else "") if code in REFUSALS and isinstance(message, str) and len(message) <= 200 else None
 
 
 class CallStateDown(Exception):
@@ -31,12 +47,22 @@ class NotConfigured(CallStateDown):
         self.reason = reason
 
 
+class Refused(Exception):
+    """call-state refused a desk request with its own error body (e.g. 403 not_offered_to_you): not a down, not a bad token."""
+
+    def __init__(self, status: int, code: str, message: str, ref: str = ""):
+        super().__init__(code)
+        self.status, self.code, self.message, self.ref = status, code, message, ref
+
+
 class CallState(Protocol):
     async def list_calls(self, state: str = "live", limit: int = 50) -> list[dict]: ...
     async def get_call(self, id: str) -> dict | None: ...
     async def events(self, after: int | None = None, limit: int = 200) -> dict: ...
     async def reload_flows(self) -> dict: ...
     async def adopted(self) -> dict: ...
+    async def desk(self, method: str, path: str, user: str, body: dict | None = None) -> dict: ...
+    async def simulator(self) -> dict: ...
 
 
 class HttpCallState:
@@ -64,16 +90,20 @@ class HttpCallState:
             return
         self._token = value if len(value) >= MIN_SECRET else None
 
-    async def _call(self, method: str, path: str, params: dict | None = None, ok_404: bool = False) -> dict | None:
+    async def _call(self, method: str, path: str, params: dict | None = None, ok_404: bool = False,
+                    user: str | None = None, body: dict | None = None) -> dict | None:
         for attempt in (0, 1):
             token = self._token
             if token is None:
                 raise NotConfigured("missing")
+            extra = {STAFF_USER_HEADER: user} if user is not None else {}
             try:
-                r = await self.client.request(method, path, params=params,
-                                              headers={**inject_headers({}), STAFF_SECRET_HEADER: token})
+                r = await self.client.request(method, path, params=params, json=body,
+                                              headers={**inject_headers({}), STAFF_SECRET_HEADER: token, **extra})
             except httpx.HTTPError as e:
                 raise CallStateDown(type(e).__name__) from None
+            if user is not None and r.status_code != 200 and (refusal := _refusal(r)):
+                raise Refused(r.status_code, *refusal)
             if r.status_code in (401, 403):
                 if attempt == 0 and self._file:
                     self._reload()  # rotation: one re-read, one retry when it changed
@@ -111,6 +141,14 @@ class HttpCallState:
 
     async def adopted(self) -> dict:
         return await self._call("GET", "/staff/flows/adopted")
+
+    async def desk(self, method: str, path: str, user: str, body: dict | None = None) -> dict:
+        """An agent-desk /staff route on behalf of `user` (the signed-in console user, which only the gateway vouches for)."""
+        return await self._call(method, path, user=user, body=body)
+
+    async def simulator(self) -> dict:
+        """The demo callers (ids only matter downstream); call-state serves this only in its own demo posture."""
+        return await self._call("GET", "/demo/simulator")
 
     async def aclose(self) -> None:
         await self.client.aclose()

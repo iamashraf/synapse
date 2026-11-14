@@ -1,0 +1,48 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { request } from './client';
+import { assistantRoutes, endpoints } from './endpoints';
+import { resetAssistantFixture } from './fixtures/assistant';
+import { setFixtureUser } from './fixtures/control';
+
+const label = (route: { method: string; path: string }) => `${route.method} ${route.path}`;
+const ids = { sid: 's1', pid: 'p1' };
+
+/** One valid call per assistant endpoint, in session order. Each answer is parsed by the endpoint's own parser. */
+const calls: readonly (readonly [string, () => Promise<unknown>])[] = [
+  ['assistantStatus', () => request(endpoints.assistantStatus)],
+  ['assistantSessionCreate', () => request(endpoints.assistantSessionCreate)],
+  ['assistantMessagePost', () => request(endpoints.assistantMessagePost, { params: ids, body: { text: 'hello' } })],
+  ['assistantMessages', () => request(endpoints.assistantMessages, { params: ids })],
+  ['assistantProposals', () => request(endpoints.assistantProposals, { params: ids })],
+  ['assistantAccept', () => request(endpoints.assistantAccept, { params: ids, body: { change_ids: ['c0'], if_match_rev: 3 } })],
+  ['assistantReject', () => request(endpoints.assistantReject, { params: { ...ids, pid: 'p9' } }).catch((e: unknown) => e)],
+  ['assistantSessionEnd', () => request(endpoints.assistantSessionEnd, { params: ids })],
+];
+
+describe('assistant contract coverage', () => {
+  beforeEach(() => {
+    resetAssistantFixture();
+    setFixtureUser('admin');
+  });
+
+  it('gives every assistant route an endpoint and a call', () => {
+    for (const route of assistantRoutes) {
+      const found = Object.entries(endpoints).find(([, endpoint]) => label(endpoint) === label(route));
+      expect(found, `${label(route)} has no endpoint`).toBeDefined();
+      expect(calls.map(([key]) => key), `${label(route)} has no call`).toContain(found?.[0]);
+    }
+  });
+
+  it('serves every assistant route from fixtures and the answers parse', async () => {
+    for (const [, call] of calls) await call();
+  });
+
+  it('is used only by features/builder, api/ and tests', () => {
+    const sources = import.meta.glob<string>('/src/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true });
+    const offenders = Object.entries(sources)
+      .filter(([path]) => !/\.test\.tsx?$|^\/src\/(api|features\/builder|test)\//.test(path))
+      .filter(([, text]) => text.includes('endpoints.assistant'))
+      .map(([path]) => path);
+    expect(offenders).toEqual([]);
+  });
+});

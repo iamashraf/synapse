@@ -1,0 +1,81 @@
+import dataclasses
+import inspect
+import re
+
+import pytest
+from livekit.agents.llm import is_function_tool
+
+from synapse import specialists
+from synapse.flow.catalogue import DEFAULT
+from synapse.policy.rules import ACTIONS
+from synapse.studio import catalogue as cat
+from synapse.studio.blocks import common
+from synapse.workers.front_door import FrontDoor
+from synapse.workers.knowledge import KnowledgeAgent
+from synapse.workers.lost_card import LostCard
+
+
+def test_every_impl_is_complete():
+    assert cat.check_complete() == []
+    for i in cat.IMPLS:
+        assert i.kind == "session" or i.policy_rows
+        assert i.attack_tags and i.frozen_blocks
+        assert re.fullmatch(r"[a-z_.]+:[a-z_]+", i.factory)
+        assert i.entry_action is None or i.entry_action in i.call_actions
+        if i.state_changing:
+            assert i.confirm and any(cat.get(c).kind == "lookup" for c in i.companions)
+
+
+def test_incomplete_entry_fails_check_complete():
+    bad = dataclasses.replace(cat.get("request_freeze"), confirm=None, policy_rows=())
+    problems = " ".join(cat.check_complete([bad]))
+    assert "confirm" in problems and "policy_rows" in problems
+
+
+def test_state_changing_is_derived_not_set(monkeypatch):
+    assert "state_changing" not in {f.name for f in dataclasses.fields(cat.Impl)}
+    assert cat.get("request_freeze").state_changing and not cat.get("list_cards").state_changing
+    monkeypatch.setattr(specialists, "READ_ONLY", specialists.READ_ONLY | cat.get("request_freeze").call_actions)
+    assert not cat.get("request_freeze").state_changing
+
+
+def _tools(cls):
+    return {n for n, _ in inspect.getmembers(cls, is_function_tool)} - {"transfer"}
+
+
+NOT_OFFERED = {"open_dispute"}  # still PLANNED in the studio; call-state refuses it, so the model is not given the tool
+
+
+def test_catalogue_equals_agent_tools():
+    # planned tools are agent tools the studio names but cannot grant, so they sit on the catalogue side of the equality
+    assert _tools(FrontDoor) | _tools(LostCard) | _tools(KnowledgeAgent) == {i.id for i in cat.IMPLS} | (cat.PLANNED - NOT_OFFERED)
+
+
+def test_catalogue_actions_equal_4b_catalogue():
+    for i in cat.IMPLS:
+        assert i.call_actions == DEFAULT.tool(i.id).call_actions
+
+
+def test_policy_rows_exist_in_policy_library():
+    for i in cat.IMPLS:
+        assert set(i.policy_rows) <= set(ACTIONS)
+
+
+def test_planned_ids_not_grantable():
+    assert cat.PLANNED == {"open_dispute"}
+    assert all(cat.get(p) is None for p in cat.PLANNED)
+    assert not cat.PLANNED & cat.ALL_TOOL_NAMES
+
+
+def test_catalogue_sha_is_stable_and_changes_with_a_field():
+    a = cat.catalogue_sha(cat.IMPLS)
+    assert a == cat.CATALOGUE_SHA == cat.catalogue_sha(reversed(cat.IMPLS))
+    other = tuple(dataclasses.replace(i, max_calls=i.max_calls + 1) if i.id == "list_cards" else i for i in cat.IMPLS)
+    moved = tuple(dataclasses.replace(i, factory="a.b:c") if i.id == "list_cards" else i for i in cat.IMPLS)
+    assert cat.catalogue_sha(other) != a
+    assert cat.catalogue_sha(moved) == a  # the factory string is not part of the sha
+
+
+def test_tool_names_registered_with_text_screen():
+    assert [i.code for i in common.check_text("use request_freeze now", "p", max_len=100)] == ["unknown_tool_name"]
+    assert common.check_text("use request_freeze now", "p", allowed_tools=frozenset({"request_freeze"}), max_len=100) == []

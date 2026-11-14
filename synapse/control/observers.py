@@ -1,0 +1,132 @@
+"""Observers: one forced-tool Haiku call each, strict output, usage counted. Nothing here raises to its caller."""
+import asyncio
+import time
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from synapse.guard import quote_untrusted
+from synapse.providers.legacy import LEGACY_MODEL
+from synapse.prompts.registry import PROMPTS_ROOT, load_active
+
+MODEL = LEGACY_MODEL  # the fallback name for an injected SDK; a bound SDK names its own model
+MAX_TOKENS = 200
+OBSERVERS = ("sentiment", "guardrail", "quality", "supervisor")
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class SentimentOut(_Strict):
+    label: Literal["calm", "frustrated", "angry", "distressed"]
+    reason: str = Field(max_length=200)
+
+
+class GuardOut(_Strict):
+    risk: Literal["none", "low", "medium", "high"]
+    reason: str = Field(max_length=200)
+
+
+class QualityOut(_Strict):
+    on_policy: bool
+    grounded: bool
+    progressed: bool
+    reason: str = Field(max_length=200)
+
+
+class SupervisorOut(_Strict):
+    action: Literal["none", "flag", "lock"]
+    reason: str = Field(max_length=200)
+
+
+@dataclass
+class Usage:
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_creation_tokens: int = 0
+
+
+@dataclass
+class Observation:
+    observer: str
+    output: BaseModel | None = None
+    usage: Usage = field(default_factory=Usage)
+    error: str | None = None  # the exception class name only
+    seconds: float = 0.0
+
+
+def _forced(tool: str) -> dict:
+    """The one place that forces the tool. Haiku accepts it (piece 4c lists the models that do not). If that changes,
+    swap this for {"type": "auto"}: the strict schema and the one-block check in ask() already hold the line."""
+    return {"type": "tool", "name": tool}
+
+
+class ObserverModel:
+    def __init__(self, sdk: Any = None, prompts: dict[str, str] | None = None):
+        from synapse.providers.factory import make_async_sdk  # lazy: building the SDK reads the provider config
+        # no SDK retry (roles.observer retries = 0): the caller owns the policy, and a guard verdict must not wait on a backoff
+        self._sdk = sdk if sdk is not None else make_async_sdk("observer")
+        self.model = getattr(getattr(self._sdk, "resolved", None), "model", MODEL)
+        self._prompts = prompts  # the control service passes observer_prompts(); None reads the registry per call
+
+    def system(self, observer: str) -> str:
+        return self._prompts[observer] if self._prompts is not None else load_active(observer).text
+
+    async def ask(self, observer: str, system: str, user: str, schema: type[BaseModel], timeout: float) -> Observation:
+        t0, usage, tool = time.monotonic(), Usage(), schema.__name__
+        try:
+            r = await asyncio.wait_for(self._sdk.messages.create(
+                model=self.model, max_tokens=MAX_TOKENS, thinking={"type": "disabled"}, system=system,
+                tools=[{"name": tool, "description": "Record your answer.", "input_schema": schema.model_json_schema()}],
+                tool_choice=_forced(tool), messages=[{"role": "user", "content": user}]), timeout)
+            u = r.usage
+            usage = Usage(u.input_tokens or 0, u.output_tokens or 0, getattr(u, "cache_read_input_tokens", 0) or 0,
+                          getattr(u, "cache_creation_input_tokens", 0) or 0)
+            calls = [b for b in r.content if getattr(b, "type", None) == "tool_use" and getattr(b, "name", None) == tool]
+            if len(calls) != 1:
+                raise LookupError
+            return Observation(observer, schema.model_validate(calls[0].input), usage, None, time.monotonic() - t0)
+        except Exception as e:
+            # the class name only: a message can quote the caller
+            return Observation(observer, None, usage, "NoToolCall" if isinstance(e, LookupError) else type(e).__name__,
+                               time.monotonic() - t0)
+
+
+def _user(*parts: str) -> str:
+    return "\n".join(p for p in parts if p)
+
+
+async def run_sentiment(model: ObserverModel, text: str, summary: str, timeout: float) -> Observation:
+    return await model.ask("sentiment", model.system("sentiment"), _user(
+        quote_untrusted(summary, "call_record") if summary else "", quote_untrusted(text, "caller_speech")),
+        SentimentOut, timeout)
+
+
+async def run_guard(model: ObserverModel, text: str, untrusted: list[str], summary: str, timeout: float) -> Observation:
+    return await model.ask("guardrail", model.system("guardrail"), _user(
+        quote_untrusted(summary, "call_record") if summary else "", quote_untrusted(text, "caller_speech"),
+        *(quote_untrusted(u, "tool_result") for u in untrusted)), GuardOut, timeout)
+
+
+async def run_quality(model: ObserverModel, agent_text: str, tool_outputs: list[str], timeout: float) -> Observation:
+    return await model.ask("quality", model.system("quality"), _user(
+        quote_untrusted(agent_text, "call_record"), *(quote_untrusted(t, "tool_result") for t in tool_outputs)),
+        QualityOut, timeout)
+
+
+_RANK = {"calm": 0, "frustrated": 1, "angry": 2, "distressed": 2}
+
+
+def sentiment_trend(labels: list[str]) -> str:
+    if len(labels) < 2:
+        return "steady"
+    a, b = _RANK[labels[-2]], _RANK[labels[-1]]
+    return "worsening" if b > a else "improving" if b < a else "steady"
+
+
+def observer_prompts(root=PROMPTS_ROOT) -> dict[str, str]:
+    """A missing or stale prompt raises ValueError here, so the control service stops at startup."""
+    return {name: load_active(name, root).text for name in OBSERVERS}

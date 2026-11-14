@@ -123,8 +123,9 @@ describe('security in the browser (spec 6.4)', () => {
     expect(filesContaining(/\beval\s*\(|new Function\s*\(/)).toEqual([]);
   });
 
-  it('keeps localStorage to the theme and nothing else in storage', () => {
-    expect(filesContaining(/localStorage/)).toEqual(['/src/app/theme.tsx']);
+  it('keeps localStorage to the theme and recent usernames and nothing else in storage', () => {
+    // The second file holds usernames only, never a password or token (owner decision 2026-11-14).
+    expect(filesContaining(/localStorage/)).toEqual(['/src/app/theme.tsx', '/src/auth/recentUsernames.ts']);
     expect(filesContaining(/sessionStorage|indexedDB|document\.cookie/)).toEqual([]);
   });
 
@@ -151,6 +152,10 @@ describe('security in the browser (spec 6.4)', () => {
     }
     expect(cspHeader).toContain("frame-ancestors 'none'");
     expect(cspMeta).not.toContain('frame-ancestors');
+  });
+
+  it('names the caller endpoint paths only in callerEndpoints.ts', () => {
+    expect(filesContaining(/['"`]\/calls\b/).filter((p) => p.includes('/features/simulator/'))).toEqual(['/src/features/simulator/callerEndpoints.ts']);
   });
 
   it('renders caller and model text only through UntrustedText (it is the only <span class="untrusted">)', () => {

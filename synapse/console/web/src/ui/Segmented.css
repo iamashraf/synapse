@@ -1,6 +1,6 @@
 .seg { display: inline-flex; border: var(--bw) solid var(--line-strong); border-radius: var(--r-1); overflow: hidden; }
 .seg button {
-  height: calc(var(--ctl-h) - var(--bw-2));
+  min-height: calc(var(--ctl-h) - var(--bw-2));
   min-width: var(--target-min);
   padding: 0 var(--s-3);
   border: 0;

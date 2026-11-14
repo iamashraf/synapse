@@ -138,6 +138,11 @@ class KnowledgeCheck:
         return list({p["passage_id"]: p for p in passages}.values())
 
     @property
+    def released(self) -> list[str]:
+        """The model's own sentences that were released, without the fixed lines code adds (the evals judge these)."""
+        return list(self._released)
+
+    @property
     def outcome(self) -> AnswerOutcome:
         cited = self._unique(self._passages)
         if not self._released:

@@ -27,7 +27,7 @@ _STAMP = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z"
 FORMATS = {k: re.compile(p) for k, p in {
     "id": r"[0-9a-f]{32}", "trace_id": r"[0-9a-f]{32}", "trace_ref": r"trace:[0-9a-f]{32}", "sha256": r"[0-9a-f]{64}",
     "at": _STAMP, "started_at": _STAMP, "step_entered_at": _STAMP, "state": r"live|ended",
-    "who": r"caller|agent|system", "next": r"[A-Za-z0-9_-]{1,64}", "can": r"[a-z]+\.[a-z]+"}.items()}
+    "who": r"caller|agent|system|person", "next": r"[A-Za-z0-9_-]{1,64}", "can": r"[a-z]+\.[a-z]+"}.items()}
 
 
 def _checked(key: str, v: Any) -> Any:

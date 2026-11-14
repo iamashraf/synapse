@@ -28,6 +28,8 @@ PENDING_FRESH = {"card_id": "CARD-1001-A", "confirmed_at": NOW - 120.0}  # on th
 PENDING_STALE = {"card_id": "CARD-1001-A", "confirmed_at": NOW - 121.0}
 PENDING_UNCONFIRMED = {"card_id": "CARD-1001-A", "confirmed_at": None}
 PENDING_OTHER_CARD = {"card_id": "CARD-1001-B", "confirmed_at": NOW}
+ORDER_FRESH = {**PENDING_FRESH, "action": "order_card"}  # the same record, naming the order
+ORDER_UNCONFIRMED = {**PENDING_UNCONFIRMED, "action": "order_card"}
 
 
 def facts(state="verified", customer="C1001", pending_handoff=None, pending=None, active="lost_card",
@@ -173,7 +175,8 @@ def bank_case(rule, name, action, *, subject=AGENT_CAP, allow, decided=None, rea
 
 P6_ACTS = ("list_cards", "request_freeze")
 for rule, act, extra in (("P6", "list_cards", {}), ("P6", "request_freeze", {}), ("P7", "confirm_freeze", {"pending": PENDING_UNCONFIRMED}),
-                         ("P7a", "freeze_card", {"pending": PENDING_FRESH})):
+                         ("P7a", "freeze_card", {"pending": PENDING_FRESH}), ("P6", "request_order_card", {}),
+                         ("P7", "confirm_order_card", {"pending": ORDER_UNCONFIRMED}), ("P7a", "order_card", {"pending": ORDER_FRESH})):
     bank_case(rule, f"{act} allowed", act, allow=True, **extra)
     bank_case(rule, f"{act} from memory", act, subject=MEMORY_CAP, allow=False, decided="P29", reason="identity not allowed", **extra)
     bank_case(rule, f"{act} with a memory ticket", act, subject=AGENT_MEM, allow=False, decided="P29", reason="wrong audience", **extra)
@@ -196,6 +199,17 @@ for rule, act in (("P7", "confirm_freeze"), ("P7a", "freeze_card")):
 bank_case("P7a", "freeze_card not confirmed", "freeze_card", allow=False, reason="not confirmed", pending=PENDING_UNCONFIRMED)
 bank_case("P7a", "freeze_card confirmed 121 s ago", "freeze_card", allow=False, reason="not confirmed", pending=PENDING_STALE)
 bank_case("P7a", "freeze_card confirmed 120.0 s ago", "freeze_card", allow=True, pending=PENDING_FRESH)
+bank_case("P6", "open_dispute is not available", "open_dispute", allow=False, reason="not available", card="")
+bank_case("P6", "open_dispute not available even with a card", "open_dispute", allow=False, reason="not available")
+# the order shares the freeze's record: each needs a record naming its own action, for this card, confirmed in the window
+bank_case("P7", "confirm_order_card no pending order", "confirm_order_card", allow=False, reason="no pending order for this card")
+bank_case("P7", "confirm_order_card on a pending freeze", "confirm_order_card", allow=False, reason="no pending order for this card", pending=PENDING_UNCONFIRMED)
+bank_case("P7", "confirm_freeze on a pending order", "confirm_freeze", allow=False, reason="no pending freeze for this card", pending=ORDER_UNCONFIRMED)
+bank_case("P7a", "order_card on a confirmed freeze", "order_card", allow=False, reason="not confirmed", pending=PENDING_FRESH)
+bank_case("P7a", "freeze_card on a confirmed order", "freeze_card", allow=False, reason="not confirmed", pending=ORDER_FRESH)
+bank_case("P7a", "order_card confirmed for another card", "order_card", allow=False, reason="not confirmed", pending={**ORDER_FRESH, "card_id": "CARD-1001-B"})
+bank_case("P7a", "order_card not confirmed", "order_card", allow=False, reason="not confirmed", pending=ORDER_UNCONFIRMED)
+bank_case("P7a", "order_card confirmed 121 s ago", "order_card", allow=False, reason="not confirmed", pending={**ORDER_FRESH, "confirmed_at": NOW - 121.0})
 bank_case("P7a", "freeze_card confirmed a moment ago", "freeze_card", allow=True, pending={"card_id": "CARD-1001-A", "confirmed_at": NOW})
 
 # P8 / P9 / P10 (and the legacy rows)
@@ -246,5 +260,57 @@ for act in STAFF_S1 + ("staff.call_state_read",):
 for act in STAFF_S1 + ("staff.call_state_read",):
     add("P31" if act == "staff.call_state_read" else "P30", f"{act} from owner-cli", Subject("owner-cli", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
 
+# P32 bank counts: the e2e identity only, not even the console
+add("P32", "staff.bank_counts from e2e", Subject("e2e", "internal"), "staff.bank_counts", Resource("staff"), ctx(), True)
+for who, subj in (("console", Subject("console", "internal")), ("the agent", AGENT_CAP), ("no identity", Subject(None, "internal"))):
+    add("P32", f"staff.bank_counts from {who}", subj, "staff.bank_counts", Resource("staff"), ctx(), False, "P29", "identity not allowed")
+add("P32", "staff.bank_counts on public", Subject("e2e", "public"), "staff.bank_counts", Resource("staff"), ctx(), False, "P29", "wrong listener")
+
 add("P28", "nobody manages staff", Subject("staff-gateway", "internal", None, None, "u1", "admin"), "staff.manage", Resource("staff"), ctx(), False, "P28")
 add("P28", "not even the agent", AGENT_CAP, "staff.manage", Resource("staff"), ctx(), False, "P28")
+
+# P40 to P4C escalation rows (route wiring and the mTLS identity map are not in this tree)
+STAFF_GW = Subject("staff-gateway", "internal", "staff", None, "u1", "agent", "t1")
+as_role = lambda role, **kw: replace(STAFF_GW, role=role, **kw)  # noqa: E731
+E = lambda **attrs: Resource("escalation", CALL_ID, attrs=attrs)  # noqa: E731
+for rule, act, extra in (("P40", "escalation.raise", {}), ("P41", "escalation.cancel", {"waiting": True}), ("P42", "escalation.read", {})):
+    add(rule, f"{act} allowed", AGENT_CAP, act, E(**extra), OPEN, True)
+    add(rule, f"{act} wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), act, E(**extra), OPEN, False, reason="bad token")
+    add(rule, f"{act} from memory", MEMORY_CAP, act, E(**extra), OPEN, False, "P29", "identity not allowed")
+    add(rule, f"{act} with a ticket", AGENT_MEM, act, E(**extra), OPEN, False, "P29", "wrong audience")
+    add(rule, f"{act} on public", replace(AGENT_CAP, listener="public"), act, E(**extra), OPEN, False, "P29", "wrong listener")
+add("P40", "raise on an ended call", AGENT_CAP, "escalation.raise", E(), ENDED, False, reason="call ended")
+add("P41", "cancel with nothing queued", AGENT_CAP, "escalation.cancel", E(waiting=False), OPEN, False, reason="no escalation to cancel")
+ROWS = {  # rule: (action, allowed roles, a role that is refused, attrs that pass, (attrs that fail, reason) or None)
+    "P43": ("presence.set", ("agent",), "supervisor", {"move_ok": True}, ({"move_ok": False}, "move not allowed")),
+    "P44": ("presence.heartbeat", ("agent",), "admin", {}, None),
+    "P46": ("queue.read", ("agent", "supervisor"), "admin", {}, None),
+    "P47": ("escalation.accept", ("agent",), "supervisor", {"offered_to": "u1"}, ({"offered_to": "u2"}, "not offered to you")),
+    "P48": ("escalation.decline", ("agent",), "supervisor", {"offered_to": "u1"}, ({"offered_to": "u2"}, "not offered to you")),
+    "P49": ("call.flag", ("supervisor",), "agent", {"call_team": "t1"}, ({"call_team": "t2"}, "not your team")),
+    "P4A": ("call.facts", ("agent", "supervisor"), "admin", {"owner": "u1", "call_team": "t1"}, ({"owner": "u2", "call_team": "t2"}, "not assigned")),
+    "P4B": ("routing.read", ("admin",), "supervisor", {}, None),
+    "P4C": ("routing.edit", ("admin",), "agent", {}, None),
+}
+for rule, (act, roles, bad_role, ok, bad) in ROWS.items():
+    for role in roles:
+        add(rule, f"{act} as {role}", as_role(role), act, E(**ok), ctx(), True)
+    add(rule, f"{act} as {bad_role}", as_role(bad_role), act, E(**ok), ctx(), False, "P29", "role not allowed")
+    add(rule, f"{act} from the agent worker", replace(AGENT_CAP, role=roles[0]), act, E(**ok), ctx(), False, "P29", "identity not allowed")
+    add(rule, f"{act} wrong audience", replace(as_role(roles[0]), audience="capability"), act, E(**ok), ctx(), False, "P29", "wrong audience")
+    add(rule, f"{act} on public", replace(as_role(roles[0]), listener="public"), act, E(**ok), ctx(), False, "P29", "wrong listener")
+    if bad:
+        add(rule, f"{act} condition fails", as_role(roles[0]), act, E(**bad[0]), ctx(), False, reason=bad[1])
+for role in ("agent", "supervisor", "admin"):  # P45 has no role: the identity is the whole check
+    add("P45", f"offline as {role}", as_role(role), "presence.offline", E(), ctx(), True)
+add("P45", "offline from the agent worker", AGENT_CAP, "presence.offline", E(), ctx(), False, "P29", "identity not allowed")
+add("P4A", "a supervisor of the calls team", as_role("supervisor", user="u9"), "call.facts", E(owner="u2", call_team="t1"), ctx(), True)
+add("P4A", "an agent on a team call they do not hold", as_role("agent"), "call.facts", E(owner="u2", call_team="t1"), ctx(), False, reason="not assigned")
+add("P-ESC-SYS", "tick move by call-state", Subject("callstate", "internal"), "escalation.move", E(), ctx(), True)
+add("P-ESC-SYS", "tick move by a worker", AGENT_CAP, "escalation.move", E(), ctx(), False, "P29", "identity not allowed")
+# P4D the staff escalation routes as call-state serves them: the console's identity, decided by the guard
+for act in ("staff.presence_set", "staff.heartbeat", "staff.wrapup", "staff.offers_read", "staff.escalation_accept",
+            "staff.escalation_decline", "staff.escalation_say", "staff.escalation_media"):
+    add("P4D", f"{act} from the console", Subject("console", "internal"), act, Resource("staff"), ctx(), True)
+    add("P4D", f"{act} from the agent", AGENT_CAP, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
+    add("P4D", f"{act} from e2e", Subject("e2e", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")

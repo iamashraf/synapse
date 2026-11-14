@@ -4,13 +4,15 @@ from pathlib import Path
 
 from synapse.specialists import SPECIALISTS
 
-from . import conditions as _conditions  # noqa: F401  (registers the conditions the rows name)
+from . import conditions as _conditions, conditions_escalation as _conditions_escalation  # noqa: F401  (register the conditions the rows name)
 from .engine import check_rules, policy_sha256 as _sha
 from .model import ActionSpec, Rule
+from .rules_escalation import RULES as ESCALATION_RULES
 
 F = frozenset
 BANK = {"bank." + a for s in SPECIALISTS for a in s.actions}  # a new registry action gets its rule row automatically
 CONFIRM, FREEZE = "bank.confirm_freeze", "bank.freeze_card"
+CONFIRMS, RUNS = F({CONFIRM, "bank.confirm_order_card"}), F({FREEZE, "bank.order_card"})  # one pending record, asked then confirmed
 INTERNAL, PUBLIC = F({"internal"}), F({"public"})
 AGENT, CAP = F({"agent"}), F({"capability"})
 SUBJECT_READERS = F({"memory", "knowledge"})
@@ -43,11 +45,12 @@ RULES: tuple[Rule, ...] = (
     Rule("P5b", F({"call.joined"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call", "joined_ok")),
     Rule("P5c", F({"call.caller_joined"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call", "call_open")),
-    Rule("P6", F(BANK - {CONFIRM, FREEZE}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS),
-    Rule("P7", F(BANK & {CONFIRM}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("pending_for_card",)),
+    Rule("P6", F(BANK - CONFIRMS - RUNS), listeners=INTERNAL, identities=AGENT, audiences=CAP,
+         conditions=P6_CONDITIONS + ("action_available",)),
+    Rule("P7", F(BANK & CONFIRMS), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("pending_for_card",)),
     # not P7's pending_for_card first: today's freeze_card answers "not confirmed" when nothing is pending, and
     # confirmed_in_window already checks that a freeze is pending for this card
-    Rule("P7a", F(BANK & {FREEZE}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("confirmed_in_window",)),
+    Rule("P7a", F(BANK & RUNS), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("confirmed_in_window",)),
     Rule("P8", MEMORY_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
     Rule("P8L", MEMORY_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=VERIFIED_CALLER, legacy=True),
     Rule("P9", F({"memory.forget"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
@@ -67,20 +70,26 @@ RULES: tuple[Rule, ...] = (
                    "call.transcript_write", "call.chat_ack"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     # staff routes: the console's identity only (X-Staff-Token is checked by call-state, outside the library); no call binding.
     # The call reads may write one system flow row (lazy expiry), flows_reload writes one flow_store/reloaded row and changes no call
-    Rule("P30", F({"staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload"}),
+    Rule("P30", F({"staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload",
+                   "staff.demo_simulator"}),  # the last: the demo seed's caller list, route present only with SYNAPSE_DEMO_SEED=1
+
          listeners=INTERNAL, identities=F({"console"})),
     Rule("P31", F({"staff.call_state_read"}), listeners=INTERNAL, identities=F({"console", "e2e"})),
+    Rule("P32", F({"staff.bank_counts"}), listeners=INTERNAL, identities=F({"e2e"})),  # stack.sh seed: counts only, no PII
     Rule("P28", F({"staff.manage"}), effect="deny"),
-)
+) + ESCALATION_RULES
 
 _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff", "call.joined", "call.caller_joined",
           "memory.save", "memory.forget",
+          "escalation.raise", "escalation.cancel", "presence.set", "presence.offline", "escalation.accept",
+          "escalation.decline", "call.flag", "routing.edit", "escalation.move",
           "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.voice_leg", "call.chat_send",
           "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
-          "staff.flows_reload"}
+          "staff.flows_reload", "staff.presence_set", "staff.wrapup", "staff.escalation_accept", "staff.escalation_decline",
+          "staff.escalation_say", "staff.escalation_media"}
 ACTIONS: dict[str, ActionSpec] = {
-    a: ActionSpec(state_changing=a in _SAVES or (a.startswith("bank.") and a != "bank.list_cards"),
-                  audit_allow=a not in ("health.read", "page.read"))
+    a: ActionSpec(state_changing=a in _SAVES or (a.startswith("bank.") and a not in ("bank.list_cards", "bank.get_balance", "bank.list_transactions")),
+                  audit_allow=a not in ("health.read", "page.read", "presence.heartbeat", "staff.heartbeat"))
     for a in sorted({a for r in RULES for a in r.actions})
 }
 check_rules(RULES, ACTIONS)
@@ -90,4 +99,4 @@ check_rules(RULES, ACTIONS)
 def policy_sha256() -> str:
     """The rule table, the action table and the bytes of the code the rules run."""
     here = Path(__file__).parent
-    return _sha(RULES, ACTIONS, b"".join((here / n).read_bytes() for n in ("conditions.py", "calls.py")))
+    return _sha(RULES, ACTIONS, b"".join((here / n).read_bytes() for n in ("conditions.py", "calls.py", "conditions_escalation.py", "rules_escalation.py")))

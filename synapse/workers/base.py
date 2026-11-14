@@ -20,8 +20,10 @@ from synapse.prompts import system_prompt
 from synapse.workers import lines
 from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_turn
 from synapse.workers.handoff import handoff_context, handoff_reason
+from synapse.workers.human import make_request_human_tool
 from synapse.workers.output import MaskCheck, SentenceCheck, checked_text
 from synapse.workers.providers_wiring import provider_ok
+from synapse.workers.waiting import gate
 
 if TYPE_CHECKING:
     from synapse.workers.knowledge import KnowledgeClient
@@ -48,6 +50,8 @@ class CallDeps:
     freeze_lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # one freeze confirmation in flight per call
     failures: LlmFailures = field(default_factory=LlmFailures)  # this call's failed model attempts
     evidence: TurnEvidence = field(default_factory=TurnEvidence)  # this call's timings since the last assistant line
+    mode: str = "active"  # call-state's escalation mode for this call: active, waiting or passive
+    pump: object | None = None  # the DirectivePump, when one runs
     knowledge: "KnowledgeClient | None" = None  # the knowledge service client; None when there is none (a knowledge agent then refuses)
     engine: object | None = None  # the flow engine, when call-state holds a flow for this call; None: the old path
     provider_report: object = None  # the worker's start-up check of the model roles (None: not checked)
@@ -95,17 +99,22 @@ class SynapseAgent(Agent):
 
     def __init__(self, *, chat_ctx: llm.ChatContext | None = None, by_handoff: bool = False,
                  instructions: str | None = None, previous: tuple[str, llm.ChatContext] | None = None,
-                 rejoin: bool = False, tier: str | None = None, resumed: bool = False, step: AgentStep | None = None):
+                 rejoin: bool = False, tier: str | None = None, resumed: bool = False, step: AgentStep | None = None,
+                 humans: bool = False):
         """by_handoff: entered by a transfer, so on_enter commits it; `previous` (label, context) is where the session
         returns if that cannot be committed. rejoin: that return; call-state still holds this agent, so no join.
         tier: the caller's verification tier in call-state's record at the handoff.
         resumed: a replacement agent for a call whose agent was lost; chat_ctx holds the note built from the record.
-        step: the flow step this agent serves; its tools are the step's list (plus `transfer` for a handoff edge)."""
+        step: the flow step this agent serves; its tools are the step's list (plus `transfer` for a handoff edge).
+        humans: add the request_human tool (a caller can ask for a person); off by default."""
         # instructions= lets a marked test (and piece 10) grade a candidate version without activating it
         # id= is the label, so the handoff item names the agent the registry and call-state know
+        humans = humans or (step is not None and "handoff_human" in step.on)  # a person edge needs the tool even with the flag off: its failure says "unavailable"
         self._base_instructions = system_prompt(self.label).text if instructions is None else instructions
-        super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label)
+        super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label,
+                         tools=[make_request_human_tool()] if humans else None)
         self._by_handoff, self._previous, self._rejoin, self._tier = by_handoff, previous, rejoin, tier
+        self._humans = humans
         self._resumed = resumed
         self._claim: str | None = None  # "transfer" or "action": what this turn has started
         self._step, self._all_tools = step, list(self._tools)
@@ -114,7 +123,7 @@ class SynapseAgent(Agent):
             self._chat_ctx = self._chat_ctx.copy(tools=self._tools)
 
     def _step_tools(self, step: AgentStep) -> list:
-        keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") for e in step.on) else set())
+        keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") and e != "handoff_human" for e in step.on) else set()) | ({"request_human"} if self._humans else set())
         return [t for t in self._all_tools if t.id in keep] + [step_refused]
 
     async def use_step(self, step: AgentStep) -> None:
@@ -194,6 +203,11 @@ class SynapseAgent(Agent):
             raise StopResponse()  # the answer was for a flow step, not for the model
         guard_turn(new_message)
         await self._tell_verification(turn_ctx)
+        try:
+            deps = self.session.userdata
+        except RuntimeError:  # no session (a hook run alone): no mode to gate on
+            return
+        await gate(deps, new_message.text_content or "")  # last: the turn is observed first
 
     async def _tell_verification(self, turn_ctx) -> None:
         """The model cannot see the keypad: when call-state's tier differs from what this context was last told (a note
@@ -347,7 +361,7 @@ class SynapseAgent(Agent):
             return
         label, ctx = self._previous  # the move did not happen: back to the agent call-state still holds
         step = deps.engine.agent_step() if deps.engine is not None else None  # the position did not move
-        self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True, **({"step": step} if step else {})))
+        self.session.update_agent(resolve(label)(chat_ctx=ctx, rejoin=True, humans=self._humans, **({"step": step} if step else {})))
 
     @function_tool
     @timed_tool
@@ -380,7 +394,7 @@ class SynapseAgent(Agent):
                     engine = getattr(context.userdata, "engine", None)
                     step = engine.agent_step(self._step.on[f"handoff_{target}"]) if engine and self._step else None
                     return resolve(target)(chat_ctx=ctx, by_handoff=True, previous=(self.label, self.chat_ctx.copy()),
-                                                 tier=record["tier"], **({"step": step} if step else {}))
+                                                 tier=record["tier"], humans=self._humans, **({"step": step} if step else {}))
         except Exception as e:  # any step: the caller hears one fixed line and the model says nothing more
             log.warning("call %s: handoff to %s failed: %s", context.userdata.call_id, target, type(e).__name__)
         context.session.say(line)

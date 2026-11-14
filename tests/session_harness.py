@@ -19,6 +19,7 @@ import httpx
 from fake_audio import FakeTTS, Speaker
 from fake_llm import FakeLLM
 
+from livekit import rtc
 from livekit.agents import AgentSession, AgentTask, StopResponse, llm
 from synapse.callstate.app import create_app
 from synapse.flow import lines as flow_lines, store
@@ -268,6 +269,10 @@ class Harness:
                 return
 
     def close(self):
+        if getattr(self, "_closed", False):   # a test may close its harness itself; the autouse close_all then finds it closed
+            return
+        self._closed = True
+
         async def go():
             if self.engine:
                 await self.engine.aclose()
@@ -454,12 +459,20 @@ class FakeJobCtx:
         self.sids = []  # every sid the worker reported
         self.failing_sids = set()
         self.client = None  # the worker's call-state client (a fake)
-        self.room_handlers = {}
-        def on(name, fn=None):  # a decorator or a direct registration, as the SDK's emitter takes both
-            add = lambda f: self.room_handlers.setdefault(name, []).append(f) or f
-            return add(fn) if fn else add
-        self.room = SimpleNamespace(on=on)
+        self.room = rtc.EventEmitter()  # the SDK's own emitter: a callback gets the args its arity takes, as in production
+        self.room.metadata, self.room.remote_participants = "", {}
         self.add_shutdown_callback = self.shutdown_callbacks.append
+
+    @property
+    def room_handlers(self) -> dict:
+        return {name: list(fns) for name, fns in self.room._events.items()}
+
+    async def connect(self) -> None:
+        self.events.append("connected")
+
+    def set_room_metadata(self, raw: str) -> None:  # as livekit.rtc.Room does on a metadata change
+        old, self.room.metadata = self.room.metadata, raw
+        self.room.emit("room_metadata_changed", old, raw)
 
     @property
     def llm_requests(self) -> int:
@@ -489,7 +502,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
     from synapse.workers import agent
 
     ctx = FakeJobCtx(participant)
-    ctx.checkpoints, ctx.save_kwargs, ctx.checkpoint_cancelled, ctx.seeded = [], {}, False, []
+    ctx.checkpoints, ctx.save_kwargs, ctx.checkpoint_cancelled, ctx.seeded, ctx.lines = [], {}, False, [], []
     if metadata is not None:
         ctx.job.metadata = json.dumps(metadata)
 
@@ -503,8 +516,10 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
 
     class Client:
         call_id = "c1"
+        origin, caller_sid = "voice", None
 
         def __init__(self, *a, **kw):
+            self.typed_ids = set()
             ctx.client = ctx.client or self  # the first built is the call-state client
 
         async def caller_joined(self, sid):
@@ -550,6 +565,9 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
             ctx.events.append("aclose")
             if aclose_raises:
                 raise RuntimeError("close failed")
+
+        async def transcript(self, who, text, final=True, origin=None):
+            ctx.lines.append((who, text, origin or self.origin))
 
         def seed_seq(self, rec):
             ctx.seeded.append(rec.get("transcript_next_seq"))

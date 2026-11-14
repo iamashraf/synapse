@@ -29,3 +29,9 @@ export function formatDurationWords(seconds: number): string {
   const rest = minutes % 60;
   return rest === 0 ? `${String(Math.floor(minutes / 60))} h` : `${String(Math.floor(minutes / 60))} h ${String(rest)} min`;
 }
+
+/** Epoch ms of a call time, or null when the gateway sent null (or text that is not a time). */
+export const timeMs = (at: string | null): number | null => {
+  const ms = at === null ? NaN : Date.parse(at);
+  return Number.isNaN(ms) ? null : ms;
+};

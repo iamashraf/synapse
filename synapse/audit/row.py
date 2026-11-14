@@ -3,7 +3,7 @@ card number has nowhere to go. scan() is a second net under the types."""
 import re
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator, model_serializer
 
 from synapse.audit import reasons
 from synapse.audit.reasons import AuditRefused
@@ -12,6 +12,7 @@ __all__ = ["AuditEvent", "AuditRefused", "AuditRow", "SubjectRef", "scan"]
 
 Name = Annotated[str, StringConstraints(pattern=r"^[a-z0-9._-]{1,64}$")]
 Hex64 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+_REF = r"^(?:block|flow|binding|bundle|policy):[a-z][a-z0-9_/-]{0,63}(?:@v[0-9]{3})?$"
 
 
 class _Frozen(BaseModel):
@@ -37,9 +38,20 @@ class AuditEvent(_Frozen):
     call_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")] | None = None
     customer: Annotated[str, StringConstraints(pattern=r"^C[0-9]{4,7}$")] | None = None
     resource: Annotated[str, StringConstraints(pattern=(
-        r"^(?:card-[0-9]{1,2}|CARD-[0-9]{4}-[A-Z]|unknown card|agent:[a-z_]{1,40}|key:k[0-9]{4}|page)$"))] | None = None
+        r"^(?:card-[0-9]{1,2}|CARD-[0-9]{4}-[A-Z]|unknown card|agent:[a-z_]{1,40}|key:k[0-9]{4}|page|esc:[0-9a-f]{8,32})$"))] | None = None
     suppressed: int = 0
     policy: Annotated[str, StringConstraints(pattern=r"^(?:[0-9a-f]{64}|-)$")] = "-"
+    ref: Annotated[str, StringConstraints(pattern=_REF)] | None = None  # a studio block, flow, binding, bundle or policy
+    sha: Hex64 | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_ref_and_sha(self, handler):
+        """Left out when None, so every row written before these fields existed keeps its exact bytes and MAC."""
+        d = handler(self)
+        for k in ("ref", "sha"):
+            if d.get(k) is None:
+                d.pop(k, None)
+        return d
 
     @field_validator("reason")
     @classmethod
@@ -74,6 +86,7 @@ class AuditRow(AuditEvent):
 
 _DIGITS = re.compile(r"[0-9](?:[ -]?[0-9]){7,}")  # 8 or more digits, spaces or dashes between groups allowed
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{24,}")
+_REF_TOKEN = re.compile(r"[a-z0-9_/-]{24,}")  # a ref is a name: only a long run that holds a digit looks like a secret
 
 
 def scan(event: AuditEvent) -> None:
@@ -86,3 +99,7 @@ def scan(event: AuditEvent) -> None:
             continue
         if _DIGITS.search(value) or "Bearer " in value or _TOKEN.search(value):
             raise AuditRefused("audit field looks like a secret")  # the value is never repeated
+    if event.ref is not None:
+        name = event.ref.split("@")[0]
+        if _DIGITS.search(name) or any(re.search(r"[0-9]", run) for run in _REF_TOKEN.findall(name)):
+            raise AuditRefused("audit field looks like a secret")

@@ -35,6 +35,7 @@ MODEL_UNAVAILABLE = "Sorry, we can't take your call right now. Please try again 
 FILLER = ("Let me check that.", "Still working on it, thanks for waiting.")
 FILLER_DELAY = 0.6  # seconds of silence before the first filler
 FILLER_INTERVAL = 3.4  # seconds between fillers
+from synapse.workers.escalation_lines import ESCALATION, escalation_line  # noqa: F401  (re-exported)
 RESUME_LINE = "Sorry, I lost the line for a moment. I'm back."
 RESUME_FAILED = "Sorry, I can't pick this call back up. Please call back in a few minutes. Goodbye."
 RESUME_CONTINUE = ("The line dropped and you took over. Use the handoff note. Do not repeat anything already done. "
@@ -43,6 +44,10 @@ KNOWLEDGE_DOWN = "Sorry, I can't look that up right now. Please try again in a m
 ACK_LINE = "You're welcome. Let me know if there's anything else."
 ADVICE_DISCLOSURE = "I can tell you about our products, but I can't give advice or say what's right for you."
 PARTIAL_LINE = "I can't confirm the rest of that from our information."
+HUMAN_OFFER = "Would you like me to pass your question to our team?"
+REGULATED_OFFER = "Our team can help with this directly. Would you like me to pass your question to them?"
+ESCALATION_NOTED = "I've passed your question to our team. There's no one free to talk right now, so I'll keep helping you myself."
+ESCALATION_FAILED = "Sorry, I couldn't pass that to our team just now. I'll keep helping you myself."
 CONTINUE = "Answer the caller's latest request now. Do not ask them to repeat it."
 # Notes to the model, built by code: never spoken, never carrying anything the caller said or typed.
 SYSTEM_LINES_NOTE = ("Lines the system speaks (read-backs, transfer lines, outcome lines) appear in this conversation as "
@@ -85,6 +90,40 @@ def _card_words(kind: str, last4: str) -> str:
 
 def readback(kind: str, last4: str) -> str:
     return f"I'll freeze your {_card_words(kind, last4)}. Shall I go ahead?"
+
+
+def action_not_confirmed() -> str:  # the account actions' lines are functions, not constants: not in the pre-rendered fixed set
+    return "Okay, I haven't done that. What would you like to do?"
+
+
+def action_failed() -> str:
+    return "Sorry, that didn't go through, so nothing has changed."
+
+
+def action_ask_again() -> str:
+    return "Sorry, I need a plain yes or no. Shall I go ahead?"
+
+
+def dispute_readback(amount: str, description: str, posted: str) -> str:
+    """Bank text is spoken by code: only a plain description and date are read, else the transaction is named by its date."""
+    plain = description.replace(" ", "").isalnum() and len(description) <= 40
+    return f"I'll open a dispute for the {amount} payment {'to ' + description + ' ' if plain else ''}on {posted}. Shall I go ahead?"
+
+
+def dispute_done() -> str:
+    return "Done. I've opened a dispute for that payment."
+
+
+def order_readback(kind: str, last4: str) -> str:
+    return f"I'll order a replacement for your {_card_words(kind, last4)}. Shall I go ahead?"
+
+
+def order_done(kind: str, last4: str) -> str:
+    return f"Done. A replacement for your {_card_words(kind, last4)} is on its way."
+
+
+def order_unknown() -> str:
+    return "I can't tell whether the replacement was ordered. Please check in the banking app, or ask me again in a moment."
 
 
 def frozen_line(kind: str, last4: str) -> str:
@@ -145,7 +184,7 @@ def fixed_lines() -> tuple[str, ...]:
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, RESUME_FAILED, STT_DOWN_TEXT, LAPSE,
             FILTER_APOLOGY, KNOWLEDGE_DOWN, ACK_LINE, MODEL_UNAVAILABLE,
-            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), *FILLER)
+            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, *FILLER)
 
 
 # The written-text set for channel "chat": the same names as this module, so a call site reads `deps.lines.X` and gets
@@ -162,6 +201,10 @@ CHAT.MODEL_TROUBLE = "Sorry, I'm having trouble getting an answer. Please give m
 CHAT.MODEL_CLOSING = "Sorry, I'm having trouble on my side and can't continue this chat. Please try again in a few minutes."
 CHAT.readback = lambda kind, last4: f"I'll freeze your {_chat_card(kind, last4)}. Shall I go ahead?"
 CHAT.frozen_line = lambda kind, last4: f"Done. Your {_chat_card(kind, last4)} is now frozen."
+# written only: the headings of the passages the answer cited (a valid [n] of this reply's own search results), in n
+# order, each once. No numbers: the check strips the markers from the answer the caller sees
+CHAT.source_line = lambda passages: source_line(passages) + "\nSources: " + ", ".join(
+    dict.fromkeys(p["heading_path"] for p in sorted(passages, key=lambda p: p["n"])))
 
 # Added by code to the prompt of a chat call (not a registry section: the registry's frozen text and hashes are untouched).
 _CHAT_PROMPT_NOTE = ("Channel: this is a written chat, not a phone call. Reply in short written text. Do not use spoken-style "

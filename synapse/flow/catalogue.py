@@ -47,6 +47,9 @@ DEFAULT = Catalogue(
         Tool("list_cards", frozenset({"lost_card"}), frozenset({"list_cards"})),
         Tool("recall_memory", frozenset({"lost_card"}), frozenset()),
         Tool("search_knowledge", frozenset({"products_loans", "general_help"}), frozenset()),  # calls the knowledge service
+        Tool("check_balance", frozenset({"lost_card"}), frozenset({"get_balance"})),
+        Tool("list_transactions", frozenset({"lost_card"}), frozenset({"list_transactions"})),
+        Tool("order_replacement_card", frozenset({"lost_card"}), frozenset({"request_order_card", "confirm_order_card", "order_card"})),
         Tool("request_freeze", frozenset({"lost_card"}), frozenset({"request_freeze", "confirm_freeze", "freeze_card"})),
     ),
     line_ids=frozenset({"GREETING", "BACK_AT_MENU", "KEYPAD_ENTRY", "HOP_LIMIT", "TRANSFER_NOT_POSSIBLE",

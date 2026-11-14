@@ -41,9 +41,9 @@ def test_chat_lines_differ_and_are_written():
     assert chat.FREEZE_FAILED == voice.FREEZE_FAILED
 
 
-def test_room_options_chat_has_text_in_and_audio_io_that_entrypoint_starts_off():
+def test_room_options_chat_has_no_room_text_input_and_audio_io_that_entrypoint_starts_off():
     o = room_options("c1", "chat")
-    assert o.get_text_input_options() is not None and o.get_audio_input_options() is not None
+    assert o.get_text_input_options() is None and o.get_audio_input_options() is not None
     assert room_options("c1") == room_options("c1", "voice") == room_options("c1", "chat+voice")
     assert room_options("c1").get_text_input_options() is None
 
@@ -87,11 +87,17 @@ def test_chat_starts_audio_off_and_metadata_switch_enables_it_once(monkeypatch):
     ctx = _entry(monkeypatch, "chat")
     s, (fire,) = ctx.session, ctx.room_handlers["room_metadata_changed"]
     assert (s.input.audio_enabled, s.output.audio_enabled) == (False, False)
-    fire('{"channel":"chat+voice"}')
+    ctx.set_room_metadata('{"channel":"chat+voice"}')  # the SDK's emit: (old, new)
     assert (s.input.audio_enabled, s.output.audio_enabled) == (True, True)
     s.input.set_audio_enabled(False)  # a repeat event must not touch audio again
-    fire('{"channel":"chat+voice"}')
+    ctx.set_room_metadata('{"channel":"chat+voice"}')
     assert s.input.audio_enabled is False
+
+
+@pytest.mark.parametrize("channel", ["voice", "chat", "chat+voice"])
+def test_entrypoint_starts_the_session_with_no_room_text_input(monkeypatch, channel):
+    # livekit's default text callback would call generate_reply itself, past guard_turn and the confirm classifier
+    assert _entry(monkeypatch, channel).start_kwargs["room_options"].get_text_input_options() is None
 
 
 def test_voice_call_registers_no_switch_listener(monkeypatch):
@@ -106,7 +112,7 @@ def _deps(channel):
     calls = []
     s = SimpleNamespace(input=SimpleNamespace(set_audio_enabled=lambda v: calls.append(("in", v))),
                         output=SimpleNamespace(set_audio_enabled=lambda v: calls.append(("out", v))))
-    return switch_to_voice, s, CallDeps("c1", None, None, channel=channel), calls
+    return switch_to_voice, s, CallDeps("c1", SimpleNamespace(channel=channel), None, channel=channel), calls
 
 
 @pytest.mark.parametrize("raw", [None, "", "not json", "[]", '{"channel":"bogus"}', '{"channel":5}', '{"x":1}', '{"channel":"voice"}',
@@ -134,3 +140,337 @@ def test_voice_call_ignores_the_switch():
     fn, s, d, calls = _deps("voice")
     fn(s, d, '{"channel":"chat+voice"}')
     assert calls == [] and d.channel == "voice"
+
+
+def _turns(monkeypatch, channel, steps):
+    """Run the entrypoint, then play steps through the real conversation_item_added listener; returns the posted lines."""
+    from types import SimpleNamespace
+
+    from synapse.workers import agent
+
+    async def go():
+        ctx = _entry_ctx(monkeypatch, channel)
+        await agent.entrypoint(ctx)
+        fire, client = ctx.session.handlers["conversation_item_added"], ctx.client
+        for n, (kind, text) in enumerate(steps):
+            if kind == "switch":
+                ctx.set_room_metadata('{"channel":"chat+voice"}')
+                continue
+            if kind == "typed":
+                client.typed_ids.add(f"item_{n}")  # what ChatReader does before feeding the turn
+            role = "assistant" if kind == "agent" else "user"
+            fire(SimpleNamespace(item=SimpleNamespace(id=f"item_{n}", type="message", role=role, text_content=text, metrics={})))
+        await asyncio.sleep(0.05)
+        return [(w, o) for w, _, o in ctx.lines]
+    return asyncio.run(go())
+
+
+def _entry_ctx(monkeypatch, channel):
+    import json
+
+    from tests.session_harness import fake_job_ctx
+    ctx = fake_job_ctx(monkeypatch)
+    ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", "channel": channel})
+    return ctx
+
+
+def test_pure_chat_call_every_line_is_chat(monkeypatch):
+    got = _turns(monkeypatch, "chat", [("typed", "a"), ("agent", "b"), ("typed", "c"), ("agent", "d")])
+    assert got == [("caller", "chat"), ("agent", "chat")] * 2
+
+
+def test_voice_call_every_line_is_voice(monkeypatch):
+    got = _turns(monkeypatch, "voice", [("audio", "a"), ("agent", "b")])
+    assert got == [("caller", "voice"), ("agent", "voice")]
+
+
+def test_switched_call_lines_follow_each_turns_origin_never_chat_plus_voice(monkeypatch):
+    got = _turns(monkeypatch, "chat", [("typed", "a"), ("agent", "b"), ("switch", ""), ("audio", "c"), ("agent", "d"),
+                                       ("typed", "e"), ("agent", "f")])
+    assert got == [("caller", "chat"), ("agent", "chat"), ("caller", "voice"), ("agent", "voice"),
+                   ("caller", "chat"), ("agent", "chat")]
+    assert all(o in ("chat", "voice") for _, o in got)
+
+
+def test_spoken_turn_committed_inside_a_typed_turns_hook_keeps_its_own_origin(monkeypatch):
+    """c0 M1: the reader awaits the agent's hook (a call-state read) before generate_reply; an audio turn committed in that
+    window must stay voice and the typed turn chat. A shared 'next caller turn is typed' slot swapped them."""
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from livekit.agents import llm
+
+    from synapse.workers import agent
+    from synapse.workers.chat_inbound import ChatReader
+
+    async def go():
+        ctx = _entry_ctx(monkeypatch, "chat+voice")
+        await agent.entrypoint(ctx)
+        listeners = [ctx.session.handlers["conversation_item_added"]]  # the house listener first, as in the session
+
+        def emit(item):
+            for f in list(listeners):
+                f(SimpleNamespace(item=item))
+
+        class Hook:
+            async def on_user_turn_completed(self, turn_ctx, msg):
+                await asyncio.sleep(0)  # the hook's network call
+                emit(llm.ChatMessage(role="user", content=["SPOKEN"]))  # an audio turn commits meanwhile
+
+        class Sess:
+            current_agent, history = Hook(), SimpleNamespace(copy=lambda: None)
+
+            def on(self, name, f):
+                listeners.append(f)
+
+            def off(self, name, f):
+                listeners.remove(f)
+
+            @asynccontextmanager
+            async def _claim_user_turn(self):
+                yield
+
+            async def interrupt(self):
+                pass
+
+            def generate_reply(self, user_input):
+                emit(user_input if isinstance(user_input, llm.ChatMessage) else llm.ChatMessage(role="user", content=[user_input]))
+                emit(llm.ChatMessage(role="assistant", content=["REPLY"]))
+
+        r = ChatReader(ctx.client, Sess(), lambda w, t: True, item_wait=1)
+        await r.handle({"id": 1, "text": "TYPED"})
+        await asyncio.sleep(0.05)
+        assert r.cursor == 1 and ctx.client.typed_ids == set()
+        return [(t, o) for _, t, o in ctx.lines]
+    assert asyncio.run(go()) == [("SPOKEN", "voice"), ("TYPED", "chat"), ("REPLY", "chat")]
+
+
+def _chat_entry(monkeypatch, *, metadata="", present=()):
+    """A chat call's entrypoint with no caller participant (POST /calls mints a chat call no room token)."""
+    import json
+    from types import SimpleNamespace
+
+    from synapse.workers import agent
+    from tests.session_harness import fake_job_ctx
+    monkeypatch.setattr(agent, "CALLER_JOIN_TIMEOUT", 0.2)  # the old wait fails fast instead of hanging the test
+    readers = []
+
+    class Rec:
+        def __init__(self, *a, **kw):
+            readers.append(kw["cursor"])
+
+        async def run(self):
+            pass
+    monkeypatch.setattr(agent, "ChatReader", Rec)
+    ctx = fake_job_ctx(monkeypatch, participant=None)
+    ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", "channel": "chat"})
+    ctx.room.metadata = metadata
+    ctx.room.remote_participants = {p: SimpleNamespace(identity=i, sid=p) for i, p in present}
+    ctx.readers = readers
+    return ctx
+
+
+def test_pure_chat_call_with_no_participant_starts_the_reader(monkeypatch):
+    from synapse.workers import agent
+    ctx = _chat_entry(monkeypatch)
+    asyncio.run(agent.entrypoint(ctx))
+    assert ctx.shutdown_reason is None and ctx.session_started and ctx.readers == [0]
+    assert "connected" in ctx.events and ctx.sids == []  # no caller to report; the room is joined all the same
+    assert (ctx.session.input.audio_enabled, ctx.session.output.audio_enabled) == (False, False)
+
+
+def test_voice_call_still_waits_for_its_caller(monkeypatch):
+    import json
+
+    from synapse.workers import agent
+    from tests.session_harness import fake_job_ctx
+    monkeypatch.setattr(agent, "CALLER_JOIN_TIMEOUT", 0.2)
+    for channel in ("voice", "chat+voice"):
+        ctx = fake_job_ctx(monkeypatch, participant=None)
+        ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", "channel": channel})
+        asyncio.run(agent.entrypoint(ctx))
+        assert ctx.shutdown_reason == "caller never joined" and not ctx.session_started
+
+
+def test_metadata_already_chat_plus_voice_at_start_switches_once(monkeypatch):
+    from synapse.workers import agent
+    ctx = _chat_entry(monkeypatch, metadata='{"channel":"chat+voice"}')
+    asyncio.run(agent.entrypoint(ctx))
+    s = ctx.session
+    assert (s.input.audio_enabled, s.output.audio_enabled) == (True, True)
+    s.input.set_audio_enabled(False)
+    ctx.set_room_metadata('{"channel":"chat+voice"}')  # a later event for the same switch changes nothing
+    assert s.input.audio_enabled is False
+
+
+def test_chat_call_reports_the_voice_legs_caller_when_it_joins_or_is_already_there(monkeypatch):
+    from types import SimpleNamespace
+
+    from synapse.workers import agent
+    ctx = _chat_entry(monkeypatch, present=[("caller-c1", "PA_early"), ("someone", "PA_x")])
+
+    async def go():
+        await agent.entrypoint(ctx)
+        await asyncio.sleep(0.01)
+        ctx.room.emit("participant_connected", SimpleNamespace(identity="caller-c1", sid="PA_early"))  # the same sid: not again
+        ctx.room.emit("participant_connected", SimpleNamespace(identity="caller-c1", sid="PA_voice"))
+        await asyncio.sleep(0.01)
+    asyncio.run(go())
+    assert ctx.sids == ["PA_early", "PA_voice"] and ctx.client.caller_sid == "PA_voice"
+
+
+def _mixed(monkeypatch, steps, channel="chat+voice"):
+    """The entrypoint's real listener and a real ChatReader on a fake session. Steps: ("audio", text) a spoken caller item;
+    ("agent", text) an agent line; ("spoken_stop", line) a spoken turn the hook stops (no caller item, then its fixed line);
+    ("typed", text) a typed turn replied to; ("typed_stop", line) a typed turn the hook stops after saying line;
+    ("typed_lost", text) a typed turn the session records only after item_wait; ("late", "") that item, then a reply."""
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from livekit.agents import StopResponse, llm
+
+    from synapse.workers import agent, chat_inbound
+    from synapse.workers.chat_inbound import ChatReader
+    monkeypatch.setattr(chat_inbound, "STOPPED_WAIT", 0.01)
+
+    async def go():
+        ctx = _entry_ctx(monkeypatch, channel)
+        await agent.entrypoint(ctx)
+        listeners, lost = [ctx.session.handlers["conversation_item_added"]], []
+
+        def emit(item):
+            for f in list(listeners):
+                f(SimpleNamespace(item=item))
+
+        def say(role, text):
+            emit(llm.ChatMessage(role=role, content=[text]))
+
+        class Sess:
+            mode = None
+
+            class current_agent:
+                @staticmethod
+                async def on_user_turn_completed(turn_ctx, msg):
+                    if Sess.mode[0] == "typed_stop":
+                        say("assistant", Sess.mode[1])
+                        raise StopResponse()
+
+            history = SimpleNamespace(copy=lambda: None)
+
+            def on(self, name, f):
+                listeners.append(f)
+
+            def off(self, name, f):
+                listeners.remove(f)
+
+            @asynccontextmanager
+            async def _claim_user_turn(self):
+                yield
+
+            async def interrupt(self):
+                pass
+
+            def generate_reply(self, user_input):
+                if Sess.mode[0] == "typed_lost":
+                    lost.append(user_input)
+                    return
+                emit(user_input)
+                say("assistant", "REPLY " + user_input.text_content)
+
+        r = ChatReader(ctx.client, Sess(), lambda w, t: True, item_wait=0.01)
+        for n, (kind, text) in enumerate(steps):
+            Sess.mode = (kind, text)
+            if kind in ("typed", "typed_stop", "typed_lost"):
+                await r.handle({"id": n + 1, "text": text if kind != "typed_stop" else "yes"})
+            elif kind == "spoken_stop":
+                say("assistant", text)
+            elif kind == "late":
+                emit(lost[0])
+                say("assistant", "REPLY " + lost[0].text_content)
+            else:
+                say("user" if kind == "audio" else "assistant", text)
+        await asyncio.sleep(0.05)
+        return [(t, o) for _, t, o in ctx.lines]
+    return asyncio.run(go())
+
+
+def test_spoken_request_then_typed_yes_the_fixed_line_is_chat(monkeypatch):
+    got = _mixed(monkeypatch, [("audio", "freeze my card"), ("agent", "READBACK"), ("typed_stop", "FROZEN")])
+    assert got == [("freeze my card", "voice"), ("READBACK", "voice"), ("FROZEN", "chat")]  # the reader posts "yes" itself
+
+
+def test_typed_request_then_spoken_yes_the_fixed_line_is_chat(monkeypatch):
+    got = _mixed(monkeypatch, [("typed", "freeze my card"), ("spoken_stop", "FROZEN")])
+    assert got == [("freeze my card", "chat"), ("REPLY freeze my card", "chat"), ("FROZEN", "chat")]
+
+
+def test_typed_item_recorded_after_item_wait_is_still_chat(monkeypatch):
+    got = _mixed(monkeypatch, [("typed_lost", "freeze my card"), ("audio", "hello?"), ("agent", "HI"), ("late", "")])
+    assert got == [("hello?", "voice"), ("HI", "chat"), ("freeze my card", "chat"), ("REPLY freeze my card", "chat")]
+
+
+def test_spoken_turns_on_chat_plus_voice_go_back_to_voice_but_a_stopped_one_is_chat(monkeypatch):
+    got = _mixed(monkeypatch, [("typed", "a"), ("audio", "b"), ("agent", "c"), ("spoken_stop", "FROZEN")])
+    assert got == [("a", "chat"), ("REPLY a", "chat"), ("b", "voice"), ("c", "voice"), ("FROZEN", "chat")]  # stopped: unknown
+
+
+def test_typed_request_spoken_turn_between_then_spoken_yes_the_fixed_line_is_chat(monkeypatch):
+    got = _mixed(monkeypatch, [("typed", "freeze my card"), ("audio", "which one?"), ("agent", "the debit"),
+                               ("spoken_stop", "FROZEN")])
+    assert got[-3:] == [("which one?", "voice"), ("the debit", "voice"), ("FROZEN", "chat")]
+
+
+def test_voice_only_call_with_a_stopped_spoken_turn_stays_voice(monkeypatch):
+    got = _turns(monkeypatch, "voice", [("audio", "freeze my card"), ("agent", "READBACK"), ("agent", "FROZEN")])
+    assert got == [("caller", "voice"), ("agent", "voice"), ("agent", "voice")]
+
+
+def test_reader_waits_for_its_own_item_not_any_caller_item(monkeypatch):
+    """A spoken item recorded during the typed turn is not the typed turn: with its own item never recorded the cursor holds."""
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from livekit.agents import llm
+
+    from synapse.workers.chat_inbound import ChatReader
+    listeners = []
+
+    def emit(item):
+        for f in list(listeners):
+            f(SimpleNamespace(item=item))
+
+    class Sess:
+        class current_agent:
+            @staticmethod
+            async def on_user_turn_completed(turn_ctx, msg):
+                emit(llm.ChatMessage(role="user", content=["SPOKEN"]))
+
+        history = SimpleNamespace(copy=lambda: None)
+
+        def on(self, name, f):
+            listeners.append(f)
+
+        def off(self, name, f):
+            listeners.remove(f)
+
+        @asynccontextmanager
+        async def _claim_user_turn(self):
+            yield
+
+        async def interrupt(self):
+            pass
+
+        def generate_reply(self, user_input):
+            emit(llm.ChatMessage(role="assistant", content=["REPLY"]))  # the typed item itself is never recorded
+
+    src = SimpleNamespace(typed_ids=set(), acks=[])
+    r = ChatReader(src, Sess(), lambda w, t: True, item_wait=0.05)
+    asyncio.run(r.handle({"id": 1, "text": "TYPED"}))
+    assert r.cursor == 0 and src.acks == []
+
+
+def test_chat_call_reports_a_voice_leg_caller_already_in_the_room_with_no_join_event(monkeypatch):
+    from synapse.workers import agent
+    ctx = _chat_entry(monkeypatch, present=[("caller-c1", "PA_early"), ("someone", "PA_x")])
+    asyncio.run(agent.entrypoint(ctx))
+    assert ctx.sids == ["PA_early"] and ctx.client.caller_sid == "PA_early"

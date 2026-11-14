@@ -1,6 +1,8 @@
 import { Suspense, useEffect } from 'react';
-import { roleName, rolesFor, useCan, useMe } from '@/auth';
-import { EmptyState, ForbiddenNotice, PanelErrorBoundary, ParamsProvider, SkeletonRows, matchPath, useRouter } from '@/ui';
+import { inNav, roleName, rolesFor, useCan, useHome, useMe } from '@/auth';
+import { EmptyState, ForbiddenNotice, ForbiddenState, PanelErrorBoundary, ParamsProvider, SkeletonRows, matchPath, useRouter } from '@/ui';
+import { messages } from './messages';
+import { signedInNow } from './providers';
 import { routes, type RouteDef } from './routes';
 
 /** Finds the route for a path. Exported for the shell's breadcrumb and for tests. */
@@ -12,19 +14,27 @@ export function findRoute(path: string): { route: RouteDef; params: Record<strin
   return undefined;
 }
 
+/** Pages every signed-in person may open, whatever the nav says. */
+const alwaysAllowed = (path: string): boolean => path === '/' || path === '/settings';
+
 /**
  * Draws the screen for the current path: not-found for an unknown path, "Not available" (and no
- * chunk, no data) when the user lacks the permission, else the lazy screen inside its own boundary.
+ * chunk, no data) when the user lacks the permission or the page is not in their nav, else the lazy
+ * screen inside its own boundary. The nav check is a second layer: the server enforces access.
  */
 export function RouteOutlet() {
   const { path, navigate } = useRouter();
   const me = useMe();
   const can = useCan();
-  const home = me.nav[0]?.path;
+  const home = useHome();
+  const outside = !alwaysAllowed(path) && !inNav(me, findRoute(path)?.route.navPath ?? path);
 
   useEffect(() => {
-    if (path === '/' && home) navigate(home, { replace: true });
-  }, [path, home, navigate]);
+    // Right after sign-in, keep the page they asked for only when it is one of their views.
+    const signedIn = signedInNow.current;
+    signedInNow.current = false;
+    if (home && (path === '/' || (signedIn && outside))) navigate(home, { replace: true });
+  }, [path, home, outside, navigate]);
 
   if (path === '/') return null;
 
@@ -37,6 +47,7 @@ export function RouteOutlet() {
   if (route.permission !== null && !can(route.permission)) {
     return <ForbiddenNotice what={`the ${route.title.toLowerCase()} page`} needed={rolesFor(route.permission)} yours={roleName(me.role)} />;
   }
+  if (!alwaysAllowed(path) && !inNav(me, route.navPath ?? path)) return <ForbiddenState>{messages.notYourView}</ForbiddenState>;
 
   const Screen = route.component;
   return (

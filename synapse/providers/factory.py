@@ -214,7 +214,7 @@ def _livekit_one(r: Resolved, caching: bool):
         kw = {"max_retries": 0, **_anthropic_kwargs(r)}
         key = kw.get("api_key", "unused-profile-auth")  # the plugin insists on a key string; the login profile is what is used
         extra = {"caching": "ephemeral"} if caching and r.capabilities.caching == "ephemeral" else {}
-        return _safe_errors(lk_anthropic.LLM(model=r.model, max_tokens=1024, client=_with_role_settings(anthropic.AsyncAnthropic(**kw), r), api_key=key, **extra))
+        return _safe_errors(lk_anthropic.LLM(model=r.model, max_tokens=1024, client=_with_role_settings(anthropic.AsyncAnthropic(http_client=kw.pop("http_client"), **kw), r), api_key=key, **extra))
     key = read_secret_file(r.secret_file, entry=r.entry_name) if r.secret_file else None
     compat = r.kind == "openai-compatible"
     return _safe_errors(lk_openai.LLM(

@@ -1,8 +1,12 @@
 import {
+  parseAcceptHandoff, parseAgentPresenceAck, parseDeclineAck, parseOfferList, parseWrapupAck,
   parseCallDetail, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseHealth, parseFlowVersion, parseLine, parseLineList,
   parseLoginResult, parseMe, parseMyStats, parsePresenceAck, parsePublishResult, parseQueueList, parseTeam, parseValidation,
 } from './schemas';
-import type { BindBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
+import {
+  parseAcceptResult, parseAssistantStatus, parseChatMessages, parseChatSession, parseMessageAck, parseProposals, parseRejectResult,
+} from './assistantSchemas';
+import type { AcceptBody, AgentPresenceAck, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
 import { nothing, type Parser } from './validate';
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -69,8 +73,29 @@ export const endpoints = {
   rejectVersion: endpoint<'/api/flows/{name}/versions/{version}/reject', undefined, { readonly reason: string }>(
     'rejectVersion', 'POST', '/api/flows/{name}/versions/{version}/reject', nothing,
   ),
+  assistantStatus: endpoint('assistantStatus', 'GET', '/api/assistant/status', parseAssistantStatus),
+  assistantSessionCreate: endpoint('assistantSessionCreate', 'POST', '/api/assistant/sessions', parseChatSession),
+  assistantSessionEnd: endpoint('assistantSessionEnd', 'DELETE', '/api/assistant/sessions/{sid}', parseChatSession),
+  assistantMessagePost: endpoint<'/api/assistant/sessions/{sid}/messages', ReturnType<typeof parseMessageAck>, ChatMessageBody>(
+    'assistantMessagePost', 'POST', '/api/assistant/sessions/{sid}/messages', parseMessageAck,
+  ),
+  // The first page only: the client has no per-call query string, so there is no cursor (see the report).
+  assistantMessages: endpoint('assistantMessages', 'GET', '/api/assistant/sessions/{sid}/messages', parseChatMessages, 'limit=100'),
+  assistantProposals: endpoint('assistantProposals', 'GET', '/api/assistant/sessions/{sid}/proposals', parseProposals),
+  assistantAccept: endpoint<'/api/assistant/sessions/{sid}/proposals/{pid}/accept', ReturnType<typeof parseAcceptResult>, AcceptBody>(
+    'assistantAccept', 'POST', '/api/assistant/sessions/{sid}/proposals/{pid}/accept', parseAcceptResult,
+  ),
+  assistantReject: endpoint('assistantReject', 'POST', '/api/assistant/sessions/{sid}/proposals/{pid}/reject', parseRejectResult),
   lines: endpoint('lines', 'GET', '/api/lines', parseLineList),
   bindLine: endpoint<'/api/lines/{id}/bind', ReturnType<typeof parseLine>, BindBody>('bindLine', 'POST', '/api/lines/{id}/bind', parseLine),
+  agentPresence: endpoint<'/api/agent/presence', AgentPresenceAck, { readonly state: AgentPresenceAck['state'] }>(
+    'agentPresence', 'PUT', '/api/agent/presence', parseAgentPresenceAck,
+  ),
+  agentHeartbeat: endpoint('agentHeartbeat', 'POST', '/api/agent/heartbeat', nothing),
+  agentOffers: endpoint('agentOffers', 'GET', '/api/agent/escalations/offers', parseOfferList),
+  agentAccept: endpoint('agentAccept', 'POST', '/api/agent/escalations/{eid}/accept', parseAcceptHandoff),
+  agentDecline: endpoint('agentDecline', 'POST', '/api/agent/escalations/{eid}/decline', parseDeclineAck),
+  agentWrapup: endpoint<'/api/agent/wrapup', ReturnType<typeof parseWrapupAck>, WrapupBody>('agentWrapup', 'POST', '/api/agent/wrapup', parseWrapupAck),
 } as const;
 
 export interface Route {
@@ -112,4 +137,26 @@ export const foundationRoutes: readonly Route[] = [
   contractRoute('GET', '/api/queue'),
   contractRoute('GET', '/api/team'),
   contractRoute('GET', '/api/health'),
+  // The agent desk (gateway agent_api.py, permission desk.handle). Only features/desk and live/ may call them.
+  contractRoute('PUT', '/api/agent/presence'),
+  contractRoute('POST', '/api/agent/heartbeat'),
+  contractRoute('GET', '/api/agent/escalations/offers'),
+  contractRoute('POST', '/api/agent/escalations/{eid}/accept'),
+  contractRoute('POST', '/api/agent/escalations/{eid}/decline'),
+  contractRoute('POST', '/api/agent/wrapup'),
+];
+
+/**
+ * The builder assistant's admin routes (branch track-builder-chat). Not in the slice contract; only features/builder may call them.
+ * Not modelled: GET session, GET one proposal, gate-request confirm, and the machine-only tool route.
+ */
+export const assistantRoutes: readonly Route[] = [
+  contractRoute('GET', '/api/assistant/status'),
+  contractRoute('POST', '/api/assistant/sessions'),
+  contractRoute('DELETE', '/api/assistant/sessions/{sid}'),
+  contractRoute('POST', '/api/assistant/sessions/{sid}/messages'),
+  contractRoute('GET', '/api/assistant/sessions/{sid}/messages'),
+  contractRoute('GET', '/api/assistant/sessions/{sid}/proposals'),
+  contractRoute('POST', '/api/assistant/sessions/{sid}/proposals/{pid}/accept'),
+  contractRoute('POST', '/api/assistant/sessions/{sid}/proposals/{pid}/reject'),
 ];

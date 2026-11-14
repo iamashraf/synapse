@@ -31,9 +31,11 @@ describe('flows list', () => {
     expect(rows).toHaveLength(1 + fixtureFlowList.items.length);
     const card = within(rowOf(rows, 'card-lost'));
     expect(card.getByText('Published v2')).toBeTruthy();
+    expect(card.getByText('2 phone numbers')).toBeTruthy();
     expect(card.getByText('Block a lost card and order a replacement.')).toBeTruthy();
     const branch = within(rowOf(rows, 'branch-hours'));
     expect(branch.getByText('Not published')).toBeTruthy();
+    expect(branch.getByText('1 phone number')).toBeTruthy();
     expect(branch.getByText('Draft')).toBeTruthy();
   });
 
@@ -157,4 +159,5 @@ type Item = (typeof fixtureFlowList.items)[number];
 const wire = (item: Item) => ({
   ...item,
   versions: item.versions.map(({ createdAt, ...rest }) => ({ ...rest, created_at: createdAt })),
+  bindings: (item.bindings ?? []).map(({ testOnly, ...rest }) => ({ ...rest, test_only: testOnly })),
 });

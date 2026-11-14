@@ -206,7 +206,7 @@ class Decider:
             self.attempt(subject, d, call_id=call_id, customer=customer, resource_ref=resource_ref, suppressed=suppressed)
         if d.allow:
             state = scope.setdefault("state", {})
-            state["decided"], state["decision"] = True, d
+            state["decided"], state["decision"], state["subject"] = True, d, subject  # the outcome row names the same subject
         return d
 
     def attempt(self, subject: Subject, d: Decision, *, call_id: str | None = None, customer: str | None = None,
@@ -246,6 +246,6 @@ class Decider:
             routed = state.get("route_listeners") or frozenset()
             listener = listener_of_peer(peer) if peer is not None else next(iter(routed)) if len(routed) == 1 else "public"
         if peer is None and not self.strict:  # lenient, as subject(): no peer is a test client, so the listener names the identity
-            peer = ("browser" if listener == "public" else "e2e" if action == "test.reset_bank"
+            peer = ("browser" if listener == "public" else "e2e" if action in ("test.reset_bank", "staff.bank_counts")
                     else "console" if action.startswith("staff.") else "agent")
         return self._decide(scope, Subject(identity=peer, listener=listener, audience=None), action, Resource("page"), self.ctx())

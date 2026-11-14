@@ -1,0 +1,19 @@
+.thread { position: relative; display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.thread-log { overflow-y: auto; max-height: 50vh; min-height: 8rem; padding: var(--s-2); background: var(--bg-sunken); border-radius: var(--r-2); }
+.thread-log:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: 2px; }
+.thread-log ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.thread .bub { display: grid; gap: var(--s-1); max-width: 78%; padding: var(--s-2) var(--s-3); border-radius: var(--r-2); background: var(--bg-surface); border: var(--bw) solid var(--line); overflow-wrap: anywhere; }
+.thread .bub.you { justify-self: end; background: var(--accent-bg); }
+.thread .bub.person { background: var(--human-bg); border-color: var(--human-bd); }
+.thread .bub.failed { border-color: var(--danger); }
+.thread .who { display: flex; align-items: center; gap: var(--s-1); color: var(--text-2); }
+.thread .bub.person .who { color: var(--human); }
+.thread .sys { justify-self: center; display: flex; align-items: center; gap: var(--s-1); color: var(--text-2); font-size: var(--fs-sm); text-align: center; }
+.thread-chip { position: absolute; right: var(--s-3); bottom: calc(var(--row-h-compact) + var(--s-2)); }
+.thread-typing { min-height: var(--s-4); display: flex; align-items: center; gap: var(--s-2); color: var(--text-2); }
+.thread .dots { display: inline-flex; gap: var(--s-1); }
+.thread .dots i { width: var(--s-1); height: var(--s-1); border-radius: 50%; background: var(--text-2); animation: thread-dot 1s var(--ease) infinite; }
+.thread .dots i:nth-child(2) { animation-delay: .15s; }
+.thread .dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes thread-dot { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .thread .dots i { animation: none; } }

@@ -19,6 +19,7 @@ CALLSTATE = {
     "POST /calls/{call_id}/action/request_freeze": A,
     "POST /calls/{call_id}/action/confirm_freeze": A,
     "POST /calls/{call_id}/action/freeze_card": A,
+    **{f"POST /calls/{{call_id}}/action/{n}": A for n in ("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card", "order_card")},
     "GET /calls/{call_id}/flow": A,
     "GET /calls/{call_id}/flow/graph": A,
     "POST /calls/{call_id}/flow/event": A,
@@ -33,8 +34,9 @@ CALLSTATE = {
     "GET /calls/{call_id}/chat/inbound": A,
     "POST /calls/{call_id}/chat/inbound/ack": A,
     "POST /calls/{call_id}/voice-leg": {"browser"},
-    "POST /calls/{call_id}/messages": B,
+    "POST /calls/{call_id}/messages": {"browser"},
     "GET /calls/{call_id}/chat/stream": {"browser"},
+    "GET /staff/bank/counts": {"e2e"},
     "GET /staff/calls": C,
     "GET /staff/calls/{call_id}": C,
     "GET /staff/calls/{call_id}/state": {"console", "e2e"},
@@ -42,6 +44,14 @@ CALLSTATE = {
     "POST /staff/flows/reload": C,
     "GET /staff/flows/adopted": C,
     "GET /healthz": W,
+    "POST /calls/{call_id}/escalate": {"agent"},  # escalation routes: only with ESCALATION_HUMANS=1; policy_for drops them otherwise
+    "POST /calls/{call_id}/escalation/cancel": {"agent"},
+    "GET /calls/{call_id}/directives": {"agent"},
+    **{route: {"console"} for route in (
+        "PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/wrapup", "GET /staff/escalations/offers",
+        "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline", "POST /staff/escalations/{eid}/say",
+        "POST /staff/escalations/media")},
+    "GET /demo/simulator": {"console"},  # demo seed only: policy_for drops it while the route is absent
     "POST /test/reset_bank": {"e2e"},  # test posture only: policy_for drops it while the route is absent
     "POST /calls/{call_id}/voice/verify": A,
     "POST /calls/{call_id}/dob": A,
@@ -57,7 +67,7 @@ MEMORY = {
     "GET /calls/{call_id}/checkpoint": A,
     "GET /healthz": W,
 }
-KNOWLEDGE = {"POST /search": A, "GET /healthz": W}
+KNOWLEDGE = {"POST /search": A, "POST /answers": A, "GET /healthz": W}
 TTS = {"POST /v1/audio/speech": A, "GET /v1/models": A, "GET /healthz": W}
 RELAY = {"POST /v1/traces": {"agent", "callstate", "memory", "knowledge", "control"}, "GET /healthz": W}
 STT = {"POST /v1/audio/transcriptions": A, "GET /v1/models": {"agent", "ops"}}

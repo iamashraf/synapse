@@ -6,10 +6,12 @@ stops (a confirmation answer, an ignored turn) ends there; any other becomes a m
 path does it. Nothing here can act on the bank: only a ConfirmedAction's classified yes does."""
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from typing import Protocol
 
 from livekit.agents import StopResponse, llm
+from synapse.guard import mask_display
 
 log = logging.getLogger("synapse.workers.chat")
 WAIT = 25  # long-poll seconds; the client's timeout must be above it
@@ -41,7 +43,12 @@ class ChatReader:
                 await asyncio.sleep(1)
                 continue
             for ev in sorted(events, key=lambda e: e["id"]):
-                await self.handle(ev)
+                try:
+                    await self.handle(ev)
+                except Exception as e:  # the type only (never the text): one failed turn (interrupt's RESUME_FAILED) must not end the reader
+                    log.warning("chat inbound %s failed: %s", ev["id"], type(e).__name__)
+            if events and self.cursor < max(e["id"] for e in events):  # a failed or lost turn holds the cursor: the poll would return it at once
+                await asyncio.sleep(1)
 
     async def handle(self, ev: dict) -> None:
         eid = ev["id"]
@@ -49,13 +56,18 @@ class ChatReader:
             return
         self._seen.add(eid)
         sess = self._session
-        msg = llm.ChatMessage(role="user", content=[str(ev["text"])])
+        # masked here too (call-state already masks what it stores): the hook's StopResponse path posts this text as it is
+        msg = llm.ChatMessage(role="user", content=[mask_display(str(ev["text"]))])
+        # bound to this message's id, not a shared slot: an audio turn committed while the hook awaits stays voice
+        self._source.typed_ids.add(msg.id)
+        self._source.origin = "chat"  # this turn's agent lines (a fixed line the hook says) are chat, whatever came before
         recorded = asyncio.Event()  # the session recorded this turn: the house listener queues its transcript line
 
         def on_item(e):
-            if e.item.type == "message" and e.item.role == "user":
+            if e.item.type == "message" and e.item.id == msg.id:
                 recorded.set()
         sess.on("conversation_item_added", on_item)
+        lost = False
         try:
             stopped = False
             try:  # outside the claim: a confirmation reads user_state, which a claim pins to "speaking"
@@ -65,15 +77,19 @@ class ChatReader:
             if not stopped:
                 async with sess._claim_user_turn():
                     await sess.interrupt()
-                    sess.generate_reply(user_input=msg.text_content)
+                    msg.created_at = time.time()  # history orders by created_at: after any turn that came in during the hook
+                    sess.generate_reply(user_input=msg)  # the message itself, so the recorded item keeps msg.id
             try:
                 await asyncio.wait_for(recorded.wait(), STOPPED_WAIT if stopped else self._item_wait)
             except TimeoutError:
                 if not stopped:
                     log.warning("chat inbound %s: turn not recorded; cursor held", eid)
+                    lost = True
                     return
                 self._post("caller", msg.text_content or "")  # ignored by code, recorded by nobody else
         finally:
+            if not lost:  # a lost turn keeps its id: if the session records it late, it is still typed
+                self._source.typed_ids.discard(msg.id)
             sess.off("conversation_item_added", on_item)
         self.cursor = eid
         self._seen.discard(eid)

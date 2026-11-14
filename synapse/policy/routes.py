@@ -25,7 +25,8 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "POST /calls/{call_id}/handoff": RouteSpec("call.handoff", _I),
     "POST /calls/{call_id}/joined": RouteSpec("call.joined", _I),
     **{f"POST /calls/{{call_id}}/action/{n}": RouteSpec(f"bank.{n}", _I)
-       for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card")},
+       for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card", "get_balance", "list_transactions", "open_dispute",
+                 "request_order_card", "confirm_order_card", "order_card")},
     "POST /calls/{call_id}/voice/verify": RouteSpec("call.voice_verify", _I),
     "POST /calls/{call_id}/dob": RouteSpec("call.dob_verify", _I),
     "POST /calls/{call_id}/reset_verification": RouteSpec("call.reset_verification", _I),
@@ -47,6 +48,7 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "POST /calls/{call_id}/messages": RouteSpec("call.chat_send", _P),
     "GET /calls/{call_id}/chat/stream": RouteSpec("call.chat_stream", _P),
     # staff routes are decided by the guard on the peer's identity alone (the staff token is the route's own check)
+    "GET /staff/bank/counts": RouteSpec("staff.bank_counts", _I, static=True),
     "GET /staff/calls": RouteSpec("staff.calls_list", _I, static=True),
     "GET /staff/calls/{call_id}": RouteSpec("staff.call_read", _I, static=True),
     "GET /staff/calls/{call_id}/state": RouteSpec("staff.call_state_read", _I, static=True),
@@ -56,6 +58,17 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "MOUNT /": RouteSpec("page.read", _P, static=True),
     "MOUNT /sdk": RouteSpec("page.read", _P, static=True),
     "GET /healthz": RouteSpec("health.read", _I, static=True),
+}
+# present only with ESCALATION_HUMANS=1 (create_app adds them with the routes); worker routes by the call's worker token, staff routes by the guard on the console's identity
+ESCALATION_ROUTES: dict[str, RouteSpec] = {
+    "POST /calls/{call_id}/escalate": RouteSpec("escalation.raise", _I),
+    "POST /calls/{call_id}/escalation/cancel": RouteSpec("escalation.cancel", _I),
+    "GET /calls/{call_id}/directives": RouteSpec("escalation.read", _I),
+    **{k: RouteSpec(a, _I, static=True) for k, a in {
+        "PUT /staff/presence": "staff.presence_set", "POST /staff/heartbeat": "staff.heartbeat",
+        "POST /staff/wrapup": "staff.wrapup", "GET /staff/escalations/offers": "staff.offers_read",
+        "POST /staff/escalations/{eid}/accept": "staff.escalation_accept", "POST /staff/escalations/{eid}/decline": "staff.escalation_decline",
+        "POST /staff/escalations/{eid}/say": "staff.escalation_say", "POST /staff/escalations/media": "staff.escalation_media"}.items()},
 }
 MEMORY_ROUTES: dict[str, RouteSpec] = {}
 KNOWLEDGE_ROUTES: dict[str, RouteSpec] = {}

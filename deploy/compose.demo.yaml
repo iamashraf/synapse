@@ -1,0 +1,12 @@
+# demo stack only: docker/podman compose -f compose.yaml -f compose.demo.yaml
+services:
+  console:
+    environment:
+      SYNAPSE_DEMO_SEED: "1"  # demo accounts are allowed only with this; serve refuses to start otherwise
+  callstate:
+    environment:
+      SYNAPSE_DEMO_SEED: "1"  # GET /demo/simulator exists only with this
+      ESCALATION_HUMANS: "1"  # the escalation routes (a caller can reach a person); off in the default stack
+  agent:
+    environment:
+      ESCALATION_HUMANS: "1"  # the request_human tool and the directive pump

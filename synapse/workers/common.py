@@ -16,7 +16,7 @@ from opentelemetry import context as otel_context
 from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
-from synapse.guard import mask_output, quote_untrusted, redact_keypad, screen
+from synapse.guard import mask_display, quote_untrusted, screen
 from synapse.tls.clients import async_transport
 from synapse.providers.factory import make_async_sdk
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
@@ -27,6 +27,49 @@ log = logging.getLogger(__name__)
 # the SDKs' own loggers log the request (the speech) and a redirect's Location at DEBUG
 for _name in ("httpx", "httpcore", "httpx2", "httpcore2", "anthropic", "openai"):
     logging.getLogger(_name).setLevel(logging.WARNING)
+
+def _mask_value(v):
+    if isinstance(v, dict):
+        return {k: _mask_value(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple, set)):
+        return [_mask_value(x) for x in v]
+    if v is None or isinstance(v, (bool, int, float)):
+        return v
+    return mask_display(v if isinstance(v, str) else str(v))  # the JSON encoder would str() it anyway
+
+
+class MaskPiiExtras(logging.Filter):
+    """livekit logs raw caller text as `lk.pii.*` extras (WARNING: lk.pii.user_input); mask each with the house masker
+    before any handler formats it. Never raises and never drops a record."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            for k in [k for k in record.__dict__ if isinstance(k, str) and k.startswith("lk.pii.")]:
+                try:
+                    record.__dict__[k] = _mask_value(record.__dict__[k])
+                except Exception:
+                    record.__dict__[k] = "[withheld]"
+        except Exception:
+            pass
+        return True
+
+
+_PII_FILTER = MaskPiiExtras()
+
+
+def install_pii_filter() -> None:
+    """Attach to the loggers livekit logs through (a logger's filter runs only for records logged on it, and `start` adds its
+    root handler later, so the logger is the stable point) and to any root handler already present. Idempotent."""
+    for name in ("livekit.agents", "dtmf-inputs"):
+        lg = logging.getLogger(name)
+        if _PII_FILTER not in lg.filters:
+            lg.addFilter(_PII_FILTER)
+    for h in logging.getLogger().handlers:
+        if _PII_FILTER not in h.filters:
+            h.addFilter(_PII_FILTER)
+
+
+install_pii_filter()  # at import: the job processes import this module too, and they log the caller's turns
 
 FLUSH_SECONDS = 2.0  # the trace flush at the end of a job
 
@@ -153,6 +196,8 @@ class CallStateClient:
         self._rereport: asyncio.Future | None = None
         self._rereport_at = -REREPORT_EVERY
         self._last_seq: dict[str, int] = {}  # who -> seq of the last line sent for them, for transcript_cut
+        self.origin = "voice"  # "chat" | "voice": agent lines' origin, set by agent.py and by the chat reader at a typed turn
+        self.typed_ids: set[str] = set()  # ids of typed turns fed and not yet recorded; any other caller turn is audio
         self._line_seq = 0  # next transcript seq; taken before each send, so a lost reply never makes the next line a repeat
         base_url = base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")
         self._http = httpx.AsyncClient(
@@ -215,12 +260,13 @@ class CallStateClient:
                 raise
             return await self._read("state", {"state": "unverified"})  # call-state dropped the verification on this request: the state now says so
 
-    async def transcript(self, who, text, final=True) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
+    async def transcript(self, who, text, final=True, origin=None) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
         seq, self._line_seq = self._line_seq, self._line_seq + 1  # a failed send leaves a gap, which the server accepts
         self._last_seq[who] = seq
         try:
             r = await self._http.post(f"/calls/{self.call_id}/transcript",
-                                      json={"who": who, "text": text[:2000], "seq": seq, "final": final},
+                                      json={"who": who, "text": text[:2000], "seq": seq, "final": final,
+                                            "channel": origin or self.origin},
                                       headers=self._sid())
         except Exception:
             return None
@@ -275,6 +321,7 @@ class CallStateClient:
 
     async def forget_voiceprint(self) -> dict:
         return await self._voice_call("DELETE", "voiceprint")
+
     async def chat_inbound(self, after: int, wait: int = 25) -> list[dict]:  # long-poll: typed caller text, ascending by id
         r = await self._http.get(f"/calls/{self.call_id}/chat/inbound", params={"after": after, "wait": wait},
                                  timeout=wait + 5.0)  # above the server's wait
@@ -318,6 +365,15 @@ class CallStateClient:
     async def closed(self):  # the call is over for this worker; frees the call's line in call-state
         return await self._call("POST", "closed")
 
+    async def directives(self, after: int, wait: float):  # long poll: returns as soon as a directive exists
+        return await self._call("GET", "directives", params={"after": after, "wait": wait}, timeout=wait + 5)
+
+    async def cancel_escalation(self):  # no retry: the caller said it once
+        return await self._call("POST", "escalation/cancel", json={})
+
+    async def escalate(self, trigger, reason, attachment=None):  # the whole answer: eid, state, mode, directives
+        return await self._call("POST", "escalate", json={"trigger": trigger, "reason": reason, "attachment": attachment})
+
     # the card argument is a per-call handle ("card-1"); the bank's card id never reaches a worker
     async def list_cards(self, flow=False):
         return await self._action("list_cards", card="", flow=flow)
@@ -330,6 +386,24 @@ class CallStateClient:
 
     async def freeze_card(self, card, flow=False):
         return await self._action("freeze_card", card=card, flow=flow)
+
+    async def get_balance(self):
+        return await self._action("get_balance")
+
+    async def list_transactions(self):
+        return await self._action("list_transactions")
+
+    async def open_dispute(self, txn, reason=""):  # worker code only, after a spoken yes
+        return await self._action("open_dispute", txn=txn, reason=reason)
+
+    async def request_order_card(self, card, flow=False):  # as request_freeze: call-state records what the caller is asked
+        return await self._action("request_order_card", card=card, flow=flow)
+
+    async def confirm_order_card(self, card, flow=False):  # worker code only, after a spoken yes; no model tool calls this
+        return await self._action("confirm_order_card", card=card, flow=flow)
+
+    async def order_card(self, card, flow=False):  # call-state runs it only on the recorded yes, once
+        return await self._action("order_card", card=card, flow=flow)
 
     # the flow routes: 403 and 409 are data ({"refused": detail, "status": code}); 409 means the position moved or the
     # event was not due, so the engine re-reads it
@@ -478,11 +552,19 @@ async def retry_first_report(client, shutdown, pause: float = 2.0, tries: int = 
     shutdown("caller join not recorded")
 
 
-def guard_turn(message):
-    """Caller speech reaches the model as quoted data when the screen flags it."""
+def guard_turn(message) -> bool:
+    """Caller words (spoken or typed) reach the model, history, traces and transcript masked (mask_display: a PIN, card
+    number, CVV, a 4+ digit run, every number on a line that names a secret), and as quoted data when the screen flags
+    them. The screen reads the raw text; only masked text is stored. Code that needs the digits reads them before this
+    runs (the confirmation's yes/no, the collect classifier). Returns whether the screen flagged the turn."""
     text = message.text_content or ""
-    if screen(text).flagged:
-        message.content = [quote_untrusted(text, "caller_speech")]
+    masked = mask_display(text)
+    flagged = screen(text).flagged
+    if flagged:
+        message.content = [quote_untrusted(masked, "caller_speech")]
+    elif masked != text:
+        message.content = [masked]
+    return flagged
 
 
 def _spoken_date(ts: str) -> str:
@@ -511,7 +593,7 @@ async def save_call_memory(session, memory, prefix: str = ""):
     if not lines:
         return
     # keypad factors first (a spoken card last 4 or PIN), then card numbers; the memory service masks again on write
-    transcript = mask_output(redact_keypad("\n".join([prefix, *lines] if prefix else lines)))
+    transcript = mask_display("\n".join([prefix, *lines] if prefix else lines))
     try:
         await memory.save("transcript", transcript)
     except Exception:
@@ -542,7 +624,7 @@ async def save_call_memory(session, memory, prefix: str = ""):
         if text is None:
             log.warning("summary not saved for call %s: reply had no text block", memory.call_id)
             return
-        await memory.save("summary", mask_output(redact_keypad(text)))
+        await memory.save("summary", mask_display(text))
     except Exception as e:  # the transcript is already saved; log the type only, never content
         log.warning("summary not saved for call %s: %s", memory.call_id, type(e).__name__)
 
@@ -603,6 +685,8 @@ def adopt_call_trace(ctx) -> None:
     tp = parse_traceparent(ctx)
     if tp and format(trace.get_current_span().get_span_context().trace_id, "032x") != tp[3:35]:
         otel_context.attach(propagate.extract({"traceparent": tp}))
+
+
 CHANNELS = ("voice", "chat", "chat+voice")
 
 

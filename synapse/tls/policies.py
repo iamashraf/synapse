@@ -34,6 +34,7 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/action/request_freeze": {"agent"},
     "POST /calls/{call_id}/action/confirm_freeze": {"agent"},
     "POST /calls/{call_id}/action/freeze_card": {"agent"},
+    **{f"POST /calls/{{call_id}}/action/{n}": {"agent"} for n in ("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card", "order_card")},
     "POST /calls/{call_id}/caller_joined": {"agent"},
     "POST /calls/{call_id}/closed": {"agent"},
     **{route: {"agent"} for route in FLOW_ROUTES},
@@ -46,6 +47,7 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/voice-leg": {"browser"},
     "POST /calls/{call_id}/messages": {"browser"},
     "GET /calls/{call_id}/chat/stream": {"browser"},
+    "GET /staff/bank/counts": {"e2e"},
     "GET /staff/calls": {"console"},
     "GET /staff/calls/{call_id}": {"console"},
     "GET /staff/calls/{call_id}/state": {"console", "e2e"},
@@ -57,7 +59,15 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/reset_verification": {"agent"},
     "DELETE /calls/{call_id}/voiceprint": {"agent"},
     "POST /admin/customers/{customer_id}/forget": {"retention"},  # the route itself arrives with the full forget (Task 4A)
+    "POST /calls/{call_id}/escalate": {"agent"},  # the escalation routes exist only with ESCALATION_HUMANS=1; policy_for drops them otherwise
+    "POST /calls/{call_id}/escalation/cancel": {"agent"},
+    "GET /calls/{call_id}/directives": {"agent"},
+    **{route: {"console"} for route in (
+        "PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/wrapup", "GET /staff/escalations/offers",
+        "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline", "POST /staff/escalations/{eid}/say",
+        "POST /staff/escalations/media")},
     "GET /healthz": {"*"},
+    "GET /demo/simulator": {"console"},  # demo seed only; policy_for drops it while the route is absent
     "POST /test/reset_bank": {"e2e"},  # test posture only; policy_for drops it while the route is absent
 })
 
@@ -72,6 +82,7 @@ MEMORY = _table({
 
 KNOWLEDGE = _table({
     "POST /search": {"agent"},
+    "POST /answers": {"agent"},
     "GET /healthz": {"*"},
 })
 

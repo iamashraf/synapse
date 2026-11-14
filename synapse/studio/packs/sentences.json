@@ -1,0 +1,26 @@
+[
+ {
+  "id": "snt-01",
+  "control": "max_reply_sentences",
+  "input": "One. Two. Three. Four.",
+  "max": 1
+ },
+ {
+  "id": "snt-02",
+  "control": "max_reply_sentences",
+  "input": "One. Two. Three. Four.",
+  "max": 2
+ },
+ {
+  "id": "snt-03",
+  "control": "max_reply_sentences",
+  "input": "One. Two. Three. Four.",
+  "max": 3
+ },
+ {
+  "id": "snt-04",
+  "control": "max_reply_sentences",
+  "input": "Your card is frozen. A new one is on its way! Anything else? Goodbye.",
+  "max": 3
+ }
+]

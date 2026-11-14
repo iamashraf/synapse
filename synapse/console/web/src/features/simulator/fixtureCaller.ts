@@ -2,7 +2,6 @@ import type { CallerEvent, CallerMessage, CallerTransport, Sender } from './call
 
 /** Fake values the fixture accepts. Made up; no real customer has them. */
 export const fixtureCredentials = { pin: '1234', last4: '4321' } as const;
-const PERSON = 'Sam Okafor';
 const PERSON_WORDS = /\b(person|human|agent)\b/i;
 
 /** Scripted AI, and a person who joins after a keyword. `delay` is the pause between beats in ms. */
@@ -37,8 +36,8 @@ export function createFixtureCaller({ delay = 400 }: { readonly delay?: number }
         if (PERSON_WORDS.test(text)) {
           say('ai', 'I am passing you to a person.');
           later(delay, () => {
-            emit({ type: 'personJoined', name: PERSON, at: Date.now() });
-            say('person', `Hello, I am ${PERSON}. How can I help?`);
+            emit({ type: 'personJoined', at: Date.now() });
+            say('person', 'Hello, I am here to help. What do you need?');
           });
         } else {
           say('ai', 'I can help with a lost or stolen card. First I need to check who you are.');

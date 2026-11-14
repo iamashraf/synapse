@@ -1,19 +1,149 @@
-import { callerEndpoints } from './callerEndpoints';
-import type { CallerTransport } from './callerTransport';
+import { callerEndpoints, KEYPAD_HEADER } from './callerEndpoints';
+import { TransportError, type CallerEvent, type CallerTransport, type EndReason, type Sender } from './callerTransport';
 
-const notWired = (what: string): never => {
-  throw new Error(`not wired: ${what} (endpoints: ${callerEndpoints.create('call').path}, ${callerEndpoints.token(':id').path}, ${callerEndpoints.verify(':id').path})`);
-};
+export interface RealCallerOptions {
+  readonly fetch?: typeof fetch;
+  /** Wait before reconnect number `attempt` (1-based), in ms. */
+  readonly backoff?: (attempt: number) => number;
+  readonly maxRetries?: number;
+}
 
-/** The live transport. It throws until the gateway endpoints exist and livekit-client is added. */
-export function createRealCaller(): CallerTransport {
+const ROLES: Readonly<Record<string, Sender>> = { caller: 'you', assistant: 'ai', person: 'person' };
+const REASONS: ReadonlySet<string> = new Set<EndReason>(['hangup', 'closed', 'expired', 'lost']);
+const notWired = (what: string) => Promise.reject(Object.assign(new TransportError('service'), { message: `not wired: ${what} needs livekit-client` }));
+
+/** Plain-words failure for a refused request. 409 and 422 carry the server's fixed line. */
+async function refusal(res: Response): Promise<TransportError> {
+  const line = (await res.text().catch(() => '')).trim().slice(0, 300) || undefined;
+  if (res.status === 401 || res.status === 403) return new TransportError('signedout');
+  if (res.status === 404) return new TransportError('session');
+  if (res.status === 409) return new TransportError('session', undefined, line);
+  if (res.status === 422) return new TransportError('service', undefined, line);
+  return new TransportError('service'); // 429 too many, 413 too big, anything else
+}
+
+/** Parses an SSE byte stream into `{event, data}` records (the id is the message seq, read from the data). Comments (pings) are skipped. */
+async function* sse(body: ReadableStream<Uint8Array>): AsyncGenerator<{ event: string; data: string }> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let rec = { event: 'message', data: '' };
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      buffer += decoder.decode(value, { stream: true });
+      let nl: number;
+      while ((nl = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, nl).replace(/\r$/, '');
+        buffer = buffer.slice(nl + 1);
+        if (line === '') {
+          if (rec.data !== '') yield rec;
+          rec = { event: 'message', data: '' };
+        } else if (!line.startsWith(':')) {
+          const colon = line.indexOf(':');
+          const field = colon < 0 ? line : line.slice(0, colon);
+          const val = colon < 0 ? '' : line.slice(colon + 1).replace(/^ /, '');
+          if (field === 'event') rec.event = val;
+          else if (field === 'data') rec.data += (rec.data ? '\n' : '') + val;
+        }
+      }
+    }
+  } finally {
+    void reader.cancel().catch(() => undefined);
+  }
+}
+
+/**
+ * The live transport. Chat is wired to the gateway; a voice call and switching to voice
+ * still reject, because livekit-client is not installed.
+ */
+export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backoff = (n) => 500 * n, maxRetries = 3 }: RealCallerOptions = {}): CallerTransport {
+  const listeners = new Set<(event: CallerEvent) => void>();
+  const emit = (event: CallerEvent) => { listeners.forEach((l) => { l(event); }); };
+  let callId: string | undefined;
+  let token: string | undefined; // in memory only
+  let lastSeq = 0;
+  let closed = false;
+  const abort = new AbortController();
+
+  const isClosed = () => closed; // a function, so TypeScript does not narrow `closed` across awaits
+  const call = (path: string, body?: unknown) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers[KEYPAD_HEADER] = token;
+    return doFetch(path, { method: 'POST', signal: abort.signal, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  };
+  const finish = (reason: EndReason) => { if (closed) return; closed = true; abort.abort(); emit({ type: 'ended', reason }); };
+
+  const onEvent = (name: string, raw: string) => {
+    let data: { role?: unknown; seq?: unknown; text?: unknown; ts?: unknown; state?: unknown; reason?: unknown };
+    try { data = JSON.parse(raw) as typeof data; } catch { return; }
+    if (name === 'message') {
+      const from = typeof data.role === 'string' ? ROLES[data.role] : undefined;
+      const { seq, text, ts } = data;
+      if (!from || typeof seq !== 'number' || typeof text !== 'string' || seq <= lastSeq) return;
+      lastSeq = seq;
+      const at = typeof ts === 'number' ? ts : Date.parse(String(ts));
+      emit({ type: 'message', message: { id: `s${String(seq)}`, from, text, at: Number.isNaN(at) ? Date.now() : at } });
+    } else if (name === 'state') {
+      // ai, person_left and voice_leg have no page event yet; unknown states are ignored.
+      if (data.state === 'person_joined') emit({ type: 'personJoined', at: Date.now() });
+      else if (data.state === 'ended') finish(typeof data.reason === 'string' && REASONS.has(data.reason) ? (data.reason as EndReason) : 'closed');
+    }
+  };
+
+  async function follow(id: string): Promise<void> {
+    for (let tries = 0; !isClosed();) {
+      try {
+        const headers: Record<string, string> = { Accept: 'text/event-stream', [KEYPAD_HEADER]: token ?? '' };
+        if (lastSeq) headers['Last-Event-ID'] = String(lastSeq);
+        const res = await doFetch(callerEndpoints.stream(id), { signal: abort.signal, headers });
+        if (!res.ok || !res.body) {
+          if (res.status >= 400 && res.status < 500) { finish('closed'); return; }
+        } else {
+          for await (const rec of sse(res.body)) { tries = 0; onEvent(rec.event, rec.data); if (isClosed()) return; }
+        }
+      } catch {
+        if (isClosed()) return;
+      }
+      if (++tries > maxRetries) { finish('lost'); return; }
+      await new Promise((r) => setTimeout(r, backoff(tries)));
+    }
+  }
+
   return {
-    create: () => Promise.resolve().then(() => notWired('create')),
-    send: () => Promise.resolve().then(() => notWired('send')),
-    switchToCall: () => Promise.resolve().then(() => notWired('switchToCall')),
-    verify: () => Promise.resolve().then(() => notWired('verify')),
-    mute: () => Promise.resolve().then(() => notWired('mute')),
-    hangup: () => Promise.resolve().then(() => notWired('hangup')),
-    subscribe: () => () => undefined,
+    async create(channel) {
+      if (channel !== 'chat') return notWired('a voice call');
+      const res = await call(callerEndpoints.create, { channel: 'chat' }).catch(() => { throw new TransportError('service'); });
+      if (!res.ok) throw await refusal(res);
+      const made = (await res.json().catch(() => ({}))) as { call_id?: unknown; keypad_token?: unknown };
+      if (typeof made.call_id !== 'string' || typeof made.keypad_token !== 'string') throw new TransportError('service');
+      callId = made.call_id;
+      token = made.keypad_token;
+      void follow(callId);
+      return { ref: callId };
+    },
+    async send(text) {
+      if (!callId) throw new TransportError('session');
+      const res = await call(callerEndpoints.send(callId), { text }).catch(() => { throw new TransportError('service'); });
+      if (!res.ok) throw await refusal(res);
+    },
+    switchToCall: () => notWired('switching to a call'),
+    async verify(input) {
+      if (!callId) throw new TransportError('session');
+      const res = await call(callerEndpoints.verify(callId), input).catch(() => { throw new TransportError('service'); });
+      if (res.status === 401 || res.status === 403 || res.status === 422) return { ok: false };
+      if (!res.ok) throw await refusal(res);
+      const body = (await res.json().catch(() => ({}))) as { ok?: unknown; verified?: unknown };
+      return { ok: body.ok !== false && body.verified !== false };
+    },
+    mute: () => notWired('the microphone'),
+    async hangup() {
+      const id = callId;
+      if (id && !isClosed()) await call(callerEndpoints.end(id)).catch(() => undefined);
+      closed = true;
+      abort.abort();
+    },
+    subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
   };
 }

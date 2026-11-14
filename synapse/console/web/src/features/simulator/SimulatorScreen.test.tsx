@@ -337,6 +337,34 @@ describe('caller page: chat', () => {
     expect(banner.querySelector('.untrusted')?.textContent).toContain('<i>Sam</i> Okafor');
   });
 
+  it('says just "a person" when the stream sends no name', async () => {
+    const f = fake();
+    const u = await startChat(f);
+    f.emit({ type: 'personJoined', at: 2_000 });
+    expect(screen.getByText('A person joined', { selector: 'b' })).toBeTruthy();
+    expect(screen.getByText(/A person took over from the AI at/)).toBeTruthy();
+    expect(screen.getAllByText('A person joined').length).toBeGreaterThan(1);
+    await u.click(screen.getByRole('button', { name: /End chat/ }));
+    expect(await screen.findByText('A person helped with this chat.')).toBeTruthy();
+  });
+
+  it('replaces the pending line with the stream echo', async () => {
+    const f = fake();
+    const u = await startChat(f);
+    await u.type(screen.getByLabelText('Your message to the bank'), 'hello{Enter}');
+    f.emit({ type: 'message', message: { id: 's7', from: 'you', text: 'hello', at: 5_000 } });
+    const log = screen.getByRole('log', { name: 'Your chat' });
+    expect(within(log).getAllByText('hello').length).toBe(1);
+  });
+
+  it('shows the server refusal line through UntrustedText', async () => {
+    const g = fake({ send: () => Promise.reject(new TransportError('service', undefined, '<b>Use the secure field.</b>')) });
+    const v = await startChat(g);
+    await v.type(screen.getByLabelText('Your message to the bank'), 'my pin{Enter}');
+    const sys = await screen.findByText(/Use the secure field/);
+    expect(sys.closest('li.sys')?.querySelector('.untrusted')?.textContent).toContain('<b>Use the secure field.</b>');
+  });
+
   it('renders the line name in the chat, call and switching headings through UntrustedText', async () => {
     let release: () => void = () => undefined;
     const f = fake({ switchToCall: () => new Promise<void>((r) => { release = r; }) });
@@ -498,6 +526,6 @@ describe('fixture transport (default in fixture mode)', () => {
     const log = await screen.findByRole('log', { name: 'Your chat' });
     expect(await within(log).findByText(/you are through to Synapse Bank/)).toBeTruthy();
     await u.type(screen.getByLabelText('Your message to the bank'), 'I want a person{Enter}');
-    expect(await screen.findByText(/You are chatting with/, { selector: 'b' })).toBeTruthy();
+    expect(await screen.findByText('A person joined', { selector: 'b' })).toBeTruthy();
   });
 });

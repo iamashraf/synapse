@@ -110,10 +110,11 @@ export const messages = {
     tryAgain: 'Try again',
   },
   person: {
-    joined: (name: ReactNode) => frag('You are chatting with ', name, ', a person'),
-    joinedLine: ', a person, joined',
-    tookOverBy: (name: ReactNode, at: string) => frag(name, ` took over from the AI at ${at}.`),
-    helped: (name: ReactNode) => frag('A person, ', name, ', helped with this chat.'),
+    /** The contract sends no staff name, so `name` is usually absent. */
+    joined: (name?: ReactNode) => (name ? frag('You are chatting with ', name, ', a person') : 'A person joined'),
+    joinedLine: (named: boolean) => (named ? ', a person, joined' : 'A person joined'),
+    tookOverBy: (name: ReactNode, at: string) => (name ? frag(name, ` took over from the AI at ${at}.`) : `A person took over from the AI at ${at}.`),
+    helped: (name?: ReactNode) => (name ? frag('A person, ', name, ', helped with this chat.') : 'A person helped with this chat.'),
   },
   verify: {
     summary: 'Check who you are',

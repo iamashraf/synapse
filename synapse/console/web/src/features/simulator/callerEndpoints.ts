@@ -1,9 +1,13 @@
-/**
- * ASSUMED endpoint names. Gateway 42 owes the real ones; change them here and nowhere else.
- * Not yet called by any code: the real transport is a stub (see realCaller.ts).
- */
+/** Paths of the gateway caller routes (demo-2 chat contract). Change them here and nowhere else. */
 export const callerEndpoints = {
-  create: (channel: 'call' | 'chat') => ({ method: 'POST', path: '/calls', body: { channel } }),
-  token: (callId: string) => ({ method: 'GET', path: `/calls/${callId}/token` }),
-  verify: (callId: string) => ({ method: 'POST', path: `/calls/${callId}/verify` }),
+  create: '/calls',
+  send: (callId: string) => `/calls/${callId}/messages`,
+  stream: (callId: string) => `/calls/${callId}/chat/stream`,
+  end: (callId: string) => `/calls/${callId}/end`,
+  verify: (callId: string) => `/calls/${callId}/verify`,
+  /** In the contract but not wired: livekit-client is not installed. */
+  voiceLeg: (callId: string) => `/calls/${callId}/voice-leg`,
 } as const;
+
+/** Sent on every call after create. Kept in memory only, never in a URL. */
+export const KEYPAD_HEADER = 'X-Keypad-Token';

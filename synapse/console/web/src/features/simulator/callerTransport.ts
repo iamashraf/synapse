@@ -19,7 +19,7 @@ export interface CallerMessage {
 export type CallerEvent =
   | { readonly type: 'progress'; readonly step: number }
   | { readonly type: 'message'; readonly message: CallerMessage }
-  | { readonly type: 'personJoined'; readonly name: string; readonly at: number }
+  | { readonly type: 'personJoined'; readonly name?: string; readonly at: number }
   | { readonly type: 'typing'; readonly on: boolean }
   | { readonly type: 'ended'; readonly reason: EndReason };
 
@@ -32,7 +32,8 @@ export interface VerifyInput {
 export type FailureKind = 'mic' | 'service' | 'signedout' | 'session';
 
 export class TransportError extends Error {
-  constructor(readonly kind: FailureKind, readonly ref?: string) {
+  /** `line` is the server's fixed refusal text, to show as a line in the chat. */
+  constructor(readonly kind: FailureKind, readonly ref?: string, readonly line?: string) {
     super(`caller transport: ${kind}`);
   }
 }

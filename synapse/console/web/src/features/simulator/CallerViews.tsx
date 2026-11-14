@@ -17,6 +17,7 @@ const WallLink = ({ children }: { readonly children: ReactNode }) => (
   <ExternalLink href="/wall" className="row"><Icon name="activity" />{children}<Icon name="arrow-up-right" size="sm" /> {messages.newTab}</ExternalLink>
 );
 
+const personName = (name?: string) => (name ? <UntrustedText text={name} /> : undefined);
 const labels = (m: typeof messages.chat) => ({ ai: 'AI', you: 'You', person: 'Person', newLines: m.newLines, typing: m.typing, sendAgain: m.sendAgain });
 
 export function Ready({ lines, onStart }: { readonly lines: readonly Line[]; readonly onStart: (channel: Channel, line: Line, customer: string) => void }) {
@@ -166,7 +167,7 @@ function PersonBanner({ c }: { readonly c: Caller }) {
     <div className="alert tone-human" role="status">
       <Icon name="headset" />
       <div className="grow">
-        <b>{messages.person.joined(<UntrustedText text={c.person.name} />)}</b> {messages.person.tookOverBy(<UntrustedText text={c.person.name} />, formatClock(c.person.at))}
+        <b>{messages.person.joined(personName(c.person.name))}</b> {messages.person.tookOverBy(personName(c.person.name), formatClock(c.person.at))}
       </div>
     </div>
   );
@@ -224,7 +225,7 @@ export function Live({ c }: { readonly c: Caller }) {
       {chat && <PersonBanner c={c} />}
       <div className="caller-cols">
         {(chat || c.switched) && (
-          <Panel title={chat ? ch.thread : m.thread} headingLevel={3} actions={chat ? (c.person ? <Pill tone="human">{messages.person.joined(<UntrustedText text={c.person.name} />)}</Pill> : <Pill tone="ai">{ch.withAi}</Pill>) : <Pill tone="ai">{m.withAi}</Pill>}>
+          <Panel title={chat ? ch.thread : m.thread} headingLevel={3} actions={chat ? (c.person ? <Pill tone="human">{messages.person.joined(personName(c.person.name))}</Pill> : <Pill tone="ai">{ch.withAi}</Pill>) : <Pill tone="ai">{m.withAi}</Pill>}>
             <div className="col g3">
               <ChatThread c={c} title={ch.thread} />
               {chat && !switching && <Composer onSend={c.send} />}
@@ -285,7 +286,7 @@ export function Ended({ c }: { readonly c: Caller }) {
       <Panel title={chat ? m.chatHeading : m.callHeading} headingLevel={2} actions={<Pill tone="locked" icon={chat ? 'message' : 'phone-off'}>{messages.ended.line}: <UntrustedText text={t?.lineName ?? ''} /></Pill>}>
         <div className="col g3">
           <p>{m.reason[chat ? 'chat' : 'call'][c.endReason]}</p>
-          {c.person && <p className="row"><Icon name="headset" /> {messages.person.helped(<UntrustedText text={c.person.name} />)}</p>}
+          {c.person && <p className="row"><Icon name="headset" /> {messages.person.helped(personName(c.person.name))}</p>}
           <dl className="caller-kv">
             <dt>{chat ? messages.chat.length : messages.call.length}</dt><dd><Timer seconds={c.elapsed} /></dd>
             <dt>{m.line}</dt><dd><UntrustedText text={t?.lineName ?? ''} /></dd>

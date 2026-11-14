@@ -35,7 +35,7 @@ export function useCaller() {
   const [ref, setRef] = useState<string | undefined>();
   const [thread, setThread] = useState<readonly ThreadMessage[]>([]);
   const [typing, setTyping] = useState(false);
-  const [person, setPerson] = useState<{ readonly name: string; readonly at: number } | undefined>();
+  const [person, setPerson] = useState<{ readonly name?: string | undefined; readonly at: number } | undefined>();
   const [muted, setMuted] = useState(false);
   const [muteError, setMuteError] = useState(false);
   const [mutePending, setMutePending] = useState(false);
@@ -46,6 +46,7 @@ export function useCaller() {
   const [elapsed, setElapsed] = useState(0);
   const [since, setSince] = useState(0);
   const seq = useRef(0);
+  const pending = useRef<{ id: string; text: string }[]>([]); // our sent lines the stream has not echoed yet
 
   const go = useCallback((next: Phase) => { phaseRef.current = next; setPhaseState(next); }, []);
   const append = useCallback((m: Omit<ThreadMessage, 'id'>) => { setThread((t) => [...t, { ...m, id: `m${String(++seq.current)}` }]); }, []);
@@ -62,13 +63,19 @@ export function useCaller() {
     switch (event.type) {
       case 'progress': setStep(event.step); break;
       // A cast or a bad server could still send another `from`; drop it rather than show it as our own line.
-      case 'message':
-        if (FAR_SIDE.has(event.message.from)) setThread((t) => [...t, event.message]);
+      case 'message': {
+        const m = event.message;
+        if (!FAR_SIDE.has(m.from)) break;
+        // Our own echo replaces the pending line with the same text; the server's id (seq) takes over.
+        const mine = m.from === 'you' ? pending.current.findIndex((p) => p.text === m.text) : -1;
+        const pend = mine >= 0 ? pending.current.splice(mine, 1)[0] : undefined;
+        setThread((t) => (pend ? t.map((x) => (x.id === pend.id ? m : x)) : [...t, m]));
         break;
+      }
       case 'typing': setTyping(event.on); break;
       case 'personJoined':
         setPerson({ name: event.name, at: event.at });
-        append({ from: 'system', icon: 'headset', name: event.name, text: messages.person.joinedLine, at: event.at });
+        append({ from: 'system', icon: 'headset', ...(event.name ? { name: event.name } : {}), text: messages.person.joinedLine(!!event.name), at: event.at });
         break;
       case 'ended': finish(event.reason); break;
     }
@@ -80,6 +87,7 @@ export function useCaller() {
     const t = newCallerTransport();
     transport.current = t;
     unsubscribe.current = t.subscribe((event) => { if (id === run.current) onEvent(event); });
+    pending.current = [];
     setTarget(next); setChannel(next.channel); setSwitched(false); setStep(0); setThread([]); setTyping(false);
     setPerson(undefined); setMuted(false); setMuteError(false); setMutePending(false); setVerified(false); setProblem(undefined); setSwitchError(false);
     go('connecting');
@@ -115,13 +123,17 @@ export function useCaller() {
     try {
       await transport.current?.send(text);
     } catch (error) {
+      pending.current = pending.current.filter((p) => p.id !== id);
+      // The server's fixed refusal line (guard, ended call) is shown as a line, through UntrustedText.
+      if (error instanceof TransportError && error.line) append({ from: 'system', icon: 'lock', name: error.line, text: '', at: Date.now() });
       if (kindOf(error) === 'session') { setProblem({ kind: 'session', ref: refOf(error) }); go('problem'); return; }
       setThread((t) => t.map((m) => (m.id === id ? { ...m, failed: true } : m)));
     }
-  }, [go]);
+  }, [append, go]);
 
   const send = useCallback((text: string) => {
     const id = `m${String(++seq.current)}`;
+    pending.current.push({ id, text });
     setThread((t) => [...t, { id, from: 'you', text, at: Date.now() }]);
     void transmit(id, text);
   }, [transmit]);

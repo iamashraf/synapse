@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import { createRealCaller } from './realCaller';
+import { TransportError, type CallerEvent } from './callerTransport';
+
+type Handler = (url: string, init: RequestInit) => Response | Promise<Response>;
+
+const enc = new TextEncoder();
+/** A response whose body is the given chunks, then closes. */
+const sseResponse = (chunks: string[]) =>
+  new Response(new ReadableStream({ start(c) { chunks.forEach((x) => { c.enqueue(enc.encode(x)); }); c.close(); } }), { status: 200 });
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const msg = (seq: number, role: string, text: string) => `id: ${String(seq)}\nevent: message\ndata: ${JSON.stringify({ seq, role, text, ts: 1000 + seq })}\n\n`;
+
+function setup(handler: Handler, opts: { maxRetries?: number } = {}) {
+  const requests: { url: string; init: RequestInit }[] = [];
+  const fetchFake = ((url: string, init: RequestInit = {}) => { requests.push({ url, init }); return Promise.resolve(handler(url, init)); }) as unknown as typeof fetch;
+  const t = createRealCaller({ fetch: fetchFake, backoff: () => 0, ...opts });
+  const events: CallerEvent[] = [];
+  t.subscribe((e) => events.push(e));
+  return { t, requests, events };
+}
+const created = (url: string) => (url === '/calls' ? json({ call_id: 'c1', room: 'r', keypad_token: 'tok' }) : undefined);
+const settle = () => new Promise((r) => setTimeout(r, 20));
+const bodyOf = (r?: { init: RequestInit }) => r?.init.body as string;
+const header = (init: RequestInit, name: string) => (init.headers as Record<string, string>)[name];
+
+describe('real caller: chat', () => {
+  it('creates a chat call and keeps the keypad token out of the URL', async () => {
+    const { t, requests } = setup((url) => created(url) ?? sseResponse([]), { maxRetries: 0 });
+    expect(await t.create('chat', 'line', 'cust')).toEqual({ ref: 'c1' });
+    expect(requests[0]?.url).toBe('/calls');
+    expect(JSON.parse(bodyOf(requests[0]))).toEqual({ channel: 'chat' });
+    await settle();
+    expect(requests.some((r) => r.url.includes('tok'))).toBe(false);
+    expect(header(requests[1]?.init ?? {}, 'X-Keypad-Token')).toBe('tok');
+    expect(header(requests[1]?.init ?? {}, 'Accept')).toBe('text/event-stream');
+  });
+
+  it('sends a message with the token header and maps refusals', async () => {
+    const status: { code: number; body: string } = { code: 200, body: '' };
+    const { t, requests } = setup((url) => created(url) ?? (url.endsWith('/messages') ? new Response(status.body, { status: status.code }) : new Promise<Response>(() => undefined)));
+    await t.create('chat', 'l', 'c');
+    await t.send('hi');
+    const sent = requests.find((r) => r.url === '/calls/c1/messages');
+    expect(JSON.parse(bodyOf(sent))).toEqual({ text: 'hi' });
+    expect(header(sent?.init ?? {}, 'X-Keypad-Token')).toBe('tok');
+    const fail = async (code: number, body = '') => {
+      status.code = code; status.body = body;
+      return t.send('x').then(() => undefined, (e: unknown) => e as TransportError);
+    };
+    expect((await fail(404))?.kind).toBe('session');
+    expect(await fail(409, 'This chat has ended.')).toMatchObject({ kind: 'session', line: 'This chat has ended.' });
+    expect(await fail(422, 'Use the secure field.')).toMatchObject({ kind: 'service', line: 'Use the secure field.' });
+    expect(await fail(429)).toMatchObject({ kind: 'service', line: undefined });
+    expect((await fail(413))?.kind).toBe('service');
+  });
+
+  it('maps stream messages to you/ai/person, drops unknown roles, ignores pings and unknown states', async () => {
+    const { t, events } = setup((url) => created(url) ?? sseResponse([
+      ': ping\n\n', msg(1, 'caller', 'hi'), msg(2, 'assistant', 'hello'),
+      msg(3, 'robot', 'x'),
+      msg(4, 'person', 'yo').slice(0, 20), msg(4, 'person', 'yo').slice(20),
+      'event: state\ndata: {"state":"mystery","channel":"chat"}\n\n',
+      'event: state\r\ndata: {"state":"person_joined","channel":"chat"}\r\n\r\n',
+      msg(2, 'assistant', 'dup'),
+      'event: state\ndata: {"state":"ended","channel":"chat"}\n\n',
+    ]));
+    await t.create('chat', 'l', 'c');
+    await settle();
+    expect(events.map((e) => (e.type === 'message' ? `${e.message.from}:${e.message.id}:${e.message.text}` : e.type))).toEqual([
+      'you:s1:hi', 'ai:s2:hello', 'person:s4:yo', 'personJoined', 'ended',
+    ]);
+    expect(events.at(-1)).toEqual({ type: 'ended', reason: 'closed' });
+  });
+
+  it('resumes with Last-Event-ID after a drop, then ends as lost after the retries', async () => {
+    let streams = 0;
+    const { t, requests, events } = setup((url) => {
+      if (url === '/calls') return json({ call_id: 'c1', room: 'r', keypad_token: 'tok' });
+      streams += 1;
+      return streams === 1 ? sseResponse([msg(1, 'assistant', 'one')]) : Promise.reject(new Error('down'));
+    }, { maxRetries: 2 });
+    await t.create('chat', 'l', 'c');
+    await settle();
+    const gets = requests.filter((r) => r.url.endsWith('/chat/stream'));
+    expect(gets.length).toBe(3); // the first stream, then two failed retries, then give up
+    expect(header(gets[1]?.init ?? {}, 'Last-Event-ID')).toBe('1');
+    expect(events.at(-1)).toEqual({ type: 'ended', reason: 'lost' });
+  });
+
+  it('ends the call on hangup and verifies through the verify route with the token', async () => {
+    const { t, requests } = setup((url) => created(url) ?? (url.endsWith('/verify') ? json({ ok: true }) : url.endsWith('/end') ? json({}) : new Promise<Response>(() => undefined)));
+    await t.create('chat', 'l', 'c');
+    expect(await t.verify({ pin: '1234' })).toEqual({ ok: true });
+    const v = requests.find((r) => r.url === '/calls/c1/verify');
+    expect(header(v?.init ?? {}, 'X-Keypad-Token')).toBe('tok');
+    expect(JSON.parse(bodyOf(v))).toEqual({ pin: '1234' });
+    await t.hangup();
+    expect(requests.some((r) => r.url === '/calls/c1/end' && r.init.method === 'POST')).toBe(true);
+  });
+
+  it('leaves voice stubbed: voice create, switchToCall and mute say not wired', async () => {
+    const { t } = setup(() => json({}));
+    await expect(t.create('call', 'l', 'c')).rejects.toThrow(/not wired/);
+    await expect(t.switchToCall()).rejects.toThrow(/not wired/);
+    await expect(t.mute(true)).rejects.toBeInstanceOf(TransportError);
+  });
+});

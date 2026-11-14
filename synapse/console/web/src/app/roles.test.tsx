@@ -83,19 +83,39 @@ describe('route guard follows the nav', () => {
   });
 });
 
+const profileButton = () => screen.getByRole('button', { name: /, online/ });
+const openMenu = () => userEvent.click(profileButton());
+
 describe('who you are', () => {
-  it('shows role names, with a Your roles disclosure only for several roles', async () => {
+  it('shows role names in the profile menu, with a Your roles section only for several roles', async () => {
     await openAs('admin', '/overview');
+    expect(screen.queryByText('Admin')).toBeNull();
+    await openMenu();
     expect(screen.getByText('Admin')).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Your roles', hidden: true })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Your roles' })).toBeNull();
   });
 
   it('lists what each role adds when there are several', async () => {
     await openAs('admin+supervisor', '/overview');
+    await openMenu();
     expect(screen.getByText('Admin, Supervisor')).toBeTruthy();
-    const panel = screen.getByRole('region', { name: 'Your roles', hidden: true });
+    const panel = screen.getByRole('region', { name: 'Your roles' });
     expect(panel.textContent).toContain('Monitor live calls');
     expect(panel.textContent).toContain('Set up flows');
+  });
+
+  it('closes on Escape with focus back on the button, and on an outside click', async () => {
+    await openAs('admin', '/overview');
+    await openMenu();
+    const button = profileButton();
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(document.getElementById(button.getAttribute('aria-controls') ?? '')).toBeTruthy();
+    await userEvent.keyboard('{Escape}');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(button);
+    await userEvent.click(button);
+    await userEvent.click(document.body);
+    expect(button.getAttribute('aria-expanded')).toBe('false');
   });
 });
 
@@ -140,8 +160,31 @@ describe('sign-in and sign-out', () => {
     render(<App queryClient={client} createSource={() => idleSource} />);
     await screen.findByRole('table', { name: 'Live calls' });
     expect(client.getQueryCache().getAll().length).toBeGreaterThan(1);
+    await openMenu();
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     await screen.findByRole('heading', { name: 'Sign in to Synapse console' });
+    const keys = client.getQueryCache().getAll().map((query) => JSON.stringify(query.queryKey));
+    expect(keys.filter((key) => !/^\["(me|health)"/.test(key))).toEqual([]);
+  });
+
+  it('Switch account ends the session the same way and lands on sign-in with the username focused', async () => {
+    let signedOut = false;
+    setTransport((request) => {
+      if (request.url === '/api/logout') { signedOut = true; return Promise.resolve(new Response(null, { status: 204 })); }
+      if (request.url === '/api/me' && signedOut) return unauth();
+      return fixtureTransport(request);
+    });
+    setFixtureUser('supervisor');
+    const client = testQueryClient();
+    window.history.replaceState(null, '', '/wall');
+    render(<App queryClient={client} createSource={() => idleSource} />);
+    await screen.findByRole('table', { name: 'Live calls' });
+    await openMenu();
+    await userEvent.click(screen.getByRole('button', { name: 'Switch account' }));
+    await screen.findByRole('heading', { name: 'Sign in to Synapse console' });
+    expect(signedOut).toBe(true);
+    expect(screen.queryByText(/session ended/i)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText('Username'));
     const keys = client.getQueryCache().getAll().map((query) => JSON.stringify(query.queryKey));
     expect(keys.filter((key) => !/^\["(me|health)"/.test(key))).toEqual([]);
   });

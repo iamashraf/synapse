@@ -1,11 +1,10 @@
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { apiQuery, endpoints, request, type Me, type NavEntry } from '@/api';
+import type { NavEntry } from '@/api';
 import { useMe } from '@/auth';
 import { LiveBanner } from '@/live';
-import { Avatar, Button, Icon, IconButton, Link, Segmented, iconNames, useRouter, type IconName } from '@/ui';
+import { Icon, IconButton, Link, Segmented, iconNames, useRouter, type IconName } from '@/ui';
 import { messages } from './messages';
-import { clearSessionEnding, markSessionEnding } from './providers';
+import { ProfileMenu } from './ProfileMenu';
 import { useTheme } from './theme';
 import { findRoute } from './RouteOutlet';
 import './AppShell.css';
@@ -38,59 +37,6 @@ function groupNav(entries: readonly NavEntry[]): readonly { group: string; items
     return index < 0 ? messages.navSections.length : index;
   };
   return groups.map((group, order) => ({ group, order })).sort((a, b) => rank(a.group.group) - rank(b.group.group) || a.order - b.order).map(({ group }) => group);
-}
-
-/** The person's role names under their name; with several roles, a disclosure of what each adds. */
-function Roles({ me }: { readonly me: Me }) {
-  const names = me.roles.map((role) => messages.roleLabels[role]).join(', ');
-  const label = <span className="roles-names xs muted">{names}</span>;
-  if (me.roles.length < 2) return <div className="who col"><span className="sm">{me.name}</span>{label}</div>;
-  return (
-    <details className="who col">
-      <summary>
-        <span className="sm">{me.name}</span>
-        {label}
-      </summary>
-      <section className="roles-panel" aria-label={messages.yourRoles}>
-        <h3>{messages.yourRoles}</h3>
-        <ul>
-          {me.roles.map((role) => (
-            <li key={role}>
-              <b>{messages.roleLabels[role]}</b> {messages.roleAdds[role]}
-            </li>
-          ))}
-        </ul>
-        <p className="xs muted">{messages.yourRolesNote}</p>
-      </section>
-    </details>
-  );
-}
-
-/** Ends the session on the server, then drops every cached answer so the gate asks /api/me again and shows sign-in. */
-function SignOut() {
-  const queryClient = useQueryClient();
-  return (
-    <Button
-      size="sm"
-      variant="quiet"
-      onClick={() => {
-        // Stop what is in flight and drop every other screen's data, so nothing refetches and answers 401
-        // ("session ended"). Only /api/me is reset: the gate then shows the truth, even if logout failed.
-        markSessionEnding();
-        const me = apiQuery(endpoints.me).queryKey;
-        void queryClient.cancelQueries()
-          .then(() => request(endpoints.logout))
-          .catch(clearSessionEnding)
-          .then(() => queryClient.cancelQueries())
-          .then(() => {
-            queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== me[0] });
-            return queryClient.resetQueries({ queryKey: me });
-          });
-      }}
-    >
-      Sign out
-    </Button>
-  );
 }
 
 export function AppShell({ callBar, notifications, children }: ShellSlots & { readonly children: ReactNode }) {
@@ -176,9 +122,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
             }}
           />
           {notifications}
-          <SignOut />
-          <Roles me={me} />
-          <Avatar kind="person" name={me.name} presence="online" />
+          <ProfileMenu />
         </div>
       </header>
 

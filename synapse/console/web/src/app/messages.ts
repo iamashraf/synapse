@@ -3,6 +3,8 @@ export const messages = {
   notBuilt: 'This page is not built yet',
   /** The sentence for a page that exists but is not one of this person's views. */
   notYourView: "This page is not part of your role's views.",
+  switchAccount: 'Switch account',
+  signOut: 'Sign out',
   yourRoles: 'Your roles',
   yourRolesNote: 'One sign-in and one combined view. You never switch roles.',
   roleLabels: { admin: 'Admin', supervisor: 'Supervisor', agent: 'Agent' },

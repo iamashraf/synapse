@@ -37,6 +37,9 @@ class FakeLister:
         return list(self.rooms.get(room, []))
 
 
+SID = "PA_first"  # the sid the shared test helpers report
+
+
 class Clock:
     t = 1000.0
 
@@ -55,6 +58,7 @@ class Rig:
         self.call = self.c.post("/calls").json()
         self.cid = self.call["call_id"]
         self.call["worker_token"] = self.app.state.calls[self.cid]["worker_token"]
+        self.app.state.calls[self.cid]["caller_sid"] = SID  # the caller has joined: state reads need a sid call-state holds
 
     def tick(self, at=None):
         if at is not None:
@@ -69,7 +73,7 @@ class Rig:
         return (r["action"], r["outcome"], r["reason"])
 
     def state_status(self, token):
-        return self.c.get(f"/calls/{self.cid}/state", headers={"Authorization": f"Bearer {token}"}).status_code
+        return self.c.get(f"/calls/{self.cid}/state", headers={"Authorization": f"Bearer {token}", "X-Caller-Sid": SID}).status_code
 
     def meta(self, i=-1):
         return json.loads(self.d.calls[i][2])
@@ -238,7 +242,8 @@ def test_redispatch_voids_a_confirmation_heard_by_the_dead_worker(rig):
     new = {**rig.call, "worker_token": rig.meta()["worker_token"]}
     r = action(rig.app, new, "freeze_card")
     assert r.status_code == 403 and "not confirmed" in r.json()["detail"]
-    assert action(rig.app, new, "confirm_freeze").status_code == 200  # the freeze is still pending: the caller says yes again
+    assert action(rig.app, new, "request_freeze").status_code == 200  # the flow is past its confirm step: the resumed agent asks again
+    assert action(rig.app, new, "confirm_freeze").status_code == 200  # and the caller says yes again
     assert action(rig.app, new, "freeze_card").status_code == 200
 
 
@@ -290,13 +295,13 @@ def probing_app(tmp_path, d):
 def test_first_dispatch_stores_the_worker_hash_before_dispatching(tmp_path):
     d = ProbingDispatcher()
     app, c = probing_app(tmp_path, d)
-    assert c.post("/calls").status_code == 200 and d.statuses == [200]
+    assert c.post("/calls").status_code == 200 and d.statuses == [409]  # 409: the token is known, the caller has not joined; a bad token is 403
 
 
 def test_each_retry_attempt_stores_its_own_hash_first(tmp_path):
     d = ProbingDispatcher(fail_first=True)
     app, c = probing_app(tmp_path, d)
-    assert c.post("/calls").status_code == 200 and d.statuses == [200, 200]
+    assert c.post("/calls").status_code == 200 and d.statuses == [409, 409]  # 409: each token is known, the caller has not joined
 
 
 def test_redispatch_stores_the_new_worker_hash_before_dispatching(tmp_path):

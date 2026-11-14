@@ -9,7 +9,7 @@ import pytest
 from fake_llm import FakeLLM, say
 from session_harness import Down, FakeMemory, fake_job_ctx, lost_card_harness, run_shutdown
 from test_callstate_store import action, to_lost_card
-from test_watcher import Rig
+from test_watcher import SID, Rig
 
 from livekit.agents import AgentSession
 from synapse.callmemory import CallMemory
@@ -131,7 +131,7 @@ def run_entry(monkeypatch, **kw):
 def test_a_superseded_or_ended_call_exits_silently(monkeypatch, status, resume):
     ctx = run_entry(monkeypatch, state=status, metadata={"call_id": "c1", "worker_token": "t", "resume": resume})
     assert ctx.session_started is False and ctx.llm_requests == 0 and ctx.shutdown_reason
-    assert "caller_joined" not in ctx.client_calls and "save" not in ctx.events  # nothing said, nothing saved
+    assert "save" not in ctx.events  # nothing said, nothing saved (the join report goes first: call-state's reads need the sid)
 
 
 def test_an_ended_call_exits_silently(monkeypatch):
@@ -173,7 +173,7 @@ def test_resume_failed_says_one_fixed_line_then_ends_the_call(tmp_path):
     h = lost_card_harness(tmp_path, start=lambda **_: ResumeFailed(), responses=[], verified=False, active="front_door")
     h.runner.run(asyncio.sleep(0.05))
     assert h.assistant_texts() == [RESUME_FAILED] and h.llm.requests == []  # no model call, so no bank tool
-    assert h.allowed_actions() == []
+    assert h.allowed_actions() == ["caller_joined"]  # the join report only: no bank action
 
 
 def test_resume_failed_line_text():
@@ -402,6 +402,8 @@ def crash_and_resume(rig, responses):
         transport = httpx.ASGITransport(app=rig.app)
         client = CallStateClient(rig.cid, meta["worker_token"], agent="front_door", base_url=BASE, transport=transport)
         try:
+            client.caller_sid = SID  # as agent.py does: call-state reads need the caller's sid, reported first
+            await client.caller_joined(client.caller_sid)
             record = await fetch_record(client)
             session = AgentSession(llm=llm, userdata=CallDeps(rig.cid, client, FakeMemory()))
             await session.start(agent=resumed_agent(record))
@@ -416,7 +418,7 @@ def crash_and_resume(rig, responses):
         finally:
             await client.aclose()
     texts = asyncio.run(go())
-    return texts, rig.rows()[before:], llm
+    return texts, [r for r in rig.rows()[before:] if r["action"] not in ("caller_joined", "caller_rejoined")], llm
 
 
 def test_a_resumed_agent_does_not_freeze_what_the_dead_agent_was_asking(tmp_path):

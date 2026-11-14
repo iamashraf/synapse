@@ -1,7 +1,7 @@
 """7e ruling (spec C2/R1): with voice enrolment on, an enrolled voice match is enough for the lost-card BLOCK step only
 (entry to lost_card, list_cards, request/confirm/freeze). Everything else stays strong_verified. See ADR 0066 addendum."""
 import pytest
-from test_voice_callstate import DOB, act, dob, handoff, keypad, make_env, record, second_call, unit, voice
+from test_voice_callstate import DOB, act, dob, handoff, keypad, make_env, record, second_call, state, unit, voice
 from test_voice_callstate import staff_file  # noqa: F401
 
 from synapse.callstate.voiceprints import VoicePrints
@@ -27,6 +27,22 @@ def test_an_enrolled_voice_blocks_a_card_without_the_date_of_birth(tmp_path, on)
     joined_by_voice(env)
     for name in BLOCK:
         assert act(env, name, "card-1").status_code == 200, name
+
+
+def test_state_carries_the_tier_for_memory_and_the_voice_caller_is_refused_recall_by_policy(tmp_path, on):
+    from dataclasses import replace
+    from synapse.policy.engine import authorize
+    from synapse.policy.rules import ACTIONS, RULES
+    from policy_cases import AGENT_MEM, CALL_ID, ctx, facts
+    from synapse.policy.model import Resource
+    env = make_env(tmp_path)
+    joined_by_voice(env)
+    assert state(env)["tier"] == "voice_verified"
+    assert dob(env, DOB).status_code == 200 and state(env)["tier"] == "strong_verified"
+    res = Resource("call", CALL_ID, attrs={})
+    for tier, allow in (("voice_verified", False), ("strong_verified", True)):
+        d = authorize(AGENT_MEM, "memory.recall", res, ctx(facts(tier=tier)), rules=RULES, actions=ACTIONS)
+        assert d.allow is allow, tier
 
 
 def test_the_same_voice_is_still_refused_account_data_replacement_order_and_dispute(tmp_path, on):

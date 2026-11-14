@@ -18,7 +18,8 @@ AGENT, CAP = F({"agent"}), F({"capability"})
 SUBJECT_READERS = F({"memory", "knowledge"})
 P6_CONDITIONS = ("bound_to_call", "call_verified", "action_allowed", "card_known", "card_owned")
 VERIFIED_CALLER = ("bound_to_call", "caller_verified")
-MEMORY_ACTIONS, KNOWLEDGE_ACTIONS = F({"memory.recall", "memory.save"}), F({"knowledge.search"})
+STRONG_CALLER = ("bound_to_call", "caller_strong")  # recall returns earlier calls: a voice match alone is not enough
+KNOWLEDGE_ACTIONS = F({"knowledge.search"})
 
 RULES: tuple[Rule, ...] = (
     Rule("P0a", F({"page.read"}), listeners=PUBLIC),
@@ -51,8 +52,10 @@ RULES: tuple[Rule, ...] = (
     # not P7's pending_for_card first: today's freeze_card answers "not confirmed" when nothing is pending, and
     # confirmed_in_window already checks that a freeze is pending for this card
     Rule("P7a", F(BANK & RUNS), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("confirmed_in_window",)),
-    Rule("P8", MEMORY_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
-    Rule("P8L", MEMORY_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=VERIFIED_CALLER, legacy=True),
+    Rule("P8", F({"memory.save"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
+    Rule("P8L", F({"memory.save"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=VERIFIED_CALLER, legacy=True),
+    Rule("P8R", F({"memory.recall"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=STRONG_CALLER),
+    Rule("P8RL", F({"memory.recall"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=STRONG_CALLER, legacy=True),
     Rule("P9", F({"memory.forget"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
     Rule("P9L", F({"memory.forget"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=VERIFIED_CALLER, legacy=True),
     Rule("P10", KNOWLEDGE_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=F({"knowledge"}),

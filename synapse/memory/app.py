@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from synapse.bodylimit import BodyLimit
 from synapse.callstate.staff_auth import read_token
 from synapse.guard import redact_keypad
+from synapse.specialists import meets_tier
 from synapse.tls.clients import sync_transport
 from synapse.tracing import AGENT_HEADER, inject_headers, make_provider, set_outcome, trace_requests
 
@@ -85,7 +86,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     if provider := tracer_provider or make_provider("memory"):
         trace_requests(app, "memory", provider)
 
-    def verified_customer(call_id, authorization, caller_sid, allow_ended=False):
+    def verified_customer(call_id, authorization, caller_sid, allow_ended=False, strong=False):
         scheme, _, token = (authorization or "").partition(" ")
         if scheme != "Bearer" or not 1 <= len(token) <= 256:
             raise HTTPException(403, "bad token")
@@ -96,6 +97,9 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             raise HTTPException(403, "bad token")
         if st.get("state") not in ("verified", "ended" if allow_ended else "verified") or not st.get("customer_id"):
             set_outcome("refused", "caller not verified")
+            raise HTTPException(403, "caller not verified")
+        if strong and not meets_tier(st.get("tier", "unverified"), "strong_verified"):  # a voice match alone does not open earlier calls
+            set_outcome("refused", "tier too low")
             raise HTTPException(403, "caller not verified")
         return st["customer_id"]
 
@@ -146,7 +150,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
 
     @app.get("/calls/{call_id}/memory")
     def recall(call_id: str, q: str = "", limit: int = Query(5, ge=1, le=50), authorization: str = Header(""), x_caller_sid: str = Header("")):
-        cust = verified_customer(call_id, authorization, x_caller_sid)
+        cust = verified_customer(call_id, authorization, x_caller_sid, strong=True)
         fq = _fts_query(q)
         with lock:
             purge()

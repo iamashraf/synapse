@@ -215,14 +215,20 @@ bank_case("P7a", "freeze_card confirmed a moment ago", "freeze_card", allow=True
 # P8 / P9 / P10 (and the legacy rows)
 M = lambda ended=False: call_res(allow_ended=ended)  # noqa: E731
 for rule, subj in (("P8", AGENT_MEM), ("P8L", AGENT_CAP)):
-    for act in ("memory.recall", "memory.save"):
-        add(rule, f"{act} verified", subj, act, M(), OPEN, True)
-        add(rule, f"{act} unverified", subj, act, M(), ctx(facts("unverified", None)), False, reason="caller not verified")
-        add(rule, f"{act} wrong call", replace(subj, bound_call=OTHER_CALL), act, M(), OPEN, False, reason="bad token")
-        add(rule, f"{act} wrong audience", AGENT_KNW, act, M(), OPEN, False, "P29", "wrong audience")
-    add(rule, "recall after the call ended", subj, "memory.recall", M(), ENDED, False, reason="caller not verified")
+    add(rule, "memory.save verified", subj, "memory.save", M(), OPEN, True)
+    add(rule, "memory.save unverified", subj, "memory.save", M(), ctx(facts("unverified", None)), False, reason="caller not verified")
+    add(rule, "memory.save wrong call", replace(subj, bound_call=OTHER_CALL), "memory.save", M(), OPEN, False, reason="bad token")
+    add(rule, "memory.save wrong audience", AGENT_KNW, "memory.save", M(), OPEN, False, "P29", "wrong audience")
     add(rule, "save at hang-up", subj, "memory.save", M(True), ENDED, True)
     add(rule, "save with no customer ever", subj, "memory.save", M(True), ctx(facts("ended", None)), False, reason="caller not verified")
+    add(rule, "save by a voice-verified caller", subj, "memory.save", M(), ctx(facts(tier="voice_verified")), True)
+for rule, subj in (("P8R", AGENT_MEM), ("P8RL", AGENT_CAP)):
+    add(rule, "memory.recall verified", subj, "memory.recall", M(), OPEN, True)
+    add(rule, "memory.recall unverified", subj, "memory.recall", M(), ctx(facts("unverified", None)), False, reason="caller not verified")
+    add(rule, "memory.recall wrong call", replace(subj, bound_call=OTHER_CALL), "memory.recall", M(), OPEN, False, reason="bad token")
+    add(rule, "memory.recall wrong audience", AGENT_KNW, "memory.recall", M(), OPEN, False, "P29", "wrong audience")
+    add(rule, "recall after the call ended", subj, "memory.recall", M(), ENDED, False, reason="caller not verified")
+    add(rule, "recall by a voice-verified caller", subj, "memory.recall", M(), ctx(facts(tier="voice_verified")), False, reason="caller not verified")
 for rule, subj in (("P9", AGENT_MEM), ("P9L", AGENT_CAP)):
     add(rule, "forget verified", subj, "memory.forget", M(), OPEN, True)
     add(rule, "forget unverified", subj, "memory.forget", M(), ctx(facts("unverified", None)), False, reason="caller not verified")

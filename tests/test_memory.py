@@ -20,13 +20,15 @@ class FakeCallState:
             "b": ("tok-b", "verified", "C1002"),
             "u": ("tok-u", "unverified", None),
             "e": ("tok-e", "ended", "C1001"),
+            "v": ("tok-v", "verified", "C1001"),
         }
+        self.tiers = {"v": "voice_verified"}  # every other call is strong_verified
 
     def get_state(self, call_id, token, caller_sid=""):
         tok, state, cust = self.calls.get(call_id, (None, None, None))
         if token != tok:
             raise PermissionError
-        return {"state": state, "customer_id": cust}
+        return {"state": state, "customer_id": cust, "tier": self.tiers.get(call_id, "strong_verified")}
 
 
 class Clock:
@@ -79,6 +81,14 @@ def test_unverified_is_403(env):
     assert save(c, "u", "x").status_code == 403
     assert recall(c, "u", "x").status_code == 403
     assert c.delete("/calls/u/memory", headers=auth("u")).status_code == 403
+
+
+def test_voice_verified_caller_cannot_recall_but_can_save(env):
+    c, _ = env
+    assert save(c, "v", "x").status_code == 200
+    r = recall(c, "v", "x")
+    assert r.status_code == 403 and r.json()["detail"] == "caller not verified"
+    assert recall(c, "a", "x").status_code == 200
 
 
 def test_bad_token_and_unknown_call_403(env):
@@ -312,7 +322,7 @@ def test_the_workers_sid_header_is_forwarded_unchanged_to_call_state(tmp_path):
 
     def handler(request):
         seen.append(request.headers.get("x-caller-sid"))
-        return httpx.Response(200, json={"state": "verified", "customer_id": "C1001"})
+        return httpx.Response(200, json={"state": "verified", "customer_id": "C1001", "tier": "strong_verified"})
     c = TestClient(create_app(HttpCallState("http://cs", transport=httpx.MockTransport(handler)), str(tmp_path / "m.db")))
     h = {"Authorization": "Bearer tok-a"}
     assert c.get("/calls/a/memory", headers={**h, "X-Caller-Sid": "PA_first"}).status_code == 200

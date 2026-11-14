@@ -3,7 +3,7 @@
 Handlers read their facts first (the card they looked up, the origin check, the limiter's answer) and pass them in
 `Resource.attrs`; call facts come from `Context.call`. The reasons are the text call-state has always answered with.
 A condition that needs call facts and finds none raises, and the engine denies with P-ERR."""
-from synapse.specialists import FRONT_DOOR, names
+from synapse.specialists import FRONT_DOOR, meets_tier, names
 
 from . import calls
 from .engine import condition
@@ -140,6 +140,12 @@ def caller_verified(s: Subject, r: Resource, ctx: Context) -> str | None:
     c = _call(ctx)
     ok_states = ("verified", "ended") if r.attrs.get("allow_ended") else ("verified",)  # a summary is saved at hang-up
     return None if c.state in ok_states and c.customer_id else "caller not verified"
+
+
+@condition("caller_strong")
+def caller_strong(s: Subject, r: Resource, ctx: Context) -> str | None:
+    c = _call(ctx)
+    return None if c.state == "verified" and c.customer_id and meets_tier(c.record.tier, "strong_verified") else "caller not verified"
 
 
 @condition("call_not_ended")

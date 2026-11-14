@@ -82,7 +82,7 @@ def test_verify_success_and_state(env):
     call = mk(c)
     assert verify(c, call).status_code == 200
     s = c.get(f"/calls/{call['call_id']}/state", headers=worker(call)).json()
-    assert s == {"state": "verified", "customer_id": "C1001"}
+    assert s == {"state": "verified", "tier": "strong_verified", "customer_id": "C1001"}
 
 
 def test_wrong_pin(env):
@@ -1317,7 +1317,7 @@ def test_state_with_the_right_sid_answers(tmp_path):
     c, _, _ = clocked(tmp_path)
     call = mk(c)
     assert verify(c, call).status_code == 200
-    assert hit(c, call, ("GET", "state", None)).json() == {"state": "verified", "customer_id": "C1001"}
+    assert hit(c, call, ("GET", "state", None)).json() == {"state": "verified", "tier": "strong_verified", "customer_id": "C1001"}
 
 
 def test_verify_is_refused_until_the_first_caller_report_is_recorded(tmp_path):
@@ -1441,7 +1441,7 @@ def test_a_read_with_a_stale_sid_is_refused_and_changes_nothing(tmp_path, route)
     assert (r.status_code, r.json()) == (403, {"detail": "caller sid mismatch"})
     assert c.app.state.calls[call["call_id"]] == before and len(rows(audit)) == n
     assert c.app.state.calls[call["call_id"]]["caller_sid"] == "PA_first"
-    assert hit(c, call, ("GET", "state", None)).json() == {"state": "verified", "customer_id": "C1001"}
+    assert hit(c, call, ("GET", "state", None)).json() == {"state": "verified", "tier": "strong_verified", "customer_id": "C1001"}
 
 
 def test_a_voice_only_handoff_is_refused_once_by_the_tier_gate(env):

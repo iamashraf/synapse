@@ -130,7 +130,7 @@ def voiced(env):
 
 def test_matching_probe_sets_voice_verified(env):
     assert voice(env, "C1001", unit(0)).json() == {"verified": True}
-    assert record(env)["tier"] == "voice_verified" and state(env) == {"state": "verified", "customer_id": "C1001"}
+    assert record(env)["tier"] == "voice_verified" and state(env) == {"state": "verified", "tier": "voice_verified", "customer_id": "C1001"}
     assert audit(env)[-1]["action"] == "voice_verify" and audit(env)[-1]["outcome"] == "allowed"
 
 
@@ -538,7 +538,7 @@ def test_reset_verification_returns_call_to_unverified(voiced):
     assert act(voiced, "list_cards").status_code in (200, 403)
     r = voiced.c.post(f"/calls/{voiced.id}/reset_verification", headers=voiced.auth)
     assert r.status_code == 200
-    assert record(voiced)["tier"] == "unverified" and state(voiced) == {"state": "unverified"}
+    assert record(voiced)["tier"] == "unverified" and state(voiced) == {"state": "unverified", "tier": "unverified"}
     assert act(voiced, "list_cards").status_code == 403
 
 
@@ -553,12 +553,12 @@ def test_reset_keeps_attempt_count(env):
 def test_reset_refused_after_end(voiced):
     voiced.c.post(f"/calls/{voiced.id}/end", headers=voiced.auth)
     assert voiced.c.post(f"/calls/{voiced.id}/reset_verification", headers=voiced.auth).status_code == 409
-    assert state(voiced) == {"state": "ended", "customer_id": "C1001"}
+    assert state(voiced) == {"state": "ended", "tier": "voice_verified", "customer_id": "C1001"}
 
 
 def test_hangup_keeps_customer_for_save_at_close(voiced):
     voiced.c.post(f"/calls/{voiced.id}/end", headers=voiced.auth)
-    assert state(voiced) == {"state": "ended", "customer_id": "C1001"}
+    assert state(voiced) == {"state": "ended", "tier": "voice_verified", "customer_id": "C1001"}
 
 
 def test_handoff_refused_when_tier_too_low(env):

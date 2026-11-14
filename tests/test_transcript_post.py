@@ -29,7 +29,7 @@ def run(monkeypatch, send, post, *, hold=0.05):
 def test_each_final_line_is_posted_in_order_with_who(monkeypatch):
     posted = []
 
-    async def post(self, who, text):
+    async def post(self, who, text, origin=None):
         posted.append((who, text))
         return True
 
@@ -44,7 +44,7 @@ def test_each_final_line_is_posted_in_order_with_who(monkeypatch):
 def test_other_items_and_empty_text_are_not_posted(monkeypatch):
     posted = []
 
-    async def post(self, who, text):
+    async def post(self, who, text, origin=None):
         posted.append((who, text))
         return True
 
@@ -60,7 +60,7 @@ def test_other_items_and_empty_text_are_not_posted(monkeypatch):
 def test_a_line_is_cut_only_at_the_most_call_state_accepts(monkeypatch):
     posted = []
 
-    async def post(self, who, text):
+    async def post(self, who, text, origin=None):
         posted.append(text)
         return True
     run(monkeypatch, lambda h: h(message("user", "x" * 2500)), post)
@@ -70,7 +70,7 @@ def test_a_line_is_cut_only_at_the_most_call_state_accepts(monkeypatch):
 def test_a_failing_post_never_disturbs_the_call_and_logs_only_the_type(monkeypatch, caplog):
     calls = []
 
-    async def post(self, who, text):
+    async def post(self, who, text, origin=None):
         calls.append(text)
         raise RuntimeError("boom with a secret text 4821")
 
@@ -85,7 +85,7 @@ def test_a_failing_post_never_disturbs_the_call_and_logs_only_the_type(monkeypat
 
 
 def test_a_slow_post_does_not_block_the_handler_or_the_close(monkeypatch):
-    async def post(self, who, text):
+    async def post(self, who, text, origin=None):
         await asyncio.Event().wait()  # never returns
 
     ctx = run(monkeypatch, lambda h: [h(message("user", f"line {i}")) for i in range(300)], post, hold=0.01)
@@ -93,7 +93,7 @@ def test_a_slow_post_does_not_block_the_handler_or_the_close(monkeypatch):
 
 
 def test_a_full_queue_drops_lines_and_logs_it(monkeypatch, caplog):
-    async def post(self, who, text):
+    async def post(self, who, text, origin=None):
         await asyncio.Event().wait()
     with caplog.at_level(logging.WARNING):
         run(monkeypatch, lambda h: [h(message("user", f"line {i}")) for i in range(agent.TRANSCRIPT_QUEUE + 5)], post, hold=0.01)

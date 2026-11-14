@@ -163,9 +163,9 @@ MESSAGES = {"missing": "Live calls are not configured on this server.",
             "rejected": "The gateway is not authorised to read live calls; check the staff token setting."}
 
 
-def _down(request: Request, who: Subject, call_id: str | None, cause: str = "down") -> ApiError:
+def _down(request: Request, who: Subject, call_id: str | None, cause: str = "down", action: str = "calls.read") -> ApiError:
     try:
-        request.app.state.ctx.audit.write(who.user.id, "calls.read", request.url.path, "failure", call_id=call_id,
+        request.app.state.ctx.audit.write(who.user.id, action, request.url.path, "failure", call_id=call_id,
                                           reason="upstream_down")
     except Exception as e:
         log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))

@@ -6,7 +6,7 @@ import logging
 import httpx
 import pytest
 
-from console_fixtures import CALL, CALL2, PLANTED, TRACE, Env, calls_env
+from console_fixtures import PW, CALL, CALL2, PLANTED, TRACE, Env, calls_env
 from test_console_masking import SPOKEN, leaked
 from synapse.console.callstate_client import CallStateDown, HttpCallState
 
@@ -259,10 +259,22 @@ def test_expired_session_is_401_on_every_calls_route(tmp_path):
         assert env.sup.get(url).status_code == 401, url
 
 
-def test_every_role_holds_calls_read_so_there_is_no_wrong_role_403_and_a_signed_out_user_is_401(tmp_path):
-    # documents the table: agent/supervisor/admin all hold calls.read; the negative is the anonymous 401
+def test_only_supervisor_and_agent_hold_the_calls_view_admins_get_403_everywhere(tmp_path):
     from synapse.console.routes_table import ROLE_PERMISSIONS
-    assert all("calls.read" in p for p in ROLE_PERMISSIONS.values())
+    assert {r for r, p in ROLE_PERMISSIONS.items() if "calls.read" in p or "calls.watch" in p} == {"supervisor", "agent"}
+    env = calls_env(tmp_path)
+    env.cs.start(CALL)
+    users = env.app.state.ctx.users
+    for name, kw in (("root", dict(role="superuser")), ("onlyadm", dict(role="admin")),
+                     ("duo", dict(role="admin", roles=("admin", "supervisor")))):
+        users.add_user(name, PW, **kw)
+    for name, want in (("root", 403), ("onlyadm", 403), ("duo", 200)):
+        c = env.session(name)
+        for url in ("/api/calls", f"/api/calls/{CALL}", "/api/events"):
+            r = c.get(url) if want == 403 else c.get(url) if url != "/api/events" else None
+            if r is not None:
+                assert r.status_code == want, (name, url)
+        assert [i["id"] for i in c.get("/api/me").json()["nav"] if i["id"] == "calls"] == (["calls"] if want == 200 else [])
 
 
 def test_extra_upstream_fields_are_ignored(tmp_path):

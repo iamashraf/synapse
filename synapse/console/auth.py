@@ -14,12 +14,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from .audit import AuditWriter
-from .authz import authorize, nav, permissions
+from .authz import authorize, home, nav, permissions
 from .routes_table import ROLE_ACTIONS, SIGNED_IN
 from .errors import ApiError, error_response
 from .sessions import Sessions
 from .throttle import ANON, RateLimit, Throttle
-from .users import User, Users, fold
+from .users import User, Users, fold, password_reasons
+from . import seedfile_cleanup
 
 log = logging.getLogger("synapse.console")
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
@@ -48,6 +49,7 @@ class Ctx:
     second_factor: SecondFactor
     secure_cookie: bool
     origins: frozenset = frozenset()  # exact Origin values a login may come from
+    bootstrap_file: str | None = None
     limiter: RateLimit = field(default_factory=lambda: RateLimit(time.time))  # state-changing requests, per session
     slots: threading.BoundedSemaphore = field(default_factory=lambda: threading.BoundedSemaphore(SCRYPT_SLOTS))
 
@@ -95,6 +97,8 @@ def require(action: str):
         user = ctx.users.get(s.user_id) if s else None  # get() is None for a disabled user
         if not s or not user:
             raise ApiError(401, "unauthenticated", "Sign in to continue.")
+        if user.must_change_password and action not in SIGNED_IN:  # the three signed-in routes stay open: me, logout, password
+            raise ApiError(403, "password_change_required", "Change your password to continue.")
         if request.method not in SAFE_METHODS:
             if not origin_ok(ctx, request):
                 audit(ctx, user.id, "csrf", request.url.path, "denied", "csrf_invalid")
@@ -122,7 +126,20 @@ class LoginBody(BaseModel):
     password: str
 
 
-def _read_login(ctx: Ctx, request: Request, raw: bytes) -> LoginBody:
+class ActivateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    username: str
+    invite_code: str
+    new_password: str
+
+
+class PasswordBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    current: str
+    new: str
+
+
+def _read_login(ctx: Ctx, request: Request, raw: bytes, model=LoginBody):
     """The cheap checks that run before any scrypt."""
     if not origin_ok(ctx, request):
         raise ApiError(403, "forbidden", "This request did not come from the console.")
@@ -131,7 +148,7 @@ def _read_login(ctx: Ctx, request: Request, raw: bytes) -> LoginBody:
     if len(raw) > LOGIN_BODY_MAX:
         raise ApiError(413, "body_too_large", "The request body is too large.")
     try:
-        return LoginBody.model_validate(json.loads(raw))
+        return model.model_validate(json.loads(raw))
     except (ValueError, ValidationError):  # no details: they could echo what was typed
         raise ApiError(422, "invalid_request", "The request has the wrong shape.") from None
 
@@ -176,6 +193,82 @@ def _attempt(ctx: Ctx, body: LoginBody, device: str, replace: str | None):
     return out
 
 
+BAD_INVITE = "That invitation is not valid."
+BUSY = "The server is busy. Try again in a few seconds."
+
+
+def _guarded(ctx: Ctx, uid, key: str, dev: str):
+    """The throttle check and the scrypt slot every password-grade attempt shares with login: a 429 response, or None."""
+    wait = ctx.throttle.retry_after(key, dev)
+    if wait:
+        e = error_response(429, "rate_limited", "Too many attempts. Try again later.")
+        e.headers["Retry-After"] = str(wait)
+        return e
+    if not ctx.slots.acquire(blocking=False):
+        e = error_response(429, "rate_limited", BUSY)
+        e.headers["Retry-After"] = "5"
+        return e
+    return None
+
+
+def _activate(ctx: Ctx, body: ActivateBody):
+    uid = ctx.users.find(body.username)
+    who = "inv:" + (str(uid) if uid else "x" + hashlib.sha256(fold(body.username).encode()).hexdigest()[:16])  # its own bucket: bad codes never lock sign-in
+    busy = _guarded(ctx, uid, who, ANON)
+    if busy is not None:
+        audit(ctx, None, "invite.use", "invite", "denied", "locked")
+        return busy
+    sid = ctx.users.get_any(uid).staff_id if uid else None
+    try:  # the success row is written inside the activation transaction: if it fails, the password is not set
+        res = ctx.users.activate(body.username, body.invite_code, body.new_password, ctx.sessions.clock(),
+                                 lambda: audit(ctx, sid, "invite.use", f"user:{sid}", "success", "invite_used"))
+    finally:
+        ctx.slots.release()
+    if res == "invalid":
+        ctx.throttle.fail(who, ANON)
+        audit(ctx, None, "invite.use", "invite", "refused", "invite_refused")  # no user text, not even a hash of it
+        raise ApiError(401, "invalid_invite", BAD_INVITE)
+    if res == "weak":
+        raise ApiError(400, "weak_password", "That password is not strong enough.",
+                       {"reasons": password_reasons(body.username, body.new_password)})
+    ctx.throttle.clear(who, ANON)
+    return Response(status_code=204)  # no session: the person signs in next
+
+
+def _change_password(ctx: Ctx, who: Subject, body: PasswordBody, device: str):
+    u = who.user
+    dev = ctx.throttle.device_bucket(u.id, device)
+    busy = _guarded(ctx, u.id, str(u.id), dev)
+    if busy is not None:
+        audit(ctx, u.staff_id, "password.change", f"user:{u.staff_id}", "denied", "locked")
+        return busy
+    try:
+        ok = ctx.users.verify(u.name, body.current)
+        reasons = password_reasons(u.name, body.new, body.current) if ok else []
+        if ok and not reasons:
+            audit(ctx, u.staff_id, "password.change", f"user:{u.staff_id}", "attempt", "ok")
+            ctx.users.set_password(u.id, body.new)  # ends every session of the user, this one included
+    finally:
+        ctx.slots.release()
+    if not ok:
+        ctx.throttle.fail(str(u.id), dev)
+        audit(ctx, u.staff_id, "password.change", f"user:{u.staff_id}", "failure", "sign_in_failed")
+        raise ApiError(401, "invalid_credentials", BAD_LOGIN)
+    ctx.throttle.clear(str(u.id), dev)
+    if reasons:
+        raise ApiError(400, "weak_password", "That password is not strong enough.", {"reasons": reasons})
+    sid, _ = ctx.sessions.create(u.id)  # the rotated session
+    try:
+        audit(ctx, u.staff_id, "password.change", f"user:{u.staff_id}", "success", "password_changed")
+    except ApiError:
+        pass  # the attempt row is written and the change is done: do not lose the new session
+    if u.role == "superuser" and u.name == "superuser":
+        seedfile_cleanup.after_first_change(ctx.bootstrap_file)
+    out = Response(status_code=204)
+    out.set_cookie(ctx.cookie_name, sid, httponly=True, samesite="strict", secure=ctx.secure_cookie, path="/")
+    return out
+
+
 def build_router() -> APIRouter:
     r = APIRouter(prefix="/api")
 
@@ -202,7 +295,29 @@ def build_router() -> APIRouter:
     @r.get("/me")
     def me(who: Subject = Depends(require("session.read"))):
         u = who.user
-        return {"user": {"id": str(u.id), "name": u.name, "role": u.role}, "permissions": permissions(u.role), "nav": nav(u.role),
+        return {"user": {"id": str(u.id), "staff_id": u.staff_id, "name": u.name, "role": u.role, "roles": list(u.all_roles)},
+                "must_change_password": u.must_change_password, "home": home(u.all_roles), "permissions": permissions(u.all_roles), "nav": nav(u.all_roles),
                 "live_updates": True, "csrf": who.csrf}
+
+    @r.post("/me/password", status_code=204, responses={400: {}, 401: {}, 429: {}},
+            openapi_extra={"requestBody": {"required": True, "content": {"application/json": {"schema": PasswordBody.model_json_schema()}}}})
+    async def password(request: Request, who: Subject = Depends(require("session.password"))):
+        ctx = _ctx(request)
+        body = _read_login(ctx, request, await request.body(), PasswordBody)
+        return await run_in_threadpool(_change_password, ctx, who, body, request.cookies.get(DEVICE_COOKIE, ""))
+
+    @r.post("/activate", status_code=204, responses={400: {}, 401: {}, 429: {}},
+            openapi_extra={"requestBody": {"required": True, "content": {"application/json": {"schema": ActivateBody.model_json_schema()}}}})
+    async def activate(request: Request):
+        ctx = _ctx(request)
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > LOGIN_BODY_MAX:
+            raise ApiError(413, "body_too_large", "The request body is too large.")
+        body = _read_login(ctx, request, await request.body(), ActivateBody)
+        if not ctx.limiter.allow("act:" + (request.client.host if request.client else "")):  # per source, whatever the name
+            e = error_response(429, "rate_limited", "Too many attempts. Try again later.")
+            e.headers["Retry-After"] = "60"
+            return e
+        return await run_in_threadpool(_activate, ctx, body)
 
     return r

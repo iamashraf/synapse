@@ -344,6 +344,22 @@ def test_the_cue_does_not_cross_lines_and_masking_is_idempotent():
     assert mask_display(out) == out
 
 
+# --- cue "code" (weak: 3-digit bar on that line), "three digits", "digits on the back", and spoken forms after a cue
+@pytest.mark.parametrize("text", [
+    "the code is 482", "code 4 8 2", "the code is four eight two", "area code 020", "the three digits on the back are 123", "three digits: 1 2 3",
+    "the digits on the back are four eight two", "digits on the back 123", "3 digits 482",
+    "the code is one twenty three", "the cvv is one twenty three", "pin four eighty two", "cvv one two three", "the security code is one hundred and twenty three"])
+def test_mask_display_withholds_cue_code_digits_and_spoken_forms(text):
+    out = mask_display(text)
+    assert "[number withheld]" in out and not re.search(r"\d{2,}|four|eight|twenty|hundred|one two|2 3| 4 | 8 ", out), out
+
+
+@pytest.mark.parametrize("text", ["I have 3 cards", "at 10 past 4", "my postcode is 482", "code 12", "the code is one of three", "the code is wrong",
+                                  "I have three cards", "ten past four", "one twenty three main street", "press 1 for the code"])
+def test_mask_display_cue_code_leaves_ordinary_lines_readable(text):
+    assert mask_display(text) == text
+
+
 @pytest.mark.parametrize("unit", ["pin ", "one-", "one", "one ", "pin1 ", "cvv 4 ", "one time ", "p i n ", "security ", "otp1,"])
 def test_cue_rules_are_linear_on_long_hostile_input(unit):
     import time

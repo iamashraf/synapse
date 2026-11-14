@@ -108,7 +108,11 @@ _ONES_RE = re.compile(rf"(?i)\b{_ONES}\b")
 # "press 1" and "482 pounds" stay readable. It masks more than the secret on that line: failing safe.
 _CUE = re.compile(r"(?i)(?<![a-z])(?:p[ .\-]{0,2}i[ .\-]{0,2}n(?: ?code)?s?|pass ?code|password|cvv2?|cvc2?|cv2|cvn|csc|"
                   r"security[\s-]{0,3}code|verification[\s-]{0,3}code|one[\s-]{0,3}time[\s-]{0,3}code|otp|secret[\s-]{0,3}number|"
-                  r"code on the back|(?:three|3)[\s-]{0,3}digit code|access code|card security number)(?![a-z])")
+                  r"code on the back|digits on the back|(?:three|3)[\s-]{0,3}digits?(?: code)?|access code|card security number)(?![a-z])")
+# The bare word "code" is a weaker cue ("the code is 482", but also "area code", "code 12", "the code is one of three"): it lowers
+# the bar to 3 digits on that line instead of withholding every number. Decision: "area code 020" and "error code 404" are
+# masked too (failing safe); "postcode" is not a cue; "code 12" and "one of three" stay readable.
+_CODE_CUE = re.compile(r"(?i)(?<![a-z])code(?![a-z])")
 _CUED_ITEM = rf"(?:{_ITEM}|\b(?:hundred|thousand)\b)"
 _CUED_RUN = re.compile(rf"(?i){_CUED_ITEM}(?:[\s,.\-/;:_+]+(?:and\s+)?{_CUED_ITEM})*")
 
@@ -141,9 +145,14 @@ def redact_keypad(text: str, min_digits: int = 4) -> str:
     text = "".join("-" if unicodedata.category(c) == "Pd" or c == "\u2212" else " " if unicodedata.category(c) == "Zs" else c
                    for c in text)
 
-    def mask(m):
-        return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= min_digits else m.group()
-    text = "\n".join(_CUED_RUN.sub("[number withheld]", line) if _CUE.search(line) else line for line in text.split("\n"))
+    def mask(m, n=min_digits):
+        return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= n else m.group()
+
+    def cue_line(line):
+        if _CUE.search(line):
+            return _CUED_RUN.sub("[number withheld]", line)
+        return _RUN.sub(lambda m: mask(m, min(3, min_digits)), line) if _CODE_CUE.search(line) else line
+    text = "\n".join(cue_line(line) for line in text.split("\n"))
     return _RUN.sub(mask, text)
 
 

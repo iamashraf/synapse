@@ -22,6 +22,7 @@ facts a correct answer must contain (`must_contain`, each a substring of that se
 """
 import hashlib
 import json
+import logging
 import os
 import re
 import stat
@@ -66,42 +67,68 @@ try:
     import posix as _raw   # the C open, which no test patch of os.open can replace
 except ImportError:   # pragma: no cover
     _raw = os
-_DIGESTS: dict = {}   # in memory only: (path, dev, ino, size, mtime) -> sha256 of a protected file. Never logged or printed.
+PIN = EVAL_DIR / "heldout.pin"   # not an answers_* name; written by scripts/pin_heldout_digest.py
+_WARNED_NO_PIN = False
+log = logging.getLogger(__name__)
 
 
-def _sha256(source, size: int) -> bytes:
-    """sha256 of the first `size` bytes of a regular file, given a path or a descriptor. Reads with pread (no seek)."""
+def _sha256(source, size: int) -> str:
+    """sha256 (hex) of the first `size` bytes of a regular file, given a path or a descriptor. Reads with pread (no seek)."""
     fd = source if isinstance(source, int) else _raw.open(source, os.O_RDONLY)
     try:
         h, off = hashlib.sha256(), 0
         while off < size and (chunk := os.pread(fd, min(1 << 20, size - off), off)):
             h.update(chunk)
             off += len(chunk)
-        return h.digest()
+        return h.hexdigest()
     finally:
         if not isinstance(source, int):
             os.close(fd)
 
 
-def _protected_digest(path: str, st: os.stat_result) -> bytes:
-    key = (path, st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
-    if key not in _DIGESTS:
-        _DIGESTS[key] = _sha256(path, st.st_size)
-    return _DIGESTS[key]
+def write_pin(file: Path, pin: Path = PIN) -> None:
+    """Write the pin for `file`: its size and sha256, nothing else. A deliberate step (scripts/pin_heldout_digest.py); the
+    test harness never calls it on the real held-out file."""
+    size = os.stat(file).st_size
+    pin.write_text(json.dumps({"size": size, "sha256": _sha256(file, size)}) + "\n", encoding="utf-8")
 
 
-def is_protected(file, eval_dir: Path = None, tune: Path = None) -> bool:
+def load_pin(pin: Path = PIN) -> tuple[int, str] | None:
+    """(size, sha256 hex) from the pin file. None when there is no pin: the copy check is then inert, with one warning per
+    process. A pin that exists but is malformed raises ValueError."""
+    global _WARNED_NO_PIN
+    try:
+        text = pin.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        if not _WARNED_NO_PIN:
+            _WARNED_NO_PIN = True
+            log.warning("no held-out pin at %s: a copy of the held-out file under another name is NOT detected; run scripts/pin_heldout_digest.py", pin)
+        return None
+    try:
+        d = json.loads(text)
+        size, digest = d["size"], d["sha256"]
+        if type(size) is not int or size < 0 or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise ValueError(f"malformed held-out pin {pin}: expected {{\"size\": int, \"sha256\": 64 hex}}") from None
+    return size, digest
+
+
+def is_protected(file, eval_dir: Path = None, tune: Path = None, pin: tuple[int, str] | None = None) -> bool:
     """Whether `file` (a path or an open descriptor) is an answers_* file in the eval directory other than the tuning file, or
-    has its bytes. Three checks, none of which shows a row of the file to anyone:
+    has its bytes. Three checks; the first two only stat, and none opens or reads the protected file:
     - by name, ignoring case (the disk may be case-insensitive), so a file that does not exist counts;
     - by file identity (device and inode, links followed), so a link or another name for it counts;
-    - by content, for a regular, non-empty file of the same size: a sha256 compared with the protected file's (kept in memory
-      only), so a COPY under any name counts. A copy that differs by one byte is a different file and is not caught.
+    - by pinned digest, for a regular file whose size equals the pin's: its sha256 is compared with the pin's, so a COPY under
+      any name counts. Only the candidate is read, never the protected file. A copy that differs by one byte is a different
+      file and is not caught. The pin (size and sha256, no rows) is made by scripts/pin_heldout_digest.py, re-run whenever the
+      held-out file changes. With `pin=None` (no pin file yet) this third check is inert; load_pin warns once.
     A directory entry named answers_* (not the tuning file) that cannot be stat'ed, such as a dangling link, makes the answer
     True: the scan cannot be trusted, so it fails closed.
 
-    Where it runs: production has only load_set's use of this (the gate script passes heldout=True for `--set heldout` alone).
-    The guard that applies it to every open exists only in the test harness (tests/conftest.py `heldout_read_guard`).
+    Where it runs: production has only load_set's use of this, without the pin (the gate script passes heldout=True for
+    `--set heldout` alone). The guard that applies it, with the pin, to every open exists only in the test harness
+    (tests/conftest.py `heldout_read_guard`).
 
     shortcut: the harness guard covers builtins.open, io.open, _io.open, Path.open, os.open (also with dir_fd, by re-checking the
     descriptor), io.FileIO, _io.FileIO, io.open_code, os.fdopen, tarfile's bound open, and a subprocess, posix_spawn or os.system
@@ -119,23 +146,15 @@ def is_protected(file, eval_dir: Path = None, tune: Path = None) -> bool:
             st, cand = os.stat(p), p
         else:
             return False
-        held = []
         with os.scandir(eval_dir) as entries:
             for e in entries:
                 if e.name.lower().startswith("answers_") and e.name.lower() != tune.name.lower():
                     try:
-                        est = e.stat()
+                        if _identity(e.stat()) == _identity(st):
+                            return True
                     except OSError:
                         return True
-                    if _identity(est) == _identity(st):
-                        return True
-                    held.append((e.path, est))
-        if st.st_size > 0 and stat.S_ISREG(st.st_mode):
-            same = [(path, est) for path, est in held if est.st_size == st.st_size and stat.S_ISREG(est.st_mode)]
-            if same:
-                mine = _sha256(cand, st.st_size)
-                return any(_protected_digest(path, est) == mine for path, est in same)
-        return False
+        return bool(pin and st.st_size == pin[0] > 0 and stat.S_ISREG(st.st_mode) and _sha256(cand, st.st_size) == pin[1])
     except OSError:
         return False
 

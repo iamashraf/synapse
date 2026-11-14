@@ -261,14 +261,16 @@ _REAL_OS_OPEN = os.open   # before any test patches it
 @pytest.fixture
 def standin(tmp_path, monkeypatch):
     from conftest import install_heldout_guard
-    from synapse.evals.answer_set import is_protected
+    from synapse.evals.answer_set import is_protected, load_pin, write_pin
     d = tmp_path / "eval"
     d.mkdir()
     (d / ("answers_" + "heldout.jsonl")).write_text("secret\n", encoding="utf-8")
     (d / "answers_tune.jsonl").write_text("tune\n", encoding="utf-8")
     (tmp_path / "innocent.txt").symlink_to(d / ("answers_" + "heldout.jsonl"))
     (tmp_path / "tune_link.txt").symlink_to(d / "answers_tune.jsonl")
-    install_heldout_guard(monkeypatch, lambda f: is_protected(f, d, d / "answers_tune.jsonl"))
+    write_pin(d / ("answers_" + "heldout.jsonl"), d / "heldout.pin")   # the owner's deliberate step, here on the stand-in
+    pin = load_pin(d / "heldout.pin")
+    install_heldout_guard(monkeypatch, lambda f: is_protected(f, d, d / "answers_tune.jsonl", pin))
     return d
 
 
@@ -357,8 +359,8 @@ def test_a_copy_under_another_name_is_refused_by_content_and_a_same_size_other_f
             os.close(out)
     fd = _REAL_OS_OPEN(copy, os.O_RDONLY)
     try:
-        from synapse.evals.answer_set import is_protected
-        assert is_protected(fd, standin, standin / "answers_tune.jsonl")
+        from synapse.evals.answer_set import is_protected, load_pin
+        assert is_protected(fd, standin, standin / "answers_tune.jsonl", load_pin(standin / "heldout.pin"))
     finally:
         os.close(fd)
 
@@ -381,3 +383,59 @@ def test_a_command_naming_the_protected_file_is_refused(standin, tmp_path, argv)
     with pytest.raises(PermissionError, match="held-out"):
         os.posix_spawn(cmd[0], cmd, {})
     subprocess.run(["cat", str(standin / "answers_tune.jsonl")], capture_output=True, check=True)   # the tuning file is fine
+
+
+def test_the_pin_holds_only_a_size_and_a_digest_and_a_malformed_one_raises(tmp_path):
+    from synapse.evals.answer_set import load_pin, write_pin
+    src = tmp_path / "src.bin"
+    src.write_bytes(b"secret\n")
+    write_pin(src, tmp_path / "x.pin")
+    assert load_pin(tmp_path / "x.pin") == (7, hashlib.sha256(b"secret\n").hexdigest())
+    assert "secret" not in (tmp_path / "x.pin").read_text()
+    for bad in ("not json", "{}", '{"size": "7", "sha256": "ab"}', '{"size": 7, "sha256": "zz"}', '{"size": -1, "sha256": "' + "a" * 64 + '"}'):
+        (tmp_path / "bad.pin").write_text(bad)
+        with pytest.raises(ValueError, match="pin"):
+            load_pin(tmp_path / "bad.pin")
+
+
+def test_no_pin_makes_the_copy_check_inert_with_one_warning(tmp_path, caplog):
+    import logging
+    import synapse.evals.answer_set as mod
+    d = tmp_path / "eval"
+    d.mkdir()
+    (d / ("answers_" + "heldout.jsonl")).write_text("secret\n")
+    (tmp_path / "copy.txt").write_text("secret\n")
+    mod._WARNED_NO_PIN = False
+    with caplog.at_level(logging.WARNING):
+        assert mod.load_pin(d / "heldout.pin") is None and mod.load_pin(d / "heldout.pin") is None
+    assert len([r for r in caplog.records if "pin" in r.getMessage()]) == 1
+    assert not mod.is_protected(tmp_path / "copy.txt", d, d / "answers_tune.jsonl", None)   # inert, not fail-closed
+    assert mod.is_protected(d / ("answers_" + "heldout.jsonl"), d, d / "answers_tune.jsonl", None)   # name and identity still hold
+
+
+def test_the_guard_never_opens_or_hashes_the_protected_file_itself(tmp_path, monkeypatch):
+    import synapse.evals.answer_set as mod
+    from conftest import install_heldout_guard
+    d = tmp_path / "eval"
+    d.mkdir()
+    held = d / ("answers_" + "heldout.jsonl")
+    held.write_text("secret\n")
+    (d / "answers_tune.jsonl").write_text("tune\n")
+    mod.write_pin(held, d / "heldout.pin")
+    pin = mod.load_pin(d / "heldout.pin")
+    (tmp_path / "copy.txt").write_text("secret\n")
+    (tmp_path / "same_size.txt").write_text("secreu\n")
+    opened = []
+    real = mod._raw.open
+    monkeypatch.setattr(mod._raw, "open", lambda p, *a, **kw: (opened.append(os.fsdecode(p)), real(p, *a, **kw))[1])
+    held.chmod(0)   # unreadable: any attempt to read it would raise
+    try:
+        install_heldout_guard(monkeypatch, lambda f: mod.is_protected(f, d, d / "answers_tune.jsonl", pin))
+        with pytest.raises(PermissionError, match="held-out"):
+            open(tmp_path / "copy.txt")
+        open(tmp_path / "same_size.txt").close()
+        with pytest.raises(PermissionError, match="held-out"):
+            open(held)
+    finally:
+        held.chmod(0o644)
+    assert str(held) not in opened and str(tmp_path / "copy.txt") in opened

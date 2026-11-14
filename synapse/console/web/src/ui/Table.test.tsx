@@ -124,14 +124,14 @@ describe('Table', () => {
     });
 
     it('opens a row once on a single click', async () => {
-      const { onActivate, bodyRows } = setup();
+      const { onActivate } = setup();
       await userEvent.click(screen.getByRole('row', { name: /Alpha/ }));
       expect(onActivate).toHaveBeenCalledTimes(1);
       expect(onActivate).toHaveBeenCalledWith(rows[1]);
     });
 
     it('does not open twice on a double-click', async () => {
-      const { onActivate, bodyRows } = setup();
+      const { onActivate } = setup();
       await userEvent.dblClick(screen.getByRole('row', { name: /Beta/ }));
       expect(onActivate).toHaveBeenCalledTimes(1);
     });

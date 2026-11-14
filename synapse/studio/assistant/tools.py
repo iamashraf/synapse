@@ -16,7 +16,7 @@ from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.flow import validate as flow_validate
 from synapse.flow.graphview import graph_view
 from synapse.flow.loader import FlowFormatError, load_text
-from synapse.guard import floor, quote_untrusted, screen
+from synapse.guard import floor
 from synapse.policy.model import Context, Resource, Subject
 from synapse.studio import catalogue, policy_rows
 from synapse.studio.assistant.store import AssistantStore, Session
@@ -162,24 +162,6 @@ def _audit(ctx: ToolContext, action: str, args: object, decision: str, reason: s
                                            user=s.user, role=s.role)))
 
 
-def _quote(value: Any, path: str, flagged: list[str]) -> Any:
-    """Free text (a string with a space or over 40 characters) is quoted as untrusted; one the screen flags is listed."""
-    if isinstance(value, dict):
-        return {k: _quote(v, f"{path}.{k}", flagged) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_quote(v, f"{path}[{i}]", flagged) for i, v in enumerate(value)]
-    if isinstance(value, str) and (len(value) > 40 or " " in value):  # shortcut: names and ids pass bare; Task 4 makes this per field
-        if screen(value).flagged:
-            flagged.append(path)
-        return quote_untrusted(value, "studio_definition")
-    return value
-
-
-def _quoted(value: Any) -> dict:
-    flagged: list[str] = []
-    return {"data": _quote(value, "", flagged), "flagged": flagged}
-
-
 class _Denied(Exception):
     pass
 
@@ -215,7 +197,7 @@ def _blocks(ctx: ToolContext, a: _BlocksRead) -> dict:
     drafts = ctx.store.list_drafts(a.kind, after=None, limit=100).items
     out += [{"name": d.name, "draft_rev": d.rev, "body": d.body} for d in drafts
             if ctx.subject.user in d.editors and a.name in (None, d.name)]
-    return _quoted(out[:20])
+    return {"blocks": out[:20]}  # free text is quoted by quoting.render_tool_result, where the model reads it
 
 
 def _flow_body(ctx: ToolContext, name: str) -> dict | None:
@@ -235,22 +217,22 @@ def _flows(ctx: ToolContext, a: _Named) -> dict:
     except FlowFormatError:
         return {"issues": ["flow_format"]}
     report = flow_validate.validate(doc)
-    return {**_quoted(graph_view(doc)), "issues": [{"code": i.code, "step": i.step} for i in report.issues]}
+    return {"graph": graph_view(doc), "issues": [{"code": i.code, "step": i.step} for i in report.issues]}
 
 
 def _bindings(ctx: ToolContext, a: _Empty) -> dict:
     if ctx.bindings is None:
         raise StoreError("state", "bindings")
     rows = [{k: v for k, v in r.items() if not (k == "body" and r.get("kind") == "shell")} for r in ctx.bindings.lines()]
-    return _quoted(rows)
+    return {"lines": rows}
 
 
 def _tags(ctx: ToolContext, a: _TagsRead) -> dict:
     if ctx.knowledge is None:
         raise StoreError("state", "knowledge")
-    out = {"tags": _quoted(ctx.knowledge.tags())}
-    if a.tag:  # at most 3 excerpts of 300 characters, quoted
-        out["excerpts"] = [quote_untrusted(t[:300], "document_excerpt") for t in ctx.knowledge.excerpts(a.tag, limit=3, chars=300)[:3]]
+    out = {"tags": ctx.knowledge.tags()}
+    if a.tag:  # at most 3 excerpts of 300 characters; quoting.render_tool_result quotes them as document_excerpt
+        out["excerpts"] = [t[:300] for t in ctx.knowledge.excerpts(a.tag, limit=3, chars=300)[:3]]
     return out
 
 

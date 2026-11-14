@@ -33,7 +33,8 @@ from synapse.bodylimit import BodyLimit
 from synapse.callmemory import CallMemory
 from synapse.policy.model import CallFacts, Resource
 from synapse.policy.routes import CALLSTATE_ROUTES, RouteSpec
-from synapse.policy.service import Decider, DecisionGuard
+from synapse.policy.service import Decider, DecisionGuard, check_alignment, check_routes
+from synapse.tls import policies
 from synapse.tls.clients import _check, verify_only_context
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 from .store import Store
@@ -141,6 +142,21 @@ def call_facts(call: dict) -> CallFacts:
 
 def token_ok(presented: str, stored_hash: str) -> bool:
     return hmac.compare_digest(hashlib.sha256(presented.encode()).hexdigest(), stored_hash)
+
+
+def policy_for(app) -> dict:
+    """The shared table, minus a MOUNT entry for a mount this app does not have (no SDK_DIST) and the test-posture route when absent."""
+    mounts = {f"MOUNT {r.path or '/'}" for r in app.routes if type(r).__name__ == "Mount"}
+    posture = "POST /test/reset_bank" in app.state.routes
+    return {k: v for k, v in policies.CALLSTATE.items()
+            if (not k.startswith("MOUNT ") or k in mounts) and (k != "POST /test/reset_bank" or posture)}
+
+
+def check_registered(app) -> None:
+    """Startup refuses a route with no policy row (or a row with no route), in every mode; names the routes."""
+    present = policy_for(app)
+    check_routes(app, {k: v for k, v in app.state.routes.items() if k in present or not k.startswith("MOUNT ")})
+    check_alignment({k: v for k, v in app.state.routes.items() if k in present}, present)
 
 
 def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = None,
@@ -739,4 +755,5 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     web = Path(__file__).resolve().parent.parent / "web"
     if web.is_dir():
         app.mount("/", StaticFiles(directory=web, html=True))
+    check_registered(app)
     return app

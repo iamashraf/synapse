@@ -2,11 +2,11 @@ import os
 from pathlib import Path
 
 from synapse.serving import serve
-from synapse.tls import policies, switch
+from synapse.tls import switch
 from synapse.tls.asgi import Listener
 from synapse.tls.asgi import serve as serve_tls
 
-from .app import create_app
+from .app import create_app, policy_for
 
 
 def build_listeners(env=os.environ) -> list[Listener]:
@@ -20,14 +20,6 @@ def build_listeners(env=os.environ) -> list[Listener]:
     host = env.get("CALLSTATE_HOST", "127.0.0.1")
     return [Listener("browser", host, int(env.get("CALLSTATE_PORT", "8800")), folder, False, anonymous="browser"),
             Listener("internal", host, int(env.get("CALLSTATE_INTERNAL_PORT", "8803")), folder, True)]
-
-
-def policy_for(app) -> dict:
-    """The shared table, minus a MOUNT entry for a mount this app does not have (no SDK_DIST) and the test-posture route when absent."""
-    mounts = {f"MOUNT {r.path or '/'}" for r in app.routes if type(r).__name__ == "Mount"}
-    posture = "POST /test/reset_bank" in app.state.routes
-    return {k: v for k, v in policies.CALLSTATE.items()
-            if (not k.startswith("MOUNT ") or k in mounts) and (k != "POST /test/reset_bank" or posture)}
 
 
 def own_audit_dir(env=os.environ) -> None:

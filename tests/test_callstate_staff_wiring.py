@@ -259,3 +259,70 @@ def test_only_the_agent_posts_transcript_lines(tmp_path, monkeypatch):
     body = {"who": "caller", "text": "hi", "seq": 0}
     assert peer_client(app, "console").post(f"/calls/{call['call_id']}/transcript", json=body, headers=w(call)).status_code == 403
     assert peer_client(app, "agent").post(f"/calls/{call['call_id']}/transcript", json=body, headers=w(call)).status_code == 204
+
+
+# task 5: the whole thing, real app and real Ctx
+
+ORDINARY = "hello, I lost my card"
+SPOKEN = [ORDINARY, "card 4111.1111.1111.1111", "4111  1111  1111  1111", "card4111111111111111", "1234567890123456789012",
+          "pin is 4 8 2 1", "pin 48 21", "4821", "card ending 1111", "my pin is four eight two one"]
+
+
+def test_a_call_from_start_to_hangup_through_the_staff_routes(tmp_path, monkeypatch, mem, caplog):
+    provider, _ = mem
+    app, c, _ = flow_app(tmp_path, monkeypatch, provider=provider)
+    call = new(c, app, traceparent=TP, Authorization="Bearer x")
+    cid, worker, keypad = call["call_id"], call["worker_token"], call["keypad_token"]
+    go_lost_card(c, call)
+    with caplog.at_level(logging.DEBUG):
+        lines = SPOKEN + [f"token {worker}", f"keypad {keypad}"]
+        for seq, text in enumerate(lines):
+            assert c.post(f"/calls/{cid}/transcript", json={"who": "caller", "text": text, "seq": seq}, headers=w(call)).status_code == 204
+        live = c.get("/staff/calls?state=live", headers=H).json()["items"]
+        assert [i["id"] for i in live] == [cid] and live[0]["trace_id"] == TP_ID and live[0]["step"] == "lost_card"
+        detail = c.get(f"/staff/calls/{cid}", headers=H).json()
+        assert detail["trace_id"] == TP_ID and detail["ended_reason"] is None
+        assert len(detail["transcript"]) == len(lines) and detail["transcript"][0]["text"] == ORDINARY
+        assert c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": keypad}).status_code == 200
+        ended = c.get(f"/staff/calls/{cid}", headers=H).json()
+        feed = c.get("/staff/events?after=0&limit=500", headers=H).json()
+        assert c.get("/staff/calls?state=ended", headers=H).json()["items"][0]["trace_id"] == TP_ID
+    assert ended["state"] == "ended" and ended["ended_reason"] == "hangup" and ended["trace_id"] == TP_ID
+    kinds = [e["kind"] for e in feed["items"]]
+    assert kinds == ["call.started", "call.step"] + ["call.transcript"] * len(lines) + ["call.ended"]
+    assert {e["trace_id"] for e in feed["items"]} == {TP_ID} and {e["id"] for e in feed["items"]} == {cid}
+    assert feed["items"][-1]["data"] == {"reason": "hangup"} and feed["next"] == feed["items"][-1]["seq"]
+    # every spoken line arrived masked in the detail and in the feed; ordinary text unchanged
+    texts = [t["text"] for t in ended["transcript"]]
+    assert [e["data"]["text"] for e in feed["items"] if e["kind"] == "call.transcript"] == texts
+    assert texts[0] == ORDINARY and not any(ch.isdigit() for t in texts[1:] for ch in t), texts
+    everything = json.dumps([ended, feed, live]) + (tmp_path / "audit.jsonl").read_text() + caplog.text
+    for planted in ("4821", "4111", "1111", "48 21", "4 8 2 1", "four eight two one", "123456789012", worker, keypad, STAFF):
+        assert planted not in everything, planted
+    assert worker not in json.dumps(c.get("/staff/calls", headers=H).json())
+
+
+def test_an_untraced_call_has_a_null_trace_id_everywhere(tmp_path, monkeypatch):
+    app, c, _ = build(tmp_path, monkeypatch)
+    cid = new(c, app)["call_id"]
+    assert c.get("/staff/calls", headers=H).json()["items"][0]["trace_id"] is None
+    assert c.get(f"/staff/calls/{cid}", headers=H).json()["trace_id"] is None
+    assert c.get("/staff/events?after=0", headers=H).json()["items"][0]["trace_id"] is None
+
+
+@pytest.mark.parametrize("how,reason", [("keypad", "hangup"), ("worker_end", "closed"), ("closed", "closed"), ("expired", "expired")])
+def test_staff_detail_shows_each_ending_reason(tmp_path, monkeypatch, how, reason):
+    app, c, clk = build(tmp_path, monkeypatch)
+    call = new(c, app)
+    cid = call["call_id"]
+    if how == "keypad":
+        c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]})
+    elif how == "worker_end":
+        c.post(f"/calls/{cid}/end", headers=w(call))
+    elif how == "closed":
+        c.post(f"/calls/{cid}/closed", headers=w(call))
+    else:
+        clk.t += 100_000
+        c.post("/calls")
+    assert c.get(f"/staff/calls/{cid}", headers=H).json()["ended_reason"] == reason
+    assert events(app)[-1 if how != "expired" else -2]["data"] == {"reason": reason}

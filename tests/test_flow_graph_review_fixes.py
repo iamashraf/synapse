@@ -200,3 +200,18 @@ def test_a_slow_deliver_response_does_not_move_the_view_back(clock, kind):
         assert e.view.seq == 4
         await e.aclose()
     asyncio.run(go())
+
+
+# --- N1: aclose settles the queued waiters
+
+def test_aclose_settles_queued_jobs(clock):
+    async def go():
+        e, c, r, _ = lg(flow=d("lost_card", seq=2))
+        await e.start()
+        e._driver.cancel()
+        await asyncio.gather(e._driver, return_exceptions=True)  # the driver is gone: a job queued now would park its waiter
+        fut = asyncio.get_running_loop().create_future()
+        e._jobs.put_nowait((e.view, False, fut))
+        await e.aclose()
+        assert fut.done() and fut.result() is None
+    asyncio.run(go())

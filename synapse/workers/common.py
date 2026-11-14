@@ -13,7 +13,7 @@ import httpx
 from livekit.agents import get_job_context
 from livekit.agents.telemetry import set_tracer_provider, tracer
 from opentelemetry import context as otel_context
-from opentelemetry import propagate
+from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
 from synapse.guard import mask_output, quote_untrusted, redact_keypad, screen
@@ -389,14 +389,19 @@ def parse_traceparent(ctx) -> str | None:
         tp = json.loads(ctx.job.metadata).get("traceparent")
     except (ValueError, TypeError, AttributeError):
         return None
-    return tp if isinstance(tp, str) and _TRACEPARENT.fullmatch(tp) else None
+    # flags forced to sampled: a 00 here would make the parent-based sampler drop every worker span
+    return tp[:-2] + "01" if isinstance(tp, str) and _TRACEPARENT.fullmatch(tp) else None
 
 
 def adopt_call_trace(ctx) -> None:
-    """Make the call's trace the current context so the session's root span, its children and `summarise` nest under it.
-    Attached once and never detached: each job runs in its own process, which ends with the job."""
+    """Make the call's trace the current context. Call it at the start of the entrypoint and of the shutdown callback.
+
+    Nested under the call: every span started after the attach in the entrypoint task, and in the shutdown callback
+    (summarise, the closed report). Not nested: spans the framework starts before the entrypoint, such as job_entrypoint,
+    room_disconnect and shutdown_callback. Never detached: each job runs in its own process, which ends with the job.
+    Idempotent per context: it does nothing when the call's trace is already current."""
     tp = parse_traceparent(ctx)
-    if tp:
+    if tp and format(trace.get_current_span().get_span_context().trace_id, "032x") != tp[3:35]:
         otel_context.attach(propagate.extract({"traceparent": tp}))
 
 

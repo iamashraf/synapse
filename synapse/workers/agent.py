@@ -167,6 +167,7 @@ async def entrypoint(ctx: JobContext):
     # a save for an ended call), save, close the clients, and last the trace flush, each step even when an earlier
     # one raised and each bounded so the report and the flush fit the supervisor's window.
     async def finish():
+        adopt_call_trace(ctx)  # the framework runs this callback in a context of its own
         async with AsyncExitStack() as after:  # runs last-pushed first
             after.push_async_callback(flush_job, ctx)
             after.push_async_callback(memory.aclose)

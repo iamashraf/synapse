@@ -95,3 +95,52 @@ def test_entrypoint_adopts_the_trace_before_the_session_starts(monkeypatch, mem)
     asyncio.run(agent.entrypoint(ctx))
     (span,) = exp.get_finished_spans()
     assert format(span.context.trace_id, "032x") == TRACE and format(span.parent.span_id, "016x") == SPAN
+
+
+@pytest.mark.parametrize("bad", [
+    f"00-{'٠' * 32}-{SPAN}-01", f"00-{TRACE}-{'٠' * 16}-01", f"00-{TRACE}-{SPAN}-٠١",
+    f"00-{'０' * 32}-{SPAN}-01", f"00-{TRACE}-{'０' * 16}-01", f"00-{TRACE}-{SPAN}-０１",
+    f"00-{'ａ' * 32}-{SPAN}-01", f"00-{TRACE}-{'ａ' * 16}-01", f"00-{TRACE}-{SPAN}-ａ１", "００" + TP[2:],
+    f"00-{TRACE[:-1]}é-{SPAN}-01"])
+def test_non_ascii_digits_are_refused(bad):
+    assert parse_traceparent(ctx_with(meta(bad))) is None
+
+
+def test_flags_are_forced_to_sampled():
+    assert parse_traceparent(ctx_with(meta(f"00-{TRACE}-{SPAN}-00"))) == TP
+    assert parse_traceparent(ctx_with(meta(f"00-{TRACE}-{SPAN}-ff"))) == TP
+
+
+def test_second_adopt_in_another_context_is_legitimate_and_repeat_is_a_no_op(mem):
+    provider, exp = mem
+    import contextvars
+
+    def run():
+        adopt_call_trace(ctx_with(meta(TP)))
+        before = otel_context.get_current()
+        adopt_call_trace(ctx_with(meta(TP)))
+        assert otel_context.get_current() is before
+        provider.get_tracer("t").start_span("x").end()
+    contextvars.copy_context().run(run)
+    contextvars.copy_context().run(run)
+    assert {format(s.context.trace_id, "032x") for s in exp.get_finished_spans()} == {TRACE}
+
+
+def test_shutdown_callback_spans_nest_under_the_call(monkeypatch, mem):
+    from tests.session_harness import run_shutdown
+    provider, exp = mem
+    ctx = fake_job_ctx(monkeypatch, participant=None)
+    ctx.job.metadata = meta(TP)
+    monkeypatch.setattr(agent, "CALLER_JOIN_TIMEOUT", 0.05)
+
+    async def closed(client):
+        provider.get_tracer("t").start_span("summarise").end()
+    monkeypatch.setattr(agent, "report_closed", closed)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        # the framework runs the callback in a fresh context, with no trace of its own adopted
+        await asyncio.get_running_loop().create_task(run_shutdown(ctx), context=__import__("contextvars").Context())
+    asyncio.run(go())
+    (span,) = exp.get_finished_spans()
+    assert format(span.context.trace_id, "032x") == TRACE and format(span.parent.span_id, "016x") == SPAN

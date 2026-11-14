@@ -305,9 +305,9 @@ def test_after_returned_a_new_trigger_makes_a_new_row_and_the_old_stays(env):
     assert env.store.get(a.eid).state == "returned"
 
 
-def test_attachment_over_4_kib_is_refused(env):
+def test_attachment_over_12_kib_is_refused(env):
     with pytest.raises(EscalationRefused):
-        env.eng.trigger(CALL, "front_door", "caller_request", "asked_for_person", attachment={"k": "x" * 5000})
+        env.eng.trigger(CALL, "front_door", "caller_request", "asked_for_person", attachment={"k": "x" * 13000})
     assert env.store.all_open() == []
 
 

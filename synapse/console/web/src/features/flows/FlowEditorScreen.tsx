@@ -67,6 +67,18 @@ export default function FlowEditorScreen() {
       navigate(`${path}?version=${encodeURIComponent(next)}`, { replace: true });
     });
   };
+  // A saved draft is a new version: edits are clean now, so open it without asking.
+  const saved = (next: string) => {
+    setDirty(false);
+    setChosen(next);
+    navigate(`${path}?version=${encodeURIComponent(next)}`, { replace: true });
+  };
+  // Another save made a newer version: refresh the list, then open the newest (this asks before discarding edits).
+  const reload = async () => {
+    const fresh = await query.refetch();
+    const newest = newestFirst(fresh.data?.items.find((item) => item.name === name)?.versions ?? [])[0]?.version;
+    if (newest !== undefined) open(newest);
+  };
   const reason = allowed ? messages.editor.readOnly.notLatest : messages.editor.readOnly.noPermission(rolesFor('flows.draft'));
   return (
     <div className="flows-editor">
@@ -106,7 +118,7 @@ export default function FlowEditorScreen() {
           )}
         </p>
       )}
-      <FlowEditable flow={name} version={version} onDirtyChange={setDirty} readOnlyReason={editable ? undefined : reason} />
+      <FlowEditable flow={name} version={version} onDirtyChange={setDirty} onSaved={saved} onReload={reload} readOnlyReason={editable ? undefined : reason} />
       <ConfirmDialog
         open={pending !== null}
         title={messages.editor.leave.title}

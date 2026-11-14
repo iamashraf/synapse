@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransport, type FlowGraph, type TransportRequest } from '@/api';
 import { useValidation, VALIDATE_DEBOUNCE_MS } from './useValidation';
 
-const graph = (id: string): FlowGraph => ({ start: id, nodes: [{ id, type: 'end' }], edges: [] });
+const graph = (id: string): FlowGraph => ({ schema: 1, flow: 'f', description: '', start: id, nodes: [{ id, type: 'end' }], edges: [] });
 const answer = (message: string) => new Response(JSON.stringify({ ok: false, issues: [{ code: 'c', severity: 'error', message }], coverage: { edges: 0, covered: 0 } }), { status: 200 });
 
 describe('useValidation', () => {

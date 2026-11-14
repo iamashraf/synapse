@@ -399,7 +399,7 @@ export function fixtureValidate(graph: FlowGraph): Validation {
   const types = new Map(fixtureCatalogue.stepTypes.map((t) => [t.type, t]));
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   for (const n of graph.nodes) {
-    if (n.type === 'action' && n['tool'] === undefined) {
+    if (n.type === 'action' && (n['tool'] === undefined || n['tool'] === '')) {
       issues.push({ code: 'missing_field', severity: 'error', step: n.id, message: `Step ${n.id} needs a tool.` });
     }
   }

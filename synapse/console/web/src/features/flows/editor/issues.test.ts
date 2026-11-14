@@ -3,6 +3,7 @@ import type { FlowGraph, FlowIssue } from '@/api';
 import { blockingCount, placeIssues } from './issues';
 
 const graph: FlowGraph = {
+  schema: 1, flow: 'f', description: '',
   start: 'a',
   nodes: [{ id: 'a', type: 'say' }, { id: 'b', type: 'end' }],
   edges: [{ from: 'a', event: 'done', to: 'b' }],

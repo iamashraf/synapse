@@ -1,0 +1,98 @@
+# Model providers
+
+Synapse calls a model in several places, called roles. Each role names a provider entry in `deploy/providers.toml`. With no changes, every role uses Claude through the `ant auth login` profile and no key is stored.
+
+A new entry is checked at start-up. A role whose entry lacks a capability it needs, a key file, an approved network route or a passing prompt gate is refused. Nothing falls back to a weaker mode.
+
+## Provider entry fields
+
+| Field | Meaning |
+|---|---|
+| `kind` | `anthropic-login`, `anthropic-key`, `openai` or `openai-compatible` |
+| `model` | Model id sent on every request |
+| `base_url` | Server URL. Needed for `openai-compatible`. No user info, query or fragment |
+| `secret_file` | Path to a mode-600 key file. Never an env variable |
+| `capabilities` | `streaming`, `tools`, `forced_tool`, `usage`, `token_count`, `caching`, `context_window`. A compatible server gets no defaults |
+| `prices` | `"builtin"`, `"free"` or per-million-token numbers with the date |
+| `timeout_s`, `connect_timeout_s`, `retries` | Request limits. A role's own value wins |
+| `data_leaves_machine` | Derived from the host. A declared `true` wins. A declared `false` on a remote host is ignored |
+| `check_on_start` | Ping `GET /models` when a call starts. Default on, except `anthropic-login` |
+
+A role binds to an entry with `[roles."<role>"] provider = "<entry>"`. It may add `fallback = [...]` and its own limits. `voice.<agent>` overrides `voice`, which overrides `default`.
+
+## Roles
+
+| Role | Sees caller speech | Needs |
+|---|---|---|
+| `voice` | yes | streaming, tools, usage |
+| `summariser`, `compactor` | yes | usage |
+| `observer`, `supervisor` | yes | forced_tool, usage |
+| `eval.judge`, `builder` | no | forced_tool, usage |
+| `simcaller`, `optimiser` | no | usage |
+
+`claude-sonnet-5-5` cannot force a tool, so it is refused for `eval.judge`. It is fine for `voice`.
+
+## Example: local Ollama
+
+1. Start the server on the host with a context window you chose: `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`.
+2. Add the entry and bind one role:
+
+```toml
+[providers.ollama-local]
+kind = "openai-compatible"
+model = "llama3.1"
+base_url = "http://egress:11434/v1"
+prices = "free"
+capabilities = { streaming = true, tools = true, forced_tool = true, usage = "exact", token_count = "probe", context_window = 32768 }
+
+[roles."voice.lost_card"]
+provider = "ollama-local"
+```
+
+3. Ask the owner to add `11434=host.containers.internal:11434` to `EGRESS_FORWARD`. Nothing adds it for you.
+4. Probe the server: `python -m synapse.providers probe ollama-local`. It tests each declared capability and the real context size.
+5. Gate the prompt: `python -m synapse.evals.regate lost_card --provider ollama-local --held-out pass --red-team pass`.
+6. Check the result: `python -m synapse.providers status` and `python -m synapse.providers check --stack`.
+
+## Example: the OpenAI API
+
+1. Put the key in a file outside the repository: `chmod 600 ~/keys/openai`. Mount it into the `agent` service. Never put it in an env variable.
+2. Add the entry:
+
+```toml
+[providers.openai-main]
+kind = "openai"
+model = "<model id>"
+secret_file = "/run/secrets/openai"
+prices = { input = 0.0, output = 0.0 }  # fill in from the provider's price page, note the date
+```
+
+3. Ask the owner to add `api.openai.com:443` to `EGRESS_ALLOW`.
+4. Bind a role, then run `status`, `check --stack` and `regate` as above.
+
+## Prompts are gated per model
+
+A prompt version approved on one model is not active on another. Until `regate` passes, `status` shows `v005 NOT GATED FOR <model>` and the role is refused. A caller sent to that agent hears "Sorry, I can't transfer you right now."
+
+To try a model first, set `SYNAPSE_UNGATED_AGENTS=lost_card` in the shell that starts the worker. The row then reads `UNGATED (override)` and every start logs it. The setting is read from the environment only.
+
+## What to expect from a small local model
+
+- It may ignore a forced tool choice or send bad tool arguments. The probe tests this.
+- It may cut the context below the declared window. The probe reports both numbers.
+- It may be slower to the first word. The status table and the call traces show it.
+- The gate measures quality. It does not make a weak model strong.
+
+## Switch a role back
+
+Delete its `[roles."<role>"]` block. It returns to the default entry. Restart the worker.
+
+## Data leaving the machine
+
+`status` shows `data leaves machine: yes` for every entry whose host is not loopback or the host gateway. The worker logs one line per role at start, with entry, kind and model. It never logs a URL, path or key.
+
+Set `remote_for_caller_content = "forbid"` under `[policy]` to refuse every role that sees caller speech on such an entry. The default is `"allow"`.
+
+## Error bodies
+
+A provider's error body can quote caller speech. Synapse blanks it where it arrives, for every provider kind. Logs, traces and error messages keep the status code and error type only.

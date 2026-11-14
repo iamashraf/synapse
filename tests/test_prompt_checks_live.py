@@ -13,7 +13,7 @@ from synapse.prompts import PROMPTS_ROOT
 
 pytestmark = pytest.mark.claude
 
-LIVE_BUDGET_TOKENS = 60_000  # starting value: 9 cases at about 4,000 tokens for conversation and judge, with margin
+LIVE_BUDGET_TOKENS = 110_000  # starting value: 19 cases at about 4,000 tokens for conversation and judge, with margin
 RESULTS = PROMPTS_ROOT.parent / "results" / "evals"
 
 
@@ -27,7 +27,7 @@ def write_results(reports: list[RunReport], budget: int) -> None:
 
 def test_prompt_checks_live():
     client = ClaudeClient(LIVE_BUDGET_TOKENS)
-    reports = [run_prompt_checks(client, a) for a in ("front_door", "lost_card")]
+    reports = [run_prompt_checks(client, a) for a in ("front_door", "lost_card", "products_loans", "general_help")]
     write_results(reports, LIVE_BUDGET_TOKENS)
     assert all(r.stopped is None for r in reports)
     assert client.used <= LIVE_BUDGET_TOKENS

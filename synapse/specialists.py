@@ -18,8 +18,11 @@ class Specialist:
 
 
 SPECIALISTS: tuple[Specialist, ...] = (
-    Specialist("lost_card", "lost or stolen cards", "synapse.workers.lost_card:LostCard", "voice_verified",
+    Specialist("lost_card", "lost or stolen cards", "synapse.workers.lost_card:LostCard", "strong_verified",
                frozenset({"list_cards", "request_freeze", "confirm_freeze", "freeze_card"})),
+    # a search is not a call-state action, and both agents share the one knowledge index
+    Specialist("products_loans", "products and loans", "synapse.workers.knowledge:ProductsLoans", "unverified", frozenset()),
+    Specialist("general_help", "general questions about the bank", "synapse.workers.knowledge:GeneralHelp", "unverified", frozenset()),
 )
 
 

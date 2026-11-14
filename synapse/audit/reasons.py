@@ -1,0 +1,69 @@
+"""The registry of audit reasons. A reason is a template; its only slots are an enum or a letters-and-underscore name,
+so no digit, token or free text can be written."""
+import logging
+import os
+import re
+
+log = logging.getLogger("synapse.audit")
+
+
+class AuditRefused(ValueError):
+    """The event cannot be written: a field fails its type or the secret scan. Subclasses ValueError so pydantic's
+    own validation errors and this one are caught by one except. Re-exported by synapse.audit.row."""
+
+
+SLOTS = {"state": "unverified|verified|ended", "tier": "voice_verified|strong_verified", "agent": "[a-z_]{1,40}"}
+
+_TEMPLATES = [
+    "", "ok", "unregistered",
+    # call-state today
+    "state is {state}", "unknown target", "already active", "hop limit reached", "no handoff pending for {agent}",
+    "not allowed for {agent}", "tier too low", "tier too low: needs {tier}", "handoff pending", "unknown card", "already frozen", "card does not belong to caller",
+    "no pending freeze for this card", "not confirmed", "already verified", "bad credentials", "account locked",
+    "verification failed", "dispatch failed", "call ended", "line is final", "no such line", "too many requests", "bad token", "forbidden", "caller not verified", "expired", "caller not joined", "caller sid required", "reverify", "not a chat call", "voice unavailable",
+    # flow routes, hold, the machine's refusals, the flow store
+    "graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit",
+    "unknown_step", "event_not_in_step", "not_due", "too_many_transitions",
+    "not a worker event", "stale position", "line unavailable", "stored flow failed verification", "lock busy", "reloaded", "no flow", "caller sid mismatch", "not the current step",
+    "invalid query", "staff access unavailable", "body_too_large",
+    # memory and knowledge details
+    "invalid request", "call state unavailable", "search unavailable", "state unavailable", "answer log unavailable", "no checkpoint",
+    # edge limits
+    "origin", "rate_limit", "client_cap", "concurrent_cap",
+    # library and chain
+    "wrong audience", "identity not allowed", "wrong listener", "role not allowed", "unknown action", "policy error",
+    "audit unavailable", "new participant; verification dropped", "allowed", "denied by rule", "no policy decision", "missing credential", "chain broken", "listener mismatch",
+    # studio store and lifecycle
+    "created", "updated", "submitted", "validation failed", "gate passed", "gate failed", "approved", "rejected",
+    "activated", "superseded", "rolled back", "retired", "disabled", "kill switch on", "kill switch off", "published",
+    "publish failed", "bound", "rebound", "unbound", "self approval refused", "second approver required",
+    "cosign required", "stale hash", "stale revision", "step-up required", "not permitted",
+    # studio: an admin policy narrowed a code-level allow (synapse/studio/blocks/policy.py)
+    # studio permission conditions (synapse/studio/conditions.py)
+    "not a built-in edit", "not your draft", "impact not seen", "reason code not allowed", "not your session",
+    "narrowed: tier too low", "narrowed: call limit", "narrowed: not permitted", "narrowed: outside hours",
+    # studio assistant tool calls (synapse/studio/assistant/tools.py)
+    "refused", "off list", "misuse",
+]
+
+
+def _compile(template: str) -> re.Pattern[str]:
+    parts = re.split(r"\{(\w+)\}", template)  # literal, slot, literal, ...
+    return re.compile("".join(f"(?:{SLOTS[p]})" if i % 2 else re.escape(p) for i, p in enumerate(parts)))
+
+
+REASONS: dict[str, re.Pattern[str]] = {t: _compile(t) for t in _TEMPLATES}
+
+
+def registered(reason: str) -> bool:
+    return any(p.fullmatch(reason) for p in REASONS.values())
+
+
+def check(reason: str) -> str:
+    """The reason itself if registered. Otherwise raise (AUDIT_STRICT=1, the tests) or return "unregistered"."""
+    if registered(reason):
+        return reason
+    if os.environ.get("AUDIT_STRICT") == "1":
+        raise AuditRefused("unregistered audit reason")
+    log.error("unregistered audit reason (length %d)", len(reason))  # the text itself may be anything: never logged
+    return "unregistered"

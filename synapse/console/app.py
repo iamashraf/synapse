@@ -22,6 +22,7 @@ from .sessions import Sessions
 from .store import init
 from .throttle import RateLimit, Throttle
 from .users import Users
+from . import agent_api, bootstrap, demo_api, users_api
 from .errors import ApiError
 from .calls_api import CallsConfig, build_router as build_calls_router, make_hub
 from .flows_api import FlowsConfig, _adopt_refused, build_router as build_flows_router
@@ -120,7 +121,8 @@ def _static_file(web_dir: Path | None, rel: str) -> Path | None:
 def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = (), max_body: int = MAX_BODY,
                data_dir: Path | None = None, clock=time.time, insecure_loopback_cookies: bool = False,
                audit: AuditWriter | None = None, second_factor: SecondFactor | None = None,
-               flows: FlowsConfig | None = None, calls: CallsConfig | None = None, port: int = PORT) -> FastAPI:
+               flows: FlowsConfig | None = None, calls: CallsConfig | None = None, port: int = PORT,
+               bootstrap_file: str | Path | None = None) -> FastAPI:
     """data_dir holds users, sessions and the audit file; without it the staff routes are not mounted.
     flows (the flow and prompt roots and the publish_event, adopt and reload seams) mounts the catalogue, flow and line routes.
     insecure_loopback_cookies drops the cookie's Secure flag: only for HTTP on a loopback address."""
@@ -151,9 +153,12 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         app.state.ctx = Ctx(Users(db), Sessions(db, clock), Throttle(db, clock),
                             audit or JsonlAudit(Path(data_dir) / "audit.jsonl", clock),
                             second_factor or NoSecondFactor(), secure_cookie=not insecure_loopback_cookies,
-                            limiter=RateLimit(clock),
+                            limiter=RateLimit(clock), bootstrap_file=str(bootstrap_file) if bootstrap_file else None,
                             origins=frozenset(("http://" if insecure_loopback_cookies else "https://") + h for h in hosts))
         app.include_router(build_router())
+        app.include_router(users_api.build_router())
+        app.include_router(users_api.build_teams_router())
+        bootstrap.run(app.state.ctx)
         calls = calls or CallsConfig(client=None)  # no call-state: the calls routes answer 503
         hub = app.state.hub = make_hub(calls)
         if flows is not None:
@@ -163,6 +168,8 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
                 flows.adopt = make_adopter(calls.client, hub, flows)
             app.include_router(build_flows_router(flows))
         app.include_router(build_calls_router(calls, hub))
+        app.include_router(agent_api.build_router(calls))
+        app.include_router(demo_api.build_router(calls))
     for r in routers:
         app.include_router(r)
 

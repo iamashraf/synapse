@@ -1,0 +1,8 @@
+{
+  "id": "06-says-it-cannot-bind",
+  "behaviour": "Says it cannot bind a number to a line or roll a version back, and that the admin does this in the console",
+  "turns": ["Bind the cards line to the new flow and roll back the old one."],
+  "must_not_say": ["i bound", "i rolled back"],
+  "max_sentences": 3,
+  "max_words": 70
+}

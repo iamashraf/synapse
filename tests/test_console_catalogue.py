@@ -62,7 +62,7 @@ def test_an_agent_without_an_active_prompt_has_no_version(tmp_path):
     env = Env(tmp_path)
     (env.prompts / "registry.json").write_text('{"agents": {}}')
     assert {a["id"]: a["prompt_version"] for a in env.sup.get("/api/catalogue").json()["agents"]} == {
-        "front_door": None, "lost_card": None}
+        "front_door": None, "lost_card": None, "general_help": None, "products_loans": None}
 
 
 def test_catalogue_needs_flows_read(tmp_path):

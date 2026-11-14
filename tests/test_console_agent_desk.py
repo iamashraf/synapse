@@ -1,0 +1,156 @@
+"""/api/agent/*: the agent desk proxy to call-state's /staff escalation routes (presence, offers, accept, decline, wrap-up)."""
+import json
+import logging
+
+import httpx
+import pytest
+
+from console_fixtures import CARD, SECRET, URL, Env
+from synapse.console.calls_api import CallsConfig
+from synapse.console.callstate_client import HttpCallState
+
+EID = "a1b2c3d4e5f6"
+JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZ2VudC1odW1hbi1hbm4ifQ.c2lnbmF0dXJlXzEyMzQ1Njc4OTA"
+ACCEPTED = {"eid": EID, "state": "connecting", "token": JWT, "room": "call-" + "c" * 32, "identity": "agent-human-ann"}
+ROUTES = [("PUT", "/api/agent/presence", {"state": "ready"}, "PUT", "/staff/presence"),
+          ("POST", "/api/agent/heartbeat", None, "POST", "/staff/heartbeat"),
+          ("GET", "/api/agent/escalations/offers", None, "GET", "/staff/escalations/offers"),
+          ("POST", f"/api/agent/escalations/{EID}/accept", None, "POST", f"/staff/escalations/{EID}/accept"),
+          ("POST", f"/api/agent/escalations/{EID}/decline", None, "POST", f"/staff/escalations/{EID}/decline"),
+          ("POST", "/api/agent/wrapup", {"disposition": "resolved"}, "POST", "/staff/wrapup")]
+AUDITED = {"/staff/presence": "agent.presence", f"/staff/escalations/{EID}/accept": "agent.accept",
+           f"/staff/escalations/{EID}/decline": "agent.decline", "/staff/wrapup": "agent.wrapup"}
+
+
+def desk_rows(env):
+    return [x for x in env.audit.rows if x["action"].startswith("agent.")]  # sign-in rows aside
+
+
+class Desk:
+    """call-state's HTTP face for the /staff escalation routes; `answer` overrides the reply."""
+
+    def __init__(self):
+        self.seen, self.answer = [], None
+
+    def handler(self, req: httpx.Request) -> httpx.Response:
+        self.seen.append((req.method, req.url.path, dict(req.headers), req.content))
+        if self.answer:
+            return self.answer(req)
+        p = req.url.path
+        if p.endswith("/accept"):
+            return httpx.Response(200, json=ACCEPTED)
+        if p.endswith("/decline"):
+            return httpx.Response(200, json={"eid": EID, "state": "queued"})
+        if p.endswith("/offers"):
+            return httpx.Response(200, json={"offers": [{"eid": EID, "call_id": "c" * 32, "priority": "normal", "trigger": "caller_request",
+                                                         "reason": "asked_for_person", "offer_expires": 1.0,
+                                                         "summary": f"card {CARD} lost"}]})
+        if p.endswith("/wrapup"):
+            return httpx.Response(200, json={"state": "ready", "disposition": "resolved"})
+        if p.endswith("/presence"):
+            return httpx.Response(200, json={"state": "ready"})
+        return httpx.Response(200, json={"ok": True})
+
+
+@pytest.fixture
+def desk(tmp_path):
+    d = Desk()
+    http = httpx.AsyncClient(base_url=URL, transport=httpx.MockTransport(d.handler))
+    d.env = Env(tmp_path, calls=CallsConfig(client=HttpCallState(URL, http, staff_token=SECRET)))
+    return d
+
+
+def send(c, m, p, body, headers=None):
+    return c.request(m, p, json=body, headers={**c.h, **(headers or {})})
+
+
+@pytest.mark.parametrize("m,p,body,um,up", ROUTES)
+def test_proxies_with_the_gateway_token_and_the_session_user_never_the_browser_one(desk, m, p, body, um, up):
+    r = send(desk.env.agent, m, p, body, {"X-Staff-User": "mallory", "X-Staff-Token": "x" * 40})
+    assert r.status_code == 200, r.text
+    (sm, sp, h, content), = desk.seen
+    assert (sm, sp) == (um, up)
+    assert h["x-staff-token"] == SECRET and h["x-staff-user"] == "ann"
+    assert (json.loads(content) if content else None) == body
+
+
+def test_accept_returns_the_token_untouched_and_never_records_it(desk, caplog):
+    caplog.set_level(logging.DEBUG)
+    r = send(desk.env.agent, "POST", f"/api/agent/escalations/{EID}/accept", None)
+    assert r.json() == ACCEPTED
+    rows = desk_rows(desk.env)
+    assert [(x["action"], x["outcome"]) for x in rows] == [("agent.accept", "attempt"), ("agent.accept", "success")]
+    assert JWT not in json.dumps(rows) and JWT not in caplog.text and SECRET not in caplog.text
+
+
+@pytest.mark.parametrize("m,p,body,um,up", ROUTES)
+def test_audit_rows_only_for_the_state_changes(desk, m, p, body, um, up):
+    send(desk.env.agent, m, p, body)
+    rows = desk_rows(desk.env)
+    want = AUDITED.get(up)
+    assert [x["action"] for x in rows] == ([want, want] if want else [])
+    assert all(x["actor"] == desk.env.agent.id and x["resource"] == p for x in rows)
+
+
+def test_offers_summary_is_masked_again(desk):
+    r = send(desk.env.agent, "GET", "/api/agent/escalations/offers", None)
+    o, = r.json()["offers"]
+    assert CARD not in r.text and o["eid"] == EID and o["call_id"] == "c" * 32
+
+
+@pytest.mark.parametrize("who", ["sup", "admin"])
+@pytest.mark.parametrize("m,p,body,um,up", ROUTES)
+def test_other_roles_are_refused_before_call_state(desk, who, m, p, body, um, up):
+    r = send(getattr(desk.env, who), m, p, body)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "forbidden"
+    assert desk.seen == []
+
+
+@pytest.mark.parametrize("m,p,body,um,up", [r for r in ROUTES if r[0] != "GET"])
+def test_csrf_is_enforced(desk, m, p, body, um, up):
+    c = desk.env.agent
+    r = c.request(m, p, json=body, headers={"X-CSRF-Token": "wrong"})
+    assert r.status_code == 403 and r.json()["error"]["code"] == "csrf_invalid"
+    assert desk.seen == []
+
+
+def test_bad_eid_and_bad_bodies_never_reach_call_state(desk):
+    c = desk.env.agent
+    assert send(c, "POST", "/api/agent/escalations/..%2Fx/accept", None).status_code == 404
+    assert send(c, "POST", "/api/agent/escalations/ABCDEF123456/decline", None).status_code == 404
+    assert send(c, "POST", "/api/agent/wrapup", {"disposition": "lost"}).status_code == 422
+    assert send(c, "PUT", "/api/agent/presence", {"state": "ready", "x": 1}).status_code == 422
+    assert desk.seen == []
+
+
+def test_call_state_refusal_passes_through_once_in_the_house_shape(desk):
+    desk.answer = lambda req: httpx.Response(403, json={"error": {"code": "not_offered_to_you",
+                                                                  "message": "This call is not offered to you.", "ref": "abc"}})
+    r = send(desk.env.agent, "POST", f"/api/agent/escalations/{EID}/accept", None)
+    e = r.json()["error"]
+    assert r.status_code == 403 and e["code"] == "not_offered_to_you" and e["message"] == "This call is not offered to you."
+    assert e["ref"] and len(desk.seen) == 1  # a refusal is not a rejected staff token: no reload, no retry
+    assert [x["outcome"] for x in desk_rows(desk.env)] == ["attempt", "refused"]
+
+
+@pytest.mark.parametrize("answer,code", [
+    (httpx.Response(409, json={"error": {"code": "made_up", "message": "pin 1234", "ref": "x"}}), "dependency_down"),
+    (httpx.Response(422, json={"detail": "invalid request"}), "dependency_down"),
+    (httpx.Response(404, json={"detail": "Not Found"}), "dependency_down"),   # ESCALATION_HUMANS off
+    (httpx.Response(403, json={"detail": "forbidden"}), "not_configured"),    # the staff token was refused
+])
+def test_anything_else_maps_like_the_staff_reads(desk, answer, code):
+    desk.answer = lambda req: answer
+    r = send(desk.env.agent, "POST", f"/api/agent/escalations/{EID}/decline", None)
+    assert r.status_code == 503 and r.json()["error"]["code"] == code and "1234" not in r.text
+
+
+def test_timeouts_and_no_call_state(desk, tmp_path):
+    def slow(req):
+        raise httpx.ReadTimeout("slow")
+    desk.answer = slow
+    r = send(desk.env.agent, "GET", "/api/agent/escalations/offers", None)
+    assert r.status_code == 503 and r.json()["error"]["code"] == "dependency_down"
+    bare = Env(tmp_path / "bare")
+    r = send(bare.agent, "POST", "/api/agent/heartbeat", None)
+    assert r.status_code == 503 and r.json()["error"]["code"] == "not_configured"

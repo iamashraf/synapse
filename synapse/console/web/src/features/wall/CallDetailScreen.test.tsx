@@ -10,6 +10,7 @@ import { ParamsProvider, RouterProvider, ToastProvider, transcriptTestIds } from
 import { renderApp, testQueryClient } from '@/test/helpers';
 import CallDetailScreen, { type FlowViewProps } from './CallDetailScreen';
 import { wallTestIds } from './testIds';
+import detailCss from './detail.css?raw';
 
 type Listener = (event: MessageEvent<string>) => void;
 class FakeSource implements EventSourceLike {
@@ -18,8 +19,8 @@ class FakeSource implements EventSourceLike {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
   close(): void { return undefined; }
-  emit(type: string, data: unknown = ''): void {
-    const event = new MessageEvent<string>(type, { data: typeof data === 'string' ? data : JSON.stringify(data) });
+  emit(type: string, data: unknown = '', lastEventId = ''): void {
+    const event = new MessageEvent<string>(type, { data: typeof data === 'string' ? data : JSON.stringify(data), lastEventId });
     act(() => {
       this.listeners.get(type)?.forEach((listener) => { listener(event); });
     });
@@ -62,7 +63,7 @@ describe('call detail', () => {
   it('labels the facts, names the AI turns "AI" and marks no current step once ended', async () => {
     await open('g8c4');
     const facts = screen.getByRole('region', { name: /^Call g8c4/ });
-    for (const label of ['Line', 'Flow', 'Step', 'Handled by', 'Time', 'Verification']) expect(within(facts).getByText(label)).toBeTruthy();
+    for (const label of ['Line', 'Flow', 'Step', 'Handled by', 'Call length', 'Verification']) expect(within(facts).getByText(label)).toBeTruthy();
     expect(within(screen.getByRole('list', { name: 'Path taken' })).queryAllByRole('listitem').some((i) => i.getAttribute('aria-current') === 'step')).toBe(false);
     expect(screen.queryByText('Agent')).toBeNull();
   });
@@ -159,6 +160,94 @@ describe('call detail', () => {
     await waitFor(() => { expect(turns()).toHaveLength(5); });
     expect(log.scrollTop).toBe(1000);
     expect(screen.queryByRole('button', { name: /new turn/ })).toBeNull();
+  });
+
+  describe('live transcript', () => {
+    const say = (who: 'caller' | 'agent', text: string, at = '2026-11-13T14:02:12Z', id = '') => { source.emit('call.transcript', { id: 'a210', at, who, text }, id); };
+
+    it('shows each of three spaced turns at once, with its who label, and fetches the call once', async () => {
+      const asked: string[] = [];
+      setTransport((req) => { asked.push(req.url); return fixtureTransport(req); });
+      await open('a210');
+      const before = turns().length;
+      const lines: ['caller' | 'agent', string, string][] = [['caller', 'First live line.', 'Caller said'], ['agent', 'Second live line.', 'Written by the AI'], ['caller', 'Third live line.', 'Caller said']];
+      for (const [i, [who, text, label]] of lines.entries()) {
+        say(who, text, `2026-11-13T14:02:${String(20 + i * 5)}Z`);
+        const turn = turns()[before + i];
+        expect(turn?.textContent).toContain(text);
+        expect(turn?.textContent).toContain(label);
+        expect(turns()).toHaveLength(before + i + 1);
+        expect(within(screen.getByRole('log')).getAllByTestId(transcriptTestIds.turn)).toHaveLength(before + i + 1);
+      }
+      expect(asked.filter((url) => url === '/api/calls/a210')).toHaveLength(1);
+    });
+
+    it('keeps a repeated "yes" in the same second when the SSE ids differ', async () => {
+      await open('a210');
+      const before = turns().length;
+      say('caller', 'yes', '2026-11-13T14:02:30Z', '101');
+      say('caller', 'yes', '2026-11-13T14:02:30Z', '102');
+      expect(turns()).toHaveLength(before + 2);
+    });
+
+    it('drops the same SSE event delivered twice', async () => {
+      await open('a210');
+      const before = turns().length;
+      say('caller', 'yes', '2026-11-13T14:02:30Z', '101');
+      say('caller', 'yes', '2026-11-13T14:02:30Z', '101');
+      expect(turns()).toHaveLength(before + 1);
+    });
+
+    it('shows a turn already in the fetched snapshot once when it also arrives live, and keeps a second identical live line', async () => {
+      let fetched: { transcript: { at: string; who: 'caller' | 'agent' | 'system'; text: string }[] } | undefined;
+      setTransport(async (req) => {
+        const res = await fixtureTransport(req);
+        if (req.url === '/api/calls/a210') fetched = await res.clone().json() as typeof fetched;
+        return res;
+      });
+      await open('a210');
+      const before = turns().length;
+      const t = fetched?.transcript[0];
+      if (!t) throw new Error('fixture has no turn');
+      const live = (id: string) => { source.emit('call.transcript', { id: 'a210', at: t.at, who: t.who, text: t.text }, id); };
+      live('201');
+      expect(turns()).toHaveLength(before);
+      live('202');
+      expect(turns()).toHaveLength(before + 1);
+    });
+
+    it('without an SSE id still drops an identical (at, who, text) line', async () => {
+      await open('a210');
+      const before = turns().length;
+      say('caller', 'yes', '2026-11-13T14:02:30Z');
+      say('caller', 'yes', '2026-11-13T14:02:30Z');
+      expect(turns()).toHaveLength(before + 1);
+    });
+
+    it('keeps the turn in the DOM when scrolled up and counts it in "N new turns"', async () => {
+      await open('a210');
+      const log = screen.getByRole('log');
+      Object.defineProperty(log, 'scrollHeight', { configurable: true, value: 1000 });
+      Object.defineProperty(log, 'clientHeight', { configurable: true, value: 200 });
+      Object.defineProperty(log, 'scrollTop', { configurable: true, writable: true, value: 100 });
+      fireEvent.scroll(log);
+      const before = turns().length;
+      say('caller', 'One.', '2026-11-13T14:02:20Z');
+      say('agent', 'Two.', '2026-11-13T14:02:25Z');
+      expect(await screen.findByRole('button', { name: '2 new turns' })).toBeTruthy();
+      expect(turns()).toHaveLength(before + 2);
+      expect(turns()[before]?.textContent).toContain('One.');
+      expect(turns()[before + 1]?.textContent).toContain('Two.');
+    });
+
+    it('does not throw for a call whose detail is not open, and a later open shows the fetched transcript', async () => {
+      await open('a210');
+      expect(() => { source.emit('call.transcript', { id: '3f9a', at: '2026-11-13T14:02:12Z', who: 'caller', text: 'Not open.' }); }).not.toThrow();
+      act(() => { window.history.pushState(null, '', '/wall/3f9a'); window.dispatchEvent(new PopStateEvent('popstate')); });
+      await waitFor(() => { expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('3f9a'); });
+      await waitFor(() => { expect(turns()).toHaveLength(3); });
+      expect(turns().some((t) => t.textContent.includes('Not open.'))).toBe(false);
+    });
   });
 
   it('shows a person line as "person" through UntrustedText', async () => {
@@ -403,5 +492,10 @@ describe('call detail', () => {
     const items = within(steps).getAllByRole('listitem');
     expect(items.map((i) => i.textContent)).toEqual(['greet', 'ask_card', 'assist']);
     expect(items[2]?.getAttribute('aria-current')).toBe('step');
+  });
+
+  it('css: the two columns hug their content and the path card stays in view', () => {
+    expect(/\.detail-cols\s*\{[^}]*align-items:\s*start/.test(detailCss)).toBe(true);
+    expect(/\.detail-aside\s*\{[^}]*position:\s*sticky/.test(detailCss)).toBe(true);
   });
 });

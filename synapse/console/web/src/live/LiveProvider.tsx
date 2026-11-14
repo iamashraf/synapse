@@ -123,8 +123,10 @@ export function LiveProvider({
       for (const type of liveEventTypes) {
         opened.addEventListener(type, (message) => {
           if (message.lastEventId) lastEventId = message.lastEventId;
-          const event = parseLiveEvent(type, message.data);
-          if (!event) return;
+          const parsed = parseLiveEvent(type, message.data);
+          if (!parsed) return;
+          // The SSE id tells a repeated line ("yes", "yes" in one second) from one event delivered twice.
+          const event: LiveEvent = message.lastEventId && parsed.type === 'call.transcript' ? { ...parsed, eventId: message.lastEventId } : parsed;
           touch({ lastFreshAt: now() });
           applyLiveEvent(queryClient, event);
           handlers.current.forEach((handler) => {

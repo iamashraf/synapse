@@ -22,7 +22,8 @@ Projects, set in `playwright.config.mjs`:
 
 - `helpers`: `tests/lib.spec.mjs` only. Needs no stack and places no call: `npx playwright test tests/lib.spec.mjs`.
 - `bank-reset`: checks the stack is up (`scripts/stack.sh status`), then resets the bank through `POST /test/reset_bank`. `bank-reset-after` is its teardown and resets the bank again after the run.
-- `live`: every other spec, after `bank-reset`. `one-session.spec.mjs` resets the bank itself first (the lost-card spec has already frozen the debit card).
+- `demo1`: `demo-1.spec.mjs` (a call shown live on the console wall, masked, with an end reason) and `demo-1-streaming.spec.mjs` (the transcript streams line by line to the open detail page). Needs the stack with the `console` service; each makes an admin with `lib/add-user.py` and disables it at the end. Run alone: `npx playwright test --project=demo1`.
+- `live`: every other spec except the demo-1 ones, after `bank-reset`. `one-session.spec.mjs` resets the bank itself first (the lost-card spec has already frozen the debit card).
 
 No retries: a flaky check is investigated, not rerun.
 

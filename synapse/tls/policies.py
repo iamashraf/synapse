@@ -15,6 +15,7 @@ FLOW_ROUTES = (  # the worker's flow routes of call-state, for the agent only
     "POST /calls/{call_id}/flow/turn",
     "POST /calls/{call_id}/flow/entered",
     "POST /calls/{call_id}/flow/spoken",
+    "POST /calls/{call_id}/flow/hold",
 )
 
 CALLSTATE = _table({
@@ -27,6 +28,8 @@ CALLSTATE = _table({
     "GET /calls/{call_id}/record": {"agent"},
     "POST /calls/{call_id}/handoff": {"agent"},
     "POST /calls/{call_id}/joined": {"agent"},
+    "POST /calls/{call_id}/caller_joined": {"agent"},
+    "POST /calls/{call_id}/closed": {"agent"},
     "POST /calls/{call_id}/action/list_cards": {"agent"},
     "POST /calls/{call_id}/action/request_freeze": {"agent"},
     "POST /calls/{call_id}/action/confirm_freeze": {"agent"},
@@ -35,21 +38,43 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/closed": {"agent"},
     **{route: {"agent"} for route in FLOW_ROUTES},
     "POST /calls/{call_id}/transcript": {"agent"},
+    "POST /calls/{call_id}/transcript/{seq}/cut": {"agent"},
+    "PATCH /calls/{call_id}/transcript/{seq}": {"agent"},
+    "POST /calls/{call_id}/speaking": {"agent"},
+    "GET /calls/{call_id}/chat/inbound": {"agent"},
+    "POST /calls/{call_id}/chat/inbound/ack": {"agent"},
+    "POST /calls/{call_id}/voice-leg": {"browser"},
+    "POST /calls/{call_id}/messages": {"browser"},
+    "GET /calls/{call_id}/chat/stream": {"browser"},
+    "GET /staff/bank/counts": {"e2e"},
     "GET /staff/calls": {"console"},
     "GET /staff/calls/{call_id}": {"console"},
+    "GET /staff/calls/{call_id}/state": {"console", "e2e"},
     "GET /staff/events": {"console"},
+    "POST /staff/flows/reload": {"console"},
+    "GET /staff/flows/adopted": {"console"},
+    "POST /calls/{call_id}/voice/verify": {"agent"},
+    "POST /calls/{call_id}/dob": {"agent"},
+    "POST /calls/{call_id}/reset_verification": {"agent"},
+    "DELETE /calls/{call_id}/voiceprint": {"agent"},
+    "POST /admin/customers/{customer_id}/forget": {"retention"},  # the route itself arrives with the full forget (Task 4A)
     "GET /healthz": {"*"},
+    "GET /demo/simulator": {"console"},  # demo seed only; policy_for drops it while the route is absent
+    "POST /test/reset_bank": {"e2e"},  # test posture only; policy_for drops it while the route is absent
 })
 
 MEMORY = _table({
     "GET /calls/{call_id}/memory": {"agent"},
     "POST /calls/{call_id}/memory": {"agent"},
     "DELETE /calls/{call_id}/memory": {"agent"},
+    "PUT /calls/{call_id}/checkpoint": {"agent"},
+    "GET /calls/{call_id}/checkpoint": {"agent"},
     "GET /healthz": {"*"},
 })
 
 KNOWLEDGE = _table({
     "POST /search": {"agent"},
+    "POST /answers": {"agent"},
     "GET /healthz": {"*"},
 })
 
@@ -62,4 +87,9 @@ TTS = _table({
 STT = _table({
     "POST /v1/audio/transcriptions": {"agent"},
     "GET /v1/models": {"agent", "ops"},
+})
+
+RELAY = _table({
+    "POST /v1/traces": {"agent", "callstate", "memory", "knowledge", "control"},
+    "GET /healthz": {"*"},
 })

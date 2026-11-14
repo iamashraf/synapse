@@ -6,9 +6,16 @@ from fastapi import APIRouter, Depends, Query
 
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
+from synapse.callstate.store import CHANNELS, END_REASONS
 from synapse.callstate.transcript import view
 
 PATH_LAST = 50
+
+
+def ended_reason(call: dict) -> str | None:
+    """A stored value outside the closed set (hand-written into the db) reads as null, never as text."""
+    r = call.get("ended_reason")
+    return r if r in END_REASONS else None
 
 
 def _iso(t: float | None) -> str | None:
@@ -20,11 +27,16 @@ def _moves(call: dict) -> list[dict]:
     return [t for t in flow["trace"] if t["event"] != "spoken"] if flow else []
 
 
+def channel_of(call: dict) -> str:
+    """A closed set: anything outside it is voice, so free text never reaches the surface."""
+    return c if (c := call.get("channel")) in CHANNELS else "voice"
+
+
 def _item(ctx: Ctx, call: dict) -> dict:
     flow, fv = call.get("flow"), ctx.flow_view(call)
     moves = _moves(call)
     step_type = fv["type"] if fv else None
-    return {"id": call["id"], "line": flow["line"] if flow else None, "flow": flow["name"] if flow else None,
+    return {"id": call["id"], "channel": channel_of(call), "line": flow["line"] if flow else None, "flow": flow["name"] if flow else None,
             "version": flow["version"] if flow else None, "step": fv["step"] if fv else None, "step_type": step_type,
             "agent": call["record"].active if step_type == "agent" else None, "tier": call["record"].tier,
             "state": "ended" if call["state"] == "ended" else "live", "started_at": _iso(call["created_at"]),
@@ -42,6 +54,12 @@ def _ended_key(call: dict) -> float:
 def router(ctx: Ctx) -> APIRouter:
     auth = staff_auth(ctx)
     r = APIRouter(dependencies=[Depends(auth)])
+
+    @r.get("/staff/bank/counts")
+    def bank_counts():
+        """Row counts only: no ids, names, PINs or card numbers."""
+        q = lambda t: ctx.store.conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]  # noqa: E731 (fixed table names)
+        return {"customers": q("customers"), "cards": q("cards")}
 
     @r.get("/staff/calls")
     def calls(state: Literal["live", "ended", "all"] = "live", limit: int = Query(50, ge=1, le=50)):
@@ -61,7 +79,7 @@ def router(ctx: Ctx) -> APIRouter:
         return {**_item(ctx, call), "transcript": view(call.get("transcript") or [], secrets),
                 "path": [{"step": t["step"], "event": t["event"], "at": _iso(t["at"])} for t in _moves(call)[-PATH_LAST:]],
                 "graph_ref": {"flow": flow["name"], "version": flow["version"]} if flow else None,
-                "deadline_in": fv["deadline_in"] if fv else None, "ended_reason": call.get("ended_reason"),
+                "deadline_in": fv["deadline_in"] if fv else None, "ended_reason": ended_reason(call),
                 "ended_at": _iso(call.get("ended_at"))}
 
     return r

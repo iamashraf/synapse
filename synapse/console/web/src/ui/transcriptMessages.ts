@@ -8,5 +8,5 @@ export const transcriptMessages = {
   personSaid: 'A staff member said',
   agentWrote: 'Written by the AI',
   systemSaid: 'System message',
-  who: { caller: 'Caller', agent: 'AI', person: 'person', system: 'System', unknown: 'Unknown' },
+  who: { caller: 'Caller', agent: 'AI', person: 'person', other: 'other', system: 'System', unknown: 'Unknown' },
 } as const;

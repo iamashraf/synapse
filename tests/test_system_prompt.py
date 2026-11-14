@@ -101,6 +101,10 @@ def test_bad_shared_file_raises_naming_it(reg, content):
 def test_real_registry_active_versions_load():
     for agent, entry in load_registry().agents.items():
         active = [k for k, v in entry.versions.items() if v.state == "active"]
+        if not active:  # registered by add_agent, not gated yet: unusable by design
+            with pytest.raises(ValueError, match="agent_prompt_inactive"):
+                system_prompt(agent)
+            continue
         assert len(active) == 1 and system_prompt(agent).version == active[0]
 
 
@@ -187,7 +191,7 @@ def test_front_door_names_every_specialist():
     assert all(f"{s.name}, for {s.menu}" in text for s in SPECIALISTS)
 
 
-@pytest.mark.parametrize("agent", ["front_door", "lost_card"])
+@pytest.mark.parametrize("agent", ["front_door", "lost_card", "products_loans", "general_help"])
 def test_prompt_has_four_parts_in_order(agent):
     heads = [line for line in system_prompt(agent).text.splitlines() if line.startswith("## ")]
     assert heads == ["## How to speak", "## Untrusted data", "## Role", "## Tools"]

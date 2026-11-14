@@ -12,13 +12,13 @@ import './Transcript.css';
 /** Structural, so ui/ needs nothing from the api layer. */
 export interface Turn {
   readonly at: string | null;
-  readonly who: 'caller' | 'agent' | 'system' | 'person' | null;
+  readonly who: 'caller' | 'agent' | 'system' | 'person' | 'other' | null;
   readonly text: string | null;
 }
 
 type Who = NonNullable<Turn['who']> | 'unknown';
-const turnIcon: Readonly<Record<Who, IconName>> = { caller: 'user', agent: 'bot', person: 'user', system: 'info', unknown: 'info' };
-const turnSource: Readonly<Record<Who, string>> = { caller: m.callerSaid, agent: m.agentWrote, person: m.personSaid, system: m.systemSaid, unknown: m.systemSaid };
+const turnIcon: Readonly<Record<Who, IconName>> = { caller: 'user', agent: 'bot', person: 'user', other: 'info', system: 'info', unknown: 'info' };
+const turnSource: Readonly<Record<Who, string>> = { caller: m.callerSaid, agent: m.agentWrote, person: m.personSaid, other: m.systemSaid, system: m.systemSaid, unknown: m.systemSaid };
 
 export function Transcript({ turns }: { readonly turns: readonly Turn[] }) {
   const log = useRef<HTMLDivElement>(null);

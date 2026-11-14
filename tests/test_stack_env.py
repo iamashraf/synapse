@@ -214,6 +214,23 @@ def test_the_posture_flag_comes_from_the_command_line_not_from_env():
     assert "SYNAPSE_TEST_POSTURE" not in text[text.index("make_env() {"):text.index("ensure_test_token() {")]
 
 
+def test_ensure_audit_key_makes_one_owner_only_key_once_and_prints_no_bytes(tmp_path):
+    from synapse.audit.keys import KeyRing
+    text = STACK.read_text()
+    body = text[text.index("ensure_audit_key() {"):text.index("# down, reset and logs only")]
+    script = f'ROOT="{STACK.parents[1]}"\nAUDIT_KEYS="{tmp_path}/.secrets/audit/callstate"\n{body}\nensure_audit_key\n'
+    run_ = lambda: subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30, env={**os.environ, "PATH": f"{STACK.parents[1]}/.venv/bin:{os.environ['PATH']}"})
+    r = run_()
+    d = tmp_path / ".secrets" / "audit" / "callstate"
+    assert r.returncode == 0, r.stderr
+    k = d / "k0001.key"
+    first = k.read_bytes()
+    assert stat.S_IMODE(d.stat().st_mode) == 0o700 and stat.S_IMODE(k.stat().st_mode) == 0o600
+    assert KeyRing(d).kids() == ["k0001"]
+    assert first.hex() not in r.stdout + r.stderr
+    assert run_().returncode == 0 and k.read_bytes() == first and [p.name for p in d.iterdir()] == ["k0001.key"]
+
+
 def test_a_plain_up_empties_the_reset_token_so_the_product_posture_holds_no_test_secret():
     text = STACK.read_text()
     case = text[text.index('case "${1:-}" in'):text.index("report >/dev/null; then")]

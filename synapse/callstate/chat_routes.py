@@ -1,0 +1,119 @@
+"""The worker's chat reads: a long-poll for the caller's messages and an ack of how far it has taken them. Uses only Ctx.
+
+A chat call has no participant sid (the caller never joins the room), so these routes check the worker token only."""
+import asyncio
+import json
+import time
+
+from fastapi import APIRouter, Header, HTTPException, Query, Response
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from .ctx import Ctx
+from .staff import ended_reason
+from .transcript import mask
+
+PING_S = 15.0  # tests shorten these
+POLL_S = 0.5  # shortcut: the stream polls the call snapshot; a push from the transcript write when polling cost matters
+_ROLE = {"caller": "caller", "agent": "assistant", "person": "person"}
+MAX_STREAMS = 4  # open streams per call
+
+
+def person_state(call: dict) -> str | None:
+    """SEAM: "person_joined" or "person_left" from the call's escalation state, None while there is none. The store has no
+    escalation state yet; wire it here when it lands (tests replace this function)."""
+    return None
+
+
+def _frame(event: str, data: dict, id_: int | None = None) -> str:
+    return f"event: {event}\n" + (f"id: {id_}\n" if id_ is not None else "") + f"data: {json.dumps(data)}\n\n"
+
+
+async def stream(ctx: Ctx, call_id: str, after: int):
+    """SSE frames: the final transcript lines after `after`, then new ones as they land; the call's state when it changes
+    (once after the replay); a ping comment when idle; the stream ends after the `ended` state."""
+    sent, state, last = set(), None, time.monotonic()
+    while True:
+        call = await asyncio.to_thread(ctx.fresh, call_id)
+        secrets = (call.get("keypad_token", ""), call.get("worker_token", ""))
+        for l in call.get("transcript") or []:
+            if l["seq"] > after and l.get("final", True) and l["seq"] not in sent and l.get("who") in _ROLE:
+                sent.add(l["seq"])
+                yield _frame("message", {"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets), "ts": l["at"]}, l["seq"])
+        channel = call.get("channel", "voice")
+        now = ("ended" if call["state"] == "ended" else person_state(call)
+               or ("voice_leg" if channel == "chat+voice" else "ai"), channel)
+        if now != state:
+            state = now
+            yield _frame("state", {"state": now[0], "channel": channel, **({"reason": ended_reason(call) or "hangup"} if now[0] == "ended" else {})})
+        if now[0] == "ended":
+            return
+        await asyncio.sleep(POLL_S)
+        if time.monotonic() - last >= PING_S:
+            last = time.monotonic()
+            yield ": ping\n\n"
+
+
+class AckBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    upto: int = Field(ge=0, le=2**62)
+
+
+def router(ctx: Ctx) -> APIRouter:
+    r = APIRouter()
+    open_streams: dict[str, int] = {}  # per call; chat_stream is async so only the event loop touches it
+
+    @r.get("/calls/{call_id}/chat/inbound")
+    async def inbound(call_id: str, after: int = Query(0, ge=0, le=2**62), wait: float = Query(0, ge=0, le=25),
+                      authorization: str = Header(""), _gate=ctx.gate("call.chat_read")):
+        ctx.worker_call(call_id, authorization)
+        read = lambda: asyncio.to_thread(ctx.store.inbound_after, call_id, after)
+        if rows := await read() or not wait:
+            return rows
+        ev = asyncio.Event()
+        me = (asyncio.get_running_loop(), ev)
+        ctx.store.watch_inbound(call_id, me)  # registered before the re-read: an insert in between is not missed
+        try:
+            if not (rows := await read()):
+                try:
+                    await asyncio.wait_for(ev.wait(), wait)
+                except asyncio.TimeoutError:
+                    pass
+                rows = await read()
+        finally:
+            ctx.store.unwatch_inbound(call_id, me)
+        return rows
+
+    @r.post("/calls/{call_id}/chat/inbound/ack", status_code=204)
+    def ack(call_id: str, body: AckBody, authorization: str = Header(""), _gate=ctx.gate("call.chat_ack")):
+        ctx.worker_call(call_id, authorization)
+        with ctx.mutate(call_id) as call:
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            # clamped to the newest stored message: an ack past it must not swallow a message that has not arrived
+            call["chat_consumed"] = max(call.get("chat_consumed", 0), min(body.upto, ctx.store.last_inbound(call_id)))
+        return Response(status_code=204)
+
+    async def counted(call_id: str, after: int):
+        try:
+            async for f in stream(ctx, call_id, after):
+                yield f
+        finally:
+            if open_streams[call_id] <= 1:
+                del open_streams[call_id]
+            else:
+                open_streams[call_id] -= 1
+
+    @r.get("/calls/{call_id}/chat/stream")
+    async def chat_stream(call_id: str, last_event_id: str = Header(""), _gate=ctx.caller_gate("call.chat_stream")):
+        if (await asyncio.to_thread(ctx.fresh, call_id)).get("channel", "voice") not in ("chat", "chat+voice"):
+            raise HTTPException(409, "not a chat call")
+        v = last_event_id.strip()
+        after = (2**62 if len(v) > 19 else min(int(v), 2**62)) if v.isascii() and v.isdigit() else 0  # no int() of a huge string
+        if open_streams.get(call_id, 0) >= MAX_STREAMS:
+            raise HTTPException(429, "too many open streams")
+        open_streams[call_id] = open_streams.get(call_id, 0) + 1
+        return StreamingResponse(counted(call_id, after), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+    return r

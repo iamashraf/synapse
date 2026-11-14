@@ -20,6 +20,8 @@ from pathlib import Path
 
 import httpx
 
+from synapse.tls.client import ClientTls, RotatingTransport
+from synapse.tls.clients import _check, openai_client
 from synapse.workers import lines
 
 log = logging.getLogger(__name__)
@@ -92,7 +94,10 @@ def warm(base_url: str, api_key: str = "local", *, transport=None) -> int:
         return 0
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
     written = 0
+    secure = _check(base_url)  # outside the try: a refused hop must stop startup, not be logged and skipped
     try:
+        if transport is None and secure:
+            transport = RotatingTransport(ClientTls.from_env())
         with httpx.Client(base_url=base_url, headers={"Authorization": f"Bearer {api_key}"}, timeout=WARM_TIMEOUT,
                           transport=transport) as http:
             for k, text in fixed_keys().items():
@@ -160,4 +165,6 @@ def cached_tts(**kw):
                 return super().synthesize(text, conn_options=conn_options)
             return Replay(body=body, tts=self, input_text=text, conn_options=conn_options)
 
+    if kw.get("client") is None and kw.get("base_url"):  # https: a per-session mutual-TLS client; http: the plugin's own
+        kw["client"] = openai_client(kw["base_url"])
     return CachedTTS(**VOICE, sample_rate=SAMPLE_RATE, speed=SPEED, **kw)

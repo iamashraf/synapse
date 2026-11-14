@@ -1,0 +1,244 @@
+"""Service base: the route table check, the listener gate, the decision guard and the decider.
+
+Every request of a service is decided through the policy library and recorded in the audit chain. The gate and
+the guard are pure ASGI classes (no BaseHTTPMiddleware, which buffers bodies). Nothing here logs a header, a body
+or a token: log lines carry a rule id, a route key, a listener name or an error class.
+"""
+import logging
+import time
+from datetime import datetime, timezone
+from typing import Any, Callable, Mapping
+
+from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse
+from starlette.routing import Match, Mount
+
+from synapse.audit.chain import AuditUnavailable, Chain
+from synapse.audit.row import AuditEvent, SubjectRef
+from synapse.policy.engine import authorize
+from synapse.policy.model import ActionSpec, Context, Decision, Resource, Rule, Subject
+from synapse.policy.routes import RouteSpec
+from synapse.policy.rules import ACTIONS, RULES
+
+log = logging.getLogger("synapse.policy")
+
+_AUDIENCE_IDENTITY = {"capability": "agent", "memory": "memory", "knowledge": "knowledge", "caller": "browser"}
+
+
+def route_key(app, scope) -> str | None:
+    """The key of the route that fully matches the scope, "MOUNT <path>" for a mount, else None."""
+    for route in app.routes:
+        if route.matches(scope)[0] != Match.FULL:
+            continue
+        if isinstance(route, Mount):
+            return f"MOUNT {route.path or '/'}"
+        return f"{scope.get('method', 'WEBSOCKET')} {route.path}"
+    return None
+
+
+def _app_keys(app) -> set[str]:
+    keys = set()
+    for route in app.routes:
+        if isinstance(route, Mount):
+            keys.add(f"MOUNT {route.path or '/'}")
+            continue
+        # HEAD and OPTIONS never have an entry: piece 15's check_policy ignores them too
+        keys.update(f"{m} {route.path}" for m in (getattr(route, "methods", None) or {"WEBSOCKET"}) if m not in ("HEAD", "OPTIONS"))
+    return keys
+
+
+def check_routes(app, routes: Mapping[str, RouteSpec]) -> None:
+    """Refuse to start when a route has no entry or an entry has no route."""
+    have, want = _app_keys(app), set(routes)
+    if have - want or want - have:
+        raise ValueError(f"routes with no entry: {sorted(have - want)}; entries with no route: {sorted(want - have)}")
+
+
+def check_alignment(routes: Mapping[str, RouteSpec], tls_policy: Mapping[str, frozenset[str]]) -> None:
+    """This table and piece 15's identity table must never contradict each other."""
+    problems = [f"{k}: in one table only" for k in sorted(set(routes) ^ set(tls_policy))]
+    for key, spec in routes.items():
+        allowed = tls_policy.get(key, frozenset())
+        if spec.listeners == {"public"} and allowed - {"browser"}:
+            problems.append(f"{key}: public-only route allows {sorted(allowed - {'browser'})}")
+        if spec.listeners == {"internal"} and "browser" in allowed:
+            problems.append(f"{key}: internal-only route allows browser")
+    if problems:
+        raise ValueError("; ".join(problems))
+
+
+def listener_of_peer(peer: str | None) -> str:
+    return "public" if peer == "browser" else "internal"
+
+
+async def _refuse(scope, receive, send, status: int, detail: str) -> None:
+    if scope["type"] == "websocket":
+        await send({"type": "websocket.close", "code": 1008})
+        return
+    await JSONResponse({"detail": detail}, status_code=status)(scope, receive, send)
+
+
+class ListenerGate:
+    """Answers a route that the arriving listener does not serve with 404, before any body is read."""
+
+    def __init__(self, app, starlette_app, routes: Mapping[str, RouteSpec], ports: Mapping[int, str]):
+        self.app, self.starlette_app, self.routes, self.ports = app, starlette_app, routes, ports
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] not in ("http", "websocket"):
+            return await self.app(scope, receive, send)
+        server = scope.get("server")
+        listener = self.ports.get(server[1]) if server else None
+        if listener is None:
+            return await _refuse(scope, receive, send, 404, "not found")
+        if listener != listener_of_peer(scope.get("state", {}).get("peer")):
+            log.warning("listener mismatch on %s", listener)  # two independent signals disagree
+            return await _refuse(scope, receive, send, 403, "forbidden")
+        spec = self.routes.get(route_key(self.starlette_app, scope) or "")
+        if spec is None or listener not in spec.listeners:
+            return await _refuse(scope, receive, send, 404, "not found")
+        await self.app(scope, receive, send)
+
+
+class DecisionGuard:
+    """A 2xx or 3xx answer that no policy decision allowed becomes a 500."""
+
+    def __init__(self, app, starlette_app, routes: Mapping[str, RouteSpec], decider: "Decider"):
+        self.app, self.starlette_app, self.routes, self.decider = app, starlette_app, routes, decider
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        state = scope.setdefault("state", {})
+        key = route_key(self.starlette_app, scope)
+        spec = self.routes.get(key or "")
+        state["decided"] = False
+        if spec is not None:
+            state["action"], state["route_listeners"] = spec.action, spec.listeners
+        if spec is not None and spec.static:
+            try:
+                decision = self.decider.decide_static(scope, spec.action)
+            except HTTPException as e:
+                return await _refuse(scope, receive, send, e.status_code, e.detail)
+            if not decision.allow:
+                return await _refuse(scope, receive, send, 403, "forbidden")
+        swallow = False
+
+        async def guarded(message):
+            nonlocal swallow
+            if swallow:
+                return
+            if message["type"] == "http.response.start" and message["status"] < 400 and not state["decided"]:
+                log.error("no policy decision for %s", key)
+                swallow = True
+                return await JSONResponse({"detail": "no policy decision"}, status_code=500)(scope, receive, send)
+            await send(message)
+
+        await self.app(scope, receive, guarded)
+
+
+def event_from_decision(d: Decision, subject: Subject, *, kind: str, call_id: str | None = None,
+                        customer: str | None = None, resource: str | None = None, suppressed: int = 0) -> AuditEvent:
+    ref = SubjectRef(identity=subject.identity, listener=subject.listener, audience=subject.audience,
+                     user=subject.user, role=subject.role)
+    return AuditEvent(kind=kind, action=d.action, decision="allow" if d.allow else "deny", rule_id=d.rule_id,
+                      reason=d.reason, subject=ref, call_id=call_id, customer=customer, resource=resource,
+                      suppressed=suppressed, policy=d.policy_sha256)
+
+
+class Decider:
+    """Builds the subject, runs the library and writes the audit row for one service."""
+
+    def __init__(self, service: str, *, chain: Chain | None, strict_identity: bool,
+                 rules: tuple[Rule, ...] = RULES, actions: Mapping[str, ActionSpec] = ACTIONS,
+                 clock: Callable[[], float] = lambda: time.monotonic(),  # looked up per call: tests patch time.monotonic
+                 wall: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+        self.service, self.chain, self.strict = service, chain, strict_identity
+        self.rules, self.actions, self.clock, self.wall = rules, actions, clock, wall
+
+    def _degrade(self, err: Exception) -> None:
+        log.error("audit write failed: %s", type(err).__name__)
+        try:
+            self.chain.degraded = True
+        except AttributeError:  # the chain marks itself and offers no setter
+            pass
+
+    def subject(self, request: Request, *, audience: str | None, bound_call: str | None) -> Subject:
+        state = request.scope.get("state", {})
+        peer = state.get("peer")
+        if peer is not None:
+            return Subject(identity=peer, listener=listener_of_peer(peer), audience=audience, bound_call=bound_call)
+        if self.strict:
+            deny = Decision(False, state.get("action", "route.unknown"), "P29", "identity not allowed", "-")
+            try:
+                if self.chain is not None:
+                    self.chain.write(event_from_decision(
+                        deny, Subject(identity=None, listener="internal", audience=None), kind="decision"))
+            except AuditUnavailable as e:  # the deny stands; the row is lost
+                self._degrade(e)
+            raise HTTPException(401, "forbidden")
+        listeners = state.get("route_listeners") or frozenset()
+        listener = next(iter(listeners)) if len(listeners) == 1 else ("public" if audience == "caller" else "internal")
+        return Subject(identity=_AUDIENCE_IDENTITY.get(audience), listener=listener, audience=audience,
+                       bound_call=bound_call)
+
+    def ctx(self, call_facts: Any = None, **limits: float) -> Context:
+        return Context(now=self.clock(), wall=self.wall(), call=call_facts, limits=limits)
+
+    def decide(self, request: Request, subject: Subject, action: str, resource: Resource, ctx: Context, *,
+               call_id: str | None = None, customer: str | None = None, resource_ref: str | None = None,
+               on_deny: Callable[[Decision], int | None] | None = None) -> Decision:
+        """`on_deny` runs once for a refusal (chain or not) and returns the suppressed count the row carries, or None
+        when the row is folded into an earlier one and none is written."""
+        return self._decide(request.scope, subject, action, resource, ctx, call_id, customer, resource_ref, on_deny)
+
+    def _decide(self, scope, subject, action, resource, ctx, call_id=None, customer=None, resource_ref=None,
+                on_deny=None) -> Decision:
+        d = authorize(subject, action, resource, ctx, rules=self.rules, actions=self.actions)
+        spec = self.actions.get(action)
+        suppressed = 0
+        if on_deny is not None and not d.allow:
+            folded = on_deny(d)
+            if folded is None:  # folded into an earlier row: write none
+                return d
+            suppressed = folded
+        if self.chain is not None and not (d.allow and spec is not None and not spec.audit_allow):
+            kind = "attempt" if d.allow and spec is not None and spec.state_changing else "decision"
+            try:
+                self.chain.write(event_from_decision(d, subject, kind=kind, call_id=call_id, customer=customer,
+                                                     resource=resource_ref, suppressed=suppressed))
+            except AuditUnavailable as e:
+                self._degrade(e)
+                if d.allow:  # nothing runs that could not be recorded
+                    raise HTTPException(503, "audit unavailable") from None
+        if d.allow:
+            state = scope.setdefault("state", {})
+            state["decided"], state["decision"] = True, d
+        return d
+
+    def outcome(self, request: Request, subject: Subject, action: str, *, ok: bool, reason: str = "",
+                call_id: str | None = None, customer: str | None = None, resource_ref: str | None = None) -> None:
+        if self.chain is None:
+            return
+        try:
+            earlier = request.scope.get("state", {}).get("decision")
+            ref = SubjectRef(identity=subject.identity, listener=subject.listener, audience=subject.audience,
+                             user=subject.user, role=subject.role)
+            self.chain.write(AuditEvent(
+                kind="outcome", action=action, decision="ok" if ok else "error",
+                rule_id=earlier.rule_id if earlier else "P-ERR", reason=reason, subject=ref, call_id=call_id,
+                customer=customer, resource=resource_ref, policy=earlier.policy_sha256 if earlier else "-"))
+        except Exception as e:  # never raises: the act already happened
+            self._degrade(e)
+
+    def decide_static(self, scope, action: str, listener: str | None = None) -> Decision:
+        """A route decided with no handler. `listener` is the one the request arrived on; without it, the peer's, else the route's."""
+        state = scope.get("state", {})
+        peer = state.get("peer")
+        if listener is None:
+            routed = state.get("route_listeners") or frozenset()
+            listener = listener_of_peer(peer) if peer is not None else next(iter(routed)) if len(routed) == 1 else "public"
+        if peer is None and not self.strict:  # lenient, as subject(): no peer is a test client, so the listener names the identity
+            peer = ("browser" if listener == "public" else "e2e" if action in ("test.reset_bank", "staff.bank_counts")
+                    else "console" if action.startswith("staff.") else "agent")
+        return self._decide(scope, Subject(identity=peer, listener=listener, audience=None), action, Resource("page"), self.ctx())

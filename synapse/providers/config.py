@@ -99,6 +99,9 @@ class RoleBinding(_Strict):
     fallback: list[str] = Field([], max_length=3)
     timeout_s: float | None = Field(None, gt=0)
     retries: int | None = Field(None, ge=0, le=3)
+    thinking: Literal["default", "disabled"] = "default"  # Anthropic kinds only; "disabled" needs a model that accepts it
+    effort: Literal["low", "medium", "high"] | None = None  # Anthropic kinds only
+    caching: bool = False  # prompt caching for the LLM the role builds
 
 
 class Policy(_Strict):

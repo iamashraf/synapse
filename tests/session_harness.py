@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 
 import anyio.to_thread
@@ -18,6 +21,7 @@ from fake_llm import FakeLLM
 
 from livekit.agents import AgentSession, AgentTask, StopResponse, llm
 from synapse.callstate.app import create_app
+from synapse.flow import lines as flow_lines, store
 from synapse.providers.factory import make_livekit_llm
 from synapse.workers.base import CallDeps
 from synapse.workers.common import CallStateClient, TurnEvidence
@@ -26,6 +30,19 @@ from synapse.workers.lost_card import LostCard
 from synapse.workers.providers_wiring import check_roles, pinned_by
 
 BASE = "http://127.0.0.1:8800"
+_main_line_root: Path | None = None
+
+
+def main_line_flows() -> Path:
+    """A per-process temp copy of flows/ with `main` bound to main_line@v001, where every specialist is a step: the
+    committed binding (lost_card_line, demo 1) has no knowledge agents. Tests that give a flows_root are unchanged."""
+    global _main_line_root
+    if _main_line_root is None:
+        _main_line_root = Path(tempfile.mkdtemp(prefix="main_line_flows_")) / "flows"
+        shutil.copytree(store.FLOWS_ROOT, _main_line_root)
+        flow_lines.bind("main", "main_line", "v001", number=None, label="Main line", exposure="public",
+                        approval=None, actor="tester", channel="shell", root=_main_line_root)
+    return _main_line_root
 _open: list[Harness] = []
 
 
@@ -134,7 +151,8 @@ class Harness:
         self.delay = delay
         self.runner = asyncio.Runner(loop_factory=_SkippingLoop)
         self.audit_path = tmp_path / "audit.jsonl"
-        self.app = create_app(dispatcher=FakeDispatcher(), audit_path=str(self.audit_path), hop_limit=hop_limit, flows_root=flows_root)
+        self.app = create_app(dispatcher=FakeDispatcher(), audit_path=str(self.audit_path), hop_limit=hop_limit,
+                              flows_root=flows_root or main_line_flows())
         self.llm = llm if llm is not None or providers is not None else FakeLLM(responses)
         self.stopped = False
         self.gate = asyncio.Event() if gate_handoff else None  # created inside the loop below

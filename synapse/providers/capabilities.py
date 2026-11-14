@@ -13,6 +13,8 @@ NO_FORCED_TOOL = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "c
 # Models that accept thinking={"type": "disabled"} (at effort high or below). Sonnet 5.5, Opus 5.5, Fable and Mythos
 # reject it with a 400; an unknown model is treated as rejecting it.
 THINKING_DISABLE = ("claude-haiku-5-5",)
+# The models the studio assistant may run on.
+ASSISTANT_MODELS = frozenset({"claude-sonnet-5-5", "claude-haiku-5-5"})
 
 
 @dataclass(frozen=True)

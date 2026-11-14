@@ -246,3 +246,24 @@ def test_rollback_rebinds_through_the_real_lines(rp):
     assert pins(root) == {"a": "v001", "b": "v001"}
     assert [json.loads(x)["action"] for x in store._audit_lines(root)[-2:]] == ["rebind", "rollback"]
     assert lines.resolve_line("a", root=root, prompts_root=prompts).version == "v001"
+
+
+@pytest.mark.parametrize("op", ["publish", "rollback", "bind", "unbind", "rebind"])
+def test_every_registry_and_line_writer_refuses_while_another_writer_holds_the_flows_lock(rp, monkeypatch, op):
+    import fcntl
+    root, prompts = rp
+    two_published(root, prompts)
+    monkeypatch.setattr(store, "LOCK_WAIT", 0.1)
+    calls = {
+        "publish": lambda: publish(root, prompts, "v001"),
+        "rollback": lambda: store.rollback("lost_card_line", "bad", actor=ACTOR, channel=CHANNEL, now=clock, root=root,
+                                           prompts_root=prompts),
+        "bind": lambda: bind(root),
+        "unbind": lambda: lines.unbind("main", actor=ACTOR, channel=CHANNEL, now=clock, root=root),
+        "rebind": lambda: lines.rebind("lost_card_line", "v002", "v001", actor=ACTOR, channel=CHANNEL, reason="x", now=clock,
+                                       root=root),
+    }
+    with open(root / ".lock", "a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        with pytest.raises(store.FlowRegistryError, match="held by another writer"):
+            calls[op]()

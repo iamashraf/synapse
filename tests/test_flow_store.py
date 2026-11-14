@@ -375,3 +375,33 @@ def test_writers_take_the_flows_lock(rp, monkeypatch):
             store.reject("lost_card_line", "v001", "no", actor=ACTOR, channel=CHANNEL, now=clock, root=root)
     assert add(root, prompts, EXAMPLE_V2).version == "v002"  # released: the writer goes through
     assert states(root) == {"v001": "candidate", "v002": "candidate"}
+
+
+def test_the_flows_lock_depth_is_per_thread(rp, monkeypatch):
+    import threading
+    root, prompts = rp
+    add(root, prompts)
+    monkeypatch.setattr(store, "LOCK_WAIT", 0.1)
+    held, done, out = threading.Event(), threading.Event(), []
+
+    def holder():
+        with store._flock(root):
+            held.set()
+            done.wait(5)
+
+    def other():
+        try:
+            with store._flock(root):
+                out.append("entered")
+        except FlowRegistryError:
+            out.append("refused")
+
+    t = threading.Thread(target=holder)
+    t.start()
+    held.wait(5)
+    o = threading.Thread(target=other)
+    o.start()
+    o.join(5)
+    done.set()
+    t.join(5)
+    assert out == ["refused"]

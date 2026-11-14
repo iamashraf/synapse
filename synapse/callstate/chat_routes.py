@@ -2,11 +2,54 @@
 
 A chat call has no participant sid (the caller never joins the room), so these routes check the worker token only."""
 import asyncio
+import json
+import time
 
 from fastapi import APIRouter, Header, HTTPException, Query, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from .ctx import Ctx
+from .transcript import mask
+
+PING_S = 15.0  # tests shorten these
+POLL_S = 0.5  # shortcut: the stream polls the call snapshot; a push from the transcript write when polling cost matters
+_ROLE = {"caller": "caller", "agent": "assistant", "person": "person"}
+
+
+def person_state(call: dict) -> str | None:
+    """SEAM: "person_joined" or "person_left" from the call's escalation state, None while there is none. The store has no
+    escalation state yet; wire it here when it lands (tests replace this function)."""
+    return None
+
+
+def _frame(event: str, data: dict, id_: int | None = None) -> str:
+    return f"event: {event}\n" + (f"id: {id_}\n" if id_ is not None else "") + f"data: {json.dumps(data)}\n\n"
+
+
+async def stream(ctx: Ctx, call_id: str, after: int):
+    """SSE frames: the final transcript lines after `after`, then new ones as they land; the call's state when it changes
+    (once after the replay); a ping comment when idle; the stream ends after the `ended` state."""
+    sent, state, last = set(), None, time.monotonic()
+    while True:
+        call = await asyncio.to_thread(ctx.fresh, call_id)
+        secrets = (call.get("keypad_token", ""), call.get("worker_token", ""))
+        for l in call.get("transcript") or []:
+            if l["seq"] > after and l.get("final", True) and l["seq"] not in sent:
+                sent.add(l["seq"])
+                yield _frame("message", {"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets), "ts": l["at"]}, l["seq"])
+        channel = call.get("channel", "voice")
+        now = ("ended" if call["state"] == "ended" else person_state(call)
+               or ("voice_leg" if channel == "chat+voice" else "ai"), channel)
+        if now != state:
+            state = now
+            yield _frame("state", {"state": now[0], "channel": channel, **({"reason": call.get("ended_reason") or "hangup"} if now[0] == "ended" else {})})
+        if now[0] == "ended":
+            return
+        await asyncio.sleep(POLL_S)
+        if time.monotonic() - last >= PING_S:
+            last = time.monotonic()
+            yield ": ping\n\n"
 
 
 class AckBody(BaseModel):
@@ -47,5 +90,13 @@ def router(ctx: Ctx) -> APIRouter:
             # clamped to the newest stored message: an ack past it must not swallow a message that has not arrived
             call["chat_consumed"] = max(call.get("chat_consumed", 0), min(body.upto, ctx.store.last_inbound(call_id)))
         return Response(status_code=204)
+
+    @r.get("/calls/{call_id}/chat/stream")
+    def chat_stream(call_id: str, last_event_id: str = Header(""), _gate=ctx.caller_gate("call.chat_stream")):
+        if ctx.fresh(call_id).get("channel", "voice") not in ("chat", "chat+voice"):
+            raise HTTPException(409, "not a chat call")
+        after = int(last_event_id) if last_event_id.strip().isdigit() else 0
+        return StreamingResponse(stream(ctx, call_id, after), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     return r

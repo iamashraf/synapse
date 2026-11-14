@@ -24,6 +24,8 @@ export function BindDialog({ open, line, flows, onClose }: Props) {
   const [version, setVersion] = useState(line.version);
   const [problem, setProblem] = useState<BindProblem | null>(null);
   const versions = [...(flows.find((f) => f.name === flow)?.versions ?? [])].sort((a, b) => numeric(b.version, a.version));
+  // The phone number may run a flow or version the list no longer has (retired, or a stale list): keep it choosable, labelled.
+  const known = versions.some((v) => v.version === line.version);
   const unchanged = flow === line.flow && version === line.version;
   const rollback = flow === line.flow && numeric(version, line.version) < 0;
   const refresh = () => Promise.all([
@@ -68,7 +70,7 @@ export function BindDialog({ open, line, flows, onClose }: Props) {
             {problem.body}
             {problem.reasons !== undefined && (
               <ul>
-                {problem.reasons.length === 0 ? <li>{m.noReason}</li> : problem.reasons.map((r) => <li key={r}>{refusalLabel(r)}</li>)}
+                {problem.reasons.length === 0 ? <li>{m.noReason}</li> : problem.reasons.map((r, i) => <li key={`${String(i)}-${r}`}>{refusalLabel(r)}</li>)}
               </ul>
             )}
             {problem.ref !== undefined && <> {m.reference} <IdText value={problem.ref} label="reference" copy /></>}
@@ -83,6 +85,7 @@ export function BindDialog({ open, line, flows, onClose }: Props) {
         {(control) => (
           <Select {...control} value={flow} onChange={(event) => { pickFlow(event.target.value); }}>
             {flows.map((f) => <option key={f.name} value={f.name}>{f.name}</option>)}
+            {!flows.some((f) => f.name === line.flow) && <option value={line.flow}>{`${line.flow} (${m.notListed})`}</option>}
           </Select>
         )}
       </Field>
@@ -92,6 +95,7 @@ export function BindDialog({ open, line, flows, onClose }: Props) {
             {versions.map((v) => (
               <option key={v.version} value={v.version}>{m.versionOption(formatVersion(v.version), flowStateLabel(v.state), flow === line.flow && v.version === line.version)}</option>
             ))}
+            {flow === line.flow && !known && <option value={line.version}>{m.versionOption(formatVersion(line.version), m.notListed, true)}</option>}
           </Select>
         )}
       </Field>

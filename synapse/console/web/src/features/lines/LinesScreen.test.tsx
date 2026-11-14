@@ -123,4 +123,32 @@ describe('phone numbers page', () => {
     renderApp('/phone-numbers');
     expect(await screen.findByRole('status', { name: 'Loading phone numbers' })).toBeTruthy();
   });
+
+  it('says so, and offers Retry, when the versions fail to load', async () => {
+    setFixtureUser('admin');
+    scenarioFor(/\/api\/flows$/, 'error');
+    renderApp('/phone-numbers');
+    expect(await screen.findByText('Could not load the versions.')).toBeTruthy();
+    const button = within(await rowOf('Main line')).getByRole('button', { name: /Change the version/ });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    setTransport(fixtureTransport);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => { expect(button.getAttribute('aria-disabled')).not.toBe('true'); });
+  });
+
+  it('keeps a flow and version the list no longer has as a labelled choice', async () => {
+    setFixtureUser('admin');
+    setTransport(async (req) => {
+      const res = await fixtureTransport(req);
+      if (!req.url.endsWith('/api/flows')) return res;
+      const body = (await res.json()) as { items: { name: string }[] };
+      return new Response(JSON.stringify({ ...body, items: body.items.filter((f) => f.name !== 'card-lost') }), { status: 200, headers: { 'content-type': 'application/json' } });
+    });
+    renderApp('/phone-numbers');
+    const dialog = await change('Main line');
+    expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Flow' }).value).toBe('card-lost');
+    expect(within(dialog).getByRole('option', { name: 'card-lost (not in the list)' })).toBeTruthy();
+    expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Version' }).value).toBe('v002');
+    expect(within(dialog).getByRole('option', { name: 'v2 (not in the list, current)' })).toBeTruthy();
+  });
 });

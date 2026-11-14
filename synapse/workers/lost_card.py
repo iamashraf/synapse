@@ -233,6 +233,9 @@ class LostCard(AccountTools, SynapseAgent):
                 r = await seen(client.request_order_card(card, **fl))
         except Exception:
             bank_down(context)
+        if r.get("refused") == "already ordered":  # said by code, as FREEZE_ALREADY; the model says no more
+            context.session.say(context.userdata.lines.ORDER_ALREADY)
+            raise StopResponse()
         if "refused" in r:
             return self._refusal(r)
         kind, last4 = r["kind"], r["last4"]

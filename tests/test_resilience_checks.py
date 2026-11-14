@@ -102,10 +102,6 @@ def test_A_a_second_order_for_the_same_card_is_refused_and_nothing_is_written(tm
     assert h.app.state.bank.execute("SELECT COUNT(*) FROM card_orders").fetchone()[0] == 1
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="DEFECT (should-fix): a second order for an ordered card returns 'Refused: already ordered. "
-                   "Do not retry; explain to the caller.' to the MODEL, so the caller hears model-worded text; "
-                   "request_freeze says FREEZE_ALREADY by code. Fix: in _order, on r['refused']=='already ordered' "
-                   "say a fixed line and raise StopResponse.")
 def test_A_the_second_order_is_answered_by_a_fixed_line_not_model_text(tmp_path):
     h = lost_card_harness(tmp_path, flows_root=committed_flows(tmp_path),
                           responses=[call("replace", "order_replacement_card", card="card-1"),
@@ -114,7 +110,8 @@ def test_A_the_second_order_is_answered_by_a_fixed_line_not_model_text(tmp_path)
     h.run("yes")
     n = len(h.says)
     h.run("again")
-    assert "already ordered" not in h.tool_outputs()[-1] and len(h.says) > n
+    assert [s.text for s in h.says[n:]] == [lines.ORDER_ALREADY] and lines.ORDER_ALREADY in lines.fixed_lines()
+    assert "already ordered" not in " ".join(h.tool_outputs())
 
 
 def test_A_open_dispute_is_refused_by_callstate_even_if_a_worker_calls_it(tmp_path):

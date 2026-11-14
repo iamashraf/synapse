@@ -413,3 +413,94 @@ def test_an_agent_whose_only_issue_is_a_raised_tool_tier_does_not_make_the_bundl
     env.bump()
     env.write()
     assert code(env.read) == "body_invalid"
+
+
+def _killed(env):
+    env.store.meta_set("kill_switch", "1")
+    env.bump()
+    env.write()
+
+
+def test_read_kill_does_not_depend_on_current(env):
+    _killed(env)
+    (env.root / "CURRENT").unlink()
+    assert B.read_kill(env.root, env.keys) is True
+    assert pytest.raises(BundleError, env.read).value.code == "current_missing"
+    assert pytest.raises(BundleError, env.read).value.kill is True
+    (env.root / "CURRENT").write_text("garbage")
+    assert B.read_kill(env.root, env.keys) is True and pytest.raises(BundleError, env.read).value.kill is True
+    (env.root / "CURRENT").write_text("bundle-000002\n")  # an old-format pointer
+    assert B.read_kill(env.root, env.keys) is True and pytest.raises(BundleError, env.read).value.kill is True
+
+
+def test_read_kill_does_not_depend_on_the_manifest_or_the_generation(env):
+    _killed(env)
+    e = pytest.raises(BundleError, env.read, min_generation=99).value
+    assert e.code == "pointer_stale" and e.kill is True
+    (env.current_dir() / "manifest.json").unlink()
+    assert B.read_kill(env.root, env.keys) is True and pytest.raises(BundleError, env.read).value.kill is True
+
+
+def test_the_kill_record_wins_over_a_manifest_that_says_kill_off(env):
+    env.write()
+    assert env.read().kill is False
+    B._write_kill(env.root, env.keys, True, 1)  # the record is newer than the bundle
+    assert env.read().kill is True and env.read().manifest.kill_switch is False
+
+
+def test_a_tampered_or_unknown_kill_record_is_none(env, tmp_path):
+    _killed(env)
+    p = env.root / "KILL"
+    p.write_text(p.read_text().replace("true", "false"))
+    assert B.read_kill(env.root, env.keys) is None
+    p.write_text("not json")
+    assert B.read_kill(env.root, env.keys) is None
+    p.unlink()
+    assert B.read_kill(env.root, env.keys) is None
+
+
+def test_the_kill_record_is_verified_against_every_ring_key_not_only_its_kid(env):
+    _killed(env)
+    rec = json.loads((env.root / "KILL").read_text())
+    rec["kid"] = "k0099"  # a kid the ring does not hold; the MAC is made under k0001
+    rec["mac"] = B._kill_mac(env.keys.key("k0001"), rec)
+    (env.root / "KILL").write_text(json.dumps(rec))
+    assert B.read_kill(env.root, env.keys) is True
+    rec["mac"] = B._kill_mac(b"x" * 32, rec)  # no ring key verifies it
+    (env.root / "KILL").write_text(json.dumps(rec))
+    assert B.read_kill(env.root, env.keys) is None
+
+
+def test_the_kill_record_follows_the_switch_off_and_on(env):
+    _killed(env)
+    env.store.meta_set("kill_switch", "0")
+    env.bump()
+    env.write()
+    assert B.read_kill(env.root, env.keys) is False
+    _killed(env)
+    assert B.read_kill(env.root, env.keys) is True
+
+
+def test_a_bundle_build_failure_still_lands_the_kill_record(env, monkeypatch):
+    env.store.meta_set("kill_switch", "1")
+    env.bump()
+    real = B._write_file
+
+    def flaky(p, data):
+        if ".tmp-bundle" in str(p):
+            raise OSError("disk")
+        real(p, data)
+
+    monkeypatch.setattr(B, "_write_file", flaky)
+    with pytest.raises(OSError):
+        env.write()
+    assert B.read_kill(env.root, env.keys) is True
+
+
+def test_reconcile_rewrites_a_stale_kill_record_when_the_bundle_is_current(env):
+    env.write()
+    assert B.read_kill(env.root, env.keys) is False
+    env.store.meta_set("kill_switch", "1")
+    (env.root / "KILL").unlink()
+    assert reconcile(env.store, env.root, env.keys, now=NOW) is None
+    assert B.read_kill(env.root, env.keys) is True

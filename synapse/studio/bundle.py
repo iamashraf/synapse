@@ -40,6 +40,7 @@ _BLOCK_PATH = re.compile(r"blocks/(tool|guardrail|policy|template|agent)/([a-z][
 _FLOW_PATH = re.compile(r"flows/([a-z][a-z0-9_]{0,39})/(v[0-9]{3})\.json")
 _LOCKS_PATH = re.compile(r"flows/([a-z][a-z0-9_]{0,39})/(v[0-9]{3})\.locks\.json")
 _MODELS = {"tool": ToolDef, "guardrail": GuardrailDef, "policy": PolicyDef, "template": TemplateDef, "agent": AgentDef}
+_KILL_PREFIX = b"synapse.studio.kill.v1\0"
 _RETRIES = 4  # a reader that loses the race with retention re-reads CURRENT
 
 
@@ -53,11 +54,11 @@ class BundleError(Exception):
 
     def __init__(self, code: str):
         super().__init__(code)
-        self.code, self.manifest = code, None
+        self.code, self.manifest, self.kill_record = code, None, False  # kill_record: the KILL file said kill
 
     @property
     def kill(self) -> bool:
-        return self.manifest is not None and self.manifest.kill_switch
+        return self.kill_record or (self.manifest is not None and self.manifest.kill_switch)
 
 
 @dataclass(frozen=True)
@@ -100,6 +101,7 @@ class VerifiedBundle:
     bindings: Mapping[str, dict]
     disabled: frozenset[str]
     generation: int = 0  # of the CURRENT pointer this was read through
+    kill: bool = False  # the KILL record or the manifest says kill
 
 
 FlowCheck = Callable[[dict, ActiveSet], list]  # returns the issues; empty means valid
@@ -113,6 +115,38 @@ def _manifest_dict(m: Manifest) -> dict:
     d = asdict(m)
     d["disabled"], d["active"], d["files"] = list(m.disabled), list(m.active), dict(m.files)
     return d
+
+
+def _kill_mac(key: bytes, rec: dict) -> str:
+    body = {k: rec[k] for k in ("kill", "seq", "kid")}
+    return hmac.new(key, _KILL_PREFIX + canonical_json(body), hashlib.sha256).hexdigest()
+
+
+def _kill_record(root: Path, keys: KeyRing) -> dict | None:
+    """The KILL record when it parses and its MAC verifies under ANY key of the ring (its kid is not trusted); else None."""
+    try:
+        rec = json.loads((root / "KILL").read_bytes())
+        if not (isinstance(rec["kill"], bool) and isinstance(rec["seq"], int) and isinstance(rec["kid"], str)
+                and isinstance(rec["mac"], str)):
+            return None
+        return rec if any(hmac.compare_digest(_kill_mac(keys.key(k), rec), rec["mac"]) for k in keys.kids()) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def read_kill(root: Path, keys: KeyRing) -> bool | None:
+    """Independent of CURRENT, manifests and bodies: the record's kill bool, or None when it is absent or unverified."""
+    rec = _kill_record(Path(root), keys)
+    return rec["kill"] if rec else None
+
+
+def _write_kill(root: Path, keys: KeyRing, kill: bool, seq: int) -> None:
+    rec = {"kill": kill, "seq": seq, "kid": keys.current_kid, "mac": ""}
+    rec["mac"] = _kill_mac(keys.key(rec["kid"]), rec)
+    tmp = root / f".tmp-kill-{uuid.uuid4().hex}"
+    _write_file(tmp, canonical_json(rec))
+    os.replace(tmp, root / "KILL")
+    _fsync_dir(root)
 
 
 def _fsync_dir(p: Path) -> None:
@@ -200,6 +234,7 @@ def write_bundle(store: Store, out_root: Path, keys: KeyRing, *, now: datetime, 
 
 def _publish(store: Store, out_root: Path, keys: KeyRing, now: datetime) -> Manifest:
     seq, active, versions, disabled, kill = _snapshot(store)
+    _write_kill(out_root, keys, kill, seq)  # first: a failed bundle build must not lose a kill
     files: dict[str, bytes] = {"bindings.json": b"{}"}  # empty until piece 33
     for (kind, name, ver), v in versions.items():
         if kind == "flow":
@@ -263,20 +298,31 @@ def _manifest(m: dict) -> Manifest:
 def reconcile(store: Store, out_root: Path, keys: KeyRing, *, now: datetime) -> Manifest | None:
     desired = int(store.meta_get("desired_seq") or 0)
     if desired == int(store.meta_get("published_seq") or 0) and _names_intact(out_root, f"bundle-{desired:06d}"):
+        rec = _kill_record(out_root, keys)
+        if rec is None or rec["seq"] != desired:  # a record that is missing, stale or unverified is rewritten
+            with _publisher_lock(out_root, 10.0):
+                _write_kill(out_root, keys, store.meta_get("kill_switch") == "1", desired)
         return None  # an unreadable or old-format pointer counts as unpublished
     return write_bundle(store, out_root, keys, now=now)
 
 
 def read_bundle(root: Path, keys: KeyRing, *, expect: Expected, validate_flow_body: FlowCheck | None = None,
                 verify_locks: FlowCheck | None = None, min_generation: int = 0) -> VerifiedBundle:
-    """min_generation: the newest pointer generation this reader has already seen; an older pointer is refused."""
+    """min_generation: the newest pointer generation this reader has already seen; an older pointer is refused.
+    The KILL record is read first: if it says kill, a good read reports kill and every error carries kill."""
+    killed = read_kill(root, keys) is True
     for attempt in range(_RETRIES):
         try:
-            return _read(Path(root), keys, expect, validate_flow_body, verify_locks, min_generation)
+            vb = _read(Path(root), keys, expect, validate_flow_body, verify_locks, min_generation)
+            return replace(vb, kill=killed or vb.manifest.kill_switch)
+        except BundleError as e:
+            e.kill_record = killed
+            raise
         except FileNotFoundError as e:  # retention removed the bundle between the pointer read and the file reads
             if attempt == _RETRIES - 1:
                 err = BundleError("current_missing")
                 err.manifest = getattr(e, "manifest", None)  # set once the MAC verified: kill is still readable
+                err.kill_record = killed
                 raise err from None
     raise AssertionError("unreachable")
 

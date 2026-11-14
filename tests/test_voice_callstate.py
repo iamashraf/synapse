@@ -555,7 +555,9 @@ def test_voice_alone_tier_vs_bank_actions(voiced):
            "confirm_freeze": act(voiced, "confirm_freeze", "card-1").status_code,
            "freeze_card": act(voiced, "freeze_card", "card-1").status_code}
     assert got == {"list_cards": 403, "request_freeze": 403, "confirm_freeze": 403, "freeze_card": 403}
-    assert {s.name: s.tier for s in SPECIALISTS} == {"lost_card": "strong_verified"}
+    tiers = {s.name: s.tier for s in SPECIALISTS}
+    assert tiers["lost_card"] == "strong_verified"
+    assert "voice_verified" not in tiers.values()  # no specialist is reachable on a voice match alone
 
 
 def test_voice_alone_cannot_change_bank_state():

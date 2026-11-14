@@ -465,3 +465,28 @@ def test_every_editor_is_an_author_not_an_other_approver(env):
     assert v.created_by == "bob" and set(v.editors) == {"alice", "bob"}
     env.gate(v)
     refused("self_approval", lambda: env.s.approve("guardrail", "g_one", v.version, subject=ALICE))
+
+
+TOOL = {"name": "t_one", "impl": "list_cards", "title": "one", "config": {"min_tier": "voice_verified", "max_calls": 1}}
+
+
+def _tool_and_agent(env):
+    env.live("tool", "t_one", TOOL, approvers=(BOB,))
+    return env.live("agent", "a_one", {"grants": ["t_one"]}, r1=True)
+
+
+def test_a_tool_tier_raise_keeps_the_agent_active_and_marks_it_for_regate(env):
+    agent = _tool_and_agent(env)
+    env.issues["agent"] = [BlockIssue("entry_tier_below_grants", "entry_tier", "x")]
+    v2 = env.ready(env.candidate("tool", "t_one", {**TOOL, "title": "two"}), approvers=(BOB,))
+    assert env.s.activate("tool", "t_one", v2.version, subject=ALICE).state == "active"
+    assert env.store.active_version("agent", "a_one").version == agent.version
+    assert [(t.op, t.reason) for t in env.store.transitions("agent", "a_one")][-1] == ("regate", "tool:t_one@v002")
+
+
+def test_a_supersede_that_breaks_an_active_agent_otherwise_is_refused_in_use(env):
+    _tool_and_agent(env)
+    env.issues["agent"] = [BlockIssue("guardrail_unknown", "guardrail", "x")]
+    v2 = env.ready(env.candidate("tool", "t_one", {**TOOL, "title": "two"}), approvers=(BOB,))
+    e = refused("in_use", act(env, v2))
+    assert [i.path for i in e.issues] == ["agent:a_one"] and env.store.active_version("tool", "t_one").version == "v001"

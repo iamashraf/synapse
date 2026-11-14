@@ -146,7 +146,7 @@ def _snapshot(store: Store):
                         continue  # a built-in ToolDef: it comes from code
                     locked = store.get_version(kind, name, ver) if ver and kind in _MODELS else None  # no flow or binding locks
                     if locked is None or locked.sha256 != lock.get("sha256"):
-                        raise BundleError("lock_unresolved")
+                        continue  # a row from before the check: the reader reports lock_unresolved and honours kill
                     blocks[(kind, name, ver)] = locked
         disabled = tuple(f"{k}/{n}/{v}" for k, n, v in store.disabled_versions())
         return seq, active, blocks, disabled, store.meta_get("kill_switch") == "1"
@@ -372,7 +372,8 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
                   agents={n: a for n, (_, a) in agents.items()},
                   tags={t for _, a in agents.values() for t in a.knowledge_tags},
                   queues={a.routing.queue for _, a in agents.values() if a.routing})
-    if any(validate_agent(a, d) for _, a in agents.values()):
+    # a raised tool tier below an agent's entry tier is not a bundle fault: the stricter tier is what the runtime enforces
+    if any(i.code != "entry_tier_below_grants" for _, a in agents.values() for i in validate_agent(a, d)):
         raise BundleError("body_invalid")
     aset = ActiveSet(tools=tools, guardrails=pick["guardrail"], policies=pick["policy"], agents=agents,
                      templates=pick["template"], catalogue_sha256=m.catalogue_sha256, floor_sha256=m.floor_sha256,

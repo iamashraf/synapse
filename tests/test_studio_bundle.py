@@ -160,8 +160,8 @@ def test_flow_without_injected_validator_is_refused(env):
 def test_unresolved_lock_refused_at_write_and_at_read(env):
     env.put("flow", "f_one", {"nodes": []}, locks={"policy:p_one": {"version": "v001", "sha256": "0" * 64}})
     env.bump()
-    assert code(env.write) == "lock_unresolved"
-    assert not (env.root / "CURRENT").exists()
+    env.write()  # a row from before the check no longer stops publishing; the reader reports it
+    assert code(lambda: env.read(validate_flow_body=OK_FLOW, verify_locks=OK_FLOW)) == "lock_unresolved"
     # a signed bundle whose locks file names another sha: the reader refuses on its own
     env.store.set_state("flow", "f_one", "v001", "retired", "superseded")
     ok = env.put("flow", "f_two", {"nodes": []}, locks=locks_for(env.store.get_version("policy", "p_one", "v001"), "policy:p_one"))
@@ -178,12 +178,13 @@ def test_unresolved_lock_refused_at_write_and_at_read(env):
 
 
 @pytest.mark.parametrize("kind", ["flow", "binding"])
-def test_a_flow_or_binding_lock_is_refused_at_write(env, kind):
+def test_a_flow_or_binding_lock_does_not_stop_publishing_and_the_reader_refuses_it(env, kind):
     other = env.put(kind, "x_one", {"nodes": []}, locks={})
     env.put("flow", "f_one", {"nodes": []}, locks=locks_for(other, f"{kind}:x_one"))
     env.bump()
-    assert code(env.write) == "lock_unresolved"
-    assert not (env.root / "CURRENT").exists()
+    env.write()
+    err = code(lambda: env.read(validate_flow_body=OK_FLOW, verify_locks=OK_FLOW))
+    assert err == "lock_unresolved"
 
 
 def test_kill_switch_survives_a_bundle_whose_bodies_fail_to_load(env):
@@ -399,3 +400,16 @@ def test_kill_survives_a_listed_body_file_that_cannot_be_read(env, damage):
     with pytest.raises(BundleError) as e:
         env.read()
     assert e.value.kill is True
+
+
+def test_an_agent_whose_only_issue_is_a_raised_tool_tier_does_not_make_the_bundle_invalid(env):
+    from test_studio_agent import body
+    env.put("agent", "card_replacement", body(entry_tier="unverified", grants=["list_cards"], prompt={
+        "role": "You help a caller replace a lost or stolen bank card.", "style": "Calm and brief.", "tool_notes": {}}))
+    env.bump()
+    env.write()
+    assert "card_replacement" in env.read().activeset.agents
+    env.put("agent", "other_one", body(name="other_one", entry_tier="unverified", guardrail="nope"))
+    env.bump()
+    env.write()
+    assert code(env.read) == "body_invalid"

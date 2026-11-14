@@ -9,7 +9,7 @@ from typing import Any
 
 from synapse.audit.row import SubjectRef
 from synapse.studio import lifecycle
-from synapse.studio.activeset import ActiveSet
+from synapse.studio.activeset import ActiveSet, Locked
 from synapse.studio.approval import MODES, ApprovalRow, Channel, Requirement, required_signers, satisfied
 from synapse.studio.audit import StudioAudit
 from synapse.studio.blocks.common import BlockIssue, canonical_json, version_sha
@@ -21,6 +21,7 @@ PoolProvider = Callable[[], frozenset[str]]  # active staff holding studio.appro
 GATE_STATUSES = ("queued", "running", "failed", "passed")
 _CODE = re.compile(r"[a-z][a-z_]{0,39}")
 _NEVER_AUTHOR = ("guardrail", "tool", "policy")
+_SLOT = {"tool": "tools", "guardrail": "guardrails", "policy": "policies"}
 _RULE = "P-SYS"  # the API layer (piece 36) owns the per-route rule ids
 _REASON = {"hash": "stale hash", "gate_failed": "gate failed", "gate_stale": "stale hash", "revalidate": "validation failed",
            "invalid": "validation failed", "lock_stale": "stale hash", "self_approval": "self approval refused"}
@@ -255,7 +256,7 @@ class Studio:
     def activate(self, kind: str, name: str, version: str, *, subject: Actor) -> Version:
         def go(v: Version) -> Version:
             self._expect(v, "candidate")
-            self._checks(v)
+            self._checks(v, subject.user)
             cur = self.store.active_version(kind, name)
             if cur:
                 self._move(cur, "retired", "supersede", subject.user, "superseded")
@@ -265,7 +266,7 @@ class Studio:
 
         return self._version_run("studio.activate", kind, name, version, subject, go, "activated")
 
-    def _checks(self, v: Version) -> None:
+    def _checks(self, v: Version, actor: str) -> None:
         """Everything an activation or a rollback must pass, in this order; raises Refused."""
         self._intact(v)
         g = self._gate(v)
@@ -282,6 +283,31 @@ class Studio:
         if check is None or check(v.body, self.activeset()):
             raise Refused("revalidate")
         self._locks_current(v)
+        self._supersede_check(v, actor)
+
+    def _supersede_check(self, v: Version, actor: str) -> None:
+        """A new tool, guardrail or policy version must leave every active agent that uses it valid. An agent whose only
+        issue is a raised tool tier stays active (the stricter tier is what the runtime enforces) and is marked for a
+        new gate with a `regate` transition; any other issue refuses with in_use, naming the agents."""
+        slot = _SLOT.get(v.kind)
+        if slot is None or not (users := self._users(v.kind, v.name)):
+            return
+        a = self.activeset()
+        a = replace(a, **{slot: {**getattr(a, slot), v.name: (Locked(v.name, v.version, v.sha256),
+                                                              _MODELS[v.kind].model_validate(v.body))}})
+        bad, regate = [], []
+        for n in users:
+            agent = self.store.active_version("agent", n)
+            codes = {i.code for i in self.validators["agent"](agent.body, a)}
+            if codes - {"entry_tier_below_grants"}:
+                bad.append(n)
+            elif codes:
+                regate.append(agent)
+        if bad:
+            raise Refused("in_use", issues=tuple(BlockIssue("in_use", f"agent:{n}", "the new version breaks this active agent") for n in bad))
+        for agent in regate:
+            self.store.add_transition("agent", agent.name, agent.version, "active", "active", "regate", actor,
+                                      f"{v.kind}:{v.name}@{v.version}")
 
     def _locks_current(self, v: Version) -> None:
         for key, lock in (v.locks or {}).items():
@@ -311,7 +337,7 @@ class Studio:
             prev = self.store.get_version(kind, name, version)
             if prev is None or not self._rollback_target(prev) or prev.version >= now.version:
                 raise Refused("no_previous")
-            self._checks(prev)
+            self._checks(prev, subject.user)
             self._move(now, "retired", "rollback_out", subject.user, "rolled_back")
             out = self._move(prev, "active", "rollback_in", subject.user, reason_code)
             self.store.meta_incr("desired_seq")

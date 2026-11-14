@@ -1233,7 +1233,8 @@
             "enum": [
               "caller",
               "agent",
-              "system"
+              "system",
+              "person"
             ],
             "title": "Who",
             "type": "string"

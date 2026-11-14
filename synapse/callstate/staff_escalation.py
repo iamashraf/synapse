@@ -1,11 +1,14 @@
 """Staff routes for a human agent (piece 22, T7): presence, offers, accept, decline, wrap-up. Mounted only when
 ESCALATION_HUMANS=1. X-Staff-Token proves the gateway; X-Staff-User names the signed-in console user the gateway vouches for."""
+import asyncio
 import logging
 import re
 import secrets
 import threading
 import time
 from datetime import datetime, timezone
+
+from typing import Any
 
 from fastapi import APIRouter, Depends, Header
 from fastapi.responses import JSONResponse
@@ -82,6 +85,13 @@ class Presence(BaseModel):
     display_name: str | None = Field(None, max_length=64)
     team: str | None = Field(None, max_length=32)
     skills: list[str] | None = Field(None, max_length=8)
+
+
+class Escalate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    trigger: str = Field(max_length=32)
+    reason: str = Field(max_length=64)
+    attachment: dict[str, Any] | None = None
 
 
 class Wrapup(BaseModel):
@@ -264,4 +274,46 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
         last = eng.store.last_final_owned_by(user)
         return run("escalation.wrapup", f, eid=last and last.eid, call_id=last and last.call_id, ok="escalation wrap-up saved")
 
+    # worker routes: the call's own worker token, like /closed (not the staff token)
+    def worker_run(action, call_id, fn, eid=None, ok="ok"):
+        try:
+            return fn()
+        except EscalationRefused as e:
+            audit(action, "deny", "invalid request", eid, call_id)
+            return _fail("bad_request" if e.code == "attachment_too_large" else "conflict")
+        except EscalationUnavailable:
+            audit(action, "error", "state unavailable", eid, call_id)
+            return _fail("unavailable")
+
+    w = APIRouter()
+
+    @w.post("/calls/{call_id}/escalate")
+    def escalate(call_id: str, body: Escalate, authorization: str = Header("")):
+        call = ctx.worker_call(call_id, authorization)
+        def f():
+            m = eng.trigger(call_id, call["record"].active, body.trigger, body.reason, attachment=body.attachment)
+            audit("escalation.request", "ok", "escalation queued", m.eid, call_id)
+            return {"eid": m.eid, "state": m.state, "mode": m.mode, "directives": eng.directive_json(call_id, 0)}
+        return worker_run("escalation.request", call_id, f)
+
+    @w.post("/calls/{call_id}/escalation/cancel")
+    def cancel(call_id: str, authorization: str = Header("")):
+        ctx.worker_call(call_id, authorization)
+        def f():
+            m = eng.cancel(call_id)
+            audit("escalation.cancel", "ok", "escalation closed", m.eid, call_id)
+            return {"eid": m.eid, "state": m.state, "mode": m.mode}
+        return worker_run("escalation.cancel", call_id, f)
+
+    @w.get("/calls/{call_id}/directives")
+    async def directives(call_id: str, after: int = 0, wait: float = 0, authorization: str = Header("")):
+        ctx.worker_call(call_id, authorization)
+        end = time.monotonic() + min(max(wait, 0), 30)
+        while True:  # polls the store without holding the lock between reads
+            out = await asyncio.to_thread(eng.directive_json, call_id, after)
+            if out or time.monotonic() >= end:
+                return {"directives": out, "mode": await asyncio.to_thread(eng.mode, call_id)}
+            await asyncio.sleep(0.25)
+
+    r.routes.extend(w.routes)
     return r, eng

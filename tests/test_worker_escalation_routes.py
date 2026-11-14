@@ -1,0 +1,87 @@
+"""Worker-side escalation routes: escalate, long-poll directives, cancel. Authenticated with the call's worker token."""
+import asyncio
+import threading
+import time
+
+import httpx
+import pytest
+
+from tests.test_staff_escalation import STAFF, World
+
+
+@pytest.fixture
+def w(tmp_path, monkeypatch):
+    return World(tmp_path, monkeypatch)
+
+
+def call_of(w, ready=True):
+    if ready:
+        w.ready()  # with nobody signed in the escalation is unstaffed at once
+    call = w.c.post("/calls").json()
+    cid = call["call_id"]
+    return cid, {"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}
+
+
+def esc(w, cid, h, **kw):
+    return w.c.post(f"/calls/{cid}/escalate", headers=h, json={"trigger": "caller_request", "reason": "asked_for_person", **kw})
+
+
+def test_escalate_then_directives(w):
+    cid, h = call_of(w)
+    r = esc(w, cid, h, attachment={"summary": "card 4111 1111 1111 1111 lost"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["mode"] == "waiting" and body["state"] in ("queued", "offered") and body["directives"]
+    assert "4111 1111 1111 1111" not in str(w.app.state.escalation.store.open_escalation_of(cid).attachment)
+    d = w.c.get(f"/calls/{cid}/directives", params={"after": 0, "wait": 0}, headers=h).json()
+    assert d["mode"] == "waiting" and d["directives"][0]["seq"] == body["directives"][0]["seq"]
+    assert w.c.get(f"/calls/{cid}/directives", params={"after": d["directives"][-1]["seq"]}, headers=h).json()["directives"] == []
+
+
+def test_long_poll_early_and_timeout(w):
+    cid, h = call_of(w)
+    t = time.monotonic()
+    assert w.c.get(f"/calls/{cid}/directives", params={"wait": 1}, headers=h).json() == {"directives": [], "mode": "active"}
+    assert time.monotonic() - t >= 0.9
+    threading.Timer(0.5, lambda: w.app.state.escalation.trigger(cid, "front_door", "caller_request", "asked_for_person")).start()
+    t = time.monotonic()
+    d = w.c.get(f"/calls/{cid}/directives", params={"wait": 10}, headers=h).json()
+    assert d["directives"] and time.monotonic() - t < 3
+
+
+def test_cancel_returns_to_active(w):
+    cid, h = call_of(w)
+    esc(w, cid, h)
+    r = w.c.post(f"/calls/{cid}/escalation/cancel", headers=h, json={})
+    assert r.status_code == 200 and r.json()["mode"] == "active"
+    r = w.c.post(f"/calls/{cid}/escalation/cancel", headers=h, json={})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "conflict"
+
+
+@pytest.mark.parametrize("hdr", [{}, {"Authorization": "Bearer nope"}, {"X-Staff-Token": STAFF}])
+def test_bad_worker_token_refused(w, hdr):
+    cid, _ = call_of(w)
+    assert esc(w, cid, hdr).status_code == 403
+    assert w.c.get(f"/calls/{cid}/directives", headers=hdr).status_code == 403
+    assert w.c.post(f"/calls/{cid}/escalation/cancel", headers=hdr, json={}).status_code == 403
+
+
+def test_flag_off_routes_absent(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, humans=False)
+    cid, h = call_of(w, ready=False)
+    assert esc(w, cid, h).status_code in (404, 405)  # the static "/" mount answers a POST with 405
+    assert w.c.get(f"/calls/{cid}/directives", headers=h).status_code == 404
+
+
+def test_worker_client_end_to_end(w):
+    from synapse.workers.common import CallStateClient
+    cid, h = call_of(w)
+    tok = h["Authorization"].split()[1]
+
+    async def go():
+        c = CallStateClient(cid, tok, agent="front_door", base_url="http://127.0.0.1:8800", transport=httpx.ASGITransport(app=w.app))
+        a = await c.escalate("caller_request", "asked_for_person")
+        d = await c.directives(0, 1)
+        return a, d
+    a, d = asyncio.run(go())
+    assert a["mode"] == "waiting" and d["directives"][0]["key"] == a["directives"][0]["key"]

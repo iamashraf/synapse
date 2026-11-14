@@ -1532,7 +1532,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 try:  # in the counters' transaction; the store masks again, but only this call knows its own tokens
                     store.add_inbound_chat(call_id, mask(body.text, (call.get("keypad_token", ""), call.get("worker_token", ""))))
                 except ValueError as e:
-                    raise HTTPException(404) if str(e) == "unknown call" else ChatRefused(409, "ended") from None
+                    if str(e) == "unknown call":
+                        raise HTTPException(404) from None
+                    raise (ChatRefused(429, "session_cap") if str(e) == "too many messages" else ChatRefused(409, "ended")) from None
         return {"state": "sent"}
 
     @app.post("/calls/{call_id}/closed")

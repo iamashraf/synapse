@@ -38,6 +38,8 @@ CALLSTATE = _table({
     "GET /staff/calls": {"console"},
     "GET /staff/calls/{call_id}": {"console"},
     "GET /staff/events": {"console"},
+    "POST /staff/flows/reload": {"console"},
+    "GET /staff/flows/adopted": {"console"},
     "GET /healthz": {"*"},
 })
 

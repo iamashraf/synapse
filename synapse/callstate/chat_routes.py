@@ -43,7 +43,7 @@ async def stream(ctx: Ctx, call_id: str, after: int):
                or ("voice_leg" if channel == "chat+voice" else "ai"), channel)
         if now != state:
             state = now
-            yield _frame("state", {"state": now[0], "channel": channel})
+            yield _frame("state", {"state": now[0], "channel": channel, **({"reason": call.get("ended_reason") or "hangup"} if now[0] == "ended" else {})})
         if now[0] == "ended":
             return
         await asyncio.sleep(POLL_S)

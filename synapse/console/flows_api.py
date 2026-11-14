@@ -341,13 +341,19 @@ def _store_errors():
 
 
 @contextmanager
-def _close_attempt(ctx, who: Subject, action: str, resource: str):
-    """After an "attempt" audit row: a busy flows lock (409 flows_busy) closes it with a refused row."""
+def _close_attempt(ctx, who: Subject, action: str, resource: str, own: tuple = (store.PublishRefused,)):
+    """After an "attempt" audit row, any failure closes it with exactly one terminal row and a fixed reason (never
+    the exception text). `own` are exceptions the caller turns into its own terminal row, so they pass untouched."""
     try:
         yield
-    except ApiError as e:
-        if e.code == "flows_busy":
-            audit(ctx, who.user.id, action, resource, "refused", "flows_busy")
+    except own:
+        raise
+    except Exception as e:
+        busy = isinstance(e, ApiError) and e.code == "flows_busy"
+        audit(ctx, who.user.id, action, resource, "refused" if busy else "error", "flows_busy" if busy else "upstream_down")
+        if isinstance(e, OSError):
+            log.error(json.dumps({"event": "flow_store_failed", "error_type": type(e).__name__}))
+            raise ApiError(503, "dependency_down", "The flow store cannot be read right now.") from None
         raise
 
 
@@ -636,10 +642,11 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                     bind_to(current["flow"], current["version"])
                 except Exception as e:
                     log.error(json.dumps({"event": "bind_rollback_failed", "error_type": type(e).__name__}))
+                    audit(ctx, who.user.id, action, res, "error", "upstream_down")  # binding and call-state may disagree
                     raise ApiError(503, "dependency_down", "The binding could not be put back.") from None
 
             try:
-                with _close_attempt(ctx, who, action, res), _store_errors():
+                with _close_attempt(ctx, who, action, res, (ValueError,)), _store_errors():
                     bind_to(body.flow, body.version)
             except ValueError:
                 raise _refuse(who, request, action, res, "bind_refused", 409, "bind_refused",
@@ -659,14 +666,14 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 raise _refuse(who, request, action, res, "bind_refused", 409, "bind_refused",
                               "Call-state did not take the binding, so it was put back.", {"reasons": [reason]})
             audit(ctx, who.user.id, action, res, "success", "ok")
+            out = None
             try:
                 with _store_errors():
-                    item = next(e for e in lines.list_lines(cfg.root) if e["id"] == line_id)
-                    out = line_item(item, store.audit_rows(cfg.root), who)
-            except ApiError as e:
-                if e.code != "flows_busy":
-                    raise
-                # the bind is committed: answer from what we hold (stamp unknown) rather than report a failure
+                    item = next((e for e in lines.list_lines(cfg.root) if e["id"] == line_id), None)
+                    out = line_item(item, store.audit_rows(cfg.root), who) if item else None
+            except Exception as e:  # the bind is committed: never report failure for it
+                log.error(json.dumps({"event": "bind_response_read_failed", "error_type": type(e).__name__}))
+            if out is None:  # answer from what we hold (stamp unknown)
                 out = line_item({**current, "flow": body.flow, "version": body.version}, [], who)
                 out["by"] = _actor(who)
         _emit(cfg, "line.bound", {"line": line_id, "flow": body.flow, "version": body.version})

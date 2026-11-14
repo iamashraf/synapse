@@ -1,6 +1,8 @@
 """Line routes: list, bind, stale binding, refusals, the adoption seam, audit and events."""
 import json
 
+import pytest
+
 from console_fixtures import Env
 from flow_registry_fixtures import ACTOR, CHANNEL, EXAMPLE_V2, add, clock
 from synapse.console.flows_api import AdoptResult
@@ -213,6 +215,7 @@ def test_lock_timeout_after_the_bind_commits_still_reports_it_done_and_emits(tmp
     monkeypatch.setattr(lines, "list_lines", list_busy_after)
     r = bind(env.admin)
     assert r.status_code == 200 and (r.json()["flow"], r.json()["version"]) == (NAME, "v002") and "secret" not in r.text
+    assert r.json()["bound_at"] is None and r.json()["by"] == f"u{env.admin.id}"
     assert env.events == [("line.bound", {"line": "main", "flow": NAME, "version": "v002"})]
     assert [x["outcome"] for x in env.audit.rows if x["action"] == "lines.bind"] == ["attempt", "success"]
 
@@ -228,3 +231,75 @@ def test_lock_timeout_in_the_bind_itself_closes_the_attempt_row(tmp_path, monkey
     rows = [x for x in env.audit.rows if x["action"] == "lines.bind"]
     assert [(x["outcome"], x["reason"]) for x in rows] == [("attempt", "ok"), ("refused", "flows_busy")]
     assert "secret" not in json.dumps(env.audit.rows)
+
+
+def _after_bind(env, monkeypatch, read):
+    """The post-commit read (list_lines after lines.bind committed) misbehaves as `read` says."""
+    real, real_bind, state = lines.list_lines, lines.bind, {"bound": False}
+
+    def bind_then_mark(*a, **k):
+        real_bind(*a, **k)
+        state["bound"] = True
+    monkeypatch.setattr(lines, "bind", bind_then_mark)
+    monkeypatch.setattr(lines, "list_lines", lambda *a, **k: read(real(*a, **k)) if state["bound"] else real(*a, **k))
+
+
+def _unreadable(rows):
+    raise store.FlowRegistryError("/secret/path")
+
+
+@pytest.mark.parametrize("read", [lambda rows: [], _unreadable], ids=["line_missing", "store_unreadable"])
+def test_a_missing_line_or_unreadable_store_after_the_commit_is_still_a_200(tmp_path, monkeypatch, read):
+    env = env_with_line(tmp_path)
+    _after_bind(env, monkeypatch, read)
+    r = bind(env.admin)
+    assert r.status_code == 200 and r.json()["version"] == "v002" and "secret" not in r.text
+    assert env.events == [("line.bound", {"line": "main", "flow": NAME, "version": "v002"})]
+    assert [x["outcome"] for x in env.audit.rows if x["action"] == "lines.bind"] == ["attempt", "success"]
+
+
+def test_a_failed_rollback_closes_the_attempt_with_an_error_row(tmp_path, monkeypatch):
+    real_bind, n = lines.bind, {"n": 0}
+
+    def bind_once(*a, **k):
+        n["n"] += 1
+        if n["n"] > 1:  # the rollback
+            raise OSError("/secret/path disk full")
+        real_bind(*a, **k)
+    env = env_with_line(tmp_path, adopt=lambda f, v: AdoptResult(False, "boom"))
+    monkeypatch.setattr(lines, "bind", bind_once)
+    r = bind(env.admin)
+    assert r.status_code == 503 and code(r) == "dependency_down" and "secret" not in r.text
+    rows = [x for x in env.audit.rows if x["action"] == "lines.bind"]
+    assert [(x["outcome"], x["reason"]) for x in rows] == [("attempt", "ok"), ("error", "upstream_down")]
+    assert env.events == [] and "secret" not in json.dumps(env.audit.rows)
+
+
+@pytest.mark.parametrize("exc", [store.FlowRegistryError, OSError])
+def test_a_store_failure_inside_the_bind_closes_the_attempt_once(tmp_path, monkeypatch, exc):
+    def boom(*a, **k):
+        raise exc("/secret/path")
+    env = env_with_line(tmp_path)
+    monkeypatch.setattr(lines, "bind", boom)
+    r = bind(env.admin)
+    assert r.status_code == 503 and code(r) == "dependency_down" and "secret" not in r.text
+    rows = [x for x in env.audit.rows if x["action"] == "lines.bind"]
+    assert [(x["outcome"], x["reason"]) for x in rows] == [("attempt", "ok"), ("error", "upstream_down")]
+
+
+def test_an_audit_failure_while_closing_a_bind_fails_closed(tmp_path, monkeypatch):
+    from synapse.flow.lock import LockTimeout
+
+    def busy(*a, **k):
+        raise LockTimeout("x")
+    env = env_with_line(tmp_path)
+    monkeypatch.setattr(lines, "bind", busy)
+    real = env.audit.write
+
+    def write(actor, action, resource, outcome, call_id=None, reason=None):
+        if outcome == "refused":
+            raise OSError("disk full")
+        real(actor, action, resource, outcome, call_id, reason)
+    monkeypatch.setattr(env.audit, "write", write)
+    r = bind(env.admin)
+    assert r.status_code == 503 and code(r) == "audit_unavailable"

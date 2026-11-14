@@ -34,8 +34,9 @@ Speech runs locally (Whisper and Kokoro); no cloud speech. Flows are versioned, 
 - Not built yet (placeholder routes): agent desk, my calls, team, queue and agents, alerts, overview, specialist agents, tools, policies, phone numbers, users, quality, knowledge, privacy, audit, settings.
 - Contract-first: the UI builds to one API contract; fixture mode covers every state.
 - Stack: React 19, TypeScript strict, Vite, @xyflow/react for the canvas; visual values only in `styles/tokens.css`.
-- Glossary is binding: Call, Line, Flow, Version ("v3"), Step, Draft, Published, Bound, Tier, Agent (a person; the AI is "AI").
-- Open (undecided): chat-to-voice escalation, chat text retention, owner review of the persona, users and caller-page mockups, the "Specialist agents" and "Phone numbers" names against the glossary, and whether sign-in keeps a second factor. (ASSUMED: see CHANGES.md)
+- Glossary is binding: Call, Line (shown in the UI as "Phone numbers"; the API and contract keep `line`), Flow, Version ("v3"), Step, Draft, Published, Bound, Tier, Agent (a person; the AI is "AI").
+- Sign-in is password plus roles now. A second factor (TOTP) is planned next, not built. "Specialist agents" is the ruled name for the AI specialists.
+- Open (undecided, for the owner): chat-to-voice escalation, chat text retention, owner review of the persona, users and caller-page mockups, a second window, and the competitive claim above. (ASSUMED: see CHANGES.md)
 
 ## Brand Commitments
 Name: Synapse. Plain words, sentence case, no jargon, no exclamation marks or em dashes, buttons are verbs, no internal ids on screen. The design must be changeable ("not fixated"): a theme is one token file. IBM Plex is the approved type family; the font files are not self-hosted yet, so the system stack shows today.

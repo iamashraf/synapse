@@ -19,6 +19,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from livekit import api
+from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -407,7 +408,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         """End the calls nobody joined within the room token's life; their line is already free, and a late join must not use them."""
         for cid in limiter.take_lapsed(clock()):
             if (call := calls.get(cid)) and call["state"] != "ended":
-                finish(call, "expired")
+                finish(call, "expired", "expired")
 
     @app.post("/calls")
     def create_call(request: Request, body: EntryBody | None = None):
@@ -432,6 +433,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             limiter.release(cid)
             raise
 
+    def trace_id_now():
+        ctx = trace.get_current_span().get_span_context()
+        return format(ctx.trace_id, "032x") if ctx.is_valid else None
+
     def start_call(cid, body=None):
         # the line decides the flow, from the verified copy in memory. Nothing is dispatched for a refused call
         flows.check_reload()
@@ -453,7 +458,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 "record": CallMemory(), "pending": None, "pending_handoff": None, "pending_at": 0.0,
                 "handles": {},  # "card-1" -> bank card id, this call only
                 "flow": flow,  # pinned for the life of the call: a later publish, rebind or rollback never reaches it
-                "dispatches": 1, "agent_seen": False, "caller_seen": False, "created_at": time.time()}
+                "dispatches": 1, "agent_seen": False, "caller_seen": False, "created_at": time.time(),
+                "transcript": [], "trace_id": trace_id_now(), "ended_reason": None, "ended_at": None}  # the last two are memory only
         meta = json.dumps({"call_id": cid, "worker_token": call["worker_token"]})
         try:
             dispatcher.dispatch("agent", call["room"], meta)
@@ -765,9 +771,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             flowstate.spoken(part, body.interrupted, body.chars, time.time())
         return flow_change(call_id, authorization, change)
 
-    def finish(call, action):
+    def finish(call, action, reason):
         with mutate(call["id"]) as c:
-            c["state"] = "ended"
+            c["state"], c["ended_reason"], c["ended_at"] = "ended", reason, time.time()
             c["pending_handoff"] = c["pending"] = None  # a join after the end is refused; a confirmation never outlives its call
             audit(c, action, "allowed")
         limiter.release(call["id"])  # not reached when the write failed, so the line stays with the call that still exists
@@ -777,9 +783,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def end(call_id: str, authorization: str = Header(""), x_keypad_token: str = Header("")):
         # worker token or the browser's keypad token (hang-up) may end a call
         call = get_call(call_id)
-        if not token_ok(x_keypad_token, call["keypad_hash"]):
+        by_keypad = token_ok(x_keypad_token, call["keypad_hash"])
+        if not by_keypad:
             worker_call(call_id, authorization)
-        return finish(call, "end")
+        return finish(call, "end", "hangup" if by_keypad else "closed")
 
     @app.post("/calls/{call_id}/closed")
     def closed(call_id: str, authorization: str = Header("")):
@@ -788,7 +795,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with lock:
             if call["state"] == "ended":
                 return {"state": "ended"}
-            return finish(call, "closed")
+            return finish(call, "closed", "closed")
 
     sdk = os.environ.get("SDK_DIST")
     if sdk and Path(sdk).is_dir():  # before the "/" mount, which would shadow it

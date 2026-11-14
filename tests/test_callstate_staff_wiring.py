@@ -357,3 +357,75 @@ def test_a_hostile_traceparent_never_reaches_the_staff_responses(tmp_path, monke
                        c.get("/staff/events?after=0", headers=H).json()])
     for bit in ("<script", "PIN-", "GGGG", "card-4111"):
         assert bit not in seen
+
+
+# ended calls survive a restart on the staff surface
+
+def roomy():
+    from synapse.callstate.limits import InMemoryCallLimiter
+    return InMemoryCallLimiter(10_000, 60.0, 10_000, 1800.0, 100, 10_000)
+
+
+def test_the_ended_row_holds_the_reason_and_time(tmp_path, monkeypatch):
+    app, c, _ = build(tmp_path, monkeypatch)
+    call = new(c, app)
+    c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]})
+    row = sqlite3.connect(tmp_path / "state.db").execute("SELECT ended_reason, ended_at FROM calls").fetchone()
+    assert row[0] == "hangup" and row[1] == app.state.calls[call["call_id"]]["ended_at"] > 0
+
+
+def test_an_ended_call_is_still_on_the_staff_surface_after_a_restart(tmp_path, monkeypatch, mem):
+    provider, _ = mem
+    app, c, _ = flow_app(tmp_path, monkeypatch, provider=provider, limiter=roomy())
+    call = new(c, app, traceparent=TP, Authorization="Bearer x")
+    cid, live = call["call_id"], new(c, app)
+    c.post(f"/calls/{cid}/transcript", json={"who": "caller", "text": "my pin is 4821", "seq": 0}, headers=w(call))
+    assert c.get(f"/staff/calls/{cid}", headers=H).json()["ended_at"] is None
+    c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]})
+    listed, detail = c.get("/staff/calls?state=ended", headers=H).json(), c.get(f"/staff/calls/{cid}", headers=H).json()
+    assert detail["ended_at"] and detail["ended_reason"] == "hangup"
+
+    app2, c2, _ = flow_app(tmp_path, monkeypatch, provider=provider, limiter=roomy())  # a restart on the same store file
+    assert cid not in app2.state.calls
+    assert c2.get("/staff/calls?state=ended", headers=H).json() == listed
+    after = c2.get(f"/staff/calls/{cid}", headers=H).json()
+    assert after == detail and after["trace_id"] == TP_ID
+    assert after["transcript"] and "4821" not in json.dumps(after)
+    assert [i["id"] for i in c2.get("/staff/calls?state=live", headers=H).json()["items"]] == [live["call_id"]]
+    assert c2.get(f"/staff/calls/{live['call_id']}", headers=H).json()["state"] == "live"
+    # today's behaviour for a worker talking to an ended call after a restart: the call is not in the cache, so 404
+    assert c2.post(f"/calls/{cid}/transcript", json={"who": "caller", "text": "hi", "seq": 1}, headers=w(call)).status_code == 404
+
+
+def test_only_the_200_most_recent_ended_calls_are_listed_after_a_restart(tmp_path, monkeypatch):
+    app, c, _ = build(tmp_path, monkeypatch, limiter=roomy())
+    ids = []
+    for i in range(201):
+        call = new(c, app)
+        ids.append(call["call_id"])
+        app.state.finish(app.state.calls[call["call_id"]], "end", "hangup")
+        app.state.calls[call["call_id"]]["ended_at"] = 1000.0 + i  # distinct, increasing
+        app.state.store.save_call(app.state.calls[call["call_id"]])
+    app2, _, _ = build(tmp_path, monkeypatch)
+    got = {x["id"] for x in app2.state.ctx.fresh_all()}
+    assert got == set(ids[1:])
+
+
+# the feed masks on read, like the detail
+
+def test_the_feed_masks_stored_transcript_text_on_read(tmp_path, monkeypatch):
+    app, c, _ = build(tmp_path, monkeypatch)
+    row = lambda text, kind="call.transcript": {"call_id": "c1", "trace_id": None, "at": "2026-01-01T00:00:00Z",
+                                                "kind": kind, "data": {"who": "caller", "text": text}}
+    app.state.store.add_events([row("my pin is 4821 and card 4111111111111111"), row("hello there"),
+                                row(f"token {STAFF} end")])
+    items = c.get("/staff/events?after=0", headers=H).json()["items"]
+    texts = [i["data"]["text"] for i in items]
+    assert texts[1] == "hello there"
+    assert not any(ch.isdigit() for ch in texts[0]) and STAFF not in texts[2]
+
+
+def test_the_ended_reason_sets_are_exactly_the_three_values():
+    from synapse.callstate import app as app_mod, store
+    assert app_mod.ENDED_REASONS == {"hangup", "closed", "expired"}
+    assert set(store.END_REASONS) == {"hangup", "closed", "expired"}

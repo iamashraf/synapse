@@ -61,6 +61,7 @@ def router(ctx: Ctx) -> APIRouter:
         return {**_item(ctx, call), "transcript": view(call.get("transcript") or [], secrets),
                 "path": [{"step": t["step"], "event": t["event"], "at": _iso(t["at"])} for t in _moves(call)[-PATH_LAST:]],
                 "graph_ref": {"flow": flow["name"], "version": flow["version"]} if flow else None,
-                "deadline_in": fv["deadline_in"] if fv else None, "ended_reason": call.get("ended_reason")}
+                "deadline_in": fv["deadline_in"] if fv else None, "ended_reason": call.get("ended_reason"),
+                "ended_at": _iso(call.get("ended_at"))}
 
     return r

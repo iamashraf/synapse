@@ -4,6 +4,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, HTTPException
 
 from synapse.callstate.ctx import Ctx
+from synapse.callstate.transcript import mask
 
 
 def _int(raw: str | None, lo: int, hi: int | None = None) -> int | None:
@@ -21,7 +22,8 @@ def _int(raw: str | None, lo: int, hi: int | None = None) -> int | None:
 
 def router(ctx: Ctx) -> APIRouter:
     from synapse.callstate.staff_auth import staff_auth  # built by another session; imported late
-    r = APIRouter(dependencies=[Depends(staff_auth(ctx))])
+    auth = staff_auth(ctx)
+    r = APIRouter(dependencies=[Depends(auth)])
 
     @r.get("/staff/events")
     def events(after: str | None = None, limit: str = "200"):
@@ -33,7 +35,8 @@ def router(ctx: Ctx) -> APIRouter:
         except sqlite3.Error:
             raise HTTPException(503, "state unavailable") from None
         items = [{"seq": e["seq"], "id": e["call_id"], "trace_id": e["trace_id"], "at": e["at"], "kind": e["kind"],
-                  "data": e["data"]} for e in rows]
+                  "data": {**e["data"], "text": mask(e["data"]["text"], [auth.token] if auth.token else [])}
+                  if e["kind"] == "call.transcript" else e["data"]} for e in rows]  # shortcut: masks the staff token only, not per-call tokens; they are masked on write
         return {"items": items, "next": nxt, "gap": gap}
 
     return r

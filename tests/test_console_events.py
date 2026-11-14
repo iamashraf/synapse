@@ -75,7 +75,8 @@ def test_polling_relays_call_state_in_order_with_exact_shapes(tmp_path):
     started, step, _, say, end = (e.data for e in hub.ring)
     assert started["id"] == CALL and started["step"] == "block" and started["trace_id"] == TRACE and "can" not in started
     assert step == {"id": CALL, "step": "verify", "event": "caller_ready", "at": step["at"]}
-    assert set(say) == {"id", "at", "who", "text", "flag"} and say["flag"] is None
+    assert set(say) == {"id", "at", "who", "text", "flag", "seq", "final", "channel"} and say["flag"] is None
+    assert (say["seq"], say["final"], say["channel"]) == (None, None, None)  # the fake feed carries none of them
     assert end == {"id": CALL, "at": end["at"], "reason": "hangup"}
 
 
@@ -177,6 +178,27 @@ def test_the_role_filter_fails_closed():
     assert not events.visible(agent, "call.step", {**step, "owner_id": 3})   # someone else's
     assert events.visible(agent, "call.step", {**step, "owner_id": 2})
     assert not events.visible(agent, "flow.published", {}) and not events.visible(sup, "unknown.kind", {})
+
+
+def test_a_cut_event_is_visible_to_a_supervisor_not_to_an_agent_without_an_owner():
+    from synapse.console.users import User
+    sup, agent = User(1, "s", "supervisor"), User(2, "a", "agent")
+    cut = {"id": CALL, "at": "t", "who": "person", "seq": 1}
+    assert events.visible(sup, "call.transcript_cut", cut)
+    assert not events.visible(agent, "call.transcript_cut", cut)
+    assert not events.visible(agent, "call.transcript_cut", {**cut, "owner_id": 3})
+    assert events.visible(agent, "call.transcript_cut", {**cut, "owner_id": 2})
+
+
+def test_a_cut_event_replays_to_a_supervisor_and_never_to_an_agent(tmp_path):
+    env = calls_env(tmp_path)
+    poll(env)
+    env.cs.start(CALL)
+    env.cs.emit("call.transcript_cut", CALL, who="person", seq=4)
+    poll(env)
+    assert kinds(env) == ["call.started", "call.transcript_cut"]
+    assert [g["event"] for g in parse(sse(env, env.sup, "/api/events?last_event_id=0").text)] == ["call.started", "call.transcript_cut"]
+    assert parse(sse(env, env.agent, "/api/events?last_event_id=0").text) == []
 
 
 # ---- the stream ---------------------------------------------------------------------------------------------------

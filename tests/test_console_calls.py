@@ -95,7 +95,7 @@ def test_detail_shape_and_trace_ref(tmp_path):
     env.cs.start(CALL2, trace_id=None)
     d = env.sup.get(f"/api/calls/{CALL}").json()
     assert set(d) == DETAIL and d["trace_ref"] == "trace:" + TRACE and d["trace_id"] == TRACE
-    assert d["transcript"][0].keys() == {"at", "who", "text", "flag"} and d["transcript"][0]["flag"] is None
+    assert d["transcript"][0].keys() == {"at", "who", "text", "flag", "seq", "truncated"} and d["transcript"][0]["flag"] is None
     assert d["path"][0] == {"step": "verify", "event": "caller_ready", "at": "2026-11-13T16:31:30Z"}
     assert d["graph_ref"] == {"flow": "lost_card_line", "version": "v001"} and d["ended_reason"] == "hangup" and d["state"] == "ended"
     u = env.sup.get(f"/api/calls/{CALL2}").json()
@@ -347,3 +347,153 @@ def test_a_live_transcript_event_with_an_unknown_who_is_skipped_and_the_next_arr
         live = [e.data for e in env.app.state.hub.ring if e.kind == "call.transcript"]
         assert [x["who"] for x in live] == ["caller"], who
         assert "secret words" not in json.dumps(live), who
+
+
+def _live(env, kind):
+    return [e.data for e in env.app.state.hub.ring if e.kind == kind]
+
+
+def _emit(env, kind, **data):
+    env.cs.emit(kind, CALL, **data)
+    asyncio.run(env.app.state.hub.poll_once())
+
+
+def test_a_live_transcript_event_carries_seq_final_and_channel(tmp_path):
+    env = calls_env(tmp_path)
+    asyncio.run(env.app.state.hub.poll_once())
+    env.cs.start(CALL)
+    _emit(env, "call.transcript", who="caller", text="hi", seq=2, final=False, channel="chat+voice")
+    ev = _live(env, "call.transcript")[0]
+    assert (ev["seq"], ev["final"], ev["channel"], ev["text"]) == (2, False, "chat+voice", "hi")
+
+
+def test_a_bad_channel_is_omitted_and_a_card_in_the_text_is_still_masked(tmp_path):
+    from console_fixtures import CARD
+    env = calls_env(tmp_path)
+    asyncio.run(env.app.state.hub.poll_once())
+    env.cs.start(CALL)
+    for ch in ("Chat", "voice+", "a" * 17, "x y", 5):
+        _emit(env, "call.transcript", who="caller", text=f"card {CARD}", seq=0, final=True, channel=ch)
+    live = _live(env, "call.transcript")
+    assert len(live) == 5 and all(x["channel"] is None for x in live) and CARD not in json.dumps(live)
+
+
+def test_a_cut_event_carries_who_and_seq_and_no_text(tmp_path):
+    env = calls_env(tmp_path)
+    asyncio.run(env.app.state.hub.poll_once())
+    env.cs.start(CALL)
+    _emit(env, "call.transcript_cut", who="person", seq=4)
+    (ev,) = _live(env, "call.transcript_cut")
+    assert ev == {"id": CALL, "at": ev["at"], "who": "person", "seq": 4} and "text" not in ev
+
+
+def test_a_bad_cut_event_is_skipped_and_the_next_arrives(tmp_path):
+    env = calls_env(tmp_path)
+    asyncio.run(env.app.state.hub.poll_once())
+    env.cs.start(CALL)
+    for bad in ({"who": "caller", "seq": -1}, {"who": "caller", "seq": True}, {"who": "caller", "seq": "3"},
+                {"who": "caller", "seq": None}, {"who": "caller"}, {"who": "robot", "seq": 1}, {"seq": 1}):
+        _emit(env, "call.transcript_cut", **bad)
+    assert _live(env, "call.transcript_cut") == []
+    _emit(env, "call.transcript_cut", who="agent", seq=0)
+    assert [x["seq"] for x in _live(env, "call.transcript_cut")] == [0]
+
+
+def _detail_items(tmp_path, *extras):
+    env = calls_env(tmp_path)
+    env.cs.scenario(CALL)
+    t = env.cs.calls[CALL]["transcript"]
+    base = t[0]
+    t[:] = [{**base, **e} for e in extras]
+    r = env.sup.get(f"/api/calls/{CALL}")
+    assert r.status_code == 200
+    return r.json()["transcript"], r.text
+
+
+def test_detail_transcript_items_carry_seq_and_truncated(tmp_path):
+    items, _ = _detail_items(tmp_path, {"seq": 3, "truncated": True}, {"seq": 0, "truncated": False})
+    assert [(i["seq"], i["truncated"]) for i in items] == [(3, True), (0, False)]
+
+
+def test_detail_items_without_seq_or_truncated_still_show_with_null(tmp_path):
+    env = calls_env(tmp_path)
+    env.cs.scenario(CALL)
+    t = env.cs.calls[CALL]["transcript"]
+    assert "seq" not in t[0] and "truncated" not in t[0]
+    d = env.sup.get(f"/api/calls/{CALL}").json()["transcript"]
+    assert len(d) == len(t) and d[0]["text"] and d[0]["seq"] is None and d[0]["truncated"] is None
+
+
+def test_detail_bad_seq_and_truncated_become_null_keep_the_line_and_never_appear_raw(tmp_path):
+    bad = [{"seq": True, "truncated": "yes"}, {"seq": -1, "truncated": 1}, {"seq": "3", "truncated": "PIN 4821"}, {"seq": 2.0, "truncated": None}]
+    items, raw = _detail_items(tmp_path, *bad)
+    assert len(items) == 4 and all(i["seq"] is None and i["truncated"] is None and i["text"] for i in items)
+    assert '"yes"' not in raw and "4821" not in raw
+
+
+def test_detail_card_number_in_text_is_still_masked_with_seq_present(tmp_path):
+    from console_fixtures import CARD
+    items, raw = _detail_items(tmp_path, {"seq": 1, "truncated": False, "text": f"card {CARD}"})
+    assert CARD not in raw and items[0]["seq"] == 1
+
+
+# ---- seq cap (2**31-1: no 12-to-19 digit PAN fits, and mask_value does not mask ints) and strict fields ----------
+
+PAN_INT = 4111111111111111
+OVER = (2 ** 31, 2 ** 53 - 1, 2 ** 53, 2 ** 63, 2 ** 200, PAN_INT)
+
+
+def test_seq_at_the_cap_passes_everywhere():
+    from synapse.console.calls_api import SEQ_MAX
+    assert SEQ_MAX == 2 ** 31 - 1
+
+
+def test_live_seq_over_the_cap_is_null_the_line_still_shows_and_the_number_never_appears(tmp_path):
+    from synapse.console.calls_api import SEQ_MAX
+    env = calls_env(tmp_path)
+    asyncio.run(env.app.state.hub.poll_once())
+    env.cs.start(CALL)
+    for s in (SEQ_MAX, *OVER):
+        _emit(env, "call.transcript", who="caller", text="hi", seq=s, final=True)
+    live = _live(env, "call.transcript")
+    assert [x["seq"] for x in live] == [SEQ_MAX] + [None] * len(OVER)
+    assert all(x["text"] == "hi" for x in live) and not any(str(s) in json.dumps(live[1:]) for s in OVER)
+
+
+def test_cut_seq_over_the_cap_is_skipped(tmp_path):
+    from synapse.console.calls_api import SEQ_MAX
+    env = calls_env(tmp_path)
+    asyncio.run(env.app.state.hub.poll_once())
+    env.cs.start(CALL)
+    for s in OVER:
+        _emit(env, "call.transcript_cut", who="caller", seq=s)
+    assert _live(env, "call.transcript_cut") == []
+    _emit(env, "call.transcript_cut", who="caller", seq=SEQ_MAX)
+    assert [x["seq"] for x in _live(env, "call.transcript_cut")] == [SEQ_MAX]
+
+
+def test_detail_seq_over_the_cap_is_null_the_line_still_shows(tmp_path):
+    from synapse.console.calls_api import SEQ_MAX
+    items, raw = _detail_items(tmp_path, {"seq": SEQ_MAX}, *({"seq": s} for s in OVER))
+    assert [i["seq"] for i in items] == [SEQ_MAX] + [None] * len(OVER) and all(i["text"] for i in items)
+    assert not any(f'"seq": {s}' in raw or f'"seq":{s}' in raw for s in OVER)
+
+
+def test_live_bad_seq_true_or_negative_is_null_and_the_line_still_shows(tmp_path):
+    env = calls_env(tmp_path)
+    asyncio.run(env.app.state.hub.poll_once())
+    env.cs.start(CALL)
+    for s in (True, -1):
+        _emit(env, "call.transcript", who="caller", text="hi", seq=s, final=True)
+    live = _live(env, "call.transcript")
+    assert len(live) == 2 and all(x["seq"] is None and x["text"] == "hi" for x in live)
+
+
+def test_live_non_bool_final_is_null_and_the_line_still_shows(tmp_path):
+    env = calls_env(tmp_path)
+    asyncio.run(env.app.state.hub.poll_once())
+    env.cs.start(CALL)
+    for f in ("yes", 1, 0):
+        _emit(env, "call.transcript", who="caller", text="hi", seq=1, final=f)
+    live = _live(env, "call.transcript")
+    assert len(live) == 3 and all(x["final"] is None and x["text"] == "hi" and x["seq"] == 1 for x in live)

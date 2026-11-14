@@ -50,11 +50,24 @@ RULES: tuple[Rule, ...] = (
          conditions=("bound_to_call", "call_not_ended")),
     Rule("P10L", KNOWLEDGE_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call", "call_not_ended"), legacy=True),
+    # flow reads: a read that may write one system flow row (lazy expiry moves a position the clock owes), as /record does
+    Rule("P4f", F({"call.flow_read", "call.flow_graph_read"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
+         conditions=("bound_to_call",)),
+    # the worker's writes of the position, one audit row (hold) or the transcript; the route refuses an ended call itself
+    Rule("P5f", F({"call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold",
+                   "call.transcript_write"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
+    # staff routes: the console's identity only (X-Staff-Token is checked by call-state, outside the library); no call binding.
+    # The call reads may write one system flow row (lazy expiry), flows_reload writes one flow_store/reloaded row and changes no call
+    Rule("P30", F({"staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload"}),
+         listeners=INTERNAL, identities=F({"console"})),
+    Rule("P31", F({"staff.call_state_read"}), listeners=INTERNAL, identities=F({"console", "owner-cli", "e2e"})),
     Rule("P28", F({"staff.manage"}), effect="deny"),
 )
 
 _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff", "call.joined", "call.caller_joined",
-          "memory.save", "memory.forget"}
+          "memory.save", "memory.forget",
+          "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write",
+          "staff.flows_reload"}
 ACTIONS: dict[str, ActionSpec] = {
     a: ActionSpec(state_changing=a in _SAVES or (a.startswith("bank.") and a != "bank.list_cards"),
                   audit_allow=a not in ("health.read", "page.read"))

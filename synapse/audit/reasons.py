@@ -21,6 +21,11 @@ _TEMPLATES = [
     "not allowed for {agent}", "tier too low", "handoff pending", "unknown card", "already frozen", "card does not belong to caller",
     "no pending freeze for this card", "not confirmed", "already verified", "bad credentials", "account locked",
     "verification failed", "dispatch failed", "call ended", "bad token", "forbidden", "caller not verified", "expired", "caller not joined", "caller sid required", "reverify",
+    # flow routes, hold, the machine's refusals, the flow store
+    "graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit",
+    "unknown_step", "event_not_in_step", "not_due", "too_many_transitions",
+    "not a worker event", "stale position", "line unavailable", "stored flow failed verification", "lock busy", "reloaded", "no flow", "caller sid mismatch", "not the current step",
+    "invalid query", "staff access unavailable",
     # memory and knowledge details
     "invalid request", "call state unavailable", "search unavailable", "state unavailable",
     # edge limits

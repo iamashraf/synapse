@@ -92,7 +92,13 @@ def mk(c):
     return call
 
 
+def join(c, call, sid="PA_first"):
+    return c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": sid}, headers=worker(call))
+
+
 def verify(c, call, pin=PIN, cid="C1001", last4="1111", token=None):
+    if c.app.state.calls[call["call_id"]].get("caller_sid") is None:  # verify needs a recorded participant
+        c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=worker(call))
     return c.post(f"/calls/{call['call_id']}/verify", json={"customer_id": cid, "pin": pin, "card_last4": last4},
                   headers={"X-Keypad-Token": token or call["keypad_token"]})
 
@@ -102,7 +108,7 @@ def end(c, call, **headers):
 
 
 def worker(call):
-    return {"Authorization": f"Bearer {call['worker_token']}"}
+    return {"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": "PA_first"}
 
 
 # ---- create ----------------------------------------------------------------------------------------------------
@@ -505,6 +511,15 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "POST /calls/{call_id}/joined": ("call.joined", ("internal",), False),
         **{f"POST /calls/{{call_id}}/action/{n}": (f"bank.{n}", ("internal",), False)
            for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card")},
+        **{f"GET /calls/{{call_id}}/{n}": (a, ("internal",), False)
+           for n, a in (("flow", "call.flow_read"), ("flow/graph", "call.flow_graph_read"))},
+        **{f"POST /calls/{{call_id}}/{n}": (a, ("internal",), False)
+           for n, a in (("flow/event", "call.flow_event"), ("flow/turn", "call.flow_turn"), ("flow/entered", "call.flow_entered"),
+                        ("flow/spoken", "call.flow_spoken"), ("flow/hold", "call.flow_hold"), ("transcript", "call.transcript_write"))},
+        **{f"{m} /staff/{n}": (a, ("internal",), True)  # decided by the guard on the peer's identity; the staff token is the route's own
+           for m, n, a in (("GET", "calls", "staff.calls_list"), ("GET", "calls/{call_id}", "staff.call_read"),
+                           ("GET", "calls/{call_id}/state", "staff.call_state_read"), ("GET", "events", "staff.events_read"),
+                           ("GET", "flows/adopted", "staff.flows_adopted"), ("POST", "flows/reload", "staff.flows_reload"))},
         "MOUNT /": ("page.read", ("public",), True),
         "MOUNT /sdk": ("page.read", ("public",), True),
         "GET /healthz": ("health.read", ("internal",), True),

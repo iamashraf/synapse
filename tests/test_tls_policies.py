@@ -1,7 +1,7 @@
 """Every route-policy table pinned whole. A track that adds a row updates this literal in the same commit: that is the point."""
 from synapse.tls import policies
 
-A, B, W = {"agent"}, {"browser"}, {"*"}
+A, B, W, C = {"agent"}, {"browser"}, {"*"}, {"console"}
 
 CALLSTATE = {
     "POST /calls": B,
@@ -19,6 +19,20 @@ CALLSTATE = {
     "POST /calls/{call_id}/action/request_freeze": A,
     "POST /calls/{call_id}/action/confirm_freeze": A,
     "POST /calls/{call_id}/action/freeze_card": A,
+    "GET /calls/{call_id}/flow": A,
+    "GET /calls/{call_id}/flow/graph": A,
+    "POST /calls/{call_id}/flow/event": A,
+    "POST /calls/{call_id}/flow/turn": A,
+    "POST /calls/{call_id}/flow/entered": A,
+    "POST /calls/{call_id}/flow/spoken": A,
+    "POST /calls/{call_id}/flow/hold": A,
+    "POST /calls/{call_id}/transcript": A,
+    "GET /staff/calls": C,
+    "GET /staff/calls/{call_id}": C,
+    "GET /staff/calls/{call_id}/state": {"console", "owner-cli", "e2e"},
+    "GET /staff/events": C,
+    "POST /staff/flows/reload": C,
+    "GET /staff/flows/adopted": C,
     "GET /healthz": W,
     "POST /test/reset_bank": {"e2e"},  # test posture only: policy_for drops it while the route is absent
 }
@@ -30,13 +44,14 @@ MEMORY = {
 }
 KNOWLEDGE = {"POST /search": A, "GET /healthz": W}
 TTS = {"POST /v1/audio/speech": A, "GET /v1/models": A, "GET /healthz": W}
+RELAY = {"POST /v1/traces": {"agent", "callstate", "memory", "knowledge", "control"}, "GET /healthz": W}
 STT = {"POST /v1/audio/transcriptions": A, "GET /v1/models": {"agent", "ops"}}
 
 
 def test_every_policy_table_is_pinned_whole():
     tables = {k for k, v in vars(policies).items() if k.isupper() and isinstance(v, dict)}
-    assert tables == {"CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS", "STT"}  # a new table needs its pin here
-    for name, pinned in (("CALLSTATE", CALLSTATE), ("MEMORY", MEMORY), ("KNOWLEDGE", KNOWLEDGE), ("TTS", TTS), ("STT", STT)):
+    assert tables == {"CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS", "STT", "RELAY"}  # a new table needs its pin here
+    for name, pinned in (("CALLSTATE", CALLSTATE), ("MEMORY", MEMORY), ("KNOWLEDGE", KNOWLEDGE), ("TTS", TTS), ("STT", STT), ("RELAY", RELAY)):
         assert getattr(policies, name) == {k: frozenset(v) for k, v in pinned.items()}, name
 
 

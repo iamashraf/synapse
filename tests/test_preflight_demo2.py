@@ -40,9 +40,15 @@ def test_the_lost_card_case_reads_the_active_main_line_not_the_old_folder():
     assert LOST.flow == "main_line" and p.latest("main_line", ROOT) is not None
 
 
-def test_account_is_not_read_only_because_open_dispute_changes_state():
-    assert not ACCOUNT.read_only and "open_dispute" in ACCOUNT.needs and "verify_caller" in ACCOUNT.needs
-    assert f"{ACCOUNT.name}: read-only" not in verdicts(ACCOUNT, ROOT)
+def test_account_is_read_only_and_needs_no_dispute_tool():
+    assert ACCOUNT.read_only and "open_dispute" not in ACCOUNT.needs
+    assert set(ACCOUNT.needs) == {"check_verification", "verify_caller", "check_balance", "list_transactions"}
+    assert all(not p.DEFAULT.tool(t).state_changing for t in ("check_balance", "list_transactions"))
+
+
+def test_an_account_flow_that_grants_a_state_changing_tool_fails_read_only(tmp_path):
+    put(tmp_path, "account_line", "v001.yaml", (p.REPO / "flows/main_line/v002.yaml").read_text())  # grants request_freeze
+    assert verdicts(ACCOUNT, tmp_path)[f"{ACCOUNT.name}: read-only"] == "FAIL"
 
 
 def test_a_flow_that_grants_a_forbidden_tool_fails(tmp_path):

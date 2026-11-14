@@ -33,8 +33,8 @@ class Case:
 CASES = (
     # the lost-card case runs on the active main line (main_line v003), not the older lost_card_line folder
     Case("lost or stolen card", "main_line", needs=(VERIFY, "request_freeze", "order_replacement_card")),
-    # open_dispute is state-changing in the catalogue, so this case is not read-only
-    Case("account question", "account_line", needs=(VERIFY, "verify_caller", "check_balance", "list_transactions", "open_dispute")),
+    # open_dispute is off the demo path: the account case is check_balance and list_transactions, both read-only
+    Case("account question", "account_line", needs=(VERIFY, "verify_caller", "check_balance", "list_transactions"), read_only=True),
     Case("product question from the knowledge base", "product_line", needs=("search_knowledge",), forbids=(VERIFY,), read_only=True),
     Case("ask for a person", "person_line", handoff_event="handoff_human"),  # flow not written yet: NOT YET
     Case("chat that switches to a call", "chat_to_call_line"),  # the switch is call-state room metadata, not a flow edge

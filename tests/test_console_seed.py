@@ -261,6 +261,26 @@ def test_second_run_with_no_roster_file_and_every_user_present_exits_0_and_chang
     assert run(env, "--rotate") == 0 and set(roster(env)) == set(ACTIVE + INVITED)  # rotate still writes the roster
 
 
+def test_a_plain_seed_after_forget_is_not_unchanged_and_enables_nothing(env, capsys):
+    run(env)
+    run(env, "--forget")
+    capsys.readouterr()
+    assert run(env) == 3
+    cap = capsys.readouterr()
+    assert "unchanged" not in cap.out and "--rotate" in cap.err
+    assert users(env).demo_enabled_count() == 0 and not (env / "roster.md").exists()
+
+
+def test_a_plain_seed_with_a_demo_user_missing_its_team_is_not_unchanged(env, capsys):
+    run(env)
+    (env / "roster.md").unlink()
+    u = users(env)
+    u.assign_team(u.find("demo-agent-1"), None)
+    capsys.readouterr()
+    assert run(env) == 3
+    assert "unchanged" not in capsys.readouterr().out and not (env / "roster.md").exists()
+
+
 def test_no_roster_file_and_a_user_that_does_not_exist_exits_3_naming_rotate(env, capsys):
     users(env).add_user("demo-admin-1", "Some-pass-12345", "admin", roles=("admin",), demo=True)
     capsys.readouterr()

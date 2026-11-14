@@ -195,6 +195,12 @@ async def entrypoint(ctx: JobContext):
 
     if await _has_flow(client):  # make_engine raises for a name that is not built: that is not caught here
         deps.engine = make_engine(os.environ.get("FLOW_ENGINE"), client=client, realiser=StepRealiser(client))
+        try:  # before the session: its model is wrapped only for a call that has a working engine
+            await deps.engine.start()
+        except Exception as e:  # the type only: the caller still gets a call, on the old path
+            log.warning("call %s: flow engine did not start, continuing without it: %s", call_id, type(e).__name__)
+            await deps.engine.aclose()
+            deps.engine = None
     session = build_session(ctx.proc.userdata["vad"], deps)
     if deps.engine is not None:
         deps.engine.session = session
@@ -228,7 +234,6 @@ async def entrypoint(ctx: JobContext):
 
     first = FrontDoor()
     if deps.engine is not None:  # the flow's position names the first agent; a redispatch lands on its own step
-        await deps.engine.start()
         first = deps.engine.first_agent or first
     try:  # a job re-dispatched mid-call (another replica): call-state's active agent is the one to start with
         active = (await asyncio.wait_for(client.get_record(), RECORD_WAIT))["active"]

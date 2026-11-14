@@ -449,3 +449,27 @@ def test_langgraph_engine_name_raises_until_it_is_built(monkeypatch):
     ctx, _, _ = entry_with(monkeypatch, {"step": "front"})
     with pytest.raises(NotImplementedError):
         asyncio.run(worker_agent.entrypoint(ctx))
+
+
+def test_engine_start_failing_continues_on_the_legacy_path(monkeypatch, caplog):
+    class Eng:
+        first_agent = "flow-agent"
+        closed = False
+
+        async def start(self):
+            raise RuntimeError("secret detail")
+
+        async def aclose(self):
+            self.closed = True
+
+    eng = Eng()
+    ctx, made, decks = entry_with(monkeypatch, {"step": "front"}, eng)
+
+    async def go():
+        await worker_agent.entrypoint(ctx)
+        await run_shutdown(ctx)
+    with caplog.at_level("WARNING"):
+        asyncio.run(go())
+    assert ctx.session_started and ctx.start_kwargs["agent"] != "flow-agent" and decks[0].engine is None and eng.closed
+    msgs = " ".join(r.getMessage() for r in caplog.records)
+    assert "RuntimeError" in msgs and "c1" in msgs and "secret detail" not in msgs

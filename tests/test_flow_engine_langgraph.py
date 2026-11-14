@@ -504,3 +504,14 @@ def test_legacy_confirm_outcome_is_posted_only_while_a_confirm_step_is_shown():
     assert asyncio.run(go("freeze_confirm", 2)) == [("event", "no", "freeze_confirm", 2)]
     assert asyncio.run(go("lost_card", 2)) == []  # an agent step, an action step: nothing is posted
     assert asyncio.run(go("freeze", 3)) == []
+
+
+def test_turn_and_spoken_posts_run_on_the_langgraph_engine(clock):
+    async def go():
+        e, c, r, _ = lg()
+        await e.start()
+        e.turn_completed()
+        await tick(20)
+        assert ("turn_start",) in c.calls and ("turn_done",) in c.calls
+        await e.aclose()
+    asyncio.run(go())

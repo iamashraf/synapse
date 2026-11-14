@@ -47,7 +47,7 @@ class LangGraphEngine(DirectEngine):
         self._lg = build(self._doc, self._effect)  # InMemorySaver only
         self._cfg = {"configurable": {"thread_id": self.client.call_id}}
         self._jobs = asyncio.Queue()
-        self._driver = asyncio.create_task(self._drain())
+        self._driver = asyncio.create_task(self._drive_loop())
         await self._enter(view, first=True)
 
     async def _enter(self, view: PositionView, first: bool = False) -> None:
@@ -56,7 +56,7 @@ class LangGraphEngine(DirectEngine):
         self._jobs.put_nowait((view, first, done))
         await done
 
-    async def _drain(self) -> None:
+    async def _drive_loop(self) -> None:
         while True:
             view, first, done = await self._jobs.get()
             try:

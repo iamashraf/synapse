@@ -30,6 +30,8 @@ RULES: tuple[Rule, ...] = (
          conditions=("bound_to_call", "call_open")),  # a chat caller adds a voice leg; the route refuses a call that is not chat
     # a chat caller sends a message; the route refuses an ended or non-chat call itself, with the chat's fixed lines
     Rule("P3c", F({"call.chat_send"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}), conditions=("bound_to_call",)),
+    Rule("P3s", F({"call.chat_stream"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}),
+         conditions=("bound_to_call",)),  # the chat caller reads its own call's stream; no call_open: an ended call replays, then closes
     Rule("P3a", F({"call.end", "call.closed"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     Rule("P4", F({"call.read_state", "call.read_record"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call",)),

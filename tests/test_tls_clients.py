@@ -312,7 +312,7 @@ def test_adapters_trust_public_cas_only_when_the_registry_says_the_data_leaves(m
     seen = []
     for name in ("Client", "AsyncClient"):
         real = getattr(httpx2, name)
-        monkeypatch.setattr(httpx2, name, type(name, (real,), {"__init__": lambda self, *a, _r=real, **kw: (seen.append((_r.__name__, kw)), _r.__init__(self, *a, **kw))[1]}))
+        monkeypatch.setattr(real, "__init__", lambda self, *a, _i=real.__init__, _n=name, **kw: (seen.append((_n, kw)), _i(self, *a, **kw))[1])  # patch the class in place: the SDK isinstance-checks httpx2.Client
     remote, local = reg("https://llm.example.com/v1"), reg("http://127.0.0.1:9/v1")
     make_sdk("summariser", registry=remote)
     make_async_sdk("summariser", registry=remote)

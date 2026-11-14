@@ -11,7 +11,7 @@ from .transcript import add_line, mark_truncated, update_line
 
 class LineBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    who: Literal["caller", "agent"]
+    who: Literal["caller", "agent", "person"]
     text: str = Field(max_length=2000)  # masked first, then cut to MAX_TEXT: a number split by the cut cannot leak
     seq: int = Field(ge=0)
     final: bool = True
@@ -25,7 +25,7 @@ class UpdateBody(BaseModel):
 
 class SpeakingBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    who: Literal["caller", "agent"]
+    who: Literal["caller", "agent", "person"]
     on: bool
 
 

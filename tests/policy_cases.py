@@ -118,6 +118,10 @@ add("P3c", "caller sends a chat message", BROWSER_CALLER, "call.chat_send", call
 add("P3c", "chat message to another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.chat_send", call_res(), OPEN, False, reason="bad token")
 add("P3c", "chat message with no token", BROWSER_ANON, "call.chat_send", call_res(), OPEN, False, "P29", "wrong audience")
 add("P3c", "chat message on the internal listener", replace(BROWSER_CALLER, listener="internal"), "call.chat_send", call_res(), OPEN, False, "P29", "wrong listener")
+add("P3s", "caller reads the chat stream", BROWSER_CALLER, "call.chat_stream", call_res(), OPEN, True)
+add("P3s", "caller replays an ended call", BROWSER_CALLER, "call.chat_stream", call_res(), ENDED, True)
+add("P3s", "stream of another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.chat_stream", call_res(), OPEN, False, reason="bad token")
+add("P3s", "stream with no token", BROWSER_ANON, "call.chat_stream", call_res(), OPEN, False, "P29", "wrong audience")
 add("P3a", "memory cannot close", MEMORY_CAP, "call.closed", call_res(), OPEN, False, "P29", "identity not allowed")
 
 # P4 reads

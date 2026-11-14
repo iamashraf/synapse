@@ -630,6 +630,10 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
             try:
                 with _store_errors():
                     bind_to(body.flow, body.version)
+            except ApiError as e:
+                if e.code == "flows_busy":  # close the attempt row
+                    audit(ctx, who.user.id, action, res, "refused", "flows_busy")
+                raise
             except ValueError:
                 raise _refuse(who, request, action, res, "bind_refused", 409, "bind_refused",
                               "That version cannot be bound.", {"reasons": ["not_bindable"]}) from None
@@ -648,9 +652,16 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 raise _refuse(who, request, action, res, "bind_refused", 409, "bind_refused",
                               "Call-state did not take the binding, so it was put back.", {"reasons": [reason]})
             audit(ctx, who.user.id, action, res, "success", "ok")
-            with _store_errors():
-                item = next(e for e in lines.list_lines(cfg.root) if e["id"] == line_id)
-                out = line_item(item, store.audit_rows(cfg.root), who)
+            try:
+                with _store_errors():
+                    item = next(e for e in lines.list_lines(cfg.root) if e["id"] == line_id)
+                    out = line_item(item, store.audit_rows(cfg.root), who)
+            except ApiError as e:
+                if e.code != "flows_busy":
+                    raise
+                # the bind is committed: answer from what we hold (stamp unknown) rather than report a failure
+                out = line_item({**current, "flow": body.flow, "version": body.version}, [], who)
+                out["by"] = _actor(who)
         _emit(cfg, "line.bound", {"line": line_id, "flow": body.flow, "version": body.version})
         return out
 

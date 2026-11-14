@@ -317,3 +317,109 @@ def test_chat_call_reports_the_voice_legs_caller_when_it_joins_or_is_already_the
         await asyncio.sleep(0.01)
     asyncio.run(go())
     assert ctx.sids == ["PA_early", "PA_voice"] and ctx.client.caller_sid == "PA_voice"
+
+
+def _mixed(monkeypatch, steps, channel="chat+voice"):
+    """The entrypoint's real listener and a real ChatReader on a fake session. Steps: ("audio", text) a spoken caller item;
+    ("agent", text) an agent line; ("spoken_stop", line) a spoken turn the hook stops (no caller item, then its fixed line);
+    ("typed", text) a typed turn replied to; ("typed_stop", line) a typed turn the hook stops after saying line;
+    ("typed_lost", text) a typed turn the session records only after item_wait; ("late", "") that item, then a reply."""
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from livekit.agents import StopResponse, llm
+
+    from synapse.workers import agent, chat_inbound
+    from synapse.workers.chat_inbound import ChatReader
+    monkeypatch.setattr(chat_inbound, "STOPPED_WAIT", 0.01)
+
+    async def go():
+        ctx = _entry_ctx(monkeypatch, channel)
+        await agent.entrypoint(ctx)
+        listeners, lost = [ctx.session.handlers["conversation_item_added"]], []
+
+        def emit(item):
+            for f in list(listeners):
+                f(SimpleNamespace(item=item))
+
+        def say(role, text):
+            emit(llm.ChatMessage(role=role, content=[text]))
+
+        class Sess:
+            mode = None
+
+            class current_agent:
+                @staticmethod
+                async def on_user_turn_completed(turn_ctx, msg):
+                    if Sess.mode[0] == "typed_stop":
+                        say("assistant", Sess.mode[1])
+                        raise StopResponse()
+
+            history = SimpleNamespace(copy=lambda: None)
+
+            def on(self, name, f):
+                listeners.append(f)
+
+            def off(self, name, f):
+                listeners.remove(f)
+
+            @asynccontextmanager
+            async def _claim_user_turn(self):
+                yield
+
+            async def interrupt(self):
+                pass
+
+            def generate_reply(self, user_input):
+                if Sess.mode[0] == "typed_lost":
+                    lost.append(user_input)
+                    return
+                emit(user_input)
+                say("assistant", "REPLY " + user_input.text_content)
+
+        r = ChatReader(ctx.client, Sess(), lambda w, t: True, item_wait=0.01)
+        for n, (kind, text) in enumerate(steps):
+            Sess.mode = (kind, text)
+            if kind in ("typed", "typed_stop", "typed_lost"):
+                await r.handle({"id": n + 1, "text": text if kind != "typed_stop" else "yes"})
+            elif kind == "spoken_stop":
+                say("assistant", text)
+            elif kind == "late":
+                emit(lost[0])
+                say("assistant", "REPLY " + lost[0].text_content)
+            else:
+                say("user" if kind == "audio" else "assistant", text)
+        await asyncio.sleep(0.05)
+        return [(t, o) for _, t, o in ctx.lines]
+    return asyncio.run(go())
+
+
+def test_spoken_request_then_typed_yes_the_fixed_line_is_chat(monkeypatch):
+    got = _mixed(monkeypatch, [("audio", "freeze my card"), ("agent", "READBACK"), ("typed_stop", "FROZEN")])
+    assert got == [("freeze my card", "voice"), ("READBACK", "voice"), ("FROZEN", "chat")]  # the reader posts "yes" itself
+
+
+def test_typed_request_then_spoken_yes_the_fixed_line_is_chat(monkeypatch):
+    got = _mixed(monkeypatch, [("typed", "freeze my card"), ("spoken_stop", "FROZEN")])
+    assert got == [("freeze my card", "chat"), ("REPLY freeze my card", "chat"), ("FROZEN", "chat")]
+
+
+def test_typed_item_recorded_after_item_wait_is_still_chat(monkeypatch):
+    got = _mixed(monkeypatch, [("typed_lost", "freeze my card"), ("audio", "hello?"), ("agent", "HI"), ("late", "")])
+    assert got == [("hello?", "voice"), ("HI", "chat"), ("freeze my card", "chat"), ("REPLY freeze my card", "chat")]
+
+
+def test_spoken_turns_on_chat_plus_voice_go_back_to_voice_but_a_stopped_one_is_chat(monkeypatch):
+    got = _mixed(monkeypatch, [("typed", "a"), ("audio", "b"), ("agent", "c"), ("spoken_stop", "FROZEN")])
+    assert got == [("a", "chat"), ("REPLY a", "chat"), ("b", "voice"), ("c", "voice"), ("FROZEN", "chat")]  # stopped: unknown
+
+
+def test_typed_request_spoken_turn_between_then_spoken_yes_the_fixed_line_is_chat(monkeypatch):
+    got = _mixed(monkeypatch, [("typed", "freeze my card"), ("audio", "which one?"), ("agent", "the debit"),
+                               ("spoken_stop", "FROZEN")])
+    assert got[-3:] == [("which one?", "voice"), ("the debit", "voice"), ("FROZEN", "chat")]
+
+
+def test_voice_only_call_with_a_stopped_spoken_turn_stays_voice(monkeypatch):
+    got = _turns(monkeypatch, "voice", [("audio", "freeze my card"), ("agent", "READBACK"), ("agent", "FROZEN")])
+    assert got == [("caller", "voice"), ("agent", "voice"), ("agent", "voice")]

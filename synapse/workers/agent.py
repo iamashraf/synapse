@@ -363,14 +363,26 @@ async def entrypoint(ctx: JobContext):
         if deps.engine is not None:
             deps.engine.agent_state(ev)  # a reply started: the next transition waits (briefly) for its report
 
+    heard = False  # a caller item was recorded since the last agent line
+
     @session.on("conversation_item_added")
     def _(ev):
+        nonlocal heard
         item = ev.item
         if item.type == "message" and item.role in ("user", "assistant") and (text := getattr(item, "text_content", None)):
+            origin = client.origin  # an agent line's: the reader sets chat when a typed turn starts
             if item.role == "user":  # the reader marks a typed turn by its id before feeding it; anything else is audio
-                client.origin = "chat" if item.id in client.typed_ids or deps.channel == "chat" else "voice"
+                origin = "chat" if item.id in client.typed_ids or deps.channel == "chat" else "voice"
+                client.typed_ids.discard(item.id)  # a lost turn's id stays until its late item comes
+                # mixed or unknown is chat (a wrong purge is the safe side): audio makes agent lines voice only when no
+                # typed turn is in flight or unrecorded. shortcut: a typed item that never records keeps it chat for the call
+                if origin == "chat" or not client.typed_ids:
+                    client.origin = origin
+            elif deps.channel != "voice" and not heard:  # a turn the hook stopped recorded no caller item: unknown, so chat
+                origin = "chat"
+            heard = item.role == "user"
             try:
-                transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], client.origin))
+                transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], origin))
             except asyncio.QueueFull:
                 log.warning("call %s: transcript line dropped, the queue is full", call_id)
         if item.type == "message":  # timings only, never the text; Task 7 reads these lines

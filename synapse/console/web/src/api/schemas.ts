@@ -265,3 +265,49 @@ export const parseLine = object({
 });
 
 export const parseLineList = object({ items: arrayOf(parseLine), next: nullable(str) });
+
+/* The agent desk (gateway /api/agent/*, synapse/console/agent_api.py). Wire names are snake_case. */
+const parseHandoffKind = literal('voice', 'chat');
+
+export const parseOffer = object({
+  eid: str,
+  callId: field('call_id', str),
+  priority: str,
+  trigger: str,
+  reason: str,
+  offerExpires: field('offer_expires', num),
+  summary: str,
+  kind: parseHandoffKind,
+});
+
+/** One bad row is dropped, not the list, so a single odd offer never blanks the desk. */
+export const parseOfferList: Parser<{ offers: Infer<typeof parseOffer>[] }> = (value, path = '$') => {
+  const { rows } = object({ rows: field('offers', arrayOf((row: unknown) => row)) })(value, path);
+  return {
+    offers: rows.flatMap((row, index) => {
+      try {
+        return [parseOffer(row, `${path}.offers[${String(index)}]`)];
+      } catch (error) {
+        if (error instanceof ShapeError) return [];
+        throw error;
+      }
+    }),
+  };
+};
+
+const parseHandoffBase = { eid: str, state: str, room: str, identity: str };
+const parseHistoryLine = object({ seq: num, role: literal('caller', 'agent', 'person'), text: str, ts: str });
+const parseVoiceHandoff = object({ ...parseHandoffBase, kind: literal('voice'), token: str });
+const parseChatHandoff = object({ ...parseHandoffBase, kind: literal('chat'), history: arrayOf(parseHistoryLine),
+  historyDropped: field('history_dropped', (value, path = '$') => (value === undefined || value === null ? 0 : seqNum(value, path))),
+});
+
+/** Accept's answer. `kind` decides the shape: voice needs the LiveKit token and ignores history; chat needs history (text only) and has no token. */
+export const parseAcceptHandoff: Parser<Infer<typeof parseVoiceHandoff> | Infer<typeof parseChatHandoff>> = (value, path = '$') => {
+  const { kind } = object({ kind: parseHandoffKind })(value, path);
+  return kind === 'voice' ? parseVoiceHandoff(value, path) : parseChatHandoff(value, path);
+};
+
+export const parseAgentPresenceAck = object({ state: literal('ready', 'not_ready', 'offline') });
+export const parseDeclineAck = object({ eid: str, state: str });
+export const parseWrapupAck = object({ state: str, disposition: literal('resolved', 'callback_needed', 'transferred', 'no_answer') });

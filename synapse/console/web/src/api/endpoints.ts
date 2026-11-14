@@ -1,11 +1,12 @@
 import {
+  parseAcceptHandoff, parseAgentPresenceAck, parseDeclineAck, parseOfferList, parseWrapupAck,
   parseCallDetail, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseHealth, parseFlowVersion, parseLine, parseLineList,
   parseLoginResult, parseMe, parseMyStats, parsePresenceAck, parsePublishResult, parseQueueList, parseTeam, parseValidation,
 } from './schemas';
 import {
   parseAcceptResult, parseAssistantStatus, parseChatMessages, parseChatSession, parseMessageAck, parseProposals, parseRejectResult,
 } from './assistantSchemas';
-import type { AcceptBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
+import type { AcceptBody, AgentPresenceAck, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
 import { nothing, type Parser } from './validate';
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -87,6 +88,14 @@ export const endpoints = {
   assistantReject: endpoint('assistantReject', 'POST', '/api/assistant/sessions/{sid}/proposals/{pid}/reject', parseRejectResult),
   lines: endpoint('lines', 'GET', '/api/lines', parseLineList),
   bindLine: endpoint<'/api/lines/{id}/bind', ReturnType<typeof parseLine>, BindBody>('bindLine', 'POST', '/api/lines/{id}/bind', parseLine),
+  agentPresence: endpoint<'/api/agent/presence', AgentPresenceAck, { readonly state: AgentPresenceAck['state'] }>(
+    'agentPresence', 'PUT', '/api/agent/presence', parseAgentPresenceAck,
+  ),
+  agentHeartbeat: endpoint('agentHeartbeat', 'POST', '/api/agent/heartbeat', nothing),
+  agentOffers: endpoint('agentOffers', 'GET', '/api/agent/escalations/offers', parseOfferList),
+  agentAccept: endpoint('agentAccept', 'POST', '/api/agent/escalations/{eid}/accept', parseAcceptHandoff),
+  agentDecline: endpoint('agentDecline', 'POST', '/api/agent/escalations/{eid}/decline', parseDeclineAck),
+  agentWrapup: endpoint<'/api/agent/wrapup', ReturnType<typeof parseWrapupAck>, WrapupBody>('agentWrapup', 'POST', '/api/agent/wrapup', parseWrapupAck),
 } as const;
 
 export interface Route {
@@ -128,6 +137,13 @@ export const foundationRoutes: readonly Route[] = [
   contractRoute('GET', '/api/queue'),
   contractRoute('GET', '/api/team'),
   contractRoute('GET', '/api/health'),
+  // The agent desk (gateway agent_api.py, permission desk.handle). Only features/desk and live/ may call them.
+  contractRoute('PUT', '/api/agent/presence'),
+  contractRoute('POST', '/api/agent/heartbeat'),
+  contractRoute('GET', '/api/agent/escalations/offers'),
+  contractRoute('POST', '/api/agent/escalations/{eid}/accept'),
+  contractRoute('POST', '/api/agent/escalations/{eid}/decline'),
+  contractRoute('POST', '/api/agent/wrapup'),
 ];
 
 /**

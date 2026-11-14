@@ -1,0 +1,118 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { request } from './client';
+import { endpoints, foundationRoutes } from './endpoints';
+import { setFixtureUser } from './fixtures/control';
+import { resetFixtureDesk, setFixtureDeskDelay } from './fixtures/desk';
+import { parseAcceptHandoff, parseOfferList } from './schemas';
+import { ShapeError } from './validate';
+
+const offer = { eid: 'a1b2c3d4e5f6', call_id: 'c-1', priority: 'normal', trigger: 'caller_asked', reason: 'asked for a person', offer_expires: 1800000000, summary: 'Lost card', kind: 'chat' };
+const voice = { eid: 'a1b2c3d4e5f6', state: 'accepted', token: 'secret-jwt', room: 'call-c-1', identity: 'agent-human-ava', kind: 'voice' };
+const chat = { eid: 'a1b2c3d4e5f6', state: 'accepted', token: null, room: 'call-c-1', identity: 'agent-human-ava', kind: 'chat', history: [{ seq: 1, role: 'caller', text: 'hi <img onerror=x>', ts: '2026-11-14T10:00:00Z' }] };
+
+describe('desk parsers', () => {
+  it('parses an offer row to camelCase and ignores unknown fields', () => {
+    const { offers } = parseOfferList({ offers: [{ ...offer, extra: 1 }] });
+    expect(offers).toEqual([{ eid: offer.eid, callId: 'c-1', priority: 'normal', trigger: 'caller_asked', reason: offer.reason, offerExpires: 1800000000, summary: 'Lost card', kind: 'chat' }]);
+  });
+  it('drops a row with a bad kind and keeps the rest', () => {
+    const { offers } = parseOfferList({ offers: [{ ...offer, kind: 'sms' }, { ...offer, eid: 'ffffffffffff', kind: 'voice' }, { ...offer, kind: undefined }] });
+    expect(offers.map((o) => o.eid)).toEqual(['ffffffffffff']);
+  });
+  it('still rejects a list that is not an array', () => {
+    expect(() => parseOfferList({ offers: 'x' })).toThrow(ShapeError);
+  });
+  it('accepts a voice handoff with its token and does not read history', () => {
+    const out = parseAcceptHandoff({ ...voice, history: 'junk' });
+    expect(out).toMatchObject({ kind: 'voice', token: 'secret-jwt', room: 'call-c-1' });
+    expect('history' in out).toBe(false);
+  });
+  it('accepts a chat handoff with text history and a null token', () => {
+    const out = parseAcceptHandoff(chat);
+    expect(out.kind).toBe('chat');
+    if (out.kind === 'chat') expect(out.history).toEqual([{ seq: 1, role: 'caller', text: 'hi <img onerror=x>', ts: '2026-11-14T10:00:00Z' }]);
+  });
+  it('rejects a response without kind', () => {
+    const { kind: _k, ...noKind } = voice;
+    expect(() => parseAcceptHandoff(noKind)).toThrow(ShapeError);
+  });
+  it('rejects a chat handoff without history and a voice handoff without a token', () => {
+    const { history: _h, ...noHistory } = chat;
+    expect(() => parseAcceptHandoff(noHistory)).toThrow(ShapeError);
+    expect(() => parseAcceptHandoff({ ...voice, token: null })).toThrow(ShapeError);
+  });
+  it('parses history_dropped, defaults it to 0, and rejects a negative or fractional count', () => {
+    expect(parseAcceptHandoff({ ...chat, history_dropped: 3 })).toMatchObject({ historyDropped: 3 });
+    expect(parseAcceptHandoff(chat)).toMatchObject({ historyDropped: 0 });
+    expect(() => parseAcceptHandoff({ ...chat, history_dropped: -1 })).toThrow(ShapeError);
+    expect(() => parseAcceptHandoff({ ...chat, history_dropped: 1.5 })).toThrow(ShapeError);
+  });
+  it('accepts a chat handoff with the token absent', () => {
+    const { token: _t, ...noToken } = chat;
+    expect(parseAcceptHandoff(noToken).kind).toBe('chat');
+  });
+  it('rejects an unknown history role', () => {
+    expect(() => parseAcceptHandoff({ ...chat, history: [{ seq: 1, role: 'system', text: 't', ts: 'x' }] })).toThrow(ShapeError);
+  });
+  it('never puts the token in a shape error', () => {
+    try {
+      parseAcceptHandoff({ ...voice, room: 5 });
+      expect.unreachable();
+    } catch (error) {
+      expect((error as Error).message).not.toContain('secret-jwt');
+    }
+  });
+});
+
+describe('desk endpoints', () => {
+  it('lists the six gateway routes in foundationRoutes', () => {
+    const wanted = ['PUT /api/agent/presence', 'POST /api/agent/heartbeat', 'GET /api/agent/escalations/offers', 'POST /api/agent/escalations/{eid}/accept', 'POST /api/agent/escalations/{eid}/decline', 'POST /api/agent/wrapup'];
+    expect(foundationRoutes.map((r) => `${r.method} ${r.path}`)).toEqual(expect.arrayContaining(wanted));
+    for (const e of [endpoints.agentPresence, endpoints.agentHeartbeat, endpoints.agentOffers, endpoints.agentAccept, endpoints.agentDecline, endpoints.agentWrapup]) {
+      expect(wanted).toContain(`${e.method} ${e.path}`);
+    }
+  });
+});
+
+describe('desk fixtures', () => {
+  beforeEach(() => { setFixtureUser('agent'); setFixtureDeskDelay(0); resetFixtureDesk(); });
+
+  it('shows no offers until the delay has passed', async () => {
+    setFixtureDeskDelay(60_000);
+    expect((await request(endpoints.agentOffers)).offers).toEqual([]);
+  });
+
+  it('serves one voice and one chat offer that parse', async () => {
+    const { offers } = await request(endpoints.agentOffers);
+    expect(offers.map((o) => o.kind).sort()).toEqual(['chat', 'voice']);
+  });
+  it('accepts a chat offer with masked text history and a voice offer with a token', async () => {
+    const { offers } = await request(endpoints.agentOffers);
+    for (const o of offers) {
+      const out = await request(endpoints.agentAccept, { params: { eid: o.eid } });
+      expect(out.kind).toBe(o.kind);
+      if (out.kind === 'chat') expect(out.history.length).toBeGreaterThan(0);
+      else expect(out.token.length).toBeGreaterThan(0);
+    }
+  });
+  it('declines, sets presence, heartbeats and wraps up', async () => {
+    expect(await request(endpoints.agentDecline, { params: { eid: 'a1b2c3d4e5f6' } })).toEqual({ eid: 'a1b2c3d4e5f6', state: 'declined' });
+    expect(await request(endpoints.agentPresence, { body: { state: 'ready' } })).toEqual({ state: 'ready' });
+    await request(endpoints.agentHeartbeat);
+    expect(await request(endpoints.agentWrapup, { body: { disposition: 'resolved' } })).toEqual({ state: 'ready', disposition: 'resolved' });
+  });
+  it('shows each scenario', async () => {
+    expect((await request(endpoints.agentOffers, { scenario: 'empty' })).offers).toEqual([]);
+    const params = { eid: 'a1b2c3d4e5f6' };
+    await expect(request(endpoints.agentOffers, { scenario: 'down' })).rejects.toMatchObject({ status: 503, code: 'dependency_down' });
+    await expect(request(endpoints.agentAccept, { params, scenario: 'lost_race' })).rejects.toMatchObject({ status: 403, code: 'not_offered_to_you' });
+    await expect(request(endpoints.agentAccept, { params, scenario: 'session_expired' })).rejects.toMatchObject({ status: 409, code: 'session_expired' });
+    await expect(request(endpoints.agentAccept, { params, scenario: 'expired' })).rejects.toMatchObject({ status: 409, code: 'conflict' });
+  });
+  it('denies a role without desk.handle', async () => {
+    setFixtureUser('supervisor');
+    await expect(request(endpoints.agentOffers)).rejects.toMatchObject({ status: 403 });
+    setFixtureUser('agent+supervisor');
+    await expect(request(endpoints.agentOffers)).resolves.toBeDefined();
+  });
+});

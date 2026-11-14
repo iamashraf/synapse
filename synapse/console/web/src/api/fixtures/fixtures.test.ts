@@ -16,7 +16,7 @@ describe('fixture API', () => {
   it('gives each role only its own permissions and navigation', async () => {
     setFixtureUser('agent');
     const agent = await request(endpoints.me);
-    expect(agent.permissions).toEqual(['calls.read']);
+    expect(agent.permissions).toEqual(['calls.read', 'desk.handle']);
     setFixtureUser('supervisor');
     expect((await request(endpoints.me)).permissions).toEqual(['calls.read', 'calls.watch', 'flows.read', 'lines.read']);
     setFixtureUser('admin');

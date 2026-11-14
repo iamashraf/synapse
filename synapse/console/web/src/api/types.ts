@@ -18,6 +18,12 @@ import type {
   parseLine,
   parseLineList,
   parseLoginResult,
+  parseAcceptHandoff,
+  parseAgentPresenceAck,
+  parseDeclineAck,
+  parseOffer,
+  parseOfferList,
+  parseWrapupAck,
   parsePublishResult,
   parseValidation,
   parseCallList,
@@ -76,6 +82,16 @@ export type QueueList = Infer<typeof parseQueueList>;
 export type Team = Infer<typeof parseTeam>;
 
 export type Presence = PresenceAck['presence'];
+
+export type Offer = Infer<typeof parseOffer>;
+export type OfferList = Infer<typeof parseOfferList>;
+export type AcceptHandoff = Infer<typeof parseAcceptHandoff>;
+export type AgentPresenceAck = Infer<typeof parseAgentPresenceAck>;
+export type DeclineAck = Infer<typeof parseDeclineAck>;
+export type WrapupAck = Infer<typeof parseWrapupAck>;
+export interface WrapupBody {
+  readonly disposition: WrapupAck['disposition'];
+}
 
 export type LoginResult = Infer<typeof parseLoginResult>;
 export type Catalogue = Infer<typeof parseCatalogue>;

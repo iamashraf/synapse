@@ -7,6 +7,7 @@ describe('rolesFor', () => {
     expect(rolesFor('flows.read')).toBe('a supervisor or an administrator');
     expect(rolesFor('flows.read')).toBe('a supervisor or an administrator');
     expect(rolesFor('flows.draft')).toBe('an administrator');
+    expect(rolesFor('desk.handle')).toBe('an agent');
     expect(rolesFor('audit.read')).toBe('an administrator');
   });
   it('names a role', () => {

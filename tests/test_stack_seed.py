@@ -180,3 +180,24 @@ def test_roster_command_runs_under_umask_077(tmp_path):
     root, path = setup(tmp_path)
     run(root, path)
     assert "umask 077; exec python -m synapse.console seed --out" in (tmp_path / "podman.log").read_text()
+
+
+def test_stack_demo_layers_compose_demo_yaml_on_every_compose_call_and_is_off_by_default(tmp_path):
+    b = tmp_path / "bin"
+    b.mkdir()
+    stub(b, "podman", 'printf "%s\\n" "$*"')
+    text = STACK.read_text()
+    fn = text[text.index("compose() {"):text.index("project_containers() {")]
+
+    def args(demo):
+        env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}"}
+        env.pop("STACK_DEMO", None)
+        if demo is not None:
+            env["STACK_DEMO"] = demo
+        r = subprocess.run(["sh", "-c", f'set -eu\nROOT=/r\nENV_FILE=/r/.env\n{fn}\ncompose up -d --wait\n'], capture_output=True, text=True, timeout=10, env=env)
+        assert r.returncode == 0, r.stderr
+        return r.stdout.strip()
+
+    base = "compose --env-file /r/.env -f /r/deploy/compose.yaml"
+    assert args(None) == args("0") == f"{base} up -d --wait"
+    assert args("1") == f"{base} -f /r/deploy/compose.demo.yaml up -d --wait"

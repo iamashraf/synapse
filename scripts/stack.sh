@@ -19,7 +19,11 @@ G="${G:-$HOME/github_space}"
 export G
 cd "$ROOT"
 
-compose() { command podman compose --env-file "$ENV_FILE" -f "$ROOT/deploy/compose.yaml" "$@"; }
+# STACK_DEMO=1 layers deploy/compose.demo.yaml (SYNAPSE_DEMO_SEED=1 for console and callstate) on every compose call; default off
+compose() {
+  [ "${STACK_DEMO:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo.yaml" "$@"
+  command podman compose --env-file "$ENV_FILE" -f "$ROOT/deploy/compose.yaml" "$@"
+}
 
 project_containers() { command podman ps -aq --filter label=com.docker.compose.project=synapse 2>/dev/null | wc -l | tr -d ' '; }
 

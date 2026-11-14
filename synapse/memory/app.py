@@ -86,7 +86,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     if provider := tracer_provider or make_provider("memory"):
         trace_requests(app, "memory", provider)
 
-    def verified_customer(call_id, authorization, caller_sid, allow_ended=False, strong=False):
+    def verified_customer(call_id, authorization, caller_sid, allow_ended=False, strong=None):  # strong: the MIN_TIER key whose tier the caller must meet
         scheme, _, token = (authorization or "").partition(" ")
         if scheme != "Bearer" or not 1 <= len(token) <= 256:
             raise HTTPException(403, "bad token")
@@ -101,7 +101,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         # a voice match alone does not open earlier calls. The demo switch counts only when call-state says its own is on too:
         # two services reading one env var must not disagree into an open door (the answer carries voice_as_strong then)
         have = st.get("tier", "unverified")
-        if strong and not (tier_ok(have, "memory.recall") if st.get("voice_as_strong") is True else meets_tier(have, min_tier("memory.recall"))):
+        if strong and not (tier_ok(have, strong) if st.get("voice_as_strong") is True else meets_tier(have, min_tier(strong))):
             set_outcome("refused", "tier too low")
             raise HTTPException(403, "caller not verified")
         return st["customer_id"]
@@ -153,7 +153,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
 
     @app.get("/calls/{call_id}/memory")
     def recall(call_id: str, q: str = "", limit: int = Query(5, ge=1, le=50), authorization: str = Header(""), x_caller_sid: str = Header("")):
-        cust = verified_customer(call_id, authorization, x_caller_sid, strong=True)
+        cust = verified_customer(call_id, authorization, x_caller_sid, strong="memory.recall")
         fq = _fts_query(q)
         with lock:
             purge()
@@ -177,7 +177,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
 
     @app.delete("/calls/{call_id}/memory")
     def forget(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header("")):
-        cust = verified_customer(call_id, authorization, x_caller_sid)
+        cust = verified_customer(call_id, authorization, x_caller_sid, strong="memory.forget")  # strong_verified; the demo switch cannot lift it
         with lock:
             n = db.execute("DELETE FROM mem WHERE customer_id=?", (cust,)).rowcount
             n += db.execute("DELETE FROM checkpoints WHERE customer_id=?", (cust,)).rowcount

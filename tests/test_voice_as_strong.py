@@ -17,7 +17,7 @@ from synapse.specialists import MIN_TIER, SPECIALISTS, tier_ok
 # what the table must say, written out independently of it: key -> (needs strong, overridable)
 STRICT = {a: (True, True) for a in ("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card",
                                     "order_card", "memory.recall", "card.last4", "handoff", "verify")}
-STRICT |= {a: (True, False) for a in ("voice.enrol", "forget_me", "forget_voiceprint")}
+STRICT |= {a: (True, False) for a in ("voice.enrol", "forget_me", "forget_voiceprint", "memory.forget")}
 BLOCK = ("list_cards", "request_freeze", "confirm_freeze", "freeze_card")
 ENTRY_AND_BANK = ("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card", "order_card")
 
@@ -71,7 +71,19 @@ def test_memory_recall_gate_in_both_flag_states(tmp_path, monkeypatch, on):
     c = TestClient(memory_app(FakeCallState(), str(tmp_path / "m.db")))
     r = c.get("/calls/a/memory", headers={"Authorization": "Bearer tok-a"})
     assert r.status_code == (200 if on else 403)
-    assert c.delete("/calls/a/memory", headers={"Authorization": "Bearer tok-a"}).status_code == 200  # unchanged: not tier-gated
+    # forget needs the real strong tier: the flag never lifts it
+    assert c.delete("/calls/a/memory", headers={"Authorization": "Bearer tok-a"}).status_code == 403
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_memory_forget_needs_strong_verified(tmp_path, monkeypatch, on):
+    flag(monkeypatch, on)
+
+    class Strong(FakeCallState):
+        def get_state(self, *a, **k):
+            return {**super().get_state(*a, **k), "tier": "strong_verified"}
+    c = TestClient(memory_app(Strong(), str(tmp_path / "m.db")))
+    assert c.delete("/calls/a/memory", headers={"Authorization": "Bearer tok-a"}).status_code == 200
 
 
 @pytest.mark.parametrize("on", [False, True])

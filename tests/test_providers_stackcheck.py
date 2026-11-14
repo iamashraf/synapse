@@ -146,7 +146,7 @@ def test_no_api_key_variable_in_any_compose_service():
     for name, d in compose_dict()["services"].items():
         env = d.get("environment", {})
         names = env if isinstance(env, dict) else [e.split("=")[0] for e in env]
-        assert not [n for n in names if bad.search(n)], name
+        assert not [n for n in names if bad.search(n) and not n.endswith("_FILE")], name  # a _FILE var holds a path, never the key
 
 
 def test_check_cli_exit_codes_and_messages(tmp_path, capsys, monkeypatch):

@@ -363,8 +363,8 @@ services:
       STUDIO_SPEND_CAP_USD: ${STUDIO_SPEND_CAP_USD:-20}
     volumes:
       - ../.secrets/studio/token:/run/studio/token:ro
+      # the role and model config is baked into the image (synapse.Dockerfile); only the key is mounted, never the login or providers.toml
       - ${STUDIO_ANTHROPIC_KEY_FILE:-/dev/null}:/run/studio/anthropic_key:ro  # /dev/null is refused as a key: no key, no model calls
-      - ./providers.toml:/app/deploy/providers.toml:ro
 
   # Langfuse: the trace store and viewer. Only the web page is published, on loopback. The four stores sit on lfdata, which no
   # Synapse service joins. Web and worker also join offline so Synapse services can send spans to http://langfuse-web:3000.

@@ -289,6 +289,13 @@ def test_only_the_worker_mounts_the_claude_login_and_the_assistant_mounts_only_i
     assert not svc(A)["volumes"] == svc("agent")["volumes"]  # its own mount list, not the worker's anchor
 
 
+def test_the_assistant_mounts_no_providers_toml_and_no_anthropic_config_dir():
+    vols = [str(v) for v in svc(A)["volumes"]]
+    assert not [v for v in vols if "providers.toml" in v or ".config/anthropic" in v or "/deploy" in v], vols
+    assert sorted(v.rsplit(":", 2)[1] for v in vols) == ["/run/studio/anthropic_key", "/run/studio/token"]  # token and key only
+    assert all(v.endswith(":ro") for v in vols)
+
+
 def test_the_studio_service_is_behind_the_profile_internal_only_and_hardened():
     d = svc("studio")
     assert d["profiles"] == [A] and d["networks"] == ["offline"] and "ports" not in d

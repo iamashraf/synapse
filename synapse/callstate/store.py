@@ -169,7 +169,7 @@ class Store:
             raise ValueError("unknown call")
         if row[0] == "ended":
             raise ValueError("call ended")
-        text = mask(text, self.secrets_of(call_id))[:MAX_TEXT]  # the call's own keypad and worker tokens too, as add_line does
+        text = mask(text, self.secrets_of(call_id), call_id=call_id)[:MAX_TEXT]  # the call's own keypad and worker tokens too, as add_line does
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         def write():  # the cap is counted inside the insert's transaction so two writers cannot both pass it

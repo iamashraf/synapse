@@ -16,7 +16,7 @@ from opentelemetry import context as otel_context
 from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
-from synapse.guard import mask_display, quote_untrusted, screen
+from synapse.guard import cue_state, mask_display, quote_untrusted, screen
 from synapse.tls.clients import async_transport
 from synapse.providers.factory import make_async_sdk
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
@@ -371,6 +371,7 @@ class CallStateClient:
         return await self._call("POST", "caller_joined", json={"sid": sid})  # the sid tells call-state a different participant took the identity
 
     async def closed(self):  # the call is over for this worker; frees the call's line in call-state
+        cue_state.end(self.call_id)
         return await self._call("POST", "closed")
 
     async def directives(self, after: int, wait: float):  # long poll: returns as soon as a directive exists
@@ -560,13 +561,13 @@ async def retry_first_report(client, shutdown, pause: float = 2.0, tries: int = 
     shutdown("caller join not recorded")
 
 
-def guard_turn(message) -> bool:
+def guard_turn(message, call_id: str | None = None) -> bool:
     """Caller words (spoken or typed) reach the model, history, traces and transcript masked (mask_display: a PIN, card
     number, CVV, a 4+ digit run, every number on a line that names a secret), and as quoted data when the screen flags
     them. The screen reads the raw text; only masked text is stored. Code that needs the digits reads them before this
     runs (the confirmation's yes/no, the collect classifier). Returns whether the screen flagged the turn."""
     text = message.text_content or ""
-    masked = mask_display(text)
+    masked = mask_display(text, call_id)
     flagged = screen(text).flagged
     if flagged:
         message.content = [quote_untrusted(masked, "caller_speech")]

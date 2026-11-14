@@ -37,6 +37,7 @@ from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.bodylimit import BodyLimit
 from synapse.callstate.staff_auth import read_token
 from synapse.callmemory import CallMemory
+from synapse.guard import cue_state
 from synapse.demo_secrets import DEMO_DOBS
 from synapse.voiceprint import EMBEDDING_DIM
 from synapse.policy.model import CallFacts, Resource
@@ -502,6 +503,7 @@ def new_events(before: dict, work: dict) -> list[tuple[str, dict]]:
     out += [("call.transcript_update", {"who": l["who"], "seq": l["seq"], "text": l["text"], "final": l.get("final", True), **_chan(l)})
             for l in work.get("transcript") or [] if l["seq"] in old and old[l["seq"]] != (l["text"], l.get("final", True))]
     if work["state"] == "ended" and before["state"] != "ended":
+        cue_state.end(work["id"])  # the call's cue window goes with it
         out.append(("call.ended", {"reason": work.get("ended_reason")}))
     return out
 

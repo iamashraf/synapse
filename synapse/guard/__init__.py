@@ -1,6 +1,10 @@
 """Guardrails for agent workers: quote untrusted text, screen it, mask output."""
+import os
 import re
+import threading
+import time
 import unicodedata
+from collections import OrderedDict
 from bisect import bisect_right
 from dataclasses import dataclass, field
 
@@ -248,9 +252,53 @@ def redact_secrets(text: str) -> str:
     return text
 
 
-def mask_display(text: str) -> str:
+_CARD_CUE = re.compile(r"(?i)(?<![a-z])(?:card[\s-]{0,3}number|long number on the front)(?![a-z])")
+
+
+class _CueState:
+    """Per call, in memory only: "a sensitive-digit cue was seen" for the next N lines or S seconds (SYNAPSE_CUE_LINES, default 4;
+    SYNAPSE_CUE_SECONDS, default 30), so a PIN, OTP or card number said in pieces ("4 8", then "2 1"; "four eight", then "two one")
+    is withheld piece by piece. Bounded: SYNAPSE_CUE_CALLS entries (default 10000), oldest dropped; expired ones are dropped from the
+    front (every deadline is last-set + the same TTL, so the order is the expiry order). Holds counts and deadlines only, never text; nothing is logged."""
+
+    def __init__(self):
+        self.d: OrderedDict[str, list] = OrderedDict()  # call id -> [lines left, deadline]
+        self.lock = threading.Lock()
+        self.clock = time.monotonic
+
+    def step(self, call_id: str, text: str) -> bool:
+        """One final line of the call: True when an earlier cue is still live for it. A line that carries a cue renews the window."""
+        t = self.clock()
+        cue = bool(_CUE.search(unicodedata.normalize("NFKC", text)) or _CARD_CUE.search(unicodedata.normalize("NFKC", text)))
+        with self.lock:
+            while self.d and next(iter(self.d.values()))[1] <= t:
+                self.d.popitem(last=False)
+            live = self.d.get(call_id)
+            if live is not None:
+                live[0] -= 1
+                if live[0] <= 0:
+                    del self.d[call_id]
+            if cue:
+                self.d[call_id] = [int(os.environ.get("SYNAPSE_CUE_LINES", "4")), t + float(os.environ.get("SYNAPSE_CUE_SECONDS", "30"))]
+                self.d.move_to_end(call_id)
+                while len(self.d) > int(os.environ.get("SYNAPSE_CUE_CALLS", "10000")):
+                    self.d.popitem(last=False)
+            return live is not None
+
+    def end(self, call_id: str) -> None:
+        with self.lock:
+            self.d.pop(call_id, None)
+
+
+cue_state = _CueState()
+
+
+def mask_display(text: str, call_id: str | None = None) -> str:
     """The one masker for text shown to a person (the console, the wall, the transcript view): mask_output(redact_keypad(text)),
     the chain the stored call summary, the transcript and the trace export use. Tokens, keys and customer ids are withheld whole (redact_secrets). A PIN, a card's last four and a card number
     are withheld in any written or spoken form; ordinary words and short names ("lost_card", "unverified", "step 2") are
-    unchanged. Do not pass ids (a 32-hex call id would be partly rewritten): show those as they are, by key."""
-    return mask_output(redact_keypad(redact_secrets(text)))
+    unchanged. Do not pass ids (a 32-hex call id would be partly rewritten): show those as they are, by key.
+    With a call_id, call it ONCE per final line of that call (it counts lines): while a cue (pin, otp, cvv, card number...) is
+    live for the call, every number or number word in the line is withheld, whoever said it. Without one, bare short numbers stay readable."""
+    strict = bool(call_id) and cue_state.step(call_id, text)
+    return mask_output(redact_keypad(redact_secrets(text), 1 if strict else 4))

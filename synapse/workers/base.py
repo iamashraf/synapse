@@ -210,7 +210,7 @@ class SynapseAgent(Agent):
             pass
         if taken:
             raise StopResponse()  # the answer was for a flow step, not for the model
-        guard_turn(new_message)
+        guard_turn(new_message, getattr(self.session.userdata, "call_id", None))
         await self._tell_verification(turn_ctx)
         try:
             deps = self.session.userdata

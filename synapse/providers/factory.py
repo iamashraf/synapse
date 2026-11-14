@@ -36,6 +36,7 @@ def _anthropic_kwargs(r: Resolved) -> dict:
     kw: dict[str, Any] = {}
     if r.kind == "anthropic-key":
         kw["api_key"] = read_secret_file(r.secret_file, entry=r.entry_name).reveal()
+        kw["base_url"] = r.base_url or "https://api.anthropic.com"  # never the environment's
     if r.timeout_s is not None:
         kw["timeout"] = r.timeout_s
     if r.retries is not None:
@@ -59,12 +60,30 @@ def _registry(registry: Providers | None) -> Providers:
     return registry or Providers(load_config())
 
 
+def _resolve(reg: Providers, role: str, agent: str | None) -> Resolved:
+    """Every client is built from this: an entry on Anthropic is refused while ANTHROPIC_BASE_URL points elsewhere."""
+    r = reg.resolve(role, agent)
+    reg.require_clean_anthropic_env(r)
+    return r
+
+
+def checked_anthropic_env(role: str) -> None:
+    """For code that builds an Anthropic client itself: call it first, so a redirected ANTHROPIC_BASE_URL is refused."""
+    _resolve(_registry(None), role, None)
+
+
+def refuse_foreign_anthropic_base_url() -> None:
+    """Worker start-up: refuse a redirected ANTHROPIC_BASE_URL once, before any call, for both roles that use Claude."""
+    for role in ("voice", "summariser"):
+        checked_anthropic_env(role)
+
+
 def make_sdk(role: str, *, agent: str | None = None, registry: Providers | None = None) -> BoundSDK:
-    return _build(_registry(registry).resolve(role, agent), is_async=False)
+    return _build(_resolve(_registry(registry), role, agent), is_async=False)
 
 
 def make_async_sdk(role: str, *, agent: str | None = None, registry: Providers | None = None) -> BoundSDK:
-    return _build(_registry(registry).resolve(role, agent), is_async=True)
+    return _build(_resolve(_registry(registry), role, agent), is_async=True)
 
 
 def make_client(role: str, *, budget_tokens: int, agent: str | None = None, registry: Providers | None = None):

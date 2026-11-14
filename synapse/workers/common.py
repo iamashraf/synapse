@@ -470,6 +470,8 @@ async def save_call_memory(session, memory, prefix: str = ""):
     try:
         import anthropic as anthropic_sdk
 
+        from synapse.providers.factory import checked_anthropic_env
+        checked_anthropic_env("summariser")
         # two tries of 3.5 s fit the worker's 10 s shutdown window with room left for the memory save
         with tracer.start_as_current_span("summarise", attributes={
                 "langfuse.observation.metadata.agent": "summariser", "langfuse.observation.type": "generation",
@@ -644,6 +646,8 @@ def prewarm(proc):
     from livekit import local_inference
     from livekit.plugins import silero
 
+    from synapse.providers.factory import refuse_foreign_anthropic_base_url
+    refuse_foreign_anthropic_base_url()
     load_prompts()
 
     proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING, min_silence_duration=VAD_MIN_SILENCE)

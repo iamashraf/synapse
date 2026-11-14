@@ -1,0 +1,29 @@
+.av {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--avatar);
+  height: var(--avatar);
+  border-radius: 50%;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  background: var(--human-bg);
+  color: var(--human);
+  border: var(--bw) solid var(--human-bd);
+}
+.av.ai { background: var(--ai-bg); color: var(--ai); border-color: var(--ai-bd); border-radius: var(--r-2); }
+.av.lg { width: var(--avatar-lg); height: var(--avatar-lg); font-size: var(--fs-md); }
+.av[class*="pres-"]::after {
+  content: "";
+  position: absolute;
+  right: calc(-1 * var(--bw-2));
+  bottom: calc(-1 * var(--bw-2));
+  width: var(--presence);
+  height: var(--presence);
+  border-radius: 50%;
+  background: var(--verified);
+  border: var(--bw-2) solid var(--bg-surface);
+}
+.av.pres-away::after { background: var(--warning); }
+.av.pres-offline::after { background: var(--text-3); }

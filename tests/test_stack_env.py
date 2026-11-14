@@ -210,7 +210,7 @@ def test_up_test_generates_the_reset_token_once_and_never_prints_it(tmp_path):
 
 def test_the_posture_flag_comes_from_the_command_line_not_from_env():
     text = STACK.read_text()
-    assert 'export SYNAPSE_TEST_POSTURE=1 ;;' in text and 'export SYNAPSE_TEST_POSTURE= ;;' in text  # plain up sets it empty over any .env value
+    assert 'export SYNAPSE_TEST_POSTURE=1 ;;' in text and 'export SYNAPSE_TEST_POSTURE= TEST_RESET_TOKEN= ;;' in text  # plain up sets it empty over any .env value
     assert "SYNAPSE_TEST_POSTURE" not in text[text.index("make_env() {"):text.index("ensure_test_token() {")]
 
 
@@ -229,3 +229,11 @@ def test_ensure_audit_key_makes_one_owner_only_key_once_and_prints_no_bytes(tmp_
     assert KeyRing(d).kids() == ["k0001"]
     assert first.hex() not in r.stdout + r.stderr
     assert run_().returncode == 0 and k.read_bytes() == first and [p.name for p in d.iterdir()] == ["k0001.key"]
+
+
+def test_a_plain_up_empties_the_reset_token_so_the_product_posture_holds_no_test_secret():
+    text = STACK.read_text()
+    case = text[text.index('case "${1:-}" in'):text.index("report >/dev/null; then")]
+    # `up --test` keeps the token from .env; a plain `up` exports it empty over the .env value, so compose passes an empty string
+    assert 'export SYNAPSE_TEST_POSTURE=1 ;;' in case
+    assert '"") export SYNAPSE_TEST_POSTURE= TEST_RESET_TOKEN= ;;' in case

@@ -1,0 +1,227 @@
+"""A console app over temp flow and prompt roots, three signed-in users and a recording audit writer."""
+import json
+
+import httpx
+from fastapi.testclient import TestClient
+
+from flow_fixtures import EXAMPLE
+from flow_registry_fixtures import add, publish, roots, two_published
+from synapse.console.app import create_app
+from synapse.console.callstate_client import CallStateDown
+from synapse.console.calls_api import CallsConfig
+from synapse.tracing import inject_headers
+from synapse.console.flows_api import AdoptResult, FlowsConfig
+from synapse.flow import loader
+from synapse.flow.graphview import graph_view
+
+PW = "correct horse battery"
+HOST = "console.localhost:8900"
+ORIGIN = "https://" + HOST
+
+
+class Clock:
+    t = 1_700_000_000.0
+
+    def __call__(self):
+        return self.t
+
+
+class Rows:
+    def __init__(self):
+        self.rows, self.fail = [], False
+
+    def write(self, actor, action, resource, outcome, call_id=None, reason=None):
+        if self.fail:
+            raise OSError("disk full")
+        self.rows.append(dict(actor=actor, action=action, resource=resource, outcome=outcome, call_id=call_id, reason=reason))
+
+
+class Env:
+    """app, audit rows, event log, and a signed-in client per role (`env.admin`, `.sup`, `.agent`)."""
+
+    def __init__(self, tmp_path, seed=None, calls=None, **cfg):
+        self.root, self.prompts = roots(tmp_path)
+        if seed == "one":
+            add(self.root, self.prompts)
+            publish(self.root, self.prompts, "v001")
+        elif seed == "two":
+            two_published(self.root, self.prompts)
+        elif seed == "candidate":
+            add(self.root, self.prompts)
+        if not cfg.pop("fail_closed", False):  # the test-only adopter; the real default refuses when call-state is absent
+            cfg.setdefault("adopt", lambda flow, version: AdoptResult(True))
+        self.events, self.audit = [], Rows()
+        self.cfg = FlowsConfig(root=self.root, prompts_root=self.prompts,
+                               publish_event=lambda k, p: self.events.append((k, p)), **cfg)
+        self.app = create_app(data_dir=tmp_path / "console", clock=Clock(), audit=self.audit, flows=self.cfg, calls=calls)
+        self.clock = self.app.state.ctx.sessions.clock
+        for name, role in (("alice", "admin"), ("sam", "supervisor"), ("ann", "agent")):
+            self.app.state.ctx.users.add_user(name, PW, role)
+        self.admin, self.sup, self.agent = (self.session(n) for n in ("alice", "sam", "ann"))
+
+    def session(self, name):
+        c = TestClient(self.app, base_url=ORIGIN, headers={"Origin": ORIGIN}, raise_server_exceptions=False)
+        assert c.post("/api/login", json={"username": name, "password": PW}).status_code == 204
+        c.csrf = c.get("/api/me").json()["csrf"]
+        c.h = {"X-CSRF-Token": c.csrf}
+        c.id = int(c.get("/api/me").json()["user"]["id"])
+        return c
+
+    def tree(self):
+        """Every file under the flows root with its bytes: what 'nothing was stored' compares."""
+        return {str(p.relative_to(self.root)): p.read_bytes() for p in sorted(self.root.rglob("*")) if p.is_file()}
+
+
+def example_graph(**top):
+    g = graph_view(loader.load_text(EXAMPLE, fmt="yaml"))
+    g.update(top)
+    return g
+
+
+def draft(c, graph, base, layout=None, name="lost_card_line"):
+    body = {"graph": graph, "base": base}
+    if layout is not None:
+        body["layout"] = layout
+    return c.post(f"/api/flows/{name}/drafts", json=body, headers=c.h)
+
+
+# ---- call-state fake: planted values the gateway must never let out ----------------------------------------------
+PIN, CARD, TOKEN, CUST = "1234", "4929 3847 5566 7788", "tok_live_9f8e7d6c5b4a3210", "cust_48213"
+PLANTED = (PIN, CARD, CARD.replace(" ", ""), TOKEN, CUST, "48213")  # every route and stream test scans for all of these
+CALL = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+CALL2 = "0f9e8d7c6b5a49382716f5e4d3c2b1a0"
+TRACE = "4bf92f3577b34da6a3ce929d0e0e4736"
+SAY = f"my pin is {PIN} and card {CARD}, token {TOKEN}, {CUST}"
+
+
+SECRET = "stafftok_" + "Zq7" * 12  # a planted staff token (45 chars): must never appear anywhere
+URL = "http://callstate.test:8803"
+
+
+def staff_file(tmp_path, secret=SECRET, mode=0o600, name="staff_token"):
+    p = tmp_path / name
+    p.write_text(secret)
+    p.chmod(mode)
+    return str(p)
+
+
+class FakeCallState:
+    """The call-state staff routes, in memory. Everything it returns is deliberately UNMASKED."""
+
+    def __init__(self):
+        self.calls, self.events_log, self.seq = {}, [], 0
+        self.down = self.garbage = self.fail_get = False
+        self.gap_before = 0
+        self.requests, self.traceparents = [], []
+        self.verified, self.lines_map = True, {}
+
+    def _go(self, what):
+        self.requests.append(what)
+        self.traceparents.append(inject_headers({}).get("traceparent"))
+        if self.down:
+            raise CallStateDown(f"connection refused for pin {PIN}")  # carries a planted value on purpose
+        if self.garbage:
+            raise CallStateDown("bad json")
+
+    def emit(self, kind, id, **data):
+        self.seq += 1
+        self.events_log.append({"seq": self.seq, "kind": kind, "id": id, "trace_id": self.calls[id]["trace_id"],
+                                "at": f"2026-11-13T16:31:{self.seq:02d}Z", "data": data})
+
+    def start(self, id=CALL, trace_id=TRACE, line="main"):
+        self.calls[id] = {"id": id, "line": line, "flow": "lost_card_line", "version": "v001", "step": "front",
+                          "step_type": "agent", "agent": "triage", "tier": "unverified", "state": "live",
+                          "started_at": "2026-11-13T16:31:00Z", "step_entered_at": "2026-11-13T16:31:00Z",
+                          "trace_id": trace_id, "transcript": [], "path": [], "graph_ref": {"flow": "lost_card_line", "version": "v001"},
+                          "ended_reason": None}
+        self.emit("call.started", id, line=line, flow="lost_card_line", version="v001")
+
+    def step(self, id, step, event, step_type="agent"):
+        c = self.calls[id]
+        c.update(step=step, step_type=step_type, step_entered_at="2026-11-13T16:31:30Z")
+        c["path"].append({"step": step, "event": event, "at": "2026-11-13T16:31:30Z"})
+        self.emit("call.step", id, step=step, event=event)
+
+    def say(self, id, who, text):
+        self.calls[id]["transcript"].append({"at": "2026-11-13T16:31:40Z", "who": who, "text": text})
+        self.emit("call.transcript", id, who=who, text=text)
+
+    def end(self, id, reason="hangup"):
+        self.calls[id].update(state="ended", ended_reason=reason)
+        self.emit("call.ended", id, reason=reason)
+
+    def scenario(self, id=CALL):
+        """starts, steps twice, speaks a line with every planted value, ends"""
+        self.start(id)
+        self.step(id, "verify", "caller_ready")
+        self.step(id, "block", "verified")
+        self.say(id, "caller", SAY)
+        self.end(id)
+
+    async def list_calls(self, state="live", limit=50):
+        self._go(("list", state))
+        rows = [c for c in self.calls.values() if state == "all" or c["state"] == state]
+        return [{k: v for k, v in c.items() if k not in ("transcript", "path", "graph_ref", "ended_reason")} for c in rows][:limit]
+
+    async def get_call(self, id):
+        self._go(("get", id))
+        if self.fail_get:
+            raise CallStateDown("get failed")
+        return self.calls.get(id)
+
+    async def events(self, after=None, limit=200):
+        self._go(("events", after))
+        if after is None:
+            return {"items": [], "next": self.seq, "gap": False}
+        if after < self.gap_before:
+            return {"items": [], "next": self.seq, "gap": True}
+        items = [e for e in self.events_log if e["seq"] > after][:limit]
+        return {"items": items, "next": items[-1]["seq"] if items else after, "gap": False}
+
+    def transport(self, secret=SECRET, status=None):
+        """call-state's HTTP face over this fake: 401 without the right X-Staff-Token, `status` forces an answer."""
+        self.seen = []
+
+        async def handler(req: httpx.Request) -> httpx.Response:
+            self.seen.append((req.url.host, req.headers.get("x-staff-token")))
+            if status:
+                return httpx.Response(status, json={"detail": "x"})
+            if req.headers.get("x-staff-token") != secret:
+                return httpx.Response(401, json={"detail": "unauthorized"})
+            p, q = req.url.path, dict(req.url.params)
+            try:
+                if p == "/staff/calls":
+                    return httpx.Response(200, json={"items": await self.list_calls(q.get("state", "live"))})
+                if p == "/staff/events":
+                    return httpx.Response(200, json=await self.events(int(q["after"]) if "after" in q else None))
+                if p.startswith("/staff/calls/"):
+                    c = await self.get_call(p.rsplit("/", 1)[1])
+                    return httpx.Response(200, json=c) if c else httpx.Response(404, json={})
+                return httpx.Response(200, json=await self.reload_flows())
+            except CallStateDown:
+                return httpx.Response(503, json={"detail": "down"})
+        return httpx.MockTransport(handler)
+
+    async def reload_flows(self):
+        self._go(("reload",))
+        return {"verified": self.verified, "set_sha": "0" * 64, "head": "x", "lines": self.lines_map}
+
+    adopted = reload_flows
+
+
+def calls_env(tmp_path, seed=None, ring_size=1000, queue_size=256, max_total=50, **kw):
+    cs = FakeCallState()
+    env = Env(tmp_path, seed, calls=CallsConfig(client=cs, poll_interval=0.02, ping_interval=0.1, tick=0.05,
+                                                ring_size=ring_size, queue_size=queue_size, max_total=max_total), **kw)
+    env.cs = cs
+    return env
+
+
+def staff_env(tmp_path, cs, token_file, status=None, secret=SECRET, **kw):
+    """An env whose call-state client speaks HTTP (with the staff header rules) to `cs`."""
+    from synapse.console.callstate_client import HttpCallState
+    http = httpx.AsyncClient(base_url=URL, transport=cs.transport(secret, status))
+    client = HttpCallState(URL, http, staff_token_file=token_file)
+    env = Env(tmp_path, calls=CallsConfig(client=client, poll_interval=0.02, ping_interval=0.1, tick=0.05, **kw))
+    env.cs, env.client = cs, client
+    return env

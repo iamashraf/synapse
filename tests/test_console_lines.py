@@ -1,0 +1,183 @@
+"""Line routes: list, bind, stale binding, refusals, the adoption seam, audit and events."""
+import json
+
+from console_fixtures import Env
+from flow_registry_fixtures import ACTOR, CHANNEL, EXAMPLE_V2, add, clock
+from synapse.console.flows_api import AdoptResult
+from synapse.flow import lines, store
+
+NAME = "lost_card_line"
+
+
+def env_with_line(tmp_path, seed="two", on="v001", **cfg):
+    env = Env(tmp_path, seed, **cfg)
+    lines.bind("main", NAME, on, number="+442071234567", label="Main line", exposure="public", actor=ACTOR,
+               channel=CHANNEL, approval=None, now=clock, root=env.root)
+    return env
+
+
+def pins(env):
+    return {k: (v["flow"], v["version"]) for k, v in json.loads((env.root / "entrypoints.json").read_text())["lines"].items()}
+
+
+def bind(c, to="v002", frm="v001", line="main", flow=NAME, expected_flow=NAME):
+    return c.post(f"/api/lines/{line}/bind", headers=c.h,
+                  json={"flow": flow, "version": to, "expected": {"flow": expected_flow, "version": frm}})
+
+
+def code(r):
+    return r.json()["error"]["code"]
+
+
+def test_list_shape_and_can(tmp_path):
+    env = env_with_line(tmp_path)
+    r = env.sup.get("/api/lines")
+    item = r.json()["items"][0]
+    assert r.json()["next"] is None and set(item) == {"id", "label", "number", "flow", "version", "test_only", "bound_at", "by", "can"}
+    assert (item["id"], item["label"], item["number"], item["flow"], item["version"], item["test_only"]) == (
+        "main", "Main line", "+442071234567", NAME, "v001", False)
+    assert item["can"] == [] and env.admin.get("/api/lines").json()["items"][0]["can"] == ["lines.bind"]
+    assert item["by"] == ACTOR and item["bound_at"].endswith("Z")  # from the flow audit trail
+
+
+def test_a_line_never_bound_through_the_trail_has_no_stamp(tmp_path):
+    env = Env(tmp_path, "one")
+    (env.root / "entrypoints.json").write_text(json.dumps({"schema": 1, "default": "main", "lines": {
+        "main": {"label": "Main line", "number": None, "flow": NAME, "version": "v001", "exposure": "test_only"}}}))
+    item = env.sup.get("/api/lines").json()["items"][0]
+    assert item["bound_at"] is None and item["by"] is None and item["test_only"] is True and item["number"] is None
+
+
+def test_guard_on_every_line_route(tmp_path):
+    env = env_with_line(tmp_path)
+    anon = env.session("alice")
+    anon.cookies.clear()
+    assert anon.get("/api/lines").status_code == 401 and anon.post("/api/lines/main/bind", json={}).status_code == 401
+    assert env.agent.get("/api/lines").status_code == 403
+    before = pins(env)
+    for c in (env.sup, env.agent):
+        r = bind(c)
+        assert r.status_code == 403 and code(r) == "forbidden"
+    r = env.admin.post("/api/lines/main/bind", json={"flow": NAME, "version": "v002", "expected": {"flow": NAME, "version": "v001"}})
+    assert r.status_code == 403 and code(r) == "csrf_invalid"
+    assert pins(env) == before and env.events == []
+
+
+def test_bind_moves_the_line_audits_and_emits(tmp_path):
+    env = env_with_line(tmp_path)
+    r = bind(env.admin)
+    assert r.status_code == 200
+    d = r.json()
+    assert (d["id"], d["flow"], d["version"], d["number"], d["label"]) == ("main", NAME, "v002", "+442071234567", "Main line")
+    assert d["by"] == f"u{env.admin.id}" and pins(env) == {"main": (NAME, "v002")}
+    assert env.events == [("line.bound", {"line": "main", "flow": NAME, "version": "v002"})]
+    assert [(x["outcome"], x["reason"]) for x in env.audit.rows if x["action"] == "lines.bind"] == [("attempt", "ok"), ("success", "ok")]
+    assert all(x["resource"] == f"{NAME}@v002" and x["actor"] == env.admin.id for x in env.audit.rows if x["action"] == "lines.bind")
+    store.verify_audit(env.root)
+    assert json.loads(store._audit_lines(env.root)[-1])["channel"] == "console"
+
+
+def test_rollback_is_a_bind_to_an_earlier_version(tmp_path):
+    env = env_with_line(tmp_path, on="v002")
+    r = bind(env.admin, to="v001", frm="v002")
+    assert r.status_code == 200 and r.json()["version"] == "v001"
+
+
+def test_stale_binding_is_409_and_changes_nothing(tmp_path):
+    env = env_with_line(tmp_path)
+    r = bind(env.admin, to="v002", frm="v002")  # the page thought it was on v002
+    assert r.status_code == 409 and code(r) == "stale_binding" and pins(env) == {"main": (NAME, "v001")}
+    assert bind(env.admin, expected_flow="other_flow").status_code == 409
+    assert env.events == [] and env.audit.rows[-1]["reason"] == "stale_binding"
+
+
+def test_two_sessions_the_second_bind_is_stale(tmp_path):
+    env = env_with_line(tmp_path)
+    other = env.session("alice")
+    assert bind(env.admin).status_code == 200
+    r = bind(other, to="v001", frm="v001")
+    assert r.status_code == 409 and code(r) == "stale_binding"
+
+
+def test_bind_refused_names_the_reason(tmp_path):
+    env = env_with_line(tmp_path, seed="one")
+    add(env.root, env.prompts, EXAMPLE_V2)  # v002 is a candidate
+    for to, reasons in (("v002", ["version_candidate"]), ("v009", ["unknown_version"])):
+        r = bind(env.admin, to=to)
+        assert r.status_code == 409 and code(r) == "bind_refused" and r.json()["error"]["details"] == {"reasons": reasons}
+    assert pins(env) == {"main": (NAME, "v001")} and env.events == []
+    assert env.audit.rows[-1]["reason"] == "bind_refused"
+
+
+def test_bind_to_an_unknown_flow_or_rejected_or_damaged_version_is_refused(tmp_path):
+    env = env_with_line(tmp_path)
+    assert bind(env.admin, flow="no_such").json()["error"]["details"] == {"reasons": ["unknown_version"]}
+    store.rollback(NAME, "bad", actor=ACTOR, channel=CHANNEL, now=clock, root=env.root, prompts_root=env.prompts)
+    assert bind(env.admin).json()["error"]["details"] == {"reasons": ["version_rejected"]}
+    (env.root / NAME / "v001.yaml").write_text("tampered: true\n")
+    assert bind(env.admin, to="v001", frm="v001").json()["error"]["details"] == {"reasons": ["version_unverified"]}
+
+
+def test_unknown_line_and_hostile_ids_are_404_or_400(tmp_path):
+    env = env_with_line(tmp_path)
+    assert bind(env.admin, line="nope").status_code == 404
+    for line in ("..%2f..%2fetc", "%2e%2e", "MAIN", "a%00b"):
+        assert bind(env.admin, line=line).status_code in (400, 404)
+    for body in ({"flow": "../x", "version": "v002", "expected": {"flow": NAME, "version": "v001"}},
+                 {"flow": NAME, "version": "v2", "expected": {"flow": NAME, "version": "v001"}},
+                 {"flow": NAME, "version": "v002"}, {"flow": NAME, "version": "v002", "expected": {"flow": NAME, "version": "v001"}, "x": 1}):
+        r = env.admin.post("/api/lines/main/bind", json=body, headers=env.admin.h)
+        assert r.status_code in (400, 422) and r.json()["error"]["ref"]
+    assert pins(env) == {"main": (NAME, "v001")}
+
+
+def test_adopter_refusal_puts_the_line_back_and_answers_409(tmp_path):
+    seen = []
+
+    def adopt(flow, version):
+        seen.append((flow, version, pins(env)))
+        return AdoptResult(False, "not_loaded")
+    env = env_with_line(tmp_path, adopt=adopt)
+    r = bind(env.admin)
+    assert r.status_code == 409 and code(r) == "bind_refused" and r.json()["error"]["details"] == {"reasons": ["not_loaded"]}
+    assert seen == [(NAME, "v002", {"main": (NAME, "v002")})]  # adopt ran after the store bind
+    assert pins(env) == {"main": (NAME, "v001")} and env.events == []
+    assert env.audit.rows[-1]["reason"] == "bind_refused" and env.audit.rows[-1]["outcome"] == "refused"
+    store.verify_audit(env.root)
+    rows = [json.loads(x) for x in store._audit_lines(env.root)]
+    assert [x["action"] for x in rows[-2:]] == ["bind", "bind"]  # the bind and its undo are both on the trail
+
+
+def test_adopter_refusal_text_is_never_echoed(tmp_path):
+    env = env_with_line(tmp_path, adopt=lambda f, v: AdoptResult(False, "Free text with spaces!"))
+    assert bind(env.admin).json()["error"]["details"] == {"reasons": ["adopt_refused"]}
+
+
+def test_adopter_that_raises_is_503_and_rolled_back(tmp_path):
+    def adopt(flow, version):
+        raise ConnectionError("call-state at 10.0.0.9 is down")
+    env = env_with_line(tmp_path, adopt=adopt)
+    r = bind(env.admin)
+    assert r.status_code == 503 and code(r) == "dependency_down" and "10.0.0.9" not in r.text
+    assert pins(env) == {"main": (NAME, "v001")} and env.events == []
+    assert env.audit.rows[-1]["reason"] == "bind_refused"
+
+
+def test_adopter_that_accepts_gets_the_new_pin(tmp_path):
+    calls = []
+    env = env_with_line(tmp_path, adopt=lambda f, v: calls.append((f, v)) or AdoptResult(True))
+    assert bind(env.admin).status_code == 200 and calls == [(NAME, "v002")]
+
+
+def test_audit_down_means_503_and_nothing_changes(tmp_path):
+    env = env_with_line(tmp_path)
+    env.audit.fail = True
+    r = bind(env.admin)
+    assert r.status_code == 503 and code(r) == "audit_unavailable"
+    assert pins(env) == {"main": (NAME, "v001")} and env.events == []
+
+
+def test_a_failing_event_sink_does_not_undo_a_bind(tmp_path):
+    env = env_with_line(tmp_path)
+    env.cfg.publish_event = lambda k, p: 1 / 0
+    assert bind(env.admin).status_code == 200 and pins(env) == {"main": (NAME, "v002")}

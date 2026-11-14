@@ -179,13 +179,6 @@ def test_callstate_state_db_is_on_a_named_volume_and_the_root_stays_read_only():
     assert "callstate_state" in yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["volumes"]
 
 
-def test_only_callstate_mounts_flows_and_read_only():
-    mounts = {n: [v for v in s.get("volumes", []) if "flows" in v.split(":")[0]] for n, s in services().items()}
-    assert {n: m for n, m in mounts.items() if m} == {"callstate": ["../flows:/flows:ro"]}
-    assert env("callstate")["FLOWS_ROOT"] == "/flows"
-    assert not any("FLOWS_ROOT" in env(n) for n in services() if n != "callstate")
-
-
 def test_callstate_test_posture_defaults_to_off_and_the_token_is_never_written_here():
     e = env("callstate")
     assert e["SYNAPSE_TEST_POSTURE"] == "${SYNAPSE_TEST_POSTURE:-}"  # empty unless scripts/stack.sh up --test sets it
@@ -207,3 +200,17 @@ def test_callstate_audit_volume_is_its_own_rw_named_volume_and_the_keys_mount_ro
 def test_no_audit_key_value_is_in_compose():
     text = (ROOT / "deploy" / "compose.yaml").read_text()
     assert not re.search(r"(?i)audit[_-]?key[^\n]*[:=]\s*[0-9a-f]{32,}", text)
+
+
+def test_only_callstate_and_console_mount_flows_and_only_console_writes():
+    mounts = {n: [v for v in s.get("volumes", []) if "flows" in v.split(":")[0]] for n, s in services().items()}
+    assert {n: m for n, m in mounts.items() if m} == {"callstate": ["../flows:/flows:ro", "../flows:/app/flows:ro"],
+                                                      "console": ["../flows:/app/flows"]}  # the console is the only writer
+    assert env("callstate")["FLOWS_ROOT"] == "/flows"
+    assert not any("FLOWS_ROOT" in env(n) for n in services() if n != "callstate")
+
+
+def test_console_is_published_on_exactly_loopback_8900_and_only_on_the_callstate_network():
+    d = svc("console")
+    assert d["ports"] == ["127.0.0.1:8900:8900/tcp"]  # never a bare 8900:8900
+    assert d["networks"] == svc("callstate")["networks"] == ["offline"]  # not egress, not lfdata

@@ -169,3 +169,80 @@ def test_call_record_is_a_known_source():
 def test_redact_keypad_masks_unicode_dash_and_space_separators(sep, make):
     out = redact_keypad(make(sep))
     assert "[number withheld]" in out and not re.search(r"\d", out) and "eight" not in out
+
+
+from synapse.guard import mask_display  # noqa: E402
+
+
+@pytest.mark.parametrize("text", ["my pin is 4821", "sure, 4821", "4, 8, 2, 1", "pin: 48 21", "forty-eight twenty-one",
+                                  "4–8–2–1", "my pin is four eight two one", "card ending 1111",
+                                  "4111 1111 1111 1111", "4111.1111.1111.1111", "four one one one one one one one one one one one one one one one",
+                                  "the pin is oh four double five"])
+def test_mask_display_withholds_pin_and_card_forms(text):
+    out = mask_display(text)
+    assert not re.search(r"\d{4}", out) and "[number withheld]" in out
+
+
+@pytest.mark.parametrize("text", ["lost_card", "front_door", "unverified", "verified", "ask_pin", "confirm_freeze", "step 2",
+                                  "products_loans", "general_help", "waiting for the caller", "one", "two three",
+                                  "main", "call ended: caller hung up", "agent", "tier 1"])
+def test_mask_display_leaves_names_and_short_fields_alone(text):
+    assert mask_display(text) == text
+
+
+def test_mask_display_is_idempotent():
+    once = mask_display("pin 4821 and card 4111 1111 1111 1111")
+    assert mask_display(once) == once
+
+
+from synapse.guard import redact_secrets  # noqa: E402
+
+TOK = "tok_live_9f8e7d6c5b4a3210"
+JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.c2lnbmF0dXJlMTIz"
+HEX32 = "3f9a1c7e5b2d4a60918273645f0e1d2c"
+SECRETS = [  # (text, a fragment that must not survive)
+    (f"token {TOK} sent", "9f8e"), (TOK, "tok_live"), (TOK, "9f8e7d6c"), (f"Bearer {JWT}", "eyJ"), (f"Bearer {JWT}", "c2lnbm"),
+    ("X-Keypad-Token=3f9a1c7e5b2d4a60", "3f9a1c7e"), ("X-Worker-Token: abc123def456", "abc123"), ("token=abcd1234efgh", "abcd1234"),
+    ("key=Zk39Ab7Qm2Xw", "Zk39"), ("secret: hunter2hunter2", "hunter2"), ("api_key = A1b2C3d4E5f6", "A1b2"), ("password=Sup3rSecret!", "Sup3r"),
+    ("sk_live_abcdef123456", "abcdef"), ("sk-proj-abc123def456ghi", "abc123"), ("pk_test_Zk39Ab7Qm2Xw", "Zk39"), ("key_8f3a9c2b1d", "8f3a"),
+    ("cust_48213", "cust_"), ("cust_48213", "48213"), ("customer id cust_48213 called", "48213"), ("customer 4821973", "4821973"),
+    (f"here it is {HEX32} ok", "3f9a1c7e"), ("blob " + "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU2Nzg5" + " end", "QUJDREVG"),
+    (f"eyJ0eXAiOiJKV1QifQ.eyJhIjoiYiJ9.AbCdEfGhIjKl", "eyJ0eXAi"),
+    # the shapes the stack mints (secrets.token_urlsafe) and the staff-routes fakes
+    ("tok " + "Qm3xZ9vK2pL7sWd4Yc8Zr1AbCdEfGhIj-_k", "Qm3xZ9vK"), ("stAffT0kenZ9xQ2mLpV7sWd4Yc8Zr1AbCdE", "stAffT0ken"),
+    ("wOrKerTok3nQ9xLpV7sWd4Yc8Zr1Ab", "wOrKerTok3n"), ("kEyPadTok3nQ9xLpV7sWd4Yc8Zr1Ab", "kEyPadTok3n"), ("cust-777", "777"),
+    ("the caller read out kEyPadTok3nQ9xLpV7sWd4Yc8Zr1Ab twice", "kEyPad"),
+    ("pwd=Passw0rd!", "Passw0rd"), ("cookie: session=abcdef0123456789abcdef", "abcdef0123"), ("AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG", "wJalr"),
+    ("xoxb-1234567890-abcdefghij", "1234567890"), ("Basic dXNlcjpwYXNzd29yZA==", "dXNlcjpw"), ("AKIAIOSFODNN7EXAMPLE", "AKIAIOSF"),
+    ("-----BEGIN RSA PRIVATE KEY-----", "PRIVATE KEY"),
+]
+
+
+@pytest.mark.parametrize("text,fragment", SECRETS)
+def test_secrets_and_tokens_are_withheld_whole(text, fragment):
+    assert fragment not in redact_secrets(text) and fragment not in mask_display(text)
+
+
+@pytest.mark.parametrize("text", ["the token verification failed", "a bearer of bad news", "token expired", "customer service is open",
+                                  "the customer asked about fees", "my key worker is Sam", "secret santa is on Friday",
+                                  "lost_card", "front_door", "products_loans", "the password was reset", "call me tomorrow",
+                                  "use the keypad", "key: use the app", "ask for the key-holder", "sk8 park on main street"])
+def test_ordinary_words_near_secret_words_are_left_alone(text):
+    assert redact_secrets(text) == text and mask_display(text) == text
+
+
+def test_redact_secrets_is_idempotent():
+    once = redact_secrets(f"Bearer {JWT} and {TOK} and cust_48213")
+    assert redact_secrets(once) == once
+
+
+
+@pytest.mark.parametrize("unit", ["a-", "a1-", "a.b.", "a1.b2.", "key=", "x-token=", "key-", "tok_", "token ", "bearer ", "cust ",
+                                  "secret:", "A1b2.C3d4.", "key_1-", "a\u2013b ", "sk-a1", "9f8e", "1 "])
+def test_masking_is_linear_on_long_hostile_input(unit):  # caller-controlled text: 100,000 characters must not stall export or a request
+    import time
+    text = unit * (100_000 // len(unit))
+    for fn in (redact_secrets, mask_display):
+        start = time.perf_counter()
+        fn(text)
+        assert time.perf_counter() - start < 1.5, (fn.__name__, unit)

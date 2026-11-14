@@ -431,7 +431,12 @@ seed() {
   # the token reaches curl on stdin only (header name, then the file), never as an argument, so `sh -x` cannot show it
   out="$({ printf 'X-Staff-Token: '; cat "$OUT/staff_token" 2>/dev/null; } | curl -s -m 5 -w '\n%{http_code}' -H @- http://127.0.0.1:8800/staff/bank/counts 2>/dev/null)" || out=""
   code="$(printf '%s\n' "$out" | tail -n 1)"
-  case "$code" in 403 | 503) echo "seed FAILED: bank auth (HTTP $code)"; exit 1 ;; esac
+  case "$code" in
+    200) ;;
+    403 | 503) echo "seed FAILED: bank auth (HTTP $code)"; exit 1 ;;
+    "" | 000) echo "seed FAILED: bank check failed (no response)"; exit 1 ;;
+    *) echo "seed FAILED: bank check failed (HTTP $code)"; exit 1 ;;
+  esac
   set -- $(printf '%s\n' "$out" | sed -n 's/.*"customers": *\([0-9][0-9]*\).*"cards": *\([0-9][0-9]*\).*/\1 \2/p')
   [ "${1:-0}" -gt 0 ] && [ "${2:-0}" -gt 0 ] || { echo "seed FAILED: bank empty"; exit 1; }
   echo "bank: already present $1 customers, $2 cards"

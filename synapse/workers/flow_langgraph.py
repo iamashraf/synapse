@@ -22,11 +22,11 @@ log = logging.getLogger(__name__)
 
 class GraphLLM(StepGuardLLM):
     """The LangGraph engine's model path: the step guard (the step's tools, a tool outside them refused, every chunk
-    forwarded, label and model from the inner model), and only an agent step gets a model. Any other step raises before
+    forwarded, label and model from the inner model), and only an agent, action or confirm step gets a model (the last two with no tools: a caller who talks while call-state runs the action is answered). Any other step raises before
     a token, so SynapseAgent.llm_node speaks MODEL_TROUBLE. It reads the engine's cached position, never the graph."""
 
     def _admit(self, view: PositionView | None) -> None:
-        if view is None or view.type != "agent":
+        if view is None or view.type not in ("agent", "action", "confirm"):  # the last two: no tools, as on the direct engine
             raise FlowRefused("not_an_agent_step")
 
 

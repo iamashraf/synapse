@@ -50,7 +50,7 @@ def test_graph_llm_tool_outside_step_gets_refusal_result_never_silence():
 
 def test_graph_llm_refuses_non_agent_step_before_any_token():
     inner = Scripted([chunk(delta=ChoiceDelta(role="assistant", content="never"))])
-    for step in ("freeze_confirm", "freeze", "bye"):
+    for step in ("bye",):  # an end step; action and confirm get a tool-less model (test_flow_graph_review_fixes)
         with pytest.raises(Exception):
             asyncio.run(collect(graph_llm(inner, step), tool_set()))
     assert inner.offered == []  # the model was never asked

@@ -4,6 +4,7 @@ export {
   LiveProvider,
   backoffMs,
   useLiveEvents,
+  useLiveRetry,
   useLiveState,
   type EventSourceLike,
   type LiveState,

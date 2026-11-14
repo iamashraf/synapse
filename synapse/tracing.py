@@ -18,7 +18,7 @@ from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor, TracerPr
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
 from opentelemetry.trace import SpanKind, Status
 
-from synapse.guard import _ITEM_RE, _RUN, _weight, mask_output
+from synapse.guard import _ITEM_RE, _RUN, _weight, mask_output, redact_keypad
 
 AGENT_KEY = "langfuse.observation.metadata.agent"
 AGENT_HEADER = "X-Synapse-Agent"
@@ -64,11 +64,11 @@ _LAST4 = re.compile(rf"(\bending\s+)(?:\d{{4}}(?!\d)|{_WORD}(?:[\s,.-]+{_WORD}){
 
 
 def mask_text(text: str) -> str:
-    """mask_output plus spoken digit words: a run of 8 or more digits in words ("four zero one one ...") is masked
-    like the digits, keeping the last four digits' worth of words. Only runs that contain a word are touched here;
-    digit runs and dates are mask_output's, so an ISO date survives. A card's last four after "ending" are masked in both
-    forms the code writes (the model still sees them; only the export is masked)."""
-    text = _LAST4.sub(r"\1[last four masked]", mask_output(text))
+    """The house chain, mask_output(redact_keypad(text)): any run of 4 or more digits, number words, doubles or dashes
+    and spaces of any kind, in any mix, is withheld (a PIN, a card's last four, a card number), so no PIN is exported as
+    text. It also withholds a year or an amount in content text: failing safe costs a masked year. The older rules stay
+    on top: a card's last four after "ending" and a long run of digit words."""
+    text = _LAST4.sub(r"\1[last four masked]", mask_output(redact_keypad(text)))
 
     def mask(m: re.Match) -> str:
         items = list(_ITEM_RE.finditer(m.group()))

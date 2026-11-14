@@ -75,36 +75,34 @@ def test_tool_result_reply_and_caller_turn_export_masked(tmp_path, provider, sai
 
 
 @pytest.mark.parametrize("number", CARD[:1])
-def test_unspaced_digits_keep_only_the_last_four(number):
-    assert mask_text(f"card {number} now") == "card " + "*" * 12 + "1234 now"
+def test_unspaced_card_digits_are_withheld_whole(number):  # the last four is a verify factor: not exported either
+    assert mask_text(f"card {number} now") == "card [number withheld] now"
 
 
 @pytest.mark.parametrize("number", CARD[1:3])
-def test_spaced_and_dashed_digits_are_masked_and_the_last_four_stay(number):
-    out = mask_text(f"card {number} now")
-    assert "4111" not in out and "1111" not in out and out.endswith("1234 now")
+def test_spaced_and_dashed_digits_are_withheld_whole(number):
+    assert mask_text(f"card {number} now") == "card [number withheld] now"
 
 
-def test_spoken_card_number_keeps_the_last_four_words():
-    assert mask_text(f"card {CARD[3]} now") == "card [number masked] one two three four now"
+def test_spoken_card_number_is_withheld_whole():
+    assert mask_text(f"card {CARD[3]} now") == "card [number withheld] now"
 
 
-@pytest.mark.parametrize("text", ["code 1234", "pin one two three four people", "ten twenty",
-                                  "one two three four five six seven"])
+@pytest.mark.parametrize("text", ["code 12", "pin one two", "call me in 2 days about 3 cards", "ten", "one two three"])
 def test_short_runs_survive(text):
     assert mask_text(text) == text
 
 
 @pytest.mark.parametrize("text,masked", [
-    ("debit card ending 1111, active", "debit card ending [last four masked], active"),
-    ("the card ending one one one one.", "the card ending [last four masked]."),
-    ("ending one, one two-three", "ending [last four masked]"),
+    ("debit card ending 1111, active", "debit card ending [number withheld], active"),
+    ("the card ending one one one one.", "the card ending [number withheld]."),
+    ("ending one, one two-three", "ending [number withheld]"),
 ])
 def test_card_last_four_after_ending_is_masked_in_both_forms(text, masked):
     assert mask_text(text) == masked
 
 
-@pytest.mark.parametrize("text", ["on 13 November at 1111", "pin one two", "ending soon, one two three", "ending 12345 units"])
+@pytest.mark.parametrize("text", ["on 13 November at 11", "pin one two", "ending soon, one two three", "ending 12 units"])
 def test_other_numbers_and_words_near_ending_survive(text):
     assert mask_text(text) == text
 
@@ -117,3 +115,21 @@ def test_the_cards_note_and_a_read_back_export_without_the_last_four(tmp_path, p
     text = exported_text(provider.inner.get_finished_spans())
     assert "debit card" in text and "Your debit card ending" in text  # content still exported
     assert not re.search(r"ending (1111|2222|one one one one|two two two two)", text)
+
+
+# what a caller says or the speech-to-text writes for a PIN or a card (the review's inputs and the transcript corpus)
+PIN_AND_CARD_FORMS = ["sure, 4821", "it is 4821", "my pin is four eight two one", "my pin is 4, 8, 2, 1.", "pin: 48 21",
+                      "my PIN is forty-eight twenty-one", "4–8–2–1", "4—8—2—1", "4821.",
+                      "4111, 1111, 1111, 1111", "4111.1111.1111.1111", "card ending 1111", "your card ending in 1234",
+                      "the pin is oh four double five", "passcode: nine eight seven six five",
+                      "double four double four double four double four", "pin is four eight two one five six seven",
+                      "my pin is 4 8 2 1"]
+
+
+@pytest.mark.parametrize("text", PIN_AND_CARD_FORMS)
+def test_exported_text_keeps_no_pin_and_no_card_digits(text):
+    out = mask_text(text)
+    assert not re.search(r"\d{4}|\d[ ,.–—-]+\d[ ,.–—-]+\d", out), out
+    words = r"(?i)\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|forty|double)\b"
+    assert len(re.findall(words, out)) < 2, out
+    assert "[" in out

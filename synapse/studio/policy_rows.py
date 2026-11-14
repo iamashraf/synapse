@@ -32,6 +32,8 @@ STUDIO_RULES: tuple[Rule, ...] = (
     _staff("P37", {"studio.retire"}, {A}, "stepup_fresh", "reason_code_valid"),
     _staff("P38", {"studio.disable"}, {A, S}, "stepup_fresh", "reason_code_valid"),
     _staff("P39", {"studio.kill_switch"}, {A}, "stepup_fresh", "reason_code_valid"),
+    Rule("P39W", F({"studio.kill_switch"}), listeners=INTERNAL, identities=F({"studio-watch"}),
+         conditions=("kill_on_only", "reason_code_valid")),  # the watcher turns kill ON; it has no step-up and no off
     _staff("P40", {"studio.bind"}, {A, D}, "draft_owner_or_admin"),
     _staff("P41", {"studio.assistant_use"}, {A, D}, "session_owner"),
     _staff("P42", {"studio.audit_read"}, {A, U}),

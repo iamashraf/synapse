@@ -54,6 +54,11 @@ def reason_code_valid(s: Subject, r: Resource, c: Context) -> str | None:
     return None if r.attrs.get("reason_code") in REASON_CODES else "reason code not allowed"
 
 
+@condition("kill_on_only")
+def kill_on_only(s: Subject, r: Resource, c: Context) -> str | None:
+    return None if r.attrs.get("on") is True else "kill on only"
+
+
 @condition("session_owner")
 def session_owner(s: Subject, r: Resource, c: Context) -> str | None:
     user = r.attrs.get("session_user")

@@ -84,8 +84,11 @@ def test_owner_cli_only_cosign():
     assert {a for a in pr.STUDIO_ACTIONS if machine("owner-cli", a).allow} == {"studio.cosign"}
 
 
-def test_watcher_system_actor_holds_no_studio_permission():  # it kills through the kill switch file, it does not roll back
-    assert {a for a in pr.STUDIO_ACTIONS if machine("studio-watch", a).allow} == set()
+def test_watcher_can_only_turn_the_kill_switch_on():  # the KILL record file (bundle.read_kill) is what the runtime reads
+    assert {a for a in pr.STUDIO_ACTIONS if machine("studio-watch", a, on=True).allow} == {"studio.kill_switch"}
+    assert machine("studio-watch", "studio.kill_switch", on=False).reason == "kill on only"
+    assert not machine("studio-watch", "studio.kill_switch").allow  # no "on" fact: denied
+    assert machine("studio-watch", "studio.kill_switch", on=True, reason_code="free text").reason == "reason code not allowed"
 
 
 @pytest.mark.parametrize("action", ["studio.approve", "studio.activate", "studio.retire", "studio.disable",

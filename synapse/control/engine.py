@@ -6,6 +6,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any
 
+from opentelemetry import context as otel_context
 from opentelemetry.propagate import extract
 
 from synapse.control import scores as sc
@@ -49,6 +50,7 @@ class Engine:
         return self._watches[call_id]
 
     async def handle(self, job: TurnJob) -> None:
+        token = otel_context.attach(extract(job.carrier))  # the posts to call-state continue the worker's trace
         try:
             tasks = []
             if job.caller_text:
@@ -61,6 +63,8 @@ class Engine:
                     log.warning("observer part failed: %s call=%s", type(r).__name__, job.call_id)
         except Exception as e:
             log.warning("turn failed: %s call=%s", type(e).__name__, job.call_id)
+        finally:
+            otel_context.detach(token)
 
     async def _observe(self, job: TurnJob, name: str, coro) -> tuple[Observation, str, str]:
         """One generation span per observer call: tokens and the agent name, never text."""

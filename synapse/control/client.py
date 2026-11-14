@@ -5,6 +5,7 @@ import logging
 import httpx
 
 from synapse.control.supervisor import Intervention
+from synapse.tracing import AGENT_HEADER, inject_headers
 
 log = logging.getLogger("synapse.control.client")
 TIMEOUT_S = 2.0
@@ -26,6 +27,7 @@ class CallStateControl:
 
     async def _send(self, method: str, path: str, **kw) -> httpx.Response:
         """One retry after 0.3 s on a connection error or a 5xx; the second failure raises or returns the 5xx."""
+        kw["headers"] = inject_headers({**kw.get("headers", {}), AGENT_HEADER: "control"})  # the current trace continues
         for attempt in (0, 1):
             try:
                 r = await self._http.request(method, path, **kw)

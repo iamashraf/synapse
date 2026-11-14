@@ -278,3 +278,15 @@ def test_a_state_read_with_a_stale_sid_is_refused_and_changes_nothing(tmp_path, 
         r = await h.get(f"/calls/{cid}/state", headers={**auth, "X-Caller-Sid": "PA_real"})
         assert r.json()["state"] == "verified"
     asyncio.run(go())
+
+
+def test_control_requests_carry_the_agent_header_and_continue_the_workers_trace(mem):
+    seen = []
+    cs = CallStateControl("http://callstate.test", TOKEN, transport=httpx.MockTransport(
+        lambda r: seen.append(r.headers) or httpx.Response(200, json={})))
+    provider, _ = mem
+    eng = Engine(ObserverModel(RoutedSDK(GuardOut=guard("none"), SentimentOut=sentiment("calm")), PROMPTS), cs, Sink(),
+                 provider.get_tracer("t"), PROMPTS)
+    asyncio.run(eng.handle(job(carrier={"traceparent": f"00-{'a' * 32}-{'b' * 16}-01"})))
+    assert len(seen) == 3  # verdict and two signals
+    assert all(h["x-synapse-agent"] == "control" and h["traceparent"].split("-")[1] == "a" * 32 for h in seen)

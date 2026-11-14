@@ -33,13 +33,13 @@ def _new(c, joined=False):
     call = c.post("/calls").json()
     call["worker_token"] = c.app.state.calls[call["call_id"]]["worker_token"]
     if joined:
-        r = c.post(f"/calls/{call['call_id']}/caller_joined", headers=_w(call))
+        r = c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=_w(call))
         assert r.status_code == 200
     return call
 
 
 def _w(call):
-    return {"Authorization": f"Bearer {call['worker_token']}"}
+    return {"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": "PA_first"}
 
 
 def _state(c, call):
@@ -56,7 +56,7 @@ def test_unjoined_call_past_the_token_life_is_ended_expired(env):
     call = _new(c)
     clk.t += 601  # CALL_TOKEN_TTL default 600
     c.post("/calls")  # any create reaps
-    assert _state(c, call) == "ended"
+    assert c.app.state.calls[call["call_id"]]["state"] == "ended"  # never joined, so no sid to read it with
     assert len(_expired_rows(audit, call)) == 1
 
 

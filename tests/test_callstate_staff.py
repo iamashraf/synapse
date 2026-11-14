@@ -50,7 +50,8 @@ def build(tmp_path, calls, token=STAFF, mode=0o600, monkeypatch=None, wall=None)
         return {"step": "s1", "type": "agent" if c["id"] != "c-menu" else "menu", "deadline_in": 12.5} if c["flow"] else None
 
     ctx = Ctx(store=None, mutate=None, worker_call=None, fresh=fresh, fresh_all=lambda: list(by_id.values()),
-              flow_view=flow_view, audit=lambda *a: audits.append(a), wall=wall or (lambda: T0))
+              flow_view=flow_view, audit=lambda *a: audits.append(a), wall=wall or (lambda: T0),
+              gate=None, check_caller=None)
     app = FastAPI()
     app.include_router(router(ctx))
     return TestClient(app), audits
@@ -115,7 +116,7 @@ def test_item_shape_and_traceability(tmp_path, monkeypatch):
     assert item["step_entered_at"].endswith("Z") and item["trace_id"] == "a" * 32
     assert [p["event"] for p in item["path"]] == ["start", "next"] and item["graph_ref"] == {"flow": "greet", "version": 3}
     assert item["deadline_in"] == 12.5 and item["ended_reason"] is None
-    assert [t["who"] for t in item["transcript"]] == ["caller", "agent"] and set(item["transcript"][0]) == {"at", "who", "text"}
+    assert [t["who"] for t in item["transcript"]] == ["caller", "agent"] and set(item["transcript"][0]) == {"at", "who", "text", "truncated", "final"}
     for i in c.get("/staff/calls?state=all").json()["items"]:
         assert c.get(f"/staff/calls/{i['id']}").json()["id"] == i["id"]
 

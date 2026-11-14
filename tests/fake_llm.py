@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from itertools import count
 from typing import Any
 
-from livekit.agents.llm import LLM, ChatChunk, ChatContext, ChoiceDelta, FunctionToolCall, LLMStream, Tool, ToolChoice
+from livekit.agents.llm import LLM, ChatChunk, ChatContext, ChoiceDelta, CompletionUsage, FunctionToolCall, LLMStream, Tool, ToolChoice
 from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS, NOT_GIVEN, APIConnectOptions, NotGivenOr
 
 _ids = count(1)
@@ -46,8 +46,9 @@ def calls(key: str, *tool_calls: tuple[str, dict[str, Any]]) -> Response:
 
 
 class FakeLLM(LLM):
-    def __init__(self, responses: list[Response] | None = None) -> None:
+    def __init__(self, responses: list[Response] | None = None, usage: tuple[int, int] | None = None) -> None:
         super().__init__()
+        self.usage = usage  # (input, output) tokens: every request then reports them through the library's metrics event
         self._queues: dict[str, deque[Response]] = defaultdict(deque)
         for r in responses or []:
             self._queues[r.key].append(r)
@@ -82,12 +83,13 @@ class FakeLLMStream(LLMStream):
 
     async def _run(self) -> None:
         resp = self._fake.next_response(self._key())
-        if resp is None:
-            return
-        if resp.content:
+        if resp is not None and resp.content:
             self._send(delta=resp.content)
-        if resp.tool_calls:
+        if resp is not None and resp.tool_calls:
             self._send(tool_calls=resp.tool_calls)
+        if self._fake.usage and resp is not None:
+            i, o = self._fake.usage
+            self._event_ch.send_nowait(ChatChunk(id=str(id(self)), usage=CompletionUsage(prompt_tokens=i, completion_tokens=o, total_tokens=i + o)))
 
     def _send(self, *, delta: str | None = None, tool_calls: list[FunctionToolCall] | None = None) -> None:
         self._event_ch.send_nowait(ChatChunk(id=str(id(self)), delta=ChoiceDelta(

@@ -1,0 +1,4 @@
+.grid-auto { --grid-min: var(--grid-md); display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fit, minmax(min(var(--grid-min), 100%), 1fr)); }
+.grid-auto.sm { --grid-min: var(--grid-sm); }
+.grid-auto.lg { --grid-min: var(--grid-lg); }
+.grid-auto > * { min-width: 0; }

@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { setTransport } from '@/api';
@@ -19,13 +19,13 @@ describe('shell', () => {
   it('draws only the navigation the server sent for this role', async () => {
     renderApp('/desk');
     await screen.findByRole('navigation', { name: 'Main' });
-    expect(navLinks()).toEqual(['Agent desk', 'Panel states', 'Settings']);
-    expect(screen.getByRole('link', { name: 'Agent desk' }).getAttribute('aria-current')).toBe('page');
+    expect(navLinks()).toEqual(['Desk', 'My calls', 'Panel states', 'Settings']);
+    expect(screen.getByRole('link', { name: 'Desk' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('sends "/" to the first navigation entry', async () => {
     renderApp('/');
-    await screen.findByText('This screen is not built yet');
+    await screen.findByText('This page is not built yet');
     expect(window.location.pathname).toBe('/desk');
   });
 
@@ -33,14 +33,14 @@ describe('shell', () => {
     renderApp('/desk');
     await screen.findByRole('main');
     expect(screen.getByRole('link', { name: 'Skip to content' }).getAttribute('href')).toBe('#main');
-    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('Work / Agent desk');
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('My work / Desk');
   });
 
   it('lets Alt+2 jump to the second navigation entry', async () => {
     renderApp('/desk');
     await screen.findByRole('main');
     await userEvent.keyboard('{Alt>}2{/Alt}');
-    expect(window.location.pathname).toBe('/states');
+    expect(window.location.pathname).toBe('/my-calls');
   });
 
   it('shows a not-found page for an unknown path', async () => {
@@ -76,6 +76,55 @@ describe('shell', () => {
     await screen.findByRole('main');
     act(() => { listeners.get('error')?.(new MessageEvent('error')); });
     expect(await screen.findByText('Live updates paused.')).toBeTruthy();
+  });
+});
+
+describe('navigation drawer', () => {
+  // jsdom has no layout: the CSS hides the button at wide widths, so the button is found by its label. This checks the behaviour behind it.
+  const open = async () => {
+    renderApp('/desk');
+    const button = await screen.findByLabelText('Open navigation');
+    button.style.display = 'inline-flex'; // what the narrow-width CSS does; jsdom will not focus a display:none element
+    fireEvent.click(button);
+    return button;
+  };
+
+  it('has a menu button that names the drawer and reports its state', async () => {
+    renderApp('/desk');
+    const button = await screen.findByLabelText('Open navigation');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(button.getAttribute('aria-controls')).toBe(document.querySelector('aside')?.id);
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('moves focus into the drawer on open', async () => {
+    await open();
+    expect(document.activeElement).toBe(within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link')[0]);
+  });
+
+  it('closes on Escape and returns focus to the button', async () => {
+    const button = await open();
+    await userEvent.keyboard('{Escape}');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('closes on a click outside, on the scrim', async () => {
+    const button = await open();
+    const scrim = document.querySelector('.scrim');
+    if (!scrim) throw new Error('no scrim');
+    fireEvent.click(scrim);
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelector('.scrim')).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('closes when a navigation link is clicked', async () => {
+    const button = await open();
+    await userEvent.click(screen.getByRole('link', { name: 'Panel states' }));
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(window.location.pathname).toBe('/states');
   });
 });
 
@@ -119,7 +168,7 @@ describe('fixture user switcher', () => {
     await userEvent.selectOptions(switcher, 'supervisor');
     await screen.findByRole('link', { name: 'Live wall' });
     expect(navLinks()).toContain('Flows');
-    expect(navLinks()).not.toContain('Agent desk');
+    expect(navLinks()).not.toContain('Desk');
   });
 });
 

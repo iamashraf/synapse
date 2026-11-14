@@ -5,10 +5,12 @@ import json
 import os
 import re
 import threading
+import time
 from contextlib import asynccontextmanager
 from collections.abc import Callable, Mapping, Sequence
 from typing import Literal
 
+from synapse.tls.clients import _check
 from livekit.agents.telemetry.pii import is_pii_attribute
 from opentelemetry import context as otel_context
 from opentelemetry import trace
@@ -17,14 +19,16 @@ from opentelemetry.propagate import extract, inject
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
-from opentelemetry.trace import SpanKind, Status
+from opentelemetry.trace import Link, SpanKind, Status
 
-from synapse.guard import _ITEM_RE, _RUN, _weight, mask_output, redact_keypad, redact_secrets
+from synapse.guard import _CUE, _ITEM_RE, _RUN, _weight, mask_digits, redact_keypad, redact_secrets
 
 AGENT_KEY = "langfuse.observation.metadata.agent"
 AGENT_HEADER = "X-Synapse-Agent"
-_AGENT_RE = re.compile(r"[a-z_]{1,32}")
+_CALL_PATH = re.compile(r"/(?:staff/)?calls/([0-9a-f]{32})(?:/|$)")
+_TRACE_ID_RE, _SPAN_ID_RE = re.compile(r"[0-9a-f]{32}"), re.compile(r"[0-9a-f]{16}")
 _CALL_ID_RE = re.compile(r"[0-9a-f]{32}")  # what call-state's create_call generates (token_hex(16))
+CALL_AUTHED = "synapse.call_authed"  # scope key: the call id a valid credential bound to, set by the service once it matched
 
 # Transcript-bearing keys that is_pii_attribute() does not cover (checked against livekit trace_types.py):
 # exception text can quote what the model or a caller said.
@@ -65,11 +69,12 @@ _LAST4 = re.compile(rf"(\bending\s+)(?:\d{{4}}(?!\d)|{_WORD}(?:[\s,.-]+{_WORD}){
 
 
 def mask_text(text: str) -> str:
-    """The house chain, mask_output(redact_keypad(text)): any run of 4 or more digits, number words, doubles or dashes
-    and spaces of any kind, in any mix, is withheld (a PIN, a card's last four, a card number), so no PIN is exported as
-    text. It also withholds a year or an amount in content text: failing safe costs a masked year. The older rules stay
-    on top: a card's last four after "ending" and a long run of digit words."""
-    text = _LAST4.sub(r"\1[last four masked]", mask_output(redact_keypad(redact_secrets(text))))
+    """The chain, in order: redact_secrets (tokens, keys, ids), redact_keypad (a run of 4 or more digits, number words,
+    doubles, dashes and spaces of any kind is withheld, and every number on a line that names a secret: pin, cvv, otp),
+    mask_digits (card numbers, a PIN after "pin"; not mask_output, which would turn digit words into "ending ..."), _LAST4
+    (a card's last four after "ending", in digits or words), then the digit-word rule below (a long run of digit words). A
+    year or an amount in content text is withheld too: failing safe costs a masked year."""
+    text = _LAST4.sub(r"\1[last four masked]", mask_digits(redact_keypad(redact_secrets(text))))
 
     def mask(m: re.Match) -> str:
         items = list(_ITEM_RE.finditer(m.group()))
@@ -158,19 +163,32 @@ def _digit_scalars(node: list) -> list[str] | None:
     return out
 
 
-def _mask_leaves(node):
+def _key_words(key: str) -> str:
+    """A JSON key as words, so the guard's cue list applies: "security_code" and "securityCode" read as "security code"."""
+    return re.sub(r"[_.\-]+", " ", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", key))
+
+
+def _cued(text: str) -> str:
+    """A leaf under a cue key: masked as the line "pin <text>" is, so every number in it goes."""
+    return mask_text("pin " + text)[4:]
+
+
+def _mask_leaves(node, cue=False):
+    """`cue`: an enclosing key (pin, cvv, otp, ...) names a secret, so every number below it is withheld, as in text."""
     if isinstance(node, str):
-        return _mask_json_or_text(node)
+        out = _mask_json_or_text(node)
+        return _cued(out) if cue else out
     if _is_number(node):  # request_freeze(card=1111): the last four as a JSON number
         text = str(node)
-        masked = mask_text(text)
+        masked = _cued(text) if cue else mask_text(text)
         return masked if masked != text else node
     if isinstance(node, list):
         if (digits := _digit_scalars(node)) and (masked := mask_text(joined := " ".join(digits))) != joined:
             return masked  # [4, 8, 2, 1], ["4", "8", "2", "1"], [48, 21], [[4, 8], [2, 1]]: one number, the whole list goes
-        return [_mask_leaves(n) for n in node]
+        return [_mask_leaves(n, cue) for n in node]
     if isinstance(node, dict):
-        return {mask_text(k) if isinstance(k, str) else k: _mask_leaves(v) for k, v in node.items()}
+        return {mask_text(k) if isinstance(k, str) else k:
+                _mask_leaves(v, cue or (isinstance(k, str) and bool(_CUE.search(_key_words(k))))) for k, v in node.items()}
     return node
 
 
@@ -218,16 +236,29 @@ class MaskingExporter(SpanExporter):
 
 
 def make_provider(service: str, env: Mapping[str, str] = os.environ) -> TracerProvider | None:
-    host = env.get("LANGFUSE_HOST", "")
+    # Relay mode (TRACE_RELAY_URL) wins over direct Langfuse: no key, no Authorization header; the relay holds the key.
+    # Spans, masking and the traceparent/call-attributes path are the same in both modes.
+    relay = env.get("TRACE_RELAY_URL", "")
+    host = relay or env.get("LANGFUSE_HOST", "")
     if not host:
         return None
-    public, secret = env.get("LANGFUSE_PUBLIC_KEY", ""), env.get("LANGFUSE_SECRET_KEY", "")
-    if not public or not secret:
-        raise ValueError("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY must be set")
+    headers = None
+    if not relay:
+        public, secret = env.get("LANGFUSE_PUBLIC_KEY", ""), env.get("LANGFUSE_SECRET_KEY", "")
+        if not public or not secret:
+            raise ValueError("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY must be set")
+        headers = exporter_headers(public, secret)
     # shutdown_on_exit=False: the default exit hook drains the whole queue, and with Langfuse down that stalls exit
     provider = TracerProvider(resource=Resource.create({"service.name": service}), shutdown_on_exit=False)
-    exporter = OTLPSpanExporter(endpoint=f"{host.rstrip('/')}/api/public/otel/v1/traces",
-                                headers=exporter_headers(public, secret), timeout=5)
+    tls = {}
+    if _check(host, env):  # https; plain http is refused under SYNAPSE_REQUIRE_TLS=1  # mutual TLS; urllib3 reads the files per new connection, so a renewal is picked up
+        folder = env.get("TLS_CLIENT_DIR")
+        if not folder:
+            raise ValueError("TLS_CLIENT_DIR is required for an https " + ("TRACE_RELAY_URL" if relay else "LANGFUSE_HOST"))
+        tls = {"certificate_file": f"{folder}/ca.crt", "client_certificate_file": f"{folder}/tls.crt",
+               "client_key_file": f"{folder}/tls.key"}
+    path = "/v1/traces" if relay else "/api/public/otel/v1/traces"
+    exporter = OTLPSpanExporter(endpoint=f"{host.rstrip('/')}{path}", headers=headers, timeout=5, **tls)
     provider.add_span_processor(BatchSpanProcessor(
         MaskingExporter(exporter), max_queue_size=2048, max_export_batch_size=256, schedule_delay_millis=1000))
     return provider
@@ -259,35 +290,52 @@ def set_call(call_id: str) -> None:
     span.set_attributes(call_attributes(call_id, agent))
 
 
-def _agent(scope) -> str:
-    for k, v in scope["headers"]:
-        if k == AGENT_HEADER.lower().encode():
-            value = v.decode("latin-1")
-            return value if _AGENT_RE.fullmatch(value) else "unknown"
-    return "caller"
-
-
-def _has_bearer(scope) -> bool:
-    return any(k == b"authorization" and v[:7].lower() == b"bearer " for k, v in scope["headers"])
-
-
 class _TraceRequests:
-    """Pure ASGI middleware: one SERVER span per /calls request. Never records headers, queries or bodies.
+    """Pure ASGI middleware: one SERVER span per call request. Never records headers, queries or bodies.
 
-    Only a request with a bearer token (service to service) may name an agent or join a trace; anyone else is
-    `caller` on a fresh root span, so an anonymous client cannot forge a label or switch sampling off.
-    """
+    The span is a fresh root (call-state: under the call's stored trace). An incoming traceparent is a link, and the
+    X-Synapse-Agent header never labels a span: both are forgeable before any credential is checked."""
 
-    def __init__(self, app, service: str, provider: TracerProvider):
+    def __init__(self, app, service: str, provider: TracerProvider,
+                 stored_trace: Callable[[str], tuple[str, str] | None] | None = None):
         self.app, self.service, self.tracer = app, service, provider.get_tracer("synapse.service")
+        self.scratch = TracerProvider().get_tracer("synapse.scratch")  # no processor, no exporter: nothing here is ever sent
+        self.stored_trace = stored_trace  # call id -> (trace id, parent span id): the call's own trace
+
+    def _parent(self, path: str, method: str) -> otel_context.Context:
+        """Every request span is a fresh root, except a call's own requests on a service with the stored-trace hook
+        (call-state), which hang under the call's stored trace. A header is never a parent: see _claimed_link."""
+        if self.stored_trace and not (method == "POST" and path == "/calls") and (m := _CALL_PATH.match(path)):
+            return self._stored_context(m.group(1)) or otel_context.Context()
+        return otel_context.Context()
+
+    @staticmethod
+    def _claimed_link(scope) -> list[Link]:
+        """A syntactically valid traceparent is only a claim: it becomes a link, never the parent."""
+        try:
+            carrier = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"] if k == b"traceparent"}
+            sc = trace.get_current_span(extract(carrier)).get_span_context()
+            return [Link(sc)] if sc.is_valid else []
+        except Exception:
+            return []
+
+    def _stored_context(self, call_id: str) -> otel_context.Context | None:
+        try:  # tracing must never fail a request: a bad stored value or a store error means no stored trace
+            trace_id, span_id = self.stored_trace(call_id) or (None, None)
+            if not (trace_id and _TRACE_ID_RE.fullmatch(trace_id) and int(trace_id, 16)):
+                return None
+            # shortcut: an old row has no span id, so its spans hang under a fresh one; the trace is still the call's
+            span = int(span_id, 16) if span_id and _SPAN_ID_RE.fullmatch(span_id) else int.from_bytes(os.urandom(8), "big")
+            sc = trace.SpanContext(int(trace_id, 16), span or 1, is_remote=True, trace_flags=trace.TraceFlags(1))
+            return trace.set_span_in_context(trace.NonRecordingSpan(sc))
+        except Exception:
+            return None
 
     async def __call__(self, scope, receive, send):
         path = scope.get("path", "")
-        if scope["type"] != "http" or not (path == "/calls" or path.startswith("/calls/")):
+        if scope["type"] != "http" or not (path == "/calls" or path.startswith("/calls/") or _CALL_PATH.match(path)):
             return await self.app(scope, receive, send)
-        trusted = _has_bearer(scope)
-        carrier = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"] if k == b"traceparent"}
-        agent = _agent(scope) if trusted else "caller"
+        attrs = {AGENT_KEY: "console"} if path.startswith("/staff/") else {}  # never a label taken from a request header
         status = 500
 
         async def send_wrapper(message):
@@ -296,10 +344,17 @@ class _TraceRequests:
                 status = message["status"]
             await send(message)
 
-        with self.tracer.start_as_current_span(
+        parent = self._parent(path, scope["method"])
+        stored = trace.get_current_span(parent).get_span_context().is_valid
+        # a stored-trace span is kept off the export path until the handler says whether the request carried a valid credential
+        # bound to this call: that one joins the call's trace whatever its outcome (a refused 404/409/429 included); an
+        # unauthenticated or wrong-call request came from anyone who knows the call id and gets a fresh root.
+        tracer = self.scratch if stored else self.tracer
+        started = time.time_ns()
+        with tracer.start_as_current_span(
                 f"{self.service} {scope['method']} unmatched", kind=SpanKind.SERVER,
-                context=extract(carrier) if trusted else otel_context.Context(),
-                attributes={AGENT_KEY: agent}, record_exception=False, set_status_on_exception=False) as span:
+                context=otel_context.Context() if stored else parent, links=self._claimed_link(scope),
+                attributes=attrs, record_exception=False, set_status_on_exception=False) as span:
             failed = False
             try:
                 await self.app(scope, receive, send_wrapper)
@@ -308,11 +363,20 @@ class _TraceRequests:
                 raise
             finally:
                 try:  # tracing must never fail a request or replace the handler's own exception
-                    self._finish(span, scope, agent, status, failed)
+                    self._finish(span, scope, status, failed)
+                    if stored:
+                        joined = scope.get(CALL_AUTHED) == _CALL_PATH.match(path).group(1) or (  # staff reads have no call-bound credential: success only
+                            path.startswith("/staff/") and status < 400 and not failed)
+                        self._export_scratch(span, parent if joined else otel_context.Context(), started)
                 except Exception:
                     pass
 
-    def _finish(self, span, scope, agent: str, status: int, failed: bool) -> None:
+    def _export_scratch(self, scratch, context, started: int) -> None:
+        real = self.tracer.start_span(scratch.name, kind=SpanKind.SERVER, context=context, links=scratch.links,
+                                      attributes=dict(scratch.attributes), start_time=started)
+        real.end()
+
+    def _finish(self, span, scope, status: int, failed: bool) -> None:
         if not span.is_recording():
             return
         route = getattr(scope.get("route"), "path", "unmatched")  # never the raw caller-controlled path
@@ -321,7 +385,7 @@ class _TraceRequests:
                              "http.response.status_code": status})
         call_id = scope.get("path_params", {}).get("call_id")
         if isinstance(call_id, str) and _CALL_ID_RE.fullmatch(call_id):
-            span.set_attributes(call_attributes(call_id, agent))
+            span.set_attributes({k: v for k, v in call_attributes(call_id, "").items() if k != AGENT_KEY})
         if "synapse.outcome" not in span.attributes:
             outcome = "error" if failed or status >= 500 else "refused" if status >= 400 else "allowed"
             span.set_attribute("synapse.outcome", outcome)
@@ -329,8 +393,8 @@ class _TraceRequests:
                 span.set_attribute("synapse.refusal_reason", f"http {status}")
 
 
-def trace_requests(app, service: str, provider: TracerProvider) -> None:
-    app.add_middleware(_TraceRequests, service=service, provider=provider)
+def trace_requests(app, service: str, provider: TracerProvider, stored_trace=None) -> None:
+    app.add_middleware(_TraceRequests, service=service, provider=provider, stored_trace=stored_trace)
     inner = app.router.lifespan_context
 
     @asynccontextmanager

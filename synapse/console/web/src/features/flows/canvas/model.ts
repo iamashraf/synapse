@@ -1,10 +1,12 @@
 /** Flow graph to canvas view model. Pure: no xyflow, no React, so it is unit-tested on its own. */
 import type { Catalogue, FlowGraph, FlowLayout } from '@/api';
-import type { IconName } from '@/ui';
+import { stepTypeLabel, type IconName } from '@/ui';
 
 export const NODE_W = 176;
-export const NODE_H = 56;
-const COLUMN_GAP = 250;
+/** From FlowCanvas.css: 2x8 padding + 2x18 title lines + 2 gap + 16 subtitle + 2x2 border. */
+export const NODE_H = 74;
+/** One layer step. Wide enough that an edge label sits between two nodes instead of under them. */
+export const COLUMN_GAP = 320;
 const ROW_GAP = 100;
 /** A long chain wraps after this many layers, so it never becomes one unreadable row. */
 const LAYERS_PER_BAND = 8;
@@ -120,7 +122,7 @@ export function toViewModel(graph: FlowGraph, layout: FlowLayout, catalogue?: Ca
   return {
     nodes: graph.nodes.map((node) => {
       const at = saved[node.id] ?? fallback[node.id] ?? { x: 0, y: 0 };
-      return { id: node.id, type: node.type, label: textOf(node, catalogue) ?? node.id, subtitle: node.type, x: at.x, y: at.y };
+      return { id: node.id, type: node.type, label: textOf(node, catalogue) ?? node.id, subtitle: stepTypeLabel(node.type), x: at.x, y: at.y };
     }),
     edges,
   };
@@ -168,4 +170,31 @@ export function pathMarks(edges: readonly ViewEdge[], path: readonly PathStep[])
     if (edge) taken.add(edge.id);
   });
   return { nodes: new Set(path.map((entry) => entry.step)), edges: taken };
+}
+
+export type Direction = 'right' | 'left' | 'up' | 'down';
+
+/** The step arrow-key navigation moves to: right follows the first edge out, left the first edge in, up and down the neighbours in the same layer (same x) by y. */
+export function neighbour(model: ViewModel, id: string, direction: Direction): string | undefined {
+  if (direction === 'right') return model.edges.find((e) => e.from === id)?.to;
+  if (direction === 'left') return model.edges.find((e) => e.to === id)?.from;
+  const here = model.nodes.find((n) => n.id === id);
+  if (!here) return undefined;
+  const layer = model.nodes.filter((n) => n.x === here.x).sort((a, b) => a.y - b.y);
+  return layer[layer.findIndex((n) => n.id === id) + (direction === 'up' ? -1 : 1)]?.id;
+}
+
+export const FIT = { padding: 0.1, minZoom: 0.6, maxZoom: 1 } as const;
+
+/** Steps to fit when the whole graph cannot be shown at the minimum zoom: the start and what follows it that does fit, so the view opens at the start and the reader pans. Undefined means fit everything. */
+export function startWindow(nodes: readonly ViewNode[], start: string, width: number, height: number): string[] | undefined {
+  const room = (size: number) => (size * (1 - 2 * FIT.padding)) / FIT.minZoom;
+  const left = Math.min(...nodes.map((n) => n.x));
+  const top = Math.min(...nodes.map((n) => n.y));
+  const right = Math.max(...nodes.map((n) => n.x)) + NODE_W;
+  const bottom = Math.max(...nodes.map((n) => n.y)) + NODE_H;
+  if (right - left <= room(width) && bottom - top <= room(height)) return undefined;
+  const from = nodes.find((n) => n.id === start) ?? { x: left, y: top };
+  const shown = nodes.filter((n) => n.x >= from.x && n.y >= from.y && n.x + NODE_W - from.x <= room(width) && n.y + NODE_H - from.y <= room(height));
+  return shown.length > 0 ? shown.map((n) => n.id) : undefined;
 }

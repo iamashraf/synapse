@@ -78,6 +78,9 @@ x-worker: &worker
   stop_grace_period: 130s
   volumes:
     - ${HOME}/.config/anthropic:/home/app/.config/anthropic:rw
+    # the model config and its probe records, read-only (python -m synapse.providers check --stack verifies this)
+    - ./providers.toml:/app/deploy/providers.toml:ro
+    - ../results/providers:/app/results/providers:ro
   depends_on:
     livekit: {condition: service_healthy}
     tts: {condition: service_healthy}
@@ -156,6 +159,8 @@ services:
       # Host values call-state answers to (anti DNS rebinding): the published loopback names, plus the service name the workers and memory use
       CALL_ALLOWED_HOSTS: "127.0.0.1:8800,localhost:8800,[::1]:8800,callstate:8800"
       AUDIT_LOG: /data/audit.jsonl
+      AUDIT_DIR: /audit  # the hash-chained audit log, call-state's own named volume (it writes /audit/callstate)
+      AUDIT_KEY_DIR: /run/audit-keys  # the MAC key folder, read-only; made by scripts/stack.sh ensure_audit_key
       SYNAPSE_TEST_POSTURE: ${SYNAPSE_TEST_POSTURE:-}  # "1" only for scripts/stack.sh up --test: it adds POST /test/reset_bank
       TEST_RESET_TOKEN: ${TEST_RESET_TOKEN:-}  # that route's credential; unused in the product posture
       STATE_DB: /state/state.db  # the durable call state: the one writable place besides /data and /tmp
@@ -168,6 +173,8 @@ services:
       # each data service sees only its own folder (not the other's data, nor Whisper's pid and log files)
       - ../results/stack/callstate:/data
       - callstate_state:/state
+      - callstate-audit:/audit
+      - ../.secrets/audit/callstate:/run/audit-keys:ro
       - ../flows:/flows:ro
       - ${SDK_DIST:-${G}/client-sdk-js/dist}:/sdk:ro
       - ../flows:/app/flows:ro  # the console is the only writer
@@ -248,12 +255,14 @@ services:
       CALLSTATE_URL: http://callstate:8800
       KNOWLEDGE_DOCS: /app/knowledge/docs
       KNOWLEDGE_MODEL_DIR: /app/models/bge-small-en-v1.5
+      KNOWLEDGE_DB: /data/answers.db
       ORT_DISABLE_TELEMETRY: "1"
       HF_HUB_OFFLINE: "1"
       TOKENIZERS_PARALLELISM: "false"
     volumes:
       - ../knowledge/docs:/app/knowledge/docs:ro
       - ../models/bge-small-en-v1.5:/app/models/bge-small-en-v1.5:ro
+      - knowledge-data:/data
     depends_on:
       callstate: {condition: service_healthy}
     healthcheck:
@@ -416,6 +425,8 @@ secrets:
 
 volumes:
   callstate_state:
+  knowledge-data:
+  callstate-audit:
   console_data:
   langfuse_postgres_data:
   langfuse_clickhouse_data:

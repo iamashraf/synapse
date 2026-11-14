@@ -1,0 +1,42 @@
+{
+ "call_id": "00000000000000000000000000000000",
+ "ended_reason": "closed",
+ "transcript": [
+  {
+   "at": "2026-01-01T10:00:00.00Z",
+   "who": "agent",
+   "text": "Hello, you're through to Synapse Bank. How can I help today?"
+  },
+  {
+   "at": "2026-01-01T10:00:04.00Z",
+   "who": "caller",
+   "text": "I lost my card."
+  },
+  {
+   "at": "2026-01-01T10:00:06.00Z",
+   "who": "agent",
+   "text": "I'm sorry to hear that."
+  },
+  {
+   "at": "2026-01-01T10:00:08.00Z",
+   "who": "agent",
+   "text": "Sure, I'll put you through to the team for lost or stolen cards.",
+   "transfer": true
+  },
+  {
+   "at": "2026-01-01T10:00:11.00Z",
+   "who": "agent",
+   "text": "First I need to check who you are. Please enter your details on the on-screen keypad, then say when you're done."
+  },
+  {
+   "at": "2026-01-01T10:00:20.00Z",
+   "who": "caller",
+   "text": "Done."
+  },
+  {
+   "at": "2026-01-01T10:00:22.00Z",
+   "who": "agent",
+   "text": "Thanks. Which card did you lose?"
+  }
+ ]
+}

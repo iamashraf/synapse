@@ -10,6 +10,9 @@ from synapse.providers.config import ProviderEntry
 # Copied from livekit-plugins-anthropic 1.8.11, plugins/anthropic/llm.py:50-55 (_NO_FORCED_TOOL_CHOICE_PATTERNS):
 # the plugin sends tool_choice "auto" instead of a forced choice for these models.
 NO_FORCED_TOOL = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-mythos-5-1")
+# Models that accept thinking={"type": "disabled"} (at effort high or below). Sonnet 5.5, Opus 5.5, Fable and Mythos
+# reject it with a 400; an unknown model is treated as rejecting it.
+THINKING_DISABLE = ("claude-haiku-5-5",)
 
 
 @dataclass(frozen=True)
@@ -21,6 +24,7 @@ class Capabilities:
     token_count: str  # api | probe | none
     caching: str  # ephemeral | automatic | none
     context_window: int | None
+    thinking_disable: bool = False
 
     def has(self, need: str) -> bool:
         v = getattr(self, need)
@@ -30,7 +34,8 @@ class Capabilities:
 def _builtin(entry: ProviderEntry) -> dict:
     if entry.kind.startswith("anthropic"):
         return dict(streaming=True, tools=True, forced_tool=not entry.model.startswith(NO_FORCED_TOOL),
-                    usage="exact", token_count="api", caching="ephemeral", context_window=None)
+                    usage="exact", token_count="api", caching="ephemeral", context_window=None,
+                    thinking_disable=entry.model.startswith(THINKING_DISABLE))
     if entry.kind == "openai":
         return dict(streaming=True, tools=True, forced_tool=True, usage="exact", token_count="probe",
                     caching="automatic", context_window=None)

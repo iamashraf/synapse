@@ -26,9 +26,10 @@ class FakeDispatcher:
         pass
 
 
-def make_app(tmp_path):  # a new app on the same file is a restart
-    return create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "audit.jsonl"), state_db=str(tmp_path / "state.db"),
-                      flows_root=v002_flows(tmp_path))
+def make_app(tmp_path, **kw):  # a new app on the same file is a restart
+    kw.setdefault("flows_root", v002_flows(tmp_path))
+    return create_app(dispatcher=kw.pop("dispatcher", FakeDispatcher()), audit_path=str(tmp_path / "audit.jsonl"),
+                      state_db=str(tmp_path / "state.db"), **kw)
 
 
 def client(app):
@@ -38,14 +39,16 @@ def client(app):
 def mk(app):
     call = client(app).post("/calls").json()
     call["worker_token"] = app.state.calls[call["call_id"]]["worker_token"]
+    client(app).post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=worker(call))
     return call
 
 
-def worker(call):
-    return {"Authorization": f"Bearer {call['worker_token']}"}
+def worker(call, sid="PA_first"):
+    return {"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": sid}
 
 
 def verify(app, call, pin="4821", cid="C1001", last4="1111"):
+    client(app).post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=worker(call))
     return client(app).post(f"/calls/{call['call_id']}/verify", json={"customer_id": cid, "pin": pin, "card_last4": last4},
                             headers={"X-Keypad-Token": call["keypad_token"]})
 
@@ -88,7 +91,7 @@ def test_restart_keeps_lockout(tmp_path):
     a = make_app(tmp_path)
     for _ in range(3):
         assert verify(a, mk(a), pin="0000").status_code == 401
-    b = make_app(tmp_path)
+    b = make_app(tmp_path, limiter=lim(per_client=10))  # the three reloaded calls still count toward the per-client cap
     r = verify(b, mk(b))
     assert r.status_code == 403 and r.json()["detail"] == "account locked"
 
@@ -240,6 +243,51 @@ def test_crash_after_commit_is_frozen_once_never_twice(tmp_path):
     assert record(b, call)["done"] == ["froze debit card"]  # one freeze in the record
 
 
+OLD_CALLS = """CREATE TABLE calls(
+    id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT, worker_hash TEXT,
+    record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT, caller_seen INT, created_at REAL)"""
+
+
+def test_an_old_database_without_caller_sid_is_migrated_and_keeps_its_calls(tmp_path):
+    from synapse.callmemory import CallMemory
+    path = tmp_path / "state.db"
+    con = sqlite3.connect(path)
+    con.execute(OLD_CALLS)
+    con.execute("INSERT INTO calls VALUES('old1','call-old1','unverified',NULL,'k','w',?,NULL,NULL,1,0,0,1.0)",
+                (CallMemory().model_dump_json(),))
+    con.commit(); con.close()
+    for _ in range(2):  # opening twice: the migration is idempotent
+        store = Store(str(path))
+        assert [r[1] for r in store.conn.execute("PRAGMA table_info(calls)")].count("caller_sid") == 1
+    call = store.load_calls()["old1"]
+    assert call["caller_sid"] is None
+    call["caller_sid"] = "PA_x"
+    store.save_call(call)
+    assert Store(str(path)).load_calls()["old1"]["caller_sid"] == "PA_x"
+
+
+def test_a_file_from_before_flows_gets_the_flow_column_once(tmp_path):
+    db = tmp_path / "old.db"
+    old = sqlite3.connect(db)
+    old.execute("""CREATE TABLE calls(id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT,
+        worker_hash TEXT, record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT,
+        caller_seen INT, created_at REAL)""")
+    record = CallMemory().model_dump_json()
+    old.execute("INSERT INTO calls VALUES('c1','call-c1','unverified',NULL,'kh','wh',?,NULL,NULL,1,0,0,1.0)", (record,))
+    old.commit()
+    old.close()
+
+    def columns(s):
+        return [r[1] for r in s.conn.execute("PRAGMA table_info(calls)")]
+    s = Store(str(db))
+    assert columns(s).count("flow") == 1
+    row = s.load_calls()["c1"]
+    assert row["state"] == "unverified" and row["flow"] is None
+    s.conn.close()
+    again = Store(str(db))  # a second open is a no-op
+    assert columns(again).count("flow") == 1 and list(again.load_calls()) == ["c1"]
+
+
 # --- test posture: POST /test/reset_bank exists only when SYNAPSE_TEST_POSTURE=1 ---
 RESET_TOKEN = "fake-reset-token-" + "x" * 20
 
@@ -337,23 +385,138 @@ def test_reset_body_is_size_limited(tmp_path, monkeypatch):
     assert reset(a, content=b"x" * 5000).status_code == 413
 
 
-def test_a_file_from_before_flows_gets_the_flow_column_once(tmp_path):
-    db = tmp_path / "old.db"
-    old = sqlite3.connect(db)
-    old.execute("""CREATE TABLE calls(id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT,
-        worker_hash TEXT, record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT,
-        caller_seen INT, created_at REAL)""")
-    record = CallMemory().model_dump_json()
-    old.execute("INSERT INTO calls VALUES('c1','call-c1','unverified',NULL,'kh','wh',?,NULL,NULL,1,0,0,1.0)", (record,))
-    old.commit()
-    old.close()
+# --- task 2: new columns, limiter rebuild, save-then-dispatch ---
 
-    def columns(s):
-        return [r[1] for r in s.conn.execute("PRAGMA table_info(calls)")]
-    s = Store(str(db))
-    assert columns(s).count("flow") == 1
-    row = s.load_calls()["c1"]
-    assert row["state"] == "unverified" and row["flow"] is None
-    s.conn.close()
-    again = Store(str(db))  # a second open is a no-op
-    assert columns(again).count("flow") == 1 and list(again.load_calls()) == ["c1"]
+OLD_SCHEMA = """CREATE TABLE calls(
+    id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT, worker_hash TEXT,
+    record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT, caller_seen INT, created_at REAL)"""
+
+
+def test_a_database_with_the_old_thirteen_column_schema_loads_and_writes(tmp_path):
+    from synapse.callmemory import CallMemory
+    db = sqlite3.connect(tmp_path / "state.db"); db.execute(OLD_SCHEMA)
+    db.execute("INSERT INTO calls VALUES('old1','call-old1','unverified',NULL,'k','w',?,NULL,NULL,1,0,0,?)",
+               (CallMemory().model_dump_json(), time.time()))
+    db.commit(); db.close()
+    a = make_app(tmp_path)
+    old = a.state.calls["old1"]
+    assert old["client"] == "unknown" and old["caller_joined"] is False
+    mk(a)  # a write with the new columns works on the migrated table
+    b = make_app(tmp_path)
+    assert {"old1", *[k for k in a.state.calls]} <= set(b.state.calls)
+
+
+def test_repeat_caller_joined_is_audited_once_also_after_restart(tmp_path):
+    a = make_app(tmp_path); call = mk(a)
+    url = f"/calls/{call['call_id']}/caller_joined"
+    assert client(a).post(url, json={"sid": "PA_first"}, headers=worker(call)).status_code == 200
+    b = make_app(tmp_path)
+    assert b.state.calls[call["call_id"]]["caller_joined"] is True
+    assert client(b).post(url, json={"sid": "PA_first"}, headers=worker(call)).status_code == 200
+    rows = [json.loads(x) for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    assert [r["action"] for r in rows].count("caller_joined") == 1
+
+
+def lim(per_client=3, cap=12):
+    from synapse.callstate.limits import InMemoryCallLimiter
+    return InMemoryCallLimiter(100, 60.0, cap, 1800.0, 100, per_client, 600.0)
+
+
+def age(tmp_path, call, seconds):
+    db = sqlite3.connect(tmp_path / "state.db")
+    db.execute("UPDATE calls SET created_at=created_at-? WHERE id=?", (seconds, call["call_id"])); db.commit(); db.close()
+
+
+def test_restart_keeps_the_concurrent_cap(tmp_path):
+    a = make_app(tmp_path, limiter=lim(cap=1)); mk(a)
+    b = make_app(tmp_path, limiter=lim(cap=1))
+    r = client(b).post("/calls")
+    assert r.status_code == 429 and r.json()["detail"] == "all lines are busy"
+
+
+def test_restart_keeps_the_per_client_cap(tmp_path):
+    a = make_app(tmp_path, limiter=lim(per_client=1)); mk(a)
+    b = make_app(tmp_path, limiter=lim(per_client=1))
+    assert client(b).post("/calls").status_code == 429
+
+
+def test_restart_does_not_reap_a_joined_call_older_than_token_ttl(tmp_path):
+    a = make_app(tmp_path); call = mk(a)
+    client(a).post(f"/calls/{call['call_id']}/caller_joined", headers=worker(call))
+    age(tmp_path, call, 700)
+    b = make_app(tmp_path, limiter=lim())
+    client(b).post("/calls")  # any request runs the reaper
+    assert b.state.calls[call["call_id"]]["state"] == "unverified"
+
+
+def test_restart_reaps_an_unjoined_call_past_token_ttl(tmp_path):
+    a = make_app(tmp_path); call = client(a).post("/calls").json()  # not mk: that one joins the caller
+    age(tmp_path, call, 700)
+    b = make_app(tmp_path, limiter=lim())
+    client(b).post("/calls")
+    assert b.state.calls[call["call_id"]]["state"] == "ended"
+
+
+def test_crash_after_the_row_is_saved_but_before_dispatch_is_reaped_later(tmp_path):
+    class Killed(BaseException):
+        pass
+
+    class Dies:
+        def dispatch(self, agent_name, room, metadata):
+            raise Killed
+
+    a = make_app(tmp_path, dispatcher=Dies())
+    try:
+        client(a).post("/calls")
+    except BaseException:  # the app's server error handling wraps the kill in a group
+        pass
+    (cid,) = a.state.calls
+    b = make_app(tmp_path, limiter=lim())
+    assert b.state.calls[cid]["caller_seen"] is False and b.state.calls[cid]["state"] == "unverified"
+    age(tmp_path, {"call_id": cid}, 700)
+    c = make_app(tmp_path, limiter=lim())
+    client(c).post("/calls")
+    assert c.state.calls[cid]["state"] == "ended"
+
+
+def test_failed_dispatch_deletes_the_row_and_frees_the_line(tmp_path):
+    class Flaky:
+        up = False
+
+        def dispatch(self, *a):
+            if not self.up:
+                raise RuntimeError("down")
+
+    d = Flaky()
+    a = make_app(tmp_path, dispatcher=d, dispatch_sleep=lambda s: None, limiter=lim(cap=1))
+    r = client(a).post("/calls")
+    assert r.status_code == 502 and r.json() == {"detail": "dispatch failed"} and a.state.calls == {}
+    assert sqlite3.connect(tmp_path / "state.db").execute("SELECT COUNT(*) FROM calls").fetchone()[0] == 0
+    d.up = True
+    assert client(a).post("/calls").status_code == 200  # the cap of one was released
+
+
+def test_the_route_tables_are_total_with_the_posture_off_and_on(tmp_path, monkeypatch):
+    from synapse.callstate.__main__ import policy_for
+    from synapse.policy.routes import CALLSTATE_ROUTES
+    from synapse.policy.service import check_alignment, check_routes
+    from synapse.tls.asgi import check_policy
+    monkeypatch.setenv("SDK_DIST", str(tmp_path))
+    for on in ("", "1"):
+        a = posture_app(tmp_path, monkeypatch, on=on)
+        has = "POST /test/reset_bank" in a.state.routes
+        assert has == (on == "1") and ("POST /test/reset_bank" in policy_for(a)) == has
+        assert a.state.routes == {**CALLSTATE_ROUTES, **({"POST /test/reset_bank": a.state.routes["POST /test/reset_bank"]} if has else {})}
+        check_routes(a, a.state.routes)
+        check_policy(a, policy_for(a))
+        check_alignment(a.state.routes, policy_for(a))
+    spec = a.state.routes["POST /test/reset_bank"]
+    assert (spec.action, spec.listeners, spec.static) == ("test.reset_bank", frozenset({"internal"}), True)
+
+
+def test_the_reset_answers_unchanged_under_the_guard(tmp_path, monkeypatch):
+    a = posture_app(tmp_path, monkeypatch)
+    r = reset(a)
+    assert (r.status_code, r.json()) == (200, {"reset": True})
+    r = reset(a, token="wrong")
+    assert (r.status_code, r.json()) == (403, {"detail": "forbidden"})

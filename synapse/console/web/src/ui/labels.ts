@@ -1,0 +1,46 @@
+/** Plain words for raw API values. The raw value stays in tooltips and aria for support. */
+
+const sentence = (raw: string): string => {
+  const text = raw.replace(/[_-]/g, ' ').trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
+
+const flowStates: Readonly<Record<string, string>> = { candidate: 'Draft', active: 'Published', retired: 'Retired', rejected: 'Rejected' };
+const stepTypes: Readonly<Record<string, string>> = {
+  say: 'Say',
+  collect: 'Collect',
+  agent: 'AI', // "agent" is a person in this product; the AI step is the AI
+  confirm: 'Confirm',
+  action: 'Action',
+  end: 'End',
+  escalate: 'Hand to a person',
+};
+const tiers: Readonly<Record<string, string>> = { unverified: 'Not verified', verified: 'Verified' };
+
+export const flowStateLabel = (state: string): string => flowStates[state] ?? sentence(state);
+export const stepTypeLabel = (type: string): string => stepTypes[type] ?? sentence(type);
+export const tierLabel = (tier: string): string => tiers[tier] ?? sentence(tier);
+
+/** 'v002' is 'v2'. Anything else comes back unchanged. */
+export const formatVersion = (version: string): string => {
+  const match = /^v0*(\d+)$/.exec(version);
+  return match?.[1] === undefined ? version : `v${match[1]}`;
+};
+
+const refusals: Readonly<Record<string, string>> = {
+  version_candidate: 'This version is still a draft. Publish it first.',
+  version_rejected: 'This version was rejected.',
+  version_unverified: 'This version has not passed the gate checks.',
+  unknown_version: 'This version no longer exists.',
+  not_loaded: 'The call service has not loaded this version.',
+  not_adopted: 'The call service has not taken up this version.',
+  adopt_refused: 'The call service refused this version.',
+  not_a_candidate: 'Only a draft can be published, and this version is not a draft.',
+  file_changed: 'The version changed after it was saved. Save it again, then publish.',
+  prompt_not_active: 'An AI step uses a prompt that is not active.',
+  validation_failed: 'The flow has errors that the checks found.',
+  walk_failed: 'The test walk through the flow failed.',
+};
+
+/** Why the server refused a publish or a bind, in plain words. A reason this console does not know says so, never the raw code. */
+export const refusalLabel = (reason: string): string => refusals[reason] ?? 'The server refused it and gave a reason this console does not know yet.';

@@ -1,15 +1,30 @@
-import { Banner } from '@/ui';
+import { Banner, Button } from '@/ui';
 import { localClock } from './localTime';
-import { useLiveState } from './LiveProvider';
+import { useLiveRetry, useLiveState } from './LiveProvider';
+import { liveMessages } from './messages';
 
-/** The Disconnected state (spec 4.3): shown only while the stream is down and has been up before or is retrying. */
+/** The Disconnected state (spec 4.3): shown while the stream is down (retrying) or has given up (stopped). */
 export function LiveBanner() {
   const { status, attempt, lastFreshAt } = useLiveState();
-  if (status !== 'reconnecting') return null;
+  const retry = useLiveRetry();
+  if (status !== 'reconnecting' && status !== 'stopped') return null;
+  const since = lastFreshAt !== undefined && <> Showing data from {localClock(lastFreshAt)}.</>;
+  if (status === 'stopped') {
+    return (
+      <Banner
+        tone="warning"
+        title={liveMessages.stoppedTitle}
+        action={<Button onClick={retry}>{liveMessages.retry}</Button>}
+      >
+        {liveMessages.stoppedBody}
+        {since}
+      </Banner>
+    );
+  }
   return (
-    <Banner tone="warning" title="Live updates paused.">
-      Reconnecting (attempt {attempt}).
-      {lastFreshAt !== undefined && <> Showing data from {localClock(lastFreshAt)}.</>}
+    <Banner tone="warning" title={liveMessages.pausedTitle}>
+      Reconnecting (attempt {Math.max(attempt, 1)}).
+      {since}
     </Banner>
   );
 }

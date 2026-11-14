@@ -15,6 +15,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import traceback
 import threading
 import time
 from dataclasses import dataclass
@@ -23,13 +24,45 @@ from pathlib import Path
 import httpx
 
 REPO = Path(__file__).resolve().parent.parent
+SID = "PA_preflight"  # the participant sid the worker reports for the caller; flow routes check it
 sys.path.insert(0, str(REPO))  # run as a script
+from scripts.preflight_publish import login, publish_and_bind, repo_flows_untouched, tree_hash  # noqa: E402
 from scripts.preflight_wire import Wire, capture_sse, fetch, fetch_flows, sse_live, sse_resume, sse_summary, wrong_password_login  # noqa: E402
 CS_PORT, GW_PORT = 8911, 8900
 CS, GW = f"http://127.0.0.1:{CS_PORT}", f"http://127.0.0.1:{GW_PORT}"
+STACK_CALLSTATE = 8800  # the compose stack's call-state: a preflight beside the stack must never take it
 CARD, PIN = "4111111111111111", "4821"  # planted fakes, the same as e2e/tests/demo-1.spec.mjs
 BUILD = "cd synapse/console/web && npm ci --ignore-scripts && npm run build"
 OWNER_CS, OWNER_GW, OWNER_UI = "call-live synapse-d1", "gateway synapse-42", "console-screens synapse-45"
+
+
+def set_ports(gateway: int, callstate: int) -> None:
+    """Sets the module's ports and URLs (main calls it once, before anything starts). Raises ValueError on a bad pair."""
+    for n in (gateway, callstate):
+        if not 1024 <= n <= 65535 or n == STACK_CALLSTATE:
+            raise ValueError(f"port {n} is not allowed: use 1024-65535 and not {STACK_CALLSTATE}")
+    if gateway == callstate:
+        raise ValueError("the gateway and call-state ports must differ")
+    global CS_PORT, GW_PORT, CS, GW
+    CS_PORT, GW_PORT = callstate, gateway
+    CS, GW = f"http://127.0.0.1:{CS_PORT}", f"http://127.0.0.1:{GW_PORT}"
+
+
+def host_check(report: Report, base: str, port: int) -> None:
+    """The gateway's Host check on its configured port: its own host:port is served, another port or name is a 403 host_not_allowed."""
+    def get(host):
+        return httpx.get(base + "/api/health", headers={"Host": host})
+    ok = get(f"127.0.0.1:{port}").status_code == 200
+    other = get(f"127.0.0.1:{port + 1}")
+    evil = get("evil.example")
+    refused = all(r.status_code == 403 and "host_not_allowed" in r.text for r in (other, evil))
+    report.add("wrong host refused, own host:port accepted", "PASS" if ok and refused else "FAIL",
+               "" if ok and refused else f"own {200 if ok else 'refused'}, other port {other.status_code}, other name {evil.status_code}")
+
+
+def frames(e: BaseException) -> str:
+    """Where an exception came from: one indented line per frame, file basename:line function. No message, no locals."""
+    return "".join(f"\n          {Path(f.filename).name}:{f.lineno} {f.name}" for f in traceback.extract_tb(e.__traceback__))
 
 
 def mask(card: str) -> str:
@@ -179,15 +212,18 @@ def play_call(c: httpx.Client, base: str, handoff: Path, report: Report, staff_t
     if meta.get("call_id") != cid:
         out["end"] = report.add("worker token handoff", "FAIL", "the fake dispatcher wrote nothing for this call")
         return out
-    auth = {"Authorization": f"Bearer {meta['worker_token']}"}
+    auth = {"Authorization": f"Bearer {meta['worker_token']}", "X-Caller-Sid": SID}
 
     def worker(step, path, body=None, what="status"):
         v, code = probe(c, "POST", f"/calls/{cid}/{path}", headers=auth, **({"json": body} if body is not None else {}))
         return out.setdefault(step, report.add(step, v, f"{what} {code}" if v == "FAIL" else ""))
 
-    worker("caller joined", "caller_joined")
+    worker("caller joined", "caller_joined", {"sid": SID})
     time.sleep(pause)
-    # lost_card_line v001: front -> (handoff_lost_card) -> lost_card, the way the worker moves the pinned flow
+    # the handoff gate needs a verified caller; the customer is the planted one the CARD and PIN above belong to
+    probe(c, "POST", f"/calls/{cid}/verify", headers={"X-Keypad-Token": r.json()["keypad_token"]},
+          json={"customer_id": "C1001", "pin": PIN, "card_last4": CARD[-4:]})
+    # the bound flow: front -> (handoff_lost_card) -> lost_card (main_line and lost_card_line share it), the way the worker moves the pinned flow
     worker("handoff", "handoff", {"to": "lost_card"})
     time.sleep(pause)
     worker("joined", "joined", {"agent": "lost_card"})
@@ -195,8 +231,9 @@ def play_call(c: httpx.Client, base: str, handoff: Path, report: Report, staff_t
     r = c.get(f"/calls/{cid}/flow", headers=auth)
     pos = r.json() if r.status_code == 200 else {}
     out["flow_step"] = pos.get("step")
-    good = (pos.get("flow"), pos.get("version"), pos.get("step")) == ("lost_card_line", "v001", "lost_card")
-    report.add("call pinned to lost_card_line v001 and moved to step lost_card", "PASS" if good else "FAIL",
+    bound = json.loads((REPO / "flows" / "entrypoints.json").read_text())["lines"]["main"]  # the line the call asked for
+    good = (pos.get("flow"), pos.get("version"), pos.get("step")) == (bound["flow"], bound["version"], "lost_card")
+    report.add(f"call pinned to {bound['flow']} {bound['version']} and moved to step lost_card", "PASS" if good else "FAIL",
                "" if good else f"flow {pos.get('flow')} {pos.get('version')} step {pos.get('step')} (status {r.status_code})")
     time.sleep(pause)
     for seq, (who, text) in enumerate((("caller", f"my card is {CARD} and my pin is {PIN}"), ("agent", "thanks, I can help with that card"))):
@@ -217,8 +254,9 @@ def play_unpinned(c: httpx.Client, base: str, handoff: Path) -> str | None:
     if r.status_code != 200:
         return None
     cid = r.json()["call_id"]
-    auth = {"Authorization": "Bearer " + json.loads(handoff.read_text())["worker_token"]}
-    ok = all(c.post(f"/calls/{cid}/{p}", headers=auth).status_code == 200 for p in ("caller_joined", "end"))
+    auth = {"Authorization": "Bearer " + json.loads(handoff.read_text())["worker_token"], "X-Caller-Sid": SID}
+    ok = all(c.post(f"/calls/{cid}/{p}", headers=auth, json={"sid": SID} if p == "caller_joined" else None).status_code == 200
+             for p in ("caller_joined", "end"))
     return cid if ok else None
 
 
@@ -307,7 +345,7 @@ def run_playwright(web: dict, report: Report, root: Path, spec: str = "preflight
     try:
         subprocess.run([npx, "playwright", "test", "-c", "playwright.preflight.config.mjs", spec], cwd=e2e, timeout=timeout, check=False,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-                       env={**os.environ, **web, "PREFLIGHT_RESULT": str(result), "PREFLIGHT_PAGES_RESULT": str(result), "PREFLIGHT_BASE": GW})
+                       env={**os.environ, **web, "PREFLIGHT_RESULT": str(result), "PREFLIGHT_PAGES_RESULT": str(result), "PREFLIGHT_BASE": GW, "PREFLIGHT_GW_PORT": str(GW_PORT)})
     except subprocess.TimeoutExpired:
         report.add("browser steps", "FAIL", f"timed out after {timeout} s")
     rows = json.loads(result.read_text()) if result.exists() else []
@@ -322,7 +360,14 @@ def main(argv=None) -> int:
     ap.add_argument("--web-dir")
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--wire-dir", nargs="?", const="results/wire", help="save the gateway's raw JSON bodies here (default folder results/wire/)")
+    ap.add_argument("--gateway-port", type=int, default=8900, help="port for the gateway (default 8900)")
+    ap.add_argument("--callstate-port", type=int, default=8911, help="port for call-state (default 8911)")
     a = ap.parse_args(argv)
+    try:
+        set_ports(a.gateway_port, a.callstate_port)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 2
     web_dir = Path(a.web_dir) if a.web_dir else REPO / "synapse/console/web/dist"
     if not (web_dir / "index.html").is_file():
         print(f"the console web build is missing at {web_dir.name}/: build it with `{BUILD}` or pass --web-dir", file=sys.stderr)
@@ -335,6 +380,7 @@ def main(argv=None) -> int:
                       "LIVEKIT_API_SECRET": "preflight-fake-secret-" + "0" * 24, "STAFF_TOKEN_FILE": str(w.staff_token),
                       "STATE_DB": str(w.callstate_db), "AUDIT_LOG": str(w.audit), "HANDOFF_FILE": str(w.handoff),
                       "FLOWS_ROOT": str(w.root / "flows")}
+            repo_flows = tree_hash(REPO / "flows")
             shutil.copytree(REPO / "flows", w.root / "flows")  # call-state reads a copy: the repo's own folder is never touched
             procs.append(start([sys.executable, "scripts/preflight_callstate.py"], cs_env))
             if report.add("call-state starts", "PASS" if wait_ready(CS) else "FAIL") == "FAIL":
@@ -345,19 +391,18 @@ def main(argv=None) -> int:
             if report.add("admin made by the local command", "PASS" if code == 0 else "FAIL", f"exit {code}") == "FAIL":
                 return report_out(report)
             gw_env = {"CONSOLE_DATA_DIR": str(w.console_data), "CONSOLE_WEB_DIR": str(web_dir), "CONSOLE_CALLSTATE_URL": CS,
-                      "CONSOLE_INSECURE_LOOPBACK_COOKIES": "1", "STAFF_TOKEN_FILE": str(w.staff_token)}
-            procs.append(start([sys.executable, "-m", "synapse.console", "serve", "--port", str(GW_PORT)], gw_env))
+                      "CONSOLE_INSECURE_LOOPBACK_COOKIES": "1", "STAFF_TOKEN_FILE": str(w.staff_token),
+                      "GATEWAY_PORT": str(GW_PORT), "FLOWS_ROOT": str(w.root / "flows")}  # the gateway writes the temp copy, never the repo's flows/
+            procs.append(start([sys.executable, "scripts/preflight_gateway.py"], gw_env))
             if report.add("gateway starts", "PASS" if wait_ready(GW, path="/api/health") else "FAIL") == "FAIL":
                 return report_out(report)
-            wrong = httpx.get(GW + "/api/health", headers={"Host": "evil.example"})
-            ok = wrong.status_code == 403 and "host_not_allowed" in wrong.text
-            report.add("wrong host refused", "PASS" if ok else "FAIL", "" if ok else f"status {wrong.status_code}")
+            host_check(report, GW, GW_PORT)
             hdr = {"X-Staff-Token": token}
             gw, wire, stop_sse, seen, sse_thread = httpx.Client(base_url=GW, timeout=10), None, threading.Event(), {}, None
             if a.wire_dir:
                 wire = Wire(REPO / a.wire_dir, [token, password])
-                login = gw.post("/api/login", headers={"Origin": GW}, json={"username": name, "password": password})
-                report.add("wire login", "PASS" if login.status_code == 204 else "FAIL", f"status {login.status_code}")
+                first = gw.post("/api/login", headers={"Origin": GW}, json={"username": name, "password": password})
+                report.add("wire login", "PASS" if first.status_code == 204 else "FAIL", f"status {first.status_code}")
                 fetch(gw, wire, report, "me", "/api/me")
                 fetch(gw, wire, report, "health", "/api/health")
                 fetch_flows(gw, wire, report)
@@ -384,8 +429,8 @@ def main(argv=None) -> int:
             with httpx.Client(base_url=CS, timeout=10) as c:  # a second call, left live, for the live detail page
                 live = c.post("/calls", headers={"Origin": CS}, json={"line": "main"})
                 if live.status_code == 200:  # it is in the flow's second step, like a real live call
-                    live_auth = {"Authorization": "Bearer " + json.loads(w.handoff.read_text())["worker_token"]}
-                    c.post(f"/calls/{live.json()['call_id']}/caller_joined", headers=live_auth)
+                    live_auth = {"Authorization": "Bearer " + json.loads(w.handoff.read_text())["worker_token"], "X-Caller-Sid": SID}
+                    c.post(f"/calls/{live.json()['call_id']}/caller_joined", headers=live_auth, json={"sid": SID})
                     worker_flow_walk(c, live.json()["call_id"], live_auth)
             web = {"PREFLIGHT_USER": name, "PREFLIGHT_PASSWORD": password, "PREFLIGHT_CALL_ID": call.get("id", ""),
                    "PREFLIGHT_LIVE_ID": live.json().get("call_id", "") if live.status_code == 200 else "",
@@ -404,8 +449,16 @@ def main(argv=None) -> int:
                 sse_resume(gw, wire, report, seen)
             run_playwright(web, report, w.root)
             run_playwright(web, report, w.root, "preflight-pages.spec.mjs", 300)
+            # last, so the browser specs run on the original flows; the run ends with the line bound back to the original version
+            with httpx.Client(base_url=GW, timeout=20) as pub, httpx.Client(base_url=CS, timeout=10) as c:
+                wh = login(pub, GW, name, password)
+                if wh is None:
+                    report.add("publish-and-bind login", "FAIL")
+                else:
+                    publish_and_bind(pub, wh, c, CS, hdr, w.handoff, w.root / "flows", report, wire)
+            repo_flows_untouched(REPO, repo_flows, report)
         except Exception as e:  # a real failure of the script itself: name the type only
-            report.add("preflight", "FAIL", type(e).__name__)
+            report.add("preflight", "FAIL", type(e).__name__ + frames(e))
         finally:
             for p in procs:
                 stop(p)

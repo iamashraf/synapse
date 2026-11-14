@@ -2,6 +2,7 @@
 
 One process writes a log directory. Threads inside it are serialised by one lock. Fail closed: any I/O failure raises
 AuditUnavailable and marks the chain degraded; the caller refuses the action the row was for."""
+import fcntl
 import json
 import logging
 import os
@@ -16,11 +17,15 @@ from synapse.audit.verify import HEAD, ZERO, Last, head_error, mac_of, segments,
 
 log = logging.getLogger("synapse.audit")
 
-_DURABLE = ("attempt", "system")  # fsync these rows (Ruling 8); decision and outcome rows are flushed only
+LOCK = "chain.lock"
 
 
 class AuditUnavailable(Exception):
     """The row could not be written. Refuse the action it was for."""
+
+
+class AuditLocked(AuditUnavailable):
+    """Another writer holds this audit directory; two writers would fork the chain."""
 
 
 class OpenReport(NamedTuple):
@@ -56,6 +61,8 @@ class Chain:
         self._lock = threading.Lock()
         self._report: OpenReport | None = None
         self._fd: int | None = None
+        self._lock_fd: int | None = None
+        self._new_file = False  # the segment was just created: its directory entry must be synced
         self._seg_no = 0
         self._size = 0
         self._rows = 0  # rows in the current segment
@@ -76,6 +83,29 @@ class Chain:
 
     def _open(self) -> OpenReport:
         self.log_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self._take_lock()
+        try:
+            return self._open_locked()
+        except BaseException:
+            self._release_lock()
+            raise
+
+    def _take_lock(self) -> None:
+        fd = os.open(self.log_dir / LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            raise AuditLocked("another writer holds this audit directory") from None
+        self._lock_fd = fd  # released by close(), or by the OS when the process exits
+
+    def _release_lock(self) -> None:
+        if self._lock_fd is not None:
+            os.close(self._lock_fd)
+            self._lock_fd = None
+
+    def _open_locked(self) -> OpenReport:
+        # room for a chain.base anchor and a reseal journal (piece 20): a chain starts at the first row of the oldest segment
         segs = segments(self.log_dir)
         if not segs:
             self._start_segment(1, None, _system("audit.start"))
@@ -117,8 +147,8 @@ class Chain:
         fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         self._close_fd()
         self._fd, self._seg_no, self._size, self._rows, self._last = fd, no, path.stat().st_size, 0, last
+        self._new_file = True
         self._put(first)
-        self._sync_dir()
 
     # ---- writing -------------------------------------------------------------------------------------------
 
@@ -180,10 +210,11 @@ class Chain:
         self._size += len(line)
         self._rows += 1
         self._last = Last(d["seq"], d["mac"], d["kid"], d["action"], d["resource"])
-        durable = event.kind in _DURABLE
-        if durable:
-            os.fsync(self._fd)
-        self._write_head(durable)
+        os.fsync(self._fd)  # the row is on disk before the head can point at it, so a crash never leaves head ahead
+        if self._new_file:
+            self._sync_dir()
+            self._new_file = False
+        self._write_head(durable=True)
         return row
 
     def _write_head(self, durable: bool) -> None:
@@ -212,4 +243,5 @@ class Chain:
     def close(self) -> None:
         with self._lock:
             self._close_fd()
+            self._release_lock()
             self._report = None

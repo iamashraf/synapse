@@ -5,6 +5,9 @@ import type { IconName } from './icons';
 import { toneClass, toneIcon, type Tone } from './tone';
 import './Pill.css';
 
+/** Longer labels may wrap; short ones stay on one line. */
+const SHORT_LABEL = 24;
+
 interface PillProps {
   readonly tone: Tone;
   /** The word. A status is always colour, icon and word. */
@@ -16,7 +19,7 @@ interface PillProps {
 
 export function Pill({ tone, children, emphasis = 'tint', icon }: PillProps) {
   return (
-    <span className={cx('pill', toneClass(tone), emphasis === 'solid' && 'solid')}>
+    <span className={cx('pill', toneClass(tone), emphasis === 'solid' && 'solid', typeof children === 'string' && children.length > SHORT_LABEL && 'wrap')}>
       <Icon name={icon ?? toneIcon[tone]} size="sm" />
       {children}
     </span>

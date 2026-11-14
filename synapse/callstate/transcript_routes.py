@@ -1,11 +1,12 @@
+import threading
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Header, HTTPException, Response
+from fastapi import APIRouter, Header, HTTPException, Path, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from .ctx import Ctx
-from .transcript import add_line
+from .transcript import add_line, mark_truncated, update_line
 
 
 class LineBody(BaseModel):
@@ -13,20 +14,114 @@ class LineBody(BaseModel):
     who: Literal["caller", "agent"]
     text: str = Field(max_length=2000)  # masked first, then cut to MAX_TEXT: a number split by the cut cannot leak
     seq: int = Field(ge=0)
+    final: bool = True
+
+
+class UpdateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=2000)
+    final: bool
+
+
+class SpeakingBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    who: Literal["caller", "agent"]
+    on: bool
+
+
+MAX_TRACKED = 2000
+
+
+class Window:
+    """Sliding-window limit per key. The table is bounded: stale keys go first, then the oldest key."""
+
+    def __init__(self, limit: int, window: float, max_tracked: int = MAX_TRACKED):
+        self.limit, self.window, self.max_tracked = limit, window, max_tracked
+        self.hits: dict = {}
+        self._lock = threading.Lock()
+
+    def admit(self, key, now: float) -> bool:
+        with self._lock:
+            if key not in self.hits and len(self.hits) >= self.max_tracked:
+                self.hits = {k: v for k, v in self.hits.items() if v[-1] > now - self.window}
+                if len(self.hits) >= self.max_tracked:
+                    del self.hits[next(iter(self.hits))]
+            times = [t for t in self.hits.get(key, []) if t > now - self.window]
+            ok = len(times) < self.limit
+            if ok:
+                times.append(now)
+            self.hits.pop(key, None)  # re-insert: dict order is least recently used first
+            self.hits[key] = times
+            return ok
 
 
 def router(ctx: Ctx) -> APIRouter:
     r = APIRouter()
+    updates, finals, speaking = Window(5, 1.0), Window(20, 1.0), Window(10, 1.0)  # all per call: a rotating seq is no new key
+    busy = HTTPException(429, "too many requests", headers={"Retry-After": "1"})
 
     @r.post("/calls/{call_id}/transcript", status_code=204)
-    def transcript(call_id: str, body: LineBody, authorization: str = Header("")):
+    def transcript(call_id: str, body: LineBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                   _gate=ctx.gate("call.transcript_write")):
         ctx.worker_call(call_id, authorization)
         with ctx.mutate(call_id) as call:
+            if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
+                ctx.check_caller(call, x_caller_sid)
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
             at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             add_line(call.setdefault("transcript", []), body.who, body.text, body.seq, at,
-                     secrets=(call.get("keypad_token", ""), call.get("worker_token", "")))
+                     secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), final=body.final)
         return Response(status_code=204)  # events are written by create_app's mutate, which diffs the list
+
+    @r.post("/calls/{call_id}/transcript/{seq}/cut", status_code=204)
+    def cut(call_id: str, seq: int = Path(ge=0), authorization: str = Header(""), x_caller_sid: str = Header(""),
+            _gate=ctx.gate("call.transcript_write")):
+        ctx.worker_call(call_id, authorization)
+        with ctx.mutate(call_id) as call:
+            if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
+                ctx.check_caller(call, x_caller_sid)
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            lines = call.get("transcript") or []
+            if not any(l["seq"] == seq for l in lines):
+                raise HTTPException(404, "no such line")
+            mark_truncated(lines, seq)  # already cut: nothing changes, so no event and no write
+        return Response(status_code=204)  # the event comes from create_app's mutate diff; no audit row
+
+    @r.patch("/calls/{call_id}/transcript/{seq}", status_code=204)
+    def update(call_id: str, body: UpdateBody, seq: int = Path(ge=0), authorization: str = Header(""), x_caller_sid: str = Header(""),
+               _gate=ctx.gate("call.transcript_write")):
+        ctx.worker_call(call_id, authorization)
+        if not (finals if body.final else updates).admit(call_id, ctx.clock()):  # after auth, before the 404: made-up seqs count
+            raise busy
+        with ctx.mutate(call_id) as call:
+            if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
+                ctx.check_caller(call, x_caller_sid)
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            done = update_line(call.setdefault("transcript", []), seq, body.text, body.final,
+                               secrets=(call.get("keypad_token", ""), call.get("worker_token", "")))
+            if done == "missing":
+                raise HTTPException(404, "no such line")
+            if done == "final":
+                raise HTTPException(409, "line is final")
+        return Response(status_code=204)  # "ignored" changed nothing, so the mutate diff writes no event
+
+    @r.post("/calls/{call_id}/speaking", status_code=204)
+    def speak(call_id: str, body: SpeakingBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
+              _gate=ctx.gate("call.transcript_write")):
+        ctx.worker_call(call_id, authorization)
+        if not speaking.admit(call_id, ctx.clock()):
+            raise busy
+        with ctx.mutate(call_id) as call:  # the ended check and the row share one lock and one transaction
+            if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
+                ctx.check_caller(call, x_caller_sid)
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.speaking",
+                                   "data": {"who": body.who, "on": body.on}, "replaces": "who"}])  # nothing is stored on the call
+        return Response(status_code=204)
 
     return r

@@ -1,11 +1,11 @@
-.tblwrap { overflow: auto; max-height: 100%; }
+.tblwrap { position: relative; overflow: auto; max-height: 100%; } /* contains the absolutely placed .sr spans in cells, so they cannot widen the page */
 .tblwrap.stale { opacity: .6; }
 .tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-sm); }
 .tbl th {
   position: sticky;
   top: 0;
   z-index: 1;
-  height: var(--target-min);
+  min-height: var(--target-min);
   padding: 0 var(--s-3);
   background: var(--bg-sunken);
   text-align: left;
@@ -18,13 +18,10 @@
 .tbl th button { all: unset; cursor: pointer; display: inline-flex; gap: var(--s-1); align-items: center; }
 .tbl th button:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
 .tbl td {
-  height: var(--row-h);
-  padding: 0 var(--s-3);
+  height: var(--row-h); /* a table cell's height is already a minimum: it grows with wrapped text */
+  padding: var(--s-1) var(--s-3);
   border-bottom: var(--bw) solid var(--line);
-  white-space: nowrap;
-  max-width: var(--nowrap-cell-max);
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .tbl tbody tr:hover td { background: var(--bg-hover); }
 .tbl tr[aria-current="true"] td { background: var(--bg-selected); }
@@ -34,3 +31,9 @@
 .tbl tr.spine-human { --sp: var(--human); }
 .tbl tr.spine-locked { --sp: var(--locked); }
 :root[data-density="compact"] .tbl td, :root[data-density="compact"] .tbl th { padding: 0 var(--s-2); }
+.tblwrap.sticky-first .tbl th:first-child,
+.tblwrap.sticky-first .tbl td:first-child { position: sticky; left: 0; border-right: var(--bw) solid var(--line); }
+.tblwrap.sticky-first .tbl td:first-child { background: var(--bg-surface); z-index: 1; }
+.tblwrap.sticky-first .tbl th:first-child { z-index: 2; }
+.tblwrap.sticky-first .tbl tbody tr:hover td:first-child { background: var(--bg-hover); }
+.tblwrap.sticky-first .tbl tr[aria-current="true"] td:first-child { background: var(--bg-selected); }

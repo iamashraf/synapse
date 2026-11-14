@@ -1,0 +1,19 @@
+.flows-inspector { width: calc(var(--s-7) * 7); flex: none; overflow-y: auto; padding: var(--s-3) var(--s-4); background: var(--bg-surface); border-left: var(--bw) solid var(--line); display: flex; flex-direction: column; gap: var(--s-3); }
+.flows-inspector h4, .flows-inspector h5 { margin: var(--s-2) 0 0; font-size: var(--fs-sm); color: var(--text-2); }
+.flows-inspector-reason { margin: 0; display: flex; gap: var(--s-2); align-items: center; padding: var(--s-2) var(--s-3); border: var(--bw) dashed var(--line-strong); border-radius: var(--r-1); color: var(--text-2); font-size: var(--fs-sm); }
+.flows-inspector-head { display: flex; align-items: center; gap: var(--s-2); }
+.flows-inspector-head > div { flex: 1; min-width: 0; }
+.flows-inspector-title { margin: 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
+.flows-inspector-sub { margin: 0; font-size: var(--fs-xs); color: var(--text-2); }
+.flows-inspector-kv { display: grid; grid-template-columns: var(--kv-label-w) 1fr; gap: var(--s-1) var(--s-2); margin: 0; font-size: var(--fs-sm); }
+.flows-inspector-kv dt { color: var(--text-2); }
+.flows-inspector-kv dd { margin: 0; overflow-wrap: anywhere; }
+.flows-inspector-issues { margin: 0; padding-left: var(--s-4); font-size: var(--fs-sm); }
+.flows-inspector-edge { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-2) var(--s-3); border: var(--bw) solid var(--line); border-radius: var(--r-1); }
+.flows-inspector-edge-title { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.flows-inspector-in { margin: 0; padding-left: var(--s-4); font-size: var(--fs-sm); }
+.flows-inspector-fixed { padding: var(--s-1) var(--s-2); background: var(--locked-bg); border: var(--bw) solid var(--locked-bd); border-radius: var(--r-1); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.flows-inspector-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
+.flows-inspector .in[type="checkbox"] { width: auto; height: auto; align-self: flex-start; }
+.flows-inspector .in[readonly] { color: var(--text-2); border-style: dashed; }
+@media (max-width: 900px) { .flows-inspector { width: auto; border-left: 0; border-top: var(--bw) solid var(--line); } }

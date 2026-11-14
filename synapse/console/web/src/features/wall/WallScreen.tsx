@@ -17,12 +17,13 @@ import {
   Timer,
   UntrustedText,
   cx,
+  formatClock as clock,
+  timeMs,
   href,
   useRouter,
   type Column,
   type SortState,
 } from '@/ui';
-import { formatClock as clock, timeMs } from './clock';
 import { endedReasonText, messages } from './messages';
 import { wallTestIds } from './testIds';
 import { useWallCalls } from './queries';

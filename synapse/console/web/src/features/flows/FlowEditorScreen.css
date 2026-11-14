@@ -1,11 +1,11 @@
-.flows-editor { display: flex; flex-direction: column; gap: var(--gap); }
+.flows-editor { display: flex; flex-direction: column; gap: var(--gap); height: 100%; }
 .flows-editor-back { display: inline-flex; align-items: center; gap: var(--s-1); align-self: flex-start; font-size: var(--fs-sm); }
 .flows-editor-back .ic { transform: scaleX(-1); }
 .flows-editor-sha { color: var(--text-2); }
 .flows-editor-stage {
-  /* Top bar, back link, header and toolbar sit above the stage. */
-  height: calc(100dvh - var(--topbar-h) - var(--s-7) * 6);
+  /* Fills what the header and toolbar leave (FlowEditable.css makes it flex: 1). */
   min-height: 24rem;
   border: var(--bw) solid var(--line); border-radius: var(--r-2); overflow: hidden;
 }
+@media (max-width: 900px) { .flows-editor { height: auto; } }
 .flows-editor-reason { margin: 0; display: flex; align-items: center; gap: var(--s-3); color: var(--text-2); font-size: var(--fs-sm); }

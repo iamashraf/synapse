@@ -11,7 +11,7 @@ from collections import deque
 import pytest
 from fastapi.testclient import TestClient
 
-from contract_world import DEFAULT_STAFF_SECRET, Tap, build_world
+from contract_world import DEFAULT_STAFF_SECRET, SID, Tap, build_world
 from flow_registry_fixtures import v002_flows
 from synapse.console.sessions import IDLE
 from synapse.callstate.app import create_app
@@ -186,17 +186,17 @@ def _new(c, joined=False):
     call = c.post("/calls").json()
     call["worker_token"] = c.app.state.calls[call["call_id"]]["worker_token"]
     if joined:
-        r = c.post(f"/calls/{call['call_id']}/caller_joined", headers=_w(call))
+        r = c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": SID}, headers=_w(call))
         assert r.status_code == 200
     return call
 
 
 def _w(call):
-    return {"Authorization": f"Bearer {call['worker_token']}"}
+    return {"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": SID}
 
 
-def _state(c, call):
-    return c.get(f"/calls/{call['call_id']}/state", headers=_w(call)).json()["state"]
+def _state(c, call):  # the store, not the route: the route refuses a call nobody joined
+    return c.app.state.calls[call["call_id"]]["state"]
 
 
 def _expired_rows(audit, call):
@@ -225,7 +225,7 @@ def test_joined_call_past_the_30_minute_limit_is_ended_expired(env):
 def test_fake_pin_card_and_tokens_never_reach_audit_rows_or_logs(env, caplog):
     c, _, audit = env
     caplog.set_level(logging.DEBUG)
-    call = _new(c)
+    call = _new(c, joined=True)  # verify needs a recorded participant
     r = c.post(f"/calls/{call['call_id']}/verify", json={"customer_id": "C1001", "pin": FAKE_PIN, "card_last4": FAKE_CARD},
                headers={"X-Keypad-Token": call["keypad_token"]})
     assert r.status_code in (200, 401, 403, 422)

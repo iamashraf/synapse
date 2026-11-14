@@ -29,7 +29,8 @@ c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
 call = c.post("/calls").json()
 cid = call["call_id"]
 wt = app.state.calls[cid]["worker_token"]
-w = {"Authorization": f"Bearer {wt}"}
+w = {"Authorization": f"Bearer {wt}", "X-Caller-Sid": "PA_first"}
+c.post(f"/calls/{cid}/caller_joined", json={"sid": "PA_first"}, headers=w)
 print(json.dumps({"call_id": cid, "worker_token": wt, "keypad_token": call["keypad_token"]}), flush=True)
 c.post(f"/calls/{cid}/verify", json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"},
        headers={"X-Keypad-Token": call["keypad_token"]})

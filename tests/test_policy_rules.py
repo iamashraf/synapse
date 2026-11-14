@@ -79,7 +79,7 @@ def test_deny_by_default_for_each_identity(identity, listener):
 def test_no_credential_is_denied_everywhere_it_matters():
     anon = Subject("agent", "internal", None, None)
     for action in ACTIONS:
-        if action in ("health.read", "page.read"):
+        if action in ("health.read", "page.read", "test.reset_bank"):  # test.reset_bank: any CA identity, like health; the token is the second gate
             continue
         assert not authorize(anon, action, call_res(), OPEN).allow, action
 

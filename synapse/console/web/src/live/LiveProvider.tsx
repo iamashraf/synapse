@@ -17,7 +17,9 @@ export type LiveStatus =
   | 'off'
   | 'connecting'
   | 'open'
-  | 'reconnecting';
+  | 'reconnecting'
+  /** Gave up after MAX_ATTEMPTS failures in a row. The banner offers "Try again". */
+  | 'stopped';
 
 export interface LiveState {
   readonly status: LiveStatus;
@@ -32,6 +34,8 @@ type Handler = (event: LiveEvent) => void;
 interface LiveApi {
   readonly state: LiveState;
   readonly subscribe: (handler: Handler) => () => void;
+  /** Restart connecting after the provider has stopped. */
+  readonly retry: () => void;
 }
 
 const LiveContext = createContext<LiveApi | null>(null);
@@ -40,6 +44,13 @@ const OFF: LiveState = { status: 'off', attempt: 0, lastFreshAt: undefined };
 
 const BACKOFF_SECONDS = [1, 2, 4, 8, 16, 30] as const;
 const JITTER = 0.2;
+/** Consecutive failed connections before the provider stops retrying. */
+export const MAX_ATTEMPTS = 8;
+
+/** True when what is on screen may be out of date: the stream is retrying or has given up. */
+export function isLiveStale(status: LiveStatus): boolean {
+  return status === 'reconnecting' || status === 'stopped';
+}
 
 /** 1, 2, 4, 8, 16 then 30 seconds, each with up to 20 percent jitter either way (spec 6.3). */
 export function backoffMs(attempt: number, random: () => number = Math.random): number {
@@ -74,6 +85,7 @@ export function LiveProvider({
   const queryClient = useQueryClient();
   const [state, setState] = useState<LiveState>(OFF);
   const handlers = useRef(new Set<Handler>());
+  const restart = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     if (!enabled) return;
@@ -87,8 +99,8 @@ export function LiveProvider({
       setState((current) => ({ ...current, ...patch }));
     };
 
-    const connect = () => {
-      touch({ status: attempt === 0 ? 'connecting' : 'reconnecting', attempt });
+    const connect = (manual = false) => {
+      touch({ status: attempt === 0 && !manual ? 'connecting' : 'reconnecting', attempt });
       const target = lastEventId === undefined ? url : `${url}?last_event_id=${encodeURIComponent(lastEventId)}`;
       const opened = createSource(target);
       source = opened;
@@ -101,6 +113,10 @@ export function LiveProvider({
         if (stopped) return;
         opened.close();
         attempt += 1;
+        if (attempt >= MAX_ATTEMPTS) {
+          touch({ status: 'stopped', attempt });
+          return;
+        }
         touch({ status: 'reconnecting', attempt });
         timer = setTimeout(connect, backoffMs(attempt, random));
       });
@@ -120,6 +136,12 @@ export function LiveProvider({
       }
     };
 
+    restart.current = () => {
+      clearTimeout(timer);
+      source?.close();
+      attempt = 0;
+      connect(true);
+    };
     connect();
     return () => {
       stopped = true;
@@ -137,6 +159,9 @@ export function LiveProvider({
           handlers.current.delete(handler);
         };
       },
+      retry: () => {
+        restart.current();
+      },
     }),
     [state, enabled],
   );
@@ -153,6 +178,11 @@ function useLiveApi(): LiveApi {
 /** Connection state. Screens disable actions that need fresh data while `status` is "reconnecting". */
 export function useLiveState(): LiveState {
   return useLiveApi().state;
+}
+
+/** Restart the stream after status "stopped". */
+export function useLiveRetry(): () => void {
+  return useLiveApi().retry;
 }
 
 /** Run `handler` for every live event (offers and banners are not cached, so screens subscribe). */

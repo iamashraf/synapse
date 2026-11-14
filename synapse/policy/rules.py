@@ -22,10 +22,13 @@ MEMORY_ACTIONS, KNOWLEDGE_ACTIONS = F({"memory.recall", "memory.save"}), F({"kno
 RULES: tuple[Rule, ...] = (
     Rule("P0a", F({"page.read"}), listeners=PUBLIC),
     Rule("P0b", F({"health.read"}), listeners=INTERNAL, identities=F({"*"})),
+    Rule("P0c", F({"test.reset_bank"}), listeners=INTERNAL, identities=F({"e2e"})),  # the e2e helper only; the route exists only in the test posture
     Rule("P1", F({"call.create"}), listeners=PUBLIC, identities=F({"browser"}), conditions=("origin_allowed", "admitted")),
     Rule("P2", F({"call.verify"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}),
          conditions=("bound_to_call", "call_open", "no_other_customer", "account_unlocked")),
     Rule("P3", F({"call.end"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}), conditions=("bound_to_call",)),
+    Rule("P3v", F({"call.voice_leg"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}),
+         conditions=("bound_to_call", "call_open")),  # a chat caller adds a voice leg; the route refuses a call that is not chat
     Rule("P3a", F({"call.end", "call.closed"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     Rule("P4", F({"call.read_state", "call.read_record"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call",)),
@@ -50,13 +53,31 @@ RULES: tuple[Rule, ...] = (
          conditions=("bound_to_call", "call_not_ended")),
     Rule("P10L", KNOWLEDGE_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call", "call_not_ended"), legacy=True),
+    # voice login: the worker's routes (the route refuses an ended call or too low a tier itself)
+    Rule("P5v", F({"call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint"}),
+         listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
+    # flow reads: a read that may write one system flow row (lazy expiry moves a position the clock owes), as /record does
+    Rule("P4f", F({"call.flow_read", "call.flow_graph_read", "call.chat_read"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
+         conditions=("bound_to_call",)),
+    # the worker's writes of the position, one audit row (hold) or the transcript; the route refuses an ended call itself
+    Rule("P5f", F({"call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold",
+                   "call.transcript_write", "call.chat_ack"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
+    # staff routes: the console's identity only (X-Staff-Token is checked by call-state, outside the library); no call binding.
+    # The call reads may write one system flow row (lazy expiry), flows_reload writes one flow_store/reloaded row and changes no call
+    Rule("P30", F({"staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload"}),
+         listeners=INTERNAL, identities=F({"console"})),
+    Rule("P31", F({"staff.call_state_read"}), listeners=INTERNAL, identities=F({"console", "e2e"})),
+    Rule("P32", F({"staff.bank_counts"}), listeners=INTERNAL, identities=F({"e2e"})),  # stack.sh seed: counts only, no PII
     Rule("P28", F({"staff.manage"}), effect="deny"),
 ) + ESCALATION_RULES
 
 _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff", "call.joined", "call.caller_joined",
           "memory.save", "memory.forget",
           "escalation.raise", "escalation.cancel", "presence.set", "presence.offline", "escalation.accept",
-          "escalation.decline", "call.flag", "routing.edit", "escalation.move"}
+          "escalation.decline", "call.flag", "routing.edit", "escalation.move",
+          "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.voice_leg",
+          "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
+          "staff.flows_reload"}
 ACTIONS: dict[str, ActionSpec] = {
     a: ActionSpec(state_changing=a in _SAVES or (a.startswith("bank.") and a != "bank.list_cards"),
                   audit_allow=a not in ("health.read", "page.read", "presence.heartbeat"))

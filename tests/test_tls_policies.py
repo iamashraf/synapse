@@ -1,0 +1,82 @@
+"""Every route-policy table pinned whole. A track that adds a row updates this literal in the same commit: that is the point."""
+from synapse.tls import policies
+
+A, B, W, C = {"agent"}, {"browser"}, {"*"}, {"console"}
+
+CALLSTATE = {
+    "POST /calls": B,
+    "POST /calls/{call_id}/verify": B,
+    "MOUNT /sdk": B,
+    "MOUNT /": B,
+    "POST /calls/{call_id}/end": {"browser", "agent"},
+    "GET /calls/{call_id}/state": {"agent", "memory", "knowledge"},
+    "GET /calls/{call_id}/record": A,
+    "POST /calls/{call_id}/handoff": A,
+    "POST /calls/{call_id}/joined": A,
+    "POST /calls/{call_id}/caller_joined": A,
+    "POST /calls/{call_id}/closed": A,
+    "POST /calls/{call_id}/action/list_cards": A,
+    "POST /calls/{call_id}/action/request_freeze": A,
+    "POST /calls/{call_id}/action/confirm_freeze": A,
+    "POST /calls/{call_id}/action/freeze_card": A,
+    "GET /calls/{call_id}/flow": A,
+    "GET /calls/{call_id}/flow/graph": A,
+    "POST /calls/{call_id}/flow/event": A,
+    "POST /calls/{call_id}/flow/turn": A,
+    "POST /calls/{call_id}/flow/entered": A,
+    "POST /calls/{call_id}/flow/spoken": A,
+    "POST /calls/{call_id}/flow/hold": A,
+    "POST /calls/{call_id}/transcript": A,
+    "POST /calls/{call_id}/transcript/{seq}/cut": A,
+    "PATCH /calls/{call_id}/transcript/{seq}": A,
+    "POST /calls/{call_id}/speaking": A,
+    "GET /calls/{call_id}/chat/inbound": A,
+    "POST /calls/{call_id}/chat/inbound/ack": A,
+    "POST /calls/{call_id}/voice-leg": {"browser"},
+    "GET /staff/bank/counts": {"e2e"},
+    "GET /staff/calls": C,
+    "GET /staff/calls/{call_id}": C,
+    "GET /staff/calls/{call_id}/state": {"console", "e2e"},
+    "GET /staff/events": C,
+    "POST /staff/flows/reload": C,
+    "GET /staff/flows/adopted": C,
+    "GET /healthz": W,
+    "POST /test/reset_bank": {"e2e"},  # test posture only: policy_for drops it while the route is absent
+    "POST /calls/{call_id}/voice/verify": A,
+    "POST /calls/{call_id}/dob": A,
+    "POST /calls/{call_id}/reset_verification": A,
+    "DELETE /calls/{call_id}/voiceprint": A,
+    "POST /admin/customers/{customer_id}/forget": {"retention"},  # reserved: the route arrives with the full forget (Task 4A)
+}
+MEMORY = {
+    "GET /calls/{call_id}/memory": A,
+    "POST /calls/{call_id}/memory": A,
+    "DELETE /calls/{call_id}/memory": A,
+    "PUT /calls/{call_id}/checkpoint": A,
+    "GET /calls/{call_id}/checkpoint": A,
+    "GET /healthz": W,
+}
+KNOWLEDGE = {"POST /search": A, "POST /answers": A, "GET /healthz": W}
+TTS = {"POST /v1/audio/speech": A, "GET /v1/models": A, "GET /healthz": W}
+RELAY = {"POST /v1/traces": {"agent", "callstate", "memory", "knowledge", "control"}, "GET /healthz": W}
+STT = {"POST /v1/audio/transcriptions": A, "GET /v1/models": {"agent", "ops"}}
+
+
+def test_every_policy_table_is_pinned_whole():
+    tables = {k for k, v in vars(policies).items() if k.isupper() and isinstance(v, dict)}
+    assert tables == {"CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS", "STT", "RELAY"}  # a new table needs its pin here
+    for name, pinned in (("CALLSTATE", CALLSTATE), ("MEMORY", MEMORY), ("KNOWLEDGE", KNOWLEDGE), ("TTS", TTS), ("STT", STT), ("RELAY", RELAY)):
+        assert getattr(policies, name) == {k: frozenset(v) for k, v in pinned.items()}, name
+
+
+# the three mutants the review found surviving, each as a named check
+def test_record_does_not_allow_the_browser():
+    assert "browser" not in policies.CALLSTATE["GET /calls/{call_id}/record"]
+
+
+def test_request_freeze_does_not_allow_anyone():
+    assert "*" not in policies.CALLSTATE["POST /calls/{call_id}/action/request_freeze"]
+
+
+def test_memory_write_is_agent_only():
+    assert policies.MEMORY["POST /calls/{call_id}/memory"] == frozenset({"agent"})

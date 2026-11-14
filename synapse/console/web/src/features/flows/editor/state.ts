@@ -1,6 +1,6 @@
 /** The flow editor's document state: a pure reducer, no React and no xyflow. */
 import type { FlowEdge, FlowGraph, FlowLayout, JsonValue, StepType } from '@/api';
-import { edgeIds, NODE_H, NODE_W } from '../canvas';
+import { COLUMN_GAP, edgeIds, NODE_H, NODE_W } from '../canvas';
 import { messages } from '../messages';
 
 export type Layout = NonNullable<FlowLayout>;
@@ -34,7 +34,7 @@ export type Action =
   | { readonly type: 'reset'; readonly graph: FlowGraph; readonly layout: FlowLayout; readonly key: string }
   | { readonly type: 'select'; readonly selection: Selection }
   | { readonly type: 'addStep'; readonly stepType: StepType | undefined; readonly typeName: string; readonly position?: Position }
-  | { readonly type: 'connect'; readonly from: string; readonly to: string; readonly fixedEvents: readonly string[] }
+  | { readonly type: 'connect'; readonly from: string; readonly to: string; readonly fixedEvents: readonly string[]; readonly event?: string }
   | { readonly type: 'deleteSelection' }
   | { readonly type: 'moveNode'; readonly id: string; readonly position: Position }
   | { readonly type: 'commitMove' }
@@ -46,7 +46,7 @@ export type Action =
 
 const HISTORY_CAP = 100;
 const GAP = 100;
-const COLUMN = NODE_W + 74;
+const COLUMN = COLUMN_GAP;
 const none: Selection = { kind: null, id: null };
 
 export function initEditor(graph: FlowGraph, layout: FlowLayout, key: string): EditorState {
@@ -138,7 +138,8 @@ export function reduce(state: EditorState, action: Action): EditorState {
       const source = graph.nodes.find((n) => n.id === action.from);
       if (!source || !graph.nodes.some((n) => n.id === action.to)) return state;
       const taken = new Set(graph.edges.filter((e) => e.from === action.from).map((e) => e.event));
-      const event = action.fixedEvents.find((e) => !taken.has(e));
+      const event = action.event ?? action.fixedEvents.find((e) => !taken.has(e));
+      if (event !== undefined && action.event !== undefined && taken.has(event)) return refuse(state, messages.editor.notice.eventTaken(event));
       if (event === undefined) return refuse(state, messages.editor.notice.noFreeEvent);
       const next = { ...graph, edges: [...graph.edges, { from: action.from, event, to: action.to }] };
       return commit(state, { graph: next, selection: withEdgeSelection(next, next.edges.length - 1) }, messages.editor.notice.edgeAdded(action.from, action.to));
@@ -172,7 +173,10 @@ export function reduce(state: EditorState, action: Action): EditorState {
     }
     case 'updateNode': {
       const { id: _id, type: _type, ...patch } = action.patch;
-      return commit(state, { graph: { ...graph, nodes: graph.nodes.map((n) => (n.id === action.id ? { ...n, ...patch } : n)) } }, null);
+      // A null value clears an optional field: the catalogue has no field that holds null.
+      const cleared = new Set(Object.entries(patch).filter(([, v]) => v === null).map(([k]) => k));
+      const apply = (n: FlowGraph['nodes'][number]) => ({ ...Object.fromEntries(Object.entries({ ...n, ...patch }).filter(([k]) => !cleared.has(k))), id: n.id, type: n.type });
+      return commit(state, { graph: { ...graph, nodes: graph.nodes.map((n) => (n.id === action.id ? apply(n) : n)) } }, null);
     }
     case 'updateEdge': {
       const index = edgeIds(graph).indexOf(action.id);

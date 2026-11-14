@@ -488,3 +488,88 @@ def test_editing_an_esc_resource_breaks_the_mac(chain):
     edit_line(chain.log_dir, line=2, field="resource", to="esc:0a1b2c3d4e60")
     r = verify(chain)
     assert not r.ok and r.error.code == "mac"
+
+
+# ---- carry-ins (brief P) -----------------------------------------------------------------------------
+
+def test_a_second_writer_on_one_directory_is_refused_until_the_first_closes(tmp_path):
+    from synapse.audit.chain import AuditLocked
+    c1 = make_chain(tmp_path)
+    c1.open()
+    with pytest.raises(AuditLocked) as e:
+        make_chain(tmp_path).open()  # same process, its own fd
+    assert issubclass(AuditLocked, AuditUnavailable) and str(c1.log_dir) not in str(e.value)
+    code = ("import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]);"
+            "from synapse.audit.chain import Chain, AuditLocked; from synapse.audit.keys import KeyRing;"
+            "c = Chain('x', Path(sys.argv[2]), KeyRing(Path(sys.argv[3])))\n"
+            "try: c.open()\nexcept AuditLocked: sys.exit(7)")
+    run = lambda: subprocess.run([sys.executable, "-c", code, str(ROOT), str(c1.log_dir), str(c1.keys.dir)],
+                                 capture_output=True, timeout=60).returncode
+    assert run() == 7  # another process
+    c1.close()
+    assert run() == 0
+    c3 = make_chain(tmp_path)
+    c3.open()  # the subprocess exited, so its lock went with it
+    assert verify(c3).ok
+
+
+@pytest.mark.parametrize("kind", ["decision", "attempt", "outcome"])
+def test_a_row_is_fsynced_before_the_head_moves(tmp_path, monkeypatch, kind):
+    c = make_chain(tmp_path)
+    c.open()
+    log = []
+    real_sync, real_head = os.fsync, c._write_head
+    monkeypatch.setattr(os, "fsync", lambda fd: (log.append("fsync"), real_sync(fd))[1])
+    monkeypatch.setattr(c, "_write_head", lambda durable: (log.append("head"), real_head(durable))[1])
+    c.write(event(0, kind))
+    assert log.index("fsync") < log.index("head")
+
+
+def test_a_new_segment_syncs_its_directory_before_the_head_moves(tmp_path, monkeypatch):
+    c = make_chain(tmp_path)
+    log = []
+    real_sync, real_head = os.fsync, c._write_head
+    monkeypatch.setattr(os, "fsync", lambda fd: (log.append("dir" if os.fstat(fd).st_mode & 0o040000 else "file"),
+                                                  real_sync(fd))[1])
+    monkeypatch.setattr(c, "_write_head", lambda durable: (log.append("head"), real_head(durable))[1])
+    c.open()
+    assert log.index("dir") < log.index("head")
+
+
+def test_a_head_past_the_last_row_is_a_named_failure(chain):
+    write_n(chain, 4)
+    p = segs(chain.log_dir)[0]
+    p.write_text("\n".join(lines_of(p)[:-1]) + "\n")  # the last row never reached the disk, the head did
+    r = verify(chain)
+    assert not r.ok and r.error.code == "truncated" and r.error.file == "chain.head"
+
+
+def test_a_broken_chain_at_start_is_set_aside_and_the_verifier_fails_until_cleared(tmp_path):
+    c1 = make_chain(tmp_path)
+    write_n(c1, 4)
+    c1.close()
+    edit_line(c1.log_dir, line=3, field="reason", to="bad credentials")
+    c2 = make_chain(tmp_path)
+    assert c2.open().broken == "mac"
+    aside = list(c1.log_dir.glob("*.broken"))
+    assert [p.name for p in aside] == ["audit-000001.jsonl.broken"]  # renamed, not deleted
+    first = json.loads(lines_of(segs(c2.log_dir)[-1])[0])
+    assert first["kind"] == "system" and first["reason"] == "chain broken"
+    c2.write(event(0))
+    cli = lambda: run_cli("verify", "--log-dir", str(c2.log_dir), "--key-dir", str(c2.keys.dir))
+    out = cli()
+    assert out.returncode != 0 and "set aside audit-000001.jsonl.broken" in out.stdout
+    aside[0].unlink()  # the operator clears it
+    assert cli().returncode == 0
+
+
+def test_a_broken_start_still_refuses_an_action_whose_row_cannot_be_written(tmp_path, monkeypatch):
+    c1 = make_chain(tmp_path)
+    write_n(c1, 3)
+    c1.close()
+    edit_line(c1.log_dir, 2, "reason", "bad credentials")
+    c2 = make_chain(tmp_path)
+    c2.open()
+    monkeypatch.setattr(os, "write", lambda fd, data: (_ for _ in ()).throw(OSError("disk full")))
+    with pytest.raises(AuditUnavailable):
+        c2.write(event(0))

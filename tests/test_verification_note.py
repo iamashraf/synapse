@@ -125,14 +125,14 @@ def test_a_call_with_a_freeze_and_a_hand_back_saves_no_retraction(tmp_path, monk
 
 # --- the worker reads every agent's prompt at start
 
-def test_start_up_loads_both_active_prompts_and_a_fault_stops_it_with_a_log_line(monkeypatch, caplog):
+def test_start_up_loads_every_active_prompt_and_a_fault_stops_it_with_a_log_line(monkeypatch, caplog):
     import pytest
     from synapse import prompts
     from synapse.workers import common
     loaded = []
     monkeypatch.setattr(prompts, "system_prompt", lambda name: loaded.append(name))
     common.load_prompts()
-    assert sorted(loaded) == ["front_door", "lost_card"]
+    assert sorted(loaded) == ["front_door", "general_help", "lost_card", "products_loans"]
 
     def unreadable(name):
         raise PermissionError(13, "registry.json")
@@ -148,6 +148,8 @@ def test_the_worker_process_loads_the_prompts_before_it_runs_and_a_fault_stops_i
     order = []
     monkeypatch.setattr(agent, "refuse_dev_mode", lambda argv, env: order.append("refuse"))
     monkeypatch.setattr(agent, "load_prompts", lambda: order.append("prompts"))
+    monkeypatch.setattr(agent, "fixed_frames", lambda: [])  # the recorded wav is not in the repository until Task 6
+    monkeypatch.setattr(agent.dependency_health, "start", lambda: None)
     monkeypatch.setattr(agent.cli, "run_app", lambda server: order.append("run"))
     monkeypatch.setattr(agent.fixed_audio, "choose_directory", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "warm", lambda url: None)  # the fixed lines have their own tests

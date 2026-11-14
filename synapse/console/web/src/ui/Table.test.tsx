@@ -153,4 +153,11 @@ describe('Table', () => {
       expect(onActivate).not.toHaveBeenCalled();
     });
   });
+
+  it('makes the first column sticky only when asked', () => {
+    const { container, rerender } = render(<Table label="T" columns={columns} rows={rows} getRowId={(r) => r.id} />);
+    expect(container.querySelector('.tblwrap')?.classList.contains('sticky-first')).toBe(false);
+    rerender(<Table label="T" columns={columns} rows={rows} getRowId={(r) => r.id} stickyFirstColumn />);
+    expect(container.querySelector('.tblwrap')?.classList.contains('sticky-first')).toBe(true);
+  });
 });

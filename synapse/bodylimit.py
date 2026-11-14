@@ -7,16 +7,20 @@ from fastapi.responses import JSONResponse
 class BodyLimit:
     """ASGI middleware: 413 when Content-Length says too much (before reading) or the body read is too long."""
 
-    def __init__(self, app, limit: int, overrides: dict[tuple[str, str], int] | None = None, on_refused=None):
-        """overrides: {(method, path regex): limit} for routes that need more than `limit`.
+    def __init__(self, app, limit: int, wide: tuple[re.Pattern, int] | None = None,
+                 overrides: dict[tuple[str, str], int] | None = None, on_refused=None):
+        """wide: (path pattern, larger cap) for the routes that need one, any method.
+        overrides: {(method, path regex): limit} for routes that need more than `limit`.
         on_refused(match, size, headers): called when an override route refuses a body; size is the bytes seen so far."""
-        self.app, self.limit, self.on_refused = app, limit, on_refused
+        self.app, self.limit, self.wide, self.on_refused = app, limit, wide, on_refused
         self.overrides = [(m, re.compile(p), n) for (m, p), n in (overrides or {}).items()]
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         limit, match = self.limit, None
+        if self.wide and self.wide[0].fullmatch(scope["path"]):
+            limit = self.wide[1]
         for method, pattern, n in self.overrides:
             if scope["method"] == method and (match := pattern.fullmatch(scope["path"])):
                 limit = n

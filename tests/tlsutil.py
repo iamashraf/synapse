@@ -76,6 +76,26 @@ def issue_unchecked(ca: LocalCA, *, dns: str, now: datetime = NOW) -> Issued:
     return ca._sign(IdentitySpec("rogue", dns=(dns,), server=True), "server", now)
 
 
+def issue_client_with_uris(ca: LocalCA, uris: list[str], now: datetime = NOW) -> Issued:
+    """Signs a CA-valid client leaf whose URI SANs are exactly `uris` (none, or several), skipping the engine's one-URI rule."""
+    import ipaddress
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import ExtendedKeyUsageOID
+    from synapse.pki.local_ca import BACKDATE, LEAF_LIFETIME, _key_pem, _pem, _serial
+    key = ec.generate_private_key(ec.SECP256R1())
+    names = [x509.UniformResourceIdentifier(u) for u in uris] or [x509.IPAddress(ipaddress.ip_address("127.0.0.2"))]  # a SAN extension may not be empty
+    cert = (x509.CertificateBuilder().subject_name(x509.Name([])).issuer_name(ca.cert.subject).public_key(key.public_key())
+            .serial_number(_serial()).not_valid_before(now - BACKDATE).not_valid_after(now + LEAF_LIFETIME)
+            .add_extension(x509.SubjectAlternativeName(names), critical=True)
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .add_extension(x509.KeyUsage(True, False, False, False, False, False, False, False, False), critical=True)
+            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
+            .sign(ca._key, hashes.SHA256()))
+    return Issued(_pem(cert), _key_pem(key), ca.bundle_pem(now), now + LEAF_LIFETIME)
+
+
 def make_pki(tmp_path: Path, now: datetime) -> LocalCA:
     """A CA plus every identity folder under tmp_path/live; also a client folder from a second CA and an expired one."""
     ca = LocalCA.create(tmp_path / "ca", now)

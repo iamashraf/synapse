@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { isApiError, type FlowVersionInfo } from '@/api';
-import { useCan, useMe } from '@/auth';
-import { Button, ConfirmDialog, EmptyState, ErrorState, ForbiddenState, Field, Icon, Link, PageHeader, Pill, Select, SkeletonRows, Tooltip, useParams, useRouter } from '@/ui';
-import { FlowReadOnly } from './canvas';
+import { roleName, rolesFor, useCan, useMe } from '@/auth';
+import { Button, ConfirmDialog, EmptyState, ErrorState, ForbiddenNotice, Field, Icon, Link, PageHeader, Pill, Select, SkeletonRows, Tooltip, flowStateLabel, formatVersion, useParams, useRouter } from '@/ui';
+import { PublishControls } from './components/PublishControls';
+import { VersionDiff } from './components/VersionDiff';
 import { FlowEditable } from './editor/FlowEditable';
 import { newestFirst, shortSha, stateTone } from './format';
 import { messages } from './messages';
@@ -23,6 +24,7 @@ export default function FlowEditorScreen() {
   const can = useCan();
   const [chosen, setChosen] = useState(fromUrl);
   const [dirty, setDirty] = useState(false);
+  const [compare, setCompare] = useState('');
   // What the user asked for while edits are unsaved; it runs once they confirm.
   const [pending, setPending] = useState<(() => void) | null>(null);
   const leave = (action: () => void) => { if (dirty) setPending(() => action); else action(); };
@@ -37,7 +39,7 @@ export default function FlowEditorScreen() {
   const flow = query.data?.items.find((item) => item.name === name);
   if (query.isError) {
     const error = query.error;
-    if (isApiError(error) && error.forbidden) return <ForbiddenState>{messages.editor.forbidden(me.role)}</ForbiddenState>;
+    if (isApiError(error) && error.forbidden) return <ForbiddenNotice what={messages.editor.forbiddenWhat} needed={rolesFor('flows.read')} yours={roleName(me.role)} />;
     return (
       <ErrorState title={messages.editor.error.title} onRetry={() => { void query.refetch(); }} reference={isApiError(error) ? error.ref : undefined}>
         {messages.editor.error.body}
@@ -51,7 +53,7 @@ export default function FlowEditorScreen() {
     return (
       <>
         {back}
-        <EmptyState title={flow && version ? messages.editor.notFound(version) : messages.editor.noVersions.title}>
+        <EmptyState title={flow && version ? messages.editor.notFound(formatVersion(version)) : messages.editor.noVersions.title}>
           {flow && version ? undefined : messages.editor.noVersions.body}
         </EmptyState>
       </>
@@ -68,7 +70,19 @@ export default function FlowEditorScreen() {
       navigate(`${path}?version=${encodeURIComponent(next)}`, { replace: true });
     });
   };
-  const reason = allowed ? messages.editor.readOnly.notLatest : messages.editor.readOnly.noPermission;
+  // A saved draft is a new version: edits are clean now, so open it without asking.
+  const saved = (next: string) => {
+    setDirty(false);
+    setChosen(next);
+    navigate(`${path}?version=${encodeURIComponent(next)}`, { replace: true });
+  };
+  // Another save made a newer version: refresh the list, then open the newest (this asks before discarding edits).
+  const reload = async () => {
+    const fresh = await query.refetch();
+    const newest = newestFirst(fresh.data?.items.find((item) => item.name === name)?.versions ?? [])[0]?.version;
+    if (newest !== undefined) open(newest);
+  };
+  const reason = allowed ? messages.editor.readOnly.notLatest : messages.editor.readOnly.noPermission(rolesFor('flows.draft'));
   return (
     <div className="flows-editor">
       {back}
@@ -85,12 +99,25 @@ export default function FlowEditorScreen() {
                   onChange={(event) => { open(event.target.value); }}
                 >
                   {newestFirst(flow.versions).map((v) => (
-                    <option key={v.version} value={v.version}>{v.version}{v.version === flow.active ? ` (${messages.state.active})` : ''}</option>
+                    <option key={v.version} value={v.version}>{formatVersion(v.version)}{v.version === flow.active ? ` (${flowStateLabel('active')})` : ''}</option>
                   ))}
                 </Select>
               )}
             </Field>
-            <Pill tone={stateTone[info.state]}>{messages.state[info.state]}</Pill>
+            {flow.versions.length > 1 && (
+              <Field label={messages.diff.compare}>
+                {(control) => (
+                  <Select {...control} value={compare === version ? '' : compare} onChange={(event) => { setCompare(event.target.value); }}>
+                    <option value="">{messages.diff.none}</option>
+                    {newestFirst(flow.versions).filter((v) => v.version !== version).map((v) => (
+                      <option key={v.version} value={v.version}>{formatVersion(v.version)}</option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+            )}
+            <Pill tone={stateTone[info.state]}>{flowStateLabel(info.state)}</Pill>
+            <PublishControls key={version} flow={name} info={info} dirty={dirty} />
             <Tooltip text={messages.editor.sha(info.sha256)}>
               <span className="mono flows-editor-sha" tabIndex={0}>{shortSha(info.sha256)}</span>
             </Tooltip>
@@ -99,21 +126,16 @@ export default function FlowEditorScreen() {
       >
         {flow.description}
       </PageHeader>
-      {editable ? (
-        <FlowEditable flow={name} version={version} onDirtyChange={setDirty} />
-      ) : (
-        <>
-          <p className="flows-editor-reason">
-            {reason}
-            {allowed && latest !== undefined && (
-              <Button variant="quiet" onClick={() => { open(latest); }}>{messages.editor.readOnly.openLatest(latest)}</Button>
-            )}
-          </p>
-          <div className="flows-editor-stage">
-            <FlowReadOnly flow={name} version={version} currentStep={null} path={[]} />
-          </div>
-        </>
+      {compare !== '' && compare !== version && flow.versions.some((v) => v.version === compare) && <VersionDiff flow={name} from={compare} to={version} />}
+      {!editable && (
+        <p className="flows-editor-reason">
+          {reason}
+          {allowed && latest !== undefined && (
+            <Button variant="quiet" onClick={() => { open(latest); }}>{messages.editor.readOnly.openLatest(formatVersion(latest))}</Button>
+          )}
+        </p>
       )}
+      <FlowEditable flow={name} version={version} onDirtyChange={setDirty} onSaved={saved} onReload={reload} readOnlyReason={editable ? undefined : reason} />
       <ConfirmDialog
         open={pending !== null}
         title={messages.editor.leave.title}

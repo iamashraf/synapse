@@ -143,7 +143,7 @@ def test_the_agent_header_and_span_label_follow_the_active_agent(tmp_path):
     from session_harness import harness
 
     from fake_llm import call
-    h = harness(tmp_path, responses=[call("I lost my card", "transfer", target="lost_card")])
+    h = harness(tmp_path, verified=True, responses=[call("I lost my card", "transfer", target="lost_card")])
     assert h.deps.client._http.headers["X-Synapse-Agent"] == "front_door"
     h.run("I lost my card")
     assert h.deps.client._http.headers["X-Synapse-Agent"] == "lost_card" and h.deps.memory is not None

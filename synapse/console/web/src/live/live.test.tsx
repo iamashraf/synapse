@@ -1,5 +1,5 @@
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiQuery, endpoints, setTransport } from '@/api';
 import { callList, fixtureCalls, wireCall, wireCallList } from '@/api/fixtures/data';
@@ -7,7 +7,7 @@ import { setFixtureUser } from '@/api/fixtures/control';
 import { testQueryClient } from '@/test/helpers';
 import { LiveBanner } from './LiveBanner';
 import { localClock } from './localTime';
-import { LiveProvider, backoffMs, useLiveEvents, type EventSourceLike } from './LiveProvider';
+import { LiveProvider, backoffMs, isLiveStale, useLiveEvents, type EventSourceLike } from './LiveProvider';
 import { parseLiveEvent, type LiveEvent } from './events';
 
 type Listener = (event: MessageEvent<string>) => void;
@@ -57,6 +57,16 @@ function renderLive(children: React.ReactNode, enabled = true) {
   );
   return { ...view, queryClient };
 }
+
+describe('isLiveStale', () => {
+  it('is true while retrying and after giving up, false otherwise', () => {
+    expect(isLiveStale('reconnecting')).toBe(true);
+    expect(isLiveStale('stopped')).toBe(true);
+    expect(isLiveStale('open')).toBe(false);
+    expect(isLiveStale('off')).toBe(false);
+    expect(isLiveStale('connecting')).toBe(false);
+  });
+});
 
 describe('backoffMs', () => {
   it('follows 1, 2, 4, 8, 16 then 30 seconds', () => {
@@ -123,6 +133,33 @@ describe('LiveProvider', () => {
 
     latest().emit('open');
     expect(screen.queryByText('Live updates paused.')).toBeNull();
+  });
+
+  it('stops after 8 failed attempts in a row, and "Try again" starts over', () => {
+    vi.useFakeTimers();
+    renderLive(null);
+    for (let n = 1; n <= 8; n++) {
+      expect(FakeSource.instances).toHaveLength(n);
+      latest().emit('error');
+      act(() => { vi.advanceTimersByTime(30_000); });
+    }
+    expect(FakeSource.instances).toHaveLength(8);
+    act(() => { vi.advanceTimersByTime(3_600_000); });
+    expect(FakeSource.instances).toHaveLength(8);
+    expect(screen.getByRole('status').textContent).toContain('Live updates stopped. The page may be out of date.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(FakeSource.instances).toHaveLength(9);
+    expect(screen.getByRole('status').textContent).toContain('Live updates paused.');
+
+    latest().emit('open'); // a good open resets the counter: it takes 8 new failures to stop
+    for (let n = 1; n <= 7; n++) {
+      latest().emit('error');
+      act(() => { vi.advanceTimersByTime(30_000); });
+    }
+    expect(screen.queryByText('Live updates stopped.')).toBeNull();
+    latest().emit('error');
+    expect(screen.getByText('Live updates stopped.')).toBeTruthy();
   });
 
   it('closes its source when it unmounts', () => {

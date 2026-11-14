@@ -12,5 +12,5 @@ COPY deploy/providers.toml deploy/providers.toml
 # states.py writes registry.json as 0600 (mkstemp); the non-root app user must be able to read the prompts
 RUN chmod -R a+rX /app/prompts
 # a named volume copies this folder's owner on first use; without it the volume is root's and the app cannot write call state
-RUN mkdir -p /state /data/console && chown app /state /data/console
+RUN mkdir -p /state /data /data/console && chown app /state /data /data/console
 USER app

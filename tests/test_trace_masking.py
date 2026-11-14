@@ -283,3 +283,19 @@ def test_tokens_and_keys_are_withheld_by_mask_text_and_in_exported_attributes(te
 def test_the_call_id_attribute_is_untouched_but_the_same_id_in_content_is_withheld():
     s = export_one({"langfuse.session.id": CALL_ID, "gen_ai.input.messages": f"the call is {CALL_ID}"})
     assert s.attributes["langfuse.session.id"] == CALL_ID and CALL_ID not in s.attributes["gen_ai.input.messages"]
+
+
+# --- a JSON key is the cue for its value: {"cvv": "482"} masks like "cvv: 482" does as text
+@pytest.mark.parametrize("value", [
+    {"cvv": "482"}, {"pin": 482}, {"otp": "482"}, {"security_code": "482"}, {"securityCode": 482}, {"card": {"cvv2": 482}},
+    {"pin": [4, 8, 2]}, {"verification-code": ["4", "8", "2"]}, {"items": [{"pin": "four eight two"}]}, {"PIN": "4 8 2"}])
+def test_a_json_key_is_the_cue_for_its_value(value):
+    out = export_one({"gen_ai.tool.call.arguments": _json.dumps(value)}).attributes["gen_ai.tool.call.arguments"]
+    assert "[number withheld]" in out and not re.search(r"482|\b4\b|four|eight", out), out
+    assert _json.loads(out) is not None
+
+
+@pytest.mark.parametrize("value", [{"count": 482}, {"step": 2, "items": 3}, {"spin": 482}, {"pin": "wrong"}, {"note": "press 1"}])
+def test_json_values_under_other_keys_keep_short_numbers(value):
+    out = export_one({"gen_ai.tool.call.arguments": _json.dumps(value)}).attributes["gen_ai.tool.call.arguments"]
+    assert _json.loads(out) == value

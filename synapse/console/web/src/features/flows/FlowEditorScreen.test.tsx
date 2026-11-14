@@ -15,8 +15,8 @@ describe('flow page', () => {
     renderApp('/flows/card-lost');
     await screen.findByRole('heading', { level: 1, name: 'card-lost' });
     expect(((await versionSelect()) as HTMLSelectElement).value).toBe('v002');
-    expect(screen.getByText('active', { selector: '.pill' })).toBeTruthy();
-    expect(within(await canvas()).getAllByRole('button', { name: /, (say|collect|agent|confirm|action|end|escalate)$/ })).toHaveLength(8);
+    expect(screen.getByText('Published', { selector: '.pill' })).toBeTruthy();
+    expect(within(await canvas()).getAllByRole('button', { name: /, (Say|Collect|AI|Confirm|Action|End|Hand to a person)$/ })).toHaveLength(8);
     expect(screen.getByRole('link', { name: 'All call flows' }).getAttribute('href')).toBe('/flows');
   });
 
@@ -24,7 +24,7 @@ describe('flow page', () => {
     setFixtureUser('supervisor');
     renderApp('/flows/dispute-intake');
     expect(((await versionSelect()) as HTMLSelectElement).value).toBe('v002');
-    expect(screen.getByText('candidate', { selector: '.pill' })).toBeTruthy();
+    expect(screen.getByText('Draft', { selector: '.pill' })).toBeTruthy();
   });
 
   it('follows ?version= and changes it from the select', async () => {
@@ -36,26 +36,26 @@ describe('flow page', () => {
     await userEvent.selectOptions(select, 'v001');
     expect(select.value).toBe('v001');
     expect(window.location.search).toBe('?version=v001');
-    expect(screen.getByText('retired', { selector: '.pill' })).toBeTruthy();
+    expect(screen.getByText('Retired', { selector: '.pill' })).toBeTruthy();
   });
 
-  it('reads Flows / Flow editor in the breadcrumb', async () => {
+  it('reads Set up / Flow editor in the breadcrumb', async () => {
     setFixtureUser('supervisor');
     renderApp('/flows/card-lost');
     await versionSelect();
-    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('Flows / Flow editor');
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('Set up / Flow editor');
   });
 
   it('says so when the version in the URL does not exist', async () => {
     setFixtureUser('supervisor');
     renderApp('/flows/card-lost?version=v099');
-    expect(await screen.findByText('There is no version v099 of this flow.')).toBeTruthy();
+    expect(await screen.findByText('There is no version v99 of this flow.')).toBeTruthy();
   });
 
   it('renders the 40-step flow', async () => {
     setFixtureUser('supervisor');
     renderApp('/flows/branch-hours');
-    expect(await within(await canvas()).findAllByRole('button', { name: /, (say|collect|end)$/ })).toHaveLength(40);
+    expect(await within(await canvas()).findAllByRole('button', { name: /, (Say|Collect|End)$/ })).toHaveLength(40);
   });
 
   it('gives a role without flows.read the forbidden screen', async () => {
@@ -78,7 +78,7 @@ describe('flow canvas states', () => {
     setFixtureUser('supervisor');
     failing(403, 'forbidden');
     renderApp('/flows/card-lost');
-    expect(await screen.findByText(/Call flows need the supervisor role/)).toBeTruthy();
+    expect(await screen.findByText(/This flow needs a supervisor or an administrator/)).toBeTruthy();
   });
 
   it('shows the error with its ref', async () => {

@@ -39,6 +39,8 @@ dependencies = [
     "idna==3.20",
     "jiter==0.19.0",
     "json-repair==0.63.5",
+    "kaldi-native-fbank==1.23.0",
+    "cryptography==50.0.2",  # call-state sealed voiceprint store only (owner approval 2026-11-13); the host certificate engine also uses it
     "livekit==1.2.0",
     "livekit-agents==1.8.11",
     "livekit-api==1.2.2",
@@ -105,6 +107,29 @@ dev = [
 # host-only certificate engine (scripts/pki.py); not in any image lock (uv export --no-dev drops groups)
 pki = [
     "cryptography==50.0.2",
+]
+# LangGraph flow engine (synapse/workers/flow_graph.py), worker image only. Every pin is a release at least two weeks old
+# on the day of locking (2026-11-13); no langchain-anthropic, langchain, server, CLI or Studio package. Exported to
+# deploy/requirements-langgraph.lock (see scripts/setup.sh); tracing is switched off by environment and a test.
+langgraph = [
+    "distro==1.9.0",
+    "jsonpatch==1.38",
+    "jsonpointer==3.6",
+    "langchain-core==1.7.3",
+    "langchain-protocol==0.0.20",
+    "langgraph==1.2.18",
+    "langgraph-checkpoint==4.3.1",
+    "langgraph-prebuilt==1.1.1",
+    "langgraph-sdk==0.4.10",
+    "langsmith==0.14.16",
+    "orjson==3.13.0",
+    "ormsgpack==1.13.0",
+    "requests-toolbelt==1.0.0",
+    "tenacity==9.2.1",
+    "uuid-utils==0.19.0",
+    "websockets==17.3",
+    "xxhash==4.0.2",
+    "zstandard==0.25.0",
 ]
 
 [tool.uv]

@@ -21,6 +21,10 @@ const parseMeWire = object({
   user: object({ id: str, name: str, role: literal(...ROLES) }),
   permissions: arrayOf(str),
   nav: arrayOf(parseNavEntry),
+  /** Every role the person holds (v1.6); `user.role` is the highest. Absent from an older server. */
+  roles: optional(arrayOf(literal(...ROLES))),
+  /** Where to land after sign-in (v1.6d), decided by the server. Absent from an older server. */
+  home: optional(str),
   /** Held in memory only (spec 6.4). */
   csrf: str,
   /** False when the server sends this user no event stream. */
@@ -29,8 +33,10 @@ const parseMeWire = object({
 
 /** The UI's flat, camelCase session: the wire's `user` fields beside the rest. */
 export const parseMe = (value: unknown, path?: string) => {
-  const { user, ...rest } = parseMeWire(value, path);
-  return { ...user, ...rest };
+  const { user, roles, home, ...rest } = parseMeWire(value, path);
+  // A home that is not an app path ("/x") is ignored: the console computes one from the nav instead.
+  const safeHome = home !== undefined && /^\/(?!\/)/.test(home) ? home : null;
+  return { ...user, roles: (roles?.length ? roles : [user.role]) as readonly (typeof ROLES)[number][], home: safeHome, ...rest };
 };
 
 export const parseMyStats = object({
@@ -156,6 +162,8 @@ export const parseFlowList = object({
       versions: arrayOf(
         object({ version: str, state: literal(...FLOW_STATES), sha256: str, createdAt: field('created_at', str), by: str }),
       ),
+      /** Phone numbers bound to this flow (v1.5). Absent from an older server. */
+      bindings: optional(arrayOf(object({ line: str, version: str, testOnly: field('test_only', bool) }))),
       can: arrayOf(str),
     }),
   ),

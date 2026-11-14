@@ -15,7 +15,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from synapse.audit.chain import AuditUnavailable
 from synapse.policy.model import Decision, Resource, Subject
 from synapse.policy.routes import RouteSpec
-from synapse.policy.service import Decider, DecisionGuard, ListenerGate, check_routes, event_from_decision
+from synapse.policy.service import Decider, DecisionGuard, ListenerGate, check_routes, event_from_decision, route_key
 from synapse.studio import policy_rows
 from synapse.studio.api.errors import ApiError, api_error_for_status, error_response, request_id_of
 from synapse.studio.api.idem import Idempotency

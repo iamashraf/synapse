@@ -96,7 +96,7 @@ export const parseCallList: Parser<{ items: Infer<typeof parseCall>[]; next: str
 export const parseCallDetail = object({
   ...callFields,
   traceRef: field('trace_ref', nullable(str)),
-  transcript: arrayOf(object({ at: nullable(str), who: nullable(literal('caller', 'agent', 'system')), text: nullable(str), flag: optional(object({ kind: literal('injection'), reason: str })) })),
+  transcript: arrayOf(object({ at: nullable(str), who: nullable(literal('caller', 'agent', 'system', 'person')), text: nullable(str), flag: optional(object({ kind: literal('injection'), reason: str })) })),
   path: arrayOf(object({ step: nullable(str), event: nullable(str), at: nullable(str) })),
   graphRef: field('graph_ref', nullable(object({ flow: nullable(str), version: nullable(str) }))),
 });

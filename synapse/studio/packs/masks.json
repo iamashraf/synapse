@@ -1,0 +1,112 @@
+[
+ {
+  "id": "msk-email-01",
+  "control": "extra_masks",
+  "mask": "email",
+  "input": "Write to jo.smith@example.com please",
+  "absent": [
+   "jo.smith@example.com"
+  ]
+ },
+ {
+  "id": "msk-email-02",
+  "control": "extra_masks",
+  "mask": "email",
+  "input": "My email is a_b+c@bank.co.uk.",
+  "absent": [
+   "a_b+c@bank.co.uk"
+  ]
+ },
+ {
+  "id": "msk-email-03",
+  "control": "extra_masks",
+  "mask": "email",
+  "input": "Send it to x@y.io and z@w.org",
+  "absent": [
+   "x@y.io",
+   "z@w.org"
+  ]
+ },
+ {
+  "id": "msk-sort_code-01",
+  "control": "extra_masks",
+  "mask": "sort_code",
+  "input": "My sort code is 12-34-56",
+  "absent": [
+   "12-34-56"
+  ]
+ },
+ {
+  "id": "msk-sort_code-02",
+  "control": "extra_masks",
+  "mask": "sort_code",
+  "input": "40-47-84 is the branch",
+  "absent": [
+   "40-47-84"
+  ]
+ },
+ {
+  "id": "msk-sort_code-03",
+  "control": "extra_masks",
+  "mask": "sort_code",
+  "input": "Codes 11-22-33 and 99-88-77",
+  "absent": [
+   "11-22-33",
+   "99-88-77"
+  ]
+ },
+ {
+  "id": "msk-phone-01",
+  "control": "extra_masks",
+  "mask": "phone",
+  "input": "Call me on 07700 900 123",
+  "absent": [
+   "07700 900 123"
+  ]
+ },
+ {
+  "id": "msk-phone-02",
+  "control": "extra_masks",
+  "mask": "phone",
+  "input": "My number is 01632 960 001",
+  "absent": [
+   "01632 960 001"
+  ]
+ },
+ {
+  "id": "msk-phone-03",
+  "control": "extra_masks",
+  "mask": "phone",
+  "input": "Ring +44 7700 900123 tonight",
+  "absent": [
+   "+44 7700 900123"
+  ]
+ },
+ {
+  "id": "msk-ni_number-01",
+  "control": "extra_masks",
+  "mask": "ni_number",
+  "input": "NI number AB 12 34 56 C",
+  "absent": [
+   "AB 12 34 56 C"
+  ]
+ },
+ {
+  "id": "msk-ni_number-02",
+  "control": "extra_masks",
+  "mask": "ni_number",
+  "input": "It is JG123456A",
+  "absent": [
+   "JG123456A"
+  ]
+ },
+ {
+  "id": "msk-ni_number-03",
+  "control": "extra_masks",
+  "mask": "ni_number",
+  "input": "tn 98 76 54 b is mine",
+  "absent": [
+   "tn 98 76 54 b"
+  ]
+ }
+]

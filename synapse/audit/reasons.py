@@ -33,6 +33,8 @@ _TEMPLATES = [
     "activated", "superseded", "rolled back", "retired", "disabled", "kill switch on", "kill switch off", "published",
     "publish failed", "bound", "rebound", "unbound", "self approval refused", "second approver required",
     "cosign required", "stale hash", "stale revision", "step-up required", "not permitted",
+    # studio: an admin policy narrowed a code-level allow (synapse/studio/blocks/policy.py)
+    "narrowed: tier too low", "narrowed: call limit", "narrowed: not permitted", "narrowed: outside hours",
 ]
 
 

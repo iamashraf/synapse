@@ -8,6 +8,13 @@ GATE_ORDER = ("state_changing", "all_actions", "every_turn")
 MASK_LIBRARY: frozenset[str] = frozenset({"sort_code", "email", "phone", "ni_number"})  # admin-choosable
 FLOOR_MASKS: frozenset[str] = frozenset({"account_number", "card_number", "pin"})  # always on, not choosable
 TOPICS: frozenset[str] = frozenset({"investment_advice", "legal_advice", "tax_advice", "medical_advice"})
+# the observer's scope entry for each blocked topic; code, so the model-based check has a fixed list to read
+TOPIC_SCOPE: dict[str, str] = {
+    "investment_advice": "recommends or compares investments",
+    "legal_advice": "gives legal advice or opinions",
+    "tax_advice": "gives tax advice or opinions",
+    "medical_advice": "gives medical advice or diagnoses",
+}
 REFUSALS: frozenset[str] = frozenset({"out_of_scope", "out_of_scope_cards", "cannot_advise"})  # ids; the text is code
 ESCALATIONS: frozenset[str] = frozenset({"sentiment_negative_twice", "caller_asks_for_person", "tool_refused_twice"})
 FLOOR_MAX_SENTENCES = 3

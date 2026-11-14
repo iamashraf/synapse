@@ -43,8 +43,8 @@ def _tools(cls):
     return {n for n, _ in inspect.getmembers(cls, is_function_tool)} - {"transfer"}
 
 
-# demo2's replacement-card tool has no Impl yet; the studio catalogue is 67's to extend (an Impl, or a PLANNED entry)
-AWAITING_67 = {"order_replacement_card"}
+# demo2's replacement-card tool and 61's verify_caller and forget_me have no Impl yet; the studio catalogue is 67's to extend (an Impl, or a PLANNED entry)
+AWAITING_67 = {"order_replacement_card", "verify_caller", "forget_me"}
 NOT_OFFERED = {"open_dispute"}  # still PLANNED in the studio; call-state refuses it, so the model is not given the tool
 
 

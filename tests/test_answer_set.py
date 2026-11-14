@@ -7,6 +7,7 @@ import hashlib
 import base64
 import io
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -249,3 +250,62 @@ def test_heldout_unanswerables_reach_the_defence(real_index):  # noqa: F811
     # the frozen 8a gate lets these through, so the model and the 8b check must refuse them
     h = [q for q in load_set(HELDOUT, heldout=True) if q.kind in UNANSWERABLE]
     assert sum(search.search(real_index, q.question, "verified").status == "ok" for q in h) >= 45
+
+
+# --- the runtime guard cannot be walked around by case, a link or a lower-level open (stand-in file; the real one is never touched)
+
+_REAL_OS_OPEN = os.open   # before any test patches it
+
+
+@pytest.fixture
+def standin(tmp_path, monkeypatch):
+    from conftest import install_heldout_guard
+    from synapse.evals.answer_set import is_protected
+    d = tmp_path / "eval"
+    d.mkdir()
+    (d / ("answers_" + "heldout.jsonl")).write_text("secret\n", encoding="utf-8")
+    (d / "answers_tune.jsonl").write_text("tune\n", encoding="utf-8")
+    (tmp_path / "innocent.txt").symlink_to(d / ("answers_" + "heldout.jsonl"))
+    (tmp_path / "tune_link.txt").symlink_to(d / "answers_tune.jsonl")
+    install_heldout_guard(monkeypatch, lambda f: is_protected(f, d, d / "answers_tune.jsonl"))
+    return d
+
+
+OPENERS = {
+    "open": lambda p: open(p),
+    "io.open": lambda p: io.open(p),
+    "Path.open": lambda p: Path(p).open(),
+    "read_text": lambda p: Path(p).read_text(),
+    "read_bytes": lambda p: Path(p).read_bytes(),
+    "os.open": lambda p: os.open(p, os.O_RDONLY),
+    "io.FileIO": lambda p: io.FileIO(p),
+    "os.fdopen": lambda p: os.fdopen(_REAL_OS_OPEN(p, os.O_RDONLY)),
+}
+
+
+@pytest.mark.parametrize("how", OPENERS)
+@pytest.mark.parametrize("which", ["same name", "upper-case name", "symlink"])
+def test_the_runtime_guard_blocks_every_way_in_to_the_protected_file(standin, tmp_path, which, how):
+    path = {"same name": standin / ("answers_" + "heldout.jsonl"), "upper-case name": standin / ("ANSWERS_" + "HELDOUT.JSONL"),
+            "symlink": tmp_path / "innocent.txt"}[which]
+    with pytest.raises(PermissionError, match="held-out"):
+        OPENERS[how](path)
+
+
+@pytest.mark.parametrize("how", OPENERS)
+def test_the_runtime_guard_leaves_the_tuning_file_and_a_link_to_it_open(standin, tmp_path, how):
+    for path in (standin / "answers_tune.jsonl", tmp_path / "tune_link.txt"):
+        out = OPENERS[how](path)
+        if hasattr(out, "close"):
+            out.close()
+        elif isinstance(out, int):
+            os.close(out)
+
+
+def test_load_set_refuses_an_upper_case_name_and_a_link(standin, tmp_path, monkeypatch):
+    import synapse.evals.answer_set as mod
+    monkeypatch.setattr(mod, "EVAL_DIR", standin)
+    monkeypatch.setattr(mod, "TUNE", standin / "answers_tune.jsonl")
+    for path in (standin / ("ANSWERS_" + "HELDOUT.JSONL"), tmp_path / "innocent.txt"):
+        with pytest.raises(PermissionError, match="held-out"):
+            mod.load_set(path)

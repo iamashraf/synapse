@@ -22,6 +22,7 @@ facts a correct answer must contain (`must_contain`, each a substring of that se
 """
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 from typing import Literal
@@ -56,11 +57,44 @@ def answer_split(question: str) -> Literal["tune", "heldout"]:
     return "heldout" if int(digest[:8], 16) % 2 == 0 else "tune"
 
 
+def _identity(st: os.stat_result) -> tuple[int, int]:
+    return st.st_dev, st.st_ino
+
+
+def is_protected(file, eval_dir: Path = None, tune: Path = None) -> bool:
+    """Whether `file` (a path or an open descriptor) is an answers_* file in the eval directory other than the tuning file.
+    By name, ignoring case (the disk may be case-insensitive), so a file that does not exist counts; and by file identity
+    (device and inode of the file the path or descriptor leads to, links followed), so a link or another name for it counts.
+    Nothing is read: only directory entries and stat results."""
+    eval_dir, tune = eval_dir or EVAL_DIR, tune or TUNE
+    try:
+        if isinstance(file, int):
+            st = os.fstat(file)
+        elif isinstance(file, (str, bytes, os.PathLike)):
+            p = Path(os.fsdecode(file))
+            if p.name.lower().startswith("answers_") and p.name.lower() != tune.name.lower() and _same_dir(p.parent, eval_dir):
+                return True
+            st = os.stat(p)
+        else:
+            return False
+        with os.scandir(eval_dir) as entries:
+            return any(e.name.lower().startswith("answers_") and e.name.lower() != tune.name.lower() and _identity(e.stat()) == _identity(st)
+                       for e in entries)
+    except OSError:
+        return False
+
+
+def _same_dir(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
 def load_set(path: Path, *, heldout: bool = False) -> list[Question]:
     """Read a question file. Any answers_* file in knowledge/eval other than the tuning file needs heldout=True, which only the
     gate script passes, and only for `--set heldout` after its clean-tree check."""
-    here = Path(path).resolve()
-    if not heldout and here.parent == EVAL_DIR.resolve() and here.name.startswith("answers_") and here != TUNE.resolve():
+    if not heldout and is_protected(path):
         raise PermissionError("refusing to read a held-out answer file outside the gate")
     out = []
     for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):

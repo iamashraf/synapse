@@ -9,36 +9,45 @@ def allow_heldout(request):
     request.config.heldout_allowed = False
 
 
-@pytest.fixture(autouse=True)
-def heldout_read_guard(request, monkeypatch):
-    """Runtime backstop of the held-out rule: an open of any answers_* file in knowledge/eval other than the tuning file raises
-    (open, io.open, Path.open, read_text, read_bytes; by name, so a file that does not exist raises too), unless the test asked
-    for `allow_heldout`. A static scan of the source cannot see every way to build that name; this sees the path that is opened."""
+def install_heldout_guard(monkeypatch, protected) -> None:
+    """Make every way of opening a file raise for a path or descriptor that `protected(file)` accepts: open, io.open, Path.open
+    (so read_text and read_bytes), os.open, io.FileIO and os.fdopen (a descriptor opened before this is checked by identity)."""
     import builtins
     import io
     import os
     import pathlib
 
-    try:
-        from synapse.evals.answer_set import EVAL_DIR, TUNE
-    except ImportError:   # test_network_guard runs a copy of this file in a bare directory
-        return
-
     def check(file):
-        if not getattr(request.config, "heldout_allowed", False) and isinstance(file, (str, bytes, os.PathLike)):
-            p = pathlib.Path(os.fsdecode(file))
-            if p.name.startswith("answers_") and p.name != TUNE.name and p.resolve().parent == EVAL_DIR.resolve():
-                raise PermissionError("refusing to open a held-out answer file outside the gate")
+        if protected(file):
+            raise PermissionError("refusing to open a held-out answer file outside the gate")
 
     def guarded(real):
         def wrapper(file, *a, **kw):
             check(file)
             return real(file, *a, **kw)
         return wrapper
-    monkeypatch.setattr(builtins, "open", guarded(builtins.open))
-    monkeypatch.setattr(io, "open", guarded(io.open))
+
+    class GuardedFileIO(io.FileIO):
+        def __init__(self, file, *a, **kw):
+            check(file)
+            super().__init__(file, *a, **kw)
+    for owner, name in ((builtins, "open"), (io, "open"), (os, "open"), (os, "fdopen")):
+        monkeypatch.setattr(owner, name, guarded(getattr(owner, name)))
+    monkeypatch.setattr(io, "FileIO", GuardedFileIO)
     real_open = pathlib.Path.open
     monkeypatch.setattr(pathlib.Path, "open", lambda self, *a, **kw: (check(self), real_open(self, *a, **kw))[1])
+
+
+@pytest.fixture(autouse=True)
+def heldout_read_guard(request, monkeypatch):
+    """Runtime backstop of the held-out rule: any open of an answers_* file in knowledge/eval other than the tuning file raises
+    (by name in any case, and by file identity, so a link or another descriptor for it raises too), unless the test asked for
+    `allow_heldout`. A static scan of the source cannot see every way to build that name; this sees what is opened."""
+    try:
+        from synapse.evals.answer_set import is_protected
+    except ImportError:   # test_network_guard runs a copy of this file in a bare directory
+        return
+    install_heldout_guard(monkeypatch, lambda f: not getattr(request.config, "heldout_allowed", False) and is_protected(f))
 
 
 @pytest.fixture(autouse=True)

@@ -90,6 +90,7 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
         </span>
       )}
       <span className="flows-canvas-sub">{data.subtitle}</span>
+      {data.current && <span className="flows-canvas-now">{messages.canvas.now}</span>}
       <Handle type="source" position={Position.Right} isConnectable={data.editable} />
     </div>
   );

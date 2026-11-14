@@ -47,6 +47,7 @@ export const messages = {
     nodeLabel: (label: string, type: string) => `${label}, ${type}`,
     edgeLabel: (event: string) => `Connection: ${event}`,
     current: 'current step',
+    now: 'Now',
     visited: 'visited',
     issue: { error: 'error', warning: 'warning' },
   },

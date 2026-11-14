@@ -110,9 +110,14 @@ def test_idle_client_state_is_dropped():
 class SlowLive(dict):
     """A live-call table whose size check yields, so threads interleave between the cap check and the record."""
 
+    gate = None  # a Barrier: every thread reads the size before any thread records, so the race is forced
+
     def __len__(self):
         n = super().__len__()
-        time.sleep(0.002)  # the caller now holds a stale size
+        if self.gate:
+            self.gate.wait(10)
+        else:
+            time.sleep(0.002)  # the caller now holds a stale size
         return n
 
 
@@ -124,8 +129,10 @@ class NoLock:
         return False
 
 
-def hammer(lim, threads=40):
+def hammer(lim, threads=40, forced=False):
     lim._live = SlowLive()
+    if forced:
+        lim._live.gate = threading.Barrier(threads)
     results = []
     ts = [threading.Thread(target=lambda i=i: results.append(lim.admit(f"k{i}", 0.0, f"c{i}"))) for i in range(threads)]
     [t.start() for t in ts]
@@ -140,7 +147,7 @@ def test_admit_is_thread_safe():
 def test_the_thread_test_fails_without_the_lock():
     lim = limiter(rate=1000, cap=10)
     lim._lock = NoLock()
-    assert hammer(lim) > 10
+    assert hammer(lim, forced=True) == 40  # all 40 read size 0 before any records, so every one is admitted
 
 
 def test_a_call_nobody_joins_expires_after_the_token_ttl_but_a_joined_one_lasts_to_max_seconds():

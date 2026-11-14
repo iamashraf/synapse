@@ -32,6 +32,7 @@ from synapse.livekit_grants import AGENT_PREFIX, agent_token
 
 log = logging.getLogger(__name__)
 USER = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+HISTORY_LINES, HISTORY_CHARS = 200, 1000  # what a desk shows of a chat at accept: the newest lines, each cut
 ESC_ID = re.compile(r"[0-9a-f]{8,32}")  # the chain row's esc: resource shape
 TOKEN_TTL = 60
 # code -> (status, fixed message); nothing the caller sent is ever echoed
@@ -292,13 +293,16 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                 token = media.tokens.pop((e.call_id, user), None)
                 if e.kind == "chat":  # a chat caller has no room track to wait for: the person is live at accept
                     m = eng.track_seen(e.call_id)
-            out = {"eid": m.eid, "state": m.state, "token": token, "room": f"call-{e.call_id}", "identity": f"{AGENT_PREFIX}{user}",
+            out = {"eid": m.eid, "state": m.state, "token": None if e.kind == "chat" else token, "room": f"call-{e.call_id}", "identity": f"{AGENT_PREFIX}{user}",
                    "kind": e.kind}
             if e.kind == "chat":  # the desk sees the chat so far, masked as the caller's own stream masks it
                 call = ctx.fresh(e.call_id)
                 secrets_ = (call.get("keypad_token", ""), call.get("worker_token", ""))
-                out["history"] = [{"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets_), "ts": l["at"]}
-                                  for l in call.get("transcript") or [] if l.get("final", True) and l.get("who") in _ROLE]
+                shown = [l for l in call.get("transcript") or [] if l.get("final", True) and l.get("who") in _ROLE]
+                kept = shown[-HISTORY_LINES:]  # the oldest go first
+                out["history"] = [{"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets_)[:HISTORY_CHARS], "ts": l["at"]}  # cut after masking
+                                  for l in kept]
+                out["history_dropped"] = len(shown) - len(kept)
             return out
         return refusing(f)
 

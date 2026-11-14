@@ -169,7 +169,7 @@ def test_voice_origin_has_kind_voice_and_no_chat_history(tmp_path, monkeypatch):
     w, cid, offers = chat_to_accept(tmp_path, monkeypatch, "voice")
     assert [o["kind"] for o in offers] == ["voice"]
     body = w.c.post(f"/staff/escalations/{offers[0]['eid']}/accept", headers=w.h()).json()
-    assert body["kind"] == "voice" and "history" not in body
+    assert body["kind"] == "voice" and "history" not in body and body["token"]  # voice keeps its room token
 
 
 # ---- wiring: the pump task made by agent.entrypoint has the done-callback attached ----
@@ -269,3 +269,43 @@ def test_chat_call_end_while_waiting_closes_the_queued_escalation(tmp_path, monk
     eng = w.app.state.escalation
     assert (eng.store.get(eid).state, eng.store.get(eid).outcome) == ("closed", "call_ended")
     assert eng.store.open_escalation_of(cid) is None and eng.store.presence("ann").state == "ready"
+
+
+# ---- the desk's chat history: read-time mask, size cap, no voice token on chat ----
+
+def test_history_masks_a_raw_stored_line(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, flows_root=flows_with_person_line(tmp_path))
+    w.ready()
+    cid, h = new_call(w, "chat")
+    w.app.state.calls[cid]["transcript"] = [  # stored raw, past the write-time mask
+        {"seq": 0, "at": "2025-01-01T00:00:00Z", "who": "caller", "text": "my card is 4111 1111 1111 1111 and pin 4821", "final": True}]
+    assert ask(w, cid, h).status_code == 200
+    w.app.state.escalation.tick()
+    eid = w.c.get("/staff/escalations/offers", headers=w.h()).json()["offers"][0]["eid"]
+    body = w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()).json()
+    text = body["history"][0]["text"]
+    assert "4111" not in text and "4821" not in text and "withheld" in text
+
+
+def test_history_is_capped_oldest_first_with_the_dropped_count(tmp_path, monkeypatch):
+    from synapse.callstate import staff_escalation as se
+    w = World(tmp_path, monkeypatch, flows_root=flows_with_person_line(tmp_path))
+    w.ready()
+    cid, h = new_call(w, "chat")
+    n = se.HISTORY_LINES + 7
+    w.app.state.calls[cid]["transcript"] = [
+        {"seq": i, "at": "2025-01-01T00:00:00Z", "who": "caller", "text": "hello " + "x" * 3000 if i == n - 1 else "hello", "final": True}
+        for i in range(n)]
+    assert ask(w, cid, h).status_code == 200
+    w.app.state.escalation.tick()
+    eid = w.c.get("/staff/escalations/offers", headers=w.h()).json()["offers"][0]["eid"]
+    body = w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()).json()
+    assert len(body["history"]) == se.HISTORY_LINES and body["history_dropped"] == 7
+    assert body["history"][0]["seq"] == 7 and body["history"][-1]["seq"] == n - 1  # the oldest were dropped
+    assert len(body["history"][-1]["text"]) == se.HISTORY_CHARS
+
+
+def test_chat_accept_returns_no_token(tmp_path, monkeypatch):
+    w, cid, offers = chat_to_accept(tmp_path, monkeypatch, "chat")
+    chat = w.c.post(f"/staff/escalations/{offers[0]['eid']}/accept", headers=w.h()).json()
+    assert chat["token"] is None

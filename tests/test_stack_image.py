@@ -74,3 +74,10 @@ def test_an_up_stack_on_a_stale_image_is_refused_before_call_state_is_recreated(
 def test_the_image_copies_the_providers_file_the_worker_needs_to_start():
     text = (ROOT / "deploy" / "synapse.Dockerfile").read_text()
     assert "COPY deploy/providers.toml deploy/providers.toml" in text  # WORKDIR /app: synapse.providers.config reads /app/deploy/providers.toml
+
+
+def test_a_missing_deploy_file_fails_loudly(tmp_path):
+    repo = make_repo(tmp_path)
+    (repo / "deploy/requirements-langgraph.lock").unlink()
+    r = subprocess.run(["sh", str(SRC_ID), str(repo)], capture_output=True, text=True, timeout=30)
+    assert r.returncode != 0 and "requirements-langgraph.lock is missing" in r.stderr

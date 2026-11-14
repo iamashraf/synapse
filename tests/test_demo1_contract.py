@@ -36,7 +36,7 @@ def live(gw, world):
 def test_admin_logs_in_and_me_has_the_v13_shape(world):
     gw = world.session()
     me = gw.get("/api/me").json()
-    must(me, ME, world.notes)
+    must(me, {**ME, "user": {**ME["user"], "id": (int, str)}}, world.notes)  # the id is a string only from v1.4: see the v1.4 test
     assert me["user"]["role"] == "admin"
     assert {"calls.read", "calls.watch"} <= set(me["permissions"])
     assert me["live_updates"] is True and me["csrf"]

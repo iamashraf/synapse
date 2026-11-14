@@ -41,6 +41,7 @@ def resample(client: ClaudeClient, case, system: str, tools: list[dict], first: 
 
 class GateReport(BaseModel):
     agent: str
+    model: str  # the model the checks ran on and the token counts were measured on
     candidate: str
     parent: str
     frozen_intact: bool
@@ -57,6 +58,29 @@ class GateReport(BaseModel):
     system_sha256: str  # the composed text graded: shared rules plus the candidate
     frozen_change: str | None = None  # the person's recorded reason the gate accepted for a changed frozen block
 
+
+
+def grade(client: ClaudeClient, agent: str, composed, root: Path):
+    """Run the agent's prompt checks (with resampling) on the text; returns (checks, checks_report, cases, all_passed, reasons)."""
+    reasons = []
+    cases_in = load_cases(agent, root)
+    report = run_cases(client, agent, composed, cases_in)
+    by_id, tools = {c.id: c for c in cases_in}, tool_schemas(agent)
+    report.results = [resample(client, by_id[r.case_id], composed.text, tools, r) if r.case_id in by_id else r
+                      for r in report.results]
+    checks, checks_report = _CHECKS[report.exit_code()], json.loads(report.to_json())
+    cases = [{"id": r.case_id, "outcome": str(r.outcome), "tokens": r.usage.input_tokens + r.usage.output_tokens,
+              "samples": r.samples}
+             for r in report.results]
+    if not cases:
+        checks = "ungraded"  # zero cases prove nothing
+        reasons.append("no prompt checks found")
+    elif checks != "pass":
+        reasons.append(f"checks {checks}")
+    all_passed = bool(cases) and all(r.outcome == Outcome.PASS for r in report.results)
+    if checks == "pass" and not all_passed:
+        reasons.append("a flaky case soft-failed: not a pass for promotion")
+    return checks, checks_report, cases, all_passed, reasons
 
 
 def run_prompt_checks(client: ClaudeClient, agent: str, version: str | None = None,
@@ -92,30 +116,14 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
     composed = compose(agent, candidate, cand_bytes, shared_bytes, root)
     # a count counts only when it was measured on the text graded here, with today's tools and model
     parent_composed = compose(agent, parent, parent_bytes, shared_bytes, root)
-    cand_n = counted_tokens(entry.versions[candidate], agent, composed.text)
-    parent_n = counted_tokens(entry.versions[parent], agent, parent_composed.text)
+    cand_n = counted_tokens(entry.versions[candidate], agent, composed.text, client.model)
+    parent_n = counted_tokens(entry.versions[parent], agent, parent_composed.text, client.model)
     tokens_ok = tokens_within_limit(cand_n, parent_n)
 
     reasons = []
     all_passed = False
     if intact or approved:
-        cases_in = load_cases(agent, root)
-        report = run_cases(client, agent, composed, cases_in)
-        by_id, tools = {c.id: c for c in cases_in}, tool_schemas(agent)
-        report.results = [resample(client, by_id[r.case_id], composed.text, tools, r) if r.case_id in by_id else r
-                          for r in report.results]
-        checks, checks_report = _CHECKS[report.exit_code()], json.loads(report.to_json())
-        cases = [{"id": r.case_id, "outcome": str(r.outcome), "tokens": r.usage.input_tokens + r.usage.output_tokens,
-                  "samples": r.samples}
-                 for r in report.results]
-        if not cases:
-            checks = "ungraded"  # zero cases prove nothing
-            reasons.append("no prompt checks found")
-        elif checks != "pass":
-            reasons.append(f"checks {checks}")
-        all_passed = bool(cases) and all(r.outcome == Outcome.PASS for r in report.results)
-        if checks == "pass" and not all_passed:
-            reasons.append("a flaky case soft-failed: not a pass for promotion")
+        checks, checks_report, cases, all_passed, reasons = grade(client, agent, composed, root)
     else:  # rejected before any check runs, so no tokens are spent
         checks, checks_report, cases = "ungraded", {}, []
         reasons.append("frozen sections changed; checks not run")
@@ -135,7 +143,7 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
         decision = "promote"
     else:
         decision = "undecided"
-    return GateReport(agent=agent, candidate=candidate, parent=parent, frozen_intact=intact, checks=checks,
+    return GateReport(agent=agent, model=client.model, candidate=candidate, parent=parent, frozen_intact=intact, checks=checks,
                       checks_report=checks_report, tokens_ok=tokens_ok, held_out=held_out, red_team=red_team,
                       decision=decision, reasons=reasons, cases=cases, candidate_sha256=cand_sha,
                       parent_sha256=parent_sha, system_sha256=system_sha256(composed),

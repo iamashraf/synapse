@@ -94,6 +94,9 @@ Short names: agents = livekit/agents; examples = livekit-examples/python-agents-
 | Constant-time token compare | shipvoice `internal_livekit.py:17-32` | MIT | code with attribution | `hmac.compare_digest` for keypad and worker tokens (commit 73ddd02, 2026-11-11) | built before the research, which corroborates it |
 | Non-root image, models fetched before copying code | agent-starter-python `Dockerfile:41-60` | MIT | code with attribution | Synapse and text-to-speech images run as a non-root user. The LiveKit image runs as uid 65532 (commit 70ccc2d) | built |
 | Speaker-embedding model, hash-checked and loaded from bytes | wenet-e2e/wespeaker `voxceleb_resnet34_LM.onnx` (huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM, revision f0c48c2) | model CC-BY-4.0 (model card); code Apache-2.0 | model used unmodified, with credit | `synapse/voiceprint/embedder.py` reads the file once, checks SHA-256, loads those bytes with onnxruntime on CPU. A missing or wrong model gives keypad only (decision 0065-voiceprint-library) | built (piece 11) |
+| Provider registry with capability refusal | own design; ideas from agents `llm/fallback_adapter.py` (`FallbackAdapter`) | Apache-2.0 | used as a dependency | One TOML file and a role table; a role whose entry lacks a capability it needs is refused at start (decisions NNNN) | built |
+| Gate per model | own design | n/a | n/a | The prompt gate records the model; a role whose model the prompt was not gated for is refused (decision NNNN) | built |
+| Secret as a mode-600 file, never an env var | security spec C16 | n/a | n/a | Provider keys are read from a mode-600 file named by `secret_file`; no key variable is in compose (decision NNNN) | built |
 
 ## Observability
 

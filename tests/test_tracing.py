@@ -124,13 +124,30 @@ def test_masking_exporter_leaves_timing_and_ids_untouched():
     assert {k: out.attributes[k] for k in keep} == keep and out.kind == SpanKind.CLIENT
 
 
-def test_process_exits_promptly_when_langfuse_is_down(tmp_path):
-    # a child process emits 3000 spans to a closed port and exits; no exit hook may drain the queue
-    code = f"from synapse.tracing import make_provider\np = make_provider('svc', env={{**{KEYS!r}, 'LANGFUSE_HOST': 'http://127.0.0.1:{free_port()}'}})\n" \
-           "[p.get_tracer('t').start_span('s').end() for _ in range(3000)]\n"
+_DOWN_CHILD = "from synapse.tracing import make_provider\np = make_provider('svc', env={{**{keys!r}, 'LANGFUSE_HOST': 'http://127.0.0.1:{port}'}})\n" \
+              "[p.get_tracer('t').start_span('s').end() for _ in range(3000)]\n"
+
+
+def _run_down_child():
+    code = _DOWN_CHILD.format(keys=KEYS, port=free_port())
     t0 = time.monotonic()
-    subprocess.run([sys.executable, "-c", code], check=True, timeout=10)
-    assert time.monotonic() - t0 < 3.0
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=30)
+    return time.monotonic() - t0
+
+
+def test_exit_is_bounded_by_configuration_when_langfuse_is_down():
+    # what bounds process exit: no exit hook drains the queue, and one export attempt cannot outlast its timeout
+    provider = make_provider("svc", env={**KEYS, "LANGFUSE_HOST": f"http://127.0.0.1:{free_port()}"})
+    assert provider._atexit_handler is None
+    exporter = next(iter(provider._active_span_processor._span_processors)).span_exporter._inner
+    assert exporter._client._timeout <= 5
+    # a child that emits 3000 spans to a closed port must exit; the ceiling only catches a hang on the queue
+    _run_down_child()
+
+
+@pytest.mark.timing
+def test_process_exits_promptly_when_langfuse_is_down():
+    assert _run_down_child() < 3.0  # wall clock: measures the machine too, so it runs only with -m timing
 
 
 def test_export_never_blocks_when_langfuse_is_down():

@@ -29,6 +29,7 @@ MODEL_CLOSING = "Sorry, I'm having trouble on my side and can't continue this ca
 TTS_DOWN_TEXT = "Sorry, I'm having trouble with my voice. Please hold the line or call back shortly."  # played from a recording
 STT_DOWN_TEXT = "Sorry, I'm having trouble hearing you. Please call back in a few minutes."
 LAPSE = "I haven't heard from you, so I'm going to end the call now. Goodbye."  # before a hang-up after silence
+MODEL_UNAVAILABLE = "Sorry, we can't take your call right now. Please try again in a few minutes."
 FILLER = ("Let me check that.", "Still working on it, thanks for waiting.")
 FILLER_DELAY = 0.6  # seconds of silence before the first filler
 FILLER_INTERVAL = 3.4  # seconds between fillers
@@ -141,5 +142,5 @@ def fixed_lines() -> tuple[str, ...]:
     return (GREETING, *(transfer_line(t) for t in targets), BACK_AT_MENU, ENTRY_FAILED, KEYPAD_ENTRY, HOP_LIMIT, TRANSFER_NOT_POSSIBLE,
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, RESUME_FAILED, STT_DOWN_TEXT, LAPSE,
-            FILTER_APOLOGY, KNOWLEDGE_DOWN, ACK_LINE,
+            FILTER_APOLOGY, KNOWLEDGE_DOWN, ACK_LINE, MODEL_UNAVAILABLE,
             ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), *FILLER)

@@ -9,16 +9,16 @@ from contextlib import AsyncExitStack
 from urllib.parse import urlparse
 
 from livekit import rtc
-from livekit.agents import (AgentServer, AgentSession, APIConnectOptions, JobContext, SessionConnectOptions,
+from livekit.agents import (Agent, AgentServer, AgentSession, APIConnectOptions, JobContext, SessionConnectOptions,
                             TurnHandlingOptions, cli, inference, room_io)
 
 from synapse import specialists
 from synapse.callstate.limits import env_setting
+from synapse.providers.factory import make_livekit_llm
 from synapse.tls.clients import openai_client
-from synapse.tls.files import public_context
 from synapse.workers import fixed_audio
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
-from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, flush_job, load_prompts,
+from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, flush_job, load_prompts,
                                     log_turn_metrics, once, parse_job_meta, prewarm, report_caller_joined,
                                     report_closed, retry_first_report, save_call_memory)
 from synapse.workers.faults import (TTS_DOWN_WAV, DependencyHealth, default_probes, install_fault_handlers,
@@ -26,6 +26,7 @@ from synapse.workers.faults import (TTS_DOWN_WAV, DependencyHealth, default_prob
 from synapse.workers.flow_engine import ENGINES, make_engine
 from synapse.workers.flow_steps import StepRealiser
 from synapse.workers.front_door import FrontDoor
+from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
 from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
 from synapse.workers.knowledge import KnowledgeClient
 
@@ -131,20 +132,14 @@ def refuse_dev_mode(argv: list[str], env: Mapping[str, str]) -> None:
 
 
 def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
-    import anthropic as anthropic_sdk
-    from livekit.plugins import anthropic, openai
+    from livekit.plugins import openai
 
-    model = anthropic.LLM(model="claude-haiku-5-5", max_tokens=1024,
-                          client=anthropic_sdk.AsyncAnthropic(
-                              max_retries=0, http_client=anthropic_sdk.DefaultAsyncHttpxClient(verify=public_context())),
-                          api_key="unused-profile-auth")
-    from synapse.providers.factory import checked_anthropic_env
-    checked_anthropic_env("voice")
+    model = make_livekit_llm("voice", agent=specialists.FRONT_DOOR, pinned=pinned_by(deps))
     return AgentSession(
         vad=vad,
         stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local", client=openai_client(os.environ["STT_URL"]),
                        model="mlx-community/whisper-large-v3-turbo-asr-fp16"),
-        # the plugin insists on a key string even when given a client; the client's profile auth is what's used
+        # the model comes from the voice role in deploy/providers.toml; the default is Claude through the login profile
         llm=model if getattr(deps, "engine", None) is None else deps.engine.llm(model),  # with a flow: only the step's tools
         # one voice for every agent so the caller hears no change at handoff
         tts=fixed_audio.cached_tts(base_url=os.environ["TTS_URL"], api_key="local"),
@@ -182,12 +177,14 @@ async def entrypoint(ctx: JobContext):
     refuse_dev_mode(sys.argv, os.environ)  # also covers a worker started by another route than __main__ below
     meta = parse_job_meta(ctx)
     call_id, token = meta.call_id, meta.worker_token
+    adopt_call_trace(ctx)  # the call's trace becomes the parent of every span this job starts
     evidence = TurnEvidence()  # the call's per-turn timings: the clients time their calls into it
     client = CallStateClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence)
     memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence, caller_sid=lambda: client.caller_sid)
     knowledge = KnowledgeClient(call_id, token, agent=specialists.FRONT_DOOR,  # KNOWLEDGE_URL, default http://127.0.0.1:8802
                                 caller_sid=lambda: client.caller_sid)
-    deps = CallDeps(call_id, client, memory, evidence=evidence, knowledge=knowledge)
+    deps = CallDeps(call_id, client, memory, evidence=evidence, knowledge=knowledge,
+                    provider_report=ctx.proc.userdata.get("providers"))
     failures = deps.failures
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
     background: set[asyncio.Task] = set()
@@ -348,7 +345,11 @@ async def entrypoint(ctx: JobContext):
             background.add(t)
             t.add_done_callback(background.discard)
 
-    await session.start(agent=first, room=ctx.room, room_options=room_options(call_id), **SESSION_START)
+    down = not await reachable()  # the chosen model's server does not answer and no fallback is set: say so, end the call
+    await session.start(agent=Agent(instructions="") if down else first, room=ctx.room,
+                        room_options=room_options(call_id), **SESSION_START)
+    if down:
+        await say_unavailable_and_end(session, ctx)
 
 
 def _running() -> bool:
@@ -386,6 +387,7 @@ def main() -> None:
     # Here, in the main process: a fault in a job process's own prewarm is only logged and the process respawned, while this
     # process stays registered and healthy, so every call would fail behind a green health check.
     load_prompts()
+    check_providers()  # likewise: a front door with no usable model stops the worker here, with the reasons in its log
     fixed_frames()  # stops the worker here, not mid-call, when the recorded line is missing
     dependency_health.start()
     # the fixed lines are synthesised once, here, in the background: the worker registers and takes calls at once, and a

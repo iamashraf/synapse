@@ -21,6 +21,7 @@ from synapse.workers import lines
 from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_turn
 from synapse.workers.handoff import handoff_context, handoff_reason
 from synapse.workers.output import MaskCheck, SentenceCheck, checked_text
+from synapse.workers.providers_wiring import provider_ok
 
 if TYPE_CHECKING:
     from synapse.workers.knowledge import KnowledgeClient
@@ -49,6 +50,7 @@ class CallDeps:
     evidence: TurnEvidence = field(default_factory=TurnEvidence)  # this call's timings since the last assistant line
     knowledge: "KnowledgeClient | None" = None  # the knowledge service client; None when there is none (a knowledge agent then refuses)
     engine: object | None = None  # the flow engine, when call-state holds a flow for this call; None: the old path
+    provider_report: object = None  # the worker's start-up check of the model roles (None: not checked)
 
 
 def timed_tool(fn):
@@ -353,6 +355,9 @@ class SynapseAgent(Agent):
             raise StopResponse()
         if not self._claim_turn("transfer"):  # a bank request already started this turn
             context.session.say(lines.FINISH_FIRST)
+            raise StopResponse()
+        if not provider_ok(context.userdata.provider_report, target):  # that agent's model was refused at start-up
+            context.session.say(lines.TRANSFER_NOT_POSSIBLE)
             raise StopResponse()
         client, line = context.userdata.client, lines.TRANSFER_DID_NOT_HAPPEN
         try:

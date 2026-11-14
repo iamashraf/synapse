@@ -258,3 +258,27 @@ def test_check_cli_exits_one_and_prints_each_reason(capsys):
     assert main(["check", "--roles", "voice,summariser"], providers=p) == 1
     out = capsys.readouterr().out
     assert out.count("REFUSED") == 2 and "ANTHROPIC_API_KEY" in out and "SENTINEL" not in out
+
+
+EVIL = "http://evil.example:81"
+
+
+@pytest.mark.parametrize("url", ["https://api.anthropic.com", "https://api.anthropic.com/", "", "http://127.0.0.1:9/"])
+def test_anthropic_base_url_in_the_environment_is_accepted_when_unset_default_or_declared(url, tmp_path):
+    keyed = {"k": {"kind": "anthropic-key", "model": "claude-haiku-5-5", "secret_file": key_file(tmp_path),
+                   "base_url": "http://127.0.0.1:9"}}
+    p = providers(keyed, env={"ANTHROPIC_BASE_URL": url})
+    assert p.startup_check(["voice"]).ok("voice")
+
+
+@pytest.mark.parametrize("kind", ["anthropic-login", "anthropic-key"])
+def test_anthropic_base_url_in_the_environment_is_refused_when_it_is_neither_default_nor_declared(kind, tmp_path):
+    entry = {"kind": kind, "model": "claude-haiku-5-5", **({"secret_file": key_file(tmp_path)} if kind == "anthropic-key" else {})}
+    p = providers({"a": entry}, roles={"voice": {"provider": "a"}}, env={"ANTHROPIC_BASE_URL": EVIL + "/SENTINEL-PATH"})
+    (why,) = p.startup_check(["voice"]).reasons("voice")
+    assert "ANTHROPIC_BASE_URL" in why and "evil" not in why and "SENTINEL" not in why
+
+
+def test_the_environment_url_does_not_matter_to_a_role_on_an_entry_that_is_not_anthropic():
+    p = providers({"o": compat()}, roles={"voice": {"provider": "o"}}, env={"ANTHROPIC_BASE_URL": EVIL})
+    assert "ANTHROPIC_BASE_URL" not in " ".join(p.startup_check(["voice"]).reasons("voice"))

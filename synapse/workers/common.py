@@ -12,16 +12,20 @@ from datetime import datetime
 import httpx
 from livekit.agents import get_job_context
 from livekit.agents.telemetry import set_tracer_provider, tracer
+from opentelemetry import context as otel_context
+from opentelemetry import propagate
 from opentelemetry.trace import Status, StatusCode
 
 from synapse.guard import mask_output, quote_untrusted, redact_keypad, screen
 from synapse.tls.clients import async_transport
-from synapse.tls.files import public_context
+from synapse.providers.factory import make_async_sdk
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
+from synapse.workers.providers_wiring import check_providers, require_ok
 
 log = logging.getLogger(__name__)
 # httpx logs every request's full URL at INFO, and memory recall puts caller keywords in the query string
-for _name in ("httpx", "httpcore"):
+# the SDKs' own loggers log the request (the speech) and a redirect's Location at DEBUG
+for _name in ("httpx", "httpcore", "httpx2", "httpcore2", "anthropic", "openai"):
     logging.getLogger(_name).setLevel(logging.WARNING)
 
 FLUSH_SECONDS = 2.0  # the trace flush at the end of a job
@@ -468,20 +472,18 @@ async def save_call_memory(session, memory, prefix: str = ""):
     except Exception:
         return  # caller never verified, or the memory service is down
     try:
-        import anthropic as anthropic_sdk
-
-        from synapse.providers.factory import checked_anthropic_env
-        checked_anthropic_env("summariser")
+        require_ok(session, "summariser")  # the start-up check refused this role: no model request
+        sdk = make_async_sdk("summariser")  # the entry, key and numbers (3.5 s, one retry) come from the role table
         # two tries of 3.5 s fit the worker's 10 s shutdown window with room left for the memory save
         with tracer.start_as_current_span("summarise", attributes={
                 "langfuse.observation.metadata.agent": "summariser", "langfuse.observation.type": "generation",
-                "gen_ai.operation.name": "chat", "gen_ai.request.model": "claude-haiku-5-5"},
+                "gen_ai.operation.name": "chat", "gen_ai.request.model": sdk.resolved.model,
+                "synapse.provider": sdk.resolved.entry_name},
                 record_exception=False, set_status_on_exception=False) as span:
             try:
-                r = await anthropic_sdk.AsyncAnthropic(
-                        timeout=3.5, max_retries=1, http_client=anthropic_sdk.DefaultAsyncHttpxClient(verify=public_context())).messages.create(
+                r = await sdk.messages.create(
                     # Haiku 5.5 thinks by default, which used up max_tokens before any text; a summary needs no thinking
-                    model="claude-haiku-5-5", max_tokens=200, thinking={"type": "disabled"},
+                    max_tokens=200, thinking={"type": "disabled"},
                     messages=[{"role": "user", "content": "Summarise this bank call in two sentences: what the caller "
                                "needed and what was done. Facts only.\n" + quote_untrusted(transcript, "caller_speech")}])
             except Exception as e:  # the type only: an exception text can quote the caller
@@ -533,6 +535,24 @@ def parse_job_meta(ctx) -> JobMeta:
             and isinstance(resume, bool)):
         raise ValueError("job metadata has a call_id, worker_token or resume of the wrong type or length")
     return JobMeta(call_id, token, resume)
+_TRACEPARENT = re.compile(r"00-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-[0-9a-f]{2}")
+
+
+def parse_traceparent(ctx) -> str | None:
+    """The call's W3C traceparent from the job metadata, only when well formed; else None. Never raises, never reads the token."""
+    try:
+        tp = json.loads(ctx.job.metadata).get("traceparent")
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return tp if isinstance(tp, str) and _TRACEPARENT.fullmatch(tp) else None
+
+
+def adopt_call_trace(ctx) -> None:
+    """Make the call's trace the current context so the session's root span, its children and `summarise` nest under it.
+    Attached once and never detached: each job runs in its own process, which ends with the job."""
+    tp = parse_traceparent(ctx)
+    if tp:
+        otel_context.attach(propagate.extract({"traceparent": tp}))
 
 
 def job_call(ctx) -> tuple[str, str] | None:
@@ -649,6 +669,7 @@ def prewarm(proc):
     from synapse.providers.factory import refuse_foreign_anthropic_base_url
     refuse_foreign_anthropic_base_url()
     load_prompts()
+    proc.userdata["providers"] = check_providers()  # raises when the front door has no usable model: the worker does not start
 
     proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING, min_silence_duration=VAD_MIN_SILENCE)
     local_inference.init_eot()  # the end-of-turn weights are inside the installed package: load them before the first call

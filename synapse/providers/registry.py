@@ -1,5 +1,6 @@
 """The registry: which entry serves which role, what it can do, whether it may be used, and a status with no secret."""
 import ipaddress
+import logging
 import os
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -8,10 +9,13 @@ from typing import Protocol
 from urllib.parse import urlsplit
 
 from synapse.providers.capabilities import Capabilities, effective, probe_state, read_probe
+from synapse.prompts.registry import PROMPTS_ROOT
 from synapse.providers.config import REPO_ROOT, ConfigError, Prices, ProviderEntry, ProvidersConfig
+from synapse.providers.gating import gate_status, ungated_agents
 from synapse.providers.roles import ROLES, parent_role, role_def, role_names_valid
 from synapse.providers.secrets import SecretFileError, read_secret_file
 
+log = logging.getLogger(__name__)
 LOCAL_HOSTS = frozenset({"localhost", "host.containers.internal", "host.docker.internal"})
 LOGIN_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 ANTHROPIC_URL = "https://api.anthropic.com"
@@ -105,8 +109,9 @@ def endpoint(entry: ProviderEntry) -> str | None:
 
 
 class Providers:
-    def __init__(self, cfg: ProvidersConfig, env: Mapping[str, str] = os.environ, root: Path = REPO_ROOT):
-        self.cfg, self.env, self.root = cfg, env, root
+    def __init__(self, cfg: ProvidersConfig, env: Mapping[str, str] = os.environ, root: Path = REPO_ROOT,
+                 prompts_root: Path = PROMPTS_ROOT):
+        self.cfg, self.env, self.root, self.prompts_root = cfg, env, root, prompts_root
 
     def entries(self) -> list[str]:
         return list(self.cfg.providers)
@@ -207,6 +212,40 @@ class Providers:
                 return f"role {role}: entry {name} needs {host}:{port}, which the egress allow-list does not include"
         return None
 
+    def _foreign_base_url_in_env(self) -> bool:
+        """ANTHROPIC_BASE_URL redirects the SDK, with the login token or key and the caller's speech. It is accepted
+        only when unset or empty, exactly the Anthropic default (a trailing slash tolerated), or exactly a base_url the
+        providers file declares on an anthropic entry. Any other spelling (case, port, userinfo, path, query, spaces,
+        a lookalike host) is refused: the comparison is on the whole string, nothing is parsed or normalised."""
+        url = self.env.get("ANTHROPIC_BASE_URL")
+        if not url:
+            return False
+        def one(u: str) -> str:
+            return u[:-1] if u.endswith("/") else u
+        ok = {ANTHROPIC_URL, *(one(e.base_url) for e in self.cfg.providers.values()
+                               if e.kind.startswith("anthropic") and e.base_url)}
+        return one(url) not in ok
+
+    def require_clean_anthropic_env(self, r: Resolved) -> None:
+        """The same rule as startup_check, for every caller that builds a client (the factory calls this)."""
+        if r.kind.startswith("anthropic") and self._foreign_base_url_in_env():
+            raise ConfigError(f"entry {r.entry_name} talks to Anthropic but {ANTHROPIC_ENV} is set to an address the "
+                              f"providers file does not declare; unset it or declare it as the base_url of an anthropic-key entry")
+
+    def _gate_problems(self, role: str, agent: str, entries: Iterable[tuple[str, str]]) -> list[str]:
+        """Step 9: the agent's active prompt must be gated for the model of each entry (the primary, then each fallback).
+        SYNAPSE_UNGATED_AGENTS skips this for the agents it names; every start then logs a warning."""
+        out = []
+        for label, name in entries:
+            st = gate_status(agent, name, self)
+            if st.gated:
+                continue
+            if agent in ungated_agents(self.env):
+                log.warning("agent %s runs on an ungated model (override)", agent)
+            else:
+                out.append(f"{label}{st.message}")
+        return out
+
     def startup_check(self, roles: Iterable[str], *, agents: Iterable[str] = (),
                       egress: EgressView | None = None) -> StartReport:
         todo = list(dict.fromkeys([*roles, *(f"voice.{a}" for a in agents)]))
@@ -218,6 +257,8 @@ class Providers:
             for fb in r.fallback:
                 if p := self._entry_problem(role, fb, egress=egress):
                     reasons.append(f"fallback {fb}: {p}")
+            if role.startswith("voice."):
+                reasons += self._gate_problems(role, role[6:], [("", r.entry_name), *((f"fallback {fb}: ", fb) for fb in r.fallback)])
             results[role] = reasons
         notes = [f"entry {n}: data_leaves_machine = false is ignored, the host {_host_port(e)[0]} is remote"
                  for n, e in self.cfg.providers.items() if e.data_leaves_machine is False and derived_leaves_machine(e)]
@@ -235,13 +276,31 @@ class Providers:
             r = self.resolve(role)
             e = self.cfg.providers[r.entry_name]
             needs_probe = e.kind == "openai-compatible"
-            rows.append({
+            prompt = self._prompt_status(role)
+            rows.append({**({"prompt": prompt} if prompt else {}), **{
                 "role": role, "entry": r.entry_name, "kind": r.kind, "model": r.model, "base_url": endpoint(e),
                 "data_leaves_machine": r.data_leaves_machine, "capabilities": dict(vars(r.capabilities)),
                 "probe": probe_state(r.entry_name, e, self.root) if needs_probe else "not needed",
                 "prices": r.price_spec if isinstance(r.price_spec, str) else r.price_spec.model_dump(),
-                "fallback": list(r.fallback)})
+                "fallback": list(r.fallback)}})
         return rows
+
+    def _prompt_status(self, role: str) -> str | None:
+        """Whether the active prompt is gated for the model of a voice role: one agent, or all that have no role of their own."""
+        from synapse.specialists import FRONT_DOOR, names  # lazy: specialists imports the prompts
+        if role == "voice":
+            agents = sorted(a for a in names() | {FRONT_DOOR} if f"voice.{a}" not in self.cfg.roles)
+        elif role.startswith("voice."):
+            agents = [role[6:]]
+        else:
+            return None
+        off = ungated_agents(self.env)
+        out = []
+        for a in agents:
+            st = gate_status(a, self.resolve(f"voice.{a}").entry_name, self)
+            text = st.label + (", UNGATED (override)" if not st.gated and a in off else "")
+            out.append(text if role != "voice" else f"{a} {text}")
+        return "; ".join(out)
 
 
 def price_for(resolved: Resolved) -> ModelPrice | None:

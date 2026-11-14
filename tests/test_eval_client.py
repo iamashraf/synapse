@@ -1,5 +1,4 @@
 import ast
-import inspect
 import subprocess
 import sys
 from pathlib import Path
@@ -9,7 +8,6 @@ import pytest
 
 from synapse.evals.client import MODEL, BudgetExceeded, ClaudeClient, ClaudeUnavailable
 from synapse.evals.judge import ClaimVerdicts, JudgeError, Verdict, ask_judge
-from synapse.workers import agent
 from fake_claude import FakeSDK, api_error, count_reply, status_error, text_reply, tool_reply
 
 REPO = Path(__file__).resolve().parents[1]
@@ -17,7 +15,7 @@ REPO = Path(__file__).resolve().parents[1]
 
 def test_default_sdk_has_timeout_and_bounded_retry(monkeypatch):
     seen = {}
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(kw) or object())
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update({k: v for k, v in kw.items() if k != "http_client"}) or object())  # http_client: the error-body hook, added by the factory
     ClaudeClient(budget_tokens=1000)
     assert seen.pop("http_client") and seen == {"timeout": 30.0, "max_retries": 2}
 
@@ -102,15 +100,9 @@ def test_judge_outage_propagates():
         ask_judge(ClaudeClient(10_000, sdk=FakeSDK([api_error()])), "x", "record_verdict", Verdict, "p")
 
 
-def test_model_matches_the_worker():
-    # stays until the worker builds its LLM from the registry (Task 4), which replaces this source-text check
-    from synapse.evals.client import MAX_TOKENS
-    assert f'model="{MODEL}", max_tokens={MAX_TOKENS}' in inspect.getsource(agent.build_session)
-
-
 def test_default_eval_client_resolves_to_todays_model_and_numbers(monkeypatch):
     seen = {}
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(kw) or object())
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update({k: v for k, v in kw.items() if k != "http_client"}) or object())  # http_client: the error-body hook, added by the factory
     client = ClaudeClient(10)
     assert seen.pop("http_client") and seen == {"timeout": 30.0, "max_retries": 2}
     assert MODEL == "claude-haiku-5-5" and client.model == MODEL and client.count_method == "api"

@@ -189,10 +189,13 @@ def test_error_message_is_the_class_name_only():
             sdk_for(srv).messages.create(max_tokens=5, messages=HELLO)
     assert "SENTINEL" not in str(e.value) and "SENTINEL" not in repr(e.value) and e.value.__cause__ is None
     assert str(e.value) == "InternalServerError"
+    assert e.value.__context__ is None  # the openai error, with its body and URL, is not kept as hidden context
 
 
 def test_authorization_header_carries_the_key_and_nothing_else_does(caplog):
     caplog.set_level(logging.DEBUG)
+    for name in ("openai", "httpx2"):  # a worker caps these (workers/common.py); lift it here so they are live
+        caplog.set_level(logging.DEBUG, logger=name)
     with FakeOpenAI() as srv:
         r = resolved(srv.base_url, "openai", retries=0)
         OpenAICompatSDK(r, Redacted("sk-SENTINEL")).messages.create(max_tokens=5, system="s", messages=HELLO, tools=[VERDICT])
@@ -261,32 +264,35 @@ def test_bound_sdk_ignores_a_model_the_caller_passes():
     assert srv.requests[0]["model"] == "fake-model"
 
 
+def no_http(kw):
+    """The factory adds one argument, an http_client that blanks error bodies; it is checked once here and left out of the rest."""
+    assert type(kw["http_client"]).__name__.endswith("HttpxClient")
+    return {k: v for k, v in kw.items() if k != "http_client"}
+
+
 def test_anthropic_login_factory_passes_no_key_and_only_the_role_numbers(monkeypatch):
     seen = {}
-    monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: seen.setdefault("async", kw) and object())
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.setdefault("sync", kw) and object())
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: seen.setdefault("async", no_http(kw)) and object())
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.setdefault("sync", no_http(kw)) and object())
     reg = Providers(load_config(), env={})
     make_async_sdk("summariser", registry=reg)
     make_sdk("eval.judge", registry=reg)
-    for kw in seen.values():
-        assert kw.pop("http_client")
     assert seen == {"async": {"timeout": 3.5, "max_retries": 1}, "sync": {"timeout": 30.0, "max_retries": 2}}
     seen.clear()
     make_sdk("voice", registry=reg)
-    seen["sync"].pop("http_client")
     assert seen == {"sync": {}}  # a role with no numbers passes none: the SDK default stands
 
 
 def test_anthropic_key_factory_passes_the_key_from_the_file(monkeypatch, tmp_path):
     seen = {}
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(kw) or object())
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(no_http(kw)) or object())
     key = tmp_path / "k"
     key.write_text("sk-SENTINEL\n")
     key.chmod(0o600)
     cfg = ProvidersConfig.model_validate({"default": "k", "providers": {
         "k": {"kind": "anthropic-key", "model": "claude-haiku-5-5", "secret_file": str(key)}}})
     sdk = make_sdk("eval.judge", registry=Providers(cfg, env={}))
-    assert seen.pop("http_client") and seen == {"api_key": "sk-SENTINEL", "base_url": "https://api.anthropic.com", "timeout": 30.0, "max_retries": 2}
+    assert seen == {"api_key": "sk-SENTINEL", "base_url": "https://api.anthropic.com", "timeout": 30.0, "max_retries": 2}
     assert "SENTINEL" not in repr(sdk.resolved) and sdk.count_method == "api"
 
 
@@ -299,6 +305,6 @@ def test_existing_fake_claude_still_drives_the_client():
 def test_no_environment_leaks_into_the_default_client(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-SENTINEL")  # make_sdk does not refuse (startup_check does); it passes no key
     seen = {}
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(kw) or object())
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(no_http(kw)) or object())
     make_sdk("eval.judge", registry=Providers(load_config(), env=os.environ))
     assert "api_key" not in seen

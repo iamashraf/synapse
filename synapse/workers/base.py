@@ -109,6 +109,7 @@ class SynapseAgent(Agent):
         humans: add the request_human tool (a caller can ask for a person); off by default."""
         # instructions= lets a marked test (and piece 10) grade a candidate version without activating it
         # id= is the label, so the handoff item names the agent the registry and call-state know
+        humans = humans or (step is not None and "handoff_human" in step.on)  # a person edge needs the tool even with the flag off: its failure says "unavailable"
         self._base_instructions = system_prompt(self.label).text if instructions is None else instructions
         super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label,
                          tools=[make_request_human_tool()] if humans else None)
@@ -122,7 +123,7 @@ class SynapseAgent(Agent):
             self._chat_ctx = self._chat_ctx.copy(tools=self._tools)
 
     def _step_tools(self, step: AgentStep) -> list:
-        keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") for e in step.on) else set()) | ({"request_human"} if self._humans else set())
+        keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") and e != "handoff_human" for e in step.on) else set()) | ({"request_human"} if self._humans else set())
         return [t for t in self._all_tools if t.id in keep] + [step_refused]
 
     async def use_step(self, step: AgentStep) -> None:

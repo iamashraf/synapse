@@ -164,7 +164,7 @@ def validate_policy(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Pat
             elif built is not None and not event.startswith(built.events):
                 add("built_line_misplaced", sid, f"{line} cannot be spoken on {event}")
         if step.type == "escalate":
-            add("escalation_unavailable", sid, "escalate steps are not available yet")
+            pass  # live only with ESCALATION_HUMANS=1 (call-state routes); a flow that has one still validates
         elif isinstance(step, CollectStep):
             if step.slot == "verification":
                 add("kind_unsupported", sid, "collect kind verification is not available yet")
@@ -210,7 +210,10 @@ def _agent_policy(doc, cat, sid, step, add, prompts, prompts_root) -> None:
         elif event.startswith("handoff_"):
             to = event.removeprefix("handoff_")
             dest = doc.steps.get(target)
-            if not _known_agent(to):
+            if to == "human":  # not an agent: the edge is the person_line trigger and leads to an escalate step
+                if dest is None or dest.type != "escalate":
+                    add("handoff_human_target_wrong", sid, f"{event} must lead to an escalate step")
+            elif not _known_agent(to):
                 add("handoff_target_unknown", sid, f"{event}: {to} is not the front door or a specialist")
             elif to == step.agent:
                 add("handoff_to_self", sid, f"{event} hands off to the same agent")

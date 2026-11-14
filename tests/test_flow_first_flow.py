@@ -44,7 +44,7 @@ def test_default_line_resolves_to_lost_card_line_v001():  # v002 is active but n
     got = lines.resolve_line(None, root=FLOWS)
     assert (got.line, got.flow, got.version) == ("main", "main_line", "v003")  # bound on integration-3 (coordinator ruling), was lost_card_line v001
     assert got.sha256 == loader.sha256(got.doc)
-    [line] = lines.list_lines(FLOWS)
+    line = next(l for l in lines.list_lines(FLOWS) if l["id"] == "main")  # other lines are bound beside it
     assert (line["id"], line["label"], line["exposure"], line["number"]) == ("main", "Main line", "public", None)
 
 
@@ -55,7 +55,9 @@ def test_audit_chain_verifies():
                                           "add_candidate", "publish", "bind",
                                           "add_candidate", "publish", "bind",
                                           "add_candidate", "add_candidate",
-                                          "add_candidate", "publish", "bind"]
+                                          "add_candidate", "publish", "bind",
+                                          "add_candidate", "publish", "bind",  # person_line v001, bound as line person
+                                          "publish", "publish", "bind", "bind", "bind"]  # product_line and chat_to_call_line published; three lines bound
     assert {r["channel"] for r in rows} == {"shell"}
     assert not any(re.search(r"/Users/|/home/|\w@\w+\.\w", json.dumps(r)) for r in rows)  # no home path or address committed
 

@@ -487,3 +487,20 @@ def test_a_client_without_flow_hold_is_fine(clock):
         assert e.session.said == [lines.MODEL_TROUBLE]
         await e.aclose()
     asyncio.run(go())
+
+
+# --- the legacy confirm-outcome post (no engine)
+
+def test_legacy_confirm_outcome_is_posted_only_while_a_confirm_step_is_shown():
+    from synapse.workers.flow_engine import confirm_over_without_engine
+
+    class C(FakeClient):
+        pass
+
+    async def go(step, seq):
+        c = C(flow=d(step, seq=seq), events=[d("lost_card", seq=seq + 1)])
+        await confirm_over_without_engine(c, "no")
+        return events_posted(c)
+    assert asyncio.run(go("freeze_confirm", 2)) == [("event", "no", "freeze_confirm", 2)]
+    assert asyncio.run(go("lost_card", 2)) == []  # an agent step, an action step: nothing is posted
+    assert asyncio.run(go("freeze", 3)) == []

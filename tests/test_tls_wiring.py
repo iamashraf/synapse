@@ -256,3 +256,36 @@ def test_callstate_internal_listener_needs_a_client_certificate(live):
     pki, _, iport = live
     with pytest.raises(httpx.TransportError):
         request(pki, iport, "GET", "/calls/x/state", None)
+
+
+# the switch accepts only unset, "0" or "1"
+
+@pytest.mark.parametrize("value", ["true", "yes", "1 ", "2", ""])
+def test_require_tls_rejects_any_other_value(value):
+    with pytest.raises(ValueError, match="SYNAPSE_REQUIRE_TLS"):
+        switch.require_tls({"SYNAPSE_REQUIRE_TLS": value})
+
+
+# call-state dispatches to LiveKit, so it needs the client folder when that hop is https or the switch is on
+
+def test_callstate_needs_a_client_folder_for_an_https_livekit(no_tls_env, monkeypatch, pki):
+    monkeypatch.setenv("TLS_SERVER_DIR", str(pki / "callstate-server"))
+    monkeypatch.setenv("LIVEKIT_URL", "https://livekit:9980")
+    with pytest.raises(ValueError, match="TLS_CLIENT_DIR is required"):
+        callstate_main.build_listeners()
+    monkeypatch.setenv("TLS_CLIENT_DIR", str(pki / "agent-client"))
+    assert len(callstate_main.build_listeners()) == 2
+
+
+def test_callstate_needs_a_client_folder_under_the_switch(no_tls_env, monkeypatch, pki):
+    monkeypatch.setenv("TLS_SERVER_DIR", str(pki / "callstate-server"))
+    monkeypatch.setenv("SYNAPSE_REQUIRE_TLS", "1")
+    with pytest.raises(ValueError, match="TLS_CLIENT_DIR is required"):
+        callstate_main.build_listeners()
+    monkeypatch.setenv("TLS_CLIENT_DIR", str(pki / "agent-client"))
+    assert len(callstate_main.build_listeners()) == 2
+
+
+def test_callstate_plain_legacy_start_needs_no_client_folder(no_tls_env, monkeypatch):
+    monkeypatch.setenv("LIVEKIT_URL", "http://livekit:7880")
+    assert callstate_main.build_listeners() == []

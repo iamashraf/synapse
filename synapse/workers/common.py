@@ -701,6 +701,20 @@ def load_prompts() -> None:
             raise
 
 
+def load_voice_embedder():
+    """Voice authentication is on where the model file exists. Then a missing kaldi_native_fbank stops the worker at start
+    (health red), never one call at a time. Off: nothing is imported and verification says the keypad line."""
+    from synapse.voiceprint import model_path
+    if not model_path().is_file():
+        log.warning("voiceprint model not found: voice authentication is off")
+        return None
+    try:
+        from synapse.voiceprint.embedder import load_embedder
+    except ImportError as e:
+        raise RuntimeError(f"voice authentication is on (model present) but a dependency is missing: {e.name}") from None
+    return load_embedder()  # None when the model is unusable (bad hash): voice verification is then unavailable
+
+
 def prewarm(proc):
     from livekit import local_inference
     from livekit.plugins import silero
@@ -711,8 +725,6 @@ def prewarm(proc):
     proc.userdata["providers"] = check_providers()  # raises when the front door has no usable model: the worker does not start
 
     proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING, min_silence_duration=VAD_MIN_SILENCE)
-    from synapse.voiceprint.embedder import load_embedder
-
-    proc.userdata["embedder"] = load_embedder()  # None when the model is missing: voice verification is then unavailable
+    proc.userdata["embedder"] = load_voice_embedder()
     local_inference.init_eot()  # the end-of-turn weights are inside the installed package: load them before the first call
     setup_tracing(proc)

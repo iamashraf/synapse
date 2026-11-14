@@ -370,7 +370,7 @@ class SynapseAgent(Agent):
             if "refused" in r:
                 if r["refused"].startswith("tier too low"):  # the model can fix this one: verify, then ask again
                     self._claim = None
-                    return lines.verify_first(r["refused"])
+                    return lines.verify_first(target)
                 line = lines.refusal_line(r["refused"])
             else:
                 record = await client.get_record()

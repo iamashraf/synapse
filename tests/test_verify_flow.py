@@ -315,9 +315,14 @@ async def test_transfer_tier_refusal_points_to_verify_caller(tmp_path):
     assert "verify_caller" in outs and 'level' in outs and lines.TRANSFER_NOT_POSSIBLE not in heard(r)
 
 
-def test_verify_first_level_comes_from_the_reason():
-    assert 'level "strong"' in lines.verify_first("tier too low: lost_card needs strong_verified")
-    assert 'level "voice"' in lines.verify_first("tier too low: card_services needs voice_verified")
+def test_verify_first_level_comes_from_the_target_tier():
+    assert 'level "strong"' in lines.verify_first("lost_card")
+    assert 'level "voice"' in lines.verify_first("products_loans")  # not strong, whatever the refusal text said
+
+
+def test_the_note_says_what_each_tier_is():
+    assert "by voice (tier: voice_verified)" in lines.verification_note("voice_verified")
+    assert "keypad" not in lines.verification_note("voice_verified") and "strong_verified" in lines.verification_note("strong_verified")
 
 
 def test_front_door_has_verify_caller_and_specialists_do_not():

@@ -94,9 +94,10 @@ def refusal_line(reason: str) -> str:
     return HOP_LIMIT if reason == "hop limit reached" else TRANSFER_NOT_POSSIBLE
 
 
-def verify_first(reason: str) -> str:
-    """The tool text for a handoff refused on the tier; the level comes from call-state's reason, never from the caller."""
-    level = "strong" if "needs strong_verified" in reason else "voice"
+def verify_first(target: str) -> str:
+    """The tool text for a handoff refused on the tier; the level is the target's own tier in the registry, never
+    call-state's reason text and never the caller's words."""
+    level = "strong" if specialists.get(target).tier == "strong_verified" else "voice"
     return f'Refused: the caller must verify first. Call verify_caller with level "{level}", then transfer again.'
 
 

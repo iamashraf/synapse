@@ -19,8 +19,8 @@ def test_a_missing_flow_is_not_yet_not_a_failure(tmp_path):
     assert v == "NOT YET"
 
 
-def test_person_line_does_not_exist_yet_so_it_stays_not_yet():
-    assert list(verdicts(PERSON, ROOT).values()) == ["NOT YET"]
+def test_person_line_is_in_and_passes_every_check():
+    assert list(verdicts(PERSON, ROOT).values()) == ["PASS", "PASS"]
 
 
 @pytest.mark.parametrize("case", [LOST, PRODUCT, CHAT], ids=["lost_card", "product", "chat"])

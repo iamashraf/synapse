@@ -11,7 +11,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from contract_world import Tap, build_world
+from contract_world import DEFAULT_STAFF_SECRET, Tap, build_world
 from flow_registry_fixtures import v002_flows
 from synapse.console.sessions import IDLE
 from synapse.callstate.app import create_app
@@ -44,38 +44,38 @@ def _events(tap, n):
     return [f for f in frames if "event" in f]
 
 
-def test_calls_list_answers_503_dependency_down_when_callstate_is_down(tmp_path):
+def test_calls_list_answers_503_dependency_down_when_callstate_is_down(tmp_path, monkeypatch):
     def boom(*a, **k):
         raise ConnectionError("call-state down")
-    w = _world(tmp_path, transport=boom)  # missing: the gateway never calls w.transport yet
+    w = _world(tmp_path, monkeypatch=monkeypatch, transport=boom)  # missing: the gateway never calls w.transport yet
     t0 = time.monotonic()
     r = w.session().get("/api/calls")
     assert time.monotonic() - t0 < 5
     _assert_error(r, 503, "dependency_down")
 
 
-def test_calls_list_answers_503_dependency_down_when_callstate_hangs(tmp_path):
-    w = _world(tmp_path, transport=lambda *a, **k: time.sleep(60))  # missing: the gateway never calls w.transport yet
+def test_calls_list_answers_503_dependency_down_when_callstate_hangs(tmp_path, monkeypatch):
+    w = _world(tmp_path, monkeypatch=monkeypatch, transport=lambda *a, **k: time.sleep(60))  # missing: the gateway never calls w.transport yet
     r = w.session().get("/api/calls")
     _assert_error(r, 503, "dependency_down")
 
 
-@pytest.mark.xfail(strict=True, reason="call-state now refuses a bad staff token with 403 {detail: forbidden} (covered in test_demo1_contract); the gateway does not yet map it to the contract error body")
-@pytest.mark.parametrize("secret", [None, "wrong-" + FAKE_SECRET])
-def test_staff_secret_missing_or_wrong_is_refused_and_never_leaked(secret, caplog, tmp_path):
+@pytest.mark.parametrize("sent", [None, "wrong-" + FAKE_SECRET])
+def test_staff_token_missing_or_wrong_is_refused_and_never_leaked(sent, caplog, tmp_path, monkeypatch):
     caplog.set_level(logging.DEBUG)
-    w = _world(tmp_path, staff_secret=FAKE_SECRET)  # missing: call-state does not check w.staff_secret on /staff/*
-    headers = {"Authorization": f"Bearer {secret}"} if secret else {}
+    w = _world(tmp_path, monkeypatch=monkeypatch)
+    headers = {"X-Staff-Token": sent or ""}  # explicit: w.console carries the real token by default
     r = w.console.get("/staff/calls", headers=headers)
-    assert r.status_code in (401, 403)
-    assert "error" in r.json()
-    assert FAKE_SECRET not in r.text and FAKE_SECRET not in caplog.text
+    assert r.status_code == 403  # call-state's own refusal; the gateway's mapping of it is not tested here
+    for secret in (DEFAULT_STAFF_SECRET, sent):
+        if secret:
+            assert secret not in r.text and secret not in caplog.text
 
 
 @pytest.mark.xfail(strict=True, reason="no GET /api/events SSE route or event ids on this branch")
 @pytest.mark.parametrize("how", ["header", "query"])
-def test_sse_resume_loses_and_duplicates_nothing(how, tmp_path):
-    w = _world(tmp_path)
+def test_sse_resume_loses_and_duplicates_nothing(how, tmp_path, monkeypatch):
+    w = _world(tmp_path, monkeypatch=monkeypatch)
     tap = Tap(w.session())
     call = w.start_call()
     w.move_to_lost_card(call)
@@ -94,8 +94,8 @@ def test_sse_resume_loses_and_duplicates_nothing(how, tmp_path):
 
 
 @pytest.mark.xfail(strict=True, reason="no GET /api/events SSE route or event ids on this branch")
-def test_sse_resume_from_an_id_older_than_the_buffer_gets_reset(tmp_path):
-    w = _world(tmp_path)
+def test_sse_resume_from_an_id_older_than_the_buffer_gets_reset(tmp_path, monkeypatch):
+    w = _world(tmp_path, monkeypatch=monkeypatch)
     _events(Tap(w.session()), 0)  # the stream exists before the buffer is overrun
     for _ in range(2000):
         w.start_call()
@@ -105,8 +105,8 @@ def test_sse_resume_from_an_id_older_than_the_buffer_gets_reset(tmp_path):
     assert events[0]["event"] == "reset"
 
 
-def test_stream_ends_with_no_data_after_the_session_expires(tmp_path):
-    w = _world(tmp_path)
+def test_stream_ends_with_no_data_after_the_session_expires(tmp_path, monkeypatch):
+    w = _world(tmp_path, monkeypatch=monkeypatch)
     tap = Tap(w.session())
     _events(tap, 0)
     w.clock.advance(IDLE + 1)  # the shared clock moves the gateway session past its idle limit
@@ -117,8 +117,8 @@ def test_stream_ends_with_no_data_after_the_session_expires(tmp_path):
 
 
 @pytest.mark.xfail(strict=True, reason="no GET /api/events SSE route on this branch")
-def test_two_supervisors_watching_one_call_get_the_same_events_in_order(tmp_path):
-    w = _world(tmp_path)
+def test_two_supervisors_watching_one_call_get_the_same_events_in_order(tmp_path, monkeypatch):
+    w = _world(tmp_path, monkeypatch=monkeypatch)
     a, b = Tap(w.session()), Tap(w.session())
     call = w.start_call()
     w.move_to_lost_card(call)

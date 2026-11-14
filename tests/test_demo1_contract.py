@@ -294,7 +294,6 @@ def test_the_staff_token_is_in_no_body_frame_log_or_audit_row(world, caplog):
 G4C = pytest.mark.xfail(strict=True, reason="gateway synapse-42: G4c delta (contract v1.4) not landed")
 
 
-@G4C
 def test_v14_every_id_on_the_wire_is_a_json_string(world):
     gw = world.session()
     call = world.start_call()
@@ -306,7 +305,6 @@ def test_v14_every_id_on_the_wire_is_a_json_string(world):
     assert [k for k, v in ids if not isinstance(v, str)] == []
 
 
-@G4C
 def test_v14_me_nav_calls_path_is_wall(world):
     nav = world.session().me["nav"]
     assert next(n for n in nav if n["id"] == "calls")["path"] == "/wall"

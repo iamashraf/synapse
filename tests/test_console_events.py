@@ -106,12 +106,13 @@ def test_the_poller_survives_garbage_and_backs_off(tmp_path, caplog):
     env.cs.garbage = True
     for _ in range(12):
         poll(env)
-    assert hub.backoff == 10.0 and not list(hub.ring)
+    assert hub.backoff == 10.0 and kinds(env) == ["reset"] and hub.cause == "down"  # one reset when it went bad (3rd failure)
+    env.cs.garbage = False
     assert sum('"event": "poll_failed"' in r.message for r in caplog.records) >= 1
     env.cs.garbage = False
     env.cs.start(CALL)
     poll(env)
-    assert hub.backoff == 0 and kinds(env) == ["call.started"]
+    assert hub.backoff == 0 and hub.cause is None and kinds(env) == ["reset", "reset", "call.started"]  # recovery: one more reset
 
 
 def test_a_malformed_event_is_skipped_not_fatal(tmp_path):
@@ -280,3 +281,43 @@ def test_the_stream_ends_within_a_second_of_logout_disable_or_expiry(tmp_path):
 def test_an_agent_stream_carries_nothing_but_the_reset_rule(tmp_path):
     env = seeded(tmp_path)
     assert parse(sse(env, env.agent, "/api/events?last_event_id=0").text) == []
+
+
+def test_wall_visible_failure_then_recovery(tmp_path):
+    env = calls_env(tmp_path)
+    env.cs.start(CALL)
+    poll(env)
+    assert env.sup.get("/api/calls").status_code == 200
+    env.cs.down = True
+    for _ in range(2):
+        poll(env)
+    assert kinds(env) == [] and env.app.state.hub.cause is None  # two failures are not yet an outage
+    poll(env)
+    assert kinds(env) == ["reset"] and env.sup.get("/api/calls").json()["error"]["code"] == "dependency_down"
+    poll(env)
+    assert kinds(env) == ["reset"]  # exactly one
+    env.cs.down = False
+    poll(env)
+    assert kinds(env) == ["reset", "reset"] and env.sup.get("/api/calls").status_code == 200
+
+
+def test_a_rejected_token_flips_the_list_to_not_configured_after_three_polls(tmp_path):
+    from console_fixtures import FakeCallState, staff_env, staff_file
+    cs = FakeCallState()
+    env = staff_env(tmp_path, cs, staff_file(tmp_path), status=401)
+    for _ in range(3):
+        poll(env)
+    assert kinds(env) == ["reset"] and env.sup.get("/api/calls").json()["error"]["code"] == "not_configured"
+
+
+def test_poll_once_tolerates_omitted_fields(tmp_path):
+    env = calls_env(tmp_path)
+    hub = env.app.state.hub
+
+    async def bare(after=None, limit=200):
+        return {"next": 5} if after is None else {}
+    env.cs.events = bare
+    poll(env)
+    assert hub.cursor == 5
+    poll(env)  # items, next and gap all omitted: nothing happens, the cursor stays, no failure
+    assert hub.cursor == 5 and hub.fails == 0 and kinds(env) == []

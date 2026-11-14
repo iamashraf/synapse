@@ -87,7 +87,7 @@ def test_csp_is_the_spec_policy():
 
 def test_health_open_and_headers(web):
     r = client(web).get("/api/health")
-    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert r.status_code == 200 and r.json() == {"ok": True, "dev_banner": False}
     check_headers(r, api=True)
 
 
@@ -189,7 +189,7 @@ def test_503_page_when_dir_absent_or_empty(tmp_path):
         assert r.status_code == 503 and r.headers["content-type"].startswith("text/html")
         assert "not built" in r.text.lower()
         check_headers(r, api=False)
-        assert c.get("/api/health").json() == {"ok": True}
+        assert c.get("/api/health").json() == {"ok": True, "dev_banner": False}
         error(c.get("/api/nope"), 404, "not_found")
 
 
@@ -239,3 +239,20 @@ def test_access_control_headers_are_stripped_everywhere(web):
     for r in (c.get("/api/cors"), c.get("/api/cors-error"), c.options("/api/cors", headers={"Origin": "https://x", "Access-Control-Request-Method": "GET"}),
               c.get("/api/nothing"), c.post("/api/health")):
         assert not [h for h in r.headers if h.lower().startswith("access-control-")], r.request.url
+
+
+def test_dev_banner_is_true_only_in_the_plain_http_posture(web):
+    dev = TestClient(create_app(web_dir=web, insecure_loopback_cookies=True), base_url="http://localhost:8900")
+    assert dev.get("/api/health").json() == {"ok": True, "dev_banner": True}
+    assert client(web).get("/api/health").json() == {"ok": True, "dev_banner": False}
+
+
+def test_hosts_follow_the_listen_port(web):
+    for port, other in ((8900, 8912), (8912, 8900)):
+        for dev, names in ((False, ("console.localhost",)), (True, ("console.localhost", "127.0.0.1", "localhost"))):
+            c = TestClient(create_app(web_dir=web, port=port, insecure_loopback_cookies=dev), base_url=f"http://x:{port}")
+            for n in names:
+                assert c.get("/api/health", headers={"Host": f"{n}:{port}"}).status_code == 200, (port, dev, n)
+                assert c.get("/api/health", headers={"Host": f"{n}:{other}"}).status_code == 403
+        secure = TestClient(create_app(web_dir=web, port=port), base_url=f"http://x:{port}")
+        assert secure.get("/api/health", headers={"Host": f"localhost:{port}"}).status_code == 403

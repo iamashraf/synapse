@@ -33,9 +33,9 @@ ROUTES = (  # (method, path, action)
     ("GET", "/api/events", "calls.read"),
 )
 
-# What /api/me offers each role as navigation: (id, label, group, icon, action the role must hold). The path is /<id>.
+# What /api/me offers each role as navigation: (id, label, group, icon, action the role must hold, path = the UI route; contract v1.4: the calls entry keeps id `calls`, path /wall).
 NAV = (
-    ("flows", "Flows", "Build", "flows", "flows.read"),
-    ("lines", "Lines", "Build", "lines", "lines.read"),
-    ("calls", "Calls", "Operate", "calls", "calls.read"),
+    ("flows", "Flows", "Build", "flows", "flows.read", "/flows"),
+    ("lines", "Lines", "Build", "lines", "lines.read", "/lines"),
+    ("calls", "Live wall", "Operate", "calls", "calls.read", "/wall"),
 )

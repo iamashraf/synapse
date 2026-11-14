@@ -1,3 +1,4 @@
+/* global console, process, history, dispatchEvent, PopStateEvent */
 // No clipped text or overflow on the wall and call detail at 1024/1280/1440 and 200% zoom (512x450).
 // Run: VITE_FIXTURES=1 npx vite --host 127.0.0.1 --port 5174, then node pw/fit-check.mjs
 import { createRequire } from 'node:module';

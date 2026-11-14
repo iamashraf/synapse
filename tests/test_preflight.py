@@ -1,6 +1,7 @@
 import threading
 import json
 import os
+import shutil
 import socket
 import stat
 import subprocess
@@ -121,7 +122,9 @@ def test_loopback_smoke_plays_a_call_and_survives_a_restart(tmp_path):
     hdr = {"X-Staff-Token": "ab" * 24}
     env = {**os.environ, "CALLSTATE_PORT": str(port), "LIVEKIT_API_KEY": "fake-key", "STAFF_TOKEN_FILE": str(token),
            "LIVEKIT_API_SECRET": "fake-secret-" + "x" * 32, "STATE_DB": str(tmp_path / "s.db"),
-           "AUDIT_LOG": str(tmp_path / "a.jsonl"), "HANDOFF_FILE": str(tmp_path / "h.json")}
+           "AUDIT_LOG": str(tmp_path / "a.jsonl"), "HANDOFF_FILE": str(tmp_path / "h.json"),
+           "FLOWS_ROOT": str(tmp_path / "flows")}
+    shutil.copytree(Path(__file__).resolve().parent.parent / "flows", tmp_path / "flows")
     args = [sys.executable, "scripts/preflight_callstate.py"]
     p = preflight.start(args, env)
     try:
@@ -132,6 +135,8 @@ def test_loopback_smoke_plays_a_call_and_survives_a_restart(tmp_path):
             steps = preflight.play_call(c, base, tmp_path / "h.json", rep, "ab" * 24)
             preflight.staff_after_end(c, steps["id"], steps["cursor"], rep, hdr)
         assert steps["end"] == "PASS"
+        assert steps["flow_step"] == "lost_card" and steps["end_at"] > 0  # pinned to lost_card_line v001 from the copy
+        assert not (Path(__file__).resolve().parent.parent / "flows" / "audit.jsonl").stat().st_mtime > time.time() - 5
         p, up = preflight.restart(p, args, env, base)
         assert up
         with httpx.Client(base_url=base, timeout=5) as c:
@@ -336,3 +341,17 @@ def test_resume_keeps_an_already_saved_sse_file(tmp_path):
     r = preflight.Report()
     pw.sse_resume(httpx.Client(base_url="http://x"), w, r, SEEN, seconds=0.2, transport=httpx.MockTransport(_handler(b"event: reset\ndata: {}\n\n")))
     assert json.loads((tmp_path / "w/sse-reset.json").read_text())["data"] == "first"
+
+
+def test_sse_live_passes_when_a_step_event_came_a_second_before_end():
+    seen = {"status": 200, "end_at": 100.0, "events": [("call.step", "1", {"id": CID}), ("call.ended", "2", {"id": CID})], "times": [97.0, 100.5]}
+    rep = preflight.Report()
+    pw.sse_live(rep, seen, CID)
+    assert rep.rows[0][1] == "PASS"
+
+
+def test_sse_live_fails_when_everything_arrives_after_end():
+    seen = {"status": 200, "end_at": 100.0, "events": [("call.step", "1", {"id": CID}), ("call.transcript", "2", {"id": CID})], "times": [100.2, 100.3]}
+    rep = preflight.Report()
+    pw.sse_live(rep, seen, CID)
+    assert rep.rows[0][1] == "FAIL" and "call.step@+0.2s" in rep.rows[0][2]

@@ -23,7 +23,7 @@ import httpx
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))  # run as a script
-from scripts.preflight_wire import Wire, capture_sse, fetch, sse_resume, sse_summary, wrong_password_login  # noqa: E402
+from scripts.preflight_wire import Wire, capture_sse, fetch, sse_live, sse_resume, sse_summary, wrong_password_login  # noqa: E402
 CS_PORT, GW_PORT = 8911, 8900
 CS, GW = f"http://127.0.0.1:{CS_PORT}", f"http://127.0.0.1:{GW_PORT}"
 CARD, PIN = "4111111111111111", "4821"  # planted fakes, the same as e2e/tests/demo-1.spec.mjs
@@ -150,8 +150,19 @@ def add_admin(name: str, password: str, data_dir: Path) -> int:
     return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
 
 
-def play_call(c: httpx.Client, base: str, handoff: Path, report: Report, staff_token: str = "") -> dict:
-    """One call by HTTP against call-state. Returns the verdict of each step; the call id is in out['id']."""
+def worker_flow_walk(c: httpx.Client, cid: str, auth: dict) -> str | None:
+    """What the worker does at a handoff on lost_card_line: handoff to lost_card, joined, then flow/entered for the step.
+    Returns the step the flow reports afterwards."""
+    c.post(f"/calls/{cid}/handoff", headers=auth, json={"to": "lost_card"})
+    c.post(f"/calls/{cid}/joined", headers=auth, json={"agent": "lost_card"})
+    c.post(f"/calls/{cid}/flow/entered", headers=auth, json={"step": "lost_card"})
+    r = c.get(f"/calls/{cid}/flow", headers=auth)
+    return r.json().get("step") if r.status_code == 200 else None
+
+
+def play_call(c: httpx.Client, base: str, handoff: Path, report: Report, staff_token: str = "", pause: float = 0) -> dict:
+    """One call by HTTP against call-state, `pause` seconds between the worker's actions (so events arrive one by one).
+    Returns the verdict of each step; the call id is in out['id'] and the monotonic time of /end in out['end_at']."""
     out: dict = {}
     out["cursor"] = feed_cursor(c, {"X-Staff-Token": staff_token})
     r = c.post("/calls", headers={"Origin": base}, json={"line": "main"})
@@ -174,15 +185,27 @@ def play_call(c: httpx.Client, base: str, handoff: Path, report: Report, staff_t
         return out.setdefault(step, report.add(step, v, f"{what} {code}" if v == "FAIL" else ""))
 
     worker("caller joined", "caller_joined")
-    from synapse.specialists import names  # a real specialist name
-    to = sorted(names())[0]
-    worker("handoff", "handoff", {"to": to})
-    worker("joined", "joined", {"agent": to})
+    time.sleep(pause)
+    # lost_card_line v001: front -> (handoff_lost_card) -> lost_card, the way the worker moves the pinned flow
+    worker("handoff", "handoff", {"to": "lost_card"})
+    time.sleep(pause)
+    worker("joined", "joined", {"agent": "lost_card"})
+    c.post(f"/calls/{cid}/flow/entered", headers=auth, json={"step": "lost_card"})
+    r = c.get(f"/calls/{cid}/flow", headers=auth)
+    pos = r.json() if r.status_code == 200 else {}
+    out["flow_step"] = pos.get("step")
+    good = (pos.get("flow"), pos.get("version"), pos.get("step")) == ("lost_card_line", "v001", "lost_card")
+    report.add("call pinned to lost_card_line v001 and moved to step lost_card", "PASS" if good else "FAIL",
+               "" if good else f"flow {pos.get('flow')} {pos.get('version')} step {pos.get('step')} (status {r.status_code})")
+    time.sleep(pause)
     for seq, (who, text) in enumerate((("caller", f"my card is {CARD} and my pin is {PIN}"), ("agent", "thanks, I can help with that card"))):
+        time.sleep(pause)
         v, code = probe(c, "POST", f"/calls/{cid}/transcript", headers=auth, json={"who": who, "text": text, "seq": seq})
         out["transcript " + who] = report.add(f"transcript line from the {who} (W1 POST /calls/{{id}}/transcript)",
                                               v, f"owner {OWNER_CS}" if v == "NOT YET" else f"status {code}" if v == "FAIL" else "")
     staff_live(c, cid, report, {"X-Staff-Token": staff_token})
+    time.sleep(pause)
+    out["end_at"] = time.monotonic()
     worker("end", "end")
     return out
 
@@ -277,7 +300,9 @@ def main(argv=None) -> int:
             token = w.staff_token.read_text()
             cs_env = {"CALLSTATE_PORT": str(CS_PORT), "LIVEKIT_API_KEY": "preflight-fake-key",
                       "LIVEKIT_API_SECRET": "preflight-fake-secret-" + "0" * 24, "STAFF_TOKEN_FILE": str(w.staff_token),
-                      "STATE_DB": str(w.callstate_db), "AUDIT_LOG": str(w.audit), "HANDOFF_FILE": str(w.handoff)}
+                      "STATE_DB": str(w.callstate_db), "AUDIT_LOG": str(w.audit), "HANDOFF_FILE": str(w.handoff),
+                      "FLOWS_ROOT": str(w.root / "flows")}
+            shutil.copytree(REPO / "flows", w.root / "flows")  # call-state reads a copy: the repo's own folder is never touched
             procs.append(start([sys.executable, "scripts/preflight_callstate.py"], cs_env))
             if report.add("call-state starts", "PASS" if wait_ready(CS) else "FAIL") == "FAIL":
                 return report_out(report)
@@ -306,8 +331,8 @@ def main(argv=None) -> int:
                 sse_thread = threading.Thread(target=capture_sse, args=(gw, wire, report, stop_sse), kwargs={"seen": seen, "seconds": 90}, daemon=True)
                 sse_thread.start()
             with httpx.Client(base_url=CS, timeout=10) as c:
-                call = play_call(c, CS, w.handoff, report, token)
-                seen["end_at"] = time.monotonic()  # the capture was opened before the call and stays open past /end
+                call = play_call(c, CS, w.handoff, report, token, pause=2)
+                seen["end_at"] = call.get("end_at", time.monotonic())  # the capture was opened before the call and stays open past /end
                 if call.get("id"):
                     staff_after_end(c, call["id"], call.get("cursor"), report, hdr)
             # same state dir: the ended call must still be there
@@ -318,6 +343,10 @@ def main(argv=None) -> int:
                           lambda b: b.get("state") == "ended" and b.get("ended_reason") is not None, "ended call lost")
             with httpx.Client(base_url=CS, timeout=10) as c:  # a second call, left live, for the live detail page
                 live = c.post("/calls", headers={"Origin": CS}, json={"line": "main"})
+                if live.status_code == 200:  # it is in the flow's second step, like a real live call
+                    live_auth = {"Authorization": "Bearer " + json.loads(w.handoff.read_text())["worker_token"]}
+                    c.post(f"/calls/{live.json()['call_id']}/caller_joined", headers=live_auth)
+                    worker_flow_walk(c, live.json()["call_id"], live_auth)
             web = {"PREFLIGHT_USER": name, "PREFLIGHT_PASSWORD": password, "PREFLIGHT_CALL_ID": call.get("id", ""),
                    "PREFLIGHT_LIVE_ID": live.json().get("call_id", "") if live.status_code == 200 else "",
                    "PREFLIGHT_CARD": CARD, "PREFLIGHT_PIN": PIN}
@@ -330,6 +359,7 @@ def main(argv=None) -> int:
                 stop_sse.set()
                 sse_thread.join(5)  # the capture stream is closed before the resume connections open
                 sse_summary(report, seen, call.get("id", ""))
+                sse_live(report, seen, call.get("id", ""))
                 sse_resume(gw, wire, report, seen)
             run_playwright(web, report, w.root)
             run_playwright(web, report, w.root, "preflight-pages.spec.mjs", 300)

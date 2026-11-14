@@ -197,6 +197,21 @@ def sse_summary(report, seen: dict, call_id: str) -> None:
     print(line)
 
 
+def sse_live(report, seen: dict, call_id: str) -> None:
+    """PASS when the first call.step or call.transcript event of the call arrived at least 1 s before /end was called."""
+    step = "SSE events arrive while the call is live"
+    if seen.get("status") != 200 or not seen.get("end_at"):
+        return
+    offs = [(e[0], t - seen["end_at"]) for e, t in zip(seen["events"], seen.get("times", []))
+            if isinstance(e[2], dict) and e[2].get("id") == call_id]
+    live = [o for k, o in offs if k in ("call.step", "call.transcript")]
+    note = ", ".join(f"{k}@{o:+.1f}s" for k, o in offs)
+    if live and min(live) <= -1:
+        report.add(step, "PASS", f"first live event {min(live):+.1f}s before /end")
+    else:
+        report.add(step, "FAIL", "no call.step or call.transcript event 1 s or more before /end; " + (note or "no event for the call"))
+
+
 def _read(c: httpx.Client, headers: dict, want, seconds: float, transport) -> tuple[int | None, list]:
     """One bounded stream: events until want(events) is true or `seconds` pass. The stream is closed before returning."""
     events, status = [], None

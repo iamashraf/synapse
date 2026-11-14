@@ -104,7 +104,7 @@ describe('live wall', () => {
 
   it('holds new calls behind a "N new" chip while the user is scrolled down', async () => {
     await openWall();
-    const scroller = table().closest('.main') as HTMLElement;
+    const scroller = table().closest('.main')!;
     Object.defineProperty(scroller, 'scrollTop', { configurable: true, writable: true, value: 120 });
     started('n1');
     started('n2');
@@ -209,7 +209,7 @@ describe('live wall', () => {
     await openWall();
     source.emit('open');
     source.emit('error');
-    const region = (await screen.findByRole('table', { name: 'Live calls' })).parentElement as HTMLElement;
+    const region = (await screen.findByRole('table', { name: 'Live calls' })).parentElement!;
     await waitFor(() => { expect(region.className).toContain('stale'); });
     expect(screen.getByText(/Last fresh \d\d:\d\d:\d\d/)).toBeTruthy();
   });
@@ -254,6 +254,6 @@ describe('live wall', () => {
     expect(marker()?.textContent).toBe('n1');
     await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
     expect(marker()).toBeNull();
-    fireEvent.scroll(table().closest('.main') as HTMLElement);
+    fireEvent.scroll(table().closest('.main')!);
   });
 });

@@ -62,7 +62,7 @@ def test_calls_list_answers_503_dependency_down_when_callstate_hangs(tmp_path):
     _assert_error(r, 503, "dependency_down")
 
 
-@pytest.mark.xfail(strict=True, reason="call-state has no staff routes and the gateway has no staff secret handling on this branch")
+@pytest.mark.xfail(strict=True, reason="call-state now refuses a bad staff token with 403 {detail: forbidden} (covered in test_demo1_contract); the gateway does not yet map it to the contract error body")
 @pytest.mark.parametrize("secret", [None, "wrong-" + FAKE_SECRET])
 def test_staff_secret_missing_or_wrong_is_refused_and_never_leaked(secret, caplog, tmp_path):
     caplog.set_level(logging.DEBUG)
@@ -187,7 +187,6 @@ def test_unjoined_call_past_the_token_life_is_ended_expired(env):
     assert len(_expired_rows(audit, call)) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="joined call at the 30-minute limit is never marked ended with reason expired (call-state gap, sent to call-live)")
 def test_joined_call_past_the_30_minute_limit_is_ended_expired(env):
     c, clk, audit = env
     call = _new(c, joined=True)

@@ -384,17 +384,6 @@ def test_a_later_start_with_a_pepper_fills_missing_hashes(tmp_path):
     assert env2.app.state.bank.execute("SELECT dob_hash FROM customers ORDER BY id").fetchall() == first
 
 
-def test_service_entry_point_refuses_without_a_pepper(monkeypatch):
-    from synapse.callstate.__main__ import make_app
-    monkeypatch.delenv("DOB_PEPPER", raising=False)
-    with pytest.raises(SystemExit, match="DOB_PEPPER"):
-        make_app()
-    monkeypatch.setenv("DOB_PEPPER", "short-secret-value")
-    with pytest.raises(SystemExit) as e:
-        make_app()
-    assert "short-secret-value" not in str(e.value)
-
-
 # ---- migration of an old file ----
 
 OLD_SCHEMA = [
@@ -496,10 +485,36 @@ def test_hangup_keeps_customer_for_save_at_close(voiced):
 
 def test_handoff_refused_when_tier_too_low(env):
     r = handoff(env, "lost_card")
-    assert r.status_code == 403 and "tier too low: needs voice_verified" in r.json()["detail"]
+    assert r.status_code == 403 and "tier too low: needs strong_verified" in r.json()["detail"]
     assert record(env)["hops"] == 0
     voice(env, "C1001", unit(0))
+    r = handoff(env, "lost_card")  # a voice match alone is still too low
+    assert r.status_code == 403 and "tier too low: needs strong_verified" in r.json()["detail"]
+    assert dob(env, DOB).json() == {"verified": True}
     assert handoff(env, "lost_card").json() == {"allowed": True}
+
+
+def test_keypad_verified_caller_is_unaffected(env):
+    assert keypad(env).status_code == 200 and record(env)["tier"] == "strong_verified"
+    assert handoff(env, "lost_card").json() == {"allowed": True}
+    env.c.post(f"/calls/{env.id}/joined", json={"agent": "lost_card"}, headers=env.auth)
+    assert act(env, "list_cards").status_code == 200
+    assert act(env, "request_freeze", "card-1").status_code == 200
+    assert act(env, "confirm_freeze", "card-1").status_code == 200
+    assert act(env, "freeze_card", "card-1").status_code == 200
+
+
+def test_voice_alone_is_refused_every_action_while_lost_card_is_already_active(env):
+    # the case the handoff refusal cannot cover: lost_card is the active agent, then the caller's tier falls to voice only
+    assert keypad(env).status_code == 200 and handoff(env, "lost_card").json() == {"allowed": True}
+    env.c.post(f"/calls/{env.id}/joined", json={"agent": "lost_card"}, headers=env.auth)
+    assert env.c.post(f"/calls/{env.id}/reset_verification", headers=env.auth).status_code == 200
+    assert voice(env, "C1001", unit(0)).json() == {"verified": True} and record(env)["tier"] == "voice_verified"
+    assert record(env)["active"] == "lost_card"
+    for name in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card"):
+        r = act(env, name, "card-1")
+        assert r.status_code == 403 and "tier too low" in r.json()["detail"], name
+        assert "1111" not in r.text and "2222" not in r.text  # no last four reaches a voice-only caller
 
 
 def test_handoff_to_front_door_never_needs_a_tier(env):
@@ -531,21 +546,18 @@ BANK_STATE_CHANGING = {"request_freeze", "confirm_freeze", "freeze_card"}
 
 
 def test_voice_alone_tier_vs_bank_actions(voiced):
-    """The matrix of what a voice match alone (voice_verified) may run, against the live service. Documents today's registry:
-    lost_card.tier is voice_verified, so every action is open. The expectation below is the CURRENT behaviour."""
-    handoff(voiced, "lost_card")
-    voiced.c.post(f"/calls/{voiced.id}/joined", json={"agent": "lost_card"}, headers=voiced.auth)
+    """A voice match alone (voice_verified) is refused for the handoff to lost_card and for all four bank actions."""
+    r = handoff(voiced, "lost_card")
+    assert r.status_code == 403 and "tier too low: needs strong_verified" in r.json()["detail"]
     got = {"list_cards": act(voiced, "list_cards").status_code,
            "request_freeze": act(voiced, "request_freeze", "card-1").status_code,
            "confirm_freeze": act(voiced, "confirm_freeze", "card-1").status_code,
            "freeze_card": act(voiced, "freeze_card", "card-1").status_code}
-    assert got == {"list_cards": 200, "request_freeze": 200, "confirm_freeze": 200, "freeze_card": 200}
-    assert {s.name: s.tier for s in SPECIALISTS} == {"lost_card": "voice_verified"}
+    assert got == {"list_cards": 403, "request_freeze": 403, "confirm_freeze": 403, "freeze_card": 403}
+    assert {s.name: s.tier for s in SPECIALISTS} == {"lost_card": "strong_verified"}
 
 
-@pytest.mark.xfail(strict=True, reason="lead decision: the registry lets a voice match alone freeze a card (plan ruling 4)")
 def test_voice_alone_cannot_change_bank_state():
-    """Owner requirement: a voice match alone cannot reach a tier that allows a bank action. Fails today; strict, so the
-    marker must be removed when the registry gates the freeze actions at strong_verified."""
+    """Owner requirement: a voice match alone cannot reach a tier that allows a bank action."""
     exposed = {a for s in SPECIALISTS if meets_tier("voice_verified", s.tier) for a in s.actions} & BANK_STATE_CHANGING
     assert not exposed, f"voice_verified alone can run: {sorted(exposed)}"

@@ -1058,7 +1058,7 @@ def test_a_handoff_requested_but_not_joined_keeps_the_pending_freeze(env):
 
 
 def test_tier_too_low_is_unreachable_through_the_service_today(env):
-    # a verified call is strong_verified and the only specialist needs voice_verified; piece 11 (voice tiers) makes
+    # a verified call is strong_verified and the only specialist needs strong_verified; piece 11 (voice tiers) makes
     # "tier too low" reachable, so the rule is covered by test_policy_functions_are_pure until then
     c, _, _ = env
     call = mk(c)
@@ -1250,10 +1250,10 @@ def test_policy_functions_are_pure():
     assert handoff_refusal({"state": "ended"}, rec, "nope", 6) == "state is ended"  # the first row wins
     assert handoff_refusal(live, rec, "nope", 6) == "unknown target"
     assert handoff_refusal(live, rec, "front_door", 6) == "already active"
-    assert handoff_refusal(live, CallMemory(), "lost_card", 6) == "tier too low: needs voice_verified"
-    assert handoff_refusal(live, CallMemory(hops=6), "lost_card", 6) == "tier too low: needs voice_verified"  # before the hop limit
-    assert handoff_refusal(live, CallMemory(hops=6, tier="voice_verified"), "lost_card", 6) == "hop limit reached"
-    assert handoff_refusal(live, CallMemory(hops=5, tier="voice_verified"), "lost_card", 6) is None
+    assert handoff_refusal(live, CallMemory(), "lost_card", 6) == "tier too low: needs strong_verified"
+    assert handoff_refusal(live, CallMemory(hops=6), "lost_card", 6) == "tier too low: needs strong_verified"  # before the hop limit
+    assert handoff_refusal(live, CallMemory(hops=6, tier="strong_verified"), "lost_card", 6) == "hop limit reached"
+    assert handoff_refusal(live, CallMemory(hops=5, tier="strong_verified"), "lost_card", 6) is None
     assert handoff_refusal(live, CallMemory(active="lost_card"), "front_door", 6) is None
     assert joined_refusal({"pending_handoff": "lost_card"}, "lost_card") is None
     assert joined_refusal({"pending_handoff": "lost_card"}, "front_door") == "no handoff pending for front_door"
@@ -1262,7 +1262,7 @@ def test_policy_functions_are_pure():
     assert action_refusal(CallMemory(active="lost_card", tier="strong_verified"), "list_cards") is None
     assert action_refusal(CallMemory(active="lost_card", tier="strong_verified"), "close_account") == "not allowed for lost_card"
     assert action_refusal(CallMemory(active="lost_card", tier="unverified"), "list_cards") == "tier too low"
-    assert action_refusal(CallMemory(active="lost_card", tier="voice_verified"), "list_cards") is None
+    assert action_refusal(CallMemory(active="lost_card", tier="strong_verified"), "list_cards") is None
 
 
 def test_call_memory_limits():

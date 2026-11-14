@@ -116,9 +116,12 @@ _CODE_CUE = re.compile(rf"(?i)(?<![a-z])code(?![a-z])(?:[\s:,.\-=]+(?:is|was|are
 # a date of birth with a plausible birth year, 4 digits 1900..2010 or 2 digits ("14 March 88", "14th of March '88"): the year was masked
 # at 4 digits only, the day and month never. "effective 1 January 2026" stays readable (the knowledge answers quote such dates), and so
 # does a number with a unit ("5 May 20 pounds", "5 May 10:30", "5 May 10 am").
-_DOB = re.compile(r"(?i)(?<![\w])\d{1,2}(?:st|nd|rd|th)?[\s,-]+(?:of[\s,-]+)?(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|"
-                  r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?[\s,-]+['\u2019]?(?:19\d\d|200\d|2010|\d{2})"
+_MONTH = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
+_DOB = re.compile(rf"(?i)(?<![\w])\d{{1,2}}(?:st|nd|rd|th)?[\s,-]+(?:of[\s,-]+)?{_MONTH}\.?[\s,-]+['\u2019]?(?:19\d\d|200\d|2010|\d{{2}})"
                   r"(?![\d:%]|\s*(?:[ap]\.?m|pounds?|quid|pence|p|gbp|usd|eur|dollars?|euros?|percent)\b)")
+# a bare year 2011..2099 right after a month name ("effective from 1 Jan 2026", "March 2026") is a date the knowledge answers quote: readable
+_DATE_YEAR = re.compile(r"20(?:1[1-9]|[2-9]\d)")
+_AFTER_MONTH = re.compile(rf"(?i)(?<![a-z]){_MONTH}\.?[ ]+$")
 _CUED_ITEM = rf"(?:{_ITEM}|\b(?:hundred|thousand)\b)"
 _CUED_RUN = re.compile(rf"(?i){_CUED_ITEM}(?:[\s,.\-/;:_+]+(?:and\s+)?{_CUED_ITEM})*")
 
@@ -152,6 +155,8 @@ def redact_keypad(text: str, min_digits: int = 4) -> str:
                    for c in text)
 
     def mask(m, n=min_digits):
+        if _DATE_YEAR.fullmatch(m.group()) and _AFTER_MONTH.search(m.string, 0, m.start()):
+            return m.group()
         return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= n else m.group()
 
     def cue_line(line):

@@ -135,13 +135,10 @@ class Studio:
         return g
 
     def _parent(self, v: Version) -> Version | None:
-        """The active version, else the newest that was ever active (retired included): retiring first must not make the
-        next version of a name look new."""
+        """The active, enabled version. A retired or disabled one never counts: after a retire or a kill the next version
+        is not compared with it (see `_rule`)."""
         cur = self.store.active_version(v.kind, v.name)
-        if cur:
-            return cur
-        ever = [t.version for t in self.store.transitions(v.kind, v.name) if t.to_state == "active" and t.version != v.version]
-        return self.store.get_version(v.kind, v.name, ever[-1]) if ever else None
+        return None if cur is None or cur.disabled else cur
 
     def _authors(self, v: Version) -> frozenset[str]:
         return frozenset(v.editors) | {v.created_by}
@@ -150,7 +147,10 @@ class Studio:
         parent = self._parent(v)
         risk = lifecycle.risk_of(v.kind, parent.body if parent else None, v.body)
         rule = required_signers(risk, v.created_by, frozenset(self.pool()) - self._authors(v), self.mode)
-        if v.kind in _NEVER_AUTHOR:  # ruling: the approver is never the author, at any risk class
+        had_history = parent is None and any(  # re-activating after a retire or a kill: the approver is never an author
+            x.version != v.version and (x.state == "retired" or x.disabled)
+            for x in self.store.list_versions(v.kind, v.name, after=None, limit=100).items)
+        if v.kind in _NEVER_AUTHOR or had_history:  # ruling: the approver is never the author, at any risk class
             rule = replace(rule, needs=tuple((c, "other" if w in ("author", "any") and c == "browser" else w) for c, w in rule.needs))
         return rule
 

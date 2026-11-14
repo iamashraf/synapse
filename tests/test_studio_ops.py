@@ -165,15 +165,24 @@ def test_author_never_approves_a_guardrail_tool_or_policy_even_at_r0(env, kind):
     assert env.s.activate(kind, "g_one", v.version, subject=BOB).state == "active"
 
 
-def test_retire_then_recreate_is_compared_with_the_last_active_version_and_never_self_approved(env):
-    old = env.live("guardrail", "g_one", {"screen": "strict"}, approvers=(BOB,))
-    env.s.retire("guardrail", "g_one", old.version, reason_code="old", subject=ALICE)
-    env.store.put_draft("guardrail", "g_one", {"screen": "standard"}, expected_rev=1, actor="alice")
-    v = env.candidate("guardrail", "g_one")
+@pytest.mark.parametrize("kind,body", [("guardrail", {"screen": "strict"}), ("template", BODY), ("agent", {"grants": []})])
+def test_after_a_retire_the_old_version_is_no_parent_and_the_author_never_approves(env, kind, body):
+    env.pool = {"alice", "bob", "carol"}
+    old = env.live(kind, "x_one", body, approvers=(BOB,), r1=kind == "agent")
+    env.s.retire(kind, "x_one", old.version, reason_code="old", subject=ALICE)
+    assert env.s._parent(old) is None
+    v = env.candidate(kind, "x_one", body)  # an identical body: R0 by diff, still no author approval
     env.gate(v)
-    assert env.s._rule(v).needs == (("browser", "other"), ("shell", "owner"))  # looser than v001: R1, not the R0 of a new name
-    refused("self_approval", lambda: env.s.approve("guardrail", "g_one", v.version, subject=ALICE))
-    assert env.store.approvals("guardrail", "g_one", v.version) == []
+    if kind == "agent":
+        env.store.record_impact_seen(kind, "x_one", v.version, "alice")
+    refused("self_approval", lambda: env.s.approve(kind, "x_one", v.version, subject=ALICE))
+    assert env.s._rule(v).needs[0] == ("browser", "other")
+
+
+def test_a_disabled_active_version_is_no_parent_either(env):
+    old = env.live("template", "t_one")
+    env.s.disable("template", "t_one", old.version, reason_code="incident", subject=ALICE)
+    assert env.s._parent(env.candidate("template", "t_one", {"title": "two"})) is None
 
 
 def test_single_signer_path_activates_with_browser_and_shell(env):

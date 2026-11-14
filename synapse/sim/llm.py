@@ -6,7 +6,9 @@ import anthropic as anthropic_sdk
 from livekit.plugins import anthropic
 from synapse.evals.client import MAX_TOKENS, MODEL, BudgetExceeded, ClaudeClient
 
-TIMEOUT_S, RETRIES = 30.0, 0  # no SDK retries: the framework's own (the runner passes agent.LLM_CONN) bound a turn's requests
+# no SDK retries: the framework's own (the runner passes agent.LLM_CONN) bound a turn's requests to 2 generations. A turn
+# also makes one GET /v1/models warm-up that uses no tokens and is not counted against the budget
+TIMEOUT_S, RETRIES = 30.0, 0
 
 
 class BudgetedLLM(anthropic.LLM):

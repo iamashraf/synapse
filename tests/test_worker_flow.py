@@ -301,8 +301,8 @@ def flows_for(tmp, version="v002"):
     root = tmp / f"flows_{version}"
     if not root.exists():
         shutil.copytree(store.FLOWS_ROOT, root)
-        other = "v001" if version == "v002" else "v002"
-        flow_lines.rebind("lost_card_line", other, version, actor="tester", channel="shell", reason="test", root=root)
+        flow_lines.bind("main", "lost_card_line", version, number=None, label="Main line", exposure="public", approval=None,
+                        actor="tester", channel="shell", root=root)  # the committed `main` is main_line
     return root
 
 

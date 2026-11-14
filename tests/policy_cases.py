@@ -110,6 +110,10 @@ for act in ("call.end", "call.closed"):
     add("P3a", f"agent {act}", AGENT_CAP, act, call_res(), OPEN, True)
     add("P3a", f"{act} with a ticket", AGENT_MEM, act, call_res(), OPEN, False, "P29", "wrong audience")
     add("P3a", f"{act} of another call", replace(AGENT_CAP, bound_call=OTHER_CALL), act, call_res(), OPEN, False, reason="bad token")
+add("P3v", "caller adds a voice leg", BROWSER_CALLER, "call.voice_leg", call_res(), OPEN, True)
+add("P3v", "voice leg of another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.voice_leg", call_res(), OPEN, False, reason="bad token")
+add("P3v", "voice leg with no token", BROWSER_ANON, "call.voice_leg", call_res(), OPEN, False, "P29", "wrong audience")
+add("P3v", "voice leg after the end", BROWSER_CALLER, "call.voice_leg", call_res(), ENDED, False, reason="call ended")
 add("P3a", "memory cannot close", MEMORY_CAP, "call.closed", call_res(), OPEN, False, "P29", "identity not allowed")
 
 # P4 reads
@@ -137,6 +141,8 @@ add("P5", "ended", AGENT_CAP, "call.handoff", H("lost_card"), ctx(facts(state="e
 add("P5", "unknown target", AGENT_CAP, "call.handoff", H("nope"), ctx(facts(active="front_door")), False, reason="unknown target")
 add("P5", "already active", AGENT_CAP, "call.handoff", H("lost_card"), OPEN, False, reason="already active")
 add("P5", "hop limit", AGENT_CAP, "call.handoff", H("lost_card"), ctx(facts(active="front_door", hops=6)), False, reason="hop limit reached")
+add("P5", "unverified caller, tier too low", AGENT_CAP, "call.handoff", H("lost_card"), ctx(facts(active="front_door", tier="unverified")), False, reason="tier too low: needs strong_verified")
+add("P5", "voice-only caller, tier too low", AGENT_CAP, "call.handoff", H("lost_card"), ctx(facts(active="front_door", tier="voice_verified")), False, reason="tier too low: needs strong_verified")
 add("P5", "hop 5 still allowed", AGENT_CAP, "call.handoff", H("lost_card"), ctx(facts(active="front_door", hops=5)), True)
 add("P5", "caller cannot hand off", BROWSER_CALLER, "call.handoff", H("lost_card"), OPEN, False, "P29", "wrong listener")
 add("P5", "wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), "call.handoff", H("lost_card"), ctx(facts(active="front_door")), False, reason="bad token")
@@ -169,7 +175,8 @@ for rule, act, extra in (("P6", "list_cards", {}), ("P6", "request_freeze", {}),
     bank_case(rule, f"{act} ended", act, allow=False, reason="state is ended", state="ended", **extra)
     bank_case(rule, f"{act} front door not allowed", act, allow=False, reason="not allowed for front_door", active="front_door", **extra)
     bank_case(rule, f"{act} tier too low", act, allow=False, reason="tier too low", tier="unverified", **extra)
-    bank_case(rule, f"{act} voice tier is enough", act, allow=True, tier="voice_verified", **extra)
+    bank_case(rule, f"{act} voice tier is not enough", act, allow=False, reason="tier too low", tier="voice_verified", **extra)
+    bank_case(rule, f"{act} strong tier is enough", act, allow=True, tier="strong_verified", **extra)
     if act != "list_cards":
         bank_case(rule, f"{act} unknown card", act, allow=False, reason="unknown card", card="card-9", **extra)
         bank_case(rule, f"{act} card of another customer", act, allow=False, reason="card does not belong to caller", card="card-3", **extra)
@@ -205,10 +212,11 @@ for rule, subj in (("P10", AGENT_KNW), ("P10L", AGENT_CAP)):
     add(rule, "search from memory", replace(subj, identity="memory"), "knowledge.search", call_res(), OPEN, False, "P29", "identity not allowed")
 add("P10", "search with a memory ticket", AGENT_MEM, "knowledge.search", call_res(), OPEN, False, "P29", "wrong audience")
 
-# P4f flow reads, P5f the worker's flow and transcript writes
-FLOW_READS = ("call.flow_read", "call.flow_graph_read")
-FLOW_WRITES = ("call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write")
-for rule, acts in (("P4f", FLOW_READS), ("P5f", FLOW_WRITES)):
+# P4f flow reads, P5f the worker's flow and transcript writes, P5v voice login
+FLOW_READS = ("call.flow_read", "call.flow_graph_read", "call.chat_read")
+VOICE_LOGIN = ("call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint")
+FLOW_WRITES = ("call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack")
+for rule, acts in (("P4f", FLOW_READS), ("P5f", FLOW_WRITES), ("P5v", VOICE_LOGIN)):
     for act in acts:
         add(rule, f"agent {act}", AGENT_CAP, act, call_res(), OPEN, True)
         add(rule, f"{act} wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), act, call_res(), OPEN, False, reason="bad token")

@@ -152,6 +152,7 @@ class CallStateClient:
         self.caller_sid: str | None = None  # the caller's current participant sid, set by agent.py; sent on worker requests
         self._rereport: asyncio.Future | None = None
         self._rereport_at = -REREPORT_EVERY
+        self._last_seq: dict[str, int] = {}  # who -> seq of the last line sent for them, for transcript_cut
         self._line_seq = 0  # next transcript seq; taken before each send, so a lost reply never makes the next line a repeat
         base_url = base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")
         self._http = httpx.AsyncClient(
@@ -214,11 +215,37 @@ class CallStateClient:
                 raise
             return await self._read("state", {"state": "unverified"})  # call-state dropped the verification on this request: the state now says so
 
-    async def transcript(self, who, text) -> bool:  # one spoken line for the live view; never raises
+    async def transcript(self, who, text, final=True) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
         seq, self._line_seq = self._line_seq, self._line_seq + 1  # a failed send leaves a gap, which the server accepts
+        self._last_seq[who] = seq
         try:
-            r = await self._http.post(f"/calls/{self.call_id}/transcript", json={"who": who, "text": text[:2000], "seq": seq},
+            r = await self._http.post(f"/calls/{self.call_id}/transcript",
+                                      json={"who": who, "text": text[:2000], "seq": seq, "final": final},
                                       headers=self._sid())
+        except Exception:
+            return None
+        return seq if r.status_code == 204 else None  # 0 is a valid seq: callers test `is not None`
+
+    async def transcript_update(self, seq, text, final=False) -> bool:  # grow a non-final line; never raises, no retry
+        try:
+            r = await self._http.patch(f"/calls/{self.call_id}/transcript/{seq}", json={"text": text[:2000], "final": final},
+                                         headers=self._sid())
+        except Exception:
+            return False
+        return r.status_code == 204
+
+    async def speaking(self, who, on) -> bool:  # who started or stopped speaking; never raises, no retry
+        try:
+            r = await self._http.post(f"/calls/{self.call_id}/speaking", json={"who": who, "on": on}, headers=self._sid())
+        except Exception:
+            return False
+        return r.status_code == 204
+
+    async def transcript_cut(self, who) -> bool:  # mark that speaker's last line as cut off; never raises
+        if (seq := self._last_seq.get(who)) is None:
+            return False
+        try:
+            r = await self._http.post(f"/calls/{self.call_id}/transcript/{seq}/cut", headers=self._sid())
         except Exception:
             return False
         return r.status_code == 204

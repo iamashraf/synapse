@@ -62,13 +62,14 @@ def test_a_new_call_has_the_staff_fields(tmp_path, monkeypatch):
     assert call["trace_id"] is None  # no tracer provider: no span
 
 
-def test_trace_id_is_the_requests_32_hex_trace_when_a_traceparent_is_sent(tmp_path, monkeypatch, mem):
+def test_trace_id_is_the_creation_requests_own_trace_whatever_traceparent_is_sent(tmp_path, monkeypatch, mem):
     provider, _ = mem
     app, c, _ = build(tmp_path, monkeypatch, provider=provider)
-    call = new(c, app, traceparent=TP, Authorization="Bearer x")
-    assert app.state.calls[call["call_id"]]["trace_id"] == TP_ID
+    call = new(c, app, traceparent=TP, Authorization="Bearer x")  # nothing authenticates a creation: the header is ignored
+    got = app.state.calls[call["call_id"]]["trace_id"]
+    assert len(got) == 32 and got != TP_ID
     stored = sqlite3.connect(tmp_path / "state.db").execute("SELECT trace_id FROM calls").fetchone()[0]
-    assert stored == TP_ID
+    assert stored == got
 
 
 @pytest.mark.parametrize("how,reason", [("keypad", "hangup"), ("worker_end", "closed"), ("closed", "closed")])
@@ -106,6 +107,9 @@ def flow_app(tmp_path, monkeypatch, **kw):
 
 
 def go_lost_card(c, call):
+    # the specialist's tier gate wants a keypad-verified caller
+    assert c.post(f"/calls/{call['call_id']}/verify", json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"},
+                  headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
     assert c.post(f"/calls/{call['call_id']}/handoff", json={"to": "lost_card"}, headers=w(call)).status_code == 200
     assert c.post(f"/calls/{call['call_id']}/joined", json={"agent": "lost_card"}, headers=w(call)).status_code == 200
 
@@ -114,14 +118,15 @@ def test_events_for_start_a_move_and_the_end(tmp_path, monkeypatch, mem):
     provider, _ = mem
     app, c, _ = flow_app(tmp_path, monkeypatch, provider=provider)
     call = new(c, app, traceparent=TP, Authorization="Bearer x")
+    tid = app.state.calls[call["call_id"]]["trace_id"]  # the creation request mints it: a header cannot choose it
     go_lost_card(c, call)
     c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]})
     rows = events(app)
     assert [r["kind"] for r in rows] == ["call.started", "call.step", "call.ended"]
-    assert rows[0]["data"].keys() == {"line", "flow", "version"}
+    assert rows[0]["data"].keys() == {"channel", "line", "flow", "version"}
     assert rows[1]["data"]["event"] == "handoff_lost_card" and rows[1]["data"]["step"]
-    assert rows[2]["data"] == {"reason": "hangup"}
-    assert {r["call_id"] for r in rows} == {call["call_id"]} and {r["trace_id"] for r in rows} == {TP_ID}
+    assert rows[2]["data"] == {"reason": "hangup", "channel": "voice"}
+    assert {r["call_id"] for r in rows} == {call["call_id"]} and {r["trace_id"] for r in rows} == {tid}
     assert all(r["at"].endswith("Z") and len(r["at"]) == 20 for r in rows)  # RFC 3339 UTC, seconds
 
 
@@ -176,7 +181,7 @@ def test_the_transcript_route_is_served_and_its_lines_become_events(tmp_path, mo
                headers=w(call))
     assert r.status_code == 204
     kinds = [(e["kind"], e["data"]) for e in events(app)]
-    assert kinds[-1] == ("call.transcript", {"who": "caller", "text": "hello, I lost my card"})
+    assert kinds[-1] == ("call.transcript", {"who": "caller", "text": "hello, I lost my card", "seq": 0, "final": True, "channel": "voice"})
 
 
 def test_staff_routes_without_a_token_file_are_503_and_the_rest_works(tmp_path, monkeypatch):
@@ -287,6 +292,7 @@ def test_a_call_from_start_to_hangup_through_the_staff_routes(tmp_path, monkeypa
     provider, _ = mem
     app, c, _ = flow_app(tmp_path, monkeypatch, provider=provider)
     call = new(c, app, traceparent=TP, Authorization="Bearer x")
+    tid = app.state.calls[call["call_id"]]["trace_id"]  # the creation request mints it: a header cannot choose it
     cid, worker, keypad = call["call_id"], call["worker_token"], call["keypad_token"]
     go_lost_card(c, call)
     with caplog.at_level(logging.DEBUG):
@@ -294,19 +300,19 @@ def test_a_call_from_start_to_hangup_through_the_staff_routes(tmp_path, monkeypa
         for seq, text in enumerate(lines):
             assert c.post(f"/calls/{cid}/transcript", json={"who": "caller", "text": text, "seq": seq}, headers=w(call)).status_code == 204
         live = c.get("/staff/calls?state=live", headers=H).json()["items"]
-        assert [i["id"] for i in live] == [cid] and live[0]["trace_id"] == TP_ID and live[0]["step"] == "lost_card"
+        assert [i["id"] for i in live] == [cid] and live[0]["trace_id"] == tid and live[0]["step"] == "lost_card"
         detail = c.get(f"/staff/calls/{cid}", headers=H).json()
-        assert detail["trace_id"] == TP_ID and detail["ended_reason"] is None
+        assert detail["trace_id"] == tid and detail["ended_reason"] is None
         assert len(detail["transcript"]) == len(lines) and detail["transcript"][0]["text"] == ORDINARY
         assert c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": keypad}).status_code == 200
         ended = c.get(f"/staff/calls/{cid}", headers=H).json()
         feed = c.get("/staff/events?after=0&limit=500", headers=H).json()
-        assert c.get("/staff/calls?state=ended", headers=H).json()["items"][0]["trace_id"] == TP_ID
-    assert ended["state"] == "ended" and ended["ended_reason"] == "hangup" and ended["trace_id"] == TP_ID
+        assert c.get("/staff/calls?state=ended", headers=H).json()["items"][0]["trace_id"] == tid
+    assert ended["state"] == "ended" and ended["ended_reason"] == "hangup" and ended["trace_id"] == tid
     kinds = [e["kind"] for e in feed["items"]]
     assert kinds == ["call.started", "call.step"] + ["call.transcript"] * len(lines) + ["call.ended"]
-    assert {e["trace_id"] for e in feed["items"]} == {TP_ID} and {e["id"] for e in feed["items"]} == {cid}
-    assert feed["items"][-1]["data"] == {"reason": "hangup"} and feed["next"] == feed["items"][-1]["seq"]
+    assert {e["trace_id"] for e in feed["items"]} == {tid} and {e["id"] for e in feed["items"]} == {cid}
+    assert feed["items"][-1]["data"] == {"reason": "hangup", "channel": "voice"} and feed["next"] == feed["items"][-1]["seq"]
     # every spoken line arrived masked in the detail and in the feed; ordinary text unchanged
     texts = [t["text"] for t in ended["transcript"]]
     assert [e["data"]["text"] for e in feed["items"] if e["kind"] == "call.transcript"] == texts
@@ -340,7 +346,7 @@ def test_staff_detail_shows_each_ending_reason(tmp_path, monkeypatch, how, reaso
         clk.t += 100_000
         c.post("/calls")
     assert c.get(f"/staff/calls/{cid}", headers=H).json()["ended_reason"] == reason
-    assert events(app)[-1 if how != "expired" else -2]["data"] == {"reason": reason}
+    assert events(app)[-1 if how != "expired" else -2]["data"] == {"reason": reason, "channel": "voice"}
 
 
 # only safe values are stored where the staff routes return them unmasked
@@ -393,6 +399,7 @@ def test_an_ended_call_is_still_on_the_staff_surface_after_a_restart(tmp_path, m
     provider, _ = mem
     app, c, _ = flow_app(tmp_path, monkeypatch, provider=provider, limiter=roomy())
     call = new(c, app, traceparent=TP, Authorization="Bearer x")
+    tid = app.state.calls[call["call_id"]]["trace_id"]  # the creation request mints it: a header cannot choose it
     cid, live = call["call_id"], new(c, app)
     c.post(f"/calls/{cid}/transcript", json={"who": "caller", "text": "my pin is 4821", "seq": 0}, headers=w(call))
     assert c.get(f"/staff/calls/{cid}", headers=H).json()["ended_at"] is None
@@ -404,7 +411,7 @@ def test_an_ended_call_is_still_on_the_staff_surface_after_a_restart(tmp_path, m
     assert cid not in app2.state.calls
     assert c2.get("/staff/calls?state=ended", headers=H).json() == listed
     after = c2.get(f"/staff/calls/{cid}", headers=H).json()
-    assert after == detail and after["trace_id"] == TP_ID
+    assert after == detail and after["trace_id"] == tid
     assert after["transcript"] and "4821" not in json.dumps(after)
     assert [i["id"] for i in c2.get("/staff/calls?state=live", headers=H).json()["items"]] == [live["call_id"]]
     assert c2.get(f"/staff/calls/{live['call_id']}", headers=H).json()["state"] == "live"
@@ -448,17 +455,18 @@ def test_the_ended_reason_sets_are_exactly_the_three_values():
 
 def test_every_audit_row_of_a_call_carries_its_trace_id_and_an_untraced_call_has_null(tmp_path, monkeypatch, mem):
     provider, _ = mem
-    out = {}
+    out, tids = {}, {}
     for name, prov, hdrs in (("traced", provider, {"traceparent": TP, "Authorization": "Bearer x"}), ("plain", None, {})):
         d = tmp_path / name
         d.mkdir()
         app, c, _ = flow_app(d, monkeypatch, provider=prov)
         call = new(c, app, **hdrs)
+        tids[name] = app.state.calls[call["call_id"]]["trace_id"]
         go_lost_card(c, call)
         assert c.post(f"/calls/{call['call_id']}/flow/hold", json={"reason": "hold_limit"}, headers=w(call)).status_code == 204
         rows = [json.loads(x) for x in (d / "audit.jsonl").read_text().splitlines() if call["call_id"] in x]
         out[name] = (c.get(f"/staff/calls/{call['call_id']}", headers=H).json()["trace_id"], rows)
     detail, rows = out["traced"]
-    assert detail == TP_ID and {r["trace_id"] for r in rows} == {TP_ID}
+    assert detail == tids["traced"] != TP_ID and {r["trace_id"] for r in rows} == {detail}
     assert {r["action"] for r in rows} >= {"flow", "handoff", "joined"} and any(r["outcome"] == "hold" for r in rows)
     assert out["plain"][0] is None and {r["trace_id"] for r in out["plain"][1]} == {None}

@@ -34,6 +34,7 @@ CS_ORIGIN = "http://127.0.0.1:8800"
 
 # planted secrets: none may appear in any response body or SSE frame
 PIN = "4821"
+SID = "PA_first"  # the caller's participant sid
 TOKEN = "tok_9f8e7d6c5b4a39281706f5e4d3c2b1a0"
 CARD = "4111 1111 1111 1111"  # Luhn-valid test number
 PLANTED_TEXT = f"my pin is {PIN} and my token is {TOKEN} and my card is {CARD}"
@@ -236,6 +237,9 @@ class World:
         `worker_token` (read server-side: the browser never sees it)."""
         call = self.browser.post("/calls").json()
         call["worker_token"] = self.cs.state.calls[call["call_id"]]["worker_token"]
+        r = self.worker.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": SID},  # verify needs a recorded participant
+                             headers={"Authorization": f"Bearer {call['worker_token']}"})
+        assert r.status_code == 200, r.text
         r = self.browser.post(f"/calls/{call['call_id']}/verify", headers={"X-Keypad-Token": call["keypad_token"]},
                               json={"customer_id": "C1001", "pin": PIN, "card_last4": "1111"})
         assert r.status_code == 200, r.text
@@ -243,7 +247,7 @@ class World:
 
     def move_to_lost_card(self, call):
         """The worker's handoff, then its join: the flow position moves front -> lost_card."""
-        h = {"Authorization": f"Bearer {call['worker_token']}"}
+        h = {"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": SID}
         cid = call["call_id"]
         assert self.worker.post(f"/calls/{cid}/handoff", json={"to": "lost_card"}, headers=h).status_code == 200
         r = self.worker.post(f"/calls/{cid}/joined", json={"agent": "lost_card"}, headers=h)
@@ -252,7 +256,7 @@ class World:
     def transcript(self, call, who, text):
         call["seq"] = call.get("seq", -1) + 1  # call-state's W1 body needs `seq` (routes.md says {who, text}: see the mismatch log)
         return self.worker.post(f"/calls/{call['call_id']}/transcript", json={"who": who, "text": text, "seq": call["seq"]},
-                                headers={"Authorization": f"Bearer {call['worker_token']}"})
+                                headers={"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": SID})
 
     def poll(self):
         """One poll of call-state's event feed by the gateway's hub (the lifespan poller does not run in tests)."""

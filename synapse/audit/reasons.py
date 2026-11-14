@@ -12,15 +12,15 @@ class AuditRefused(ValueError):
     own validation errors and this one are caught by one except. Re-exported by synapse.audit.row."""
 
 
-SLOTS = {"state": "unverified|verified|ended", "agent": "[a-z_]{1,40}"}
+SLOTS = {"state": "unverified|verified|ended", "tier": "voice_verified|strong_verified", "agent": "[a-z_]{1,40}"}
 
 _TEMPLATES = [
     "", "ok", "unregistered",
     # call-state today
     "state is {state}", "unknown target", "already active", "hop limit reached", "no handoff pending for {agent}",
-    "not allowed for {agent}", "tier too low", "handoff pending", "unknown card", "already frozen", "card does not belong to caller",
+    "not allowed for {agent}", "tier too low", "tier too low: needs {tier}", "handoff pending", "unknown card", "already frozen", "card does not belong to caller",
     "no pending freeze for this card", "not confirmed", "already verified", "bad credentials", "account locked",
-    "verification failed", "dispatch failed", "call ended", "bad token", "forbidden", "caller not verified", "expired", "caller not joined", "caller sid required", "reverify",
+    "verification failed", "dispatch failed", "call ended", "line is final", "no such line", "too many requests", "bad token", "forbidden", "caller not verified", "expired", "caller not joined", "caller sid required", "reverify", "not a chat call", "voice unavailable",
     # flow routes, hold, the machine's refusals, the flow store
     "graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit",
     "unknown_step", "event_not_in_step", "not_due", "too_many_transitions",

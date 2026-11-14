@@ -100,7 +100,7 @@ def test_the_worker_client_sends_a_2000_character_cjk_line(tmp_path, monkeypatch
             return await client.transcript("caller", "中" * 2000)
         finally:
             await client.aclose()
-    assert asyncio.run(go()) is True
+    assert asyncio.run(go()) == 0  # the seq used
     assert len(app.state.calls[call["call_id"]]["transcript"][0]["text"]) == 500
 
 

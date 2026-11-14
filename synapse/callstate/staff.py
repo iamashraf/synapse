@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
-from synapse.callstate.store import END_REASONS
+from synapse.callstate.store import CHANNELS, END_REASONS
 from synapse.callstate.transcript import view
 
 PATH_LAST = 50
@@ -27,11 +27,16 @@ def _moves(call: dict) -> list[dict]:
     return [t for t in flow["trace"] if t["event"] != "spoken"] if flow else []
 
 
+def channel_of(call: dict) -> str:
+    """A closed set: anything outside it is voice, so free text never reaches the surface."""
+    return c if (c := call.get("channel")) in CHANNELS else "voice"
+
+
 def _item(ctx: Ctx, call: dict) -> dict:
     flow, fv = call.get("flow"), ctx.flow_view(call)
     moves = _moves(call)
     step_type = fv["type"] if fv else None
-    return {"id": call["id"], "line": flow["line"] if flow else None, "flow": flow["name"] if flow else None,
+    return {"id": call["id"], "channel": channel_of(call), "line": flow["line"] if flow else None, "flow": flow["name"] if flow else None,
             "version": flow["version"] if flow else None, "step": fv["step"] if fv else None, "step_type": step_type,
             "agent": call["record"].active if step_type == "agent" else None, "tier": call["record"].tier,
             "state": "ended" if call["state"] == "ended" else "live", "started_at": _iso(call["created_at"]),

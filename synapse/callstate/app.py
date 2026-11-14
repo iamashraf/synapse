@@ -897,6 +897,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         esc_router, app.state.escalation = staff_escalation.router(ctx, store=store, lock=lock, write_rows=write_rows,
                                                                     lk_key=lk_key, lk_secret=lk_secret)
         app.router.routes.extend(esc_router.routes)
+        app.router.add_event_handler("startup", lambda: setattr(app.state, "stop_ticker", staff_escalation.start_ticker(app.state.escalation)))
+        app.router.add_event_handler("shutdown", lambda: app.state.stop_ticker())
 
     if test_posture:
         @app.post("/test/reset_bank")

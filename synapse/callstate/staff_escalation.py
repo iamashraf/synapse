@@ -1,5 +1,6 @@
 """Staff routes for a human agent (piece 22, T7): presence, offers, accept, decline, wrap-up. Mounted only when
 ESCALATION_HUMANS=1. X-Staff-Token proves the gateway; X-Staff-User names the signed-in console user the gateway vouches for."""
+import logging
 import re
 import secrets
 import threading
@@ -20,6 +21,7 @@ from synapse.escalation.store import EscalationStore, EscalationUnavailable
 from synapse.guard import mask_display
 from synapse.livekit_grants import AGENT_PREFIX, agent_token
 
+log = logging.getLogger(__name__)
 USER = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 TOKEN_TTL = 60
 # code -> (status, fixed message); nothing the caller sent is ever echoed
@@ -40,6 +42,33 @@ REFUSED = {"not_offered_to_user": "not_offered_to_you", "not_in_wrap_up": "not_i
 def _fail(code: str) -> JSONResponse:
     status, message = ERRORS[code]
     return JSONResponse({"error": {"code": code, "message": message, "ref": secrets.token_hex(6)}}, status_code=status)
+
+
+def start_ticker(eng: EscalationEngine, interval: float = 1.0):
+    """Run eng.tick() every interval seconds on a daemon thread; returns stop(). tick takes the engine's lock (call-state's)."""
+    stop = threading.Event()
+
+    def loop():
+        while not stop.wait(interval):
+            try:
+                eng.tick()
+            except Exception as exc:  # the class only: a message could carry a row
+                log.error("escalation tick failed: %s", type(exc).__name__)
+
+    t = threading.Thread(target=loop, name="escalation-tick", daemon=True)
+    t.start()
+
+    def stop_it():
+        stop.set()
+        t.join(5)
+    return stop_it
+
+
+class Media(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    call_id: str = Field(pattern=r"[0-9a-f]{32}")
+    identity: str = Field(max_length=96)
+    event: str = Field(pattern=r"track_published|participant_left")
 
 
 class Presence(BaseModel):
@@ -183,6 +212,23 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
             m = eng.decline(user, eid)
             return {"eid": m.eid, "state": m.state}
         return run("escalation.decline", f, eid=eid, ok="escalation offer declined")
+
+    @r.post("/staff/escalations/media")
+    def media_event(body: Media):
+        """LiveKit says the human agent's track appeared or the agent left; whoever relays the webhook calls this."""
+        user = body.identity.removeprefix(AGENT_PREFIX)
+        if not body.identity.startswith(AGENT_PREFIX) or not USER.fullmatch(user):
+            return _fail("bad_request")
+        def f():
+            e = eng.store.open_escalation_of(body.call_id)
+            if e is None or e.owner != user:
+                raise EscalationRefused("conflict")
+            if body.event == "track_published":
+                eng.track_seen(body.call_id)
+            else:
+                eng.media_lost(body.call_id, ctx.wall())
+            return {"state": eng.store.get(e.eid).state}
+        return run("escalation.media", f, call_id=body.call_id, ok="escalation live" if body.event == "track_published" else "ok")
 
     @r.post("/staff/wrapup")
     def wrapup(body: Wrapup, user: str | None = Depends(user_of)):

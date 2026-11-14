@@ -238,3 +238,76 @@ def test_a_failed_database_write_is_503(w, monkeypatch):
         raise EscalationUnavailable("OperationalError")
     monkeypatch.setattr(w.app.state.escalation, "decline", boom)
     err(w.c.post(f"/staff/escalations/{eid}/decline", headers=w.h()), 503, "unavailable")
+
+
+def _wait(cond, secs=3.0):
+    end = time.monotonic() + secs
+    while time.monotonic() < end and not cond():
+        time.sleep(0.01)
+    return cond()
+
+
+def test_ticker_moves_an_unanswered_offer_without_any_route_call(w):
+    from synapse.callstate.staff_escalation import start_ticker
+    eid = w.offer()
+    eng = w.app.state.escalation
+    stop = start_ticker(eng, 0.01)
+    try:
+        w.t += 3600
+        assert _wait(lambda: eng.store.get(eid).state != "offered")
+    finally:
+        stop()
+
+
+def test_ticker_survives_a_tick_exception_and_stops(w, caplog):
+    from synapse.callstate.staff_escalation import start_ticker
+    calls = []
+    class Eng:
+        def tick(self):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("card 4111 1111 1111 1111")
+    stop = start_ticker(Eng(), 0.01)
+    assert _wait(lambda: len(calls) >= 3)
+    stop()
+    n = len(calls)
+    time.sleep(0.05)
+    assert len(calls) == n
+    assert "RuntimeError" in caplog.text and "4111" not in caplog.text
+
+
+def test_app_starts_the_ticker_at_startup_and_stops_it_at_shutdown(w):
+    assert not hasattr(w.app.state, "stop_ticker")
+    with TestClient(w.app, base_url=ORIGIN):
+        assert any(t.name == "escalation-tick" for t in threading.enumerate())
+    assert not any(t.name == "escalation-tick" for t in threading.enumerate())
+
+
+def _media(w, event, user="ann", call=CALL):
+    return w.c.post("/staff/escalations/media", json={"call_id": call, "identity": f"agent-human-{user}", "event": event},
+                    headers={"X-Staff-Token": STAFF})
+
+
+def test_track_published_moves_connecting_to_live(w):
+    eid = w.offer()
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    assert w.app.state.escalation.store.get(eid).state == "connecting"
+    assert _media(w, "track_published").json() == {"state": "live"}
+
+
+def test_participant_left_returns_the_call_to_the_ai(w):
+    eid, eng = _live_and_back(w)
+    assert _media(w, "participant_left").status_code == 200
+    w.t += 21
+    eng.tick()
+    assert eng.store.get(eid).outcome == "media_lost"
+
+
+def test_media_event_for_another_identity_or_without_the_token_is_refused(w):
+    eid = w.offer()
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    err(_media(w, "track_published", user="bob"), 409, "conflict")
+    err(w.c.post("/staff/escalations/media", json={"call_id": CALL, "identity": "caller-x", "event": "track_published"},
+                 headers={"X-Staff-Token": STAFF}), 400, "bad_request")
+    assert w.c.post("/staff/escalations/media", json={}, headers={}).status_code == 403
+    assert w.app.state.escalation.store.get(eid).state == "connecting"

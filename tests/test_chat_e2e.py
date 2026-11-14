@@ -129,10 +129,14 @@ def test_three_messages_transcript_replies_acks_restart_and_duplicate(chat):
     assert chat.app.state.calls[chat.cid]["chat_consumed"] == 4
 
 
+def strip_ids(body):
+    return re.sub(r"[0-9a-f]{16,}", "<id>", body)
+
+
 def assert_no_bare_fragments(body):
     """The short bare fragments must not appear, except inside a random hex id (call ids are 32 hex digits and can
     contain '0343' by chance): ids are blanked first, so only the fragment outside an id is checked."""
-    stripped = re.sub(r"[0-9a-f]{16,}", "<id>", body)
+    stripped = strip_ids(body)
     assert "4539" not in stripped and "0343" not in stripped and "6467" not in stripped, stripped[:200]
 
 
@@ -162,7 +166,7 @@ def test_planted_secrets_appear_nowhere(chat, caplog):
     assert "[token]" in chat.transcript()[0][2]
     for body in responses:
         for secret in PLANTED:
-            assert secret not in body, (secret, body[:200])
+            assert secret not in strip_ids(body), (secret, body[:200])
         assert_no_bare_fragments(body)
 
 

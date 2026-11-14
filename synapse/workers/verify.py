@@ -156,7 +156,7 @@ class _Step(AgentTask[StepResult]):
 class CallerVoiceTask(_Step):
     def __init__(self, deps: "CallDeps"):
         super().__init__(deps, _NO_REPLY, "Verify the caller's voice")
-        self._cap, self._tap = VoiceCapture(), False
+        self._cap, self._tap, self._sid = VoiceCapture(), False, None
 
     def _cleanup(self) -> None:
         self._tap = False
@@ -176,14 +176,24 @@ class CallerVoiceTask(_Step):
     async def on_enter(self) -> None:
         if self._deps.embedder is None:  # no model: say so and fail, never listen
             return await self._end("failed", lines.VOICE_FAILED)
-        self._tap = True
+        self._tap, self._sid = True, self._caller_sid()  # the audio is this participant's alone
         self.session.say(lines.ASK_CUSTOMER_ID)
 
     async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
         await self._guarded(self._turn, lines.SYSTEMS_DOWN)
 
+    def _caller_sid(self) -> str | None:
+        sid = getattr(self._deps.client, "caller_sid", None)
+        return sid if isinstance(sid, str) else None  # a test double may answer any attribute with a function
+
+    def _rejoined(self) -> bool:
+        return self._caller_sid() != self._sid
+
     async def _turn(self) -> None:
         text, self._parts = " ".join(self._parts), []
+        if self._rejoined():  # another participant took the call: what was heard is not theirs, and the probe goes nowhere
+            self._cap.clear()
+            return await self._end("failed", lines.VOICE_FAILED)
         self._cap.snapshot()
         cid = parse_customer_id(text)
         del text
@@ -196,6 +206,8 @@ class CallerVoiceTask(_Step):
             taken[0][:] = 0
         if vec is None:  # too short or too quiet: no service call, no attempt used
             return await self._miss(lines.REASK_ID, lines.VOICE_FAILED)
+        if self._rejoined():  # it may have happened while the embedding ran
+            return await self._end("failed", lines.VOICE_FAILED)
         r = await self._deps.client.voice_verify(cid, vec.tolist())
         if r.get("verified"):
             await self._end("ok", lines.VOICE_OK)

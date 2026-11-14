@@ -342,7 +342,19 @@ def test_dob_failures_do_not_lock_the_keypad(voiced):
     assert keypad(second_call(voiced)).status_code == 200
 
 
-def test_dob_lock_lapses_after_the_window(tmp_path):
+def _lock_dob(env):
+    """3 wrong dates on this call, 2 on another: the fifth inside 24 h locks the customer."""
+    voice(env, "C1001", unit(0))
+    for _ in range(3):
+        dob(env, WRONG_DOB)
+    other = second_call(env)
+    voice(other, "C1001", unit(0))
+    dob(other, WRONG_DOB)
+    assert dob(other, WRONG_DOB).json() == {"verified": False, "attempts_left": 0}
+    return other
+
+
+def test_five_wrong_dates_in_24_hours_lock_the_customer_and_nothing_lapses(tmp_path):
     clock = Clock()
     env = make_env(tmp_path, clock=clock)
     voice(env, "C1001", unit(0))
@@ -454,6 +466,31 @@ def test_dob_never_in_audit_record_spans_or_logs(tmp_path, mem, caplog):
     assert scan(blobs, dob_patterns(DEMO_DOBS["C1001"], strict=True)) == {}
     assert WRONG_DOB not in "".join(blobs.values())
     assert PEPPER not in "".join(blobs.values())
+
+
+def _routes(env):
+    return [lambda h: env.c.post(f"/calls/{env.id}/voice/verify", json={"customer_id": "C1001", "embedding": [float(x) for x in unit(0)]}, headers=h),
+            lambda h: env.c.post(f"/calls/{env.id}/dob", json={"dob": DOB}, headers=h),
+            lambda h: env.c.post(f"/calls/{env.id}/reset_verification", headers=h)]
+
+
+def test_verification_routes_need_the_callers_current_sid(env):
+    token = {"Authorization": env.auth["Authorization"]}
+    for call in _routes(env):
+        assert call(token).status_code == 403  # no sid at all
+    assert record(env)["tier"] == "unverified"
+    # a new participant took the call: the first request with its sid drops the verification and is refused
+    voice(env, "C1001", unit(0))
+    assert record(env)["tier"] == "voice_verified"
+    r = _routes(env)[0]({**token, "X-Caller-Sid": "PA_second"})
+    assert r.status_code == 409 and r.json()["reverify"] is True
+    assert env.app.state.calls[env.id]["record"].tier == "unverified" and env.app.state.calls[env.id]["state"] == "unverified"
+
+
+def test_the_old_sid_cannot_verify_after_a_rejoin(env):
+    env.c.post(f"/calls/{env.id}/caller_joined", json={"sid": "PA_second"}, headers={**env.auth, "X-Caller-Sid": "PA_second"})
+    assert voice(env, "C1001", unit(0)).status_code == 409  # the first participant's sid is no longer the caller
+    assert env.app.state.calls[env.id]["record"].tier == "unverified"
 
 
 # ---- reset, hang-up, handoff ----

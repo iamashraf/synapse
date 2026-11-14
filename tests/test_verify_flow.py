@@ -277,7 +277,16 @@ async def test_taskgroup_runs_voice_then_dob_with_no_model_call(tmp_path):
     assert set(h2.result.task_results) == {"voice"}
 
 
-TIER_WORDS = {"verified: voice_verified", "verified: strong_verified", "not verified: use the keypad"}
+@sync
+async def test_a_rejoin_during_the_voice_step_fails_it_and_sends_nothing(tmp_path):
+    h = good(tmp_path)
+    await h._ready()
+    asyncio.get_running_loop().call_later(1.0, setattr, h.real, "caller_sid", "PA_second")  # another participant joins
+    r = await h.run(CallerVoiceTask(h.deps), id_turns(1))
+    assert heard(r) == heard_of(lines.ASK_CUSTOMER_ID, lines.VOICE_FAILED) and h.result.status == "failed"
+    assert h.voice_calls == 0 and h.record()["tier"] == "unverified"
+
+
 
 
 def tool_outputs(r):

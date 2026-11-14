@@ -1002,10 +1002,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                      (live + 1, row[1] if live else clock(), cid))
 
     @app.post("/calls/{call_id}/voice/verify")
-    def voice_verify(call_id: str, body: VoiceBody, _gate=worker_gate("call.voice_verify")):
+    def voice_verify(call_id: str, body: VoiceBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.voice_verify")):
         with mutate(call_id) as call:
             if call["state"] == "ended":
                 raise HTTPException(409, REASON_CALL_ENDED)
+            check_caller(call, x_caller_sid)  # a probe from a participant that is no longer the caller proves nothing
             if call["customer_id"] and call["customer_id"] != body.customer_id:
                 audit(call, "voice_verify", "refused", "already verified")
                 raise HTTPException(409, "already verified")
@@ -1033,10 +1034,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return {"verified": False, "attempts_left": MAX_VOICE_ATTEMPTS - call["voice_attempts"]}
 
     @app.post("/calls/{call_id}/dob")
-    def dob(call_id: str, body: DobBody, _gate=worker_gate("call.dob_verify")):
+    def dob(call_id: str, body: DobBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.dob_verify")):
         with mutate(call_id) as call:
             if call["state"] == "ended":
                 raise HTTPException(409, REASON_CALL_ENDED)
+            check_caller(call, x_caller_sid)
             cid = call["customer_id"]
             if not cid or not meets_tier(call["record"].tier, "voice_verified"):
                 audit(call, "dob_verify", "refused", REASON_TIER_TOO_LOW)
@@ -1058,10 +1060,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return {"verified": False, "attempts_left": MAX_DOB_FAILURES - failures(cid, "dob")}
 
     @app.post("/calls/{call_id}/reset_verification")
-    def reset_verification(call_id: str, _gate=worker_gate("call.reset_verification")):
+    def reset_verification(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.reset_verification")):
         with mutate(call_id) as call:
             if call["state"] == "ended":  # a hang-up keeps the customer: the memory save at close needs it
                 raise HTTPException(409, REASON_CALL_ENDED)
+            check_caller(call, x_caller_sid)
             audit(call, "reset_verification", "allowed")
             rec = call["record"]
             call["state"], call["customer_id"], rec.tier = "unverified", None, "unverified"

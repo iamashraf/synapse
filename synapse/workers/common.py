@@ -258,7 +258,9 @@ class CallStateClient:
         return r.status_code == 204
 
     async def _voice_call(self, method, path, **kw):  # the body holds a probe or a date: never logged; a refusal is data
-        r = await self._http.request(method, f"/calls/{self.call_id}/{path}", **kw)
+        r = await self._http.request(method, f"/calls/{self.call_id}/{path}", headers=self._sid(), **kw)
+        if r.status_code == 409 and r.json().get("reverify"):  # a new participant took the call: not verified, whatever was sent
+            return {"refused": "reverify"}
         if r.status_code == 403:
             return {"refused": r.json().get("detail", "refused")}
         r.raise_for_status()

@@ -184,3 +184,19 @@ def test_callstate_test_posture_defaults_to_off_and_the_token_is_never_written_h
     assert e["SYNAPSE_TEST_POSTURE"] == "${SYNAPSE_TEST_POSTURE:-}"  # empty unless scripts/stack.sh up --test sets it
     assert e["TEST_RESET_TOKEN"] == "${TEST_RESET_TOKEN:-}"
     assert not any("TEST_POSTURE" in str(s.get("environment", {})) for n, s in services().items() if n != "callstate")
+
+
+def test_callstate_audit_volume_is_its_own_rw_named_volume_and_the_keys_mount_ro():
+    vols = svc("callstate")["volumes"]
+    assert "callstate-audit:/audit" in vols  # read-write: no ':ro'
+    assert "callstate-audit" in yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["volumes"]
+    assert [n for n, d in services().items() if n != "callstate" and any(str(v).startswith("callstate-audit:") for v in d.get("volumes", []))] == []
+    keys = [v for v in vols if v.endswith(":/run/audit-keys:ro")]
+    assert len(keys) == 1 and keys[0].startswith("../.secrets/audit/callstate:")
+    assert env("callstate")["AUDIT_DIR"] == "/audit" and env("callstate")["AUDIT_KEY_DIR"] == "/run/audit-keys"
+    assert svc("callstate")["read_only"] is True
+
+
+def test_no_audit_key_value_is_in_compose():
+    text = (ROOT / "deploy" / "compose.yaml").read_text()
+    assert not re.search(r"(?i)audit[_-]?key[^\n]*[:=]\s*[0-9a-f]{32,}", text)

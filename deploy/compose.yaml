@@ -104,6 +104,8 @@ x-worker-env: &worker-env
 services:
   livekit:
     <<: *hardened
+    cpus: 1
+    mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-livekit:latest
     command: ["--config", "/etc/livekit.yaml"]
@@ -124,6 +126,8 @@ services:
 
   tts:
     <<: *hardened
+    cpus: 1
+    mem_limit: 2g
     networks: [offline]
     image: localhost/synapse-tts:latest
     environment:
@@ -138,6 +142,8 @@ services:
 
   callstate:
     <<: *hardened
+    cpus: 0.5
+    mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.callstate"]
@@ -194,6 +200,8 @@ services:
   # Keep it on the callstate network only (not the agent's egress, not the Langfuse stores').
   console:
     <<: *hardened
+    cpus: 0.5
+    mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.console", "serve", "--port", "8900"]
@@ -224,6 +232,8 @@ services:
 
   memory:
     <<: *hardened
+    cpus: 0.5
+    mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.memory"]
@@ -246,6 +256,8 @@ services:
 
   knowledge:
     <<: *hardened
+    cpus: 1
+    mem_limit: 512m
     networks: [offline]
     image: localhost/synapse-app:latest
     command: ["python", "-m", "synapse.knowledge"]
@@ -275,6 +287,8 @@ services:
   # one worker, two replicas: each call is one voice session (front door and specialists inside it)
   agent:
     <<: *worker
+    cpus: 0.5
+    mem_limit: 1g
     command: ["python", "-m", "synapse.workers.agent", "start"]  # never `dev`: the worker refuses it
     deploy: {replicas: 2}
     environment:
@@ -292,6 +306,8 @@ services:
   # Synapse service joins. Web and worker also join offline so Synapse services can send spans to http://langfuse-web:3000.
   langfuse-web:
     <<: *langfuse-app
+    cpus: 0.25
+    mem_limit: 1g
     image: docker.io/langfuse/langfuse@sha256:ab20d54ee3304ffc9f73965d9dde665eed64111ae32fca96b7449fc90d246bbe
     networks: [offline, lfdata]
     environment:
@@ -323,6 +339,8 @@ services:
   # waits for web to be healthy: web runs the database migrations first, and a worker that starts earlier logs errors about missing columns
   langfuse-worker:
     <<: *langfuse-app
+    cpus: 0.25
+    mem_limit: 1g
     image: docker.io/langfuse/langfuse-worker@sha256:35e1ff6578a7d43458bf45c92eb46fcefa753967008d58bd98c961a09b1b3f03
     networks: [offline, lfdata]
     environment: *langfuse-env
@@ -340,6 +358,8 @@ services:
 
   langfuse-postgres:
     <<: *hardened
+    cpus: 0.25
+    mem_limit: 512m
     image: cgr.dev/chainguard/postgres@sha256:69ae93d5150b50f20b5fa5d13914e33f04aa54a30edecf936788af663ee4f867
     networks: [lfdata]
     user: "70:70"
@@ -361,6 +381,8 @@ services:
 
   langfuse-clickhouse:
     <<: *hardened
+    cpus: 1
+    mem_limit: 2g
     image: docker.io/clickhouse/clickhouse-server@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a
     networks: [lfdata]
     user: "101:101"
@@ -383,6 +405,8 @@ services:
 
   langfuse-minio:
     <<: *hardened
+    cpus: 0.25
+    mem_limit: 512m
     image: cgr.dev/chainguard/minio@sha256:96b6cf3e14084d3427ec46de10c2873af61b945ad9272eec266cfc8df551cba5
     networks: [lfdata]
     user: "65532:65532"
@@ -403,6 +427,8 @@ services:
 
   langfuse-redis:
     <<: *hardened
+    cpus: 0.25
+    mem_limit: 256m
     image: docker.io/library/redis@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
     networks: [lfdata]
     user: "999:1000"

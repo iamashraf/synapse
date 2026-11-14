@@ -6,7 +6,7 @@ import { setTransport, type Scenario, type Transport } from '@/api';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
-import { resetUsersFixtures, setUsersFixtureViewer, withUsersFixtures } from './fixtureApi';
+import { addUsersFixtureSuperuser, resetUsersFixtures, setUsersFixtureViewer, withUsersFixtures } from './fixtureApi';
 import { messages, problemFor } from './messages';
 import './queries';
 
@@ -241,6 +241,12 @@ describe('invite: shown once, never kept', () => {
     const res = await base({ method: 'POST', url: '/api/users/1/disable', headers: {}, body: '{}' } as Parameters<Transport>[0]);
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe('last_superuser');
+  });
+
+  it('the fixture only refuses while it is the last: with two active superusers the rule does not fire', async () => {
+    addUsersFixtureSuperuser();
+    const res = await base({ method: 'POST', url: '/api/users/1/disable', headers: {}, body: '{}' } as Parameters<Transport>[0]);
+    expect(((await res.json()) as { error: { code: string } }).error.code).not.toBe('last_superuser');
   });
 });
 

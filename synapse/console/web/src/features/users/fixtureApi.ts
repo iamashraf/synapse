@@ -62,6 +62,11 @@ export function resetUsersFixtures(): void {
   nextId = 100;
 }
 
+/** Adds a second active superuser (staff id su-0002), so the last-superuser rule can be tested both ways. */
+export function addUsersFixtureSuperuser(): void {
+  people = [...people, { id: '90', staff_id: 'su-0002', name: 'su-0002', roles: ['superuser'], status: 'active', created_at: '2026-11-01T09:00:00Z', invite_expires_at: null, team: null }];
+}
+
 /** Shows the superuser's view (admins listed with buttons). The fake /api/me still says admin: the SPA's Role type has no superuser. */
 export function setUsersFixtureViewer(viewer: 'superuser' | undefined): void {
   viewerOverride = viewer;

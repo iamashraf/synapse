@@ -173,9 +173,9 @@ describe('fixture user switcher', () => {
 });
 
 describe('route table', () => {
-  it('has a guard on every route except settings and the fixture screen', () => {
+  it('has a guard on every route except settings, activate and the fixture screen', () => {
     const open = routes.filter((route) => route.permission === null).map((route) => route.path);
-    expect(open.sort()).toEqual(['/settings', '/states']);
+    expect(open.sort()).toEqual(['/activate', '/settings', '/states']);
   });
 
   it('has no two routes that match the same path', () => {

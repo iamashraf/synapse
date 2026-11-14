@@ -32,7 +32,7 @@ describe('endpoints', () => {
       .map(([name]) => name);
     expect(foundation.length).toBeGreaterThan(0);
     const offenders = Object.entries(sources)
-      .filter(([path]) => !/\.test\.tsx?$|^\/src\/(api|features\/states|features\/login|live|test)\//.test(path))
+      .filter(([path]) => !/\.test\.tsx?$|^\/src\/(api|features\/states|features\/login|features\/desk|live|test)\//.test(path))
       .filter(([, text]) => foundation.some((name) => new RegExp(`endpoints\\.${name}\\b`).test(text)))
       .map(([path]) => path);
     expect(offenders).toEqual([]);

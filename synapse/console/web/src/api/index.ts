@@ -10,6 +10,8 @@ export { arrayOf, bool, literal, nullable, num, object, optional, str, ShapeErro
 export type { Scenario, Transport, TransportRequest } from './transport';
 export type {
   AcceptBody,
+  AcceptHandoff,
+  AgentPresenceAck,
   AcceptResult,
   AssistantStatus,
   BindBody,
@@ -21,6 +23,7 @@ export type {
   CallSummary,
   Catalogue,
   DraftAck,
+  DeclineAck,
   DraftBody,
   FlowEdge,
   FlowGraph,
@@ -40,6 +43,8 @@ export type {
   Me,
   MyStats,
   NavEntry,
+  Offer,
+  OfferList,
   Permission,
   Presence,
   Proposal,
@@ -51,4 +56,6 @@ export type {
   StepType,
   Team,
   Validation,
+  WrapupAck,
+  WrapupBody,
 } from './types';

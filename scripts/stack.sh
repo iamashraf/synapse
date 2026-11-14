@@ -173,6 +173,14 @@ ensure_test_token() {
   echo "added to .env (mode 600): TEST_RESET_TOKEN"
 }
 
+# The MAC key of call-state's hash-chained audit log: one 32-byte key, created once, owner-only, git-ignored (.secrets/),
+# mounted read-only at /run/audit-keys (deploy/compose.yaml). Never overwritten, never printed.
+AUDIT_KEYS="${AUDIT_KEYS:-$ROOT/.secrets/audit/callstate}"
+ensure_audit_key() {
+  "$ROOT/.venv/bin/python" "$ROOT/scripts/audit_verify.py" keygen --key-dir "$AUDIT_KEYS" --if-absent >/dev/null \
+    || { echo "could not create the audit key (AUDIT_KEY_DIR source folder)" >&2; exit 1; }
+}
+
 # down, reset and logs only read or tear down, but compose still needs every ${VAR:?} to parse. On a .env from before
 # the Langfuse keys, give the missing ones a placeholder in the environment only: nothing is generated or written to .env.
 placeholders_for_missing() {
@@ -208,6 +216,7 @@ up() {
 
   # first: compose needs every key in .env, even to remove leftovers
   ensure_env
+  ensure_audit_key
   # the posture comes from the command line only, never from .env: a plain `up` after `up --test` runs the product posture
   case "${1:-}" in
     --test) ensure_test_token; export SYNAPSE_TEST_POSTURE=1 ;;

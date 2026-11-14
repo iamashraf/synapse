@@ -930,3 +930,23 @@ def test_when_the_speech_handle_symbol_is_missing_the_refusal_offers_no_human(tm
     assert h.escalations() == []
     warns = [r for r in CAPLOG.records if r.levelname == "WARNING" and "speech handle" in r.getMessage()]
     assert len(warns) == 1   # one per process still holds
+
+
+def test_typed_turn_through_the_reader_gets_the_hooks_passage_in_the_model_call(tmp_path, placement):
+    from synapse.workers.chat_inbound import ChatReader
+
+    class Src:
+        typed_ids = set()
+
+        async def ack_chat(self, upto):
+            pass
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, channel="chat", responses=[say(Q, "A SWIFT payment costs £15 [1].")])
+    r = ChatReader(Src(), h.session, lambda w, t: True)
+
+    async def go():
+        await r.handle({"id": 1, "text": Q, "ts": "t", "channel": "chat"})
+        await h._settle_after_stop()
+    h.runner.run(go())
+    sent = h.llm.requests[0]
+    assert any(i.id.startswith(knowledge.BLOCK_ID) and "SWIFT payment costs" in (i.text_content or "") for i in sent.items)
+    assert len(h.knowledge.calls) == 1 and h.knowledge_log()[-1]["status"] == "cited"

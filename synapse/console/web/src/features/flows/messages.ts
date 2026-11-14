@@ -46,6 +46,8 @@ export const messages = {
     consequence: (name: string, version: string) => `${name} ${version} becomes the published version of ${name} and the current published version is retired. The gate checks run first. Phone numbers keep their versions until you change them.`,
     confirm: (version: string) => `Publish ${version}`,
     resultTitle: (version: string) => `Published ${version}`,
+    reloadPendingTitle: 'Published, call-state has not reloaded yet',
+    noChecks: 'No gate checks were returned.',
     checksLabel: 'Gate checks',
     passed: 'Passed',
     failed: 'Failed',
@@ -65,7 +67,7 @@ export const messages = {
       network: { title: 'Not published. The server did not answer.', body: 'Check your connection and try again. Nothing changed.' },
       other: { title: 'Not published. Something went wrong.', body: 'Try again. Nothing changed.' },
       reference: 'Reference',
-      noReason: 'The server gave no reason.',
+      noReason: 'The server gave no reason and returned no gate checks.',
     },
   },
   reject: {

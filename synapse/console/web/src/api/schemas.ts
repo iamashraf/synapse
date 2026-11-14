@@ -222,6 +222,7 @@ export const parseDraftAck = object({ version: str, state: literal('candidate'),
 
 export const parsePublishResult = object({
   state: literal('active'),
+  reload: optional(str),
   gate: object({ ok: bool, checks: arrayOf(object({ name: str, ok: bool, detail: str })) }),
 });
 

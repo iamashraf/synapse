@@ -27,6 +27,24 @@ describe('publish, reject and compare', () => {
     expect(screen.queryByRole('button', { name: 'Publish v3' })).toBeNull();
   });
 
+  it('says call-state has not reloaded when the publish answers reload pending', async () => {
+    await open('admin', '/flows/card-lost?version=v003');
+    scenarioFor(/\/publish$/, 'reload_pending');
+    await userEvent.click(await screen.findByRole('button', { name: 'Publish v3' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Publish v3' }));
+    expect(await screen.findByRole('dialog', { name: 'Published, call-state has not reloaded yet' })).toBeTruthy();
+  });
+
+  it('says plainly that no gate checks were returned, without calling the gate broken', async () => {
+    await open('admin', '/flows/card-lost?version=v003');
+    scenarioFor(/\/publish$/, 'empty');
+    await userEvent.click(await screen.findByRole('button', { name: 'Publish v3' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Publish v3' }));
+    const done = await screen.findByRole('dialog', { name: 'Published v3' });
+    expect(within(done).getByText('No gate checks were returned.')).toBeTruthy();
+    expect(within(done).queryByText(/did not pass/)).toBeNull();
+  });
+
   it('says why a refused publish was refused, in words, and changes nothing', async () => {
     await open('admin', '/flows/dispute-intake?version=v002');
     await userEvent.click(await screen.findByRole('button', { name: 'Publish v2' }));

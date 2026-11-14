@@ -26,6 +26,7 @@ import logging
 import os
 import re
 import stat
+import subprocess
 from pathlib import Path
 from typing import Literal
 
@@ -124,13 +125,24 @@ def write_pin(file: Path, pin: Path = PIN) -> None:
     os.replace(tmp, pin)
 
 
+def _tracked(file: Path) -> bool:
+    """Whether git tracks `file` (index only: nothing is read). Not a repository or no git: False."""
+    try:
+        return subprocess.run(["git", "ls-files", "--error-unmatch", file.name], cwd=file.parent, capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
 def load_pin(pin: Path = PIN) -> Pin:
-    """name -> (size, sha256 hex) for every pinned held-out file. Empty when there is no pin file: the copy check is then inert,
-    with one warning per process. A pin that exists but is malformed raises ValueError."""
+    """name -> (size, sha256 hex) for every pinned held-out file. Empty when there is no pin file and none was ever committed: the
+    copy check is then inert, with one warning per process. Once git tracks the pin, a missing file raises RuntimeError (fails
+    closed: deleting the pin must not switch the copy check off). A pin that exists but is malformed raises ValueError."""
     global _WARNED_NO_PIN
     try:
         text = pin.read_text(encoding="utf-8")
     except FileNotFoundError:
+        if _tracked(pin):
+            raise RuntimeError(f"held-out pin {pin} is missing but git tracks it: restore it (git checkout) or re-run scripts/pin_heldout_digest.py") from None
         if not _WARNED_NO_PIN:
             _WARNED_NO_PIN = True
             log.warning("no held-out pin at %s: a copy of the held-out file under another name is NOT detected; run scripts/pin_heldout_digest.py", pin)
@@ -168,7 +180,7 @@ def is_protected(file, eval_dir: Path = None, tune: Path = None, pin: Pin | None
       under any name counts. Only the candidate is read, never a protected file. A copy that differs by one byte is a different
       file and is not caught. The pin (name, size and sha256 per held-out file, no rows) is made by
       scripts/pin_heldout_digest.py, re-run whenever a held-out file changes (active_pin checks its size is still current). With
-      an empty `pin` (no pin file yet) this third check is inert; load_pin warns once.
+      an empty `pin` (no pin committed yet) this third check is inert; load_pin warns once.
     A directory entry named answers_* (not the tuning file) that cannot be stat'ed, such as a dangling link, makes the answer
     True: the scan cannot be trusted, so it fails closed.
 

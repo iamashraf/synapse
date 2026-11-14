@@ -389,6 +389,39 @@ def test_a_command_naming_the_protected_file_is_refused(standin, tmp_path, argv)
     subprocess.run(["cat", str(standin / "answers_tune.jsonl")], capture_output=True, check=True)   # the tuning file is fine
 
 
+def test_tarfile_bound_open_is_guarded_directly(standin):
+    with pytest.raises(PermissionError, match="held-out"):
+        tarfile.bltn_open(standin / ("answers_" + "heldout.jsonl"))   # the name tarfile.open reaches the original open by
+
+
+def test_os_system_with_a_command_naming_the_protected_file_is_refused(standin, tmp_path):
+    p = standin / ("answers_" + "heldout.jsonl")
+    with pytest.raises(PermissionError, match="held-out"):
+        os.system(f"cp {p} {tmp_path / 'taken.txt'}")
+    assert not (tmp_path / "taken.txt").exists()
+    assert os.system(f"cat {standin / 'answers_tune.jsonl'} > /dev/null") == 0   # the tuning file is fine
+
+
+def _git_dir(tmp_path):
+    import subprocess
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    return tmp_path / "heldout.pin"
+
+
+def test_a_missing_pin_fails_closed_once_it_is_committed_and_is_inert_before(tmp_path):
+    import subprocess
+    import synapse.evals.answer_set as mod
+    pin = _git_dir(tmp_path)
+    mod._WARNED_NO_PIN = True
+    assert mod.load_pin(pin) == {}   # no pin yet, none tracked: today's behaviour
+    pin.write_text('{"files": {}}')
+    subprocess.run(["git", "add", "heldout.pin"], cwd=tmp_path, check=True)
+    assert mod.load_pin(pin) == {}   # tracked and present
+    pin.unlink()
+    with pytest.raises(RuntimeError, match="missing"):
+        mod.load_pin(pin)
+
+
 def test_the_pin_holds_only_a_size_and_a_digest_and_a_malformed_one_raises(tmp_path):
     from synapse.evals.answer_set import load_pin, write_pin
     src = tmp_path / "src.bin"

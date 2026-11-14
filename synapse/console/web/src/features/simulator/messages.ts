@@ -56,8 +56,8 @@ export const messages = {
     keptBody: 'Your messages are kept as a written transcript for testing. Card numbers, PINs, dates and amounts are hidden. No microphone is used.',
   },
   call: {
-    heading: (line: string) => `You are connected to ${line}`,
-    onChatHeading: (line: string) => `You are on a call on ${line}`,
+    heading: (line: ReactNode) => frag('You are connected to ', line),
+    onChatHeading: (line: ReactNode) => frag('You are on a call on ', line),
     controls: 'Your controls',
     muteStatus: 'Microphone status',
     micOn: 'Microphone on',
@@ -78,7 +78,7 @@ export const messages = {
     thread: 'What you and the AI said',
   },
   chat: {
-    heading: (line: string) => `You are chatting on ${line}`,
+    heading: (line: ReactNode) => frag('You are chatting on ', line),
     thread: 'Your chat',
     chatting: (who: string) => `Chatting as ${who}`,
     length: 'Chat length',
@@ -98,7 +98,7 @@ export const messages = {
     watch: 'Watch this chat on the Live wall',
     pinReceived: 'PIN received. It is not shown in this chat.',
     last4Received: 'Last 4 digits of your card received. They are not shown in this chat.',
-    switchingHeading: (line: string) => `Switching to a call on ${line}`,
+    switchingHeading: (line: ReactNode) => frag('Switching to a call on ', line),
     switchingTitle: 'Switching to a call',
     stillOpen: 'Still open',
     switchSteps: ['Asking for your microphone', 'Connecting the call', 'You are now on a call'],
@@ -111,7 +111,7 @@ export const messages = {
   },
   person: {
     joined: (name: ReactNode) => frag('You are chatting with ', name, ', a person'),
-    joinedLine: (name: string) => `${name}, a person, joined`,
+    joinedLine: ', a person, joined',
     tookOverBy: (name: ReactNode, at: string) => frag(name, ` took over from the AI at ${at}.`),
     helped: (name: ReactNode) => frag('A person, ', name, ', helped with this chat.'),
   },

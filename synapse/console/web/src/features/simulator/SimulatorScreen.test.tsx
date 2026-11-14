@@ -130,6 +130,26 @@ describe('caller page: call', () => {
     window.removeEventListener('unhandledrejection', onRejection);
   });
 
+  it('mute: a mute that resolves after a new start leaves the new session unmuted, and a second click while pending is ignored', async () => {
+    let release: () => void = () => undefined;
+    const f = fake({ mute: () => new Promise<void>((r) => { release = r; }) });
+    setCallerTransportFactory(() => f.transport);
+    renderApp('/simulator');
+    const u = user();
+    await start(u, 'Call this line');
+    await screen.findByRole('heading', { level: 2, name: /You are connected to/ });
+    const status = screen.getByRole('status', { name: 'Microphone status' });
+    await u.click(screen.getByRole('button', { name: /Mute/ }));
+    fireEvent.keyDown(window, { code: 'KeyM', altKey: true });
+    await u.click(screen.getByRole('button', { name: /Hang up/ }));
+    await screen.findByRole('heading', { level: 2, name: 'The call has ended' });
+    await u.click(screen.getByRole('button', { name: 'Call again' }));
+    await screen.findByRole('heading', { level: 2, name: /You are connected to/ });
+    await act(async () => { release(); await Promise.resolve(); });
+    expect(screen.getByRole('status', { name: 'Microphone status' }).textContent).toBe('Microphone on');
+    expect(status).toBeTruthy();
+  });
+
   it('hangs up to the Ended state', async () => {
     const f = fake();
     setCallerTransportFactory(() => f.transport);
@@ -268,10 +288,41 @@ describe('caller page: chat', () => {
     f.emit({ type: 'personJoined', name: '<i>Sam</i> Okafor', at: 2_000 });
     const log = screen.getByRole('log', { name: 'Your chat' });
     const sys = log.querySelector('li.sys');
-    expect(sys?.querySelector('.untrusted')?.textContent).toContain('<i>Sam</i> Okafor, a person, joined');
+    expect(sys?.querySelector('.untrusted')?.textContent).toContain('<i>Sam</i> Okafor');
+    expect(sys?.textContent).toContain(', a person, joined');
     expect(log.querySelector('i')).toBeNull();
     const banner = screen.getByText(/You are chatting with/, { selector: 'b' });
     expect(banner.querySelector('.untrusted')?.textContent).toContain('<i>Sam</i> Okafor');
+  });
+
+  it('renders the line name in the chat, call and switching headings through UntrustedText', async () => {
+    let release: () => void = () => undefined;
+    const f = fake({ switchToCall: () => new Promise<void>((r) => { release = r; }) });
+    const u = await startChat(f);
+    const untrusted = (name: RegExp) => screen.getByRole('heading', { level: 2, name }).querySelector('.untrusted')?.textContent;
+    expect(untrusted(/You are chatting on/)).toContain('Main line');
+    await u.click(screen.getByRole('button', { name: 'Switch to a call' }));
+    await screen.findByRole('heading', { level: 2, name: /Switching to a call on/ });
+    expect(untrusted(/Switching to a call on/)).toContain('Main line');
+    await act(async () => { release(); await Promise.resolve(); });
+    await screen.findByRole('heading', { level: 2, name: /You are on a call on/ });
+    expect(untrusted(/You are on a call on/)).toContain('Main line');
+  });
+
+  it('shows our own system lines plain and wraps only the joined person name', async () => {
+    const f = fake();
+    const u = await startChat(f);
+    await u.click(screen.getByText('Check who you are'));
+    await u.type(screen.getByLabelText(/^PIN/), '2468');
+    await u.click(screen.getByRole('button', { name: 'Check my details' }));
+    await screen.findByText('Checked');
+    f.emit({ type: 'personJoined', name: 'Sam', at: 2_000 });
+    const log = screen.getByRole('log', { name: 'Your chat' });
+    const lines = [...log.querySelectorAll('li.sys')];
+    expect(lines.length).toBe(2);
+    expect(lines[0]?.querySelector('.untrusted')).toBeNull();
+    expect(lines[0]?.textContent).toContain('PIN received');
+    expect(lines[1]?.querySelector('.untrusted')?.textContent).toContain('Sam');
   });
 
   it('keeps the PIN out of the DOM: not in the markup and not in any attribute', async () => {

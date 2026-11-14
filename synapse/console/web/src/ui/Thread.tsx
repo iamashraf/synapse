@@ -9,6 +9,8 @@ export interface ThreadMessage {
   readonly id: string;
   readonly from: 'ai' | 'you' | 'person' | 'system';
   readonly text: string;
+  /** A far-side name shown before `text`, through UntrustedText. Only for `system` lines. */
+  readonly name?: string;
   /** Epoch ms. */
   readonly at?: number;
   /** A message that did not go out. */
@@ -27,7 +29,7 @@ interface ThreadProps {
 const NEAR_BOTTOM = 8;
 
 /**
- * A chat thread. Chat text is shown through UntrustedText; `system` lines are the page's own words.
+ * A chat thread. Chat text is shown through UntrustedText; `system` lines are the page's own words, plain, except an optional far-side `name`.
  * Scrolled up, new lines wait behind a chip instead of moving the page.
  */
 export function Thread({ label, messages, typing, labels, onRetry }: ThreadProps) {
@@ -64,7 +66,7 @@ export function Thread({ label, messages, typing, labels, onRetry }: ThreadProps
           {messages.map((m) =>
             m.from === 'system' ? (
               <li key={m.id} className="sys">
-                {m.icon && <Icon name={m.icon} size="sm" />} <UntrustedText text={m.text} />
+                {m.icon && <Icon name={m.icon} size="sm" />} {m.name && <UntrustedText text={m.name} />}{m.text}
                 {m.at !== undefined && <> <time className="mono">{formatClock(m.at)}</time></>}
               </li>
             ) : (

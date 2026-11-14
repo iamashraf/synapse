@@ -211,7 +211,7 @@ function Composer({ onSend }: { readonly onSend: (text: string) => void }) {
 
 export function Live({ c }: { readonly c: Caller }) {
   const t = c.target;
-  const line = t?.lineName ?? '';
+  const line = <UntrustedText text={t?.lineName ?? ''} />;
   const who = t?.customer ?? '';
   const chat = c.channel === 'chat';
   const switching = c.phase === 'switching';

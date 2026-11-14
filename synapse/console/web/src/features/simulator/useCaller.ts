@@ -23,6 +23,7 @@ export function useCaller() {
   const transport = useRef<CallerTransport | undefined>(undefined);
   const unsubscribe = useRef<() => void>(() => undefined);
   const run = useRef(0);
+  const muting = useRef(-1); // the run a mute is pending for
   const phaseRef = useRef<Phase>('ready');
   const startedAt = useRef(0);
   const [phase, setPhaseState] = useState<Phase>('ready');
@@ -62,7 +63,7 @@ export function useCaller() {
       case 'typing': setTyping(event.on); break;
       case 'personJoined':
         setPerson({ name: event.name, at: event.at });
-        append({ from: 'system', icon: 'headset', text: messages.person.joinedLine(event.name), at: event.at });
+        append({ from: 'system', icon: 'headset', name: event.name, text: messages.person.joinedLine, at: event.at });
         break;
       case 'ended': finish(event.reason); break;
     }
@@ -150,7 +151,12 @@ export function useCaller() {
 
   // The state follows the transport: it flips only after the mic really changed.
   const setMute = useCallback(async (on: boolean) => {
-    try { await transport.current?.mute(on); setMuted(on); setMuteError(false); } catch { setMuteError(true); }
+    const t = transport.current;
+    if (!t) { setMuteError(true); return; }
+    const id = run.current;
+    if (muting.current === id) return;
+    muting.current = id;
+    try { await t.mute(on); if (id === run.current) { setMuted(on); setMuteError(false); } } catch { if (id === run.current) setMuteError(true); } finally { if (muting.current === id) muting.current = -1; }
   }, []);
 
   const verify = useCallback(async (input: VerifyInput): Promise<boolean> => {

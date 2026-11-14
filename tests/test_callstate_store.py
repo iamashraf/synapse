@@ -306,7 +306,7 @@ def test_reset_restores_the_seed_bank_and_clears_calls_and_limits(tmp_path, monk
     after = audit.read_text()
     assert after.startswith(before)  # the audit log only grew
     row = json.loads(after.splitlines()[-1])
-    assert row["action"] == "bank reset" and row["outcome"] == "allowed" and row["call_id"] is None and RESET_TOKEN not in after
+    assert row["action"] == "bank reset" and row["outcome"] == "allowed" and row["call_id"] is None and row["reason"] == "ok" and RESET_TOKEN not in after
     fresh = mk(a)  # the limiter forgot the old calls, so a new call starts, and C1001 can verify again
     assert verify(a, fresh).status_code == 200
 

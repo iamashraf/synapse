@@ -45,12 +45,16 @@ IMPLS: tuple[Impl, ...] = (
          "synapse.workers.tools.lookup:make_list_cards", F(), "list_cards"),
     Impl("recall_memory", "memory", "Recall remembered facts", F(), ("memory.recall",), "voice_verified", 4, F(), None,
          ("use_memory",), F({"memory_gate"}), "synapse.workers.tools.memory:make_recall_memory", F(), None),
+    # read-only: no call-state action; the knowledge service is reached through int-3's knowledge.search row
+    Impl("search_knowledge", "knowledge", "Search the bank's reference documents", F(), ("knowledge.search",), "unverified", 6,
+         F(), None, ("go_by_tool_result",), F({"citation_gate", "quote_and_screen"}),
+         "synapse.workers.tools.knowledge:make_search_knowledge", F(), None),
     Impl("request_freeze", "bank_action", "Freeze a lost card", F({"request_freeze", "confirm_freeze", "freeze_card"}),
          ("bank.request_freeze", "bank.confirm_freeze", "bank.freeze_card"), "voice_verified", 2, F({"list_cards"}), "readback",
          ("freeze_flow",), F({"confirmation", "output_mask", "policy_ownership"}),
          "synapse.workers.tools.freeze:make_request_freeze", F(), "request_freeze"),
 )
-PLANNED: frozenset[str] = F({"search_knowledge", "check_balance", "list_transactions", "open_dispute"})
+PLANNED: frozenset[str] = F({"check_balance", "list_transactions", "open_dispute"})
 ALL_TOOL_NAMES: frozenset[str] = F(i.id for i in IMPLS)
 
 

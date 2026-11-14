@@ -43,8 +43,14 @@ def test_unknown_impl_refused():
     assert "impl_unknown" in codes(mk(name="wire_money", impl="wire_money"))
 
 
-def test_planned_impl_refused():
-    assert "impl_unknown" in codes(mk(name="search_knowledge", impl="search_knowledge"))
+@pytest.mark.parametrize("planned", sorted(cat.PLANNED))
+def test_planned_impl_refused(planned):
+    assert "impl_unknown" in codes(mk(name=planned, impl=planned))
+
+
+def test_search_knowledge_is_a_known_read_only_impl():
+    assert "impl_unknown" not in codes(mk(name="search_knowledge", impl="search_knowledge"))
+    assert not cat.get("search_knowledge").state_changing
 
 
 def test_tags_only_on_knowledge_impls():

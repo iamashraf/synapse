@@ -11,6 +11,7 @@ from synapse.policy.rules import ACTIONS
 from synapse.studio import catalogue as cat
 from synapse.studio.blocks import common
 from synapse.workers.front_door import FrontDoor
+from synapse.workers.knowledge import KnowledgeAgent
 from synapse.workers.lost_card import LostCard
 
 
@@ -43,7 +44,7 @@ def _tools(cls):
 
 
 def test_catalogue_equals_agent_tools():
-    assert _tools(FrontDoor) | _tools(LostCard) == {i.id for i in cat.IMPLS}
+    assert _tools(FrontDoor) | _tools(LostCard) | _tools(KnowledgeAgent) == {i.id for i in cat.IMPLS}
 
 
 def test_catalogue_actions_equal_4b_catalogue():
@@ -57,7 +58,8 @@ def test_policy_rows_exist_in_policy_library():
 
 
 def test_planned_ids_not_grantable():
-    assert cat.get("search_knowledge") is None
+    assert cat.PLANNED == {"check_balance", "list_transactions", "open_dispute"}
+    assert all(cat.get(p) is None for p in cat.PLANNED)
     assert not cat.PLANNED & cat.ALL_TOOL_NAMES
 
 

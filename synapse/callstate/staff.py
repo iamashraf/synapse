@@ -33,8 +33,10 @@ def _item(ctx: Ctx, call: dict) -> dict:
 
 
 def _ended_key(call: dict) -> float:
+    if call.get("ended_at") is not None:
+        return call["ended_at"]
     trace = call["flow"]["trace"] if call.get("flow") else []
-    return trace[-1]["at"] if trace else call["created_at"]  # shortcut: no ended_at on a call, last trace entry stands in
+    return trace[-1]["at"] if trace else call["created_at"]  # shortcut: a call without ended_at (older rows), last trace entry stands in
 
 
 def router(ctx: Ctx) -> APIRouter:

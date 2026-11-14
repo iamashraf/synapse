@@ -147,3 +147,11 @@ def test_nothing_planted_leaks(tmp_path, monkeypatch, caplog):
     blob = "\n".join(texts) + repr(audits) + caplog.text
     for p in PLANTED:
         assert p not in blob, p
+
+
+def test_ended_list_sorts_on_ended_at_first(tmp_path, monkeypatch):
+    a, b = mkcall("ea", ended=True, n=20), mkcall("eb", ended=True, n=10)
+    a["ended_at"], b["ended_at"] = T0 + 100, T0 + 200  # eb ended last although ea's trace is newer
+    c, _ = ok(tmp_path, monkeypatch, calls=[a, b])
+    assert [i["id"] for i in c.get("/staff/calls?state=ended").json()["items"]] == ["eb", "ea"]
+    assert "ended_at" not in c.get("/staff/calls?state=ended").json()["items"][0]

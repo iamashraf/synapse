@@ -203,6 +203,12 @@ ensure_staff_token() {
   chmod 600 "$f"
 }
 
+# call-state takes a shared lock on flows/.lock and the console an exclusive one; an absent file reads as unlocked, so make it
+ensure_flows_lock() {
+  [ -e "$ROOT/flows/.lock" ] || (umask 077; : > "$ROOT/flows/.lock")
+  chmod 600 "$ROOT/flows/.lock"
+}
+
 # plain-HTTP demo mode: the login cookie holds only on 127.0.0.1:8900 when the console runs with this setting
 check_console_cookies() {
   grep -q '^ *CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"' "$ROOT/deploy/compose.yaml" || { echo "deploy/compose.yaml: the console service must set CONSOLE_INSECURE_LOOPBACK_COOKIES to \"1\"; refusing to start" >&2; exit 1; }
@@ -219,6 +225,7 @@ up() {
   # first: compose needs every key in .env, even to remove leftovers
   ensure_env
   ensure_staff_token
+  ensure_flows_lock
   if report >/dev/null; then
     langfuse_port_ok || { echo "Langfuse is healthy in its container but 127.0.0.1:3000 does not answer (Podman's port forward is stuck); run: scripts/stack.sh down, then up" >&2; exit 1; }
     echo "stack already up"; ready; exit 0

@@ -11,3 +11,4 @@ e2e/node_modules/
 data/console/
 synapse/console/web/dist/
 synapse/console/web/node_modules/
+flows/.lock

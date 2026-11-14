@@ -170,7 +170,7 @@ describe('call detail', () => {
       setTransport((req) => { asked.push(req.url); return fixtureTransport(req); });
       await open('a210');
       const before = turns().length;
-      const lines: Array<['caller' | 'agent', string, string]> = [['caller', 'First live line.', 'Caller said'], ['agent', 'Second live line.', 'Written by the AI'], ['caller', 'Third live line.', 'Caller said']];
+      const lines: ['caller' | 'agent', string, string][] = [['caller', 'First live line.', 'Caller said'], ['agent', 'Second live line.', 'Written by the AI'], ['caller', 'Third live line.', 'Caller said']];
       for (const [i, [who, text, label]] of lines.entries()) {
         say(who, text, `2026-11-13T14:02:${String(20 + i * 5)}Z`);
         const turn = turns()[before + i];
@@ -228,7 +228,7 @@ describe('call detail', () => {
       act(() => { window.history.pushState(null, '', '/wall/3f9a'); window.dispatchEvent(new PopStateEvent('popstate')); });
       await waitFor(() => { expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('3f9a'); });
       await waitFor(() => { expect(turns()).toHaveLength(3); });
-      expect(turns().some((t) => t.textContent?.includes('Not open.'))).toBe(false);
+      expect(turns().some((t) => t.textContent.includes('Not open.'))).toBe(false);
     });
   });
 

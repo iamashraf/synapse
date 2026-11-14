@@ -32,7 +32,8 @@ def test_a_non_ascii_line_within_2000_characters_is_stored(tmp_path, monkeypatch
     call = new(c, app)
     assert len(text.encode()) > 4096
     assert post(c, call, text).status_code == 204
-    assert app.state.calls[call["call_id"]]["transcript"][0]["text"] == text[:500]  # masked, then cut to MAX_TEXT
+    stored = app.state.calls[call["call_id"]]["transcript"][0]["text"]
+    assert stored == ("[number withheld]" if text[0] == "𝟙" else text[:500])  # masked (digit runs), then cut to MAX_TEXT
 
 
 def test_a_body_past_the_transcript_limit_is_413(tmp_path, monkeypatch):

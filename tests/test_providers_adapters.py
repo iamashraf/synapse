@@ -194,6 +194,8 @@ def test_error_message_is_the_class_name_only():
 
 def test_authorization_header_carries_the_key_and_nothing_else_does(caplog):
     caplog.set_level(logging.DEBUG)
+    for name in ("openai", "httpx2"):  # a worker caps these (workers/common.py); lift it here so they are live
+        caplog.set_level(logging.DEBUG, logger=name)
     with FakeOpenAI() as srv:
         r = resolved(srv.base_url, "openai", retries=0)
         OpenAICompatSDK(r, Redacted("sk-SENTINEL")).messages.create(max_tokens=5, system="s", messages=HELLO, tools=[VERDICT])

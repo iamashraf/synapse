@@ -7,9 +7,10 @@ from console_fixtures import ORIGIN, SECRET, URL, Env
 from synapse.console.calls_api import CallsConfig
 from synapse.console.callstate_client import HttpCallState
 
-UPSTREAM = {"callers": [{"name": "Marta Lindqvist", "customer_id": "cust-marta", "card_last4": "4242", "pin": "7391"},
-                        {"name": "Daniel Osei", "customer_id": "cust-daniel", "card_last4": "1881", "card": "4111111111111111"},
-                        {"name": "Bad", "customer_id": "x y", "card_last4": "12"}]}
+UPSTREAM = {"callers": [{"name": "Marta Lindqvist", "customer_id": "C1001", "card_last4": "4242", "pin": "7391"},
+                        {"name": "Daniel Osei", "customer_id": "C1002", "card_last4": "1881", "card": "4111111111111111"},
+                        {"name": "Bad", "customer_id": "x y", "card_last4": "12"},
+                        {"name": "<script>", "customer_id": "C1003", "card_last4": "0000"}, {"customer_id": "C1004", "card_last4": "0001"}]}
 
 
 @pytest.fixture
@@ -31,8 +32,9 @@ def sim(tmp_path, monkeypatch):
 def test_on_returns_ids_only_with_the_service_credential_and_no_session(sim):
     r = sim.anon.get("/api/demo/simulator")
     assert r.status_code == 200
-    assert r.json() == {"callers": [{"customer_id": "cust-marta", "card_last4": "4242"}, {"customer_id": "cust-daniel", "card_last4": "1881"}]}
-    assert "Marta" not in r.text and "7391" not in r.text and "4111" not in r.text
+    assert r.json() == {"callers": [{"name": "Marta Lindqvist", "customer_id": "C1001", "card_last4": "4242"},
+                                {"name": "Daniel Osei", "customer_id": "C1002", "card_last4": "1881"}]}
+    assert "7391" not in r.text and "4111" not in r.text
     (path, h), = sim.seen
     assert path == "/demo/simulator" and h["x-staff-token"] == SECRET
 

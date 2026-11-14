@@ -72,7 +72,7 @@ class CallItem(CallBase):
 
 class TranscriptItem(BaseModel):
     at: Stamp = None
-    who: Literal["caller", "agent", "system"]
+    who: Literal["caller", "agent", "system", "person"]
     text: Masked
     flag: None = None
 
@@ -111,7 +111,7 @@ class StepEvent(BaseModel):
 class TranscriptEvent(BaseModel):
     id: Id
     at: Stamp = None
-    who: Literal["caller", "agent", "system"]
+    who: Literal["caller", "agent", "system", "person"]
     text: Masked
     flag: None = None
 

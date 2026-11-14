@@ -19,6 +19,18 @@ log = logging.getLogger(__name__)
 ENGINES = ("direct", "langgraph")
 
 
+async def confirm_over_without_engine(client, event: str) -> None:
+    """The legacy path (no engine): a confirmation ended without a yes. Call-state still holds the confirm step, so the
+    outcome is posted through the client's own flow routes, only while it still shows that step; a 409 is ignored.
+    A call with no flow, or a client without flow routes, has nothing to tell."""
+    try:
+        d = await client.get_flow()
+        if d.get("type") == "confirm" and "refused" not in d:
+            await client.flow_event(event, d["step"], d["seq"])
+    except Exception as e:  # the type only; the confirmation's own lines are said by the caller of this
+        log.warning("call %s: confirmation outcome not posted: %s", getattr(client, "call_id", "?"), type(e).__name__)
+
+
 @dataclass(frozen=True)
 class PositionView:
     """Where the call is, as call-state reports it (not synapse.flow.machine.Position). `seq` is the transitions so far.

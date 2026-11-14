@@ -10,6 +10,7 @@ from synapse.workers import lines
 from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
 from synapse.workers.common import answer, format_memory, safe_tool_result
 from synapse.workers.confirm import ConfirmedAction
+from synapse.workers.flow_engine import confirm_over_without_engine
 from synapse.workers.lines import readback
 
 # shortcut: plain HTTP on loopback; per-call worker token in dispatch metadata
@@ -121,39 +122,47 @@ class LostCard(SynapseAgent):
             except Exception as e:  # a timeout or lost connection: the bank may have frozen it. Ask it, once.
                 log.warning("call %s: freeze request failed: %s", context.userdata.call_id, type(e).__name__)
                 return {"late": await self._status(client, card)}
-        if engine is not None:
-            engine.entered_after(readback(kind, last4))
-        try:  # readback refuses a kind or last 4 that is not plain data: then nothing is read and nothing is frozen
-            outcome = await ConfirmedAction(readback(kind, last4), lambda: seen(client.confirm_freeze(card, **fl)), freeze,
-                                            decide=lambda text: answer(text, kind, last4), ask_again=lines.FREEZE_ASK_AGAIN)
-        except Exception as e:  # no read-back, or the task failed or was cancelled: nothing was frozen
-            log.warning("call %s: freeze confirmation failed: %s", context.userdata.call_id, type(e).__name__)
-            if engine is not None:
-                await engine.confirm_over("failed")
-            context.session.say(lines.FREEZE_FAILED)
-            raise StopResponse()
-        if outcome.result is None:  # no yes: said no, was unclear twice, stayed silent, or the read-back was cut off
-            self._dropped = not outcome.decided  # no answer: the other cards waiting are not asked
-            if engine is not None:
-                await engine.confirm_over("no" if outcome.decided else "unclear")
-            context.session.say(lines.FREEZE_NOT_CONFIRMED)
-            raise StopResponse()
-        if "late" in outcome.result:  # the request timed out after a yes: say what the bank says is true
-            context.session.say({"frozen": lines.FREEZE_DONE_LATE, "active": lines.FREEZE_FAILED}
-                                .get(outcome.result["late"], lines.FREEZE_UNKNOWN))
-            if outcome.result["late"] == "frozen":
-                await self._refresh_cards()
-            else:  # not known to be frozen: do not keep telling the model the old status; the next turn fetches again
-                self._cards = None
-            raise StopResponse()
-        if "refused" in outcome.result:  # the bank refused after a yes, or was down: said by code, the model says no more
-            context.session.say(lines.FREEZE_FAILED)
-            raise StopResponse()
-        # said by code, as the read-back was; the result is for the history, and asks for no model reply
-        context.session.say(lines.frozen_line(kind, last4))
-        await self._refresh_cards()
-        return ToolResult(f"The {kind} card ending {last4} was frozen and the system has already told the caller. "
-                          "Do not repeat it.", reply_required=False)
+        over: str | None = "failed"  # what call-state is told if the confirmation ends without a freeze (None: a freeze ran)
+        try:
+            try:  # readback refuses a kind or last 4 that is not plain data: then nothing is read and nothing is frozen
+                if engine is not None:
+                    engine.entered_after(readback(kind, last4))
+                outcome = await ConfirmedAction(readback(kind, last4), lambda: seen(client.confirm_freeze(card, **fl)), freeze,
+                                                decide=lambda text: answer(text, kind, last4), ask_again=lines.FREEZE_ASK_AGAIN)
+            except Exception as e:  # no read-back, or the task failed or was cancelled: nothing was frozen
+                log.warning("call %s: freeze confirmation failed: %s", context.userdata.call_id, type(e).__name__)
+                context.session.say(lines.FREEZE_FAILED)
+                raise StopResponse()
+            if outcome.result is None:  # no yes: said no, was unclear twice, stayed silent, or the read-back was cut off
+                self._dropped = not outcome.decided  # no answer: the other cards waiting are not asked
+                over = "no" if outcome.decided else "unclear"
+                context.session.say(lines.FREEZE_NOT_CONFIRMED)
+                raise StopResponse()
+            if "late" in outcome.result:  # the request timed out after a yes: say what the bank says is true
+                context.session.say({"frozen": lines.FREEZE_DONE_LATE, "active": lines.FREEZE_FAILED}
+                                    .get(outcome.result["late"], lines.FREEZE_UNKNOWN))
+                if outcome.result["late"] == "frozen":
+                    await self._refresh_cards()
+                else:  # not known to be frozen: do not keep telling the model the old status; the next turn fetches again
+                    self._cards = None
+                raise StopResponse()
+            if "refused" in outcome.result:  # the bank refused after a yes, or was down: said by code, the model says no more
+                context.session.say(lines.FREEZE_FAILED)
+                raise StopResponse()
+            over = None
+            # said by code, as the read-back was; the result is for the history, and asks for no model reply
+            context.session.say(lines.frozen_line(kind, last4))
+            await self._refresh_cards()
+            return ToolResult(f"The {kind} card ending {last4} was frozen and the system has already told the caller. "
+                              "Do not repeat it.", reply_required=False)
+        finally:
+            # every way the confirmation can end, while the freeze lock is still held, so the next request finds the agent
+            # step. Only while call-state still shows the confirm step: after a yes it moved the position itself.
+            if over is not None:
+                if engine is not None:
+                    await engine.confirm_over(over)
+                else:
+                    await confirm_over_without_engine(client, over)
 
     @staticmethod
     async def _status(client, card: str) -> str | None:

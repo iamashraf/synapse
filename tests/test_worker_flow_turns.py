@@ -3,19 +3,26 @@ call-state app in process (tests/session_harness.py), the scripted model, the fa
 import asyncio
 import logging
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from fake_llm import call, say
-from session_harness import harness
-from test_worker_flow import flow_now, flows_for, settle_posts
+from fake_llm import call, calls, say
+from session_harness import harness, lost_card_harness
+from test_worker_flow import events, flow_now, flows_for, settle_posts
 from test_worker_flow_engine import CALL, FakeClient, FakeSession, clock, d, engine, tick  # noqa: F401 (clock is a fixture)
 
+from livekit.agents import AgentTask
+from synapse.callstate import app as callstate_app
 from synapse.flow import loader
 from synapse.flow.graphview import graph_view
 from synapse.flow.validate import validate
-from synapse.workers import flow_direct
+from synapse.workers import confirm, flow_direct, lines, lost_card
 from synapse.workers.flow_steps import LINES
+from synapse.workers.front_door import FrontDoor
+from synapse.workers.lost_card import LostCard
+
+BASE_COMMIT = "bdbdb9a"  # the head Task 9 started from
 
 LONG = ("Your card has been blocked while we look into it, and I can also help you with other things on this call, "
         "such as checking your recent transactions or ordering a replacement card today.")
@@ -271,3 +278,209 @@ def test_early_timeout_against_call_state_is_refused_and_the_position_held(tmp_p
     pos = flow_now(h)
     assert (pos["step"], pos["seq"]) == ("front", 0) == (h.engine.view.step, h.engine.view.seq)
     assert h.assistant_texts() == [LINES["GREETING"]] and not [t for t in trace(h) if t["event"] == "timeout"]
+
+
+# --- the confirmation outcomes (the freeze through the real call-state, the scripted model, the fake session)
+
+R1 = lines.readback("debit", "1111")
+
+
+def freezer(tmp_path, version="v001", engine=True, **kw):
+    """A verified call at the lost-card step whose model asks for the freeze when the caller says so."""
+    flows = flows_for(tmp_path, version)
+    return lost_card_harness(tmp_path, engine=engine, flows_root=flows, responses=kw.pop(
+        "responses", [call("freeze my debit card", "request_freeze", card="card-1")]), **kw)
+
+
+def back_with_tools(h):
+    """The position is back on the lost-card agent step, in call-state and in the engine, and its tools are offered."""
+    settle_posts(h)
+    assert flow_now(h)["step"] == "lost_card" == h.engine.view.step
+    assert isinstance(h.session.current_agent, LostCard) and "request_freeze" in {t.id for t in h.session.current_agent.tools}
+    assert not h.deps.freeze_lock.locked()
+
+
+def test_confirm_no_returns_to_agent_with_tools(tmp_path):
+    h = freezer(tmp_path)
+    h.run("freeze my debit card")
+    assert flow_now(h)["step"] == "freeze_confirm"
+    h.run("no")
+    back_with_tools(h)
+    assert events(h)[-2:] == ["confirm_request_freeze", "no"] and h.card() == "active"
+
+
+def test_confirm_silence_returns_to_agent(tmp_path, monkeypatch):
+    monkeypatch.setattr(confirm, "WAIT_SECONDS", 0.05)
+    h = freezer(tmp_path)
+    h.run("freeze my debit card")
+    h.runner.run(h._settle_after_stop())
+    back_with_tools(h)
+    assert events(h)[-1] == "unclear" and h.card() == "active" and lines.FREEZE_NOT_CONFIRMED in h.assistant_texts()
+
+
+def test_confirm_unclear_twice_returns_to_agent(tmp_path):
+    h = freezer(tmp_path)
+    h.run("freeze my debit card")
+    h.run("hmm maybe")
+    h.run("what")
+    back_with_tools(h)
+    assert events(h)[-1] == "unclear" and h.card() == "active"
+
+
+def test_confirm_cut_off_readback_returns_to_agent(tmp_path):
+    h = freezer(tmp_path)
+    original = h.session.say
+
+    def cut(text, **kw):
+        handle = original(text, **kw)
+        if text == R1:
+            handle.interrupt(force=True)
+        return handle
+    h.session.say = cut
+    h.run("freeze my debit card")
+    h.runner.run(h._settle_after_stop())
+    back_with_tools(h)
+    assert events(h)[-1] == "unclear" and h.card() == "active"
+
+
+def test_confirm_refused_returns_to_agent(tmp_path):
+    h = freezer(tmp_path, fail_on="confirm_freeze")  # the yes never reaches call-state: the position is still the confirm step
+    h.run("freeze my debit card")
+    h.run("yes")
+    back_with_tools(h)
+    assert events(h)[-1] == "failed" and h.card() == "active" and lines.FREEZE_FAILED in h.assistant_texts()
+
+
+def test_a_stale_yes_that_call_state_applied_posts_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(callstate_app, "CONFIRM_TTL", -1)  # refused, but call-state moved the position on the yes itself
+    h = freezer(tmp_path)
+    h.run("freeze my debit card")
+    h.run("yes")
+    back_with_tools(h)
+    assert events(h)[-2:] == ["confirm_request_freeze", "yes"] and "failed" not in events(h) and h.card() == "active"
+
+
+def test_readback_error_returns_to_agent(tmp_path, monkeypatch):
+    def broken(kind, last4):
+        raise ValueError("not plain data")
+    monkeypatch.setattr(lost_card, "readback", broken)
+    h = freezer(tmp_path)
+    h.run("freeze my debit card")
+    back_with_tools(h)
+    assert events(h)[-1] == "failed" and h.card() == "active" and lines.FREEZE_FAILED in h.assistant_texts()
+    assert not any(isinstance(i, AgentTask) for i in [h.session.current_agent])
+
+
+def test_confirm_task_cancelled_returns_to_agent(tmp_path):
+    h = freezer(tmp_path)
+    h.run("freeze my debit card")
+    assert isinstance(h.session.current_agent, AgentTask)
+    h.runner.run(h.session.aclose())  # the task and the tool call waiting on it are cancelled
+    h.runner.run(asyncio.sleep(0.1))
+    assert flow_now(h)["step"] == "lost_card" and events(h)[-1] == "failed" and h.card() == "active"
+    assert not h.deps.freeze_lock.locked()
+
+
+@pytest.mark.parametrize("fail_on", ["freeze_card"])
+def test_nothing_is_posted_after_a_yes(tmp_path, fail_on):
+    h = freezer(tmp_path, "v002", fail_on=fail_on)  # confirm_freeze took the position to the action step; the bank is down
+    h.run("freeze my debit card")
+    h.run("yes")
+    settle_posts(h)
+    assert events(h)[-2:] == ["yes", "error"]  # `error` is call-state's own (the action step was left without a run)
+    assert not {"no", "unclear", "failed"} & set(events(h))
+    assert lines.FREEZE_FAILED in h.assistant_texts() and h.card() == "active"
+
+
+def test_confirm_yes_runs_freeze_then_agent_step(tmp_path):
+    h = freezer(tmp_path, "v002")
+    h.run("freeze my debit card")
+    h.run("yes")
+    back_with_tools(h)
+    assert events(h)[-3:] == ["confirm_request_freeze", "yes", "ok"] and h.card() == "frozen"
+    assert not {"no", "unclear", "failed"} & set(events(h))
+
+
+@pytest.mark.parametrize("answer, event", [("no", "no"), ("yes", "failed")])
+def test_legacy_path_delivers_confirm_outcome(tmp_path, answer, event):
+    h = freezer(tmp_path, engine=False, fail_on="confirm_freeze" if event == "failed" else None)  # step=None: no engine
+    h.run("freeze my debit card")
+    assert flow_now(h)["step"] == "freeze_confirm"
+    h.run(answer)
+    settle_posts(h)
+    assert flow_now(h)["step"] == "lost_card" and events(h)[-1] == event and h.card() == "active"
+    assert isinstance(h.session.current_agent, LostCard) and not h.deps.freeze_lock.locked()
+
+
+def test_legacy_path_with_a_client_that_has_no_flow_routes_is_unchanged(tmp_path):
+    class Plain:  # the hand-written client of tests/test_workers.py has no flow methods
+        def __init__(self, real):
+            self.real = real
+
+        def __getattr__(self, name):
+            if name in ("get_flow", "flow_event"):
+                raise AttributeError(name)
+            return getattr(self.real, name)
+    h = freezer(tmp_path, engine=False)
+    h.deps.client = Plain(h.deps.client)
+    h.run("freeze my debit card")
+    h.run("no")
+    assert lines.FREEZE_NOT_CONFIRMED in h.assistant_texts() and h.card() == "active"
+
+
+def test_confirm_event_delivered_before_next_request_can_start(tmp_path):
+    h = freezer(tmp_path, responses=[calls("freeze both", ("request_freeze", {"card": "card-1"}),
+                                           ("request_freeze", {"card": "card-2"}))])
+    h.run("freeze both")
+    h.run("no")  # the first confirmation ends; its event goes first, then the second request is let through
+    assert events(h)[-3:] == ["confirm_request_freeze", "no", "confirm_request_freeze"]
+    h.run("yes")
+    settle_posts(h)
+    assert h.card("card-1") == "active" and h.card("card-2") == "frozen" and not h.deps.freeze_lock.locked()
+    assert flow_now(h)["step"] == "lost_card" == h.engine.view.step
+
+
+# --- change of mind
+
+def test_change_of_mind_to_other_card_after_no(tmp_path):
+    h = freezer(tmp_path, responses=[call("freeze my debit card", "request_freeze", card="card-1"),
+                                     call("actually the credit one", "request_freeze", card="card-2")])
+    h.run("freeze my debit card")
+    h.run("no")
+    h.run("actually the credit one")  # the agent step is back with its tools: another card can be asked for
+    assert flow_now(h)["step"] == "freeze_confirm"
+    h.run("yes")
+    back_with_tools(h)
+    assert h.card("card-1") == "active" and h.card("card-2") == "frozen"
+    assert events(h)[-3:] == ["no", "confirm_request_freeze", "yes"]
+
+
+def test_back_to_menu_after_a_confirmed_freeze(tmp_path):
+    h = freezer(tmp_path, "v002", responses=[call("freeze my debit card", "request_freeze", card="card-1"),
+                                             call("take me back to the menu", "transfer", target="front_door"),
+                                             say(lines.CONTINUE, "How can I help?")])
+    h.run("freeze my debit card")
+    h.run("yes")
+    h.run("take me back to the menu")
+    settle_posts(h)
+    assert h.card() == "frozen" and flow_now(h)["step"] == "front" == h.engine.view.step
+    assert isinstance(h.session.current_agent, FrontDoor) and events(h)[-1] == "handoff_front_door"
+
+
+def test_lost_card_freeze_texts_unchanged(tmp_path):
+    assert lines.FREEZE_NOT_CONFIRMED == "Okay, I haven't frozen anything. What would you like to do?"
+    assert lines.FREEZE_FAILED == "Sorry, I couldn't freeze that card, so nothing has changed."
+    assert lines.FREEZE_ASK_AGAIN == "Sorry, I need a plain yes or no. Shall I freeze it?"
+    assert R1 == "I'll freeze your debit card ending one one one one. Shall I go ahead?"
+    assert lines.frozen_line("debit", "1111") == "Done. Your debit card ending one one one one is now frozen."
+    h = freezer(tmp_path)  # and the engine path says them once each, as before
+    h.run("freeze my debit card")
+    h.run("no")
+    assert h.assistant_texts().count(lines.FREEZE_NOT_CONFIRMED) == 1 and R1 in h.assistant_texts()
+
+
+def test_existing_confirm_tests_unchanged():
+    import subprocess
+    out = subprocess.run(["git", "diff", "--stat", BASE_COMMIT, "--", "tests/test_confirm.py"], capture_output=True, text=True,
+                         cwd=Path(__file__).parent.parent, check=True)
+    assert out.stdout == ""  # tests/test_confirm.py is as it was when this task started

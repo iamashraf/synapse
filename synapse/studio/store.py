@@ -124,7 +124,12 @@ def _schema_v5(db: sqlite3.Connection) -> None:
     db.executescript((Path(__file__).with_name("schema_v5.sql")).read_text())
 
 
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_schema_v1, _schema_v2, _schema_v3, _schema_v4, _schema_v5]
+def _schema_v6(db: sqlite3.Connection) -> None:
+    db.executescript((Path(__file__).with_name("schema_v6.sql")).read_text())
+
+
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_schema_v1, _schema_v2, _schema_v3, _schema_v4, _schema_v5,
+                                                         _schema_v6]
 
 
 def _j(data) -> str | None:

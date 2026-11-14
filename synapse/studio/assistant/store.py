@@ -1,0 +1,122 @@
+"""Assistant sessions, messages and proposals, kept in the studio database (tables from schema_v6). Message text lives
+only here and is deleted after 30 days."""
+import json
+import secrets
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Literal
+
+from synapse.studio.blocks.common import canonical_json
+from synapse.studio.store import MAX_BODY_BYTES, MAX_PAGE, Page, Store, StoreError
+
+MAX_OPEN = 3
+RETENTION_DAYS = 30
+_PURGED_KEY = "assistant_purged_at"
+_COLS = "id, user, role, status, turns, tokens, created_at, last_at"
+
+
+@dataclass(frozen=True)
+class Session:
+    id: str
+    user: str
+    role: str
+    status: str  # open, or ended_misuse, ended_caps, closed
+    turns: int
+    tokens: int
+    created_at: str
+    last_at: str
+
+
+class AssistantStore:
+    def __init__(self, store: Store, *, clock: Callable[[], datetime] | None = None):
+        self._s = store
+        self._clock = clock or store._clock
+        self.purge_if_due(now=self._clock())  # startup
+
+    def _now(self) -> str:
+        return self._clock().isoformat()
+
+    def create_session(self, user: str, role: str) -> Session:
+        def go() -> Session:
+            n = self._s._db.execute("SELECT count(*) FROM assistant_sessions WHERE user=? AND status='open'",
+                                    (user,)).fetchone()[0]
+            if n >= MAX_OPEN:
+                raise StoreError("limit", "open sessions")
+            sid, now = "s" + secrets.token_hex(8), self._now()  # a leading letter keeps the id out of the audit digit scan
+            self._s._db.execute(f"INSERT INTO assistant_sessions ({_COLS}, misuse) VALUES (?,?,?,'open',0,0,?,?,0)",
+                                (sid, user, role, now, now))
+            return self._get(sid)
+
+        return self._s._write(go)
+
+    def _get(self, sid: str) -> Session | None:
+        with self._s._lock:
+            r = self._s._db.execute(f"SELECT {_COLS} FROM assistant_sessions WHERE id=?", (sid,)).fetchone()
+        return Session(*r) if r else None
+
+    def get_session(self, sid: str, *, user: str) -> Session | None:
+        s = self._get(sid)
+        return s if s and s.user == user else None  # another user's session looks like a missing one
+
+    def add_message(self, sid: str, role: Literal["admin", "assistant", "tool"], payload: dict) -> int:
+        text = canonical_json(payload)
+        if len(text) > MAX_BODY_BYTES:
+            raise StoreError("limit", "message over 64 KiB")
+
+        def go() -> int:
+            if self._get(sid) is None:
+                raise StoreError("not_found", "session")
+            cur = self._s._db.execute("INSERT INTO assistant_messages (session, role, payload, at) VALUES (?,?,?,?)",
+                                      (sid, role, text.decode(), self._now()))
+            return cur.lastrowid
+
+        return self._s._write(go)
+
+    def messages(self, sid: str, *, after: int = 0, limit: int = 100) -> Page:
+        """Dicts of id, role, payload, at. `next` is the last id, to pass as `after`."""
+        limit = max(1, min(MAX_PAGE, limit))
+        with self._s._lock:
+            rows = self._s._db.execute("SELECT id, role, payload, at FROM assistant_messages WHERE session=? AND id>? "
+                                       "ORDER BY id LIMIT ?", (sid, after, limit + 1)).fetchall()
+        items = tuple({"id": r[0], "role": r[1], "payload": json.loads(r[2]), "at": r[3]} for r in rows[:limit])
+        return Page(items, str(items[-1]["id"]) if len(rows) > limit else None)
+
+    def add_usage(self, sid: str, tokens: int, turns: int = 1) -> Session:
+        with self._s._lock:
+            self._s._db.execute("UPDATE assistant_sessions SET tokens=tokens+?, turns=turns+?, last_at=? WHERE id=?",
+                                (tokens, turns, self._now(), sid))
+        return self._get(sid)
+
+    def set_status(self, sid: str, status: str) -> Session:
+        with self._s._lock:
+            self._s._db.execute("UPDATE assistant_sessions SET status=? WHERE id=?", (status, sid))
+        return self._get(sid)
+
+    def add_misuse(self, sid: str) -> int:
+        """Count one off-list attempt; returns the session's total."""
+        with self._s._lock:
+            self._s._db.execute("UPDATE assistant_sessions SET misuse=misuse+1 WHERE id=?", (sid,))
+            return self._s._db.execute("SELECT misuse FROM assistant_sessions WHERE id=?", (sid,)).fetchone()[0]
+
+    def purge(self, *, older_than_days: int = RETENTION_DAYS, now: datetime) -> int:
+        """Delete sessions (and their messages and proposals) last active before the cutoff; returns the session count."""
+        cut = (now - timedelta(days=older_than_days)).isoformat()
+
+        def go() -> int:
+            db = self._s._db
+            old = "(SELECT id FROM assistant_sessions WHERE last_at < ?)"
+            db.execute(f"DELETE FROM assistant_messages WHERE session IN {old}", (cut,))
+            db.execute(f"DELETE FROM assistant_proposals WHERE session IN {old}", (cut,))
+            return db.execute("DELETE FROM assistant_sessions WHERE last_at < ?", (cut,)).rowcount
+
+        return self._s._write(go)
+
+    def purge_if_due(self, *, now: datetime) -> int:
+        """Purge at most once a day; the caller (the worker loop) calls this on every tick."""
+        last = self._s.meta_get(_PURGED_KEY)
+        if last and now - datetime.fromisoformat(last) < timedelta(days=1):
+            return 0
+        n = self.purge(now=now)
+        self._s.meta_set(_PURGED_KEY, now.isoformat())
+        return n

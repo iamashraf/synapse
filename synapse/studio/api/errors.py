@@ -13,7 +13,7 @@ MESSAGES = {
     "stale_hash": "version hash is stale", "too_large": "request too large", "unsupported_media_type": "json required",
     "bad_request": "request not valid", "precondition_required": "precondition required", "bad_cursor": "cursor not valid",
     "rate_limited": "slow down", "studio_unavailable": "studio unavailable", "publish_pending": "publish pending",
-    "internal_error": "internal error",
+    "internal_error": "internal error", "secret_in_message": "the message holds a secret or a long number",
 }
 HTTP_CODES = {400: "bad_request", 401: "no_staff", 403: "forbidden", 404: "not_found", 405: "not_found", 409: "state_conflict",
               413: "too_large", 415: "unsupported_media_type", 422: "bad_request", 428: "precondition_required",

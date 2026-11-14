@@ -196,6 +196,13 @@ class Store:
     def call_ids(self) -> list[str]:
         return [r[0] for r in self.conn.execute("SELECT id FROM calls")]
 
+    def purge_old_inbound(self, now: datetime, days: int = 30) -> int:
+        """Delete every chat_inbound row older than the cutoff, whatever its call: the batched purge cannot reach a row
+        whose call row is gone."""
+        self.conn.execute("PRAGMA secure_delete=ON")
+        with self.tx():
+            return self.conn.execute("DELETE FROM chat_inbound WHERE ts < ?", (cutoff_of(now, days),)).rowcount
+
     def purge_chat_text(self, now: datetime, days: int = 30, call_ids: list[str] | None = None) -> dict:
         """Retention: text older than `days` goes from chat_inbound (row deleted), calls.transcript lines and the data of
         call.transcript / call.transcript_update events (text blanked; at, who, seq and the call rows stay). Every

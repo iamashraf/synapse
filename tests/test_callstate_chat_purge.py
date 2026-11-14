@@ -150,6 +150,15 @@ def test_chat_then_voice_leg_purges_chat_turns_cache_and_db_and_a_later_save_kee
     assert stored == ["", "untagged after", "tagged voice", "", "a later save"]
 
 
+def test_an_old_inbound_row_whose_call_is_gone_is_purged_and_counted(tmp_path):
+    s = Store(str(tmp_path / "s.db"))
+    s.conn.execute("INSERT INTO chat_inbound(call_id, text, ts) VALUES('gone', 'ORPHAN-text', ?)", (OLD,))
+    rows = []
+    run_once(s, {}, rows)
+    assert s.conn.execute("SELECT COUNT(*) FROM chat_inbound").fetchone()[0] == 0
+    assert rows[0]["reason"] == "chat_inbound=1 transcript_lines=0 events=0"
+
+
 def test_a_line_without_at_is_skipped(tmp_path):
     s = Store(str(tmp_path / "s.db"))
     s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES('c1', 'chat', ?)",

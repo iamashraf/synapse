@@ -305,6 +305,8 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
                 for cid in batch:
                     if c := calls.get(cid):
                         blank_chat(c.get("transcript") or [], c.get("channel", "voice"), cutoff_of(now(), days))
+        with lock:
+            n["chat_inbound"] += store.purge_old_inbound(now(), days)  # rows whose call is gone
         if any(n.values()):
             with lock:
                 audit([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": None, "customer_id": None,

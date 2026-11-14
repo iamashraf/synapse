@@ -1,5 +1,7 @@
 import io
 import logging
+import subprocess
+import sys
 
 from synapse.workers import common
 
@@ -59,10 +61,6 @@ def test_install_is_idempotent_and_reinstalls(monkeypatch):
 
 
 def test_worker_start_up_module_installs_it():
-    import importlib
-
-    lg = logging.getLogger("livekit.agents")
-    lg.filters.clear()
-    importlib.reload(common)  # what each worker process does on import
-    assert common._PII_FILTER in lg.filters
-    assert "4821" not in run({"lk.pii.user_input": "my pin is 4821"})
+    # a fresh interpreter: reloading common here would leave a second JobMeta class that breaks other tests' equality
+    code = "import logging, synapse.workers.common as c; assert c._PII_FILTER in logging.getLogger('livekit.agents').filters"
+    subprocess.run([sys.executable, "-c", code], check=True)

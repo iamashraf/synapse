@@ -21,3 +21,17 @@ def test_real_app_starts(tmp_path, monkeypatch, sdk, posture):
     monkeypatch.setenv("TEST_RESET_TOKEN", "fake-reset-token-" + "x" * 20)
     monkeypatch.setenv("SYNAPSE_TEST_POSTURE", posture)
     make_app(tmp_path)
+
+
+def test_create_app_refuses_a_route_with_no_route_entry(tmp_path, monkeypatch):
+    from synapse.policy.routes import CALLSTATE_ROUTES
+    monkeypatch.delitem(CALLSTATE_ROUTES, "GET /calls/{call_id}/state")
+    with pytest.raises(ValueError, match="GET /calls/{call_id}/state"):
+        make_app(tmp_path)
+
+
+def test_create_app_refuses_a_route_missing_from_the_pinned_identity_table(tmp_path, monkeypatch):
+    from synapse.tls import policies
+    monkeypatch.delitem(policies.CALLSTATE, "GET /calls/{call_id}/state")
+    with pytest.raises(ValueError, match="GET /calls/{call_id}/state: in one table only"):
+        make_app(tmp_path)

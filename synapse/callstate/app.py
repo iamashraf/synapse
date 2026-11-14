@@ -243,8 +243,9 @@ def policy_for(app) -> dict:
 def check_registered(app) -> None:
     """Startup refuses a route with no policy row (or a row with no route), in every mode; names the routes."""
     present = policy_for(app)
-    check_routes(app, {k: v for k, v in app.state.routes.items() if k in present or not k.startswith("MOUNT ")})
-    check_alignment({k: v for k, v in app.state.routes.items() if k in present}, present)
+    routes = {k: v for k, v in app.state.routes.items() if k in present or not k.startswith("MOUNT ")}
+    check_routes(app, routes)
+    check_alignment(routes, present)  # a route the identity table lacks must show here, so it is not filtered by `present`
 
 
 def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = None,

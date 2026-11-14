@@ -4,7 +4,7 @@ import hashlib
 import re
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from synapse.audit.row import SubjectRef
@@ -19,6 +19,7 @@ Validators = Mapping[str, Callable[[dict, ActiveSet], list[BlockIssue]]]
 PoolProvider = Callable[[], frozenset[str]]  # active staff holding studio.approve (piece 19 supplies the real one)
 GATE_STATUSES = ("queued", "running", "failed", "passed")
 _CODE = re.compile(r"[a-z][a-z_]{0,39}")
+_NEVER_AUTHOR = ("guardrail", "tool", "policy")
 _RULE = "P-SYS"  # the API layer (piece 36) owns the per-route rule ids
 _REASON = {"hash": "stale hash", "gate_failed": "gate failed", "gate_stale": "stale hash", "revalidate": "validation failed",
            "invalid": "validation failed", "lock_stale": "stale hash", "self_approval": "self approval refused"}
@@ -122,10 +123,22 @@ class Studio:
             raise Refused("gate_stale")
         return g
 
+    def _parent(self, v: Version) -> Version | None:
+        """The active version, else the newest that was ever active (retired included): retiring first must not make the
+        next version of a name look new."""
+        cur = self.store.active_version(v.kind, v.name)
+        if cur:
+            return cur
+        ever = [t.version for t in self.store.transitions(v.kind, v.name) if t.to_state == "active" and t.version != v.version]
+        return self.store.get_version(v.kind, v.name, ever[-1]) if ever else None
+
     def _rule(self, v: Version):
-        parent = self.store.active_version(v.kind, v.name)
+        parent = self._parent(v)
         risk = lifecycle.risk_of(v.kind, parent.body if parent else None, v.body)
-        return required_signers(risk, v.created_by, frozenset(self.pool()) - {v.created_by}, self.mode)
+        rule = required_signers(risk, v.created_by, frozenset(self.pool()) - {v.created_by}, self.mode)
+        if v.kind in _NEVER_AUTHOR:  # ruling: the approver is never the author, at any risk class
+            rule = replace(rule, needs=tuple((c, "other" if w in ("author", "any") and c == "browser" else w) for c, w in rule.needs))
+        return rule
 
     def _requirement(self, v: Version, gate) -> Requirement:
         return satisfied(self._rule(v), self.store.approvals(v.kind, v.name, v.version), author=v.created_by,

@@ -156,6 +156,26 @@ def test_self_approval_refused_and_audited_when_pool_nonempty(env):
     assert (last.kind, last.decision, last.reason) == ("outcome", "error", "self approval refused")
 
 
+@pytest.mark.parametrize("kind", ["guardrail", "tool", "policy"])
+def test_author_never_approves_a_guardrail_tool_or_policy_even_at_r0(env, kind):
+    v = env.candidate(kind, "g_one")
+    env.gate(v)
+    refused("self_approval", lambda: env.s.approve(kind, "g_one", v.version, subject=ALICE))
+    env.s.approve(kind, "g_one", v.version, subject=BOB)
+    assert env.s.activate(kind, "g_one", v.version, subject=BOB).state == "active"
+
+
+def test_retire_then_recreate_is_compared_with_the_last_active_version_and_never_self_approved(env):
+    old = env.live("guardrail", "g_one", {"screen": "strict"}, approvers=(BOB,))
+    env.s.retire("guardrail", "g_one", old.version, reason_code="old", subject=ALICE)
+    env.store.put_draft("guardrail", "g_one", {"screen": "standard"}, expected_rev=1, actor="alice")
+    v = env.candidate("guardrail", "g_one")
+    env.gate(v)
+    assert env.s._rule(v).needs == (("browser", "other"), ("shell", "owner"))  # looser than v001: R1, not the R0 of a new name
+    refused("self_approval", lambda: env.s.approve("guardrail", "g_one", v.version, subject=ALICE))
+    assert env.store.approvals("guardrail", "g_one", v.version) == []
+
+
 def test_single_signer_path_activates_with_browser_and_shell(env):
     v = env.ready(env.candidate("agent", "a_one"), r1=True)
     assert env.s.activate(v.kind, v.name, v.version, subject=ALICE).state == "active"

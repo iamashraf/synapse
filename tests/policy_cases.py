@@ -236,7 +236,8 @@ add("P10", "search with a memory ticket", AGENT_MEM, "knowledge.search", call_re
 
 # P4f flow reads, P5f the worker's flow and transcript writes, P5v voice login
 FLOW_READS = ("call.flow_read", "call.flow_graph_read", "call.chat_read")
-VOICE_LOGIN = ("call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint", "call.forget_me")
+VOICE_LOGIN = ("call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint", "call.forget_me",
+               "call.chat_verify_start", "call.chat_verify_code")
 FLOW_WRITES = ("call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack")
 for rule, acts in (("P4f", FLOW_READS), ("P5f", FLOW_WRITES), ("P5v", VOICE_LOGIN)):
     for act in acts:
@@ -270,6 +271,11 @@ add("P34", "staff.dob_unlock on public", Subject("retention", "public"), "staff.
 add("P33", "staff.customer_forget from the console", Subject("console", "internal"), "staff.customer_forget", Resource("staff"), ctx(), False, "P29", "identity not allowed")
 for act, rule in (("staff.customer_forget", "P33"), ("staff.dob_unlock", "P34")):  # what the lenient decider gives a no-peer request
     add(rule, f"{act} with no identity", Subject(None, "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
+add("P35", "staff.simulator_phone from the console", Subject("console", "internal"), "staff.simulator_phone", Resource("staff"), ctx(), True)
+for who, subj in (("the agent", AGENT_CAP), ("the browser", replace(BROWSER_ANON, listener="internal")), ("no identity", Subject(None, "internal")),
+                  ("retention", Subject("retention", "internal"))):
+    add("P35", f"staff.simulator_phone from {who}", subj, "staff.simulator_phone", Resource("staff"), ctx(), False, "P29", "identity not allowed")
+add("P35", "staff.simulator_phone on public", Subject("console", "public"), "staff.simulator_phone", Resource("staff"), ctx(), False, "P29", "wrong listener")
 # P32 bank counts: the e2e identity only, not even the console
 add("P32", "staff.bank_counts from e2e", Subject("e2e", "internal"), "staff.bank_counts", Resource("staff"), ctx(), True)
 for who, subj in (("console", Subject("console", "internal")), ("the agent", AGENT_CAP), ("no identity", Subject(None, "internal"))):

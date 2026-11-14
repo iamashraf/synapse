@@ -59,6 +59,9 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/reset_verification": {"agent"},
     "DELETE /calls/{call_id}/voiceprint": {"agent"},
     "POST /calls/{call_id}/forget": {"agent"},
+    "POST /calls/{call_id}/chat/verify/start": {"agent"},
+    "POST /calls/{call_id}/chat/verify/code": {"agent"},
+    "GET /staff/simulator/phone/{call_id}": {"console"},  # demo only: policy_for drops it while the route is absent
     "POST /admin/customers/{customer_id}/forget": {"retention"},
     "POST /admin/customers/{customer_id}/dob_unlock": {"retention"},
     "GET /healthz": {"*"},

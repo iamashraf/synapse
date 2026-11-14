@@ -51,6 +51,9 @@ CALLSTATE = {
     "POST /calls/{call_id}/reset_verification": A,
     "DELETE /calls/{call_id}/voiceprint": A,
     "POST /calls/{call_id}/forget": A,
+    "POST /calls/{call_id}/chat/verify/start": A,
+    "POST /calls/{call_id}/chat/verify/code": A,
+    "GET /staff/simulator/phone/{call_id}": C,  # demo only: policy_for drops it while the route is absent
     "POST /admin/customers/{customer_id}/forget": {"retention"},
     "POST /admin/customers/{customer_id}/dob_unlock": {"retention"},
 }

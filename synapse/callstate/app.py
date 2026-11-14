@@ -467,7 +467,7 @@ def token_ok(presented: str, stored_hash: str) -> bool:
 RESERVED_ROWS: set[str] = set()  # policy rows ahead of their route; empty now the forget routes exist
 
 
-FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator"}  # rows whose route exists only behind an env flag
+FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}"}  # rows whose route exists only behind an env flag
 
 # shortcut: rows merged ahead of their route (the chat lineage); create_app drops one whose route is absent. Empty it once the route lands
 PENDING_ROWS = {"POST /calls/{call_id}/messages"}
@@ -554,6 +554,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     # test posture: one switch, read once here, so no request can change it. Without it the reset route does not exist.
     test_posture = os.environ.get("SYNAPSE_TEST_POSTURE") == "1"
     demo_seed = os.environ.get("SYNAPSE_DEMO_SEED") == "1"  # likewise: without it /demo/simulator does not exist
+    simulator = os.environ.get("SYNAPSE_SIMULATOR") == "1"  # demo only: the phone panel route
     reset_token = os.environ.get("TEST_RESET_TOKEN", "")
     if test_posture and len(reset_token) < 32:
         raise ValueError("TEST_RESET_TOKEN must be set to at least 32 characters when SYNAPSE_TEST_POSTURE=1")
@@ -593,7 +594,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.decider, app.state.chain = decider, audit_chain  # exposed for tests
     routes = {**CALLSTATE_ROUTES, **({"POST /test/reset_bank": RouteSpec("test.reset_bank", frozenset({"internal"}), static=True)} if test_posture else {}),
-              **({"GET /demo/simulator": RouteSpec("staff.demo_simulator", frozenset({"internal"}), static=True)} if demo_seed else {})}
+              **({"GET /demo/simulator": RouteSpec("staff.demo_simulator", frozenset({"internal"}), static=True)} if demo_seed else {}),
+              **({"GET /staff/simulator/phone/{call_id}": RouteSpec("staff.simulator_phone", frozenset({"internal"}), static=True)} if simulator else {})}
     app.state.routes = routes  # the shared table plus the posture route only while it exists
     app.add_middleware(DecisionGuard, starlette_app=app, routes=routes, decider=decider)
     app.add_middleware(BodyLimit, limit=MAX_BODY, wide=(VOICE_ROUTE, MAX_VOICE_BODY),
@@ -1880,6 +1882,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
         app.router.routes.extend(module.router(ctx).routes)
     app.router.routes.extend(flow_admin.router(ctx, flows, store_row).routes)
+
+    if simulator:
+        @app.get("/staff/simulator/phone/{call_id}", dependencies=[Depends(staff_auth(ctx))])
+        def simulator_phone(call_id: str):
+            """The demo phone: the code last sent for this call and the contact it went to. The audit row names neither."""
+            code = app.state.otp_outbox.get(call_id)
+            if code is None or call_id not in calls:
+                raise HTTPException(404, "nothing sent")
+            audit(calls[call_id], "simulator_phone", "allowed", "pending code read")
+            return {"code": code, "contact": bank.execute("SELECT contact FROM customers WHERE id=(SELECT customer_id FROM otp WHERE call_id=? AND used=0)", (call_id,)).fetchone()[0]}
 
     if test_posture:
         @app.post("/test/reset_bank")

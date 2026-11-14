@@ -1,37 +1,17 @@
-"""T1: chat verification in call-state, DOB then a one-time code. The policy/TLS rows for the two routes belong to d1, so
-the `rows` fixture adds them in memory; drop it when the real rows land."""
+"""Chat verification in call-state: DOB then a one-time code, and the demo phone route."""
 import hmac
 import json
-import time
+import logging
 
 import pytest
 
 from synapse.callstate import app as appmod
 from synapse.callstate.app import MAX_DOB_FAILURES, _dob_hash
 from synapse.demo_secrets import DEMO_DOBS
-from synapse.policy.model import ActionSpec, Rule
-from synapse.policy.routes import CALLSTATE_ROUTES, RouteSpec
-from synapse.policy.rules import ACTIONS, AGENT, CAP, INTERNAL, RULES
-from synapse.tls import policies as tls
 from test_voice_callstate import PEPPER, WRONG_DOB, Clock, audit, make_env, new_call, record, second_call
 
 DOB = DEMO_DOBS["C1001"].isoformat()
 START, CODE = "call.chat_verify_start", "call.chat_verify_code"
-
-
-@pytest.fixture(autouse=True)
-def rows(monkeypatch):
-    monkeypatch.setitem(CALLSTATE_ROUTES, "POST /calls/{call_id}/chat/verify/start", RouteSpec(START, frozenset({"internal"})))
-    monkeypatch.setitem(CALLSTATE_ROUTES, "POST /calls/{call_id}/chat/verify/code", RouteSpec(CODE, frozenset({"internal"})))
-    monkeypatch.setitem(tls.CALLSTATE, "POST /calls/{call_id}/chat/verify/start", frozenset({"agent"}))
-    monkeypatch.setitem(tls.CALLSTATE, "POST /calls/{call_id}/chat/verify/code", frozenset({"agent"}))
-    rule = Rule("T1", frozenset({START, CODE}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",))
-    spec = ActionSpec(state_changing=True, audit_allow=True)
-
-    class D(appmod.Decider):
-        def __init__(self, *a, **k):
-            super().__init__(*a, rules=RULES + (rule,), actions={**ACTIONS, START: spec, CODE: spec}, **k)
-    monkeypatch.setattr(appmod, "Decider", D)
 
 
 @pytest.fixture
@@ -155,3 +135,44 @@ def test_contact_column_seeded_and_migration_idempotent(env):
     assert bank.execute("SELECT contact FROM customers WHERE id='C1001'").fetchone()[0].startswith("+44 7700 900")
     appmod._migrate(bank, PEPPER)
     appmod._migrate(bank, PEPPER)
+
+
+def staff_get(e, path, token="tok"):
+    return e.c.get(path, headers={"X-Staff-Token": token})
+
+
+@pytest.fixture
+def phone_env(tmp_path, monkeypatch):
+    f = tmp_path / "staff_token"
+    f.write_text("tok" * 12)
+    f.chmod(0o600)
+    monkeypatch.setenv("STAFF_TOKEN_FILE", str(f))
+    monkeypatch.setenv("SYNAPSE_SIMULATOR", "1")
+    return make_env(tmp_path, clock=Clock(), name="sim")
+
+
+def test_phone_route_serves_the_code_to_staff_only(phone_env):
+    e = phone_env
+    start(e)
+    url = f"/staff/simulator/phone/{e.id}"
+    assert staff_get(e, url, "tok" * 12).json() == {"code": sent(e), "contact": "+44 7700 900101"}
+    assert staff_get(e, url, "wrong").status_code in (401, 403)
+    assert e.c.get(url, headers=e.auth).status_code in (401, 403)  # the worker/caller token is no key to the phone
+    assert sent(e) not in e.audit_path.read_text()
+
+
+def test_phone_route_is_absent_with_the_flag_off(env, monkeypatch):
+    start(env)
+    assert staff_get(env, f"/staff/simulator/phone/{env.id}").status_code in (404, 405)
+
+
+def test_no_code_or_date_in_any_log_or_audit_line(env, caplog):
+    caplog.set_level(logging.DEBUG)
+    start(env, dob=WRONG_DOB)
+    start(env)
+    c = sent(env)
+    code(env, wrong_for(env))
+    code(env, c)
+    seen = caplog.text + env.audit_path.read_text() + json.dumps(env.c.get(f"/calls/{env.id}/record", headers=env.auth).json())
+    assert c not in seen and DOB not in seen and WRONG_DOB not in seen
+    assert "registered contact" in caplog.text and "+44 7700 900101" not in caplog.text

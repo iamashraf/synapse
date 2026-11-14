@@ -614,16 +614,24 @@ def test_a_publish_removes_a_crash_leftover_tmp_bundle(env):
 def test_the_kill_record_is_written_from_one_snapshot_of_seq_and_value(env, monkeypatch):
     env.write()
     (env.root / "KILL").unlink()
-    real = env.store.transaction
-    def racing(fn):  # the switch flips (with its seq bump) right after reconcile decides to rewrite
-        out = real(fn)
-        env.store.meta_set("kill_switch", "1")
-        env.bump()
-        return out
-    monkeypatch.setattr(env.store, "transaction", racing)
+    real_tx, real_get, state, reads = env.store.transaction, env.store.meta_get, {"in": False}, []
+
+    def tx(fn):
+        state["in"] = True
+        try:
+            return real_tx(fn)
+        finally:
+            state["in"] = False
+
+    def get(key):
+        reads.append((key, state["in"]))
+        return real_get(key)
+
+    monkeypatch.setattr(env.store, "transaction", tx)
+    monkeypatch.setattr(env.store, "meta_get", get)
     reconcile(env.store, env.root, env.keys, now=NOW)
-    rec = B._kill_record(env.root, env.keys)
-    assert (rec["seq"], rec["kill"]) == (1, False)  # the value that went with seq 1, not the later one
+    assert ("kill_switch", True) in reads and ("kill_switch", False) not in reads[reads.index(("kill_switch", True)):]
+    assert [r for r in reads if r[0] == "kill_switch" and not r[1]] == []
 
 
 def test_an_equal_seq_kill_record_with_another_value_is_suspect(env):

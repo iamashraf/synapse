@@ -16,9 +16,11 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 import aiohttp
 from livekit import api
 from opentelemetry.sdk.trace import TracerProvider
@@ -92,11 +94,17 @@ def _seed(db: sqlite3.Connection):
     db.execute("CREATE TABLE IF NOT EXISTS cards(card_id TEXT PRIMARY KEY, customer_id TEXT, last4 TEXT, kind TEXT, status TEXT)")
     if db.execute("SELECT COUNT(*) FROM customers").fetchone()[0]:  # a restart: the bank on disk is the bank
         return
+    db.execute("BEGIN IMMEDIATE")
+    _insert_seed(db)
+    db.execute("COMMIT")
+
+
+def _insert_seed(db: sqlite3.Connection):
+    """The bank's seed rows, inside the caller's transaction: a fresh database and the test reset share them."""
     rows = []
     for cid, pin in [("C1001", "4821"), ("C1002", "7305")]:
         salt = secrets.token_bytes(16)
         rows.append((cid, salt, _scrypt(pin, salt)))
-    db.execute("BEGIN IMMEDIATE")
     db.executemany("INSERT INTO customers(id,salt,pin_hash) VALUES(?,?,?)", rows)
     db.executemany(
         "INSERT INTO cards VALUES(?,?,?,?,?)",
@@ -106,7 +114,6 @@ def _seed(db: sqlite3.Connection):
             ("CARD-1002-A", "C1002", "3333", "debit", "active"),
         ],
     )
-    db.execute("COMMIT")
 
 
 class VerifyBody(BaseModel):
@@ -176,6 +183,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         hosts += [f"call.localhost:{port}", f"callstate:{iport}", f"127.0.0.1:{iport}"]
     allowed_origins = set(env_list("CALL_ALLOWED_ORIGINS", origins, ORIGIN))
     allowed_hosts = {h.lower() for h in env_list("CALL_ALLOWED_HOSTS", hosts, HOST)}
+    # test posture: one switch, read once here, so no request can change it. Without it the reset route does not exist.
+    test_posture = os.environ.get("SYNAPSE_TEST_POSTURE") == "1"
+    reset_token = os.environ.get("TEST_RESET_TOKEN", "")
+    if test_posture and len(reset_token) < 32:
+        raise ValueError("TEST_RESET_TOKEN must be set to at least 32 characters when SYNAPSE_TEST_POSTURE=1")
     limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client, token_ttl)
 
     if audit_chain is None and (key_dir := os.environ.get("AUDIT_KEY_DIR")) and (audit_dir := os.environ.get("AUDIT_DIR")):
@@ -691,6 +703,33 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if call["state"] == "ended":
                 return {"state": "ended"}
             return finish(call, "closed")
+
+    if test_posture:
+        @app.post("/test/reset_bank")
+        def reset_bank(x_test_reset_token: str = Header("")):
+            """Test posture only: the bank back to its seed data and no calls, in one transaction. Audit log and memory untouched."""
+            if not hmac.compare_digest(x_test_reset_token.encode(), reset_token.encode()):
+                raise HTTPException(403, "forbidden")
+            with lock:
+                try:
+                    with store.tx():
+                        for table in ("customers", "cards", "calls"):
+                            bank.execute(f"DELETE FROM {table}")
+                        _insert_seed(bank)
+                except sqlite3.Error:
+                    set_outcome("refused", "state unavailable")
+                    raise HTTPException(503, "state unavailable") from None
+                calls.clear()
+                limiter.clear()
+                refusals.clear()
+                audit({"id": None, "customer_id": None}, "bank reset", "allowed", "ok")
+            return {"reset": True}
+    else:
+        @app.exception_handler(405)
+        async def not_here(request: Request, exc):  # the call page's static mount answers 405 to a POST: here that path is simply absent
+            if request.url.path == "/test/reset_bank":
+                return await http_exception_handler(request, StarletteHTTPException(404))  # the framework's own 404 body: no reason text of ours
+            return await http_exception_handler(request, exc)
 
     sdk = os.environ.get("SDK_DIST")
     if sdk and Path(sdk).is_dir():  # before the "/" mount, which would shadow it

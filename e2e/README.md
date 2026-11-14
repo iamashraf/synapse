@@ -4,7 +4,7 @@ Playwright tests that place spoken calls against the running stack. A muted Chro
 
 ## Needs
 
-- The stack running: `scripts/stack.sh up` from the repo root. `up` rebuilds `synapse-app` (cached) when its `synapse.src` label differs from `scripts/app_src_id.sh`, the hash of the files the Dockerfile copies, uncommitted edits included, and prints one line saying so. It builds only; it removes no image. The other two images still need `scripts/build_images.sh`.
+- The stack running in the test posture: `scripts/stack.sh up --test` from the repo root (plain `up` is the product posture, which has no bank-reset route, and the suite then stops with "start the stack with scripts/stack.sh up --test"). `--test` also generates `TEST_RESET_TOKEN` into `.env` when absent; a plain `up` afterwards recreates call-state without the posture. `up` rebuilds `synapse-app` (cached) when its `synapse.src` label differs from `scripts/app_src_id.sh`, the hash of the files the Dockerfile copies, uncommitted edits included, and prints one line saying so. It builds only; it removes no image. The other two images still need `scripts/build_images.sh`.
 - Node and `sqlite3` on the Mac.
 - Playwright's Chromium build 1254 in `~/Library/Caches/ms-playwright`.
 
@@ -21,14 +21,14 @@ A full run places 35 calls: 7 spoken (1 lost-card, 3 memory recall, 3 one-sessio
 Projects, set in `playwright.config.mjs`:
 
 - `helpers`: `tests/lib.spec.mjs` only. Needs no stack and places no call: `npx playwright test tests/lib.spec.mjs`.
-- `bank-reset`: checks the stack is up (`scripts/stack.sh status`), then resets the bank. `bank-reset-after` is its teardown and resets the bank again after the run.
+- `bank-reset`: checks the stack is up (`scripts/stack.sh status`), then resets the bank through `POST /test/reset_bank`. `bank-reset-after` is its teardown and resets the bank again after the run.
 - `live`: every other spec, after `bank-reset`. `one-session.spec.mjs` resets the bank itself first (the lost-card spec has already frozen the debit card).
 
 No retries: a flaky check is investigated, not rerun.
 
 ## State
 
-- The bank lives in the memory of `synapse-callstate-1`. The suite resets it before and after the live specs by restarting that container. The audit file is kept.
+- The bank is durable (SQLite in call-state's `/state` volume): a restart keeps it. The suite resets it before and after the live specs with `POST /test/reset_bank` (header `X-Test-Reset-Token`, read from `.env` by the helper, never printed), which exists only in the test posture. The reset also ends every call and writes one `bank reset` audit row. The audit file and memory are kept.
 - The suite clears the memory rows of its own customer `C1002` at the start of each run (the setup test deletes them from the memory database with the host's `sqlite3`, 5 s busy timeout, and checks that none remain and that other customers' row counts are unchanged; it prints how many it cleared). It never touches another customer's memory. `mem` is an FTS5 table, so a plain `DELETE` keeps its index right. The teardown leaves the rows: the next run's setup clears them.
 - The memory spec picks the place and weekday least recently used in `C1002`'s rows. After the clear, the only `C1002` rows are this run's, so the reply naming the expected day and no other (`namesOnlyDay`, a hard assertion) is a full proof that it came from this run's call 1. The call-id save, this call's recall `200` and the unverified control call hold as before. The caller asks in plain words ("Please check my earlier calls") with no mention of the keypad: the worker tells the model the caller verified. The unverified control call says the same words and must still be refused by the service.
 - `scripts/stack.sh reset --yes` then `up` is the only full clean-up. It also wipes every volume.
@@ -67,7 +67,7 @@ Everything goes under `results/e2e/`:
 - `report/`: the HTML report, with the reply delays and the transcript attached.
 - `last-call-<name>.json` (`verified-handoff`, `paused-yes`, `paused-sentence`): the one-session calls' turns, reply delays, audio spans and `turn_metrics`. Reply delays are bounded per kind of turn by `REPLY_BOUNDS` in `lib/flow.mjs`: each kind's median in a call must stay under the measured p90 plus 25%; the 1.5 s target is not asserted.
 - `last-call.json`: the last spoken call's turns, agent states, active agent, agent audio spans, `turn_metrics` log lines and transcript.
-- `agent-network.txt`: every destination the `agent` containers connected to during the spoken call, and the names, ports and resolvers it was checked against. Each allowed destination is an exact `address:port` pair (LiveKit 9980, call-state 8800, memory 8801, text-to-speech 8712, the host's speech-to-text 8711, Anthropic 443); port 53 only to the container's own resolver; the old call-state address after the suite's bank reset (call-state's port, compose subnet only). The sockets are polled once a second, so a connection that opens and closes between two polls is not seen.
+- `agent-network.txt`: every destination the `agent` containers connected to during the spoken call, and the names, ports and resolvers it was checked against. Each allowed destination is an exact `address:port` pair (LiveKit 9980, call-state 8800, memory 8801, text-to-speech 8712, the host's speech-to-text 8711, Anthropic 443); port 53 only to the container's own resolver; a call-state address from before a call-state restart (call-state's port, compose subnet only). The sockets are polled once a second, so a connection that opens and closes between two polls is not seen.
 - `calls-placed.txt` (in each run folder): how many calls the run placed: distinct calls with an allowed `caller_joined` audit row since it began (an allowed `POST /calls` writes no audit row, so a call nobody joined is not counted). JSON files in the folder are redacted inside strings only, and a file that is not valid JSON is not saved.
 - `console-silent-mic.log`: the browser console of the last silent-microphone call.
 - `outsider-displacement.log`: the LiveKit server's lines saying a leaked caller token removed the first holder.

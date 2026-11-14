@@ -43,6 +43,7 @@ class HttpCallState:
 # a 30-minute call is about 30 KB of transcript; 50,000 characters of up to 4 UTF-8 bytes each, plus JSON, fits in the body cap
 MAX_TEXT = 50_000
 MAX_BODY = 256 * 1024
+FORGET_FENCE = timedelta(hours=1)  # longer than a call lives (CALL_MAX_SECONDS, 30 minutes)
 
 
 class SaveBody(BaseModel):
@@ -76,6 +77,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
                "(text, customer_id UNINDEXED, kind UNINDEXED, ts UNINDEXED)")
     # a call's running transcript, replaced on every write and dropped when its transcript is saved
     db.execute("CREATE TABLE IF NOT EXISTS checkpoints(call_id TEXT PRIMARY KEY, customer_id TEXT, ts TEXT, text TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS forgotten(customer_id TEXT PRIMARY KEY, ts TEXT)")  # a customer delete's fence
     lock = threading.RLock()
     staff = (read_token() or "").encode()  # the staff token (STAFF_TOKEN_FILE); none: the customer delete answers 503
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -101,6 +103,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         cutoff = (now() - timedelta(days=retention_days)).isoformat(timespec="seconds")
         db.execute("DELETE FROM mem WHERE ts < ?", (cutoff,))  # ISO UTC strings sort by time
         db.execute("DELETE FROM checkpoints WHERE ts < ?", (cutoff,))
+        db.execute("DELETE FROM forgotten WHERE ts < ?", ((now() - FORGET_FENCE).isoformat(timespec="seconds"),))
 
     @app.get("/healthz")
     def healthz():
@@ -123,6 +126,9 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         cust = verified_customer(call_id, authorization, x_caller_sid)  # a call that has ended saves its transcript instead
         with lock:
             purge()
+            if db.execute("SELECT 1 FROM forgotten WHERE customer_id=?", (cust,)).fetchone():  # deleted while this call ran: a write would bring it back
+                set_outcome("refused", "forgotten")
+                raise HTTPException(409, "forgotten")
             db.execute("INSERT INTO checkpoints(call_id,customer_id,ts,text) VALUES(?,?,?,?) ON CONFLICT(call_id) DO UPDATE "
                        "SET customer_id=excluded.customer_id, ts=excluded.ts, text=excluded.text",
                        (call_id, cust, now().isoformat(timespec="seconds"), redact_keypad(body.text)))
@@ -182,6 +188,9 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         with lock:
             n = db.execute("DELETE FROM mem WHERE customer_id=?", (customer_id,)).rowcount
             n += db.execute("DELETE FROM checkpoints WHERE customer_id=?", (customer_id,)).rowcount  # the forgetting call's too
+            # shortcut: fences the customer, not one call (memory is not told which call forgot); a call in flight stops
+            # checkpointing, a new call after the fence lapses works again
+            db.execute("INSERT OR REPLACE INTO forgotten(customer_id,ts) VALUES(?,?)", (customer_id, now().isoformat(timespec="seconds")))
             db.commit()
             row = {"ts": now().isoformat(timespec="seconds"), "action": "forget_customer", "customer_id": customer_id, "deleted": n}
             with audit_path.open("a") as f:  # the customer and the count, never the content

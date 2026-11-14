@@ -416,6 +416,18 @@ def test_memory_delete_also_drops_the_customer_s_checkpoints(tmp_path, staff):
     assert c.get("/calls/b/checkpoint", headers=auth("b")).json() == {"text": "other customer"}
 
 
+def test_a_checkpoint_put_after_the_customer_delete_is_refused_and_writes_no_row(tmp_path, staff):
+    clock = Clock()
+    c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=clock))
+    assert c.delete("/customers/C1001/memory", headers=staff).json() == {"deleted": 0}
+    assert c.put("/calls/a/checkpoint", json={"text": "late write"}, headers=auth("a")).status_code == 409  # the forgetting call, in flight
+    assert c.put("/calls/b/checkpoint", json={"text": "another customer"}, headers=auth("b")).status_code == 200
+    import sqlite3
+    assert sqlite3.connect(tmp_path / "m.db").execute("SELECT COUNT(*) FROM checkpoints WHERE customer_id='C1001'").fetchone()[0] == 0
+    clock.t += timedelta(hours=2)  # the fence lapses: a later call of the same customer checkpoints again
+    assert c.put("/calls/a/checkpoint", json={"text": "new call"}, headers=auth("a")).status_code == 200
+
+
 def test_memory_delete_is_idempotent_and_audited_without_content(tmp_path, staff):
     app = create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock())
     c = TestClient(app)

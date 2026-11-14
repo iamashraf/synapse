@@ -202,11 +202,11 @@ def test_unknown_end_line():
     assert ("unknown_line", "bye") in issues(mutate(lambda d: steps(d)["bye"].update(line="NOPE")))
 
 
-def test_escalate_refused():
+def test_escalate_step_validates():  # live only with ESCALATION_HUMANS=1 at run time, not at validation
     def f(d):
         steps(d)["human"] = {"type": "escalate", "queue": "general"}
         steps(d)["front"]["on"]["timeout"] = "human"
-    assert ("escalation_unavailable", "human") in issues(mutate(f))
+    assert not [i for i in issues(mutate(f)) if i[1] == "human"]
 
 
 def test_verification_slot_refused():

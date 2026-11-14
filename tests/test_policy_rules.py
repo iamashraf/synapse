@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-from synapse.policy import conditions as conditions_module
+from synapse.policy import conditions as conditions_module, conditions_escalation
 from synapse.policy.engine import CONDITIONS, authorize, explain
 from synapse.policy.model import Subject
 from synapse.policy.rules import ACTIONS, RULES, policy_sha256
@@ -40,7 +40,7 @@ def test_every_refusal_is_explained_by_the_deciding_rule(case):
 
 def test_every_condition_is_used_by_a_rule_and_every_rule_names_real_conditions():
     used = {n for r in RULES for n in r.conditions}
-    production = {n for n, fn in CONDITIONS.items() if fn.__module__ == conditions_module.__name__}  # not the test-only ones
+    production = {n for n, fn in CONDITIONS.items() if fn.__module__ in (conditions_module.__name__, conditions_escalation.__name__)}  # not the test-only ones
     assert used == production  # nothing unused, nothing missing
 
 

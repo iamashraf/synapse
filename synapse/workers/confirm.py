@@ -126,14 +126,17 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
             self._watch.cancel()
         # the committed reply's own transcript is the last final one: anything reported after it is new speech
         base = 1 + max((i for i, (final, _) in enumerate(self._heard) if final), default=-1)
-        guard_turn(new_message)  # as on a normal turn: flagged text is quoted data
-        verdict = self._decide(new_message.text_content or "")
+        # decided by code on the raw words ("yes, the one ending 4821"), stored masked; a flagged turn is judged quoted, as before
+        raw = new_message.text_content or ""
+        flagged = guard_turn(new_message)  # as on a normal turn: masked, and flagged text is quoted data
+        verdict = self._decide((new_message.text_content or "") if flagged else raw)
         if verdict == "yes":  # defence in depth: nothing is acted on while the caller is still talking
             more = await self._caller_resumed(base)
             if more is not None:  # judged as a whole: the committed reply plus what came after it
-                new_message.content = [f"{new_message.text_content} {more[1]}".strip()]
-                guard_turn(new_message)
-                verdict = self._decide(new_message.text_content or "") if more[0] else "unclear"
+                raw = f"{raw} {more[1]}".strip()
+                new_message.content = [raw]
+                flagged = guard_turn(new_message)
+                verdict = self._decide((new_message.text_content or "") if flagged else raw) if more[0] else "unclear"
         # the framework drops a turn that stops the response, so the caller's words are recorded here: in the task's
         # context (merged into the agent's when the task ends) and in the session history (the saved transcript)
         self._chat_ctx.items.append(new_message)

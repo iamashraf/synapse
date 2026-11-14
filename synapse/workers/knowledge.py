@@ -6,6 +6,7 @@ import asyncio
 import importlib
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -193,7 +194,7 @@ class KnowledgeAgent(SynapseAgent):
         self._deps: CallDeps | None = None  # kept: the session is gone when the shutdown callback flushes
         self._gate: float | None = None  # the reply's highest search gate score, and whether any search was thin (the offer's inputs)
         self._low = False
-        self._pending: tuple[str, str, dict, object] | None = None  # (trigger, reason, attachment, speech) of the offer, until the next turn
+        self._pending: tuple[str, str, dict, object, str] | None = None  # (trigger, reason, attachment, speech, answer_id) of the offer, until the next turn
         self._offer_ended = 0.0  # wall clock when the offer's speech finished playing
         self._speech = None  # the handle of the fixed line the hook just said
         self._escalation_note: str | None = None  # "lapsed", logged on the next reply's line
@@ -259,7 +260,8 @@ class KnowledgeAgent(SynapseAgent):
     def _observe(self, body: dict) -> None:
         g = body.get("gate_score")
         if isinstance(g, (int, float)) and not isinstance(g, bool):
-            self._gate = float(g) if self._gate is None else max(self._gate, float(g))
+            g = round(min(1.0, max(0.0, float(g))), 3) if math.isfinite(g) else 0.0  # 3 decimals: a card number fits behind "0." otherwise; a cosine can stray past [0, 1]; the attachment is bounded to it
+            self._gate = g if self._gate is None else max(self._gate, g)
         self._low = self._low or body.get("low_confidence") is True
 
     def _can_escalate(self) -> bool:
@@ -283,14 +285,14 @@ class KnowledgeAgent(SynapseAgent):
         line = {"regulated_topic": lines.REGULATED_OFFER, "knowledge_refused": lines.HUMAN_OFFER, "low_confidence": lines.HUMAN_OFFER}.get(trigger)
         if line is None or line not in spoken:
             return None
-        fields = dict(question=mask_display(self._asked)[:300], agent=self.label, answer_id=aid, status=status,
+        fields = dict(question=mask_display(self._asked)[:300], agent=self.label, status=status,
                       gate_score=self._gate, cited=list(passages)[:6])
         keys = ("passage_id", "document", "heading_path", "effective_date")
         try:
             att = KnowledgeAttachment(**fields, passages=[AttachedPassage(**{k: p[k] for k in keys}, text=p["text"][:1200]) for p in list(shown)[:6]])
         except ValueError:  # a passage too long for the shared 12 KB cap: the human still gets the question and the ids
             att = KnowledgeAttachment(**fields, passages=[])
-        self._pending = (trigger, topic or trigger, att.model_dump(), speech)
+        self._pending = (trigger, topic or trigger, att.model_dump(), speech, aid)
         speech.add_done_callback(self._offer_done)
         return "offered"
 
@@ -304,7 +306,7 @@ class KnowledgeAgent(SynapseAgent):
         pending, self._pending = self._pending, None
         if pending is None:
             return
-        trigger, reason, attachment, speech = pending
+        trigger, reason, attachment, speech, aid = pending
         started = (new_message.metrics or {}).get("started_speaking_at")
         heard = speech.done() and not speech.interrupted \
             and not (started is not None and started < self._offer_ended - VAD_PREFIX_PADDING)
@@ -321,7 +323,7 @@ class KnowledgeAgent(SynapseAgent):
         else:
             if state != "unstaffed":  # piece 22 maps a staffed answer's directives to its own lines
                 log.warning("call %s: escalation answered with state %s", deps.call_id, state)
-            if self._open is not None and self._open["answer_id"] == attachment["answer_id"]:  # still unposted: link it
+            if self._open is not None and self._open["answer_id"] == aid:  # still unposted: link it
                 self._open["escalation_eid"] = eid
             status, line = "noted", lines.ESCALATION_NOTED
         log.info(json.dumps({"event": "knowledge_escalation", "call_id": deps.call_id, "agent": self.label, "escalation": status}))
@@ -346,7 +348,7 @@ class KnowledgeAgent(SynapseAgent):
         try:
             if deps.knowledge is None:
                 return UNAVAILABLE
-            body = await deps.knowledge.search(search_query(text))
+            body = await deps.knowledge.search(search_query(mask_display(text)))  # leaves the process: masked like the model's copy
         except Exception as e:  # the type only: a failed search refuses, it never guesses
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             return UNAVAILABLE
@@ -355,7 +357,7 @@ class KnowledgeAgent(SynapseAgent):
         self._observe(body)
         if body["status"] == NOT_IN_CONTEXT:
             return NOT_IN_CONTEXT
-        formatted = self.sources.number(select_current(body["passages"], asks_about_past(text, date.today())))
+        formatted = self.sources.number(select_current(body["passages"], asks_about_past(self._asked or text, date.today())))  # the raw words: the model's copy has the year masked
         return formatted if formatted.text else NOT_IN_CONTEXT
 
     async def _look_up(self, message_id: str, texts: set[str], raw: str) -> Formatted | str | None:
@@ -445,7 +447,7 @@ class KnowledgeAgent(SynapseAgent):
             ctx.items.insert(at, self._block)
         after = None if not self._can_escalate() else lines.REGULATED_OFFER if regulated_topic(self._question) else lines.HUMAN_OFFER if self._low else None
         check = KnowledgeCheck(self.sources.reply, refusal=self._refusal_line(), partial=lines.PARTIAL_LINE,
-                               disclosure=lines.ADVICE_DISCLOSURE, source=lines.source_line, after_answer=after)
+                               disclosure=lines.ADVICE_DISCLOSURE, source=self.session.userdata.lines.source_line, after_answer=after)
         self._model_calls += 1
         stream = self._model_stream(ctx, tools, model_settings, [check, MaskCheck()])
         try:
@@ -521,7 +523,7 @@ class KnowledgeAgent(SynapseAgent):
             if isinstance(e, KnowledgeUnavailable):
                 self._refusal = lines.KNOWLEDGE_DOWN
         # the caller's own words decide whether a past edition is shown, never the model's query
-        return search_result_text(body, self.sources, asks_about_past(self._question, date.today()))
+        return search_result_text(body, self.sources, asks_about_past(self._asked or self._question, date.today()))
 
 
 class ProductsLoans(KnowledgeAgent):

@@ -193,8 +193,11 @@ def test_client_transcript_returns_seq_including_zero_and_none_on_failure():
     got = [asyncio.run(c.transcript("caller", "a")), asyncio.run(c.transcript("caller", "b", final=False)),
            asyncio.run(c.transcript("caller", "c"))]
     assert got == [0, None, 2]
-    assert seen[0][2] == {"who": "caller", "text": "a", "seq": 0, "final": True}
+    assert seen[0][2] == {"who": "caller", "text": "a", "seq": 0, "final": True, "channel": "voice"}
     assert seen[1][2]["final"] is False
+    c.origin = "chat"
+    asyncio.run(c.transcript("caller", "d"))
+    assert seen[-1][2]["channel"] == "chat"
 
 
 def test_client_update_and_speaking_never_raise_and_do_not_retry():

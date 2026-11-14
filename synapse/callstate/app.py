@@ -41,7 +41,7 @@ from synapse.demo_secrets import DEMO_DOBS
 from synapse.voiceprint import EMBEDDING_DIM
 from synapse.policy.model import CallFacts, Resource
 from synapse.policy.conditions import CARDLESS
-from synapse.policy.routes import CALLSTATE_ROUTES, RouteSpec
+from synapse.policy.routes import CALLSTATE_ROUTES, ESCALATION_ROUTES, RouteSpec
 from synapse.policy.service import Decider, DecisionGuard, _app_keys, check_alignment, check_routes
 from synapse.tls import policies
 from synapse.tls.clients import _check, verify_only_context
@@ -49,7 +49,7 @@ from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, en
 from . import flowstate
 from .flowsnap import Flows
 from .store import Store
-from . import chat_routes, feed, flow_admin, staff, staff_state, transcript_routes
+from . import chat_routes, feed, flow_admin, staff, staff_escalation, staff_state, transcript_routes
 from .staff_auth import staff_auth
 from .ctx import Ctx
 from .staff_auth import staff_auth
@@ -79,6 +79,7 @@ MAX_VOICE_BODY = 65536  # a probe is 256 floats and an enrolment up to five; onl
 VOICE_ROUTE = re.compile(r"/calls/[^/]+/voice/(verify|enrol)")
 ENDED_REASONS = frozenset({"hangup", "closed", "expired"})  # closed: the staff routes return it unmasked
 MAX_BODY = 4096  # the largest legitimate body is a verify of about 100 bytes
+ESCALATE_MAX_BODY = 16384  # attachment up to 12288 bytes plus the trigger and reason
 TRANSCRIPT_MAX_BODY = 12288  # a transcript line is up to 2000 characters, 4 bytes each in UTF-8, plus the JSON around it
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # piece 16 moves these off the public listener
@@ -398,17 +399,21 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
             logging.getLogger(__name__).warning("CHAT_RETENTION_DAYS above %d: using %d", MAX_RETENTION_DAYS, MAX_RETENTION_DAYS)
             days = MAX_RETENTION_DAYS
         n = {"chat_inbound": 0, "transcript_lines": 0, "events": 0}
-        skipped = 0  # calls or sweeps that failed: a poison row must not stop the rest, so count it and go on
+        # failed: calls, batches or sweeps that raised (a poison row must not stop the rest). malformed: chat lines/events kept because
+        # their `at` is missing or not a timestamp. A permanent malformed row is not a failure, so it does not make the outcome "error".
+        failed = malformed = 0
 
         def purge(ids) -> int | None:  # one batch under one lock hold. None: the DB step failed, nothing changed. Else the cached calls not blanked
+            nonlocal malformed
             with lock:
                 try:
                     got = store.purge_chat_text(now(), days, ids)
                 except Exception:
                     return None
-                bad = got.pop("malformed")  # text with a malformed `at` is kept: counted as skipped
+                malformed += got.pop("malformed")
                 for k, v in got.items():  # the DB step committed: count it whatever the cache step does
                     n[k] += v
+                bad = 0
                 for cid in ids:
                     if c := calls.get(cid):
                         try:
@@ -420,23 +425,24 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
             try:
                 n["chat_inbound"] += store.purge_old_inbound(now(), days)  # first: every old row, orphans included
             except Exception:
-                skipped += 1
+                failed += 1
             try:
                 ids = store.call_ids()
             except Exception:  # the sweep above may have committed: still audit it
-                ids, skipped = [], skipped + 1
+                ids, failed = [], failed + 1
         for i in range(0, len(ids), PURGE_BATCH):  # the lock is free between batches
             batch = ids[i:i + PURGE_BATCH]
             if (bad := purge(batch)) is None:  # retry call by call so one bad row costs only its own call
                 bad = sum(1 if (r := purge([cid])) is None else r for cid in batch)
-            skipped += bad
-        if skipped:
-            logging.getLogger(__name__).warning("chat purge: %d call(s) or sweeps failed and were skipped", skipped)  # count only, never text
-        if any(n.values()) or skipped:
+            failed += bad
+        if failed or malformed:  # counts only, never text
+            logging.getLogger(__name__).warning("chat purge: %d call(s) or sweep(s) failed; %d chat line(s) or event(s) kept for a missing or malformed timestamp",
+                                                failed, malformed)
+        if any(n.values()) or failed or malformed:
             with lock:
                 audit([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": None, "customer_id": None,
-                        "action": "chat_purge", "outcome": "error" if skipped and not any(n.values()) else "ok",
-                        "reason": " ".join(f"{k}={v}" for k, v in n.items()) + (f" skipped={skipped}" if skipped else "")}])
+                        "action": "chat_purge", "outcome": "error" if failed else "ok",
+                        "reason": " ".join(f"{k}={v}" for k, v in n.items()) + (f" failed={failed}" if failed else "") + (f" malformed={malformed}" if malformed else "")}])
     while True:
         try:
             await asyncio.to_thread(run)
@@ -488,7 +494,8 @@ def policy_for(app) -> dict:
     """The shared table, minus a MOUNT entry for a mount this app does not have (no SDK_DIST) and the test-posture route when absent."""
     mounts = {f"MOUNT {r.path or '/'}" for r in app.routes if type(r).__name__ == "Mount"}
     return {k: v for k, v in policies.CALLSTATE.items()
-            if (not k.startswith("MOUNT ") or k in mounts) and (k not in FLAG_ROWS | PENDING_ROWS or k in app.state.routes)}
+            if (not k.startswith("MOUNT ") or k in mounts) and (k not in FLAG_ROWS | PENDING_ROWS or k in app.state.routes)
+            and (k not in ESCALATION_ROUTES or k in app.state.routes)}
 
 
 def check_registered(app) -> None:
@@ -576,11 +583,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @asynccontextmanager
     async def lifespan(_):
         task = asyncio.create_task(app.state.watcher.run()) if watch else None
+        if (eng := getattr(app.state, "escalation", None)) is not None:  # only with ESCALATION_HUMANS=1
+            app.state.stop_ticker = staff_escalation.start_ticker(eng)
         purge = asyncio.create_task(purge_loop(store, lock, lambda rows: write_rows(rows), calls))
         try:
             yield
         finally:
             purge.cancel()
+            if hasattr(app.state, "stop_ticker"):  # a lifespan replaces on_startup/on_shutdown handlers, so the ticker lives here
+                app.state.stop_ticker()
             if task:
                 task.cancel()
             if hasattr(lister, "aclose"):
@@ -604,14 +615,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.decider, app.state.chain = decider, audit_chain  # exposed for tests
-    routes = {**CALLSTATE_ROUTES, **({"POST /test/reset_bank": RouteSpec("test.reset_bank", frozenset({"internal"}), static=True)} if test_posture else {}),
+    routes = {**CALLSTATE_ROUTES, **(ESCALATION_ROUTES if os.environ.get("ESCALATION_HUMANS") == "1" else {}), **({"POST /test/reset_bank": RouteSpec("test.reset_bank", frozenset({"internal"}), static=True)} if test_posture else {}),
               **({"GET /demo/simulator": RouteSpec("staff.demo_simulator", frozenset({"internal"}), static=True)} if demo_seed else {}),
               **({"GET /staff/simulator/phone/{call_id}": RouteSpec("staff.simulator_phone", frozenset({"internal"}), static=True)} if simulator else {})}
     app.state.routes = routes  # the shared table plus the posture route only while it exists
     app.add_middleware(DecisionGuard, starlette_app=app, routes=routes, decider=decider)
     app.add_middleware(BodyLimit, limit=MAX_BODY, wide=(VOICE_ROUTE, MAX_VOICE_BODY),
                        overrides={("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/transcript"): TRANSCRIPT_MAX_BODY,
-                                  ("PATCH", r"/calls/(?P<call_id>[0-9a-f]{32})/transcript/\d+"): TRANSCRIPT_MAX_BODY},
+                                  ("PATCH", r"/calls/(?P<call_id>[0-9a-f]{32})/transcript/\d+"): TRANSCRIPT_MAX_BODY,
+                                  ("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/escalate"): ESCALATE_MAX_BODY},
                        on_refused=lambda m, size, h: refuse_oversize(m["call_id"], size, h.get(b"authorization", b"").decode("latin-1")))
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider, stored_trace=lambda cid: stored_trace(cid))
@@ -620,6 +632,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def invalid(request, exc):  # fixed text: a 422 never echoes the caller's or the model's input
         set_outcome("refused", "invalid request")
         return JSONResponse({"detail": "invalid request"}, status_code=422)
+
+    @app.exception_handler(staff_escalation.Refused)
+    def esc_refused(request, exc):
+        return staff_escalation._fail(exc.detail)
 
     @app.exception_handler(Reverify)
     def reverify(request, exc):
@@ -858,17 +874,18 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             yield armed
         except Exception as e:
             if armed.on and decider.actions[action].state_changing:
-                decider.outcome(request, subject, action, ok=False, reason=getattr(e, "detail", ""), call_id=call_id, customer=customer,
-                                resource_ref=resource_ref)
+                decider.outcome(request, subject, action, ok=False, reason=getattr(e, "audit_reason", getattr(e, "detail", "")) or staff_escalation.reason_of(e),
+                                call_id=call_id, customer=customer, resource_ref=resource_ref)
             raise
         if armed.on and decider.actions[action].state_changing:  # an act that answered but did not finish sets act_failed to say why
             failed = request.scope.get("state", {}).get("act_failed")
             decider.outcome(request, subject, action, ok=not failed, reason=failed or "", call_id=call_id, customer=customer,
                             resource_ref=resource_ref)
 
-    def worker_gate(action, lapse=False):
+    def worker_gate(action, lapse=False, attrs=None):
         """A dependency: authenticate the worker, decide `action` on the call's facts, and record the outcome of the route
-        around the handler. The handler's body is untouched. `lapse` first ends a call nobody joined in time."""
+        around the handler. The handler's body is untouched. `lapse` first ends a call nobody joined in time.
+        `attrs` (call_id -> dict) gives the resource facts the action's conditions read, taken under the lock."""
         def gate(call_id: str, request: Request, authorization: str = Header("")):
             subject = worker_subject(request, call_id, authorization, action)
             call = calls[call_id]
@@ -877,9 +894,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             customer = call["customer_id"]
             with recorded(request, subject, action, call_id, customer) as armed:
                 with lock:
-                    d = decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(call_facts(call)),
-                                       call_id=call_id, customer=customer)
+                    d = decider.decide(request, subject, action, Resource("call", call_id, attrs=attrs(call_id) if attrs else {}),
+                                       decider.ctx(call_facts(call)), call_id=call_id, customer=customer)
                 if not d.allow:
+                    if d.reason == "no escalation to cancel":  # the route's own answer for a cancel with nothing queued
+                        raise staff_escalation.Refused("conflict")
                     deny(d)
                 armed.on = True
                 yield
@@ -1123,7 +1142,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             deny(d, authed=False)
         allowed = False
         try:
-            with mutate(call_id) as call:  # end and closed take the lock too, so the state cannot change between this check and the assignment below
+            with escalate_after(call_id) as fire, mutate(call_id) as call:  # end and closed take the lock too, so the state cannot change between this check and the assignment below
                 if call["state"] != "ended" and call.get("caller_sid") is None:  # no recorded participant to bind the verification to: a later joiner would count as the first
                     audit(call, "verify", "refused", "caller not joined")
                     raise HTTPException(409, "caller not joined")
@@ -1151,12 +1170,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 if row is None:
                     # unknown account: same answer as a wrong PIN, nothing to count against
                     bad_credentials()
-                salt, pin_hash, _ = row
+                salt, pin_hash, failures = row
                 ok = hmac.compare_digest(_scrypt(body.pin, salt), pin_hash)
                 ok &= bank.execute("SELECT 1 FROM cards WHERE customer_id=? AND last4=?",
                                    (body.customer_id, body.card_last4)).fetchone() is not None
                 if not ok:
                     bank.execute("UPDATE customers SET failures=failures+1 WHERE id=?", (body.customer_id,))
+                    if failures + 1 >= MAX_FAILURES:
+                        fire.append((call["record"].active, "account_locked", "account_locked"))
                     bad_credentials()
                 bank.execute("UPDATE customers SET failures=0, voice_failures=0, voice_failure_at=NULL WHERE id=?",
                              (body.customer_id,))  # the keypad is the honest customer's way past a voice lock
@@ -1527,7 +1548,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         customer = calls[call_id]["customer_id"]
         # the slug of a known agent only: the body is model input and never goes into a row
         ref = f"agent:{body.to}" if body.to in specialist_names() | {FRONT_DOOR} else None
-        with recorded(request, subject, "call.handoff", call_id, customer, ref) as armed, \
+        with recorded(request, subject, "call.handoff", call_id, customer, ref) as armed, escalate_after(call_id) as fire, \
                 mutate(call_id) as call:  # the check and the change are one step, so a refusal changes nothing and the hop count cannot race
             check_caller(call, x_caller_sid)
             flow_expire(call)
@@ -1536,6 +1557,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                decider.ctx(call_facts(call), hop_limit=hop_limit), call_id=call_id, customer=customer, resource_ref=ref)
             if not d.allow:
                 audit(call, "handoff", "refused", d.reason)  # the target is model input: never in the row
+                if d.reason == "hop limit reached":
+                    fire.append((call["record"].active, "hop_limit", "hop_limit"))
                 raise HTTPException(409 if d.reason == "handoff pending" else 403, d.reason)
             armed.on = True
             if call["pending_handoff"] == body.to:  # a repeat is the same request: no extra hop
@@ -1836,6 +1859,25 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         limiter.release(call["id"])  # not reached when the write failed, so the line stays with the call that still exists
         return {"state": "ended"}
 
+    @contextmanager
+    def escalate_after(call_id):
+        """Yields a list of (agent, trigger, reason) to raise once the handler's change and audit row are done, refusal or not.
+        An engine failure is logged by class and never changes the original answer."""
+        fire: list[tuple[str, str, str]] = []
+        try:
+            yield fire
+        finally:
+            if (eng := getattr(app.state, "escalation", None)) is not None:
+                for agent, trig, why in fire:
+                    try:
+                        eng.trigger(call_id, agent, trig, why)
+                    except Exception as e:
+                        log.error("escalation trigger failed: %s", type(e).__name__)
+
+    def call_ended(call_id):
+        if (eng := getattr(app.state, "escalation", None)) is not None:  # only with ESCALATION_HUMANS=1
+            eng.call_ended(call_id)
+
     @app.post("/calls/{call_id}/end")
     def end(call_id: str, request: Request, authorization: str = Header(""), x_keypad_token: str = Header("")):
         # worker token or the browser's keypad token (hang-up) may end a call
@@ -1853,6 +1895,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             decider.outcome(request, subject, "call.end", ok=False, reason=getattr(e, "detail", ""), call_id=call_id,
                             customer=call["customer_id"])
             raise
+        call_ended(call_id)
         decider.outcome(request, subject, "call.end", ok=True, call_id=call_id, customer=call["customer_id"])
         return out
 
@@ -1903,7 +1946,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with lock:
             if call["state"] == "ended":
                 return {"state": "ended"}
-            return finish(call, "closed", "closed")
+            out = finish(call, "closed", "closed")
+        call_ended(call_id)  # after the lock is released: the engine takes it itself and runs its media hooks outside it
+        return out
 
     def fresh(call_id):
         """A deep copy of the call after lazy flow expiry (only a live call expires), safe to read without the lock."""
@@ -1946,6 +1991,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 raise HTTPException(404, "nothing sent")
             audit(calls[call_id], "simulator_phone", "allowed", "pending code read")
             return {"code": code, "contact": bank.execute("SELECT contact FROM customers WHERE id=(SELECT customer_id FROM otp WHERE call_id=? AND used=0)", (call_id,)).fetchone()[0]}
+
+    if os.environ.get("ESCALATION_HUMANS") == "1":  # human agents: off unless set
+        esc_router, app.state.escalation = staff_escalation.router(ctx, store=store, lock=lock, write_rows=write_rows, decider=decider,
+                                                                    lk_key=lk_key, lk_secret=lk_secret)
+        app.router.routes.extend(esc_router.routes)
 
     if test_posture:
         @app.post("/test/reset_bank")

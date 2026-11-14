@@ -284,3 +284,48 @@ add("P32", "staff.bank_counts on public", Subject("e2e", "public"), "staff.bank_
 
 add("P28", "nobody manages staff", Subject("staff-gateway", "internal", None, None, "u1", "admin"), "staff.manage", Resource("staff"), ctx(), False, "P28")
 add("P28", "not even the agent", AGENT_CAP, "staff.manage", Resource("staff"), ctx(), False, "P28")
+
+# P40 to P4C escalation rows (route wiring and the mTLS identity map are not in this tree)
+STAFF_GW = Subject("staff-gateway", "internal", "staff", None, "u1", "agent", "t1")
+as_role = lambda role, **kw: replace(STAFF_GW, role=role, **kw)  # noqa: E731
+E = lambda **attrs: Resource("escalation", CALL_ID, attrs=attrs)  # noqa: E731
+for rule, act, extra in (("P40", "escalation.raise", {}), ("P41", "escalation.cancel", {"waiting": True}), ("P42", "escalation.read", {})):
+    add(rule, f"{act} allowed", AGENT_CAP, act, E(**extra), OPEN, True)
+    add(rule, f"{act} wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), act, E(**extra), OPEN, False, reason="bad token")
+    add(rule, f"{act} from memory", MEMORY_CAP, act, E(**extra), OPEN, False, "P29", "identity not allowed")
+    add(rule, f"{act} with a ticket", AGENT_MEM, act, E(**extra), OPEN, False, "P29", "wrong audience")
+    add(rule, f"{act} on public", replace(AGENT_CAP, listener="public"), act, E(**extra), OPEN, False, "P29", "wrong listener")
+add("P40", "raise on an ended call", AGENT_CAP, "escalation.raise", E(), ENDED, False, reason="call ended")
+add("P41", "cancel with nothing queued", AGENT_CAP, "escalation.cancel", E(waiting=False), OPEN, False, reason="no escalation to cancel")
+ROWS = {  # rule: (action, allowed roles, a role that is refused, attrs that pass, (attrs that fail, reason) or None)
+    "P43": ("presence.set", ("agent",), "supervisor", {"move_ok": True}, ({"move_ok": False}, "move not allowed")),
+    "P44": ("presence.heartbeat", ("agent",), "admin", {}, None),
+    "P46": ("queue.read", ("agent", "supervisor"), "admin", {}, None),
+    "P47": ("escalation.accept", ("agent",), "supervisor", {"offered_to": "u1"}, ({"offered_to": "u2"}, "not offered to you")),
+    "P48": ("escalation.decline", ("agent",), "supervisor", {"offered_to": "u1"}, ({"offered_to": "u2"}, "not offered to you")),
+    "P49": ("call.flag", ("supervisor",), "agent", {"call_team": "t1"}, ({"call_team": "t2"}, "not your team")),
+    "P4A": ("call.facts", ("agent", "supervisor"), "admin", {"owner": "u1", "call_team": "t1"}, ({"owner": "u2", "call_team": "t2"}, "not assigned")),
+    "P4B": ("routing.read", ("admin",), "supervisor", {}, None),
+    "P4C": ("routing.edit", ("admin",), "agent", {}, None),
+}
+for rule, (act, roles, bad_role, ok, bad) in ROWS.items():
+    for role in roles:
+        add(rule, f"{act} as {role}", as_role(role), act, E(**ok), ctx(), True)
+    add(rule, f"{act} as {bad_role}", as_role(bad_role), act, E(**ok), ctx(), False, "P29", "role not allowed")
+    add(rule, f"{act} from the agent worker", replace(AGENT_CAP, role=roles[0]), act, E(**ok), ctx(), False, "P29", "identity not allowed")
+    add(rule, f"{act} wrong audience", replace(as_role(roles[0]), audience="capability"), act, E(**ok), ctx(), False, "P29", "wrong audience")
+    add(rule, f"{act} on public", replace(as_role(roles[0]), listener="public"), act, E(**ok), ctx(), False, "P29", "wrong listener")
+    if bad:
+        add(rule, f"{act} condition fails", as_role(roles[0]), act, E(**bad[0]), ctx(), False, reason=bad[1])
+for role in ("agent", "supervisor", "admin"):  # P45 has no role: the identity is the whole check
+    add("P45", f"offline as {role}", as_role(role), "presence.offline", E(), ctx(), True)
+add("P45", "offline from the agent worker", AGENT_CAP, "presence.offline", E(), ctx(), False, "P29", "identity not allowed")
+add("P4A", "a supervisor of the calls team", as_role("supervisor", user="u9"), "call.facts", E(owner="u2", call_team="t1"), ctx(), True)
+add("P4A", "an agent on a team call they do not hold", as_role("agent"), "call.facts", E(owner="u2", call_team="t1"), ctx(), False, reason="not assigned")
+add("P-ESC-SYS", "tick move by call-state", Subject("callstate", "internal"), "escalation.move", E(), ctx(), True)
+add("P-ESC-SYS", "tick move by a worker", AGENT_CAP, "escalation.move", E(), ctx(), False, "P29", "identity not allowed")
+# P4D the staff escalation routes as call-state serves them: the console's identity, decided by the guard
+for act in ("staff.presence_set", "staff.heartbeat", "staff.wrapup", "staff.offers_read", "staff.escalation_accept",
+            "staff.escalation_decline", "staff.escalation_say", "staff.escalation_media"):
+    add("P4D", f"{act} from the console", Subject("console", "internal"), act, Resource("staff"), ctx(), True)
+    add("P4D", f"{act} from the agent", AGENT_CAP, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")

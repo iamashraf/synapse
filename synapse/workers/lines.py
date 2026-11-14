@@ -35,6 +35,7 @@ MODEL_UNAVAILABLE = "Sorry, we can't take your call right now. Please try again 
 FILLER = ("Let me check that.", "Still working on it, thanks for waiting.")
 FILLER_DELAY = 0.6  # seconds of silence before the first filler
 FILLER_INTERVAL = 3.4  # seconds between fillers
+from synapse.workers.escalation_lines import ESCALATION, escalation_line  # noqa: F401  (re-exported)
 RESUME_LINE = "Sorry, I lost the line for a moment. I'm back."
 RESUME_FAILED = "Sorry, I can't pick this call back up. Please call back in a few minutes. Goodbye."
 RESUME_CONTINUE = ("The line dropped and you took over. Use the handoff note. Do not repeat anything already done. "
@@ -234,6 +235,10 @@ CHAT.MODEL_TROUBLE = "Sorry, I'm having trouble getting an answer. Please give m
 CHAT.MODEL_CLOSING = "Sorry, I'm having trouble on my side and can't continue this chat. Please try again in a few minutes."
 CHAT.readback = lambda kind, last4: f"I'll freeze your {_chat_card(kind, last4)}. Shall I go ahead?"
 CHAT.frozen_line = lambda kind, last4: f"Done. Your {_chat_card(kind, last4)} is now frozen."
+# written only: the headings of the passages the answer cited (a valid [n] of this reply's own search results), in n
+# order, each once. No numbers: the check strips the markers from the answer the caller sees
+CHAT.source_line = lambda passages: source_line(passages) + "\nSources: " + ", ".join(
+    dict.fromkeys(p["heading_path"] for p in sorted(passages, key=lambda p: p["n"])))
 
 # Added by code to the prompt of a chat call (not a registry section: the registry's frozen text and hashes are untouched).
 _CHAT_PROMPT_NOTE = ("Channel: this is a written chat, not a phone call. Reply in short written text. Do not use spoken-style "

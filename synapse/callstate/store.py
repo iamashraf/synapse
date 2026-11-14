@@ -46,7 +46,7 @@ def cutoff_of(now: datetime, days: int) -> str:
     return (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-VALID_AT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")  # the one timestamp format here; anything else never compares as old
+VALID_AT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")  # [0-9] not \d: \d also matches other scripts' digits, the SQL GLOB does not; anything else never compares as old
 
 
 AT_GLOB = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z"  # the same shape as VALID_AT, for SQL
@@ -67,9 +67,8 @@ def blank_chat(lines: list[dict], call_channel: str | None, cutoff: str) -> int:
 
 
 def malformed_chat(lines: list[dict], call_channel: str | None) -> int:
-    """Chat lines with text whose `at` is present but not a valid timestamp: never purged, so counted as skipped."""
-    return sum(1 for l in lines if l.get("text") and (l.get("channel") or call_channel) == "chat"
-               and l.get("at") is not None and not valid_at(l["at"]))
+    """Chat lines with text whose `at` is missing, null or not a valid timestamp: never purged, so counted (visible, not silent)."""
+    return sum(1 for l in lines if l.get("text") and (l.get("channel") or call_channel) == "chat" and not valid_at(l.get("at")))
 
 
 class Store:

@@ -4,9 +4,10 @@ from pathlib import Path
 
 from synapse.specialists import SPECIALISTS
 
-from . import conditions as _conditions  # noqa: F401  (registers the conditions the rows name)
+from . import conditions as _conditions, conditions_escalation as _conditions_escalation  # noqa: F401  (register the conditions the rows name)
 from .engine import check_rules, policy_sha256 as _sha
 from .model import ActionSpec, Rule
+from .rules_escalation import RULES as ESCALATION_RULES
 
 F = frozenset
 BANK = {"bank." + a for s in SPECIALISTS for a in s.actions}  # a new registry action gets its rule row automatically
@@ -80,16 +81,20 @@ RULES: tuple[Rule, ...] = (
     Rule("P34", F({"staff.dob_unlock"}), listeners=INTERNAL, identities=F({"retention"})),  # lifts a date-of-birth lock; audited
     Rule("P35", F({"staff.simulator_phone"}), listeners=INTERNAL, identities=F({"console"})),  # demo only: the console's phone panel reads the pending code; the route exists only with SYNAPSE_SIMULATOR=1
     Rule("P28", F({"staff.manage"}), effect="deny"),
-)
+) + ESCALATION_RULES
 
 _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff", "call.joined", "call.caller_joined",
           "memory.save", "memory.forget",
+          "escalation.raise", "escalation.cancel", "presence.set", "presence.offline", "escalation.accept",
+          "escalation.decline", "call.flag", "routing.edit", "escalation.move",
           "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.voice_leg", "call.chat_send",
           "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
-          "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol", "staff.customer_forget", "staff.dob_unlock", "staff.flows_reload"}
+          "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol", "staff.customer_forget", "staff.dob_unlock",
+          "staff.flows_reload", "staff.presence_set", "staff.wrapup", "staff.escalation_accept", "staff.escalation_decline",
+          "staff.escalation_say", "staff.escalation_media"}
 ACTIONS: dict[str, ActionSpec] = {
     a: ActionSpec(state_changing=a in _SAVES or (a.startswith("bank.") and a not in ("bank.list_cards", "bank.get_balance", "bank.list_transactions")),
-                  audit_allow=a not in ("health.read", "page.read"))
+                  audit_allow=a not in ("health.read", "page.read", "presence.heartbeat", "staff.heartbeat"))
     for a in sorted({a for r in RULES for a in r.actions})
 }
 check_rules(RULES, ACTIONS)
@@ -99,4 +104,4 @@ check_rules(RULES, ACTIONS)
 def policy_sha256() -> str:
     """The rule table, the action table and the bytes of the code the rules run."""
     here = Path(__file__).parent
-    return _sha(RULES, ACTIONS, b"".join((here / n).read_bytes() for n in ("conditions.py", "calls.py")))
+    return _sha(RULES, ACTIONS, b"".join((here / n).read_bytes() for n in ("conditions.py", "calls.py", "conditions_escalation.py", "rules_escalation.py")))

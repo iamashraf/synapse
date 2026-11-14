@@ -8,6 +8,34 @@
       "flow": "main_line",
       "version": "v004",
       "exposure": "public"
+    },
+    "person": {
+      "label": "Person line",
+      "number": null,
+      "flow": "person_line",
+      "version": "v001",
+      "exposure": "public"
+    },
+    "lost_card": {
+      "label": "Lost or stolen card",
+      "number": null,
+      "flow": "lost_card_line",
+      "version": "v002",
+      "exposure": "public"
+    },
+    "product": {
+      "label": "Product questions",
+      "number": null,
+      "flow": "product_line",
+      "version": "v001",
+      "exposure": "public"
+    },
+    "chat_to_call": {
+      "label": "Chat to call",
+      "number": null,
+      "flow": "chat_to_call_line",
+      "version": "v001",
+      "exposure": "public"
     }
   }
 }

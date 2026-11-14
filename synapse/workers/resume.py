@@ -43,11 +43,11 @@ async def fetch_record(client, attempts: int = 3, delay: float = 1.0) -> dict:
             await asyncio.sleep(delay)
 
 
-def resumed_agent(record: dict) -> SynapseAgent:
+def resumed_agent(record: dict, **kw) -> SynapseAgent:
     """The record's active agent, with a note built from the record and no earlier turns. dst is the active agent, so the
     (empty) history has no other team's lines to tag."""
     ctx = handoff_context(llm.ChatContext.empty(), record, RESUME_REASON, record["active"])
-    return resolve(record["active"])(chat_ctx=ctx, resumed=True)
+    return resolve(record["active"])(chat_ctx=ctx, resumed=True, **kw)
 
 
 class ResumeFailed(Agent):

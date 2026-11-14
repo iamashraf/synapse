@@ -348,13 +348,31 @@
     "product_line": {
       "versions": {
         "v001": {
-          "state": "candidate",
+          "state": "active",
           "sha256": "b0917ec1c8989cdee35001a3d054d61854e8db4a55e651ef47399ab0efeb6c24",
           "file_sha256": "f511cdf7a1da68df08ccdcb9f804c9d0f7e1c7799cb20acd31890147b25eb44a",
           "parent": null,
-          "state_changed_at": "2026-11-14T11:07:56Z",
+          "state_changed_at": "2026-11-14T16:03:43Z",
           "replaced": null,
-          "gate": null,
+          "gate": {
+            "ok": true,
+            "agents": [
+              {
+                "agent": "front_door",
+                "prompt_version": "v006",
+                "system_sha256": "17cd898d27c9eb0b8c4e595c80f3927a87ad82ae2567c8a45131ec95384dd0a8"
+              },
+              {
+                "agent": "products_loans",
+                "prompt_version": "v001",
+                "system_sha256": "be8ed702a9b6699d0d2e4c0cf81d2b1908210cbb9a5c724410749209da579606"
+              }
+            ],
+            "walk": {
+              "edges": 6,
+              "edges_covered": 6
+            }
+          },
           "by": "user",
           "channel": "shell",
           "approval": null
@@ -367,19 +385,44 @@
           "to_state": "candidate",
           "at": "2026-11-14T11:07:56Z",
           "reason": "candidate added"
+        },
+        {
+          "version": "v001",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-11-14T16:03:43Z",
+          "reason": "demo case: product questions"
         }
       ]
     },
     "chat_to_call_line": {
       "versions": {
         "v001": {
-          "state": "candidate",
+          "state": "active",
           "sha256": "a3e52aff7b01b0b137221640101e3f7b7fb64e1f33ffb786614551f139e1df17",
           "file_sha256": "fe400ff12778e2ebcb2491e512affdc1bede5a0337413a6da6ac88713bf2031a",
           "parent": null,
-          "state_changed_at": "2026-11-14T11:07:56Z",
+          "state_changed_at": "2026-11-14T16:03:43Z",
           "replaced": null,
-          "gate": null,
+          "gate": {
+            "ok": true,
+            "agents": [
+              {
+                "agent": "front_door",
+                "prompt_version": "v006",
+                "system_sha256": "17cd898d27c9eb0b8c4e595c80f3927a87ad82ae2567c8a45131ec95384dd0a8"
+              },
+              {
+                "agent": "general_help",
+                "prompt_version": "v001",
+                "system_sha256": "21c1433b485c25a0ce9b2dad5f5c7b17438c929a0a7cd1b3363668dff76043dd"
+              }
+            ],
+            "walk": {
+              "edges": 6,
+              "edges_covered": 6
+            }
+          },
           "by": "user",
           "channel": "shell",
           "approval": null
@@ -392,6 +435,58 @@
           "to_state": "candidate",
           "at": "2026-11-14T11:07:56Z",
           "reason": "candidate added"
+        },
+        {
+          "version": "v001",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-11-14T16:03:43Z",
+          "reason": "demo case: chat to call"
+        }
+      ]
+    },
+    "person_line": {
+      "versions": {
+        "v001": {
+          "state": "active",
+          "sha256": "576b5e8f35fc1664ca544e7e6b44d1b8571c84e73a5375d2903966dd565b4781",
+          "file_sha256": "88323e18d425bb0e542cf8e98890b4593d4692d2c12d471e6b858e6743db8739",
+          "parent": null,
+          "state_changed_at": "2026-11-14T15:47:26Z",
+          "replaced": null,
+          "gate": {
+            "ok": true,
+            "agents": [
+              {
+                "agent": "front_door",
+                "prompt_version": "v006",
+                "system_sha256": "17cd898d27c9eb0b8c4e595c80f3927a87ad82ae2567c8a45131ec95384dd0a8"
+              }
+            ],
+            "walk": {
+              "edges": 3,
+              "edges_covered": 3
+            }
+          },
+          "by": "user",
+          "channel": "shell",
+          "approval": null
+        }
+      },
+      "transitions": [
+        {
+          "version": "v001",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-14T15:47:26Z",
+          "reason": "candidate added"
+        },
+        {
+          "version": "v001",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-11-14T15:47:26Z",
+          "reason": "person_line for A3/K4: handoff_human to an escalate step behind ESCALATION_HUMANS"
         }
       ]
     },

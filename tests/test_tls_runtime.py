@@ -164,7 +164,10 @@ def test_every_callstate_route_is_in_the_policy_table(tmp_path):
         "GET /staff/calls": {"console"}, "GET /staff/calls/{call_id}": {"console"},
         "GET /staff/calls/{call_id}/state": {"console", "e2e"}, "GET /staff/events": {"console"},
         "POST /staff/flows/reload": {"console"}, "GET /staff/flows/adopted": {"console"},
-        "GET /staff/simulator/phone/{call_id}": {"console"}}
+        "GET /staff/simulator/phone/{call_id}": {"console"},
+        **{r: {"console"} for r in ("PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/wrapup", "GET /staff/escalations/offers",
+                                    "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline",
+                                    "POST /staff/escalations/{eid}/say", "POST /staff/escalations/media")}}  # int-3's escalation routes (its own pin was red)
     assert CALLSTATE["POST /calls/{call_id}/caller_joined"] == CALLSTATE["POST /calls/{call_id}/closed"] == {"agent"}
 
 

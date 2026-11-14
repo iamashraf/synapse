@@ -28,6 +28,49 @@ log = logging.getLogger(__name__)
 for _name in ("httpx", "httpcore", "httpx2", "httpcore2", "anthropic", "openai"):
     logging.getLogger(_name).setLevel(logging.WARNING)
 
+def _mask_value(v):
+    if isinstance(v, dict):
+        return {k: _mask_value(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple, set)):
+        return [_mask_value(x) for x in v]
+    if v is None or isinstance(v, (bool, int, float)):
+        return v
+    return mask_display(v if isinstance(v, str) else str(v))  # the JSON encoder would str() it anyway
+
+
+class MaskPiiExtras(logging.Filter):
+    """livekit logs raw caller text as `lk.pii.*` extras (WARNING: lk.pii.user_input); mask each with the house masker
+    before any handler formats it. Never raises and never drops a record."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            for k in [k for k in record.__dict__ if isinstance(k, str) and k.startswith("lk.pii.")]:
+                try:
+                    record.__dict__[k] = _mask_value(record.__dict__[k])
+                except Exception:
+                    record.__dict__[k] = "[withheld]"
+        except Exception:
+            pass
+        return True
+
+
+_PII_FILTER = MaskPiiExtras()
+
+
+def install_pii_filter() -> None:
+    """Attach to the loggers livekit logs through (a logger's filter runs only for records logged on it, and `start` adds its
+    root handler later, so the logger is the stable point) and to any root handler already present. Idempotent."""
+    for name in ("livekit.agents", "dtmf-inputs"):
+        lg = logging.getLogger(name)
+        if _PII_FILTER not in lg.filters:
+            lg.addFilter(_PII_FILTER)
+    for h in logging.getLogger().handlers:
+        if _PII_FILTER not in h.filters:
+            h.addFilter(_PII_FILTER)
+
+
+install_pii_filter()  # at import: the job processes import this module too, and they log the caller's turns
+
 FLUSH_SECONDS = 2.0  # the trace flush at the end of a job
 
 
@@ -153,8 +196,8 @@ class CallStateClient:
         self._rereport: asyncio.Future | None = None
         self._rereport_at = -REREPORT_EVERY
         self._last_seq: dict[str, int] = {}  # who -> seq of the last line sent for them, for transcript_cut
-        self.origin = "voice"  # "chat" | "voice": origin of the last caller turn, set by agent.py; agent lines follow it
-        self.typed_ids: set[str] = set()  # ids of the typed turns the chat reader is feeding; any other caller turn is audio
+        self.origin = "voice"  # "chat" | "voice": agent lines' origin, set by agent.py and by the chat reader at a typed turn
+        self.typed_ids: set[str] = set()  # ids of typed turns fed and not yet recorded; any other caller turn is audio
         self._line_seq = 0  # next transcript seq; taken before each send, so a lost reply never makes the next line a repeat
         base_url = base_url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")
         self._http = httpx.AsyncClient(
@@ -329,6 +372,15 @@ class CallStateClient:
 
     async def closed(self):  # the call is over for this worker; frees the call's line in call-state
         return await self._call("POST", "closed")
+
+    async def directives(self, after: int, wait: float):  # long poll: returns as soon as a directive exists
+        return await self._call("GET", "directives", params={"after": after, "wait": wait}, timeout=wait + 5)
+
+    async def cancel_escalation(self):  # no retry: the caller said it once
+        return await self._call("POST", "escalation/cancel", json={})
+
+    async def escalate(self, trigger, reason, attachment=None):  # the whole answer: eid, state, mode, directives
+        return await self._call("POST", "escalate", json={"trigger": trigger, "reason": reason, "attachment": attachment})
 
     # the card argument is a per-call handle ("card-1"); the bank's card id never reaches a worker
     async def list_cards(self, flow=False):
@@ -508,11 +560,19 @@ async def retry_first_report(client, shutdown, pause: float = 2.0, tries: int = 
     shutdown("caller join not recorded")
 
 
-def guard_turn(message):
-    """Caller speech reaches the model as quoted data when the screen flags it."""
+def guard_turn(message) -> bool:
+    """Caller words (spoken or typed) reach the model, history, traces and transcript masked (mask_display: a PIN, card
+    number, CVV, a 4+ digit run, every number on a line that names a secret), and as quoted data when the screen flags
+    them. The screen reads the raw text; only masked text is stored. Code that needs the digits reads them before this
+    runs (the confirmation's yes/no, the collect classifier). Returns whether the screen flagged the turn."""
     text = message.text_content or ""
-    if screen(text).flagged:
-        message.content = [quote_untrusted(text, "caller_speech")]
+    masked = mask_display(text)
+    flagged = screen(text).flagged
+    if flagged:
+        message.content = [quote_untrusted(masked, "caller_speech")]
+    elif masked != text:
+        message.content = [masked]
+    return flagged
 
 
 def _spoken_date(ts: str) -> str:

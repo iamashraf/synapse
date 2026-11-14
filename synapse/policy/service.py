@@ -214,7 +214,7 @@ class Decider:
                     raise HTTPException(503, "audit unavailable") from None
         if d.allow:
             state = scope.setdefault("state", {})
-            state["decided"], state["decision"] = True, d
+            state["decided"], state["decision"], state["subject"] = True, d, subject  # the outcome row names the same subject
         return d
 
     def outcome(self, request: Request, subject: Subject, action: str, *, ok: bool, reason: str = "",

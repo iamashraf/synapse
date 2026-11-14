@@ -19,8 +19,8 @@ def test_a_missing_flow_is_not_yet_not_a_failure(tmp_path):
     assert v == "NOT YET"
 
 
-def test_person_line_does_not_exist_yet_so_it_stays_not_yet():
-    assert list(verdicts(PERSON, ROOT).values()) == ["NOT YET"]
+def test_person_line_is_in_and_passes_every_check():
+    assert list(verdicts(PERSON, ROOT).values()) == ["PASS", "PASS"]
 
 
 @pytest.mark.parametrize("case", [LOST, PRODUCT, CHAT], ids=["lost_card", "product", "chat"])
@@ -49,6 +49,11 @@ def test_account_is_read_only_and_needs_no_dispute_tool():
 def test_an_account_flow_that_grants_a_state_changing_tool_fails_read_only(tmp_path):
     put(tmp_path, "account_line", "v001.yaml", (p.REPO / "flows/main_line/v002.yaml").read_text())  # grants request_freeze
     assert verdicts(ACCOUNT, tmp_path)[f"{ACCOUNT.name}: read-only"] == "FAIL"
+
+
+def test_the_repo_person_line_flow_passes_its_case():
+    got = verdicts(p.CASES[3], p.store.FLOWS_ROOT)
+    assert got and set(got.values()) == {"PASS"}, got
 
 
 def test_a_flow_that_grants_a_forbidden_tool_fails(tmp_path):

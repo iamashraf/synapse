@@ -1,0 +1,235 @@
+"""Worker-side escalation routes: escalate, long-poll directives, cancel. Authenticated with the call's worker token."""
+import asyncio
+import json
+import threading
+import time
+
+import httpx
+import pytest
+
+from tests.test_staff_escalation import STAFF, World
+
+
+@pytest.fixture
+def w(tmp_path, monkeypatch):
+    return World(tmp_path, monkeypatch)
+
+
+def call_of(w, ready=True):
+    if ready:
+        w.ready()  # with nobody signed in the escalation is unstaffed at once
+    call = w.c.post("/calls").json()
+    cid = call["call_id"]
+    return cid, {"Authorization": f"Bearer {w.app.state.calls[cid]['worker_token']}"}
+
+
+AID, DAY = "0123456789abcdef0123456789abcdef", "2025-01-31"
+PASSAGE = {"passage_id": "p", "document": "d", "heading_path": "h", "effective_date": DAY, "text": "x" * 1200}
+
+
+def att(**kw):
+    """A valid knowledge attachment, as the knowledge worker sends it."""
+    return {"question": "hello", "agent": "faq", "status": "replaced", "gate_score": 0.4, "cited": [],
+            "passages": [], **kw}
+
+
+def esc(w, cid, h, **kw):
+    return w.c.post(f"/calls/{cid}/escalate", headers=h, json={"trigger": "caller_request", "reason": "asked_for_person", **kw})
+
+
+def test_escalate_then_directives(w):
+    cid, h = call_of(w)
+    r = esc(w, cid, h, attachment=att(question="card 4111 1111 1111 1111 lost"))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["mode"] == "waiting" and body["state"] in ("queued", "offered") and body["directives"]
+    assert "4111 1111 1111 1111" not in str(w.app.state.escalation.store.open_escalation_of(cid).attachment)
+    d = w.c.get(f"/calls/{cid}/directives", params={"after": 0, "wait": 0}, headers=h).json()
+    assert d["mode"] == "waiting" and d["directives"][0]["seq"] == body["directives"][0]["seq"]
+    assert w.c.get(f"/calls/{cid}/directives", params={"after": d["directives"][-1]["seq"]}, headers=h).json()["directives"] == []
+
+
+def test_long_poll_early_and_timeout(w):
+    cid, h = call_of(w)
+    t = time.monotonic()
+    assert w.c.get(f"/calls/{cid}/directives", params={"wait": 1}, headers=h).json() == {"directives": [], "mode": "active"}
+    assert time.monotonic() - t >= 0.9
+    threading.Timer(0.5, lambda: w.app.state.escalation.trigger(cid, "front_door", "caller_request", "asked_for_person")).start()
+    t = time.monotonic()
+    d = w.c.get(f"/calls/{cid}/directives", params={"wait": 10}, headers=h).json()
+    assert d["directives"] and time.monotonic() - t < 3
+
+
+def test_cancel_returns_to_active(w):
+    cid, h = call_of(w)
+    esc(w, cid, h)
+    r = w.c.post(f"/calls/{cid}/escalation/cancel", headers=h, json={})
+    assert r.status_code == 200 and r.json()["mode"] == "active"
+    r = w.c.post(f"/calls/{cid}/escalation/cancel", headers=h, json={})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "conflict"
+
+
+@pytest.mark.parametrize("hdr", [{}, {"Authorization": "Bearer nope"}, {"X-Staff-Token": STAFF}])
+def test_bad_worker_token_refused(w, hdr):
+    cid, _ = call_of(w)
+    assert esc(w, cid, hdr).status_code == 403
+    assert w.c.get(f"/calls/{cid}/directives", headers=hdr).status_code == 403
+    assert w.c.post(f"/calls/{cid}/escalation/cancel", headers=hdr, json={}).status_code == 403
+
+
+def test_flag_off_routes_absent(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, humans=False)
+    cid, h = call_of(w, ready=False)
+    assert esc(w, cid, h).status_code in (404, 405)  # the static "/" mount answers a POST with 405
+    assert w.c.get(f"/calls/{cid}/directives", headers=h).status_code == 404
+
+
+def test_worker_client_end_to_end(w):
+    from synapse.workers.common import CallStateClient
+    cid, h = call_of(w)
+    tok = h["Authorization"].split()[1]
+
+    async def go():
+        c = CallStateClient(cid, tok, agent="front_door", base_url="http://127.0.0.1:8800", transport=httpx.ASGITransport(app=w.app))
+        a = await c.escalate("caller_request", "asked_for_person")
+        d = await c.directives(0, 1)
+        return a, d
+    a, d = asyncio.run(go())
+    assert a["mode"] == "waiting" and d["directives"][0]["key"] == a["directives"][0]["key"]
+
+
+def test_escalate_body_cap_is_16k(w):
+    cid, h = call_of(w)
+    big = {"trigger": "caller_request", "reason": "asked_for_person", "attachment": att(passages=[PASSAGE] * 5)}
+    assert w.c.post(f"/calls/{cid}/escalate", headers=h, json=big).status_code == 200  # was 413 at 4096
+    huge = {**big, "attachment": {"summary": "x" * 17000}}
+    assert w.c.post(f"/calls/{cid}/escalate", headers=h, json=huge).status_code == 413
+
+
+@pytest.mark.parametrize("q", ["wait=nan", "wait=inf", "wait=-1", "wait=31", "after=-1"])
+def test_directives_query_bounded(w, q):
+    cid, h = call_of(w)
+    assert w.c.get(f"/calls/{cid}/directives?{q}", headers=h).status_code == 422
+
+
+def test_escalate_hits_rule_P40_and_audits_the_same_action(tmp_path, monkeypatch):
+    from tests.test_callstate_policy import chain_rows, make_chain
+    chain = make_chain(tmp_path)
+    w = World(tmp_path, monkeypatch, audit_chain=chain)
+    cid, h = call_of(w)
+    assert esc(w, cid, h).status_code == 200
+    decision = chain_rows(chain, action="escalation.raise", call_id=cid, kind="attempt")
+    assert [(r["decision"], r["rule_id"]) for r in decision] == [("allow", "P40")]
+    assert {r["action"] for r in chain_rows(chain, call_id=cid) if r["action"].startswith("escalation.")} == {"escalation.raise"}
+    assert {r["action"] for r in w.rows() if r["call_id"] == cid} == {"escalation.raise"}  # the route's own row
+
+
+def test_a_refused_escalate_closes_its_attempt_as_a_refusal_in_both_logs(tmp_path, monkeypatch):
+    from tests.test_callstate_policy import chain_rows, make_chain
+    chain = make_chain(tmp_path)
+    w = World(tmp_path, monkeypatch, audit_chain=chain)
+    cid, h = call_of(w)
+    eng = w.app.state.escalation  # the model caps the attachment (a 422); the engine's own cap is the second line
+    for a in ({"x": "x" * 13000}, {"x": "1234 a " * 1700}):  # the second is under the cap raw, over it once the digits are masked
+        with pytest.raises(Exception, match="attachment_too_large"):
+            eng.trigger(cid, "front_door", "caller_request", "asked_for_person", attachment=a)
+    assert eng.store.open_escalation_of(cid) is None
+    assert esc(w, cid, h, attachment=att(passages=[PASSAGE] * 7)).status_code == 422
+
+
+@pytest.mark.parametrize("field,value", [("trigger", "bogus"), ("reason", "pin 1234 card 4111111111111111"), ("reason", "bogus")])
+def test_trigger_and_reason_outside_the_closed_lists_are_422_and_close_the_attempt(tmp_path, monkeypatch, field, value):
+    from tests.test_callstate_policy import chain_rows, make_chain
+    chain = make_chain(tmp_path)
+    w = World(tmp_path, monkeypatch, audit_chain=chain)
+    cid, h = call_of(w)
+    assert esc(w, cid, h, **{field: value}).status_code == 422
+    rows = chain_rows(chain, action="escalation.raise", call_id=cid)
+    assert [(r["kind"], r["decision"]) for r in rows] == [("attempt", "allow"), ("outcome", "error")]
+    assert w.app.state.escalation.store.open_escalation_of(cid) is None and not chain.degraded
+
+
+@pytest.mark.parametrize("trigger,reason", [("regulated_topic", t) for t in
+                                            ("complaint", "bereavement", "fraud", "financial_difficulty", "vulnerability", "legal", "investment")]
+                         + [(t, t) for t in ("knowledge_refused", "regulated_topic", "low_confidence")])
+def test_the_knowledge_workers_triggers_and_reasons_are_accepted(w, trigger, reason):
+    cid, h = call_of(w)
+    assert esc(w, cid, h, trigger=trigger, reason=reason).status_code == 200
+
+
+def test_every_string_in_the_attachment_is_masked_before_it_is_stored(w):
+    cid, _ = call_of(w)
+    a = {"question": "my pin is 4321", "summary": "card 4111 1111 1111 1111", "passages": [{"text": "pin four three two one"}],
+         "nested": {"deep": ["1234"]}}
+    w.app.state.escalation.trigger(cid, "front_door", "caller_request", "asked_for_person", attachment=a)  # the engine takes any dict
+    stored = json.dumps(w.app.state.escalation.store.open_escalation_of(cid).attachment)
+    for secret in ("4321", "4111", "four three two one", "1234"):
+        assert secret not in stored, secret
+
+
+def _closed_422(w, chain, cid, h, **kw):
+    from tests.test_callstate_policy import chain_rows
+    assert esc(w, cid, h, **kw).status_code == 422
+    assert w.app.state.escalation.store.open_escalation_of(cid) is None and not chain.degraded
+    assert chain_rows(chain, action="escalation.raise", call_id=cid, kind="outcome")[0]["reason"] == "invalid request"
+    assert [(r["outcome"], r["reason"]) for r in w.rows() if r["call_id"] == cid] == [("refused", "invalid request")]
+
+
+@pytest.mark.parametrize("bad", [{"num_card": 4111111111111111, "num_pin": 1357}, {"card 4111111111111111": "x"}, {"answer_id": AID},
+                                 {"answer_id": "41111111111111111357135713571357"}, {"gate_score": "x"}, {"gate_score": 4111111111111111},
+                                 {"gate_score": "4111111111111111"}, {"gate_score": 1357}, {"gate_score": -1357},
+                                 {"passages": [{**PASSAGE, "effective_date": "1357-98-76"}]},
+                                 {"passages": [{**PASSAGE, "effective_date": "٢٠٢٥-٠١-٣١"}]}, {"passages": [{**PASSAGE, "extra": "x"}]}])
+def test_numeric_leaves_arbitrary_keys_and_bad_ids_in_the_attachment_are_422_and_nothing_is_stored(tmp_path, monkeypatch, bad):
+    from tests.test_callstate_policy import make_chain
+    chain = make_chain(tmp_path)
+    w = World(tmp_path, monkeypatch, audit_chain=chain)
+    cid, h = call_of(w)
+    _closed_422(w, chain, cid, h, attachment={**att(), **bad})
+    assert "4111111111111111" not in json.dumps(w.rows()) and "1357" not in json.dumps(w.rows())
+
+
+def test_a_valid_knowledge_attachment_keeps_its_id_and_date_and_masks_its_text(w):
+    cid, h = call_of(w)
+    p = {**PASSAGE, "text": "card 4111 1111 1111 1111"}
+    assert esc(w, cid, h, attachment=att(question="my pin is 4321", passages=[p])).status_code == 200
+    a = w.app.state.escalation.store.open_escalation_of(cid).attachment
+    assert "answer_id" not in a and a["passages"][0]["effective_date"] == DAY
+    assert "4321" not in a["question"] and "4111" not in a["passages"][0]["text"]
+
+
+def test_an_unexpected_error_in_escalate_is_a_registered_reason_and_one_legacy_row(tmp_path, monkeypatch):
+    from tests.test_callstate_policy import chain_rows, make_chain
+    chain = make_chain(tmp_path)
+    w = World(tmp_path, monkeypatch, audit_chain=chain)
+    cid, h = call_of(w)
+    def boom(*a, **k):
+        raise RuntimeError("secret 4111111111111111")
+    monkeypatch.setattr(w.app.state.escalation, "trigger", boom)
+    with pytest.raises(RuntimeError):
+        esc(w, cid, h)
+    assert chain_rows(chain, action="escalation.raise", call_id=cid, kind="outcome")[0]["reason"] == "state unavailable"
+    assert [(r["outcome"], r["reason"]) for r in w.rows() if r["call_id"] == cid] == [("error", "state unavailable")]
+
+
+def test_key_masking_in_the_engine_is_defence_in_depth(w):
+    cid, _ = call_of(w)
+    w.app.state.escalation.trigger(cid, "front_door", "caller_request", "asked_for_person",
+                                   attachment={"4111 1111 1111 1111": "a", "five five five five": "b"})
+    stored = json.dumps(w.app.state.escalation.store.open_escalation_of(cid).attachment)
+    assert "4111" not in stored and "five five" not in stored
+
+
+@pytest.mark.parametrize("raw", ["NaN", "Infinity", "-Infinity", "1e400", "-1e400"])
+def test_non_finite_gate_scores_on_the_wire_are_422_and_nothing_is_stored(tmp_path, monkeypatch, raw):
+    import json as j
+    from tests.test_callstate_policy import chain_rows, make_chain
+    chain = make_chain(tmp_path)
+    w = World(tmp_path, monkeypatch, audit_chain=chain)
+    cid, h = call_of(w)
+    body = j.dumps({"trigger": "caller_request", "reason": "asked_for_person", "attachment": {**att(), "gate_score": 0}}).replace('"gate_score": 0', f'"gate_score": {raw}')
+    r = w.c.post(f"/calls/{cid}/escalate", headers={**h, "Content-Type": "application/json"}, content=body)
+    assert r.status_code == 422
+    assert w.app.state.escalation.store.open_escalation_of(cid) is None and not chain.degraded
+    assert [(x["outcome"], x["reason"]) for x in w.rows() if x["call_id"] == cid] == [("refused", "invalid request")]
+    assert chain_rows(chain, action="escalation.raise", call_id=cid, kind="outcome")[0]["reason"] == "invalid request"

@@ -30,6 +30,7 @@ from synapse.workers.front_door import FrontDoor
 from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
 from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
+from synapse.workers.waiting import DirectivePump, on_pump_done
 
 log = logging.getLogger(__name__)
 
@@ -69,6 +70,21 @@ SESSION_START = {"record": False, "session_host": False}
 AEC_WARMUP = 0.5
 
 
+def humans_enabled(env: Mapping[str, str]) -> bool:
+    """Callers may ask for a person (the request_human tool and the directive pump). Off unless ESCALATION_HUMANS=1."""
+    return env.get("ESCALATION_HUMANS") == "1"
+
+
+def fixed_line_say(session):
+    """The pump's voice: session.say, awaited, so it queues behind a line in progress. A failed say is logged, never raised."""
+    async def say(text: str) -> None:
+        try:
+            await session.say(text)
+        except Exception as e:
+            log.warning("could not speak a directive line: %s", type(e).__name__)
+    return say
+
+
 def turn_handling() -> TurnHandlingOptions:
     """The conversation-quality starting values (plan, "Starting values"); Task 7 measures them."""
     return TurnHandlingOptions(
@@ -76,8 +92,9 @@ def turn_handling() -> TurnHandlingOptions:
         # (agents inference/eot/detector.py:56-62); the weights are compiled into livekit-local-inference
         turn_detection=inference.TurnDetector(version="v1-mini"),
         endpointing={"min_delay": 0.3, "max_delay": 2.5},
-        # tools run only after a generation is scheduled, never on a speculative one (agent_activity.py:3868)
-        preemptive_generation={"enabled": True, "preemptive_tts": True},
+        # off: an early reply sends the raw transcript to the model before guard_turn masks it (PIN/PAN leak); a
+        # masked-preemptive variant is a later option. Explicit: the library's default is on.
+        preemptive_generation={"enabled": False},
         # mode "vad": the SDK would choose the cloud adaptive detector under dev mode (agent_activity.py:5342-5357)
         interruption={"enabled": True, "mode": "vad", "min_duration": 0.25},
     )
@@ -305,7 +322,9 @@ async def entrypoint(ctx: JobContext):
             await deps.engine.aclose()
             deps.engine = None
 
-    first = FrontDoor()
+    humans = humans_enabled(os.environ)
+    kw = {"humans": True} if humans else {}  # off: construct exactly as before
+    first = FrontDoor(**kw)
     if deps.engine is not None:  # the flow's position names the first agent; a redispatch lands on its own step
         first = deps.engine.first_agent or first
     consumed = 0  # last acked chat inbound id; a missing field or an unreadable record starts at 0
@@ -314,7 +333,7 @@ async def entrypoint(ctx: JobContext):
         try:
             record = await fetch_record(client)
             client.seed_seq(record)
-            first = resumed_agent(record)
+            first = resumed_agent(record, **kw)
             consumed = int(record.get("chat_consumed") or 0)
             before = asyncio.ensure_future(full_transcript(memory, "", True))
             t = asyncio.create_task(_set_attribute(ctx, record["active"]))
@@ -330,7 +349,7 @@ async def entrypoint(ctx: JobContext):
             active, consumed = rec["active"], int(rec.get("chat_consumed") or 0)
             if active != specialists.FRONT_DOOR:
                 if deps.engine is None:  # with a flow the position decides
-                    first = resolve(active)()
+                    first = resolve(active)(**kw)
         except Exception as e:  # the type only; the front door is the safe start
             log.warning("call %s: could not read the active agent: %s", call_id, type(e).__name__)
 
@@ -364,14 +383,26 @@ async def entrypoint(ctx: JobContext):
         if deps.engine is not None:
             deps.engine.agent_state(ev)  # a reply started: the next transition waits (briefly) for its report
 
+    heard = False  # a caller item was recorded since the last agent line
+
     @session.on("conversation_item_added")
     def _(ev):
+        nonlocal heard
         item = ev.item
         if item.type == "message" and item.role in ("user", "assistant") and (text := getattr(item, "text_content", None)):
+            origin = client.origin  # an agent line's: the reader sets chat when a typed turn starts
             if item.role == "user":  # the reader marks a typed turn by its id before feeding it; anything else is audio
-                client.origin = "chat" if item.id in client.typed_ids or deps.channel == "chat" else "voice"
+                origin = "chat" if item.id in client.typed_ids or deps.channel == "chat" else "voice"
+                client.typed_ids.discard(item.id)  # a lost turn's id stays until its late item comes
+                # mixed or unknown is chat (a wrong purge is the safe side): audio makes agent lines voice only when no
+                # typed turn is in flight or unrecorded. shortcut: a typed item that never records keeps it chat for the call
+                if origin == "chat" or not client.typed_ids:
+                    client.origin = origin
+            elif deps.channel != "voice" and not heard:  # a turn the hook stopped recorded no caller item: unknown, so chat
+                origin = "chat"
+            heard = item.role == "user"
             try:
-                transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], client.origin))
+                transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], origin))
             except asyncio.QueueFull:
                 log.warning("call %s: transcript line dropped, the queue is full", call_id)
         if item.type == "message":  # timings only, never the text; Task 7 reads these lines
@@ -402,6 +433,14 @@ async def entrypoint(ctx: JobContext):
     if down:
         await say_unavailable_and_end(session, ctx)
         return
+    if humans:  # speaks call-state's directives and follows its mode; a new worker starts in the mode call-state reports
+        def on_mode(mode: str) -> None:
+            deps.mode = mode
+        deps.pump = DirectivePump(client, fixed_line_say(session), on_mode)
+        t = asyncio.create_task(deps.pump.run())
+        background.add(t)  # cancelled with the other background tasks at shutdown
+        t.add_done_callback(background.discard)
+        t.add_done_callback(on_pump_done(on_mode))
 
     if channel != "voice":  # typed caller text is read for chat and chat+voice only
         def post(who: str, text: str) -> bool:

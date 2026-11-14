@@ -15,6 +15,7 @@ from knowledge_fakes import FakeEmbedder, count_words, psg, write
 from session_harness import harness
 
 from livekit.agents import llm
+from synapse.guard import mask_display
 from synapse.knowledge import search
 from synapse.knowledge.answers import OLD_SEARCH
 from synapse.knowledge.app import create_app
@@ -169,6 +170,29 @@ def test_cited_answer_spoken_without_markers_with_dated_source(tmp_path, placeme
     assert log["status"] == "cited" and log["passages"] == ["fees-international-payments#2"] and log["model_calls"] == 1
 
 
+def test_chat_answer_ends_with_the_cited_sources_by_number_and_heading(tmp_path, placement):
+    swift = ok(psg("fees-international-payments#2", "International payment fees > SWIFT", "A SWIFT payment costs £15.",
+                   document="International payment fees"))
+    h = kharness(tmp_path, knowledge={Q: swift, "premier swift fee": PREMIER}, channel="chat",
+                 responses=[call(Q, "search_knowledge", query="premier swift fee"),
+                            say(tool_out(PREMIER_P, start=2), "A SWIFT payment costs £15 [1]. Premier ones are free [2].")])
+    h.run(Q)
+    assert h.assistant_texts()[-1].endswith("effective 1 January 2026.\nSources: International payment fees > SWIFT, H")
+    from synapse.workers.lines import CHAT
+    same = [{**SWIFT_P, "n": 3, "heading_path": "A"}, {**PREMIER_P, "n": 1, "heading_path": "B"}, {**ISA_P, "n": 2, "heading_path": "A"}]
+    assert CHAT.source_line(same).endswith("\nSources: B, A")  # in n order, a shared heading once
+
+
+def test_chat_refusal_and_voice_answer_have_no_sources_line(tmp_path, placement):
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, channel="chat", responses=[say(Q, "A SWIFT payment costs £15.")])
+    h.run(Q)  # forced fake: no marker, so the answer is replaced
+    assert h.knowledge_log()[-1]["status"] == "replaced" and not any("Sources:" in t for t in h.assistant_texts())
+    (tmp_path / "v").mkdir()
+    v = kharness(tmp_path / "v", knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15 [1].")])
+    v.run(Q)
+    assert v.knowledge_log()[-1]["status"] == "cited" and not any("Sources:" in t for t in v.assistant_texts())
+
+
 def test_uncited_answer_replaced_by_refusal(tmp_path, placement):  # forced fake: a model that skips its citation
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15.")])
     h.run(Q)
@@ -287,8 +311,10 @@ def test_current_question_never_sees_2025_card_fees(tmp_path, placement):
 
 
 def test_past_question_sees_2025_and_source_names_edition(tmp_path, placement):
-    h = kharness(tmp_path, knowledge={QP: ok(CARD_NOW, CARD_2025)}, responses=[say(QP, "Card use abroad cost 2.99% [2].")])
+    # the search carries the caller's words masked (the year too); the past edition is chosen from the raw words, by code
+    h = kharness(tmp_path, knowledge={mask_display(QP): ok(CARD_NOW, CARD_2025)}, responses=[say(mask_display(QP), "Card use abroad cost 2.99% [2].")])
     h.run(QP)
+    assert h.knowledge.calls[0][0] == mask_display(QP) != QP
     assert "2025 edition, superseded document, effective 1 January 2025" in h.assistant_texts()[-1]
 
 
@@ -564,7 +590,7 @@ def test_escalation_attaches_passages_and_sources(tmp_path):
     h = kharness(tmp_path, knowledge={Q: {**ok(long), "low_confidence": True}}, responses=[say(Q, "A SWIFT payment costs £15 [1].")])
     h.run(Q); h.run("yes")
     a = h.escalations()[0]["attachment"]
-    assert a["agent"] == "products_loans" and a["answer_id"] and a["cited"] == ["fees-international-payments#2"]
+    assert a["agent"] == "products_loans" and "answer_id" not in a and a["cited"] == ["fees-international-payments#2"]
     p = a["passages"][0]
     assert p["document"] == "International payment fees" and p["effective_date"] == "2026-01-01" and 0 < len(p["text"]) <= 1200
     assert p["heading_path"] == "International payment fees > SWIFT" and set(p) == {"passage_id", "document", "heading_path", "effective_date", "text"}
@@ -617,7 +643,7 @@ def test_logs_carry_call_id_and_status_never_text_and_the_record_links_the_eid(t
     logs = escalation_logs()
     assert [r.get("escalation") for r in logs] == ["offered", "noted"] and all(r["call_id"] == h.call_id for r in logs)
     assert U not in CAPLOG.text and "pass your question" not in CAPLOG.text
-    assert h.knowledge.records[0]["escalation_eid"] == "e" * 32 and h.knowledge.records[0]["answer_id"] == h.escalations()[0]["attachment"]["answer_id"]
+    assert h.knowledge.records[0]["escalation_eid"] == "e" * 32 and "answer_id" not in h.escalations()[0]["attachment"]
 
 
 def test_failed_escalation_leaves_the_record_unlinked(tmp_path):
@@ -749,7 +775,15 @@ def test_a_plain_yes_in_any_case_escalates(tmp_path, said):
 
 def test_a_client_without_escalate_gets_the_plain_refusal_and_no_offer(tmp_path, placement):
     h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT})
-    h.deps.client = h._real_client   # call-state's own client: no `escalate` until piece 22
+    real = h._real_client
+
+    class NoEscalate:  # a client that has no `escalate` (CallStateClient now has one), everything else passes through
+        def __getattr__(self, name):
+            if name == "escalate":
+                raise AttributeError(name)
+            return getattr(real, name)
+
+    h.deps.client = NoEscalate()
     h.run(U)
     assert h.assistant_texts()[-1] == knowledge_refusal() and HUMAN_OFFER not in h.assistant_texts()[-1]
     h.run("yes")
@@ -777,7 +811,7 @@ def test_an_oversized_attachment_is_sent_without_its_passages(tmp_path):
              for i in range(6)]
     assert agent._arm_offer("a" * 32, "cited", [s["passage_id"] for s in shown], shown, "It costs £15. " + HUMAN_OFFER) == "offered"
     att = agent._pending[2]
-    assert att["passages"] == [] and att["question"] == Q and att["answer_id"] == "a" * 32 and len(att["cited"]) == 6
+    assert att["passages"] == [] and att["question"] == Q and "answer_id" not in att and len(att["cited"]) == 6
 
 
 def test_an_offer_that_was_not_spoken_cannot_be_accepted(tmp_path):
@@ -907,3 +941,33 @@ def test_when_the_speech_handle_symbol_is_missing_the_refusal_offers_no_human(tm
     assert h.escalations() == []
     warns = [r for r in CAPLOG.records if r.levelname == "WARNING" and "speech handle" in r.getMessage()]
     assert len(warns) == 1   # one per process still holds
+
+
+@pytest.mark.parametrize("seen,want", [([0.8], 0.8), ([1.0000001], 1.0), ([-0.2], 0.0), ([float("nan")], 0.0), ([float("inf")], 0.0), ([0.4, 0.9, 0.5], 0.9),
+                                      ([0.4111111111111111], 0.411), ([0.5555555555554444], 0.556), ([4.111111111111111e-05], 0.0)])
+def test_the_observed_gate_score_is_clamped_into_the_attachments_bounds(seen, want):
+    from synapse.workers.knowledge import KnowledgeAgent
+    a = object.__new__(KnowledgeAgent); a._gate, a._low = None, False
+    for g in seen:
+        a._observe({"gate_score": g})
+    assert a._gate == want
+
+
+def test_typed_turn_through_the_reader_gets_the_hooks_passage_in_the_model_call(tmp_path, placement):
+    from synapse.workers.chat_inbound import ChatReader
+
+    class Src:
+        typed_ids = set()
+
+        async def ack_chat(self, upto):
+            pass
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, channel="chat", responses=[say(Q, "A SWIFT payment costs £15 [1].")])
+    r = ChatReader(Src(), h.session, lambda w, t: True)
+
+    async def go():
+        await r.handle({"id": 1, "text": Q, "ts": "t", "channel": "chat"})
+        await h._settle_after_stop()
+    h.runner.run(go())
+    sent = h.llm.requests[0]
+    assert any(i.id.startswith(knowledge.BLOCK_ID) and "SWIFT payment costs" in (i.text_content or "") for i in sent.items)
+    assert len(h.knowledge.calls) == 1 and h.knowledge_log()[-1]["status"] == "cited"

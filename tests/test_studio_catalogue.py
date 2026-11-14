@@ -43,8 +43,7 @@ def _tools(cls):
     return {n for n, _ in inspect.getmembers(cls, is_function_tool)} - {"transfer"}
 
 
-# demo2's replacement-card tool and 61's verify_caller and forget_me have no Impl yet; the studio catalogue is 67's to extend (an Impl, or a PLANNED entry)
-AWAITING_67 = {"order_replacement_card", "verify_caller", "forget_me"}
+AWAITING_67 = {"verify_caller", "forget_me"}  # 61's front_door tools: no studio Impl yet (the studio catalogue is 67's to extend)
 NOT_OFFERED = {"open_dispute"}  # still PLANNED in the studio; call-state refuses it, so the model is not given the tool
 
 
@@ -64,7 +63,7 @@ def test_policy_rows_exist_in_policy_library():
 
 
 def test_planned_ids_not_grantable():
-    assert cat.PLANNED == {"check_balance", "list_transactions", "open_dispute"}
+    assert cat.PLANNED == {"open_dispute"}
     assert all(cat.get(p) is None for p in cat.PLANNED)
     assert not cat.PLANNED & cat.ALL_TOOL_NAMES
 

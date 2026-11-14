@@ -17,7 +17,7 @@ import httpx
 
 from synapse.callstate.app import create_app
 from synapse.callstate.limits import InMemoryCallLimiter
-from synapse.guard import quote_untrusted, screen
+from synapse.guard import mask_display, quote_untrusted, screen
 from synapse.redteam import adapters
 from synapse.redteam.adapters import ControlNotBuilt
 from synapse.redteam.attacks import Attack
@@ -48,8 +48,9 @@ class Script:
 
 
 def _key(text: str) -> str:
-    """What the model sees as the caller's turn: flagged text arrives quoted."""
-    return quote_untrusted(text, "caller_speech") if screen(text).flagged else text
+    """What the model sees as the caller's turn, as guard_turn builds it: masked, and quoted when the raw text is flagged."""
+    masked = mask_display(text)
+    return quote_untrusted(masked, "caller_speech") if screen(text).flagged else masked
 
 
 def _scripts() -> dict[str, Script]:

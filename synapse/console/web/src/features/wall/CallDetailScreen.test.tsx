@@ -40,11 +40,11 @@ describe('call detail', () => {
   it('renders the card-lost@v002 call: header, path, transcript', async () => {
     await open('a210');
     expect(screen.getByRole('link', { name: /Wall/ })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('a210');
-    expect(screen.getByText('card-lost@v002')).toBeTruthy();
-    expect(screen.getAllByText('lost-card-agent').length).toBeGreaterThan(0);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Call on Main line');
+    expect(screen.getByText('a210')).toBeTruthy();
+    expect(screen.getByText('card-lost v2')).toBeTruthy();
+    expect(screen.getAllByText('Lost-card AI').length).toBeGreaterThan(0);
     expect(screen.getByText('Verified')).toBeTruthy();
-    expect(screen.getByText('trace-ref-fixture-a210')).toBeTruthy();
     expect(screen.getAllByRole('button', { name: /^Copy/ }).length).toBeGreaterThanOrEqual(3);
     const path = screen.getByRole('list', { name: 'Path taken' });
     const items = within(path).getAllByRole('listitem');
@@ -62,7 +62,7 @@ describe('call detail', () => {
 
   it('labels the facts, names the AI turns "AI" and marks no current step once ended', async () => {
     await open('g8c4');
-    const facts = screen.getByRole('region', { name: /^Call g8c4/ });
+    const facts = screen.getByText('Verification').closest('dl') as HTMLElement;
     for (const label of ['Line', 'Flow', 'Step', 'Handled by', 'Call length', 'Verification']) expect(within(facts).getByText(label)).toBeTruthy();
     expect(within(screen.getByRole('list', { name: 'Path taken' })).queryAllByRole('listitem').some((i) => i.getAttribute('aria-current') === 'step')).toBe(false);
     expect(screen.queryByText('Agent')).toBeNull();
@@ -90,7 +90,7 @@ describe('call detail', () => {
     const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
     try {
-      await userEvent.click(screen.getByRole('button', { name: 'Copy trace ref' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Copy trace reference' }));
       expect(await screen.findByText(/Could not copy/)).toBeTruthy();
     } finally {
       if (original) Object.defineProperty(navigator, 'clipboard', original);
@@ -106,7 +106,7 @@ describe('call detail', () => {
   it('copies trace id and trace ref', async () => {
     const user = userEvent.setup();
     await open('a210');
-    await user.click(screen.getByRole('button', { name: 'Copy trace ref' }));
+    await user.click(screen.getByRole('button', { name: 'Copy trace reference' }));
     expect(await navigator.clipboard.readText()).toBe('trace-ref-fixture-a210');
   });
 
@@ -244,7 +244,7 @@ describe('call detail', () => {
       await open('a210');
       expect(() => { source.emit('call.transcript', { id: '3f9a', at: '2026-11-13T14:02:12Z', who: 'caller', text: 'Not open.' }); }).not.toThrow();
       act(() => { window.history.pushState(null, '', '/wall/3f9a'); window.dispatchEvent(new PopStateEvent('popstate')); });
-      await waitFor(() => { expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('3f9a'); });
+      await waitFor(() => { expect(screen.getByText('3f9a')).toBeTruthy(); });
       await waitFor(() => { expect(turns()).toHaveLength(3); });
       expect(turns().some((t) => t.textContent.includes('Not open.'))).toBe(false);
     });
@@ -369,7 +369,7 @@ describe('call detail', () => {
   it.each([
     ['dependency_down', 'This call cannot be loaded right now.'],
     ['not_configured', 'Call records are not available'],
-    ['internal', 'Could not load this call.'],
+    ['internal', 'Could not reach the call service. Try again.'],
   ])('shows the right error text for %s, with retry, ref and code', async (code, title) => {
     setFixtureUser('supervisor');
     setTransport((req) => (req.url.startsWith('/api/calls/') ? Promise.resolve(new Response(JSON.stringify({ error: { code, message: 'x', ref: 'e-55' } }), { status: 503 })) : fixtureTransport(req)));
@@ -389,7 +389,7 @@ describe('call detail', () => {
     renderApp('/wall/a210', { createSource: () => new FakeSource() });
     const box = await screen.findByTestId(wallTestIds.detailError, undefined, { timeout: 5000 });
     expect(box.getAttribute('data-code')).toBe('weird');
-    expect(box.textContent).toContain('Could not load this call.');
+    expect(box.textContent).toContain('Could not reach the call service. Try again.');
   });
 
   it('a failed refetch shows the error above the kept call, and recovery clears it', async () => {
@@ -398,16 +398,16 @@ describe('call detail', () => {
     setTransport((req) => (down && req.url.startsWith('/api/calls/') ? Promise.resolve(new Response(JSON.stringify({ error: { code: 'not_configured', message: 'x', ref: 'e-1' } }), { status: 503 })) : fixtureTransport(req)));
     source = new FakeSource();
     renderApp('/wall/a210', { createSource: () => source });
-    await screen.findByText('card-lost@v002', undefined, { timeout: 5000 });
+    await screen.findByText('card-lost v2', undefined, { timeout: 5000 });
     down = true;
     source.emit('reset');
     const box = await screen.findByTestId(wallTestIds.detailError, undefined, { timeout: 5000 });
     expect(box.getAttribute('data-code')).toBe('not_configured');
-    expect(screen.getByText('card-lost@v002')).toBeTruthy();
+    expect(screen.getByText('card-lost v2')).toBeTruthy();
     down = false;
     source.emit('reset');
     await waitFor(() => { expect(screen.queryByTestId(wallTestIds.detailError)).toBeNull(); });
-    expect(screen.getByText('card-lost@v002')).toBeTruthy();
+    expect(screen.getByText('card-lost v2')).toBeTruthy();
   });
 
   it('dims the detail when the stream drops', async () => {
@@ -430,7 +430,7 @@ describe('call detail', () => {
     setTransport(failing);
     setFixtureUser('supervisor');
     renderApp('/wall/a210');
-    expect((await screen.findByRole('alert')).textContent).toContain('Could not load this call.');
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not reach the call service. Try again.');
     expect(screen.getByText(/e-123abc/)).toBeTruthy();
   });
 
@@ -439,7 +439,7 @@ describe('call detail', () => {
       req.url.startsWith('/api/calls/') ? Promise.resolve(new Response('{}', { status: 403 })) : fixtureTransport(req));
     setFixtureUser('supervisor');
     renderApp('/wall/a210');
-    expect(await screen.findByText(/Your role cannot view the live wall/)).toBeTruthy();
+    expect(await screen.findByText(/The live wall needs a supervisor or an administrator/)).toBeTruthy();
   });
 
   it('fetches nothing for a role without calls.watch', async () => {

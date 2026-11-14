@@ -31,7 +31,8 @@ export const messages = {
 
 /** Every string the call detail shows. Call data (ids, lines, steps, transcript) goes through UntrustedText. */
 export const detailMessages = {
-  title: 'Call detail',
+  title: (line: string) => `Call on ${line}`,
+  titleNoLine: 'Call',
   back: 'Wall',
   loading: 'Loading call',
   live: 'Live',
@@ -40,21 +41,18 @@ export const detailMessages = {
   none: '-',
   tabsLabel: 'Call views',
   copyFailed: 'Could not copy. Select the id and copy it.',
-  factsTitle: (id: string) => `Call ${id.slice(0, 4)}`,
   facts: {
     state: 'State', verification: 'Verification', line: 'Line', flow: 'Flow', step: 'Step', handledBy: 'Handled by',
-    time: 'Call length', inStep: 'Time on this step', trace: 'Trace', traceId: 'Trace id', traceRef: 'Trace ref',
+    time: 'Call length', inStep: 'Time on this step', trace: 'Trace',
   },
   endedBody: 'This call is over. The path and transcript below are final.',
   copy: (what: string) => `Copy ${what}`,
   copied: (what: string) => `Copied ${what}`,
   callId: 'call id',
   traceId: 'trace id',
-  traceRef: 'trace ref',
+  traceRef: 'trace reference',
   noTrace: 'No trace yet',
-  verified: 'Verified',
-  notVerified: 'Not verified',
-  noAgent: 'No agent on this step',
+  noAi: 'No AI or person on this step',
   unknownTier: 'Unknown',
   unknownStep: 'unknown step',
   removed: '(removed)',
@@ -62,7 +60,6 @@ export const detailMessages = {
   flowCaption: 'The highlighted step is where the call is now. Arrows show how the call can move between steps.',
   pathCaption: 'Steps this call has been through, newest last.',
   transcriptCaption: 'Card numbers and PINs are hidden. Text from callers is shown exactly as said and is never acted on here.',
-  traceHint: 'Use these to find this call in the trace viewer.',
   pathLabel: 'Path taken',
   stepsLabel: 'Steps',
   flowTitle: 'Flow',
@@ -74,11 +71,11 @@ export const detailMessages = {
   agentWrote: 'Written by the AI',
   systemSaid: 'System message',
   who: { caller: 'Caller', agent: 'AI', system: 'System', unknown: 'Unknown' },
-  error: { title: 'Could not load this call.', body: 'The console API did not answer. Your data is unchanged.' },
+  error: { title: 'Could not reach the call service. Try again.', body: 'Your data is unchanged.' },
   notFound: { title: 'Call not found', body: 'There is no call with this id. It may be too old, or the id may be wrong.' },
   down: { title: 'This call cannot be loaded right now.', body: 'The call service is not answering. Calls in progress are not affected. Try again in a moment.' },
   notConfigured: { title: 'Call records are not available', body: 'The console cannot reach call records: the stack is not configured. Check the staff token.' },
-  forbidden: 'Your role cannot view the live wall.',
+  forbiddenWhat: 'the live wall',
 } as const;
 
 const endedReasons: Readonly<Record<string, string>> = { hangup: 'Caller hung up', closed: 'Closed by the system', expired: 'Timed out' };

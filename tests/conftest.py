@@ -41,3 +41,10 @@ def close_session_harnesses():
 
     if "session_harness" in sys.modules:  # only tests that built a harness pay for closing it
         sys.modules["session_harness"].close_all()
+
+
+@pytest.fixture
+def world(tmp_path):
+    from contract_world import build_world
+
+    return build_world(tmp_path)

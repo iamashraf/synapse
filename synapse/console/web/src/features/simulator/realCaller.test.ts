@@ -246,6 +246,12 @@ describe('real caller: verify identity from the demo route', () => {
     expect(await t.verify({ pin: '1' })).toEqual({ ok: true });
   });
 
+  it.each(['123', '12345', '12a4', '１２３４', ' 123', '1234\n'])('drops an entry whose card_last4 is %j', async (bad) => {
+    const { requests, result } = await run('Daniel Osei', () => json({ callers: [{ name: 'Daniel Osei', customer_id: 'C1002', card_last4: bad }] }));
+    expect(result).toEqual({ ok: false, unavailable: true });
+    expect(verifyBody(requests)).toEqual([]);
+  });
+
   it('does not send verify when no entry matches', async () => {
     const { requests, result } = await run('Zed Nobody', () => json(callers));
     expect(result).toEqual({ ok: false, unavailable: true });
@@ -265,5 +271,21 @@ describe('real caller: identity', () => {
     expect(await h.t.identity?.()).toBeUndefined();
     const g = setup((url) => created(url) ?? demo(url) ?? sseResponse([]));
     expect(await g.t.identity?.()).toBeUndefined();
+  });
+});
+
+describe('real caller: call id in paths', () => {
+  it('encodes an id with / or ? in every request path', async () => {
+    const id = 'a/b?c#d';
+    const enc = encodeURIComponent(id);
+    const { t, requests } = setup((url) => (url === '/calls' ? json({ call_id: id, room: 'r', keypad_token: 'tok' }) : demo(url) ?? (url.endsWith('/verify') ? json({ state: 'verified' }) : url.endsWith('/end') || url.endsWith('/messages') ? json({}) : sseResponse([]))));
+    await t.create('chat', 'l', 'Daniel Osei');
+    await t.send('hi');
+    await t.verify({ pin: '1' });
+    await t.hangup();
+    await settle();
+    const paths = requests.map((r) => r.url).filter((u) => u !== '/calls' && u !== '/api/demo/simulator');
+    expect(paths).toEqual(expect.arrayContaining([`/calls/${enc}/messages`, `/calls/${enc}/verify`, `/calls/${enc}/end`, `/calls/${enc}/chat/stream`]));
+    expect(paths.every((u) => u.startsWith(`/calls/${enc}/`))).toBe(true);
   });
 });

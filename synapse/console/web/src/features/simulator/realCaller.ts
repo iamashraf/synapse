@@ -90,7 +90,7 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
         const list = res.status === 200 ? ((await res.json()) as { callers?: unknown }).callers : undefined;
         for (const c of Array.isArray(list) ? list : []) {
           const { name, customer_id, card_last4 } = (c ?? {}) as Record<string, unknown>;
-          if ([name, customer_id, card_last4].every((v) => typeof v === 'string' && v.length > 0 && v.length <= 64)) found.set(name as string, { customer_id: customer_id as string, card_last4: card_last4 as string });
+          if ([name, customer_id].every((v) => typeof v === 'string' && v.length > 0 && v.length <= 64) && typeof card_last4 === 'string' && /^[0-9]{4}$/.test(card_last4)) found.set(name as string, { customer_id: customer_id as string, card_last4 });
         }
       } catch { /* unavailable, retried next time */ }
       return found;

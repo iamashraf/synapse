@@ -344,6 +344,70 @@ def test_the_cue_does_not_cross_lines_and_masking_is_idempotent():
     assert mask_display(out) == out
 
 
+# --- cue "code" (weak: 3-digit bar on that line), "three digits", "digits on the back", and spoken forms after a cue
+@pytest.mark.parametrize("text", [
+    "the code is 482", "code 4 8 2", "the code is four eight two", "area code 020", "the three digits on the back are 123", "three digits: 1 2 3",
+    "the digits on the back are four eight two", "digits on the back 123", "3 digits 482",
+    "the code is one twenty three", "the cvv is one twenty three", "pin four eighty two", "cvv one two three", "the security code is one hundred and twenty three"])
+def test_mask_display_withholds_cue_code_digits_and_spoken_forms(text):
+    out = mask_display(text)
+    assert "[number withheld]" in out and not re.search(r"\d{2,}|four|eight|twenty|hundred|one two|2 3| 4 | 8 ", out), out
+
+
+@pytest.mark.parametrize("text", ["I have 3 cards", "at 10 past 4", "my postcode is 482", "code 12", "the code is one of three", "the code is wrong", "250 pounds, the code is wrong", "the code is wrong, I paid 250 pounds", "codex 482",
+                                  "I have three cards", "ten past four", "one twenty three main street", "press 1 for the code"])
+def test_mask_display_cue_code_leaves_ordinary_lines_readable(text):
+    assert mask_display(text) == text
+
+
+# --- a 2-digit-year date of birth loses day and month too
+@pytest.mark.parametrize("text", ["14 March 88", "born on 14 March 88", "14th of March '88", "3 Sept 91", "1st Jan 05", "22, February, 79", "14 March 1988", "14 Jun 88", "14 Sept. 88", "14 March 2010", "14 March 1900"])
+def test_mask_display_withholds_a_two_digit_year_dob(text):
+    out = mask_display(text)
+    assert not re.search(r"14|22|March|Sept|Jan|February|88|91|79|1988", out.replace("born on", "")), out
+
+
+@pytest.mark.parametrize("text", ["I have 3 cards", "at 10 past 4", "the 14th of March", "March 88", "see you 5 May at 10", "5 May 10:30", "5 May 10 am", "on 14 March I called",
+                                  "5 May 20 pounds", "3 June 25 quid", "5 May 20p", "5 May 20 GBP", "5 May 15%", "114 March 88"])
+
+def test_mask_display_dob_rule_leaves_ordinary_dates_readable(text):
+    assert mask_display(text) == text
+
+
+@pytest.mark.parametrize("text", ["effective 1 January 2026", "effective from 1 Jan 2026", "from 1 January 2011 to 31 December 2026", "13 November 2026", "1 Jan 2026",
+                                  "the 3rd of June 2030", "valid until March 2026", "from Sept. 2030", "expires Mar. 2026", "until May 2099"])
+def test_a_year_2011_to_2099_after_a_dated_month_stays_readable(text):  # knowledge answers quote effective dates
+    assert mask_display(text) == text
+
+
+@pytest.mark.parametrize("text", [
+    "my pin is 2026", "2026", "January my pin is 2026", "January 2026 pin 2026", "in 2026", "January, 2026", "May 2010", "March 2100", "14 March 2005", "14 March 1988",
+    "January 20261", "January 2026", "you may 2026", "it's may 2026", "the code is may 2026", "last four june 2043", "1 summar 2026", "my pin is\nJanuary 2026",
+    "pin 1 January 2026", "1 January 2026 pin", "14 March 2000", "14 March 2009", "14 March 2010", "from 2026",
+    "born 14 march 2015", "date of birth 14 mar 2015", "my daughter was born in June 2014", "dob march 2015", "her birthday is 3 june 2018",
+    "born 1 January 2026 effective", "may 2026 until later", "from summar 2026", "123 January 2026", "from may 2005", "from may 2000", "from may 2010", "dob 14 march 2015", "from 1 January 2026 my birth"])
+def test_a_year_is_withheld_without_a_dated_month_or_on_a_birth_line(text):
+    out = mask_display(text)
+    assert "[number withheld]" in out and not re.search(r"2026|2010|2100|2005|1988|20261|2043|2015|2014|2018|2000|2009|2005", out), out
+
+
+def test_a_birth_year_up_to_2010_withholds_the_whole_date():
+    assert [mask_display(f"14 March {y}") for y in (2000, 2005, 2009, 2010)] == ["[number withheld]"] * 4
+
+
+def test_14_march_2011_is_the_first_readable_year():
+    assert mask_display("14 March 2011") == "14 March 2011" and mask_display("14 March 2010") != "14 March 2010"
+
+
+@pytest.mark.parametrize("unit", ["may 2026 ", "mar" + " " * 9 + "2026 ", "from may 2026 ", "1 mar 2026 ", "born 1 mar 2026 "])
+def test_the_date_year_exception_is_linear_on_long_hostile_input(unit):  # the year look-back is bounded, not a scan from the start
+    import time
+    text = unit * (50_000 // len(unit))
+    start = time.perf_counter()
+    mask_display(text)
+    assert time.perf_counter() - start < 1.0, unit
+
+
 @pytest.mark.parametrize("unit", ["pin ", "one-", "one", "one ", "pin1 ", "cvv 4 ", "one time ", "p i n ", "security ", "otp1,"])
 def test_cue_rules_are_linear_on_long_hostile_input(unit):
     import time

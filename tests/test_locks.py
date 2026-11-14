@@ -52,3 +52,9 @@ def test_stt_build_dependencies_are_hash_checked() -> None:
     assert setuptools, "setuptools build pin is not in uv.lock"
     hashes = [w["hash"] for w in setuptools[0].get("wheels", [])] + [setuptools[0].get("sdist", {}).get("hash", "")]
     assert any(h.startswith("sha256:") for h in hashes)
+
+
+def test_langgraph_lock_is_a_fresh_export() -> None:
+    r = uv(ROOT, "export", "--locked", "--only-group", "langgraph", "--no-emit-project", "--format", "requirements-txt")
+    assert r.returncode == 0, r.stderr
+    assert (ROOT / "deploy" / "requirements-langgraph.lock").read_text() == r.stdout

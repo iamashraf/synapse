@@ -17,7 +17,7 @@ def src_id(repo) -> str:
 
 
 def make_repo(tmp_path):
-    for p, text in {"synapse/a.py": "1", "prompts/p.md": "1", "deploy/requirements.lock": "1", "deploy/providers.toml": "1", "deploy/synapse.Dockerfile": "1", "tests/t.py": "1"}.items():
+    for p, text in {"synapse/a.py": "1", "prompts/p.md": "1", "deploy/requirements.lock": "1", "deploy/requirements-langgraph.lock": "1", "deploy/providers.toml": "1", "deploy/synapse.Dockerfile": "1", "tests/t.py": "1"}.items():
         (tmp_path / p).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / p).write_text(text)
     git(tmp_path, "init", "-q")
@@ -32,7 +32,7 @@ def test_id_follows_every_file_the_image_copies(tmp_path):
     assert base == src_id(repo) and len(base) == 64
     (repo / "tests/t.py").write_text("2")  # not copied into the image
     assert src_id(repo) == base
-    for rel in ("synapse/a.py", "prompts/p.md", "deploy/requirements.lock", "deploy/providers.toml", "deploy/synapse.Dockerfile"):
+    for rel in ("synapse/a.py", "prompts/p.md", "deploy/requirements.lock", "deploy/requirements-langgraph.lock", "deploy/providers.toml", "deploy/synapse.Dockerfile"):
         (repo / rel).write_text("2")  # an uncommitted edit counts: the image copies the working tree
         changed = src_id(repo)
         assert changed != base, rel

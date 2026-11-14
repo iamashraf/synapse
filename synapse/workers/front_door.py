@@ -17,12 +17,14 @@ class FrontDoor(SynapseAgent):
 
     @function_tool
     @timed_tool
-    async def check_verification(self) -> str:
+    async def check_verification(self, context: RunContext) -> str:
         """Check how far the caller has verified. Returns only unverified, voice_verified or strong_verified."""
         try:
-            tier = (await self.session.userdata.client.get_record())["tier"]
+            async with self.checking(context):
+                tier = (await self.session.userdata.client.get_record())["tier"]
         except Exception:
-            return "Cannot check right now."
+            self.session.say(self.session.userdata.lines.BANK_DOWN)
+            raise StopResponse()
         if tier == "strong_verified":  # keypad callers: once per call, only with the flag
             await offer_enrolment(self.session.userdata, self.session)
         return tier

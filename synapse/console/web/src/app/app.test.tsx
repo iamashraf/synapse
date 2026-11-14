@@ -40,7 +40,7 @@ describe('shell', () => {
     renderApp('/desk');
     await screen.findByRole('main');
     await userEvent.keyboard('{Alt>}2{/Alt}');
-    expect(window.location.pathname).toBe('/my-calls');
+    expect(window.location.pathname).toBe('/desk/calls');
   });
 
   it('shows a not-found page for an unknown path', async () => {
@@ -51,7 +51,7 @@ describe('shell', () => {
   it('shows "Not available" and loads no data for a route the role lacks', async () => {
     const spy = vi.fn(fixtureTransport);
     setTransport(spy);
-    renderApp('/admin/users');
+    renderApp('/users');
     expect(await screen.findByText('Not available')).toBeTruthy();
     await screen.findByRole('main');
     expect(spy.mock.calls.map(([request]) => request.url)).toEqual(['/api/me']);
@@ -173,9 +173,9 @@ describe('fixture user switcher', () => {
 });
 
 describe('route table', () => {
-  it('has a guard on every route except settings and the fixture screen', () => {
+  it('has a guard on every route except settings, activate and the fixture screen', () => {
     const open = routes.filter((route) => route.permission === null).map((route) => route.path);
-    expect(open.sort()).toEqual(['/settings', '/states']);
+    expect(open.sort()).toEqual(['/activate', '/settings', '/states']);
   });
 
   it('has no two routes that match the same path', () => {
@@ -189,7 +189,7 @@ describe('route table', () => {
     const expected = [
       '/desk', '/desk/call/:cid', '/desk/wrapup/:cid', '/wall', '/wall/:cid', '/team', '/quality', '/quality/:cid',
       '/knowledge/answers', '/knowledge/answers/:aid', '/knowledge/documents', '/knowledge/documents/:doc',
-      '/admin/users', '/admin/users/:uid', '/admin/privacy', '/audit', '/settings', '/flows', '/flows/:name', '/lines',
+      '/users', '/users/:uid', '/admin/privacy', '/audit', '/settings', '/flows', '/flows/:name', '/lines',
     ];
     const have = routes.map((route) => route.path);
     expect(expected.filter((path) => !have.includes(path))).toEqual([]);

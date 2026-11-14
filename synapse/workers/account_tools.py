@@ -1,11 +1,14 @@
 """Account tools for an agent: balance and recent transactions, read from call-state. Disputes are not offered to the model:
 call-state refuses open_dispute for every caller until it has a confirmation of its own."""
-from livekit.agents import RunContext, function_tool
+from livekit.agents import RunContext, StopResponse, function_tool
 
 from synapse.workers.base import CallDeps, timed_tool
 from synapse.workers.common import safe_tool_result
 
-DOWN = "Cannot reach the bank right now. Tell the caller you cannot help at the moment."
+def bank_down(context: RunContext[CallDeps]):
+    """Call-state is unreachable: code says the fixed line and the model says nothing more (as KNOWLEDGE_DOWN)."""
+    context.session.say(context.userdata.lines.BANK_DOWN)
+    raise StopResponse()
 
 
 class AccountTools:
@@ -19,7 +22,7 @@ class AccountTools:
             async with self.checking(context):
                 r = await context.userdata.client.get_balance()
         except Exception:
-            return DOWN
+            bank_down(context)
         return self._refusal(r) if "refused" in r else f"The balance is {r['balance']} pounds."
 
     @function_tool
@@ -30,7 +33,7 @@ class AccountTools:
             async with self.checking(context):
                 r = await context.userdata.client.list_transactions()
         except Exception:
-            return DOWN
+            bank_down(context)
         if "refused" in r:
             return self._refusal(r)
         return safe_tool_result("\n".join(f"{t['txn']}: {t['posted']}, {t['amount']}, {t['description']}" for t in r["transactions"]))

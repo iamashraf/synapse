@@ -194,3 +194,68 @@ def test_tool_entries_are_accepted_and_need_approval(tmp_path):
     m.write_text('[[tool]]\nname="uv"\nversion="0.13.5"\n')
     r = run(m, "approved")
     assert r.returncode == 1 and "not approved: uv" in r.stdout
+
+
+def _optional_manifest(tmp_path, path, sha="0" * 64, optional="optional=true\n"):
+    m = tmp_path / "m.toml"
+    m.write_text(f'[[file]]\nname="o"\npath="{path}"\nsha256="{sha}"\nurl="https://x/o.onnx"\n{optional}approved=true\n')
+    return m
+
+
+def test_optional_missing_file_is_no_failure_even_strict(tmp_path):
+    m = _optional_manifest(tmp_path, tmp_path / "o.onnx")
+    for args in (("files",), ("files", "--strict")):
+        assert run(m, *args).returncode == 0
+    assert run(_optional_manifest(tmp_path, tmp_path / "o.onnx", optional=""), "files", "--strict").returncode == 1
+
+
+def test_optional_present_file_gets_the_full_check(tmp_path):
+    f = tmp_path / "o.onnx"; f.write_bytes(b"abc")
+    r = run(_optional_manifest(tmp_path, f), "files", "--strict")
+    assert r.returncode == 1 and "sha256 mismatch: o" in r.stdout
+    assert run(_optional_manifest(tmp_path, f, sha=sha256_of(f)), "files", "--strict").returncode == 0
+    g = tmp_path / "o.pkl"; g.write_bytes(b"abc")
+    assert "format" in run(_optional_manifest(tmp_path, g, sha=sha256_of(g)), "files", "--strict").stdout
+
+
+def _fetch_main(tmp_path, monkeypatch, argv, entries):
+    from scripts import fetch_models
+    calls = []
+    monkeypatch.setattr(fetch_models, "load", lambda: {"file": entries})
+    monkeypatch.setattr(fetch_models, "fetch", lambda e, **kw: calls.append((e["name"], kw)) or True)
+    monkeypatch.setattr(sys, "argv", ["fetch_models.py", *argv])
+    return fetch_models.main(), calls
+
+
+def test_fetch_main_skips_optional_unless_asked(tmp_path, monkeypatch):
+    entries = [{"name": "a", "url": "https://x/a"}, {"name": "b", "url": "https://x/b", "optional": True}]
+    assert _fetch_main(tmp_path, monkeypatch, [], entries) == (0, [("a", {})])
+    assert _fetch_main(tmp_path, monkeypatch, ["--with-optional"], entries)[1] == [("a", {}), ("b", {})]
+
+
+def test_fetch_main_passes_the_entrys_max_bytes_and_rejects_bad_ones(tmp_path, monkeypatch, capsys):
+    ok = {"name": "a", "url": "https://x/a", "max_bytes": 5}
+    assert _fetch_main(tmp_path, monkeypatch, [], [ok])[1] == [("a", {"max_bytes": 5})]
+    for bad in (0, -1, "9", True, 1.5):
+        assert _fetch_main(tmp_path, monkeypatch, [], [{**ok, "max_bytes": bad}])[0] == 1
+        assert "max_bytes" in capsys.readouterr().out
+
+
+def test_fetch_honours_a_per_entry_limit_end_to_end(tmp_path, monkeypatch):
+    import pytest
+    from scripts import fetch_models
+    (tmp_path / "src").mkdir(); (tmp_path / "src" / "m.onnx").write_bytes(b"abcdef")
+    srv = _serve(tmp_path / "src")
+    try:
+        e = {"name": "m", "path": "out/m.onnx", "sha256": sha256_of(tmp_path / "src" / "m.onnx"),
+             "url": f"http://127.0.0.1:{srv.server_port}/m.onnx"}
+        real = fetch_models.fetch
+        monkeypatch.setattr(fetch_models, "load", lambda: {"file": [{**e, "max_bytes": 3}]})
+        monkeypatch.setattr(fetch_models, "fetch", lambda e, **kw: real(e, allow_loopback=True, root=tmp_path, **kw))
+        monkeypatch.setattr(sys, "argv", ["fetch_models.py"])
+        assert fetch_models.main() == 1 and not (tmp_path / "out" / "m.onnx").exists()
+        monkeypatch.setattr(fetch_models, "load", lambda: {"file": [{**e, "max_bytes": 6}]})
+        assert fetch_models.main() == 0 and (tmp_path / "out" / "m.onnx").read_bytes() == b"abcdef"
+    finally:
+        srv.shutdown()
+        srv.server_close()

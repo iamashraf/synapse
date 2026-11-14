@@ -1,5 +1,5 @@
 /** The public surface of api/. */
-export { request, setCsrfToken, setTransport, setUnauthenticatedHandler, buildUrl, type RequestOptions } from './client';
+export { request, addFixtureLayer, setCsrfToken, setTransport, setUnauthenticatedHandler, buildUrl, type FixtureLayer, type RequestOptions } from './client';
 export { apiQuery, createQueryClient } from './query';
 export { assistantRoutes, endpoints, foundationRoutes, routeCatalogue, type Endpoint, type Method, type PathParams } from './endpoints';
 export { ApiError, isApiError, type ApiErrorKind } from './errors';
@@ -10,6 +10,8 @@ export { arrayOf, bool, literal, nullable, num, object, optional, str, ShapeErro
 export type { Scenario, Transport, TransportRequest } from './transport';
 export type {
   AcceptBody,
+  AcceptHandoff,
+  AgentPresenceAck,
   AcceptResult,
   AssistantStatus,
   BindBody,
@@ -21,6 +23,7 @@ export type {
   CallSummary,
   Catalogue,
   DraftAck,
+  DeclineAck,
   DraftBody,
   FlowEdge,
   FlowGraph,
@@ -40,6 +43,8 @@ export type {
   Me,
   MyStats,
   NavEntry,
+  Offer,
+  OfferList,
   Permission,
   Presence,
   Proposal,
@@ -51,4 +56,6 @@ export type {
   StepType,
   Team,
   Validation,
+  WrapupAck,
+  WrapupBody,
 } from './types';

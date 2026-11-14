@@ -54,11 +54,21 @@ def fetch(entry: dict, allow_loopback: bool = False, max_bytes: int = MAX_BYTES,
     return True
 
 
+def _limits(entry: dict) -> dict:
+    if "max_bytes" not in entry:
+        return {}
+    n = entry["max_bytes"]
+    if type(n) is not int or n < 1:
+        raise ValueError(f"max_bytes must be a positive integer: {entry['name']}")
+    return {"max_bytes": n}
+
+
 def main() -> int:
+    with_optional = "--with-optional" in sys.argv[1:]
     for e in load().get("file", []):
-        if e.get("url"):
+        if e.get("url") and (with_optional or not e.get("optional")):
             try:
-                print(f"{'fetched' if fetch(e) else 'present'}: {e['name']}")
+                print(f"{'fetched' if fetch(e, **_limits(e)) else 'present'}: {e['name']}")
             except (ValueError, OSError) as err:
                 print(f"failed: {e['name']}: {err}")
                 return 1

@@ -219,4 +219,10 @@ describe('LiveProvider', () => {
     latest().emit('banner', '{"tone":"info","message":"Maintenance at 18:00"}');
     expect(seen.map((event) => event.type)).toEqual(['offer', 'banner']);
   });
+
+  it('reads the kind of an offer when present, tolerates its absence, and drops a bad one', () => {
+    expect(parseLiveEvent('offer', '{"escalationId":"e1","callId":"c1","expiresAt":5,"kind":"chat"}')).toEqual({ type: 'offer', escalationId: 'e1', callId: 'c1', expiresAt: 5, kind: 'chat' });
+    expect(parseLiveEvent('offer', '{"escalationId":"e1","callId":"c1","expiresAt":5}')).toEqual({ type: 'offer', escalationId: 'e1', callId: 'c1', expiresAt: 5 });
+    expect(parseLiveEvent('offer', '{"escalationId":"e1","callId":"c1","expiresAt":5,"kind":"sms"}')).toBeUndefined();
+  });
 });

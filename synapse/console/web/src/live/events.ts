@@ -17,8 +17,11 @@ export type LiveEvent =
   | { readonly type: 'call.ended'; readonly id: string; readonly at: string | null; readonly reason: string | null }
   | { readonly type: 'flow.published'; readonly flow: string; readonly version: string; readonly sha256: string }
   | { readonly type: 'line.bound'; readonly line: string; readonly flow: string; readonly version: string }
-  | { readonly type: 'offer'; readonly escalationId: string; readonly callId: string; readonly expiresAt: number }
+  | { readonly type: 'offer'; readonly escalationId: string; readonly callId: string; readonly expiresAt: number; readonly kind?: 'voice' | 'chat' | undefined }
   | { readonly type: 'banner'; readonly tone: 'info' | 'warning'; readonly message: string }
+  /** Supervisor alerts. Only the id travels: the screen asks GET /api/alerts again, so what it shows is always the gateway's masked list. */
+  | { readonly type: 'alert.raised'; readonly id: string }
+  | { readonly type: 'alert.cleared'; readonly id: string }
   /** The server's log no longer holds our last id. Refetch every snapshot query. */
   | { readonly type: 'reset' };
 
@@ -38,9 +41,11 @@ const parsers: { readonly [T in LiveEventType]: Parser<Extract<LiveEvent, { type
   'flow.published': (value, path) => ({ type: 'flow.published', ...object({ flow: str, version: str, sha256: str })(value, path) }),
   'line.bound': (value, path) => ({ type: 'line.bound', ...object({ line: str, flow: str, version: str })(value, path) }),
   offer: (value, path) =>
-    ({ type: 'offer', ...object({ escalationId: str, callId: str, expiresAt: num })(value, path) }),
+    ({ type: 'offer', ...object({ escalationId: str, callId: str, expiresAt: num, kind: optional(literal('voice', 'chat')) })(value, path) }),
   banner: (value, path) =>
     ({ type: 'banner', ...object({ tone: literal('info', 'warning'), message: str })(value, path) }),
+  'alert.raised': (value, path) => ({ type: 'alert.raised', ...object({ id: str })(value, path) }),
+  'alert.cleared': (value, path) => ({ type: 'alert.cleared', ...object({ id: str })(value, path) }),
   reset: () => ({ type: 'reset' }),
 };
 

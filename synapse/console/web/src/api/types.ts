@@ -18,6 +18,12 @@ import type {
   parseLine,
   parseLineList,
   parseLoginResult,
+  parseAcceptHandoff,
+  parseAgentPresenceAck,
+  parseDeclineAck,
+  parseOffer,
+  parseOfferList,
+  parseWrapupAck,
   parsePublishResult,
   parseValidation,
   parseCallList,
@@ -36,24 +42,33 @@ export type { FlowNode };
 export type Role = Infer<typeof parseMe>['role'];
 
 /**
- * Permission names. The first seven are the slice contract's (v1.2). The rest are routes from spec
- * 4.2 that the slice does not cover: no fixture role holds them, so those screens stay forbidden.
+ * Permission names. The server's (routes_table.py ROLE_PERMISSIONS) are canonical: it enforces them, and
+ * the web must send and test the same strings. The last five are routes from spec 4.2 that the gateway
+ * does not serve yet: no fixture role holds them, so those screens stay forbidden.
  * The server sends plain strings, so an unknown string is never an error: it just denies.
  */
-export type Permission =
-  | 'calls.read'
-  | 'calls.watch'
-  | 'flows.read'
-  | 'flows.draft'
-  | 'flows.publish'
-  | 'lines.read'
-  | 'lines.bind'
-  | 'review.read'
-  | 'answer.read'
-  | 'document.approve'
-  | 'admin.users.manage'
-  | 'admin.erasure.run'
-  | 'audit.read';
+export const PERMISSIONS = [
+  'calls.read',
+  'calls.watch',
+  'desk.handle',
+  'flows.read',
+  'flows.draft',
+  'flows.publish',
+  'lines.read',
+  'lines.bind',
+  'users.read',
+  'users.create',
+  'users.disable',
+  'users.reset',
+  'users.manage',
+  'teams.manage',
+  'review.read',
+  'answer.read',
+  'document.approve',
+  'admin.erasure.run',
+  'audit.read',
+] as const;
+export type Permission = (typeof PERMISSIONS)[number];
 
 export type Me = Infer<typeof parseMe>;
 export type NavEntry = Infer<typeof parseNavEntry>;
@@ -67,6 +82,16 @@ export type QueueList = Infer<typeof parseQueueList>;
 export type Team = Infer<typeof parseTeam>;
 
 export type Presence = PresenceAck['presence'];
+
+export type Offer = Infer<typeof parseOffer>;
+export type OfferList = Infer<typeof parseOfferList>;
+export type AcceptHandoff = Infer<typeof parseAcceptHandoff>;
+export type AgentPresenceAck = Infer<typeof parseAgentPresenceAck>;
+export type DeclineAck = Infer<typeof parseDeclineAck>;
+export type WrapupAck = Infer<typeof parseWrapupAck>;
+export interface WrapupBody {
+  readonly disposition: WrapupAck['disposition'];
+}
 
 export type LoginResult = Infer<typeof parseLoginResult>;
 export type Catalogue = Infer<typeof parseCatalogue>;

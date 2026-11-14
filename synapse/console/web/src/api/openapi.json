@@ -40,6 +40,106 @@
         "title": "AgentOut",
         "type": "object"
       },
+      "Alert": {
+        "properties": {
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "caller_label": {
+            "title": "Caller Label",
+            "type": "string"
+          },
+          "detail_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail Code"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "line": {
+            "title": "Line",
+            "type": "string"
+          },
+          "raised_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raised At"
+          },
+          "waited_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waited Seconds"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "call_id",
+          "caller_label",
+          "line",
+          "raised_at"
+        ],
+        "title": "Alert",
+        "type": "object"
+      },
+      "AlertView": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/Alert"
+            },
+            "title": "Alerts",
+            "type": "array"
+          },
+          "server_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Time"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "alerts",
+          "truncated",
+          "server_time"
+        ],
+        "title": "AlertView",
+        "type": "object"
+      },
       "AssignBody": {
         "additionalProperties": false,
         "properties": {
@@ -1100,6 +1200,59 @@
         "title": "LineOut",
         "type": "object"
       },
+      "Member": {
+        "properties": {
+          "call_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "presence": {
+            "enum": [
+              "ready",
+              "on_call",
+              "wrap_up",
+              "not_ready",
+              "offline"
+            ],
+            "title": "Presence",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "presence",
+          "since"
+        ],
+        "title": "Member",
+        "type": "object"
+      },
       "PathItem": {
         "properties": {
           "at": {
@@ -1272,6 +1425,42 @@
         "title": "PublishOut",
         "type": "object"
       },
+      "QueueView": {
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "server_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Time"
+          },
+          "waiting": {
+            "items": {
+              "$ref": "#/components/schemas/Waiting"
+            },
+            "title": "Waiting",
+            "type": "array"
+          }
+        },
+        "required": [
+          "waiting",
+          "agents",
+          "server_time"
+        ],
+        "title": "QueueView",
+        "type": "object"
+      },
       "RejectIn": {
         "additionalProperties": false,
         "properties": {
@@ -1407,6 +1596,79 @@
           "team"
         ],
         "title": "TeamOne",
+        "type": "object"
+      },
+      "TeamQueue": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "oldest_wait_seconds": {
+            "title": "Oldest Wait Seconds",
+            "type": "integer"
+          },
+          "target_seconds": {
+            "title": "Target Seconds",
+            "type": "integer"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "waiting",
+          "oldest_wait_seconds",
+          "target_seconds"
+        ],
+        "title": "TeamQueue",
+        "type": "object"
+      },
+      "TeamView": {
+        "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/Windows"
+          },
+          "queues": {
+            "items": {
+              "$ref": "#/components/schemas/TeamQueue"
+            },
+            "title": "Queues",
+            "type": "array"
+          },
+          "server_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Time"
+          }
+        },
+        "required": [
+          "server_time",
+          "members",
+          "queues",
+          "metrics"
+        ],
+        "title": "TeamView",
         "type": "object"
       },
       "ToolOut": {
@@ -1820,6 +2082,76 @@
         "title": "VersionOut",
         "type": "object"
       },
+      "Waiting": {
+        "properties": {
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "caller_label": {
+            "title": "Caller Label",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "offered_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offered To"
+          },
+          "queue_name": {
+            "title": "Queue Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          }
+        },
+        "required": [
+          "id",
+          "call_id",
+          "caller_label",
+          "reason",
+          "queue_name",
+          "since"
+        ],
+        "title": "Waiting",
+        "type": "object"
+      },
+      "Windows": {
+        "properties": {
+          "hour": {
+            "title": "Hour",
+            "type": "null"
+          },
+          "today": {
+            "title": "Today",
+            "type": "null"
+          }
+        },
+        "title": "Windows",
+        "type": "object"
+      },
       "Wrapup": {
         "additionalProperties": false,
         "properties": {
@@ -2075,6 +2407,24 @@
           }
         },
         "summary": "Wrapup"
+      }
+    },
+    "/api/alerts": {
+      "get": {
+        "operationId": "alerts_api_alerts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Alerts"
       }
     },
     "/api/calls": {
@@ -2682,6 +3032,42 @@
           }
         },
         "summary": "Password"
+      }
+    },
+    "/api/queue/overview": {
+      "get": {
+        "operationId": "queue_api_queue_overview_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Queue"
+      }
+    },
+    "/api/team/presence": {
+      "get": {
+        "operationId": "team_api_team_presence_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Team"
       }
     },
     "/api/teams": {

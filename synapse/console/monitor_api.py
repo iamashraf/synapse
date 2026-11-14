@@ -1,0 +1,134 @@
+"""The supervisor wall's reads: GET /api/team/presence, /api/queue/overview and /api/alerts, all from call-state's /staff/monitor.
+
+Every field is format-checked or masked before it leaves (the models), and the team's members are the signed-in
+supervisor's own team only. Nothing here is audited on success (polled reads); a call-state outage is one audit row and a 503.
+"""
+import json
+import logging
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, ValidationError
+
+from . import authz
+from .auth import Subject, require
+from .calls_api import CallsConfig, Id, Stamp, _cause, _down, _trace
+from .callstate_client import CallStateDown
+from .masking import Masked, check_models, safe
+from .users import fold
+
+log = logging.getLogger("synapse.console")
+ACTION = "calls.watch"
+UserId = safe(r"[A-Za-z0-9_.-]{1,64}")
+Code = safe(r"[a-z_]{1,32}")
+Presence = Literal["ready", "on_call", "wrap_up", "not_ready", "offline"]
+
+
+class Member(BaseModel):
+    id: UserId
+    name: Masked
+    presence: Presence
+    since: Stamp
+    call_id: safe(r"[0-9a-f]{32}", lenient=True) = None
+
+
+class TeamQueue(BaseModel):
+    id: safe(r"[A-Za-z0-9_.:-]{1,64}")
+    name: Masked
+    waiting: int
+    oldest_wait_seconds: int
+    target_seconds: int
+
+
+class Windows(BaseModel):
+    hour: None = None  # shortcut: no service-level, speed-of-answer or handle-time history yet; both windows are null (no data)
+    today: None = None
+
+
+class TeamView(BaseModel):
+    server_time: Stamp
+    members: list[Member]
+    queues: list[TeamQueue]
+    metrics: Windows
+
+
+class Waiting(BaseModel):
+    id: Id
+    call_id: Id
+    caller_label: Masked
+    reason: Code
+    queue_name: Masked
+    offered_to: safe(r"[A-Za-z0-9_.-]{1,64}", lenient=True) = None
+    since: Stamp
+
+
+class QueueView(BaseModel):
+    waiting: list[Waiting]
+    agents: list[Member]
+    server_time: Stamp
+
+
+class Alert(BaseModel):
+    id: Id
+    kind: Code
+    call_id: Id
+    caller_label: Masked
+    line: Masked
+    detail_code: safe(r"[a-z_]{1,32}", lenient=True) = None
+    raised_at: Stamp
+    waited_seconds: int | None = None
+
+
+class AlertView(BaseModel):
+    alerts: list[Alert]
+    truncated: bool
+    server_time: Stamp
+
+
+MODELS = [TeamView, QueueView, AlertView]
+check_models(MODELS)
+
+
+def scoped(ctx, me, members: list[dict]) -> list[dict]:
+    """A supervisor sees the agents of their own team (none without a team); the wider roles see everyone."""
+    if authz.highest(me.all_roles) != "supervisor":
+        return members
+    mine = ctx.users.team_of(me.id)
+    if mine is None:
+        return []
+    ours = {fold(u.name) for u, _st, _at in ctx.users.all() if u.role == "agent" and ctx.users.team_of(u.id) == mine}
+    return [m for m in members if fold(str(m.get("id", ""))) in ours]
+
+
+def build_router(calls: CallsConfig) -> APIRouter:
+    r = APIRouter(prefix="/api")
+    client = calls.client
+
+    async def fetch(request: Request, who: Subject, build) -> dict:
+        hub = request.app.state.hub
+        if hub.cause or client is None:
+            raise _down(request, who, None, hub.cause or "missing", ACTION)
+        try:
+            with _trace(request):
+                raw = await client.monitor()
+            return build(raw, request.app.state.ctx, who.user).model_dump()
+        except (CallStateDown, ValidationError, TypeError, KeyError, AttributeError) as e:
+            log.warning(json.dumps({"event": "monitor_upstream_failed", "error_type": type(e).__name__}))
+            raise _down(request, who, None, _cause(e), ACTION) from None
+
+    @r.get("/team/presence", response_model=TeamView)
+    async def team(request: Request, who: Subject = Depends(require(ACTION))):
+        return await fetch(request, who, lambda raw, ctx, me: TeamView.model_validate({
+            "server_time": raw["server_time"], "members": scoped(ctx, me, raw["members"]), "queues": raw["queues"], "metrics": {}}))
+
+    @r.get("/queue/overview", response_model=QueueView)
+    async def queue(request: Request, who: Subject = Depends(require(ACTION))):
+        return await fetch(request, who, lambda raw, ctx, me: QueueView.model_validate({
+            "waiting": raw["waiting"], "agents": scoped(ctx, me, raw["members"]), "server_time": raw["server_time"]}))
+
+    @r.get("/alerts", response_model=AlertView)
+    async def alerts(request: Request, who: Subject = Depends(require(ACTION))):
+        return await fetch(request, who, lambda raw, ctx, me: AlertView.model_validate({
+            "alerts": raw["alerts"], "truncated": raw["truncated"], "server_time": raw["server_time"]}))
+
+    return r

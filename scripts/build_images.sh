@@ -12,13 +12,15 @@ fi
 app() { command podman build --label synapse.src="$("$ROOT/scripts/app_src_id.sh" "$ROOT")" -t synapse-app -f "$ROOT/deploy/synapse.Dockerfile" "$ROOT"; }
 echo "LiveKit source: $src at $(git -C "$src" rev-parse --short HEAD)"
 
-# The images install deploy/requirements.lock and deploy/tts/requirements.lock with pip --require-hashes (no uv in any
+# The images install deploy/requirements.lock (+ requirements-langgraph.lock) and deploy/tts/requirements.lock with pip --require-hashes (no uv in any
 # image). Both are exports of their uv.lock; refuse to build from a stale or hand-edited one.
 check_export() {
   (cd "$1" && UV_PYTHON_DOWNLOADS=never uv export --locked --no-dev --no-emit-project --format requirements-txt) \
     | cmp -s - "$2" || { echo "$2 is not a fresh export of $1/uv.lock; see deploy/manifest.toml" >&2; exit 1; }
 }
 check_export "$ROOT" "$ROOT/deploy/requirements.lock"
+(cd "$ROOT" && UV_PYTHON_DOWNLOADS=never uv export --locked --only-group langgraph --no-emit-project --format requirements-txt) \
+  | cmp -s - "$ROOT/deploy/requirements-langgraph.lock" || { echo "deploy/requirements-langgraph.lock is not a fresh export of uv.lock" >&2; exit 1; }
 if [ "${1:-}" = app ]; then app; exit; fi
 check_export "$ROOT/deploy/tts" "$ROOT/deploy/tts/requirements.lock"
 

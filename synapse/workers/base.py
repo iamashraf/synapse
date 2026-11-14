@@ -5,6 +5,7 @@ on_enter commits the move, and when it cannot, the session goes back to the prev
 a transfer, including every refusal and failure, is a fixed line from lines.py spoken by code; the model's response for
 that turn then stops. One thing changes state per turn: a transfer or a bank action, never both."""
 import asyncio
+import contextlib
 import functools
 import importlib
 import logging
@@ -17,7 +18,7 @@ from livekit.agents import Agent, RunContext, StopResponse, function_tool, get_j
 from synapse import specialists
 from synapse.flow.model import AgentStep
 from synapse.prompts import system_prompt
-from synapse.workers import lines
+from synapse.workers import lines, pace
 from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_turn
 from synapse.workers.handoff import handoff_context, handoff_reason
 from synapse.workers.human import make_request_human_tool
@@ -54,6 +55,7 @@ class CallDeps:
     failures: LlmFailures = field(default_factory=LlmFailures)  # this call's failed model attempts
     evidence: TurnEvidence = field(default_factory=TurnEvidence)  # this call's timings since the last assistant line
     mode: str = "active"  # call-state's escalation mode for this call: active, waiting or passive
+    waiting_told: bool = False  # the one WAITING_NOTICE of this call has been said
     pump: object | None = None  # the DirectivePump, when one runs
     knowledge: "KnowledgeClient | None" = None  # the knowledge service client; None when there is none (a knowledge agent then refuses)
     engine: object | None = None  # the flow engine, when call-state holds a flow for this call; None: the old path
@@ -62,6 +64,7 @@ class CallDeps:
     embedder: "Embedder | None" = None  # the voiceprint model, loaded once per process; None: voice verification is unavailable
     enrol_offered: bool = False  # the voice-enrolment question was asked (or ruled out) on this call: once only
     channel: str = "voice"  # "voice", "chat" or "chat+voice": from the dispatch metadata, never from the client
+    filler_fired: int = 0  # first fillers spoken this call: picks the variant (a count, never text)
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 
     def __post_init__(self):
@@ -213,7 +216,7 @@ class SynapseAgent(Agent):
             deps = self.session.userdata
         except RuntimeError:  # no session (a hook run alone): no mode to gate on
             return
-        await gate(deps, new_message.text_content or "")  # last: the turn is observed first
+        await gate(deps, new_message.text_content or "", lambda: self.session.say(deps.lines.WAITING_NOTICE))  # last: the turn is observed first
 
     async def _tell_verification(self, turn_ctx) -> None:
         """The model cannot see the keypad: when call-state's tier differs from what this context was last told (a note
@@ -256,8 +259,12 @@ class SynapseAgent(Agent):
         """Wrap a slow bank or memory call: if the session stays idle that long, code speaks a fixed filler line (never
         model text, never a promise). The scheduler waits for the session to be idle, so it never talks over a fixed
         line or the confirmation's read-back, and it stops when the call returns or the turn is interrupted."""
-        return context.with_filler(lines.filler, delay=lines.FILLER_DELAY, interval=lines.FILLER_INTERVAL,
-                                   max_steps=len(lines.FILLER))
+        deps = context.session.userdata
+        if deps.lines is lines.CHAT:  # a typed turn: nothing is spoken, and "one moment" is not chat wording
+            return contextlib.nullcontext()
+        s = pace.settings()
+        return context.with_filler(lines.filler_source(deps, s.filler_variants), delay=s.filler_delay,
+                                   interval=lines.FILLER_INTERVAL, max_steps=len(lines.FILLER))
 
     def _claim_turn(self, kind: str) -> bool:
         """False when the other kind holds this turn. Synchronous, so tools running at once cannot both win."""

@@ -1,5 +1,8 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 import type { Permission } from '@/api';
+import { adminRoutes } from './routes.admin';
+import { callerRoutes } from './routes.caller';
+import { supervisorRoutes } from './routes.supervisor';
 
 /**
  * The typed route table (spec 4.2). One entry per screen.
@@ -10,7 +13,7 @@ import type { Permission } from '@/api';
  * - `component` is a lazy chunk. Replace the NotBuilt line with your feature's screen:
  *   `lazy(() => import('@/features/desk/DeskScreen'))`.
  *
- * Each feature owns its own lines here, so features can be added in parallel without conflicts.
+ * Each lane owns its own file (routes.supervisor.ts, routes.admin.ts, routes.caller.ts), so lanes can be added in parallel without conflicts.
  */
 export interface RouteDef {
   readonly path: string;
@@ -23,55 +26,16 @@ export interface RouteDef {
 }
 
 const NotBuilt = lazy(() => import('./screens/NotBuilt'));
-const NoDesign = lazy(() => import('./screens/NoDesign'));
 
 const appRoutes = [
-  // Agent desk (agent)
-  { path: '/my-calls', title: 'My calls', permission: 'calls.read', component: NotBuilt },
+  // Agent desk (agent). Owned by the desk lane.
+  { path: '/desk/calls', title: 'My calls', permission: 'calls.read', component: NotBuilt },
   { path: '/desk', title: 'Agent desk', permission: 'calls.read', component: NotBuilt },
   { path: '/desk/call/:cid', title: 'Active call', permission: 'calls.read', component: NotBuilt },
   { path: '/desk/wrapup/:cid', title: 'Wrap-up', permission: 'calls.read', component: NotBuilt },
-
-  // Live wall and team (supervisor)
-  { path: '/wall', title: 'Live wall', permission: 'calls.watch', component: lazy(() => import('@/features/wall/WallScreen')) },
-  { path: '/wall/:cid', title: 'Call detail', permission: 'calls.watch', component: lazy(() => import('./screens/CallDetailRoute')) },
-  { path: '/team', title: 'Team', permission: 'calls.watch', component: NotBuilt },
-  { path: '/queue', title: 'Queue and agents', permission: 'calls.watch', component: NotBuilt },
-  { path: '/alerts', title: 'Alerts', permission: 'calls.watch', component: NotBuilt },
-
-  // Set up (admin)
-  { path: '/overview', title: 'Overview', permission: 'flows.draft', component: NotBuilt },
-  { path: '/agents', title: 'Specialist agents', permission: 'flows.draft', component: NotBuilt },
-  { path: '/tools', title: 'Tools', permission: 'flows.draft', component: NoDesign },
-  { path: '/policies', title: 'Policies', permission: 'flows.draft', component: NoDesign },
-  { path: '/phone-numbers', title: 'Phone numbers', permission: 'lines.read', component: lazy(() => import('@/features/lines/LinesScreen')) },
-  { path: '/people', title: 'Users', permission: 'admin.users.manage', component: NotBuilt },
-
-  // Quality (own calls for agents, team for supervisors, read for auditors)
-  { path: '/quality', title: 'Quality', permission: 'review.read', component: NotBuilt },
-  { path: '/quality/:cid', title: 'Call review', permission: 'review.read', component: NotBuilt },
-
-  // Knowledge
-  { path: '/knowledge/answers', title: 'Answer review', permission: 'answer.read', component: NotBuilt },
-  { path: '/knowledge/answers/:aid', title: 'Answer', permission: 'answer.read', component: NotBuilt },
-  { path: '/knowledge/documents', title: 'Documents', permission: 'document.approve', component: NotBuilt },
-  { path: '/knowledge/documents/:doc', title: 'Document', permission: 'document.approve', component: NotBuilt },
-
-  // Flows and lines (the slice: supervisors read, admins edit)
-  { path: '/flows', title: 'Flows', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowsScreen')) },
-  { path: '/flows/:name', title: 'Flow editor', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowEditorScreen')) },
-  { path: '/builder', title: 'Builder chat', permission: 'flows.draft', component: lazy(() => import('@/features/builder/BuilderScreen')) },
-  { path: '/lines', title: 'Phone numbers', permission: 'lines.read', component: lazy(() => import('@/features/lines/LinesScreen')), navPath: '/phone-numbers' },
-  { path: '/simulator', title: 'Caller simulator', permission: 'lines.read', component: lazy(() => import('@/features/simulator/SimulatorScreen')) },
-
-  // Admin (separate chunk: gateway serves it only to sessions holding an admin permission)
-  { path: '/admin/users', title: 'Users', permission: 'admin.users.manage', component: NotBuilt },
-  { path: '/admin/users/:uid', title: 'User', permission: 'admin.users.manage', component: NotBuilt },
-  { path: '/admin/privacy', title: 'Privacy', permission: 'admin.erasure.run', component: NotBuilt },
-  { path: '/audit', title: 'Audit log', permission: 'audit.read', component: NotBuilt },
-
-  // Everyone
-  { path: '/settings', title: 'Settings', permission: null, component: NotBuilt },
+  ...supervisorRoutes,
+  ...adminRoutes,
+  ...callerRoutes,
 ] as const satisfies readonly RouteDef[];
 
 /**

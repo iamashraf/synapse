@@ -16,12 +16,12 @@ from synapse import specialists
 from synapse.callstate.limits import env_setting
 from synapse.providers.factory import make_livekit_llm
 from synapse.tls.clients import openai_client
-from synapse.workers import fixed_audio, lines
+from synapse.workers import fixed_audio, lines, pace
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
 from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, flush_job, load_prompts,
                                     channel_of, log_turn_metrics, once, parse_channel, parse_job_meta, prewarm, report_caller_joined,
-                                    report_closed, retry_first_report, save_call_memory)
+                                    report_closed, retry_first_report, save_call_memory, vad_min_silence)
 from synapse.workers.faults import (TTS_DOWN_WAV, DependencyHealth, default_probes, install_fault_handlers,
                                     load_fixed_audio)
 from synapse.workers.flow_engine import ENGINES, make_engine
@@ -86,12 +86,15 @@ def fixed_line_say(session):
 
 
 def turn_handling() -> TurnHandlingOptions:
-    """The conversation-quality starting values (plan, "Starting values"); Task 7 measures them."""
+    """The conversation-quality starting values (plan, "Starting values"); Task 7 measures them. SPEECH_ENDPOINT* change
+    the delays and opt in to the library's dynamic mode; unset, the dict is exactly the fixed 0.3 / 2.5."""
+    s = pace.settings()
     return TurnHandlingOptions(
         # explicit v1-mini: the SDK's automatic choice is the cloud v1 under dev mode or LIVEKIT_REMOTE_EOT_URL
         # (agents inference/eot/detector.py:56-62); the weights are compiled into livekit-local-inference
         turn_detection=inference.TurnDetector(version="v1-mini"),
-        endpointing={"min_delay": 0.3, "max_delay": 2.5},
+        endpointing={**({"mode": "dynamic"} if s.endpointing == "dynamic" else {}),
+                     "min_delay": s.endpoint_min, "max_delay": s.endpoint_max},
         # off: an early reply sends the raw transcript to the model before guard_turn masks it (PIN/PAN leak); a
         # masked-preemptive variant is a later option. Explicit: the library's default is on.
         preemptive_generation={"enabled": False},
@@ -164,18 +167,33 @@ def refuse_dev_mode(argv: list[str], env: Mapping[str, str]) -> None:
                          f"which is not in {LIVEKIT_HOSTS_SETTING} ({', '.join(sorted(allowed))})")
 
 
+STT_MODEL_DEFAULT = "mlx-community/whisper-large-v3-turbo-asr-fp16"  # scripts/stack.sh warms the same default
+
+
+def stt_model() -> str:
+    """STT_MODEL, or the default. The speech server runs on the host, so only the shape is checked, not that it exists."""
+    model = os.environ.get("STT_MODEL", STT_MODEL_DEFAULT)
+    if not model or len(model) > 300 or any(c.isspace() or not c.isprintable() for c in model):
+        raise ValueError("STT_MODEL must be 1 to 300 characters with no whitespace or control characters")
+    return model
+
+
 def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
+    from livekit.agents import tts as tts_lib
     from livekit.plugins import openai
 
+    tts =fixed_audio.cached_tts(base_url=os.environ["TTS_URL"], api_key="local")
+    if fixed_audio.stream_settings()[1]:  # an explicit adapter, so the splitting matches the fixed-line keys
+        tts = tts_lib.StreamAdapter(tts=tts, sentence_tokenizer=fixed_audio.sentence_tokenizer())
     model = make_livekit_llm("voice", agent=specialists.FRONT_DOOR, pinned=pinned_by(deps))
     return AgentSession(
         vad=vad,
         stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local", client=openai_client(os.environ["STT_URL"]),
-                       model="mlx-community/whisper-large-v3-turbo-asr-fp16"),
+                       model=stt_model()),
         # the model comes from the voice role in deploy/providers.toml; the default is Claude through the login profile
         llm=model if getattr(deps, "engine", None) is None else deps.engine.llm(model),  # with a flow: only the step's tools
         # one voice for every agent so the caller hears no change at handoff
-        tts=fixed_audio.cached_tts(base_url=os.environ["TTS_URL"], api_key="local"),
+        tts=tts,
         turn_handling=turn_handling(),
         aec_warmup_duration=AEC_WARMUP,  # explicit: an unset value is also reset to 3.0 s when the caller's track links
         conn_options=SessionConnectOptions(llm_conn_options=LLM_CONN),
@@ -480,13 +498,15 @@ def main() -> None:
     refuse_dev_mode(sys.argv, os.environ)
     if os.environ.get("FLOW_ENGINE", "direct") not in ENGINES:  # at start-up, not in the first call's job
         raise SystemExit(f"FLOW_ENGINE must be one of: {', '.join(ENGINES)}")
-    if os.environ.get("FLOW_ENGINE") == "langgraph":  # make_engine would fail every call's job behind a green health check
-        raise SystemExit("FLOW_ENGINE langgraph is not built yet (Task 10b): use direct")
     from synapse.providers.factory import refuse_foreign_anthropic_base_url
     refuse_foreign_anthropic_base_url()
     # Here, in the main process: a fault in a job process's own prewarm is only logged and the process respawned, while this
     # process stays registered and healthy, so every call would fail behind a green health check.
     load_prompts()
+    stt_model()  # a bad STT_MODEL stops the worker here too
+    vad_min_silence()  # a bad SPEECH_VAD_SILENCE stops the worker here too
+    pace.settings()  # a bad SPEECH_ENDPOINT*, SPEECH_DIGIT* or SPEECH_FILLER* value stops the worker here too
+    fixed_audio.stream_settings()  # a bad SPEECH_* value stops the worker here, not on the first call
     check_providers()  # likewise: a front door with no usable model stops the worker here, with the reasons in its log
     fixed_frames()  # stops the worker here, not mid-call, when the recorded line is missing
     dependency_health.start()

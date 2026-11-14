@@ -89,7 +89,7 @@ describe('route guard follows the nav', () => {
   });
 
   it('uses the not-your-views sentence when only the nav check fails', async () => {
-    await openAs('admin+supervisor', '/my-calls');
+    await openAs('admin+supervisor', '/desk/calls');
     expect(await screen.findByText("This page is not part of your role's views.")).toBeTruthy();
   });
 

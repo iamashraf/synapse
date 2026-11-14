@@ -29,7 +29,7 @@ const NotBuilt = lazy(() => import('./screens/NotBuilt'));
 
 const appRoutes = [
   // Agent desk (agent). Owned by the desk lane.
-  { path: '/my-calls', title: 'My calls', permission: 'calls.read', component: NotBuilt },
+  { path: '/desk/calls', title: 'My calls', permission: 'calls.read', component: NotBuilt },
   { path: '/desk', title: 'Agent desk', permission: 'calls.read', component: NotBuilt },
   { path: '/desk/call/:cid', title: 'Active call', permission: 'calls.read', component: NotBuilt },
   { path: '/desk/wrapup/:cid', title: 'Wrap-up', permission: 'calls.read', component: NotBuilt },

@@ -383,6 +383,33 @@ describe('call detail', () => {
     if (code === 'not_configured') expect(box.textContent).toContain('The console cannot reach call records: the stack is not configured. Check the staff token.');
   });
 
+  it('shows a generic error box for a 503 with an unknown code', async () => {
+    setFixtureUser('supervisor');
+    setTransport((req) => (req.url.startsWith('/api/calls/') ? Promise.resolve(new Response(JSON.stringify({ error: { code: 'weird', message: 'x', ref: 'e-9' } }), { status: 503 })) : fixtureTransport(req)));
+    renderApp('/wall/a210', { createSource: () => new FakeSource() });
+    const box = await screen.findByTestId(wallTestIds.detailError, undefined, { timeout: 5000 });
+    expect(box.getAttribute('data-code')).toBe('weird');
+    expect(box.textContent).toContain('Could not load this call.');
+  });
+
+  it('a failed refetch shows the error above the kept call, and recovery clears it', async () => {
+    setFixtureUser('supervisor');
+    let down = false;
+    setTransport((req) => (down && req.url.startsWith('/api/calls/') ? Promise.resolve(new Response(JSON.stringify({ error: { code: 'not_configured', message: 'x', ref: 'e-1' } }), { status: 503 })) : fixtureTransport(req)));
+    source = new FakeSource();
+    renderApp('/wall/a210', { createSource: () => source });
+    await screen.findByText('card-lost@v002', undefined, { timeout: 5000 });
+    down = true;
+    source.emit('reset');
+    const box = await screen.findByTestId(wallTestIds.detailError, undefined, { timeout: 5000 });
+    expect(box.getAttribute('data-code')).toBe('not_configured');
+    expect(screen.getByText('card-lost@v002')).toBeTruthy();
+    down = false;
+    source.emit('reset');
+    await waitFor(() => { expect(screen.queryByTestId(wallTestIds.detailError)).toBeNull(); });
+    expect(screen.getByText('card-lost@v002')).toBeTruthy();
+  });
+
   it('dims the detail when the stream drops', async () => {
     await open('a210');
     source.emit('open');

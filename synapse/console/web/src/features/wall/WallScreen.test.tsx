@@ -227,6 +227,42 @@ describe('live wall', () => {
     if (code === 'not_configured') expect(box.textContent).toContain('The console cannot reach call records: the stack is not configured. Check the staff token.');
   });
 
+  it('shows a generic error box for a 503 with an unknown code', async () => {
+    setFixtureUser('supervisor');
+    setTransport(callsAnswer(() => new Response(JSON.stringify({ error: { code: 'weird', message: 'x', ref: 'e-9' } }), { status: 503 })));
+    renderApp('/wall', { createSource: () => new FakeSource() });
+    const box = await screen.findByTestId(wallTestIds.error, undefined, { timeout: 5000 });
+    expect(box.getAttribute('data-code')).toBe('weird');
+    expect(box.textContent).toContain('Could not load live calls.');
+  });
+
+  it.each([[[]], [undefined]])('a failed refetch keeps the rows dimmed under the error box, and recovery clears it (list %j)', async (initial) => {
+    setFixtureUser('supervisor');
+    let down = false;
+    const ok = () => new Response(JSON.stringify(wireCallList(callList(initial ?? fixtureCalls))));
+    setTransport(callsAnswer(() => (down ? new Response(JSON.stringify({ error: { code: 'not_configured', message: 'x', ref: 'e-1' } }), { status: 503 }) : ok())));
+    const fake = new FakeSource();
+    renderApp('/wall', { createSource: () => fake });
+    if (initial) await screen.findByText('No live calls', undefined, { timeout: 5000 });
+    else await screen.findByRole('table', { name: 'Live calls' }, { timeout: 5000 });
+    down = true;
+    fake.emit('reset');
+    const box = await screen.findByTestId(wallTestIds.error, undefined, { timeout: 5000 });
+    expect(box.getAttribute('data-code')).toBe('not_configured');
+    expect(box.textContent).toContain('Call records are not available');
+    if (initial) {
+      expect(screen.queryByText('No live calls')).toBeNull();
+    } else {
+      expect(rowIds()).toEqual(fixtureCalls.map((c) => c.id));
+      expect(document.querySelector('.tblwrap.stale')).toBeTruthy();
+    }
+    down = false;
+    fake.emit('reset');
+    await waitFor(() => { expect(screen.queryByTestId(wallTestIds.error)).toBeNull(); });
+    if (initial) expect(screen.getByText('No live calls')).toBeTruthy();
+    else expect(document.querySelector('.tblwrap.stale')).toBeNull();
+  });
+
   it('shows the empty state', async () => {
     setFixtureUser('supervisor');
     setTransport(callsAnswer(() => new Response(JSON.stringify(wireCallList(callList([]))))));

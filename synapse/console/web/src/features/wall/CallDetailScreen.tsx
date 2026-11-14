@@ -277,6 +277,17 @@ export default function CallDetailScreen({ flowView }: CallDetailScreenProps) {
   const errorCode = isApiError(error) ? error.code : undefined;
   const errorText = errorCode === 'dependency_down' ? m.down : errorCode === 'not_configured' ? m.notConfigured : m.error;
   const heading = useRef<HTMLHeadingElement>(null);
+  const errorBox = (
+    <div data-testid={wallTestIds.detailError} data-code={isApiError(error) ? (error.code ?? '') : ''}>
+      <ErrorState
+        title={errorText.title}
+        onRetry={() => { void query.refetch(); }}
+        reference={isApiError(error) ? error.ref : undefined}
+      >
+        {errorText.body}
+      </ErrorState>
+    </div>
+  );
   // The route changed under the user: land on the page title, not on a vanished row.
   useEffect(() => { heading.current?.focus(); }, [cid]);
 
@@ -289,22 +300,17 @@ export default function CallDetailScreen({ flowView }: CallDetailScreenProps) {
       </div>
       <PanelErrorBoundary what="the call">
         {query.data ? (
-          <Detail call={query.data} {...(flowView ? { flowView } : {})} />
+          <>
+            {query.isError && errorBox}
+            <Detail call={query.data} {...(flowView ? { flowView } : {})} />
+          </>
         ) : query.isError ? (
           isApiError(error) && error.forbidden ? (
             <ForbiddenState>{m.forbidden}</ForbiddenState>
           ) : isApiError(error) && error.status === 404 ? (
             <EmptyState title={m.notFound.title}>{m.notFound.body}</EmptyState>
           ) : (
-            <div data-testid={wallTestIds.detailError} data-code={isApiError(error) ? (error.code ?? '') : ''}>
-              <ErrorState
-                title={errorText.title}
-                onRetry={() => { void query.refetch(); }}
-                reference={isApiError(error) ? error.ref : undefined}
-              >
-                {errorText.body}
-              </ErrorState>
-            </div>
+            errorBox
           )
         ) : (
           <SkeletonRows label={m.loading} />

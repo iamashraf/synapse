@@ -132,6 +132,20 @@ export default function WallScreen() {
   const errorText = errorCode === 'dependency_down' ? messages.down : errorCode === 'not_configured' ? messages.notConfigured : messages.error;
   const lastFresh = live.lastFreshAt ?? (query.dataUpdatedAt > 0 ? query.dataUpdatedAt : undefined);
 
+  const errorBox = (
+    <div data-testid={wallTestIds.error} data-code={isApiError(query.error) ? (query.error.code ?? '') : ''}>
+      <ErrorState
+        title={errorText.title}
+        onRetry={() => { void query.refetch(); }}
+        reference={isApiError(query.error) ? query.error.ref : undefined}
+      >
+        {errorText.body}
+      </ErrorState>
+    </div>
+  );
+  // A refetch that fails keeps the old rows, dimmed, under the error box. It never reads as "No live calls".
+  const refetchFailed = query.isError && query.data !== undefined;
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if ((event.key !== 'Home' && event.key !== 'End') || !(event.target instanceof HTMLTableRowElement)) return;
     const all = body.current?.querySelectorAll<HTMLElement>('tbody tr') ?? [];
@@ -179,6 +193,8 @@ export default function WallScreen() {
           }}
         >
           {shown ? (
+            <>
+            {refetchFailed && errorBox}
             <Table
               label={messages.tableLabel}
               columns={columns(fresh, stale)}
@@ -188,29 +204,22 @@ export default function WallScreen() {
               spine={(call) => (call.state === 'live' ? 'ai' : undefined)}
               {...(selectedId === undefined ? {} : { selectedId })}
               sorting={{ state: sort, onChange: setSort }}
-              stale={stale}
+              stale={stale || refetchFailed}
               onActivate={(call) => {
                 navigate(href('/wall/:cid', { cid: call.id }));
               }}
-              empty={
+              empty={refetchFailed ? undefined : (
                 <EmptyState title={filter === 'all' || !rows?.length ? messages.empty.title : messages.empty.filtered(messages.filters[filter].toLowerCase())}>
                   {messages.empty.body}
                 </EmptyState>
-              }
+              )}
             />
+            </>
           ) : query.isError ? (
             isApiError(query.error) && query.error.forbidden ? (
               <ForbiddenState>{messages.forbidden}</ForbiddenState>
             ) : (
-              <div data-testid={wallTestIds.error} data-code={isApiError(query.error) ? (query.error.code ?? '') : ''}>
-                <ErrorState
-                  title={errorText.title}
-                  onRetry={() => { void query.refetch(); }}
-                  reference={isApiError(query.error) ? query.error.ref : undefined}
-                >
-                  {errorText.body}
-                </ErrorState>
-              </div>
+              errorBox
             )
           ) : (
             <SkeletonRows label={messages.loading} />

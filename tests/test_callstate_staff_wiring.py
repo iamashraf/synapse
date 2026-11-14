@@ -107,6 +107,9 @@ def flow_app(tmp_path, monkeypatch, **kw):
 
 
 def go_lost_card(c, call):
+    # the specialist's tier gate wants a keypad-verified caller
+    assert c.post(f"/calls/{call['call_id']}/verify", json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"},
+                  headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
     assert c.post(f"/calls/{call['call_id']}/handoff", json={"to": "lost_card"}, headers=w(call)).status_code == 200
     assert c.post(f"/calls/{call['call_id']}/joined", json={"agent": "lost_card"}, headers=w(call)).status_code == 200
 

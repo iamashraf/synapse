@@ -340,6 +340,17 @@ def _store_errors():
         raise ApiError(409, "flows_busy", "The flows are being changed by someone else. Try again in a moment.") from None
 
 
+@contextmanager
+def _close_attempt(ctx, who: Subject, action: str, resource: str):
+    """After an "attempt" audit row: a busy flows lock (409 flows_busy) closes it with a refused row."""
+    try:
+        yield
+    except ApiError as e:
+        if e.code == "flows_busy":
+            audit(ctx, who.user.id, action, resource, "refused", "flows_busy")
+        raise
+
+
 def _names(flow: str, version: str | None = None) -> None:
     try:
         store.check_names(flow, version)
@@ -508,7 +519,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
             audit(ctx, who.user.id, action, f"{name}@new", "attempt", "ok")
             text = json.dumps(doc.model_dump(mode="json"), indent=2)  # step order is kept: it is the canvas order
             try:
-                with _store_errors():
+                with _close_attempt(ctx, who, action, f"{name}@new"), _store_errors():
                     change = store.add_candidate(name, text, fmt="json", actor=_actor(who), channel=CHANNEL,
                                                  root=cfg.root, prompts_root=cfg.prompts_root)
             except store.PublishRefused as e:
@@ -536,7 +547,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                               "The version is not the one you reviewed.")
             audit(ctx, who.user.id, action, res, "attempt", "ok")
             try:
-                with _store_errors():
+                with _close_attempt(ctx, who, action, res), _store_errors():
                     store.publish(name, version, actor=_actor(who), channel=CHANNEL, approval=None,
                                   reason="published from the console", root=cfg.root, prompts_root=cfg.prompts_root)
             except store.PublishRefused as e:
@@ -570,7 +581,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
             _version_or_404(cfg, name, version)
             audit(ctx, who.user.id, action, res, "attempt", "ok")
             try:
-                with _store_errors():
+                with _close_attempt(ctx, who, action, res), _store_errors():
                     store.reject(name, version, reason, actor=_actor(who), channel=CHANNEL, root=cfg.root)
             except store.PublishRefused as e:
                 raise _refuse(who, request, action, res, "publish_refused", 409, "publish_refused",
@@ -628,12 +639,8 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                     raise ApiError(503, "dependency_down", "The binding could not be put back.") from None
 
             try:
-                with _store_errors():
+                with _close_attempt(ctx, who, action, res), _store_errors():
                     bind_to(body.flow, body.version)
-            except ApiError as e:
-                if e.code == "flows_busy":  # close the attempt row
-                    audit(ctx, who.user.id, action, res, "refused", "flows_busy")
-                raise
             except ValueError:
                 raise _refuse(who, request, action, res, "bind_refused", 409, "bind_refused",
                               "That version cannot be bound.", {"reasons": ["not_bindable"]}) from None

@@ -449,3 +449,5 @@ def test_a_flows_lock_timeout_is_409_with_a_fixed_reason(tmp_path, monkeypatch, 
     assert r.status_code == 409 and codes(r) == "flows_busy"
     assert r.json()["error"]["message"] == "The flows are being changed by someone else. Try again in a moment."
     assert "secret" not in r.text and "30s" not in r.text and "Retry-After" not in r.headers
+    assert [(x["outcome"], x["reason"]) for x in env.audit.rows[-2:]] == [("attempt", "ok"), ("refused", "flows_busy")]
+    assert "secret" not in json.dumps(env.audit.rows)

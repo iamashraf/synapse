@@ -300,9 +300,9 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
         call = ctx.worker_call(call_id, authorization)
         def f():
             m = eng.trigger(call_id, call["record"].active, body.trigger, body.reason, attachment=body.attachment)
-            audit("escalation.request", "ok", "escalation queued", m.eid, call_id)
+            audit("escalation.raise", "ok", "escalation queued", m.eid, call_id)
             return {"eid": m.eid, "state": m.state, "mode": m.mode, "directives": eng.directive_json(call_id, 0)}
-        return worker_run("escalation.request", call_id, f)
+        return worker_run("escalation.raise", call_id, f)
 
     @w.post("/calls/{call_id}/escalation/cancel")
     def cancel(call_id: str, authorization: str = Header(""), _gate=ctx.gate("escalation.cancel", attrs=waiting)):

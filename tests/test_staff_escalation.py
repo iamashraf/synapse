@@ -22,7 +22,7 @@ class Dispatcher:
 
 
 class World:
-    def __init__(self, tmp_path, monkeypatch, humans=True):
+    def __init__(self, tmp_path, monkeypatch, humans=True, **app_kw):
         f = tmp_path / "staff"
         f.write_text(STAFF + "\n")
         os.chmod(f, 0o600)
@@ -32,7 +32,7 @@ class World:
         self.t = 2_000_000_000.0
         monkeypatch.setattr(time, "time", lambda: self.t)
         self.audit_path = tmp_path / "audit.jsonl"
-        self.app = create_app(dispatcher=Dispatcher(), audit_path=str(self.audit_path))
+        self.app = create_app(dispatcher=Dispatcher(), audit_path=str(self.audit_path), **app_kw)
         self.c = TestClient(self.app, base_url=ORIGIN, headers={"Origin": ORIGIN})
 
     def h(self, user="ann", token=STAFF):

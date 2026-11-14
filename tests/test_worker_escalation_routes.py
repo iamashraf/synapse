@@ -99,3 +99,15 @@ def test_escalate_body_cap_is_16k(w):
 def test_directives_query_bounded(w, q):
     cid, h = call_of(w)
     assert w.c.get(f"/calls/{cid}/directives?{q}", headers=h).status_code == 422
+
+
+def test_escalate_hits_rule_P40_and_audits_the_same_action(tmp_path, monkeypatch):
+    from tests.test_callstate_policy import chain_rows, make_chain
+    chain = make_chain(tmp_path)
+    w = World(tmp_path, monkeypatch, audit_chain=chain)
+    cid, h = call_of(w)
+    assert esc(w, cid, h).status_code == 200
+    decision = chain_rows(chain, action="escalation.raise", call_id=cid, kind="attempt")
+    assert [(r["decision"], r["rule_id"]) for r in decision] == [("allow", "P40")]
+    assert {r["action"] for r in chain_rows(chain, call_id=cid) if r["action"].startswith("escalation.")} == {"escalation.raise"}
+    assert {r["action"] for r in w.rows() if r["call_id"] == cid} == {"escalation.raise"}  # the route's own row

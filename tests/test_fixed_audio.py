@@ -69,7 +69,7 @@ def test_every_constant_line_is_in_the_fixed_set_and_the_read_back_is_not():
 
 
 def test_the_fixed_set_is_small_and_the_cache_never_holds_more(tmp_path):
-    assert 0 < len(fixed_audio.fixed_keys()) <= 50
+    assert 0 < len(fixed_audio.fixed_keys()) <= 52  # 52 with the general_help and products_loans transfer lines
     service = Service()
     assert fixed_audio.warm("http://tts/v1", transport=service.transport) == len(fixed_audio.fixed_keys())
     assert len(list((tmp_path / "fixed").glob("*.wav"))) == len(fixed_audio.fixed_keys())

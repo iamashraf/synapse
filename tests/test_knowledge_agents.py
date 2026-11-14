@@ -308,7 +308,7 @@ def test_unverified_caller_gets_no_verified_only_passage(tmp_path, monkeypatch, 
                 responses=[say(q, "We offer a loyalty rate of 4.9 percent [1].")])
 
     class State:
-        def get_state(self, call_id, token):
+        def get_state(self, call_id, token, caller_sid=""):
             c = h.app.state.calls[call_id]
             if not hmac.compare_digest(token.encode(), c["worker_token"].encode()):
                 raise PermissionError

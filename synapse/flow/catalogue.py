@@ -51,7 +51,7 @@ DEFAULT = Catalogue(
     line_ids=frozenset({"GREETING", "BACK_AT_MENU", "KEYPAD_ENTRY", "HOP_LIMIT", "TRANSFER_NOT_POSSIBLE",
                         "FREEZE_NOT_CONFIRMED", "MODEL_TROUBLE", "MODEL_CLOSING", "TRANSFER_DID_NOT_HAPPEN",
                         "FREEZE_FAILED", "FREEZE_ASK_AGAIN", "FREEZE_OTHER_DROPPED", "FREEZE_DONE_LATE",
-                        "FREEZE_UNKNOWN", "ENTRY_FAILED", "FINISH_FIRST"}),
+                        "FREEZE_UNKNOWN", "ENTRY_FAILED", "FINISH_FIRST", "LAPSE"}),
     runnable_actions=frozenset({"list_cards", "freeze_card"}),
     built=(
         Built("TRANSFER_LINE", "transfer_line", ("handoff_",)),  # the target agent is the event's own name

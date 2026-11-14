@@ -196,17 +196,18 @@ assert validate(QUIET).ok
 class QuietClient:
     """Call-state's clock for the 5 s fixture flow: `elapsed` is the time since the deadline was last set. An early
     timeout is refused as `not_due`; a turn starts the 5 s again."""
-    def __init__(self):
-        self.call_id, self.calls, self.elapsed, self.step, self.seq = CALL, [], 0.0, "front", 0
+    def __init__(self, doc=QUIET):
+        self.doc, self.call_id, self.calls, self.elapsed, self.step, self.seq = doc, CALL, [], 0.0, "front", 0
 
     def _view(self):
+        QUIET = self.doc
         step = QUIET.steps[self.step]
         left = None if step.type == "end" else max(0.0, step.timeout_s - self.elapsed)
         return {"line": "main", "flow": "quiet_flow", "version": "v001", "sha256": "ab" * 32, "step": self.step,
                 "type": step.type, "deadline_in": left, "turns": 0, "seq": self.seq, "effects_done": True, "path": []}
 
     async def get_flow_graph(self):
-        return {"position": self._view(), "graph": graph_view(QUIET)}
+        return {"position": self._view(), "graph": graph_view(self.doc)}
 
     async def get_flow(self):
         self.calls.append(("get_flow",))
@@ -214,9 +215,9 @@ class QuietClient:
 
     async def flow_event(self, event, from_step, seq):
         self.calls.append(("event", event, from_step, seq))
-        if event == "timeout" and self.elapsed < QUIET.steps[from_step].timeout_s:
+        if event == "timeout" and self.elapsed < self.doc.steps[from_step].timeout_s:
             return {"refused": "not_due", "status": 409}
-        self.step, self.seq, self.elapsed = QUIET.steps[from_step].on[event], seq + 1, 0.0
+        self.step, self.seq, self.elapsed = self.doc.steps[from_step].on[event], seq + 1, 0.0
         return self._view()
 
     async def flow_turn(self):
@@ -617,3 +618,86 @@ def test_the_holding_agent_realises_the_held_back_step_when_the_session_starts(t
     h.runner.run(h.session.current_agent.on_enter())  # what the session does when the agent becomes the current one
     assert eng.calls == 1
     h.deps.engine = None
+
+
+# --- the lapse line: said before a silent hang-up that the engine delivered
+
+def quiet_doc(*, end_line=None, edge_line=None):
+    doc = loader.load_text(f"""
+schema: 1
+flow: quiet_flow
+start: front
+steps:
+  front:
+    type: agent
+    agent: front_door
+    entry_line: GREETING
+    tools: [check_verification]
+    max_turns: 5
+    timeout_s: 5
+    on: {{timeout: bye, max_turns: bye}}
+    {"lines: {timeout: " + edge_line + "}" if edge_line else ""}
+  bye: {{type: end{", line: " + end_line if end_line else ""}}}
+""", fmt="yaml")
+    assert validate(doc).ok
+    return doc
+
+
+async def lapse_run(doc, event="timeout"):
+    c = QuietClient(doc)
+    e, _ = engine(client=c)
+    await e.start()
+    c.elapsed = 5.0
+    await e.deliver(event)
+    await tick(20)
+    await e.aclose()
+    return e
+
+
+def test_lapse_line_is_a_fixed_line_everywhere_the_fixed_lines_are_listed():
+    from synapse.flow.catalogue import DEFAULT
+    assert lines.LAPSE == "I haven't heard from you, so I'm going to end the call now. Goodbye."
+    assert lines.LAPSE in lines.fixed_lines() and "LAPSE" in DEFAULT.line_ids and LINES["LAPSE"] == lines.LAPSE
+
+
+def test_timeout_to_an_end_step_without_a_line_says_the_lapse_line_then_hangs_up():
+    e = asyncio.run(lapse_run(quiet_doc()))
+    assert e.session.said == [lines.LAPSE] and e.session.shut == [{"drain": True}]
+
+
+def test_max_turns_to_an_end_step_without_a_line_says_the_lapse_line_then_hangs_up(clock):
+    async def go():
+        c = QuietClient(quiet_doc())
+        e, _ = engine(client=c)
+        await e.start()
+
+        async def over():
+            c.step, c.seq = "bye", 1
+            return {**c._view(), "path": [{"step": "front", "event": "max_turns", "at": 0}]}
+        c.flow_turn = over
+        e.turn_completed()
+        await tick(20)
+        assert e.session.said == [lines.LAPSE] and e.session.shut == [{"drain": True}]
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_an_end_step_that_has_a_line_says_its_own_line_not_the_lapse_line():
+    e = asyncio.run(lapse_run(quiet_doc(end_line="GREETING")))
+    assert e.session.said == [lines.GREETING] and e.session.shut == [{"drain": True}]
+
+
+def test_an_edge_line_on_the_timeout_edge_is_the_only_line_said():
+    e = asyncio.run(lapse_run(quiet_doc(edge_line="KEYPAD_ENTRY")))
+    assert e.session.said == [lines.KEYPAD_ENTRY] and e.session.shut == [{"drain": True}]
+
+
+def test_an_end_reached_by_another_event_has_no_lapse_line(clock):
+    async def go():
+        e, c = engine(flow=d("front", seq=0), events=[d("bye", seq=1)])
+        await e.start()
+        await e.observed({**d("bye", seq=2), "path": [{"step": "front", "event": "handoff_lost_card", "at": 0}]})
+        await tick(10)
+        assert e.session.said == [] and e.session.shut == [{"drain": True}]
+        await e.aclose()
+    asyncio.run(go())

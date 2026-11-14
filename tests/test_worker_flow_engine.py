@@ -417,7 +417,7 @@ def test_timer_firing_delivers_timeout_and_a_not_due_answer_is_harmless(clock):
         clock.release.set()
         await tick(20)
         assert [x for x in c.calls if x[0] == "event"] == [("event", "timeout", "front", 0)] * 2
-        assert clock.delays[1] >= flow_direct.RETRY_FLOOR and e.view.step == "bye" and e.session.said == []
+        assert clock.delays[1] >= flow_direct.RETRY_FLOOR and e.view.step == "bye" and e.session.said == [lines.LAPSE]
         await e.aclose()
     asyncio.run(go())
 

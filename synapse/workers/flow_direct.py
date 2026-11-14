@@ -17,6 +17,7 @@ tracer = trace.get_tracer(__name__)
 sleep = asyncio.sleep  # a name of this module, so a test can run the timer on a fake clock
 RETRY_FLOOR = 0.5  # seconds before a timer that call-state answered "not due" tries again
 SPOKEN_WAIT = 1.0  # seconds deliver() waits at most for the report of a reply that started and is not yet reported
+LAPSE_EVENTS = ("timeout", "max_turns")  # an `end` step reached by one of these, with no line of its own, says LAPSE first
 NO_PROGRESS_LIMIT = 3  # firings in a row that moved nothing: the timer stops (call-state's own clock still applies)
 
 
@@ -101,9 +102,11 @@ class DirectEngine:
             raise FlowRefused("refused")
         new = self._view(r)
         self._trace("deliver", event, new)
+        said = False
         if speak and (line := LINES.get(dict(before.lines).get(event, ""))):
             self.session.say(line)
-        await self._take(new)
+            said = True
+        await self._take(new, event, said)
         return self.view
 
     async def _after_report(self) -> None:
@@ -130,11 +133,14 @@ class DirectEngine:
                 self.view = new
             return
         self._trace("observed", "observed", new)
-        await self._take(new)
+        path = view.get("path") if isinstance(view, Mapping) else None
+        await self._take(new, path[-1].get("event") if path else None)
 
-    async def _take(self, new: PositionView) -> None:
+    async def _take(self, new: PositionView, event: str | None = None, said: bool = False) -> None:
         self.view, self._idle = new, 0
         self._arm(new)
+        if new.type == "end" and not new.line and not said and event in LAPSE_EVENTS:
+            self.session.say(lines.LAPSE)  # a hang-up after silence is never silent; the end step then drains and closes
         await self.realiser.enter(new, self.session)
 
     async def _reread(self) -> None:
@@ -256,7 +262,7 @@ class DirectEngine:
             return await self._stop()
         if "refused" not in r:
             old, new = self.view, self._view(r)
-            await self.observed(new)  # a `max_turns` move is a new position; otherwise the turn count
+            await self.observed(r)  # a `max_turns` move is a new position; otherwise the turn count
             if (new.step, new.seq) == (old.step, old.seq) and not self._stopped:
                 self._arm(new)  # a turn restarts the step's deadline in call-state: the timer follows it
         if heard is not None:  # after the count, and as its own task: the answer may wait for a line to be said

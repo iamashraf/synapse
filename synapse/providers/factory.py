@@ -44,6 +44,7 @@ class BoundSDK:
 def _anthropic_kwargs(r: Resolved, *, is_async: bool = True) -> dict:
     # the one added argument: a client whose error bodies are blanked where they arrive (_blank_error_body)
     kw: dict[str, Any] = {"http_client": (anthropic.DefaultAsyncHttpxClient if is_async else anthropic.DefaultHttpxClient)(
+        follow_redirects=False,  # a gateway's 307 would re-send the key and the speech to another origin
         event_hooks={"response": [_blank_error_body if is_async else _blank_error_body_sync]})}
     if r.kind == "anthropic-key":
         kw["api_key"] = read_secret_file(r.secret_file, entry=r.entry_name).reveal()
@@ -148,11 +149,11 @@ def _safe_errors(model):
 
 
 def _openai_client(r: Resolved, key) -> "openai.AsyncClient":
-    """What livekit's openai LLM builds for itself, with the error-body hook added (same pool limits, redirects)."""
+    """What livekit's openai LLM builds for itself, with the error-body hook added (same pool limits; redirects off)."""
     return openai.AsyncClient(
         api_key=key.reveal() if key else "local", base_url=r.base_url or "https://api.openai.com/v1", max_retries=r.retries or 0,
         http_client=httpx2.AsyncClient(
-            timeout=httpx2.Timeout(r.timeout_s or 30.0, connect=r.connect_timeout_s), follow_redirects=True,
+            timeout=httpx2.Timeout(r.timeout_s or 30.0, connect=r.connect_timeout_s), follow_redirects=False,
             limits=httpx2.Limits(max_connections=50, max_keepalive_connections=50, keepalive_expiry=120),
             event_hooks={"response": [_blank_error_body]}))
 

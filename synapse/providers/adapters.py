@@ -153,12 +153,13 @@ def map_error(e: Exception) -> Exception | None:
     return None
 
 
-def _client_args(entry: Resolved, key: Redacted | None, http_client) -> dict:
+def _client_args(entry: Resolved, key: Redacted | None, http_client, default_client) -> dict:
     return {"api_key": key.reveal() if key else "local",  # always explicit, so OPENAI_API_KEY is never read
             "base_url": entry.base_url or OPENAI_URL,  # never None: the SDK would read OPENAI_BASE_URL
             "timeout": httpx2.Timeout(entry.timeout_s or DEFAULT_TIMEOUT_S, connect=entry.connect_timeout_s),
             "max_retries": entry.retries or 0,
-            **({"http_client": http_client} if http_client is not None else {})}
+            # redirects off: a gateway's 307 would re-send the key and the speech to another origin
+            "http_client": http_client if http_client is not None else default_client(follow_redirects=False)}
 
 
 def _count_request(kw: dict) -> dict:
@@ -176,7 +177,7 @@ class OpenAICompatSDK:
 
     def __init__(self, entry: Resolved, key: Redacted | None = None, *, http_client=None):
         self.entry = entry
-        self._client = openai.OpenAI(**_client_args(entry, key, http_client))
+        self._client = openai.OpenAI(**_client_args(entry, key, http_client, openai.DefaultHttpxClient))
         self.messages = self
 
     def create(self, **kw) -> Message:
@@ -219,7 +220,7 @@ class OpenAICompatSDK:
 class AsyncOpenAICompatSDK:
     def __init__(self, entry: Resolved, key: Redacted | None = None, *, http_client=None):
         self.entry = entry
-        self._client = openai.AsyncOpenAI(**_client_args(entry, key, http_client))
+        self._client = openai.AsyncOpenAI(**_client_args(entry, key, http_client, openai.DefaultAsyncHttpxClient))
         self.messages = self
 
     async def create(self, **kw) -> Message:

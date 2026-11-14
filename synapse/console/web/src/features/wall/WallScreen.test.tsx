@@ -191,6 +191,7 @@ describe('live wall', () => {
 
   it.each([
     ['dependency_down', 'Live calls are unavailable'],
+    ['not_configured', 'Call records are not available'],
     ['internal', 'Could not load live calls.'],
   ])('shows the right error text for %s, with retry, ref and code', async (code, title) => {
     setFixtureUser('supervisor');
@@ -202,6 +203,7 @@ describe('live wall', () => {
     expect(box.textContent).toContain('e-55');
     expect(within(box).getByRole('button', { name: /try again/i })).toBeTruthy();
     if (code === 'dependency_down') expect(box.textContent).toContain('Calls in progress are not affected.');
+    if (code === 'not_configured') expect(box.textContent).toContain('The console cannot reach call records: the stack is not configured. Check the staff token.');
   });
 
   it('shows the empty state', async () => {

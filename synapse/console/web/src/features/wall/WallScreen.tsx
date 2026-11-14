@@ -128,6 +128,8 @@ export default function WallScreen() {
 
   const shown = rows?.filter((call) => filter === 'all' || call.state === filter);
   const stale = live.status === 'reconnecting';
+  const errorCode = isApiError(query.error) ? query.error.code : undefined;
+  const errorText = errorCode === 'dependency_down' ? messages.down : errorCode === 'not_configured' ? messages.notConfigured : messages.error;
   const lastFresh = live.lastFreshAt ?? (query.dataUpdatedAt > 0 ? query.dataUpdatedAt : undefined);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -202,11 +204,11 @@ export default function WallScreen() {
             ) : (
               <div data-testid={wallTestIds.error} data-code={isApiError(query.error) ? (query.error.code ?? '') : ''}>
                 <ErrorState
-                  title={isApiError(query.error) && query.error.code === 'dependency_down' ? messages.down.title : messages.error.title}
+                  title={errorText.title}
                   onRetry={() => { void query.refetch(); }}
                   reference={isApiError(query.error) ? query.error.ref : undefined}
                 >
-                  {isApiError(query.error) && query.error.code === 'dependency_down' ? messages.down.body : messages.error.body}
+                  {errorText.body}
                 </ErrorState>
               </div>
             )

@@ -26,6 +26,7 @@ export const messages = {
   empty: { title: 'No live calls', body: 'Calls appear here as they start.', filtered: (word: string) => `No ${word} calls` },
   error: { title: 'Could not load live calls.', body: 'The console API did not answer. Your data is unchanged.' },
   down: { title: 'Live calls are unavailable', body: 'The call service is not answering. Calls in progress are not affected. Try again in a moment.' },
+  notConfigured: { title: 'Call records are not available', body: 'The console cannot reach call records: the stack is not configured. Check the staff token.' },
   forbidden: 'Your role cannot view the live wall.',
 } as const;
 
@@ -73,6 +74,7 @@ export const detailMessages = {
   error: { title: 'Could not load this call.', body: 'The console API did not answer. Your data is unchanged.' },
   notFound: { title: 'Call not found', body: 'There is no call with this id. It may be too old, or the id may be wrong.' },
   down: { title: 'This call cannot be loaded right now.', body: 'The call service is not answering. Calls in progress are not affected. Try again in a moment.' },
+  notConfigured: { title: 'Call records are not available', body: 'The console cannot reach call records: the stack is not configured. Check the staff token.' },
   forbidden: 'Your role cannot view the live wall.',
 } as const;
 

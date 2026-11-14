@@ -241,6 +241,7 @@ describe('call detail', () => {
 
   it.each([
     ['dependency_down', 'This call cannot be loaded right now.'],
+    ['not_configured', 'Call records are not available'],
     ['internal', 'Could not load this call.'],
   ])('shows the right error text for %s, with retry, ref and code', async (code, title) => {
     setFixtureUser('supervisor');
@@ -252,6 +253,7 @@ describe('call detail', () => {
     expect(box.textContent).toContain('e-55');
     expect(within(box).getByRole('button', { name: /try again/i })).toBeTruthy();
     if (code === 'dependency_down') expect(box.textContent).toContain('Calls in progress are not affected.');
+    if (code === 'not_configured') expect(box.textContent).toContain('The console cannot reach call records: the stack is not configured. Check the staff token.');
   });
 
   it('dims the detail when the stream drops', async () => {

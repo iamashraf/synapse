@@ -270,6 +270,8 @@ export default function CallDetailScreen({ flowView }: CallDetailScreenProps) {
   const query = useCallDetail(cid);
   const live = useLiveState();
   const error = query.error;
+  const errorCode = isApiError(error) ? error.code : undefined;
+  const errorText = errorCode === 'dependency_down' ? m.down : errorCode === 'not_configured' ? m.notConfigured : m.error;
   const heading = useRef<HTMLHeadingElement>(null);
   // The route changed under the user: land on the page title, not on a vanished row.
   useEffect(() => { heading.current?.focus(); }, [cid]);
@@ -292,11 +294,11 @@ export default function CallDetailScreen({ flowView }: CallDetailScreenProps) {
           ) : (
             <div data-testid={wallTestIds.detailError} data-code={isApiError(error) ? (error.code ?? '') : ''}>
               <ErrorState
-                title={isApiError(error) && error.code === 'dependency_down' ? m.down.title : m.error.title}
+                title={errorText.title}
                 onRetry={() => { void query.refetch(); }}
                 reference={isApiError(error) ? error.ref : undefined}
               >
-                {isApiError(error) && error.code === 'dependency_down' ? m.down.body : m.error.body}
+                {errorText.body}
               </ErrorState>
             </div>
           )

@@ -1,4 +1,4 @@
-.tblwrap { overflow: auto; max-height: 100%; }
+.tblwrap { position: relative; overflow: auto; max-height: 100%; } /* contains the absolutely placed .sr spans in cells, so they cannot widen the page */
 .tblwrap.stale { opacity: .6; }
 .tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-sm); }
 .tbl th {

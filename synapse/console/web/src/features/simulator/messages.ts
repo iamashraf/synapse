@@ -14,6 +14,7 @@ export const messages = {
   loading: 'Loading lines',
   columns: { line: 'Line', number: 'Number', flow: 'Flow', action: 'Caller page' },
   testOnly: 'Test only',
+  noNumber: 'No number',
   open: 'Open caller page',
   empty: { title: 'No lines yet', body: 'Lines appear here once they are set up.' },
   error: { title: 'Could not load the lines.', body: 'The console API did not answer. Your data is unchanged.' },

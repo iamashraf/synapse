@@ -4,6 +4,7 @@ import { issuesOf, reasonsOf, staleBase, staleBinding } from './flowErrors';
 import {
   parseCatalogue,
   parseDraftAck,
+  parseFlowGraph,
   parseFlowList,
   parseFlowVersion,
   parseLine,
@@ -11,6 +12,7 @@ import {
   parsePublishResult,
   parseValidation,
 } from './schemas';
+import type { DraftBody } from './types';
 import { jsonValue, nullable, ShapeError } from './validate';
 
 const http = (status: number, code: string, details?: Record<string, unknown>) =>
@@ -89,6 +91,28 @@ describe('flows', () => {
     expect(parseValidation({ ok: false, issues: [{ code: 'c', severity: 'warning', step: 'a', message: 'm' }], coverage: { edges: 2, covered: 1 } }).issues[0]?.step).toBe('a');
     expect(parseDraftAck({ version: 'v002', state: 'candidate', sha256: 's' }).version).toBe('v002');
     expect(parsePublishResult({ state: 'active', gate: { ok: true, checks: [{ name: 'n', ok: true, detail: 'd' }] } }).gate.checks).toHaveLength(1);
+  });
+
+  it('accepts the integer schema the gateway sends and sends it back unchanged', () => {
+    const base = { name: 'f', version: 'v001', state: 'active', sha256: 's', layout: null, can: [] };
+    const parsed = parseFlowVersion({ ...base, graph: { ...graph, schema: 1 } });
+    expect(parsed.graph.schema).toBe(1);
+    const body: DraftBody = { graph: parsed.graph, base: null };
+    expect((JSON.parse(JSON.stringify(body)) as { graph: { schema: unknown } }).graph.schema).toBe(1);
+    expect(parseFlowVersion({ ...base, graph }).graph.schema).toBe('flow/1');
+    expect(() => parseFlowGraph({ ...graph, schema: null })).toThrow(ShapeError);
+  });
+
+  it('accepts a null prompt_version on an agent', () => {
+    const cat = parseCatalogue({
+      step_types: [], agents: [{ id: 'a', label: 'A', tools: [], prompt_version: null }], tools: [], lines: [], limits: {},
+    });
+    expect(cat.agents[0]?.promptVersion).toBeNull();
+  });
+
+  it('accepts a never-bound line with null number, bound_at and by', () => {
+    const line = parseLine({ id: 'main', label: 'M', number: null, flow: 'f', version: 'v1', test_only: false, bound_at: null, by: null, can: [] });
+    expect([line.number, line.boundAt, line.by]).toEqual([null, null, null]);
   });
 
   it('parses a line with test_only', () => {

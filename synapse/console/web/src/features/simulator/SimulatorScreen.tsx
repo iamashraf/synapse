@@ -28,7 +28,7 @@ const columns: readonly Column<Line>[] = [
       </span>
     ),
   },
-  { id: 'number', header: messages.columns.number, cell: (line) => <UntrustedText text={line.number} /> },
+  { id: 'number', header: messages.columns.number, cell: (line) => <UntrustedText text={line.number ?? messages.noNumber} /> },
   { id: 'flow', header: messages.columns.flow, cell: (line) => <span className="mono"><UntrustedText text={`${line.flow}@${line.version}`} /></span> },
   {
     id: 'action',

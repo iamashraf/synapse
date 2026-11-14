@@ -200,7 +200,7 @@ export const fixtureCatalogue: Catalogue = {
   ],
   agents: [
     { id: 'lost-card-agent', label: 'Lost-card agent', tools: ['block_card', 'order_replacement', 'read_card_status'], promptVersion: 'p-2026-11-01' },
-    { id: 'hours-agent', label: 'Branch-hours agent', tools: [], promptVersion: 'p-2026-10-20' },
+    { id: 'hours-agent', label: 'Branch-hours agent', tools: [], promptVersion: null },
   ],
   tools: [
     { name: 'block_card', label: 'Block card', stateChanging: true },
@@ -221,7 +221,7 @@ const edge = (from: string, event: string, to: string, line?: string): FlowEdge 
 /** The 8-step lost-card flow. `greeting` lets a later version differ. */
 function cardLostGraph(greeting: string): FlowGraph {
   return {
-    schema: 'synapse.flow/1',
+    schema: 1,
     flow: 'card-lost',
     description: 'Block a lost card and order a replacement.',
     start: 'greet',
@@ -255,7 +255,7 @@ export function longGraph(): FlowGraph {
   const id = (n: number) => `step_${String(n).padStart(2, '0')}`;
   const steps = Array.from({ length: 39 }, (_, i) => i + 1);
   return {
-    schema: 'synapse.flow/1',
+    schema: 1,
     flow: 'branch-hours',
     description: 'Branch opening hours, with a long question chain.',
     start: id(1),
@@ -271,7 +271,7 @@ export function longGraph(): FlowGraph {
 
 function disputeGraph(): FlowGraph {
   return {
-    schema: 'synapse.flow/1',
+    schema: 1,
     flow: 'dispute-intake',
     description: 'Take the first details of a card dispute.',
     start: 'hello',

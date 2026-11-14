@@ -28,7 +28,7 @@ def mkcall(cid, ended=False, flow=True, trace_id="a" * 32, n=0):
                            {"seq": 1, "at": "2026-11-06T00:00:01Z", "who": "agent", "text": f"token {STAFF}"}]}
 
 
-def build(tmp_path, calls, token=STAFF, mode=0o600, monkeypatch=None):
+def build(tmp_path, calls, token=STAFF, mode=0o600, monkeypatch=None, wall=None):
     audits = []
     if token is not None:
         f = tmp_path / "staff"
@@ -49,7 +49,7 @@ def build(tmp_path, calls, token=STAFF, mode=0o600, monkeypatch=None):
         return {"step": "s1", "type": "agent" if c["id"] != "c-menu" else "menu", "deadline_in": 12.5} if c["flow"] else None
 
     ctx = Ctx(store=None, mutate=None, worker_call=None, fresh=fresh, fresh_all=lambda: list(by_id.values()),
-              flow_view=flow_view, audit=lambda *a: audits.append(a), wall=lambda: T0)
+              flow_view=flow_view, audit=lambda *a: audits.append(a), wall=wall or (lambda: T0))
     app = FastAPI()
     app.include_router(router(ctx))
     return TestClient(app), audits
@@ -173,3 +173,37 @@ def test_staff_token_must_match_exactly(tmp_path, monkeypatch, path, sent):
     r = c.get(path)
     assert r.status_code == 403 and r.json() == {"detail": "forbidden"}
     assert sent not in r.text and len(audits) == 1
+
+
+def test_refusal_audit_is_folded_per_window(tmp_path, monkeypatch):
+    now = [T0]
+    c, audits = build(tmp_path, CALLS(), monkeypatch=monkeypatch, wall=lambda: now[0])
+    for _ in range(6):
+        assert c.get("/staff/calls").status_code == 403
+    assert len(audits) == 1
+    now[0] += 61
+    assert c.get("/staff/calls").status_code == 403
+    assert len(audits) == 2
+
+
+def test_live_and_all_lists_are_newest_first(tmp_path, monkeypatch):
+    c, _ = ok(tmp_path, monkeypatch)
+    ids = lambda q: [i["id"] for i in c.get("/staff/calls" + q).json()["items"]]
+    assert ids("?state=live") == ["c-menu", "c1"]
+    assert ids("?state=all") == ["c3", "c2", "c-menu", "c1"]  # by start time, newest first
+
+
+def test_masking_uses_the_token_the_check_was_built_with(tmp_path, monkeypatch):
+    c, _ = ok(tmp_path, monkeypatch)  # the router is built here, with STAFF
+    f = tmp_path / "staff"
+    f.write_text("rotatedT0kenZ9xQ2mLpV7sWd4Yc8Zr1AbCdE\n")
+    os.chmod(f, 0o600)
+    assert STAFF not in c.get("/staff/calls/c1").text  # the token that still opens the door stays masked
+
+
+def test_unusable_token_file_is_logged_once_with_the_reason_not_the_content(tmp_path, monkeypatch, caplog):
+    with caplog.at_level(logging.WARNING):
+        c, _ = build(tmp_path, CALLS(), token="short-secret-value", monkeypatch=monkeypatch)
+    assert c.get("/staff/calls").status_code == 503
+    text = " ".join(r.getMessage() for r in caplog.records)
+    assert "STAFF_TOKEN_FILE" in text and "short-secret-value" not in text

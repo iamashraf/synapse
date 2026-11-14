@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query
 
 from synapse.callstate.ctx import Ctx
-from synapse.callstate.staff_auth import read_token, staff_auth
+from synapse.callstate.staff_auth import staff_auth
 from synapse.callstate.transcript import view
 
 PATH_LAST = 50
@@ -40,7 +40,8 @@ def _ended_key(call: dict) -> float:
 
 
 def router(ctx: Ctx) -> APIRouter:
-    r = APIRouter(dependencies=[Depends(staff_auth(ctx))])
+    auth = staff_auth(ctx)
+    r = APIRouter(dependencies=[Depends(auth)])
 
     @r.get("/staff/calls")
     def calls(state: Literal["live", "ended", "all"] = "live", limit: int = Query(50, ge=1, le=50)):
@@ -48,14 +49,15 @@ def router(ctx: Ctx) -> APIRouter:
         if state == "ended":
             picked = sorted((c for c in every if c["state"] == "ended"), key=_ended_key, reverse=True)
         else:
-            picked = [c for c in every if state == "all" or c["state"] != "ended"]
+            picked = sorted((c for c in every if state == "all" or c["state"] != "ended"),
+                            key=lambda c: c["created_at"], reverse=True)
         return {"items": [_item(ctx, c) for c in picked[:limit]]}
 
     @r.get("/staff/calls/{call_id}")
     def detail(call_id: str):
         call = ctx.fresh(call_id)
         flow, fv = call.get("flow"), ctx.flow_view(call)
-        secrets = [t for t in (call.get("worker_token"), call.get("keypad_token"), read_token()) if t]
+        secrets = [t for t in (call.get("worker_token"), call.get("keypad_token"), auth.token) if t]
         return {**_item(ctx, call), "transcript": view(call.get("transcript") or [], secrets),
                 "path": [{"step": t["step"], "event": t["event"], "at": _iso(t["at"])} for t in _moves(call)[-PATH_LAST:]],
                 "graph_ref": {"flow": flow["name"], "version": flow["version"]} if flow else None,

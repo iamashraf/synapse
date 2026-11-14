@@ -307,7 +307,7 @@ services:
   langfuse-web:
     <<: *langfuse-app
     cpus: 0.25
-    mem_limit: 1g
+    mem_limit: 3g  # 1g was a Node heap OOM crash loop
     image: docker.io/langfuse/langfuse@sha256:ab20d54ee3304ffc9f73965d9dde665eed64111ae32fca96b7449fc90d246bbe
     networks: [offline, lfdata]
     environment:
@@ -316,6 +316,7 @@ services:
       # Next.js binds to $HOSTNAME, which is the container's name, so it listens on one network's address only, and which network is eth0
       # changes between starts: the published port and the other services then reach a closed address. 0.0.0.0 listens on both.
       HOSTNAME: 0.0.0.0
+      NODE_OPTIONS: --max-old-space-size=2304  # 75% of mem_limit
       AUTH_DISABLE_SIGNUP: "true"  # POST /api/auth/signup answers 422; the one account comes from LANGFUSE_INIT_*
       # headless setup: the org, project, its keys and the admin account exist on first start
       LANGFUSE_INIT_ORG_ID: synapse
@@ -340,10 +341,12 @@ services:
   langfuse-worker:
     <<: *langfuse-app
     cpus: 0.25
-    mem_limit: 1g
+    mem_limit: 768m
     image: docker.io/langfuse/langfuse-worker@sha256:35e1ff6578a7d43458bf45c92eb46fcefa753967008d58bd98c961a09b1b3f03
     networks: [offline, lfdata]
-    environment: *langfuse-env
+    environment:
+      <<: *langfuse-env
+      NODE_OPTIONS: --max-old-space-size=576  # 75% of mem_limit
     depends_on:
       <<: *langfuse-stores
       langfuse-web: {condition: service_healthy}
@@ -359,7 +362,7 @@ services:
   langfuse-postgres:
     <<: *hardened
     cpus: 0.25
-    mem_limit: 512m
+    mem_limit: 256m
     image: cgr.dev/chainguard/postgres@sha256:69ae93d5150b50f20b5fa5d13914e33f04aa54a30edecf936788af663ee4f867
     networks: [lfdata]
     user: "70:70"
@@ -382,7 +385,7 @@ services:
   langfuse-clickhouse:
     <<: *hardened
     cpus: 1
-    mem_limit: 2g
+    mem_limit: 1536m
     image: docker.io/clickhouse/clickhouse-server@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a
     networks: [lfdata]
     user: "101:101"
@@ -406,7 +409,7 @@ services:
   langfuse-minio:
     <<: *hardened
     cpus: 0.25
-    mem_limit: 512m
+    mem_limit: 384m
     image: cgr.dev/chainguard/minio@sha256:96b6cf3e14084d3427ec46de10c2873af61b945ad9272eec266cfc8df551cba5
     networks: [lfdata]
     user: "65532:65532"
@@ -428,7 +431,7 @@ services:
   langfuse-redis:
     <<: *hardened
     cpus: 0.25
-    mem_limit: 256m
+    mem_limit: 192m
     image: docker.io/library/redis@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
     networks: [lfdata]
     user: "999:1000"

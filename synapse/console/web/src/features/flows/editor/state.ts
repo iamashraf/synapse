@@ -1,6 +1,6 @@
 /** The flow editor's document state: a pure reducer, no React and no xyflow. */
 import type { FlowEdge, FlowGraph, FlowLayout, JsonValue, StepType } from '@/api';
-import { edgeIds, NODE_H, NODE_W } from '../canvas';
+import { COLUMN_GAP, edgeIds, NODE_H, NODE_W } from '../canvas';
 import { messages } from '../messages';
 
 export type Layout = NonNullable<FlowLayout>;
@@ -46,7 +46,7 @@ export type Action =
 
 const HISTORY_CAP = 100;
 const GAP = 100;
-const COLUMN = NODE_W + 74;
+const COLUMN = COLUMN_GAP;
 const none: Selection = { kind: null, id: null };
 
 export function initEditor(graph: FlowGraph, layout: FlowLayout, key: string): EditorState {

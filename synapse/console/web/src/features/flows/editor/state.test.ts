@@ -32,8 +32,8 @@ describe('editor state', () => {
   });
 
   it('places a new step beside the selection and never on top of another', () => {
-    const layout = { a: { x: 0, y: 0 }, b: { x: 250, y: 0 } };
-    expect(nextSlot(layout, 'a')).toEqual({ x: 250, y: 100 });
+    const layout = { a: { x: 0, y: 0 }, b: { x: 320, y: 0 } };
+    expect(nextSlot(layout, 'a')).toEqual({ x: 320, y: 100 });
     expect(nextSlot(layout, null)).toEqual({ x: 0, y: 100 });
     expect(nextSlot({}, null)).toEqual({ x: 0, y: 0 });
   });

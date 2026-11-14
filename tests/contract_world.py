@@ -1,7 +1,7 @@
 """The demo-1 contract world: the real gateway app and the real call-state app, in process, no sockets.
 
-Call-state is wrapped in the real mTLS PolicyMiddleware (synapse.tls.asgi) with the real CALLSTATE policy table, and each
-client states its peer identity (`browser`, `agent` for the worker, `console` for the gateway) the way a certificate would.
+Every request to call-state (the test clients and the gateway's client) goes through the real PolicyMiddleware
+(synapse.tls.asgi) with the real CALLSTATE table, and each client states its peer identity (`browser`, `agent` for the worker, `console` for the gateway) the way a certificate would.
 The gateway's HttpCallState client talks to call-state through `transport`, carrying `X-Staff-Token`; the hub is polled by hand (`world.poll()`).
 """
 import asyncio
@@ -95,7 +95,7 @@ CALL_ITEM = {"id": HEX32, "line": str, "flow": str, "version": str, "step": str,
 CALL_DETAIL = {**CALL_ITEM, "trace_ref": (str, NONE), "ended_reason": (NONE, {"hangup", "closed", "expired"}),
                "transcript": [{"at": ISO, "who": {"caller", "agent", "system"}, "text": str}],
                "path": [{"step": str, "event": str, "at": ISO}], "graph_ref": {"flow": str, "version": str}}
-ME = {"user": {"id": (int, str),  # the contract leaves the id type open; the gateway sends an integer
+ME = {"user": {"id": str,  # v1.4: every id on the wire is a JSON string
  "name": str, "role": {"agent", "supervisor", "admin"}}, "permissions": [str], "csrf": str,
       "nav": [{"id": str, "label": str, "group": str, "path": str, "icon": str}], "live_updates": bool}
 ERROR = {"error": {"code": SNAKE, "message": str, "ref": str}}
@@ -179,7 +179,7 @@ class World:
     clients: list = field(default_factory=list)
 
     def _client(self, app, origin, peer=None, **kw):
-        # call-state sits behind the real mTLS policy; a client with no peer (peer=None, the gateway app) is not wrapped
+        # every call-state client goes through the real PolicyMiddleware(CALLSTATE); peer None is a connection with no identity
         c = Rec(Peer(PolicyMiddleware(app, CALLSTATE), peer) if app is self.cs else app, base_url=origin, headers={"Origin": origin}, raise_server_exceptions=False, **kw)
         c.bodies = self.bodies
         return c

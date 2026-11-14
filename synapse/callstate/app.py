@@ -6,7 +6,6 @@ import json
 import logging
 import math
 import os
-import re
 import secrets
 import sqlite3
 import threading
@@ -49,7 +48,6 @@ from synapse.tracing import make_provider, set_call, set_outcome, trace_requests
 log = logging.getLogger("synapse.callstate")
 MAX_FAILURES = 3
 ENDED_REASONS = frozenset({"hangup", "closed", "expired"})  # closed: the staff routes return it unmasked
-TRACE_ID = re.compile(r"[0-9a-f]{32}")
 MAX_BODY = 4096  # the largest legitimate body is a verify of about 100 bytes
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # piece 16 moves these off the public listener
@@ -481,8 +479,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def trace_id_now():
         ctx = trace.get_current_span().get_span_context()
-        tid = format(ctx.trace_id, "032x") if ctx.is_valid else None
-        return tid if tid and TRACE_ID.fullmatch(tid) else None
+        return format(ctx.trace_id, "032x") if ctx.is_valid else None
 
     def start_call(cid, body=None):
         # the line decides the flow, from the verified copy in memory. Nothing is dispatched for a refused call
@@ -855,12 +852,18 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def fresh(call_id):
         """A deep copy of the call after lazy flow expiry (only a live call expires), safe to read without the lock."""
+        if call_id not in calls and (gone := store.get_ended(call_id)):  # after a restart ended calls are only in the store
+            return gone
         call = get_call(call_id)
         if call["state"] != "ended" and call.get("flow") is not None and flowstate.due_event(call["flow"], clock()):
             with mutate(call_id) as c:
                 flow_expire(c)
         with lock:
             return copy.deepcopy(calls[call_id])
+
+    def fresh_all():
+        live = [fresh(cid) for cid in list(calls)]
+        return live + [c for c in store.load_ended(200) if c["id"] not in calls]
 
     def staff_audit(call, action, outcome, reason):
         # no call: the folded refusal table, so a flood of bad staff tokens cannot fill the audit file
@@ -869,9 +872,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     if not (os.environ.get("TLS_SERVER_DIR") or os.environ.get("TLS_CLIENT_DIR")):
         log.warning("staff routes are served without TLS: loopback and the shared staff token are the only protection")
     ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh,
-              fresh_all=lambda: [fresh(cid) for cid in list(calls)], flow_view=flow_view, audit=staff_audit,
+              fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit,
               wall=lambda: time.time())
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
+    app.state.ctx = ctx  # exposed for tests
     for module in (transcript_routes, staff, feed):  # before the "/" mount, which would shadow them
         # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
         app.router.routes.extend(module.router(ctx).routes)

@@ -76,3 +76,56 @@ def test_caller_turns_in_the_action_window_get_a_reply_not_model_trouble(tmp_pat
     texts = " ".join(h.assistant_texts())
     assert "Still here." in texts and lines.MODEL_TROUBLE not in texts and lines.MODEL_CLOSING not in texts
     assert h.engine.holds == 0
+
+
+# --- S2: the freezer scenarios on v002 (an action step between the confirm and lost_card)
+
+from test_confirm import R1, R2, bank_actions, in_task  # noqa: E402
+
+from fake_llm import calls  # noqa: E402
+from synapse.workers import base  # noqa: E402
+
+
+def freezer_v002(tmp_path, monkeypatch, **kw):
+    monkeypatch.setenv("FLOW_ENGINE", "langgraph")
+    return lost_card_harness(tmp_path, engine=True, flows_root=flows_for(tmp_path, "v002"), responses=kw.pop(
+        "responses", [call("freeze my debit card", "request_freeze", card="card-1")]), **kw)
+
+
+def after_freeze(h):
+    settle_posts(h)
+    assert h.engine.holds == 0 and flow_now(h)["step"] == "lost_card" == h.engine.view.step
+    assert h.runner.run(_at(h.engine)) == ("lost_card__wait",)
+
+
+async def _at(e):
+    return (await e._lg.aget_state(e._cfg)).next
+
+
+def test_v002_yes_freezes_and_the_graph_waits_at_lost_card(tmp_path, monkeypatch):
+    h = freezer_v002(tmp_path, monkeypatch)
+    h.run("freeze my debit card")
+    h.run("yes")
+    assert h.card() == "frozen"
+    after_freeze(h)
+
+
+def test_v002_slow_bank_does_not_trigger_model_trouble(tmp_path, monkeypatch):
+    monkeypatch.setattr(base, "FIRST_TOKEN_DEADLINE", 0.1)
+    h = freezer_v002(tmp_path, monkeypatch, delay={"freeze_card": 0.3})
+    h.run("freeze my debit card")
+    h.run("yes")
+    assert h.card() == "frozen" and lines.MODEL_TROUBLE not in " ".join(h.assistant_texts())
+    after_freeze(h)
+
+
+def test_v002_two_cards_in_one_turn_are_queued(tmp_path, monkeypatch):
+    h = freezer_v002(tmp_path, monkeypatch, responses=[
+        calls("freeze both", ("request_freeze", {"card": "card-1"}), ("request_freeze", {"card": "card-2"}))])
+    h.run("freeze both")
+    assert in_task(h) and h.said(R1) and not any(s.text == R2 for s in h.says)
+    h.run("yes")
+    assert in_task(h) and any(s.text == R2 for s in h.says)
+    h.run("yes")
+    assert h.card("card-1") == h.card("card-2") == "frozen" and not h.deps.freeze_lock.locked()
+    assert h.engine.holds == 0 and bank_actions(h).count("freeze_card") == 2

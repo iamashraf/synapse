@@ -17,6 +17,8 @@ from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
 from synapse.guard import mask_display, quote_untrusted, screen
+from synapse.evals.client import MODEL
+from synapse.usage import UsageLedger
 from synapse.tls.clients import async_transport
 from synapse.providers.factory import make_async_sdk
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
@@ -109,6 +111,8 @@ class TurnEvidence:
     MAX = 8  # entries kept per list; a longer turn is counted in `*_more`
 
     def __init__(self) -> None:
+        self.ledger = UsageLedger()  # the call's tokens and cost, never reset; the worker logs it once at shutdown
+        self.model = MODEL
         self.reset()
 
     def reset(self) -> None:
@@ -123,7 +127,10 @@ class TurnEvidence:
 
     def attach(self, session) -> None:
         """Listen to the library's per-request metrics of the session's model, voice and transcription."""
-        for part in (getattr(session, name, None) for name in ("llm", "stt", "tts")):
+        for name in ("llm", "stt", "tts"):
+            part = getattr(session, name, None)
+            if name == "llm" and part is not None:
+                self.model = getattr(part, "model", MODEL)
             if part is not None and hasattr(part, "on"):
                 part.on("metrics_collected", self._metric)
 
@@ -131,6 +138,8 @@ class TurnEvidence:
         kind = getattr(ev, "type", "")
         if kind == "llm_metrics":
             self.model_cancelled += bool(ev.cancelled)
+            if hasattr(ev, "prompt_tokens"):
+                self.ledger.record_llm_metrics("voice", ev, self.model)
             self._add(self.model_ttft, ev.ttft)
         elif kind == "tts_metrics":
             self._add(self.tts_ttfb, ev.ttfb)

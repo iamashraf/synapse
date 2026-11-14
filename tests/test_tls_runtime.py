@@ -151,14 +151,15 @@ def test_every_callstate_route_is_in_the_policy_table(tmp_path):
         check_policy(app, {})
     listed = set(__import__("ast").literal_eval(str(e.value).split("no entry for ")[1].split("; entry without")[0]))
     assert listed - docs <= set(CALLSTATE), sorted(listed - docs - set(CALLSTATE))
-    flow = [k for k in CALLSTATE if "/flow" in k]
+    flow = [k for k in CALLSTATE if "/calls/{call_id}/flow" in k]
     assert sorted(flow) == sorted(["GET /calls/{call_id}/flow", "GET /calls/{call_id}/flow/graph",
                                    "POST /calls/{call_id}/flow/event", "POST /calls/{call_id}/flow/turn",
                                    "POST /calls/{call_id}/flow/entered", "POST /calls/{call_id}/flow/spoken"])
     assert all(CALLSTATE[k] == {"agent"} for k in flow)
     assert CALLSTATE["POST /calls/{call_id}/transcript"] == {"agent"}
     assert {k: v for k, v in CALLSTATE.items() if "/staff/" in k} == {
-        "GET /staff/calls": {"console"}, "GET /staff/calls/{call_id}": {"console"}, "GET /staff/events": {"console"}}
+        "GET /staff/calls": {"console"}, "GET /staff/calls/{call_id}": {"console"}, "GET /staff/events": {"console"},
+        "POST /staff/flows/reload": {"console"}, "GET /staff/flows/adopted": {"console"}}
     assert CALLSTATE["POST /calls/{call_id}/caller_joined"] == CALLSTATE["POST /calls/{call_id}/closed"] == {"agent"}
 
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from synapse import specialists
 from synapse.flow.catalogue import DEFAULT, Catalogue
-from synapse.flow.model import MAX_EVENTS, ActionStep, AgentStep, CollectStep, ConfirmStep, FlowDoc, Step
+from synapse.flow.model import MAX_EVENTS, ActionStep, AgentStep, CollectStep, ConfirmStep, EndStep, FlowDoc, Step
 from synapse.prompts.registry import PROMPTS_ROOT, load_active
 
 # The events each step type must have a target for. Optional families are in PREFIXES_BY_TYPE.
@@ -87,6 +87,8 @@ def validate_structure(doc: FlowDoc) -> list[Issue]:
                 add("target_missing", sid, f"event {event} goes to {target}, which is not a step")
             if not event_allowed(step, event):
                 add("event_not_allowed", sid, f"a {step.type} step cannot emit {event}")
+        for event in sorted(step.lines.keys() - step.on.keys()):
+            add("edge_line_no_edge", sid, f"a line is set for {event}, which is not an event of this step")
         for event in sorted(required_events(step) - step.on.keys()):
             add("event_missing", sid, f"a {step.type} step needs a target for {event}")
         if isinstance(step, CollectStep):
@@ -144,7 +146,6 @@ def validate_policy(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Pat
     def add(code: str, step: str | None, message: str) -> None:
         issues.append(Issue(code, step, message))
 
-    changing = specialists.STATE_CHANGING
     prompts: dict[str, bool] = {}
     incoming: dict[str, list[tuple[str, str]]] = {sid: [] for sid in doc.steps}
     for sid, step in doc.steps.items():
@@ -156,6 +157,12 @@ def validate_policy(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Pat
         for line in (getattr(step, "line", None), getattr(step, "entry_line", None), getattr(step, "prompt_line", None)):
             if line is not None and line not in cat.line_ids:
                 add("unknown_line", sid, f"line {line} is not a fixed line")
+        for event, line in step.lines.items():
+            built = cat.built_line(line)
+            if built is None and line not in cat.line_ids:
+                add("unknown_line", sid, f"edge line {line} on {event} is not a fixed or built line")
+            elif built is not None and not event.startswith(built.events):
+                add("built_line_misplaced", sid, f"{line} cannot be spoken on {event}")
         if step.type == "escalate":
             add("escalation_unavailable", sid, "escalate steps are not available yet")
         elif isinstance(step, CollectStep):
@@ -168,7 +175,7 @@ def validate_policy(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Pat
         elif isinstance(step, ActionStep):
             if step.action not in cat.runnable_actions:
                 add("action_not_runnable", sid, f"{step.action} is not an action call-state can run in a step")
-            if step.action in changing:
+            if specialists.state_changing(step.action):
                 entered = incoming[sid]
                 confirmed = {(src, ev) for src, ev in entered if doc.steps[src].type == "confirm" and ev == "yes"}
                 if doc.start == sid or any(e not in confirmed for e in entered):
@@ -218,13 +225,16 @@ def _confirm_policy(doc, cat, sid, step, add) -> None:
         return
     if not tool.state_changing:
         add("confirm_target_wrong", sid, f"{step.action} does not change state, so it has nothing to confirm")
-    for event in ("yes", "no", "unclear", "failed"):
+    for event in ("yes", "no", "unclear", "failed", "timeout"):
         dest = doc.steps.get(step.on.get(event, ""))
         back = isinstance(dest, AgentStep) and step.action in dest.tools
+        if event == "timeout" and isinstance(dest, EndStep):
+            continue  # a lapsed confirmation may end the call; it may never run the action
         # a yes may also run the confirmed action itself, in an action step for one of the tool's actions
         runs = event == "yes" and isinstance(dest, ActionStep) and dest.action in tool.call_actions
         if dest is not None and not (back or runs):
-            add("confirm_not_returning", sid, f"{event} must lead to an agent step that grants {step.action}")
+            add("confirm_not_returning", sid, f"{event} must lead to an agent step that grants {step.action}"
+                + (" or an end step" if event == "timeout" else ""))
 
 
 def validate(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Path = PROMPTS_ROOT) -> Report:

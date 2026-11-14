@@ -1,0 +1,132 @@
+import { describe, expect, it } from 'vitest';
+import { fixtureCatalogue, fixtureFlowVersion } from '@/api/fixtures/data';
+import { parseFlowGraph } from '@/api/schemas';
+import { initEditor, isDirty, nextSlot, reduce, same, type Action, type EditorState } from './state';
+
+const found = fixtureFlowVersion('card-lost', 'v002');
+if (!found) throw new Error('no fixture');
+const type = (name: string) => fixtureCatalogue.stepTypes.find((t) => t.type === name);
+const fixed = (name: string) => type(name)?.events.fixed ?? [];
+const fresh = () => initEditor(found.graph, found.layout, found.sha256);
+const run = (state: EditorState, ...actions: Action[]) => actions.reduce(reduce, state);
+const add = (name: string, position?: { x: number; y: number }): Action => ({ type: 'addStep', stepType: type(name), typeName: name, ...(position ? { position } : {}) });
+const sel = (kind: 'node' | 'edge', id: string): Action => ({ type: 'select', selection: { kind, id } });
+
+describe('editor state', () => {
+  it('adds a step with the smallest unused id and only required catalogue fields', () => {
+    let s = run(fresh(), add('collect', { x: 5, y: 6 }));
+    expect(s.graph.nodes.at(-1)).toEqual({ id: 'collect-1', type: 'collect', prompt: '', slot: '' });
+    expect(s.layout['collect-1']).toEqual({ x: 5, y: 6 });
+    expect(s.selection).toEqual({ kind: 'node', id: 'collect-1' });
+    s = run(fresh(), add('say'), add('say'), { type: 'select', selection: { kind: 'node', id: 'say-1' } }, { type: 'deleteSelection' }, add('say'));
+    expect(s.graph.nodes.filter((n) => n.type === 'say' && n.id.startsWith('say-')).map((n) => n.id)).toEqual(['say-2', 'say-1']);
+  });
+
+  it('uses the minimum for a required int and refuses an unknown type', () => {
+    const s = run(fresh(), { type: 'addStep', stepType: { type: 'n', fields: [{ name: 'k', kind: 'int', required: true, min: 2 }, { name: 'o', kind: 'text', required: false }], events: { fixed: [], prefixes: [] } }, typeName: 'n' });
+    expect(s.graph.nodes.at(-1)).toMatchObject({ id: 'n-1', k: 2 });
+    expect(s.graph.nodes.at(-1)).not.toHaveProperty('o');
+    const bad = run(fresh(), add('nope'));
+    expect(bad.graph).toBe(fresh().graph);
+    expect(bad.notice).toBe('Unknown step type: nope');
+  });
+
+  it('places a new step beside the selection and never on top of another', () => {
+    const layout = { a: { x: 0, y: 0 }, b: { x: 250, y: 0 } };
+    expect(nextSlot(layout, 'a')).toEqual({ x: 250, y: 100 });
+    expect(nextSlot(layout, null)).toEqual({ x: 0, y: 100 });
+    expect(nextSlot({}, null)).toEqual({ x: 0, y: 0 });
+  });
+
+  it('connects with the first unused fixed event, then refuses when none is free', () => {
+    let s = run(fresh(), add('say'), add('end'));
+    s = run(s, { type: 'connect', from: 'say-1', to: 'end-1', fixedEvents: fixed('say') });
+    expect(s.graph.edges.at(-1)).toEqual({ from: 'say-1', event: 'done', to: 'end-1' });
+    expect(s.notice).toBe('Edge added: say-1 to end-1');
+    const again = run(s, { type: 'connect', from: 'say-1', to: 'end-1', fixedEvents: fixed('say') });
+    expect(again.graph).toBe(s.graph);
+    expect(again.notice).toBe('No free event: every event of this step already has an edge.');
+    expect(again.past).toBe(s.past);
+    const fromEnd = run(s, { type: 'connect', from: 'end-1', to: 'say-1', fixedEvents: fixed('end') });
+    expect(fromEnd.graph).toBe(s.graph);
+  });
+
+  it('deletes a step with its edges, and an edge alone', () => {
+    let s = run(fresh(), sel('node', 'assist'), { type: 'deleteSelection' });
+    expect(s.graph.nodes.some((n) => n.id === 'assist')).toBe(false);
+    expect(s.graph.edges.some((e) => e.from === 'assist' || e.to === 'assist')).toBe(false);
+    expect(s.layout['assist']).toBeUndefined();
+    expect(s.selection.kind).toBeNull();
+    const before = fresh().graph.edges.length;
+    s = run(fresh(), sel('edge', 'confirm_block:yes:block'), { type: 'deleteSelection' });
+    expect(s.graph.edges).toHaveLength(before - 1);
+    expect(s.graph.nodes).toHaveLength(fresh().graph.nodes.length);
+    expect(s.notice).toBe('Edge deleted');
+  });
+
+  it('refuses to delete the start step', () => {
+    const s = run(fresh(), sel('node', found.graph.start), { type: 'deleteSelection' });
+    expect(s.graph).toBe(fresh().graph);
+    expect(s.notice).toMatch(/start step cannot be deleted/);
+    expect(s.past).toHaveLength(0);
+  });
+
+  it('coalesces a drag into one undo step, and a drag that goes nowhere into none', () => {
+    const origin = fresh().layout['greet'];
+    let s = run(fresh(), { type: 'moveNode', id: 'greet', position: { x: 1, y: 1 } }, { type: 'moveNode', id: 'greet', position: { x: 2, y: 2 } }, { type: 'moveNode', id: 'greet', position: { x: 3, y: 3 } }, { type: 'commitMove' });
+    expect(s.past).toHaveLength(1);
+    expect(s.layout['greet']).toEqual({ x: 3, y: 3 });
+    expect(isDirty(s)).toBe(false);
+    s = run(s, { type: 'undo' });
+    expect(s.layout['greet']).toEqual(origin);
+    const idle = run(fresh(), { type: 'moveNode', id: 'greet', position: origin ?? { x: 0, y: 0 } }, { type: 'commitMove' });
+    expect(idle.past).toHaveLength(0);
+  });
+
+  it('undoes and redoes, clears redo on a new edit, and caps history at 100', () => {
+    let s = run(fresh(), add('say'), add('say'));
+    s = run(s, { type: 'undo' });
+    expect(s.graph.nodes.some((n) => n.id === 'say-2')).toBe(false);
+    expect(s.notice).toBe('Undone');
+    s = run(s, { type: 'redo' });
+    expect(s.graph.nodes.some((n) => n.id === 'say-2')).toBe(true);
+    expect(s.notice).toBe('Redone');
+    s = run(s, { type: 'undo' }, add('end'));
+    expect(s.future).toHaveLength(0);
+    expect(run(fresh(), { type: 'undo' }).past).toHaveLength(0);
+    let many = fresh();
+    for (let i = 0; i < 120; i += 1) many = run(many, add('say'));
+    expect(many.past).toHaveLength(100);
+  });
+
+  it('drops a selection that undo removed', () => {
+    const s = run(fresh(), add('say'), { type: 'undo' });
+    expect(s.selection.kind).toBeNull();
+  });
+
+  it('is dirty only when the graph differs, and clean again after undoing back', () => {
+    let s = run(fresh(), { type: 'moveNode', id: 'greet', position: { x: 9, y: 9 } }, { type: 'commitMove' });
+    expect(isDirty(s)).toBe(false);
+    s = run(s, add('say'));
+    expect(isDirty(s)).toBe(true);
+    expect(isDirty(run(s, { type: 'undo' }))).toBe(false);
+    expect(isDirty(run(s, { type: 'reset', graph: s.graph, layout: s.layout, key: 'new' }))).toBe(false);
+    expect(same({ a: 1, b: [1, { c: 2 }] }, { b: [1, { c: 2 }], a: 1 })).toBe(true);
+  });
+
+  it('patches steps and edges without letting id or type change, and sets the start', () => {
+    let s = run(fresh(), { type: 'updateNode', id: 'greet', patch: { text: 'Hi', id: 'x', type: 'end' } });
+    expect(s.graph.nodes.find((n) => n.id === 'greet')).toMatchObject({ id: 'greet', type: 'say', text: 'Hi' });
+    s = run(s, { type: 'updateEdge', id: 'confirm_block:yes:block', patch: { event: 'no', line: 'x-line' } });
+    expect(s.graph.edges.find((e) => e.from === 'confirm_block' && e.line === 'x-line')).toMatchObject({ event: 'no', to: 'block' });
+    s = run(s, { type: 'updateEdge', id: 'confirm_block:no:block', patch: { line: null } });
+    expect(s.graph.edges.some((e) => e.line === 'x-line')).toBe(false);
+    s = run(s, { type: 'setStart', id: 'ask_card' });
+    expect(s.graph.start).toBe('ask_card');
+  });
+
+  it('produces a graph the contract parser accepts', () => {
+    const s = run(fresh(), add('say'), add('end'), { type: 'connect', from: 'say-1', to: 'end-1', fixedEvents: fixed('say') });
+    expect(parseFlowGraph(JSON.parse(JSON.stringify(s.graph)))).toEqual(s.graph);
+  });
+});

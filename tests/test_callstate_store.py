@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import signal
 import sqlite3
 import stat
@@ -8,9 +9,12 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
+from flow_registry_fixtures import v002_flows
 from synapse.callstate.app import create_app
+from synapse.callmemory import CallMemory
 from synapse.callstate.store import Store
 
 ORIGIN = "http://127.0.0.1:8800"
@@ -23,7 +27,8 @@ class FakeDispatcher:
 
 
 def make_app(tmp_path):  # a new app on the same file is a restart
-    return create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "audit.jsonl"), state_db=str(tmp_path / "state.db"))
+    return create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "audit.jsonl"), state_db=str(tmp_path / "state.db"),
+                      flows_root=v002_flows(tmp_path))
 
 
 def client(app):
@@ -117,7 +122,7 @@ def test_tokens_stored_as_hashes_only(tmp_path):
     a = make_app(tmp_path); call = mk(a); verify(a, call)
     dump = "\n".join(sqlite3.connect(tmp_path / "state.db").iterdump())
     assert call["worker_token"] not in dump and call["keypad_token"] not in dump
-    assert "4821" not in dump  # the PIN is only ever a salted scrypt hash in the bank
+    assert not re.search(r"(?<![0-9A-Za-z])4821(?![0-9A-Za-z])", dump)  # the PIN is only ever a salted scrypt hash in the bank; a bare match, not 4821 inside random hex
 
 
 def test_old_tokens_work_after_restart(tmp_path):
@@ -192,7 +197,8 @@ def test_sigkill_mid_write_leaves_a_valid_database(tmp_path):
 def crash(tmp_path, stop):
     r = subprocess.run([sys.executable, str(ROOT / "tests" / "crash_child.py"), str(tmp_path / "state.db"), stop],
                        capture_output=True, text=True, timeout=60,
-                       env={**os.environ, "PYTHONPATH": str(ROOT), "LIVEKIT_API_KEY": "k", "LIVEKIT_API_SECRET": "s" * 32})
+                       env={**os.environ, "PYTHONPATH": str(ROOT), "LIVEKIT_API_KEY": "k", "LIVEKIT_API_SECRET": "s" * 32,
+                            "FLOWS_ROOT": str(v002_flows(tmp_path))})
     assert r.returncode == 9, r.stderr
     lines = r.stdout.splitlines()
     return {**json.loads(lines[0]), "died": "mid-transaction" if "dying mid-transaction" in lines else ""}
@@ -232,3 +238,122 @@ def test_crash_after_commit_is_frozen_once_never_twice(tmp_path):
     again = action(b, call, "freeze_card")
     assert again.status_code == 403 and "not confirmed" in again.json()["detail"]  # nothing left to run
     assert record(b, call)["done"] == ["froze debit card"]  # one freeze in the record
+
+
+# --- test posture: POST /test/reset_bank exists only when SYNAPSE_TEST_POSTURE=1 ---
+RESET_TOKEN = "fake-reset-token-" + "x" * 20
+
+
+def posture_app(tmp_path, monkeypatch, on="1", token=RESET_TOKEN):
+    monkeypatch.setenv("SYNAPSE_TEST_POSTURE", on)
+    if token is None:
+        monkeypatch.delenv("TEST_RESET_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("TEST_RESET_TOKEN", token)
+    return make_app(tmp_path)
+
+
+def reset(app, token=RESET_TOKEN, **kw):
+    headers = {} if token is None else {"X-Test-Reset-Token": token}
+    return client(app).post("/test/reset_bank", headers=headers, **kw)
+
+
+def test_product_posture_has_no_reset_route_and_no_request_turns_it_on(tmp_path, monkeypatch):
+    monkeypatch.delenv("SYNAPSE_TEST_POSTURE", raising=False)
+    monkeypatch.setenv("TEST_RESET_TOKEN", RESET_TOKEN)
+    a = make_app(tmp_path)
+    c = client(a)
+    assert reset(a).status_code == 404
+    for kw in ({"params": {"SYNAPSE_TEST_POSTURE": "1"}}, {"json": {"SYNAPSE_TEST_POSTURE": "1"}}):
+        assert c.post("/test/reset_bank", headers={"X-Test-Reset-Token": RESET_TOKEN, "SYNAPSE_TEST_POSTURE": "1", "X-Synapse-Test-Posture": "1"}, **kw).status_code == 404
+    assert "/test/reset_bank" not in {r.path for r in a.routes}
+    assert reset(a).status_code == 404
+
+
+def test_posture_is_on_only_for_the_exact_value_1(tmp_path, monkeypatch):
+    for v in ("", "0", "true", "yes", "11", " 1"):
+        assert reset(posture_app(tmp_path, monkeypatch, on=v)).status_code == 404
+
+
+def test_posture_without_a_long_enough_token_refuses_to_start(tmp_path, monkeypatch):
+    for token in (None, "", "short", "x" * 31):
+        with pytest.raises(ValueError, match="TEST_RESET_TOKEN"):
+            posture_app(tmp_path, monkeypatch, token=token)
+    assert posture_app(tmp_path, monkeypatch, token="x" * 32)  # exactly 32 is accepted
+
+
+def test_reset_needs_the_right_token_and_refuses_alike(tmp_path, monkeypatch):
+    a = posture_app(tmp_path, monkeypatch)
+    a.state.bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
+    bodies = {reset(a, token=t).text for t in (None, "", "wrong", RESET_TOKEN[:-1], RESET_TOKEN + "x")}
+    assert len(bodies) == 1 and RESET_TOKEN not in bodies.pop()
+    assert all(reset(a, token=t).status_code == 403 for t in (None, "wrong"))
+    assert status(a, "CARD-1001-A") == "frozen"
+
+
+def test_reset_restores_the_seed_bank_and_clears_calls_and_limits(tmp_path, monkeypatch):
+    a = posture_app(tmp_path, monkeypatch)
+    live = mk(a)
+    for _ in range(3):
+        verify(a, live, pin="0000")  # locks C1001; three live calls is the per-client cap, so the limiter is full
+    mk(a); mk(a)
+    assert client(a).post("/calls").status_code == 429
+    assert a.state.bank.execute("SELECT MAX(failures) FROM customers").fetchone()[0] > 0
+    a.state.bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
+    audit = tmp_path / "audit.jsonl"
+    before = audit.read_text()
+    assert before
+    assert reset(a).status_code == 200
+    assert status(a, "CARD-1001-A") == "active"
+    assert a.state.bank.execute("SELECT SUM(failures) FROM customers").fetchone()[0] == 0
+    assert client(a).get(f"/calls/{live['call_id']}/state", headers=worker(live)).status_code == 404
+    assert a.state.calls == {}
+    after = audit.read_text()
+    assert after.startswith(before)  # the audit log only grew
+    row = json.loads(after.splitlines()[-1])
+    assert row["action"] == "bank reset" and row["outcome"] == "allowed" and row["call_id"] is None and row["reason"] == "ok" and RESET_TOKEN not in after
+    fresh = mk(a)  # the limiter forgot the old calls, so a new call starts, and C1001 can verify again
+    assert verify(a, fresh).status_code == 200
+
+
+def test_reset_is_durable_across_a_reopen(tmp_path, monkeypatch):
+    a = posture_app(tmp_path, monkeypatch)
+    call = mk(a)
+    a.state.bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
+    assert reset(a).status_code == 200
+    b = make_app(tmp_path)
+    assert status(b, "CARD-1001-A") == "active" and b.state.calls == {}
+    assert sqlite3.connect(tmp_path / "state.db").execute("SELECT COUNT(*) FROM calls").fetchone()[0] == 0
+
+
+def test_a_restart_preserves_a_frozen_card_even_in_test_posture(tmp_path, monkeypatch):
+    a = posture_app(tmp_path, monkeypatch)
+    a.state.bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
+    assert status(posture_app(tmp_path, monkeypatch), "CARD-1001-A") == "frozen"  # only the route resets
+
+
+def test_reset_body_is_size_limited(tmp_path, monkeypatch):
+    a = posture_app(tmp_path, monkeypatch)
+    assert reset(a, content=b"x" * 5000).status_code == 413
+
+
+def test_a_file_from_before_flows_gets_the_flow_column_once(tmp_path):
+    db = tmp_path / "old.db"
+    old = sqlite3.connect(db)
+    old.execute("""CREATE TABLE calls(id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT,
+        worker_hash TEXT, record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT,
+        caller_seen INT, created_at REAL)""")
+    record = CallMemory().model_dump_json()
+    old.execute("INSERT INTO calls VALUES('c1','call-c1','unverified',NULL,'kh','wh',?,NULL,NULL,1,0,0,1.0)", (record,))
+    old.commit()
+    old.close()
+
+    def columns(s):
+        return [r[1] for r in s.conn.execute("PRAGMA table_info(calls)")]
+    s = Store(str(db))
+    assert columns(s).count("flow") == 1
+    row = s.load_calls()["c1"]
+    assert row["state"] == "unverified" and row["flow"] is None
+    s.conn.close()
+    again = Store(str(db))  # a second open is a no-op
+    assert columns(again).count("flow") == 1 and list(again.load_calls()) == ["c1"]

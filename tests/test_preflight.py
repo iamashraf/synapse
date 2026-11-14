@@ -1,0 +1,221 @@
+import json
+import os
+import socket
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import httpx
+
+from scripts import preflight
+from scripts.preflight_callstate import FakeDispatcher
+
+CARD = "4111111111111111"  # the planted fake card number
+
+
+def client_for(status):
+    return httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(status, text="secret body")), base_url="http://x")
+
+
+def test_probe_maps_status_to_a_verdict():
+    got = {s: preflight.probe(client_for(s), "GET", "/staff/calls")[0] for s in (200, 204, 404, 405, 500, 403)}
+    assert got == {200: "PASS", 204: "PASS", 404: "NOT YET", 405: "NOT YET", 500: "FAIL", 403: "FAIL"}
+
+
+def test_probe_never_returns_the_body():
+    assert "secret" not in repr(preflight.probe(client_for(500), "GET", "/x"))
+
+
+def test_workspace_modes_and_cleanup():
+    with preflight.workspace() as w:
+        root = w.root
+        assert stat.S_IMODE(root.stat().st_mode) == 0o700
+        for f in (w.staff_token, w.handoff):
+            assert stat.S_IMODE(f.stat().st_mode) == 0o600
+        assert len(w.staff_token.read_text().strip()) == 48
+    assert not root.exists()
+
+
+def test_workspace_keep_leaves_it():
+    with preflight.workspace(keep=True) as w:
+        root = w.root
+    assert root.exists()
+    import shutil
+    shutil.rmtree(root)
+
+
+def test_summary_has_no_secret():
+    password, token = preflight.new_password("preflight-x"), "t" * 48
+    r = preflight.Report()
+    r.add("log in", "PASS", f"card {preflight.mask(CARD)}")
+    r.add("end", "FAIL", "status 500")
+    out = r.summary()
+    assert "PASS" in out and "FAIL" in out and r.exit_code() == 1
+    assert CARD not in out and password not in out and token not in out
+    assert preflight.mask(CARD) != CARD
+
+
+def test_password_passes_the_console_rule():
+    from synapse.console.users import check_password_rule
+    check_password_rule("preflight-x", preflight.new_password("preflight-x"))
+
+
+def test_fake_dispatcher_writes_the_handoff_file(tmp_path):
+    f = tmp_path / "h.json"
+    d = FakeDispatcher(f)
+    d.dispatch("agent", "call-1", json.dumps({"call_id": "abc", "worker_token": "w"}))
+    assert json.loads(f.read_text()) == {"call_id": "abc", "worker_token": "w"}
+    assert d.calls[0][:2] == ("agent", "call-1")
+    assert stat.S_IMODE(f.stat().st_mode) == 0o600
+
+
+def test_staff_checks_map_status_and_never_echo_the_body():
+    def run(handler):
+        c = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://x")
+        r = preflight.Report()
+        preflight.staff_live(c, "id1", r, {"X-Staff-Token": "t"})
+        return r
+
+    absent = run(lambda q: httpx.Response(404))
+    assert {v for _, v, _ in absent.rows} == {"NOT YET"}
+    broken = run(lambda q: httpx.Response(500, text="secret body"))
+    assert {v for _, v, _ in broken.rows} == {"FAIL"} and "secret" not in broken.summary()
+    leaky = run(lambda q: httpx.Response(200, json={"items": [], "transcript": [{"text": f"card {CARD}"}]}))
+    assert [v for s, v, _ in leaky.rows if "masks" in s] == ["FAIL"]  # a raw card number is a FAIL
+    assert [v for s, v, _ in leaky.rows if "refuses" in s] == ["FAIL", "FAIL"]  # 200 without a valid token is a FAIL
+
+
+def test_feed_check_needs_every_kind_and_a_trace_key():
+    def run(items):
+        c = httpx.Client(transport=httpx.MockTransport(lambda q: httpx.Response(200, json={"items": items, "state": "ended", "ended_reason": "x"})), base_url="http://x")
+        r = preflight.Report()
+        preflight.staff_after_end(c, "id1", 0, r, {})
+        return [v for s, v, _ in r.rows if "feed" in s]
+
+    full = [{"id": "id1", "kind": k, "trace_id": None} for k in ("call.started", "call.step", "call.transcript", "call.ended")]
+    assert run(full) == ["PASS"]
+    assert run(full[:3]) == ["FAIL"]
+    assert run([{k: v for k, v in e.items() if k != "trace_id"} for e in full]) == ["FAIL"]
+
+
+def test_restart_starts_the_command_again_on_the_same_env(tmp_path):
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    q, up = preflight.restart(p, [sys.executable, "-c", f"import time; time.sleep(30)"], {}, "http://127.0.0.1:9", 1)
+    try:
+        assert p.poll() is not None and q.poll() is None and not up  # nothing listens on port 9: the helper reports it
+    finally:
+        preflight.stop(q)
+
+
+def test_loopback_smoke_plays_a_call_and_survives_a_restart(tmp_path):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    token = tmp_path / "staff.token"
+    fd = os.open(token, os.O_WRONLY | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("ab" * 24)
+    hdr = {"X-Staff-Token": "ab" * 24}
+    env = {**os.environ, "CALLSTATE_PORT": str(port), "LIVEKIT_API_KEY": "fake-key", "STAFF_TOKEN_FILE": str(token),
+           "LIVEKIT_API_SECRET": "fake-secret-" + "x" * 32, "STATE_DB": str(tmp_path / "s.db"),
+           "AUDIT_LOG": str(tmp_path / "a.jsonl"), "HANDOFF_FILE": str(tmp_path / "h.json")}
+    args = [sys.executable, "scripts/preflight_callstate.py"]
+    p = preflight.start(args, env)
+    try:
+        base = f"http://127.0.0.1:{port}"
+        assert preflight.wait_ready(base, 10)
+        rep = preflight.Report()
+        with httpx.Client(base_url=base, timeout=5) as c:
+            steps = preflight.play_call(c, base, tmp_path / "h.json", rep, "ab" * 24)
+            preflight.staff_after_end(c, steps["id"], steps["cursor"], rep, hdr)
+        assert steps["end"] == "PASS"
+        p, up = preflight.restart(p, args, env, base)
+        assert up
+        with httpx.Client(base_url=base, timeout=5) as c:
+            d = c.get(f"/staff/calls/{steps['id']}", headers=hdr).json()
+        assert d["state"] == "ended" and d["ended_reason"] is not None
+        assert "FAIL" not in {v for _, v, _ in rep.rows}, rep.summary()
+        assert CARD not in rep.summary()
+    finally:
+        preflight.stop(p)
+
+
+# ---- wire dump ----
+from scripts import preflight_wire as pw  # noqa: E402
+
+CID = "a" * 32
+
+
+def test_parse_sse_multiline_data_and_reset():
+    lines = ["event: call.step", "id: 7", 'data: {"a":', 'data: 1}', "", ": keepalive", "event: reset", "data: {}", ""]
+    assert list(pw.parse_sse(lines)) == [("call.step", "7", {"a": 1}), ("reset", "", {})]
+
+
+def test_parse_sse_drops_bad_json_and_incomplete_event():
+    assert list(pw.parse_sse(["event: x", "data: {nope", "", "event: y", "data: {}"])) == []
+
+
+def test_file_names_are_validated(tmp_path):
+    w = pw.Wire(tmp_path / "w", [])
+    assert w.file_name("sse", "call.step") == "sse-call.step.json" and w.file_name("call", CID) == f"call-{CID}.json"
+    assert w.file_name("error", "401-invalid_credentials") == "error-401-invalid_credentials.json"
+    for kind, key in (("sse", "../x"), ("sse", "Call"), ("sse", "a" * 42), ("call", "abc"), ("call", "../" + CID), ("error", "401-../x"), ("me", "x"), ("other", "")):
+        try:
+            w.file_name(kind, key)
+        except ValueError:
+            continue
+        raise AssertionError((kind, key))
+    assert stat.S_IMODE((tmp_path / "w").stat().st_mode) == 0o700
+
+
+def test_fetch_skips_404_and_prints_not_yet(tmp_path, capsys):
+    w, r = pw.Wire(tmp_path / "w", []), preflight.Report()
+    c = httpx.Client(transport=httpx.MockTransport(lambda q: httpx.Response(404, json={"error": {"code": "not_found"}})), base_url="http://x")
+    assert pw.fetch(c, w, r, "calls", "/api/calls", state="live") is None
+    assert list((tmp_path / "w").iterdir()) == [] and r.rows[0][1] == "NOT YET"
+    assert "NOT YET: wire calls.json (/api/calls, owner gateway synapse-42)" in capsys.readouterr().out
+
+
+def test_fetch_replaces_csrf_and_refuses_a_secret(tmp_path):
+    w, r = pw.Wire(tmp_path / "w", ["tok"]), preflight.Report()
+    c = httpx.Client(transport=httpx.MockTransport(lambda q: httpx.Response(200, json={"user": {}, "csrf": "REALCSRF"})), base_url="http://x")
+    pw.fetch(c, w, r, "me", "/api/me")
+    assert json.loads((tmp_path / "w/me.json").read_text())["csrf"] == "x"
+    assert "REALCSRF" in w.secrets
+    try:
+        w.save("health", "", {"v": "tok"})
+        raise AssertionError
+    except ValueError:
+        pass
+
+
+def test_error_body_saved_by_status_and_code(tmp_path):
+    w = pw.Wire(tmp_path / "w", [])
+    pw.save_error(w, httpx.Response(401, json={"error": {"code": "invalid_credentials", "message": "m"}}))
+    pw.save_error(w, httpx.Response(404, json={"error": {"code": "not_found"}}))
+    assert [p.name for p in (tmp_path / "w").iterdir()] == ["error-401-invalid_credentials.json"]
+
+
+def test_wire_dump_has_no_secret(tmp_path):
+    token, pwd, csrf = "t" * 48, "Pf-secretpassword", "CSRFVALUE"
+    w, r = pw.Wire(tmp_path / "w", [token, pwd]), preflight.Report()
+    c = httpx.Client(transport=httpx.MockTransport(lambda q: httpx.Response(200, json={"csrf": csrf, "card": preflight.mask(CARD)})), base_url="http://x")
+    pw.fetch(c, w, r, "me", "/api/me")
+    pw.save_events(w, [("call.step", "1", {"text": f"card {preflight.mask(CARD)}"})], [])
+    files = list((tmp_path / "w").iterdir())
+    assert len(files) == 2
+    for f in files:
+        text = f.read_text()
+        assert not any(s in text for s in (token, pwd, csrf, CARD, "4821")), f.name
+        assert stat.S_IMODE(f.stat().st_mode) == 0o600
+
+
+def test_main_does_not_shadow_the_stop_helper():
+    import ast
+    from pathlib import Path
+    tree = ast.parse((Path(__file__).resolve().parents[1] / "scripts" / "preflight.py").read_text())
+    main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
+    names = {t.id for n in ast.walk(main) if isinstance(n, ast.Assign) for tgt in n.targets for t in ast.walk(tgt) if isinstance(t, ast.Name)}
+    assert "stop" not in names  # `stop(p)` in the cleanup must stay the process-stopping helper

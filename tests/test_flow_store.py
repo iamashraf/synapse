@@ -102,7 +102,7 @@ def test_publish_refuses_when_walk_fails(rp, monkeypatch):
 def test_publish_refuses_a_flow_that_no_longer_validates(rp, monkeypatch):
     root, prompts = rp
     add(root, prompts)
-    monkeypatch.setattr(specialists, "STATE_CHANGING", frozenset())  # the policy moved on since the flow was added
+    monkeypatch.setattr(specialists, "READ_ONLY", specialists.READ_ONLY | {"request_freeze", "confirm_freeze", "freeze_card"})  # the policy moved on since the flow was added
     with pytest.raises(PublishRefused) as e:
         publish(root, prompts, "v001")
     assert "validation_failed" in e.value.reasons

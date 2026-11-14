@@ -164,7 +164,7 @@ def test_the_transcript_route_is_served_and_its_lines_become_events(tmp_path, mo
                headers=w(call))
     assert r.status_code == 204
     kinds = [(e["kind"], e["data"]) for e in events(app)]
-    assert kinds[-1] == ("call.transcript", {"who": "caller", "text": "hello, I lost my card", "seq": 0})
+    assert kinds[-1] == ("call.transcript", {"who": "caller", "text": "hello, I lost my card", "seq": 0, "final": True})
 
 
 def test_staff_routes_without_a_token_file_are_503_and_the_rest_works(tmp_path, monkeypatch):

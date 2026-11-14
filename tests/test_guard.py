@@ -193,3 +193,41 @@ def test_mask_display_leaves_names_and_short_fields_alone(text):
 def test_mask_display_is_idempotent():
     once = mask_display("pin 4821 and card 4111 1111 1111 1111")
     assert mask_display(once) == once
+
+
+from synapse.guard import redact_secrets  # noqa: E402
+
+TOK = "tok_live_9f8e7d6c5b4a3210"
+JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.c2lnbmF0dXJlMTIz"
+HEX32 = "3f9a1c7e5b2d4a60918273645f0e1d2c"
+SECRETS = [  # (text, a fragment that must not survive)
+    (f"token {TOK} sent", "9f8e"), (TOK, "tok_live"), (TOK, "9f8e7d6c"), (f"Bearer {JWT}", "eyJ"), (f"Bearer {JWT}", "c2lnbm"),
+    ("X-Keypad-Token=3f9a1c7e5b2d4a60", "3f9a1c7e"), ("X-Worker-Token: abc123def456", "abc123"), ("token=abcd1234efgh", "abcd1234"),
+    ("key=Zk39Ab7Qm2Xw", "Zk39"), ("secret: hunter2hunter2", "hunter2"), ("api_key = A1b2C3d4E5f6", "A1b2"), ("password=Sup3rSecret!", "Sup3r"),
+    ("sk_live_abcdef123456", "abcdef"), ("sk-proj-abc123def456ghi", "abc123"), ("pk_test_Zk39Ab7Qm2Xw", "Zk39"), ("key_8f3a9c2b1d", "8f3a"),
+    ("cust_48213", "cust_"), ("cust_48213", "48213"), ("customer id cust_48213 called", "48213"), ("customer 4821973", "4821973"),
+    (f"here it is {HEX32} ok", "3f9a1c7e"), ("blob " + "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU2Nzg5" + " end", "QUJDREVG"),
+    (f"eyJ0eXAiOiJKV1QifQ.eyJhIjoiYiJ9.AbCdEfGhIjKl", "eyJ0eXAi"),
+    # the shapes the stack mints (secrets.token_urlsafe) and the staff-routes fakes
+    ("tok " + "Qm3xZ9vK2pL7sWd4Yc8Zr1AbCdEfGhIj-_k", "Qm3xZ9vK"), ("stAffT0kenZ9xQ2mLpV7sWd4Yc8Zr1AbCdE", "stAffT0ken"),
+    ("wOrKerTok3nQ9xLpV7sWd4Yc8Zr1Ab", "wOrKerTok3n"), ("kEyPadTok3nQ9xLpV7sWd4Yc8Zr1Ab", "kEyPadTok3n"), ("cust-777", "777"),
+    ("the caller read out kEyPadTok3nQ9xLpV7sWd4Yc8Zr1Ab twice", "kEyPad"),
+]
+
+
+@pytest.mark.parametrize("text,fragment", SECRETS)
+def test_secrets_and_tokens_are_withheld_whole(text, fragment):
+    assert fragment not in redact_secrets(text) and fragment not in mask_display(text)
+
+
+@pytest.mark.parametrize("text", ["the token verification failed", "a bearer of bad news", "token expired", "customer service is open",
+                                  "the customer asked about fees", "my key worker is Sam", "secret santa is on Friday",
+                                  "lost_card", "front_door", "products_loans", "the password was reset", "call me tomorrow",
+                                  "use the keypad", "key: use the app", "ask for the key-holder", "sk8 park on main street"])
+def test_ordinary_words_near_secret_words_are_left_alone(text):
+    assert redact_secrets(text) == text and mask_display(text) == text
+
+
+def test_redact_secrets_is_idempotent():
+    once = redact_secrets(f"Bearer {JWT} and {TOK} and cust_48213")
+    assert redact_secrets(once) == once

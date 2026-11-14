@@ -42,6 +42,8 @@ def test_purge_blanks_old_text_keeps_the_rest_and_is_idempotent(tmp_path):
 
 def test_only_chat_text_goes_voice_and_per_turn_are_judged_by_channel(tmp_path):
     s = seed(tmp_path / "s.db")
+    # untagged lines on a chat+voice call are kept; chat typed after the switch is purged only once the worker sends the
+    # turn's channel (1a's 9a8d988 on demo2-seq-seed, not yet merged), so the tagged "chat" turn below stands in for it
     mixed = [{"seq": 0, "at": OLD, "who": "caller", "text": "chat turn", "final": True, "channel": "chat"},
              {"seq": 1, "at": OLD, "who": "agent", "text": "voice turn", "final": True, "channel": "voice"},
              {"seq": 2, "at": OLD, "who": "caller", "text": "untagged mixed", "final": True}]
@@ -168,3 +170,51 @@ def test_bad_retention_falls_back_to_30_days_and_a_read_only_db_does_not_stop_th
     monkeypatch.setenv("CHAT_RETENTION_DAYS", "30")
     run_once(s, {}, rows)
     assert rows == [] and s.conn.execute("SELECT COUNT(*) FROM chat_inbound").fetchone()[0] == 2
+
+
+def test_voice_leg_stamps_pre_switch_lines_once_and_a_repeat_leaves_voice_era_lines_alone(tmp_path):
+    from test_callstate_chat_channel import LK
+    from test_callstate_chat_inbound import W, chat_call
+    from test_callstate_store import client, make_app
+    app = make_app(tmp_path, dispatcher=LK())
+    c = client(app)
+    call = chat_call(app, c)
+    cid = call["call_id"]
+    live = app.state.calls[cid]
+    live["caller_sid"] = "PA_first"
+    live["transcript"] = [{"seq": 0, "at": OLD, "who": "caller", "text": "pre-switch", "final": True}]  # untagged, set up directly
+    leg = lambda: c.post(f"/calls/{cid}/voice-leg", headers={"X-Keypad-Token": call["keypad_token"]})
+    assert leg().status_code == 200
+    assert app.state.calls[cid]["transcript"][0]["channel"] == "chat"  # fails if the stamp at the switch is removed
+    assert c.post(f"/calls/{cid}/transcript", json={"who": "caller", "text": "voice era", "seq": 1}, headers={**W(call), "X-Caller-Sid": "PA_first"}).status_code == 204
+    assert leg().status_code == 200  # a repeat (reconnect)
+    assert "channel" not in app.state.calls[cid]["transcript"][1]
+    run_once(app.state.store, app.state.calls, None, datetime.now(timezone.utc) + timedelta(days=40))
+    assert [l["text"] for l in app.state.calls[cid]["transcript"]] == ["", "voice era"]
+
+
+def test_batches_cover_every_call_and_release_the_lock_between_them(tmp_path, monkeypatch):
+    import synapse.callstate.app as a
+    s = Store(str(tmp_path / "s.db"))
+    for i in range(120):
+        s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES(?, 'chat', ?)",
+                       (f"c{i}", json.dumps([{"seq": 0, "at": OLD, "who": "caller", "text": "t"}])))
+    holds = []
+
+    class Lock:
+        def __enter__(self):
+            holds.append(1)
+
+        def __exit__(self, *e):
+            pass
+    monkeypatch.setattr(a, "PURGE_BATCH", 50)
+    rows = []
+
+    async def stop(_):
+        raise asyncio.CancelledError
+    monkeypatch.setattr(a.asyncio, "sleep", stop)
+    try:
+        asyncio.run(a.purge_loop(s, Lock(), rows.extend, {}, now=lambda: NOW))
+    except asyncio.CancelledError:
+        pass
+    assert len(holds) >= 3 and rows[0]["reason"] == "chat_inbound=0 transcript_lines=120 events=0"

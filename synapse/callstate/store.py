@@ -193,24 +193,33 @@ class Store:
         self.conn.execute("DELETE FROM chat_inbound WHERE call_id=?", (call_id,))
         self.conn.execute("DELETE FROM calls WHERE id=?", (call_id,))
 
-    def purge_chat_text(self, now: datetime, days: int = 30) -> dict:
+    def call_ids(self) -> list[str]:
+        return [r[0] for r in self.conn.execute("SELECT id FROM calls")]
+
+    def purge_chat_text(self, now: datetime, days: int = 30, call_ids: list[str] | None = None) -> dict:
         """Retention: text older than `days` goes from chat_inbound (row deleted), calls.transcript lines and the data of
         call.transcript / call.transcript_update events (text blanked; at, who, seq and the call rows stay). Every
         timestamp here is %Y-%m-%dT%H:%M:%SZ in UTC, so the cutoff compares as a string. Returns what changed; a rerun changes 0.
-        Not purged: the CallMemory copy of a transcript kept by the worker (workers/common.py)."""
+        `call_ids` limits the purge to those calls (a batch); None is every call.
+        Not purged: the CallMemory copy of a transcript kept by the worker (workers/common.py).
+        Known limits: a call that switched to chat+voice before the switch stamped its lines keeps them (untagged, so
+        they read as voice-era); chat typed after the switch is purged only once the worker sends each turn's channel."""
         cutoff = cutoff_of(now, days)
+        marks = ",".join("?" * len(call_ids or ()))  # placeholders only: ids are always bound
+        args = tuple(call_ids or ())
+        own, ev, inbound = ("", "", "") if call_ids is None else (f" WHERE id IN ({marks})", f" AND e.call_id IN ({marks})", f" AND call_id IN ({marks})")
         n = {"chat_inbound": 0, "transcript_lines": 0, "events": 0}
         self.conn.execute("PRAGMA secure_delete=ON")  # freed and overwritten bytes are zeroed on disk: this text can hold a secret
         with self.tx():
-            n["chat_inbound"] = self.conn.execute("DELETE FROM chat_inbound WHERE ts < ?", (cutoff,)).rowcount
-            for cid, chan, raw in self.conn.execute("SELECT id, channel, transcript FROM calls").fetchall():
+            n["chat_inbound"] = self.conn.execute("DELETE FROM chat_inbound WHERE ts < ?" + inbound, (cutoff, *args)).rowcount
+            for cid, chan, raw in self.conn.execute("SELECT id, channel, transcript FROM calls" + own, args).fetchall():
                 lines = json.loads(raw)
                 if done := blank_chat(lines, chan, cutoff):
                     self.conn.execute("UPDATE calls SET transcript=? WHERE id=?", (json.dumps(lines), cid))
                     n["transcript_lines"] += done
             for seq, raw, chan in self.conn.execute(
                     "SELECT e.seq, e.data, c.channel FROM call_events e LEFT JOIN calls c ON c.id = e.call_id "
-                    "WHERE e.at < ? AND e.kind IN ('call.transcript', 'call.transcript_update')", (cutoff,)).fetchall():
+                    "WHERE e.at < ? AND e.kind IN ('call.transcript', 'call.transcript_update')" + ev, (cutoff, *args)).fetchall():
                 data = json.loads(raw)
                 if data.get("text") and (data.get("channel") or chan) == "chat":
                     data["text"] = ""

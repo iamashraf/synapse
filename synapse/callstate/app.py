@@ -279,9 +279,12 @@ def rfc3339(wall: float) -> str:
     return datetime.fromtimestamp(wall, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+PURGE_BATCH = 50  # calls per app-lock hold
+
+
 async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetime.now(timezone.utc)) -> None:
-    """Daily retention purge of chat text (CHAT_RETENTION_DAYS, an int >= 1, else 30). Runs in a thread under the app
-    lock (the store's one connection is shared with the request threads) and blanks the in-memory `calls` cache in the
+    """Daily retention purge of chat text (CHAT_RETENTION_DAYS, an int >= 1, else 30). Runs in a thread, PURGE_BATCH calls per
+    app-lock hold (the store's one connection is shared with the request threads) and blanks the in-memory `calls` cache in the
     same step, so a later save cannot write the text back. `audit` takes a row: counts only, none when all are 0."""
     def run():
         try:
@@ -292,10 +295,18 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
             logging.getLogger(__name__).warning("CHAT_RETENTION_DAYS must be an integer >= 1: using 30")
             days = 30
         with lock:
-            n = store.purge_chat_text(now(), days)
-            for c in calls.values():
-                blank_chat(c.get("transcript") or [], c.get("channel", "voice"), cutoff_of(now(), days))
-            if any(n.values()):
+            ids = store.call_ids()
+        n = {"chat_inbound": 0, "transcript_lines": 0, "events": 0}
+        for i in range(0, len(ids), PURGE_BATCH):  # the lock is free between batches; each batch blanks DB and cache together
+            batch = ids[i:i + PURGE_BATCH]
+            with lock:
+                for k, v in store.purge_chat_text(now(), days, batch).items():
+                    n[k] += v
+                for cid in batch:
+                    if c := calls.get(cid):
+                        blank_chat(c.get("transcript") or [], c.get("channel", "voice"), cutoff_of(now(), days))
+        if any(n.values()):
+            with lock:
                 audit([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": None, "customer_id": None,
                         "action": "chat_purge", "outcome": "ok", "reason": " ".join(f"{k}={v}" for k, v in n.items())}])
     while True:
@@ -1494,8 +1505,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             with mutate(call_id) as c:
                 if c["state"] == "ended":
                     raise HTTPException(409, "call ended")
-                c["channel"] = "chat+voice"
-                for l in c.get("transcript") or []:  # every line so far was chat; from here an untagged line is voice-era
+                was, c["channel"] = c["channel"], "chat+voice"
+                for l in (c.get("transcript") or []) if was == "chat" else ():  # every line so far was chat; from here an untagged line is voice-era (a repeat leg stamps nothing)
                     l.setdefault("channel", "chat")
                 out = {"call_id": call_id, "room": c["room"], "token": caller_jwt(c), "livekit": livekit_info()}
         except Exception as e:

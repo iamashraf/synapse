@@ -1,4 +1,6 @@
-.flows-stack { display: flex; flex-direction: column; gap: var(--gap); }
+.flows-stack { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+/* A flex item defaults to min-width: auto, which lets the table push the page wider; 0 makes the table's own wrapper scroll. */
+.flows-stack > * { min-width: 0; }
 .flows-toggle, .flows-sha {
   display: inline-flex; align-items: center; gap: var(--s-1);
   background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer;

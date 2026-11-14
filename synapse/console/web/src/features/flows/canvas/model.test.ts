@@ -85,6 +85,10 @@ describe('autoLayout', () => {
     expect(at['step_09']?.y).toBeGreaterThan(NODE_H);
   });
 
+  it('pins NODE_H to the CSS height budget (title 2 x 18, subtitle 16, gap 2, padding 2 x 8, border 2 x 2)', () => {
+    expect(NODE_H).toBe(2 * 8 + 2 * 18 + 2 + 16 + 2 * 2);
+  });
+
   it('keeps the fixture layouts of card-lost left to right: x grows along every edge', () => {
     for (const v of ['v001', 'v002']) {
       const model = toViewModel(version('card-lost', v).graph, version('card-lost', v).layout);

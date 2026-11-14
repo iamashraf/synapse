@@ -3,7 +3,8 @@ import type { Catalogue, FlowGraph, FlowLayout } from '@/api';
 import type { IconName } from '@/ui';
 
 export const NODE_W = 176;
-export const NODE_H = 64;
+/** From FlowCanvas.css: 2x8 padding + 2x18 title lines + 2 gap + 16 subtitle + 2x2 border. */
+export const NODE_H = 74;
 /** One layer step. Wide enough that an edge label sits between two nodes instead of under them. */
 export const COLUMN_GAP = 320;
 const ROW_GAP = 100;

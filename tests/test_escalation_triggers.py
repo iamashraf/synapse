@@ -2,7 +2,7 @@
 Flag (piece 9 /interventions) and the 8c knowledge worker are not in this tree."""
 import pytest
 
-from tests.test_callstate import handoff, verify
+from tests.test_callstate import handoff, verify, worker
 from tests.test_staff_escalation import World
 
 
@@ -15,7 +15,9 @@ def new(w, ready=True):
     if ready:
         w.ready()
     call = w.c.post("/calls").json()
-    return {**call, "worker_token": w.app.state.calls[call["call_id"]]["worker_token"]}
+    call = {**call, "worker_token": w.app.state.calls[call["call_id"]]["worker_token"]}
+    w.c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=worker(call))  # the first participant is recorded before anything else works
+    return call
 
 
 def open_esc(w, call):

@@ -38,7 +38,7 @@ from synapse.callmemory import CallMemory
 from synapse.demo_secrets import DEMO_DOBS
 from synapse.voiceprint import EMBEDDING_DIM
 from synapse.policy.model import CallFacts, Resource
-from synapse.policy.routes import CALLSTATE_ROUTES, RouteSpec
+from synapse.policy.routes import CALLSTATE_ROUTES, ESCALATION_ROUTES, RouteSpec
 from synapse.policy.service import Decider, DecisionGuard, check_alignment, check_routes
 from synapse.tls import policies
 from synapse.tls.clients import _check, verify_only_context
@@ -314,7 +314,7 @@ def policy_for(app) -> dict:
     posture = "POST /test/reset_bank" in app.state.routes
     return {k: v for k, v in policies.CALLSTATE.items()
             if (not k.startswith("MOUNT ") or k in mounts) and (k != "POST /test/reset_bank" or posture)
-            and k not in RESERVED_ROWS}
+            and (k not in ESCALATION_ROUTES or k in app.state.routes) and k not in RESERVED_ROWS}
 
 
 def check_registered(app) -> None:
@@ -397,9 +397,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @asynccontextmanager
     async def lifespan(_):
         task = asyncio.create_task(app.state.watcher.run()) if watch else None
+        if (eng := getattr(app.state, "escalation", None)) is not None:  # only with ESCALATION_HUMANS=1
+            app.state.stop_ticker = staff_escalation.start_ticker(eng)
         try:
             yield
         finally:
+            if hasattr(app.state, "stop_ticker"):  # a lifespan replaces on_startup/on_shutdown handlers, so the ticker lives here
+                app.state.stop_ticker()
             if task:
                 task.cancel()
             if hasattr(lister, "aclose"):
@@ -423,7 +427,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.decider, app.state.chain = decider, audit_chain  # exposed for tests
-    routes = {**CALLSTATE_ROUTES, **({"POST /test/reset_bank": RouteSpec("test.reset_bank", frozenset({"internal"}), static=True)} if test_posture else {})}
+    routes = {**CALLSTATE_ROUTES, **(ESCALATION_ROUTES if os.environ.get("ESCALATION_HUMANS") == "1" else {}), **({"POST /test/reset_bank": RouteSpec("test.reset_bank", frozenset({"internal"}), static=True)} if test_posture else {})}
     app.state.routes = routes  # the shared table plus the posture route only while it exists
     app.add_middleware(DecisionGuard, starlette_app=app, routes=routes, decider=decider)
     app.add_middleware(BodyLimit, limit=MAX_BODY, wide=(VOICE_ROUTE, MAX_VOICE_BODY),
@@ -438,6 +442,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def invalid(request, exc):  # fixed text: a 422 never echoes the caller's or the model's input
         set_outcome("refused", "invalid request")
         return JSONResponse({"detail": "invalid request"}, status_code=422)
+
+    @app.exception_handler(staff_escalation.Refused)
+    def esc_refused(request, exc):
+        return staff_escalation._fail(exc.detail)
 
     @app.exception_handler(Reverify)
     def reverify(request, exc):
@@ -680,9 +688,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         if armed.on and decider.actions[action].state_changing:
             decider.outcome(request, subject, action, ok=True, call_id=call_id, customer=customer, resource_ref=resource_ref)
 
-    def worker_gate(action, lapse=False):
+    def worker_gate(action, lapse=False, attrs=None):
         """A dependency: authenticate the worker, decide `action` on the call's facts, and record the outcome of the route
-        around the handler. The handler's body is untouched. `lapse` first ends a call nobody joined in time."""
+        around the handler. The handler's body is untouched. `lapse` first ends a call nobody joined in time.
+        `attrs` (call_id -> dict) gives the resource facts the action's conditions read, taken under the lock."""
         def gate(call_id: str, request: Request, authorization: str = Header("")):
             subject = worker_subject(request, call_id, authorization, action)
             call = calls[call_id]
@@ -691,9 +700,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             customer = call["customer_id"]
             with recorded(request, subject, action, call_id, customer) as armed:
                 with lock:
-                    d = decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(call_facts(call)),
-                                       call_id=call_id, customer=customer)
+                    d = decider.decide(request, subject, action, Resource("call", call_id, attrs=attrs(call_id) if attrs else {}),
+                                       decider.ctx(call_facts(call)), call_id=call_id, customer=customer)
                 if not d.allow:
+                    if d.reason == "no escalation to cancel":  # the route's own answer for a cancel with nothing queued
+                        raise staff_escalation.Refused(409, "conflict")
                     deny(d)
                 armed.on = True
                 yield
@@ -1519,8 +1530,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         esc_router, app.state.escalation = staff_escalation.router(ctx, store=store, lock=lock, write_rows=write_rows,
                                                                     lk_key=lk_key, lk_secret=lk_secret)
         app.router.routes.extend(esc_router.routes)
-        app.router.add_event_handler("startup", lambda: setattr(app.state, "stop_ticker", staff_escalation.start_ticker(app.state.escalation)))
-        app.router.add_event_handler("shutdown", lambda: app.state.stop_ticker())
 
     if test_posture:
         @app.post("/test/reset_bank")

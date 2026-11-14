@@ -286,3 +286,8 @@ add("P4A", "a supervisor of the calls team", as_role("supervisor", user="u9"), "
 add("P4A", "an agent on a team call they do not hold", as_role("agent"), "call.facts", E(owner="u2", call_team="t1"), ctx(), False, reason="not assigned")
 add("P-ESC-SYS", "tick move by call-state", Subject("callstate", "internal"), "escalation.move", E(), ctx(), True)
 add("P-ESC-SYS", "tick move by a worker", AGENT_CAP, "escalation.move", E(), ctx(), False, "P29", "identity not allowed")
+# P4D the staff escalation routes as call-state serves them: the console's identity, decided by the guard
+for act in ("staff.presence_set", "staff.heartbeat", "staff.wrapup", "staff.offers_read", "staff.escalation_accept",
+            "staff.escalation_decline", "staff.escalation_say", "staff.escalation_media"):
+    add("P4D", f"{act} from the console", Subject("console", "internal"), act, Resource("staff"), ctx(), True)
+    add("P4D", f"{act} from the agent", AGENT_CAP, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")

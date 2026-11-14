@@ -56,6 +56,13 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/reset_verification": {"agent"},
     "DELETE /calls/{call_id}/voiceprint": {"agent"},
     "POST /admin/customers/{customer_id}/forget": {"retention"},  # the route itself arrives with the full forget (Task 4A)
+    "POST /calls/{call_id}/escalate": {"agent"},  # the escalation routes exist only with ESCALATION_HUMANS=1; policy_for drops them otherwise
+    "POST /calls/{call_id}/escalation/cancel": {"agent"},
+    "GET /calls/{call_id}/directives": {"agent"},
+    **{route: {"console"} for route in (
+        "PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/wrapup", "GET /staff/escalations/offers",
+        "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline", "POST /staff/escalations/{eid}/say",
+        "POST /staff/escalations/media")},
     "GET /healthz": {"*"},
     "POST /test/reset_bank": {"e2e"},  # test posture only; policy_for drops it while the route is absent
 })

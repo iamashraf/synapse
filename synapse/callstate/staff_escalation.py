@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -40,6 +40,10 @@ ERRORS = {
     "unavailable": (503, "State is not available."),
 }
 REFUSED = {"not_offered_to_user": "not_offered_to_you", "not_in_wrap_up": "not_in_wrap_up"}
+
+
+class Refused(HTTPException):
+    """A policy refusal that answers in the escalation routes' fixed error body; `detail` is the ERRORS code."""
 
 
 def _fail(code: str) -> JSONResponse:
@@ -287,8 +291,12 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
 
     w = APIRouter()
 
+    def waiting(call_id):
+        e = eng.store.open_escalation_of(call_id)
+        return {"waiting": e is not None and e.state == "queued"}  # the only state a cancel moves
+
     @w.post("/calls/{call_id}/escalate")
-    def escalate(call_id: str, body: Escalate, authorization: str = Header("")):
+    def escalate(call_id: str, body: Escalate, authorization: str = Header(""), _gate=ctx.gate("escalation.raise")):
         call = ctx.worker_call(call_id, authorization)
         def f():
             m = eng.trigger(call_id, call["record"].active, body.trigger, body.reason, attachment=body.attachment)
@@ -297,7 +305,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
         return worker_run("escalation.request", call_id, f)
 
     @w.post("/calls/{call_id}/escalation/cancel")
-    def cancel(call_id: str, authorization: str = Header("")):
+    def cancel(call_id: str, authorization: str = Header(""), _gate=ctx.gate("escalation.cancel", attrs=waiting)):
         ctx.worker_call(call_id, authorization)
         def f():
             m = eng.cancel(call_id)
@@ -306,7 +314,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
         return worker_run("escalation.cancel", call_id, f)
 
     @w.get("/calls/{call_id}/directives")
-    async def directives(call_id: str, after: int = Query(0, ge=0), wait: float = Query(0, ge=0, le=30, allow_inf_nan=False), authorization: str = Header("")):
+    async def directives(call_id: str, after: int = Query(0, ge=0), wait: float = Query(0, ge=0, le=30, allow_inf_nan=False), authorization: str = Header(""),
+                   _gate=ctx.gate("escalation.read")):
         ctx.worker_call(call_id, authorization)
         end = time.monotonic() + wait
         while True:  # polls the store without holding the lock between reads

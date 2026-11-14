@@ -41,6 +41,13 @@ CALLSTATE = {
     "POST /staff/flows/reload": C,
     "GET /staff/flows/adopted": C,
     "GET /healthz": W,
+    "POST /calls/{call_id}/escalate": {"agent"},  # escalation routes: only with ESCALATION_HUMANS=1; policy_for drops them otherwise
+    "POST /calls/{call_id}/escalation/cancel": {"agent"},
+    "GET /calls/{call_id}/directives": {"agent"},
+    **{route: {"console"} for route in (
+        "PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/wrapup", "GET /staff/escalations/offers",
+        "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline", "POST /staff/escalations/{eid}/say",
+        "POST /staff/escalations/media")},
     "POST /test/reset_bank": {"e2e"},  # test posture only: policy_for drops it while the route is absent
     "POST /calls/{call_id}/voice/verify": A,
     "POST /calls/{call_id}/dob": A,

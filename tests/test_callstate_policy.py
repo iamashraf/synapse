@@ -12,7 +12,7 @@ from synapse.audit.keys import KeyRing, keygen
 from synapse.audit.verify import verify_dir
 from synapse.callstate.app import RESERVED_ROWS, create_app
 from synapse.callstate.limits import InMemoryCallLimiter
-from synapse.policy.routes import CALLSTATE_ROUTES, RouteSpec
+from synapse.policy.routes import CALLSTATE_ROUTES, ESCALATION_ROUTES, RouteSpec
 from synapse.policy.service import Decider, check_alignment, check_routes
 from synapse.tls.policies import CALLSTATE
 
@@ -1041,7 +1041,7 @@ def test_the_call_state_app_has_no_route_without_an_entry_and_the_table_agrees_w
     monkeypatch.setenv("SDK_DIST", str(tmp_path))  # the /sdk mount exists only then
     app = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
     check_routes(app, CALLSTATE_ROUTES)  # raises naming any route with no entry and any entry with no route
-    check_alignment(CALLSTATE_ROUTES, {k: v for k, v in CALLSTATE.items() if k not in ("POST /test/reset_bank", *RESERVED_ROWS)})  # posture row: see test_callstate_store
+    check_alignment(CALLSTATE_ROUTES, {k: v for k, v in CALLSTATE.items() if k not in ("POST /test/reset_bank", *RESERVED_ROWS, *ESCALATION_ROUTES)})  # posture row: see test_callstate_store
     for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card"):
         spec = CALLSTATE_ROUTES[f"POST /calls/{{call_id}}/action/{n}"]
         assert (spec.action, spec.listeners, spec.static) == (f"bank.{n}", frozenset({"internal"}), False)

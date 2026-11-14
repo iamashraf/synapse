@@ -56,5 +56,16 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "MOUNT /sdk": RouteSpec("page.read", _P, static=True),
     "GET /healthz": RouteSpec("health.read", _I, static=True),
 }
+# present only with ESCALATION_HUMANS=1 (create_app adds them with the routes); worker routes by the call's worker token, staff routes by the guard on the console's identity
+ESCALATION_ROUTES: dict[str, RouteSpec] = {
+    "POST /calls/{call_id}/escalate": RouteSpec("escalation.raise", _I),
+    "POST /calls/{call_id}/escalation/cancel": RouteSpec("escalation.cancel", _I),
+    "GET /calls/{call_id}/directives": RouteSpec("escalation.read", _I),
+    **{k: RouteSpec(a, _I, static=True) for k, a in {
+        "PUT /staff/presence": "staff.presence_set", "POST /staff/heartbeat": "staff.heartbeat",
+        "POST /staff/wrapup": "staff.wrapup", "GET /staff/escalations/offers": "staff.offers_read",
+        "POST /staff/escalations/{eid}/accept": "staff.escalation_accept", "POST /staff/escalations/{eid}/decline": "staff.escalation_decline",
+        "POST /staff/escalations/{eid}/say": "staff.escalation_say", "POST /staff/escalations/media": "staff.escalation_media"}.items()},
+}
 MEMORY_ROUTES: dict[str, RouteSpec] = {}
 KNOWLEDGE_ROUTES: dict[str, RouteSpec] = {}

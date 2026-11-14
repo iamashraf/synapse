@@ -27,7 +27,7 @@ class Ctx:
     audit: Callable[[dict | None, str, str, str], None]
     wall: Callable[[], float]  # wall-clock seconds (time.time); tests inject a fixed one
     # (action) -> the FastAPI dependency that authenticates the worker and decides `action` (create_app's worker_gate).
-    gate: Callable[[str], Any]
+    gate: Callable[..., Any]  # also takes lapse= and attrs= (call_id -> resource facts for the action's conditions)
     # (call, sid, read=False) -> None, or HTTPException: the participant check, called first inside a `mutate` block.
     check_caller: Callable[..., None]
     clock: Callable[[], float] = time.monotonic  # for rate windows; create_app passes its injectable clock

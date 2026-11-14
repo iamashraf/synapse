@@ -440,6 +440,7 @@ seed_ready() {
 }
 
 seed() {
+  rotate="${1:-}"  # "" or --rotate (the dispatcher checks); read first, the body reuses the positional parameters
   # the same switch that makes `up` layer compose.demo.yaml; checked first, before any podman call
   [ "${STACK_DEMO:-}" = 1 ] || { echo "seed FAILED: STACK_DEMO=1 is not set (the demo stack is started with STACK_DEMO=1)"; exit 1; }
   end=$(( $(date +%s) + ${SEED_WAIT_SECS:-60} ))
@@ -475,9 +476,14 @@ seed() {
   # the console must have the demo flag (compose.demo.yaml); only the exact value 1 passes and no other value is printed
   [ "$(command podman exec "$c" printenv SYNAPSE_DEMO_SEED 2>/dev/null)" = 1 ] || { echo "seed FAILED: console lacks SYNAPSE_DEMO_SEED=1 (start the stack with deploy/compose.demo.yaml)"; exit 1; }
   trap 'command podman exec "$c" rm -f "$rf" >/dev/null 2>&1' EXIT
+  # stdout is discarded; stderr (refusals and hints such as "run seed --rotate": no secrets, only messages and exception type names) is shown on a failure
   rc=0
-  command podman exec "$c" sh -c 'umask 077; exec python -m synapse.console seed --out "$0"' "$rf" >/dev/null 2>&1 || rc=$?
-  [ "$rc" -eq 0 ] || { echo "seed FAILED: roster seed exited $rc"; exit 1; }
+  if [ -n "$rotate" ]; then
+    err="$(command podman exec "$c" sh -c 'umask 077; exec python -m synapse.console seed --rotate --out "$0"' "$rf" 2>&1 >/dev/null)" || rc=$?
+  else
+    err="$(command podman exec "$c" sh -c 'umask 077; exec python -m synapse.console seed --out "$0"' "$rf" 2>&1 >/dev/null)" || rc=$?
+  fi
+  [ "$rc" -eq 0 ] || { [ -z "$err" ] || printf '%s\n' "$err" >&2; echo "seed FAILED: roster seed exited $rc"; exit 1; }
   # a rerun: the users exist, seed wrote no roster. Keep the host roster as it is; with none there, only --rotate can make one.
   if ! command podman exec "$c" test -f "$rf" >/dev/null 2>&1; then
     [ -f "$host" ] || { echo "seed FAILED: users exist but no roster file: run seed --rotate"; exit 1; }
@@ -494,7 +500,7 @@ seed() {
 }
 
 usage() {
-  echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service] | seed" >&2
+  echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service] | seed [--rotate]" >&2
   echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
   exit 64
 }
@@ -506,7 +512,7 @@ case "$cmd" in
   down) placeholders_for_missing; ensure_staff_token; down ;;
   reset) placeholders_for_missing; ensure_staff_token; reset "$@" ;;
   status) status ;;
-  seed) seed ;;
+  seed) case "$*" in "" | --rotate) seed "$@" ;; *) usage ;; esac ;;
   logs) placeholders_for_missing; ensure_staff_token; logs "$@" ;;
   *) usage ;;
 esac

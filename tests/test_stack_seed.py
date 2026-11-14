@@ -13,7 +13,7 @@ def stub(d, name, body):
     (d / name).chmod(0o755)
 
 
-def setup(tmp_path, ignore=True, model=True, ready=True, bank_code=200, exec_exit=0, cp_fail=False, cp_nofile=False, no_response=False, chmod_fail=False, no_roster=False, demo_seed="1", counts='{"customers":2,"cards":3}'):
+def setup(tmp_path, ignore=True, model=True, ready=True, bank_code=200, exec_exit=0, cp_fail=False, cp_nofile=False, no_response=False, chmod_fail=False, no_roster=False, demo_seed="1", seed_err="", counts='{"customers":2,"cards":3}'):
     root = tmp_path / "root"
     (root / "knowledge" / "docs").mkdir(parents=True)
     (root / "knowledge" / "docs" / "a.md").write_text("x")
@@ -35,7 +35,7 @@ case "$1" in
     synapse-console-1) case "$3" in
       printenv) {"exit 1" if demo_seed is None else f"printf '%s\\n' '{demo_seed}'"};;
       test) [ -f "{ctr}" ];;
-      sh) echo "{PASSWORD}"; echo "{PASSWORD}" >&2; [ {exec_exit} -eq 0 ] || exit {exec_exit}; [ {'1' if no_roster else '0'} -eq 1 ] || echo "{PASSWORD}" > "{ctr}";;
+      sh) echo "{PASSWORD}"; echo '{seed_err}' >&2; [ {exec_exit} -eq 0 ] || exit {exec_exit}; [ {'1' if no_roster else '0'} -eq 1 ] || echo "{PASSWORD}" > "{ctr}";;
       *) rm -f "{ctr}";; esac;;
     *) echo '{{"status": "ok", "passages": 7}}';; esac;;
   cp) {"exit 1" if cp_fail else ":"}; {"exit 0" if cp_nofile else ":"}; cat "{ctr}" > "$3"; chmod 644 "$3";;
@@ -47,14 +47,14 @@ esac""")
     return root, f"{b}:{os.environ['PATH']}"
 
 
-def run(root, path, wait="2", flags="", stack_demo="1"):
+def run(root, path, wait="2", flags="", stack_demo="1", args=""):
     text = STACK.read_text()
     fns = text[text.index("service_line() {"):text.index("# prints one line per service")] + text[text.index("# seed: verify"):text.index("usage() {")]
     env = {**os.environ, "PATH": path, "SEED_WAIT_SECS": wait}
     env.pop("STACK_DEMO", None)
     if stack_demo is not None:
         env["STACK_DEMO"] = stack_demo
-    return subprocess.run(["sh", *([flags] if flags else []), "-c", f'ROOT="{root}"\nOUT="{root}/results/stack"\n{fns}\nseed\n'], capture_output=True, text=True, timeout=30, env=env)
+    return subprocess.run(["sh", *([flags] if flags else []), "-c", f'ROOT="{root}"\nOUT="{root}/results/stack"\n{fns}\nseed {args}\n'], capture_output=True, text=True, timeout=30, env=env)
 
 
 def test_happy_path_lines_and_second_run_identical(tmp_path):
@@ -299,3 +299,42 @@ def test_flag_set_rerun_with_users_enabled_is_unchanged_rc0_and_forgotten_users_
     root, path = setup(tmp_path / "b", demo_seed="1", exec_exit=3)  # seed.py exits 3 after --forget / partial seed
     r = run(root, path)
     assert r.returncode == 1 and "roster seed exited 3" in r.stdout and "unchanged" not in r.stdout
+
+
+HINT = "credentials file missing: run seed --rotate"
+
+
+def test_rc3_hint_reaches_the_operator_on_stderr_not_stdout_and_no_secret_does(tmp_path):
+    root, path = setup(tmp_path, exec_exit=3, seed_err=HINT)
+    r = run(root, path)
+    assert r.returncode == 1 and "roster seed exited 3" in r.stdout
+    assert HINT in r.stderr and HINT not in r.stdout  # stderr: stdout is the report, diagnostics go beside it
+    assert PASSWORD not in r.stdout + r.stderr  # the stub prints the password on the seed's stdout, which stays discarded
+
+
+def test_seed_stderr_is_silent_on_success(tmp_path):
+    root, path = setup(tmp_path, seed_err="noise")
+    r = run(root, path)
+    assert r.returncode == 0 and r.stderr == ""
+
+
+def test_rotate_passes_through_and_the_roster_is_copied(tmp_path):
+    root, path = setup(tmp_path)
+    r = run(root, path, args="--rotate")
+    assert r.returncode == 0 and r.stdout.splitlines()[-1] == "seed ok" and "roster: ok" in r.stdout
+    assert (root / "secrets" / "demo-roster.md").read_text().strip() == PASSWORD
+    assert "exec synapse-console-1 sh -c umask 077; exec python -m synapse.console seed --rotate --out \"$0\" /tmp/demo-roster.md" in podman_log(tmp_path)
+
+
+def test_without_rotate_the_seed_command_has_no_rotate(tmp_path):
+    root, path = setup(tmp_path)
+    assert run(root, path).returncode == 0
+    assert "exec synapse-console-1 sh -c umask 077; exec python -m synapse.console seed --out \"$0\" /tmp/demo-roster.md" in podman_log(tmp_path)
+    assert not any("--rotate" in x for x in podman_log(tmp_path))
+
+
+def test_dispatcher_accepts_only_seed_and_seed_rotate_and_usage_names_it(tmp_path):
+    text = STACK.read_text()
+    assert 'seed) case "$*" in "" | --rotate) seed "$@" ;; *) usage ;; esac ;;' in text and "| seed [--rotate]" in text
+    r = subprocess.run(["sh", str(STACK), "seed", "--bogus"], capture_output=True, text=True, env={**os.environ, "PATH": "/usr/bin:/bin"})
+    assert r.returncode == 64 and "seed [--rotate]" in r.stderr

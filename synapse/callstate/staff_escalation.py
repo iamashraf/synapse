@@ -6,7 +6,7 @@ import re
 import secrets
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -29,6 +29,7 @@ from synapse.livekit_grants import AGENT_PREFIX, agent_token
 
 log = logging.getLogger(__name__)
 USER = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+ESC_ID = re.compile(r"[0-9a-f]{8,32}")  # the chain row's esc: resource shape
 TOKEN_TTL = 60
 # code -> (status, fixed message); nothing the caller sent is ever echoed
 ERRORS = {
@@ -176,15 +177,19 @@ class _Media:
         pass
 
 
-def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, lk_secret: str) -> tuple[APIRouter, EscalationEngine]:
+def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_key: str, lk_secret: str) -> tuple[APIRouter, EscalationEngine]:
     media = _Media(lk_key, lk_secret)
     eng = EscalationEngine(EscalationStore(store.conn), events=_Sink(store, ctx.wall), hooks=media, clock=lambda: ctx.wall(),
                            lock=lock)
     auth = staff_auth(ctx)
-    r = APIRouter(dependencies=[Depends(auth)])
 
-    def user_of(x_staff_user: str = Header("")) -> str | None:
-        return x_staff_user if USER.fullmatch(x_staff_user) and not x_staff_user.startswith("caller-") else None
+    def user_of(x_staff_user: str = Header("")) -> str:
+        if USER.fullmatch(x_staff_user) and not x_staff_user.startswith("caller-"):
+            return x_staff_user
+        raise Refused("bad_request")
+
+    def resource(eid):
+        return f"esc:{eid}" if eid and ESC_ID.fullmatch(eid) else None  # a path eid is the caller's text: only an id shape is kept
 
     def audit(request, action, outcome, reason, eid=None, call_id=None):
         """The legacy log's row, checked as the chain row it mirrors: the rule and subject the request was decided on."""
@@ -193,7 +198,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
         try:
             ev = AuditEvent(kind="outcome", action=action, decision="ok" if outcome == "ok" else "error",
                             rule_id=d.rule_id if d else "P-ERR", reason=reason, subject=SubjectRef(identity=s and s.identity),
-                            call_id=call_id, resource=f"esc:{eid}" if eid else None)
+                            call_id=call_id, resource=resource(eid))
         except Exception:
             return  # an audit row that fails its own checks is dropped, never written unchecked
         write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": ev.call_id,
@@ -223,43 +228,57 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
         except MediaUnavailable:
             raise Refused("media_unavailable") from None
 
-    def run(request, action, fn, *, eid=None, call_id=None, ok="ok"):
-        """fn(), or a Refused raised (the fixed error body), audited either way."""
-        with logged(request, Rec(action, eid, call_id, ok)):
-            return refusing(fn)
+    def closing(request: Request, x_staff_token: str = Header("")):
+        """Every staff route: the staff token, then the one terminal row that closes the guard's attempt, in the chain and
+        the legacy log alike, under the decided action, rule (P4D) and subject. A read writes no attempt, so no terminal row.
+        The handler fills in the yielded Rec (escalation, call, reason when it returns)."""
+        state = request.scope.get("state", {})
+        rec = Rec(state.get("action", ""))
+        spec = decider.actions.get(rec.action)
+        changing = spec is not None and spec.state_changing and state.get("subject") is not None
+
+        def chain(ok, reason):
+            if changing:
+                decider.outcome(request, state["subject"], rec.action, ok=ok, reason=reason, call_id=rec.call_id,
+                                resource_ref=resource(rec.eid))
+        try:
+            auth(x_staff_token)
+        except HTTPException as e:
+            chain(False, e.detail)  # the legacy refusal row is staff_auth's own, folded per window
+            raise
+        with logged(request, rec) if changing else nullcontext():
+            try:
+                yield rec
+            except Exception as e:
+                chain(False, reason_of(e))
+                raise
+        chain(True, rec.ok)
+
+    r = APIRouter(dependencies=[Depends(closing)])
 
     @r.put("/staff/presence")
-    def set_presence(body: Presence, request: Request, user: str | None = Depends(user_of)):
-        if user is None:
-            return _fail("bad_request")
-        def f():
-            try:
-                eng.set_presence(user, body.state, body.reason, skills=body.skills, team=body.team, display_name=body.display_name)
-            except EscalationRefused:
-                raise Refused("move_not_allowed") from None
-            return {"state": body.state}
-        return run(request, "presence.set", f)
+    def set_presence(body: Presence, rec: Rec = Depends(closing), user: str = Depends(user_of)):
+        try:
+            eng.set_presence(user, body.state, body.reason, skills=body.skills, team=body.team, display_name=body.display_name)
+        except EscalationRefused:
+            raise Refused("move_not_allowed") from None
+        return {"state": body.state}
 
     @r.post("/staff/heartbeat")
-    def heartbeat(user: str | None = Depends(user_of)):
-        if user is None:
-            return _fail("bad_request")
+    def heartbeat(user: str = Depends(user_of)):
         eng.heartbeat(user)  # not audited: one row a few seconds per agent would drown the log
         return {"ok": True}
 
     @r.get("/staff/escalations/offers")
-    def offers(user: str | None = Depends(user_of)):
-        if user is None:
-            return _fail("bad_request")
+    def offers(user: str = Depends(user_of)):
         return {"offers": [{"eid": e.eid, "call_id": e.call_id, "priority": e.priority, "trigger": e.trigger,
                             "reason": e.reason, "offer_expires": e.offer_expires,
                             "summary": mask_display(str((e.attachment or {}).get("summary", "")))}
                            for e in eng.queue_view("agent", user).escalations if e.state == "offered"]}
 
     @r.post("/staff/escalations/{eid}/accept")
-    def accept(eid: str, request: Request, user: str | None = Depends(user_of)):
-        if user is None:
-            return _fail("bad_request")
+    def accept(eid: str, rec: Rec = Depends(closing), user: str = Depends(user_of)):
+        rec.eid, rec.ok = eid, "escalation offer accepted"
         def f():
             with eng.lock:  # one accept at a time: the second sees the first's move, and the token stays with the winner
                 e = eng.store.get(eid)
@@ -269,32 +288,27 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
                 m = eng.accept(user, eid)
                 token = media.tokens.pop((e.call_id, user), None)
             return {"eid": m.eid, "state": m.state, "token": token, "room": f"call-{e.call_id}", "identity": f"{AGENT_PREFIX}{user}"}
-        return run(request, "escalation.accept", f, eid=eid, ok="escalation offer accepted")
+        return refusing(f)
 
     @r.post("/staff/escalations/{eid}/decline")
-    def decline(eid: str, request: Request, user: str | None = Depends(user_of)):
-        if user is None:
-            return _fail("bad_request")
-        def f():
-            m = eng.decline(user, eid)
-            return {"eid": m.eid, "state": m.state}
-        return run(request, "escalation.decline", f, eid=eid, ok="escalation offer declined")
+    def decline(eid: str, rec: Rec = Depends(closing), user: str = Depends(user_of)):
+        rec.eid, rec.ok = eid, "escalation offer declined"
+        m = refusing(lambda: eng.decline(user, eid))
+        return {"eid": m.eid, "state": m.state}
 
     @r.post("/staff/escalations/{eid}/say")
-    def say(eid: str, body: Say, request: Request, user: str | None = Depends(user_of)):
-        if user is None:
-            return _fail("bad_request")
-        def f():
-            eng.say(user, eid, mask_display(body.text))
-            return {"ok": True}
-        return run(request, "escalation.say", f, eid=eid, ok="escalation person turn")
+    def say(eid: str, body: Say, rec: Rec = Depends(closing), user: str = Depends(user_of)):
+        rec.eid, rec.ok = eid, "escalation person turn"
+        refusing(lambda: eng.say(user, eid, mask_display(body.text)))
+        return {"ok": True}
 
     @r.post("/staff/escalations/media")
-    def media_event(body: Media, request: Request):
+    def media_event(body: Media, rec: Rec = Depends(closing)):
         """LiveKit says the human agent's track appeared or the agent left; whoever relays the webhook calls this."""
+        rec.call_id, rec.ok = body.call_id, "escalation live" if body.event == "track_published" else "ok"
         user = body.identity.removeprefix(AGENT_PREFIX)
         if not body.identity.startswith(AGENT_PREFIX) or not USER.fullmatch(user):
-            return _fail("bad_request")
+            raise Refused("bad_request")
         def f():
             e = eng.store.open_escalation_of(body.call_id)
             if e is None or e.owner != user:
@@ -304,19 +318,16 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
             else:
                 eng.media_lost(body.call_id, ctx.wall())
             return {"state": eng.store.get(e.eid).state}
-        return run(request, "escalation.media", f, call_id=body.call_id, ok="escalation live" if body.event == "track_published" else "ok")
+        return refusing(f)
 
     @r.post("/staff/wrapup")
-    def wrapup(body: Wrapup, request: Request, user: str | None = Depends(user_of)):
-        if user is None:
-            return _fail("bad_request")
+    def wrapup(body: Wrapup, rec: Rec = Depends(closing), user: str = Depends(user_of)):
         if body.disposition not in DISPOSITIONS:
-            return _fail("invalid_disposition")
-        def f():
-            eng.wrapup_saved(user, body.disposition)
-            return {"state": "ready", "disposition": body.disposition}
+            raise Refused("invalid_disposition")
         last = eng.store.last_final_owned_by(user)
-        return run(request, "escalation.wrapup", f, eid=last and last.eid, call_id=last and last.call_id, ok="escalation wrap-up saved")
+        rec.eid, rec.call_id, rec.ok = last and last.eid, last and last.call_id, "escalation wrap-up saved"
+        refusing(lambda: eng.wrapup_saved(user, body.disposition))
+        return {"state": "ready", "disposition": body.disposition}
 
     # worker routes: the call's own worker token, like /closed (not the staff token). The gate writes the chain's terminal
     # row (a raised Refused is a refusal there too); `logged` writes the legacy one.

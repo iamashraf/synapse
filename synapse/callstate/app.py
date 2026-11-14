@@ -1550,7 +1550,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.router.routes.extend(flow_admin.router(ctx, flows, store_row).routes)
 
     if os.environ.get("ESCALATION_HUMANS") == "1":  # human agents: off unless set
-        esc_router, app.state.escalation = staff_escalation.router(ctx, store=store, lock=lock, write_rows=write_rows,
+        esc_router, app.state.escalation = staff_escalation.router(ctx, store=store, lock=lock, write_rows=write_rows, decider=decider,
                                                                     lk_key=lk_key, lk_secret=lk_secret)
         app.router.routes.extend(esc_router.routes)
 

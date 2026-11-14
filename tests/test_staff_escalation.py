@@ -423,3 +423,37 @@ def test_staff_refusals_are_logged_as_refusals_not_ok(w):
     w.t += 46  # heartbeat ttl 45: the session expired
     err(w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()), 409, "session_expired")
     assert (w.rows()[-1]["outcome"], w.rows()[-1]["reason"], w.rows()[-1]["resource"]) == ("refused", "expired", f"esc:{eid}")
+
+
+def test_every_staff_attempt_gets_one_terminal_row_under_P4D_and_the_legacy_log_agrees(tmp_path, monkeypatch):
+    from tests.test_callstate_policy import all_text, chain_rows, make_chain
+    chain = make_chain(tmp_path)
+    w = World(tmp_path, monkeypatch, audit_chain=chain)
+    w.ready()  # ok
+    w.c.put("/staff/presence", json={"state": "on_call"}, headers=w.h())  # refused in the handler
+    w.c.put("/staff/presence", json={"state": "ready"}, headers={"X-Staff-Token": STAFF})  # no user: refused
+    w.c.put("/staff/presence", json={"state": "ready"}, headers=w.h(token="wrong" * 8))  # bad staff token
+    w.c.put("/staff/presence", json={"state": "ready", "x": 1}, headers=w.h())  # bad body
+    eid = w.offer()
+    w.t += 46
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())  # session expired
+    w.c.post("/staff/heartbeat", headers=w.h())
+    w.c.post(f"/staff/escalations/{eid}/decline", headers=w.h())
+    w.c.post("/staff/wrapup", json={"disposition": "banana"}, headers=w.h())
+    staff = [r for r in chain_rows(chain) if r["action"].startswith("staff.")]
+    by = {}
+    for r in staff:
+        by.setdefault(r["action"], []).append((r["kind"], r["decision"], r["reason"]))
+        assert r["rule_id"] == "P4D" and r["subject"]["identity"] == "console"
+    kinds = {a: [k for k, _, _ in rows] for a, rows in by.items()}
+    for a in ("staff.presence_set", "staff.escalation_accept", "staff.escalation_decline", "staff.wrapup"):
+        assert kinds[a] == ["attempt", "outcome"] * (len(kinds[a]) // 2) and kinds[a], (a, by[a])
+    assert [o for k, *o in by["staff.presence_set"] if k == "outcome"] == [
+        ["ok", "ok"], ["error", "move not allowed"], ["error", "invalid request"], ["error", "forbidden"], ["error", "invalid request"],
+        ["ok", "ok"]]  # the offer's own ready
+    assert [o for k, *o in by["staff.escalation_accept"] if k == "outcome"] == [["error", "expired"]]
+    assert "staff.heartbeat" not in by
+    legacy = {(r["action"], r["outcome"], r["reason"]) for r in w.rows() if "action" in r and r["action"].startswith(("staff.", "presence.", "escalation."))}
+    assert {a for a, _, _ in legacy} <= {"staff.presence_set", "staff.escalation_accept", "staff.escalation_decline", "staff.wrapup"}
+    assert ("staff.presence_set", "refused", "move not allowed") in legacy and ("staff.escalation_accept", "refused", "expired") in legacy
+    assert "P-ESC-STF" not in all_text(chain) and "staff-gateway" not in all_text(chain) and not chain.degraded

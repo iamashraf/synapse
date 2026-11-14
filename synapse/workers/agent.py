@@ -245,8 +245,10 @@ async def entrypoint(ctx: JobContext):
             t.add_done_callback(background.discard)
 
     first = FrontDoor()
+    consumed = 0  # last acked chat inbound id; a missing field or an unreadable record starts at 0
     try:  # a job re-dispatched mid-call (another replica): call-state's active agent is the one to start with
-        active = (await asyncio.wait_for(client.get_record(), RECORD_WAIT))["active"]
+        rec = await asyncio.wait_for(client.get_record(), RECORD_WAIT)
+        active, consumed = rec["active"], int(rec.get("chat_consumed") or 0)
         if active != specialists.FRONT_DOOR:
             first = resolve(active)()
     except Exception as e:  # the type only; the front door is the safe start
@@ -260,7 +262,7 @@ async def entrypoint(ctx: JobContext):
                 return True
             except asyncio.QueueFull:
                 return False
-        background.add(asyncio.create_task(ChatReader(client, session, post).run()))
+        background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed).run()))
 
 
 async def _set_attribute(ctx: JobContext, agent_id: str) -> None:

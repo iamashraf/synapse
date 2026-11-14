@@ -388,7 +388,7 @@ class FakeJobCtx:
 def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1"), join_delay: float = 0.0,
                  save_raises: bool = False, closed_raises: bool = False, start_raises: bool = False,
                  aclose_raises: bool = False, save_hangs: bool = False, closed_hangs: bool = False,
-                 active: str | None = None):
+                 active: str | None = None, consumed: int | None = None):
     """A JobContext stand-in and fakes for everything agent.entrypoint builds, installed with monkeypatch.
 
     participant=None means the caller never joins; any other participant joins, but wait_for_participant returns it only
@@ -439,7 +439,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
         async def get_record(self):
             if active is None:
                 raise RuntimeError("call-state down")
-            return {"active": active}
+            return {"active": active, **({} if consumed is None else {"chat_consumed": consumed})}
 
     class Session:
         def __init__(self):

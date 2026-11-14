@@ -21,8 +21,17 @@ def test_livekit_still_has_claim_user_turn():  # the reader feeds turns the way 
 
 
 class Fake:
+    def __init__(self, log=None, fail=False):
+        self.acks, self.log, self.fail = [], log if log is not None else [], fail
+
     async def chat_inbound(self, after, wait):
         return []
+
+    async def ack_chat(self, upto):
+        self.log.append(("ack", upto))
+        if self.fail:
+            raise RuntimeError("down")
+        self.acks.append(upto)
 
 
 def feed(h, reader, *events):
@@ -39,9 +48,14 @@ def ev(i, text):
 
 def mk(tmp_path, **kw):
     h = lost_card_harness(tmp_path, channel="chat", responses=[call("freeze my debit card", "request_freeze", card="card-1")], **kw)
-    posted = []
-    h.session.on("conversation_item_added", lambda e: posted.append(e.item.text_content) if e.item.role == "user" else None)
-    return h, ChatReader(Fake(), h.session, lambda w, t: posted.append(t) or True), posted
+    posted, src = [], Fake()  # src.log holds the user rows and the acks, in order
+
+    def row(e):
+        if e.item.role == "user":
+            posted.append(e.item.text_content)
+            src.log.append(("row", e.item.text_content))
+    h.session.on("conversation_item_added", row)
+    return h, ChatReader(src, h.session, lambda w, t: posted.append(t) or True), posted
 
 
 def frozen_actions(h):
@@ -129,3 +143,68 @@ def test_entrypoint_starts_reader_only_for_chat_channels(monkeypatch, channel, s
     ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", **({"channel": channel} if channel else {})})
     asyncio.run(agent.entrypoint(ctx))
     assert bool(made) is started
+
+
+def test_ack_after_transcript_row_never_before(tmp_path):
+    h, r, posted = mk(tmp_path)
+    feed(h, r, ev(5, "freeze my debit card"))
+    assert r._source.log == [("row", "freeze my debit card"), ("ack", 5)]
+
+
+def test_ack_failure_does_not_stop_the_reader(tmp_path):
+    h, r, _ = mk(tmp_path)
+    r._source = Fake(fail=True)
+    feed(h, r, ev(1, "freeze my debit card"), ev(2, "hello"))
+    assert r.cursor == 2 and r._source.log == [("ack", 1), ("ack", 2)]
+
+
+def test_client_ack_posts_upto_and_survives_404_409():
+    async def go(status):
+        got = {}
+
+        def handler(req):
+            got["p"], got["b"], got["auth"] = req.url.path, req.content, req.headers["authorization"]
+            return httpx.Response(status)
+        c = CallStateClient("c1", "tok", agent="front_door", base_url="http://x", transport=httpx.MockTransport(handler))
+        await c.ack_chat(4)
+        await c.aclose()
+        return got
+    got = asyncio.run(go(204))
+    assert got["p"] == "/calls/c1/chat/inbound/ack" and b'"upto":4' in got["b"].replace(b" ", b"") and got["auth"] == "Bearer tok"
+    for st in (404, 409):
+        asyncio.run(go(st))
+
+
+def test_get_inbound_does_not_ack():
+    async def go():
+        paths = []
+
+        def handler(req):
+            paths.append((req.method, req.url.path))
+            return httpx.Response(200, json=[])
+        c = CallStateClient("c1", "tok", agent="front_door", base_url="http://x", transport=httpx.MockTransport(handler))
+        await c.chat_inbound(0, 1)
+        await c.aclose()
+        return paths
+    assert asyncio.run(go()) == [("GET", "/calls/c1/chat/inbound")]
+
+
+@pytest.mark.parametrize("consumed,expect", [(7, 7), (None, 0)])
+def test_entrypoint_seeds_reader_from_record_chat_consumed(monkeypatch, consumed, expect):
+    import json
+
+    from synapse.workers import agent
+    from tests.session_harness import fake_job_ctx
+    made = []
+
+    class Rec:
+        def __init__(self, *a, **kw):
+            made.append(kw["cursor"])
+
+        async def run(self):
+            pass
+    monkeypatch.setattr(agent, "ChatReader", Rec)
+    ctx = fake_job_ctx(monkeypatch, active="front_door", consumed=consumed)
+    ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", "channel": "chat"})
+    asyncio.run(agent.entrypoint(ctx))
+    assert made == [expect]

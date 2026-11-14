@@ -428,8 +428,12 @@ seed() {
       sleep 1
     done
   done
-  # shortcut: no read route for customers or cards exists (only the destructive /test/reset_bank), so the bank is not counted
-  echo "bank: not verified (no read route; data comes from the callstate store seed)"
+  # the staff token goes to curl on stdin, never on its command line
+  counts="$(printf 'X-Staff-Token: %s\n' "$(cat "$OUT/staff_token" 2>/dev/null)" | curl -sf -m 5 -H @- http://127.0.0.1:8800/staff/bank/counts 2>/dev/null \
+    | sed -n 's/.*"customers": *\([0-9][0-9]*\).*"cards": *\([0-9][0-9]*\).*/\1 \2/p')"
+  set -- $counts
+  [ "${1:-0}" -gt 0 ] && [ "${2:-0}" -gt 0 ] || { echo "seed FAILED: bank empty"; exit 1; }
+  echo "bank: already present $1 customers, $2 cards"
   docs="$(ls "$ROOT"/knowledge/docs/*.md 2>/dev/null | wc -l | tr -d ' ')"
   [ "$docs" -gt 0 ] || { echo "seed FAILED: no knowledge docs"; exit 1; }
   [ -d "$ROOT/models/bge-small-en-v1.5" ] || { echo "seed FAILED: knowledge model missing, run scripts/fetch_models.py"; exit 1; }

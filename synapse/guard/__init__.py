@@ -110,3 +110,11 @@ def redact_keypad(text: str) -> str:
     def mask(m):
         return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= 4 else m.group()
     return _RUN.sub(mask, text)
+
+
+def mask_display(text: str) -> str:
+    """The one masker for text shown to a person (the console, the wall, the transcript view): mask_output(redact_keypad(text)),
+    the chain the stored call summary, the transcript and the trace export use. A PIN, a card's last four and a card number
+    are withheld in any written or spoken form; ordinary words and short names ("lost_card", "unverified", "step 2") are
+    unchanged. Do not pass ids (a 32-hex call id would be partly rewritten): show those as they are, by key."""
+    return mask_output(redact_keypad(text))

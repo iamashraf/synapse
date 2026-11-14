@@ -1,0 +1,498 @@
+"""Escalation engine: applies the machine's moves to the store, one transaction per call.
+
+Events and audit rows go out after the commit; media hooks run after the lock is released. The one exception is
+accept(): its token is minted before the transaction, so a failed mint changes nothing."""
+import json
+import logging
+import secrets
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+
+from synapse.audit.row import AuditEvent, SubjectRef
+from synapse.guard import mask_display
+from synapse.knowledge.escalation import is_iso_date
+
+from . import machine, presence as pres
+from .hours import is_open, parse_hours
+from .model import (FINAL_STATES, Escalation, EscalationEvent, Hooks, MediaUnavailable, NoHooks, Presence,
+                    PresenceEvent, QueueEvent, Snapshot, mode_of)
+from .router import pick_offers
+from .settings import Change, RoutingDoc, diff, validate_routing
+from .store import EscalationStore
+
+log = logging.getLogger("synapse.escalation")
+
+# One fixed, registered audit reason per state: never built from data.
+MOVE_REASON = {"queued": "escalation queued", "offered": "escalation offered", "connecting": "escalation connecting",
+               "live": "escalation live", "returned": "escalation returned", "unstaffed": "escalation unstaffed",
+               "closed": "escalation closed"}
+
+_HIGH = ("ai_flag", "supervisor_flag", "consult_take_call")
+_MAX_ATTACHMENT = 12288
+_REASSURE_S = 45
+_MEDIA_LOST_S = 20
+
+
+def _is_shape(k, v) -> bool:
+    """A real ISO date under effective_date is kept (the mask would withhold it); anything else under that key is masked."""
+    return k == "effective_date" and is_iso_date(v)
+
+
+def _masked(v):
+    """Every string leaf (and dict key) through mask_display: a card, a PIN or spoken digits in any field of the attachment."""
+    if isinstance(v, str):
+        return mask_display(v)
+    if isinstance(v, dict):
+        return {mask_display(str(k)): x if _is_shape(k, x) else _masked(x) for k, x in v.items()}
+    return [_masked(x) for x in v] if isinstance(v, list) else v
+
+
+class EscalationRefused(Exception):
+    """A move the table or the presence rules do not allow. `code` is fixed text."""
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class Moved:
+    eid: str
+    state: str
+    row: str
+    priority: str
+    directives: tuple[str, ...]
+    mode: str
+
+
+Opened = Moved
+
+
+@dataclass(frozen=True)
+class Facts:
+    eid: str | None
+    state: str | None
+    priority: str | None
+    offered_to: str | None
+    owner: str | None
+    qid: str | None
+
+
+@dataclass(frozen=True)
+class QueueView:
+    counts: tuple[QueueEvent, ...]
+    escalations: tuple[Escalation, ...]
+
+
+class _Op:
+    """What one transaction collects and the engine flushes after the commit."""
+    def __init__(self):
+        self.post: list[Callable[[], None]] = []
+        self.audits: list[Escalation] = []
+        self.qids: set[str] = set()
+
+
+# Effect handlers: (engine, op, row, effect, now, said) -> row. Keyed by the machine's effect class name.
+def _say(eng, op, e, fx, now, said):
+    eng.store.add_directive(e.call_id, e.eid, fx.key, now)
+    said.append(fx.key)
+    return replace(e, last_directive_at=now)
+
+
+def _set_presence(eng, op, e, fx, now, said):
+    p = eng.store.presence(fx.user)
+    if p is None:
+        return e
+    wrap = fx.state == "wrap_up"
+    eng._put_presence(op, replace(
+        p, state=fx.state, reason=fx.reason, since=now,
+        last_idle_at=now if fx.state == "ready" else p.last_idle_at,
+        wrapup_until=now + e.snapshot.wrapup_s if wrap else None, wrapup_extended=False))
+    return e  # fx.forced_note: no column holds it yet (see report)
+
+
+def _deadline(eng, op, e, fx, now, said):
+    field = {"max_wait": "max_wait_at", "ring": "offer_expires", "connect": "connect_deadline"}[fx.name]
+    return replace(e, **{field: fx.at})
+
+
+def _post(call):
+    def handler(eng, op, e, fx, now, said):
+        op.post.append(lambda: call(eng.hooks, e, fx))
+        return e
+    return handler
+
+
+EFFECT_HANDLERS = {
+    "Say": _say,
+    "SetMode": lambda eng, op, e, fx, now, said: e,  # mode is derived from the state (Ruling 9)
+    "SetPresence": _set_presence,
+    "MintToken": lambda eng, op, e, fx, now, said: e,  # minted by accept() before the transaction
+    "RevokeToken": _post(lambda h, e, fx: h.revoke_token(e.call_id, fx.user)),
+    "OnLive": _post(lambda h, e, fx: h.on_live(e.call_id, fx.user)),
+    "Outcome": lambda eng, op, e, fx, now, said: replace(e, outcome=fx.text),
+    "RaisePriority": lambda eng, op, e, fx, now, said: replace(e, priority="high"),
+    "Deadline": _deadline,
+    "AddDeclined": lambda eng, op, e, fx, now, said: replace(e, declined_by=(*e.declined_by, fx.user)),
+    "SetOwner": lambda eng, op, e, fx, now, said: replace(e, owner=fx.user),
+}
+
+
+def _event_fields(ev, e: Escalation, now: float) -> Escalation:
+    if isinstance(ev, machine.Accept):
+        return replace(e, owner=ev.user, accepted_at=now)
+    if isinstance(ev, machine.Offer):
+        return replace(e, offered_to=ev.user)
+    if isinstance(ev, machine.TrackSeen):
+        return replace(e, live_at=now)
+    if isinstance(ev, machine.ConnectTimeout):
+        return replace(e, owner=None, accepted_at=None)
+    return e
+
+
+class EscalationEngine:
+    def __init__(self, store: EscalationStore, *, events, hooks: Hooks | None = None,
+                 audit: Callable[[AuditEvent], None] | None = None, clock=time.time, lock=None):
+        self.store, self.events, self.hooks = store, events, hooks or NoHooks()
+        self.audit, self.clock, self.lock = audit, clock, lock or threading.RLock()
+
+    # transaction plumbing
+    def _do(self, fn):
+        op = _Op()
+        with self.lock:
+            try:
+                with self.store.tx():
+                    res = fn(op)
+                    for qid in sorted(op.qids):
+                        self._queue_event(qid)
+            except BaseException:
+                self.events.discard()
+                raise
+            self.events.publish()
+        for e in op.audits:
+            self._emit_audit(e)
+        for call in op.post:
+            try:
+                call()
+            except Exception as exc:  # the move is committed; the class name only, the text may hold secrets
+                log.error("escalation hook failed: %s", type(exc).__name__)
+        return res
+
+    def _emit_audit(self, e: Escalation) -> None:
+        if self.audit is None:
+            return
+        try:  # shortcut: no `resource` yet, though the row pattern takes esc:<eid> (eids are 12 hex); add it when audit= is wired
+            self.audit(AuditEvent(kind="outcome", action="escalation.move", decision="ok", rule_id="P-ESC-SYS",
+                                  reason=MOVE_REASON[e.state], subject=SubjectRef(identity="callstate"),
+                                  call_id=e.call_id))
+        except Exception as exc:
+            log.error("escalation audit failed: %s", type(exc).__name__)
+
+    def _queue_event(self, qid: str) -> None:
+        q = [e for e in self.store.all_open() if e.qid == qid and e.state == "queued"]
+        now = self.clock()
+        self.events.append(None, "queue", QueueEvent(
+            qid=qid, queued=len(q), oldest_wait_s=max((now - e.queued_at for e in q), default=0.0)).model_dump())
+
+    def _put_presence(self, op, p: Presence) -> None:
+        old = self.store.presence(p.user)
+        self.store.put_presence(p)
+        if old is None or (old.state, old.reason) != (p.state, p.reason):
+            self.events.append(None, "presence", PresenceEvent(
+                user=p.user, state=p.state, reason=p.reason, team=p.team).model_dump())
+
+    def _esc_event(self, e: Escalation) -> None:
+        self.events.append(e.call_id, "escalation", EscalationEvent(
+            eid=e.eid, call_id=e.call_id, qid=e.qid, state=e.state, priority=e.priority, trigger=e.trigger,
+            offered_to=e.offered_to, owner=e.owner, queued_at=e.queued_at).model_dump())
+
+    # applying a move
+    def _commit(self, op, e: Escalation, ev, m: machine.Move, now: float) -> Moved:
+        e = _event_fields(ev, e, now)
+        said: list[str] = []
+        for fx in m.effects:
+            e = EFFECT_HANDLERS[type(fx).__name__](self, op, e, fx, now, said)
+        e = replace(e, state=m.new_state)
+        if m.new_state != "offered":
+            e = replace(e, offered_to=None, offer_expires=None)
+        if m.new_state != "connecting":
+            e = replace(e, connect_deadline=None)
+        if m.new_state != "live":
+            e = replace(e, media_lost_since=None)
+        if m.new_state in FINAL_STATES and e.ended_at is None:
+            e = replace(e, ended_at=now)
+        self.store.put(e)
+        self._esc_event(e)
+        op.audits.append(e)
+        op.qids.add(e.qid)
+        if m.new_state == "returned":
+            op.post.append(lambda: self.hooks.on_returned(e.call_id, e.outcome))
+        return Moved(e.eid, e.state, m.row, e.priority, tuple(said), mode_of(e.state))
+
+    def _move(self, op, e: Escalation, ev) -> Moved:
+        now = self.clock()
+        m = machine.step(e.state, ev, e, machine.StepCtx(now, True, True, e.snapshot))
+        if isinstance(m, machine.Refusal):
+            raise EscalationRefused(m.code)
+        return self._commit(op, e, ev, m, now)
+
+    def _open(self, call_id: str) -> Escalation:
+        e = self.store.open_escalation_of(call_id)
+        if e is None:
+            raise EscalationRefused("no_open_escalation")
+        return e
+
+    def _on_call(self, call_id: str, ev) -> Moved:
+        return self._do(lambda op: self._move(op, self._open(call_id), ev))
+
+    def _offered(self, user: str, eid: str) -> Escalation:
+        e = self.store.get(eid)
+        if e is None or e.state != "offered" or e.offered_to != user:
+            raise EscalationRefused("not_offered_to_user")
+        return e
+
+    # escalation calls
+    def trigger(self, call_id, agent_name, trigger, reason, *, attachment=None) -> Opened:
+        if attachment is not None and len(json.dumps(attachment)) > _MAX_ATTACHMENT:
+            raise EscalationRefused("attachment_too_large")
+        if attachment is not None:  # shown to a person: every string masked before it is stored (ids included: withheld, never leaked)
+            attachment = _masked(attachment)
+            if len(json.dumps(attachment)) > _MAX_ATTACHMENT:  # masking can lengthen text ("[number withheld]")
+                raise EscalationRefused("attachment_too_large")
+        return self._do(lambda op: self._trigger(op, call_id, agent_name, trigger, reason, attachment))
+
+    def _trigger(self, op, call_id, agent_name, trigger, reason, attachment) -> Moved:
+        now = self.clock()
+        ev = machine.Trigger(trigger, reason, "high" if trigger in _HIGH else "normal")
+        cur = self.store.open_escalation_of(call_id)
+        if cur:
+            return self._move(op, cur, ev)
+        q = self.store.queue_for(agent_name)
+        fb = self.store.setting("skill_fallback_s")
+        open_now = is_open(parse_hours(q.hours), q.tz, now)
+        snap = Snapshot(q.ring_s, q.max_wait_s, q.sl_target_s, q.wrapup_s, q.skills, 60 if fb is None else fb, open_now)
+        signed_in = any(pres.signed_in(p, now) for p in self.store.all_presence())
+        m = machine.step(None, ev, None, machine.StepCtx(now, signed_in, open_now, snap))
+        e = Escalation(eid=secrets.token_hex(6), call_id=call_id, kind="voice", qid=q.qid, state="queued",
+                       priority=ev.priority, trigger=trigger, reason=reason, queued_at=now, offered_to=None,
+                       offer_expires=None, owner=None, accepted_at=None, connect_deadline=None, live_at=None,
+                       ended_at=None, outcome=None, declined_by=(), attachment=attachment, snapshot=snap,
+                       max_wait_at=None, last_directive_at=None, media_lost_since=None)
+        return self._commit(op, e, ev, m, now)
+
+    def cancel(self, call_id): return self._on_call(call_id, machine.Cancel())
+    def track_seen(self, call_id): return self._on_call(call_id, machine.TrackSeen())
+    def hand_back(self, call_id): return self._on_call(call_id, machine.HandBack())
+    def take_over(self, call_id, user): return self._on_call(call_id, machine.TakeOver(user))
+
+    def call_ended(self, call_id) -> Moved | None:
+        def f(op):
+            e = self.store.open_escalation_of(call_id)
+            return self._move(op, e, machine.CallEnded()) if e else None
+        return self._do(f)
+
+    def decline(self, user, eid) -> Moved:
+        return self._do(lambda op: self._move(op, self._offered(user, eid), machine.Decline(user)))
+
+    def accept(self, user, eid) -> Moved:
+        with self.lock:
+            e = self._offered(user, eid)
+        try:
+            self.hooks.mint_token(e.call_id, user)  # before the transaction: a failure changes nothing
+        except MediaUnavailable:
+            self._do(lambda op: self._esc_event(e))  # the refusal event: the row as it stands
+            raise
+        try:
+            return self._do(lambda op: self._move(op, self._offered(user, eid), machine.Accept(user)))
+        except Exception:
+            try:
+                self.hooks.revoke_token(e.call_id, user)
+            except Exception as exc:
+                log.error("escalation hook failed: %s", type(exc).__name__)
+            raise
+
+    def media_lost(self, call_id, since: float) -> None:
+        def f(op):
+            e = self.store.open_escalation_of(call_id)
+            if e and e.state == "live" and e.media_lost_since is None:
+                self.store.put(replace(e, media_lost_since=since))
+        self._do(f)
+
+    def media_ok(self, call_id) -> None:
+        def f(op):
+            e = self.store.open_escalation_of(call_id)
+            if e and e.media_lost_since is not None:
+                self.store.put(replace(e, media_lost_since=None))
+        self._do(f)
+
+    # presence calls
+    def set_presence(self, user, state, reason=None, *, skills=None, team=None, display_name=None) -> None:
+        def f(op):
+            now, cur = self.clock(), self.store.presence(user)
+            err = pres.valid_move(cur.state if cur else "offline", cur.reason if cur else None, state, reason)
+            if err:
+                raise EscalationRefused(err)
+            base = cur or Presence(user, "offline", None, now, now, None, (), None, user, None, False)
+            self._put_presence(op, replace(
+                base, state=state, reason=reason, since=base.since if (base.state, base.reason) == (state, reason) else now,
+                last_heartbeat=now, last_idle_at=now if state == "ready" and base.state != "ready" else base.last_idle_at,
+                skills=base.skills if skills is None else tuple(skills), team=team or base.team,
+                display_name=display_name or base.display_name, wrapup_until=None, wrapup_extended=False))
+        self._do(f)
+
+    def heartbeat(self, user) -> None:
+        def f(op):
+            p = self.store.presence(user)
+            if p:
+                self.store.put_presence(replace(p, last_heartbeat=self.clock()))
+        self._do(f)
+
+    def force_offline(self, user) -> None:
+        def f(op):
+            for e in self.store.all_open():
+                if e.state == "offered" and e.offered_to == user:
+                    self._move(op, e, machine.Decline(user))
+            p = self.store.presence(user)
+            if p:
+                self._put_presence(op, replace(p, state="offline", reason=None, since=self.clock(),
+                                               wrapup_until=None, wrapup_extended=False))
+        self._do(f)
+
+    def _wrapping(self, user) -> Presence:
+        p = self.store.presence(user)
+        if p is None or p.state != "wrap_up":
+            raise EscalationRefused("not_in_wrap_up")
+        return p
+
+    def wrapup_saved(self, user, disposition: str | None = None) -> None:
+        def f(op):
+            p = self._wrapping(user)
+            if disposition is not None and (e := self.store.last_final_owned_by(user)):
+                self.store.put(replace(e, outcome=disposition))
+            self._ready(op, p)
+        self._do(f)
+
+    def extend_wrapup(self, user) -> None:
+        def f(op):
+            p = self._wrapping(user)
+            if p.wrapup_extended:
+                raise EscalationRefused("wrap_up_already_extended")
+            self.store.put_presence(replace(p, wrapup_until=p.wrapup_until + (p.wrapup_until - p.since),
+                                            wrapup_extended=True))
+        self._do(f)
+
+    def _ready(self, op, p: Presence) -> None:
+        now = self.clock()
+        self._put_presence(op, replace(p, state="ready", reason=None, since=now, last_idle_at=now,
+                                       wrapup_until=None, wrapup_extended=False))
+
+    # the clock
+    def tick(self) -> list[Moved]:
+        return self._do(self._tick)
+
+    def _tick(self, op) -> list[Moved]:
+        now, out = self.clock(), []
+        def silent():
+            for p in self.store.all_presence():
+                n = pres.expire_heartbeat(p, now)
+                if n:
+                    self._put_presence(op, n)
+
+        silent()
+
+        def due(state, make, test):
+            for e in self.store.all_open():
+                if e.state == state and test(e):
+                    out.append(self._move(op, e, make(e)))
+
+        due("offered", lambda e: machine.RingExpired(e.offered_to), lambda e: (e.offer_expires or now + 1) <= now)
+        due("connecting", lambda e: machine.ConnectTimeout(), lambda e: (e.connect_deadline or now + 1) <= now)
+        due("queued", lambda e: machine.MaxWait(), lambda e: (e.max_wait_at or now + 1) <= now)
+        due("live", lambda e: machine.MediaLost(),
+            lambda e: e.media_lost_since is not None and now - e.media_lost_since >= _MEDIA_LOST_S)
+        due("queued", lambda e: machine.ReassureDue(),
+            lambda e: now - (e.queued_at if e.last_directive_at is None else e.last_directive_at) >= _REASSURE_S)
+        silent()  # a missed offer above leaves a silent agent not_ready: settle it now so a second tick has nothing to do
+        for p in self.store.all_presence():
+            if p.state == "wrap_up" and p.wrapup_until is not None and p.wrapup_until <= now:
+                self._ready(op, p)
+        queued = [e for e in self.store.all_open() if e.state == "queued"]
+        fb = self.store.setting("skill_fallback_s")
+        for eid, user in pick_offers(queued, self.store.all_presence(), {q.qid: q for q in self.store.queues()}, now,
+                                     fallback_s=60 if fb is None else fb):
+            out.append(self._move(op, self.store.get(eid), machine.Offer(user)))
+        return out
+
+    def recover(self) -> None:
+        self.store.all_open()  # deadlines are stored on the rows; the first tick fires any that are overdue
+
+    # reads
+    def mode(self, call_id):
+        with self.lock:
+            e = self.store.open_escalation_of(call_id)
+        return mode_of(e.state) if e else "active"
+
+    def directives(self, call_id, after):
+        with self.lock:
+            return self.store.directives_after(call_id, after)
+
+    def directive_json(self, call_id, after):
+        """The worker poll's answer: each directive as JSON; a person_say names the owner's display name."""
+        with self.lock:
+            e = self.store.open_escalation_of(call_id)
+            p = self.store.presence(e.owner) if e and e.owner else None
+            name = p.display_name if p else ""
+            return [d.as_json(name if d.key == "person_say" else "") for d in self.store.directives_after(call_id, after)]
+
+    def say(self, user, eid, text) -> int:
+        """The owner's typed turn becomes a person_say directive. No transcript row: the worker writes those."""
+        with self.lock:
+            e = self.store.get(eid)
+            if e is None or e.owner != user or e.state not in ("connecting", "live"):
+                raise EscalationRefused("conflict")
+            with self.store.tx():
+                return self.store.add_directive(e.call_id, eid, "person_say", self.clock(), text)
+
+    def purge_text(self, older_than) -> int:
+        with self.lock:
+            return self.store.purge_directive_text(older_than)
+
+    def facts(self, call_id) -> Facts:
+        with self.lock:
+            e = self.store.open_escalation_of(call_id)
+        return Facts(e.eid, e.state, e.priority, e.offered_to, e.owner, e.qid) if e else Facts(None, None, None, None, None, None)
+
+    def queue_view(self, role, user) -> QueueView:
+        with self.lock:
+            now, open_ = self.clock(), self.store.all_open()
+            counts = tuple(QueueEvent(
+                qid=q.qid, queued=len(w := [e for e in open_ if e.qid == q.qid and e.state == "queued"]),
+                oldest_wait_s=max((now - e.queued_at for e in w), default=0.0)) for q in self.store.queues())
+        shown = open_ if role == "supervisor" else [e for e in open_ if e.offered_to == user]
+        return QueueView(counts, tuple(shown))
+
+    # routing
+    def routing(self) -> RoutingDoc:
+        with self.lock:
+            fb = self.store.setting("skill_fallback_s")
+            return RoutingDoc(tuple(self.store.queues()), self.store.queue_map(), 60 if fb is None else fb)
+
+    def save_routing(self, doc, *, actor, reason) -> list[Change]:
+        new = validate_routing(doc)
+
+        def f(op):
+            now, old = self.clock(), self.routing()
+            before = {q.qid: q for q in old.queues}
+            qs = []
+            for q in new.queues:
+                o = before.get(q.qid)
+                keep = o is not None and replace(q, changed_by=o.changed_by, changed_at=o.changed_at) == o
+                qs.append(o if keep else replace(q, changed_by=actor, changed_at=now))
+            changes = diff(old, new)
+            self.store.put_queues(qs, new.queue_map)
+            self.store.set_setting("skill_fallback_s", new.skill_fallback_s)
+            for c in changes:
+                self.store.log_change(now, actor, c.field, c.old, c.new, reason)
+            return changes
+        return self._do(f)

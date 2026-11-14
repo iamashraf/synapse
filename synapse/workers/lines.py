@@ -35,6 +35,7 @@ MODEL_UNAVAILABLE = "Sorry, we can't take your call right now. Please try again 
 FILLER = ("Let me check that.", "Still working on it, thanks for waiting.")
 FILLER_DELAY = 0.6  # seconds of silence before the first filler
 FILLER_INTERVAL = 3.4  # seconds between fillers
+from synapse.workers.escalation_lines import ESCALATION, escalation_line  # noqa: F401  (re-exported)
 RESUME_LINE = "Sorry, I lost the line for a moment. I'm back."
 RESUME_FAILED = "Sorry, I can't pick this call back up. Please call back in a few minutes. Goodbye."
 RESUME_CONTINUE = ("The line dropped and you took over. Use the handoff note. Do not repeat anything already done. "

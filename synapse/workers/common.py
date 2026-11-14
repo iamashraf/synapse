@@ -365,6 +365,15 @@ class CallStateClient:
     async def closed(self):  # the call is over for this worker; frees the call's line in call-state
         return await self._call("POST", "closed")
 
+    async def directives(self, after: int, wait: float):  # long poll: returns as soon as a directive exists
+        return await self._call("GET", "directives", params={"after": after, "wait": wait}, timeout=wait + 5)
+
+    async def cancel_escalation(self):  # no retry: the caller said it once
+        return await self._call("POST", "escalation/cancel", json={})
+
+    async def escalate(self, trigger, reason, attachment=None):  # the whole answer: eid, state, mode, directives
+        return await self._call("POST", "escalate", json={"trigger": trigger, "reason": reason, "attachment": attachment})
+
     # the card argument is a per-call handle ("card-1"); the bank's card id never reaches a worker
     async def list_cards(self, flow=False):
         return await self._action("list_cards", card="", flow=flow)

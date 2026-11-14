@@ -1,0 +1,373 @@
+"""Staff routes for a human agent (piece 22, T7): presence, offers, accept, decline, wrap-up. Mounted only when
+ESCALATION_HUMANS=1. X-Staff-Token proves the gateway; X-Staff-User names the signed-in console user the gateway vouches for."""
+import asyncio
+import logging
+import re
+import secrets
+import threading
+import time
+from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from synapse.audit.row import AuditEvent, SubjectRef
+from synapse.callstate.ctx import Ctx
+from synapse.callstate.staff_auth import staff_auth
+from synapse.escalation import presence as pres
+from synapse.escalation.engine import EscalationEngine, EscalationRefused
+from synapse.escalation.model import DISPOSITIONS, MediaUnavailable, Reason, Trigger
+from synapse.escalation.store import EscalationStore, EscalationUnavailable
+from synapse.guard import mask_display
+from synapse.knowledge.escalation import KnowledgeAttachment
+from synapse.livekit_grants import AGENT_PREFIX, agent_token
+
+log = logging.getLogger(__name__)
+USER = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+ESC_ID = re.compile(r"[0-9a-f]{8,32}")  # the chain row's esc: resource shape
+TOKEN_TTL = 60
+# code -> (status, fixed message); nothing the caller sent is ever echoed
+ERRORS = {
+    "bad_request": (400, "The request is not valid."),
+    "not_offered_to_you": (403, "This call is not offered to you."),
+    "session_expired": (409, "Your session expired. Send a heartbeat and set ready again."),
+    "move_not_allowed": (422, "That presence change is not allowed."),
+    "invalid_disposition": (422, "The disposition is not one of the allowed values."),
+    "not_in_wrap_up": (409, "You are not in wrap-up."),
+    "conflict": (409, "The request conflicts with the current state."),
+    "media_unavailable": (503, "Call audio is not available."),
+    "unavailable": (503, "State is not available."),
+}
+REFUSED = {"not_offered_to_user": "not_offered_to_you", "not_in_wrap_up": "not_in_wrap_up", "attachment_too_large": "bad_request"}
+# code -> the registered audit reason its terminal row carries
+AUDIT_REASON = {"not_offered_to_you": "not offered to you", "session_expired": "expired", "move_not_allowed": "move not allowed",
+                "media_unavailable": "state unavailable", "unavailable": "state unavailable"}
+
+
+class Refused(HTTPException):
+    """A refusal that answers in the escalation routes' fixed error body; `detail` is the ERRORS code, `audit_reason` the
+    registered reason the route's terminal audit rows carry."""
+    def __init__(self, code: str, audit_reason: str | None = None):
+        super().__init__(ERRORS[code][0], code)
+        self.audit_reason = audit_reason or AUDIT_REASON.get(code, "invalid request")
+
+
+def reason_of(e: BaseException) -> str:
+    """The registered audit reason for a route's failure: a Refused names its own; a bad body is an invalid request."""
+    if isinstance(e, Refused):
+        return e.audit_reason
+    return "invalid request" if isinstance(e, (RequestValidationError, HTTPException)) else "state unavailable"
+
+
+@dataclass
+class Rec:
+    """What a route's terminal audit rows carry: the action, the escalation and call it touched, the reason when it returns."""
+    action: str
+    eid: str | None = None
+    call_id: str | None = None
+    ok: str = "ok"
+
+
+def _fail(code: str) -> JSONResponse:
+    status, message = ERRORS[code]
+    return JSONResponse({"error": {"code": code, "message": message, "ref": secrets.token_hex(6)}}, status_code=status)
+
+
+def start_ticker(eng: EscalationEngine, interval: float = 1.0):
+    """Run eng.tick() every interval seconds on a daemon thread; returns stop(). tick takes the engine's lock (call-state's)."""
+    stop = threading.Event()
+    last_purge = [float("-inf")]
+
+    def loop():
+        while not stop.wait(interval):
+            try:
+                eng.tick()
+                if time.monotonic() - last_purge[0] >= PURGE_EVERY_S:
+                    last_purge[0] = time.monotonic()
+                    log.info("chat text purge blanked %d directives", eng.purge_text(eng.clock() - CHAT_TEXT_DAYS * 86400))
+            except Exception as exc:  # the class only: a message could carry a row
+                log.error("escalation tick failed: %s", type(exc).__name__)
+
+    t = threading.Thread(target=loop, name="escalation-tick", daemon=True)
+    t.start()
+
+    def stop_it():
+        stop.set()
+        t.join(5)
+    return stop_it
+
+
+class Media(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    call_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    identity: str = Field(max_length=96)
+    event: str = Field(pattern=r"^(?:track_published|participant_left)$")
+
+
+class Presence(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    state: str = Field(max_length=16)
+    reason: str | None = Field(None, max_length=16)
+    display_name: str | None = Field(None, max_length=64)
+    team: str | None = Field(None, max_length=32)
+    skills: list[str] | None = Field(None, max_length=8)
+
+
+class Escalate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    trigger: Trigger  # closed lists: no caller text reaches the store or the console through these
+    reason: Reason
+    attachment: KnowledgeAttachment | None = None  # typed and extra=forbid: no numeric leaf or free key reaches the store
+
+
+class Wrapup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    disposition: str = Field(max_length=32)
+
+
+class Say(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=1000)
+
+
+CHAT_TEXT_DAYS = 30  # chat-channel spec: chat text is kept 30 days
+PURGE_EVERY_S = 86400
+
+
+class _Sink:
+    """Engine events go into call-state's event log inside the engine's transaction (a rollback takes them back)."""
+    def __init__(self, store, wall):
+        self.store, self.wall = store, wall
+
+    def append(self, call_id, kind, payload):
+        at = datetime.fromtimestamp(self.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.store.add_events([{"call_id": call_id or "-", "trace_id": None, "at": at, "kind": kind, "data": payload}])
+        return self.store.conn.execute("SELECT MAX(seq) FROM call_events").fetchone()[0]
+
+    def publish(self):
+        pass
+
+    def discard(self):
+        pass
+
+
+class _Media:
+    """The Hooks seam: accept mints the agent's LiveKit token (identity agent-human-<user>, room call-<id>, 60 s)."""
+    def __init__(self, key, secret):
+        self.key, self.secret, self.tokens = key, secret, {}
+
+    def mint_token(self, call_id, user):
+        try:
+            self.tokens[(call_id, user)] = agent_token(self.key, self.secret, call_id, user, TOKEN_TTL)
+        except ValueError:
+            raise MediaUnavailable("cannot mint") from None
+
+    def revoke_token(self, call_id, user):
+        self.tokens.pop((call_id, user), None)
+
+    def on_live(self, call_id, user):
+        pass
+
+    def on_returned(self, call_id, outcome):
+        pass
+
+
+def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_key: str, lk_secret: str) -> tuple[APIRouter, EscalationEngine]:
+    media = _Media(lk_key, lk_secret)
+    eng = EscalationEngine(EscalationStore(store.conn), events=_Sink(store, ctx.wall), hooks=media, clock=lambda: ctx.wall(),
+                           lock=lock)
+    auth = staff_auth(ctx)
+
+    def user_of(x_staff_user: str = Header("")) -> str:
+        if USER.fullmatch(x_staff_user) and not x_staff_user.startswith("caller-"):
+            return x_staff_user
+        raise Refused("bad_request")
+
+    def resource(eid):
+        return f"esc:{eid}" if eid and ESC_ID.fullmatch(eid) else None  # a path eid is the caller's text: only an id shape is kept
+
+    def audit(request, action, outcome, reason, eid=None, call_id=None):
+        """The legacy log's row, checked as the chain row it mirrors: the rule and subject the request was decided on."""
+        state = request.scope.get("state", {})
+        d, s = state.get("decision"), state.get("subject")
+        try:
+            ev = AuditEvent(kind="outcome", action=action, decision="ok" if outcome == "ok" else "error",
+                            rule_id=d.rule_id if d else "P-ERR", reason=reason, subject=SubjectRef(identity=s and s.identity),
+                            call_id=call_id, resource=resource(eid))
+        except Exception:
+            return  # an audit row that fails its own checks is dropped, never written unchecked
+        write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": ev.call_id,
+                     "customer_id": None, "action": ev.action, "outcome": outcome, "reason": ev.reason,
+                     "resource": ev.resource}])
+
+    @contextmanager
+    def logged(request, rec):
+        """The legacy log's one row for a route: ok with rec.ok when the body returns, else the refusal's reason."""
+        try:
+            yield rec
+        except Exception as e:
+            refused = isinstance(e, RequestValidationError) or (isinstance(e, HTTPException) and e.status_code < 500)
+            audit(request, rec.action, "refused" if refused else "error", reason_of(e), rec.eid, rec.call_id)
+            raise
+        audit(request, rec.action, "ok", rec.ok, rec.eid, rec.call_id)
+
+    def refusing(fn):
+        """fn(), with the engine's refusals raised as Refused (the fixed error body, the registered audit reason)."""
+        try:
+            return fn()
+        except EscalationRefused as e:
+            code = REFUSED.get(e.code, "conflict")
+            raise Refused(code, "body_too_large" if e.code == "attachment_too_large" else None) from None
+        except EscalationUnavailable:
+            raise Refused("unavailable") from None
+        except MediaUnavailable:
+            raise Refused("media_unavailable") from None
+
+    def closing(request: Request, x_staff_token: str = Header("")):
+        """Every staff route: the staff token, then the one terminal row that closes the guard's attempt, in the chain and
+        the legacy log alike, under the decided action, rule (P4D) and subject. A read writes no attempt, so no terminal row.
+        The handler fills in the yielded Rec (escalation, call, reason when it returns)."""
+        state = request.scope.get("state", {})
+        rec = Rec(state.get("action", ""))
+        spec = decider.actions.get(rec.action)
+        changing = spec is not None and spec.state_changing and state.get("subject") is not None
+
+        def chain(ok, reason):
+            if changing:
+                decider.outcome(request, state["subject"], rec.action, ok=ok, reason=reason, call_id=rec.call_id,
+                                resource_ref=resource(rec.eid))
+        try:
+            auth(x_staff_token)
+        except HTTPException as e:
+            chain(False, e.detail)  # the legacy refusal row is staff_auth's own, folded per window
+            raise
+        with logged(request, rec) if changing else nullcontext():
+            try:
+                yield rec
+            except Exception as e:
+                chain(False, reason_of(e))
+                raise
+        chain(True, rec.ok)
+
+    r = APIRouter(dependencies=[Depends(closing)])
+
+    @r.put("/staff/presence")
+    def set_presence(body: Presence, rec: Rec = Depends(closing), user: str = Depends(user_of)):
+        try:
+            eng.set_presence(user, body.state, body.reason, skills=body.skills, team=body.team, display_name=body.display_name)
+        except EscalationRefused:
+            raise Refused("move_not_allowed") from None
+        return {"state": body.state}
+
+    @r.post("/staff/heartbeat")
+    def heartbeat(user: str = Depends(user_of)):
+        eng.heartbeat(user)  # not audited: one row a few seconds per agent would drown the log
+        return {"ok": True}
+
+    @r.get("/staff/escalations/offers")
+    def offers(user: str = Depends(user_of)):
+        return {"offers": [{"eid": e.eid, "call_id": e.call_id, "priority": e.priority, "trigger": e.trigger,
+                            "reason": e.reason, "offer_expires": e.offer_expires,
+                            "summary": mask_display(str((e.attachment or {}).get("summary", "")))}
+                           for e in eng.queue_view("agent", user).escalations if e.state == "offered"]}
+
+    @r.post("/staff/escalations/{eid}/accept")
+    def accept(eid: str, rec: Rec = Depends(closing), user: str = Depends(user_of)):
+        rec.eid, rec.ok = eid, "escalation offer accepted"
+        def f():
+            with eng.lock:  # one accept at a time: the second sees the first's move, and the token stays with the winner
+                e = eng.store.get(eid)
+                p = eng.store.presence(user)
+                if e and e.state == "offered" and e.offered_to == user and not (p and pres.signed_in(p, ctx.wall())):
+                    raise Refused("session_expired")
+                m = eng.accept(user, eid)
+                token = media.tokens.pop((e.call_id, user), None)
+            return {"eid": m.eid, "state": m.state, "token": token, "room": f"call-{e.call_id}", "identity": f"{AGENT_PREFIX}{user}"}
+        return refusing(f)
+
+    @r.post("/staff/escalations/{eid}/decline")
+    def decline(eid: str, rec: Rec = Depends(closing), user: str = Depends(user_of)):
+        rec.eid, rec.ok = eid, "escalation offer declined"
+        m = refusing(lambda: eng.decline(user, eid))
+        return {"eid": m.eid, "state": m.state}
+
+    @r.post("/staff/escalations/{eid}/say")
+    def say(eid: str, body: Say, rec: Rec = Depends(closing), user: str = Depends(user_of)):
+        rec.eid, rec.ok = eid, "escalation person turn"
+        refusing(lambda: eng.say(user, eid, mask_display(body.text)))
+        return {"ok": True}
+
+    @r.post("/staff/escalations/media")
+    def media_event(body: Media, rec: Rec = Depends(closing)):
+        """LiveKit says the human agent's track appeared or the agent left; whoever relays the webhook calls this."""
+        rec.call_id, rec.ok = body.call_id, "escalation live" if body.event == "track_published" else "ok"
+        user = body.identity.removeprefix(AGENT_PREFIX)
+        if not body.identity.startswith(AGENT_PREFIX) or not USER.fullmatch(user):
+            raise Refused("bad_request")
+        def f():
+            e = eng.store.open_escalation_of(body.call_id)
+            if e is None or e.owner != user:
+                raise EscalationRefused("conflict")
+            if body.event == "track_published":
+                eng.track_seen(body.call_id)
+            else:
+                eng.media_lost(body.call_id, ctx.wall())
+            return {"state": eng.store.get(e.eid).state}
+        return refusing(f)
+
+    @r.post("/staff/wrapup")
+    def wrapup(body: Wrapup, rec: Rec = Depends(closing), user: str = Depends(user_of)):
+        if body.disposition not in DISPOSITIONS:
+            raise Refused("invalid_disposition")
+        last = eng.store.last_final_owned_by(user)
+        rec.eid, rec.call_id, rec.ok = last and last.eid, last and last.call_id, "escalation wrap-up saved"
+        refusing(lambda: eng.wrapup_saved(user, body.disposition))
+        return {"state": "ready", "disposition": body.disposition}
+
+    # worker routes: the call's own worker token, like /closed (not the staff token). The gate writes the chain's terminal
+    # row (a raised Refused is a refusal there too); `logged` writes the legacy one.
+    w = APIRouter()
+
+    def waiting(call_id):
+        e = eng.store.open_escalation_of(call_id)
+        return {"waiting": e is not None and e.state == "queued"}  # the only state a cancel moves
+
+    def raise_logged(call_id: str, request: Request):
+        """A dependency, so the legacy row also covers a body that fails validation (422) and an unexpected error (500)."""
+        with logged(request, Rec("escalation.raise", call_id=call_id, ok="escalation queued")) as rec:
+            yield rec
+
+    @w.post("/calls/{call_id}/escalate")
+    def escalate(call_id: str, body: Escalate, request: Request, authorization: str = Header(""), _gate=ctx.gate("escalation.raise"),
+                 rec: Rec = Depends(raise_logged)):
+        call = ctx.worker_call(call_id, authorization)
+        m = refusing(lambda: eng.trigger(call_id, call["record"].active, body.trigger, body.reason,
+                                         attachment=body.attachment and body.attachment.model_dump()))
+        rec.eid = m.eid
+        return {"eid": m.eid, "state": m.state, "mode": m.mode, "directives": eng.directive_json(call_id, 0)}
+
+    @w.post("/calls/{call_id}/escalation/cancel")
+    def cancel(call_id: str, request: Request, authorization: str = Header(""), _gate=ctx.gate("escalation.cancel", attrs=waiting)):
+        ctx.worker_call(call_id, authorization)
+        with logged(request, Rec("escalation.cancel", call_id=call_id, ok="escalation closed")) as rec:
+            m = refusing(lambda: eng.cancel(call_id))
+            rec.eid = m.eid
+            return {"eid": m.eid, "state": m.state, "mode": m.mode}
+
+    @w.get("/calls/{call_id}/directives")
+    async def directives(call_id: str, after: int = Query(0, ge=0), wait: float = Query(0, ge=0, le=30, allow_inf_nan=False), authorization: str = Header(""),
+                   _gate=ctx.gate("escalation.read")):
+        ctx.worker_call(call_id, authorization)
+        end = time.monotonic() + wait
+        while True:  # polls the store without holding the lock between reads
+            out = await asyncio.to_thread(eng.directive_json, call_id, after)
+            if out or time.monotonic() >= end:
+                return {"directives": out, "mode": await asyncio.to_thread(eng.mode, call_id)}
+            await asyncio.sleep(0.25)
+
+    r.routes.extend(w.routes)
+    return r, eng

@@ -590,7 +590,7 @@ def test_escalation_attaches_passages_and_sources(tmp_path):
     h = kharness(tmp_path, knowledge={Q: {**ok(long), "low_confidence": True}}, responses=[say(Q, "A SWIFT payment costs £15 [1].")])
     h.run(Q); h.run("yes")
     a = h.escalations()[0]["attachment"]
-    assert a["agent"] == "products_loans" and a["answer_id"] and a["cited"] == ["fees-international-payments#2"]
+    assert a["agent"] == "products_loans" and "answer_id" not in a and a["cited"] == ["fees-international-payments#2"]
     p = a["passages"][0]
     assert p["document"] == "International payment fees" and p["effective_date"] == "2026-01-01" and 0 < len(p["text"]) <= 1200
     assert p["heading_path"] == "International payment fees > SWIFT" and set(p) == {"passage_id", "document", "heading_path", "effective_date", "text"}
@@ -643,7 +643,7 @@ def test_logs_carry_call_id_and_status_never_text_and_the_record_links_the_eid(t
     logs = escalation_logs()
     assert [r.get("escalation") for r in logs] == ["offered", "noted"] and all(r["call_id"] == h.call_id for r in logs)
     assert U not in CAPLOG.text and "pass your question" not in CAPLOG.text
-    assert h.knowledge.records[0]["escalation_eid"] == "e" * 32 and h.knowledge.records[0]["answer_id"] == h.escalations()[0]["attachment"]["answer_id"]
+    assert h.knowledge.records[0]["escalation_eid"] == "e" * 32 and "answer_id" not in h.escalations()[0]["attachment"]
 
 
 def test_failed_escalation_leaves_the_record_unlinked(tmp_path):
@@ -775,7 +775,15 @@ def test_a_plain_yes_in_any_case_escalates(tmp_path, said):
 
 def test_a_client_without_escalate_gets_the_plain_refusal_and_no_offer(tmp_path, placement):
     h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT})
-    h.deps.client = h._real_client   # call-state's own client: no `escalate` until piece 22
+    real = h._real_client
+
+    class NoEscalate:  # a client that has no `escalate` (CallStateClient now has one), everything else passes through
+        def __getattr__(self, name):
+            if name == "escalate":
+                raise AttributeError(name)
+            return getattr(real, name)
+
+    h.deps.client = NoEscalate()
     h.run(U)
     assert h.assistant_texts()[-1] == knowledge_refusal() and HUMAN_OFFER not in h.assistant_texts()[-1]
     h.run("yes")
@@ -803,7 +811,7 @@ def test_an_oversized_attachment_is_sent_without_its_passages(tmp_path):
              for i in range(6)]
     assert agent._arm_offer("a" * 32, "cited", [s["passage_id"] for s in shown], shown, "It costs £15. " + HUMAN_OFFER) == "offered"
     att = agent._pending[2]
-    assert att["passages"] == [] and att["question"] == Q and att["answer_id"] == "a" * 32 and len(att["cited"]) == 6
+    assert att["passages"] == [] and att["question"] == Q and "answer_id" not in att and len(att["cited"]) == 6
 
 
 def test_an_offer_that_was_not_spoken_cannot_be_accepted(tmp_path):
@@ -933,6 +941,16 @@ def test_when_the_speech_handle_symbol_is_missing_the_refusal_offers_no_human(tm
     assert h.escalations() == []
     warns = [r for r in CAPLOG.records if r.levelname == "WARNING" and "speech handle" in r.getMessage()]
     assert len(warns) == 1   # one per process still holds
+
+
+@pytest.mark.parametrize("seen,want", [([0.8], 0.8), ([1.0000001], 1.0), ([-0.2], 0.0), ([float("nan")], 0.0), ([float("inf")], 0.0), ([0.4, 0.9, 0.5], 0.9),
+                                      ([0.4111111111111111], 0.411), ([0.5555555555554444], 0.556), ([4.111111111111111e-05], 0.0)])
+def test_the_observed_gate_score_is_clamped_into_the_attachments_bounds(seen, want):
+    from synapse.workers.knowledge import KnowledgeAgent
+    a = object.__new__(KnowledgeAgent); a._gate, a._low = None, False
+    for g in seen:
+        a._observe({"gate_score": g})
+    assert a._gate == want
 
 
 def test_typed_turn_through_the_reader_gets_the_hooks_passage_in_the_model_call(tmp_path, placement):

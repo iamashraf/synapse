@@ -1,0 +1,600 @@
+import dataclasses
+import logging
+import sqlite3
+import threading
+from typing import get_args
+
+import pytest
+
+from synapse.audit import reasons
+from synapse.escalation import machine
+from synapse.escalation.engine import MOVE_REASON, EscalationEngine, EscalationRefused
+from synapse.escalation.model import EscalationEvent, MediaUnavailable, State
+from synapse.escalation.store import EscalationStore, EscalationUnavailable
+
+CALL, CALL2, CALL3, CALL4 = "a" * 32, "b" * 32, "c" * 32, "d" * 32
+T0 = 1_000_000.0
+
+
+class Sink:
+    def __init__(self, fail_on=None):
+        self.calls, self.events, self.fail_on = [], [], fail_on
+
+    def append(self, call_id, kind, payload):
+        if kind == self.fail_on:
+            raise EscalationUnavailable("boom")
+        self.calls.append("append")
+        self.events.append((call_id, kind, payload))
+        return len(self.events)
+
+    def publish(self):
+        self.calls.append("publish")
+
+    def discard(self):
+        self.calls.append("discard")
+
+    def kinds(self, kind):
+        return [e for e in self.events if e[1] == kind]
+
+
+class Hooks:
+    def __init__(self, fail_mint=False, fail_revoke=False):
+        self.log, self.fail_mint, self.fail_revoke = [], fail_mint, fail_revoke
+
+    def mint_token(self, call_id, user):
+        if self.fail_mint:
+            raise MediaUnavailable("x")
+        self.log.append(("mint", call_id, user))
+
+    def revoke_token(self, call_id, user):
+        self.log.append(("revoke", call_id, user))
+        if self.fail_revoke:
+            raise RuntimeError("secret detail")
+
+    def on_live(self, call_id, user):
+        self.log.append(("live", call_id, user))
+
+    def on_returned(self, call_id, outcome):
+        self.log.append(("returned", call_id, outcome))
+
+
+class Env:
+    def __init__(self, path, hooks=None, sink=None):
+        self.t = T0
+        self.path = path
+        self.sink = sink or Sink()
+        self.audit = []
+        self.hooks = hooks
+        self.open()
+
+    def open(self):
+        self.conn = sqlite3.connect(self.path, isolation_level=None, check_same_thread=False)
+        self.store = EscalationStore(self.conn)
+        self.eng = EscalationEngine(self.store, events=self.sink, hooks=self.hooks, audit=self.audit.append,
+                                    clock=lambda: self.t)
+
+    def sign_in(self, user, state="ready", reason=None, skills=()):
+        self.eng.set_presence(user, state, reason, skills=skills, team="t1", display_name=user)
+
+    def trigger(self, call=CALL, trigger="caller_request", reason="asked_for_person", agent="front_door"):
+        return self.eng.trigger(call, agent, trigger, reason)
+
+    def row(self, call=CALL):
+        return self.store.open_escalation_of(call)
+
+    def keys(self, call=CALL, after=0):
+        return [d.key for d in self.eng.directives(call, after)]
+
+
+@pytest.fixture
+def env(tmp_path):
+    return Env(tmp_path / "e.db", hooks=Hooks())
+
+
+def to_live(env, user="u1", call=CALL):
+    env.sign_in(user)
+    env.trigger(call)
+    env.eng.tick()
+    eid = env.store.open_escalation_of(call).eid
+    env.eng.accept(user, eid)
+    env.eng.track_seen(call)
+    return eid
+
+
+def test_nobody_signed_in_gives_unstaffed_and_the_nobody_directive(env):
+    r = env.trigger()
+    assert (r.state, r.mode, r.directives) == ("unstaffed", "active", ("nobody",))
+    assert env.keys() == ["nobody"]
+    assert env.row() is None and env.eng.mode(CALL) == "active"
+
+
+def test_outside_hours_with_somebody_signed_in_says_outside_hours(env):
+    env.sign_in("u1")
+    doc = doc_of(env.eng.routing())
+    doc["queues"][0]["hours"] = {"mon": [["09:00", "10:00"]]}  # T0 is a Monday 13:46 UTC
+    env.eng.save_routing(doc, actor="admin", reason="supervisor")
+    assert env.trigger().directives == ("outside_hours",)
+
+
+def test_one_agent_not_ready_queues_then_times_out_with_the_timeout_directive_and_mode_active(env):
+    env.sign_in("u1", "not_ready", "break")
+    r = env.trigger()
+    assert (r.state, r.mode) == ("queued", "waiting")
+    env.t += 181
+    env.eng.tick()
+    e = env.store.get(r.eid)
+    assert (e.state, e.outcome) == ("returned", "timeout")
+    assert env.keys() == ["queued", "timeout"] and env.eng.mode(CALL) == "active"
+
+
+def test_ready_agent_is_offered_the_call_on_the_next_tick_and_reserved(env):
+    env.sign_in("u1")
+    r = env.trigger()
+    env.eng.tick()
+    e = env.store.get(r.eid)
+    assert (e.state, e.offered_to, e.offer_expires) == ("offered", "u1", T0 + 20)
+    assert env.store.presence("u1").state == "reserved"
+    assert {"presence", "escalation"} <= {k for _, k, _ in env.sink.events}
+
+
+def test_ring_expiry_makes_the_agent_not_ready_missed_offer_and_requeues(env):
+    env.sign_in("u1")
+    r = env.trigger()
+    env.eng.tick()
+    env.t += 21
+    env.eng.tick()
+    e, p = env.store.get(r.eid), env.store.presence("u1")
+    assert (e.state, e.offered_to, e.declined_by) == ("queued", None, ("u1",))
+    assert (p.state, p.reason) == ("not_ready", "missed_offer")
+
+
+def test_decline_requeues_and_the_agent_is_not_offered_again(env):
+    env.sign_in("u1")
+    r = env.trigger()
+    env.eng.tick()
+    env.eng.decline("u1", r.eid)
+    env.eng.tick()
+    e = env.store.get(r.eid)
+    assert (e.state, e.offered_to, e.declined_by) == ("queued", None, ("u1",))
+    assert env.store.presence("u1").state == "ready"
+
+
+def test_decline_by_someone_else_is_refused(env):
+    env.sign_in("u1")
+    env.sign_in("u2")
+    r = env.trigger()
+    env.eng.tick()
+    with pytest.raises(EscalationRefused):
+        env.eng.decline("u2", r.eid)
+    assert env.store.get(r.eid).state == "offered"
+
+
+def test_accept_without_media_hooks_is_refused_and_nothing_changes(tmp_path):
+    env = Env(tmp_path / "n.db")  # NoHooks
+    env.sign_in("u1")
+    r = env.trigger()
+    env.eng.tick()
+    before = env.store.get(r.eid)
+    with pytest.raises(MediaUnavailable):
+        env.eng.accept("u1", r.eid)
+    assert env.store.get(r.eid) == before and env.store.presence("u1").state == "reserved"
+    assert env.sink.events[-1][1:] == ("escalation", env.sink.events[-1][2]) and env.sink.events[-1][2]["state"] == "offered"
+
+
+def test_a_failing_mint_hook_is_refused_the_same_way(tmp_path):
+    env = Env(tmp_path / "m.db", hooks=Hooks(fail_mint=True))
+    env.sign_in("u1")
+    r = env.trigger()
+    env.eng.tick()
+    with pytest.raises(MediaUnavailable):
+        env.eng.accept("u1", r.eid)
+    assert env.store.get(r.eid).state == "offered"
+
+
+def test_accept_with_a_fake_hook_goes_connecting_then_live_on_track_seen(env):
+    env.sign_in("u1")
+    r = env.trigger()
+    env.eng.tick()
+    env.eng.accept("u1", r.eid)
+    e = env.store.get(r.eid)
+    assert (e.state, e.owner, e.connect_deadline) == ("connecting", "u1", T0 + 15)
+    assert env.keys()[-1] == "accepted" and env.hooks.log == [("mint", CALL, "u1")]
+    env.eng.track_seen(CALL)
+    assert env.store.get(r.eid).state == "live" and env.eng.mode(CALL) == "passive"
+    assert env.store.presence("u1").state == "on_call"
+    assert env.hooks.log[-1] == ("live", CALL, "u1")
+
+
+def test_connect_timeout_revokes_requeues_at_the_head_and_marks_connection_lost(env):
+    env.sign_in("u1")
+    r = env.trigger()
+    env.eng.tick()
+    env.eng.accept("u1", r.eid)
+    env.t += 15
+    env.eng.tick()
+    e, p = env.store.get(r.eid), env.store.presence("u1")
+    assert (e.state, e.owner, e.queued_at) == ("queued", None, T0)
+    assert (p.state, p.reason) == ("not_ready", "connection_lost")
+    assert env.hooks.log.count(("revoke", CALL, "u1")) == 1
+    assert env.keys()[-1] == "reassure"
+
+
+def test_cancel_returns_and_mode_is_active(env):
+    env.sign_in("u1", "not_ready", "break")
+    r = env.trigger()
+    m = env.eng.cancel(CALL)
+    assert (m.state, env.store.get(r.eid).outcome) == ("returned", "cancelled")
+    assert env.eng.mode(CALL) == "active" and ("returned", CALL, "cancelled") in env.hooks.log
+
+
+def test_call_end_closes_and_the_agent_goes_to_wrap_up_then_ready_when_saved(env):
+    eid = to_live(env)
+    env.eng.call_ended(CALL)
+    assert (env.store.get(eid).state, env.store.get(eid).outcome) == ("closed", "call_ended")
+    assert env.store.presence("u1").state == "wrap_up"
+    env.eng.wrapup_saved("u1")
+    assert env.store.presence("u1").state == "ready"
+
+
+def test_call_end_with_nothing_open_is_a_no_op(env):
+    assert env.eng.call_ended(CALL) is None
+
+
+def beat_to(env, secs, user="u1"):
+    for _ in range(int(secs // 10)):
+        env.t += 10
+        env.eng.heartbeat(user)
+        env.eng.tick()
+
+
+def test_wrap_up_expires_after_wrapup_s_with_one_extension(env):
+    to_live(env)
+    env.eng.hand_back(CALL)
+    assert env.store.presence("u1").state == "wrap_up"
+    beat_to(env, 100)
+    env.eng.extend_wrapup("u1")
+    with pytest.raises(EscalationRefused):
+        env.eng.extend_wrapup("u1")
+    beat_to(env, 130)  # 230 s since wrap-up began
+    assert env.store.presence("u1").state == "wrap_up"
+    beat_to(env, 10)  # 240 s
+    assert env.store.presence("u1").state == "ready"
+
+
+def test_wrap_up_without_extension_ends_at_120_s(env):
+    to_live(env)
+    env.eng.hand_back(CALL)
+    beat_to(env, 110)
+    assert env.store.presence("u1").state == "wrap_up"
+    beat_to(env, 10)
+    assert env.store.presence("u1").state == "ready"
+
+
+def test_heartbeat_silence_marks_connection_lost_and_a_later_heartbeat_does_not_make_the_agent_ready_again(env):
+    env.sign_in("u1")
+    env.t += 46
+    env.eng.tick()
+    p = env.store.presence("u1")
+    assert (p.state, p.reason) == ("not_ready", "connection_lost")
+    env.eng.heartbeat("u1")
+    assert env.store.presence("u1").state == "not_ready"
+    env.sign_in("u1")
+    assert env.store.presence("u1").state == "ready"
+
+
+def test_second_trigger_raises_priority_and_never_makes_a_second_row(env):
+    env.sign_in("u1", "not_ready", "break")
+    a = env.trigger()
+    b = env.trigger(trigger="ai_flag", reason="guard_flag")
+    assert b.eid == a.eid and b.priority == "high" and a.priority == "normal"
+    assert len(env.store.all_open()) == 1 and env.row().priority == "high"
+    assert env.trigger(trigger="caller_request").priority == "high"  # never lowered
+
+
+def test_after_returned_a_new_trigger_makes_a_new_row_and_the_old_stays(env):
+    env.sign_in("u1", "not_ready", "break")
+    a = env.trigger()
+    env.eng.cancel(CALL)
+    b = env.trigger()
+    assert b.eid != a.eid and b.state == "queued"
+    assert env.store.get(a.eid).state == "returned"
+
+
+def test_attachment_over_12_kib_is_refused(env):
+    with pytest.raises(EscalationRefused):
+        env.eng.trigger(CALL, "front_door", "caller_request", "asked_for_person", attachment={"k": "x" * 13000})
+    assert env.store.all_open() == []
+
+
+def test_reassure_directive_every_45_seconds_while_queued_and_never_doubles_the_queued_line(env):
+    env.sign_in("u1", "not_ready", "break")
+    env.trigger()
+    env.t += 44
+    env.eng.tick()
+    assert env.keys() == ["queued"]
+    env.t += 1
+    env.eng.tick()
+    assert env.keys() == ["queued", "reassure"]
+    env.eng.tick()
+    assert env.keys() == ["queued", "reassure"]
+
+
+def doc_of(r):
+    return {"queues": [{"qid": q.qid, "name": q.name, "skills": list(q.skills), "hours": q.hours, "tz": q.tz,
+                        "priority": q.priority, "ring_s": q.ring_s, "max_wait_s": q.max_wait_s,
+                        "sl_target_s": q.sl_target_s, "wrapup_s": q.wrapup_s} for q in r.queues],
+            "queue_map": dict(r.queue_map), "skill_fallback_s": r.skill_fallback_s}
+
+
+def test_new_routing_applies_to_new_escalations_only(env):
+    env.sign_in("u1", "not_ready", "break")
+    old = env.trigger()
+    doc = doc_of(env.eng.routing())
+    doc["queues"][0]["max_wait_s"] = 300
+    env.eng.save_routing(doc, actor="admin", reason="supervisor")
+    new = env.trigger(CALL2)
+    assert env.store.get(old.eid).snapshot.max_wait_s == 180 and env.store.get(old.eid).max_wait_at == T0 + 180
+    assert env.store.get(new.eid).snapshot.max_wait_s == 300 and env.store.get(new.eid).max_wait_at == T0 + 300
+
+
+def test_save_routing_logs_old_and_new_and_a_reason_code(env):
+    doc = doc_of(env.eng.routing())
+    doc["queues"][0]["ring_s"] = 30
+    changes = env.eng.save_routing(doc, actor="admin", reason="supervisor")
+    assert [(c.field, c.old, c.new) for c in changes] == [("queue.general.ring_s", 20, 30)]
+    (ts, actor, field, old, new, reason), = env.store.changes()
+    assert (ts, actor, field, old, new, reason) == (T0, "admin", "queue.general.ring_s", 20, 30, "supervisor")
+    assert env.store.queue_for("front_door").changed_by == "admin"
+
+
+def test_restart_resumes_every_open_state_and_fires_overdue_deadlines_on_the_first_tick(tmp_path):
+    env = Env(tmp_path / "r.db", hooks=Hooks())
+    env.sign_in("u1")
+    a = env.trigger(CALL)
+    env.eng.tick()  # CALL offered to u1
+    env.sign_in("u2")
+    b = env.trigger(CALL2)
+    env.eng.tick()
+    env.eng.accept("u2", b.eid)  # CALL2 connecting
+    env.sign_in("u3")
+    c = env.trigger(CALL3)
+    env.eng.tick()
+    env.eng.accept("u3", c.eid)
+    env.eng.track_seen(CALL3)  # CALL3 live
+    env.sign_in("u4", "not_ready", "break")
+    d = env.trigger(CALL4)  # queued
+    assert [env.store.get(x.eid).state for x in (a, b, c, d)] == ["offered", "connecting", "live", "queued"]
+    env.conn.close()
+    env.t += 100
+    hooks2 = Hooks()
+    env.hooks = hooks2
+    env.open()
+    env.eng.recover()
+    assert env.eng.mode(CALL) == "waiting" and env.eng.mode(CALL3) == "passive"
+    env.eng.tick()
+    assert [env.store.get(x.eid).state for x in (a, b, c, d)] == ["queued", "queued", "live", "queued"]
+    assert env.store.get(a.eid).declined_by == ("u1",)
+    assert ("revoke", CALL2, "u2") in hooks2.log
+
+
+def test_every_move_writes_one_event_and_one_audit_event(env):
+    env.sign_in("u1")
+    r = env.trigger()
+    env.eng.tick()
+    env.eng.decline("u1", r.eid)
+    assert len(env.sink.kinds("escalation")) == 3 == len(env.audit)
+    for _, _, payload in env.sink.kinds("escalation"):
+        assert set(payload) == set(EscalationEvent.model_fields)  # ids, states, times only
+    a = env.audit[0]
+    assert (a.action, a.reason, a.subject.identity, a.call_id) == ("escalation.move", "escalation queued",
+                                                                  "callstate", CALL)
+    assert [x.reason for x in env.audit] == ["escalation queued", "escalation offered", "escalation queued"]
+    assert all(k in ("escalation", "presence", "queue") for _, k, _ in env.sink.events)
+
+
+def test_every_state_has_a_registered_move_reason(env, monkeypatch, caplog):
+    assert set(MOVE_REASON) == set(get_args(State)) and all(reasons.registered(v) for v in MOVE_REASON.values())
+    monkeypatch.setenv("AUDIT_STRICT", "1")
+    env.sign_in("u1")
+    r = env.trigger()
+    env.eng.tick()
+    env.eng.accept("u1", r.eid)
+    env.eng.track_seen(CALL)
+    env.eng.hand_back(CALL)
+    assert {a.reason for a in env.audit} >= {"escalation queued", "escalation offered", "escalation connecting", "escalation live",
+                                              "escalation returned"}
+    assert all(a.reason in MOVE_REASON.values() for a in env.audit) and "escalation audit failed" not in caplog.text
+
+
+def test_a_rolled_back_move_emits_no_event_and_no_audit_row(tmp_path):
+    sink = Sink()
+    env = Env(tmp_path / "x.db", sink=sink)
+    env.sign_in("u1")
+    r = env.trigger()
+    env.eng.tick()
+    n, audits = len(env.audit), len(sink.events)
+    sink.calls.clear()
+    sink.fail_on = "escalation"
+    with pytest.raises(EscalationUnavailable):
+        env.eng.decline("u1", r.eid)
+    assert sink.calls == ["append", "discard"]  # the presence event went in, then discard; never publish
+    assert len(env.audit) == n and env.store.get(r.eid).state == "offered"
+    assert env.store.presence("u1").state == "reserved"
+    assert len(sink.events) == audits + 1  # the sink was told to throw it away with discard()
+
+
+def test_events_are_published_after_the_commit_not_before(tmp_path):
+    sink = Sink()
+    env = Env(tmp_path / "o.db", sink=sink)
+    env.conn.set_trace_callback(lambda s: sink.calls.append("commit") if s == "COMMIT" else None)
+    sink.calls.clear()
+    env.sign_in("u1", "not_ready", "break")
+    env.trigger()
+    calls = sink.calls
+    assert calls.index("commit") > calls.index("append") and calls.index("publish") > max(
+        i for i, c in enumerate(calls[:calls.index("publish")]) if c == "commit")
+    for i, c in enumerate(calls):
+        if c == "publish":
+            assert calls[i - 1] == "commit"
+
+
+def test_directives_have_a_per_call_sequence_and_a_reader_sees_each_once_after_the_last_seen_seq(env):
+    env.sign_in("u1", "not_ready", "break")
+    env.trigger(CALL)
+    env.trigger(CALL2)
+    env.t += 45
+    env.eng.tick()
+    first = env.eng.directives(CALL, 0)
+    assert [(d.seq, d.key) for d in first] == [(1, "queued"), (2, "reassure")]
+    assert [d.key for d in env.eng.directives(CALL, 1)] == ["reassure"]
+    assert env.eng.directives(CALL, 2) == []
+    assert [d.seq for d in env.eng.directives(CALL2, 0)] == [1, 2]
+
+
+def test_mode_is_derived_from_the_escalation_state(env):
+    assert env.eng.mode(CALL) == "active"
+    env.sign_in("u1")
+    env.trigger()
+    assert env.eng.mode(CALL) == "waiting"
+    env.eng.tick()
+    assert env.eng.mode(CALL) == "waiting"  # offered
+    env.eng.accept("u1", env.row().eid)
+    assert env.eng.mode(CALL) == "waiting"  # connecting
+    env.eng.track_seen(CALL)
+    assert env.eng.mode(CALL) == "passive"
+    env.eng.hand_back(CALL)
+    assert env.eng.mode(CALL) == "active"
+
+
+def test_the_engine_never_holds_the_lock_while_calling_a_hook_that_blocks(env):
+    gate, entered = threading.Event(), threading.Event()
+    h = env.hooks
+
+    def slow_revoke(call_id, user):
+        entered.set()
+        gate.wait(5)
+
+    h.revoke_token = slow_revoke
+    env.sign_in("u1")
+    r = env.trigger()
+    env.eng.tick()
+    env.eng.accept("u1", r.eid)
+    env.t += 15
+    t = threading.Thread(target=env.eng.tick)
+    t.start()
+    assert entered.wait(5)
+    probe = threading.Thread(target=lambda: env.eng.mode(CALL))
+    probe.start()
+    probe.join(2)
+    assert not probe.is_alive() or pytest.fail("lock held during a blocking hook")
+    gate.set()
+    t.join(5)
+
+
+def test_a_hook_exception_on_revoke_is_logged_by_class_and_the_move_still_commits(tmp_path, caplog):
+    env = Env(tmp_path / "h.db", hooks=Hooks(fail_revoke=True))
+    env.sign_in("u1")
+    r = env.trigger()
+    env.eng.tick()
+    env.eng.accept("u1", r.eid)
+    env.t += 15
+    with caplog.at_level(logging.ERROR, logger="synapse.escalation"):
+        env.eng.tick()
+    assert env.store.get(r.eid).state == "queued"
+    assert "RuntimeError" in caplog.text and "secret detail" not in caplog.text
+
+
+def test_queue_view_for_an_agent_shows_counts_and_own_offers_only_and_for_a_supervisor_everything(env):
+    env.sign_in("u1")
+    env.sign_in("u2", "not_ready", "break")
+    a = env.trigger(CALL)
+    env.eng.tick()  # offered to u1
+    b = env.trigger(CALL2)
+    env.t += 10
+    v1, v2, sup = (env.eng.queue_view("agent", "u1"), env.eng.queue_view("agent", "u2"),
+                   env.eng.queue_view("supervisor", "boss"))
+    assert [(c.qid, c.queued, c.oldest_wait_s) for c in v1.counts] == [("general", 1, 10.0)]
+    assert [e.eid for e in v1.escalations] == [a.eid]
+    assert v2.escalations == () and v2.counts == v1.counts
+    assert {e.eid for e in sup.escalations} == {a.eid, b.eid}
+
+
+def test_force_offline_ends_an_offer_the_user_holds(env):
+    env.sign_in("u1")
+    r = env.trigger()
+    env.eng.tick()
+    env.eng.force_offline("u1")
+    e = env.store.get(r.eid)
+    assert (e.state, e.offered_to, e.declined_by) == ("queued", None, ("u1",))
+    assert env.store.presence("u1").state == "offline"
+
+
+def test_tick_is_idempotent_at_the_same_instant(env):
+    env.sign_in("u1")
+    env.trigger()
+    env.t += 21
+    env.eng.tick()
+    env.t += 100
+    assert env.eng.tick()
+    n_events, n_audit = len(env.sink.events), len(env.audit)
+    assert env.eng.tick() == []
+    assert (len(env.sink.events), len(env.audit)) == (n_events, n_audit)
+
+
+def test_media_lost_for_20_s_returns_the_call_to_the_ai_and_media_ok_cancels_it(env):
+    eid = to_live(env)
+    env.eng.media_lost(CALL, env.t)
+    env.t += 19
+    env.eng.tick()
+    assert env.store.get(eid).state == "live"
+    env.eng.media_ok(CALL)
+    env.t += 100
+    env.eng.heartbeat("u1")
+    env.eng.tick()
+    assert env.store.get(eid).state == "live"
+    env.eng.media_lost(CALL, env.t)
+    env.t += 20
+    env.eng.heartbeat("u1")
+    env.eng.tick()
+    e = env.store.get(eid)
+    assert (e.state, e.outcome) == ("returned", "media_lost") and env.keys()[-1] == "back_to_ai"
+    assert env.store.presence("u1").state == "wrap_up"
+
+
+def test_take_over_changes_the_owner_and_the_old_agent_goes_to_wrap_up(env):
+    eid = to_live(env)
+    env.sign_in("u2")
+    env.eng.take_over(CALL, "u2")
+    e = env.store.get(eid)
+    assert (e.state, e.owner) == ("live", "u2")
+    assert (env.store.presence("u1").state, env.store.presence("u2").state) == ("wrap_up", "on_call")
+
+
+def test_facts_name_the_open_row(env):
+    assert env.eng.facts(CALL).state is None
+    env.sign_in("u1", "not_ready", "break")
+    r = env.trigger()
+    f = env.eng.facts(CALL)
+    assert (f.eid, f.state, f.priority) == (r.eid, "queued", "normal")
+
+
+def test_a_presence_move_the_agent_may_not_make_is_refused(env):
+    env.sign_in("u1")
+    env.trigger()
+    env.eng.tick()  # u1 reserved
+    with pytest.raises(EscalationRefused):
+        env.eng.set_presence("u1", "ready", None, skills=(), team="t1", display_name="u1")
+
+
+def test_the_engine_applies_every_effect_in_the_machines_closed_set():
+    from synapse.escalation.engine import EFFECT_HANDLERS
+    assert set(EFFECT_HANDLERS) == machine.EFFECTS_NAMES
+
+
+def test_events_payloads_hold_no_customer_id_or_free_text(env):
+    env.sign_in("u1")
+    env.trigger()
+    env.eng.tick()
+    for _, kind, payload in env.sink.events:
+        assert all(isinstance(v, (str, int, float, type(None))) for v in payload.values())
+    assert dataclasses.is_dataclass(env.eng.facts(CALL))

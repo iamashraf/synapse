@@ -1,0 +1,221 @@
+"""Escalation tables in call-state's SQLite file. Takes a connection; every statement is parameterised."""
+import json
+import sqlite3
+from collections.abc import Callable, Sequence
+from contextlib import contextmanager
+from dataclasses import astuple
+
+from synapse import specialists
+
+from .model import Directive, Escalation, Presence, Queue, Snapshot
+
+
+class EscalationUnavailable(Exception):
+    pass
+
+
+def _guard(fn: Callable) -> Callable:
+    def wrapped(*a, **kw):
+        try:
+            return fn(*a, **kw)
+        except sqlite3.Error as e:
+            raise EscalationUnavailable(type(e).__name__) from None
+    return wrapped
+
+
+def _queue(r) -> Queue:
+    return Queue(r[0], r[1], tuple(json.loads(r[2])), r[3], r[4], r[5], r[6], r[7], json.loads(r[8]), r[9], r[10],
+                 r[11])
+
+
+def _esc(r) -> Escalation:
+    snap = json.loads(r[19])
+    snap["skills"] = tuple(snap["skills"])
+    return Escalation(*r[:17], tuple(json.loads(r[17])), None if r[18] is None else json.loads(r[18]),
+                      Snapshot(**snap), *r[20:])
+
+
+def _presence(r) -> Presence:
+    return Presence(*r[:6], tuple(json.loads(r[6])), *r[7:10], bool(r[10]))
+
+
+class EscalationStore:
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn = conn
+        self._init()
+
+    @_guard
+    def _init(self) -> None:
+        with self.tx():
+            self.conn.execute("CREATE TABLE IF NOT EXISTS schema_version(version INT)")
+            self.conn.execute("""CREATE TABLE IF NOT EXISTS queues(qid TEXT PRIMARY KEY, name TEXT, skills TEXT, priority INT, ring_s INT,
+        max_wait_s INT, sl_target_s INT, wrapup_s INT, hours TEXT, tz TEXT, changed_by TEXT, changed_at REAL)""")
+            self.conn.execute("CREATE TABLE IF NOT EXISTS queue_map(agent_name TEXT PRIMARY KEY, qid TEXT)")
+            self.conn.execute("CREATE TABLE IF NOT EXISTS routing_settings(key TEXT PRIMARY KEY, value INT)")
+            self.conn.execute("""CREATE TABLE IF NOT EXISTS routing_changes(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, actor TEXT,
+        field TEXT, old TEXT, new TEXT, reason TEXT)""")
+            self.conn.execute("""CREATE TABLE IF NOT EXISTS escalations(eid TEXT PRIMARY KEY, call_id TEXT, kind TEXT, qid TEXT, state TEXT,
+        priority TEXT, trigger TEXT, reason TEXT, queued_at REAL, offered_to TEXT, offer_expires REAL, owner TEXT,
+        accepted_at REAL, connect_deadline REAL, live_at REAL, ended_at REAL, outcome TEXT, declined_by TEXT,
+        attachment TEXT, snapshot TEXT, max_wait_at REAL, last_directive_at REAL, media_lost_since REAL)""")
+            self.conn.execute("""CREATE TABLE IF NOT EXISTS presence(user TEXT PRIMARY KEY, state TEXT, reason TEXT, since REAL,
+        last_heartbeat REAL, last_idle_at REAL, skills TEXT, team TEXT, display_name TEXT, wrapup_until REAL,
+        wrapup_extended INT)""")
+            self.conn.execute("""CREATE TABLE IF NOT EXISTS directives(call_id TEXT, seq INT, eid TEXT, key TEXT, ts REAL,
+        text TEXT, PRIMARY KEY(call_id, seq))""")
+            if "text" not in [r[1] for r in self.conn.execute("PRAGMA table_info(directives)")]:  # a database from before person_say
+                self.conn.execute("ALTER TABLE directives ADD COLUMN text TEXT")
+            if not self.conn.execute("SELECT 1 FROM schema_version").fetchone():
+                self.conn.execute("INSERT INTO schema_version VALUES(?)", (1,))
+            if not self.conn.execute("SELECT 1 FROM queues").fetchone():  # seed only on first run
+                g = Queue("general", "General", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0)
+                self.put_queues([g], {n: "general" for n in ("front_door", *sorted(specialists.names()))})
+                self.set_setting("skill_fallback_s", 60)
+
+    @contextmanager
+    def tx(self):
+        """BEGIN IMMEDIATE, or a SAVEPOINT inside an outer transaction (call-state's)."""
+        nested = self.conn.in_transaction
+        try:
+            self.conn.execute("SAVEPOINT esc" if nested else "BEGIN IMMEDIATE")
+        except sqlite3.Error as e:
+            raise EscalationUnavailable(type(e).__name__) from None
+        try:
+            yield
+        except BaseException:
+            try:
+                if nested:
+                    self.conn.execute("ROLLBACK TO esc")
+                    self.conn.execute("RELEASE esc")
+                else:
+                    self.conn.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
+        try:
+            self.conn.execute("RELEASE esc" if nested else "COMMIT")
+        except sqlite3.Error as e:
+            raise EscalationUnavailable(type(e).__name__) from None
+
+    # queues and settings
+    @_guard
+    def queues(self) -> list[Queue]:
+        return [_queue(r) for r in self.conn.execute("SELECT * FROM queues ORDER BY qid")]
+
+    @_guard
+    def put_queues(self, queues: Sequence[Queue], queue_map: dict[str, str]) -> None:
+        """Replace all queues and the map; call inside tx() when the caller also logs changes."""
+        self.conn.execute("DELETE FROM queues")
+        self.conn.execute("DELETE FROM queue_map")
+        for q in queues:
+            self.conn.execute("INSERT INTO queues VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                              (q.qid, q.name, json.dumps(q.skills), q.priority, q.ring_s, q.max_wait_s,
+                               q.sl_target_s, q.wrapup_s, json.dumps(q.hours), q.tz, q.changed_by, q.changed_at))
+        for agent, qid in queue_map.items():
+            self.conn.execute("INSERT INTO queue_map VALUES(?,?)", (agent, qid))
+
+    @_guard
+    def queue_map(self) -> dict[str, str]:
+        return dict(self.conn.execute("SELECT agent_name, qid FROM queue_map").fetchall())
+
+    @_guard
+    def queue_for(self, agent_name: str) -> Queue:
+        r = self.conn.execute("SELECT q.* FROM queues q JOIN queue_map m ON m.qid = q.qid WHERE m.agent_name = ?",
+                              (agent_name,)).fetchone()
+        if r is None:
+            raise EscalationUnavailable("no queue for agent")
+        return _queue(r)
+
+    @_guard
+    def setting(self, key: str) -> int | None:
+        r = self.conn.execute("SELECT value FROM routing_settings WHERE key = ?", (key,)).fetchone()
+        return r[0] if r else None
+
+    @_guard
+    def set_setting(self, key: str, value: int) -> None:
+        self.conn.execute("INSERT OR REPLACE INTO routing_settings VALUES(?,?)", (key, value))
+
+    @_guard
+    def log_change(self, ts: float, actor: str, field: str, old, new, reason: str) -> None:
+        self.conn.execute("INSERT INTO routing_changes(ts, actor, field, old, new, reason) VALUES(?,?,?,?,?,?)",
+                          (ts, actor, field, json.dumps(old), json.dumps(new), reason))
+
+    @_guard
+    def changes(self) -> list[tuple]:
+        return [(ts, a, f, json.loads(o), json.loads(n), r) for ts, a, f, o, n, r in self.conn.execute(
+            "SELECT ts, actor, field, old, new, reason FROM routing_changes ORDER BY id")]
+
+    # escalations
+    @_guard
+    def get(self, eid: str) -> Escalation | None:
+        r = self.conn.execute("SELECT * FROM escalations WHERE eid = ?", (eid,)).fetchone()
+        return _esc(r) if r else None
+
+    @_guard
+    def open_escalation_of(self, call_id: str) -> Escalation | None:
+        r = self.conn.execute("SELECT * FROM escalations WHERE call_id = ? AND state IN ('queued','offered','connecting','live')",
+                              (call_id,)).fetchone()
+        return _esc(r) if r else None
+
+    @_guard
+    def last_final_owned_by(self, user: str) -> Escalation | None:
+        r = self.conn.execute("SELECT * FROM escalations WHERE owner=? AND state IN ('returned','closed') "
+                              "ORDER BY ended_at DESC LIMIT 1", (user,)).fetchone()
+        return _esc(r) if r else None
+
+    @_guard
+    def all_open(self) -> list[Escalation]:
+        return [_esc(r) for r in self.conn.execute(
+            "SELECT * FROM escalations WHERE state IN ('queued','offered','connecting','live') ORDER BY queued_at, eid")]
+
+    @_guard
+    def put(self, e: Escalation) -> None:
+        v = list(astuple(e))  # astuple turns the snapshot into a plain tuple; rebuild it as a dict
+        s = e.snapshot
+        v[17] = json.dumps(e.declined_by)
+        v[18] = None if e.attachment is None else json.dumps(e.attachment)
+        v[19] = json.dumps({"ring_s": s.ring_s, "max_wait_s": s.max_wait_s, "sl_target_s": s.sl_target_s,
+                            "wrapup_s": s.wrapup_s, "skills": list(s.skills),
+                            "skill_fallback_s": s.skill_fallback_s, "hours_open": s.hours_open})
+        self.conn.execute("INSERT OR REPLACE INTO escalations VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", v)
+
+    # presence
+    @_guard
+    def presence(self, user: str) -> Presence | None:
+        r = self.conn.execute("SELECT * FROM presence WHERE user = ?", (user,)).fetchone()
+        return _presence(r) if r else None
+
+    @_guard
+    def all_presence(self) -> list[Presence]:
+        return [_presence(r) for r in self.conn.execute("SELECT * FROM presence ORDER BY user")]
+
+    @_guard
+    def put_presence(self, p: Presence) -> None:
+        v = list(astuple(p))
+        v[6] = json.dumps(p.skills)
+        v[10] = int(p.wrapup_extended)
+        self.conn.execute("INSERT OR REPLACE INTO presence VALUES(?,?,?,?,?,?,?,?,?,?,?)", v)
+
+    # directives
+    @_guard
+    def add_directive(self, call_id: str, eid: str, key: str, ts: float, text: str | None = None) -> int:
+        r = self.conn.execute(
+            "INSERT INTO directives(call_id, seq, eid, key, ts, text) SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ? "
+            "FROM directives WHERE call_id = ? RETURNING seq", (call_id, eid, key, ts, text, call_id)).fetchone()
+        return r[0]
+
+    @_guard
+    def directives_after(self, call_id: str, seq: int) -> list[Directive]:
+        return [Directive(*r) for r in self.conn.execute(
+            "SELECT call_id, seq, eid, key, ts, text FROM directives WHERE call_id = ? AND seq > ? ORDER BY seq",
+            (call_id, seq))]
+
+    @_guard
+    def purge_directives(self, older_than: float) -> None:
+        self.conn.execute("DELETE FROM directives WHERE ts < ?", (older_than,))
+
+    @_guard
+    def purge_directive_text(self, older_than: float) -> int:
+        """Chat text keeps 30 days (chat-channel spec); the row stays. Returns how many were blanked."""
+        return self.conn.execute("UPDATE directives SET text = NULL WHERE ts < ? AND text IS NOT NULL",
+                                 (older_than,)).rowcount

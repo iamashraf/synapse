@@ -170,3 +170,50 @@ def test_voice_origin_has_kind_voice_and_no_chat_history(tmp_path, monkeypatch):
     assert [o["kind"] for o in offers] == ["voice"]
     body = w.c.post(f"/staff/escalations/{offers[0]['eid']}/accept", headers=w.h()).json()
     assert body["kind"] == "voice" and "history" not in body
+
+
+# ---- wiring: the pump task made by agent.entrypoint has the done-callback attached ----
+
+def test_entrypoint_attaches_on_pump_done_to_the_pump_task(monkeypatch):
+    import asyncio
+    from session_harness import fake_job_ctx
+    from synapse.workers import agent
+
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")
+    modes = []
+
+    class DyingPump:
+        def __init__(self, client, say, on_mode):
+            self.on_mode = on_mode
+
+        def consumed(self, seq):
+            pass
+
+        async def run(self):
+            self.on_mode("waiting")
+            raise RuntimeError("pump died")
+
+    real = agent.on_pump_done
+    monkeypatch.setattr(agent, "DirectivePump", DyingPump)
+    monkeypatch.setattr(agent, "on_pump_done", lambda on_mode: real(lambda m: (modes.append(m), on_mode(m))))
+    ctx = fake_job_ctx(monkeypatch)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        await asyncio.sleep(0.05)  # the dead pump's done-callback runs on the loop
+    asyncio.run(go())
+    assert modes == ["active"]  # the caller is handed back to the agent
+
+
+# ---- ESCALATION_HUMANS is on only in the demo overlay ----
+
+def test_escalation_humans_is_set_only_by_the_demo_overlay():
+    import pathlib, yaml
+    root = pathlib.Path(__file__).resolve().parent.parent
+    def flag(path):
+        svcs = yaml.safe_load((root / path).read_text())["services"]
+        return {n: str(s.get("environment", {}).get("ESCALATION_HUMANS")) for n, s in svcs.items() if "ESCALATION_HUMANS" in s.get("environment", {})}
+    assert flag("deploy/compose.yaml") == {}
+    assert flag("deploy/compose.demo.yaml") == {"callstate": "1", "agent": "1"}
+    assert "ESCALATION_HUMANS" not in (root / "scripts/stack.sh").read_text()
+    assert not any("ESCALATION_HUMANS" in p.read_text() for p in (root / "deploy").glob("*") if p.is_file() and p.name != "compose.demo.yaml")

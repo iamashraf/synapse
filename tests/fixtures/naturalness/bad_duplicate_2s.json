@@ -1,0 +1,31 @@
+{
+ "call_id": "00000000000000000000000000000000",
+ "ended_reason": "closed",
+ "transcript": [
+  {
+   "at": "2026-01-01T10:00:00.00Z",
+   "who": "agent",
+   "text": "Hello, you're through to Synapse Bank. How can I help today?"
+  },
+  {
+   "at": "2026-01-01T10:00:04.00Z",
+   "who": "caller",
+   "text": "Please freeze my card."
+  },
+  {
+   "at": "2026-01-01T10:00:10.00Z",
+   "who": "agent",
+   "text": "Your card is frozen. Anything else I can do?"
+  },
+  {
+   "at": "2026-01-01T10:00:10.80Z",
+   "who": "agent",
+   "text": "Your card is frozen."
+  },
+  {
+   "at": "2026-01-01T10:00:15.00Z",
+   "who": "caller",
+   "text": "No thanks."
+  }
+ ]
+}

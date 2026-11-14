@@ -389,6 +389,14 @@ def chained(tmp_path, mem):
     return e, e.app.state.chain
 
 
+def test_a_partial_forget_me_records_an_error_outcome_and_a_full_one_ok(tmp_path, mem):
+    e, chain = chained(tmp_path, mem)
+    mem.down = 2
+    assert forget(e).json()["done"] is False
+    assert forget(e).json() == {"done": True}
+    assert [(r["decision"], r["reason"]) for r in chain_rows(chain, kind="outcome", action="call.forget_me")] == [("error", "partial: memory"), ("ok", "")]
+
+
 def test_admin_forget_and_dob_unlock_write_chain_outcome_rows_without_secrets(tmp_path, mem):
     e, chain = chained(tmp_path, mem)
     c = TestClient(as_peer(e.app, CALLSTATE, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN})

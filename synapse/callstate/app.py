@@ -1277,7 +1277,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return {"done": True}, f"memory={deleted} voiceprint={had_voiceprint}"
 
     @app.post("/calls/{call_id}/forget")
-    def forget_me(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.forget_me")):
+    def forget_me(call_id: str, request: Request, x_caller_sid: str = Header(""), _gate=worker_gate("call.forget_me")):
         with mutate(call_id) as call:
             if call["state"] == "ended":
                 raise HTTPException(409, REASON_CALL_ENDED)
@@ -1288,6 +1288,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             snapshot = {"id": call["id"], "customer_id": call["customer_id"]}
         result, reason = forget_customer(snapshot["customer_id"])  # outside the lock: it waits on another service
         audit(snapshot, "forget_me", "allowed" if result["done"] else "refused", reason)
+        if not result["done"]:
+            request.scope.setdefault("state", {})["act_failed"] = reason  # the chain outcome says error, not ok
         return result
 
     @app.post("/admin/customers/{customer_id}/dob_unlock")

@@ -53,7 +53,8 @@ describe('login screen', () => {
   it('has no role picker', () => {
     renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
     expect(screen.queryByText('Fixture user')).toBeNull();
-    expect(screen.queryByRole('combobox')).toBeNull();
+    // the username input is a combobox only because of its recent-names list
+    expect(document.querySelector('select')).toBeNull();
   });
 
   it('focuses the first field', () => {

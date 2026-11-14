@@ -43,9 +43,7 @@ class Redacted:
     __hash__ = None  # type: ignore[assignment]
 
 
-def read_secret_file(path: str, *, entry: str) -> Redacted:
-    """Refuses a missing, empty, oversize, symlinked or non-regular file, or one a group or other can access.
-    The error names the entry and the path, never the content."""
+def _read_checked(path: str, entry: str) -> bytes:
     def refuse(why: str) -> SecretFileError:
         return SecretFileError(f"entry {entry}: key file {path}: {why}", why)
     try:
@@ -58,12 +56,32 @@ def read_secret_file(path: str, *, entry: str) -> Redacted:
             raise refuse("is not a regular file")
         if st.st_mode & 0o077:
             raise refuse(f"mode {st.st_mode & 0o777:o} lets group or other read it; use 600")
+        if st.st_uid != os.geteuid():
+            raise refuse("is not owned by the running user")
         if st.st_size == 0 or st.st_size > MAX_SECRET_BYTES:
             raise refuse(f"must be 1 to {MAX_SECRET_BYTES} bytes")
-        data = os.read(fd, MAX_SECRET_BYTES + 1)
+        return os.read(fd, MAX_SECRET_BYTES + 1)
     finally:
         os.close(fd)
-    value = data.decode("utf-8", errors="replace").strip()
+
+
+def read_secret_bytes(path: str, *, entry: str) -> bytes:
+    """The exact file bytes (no decode, no strip), 1 to 4096 bytes, same checks as read_secret_file.
+    The return is a plain bytes: the caller keeps it out of logs and error text."""
+    return _read_checked(path, entry)
+
+
+def read_secret_file(path: str, *, entry: str) -> Redacted:
+    """Refuses a missing, empty, oversize, symlinked or non-regular file, one a group or other can access,
+    one not owned by the running user, or one that is not valid UTF-8 text.
+    The error names the entry and the path, never the content."""
+    data = _read_checked(path, entry)
+    try:
+        value = data.decode("utf-8").strip()
+    except UnicodeDecodeError:
+        why = "is not valid UTF-8 text; use read_secret_bytes"
+        raise SecretFileError(f"entry {entry}: key file {path}: {why}", why) from None
     if not value:
-        raise refuse("is empty")
+        why = "is empty"
+        raise SecretFileError(f"entry {entry}: key file {path}: {why}", why)
     return Redacted(value)

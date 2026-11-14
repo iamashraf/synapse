@@ -140,7 +140,10 @@ def run(out: Path | str | None, *, reset: bool, forget: bool, data_dir: Path) ->
 
 def _seed(roster: Path, default: bool, rotate: bool, users: Users, audit) -> int:
     if default:
-        roster.parent.mkdir(mode=0o700, exist_ok=True)
+        try:
+            roster.parent.mkdir(mode=0o700, exist_ok=True)
+        except OSError as e:  # the container's working directory is not writable by the app user
+            raise seedfile.SeedFileError(f"cannot create {roster.parent} ({type(e).__name__}); pass --out PATH to a writable file") from None
     old = _parse(seedfile.read_text(roster)) if roster.exists() else None  # refuses a bad mode, owner or type before any user is touched
     accounts = users.demo_accounts()
     marked = {n for _, n, _ in accounts}

@@ -115,6 +115,7 @@ def _write(ep: Entrypoints, root: Path, audit: Callable[[], None]) -> None:
         raise
 
 
+@store.locked
 def bind(line: str, flow: str, version: str, *, number: str | None, label: str, exposure: str, actor: str,
          channel: str, approval: str | None, now: Callable[[], datetime] = utcnow, root: Path = FLOWS_ROOT) -> None:
     sha = _require_bindable(root, flow, version)
@@ -125,6 +126,7 @@ def bind(line: str, flow: str, version: str, *, number: str | None, label: str, 
                                                 version=version, sha256=sha, reason=note))
 
 
+@store.locked
 def unbind(line: str, *, actor: str, channel: str, approval: str | None = None,
            now: Callable[[], datetime] = utcnow, root: Path = FLOWS_ROOT) -> None:
     ep = _read_entrypoints(root)
@@ -137,6 +139,7 @@ def unbind(line: str, *, actor: str, channel: str, approval: str | None = None,
                                                 flow=gone.flow, version=gone.version, sha256=sha, reason=note))
 
 
+@store.locked
 def rebind(flow: str, from_version: str, to_version: str, *, actor: str, channel: str, reason: str,
            now: Callable[[], datetime] = utcnow, root: Path = FLOWS_ROOT) -> list[str]:
     """Move every line of `flow` pinned to `from_version` to `to_version`: one write, one audit row per line.

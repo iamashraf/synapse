@@ -360,3 +360,18 @@ def test_audit_append_only_never_rewritten(rp):
     first = (root / "audit.jsonl").read_bytes()
     publish(root, prompts, "v001")
     assert (root / "audit.jsonl").read_bytes().startswith(first)
+
+
+def test_writers_take_the_flows_lock(rp, monkeypatch):
+    import fcntl
+    root, prompts = rp
+    add(root, prompts)
+    monkeypatch.setattr(store, "LOCK_WAIT", 0.1)
+    with open(root / ".lock", "a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)  # another writer holds it
+        with pytest.raises(FlowRegistryError, match="held by another writer"):
+            add(root, prompts, EXAMPLE_V2)
+        with pytest.raises(FlowRegistryError):
+            store.reject("lost_card_line", "v001", "no", actor=ACTOR, channel=CHANNEL, now=clock, root=root)
+    assert add(root, prompts, EXAMPLE_V2).version == "v002"  # released: the writer goes through
+    assert states(root) == {"v001": "candidate", "v002": "candidate"}

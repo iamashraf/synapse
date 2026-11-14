@@ -3,11 +3,16 @@
 A version file is immutable once added. A state change is written to registry.json first and to the audit log second;
 if the audit write fails the registry is put back, so no change exists without its row. Every action names an actor
 and a channel (`shell` until the studio exists)."""
+import fcntl
+import functools
 import hashlib
 import json
 import os
 import re
+import threading
+import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -306,7 +311,53 @@ def _snapshot(path: Path) -> bytes | None:
         return None
 
 
-# shortcut: one writer at a time is assumed (no file lock); add a lock before the studio can write at once
+LOCK_WAIT = 10.0
+_held = threading.local()
+
+
+@contextmanager
+def _flock(root: Path):
+    """Exclusive flock on <root>/.lock, re-entrant in this thread (rollback calls lines.rebind). A lock held past
+    LOCK_WAIT raises FlowRegistryError instead of hanging a publish."""
+    key = str(root)
+    depth = _held.__dict__.setdefault("d", {})
+    if not root.is_dir():  # shortcut: a root that does not exist yet is not locked (the first add_candidate creates it; "x" refuses an overwrite)
+        yield
+        return
+    if depth.get(key):
+        depth[key] += 1
+        try:
+            yield
+        finally:
+            depth[key] -= 1
+        return
+    with open(root / ".lock", "a") as f:
+        end = time.monotonic() + LOCK_WAIT
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() > end:
+                    raise FlowRegistryError(f"the flows lock {root / '.lock'} is held by another writer") from None
+                time.sleep(0.02)
+        depth[key] = 1
+        try:
+            yield
+        finally:
+            depth[key] = 0
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def locked(fn):
+    """A writer takes the flows lock for its whole read-modify-write. `root` is keyword-only in every writer."""
+    @functools.wraps(fn)
+    def run(*a, **kw):
+        with _flock(Path(kw.get("root", FLOWS_ROOT))):
+            return fn(*a, **kw)
+    return run
+
+
 def _commit(reg: FlowRegistry, root: Path, audit: Callable[[], None]) -> None:
     """Write the registry, then run `audit`; if either fails the registry on disk is put back."""
     _check_structure(FlowRegistry.model_validate(reg.model_dump(mode="json")))  # an invalid registry is never written
@@ -321,6 +372,7 @@ def _commit(reg: FlowRegistry, root: Path, audit: Callable[[], None]) -> None:
         raise
 
 
+@locked
 def add_candidate(flow: str, text: str, *, fmt: Literal["yaml", "json"], actor: str, channel: str,
                   now: Clock = utcnow, root: Path = FLOWS_ROOT, prompts_root: Path = PROMPTS_ROOT,
                   version: str | None = None) -> Change:
@@ -374,6 +426,7 @@ def add_candidate(flow: str, text: str, *, fmt: Literal["yaml", "json"], actor: 
                   f"flows: {flow} {version} added as candidate")
 
 
+@locked
 def publish(flow: str, version: str, *, actor: str, channel: str, approval: str | None, reason: str,
             now: Clock = utcnow, root: Path = FLOWS_ROOT, prompts_root: Path = PROMPTS_ROOT) -> Change:
     from synapse.flow import gate  # gate reads through this module
@@ -410,6 +463,7 @@ def publish(flow: str, version: str, *, actor: str, channel: str, approval: str 
                   f"flows: {flow} {version} candidate -> active ({reason})")
 
 
+@locked
 def reject(flow: str, version: str, reason: str, *, actor: str, channel: str, now: Clock = utcnow,
            root: Path = FLOWS_ROOT) -> Change:
     _who(actor, channel)
@@ -426,6 +480,7 @@ def reject(flow: str, version: str, reason: str, *, actor: str, channel: str, no
                   f"flows: {flow} {version} candidate -> rejected ({reason})")
 
 
+@locked
 def rollback(flow: str, reason: str, *, actor: str, channel: str, now: Clock = utcnow, root: Path = FLOWS_ROOT,
              prompts_root: Path = PROMPTS_ROOT, rebind: Callable[..., list[str]] | None = None) -> Change:
     """The active version becomes rejected and the previous one active again, and every line pinned to the

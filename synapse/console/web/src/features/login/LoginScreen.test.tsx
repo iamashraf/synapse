@@ -9,6 +9,12 @@ import LoginScreen from './LoginScreen';
 import { messages } from './messages';
 import { loginTestIds } from './testIds';
 
+/** Sign out lives in the profile menu: open it first (the button's name ends with ", online"). */
+const signOut = async () => {
+  await userEvent.click(await screen.findByRole('button', { name: /, online/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+};
+
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 const fail = (status: number, code: string) => json(status, { error: { code, message: 'internal words', ref: 'e-9' } });
 
@@ -205,7 +211,7 @@ describe('session gate', () => {
       return fixtureTransport(request);
     });
     renderApp('/states');
-    await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    await signOut();
     expect(await screen.findByRole('heading', { name: 'Sign in to Synapse console' })).toBeTruthy();
     expect(calls).toContain('/api/logout');
     expect(screen.queryByText(messages.sessionEnded)).toBeNull();
@@ -221,7 +227,7 @@ describe('session gate', () => {
     setFixtureUser('supervisor');
     renderApp('/wall');
     await screen.findByRole('table', { name: 'Live calls' });
-    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await signOut();
     expect(await screen.findByRole('heading', { name: 'Sign in to Synapse console' })).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(screen.queryByText(messages.sessionEnded)).toBeNull();
@@ -242,7 +248,7 @@ describe('session gate', () => {
     setFixtureUser('supervisor');
     renderApp('/wall');
     await screen.findByRole('table', { name: 'Live calls' });
-    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await signOut();
     await waitFor(() => { expect(signedOut).toBe(true); });
     await apiRequest(endpoints.calls).catch(() => undefined);
     finishLogout();
@@ -261,7 +267,7 @@ describe('session gate', () => {
     setFixtureUser('supervisor');
     renderApp('/wall');
     await screen.findByRole('table', { name: 'Live calls' });
-    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await signOut();
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(screen.getByRole('table', { name: 'Live calls' })).toBeTruthy();
     expired = true;

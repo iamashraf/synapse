@@ -246,3 +246,35 @@ def test_get_state_refusal_is_explicit_and_leaks_nothing(status, detail, caplog)
 
 def test_get_state_404_is_none():
     assert asyncio.run(_state_client(404, {"detail": "unknown call"}).get_state("c1", "wtok", SID)) is None
+
+
+def test_a_state_read_with_a_stale_sid_is_refused_and_changes_nothing(tmp_path, monkeypatch):
+    # through the real call-state app: an observer's read must never de-verify the live caller or rebind the sid
+    from synapse.callstate.app import create_app
+    from synapse.control.client import CallStateRefused
+    from synapse.sim.runner import BASE, NoDispatch
+    from synapse.sim.seed import credentials
+    monkeypatch.setenv("LIVEKIT_API_KEY", "k")
+    monkeypatch.setenv("LIVEKIT_API_SECRET", "s" * 32)
+    app = create_app(dispatcher=NoDispatch(), audit_path=str(tmp_path / "a.jsonl"), state_db=str(tmp_path / "s.db"))
+    transport = httpx.ASGITransport(app=app)
+
+    async def go():
+        h = httpx.AsyncClient(transport=transport, base_url=BASE, headers={"Origin": BASE})
+        call = (await h.post("/calls")).json()
+        cid, wt = call["call_id"], app.state.calls[call["call_id"]]["worker_token"]
+        auth = {"Authorization": f"Bearer {wt}"}
+        assert (await h.post(f"/calls/{cid}/caller_joined", headers=auth, json={"sid": "PA_real"})).status_code == 200
+        pin, last4 = credentials("C1001", "debit")
+        r = await h.post(f"/calls/{cid}/verify", headers={"X-Keypad-Token": call["keypad_token"]},
+                         json={"customer_id": "C1001", "pin": pin, "card_last4": last4})
+        assert r.status_code == 200
+        live = app.state.calls[cid]
+        before = (live["state"], live["caller_sid"], live["customer_id"])
+        with pytest.raises(CallStateRefused) as e:
+            await CallStateControl(BASE, "ctl", transport=transport).get_state(cid, wt, "PA_stale")
+        assert e.value.status == 403
+        assert (live["state"], live["caller_sid"], live["customer_id"]) == before == ("verified", "PA_real", "C1001")
+        r = await h.get(f"/calls/{cid}/state", headers={**auth, "X-Caller-Sid": "PA_real"})
+        assert r.json()["state"] == "verified"
+    asyncio.run(go())

@@ -317,9 +317,9 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
                     got = store.purge_chat_text(now(), days, ids)
                 except Exception:
                     return None
+                bad = got.pop("malformed")  # text with a malformed `at` is kept: counted as skipped
                 for k, v in got.items():  # the DB step committed: count it whatever the cache step does
                     n[k] += v
-                bad = 0
                 for cid in ids:
                     if c := calls.get(cid):
                         try:

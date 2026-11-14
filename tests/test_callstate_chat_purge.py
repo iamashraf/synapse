@@ -29,7 +29,7 @@ def seed(db):
 
 def test_purge_blanks_old_text_keeps_the_rest_and_is_idempotent(tmp_path):
     s = seed(tmp_path / "s.db")
-    assert s.purge_chat_text(NOW) == {"chat_inbound": 1, "transcript_lines": 1, "events": 2}
+    assert s.purge_chat_text(NOW) == {"chat_inbound": 1, "transcript_lines": 1, "events": 2, "malformed": 0}
     assert [r[0] for r in s.conn.execute("SELECT text FROM chat_inbound")] == ["new chat"]
     lines = json.loads(s.conn.execute("SELECT transcript FROM calls WHERE id='c1'").fetchone()[0])
     assert lines[0] == {"seq": 0, "at": OLD, "who": "caller", "text": "", "final": True}
@@ -38,7 +38,7 @@ def test_purge_blanks_old_text_keeps_the_rest_and_is_idempotent(tmp_path):
     assert [e.get("text") for e in ev.values()] == ["", "", None, "new event"]
     assert ev[1]["who"] == "caller" and ev[1]["seq"] == 0
     assert s.conn.execute("SELECT COUNT(*) FROM calls").fetchone()[0] == 1
-    assert s.purge_chat_text(NOW) == {"chat_inbound": 0, "transcript_lines": 0, "events": 0}
+    assert s.purge_chat_text(NOW) == {"chat_inbound": 0, "transcript_lines": 0, "events": 0, "malformed": 0}
 
 
 def test_only_chat_text_goes_voice_and_per_turn_are_judged_by_channel(tmp_path):
@@ -56,7 +56,7 @@ def test_only_chat_text_goes_voice_and_per_turn_are_judged_by_channel(tmp_path):
                        (cid, OLD, json.dumps({"who": "caller", "text": text, "channel": ch})))
     s.conn.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES('c3', ?, 'call.transcript', ?)",
                    (OLD, json.dumps({"who": "caller", "text": "legacy voice event"})))  # no channel key: the call's own channel decides
-    assert s.purge_chat_text(NOW) == {"chat_inbound": 1, "transcript_lines": 2, "events": 3}
+    assert s.purge_chat_text(NOW) == {"chat_inbound": 1, "transcript_lines": 2, "events": 3, "malformed": 0}
     texts = {r[0]: [l["text"] for l in json.loads(r[1])] for r in s.conn.execute("SELECT id, transcript FROM calls")}
     assert texts["c2"] == ["", "voice turn", "untagged mixed"] and texts["c3"] == ["old voice"]
     ev = [json.loads(r[0]).get("text") for r in s.conn.execute("SELECT data FROM call_events WHERE call_id IN ('c2','c3') ORDER BY seq")]
@@ -73,7 +73,7 @@ def test_old_schema_file_purges_to_zeros(tmp_path):
     c.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES('x', ?, 'call.transcript', '{\"text\": \"hi\"}')", (OLD,))
     c.commit()
     c.close()
-    assert Store(str(db)).purge_chat_text(NOW) == {"chat_inbound": 0, "transcript_lines": 0, "events": 0}
+    assert Store(str(db)).purge_chat_text(NOW) == {"chat_inbound": 0, "transcript_lines": 0, "events": 0, "malformed": 0}
 
 
 def test_purged_text_is_gone_from_the_file(tmp_path):
@@ -317,3 +317,19 @@ def test_a_failing_cache_step_still_counts_the_db_purge(tmp_path, monkeypatch):
     rows = []
     run_once(s, calls, rows)
     assert rows[0]["reason"] == "chat_inbound=0 transcript_lines=1 events=0 skipped=1"
+
+
+def test_a_malformed_at_is_never_purged_and_counts_as_skipped_in_db_and_cache(tmp_path):
+    s = Store(str(tmp_path / "s.db"))
+    lines = [{"seq": i, "at": at, "who": "caller", "text": f"KEEP{i}"} for i, at in enumerate(("", "0"))]
+    s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES('c1', 'chat', ?)", (json.dumps(lines),))
+    for at in ("", "0"):
+        s.conn.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES('c1', ?, 'call.transcript', ?)",
+                       (at, json.dumps({"who": "caller", "text": "EVKEEP", "seq": 0})))
+    cache = {"c1": {"channel": "chat", "transcript": json.loads(json.dumps(lines))}}
+    rows = []
+    run_once(s, cache, rows)
+    assert [l["text"] for l in json.loads(s.conn.execute("SELECT transcript FROM calls").fetchone()[0])] == ["KEEP0", "KEEP1"]
+    assert [json.loads(r[0])["text"] for r in s.conn.execute("SELECT data FROM call_events")] == ["EVKEEP", "EVKEEP"]
+    assert [l["text"] for l in cache["c1"]["transcript"]] == ["KEEP0", "KEEP1"]
+    assert rows[0]["reason"] == "chat_inbound=0 transcript_lines=0 events=0 skipped=4"

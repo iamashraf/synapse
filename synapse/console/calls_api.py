@@ -18,7 +18,7 @@ from fastapi.responses import Response, StreamingResponse
 from starlette.background import BackgroundTask
 from opentelemetry import context as otel_context
 from opentelemetry.propagate import extract
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 
 from . import events, masking
 from .auth import Subject, require
@@ -37,6 +37,9 @@ TraceId = safe(r"[0-9a-f]{32}", lenient=True)
 Sha = safe(r"[0-9a-f]{64}")
 Chan = safe(r"(?=.{1,16}$)[a-z]+(\+[a-z]+)?", lenient=True)
 Seq = Annotated[int, Field(strict=True, ge=0)]  # strict: a bool or "3" is an error, not a coerced 1 or 3
+# detail items from older rows lack these; a missing or wrong-typed value is null, never an error that drops the line
+LenientSeq = Annotated[int | None, BeforeValidator(lambda v: v if type(v) is int and v >= 0 else None)]
+LenientBool = Annotated[bool | None, BeforeValidator(lambda v: v if type(v) is bool else None)]
 Can = safe(r"[a-z]+\.[a-z]+")
 
 
@@ -77,6 +80,8 @@ class TranscriptItem(BaseModel):
     who: Literal["caller", "agent", "system", "person"]
     text: Masked
     flag: None = None
+    seq: LenientSeq = None
+    truncated: LenientBool = None
 
 
 class PathItem(BaseModel):

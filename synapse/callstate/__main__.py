@@ -11,7 +11,11 @@ from .app import create_app
 
 def build_listeners(env=os.environ) -> list[Listener]:
     """Browser (no client certificate) and internal (mTLS) listeners; empty while the stack is still plain http."""
-    if (folder := switch.server_folder(env, calls_services=False)) is None:  # call-state calls no service over http
+    folder = switch.server_folder(env, calls_services=False)
+    # it dispatches to LiveKit: an https LiveKit (or the switch) needs the client folder even before the listeners exist
+    if (env.get("LIVEKIT_URL", "").startswith("https://") or switch.require_tls(env)) and not env.get("TLS_CLIENT_DIR"):
+        raise ValueError("TLS_CLIENT_DIR is required for call-state's LiveKit hop")
+    if folder is None:
         return []
     host = env.get("CALLSTATE_HOST", "127.0.0.1")
     return [Listener("browser", host, int(env.get("CALLSTATE_PORT", "8800")), folder, False, anonymous="browser"),

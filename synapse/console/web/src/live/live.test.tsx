@@ -7,7 +7,7 @@ import { setFixtureUser } from '@/api/fixtures/control';
 import { testQueryClient } from '@/test/helpers';
 import { LiveBanner } from './LiveBanner';
 import { localClock } from './localTime';
-import { LiveProvider, backoffMs, useLiveEvents, type EventSourceLike } from './LiveProvider';
+import { LiveProvider, backoffMs, isLiveStale, useLiveEvents, type EventSourceLike } from './LiveProvider';
 import { parseLiveEvent, type LiveEvent } from './events';
 
 type Listener = (event: MessageEvent<string>) => void;
@@ -57,6 +57,16 @@ function renderLive(children: React.ReactNode, enabled = true) {
   );
   return { ...view, queryClient };
 }
+
+describe('isLiveStale', () => {
+  it('is true while retrying and after giving up, false otherwise', () => {
+    expect(isLiveStale('reconnecting')).toBe(true);
+    expect(isLiveStale('stopped')).toBe(true);
+    expect(isLiveStale('open')).toBe(false);
+    expect(isLiveStale('off')).toBe(false);
+    expect(isLiveStale('connecting')).toBe(false);
+  });
+});
 
 describe('backoffMs', () => {
   it('follows 1, 2, 4, 8, 16 then 30 seconds', () => {

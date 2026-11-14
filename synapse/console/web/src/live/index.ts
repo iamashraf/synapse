@@ -3,6 +3,7 @@ export { LiveBanner } from './LiveBanner';
 export {
   LiveProvider,
   backoffMs,
+  isLiveStale,
   useLiveEvents,
   useLiveRetry,
   useLiveState,

@@ -47,6 +47,11 @@ const JITTER = 0.2;
 /** Consecutive failed connections before the provider stops retrying. */
 export const MAX_ATTEMPTS = 8;
 
+/** True when what is on screen may be out of date: the stream is retrying or has given up. */
+export function isLiveStale(status: LiveStatus): boolean {
+  return status === 'reconnecting' || status === 'stopped';
+}
+
 /** 1, 2, 4, 8, 16 then 30 seconds, each with up to 20 percent jitter either way (spec 6.3). */
 export function backoffMs(attempt: number, random: () => number = Math.random): number {
   const index = Math.min(Math.max(attempt, 1), BACKOFF_SECONDS.length) - 1;

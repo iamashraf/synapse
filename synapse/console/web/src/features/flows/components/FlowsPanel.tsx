@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { isApiError, type FlowSummary, type Scenario } from '@/api';
 import { useMe } from '@/auth';
-import { useLiveState } from '@/live';
+import { isLiveStale, useLiveState } from '@/live';
 import { Button, EmptyState, ErrorState, ForbiddenState, Icon, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, UntrustedText, type Column } from '@/ui';
 import { formatWhen, latestVersion, stateTone } from '../format';
 import { messages } from '../messages';
@@ -12,7 +12,7 @@ import { VersionHistory } from './VersionHistory';
 export function FlowsPanel({ scenario }: { readonly scenario?: Scenario }) {
   const query = useFlows(scenario);
   const me = useMe();
-  const stale = useLiveState().status === 'reconnecting';
+  const stale = isLiveStale(useLiveState().status);
   const historyId = useId();
   const [open, setOpen] = useState<string | null>(null);
   const refetch = () => {

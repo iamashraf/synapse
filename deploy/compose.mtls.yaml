@@ -113,6 +113,7 @@ services:
       <<: *tls
       CONSOLE_CALLSTATE_URL: https://callstate:8803
       TLS_CLIENT_DIR: /run/synapse/tls/client
+      STUDIO_CLIENT_TLS_DIR: /run/synapse/tls/gateway  # the studio client (used when CONSOLE_STUDIO_URL is set) presents the staff-gateway identity
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/console-client:/run/synapse/tls/client:ro
       # the studio trusts X-Synapse-Staff only from the peer identity staff-gateway; a certificate carries one identity, so this is a second folder

@@ -190,3 +190,23 @@ def test_staff_gateway_identity_matches_what_the_studio_checks(tmp_path):
     for other in ("console", "agent", "ops", "studio"):
         assert peer_identity(peer(other)) != "staff-gateway"
     assert any(v.endswith("/live/staff-gateway-client:/run/synapse/tls/gateway:ro") for v in merged()["console"]["volumes"])
+
+
+def _studio_client_dir_is_the_gateway_mount(console: dict) -> bool:
+    d = console["environment"].get("STUDIO_CLIENT_TLS_DIR")
+    return d is not None and any(str(v).endswith(f"/live/staff-gateway-client:{d}:ro") for v in console["volumes"])
+
+
+def test_console_studio_client_presents_the_gateway_identity():
+    c = merged()["console"]
+    assert c["environment"]["STUDIO_CLIENT_TLS_DIR"] == "/run/synapse/tls/gateway"
+    assert _studio_client_dir_is_the_gateway_mount(c)
+
+
+@pytest.mark.parametrize("env", [None, "/run/synapse/tls/client"])  # mutants: line removed, pointing at the console-client dir
+def test_mutant_studio_client_dir_missing_or_console_client_fails(env):
+    c = merged()["console"]
+    c["environment"] = {k: v for k, v in c["environment"].items() if k != "STUDIO_CLIENT_TLS_DIR"}
+    if env:
+        c["environment"]["STUDIO_CLIENT_TLS_DIR"] = env
+    assert not _studio_client_dir_is_the_gateway_mount(c)

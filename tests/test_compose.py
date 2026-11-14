@@ -183,6 +183,7 @@ def test_callstate_test_posture_defaults_to_off_and_the_token_is_never_written_h
     e = env("callstate")
     assert e["SYNAPSE_TEST_POSTURE"] == "${SYNAPSE_TEST_POSTURE:-}"  # empty unless scripts/stack.sh up --test sets it
     assert e["TEST_RESET_TOKEN"] == "${TEST_RESET_TOKEN:-}"
+    assert e["TEST_READ_DELAY"] == "${TEST_READ_DELAY:-}"  # empty: no delay
     assert not any("TEST_POSTURE" in str(s.get("environment", {})) for n, s in services().items() if n != "callstate")
 
 

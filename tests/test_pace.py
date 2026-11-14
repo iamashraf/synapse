@@ -1,3 +1,4 @@
+import asyncio
 import math
 
 import pytest
@@ -47,3 +48,110 @@ def test_settings_reads_the_process_environment_by_default(monkeypatch):
     monkeypatch.setenv("SPEECH_FILLER_DELAY", "1.5")
     assert pace.settings().filler_delay == 1.5
     assert not math.isnan(pace.settings().filler_delay)
+
+
+# --- DigitPace: a fake session and a fake timer, no clock
+
+class _Session:
+    def __init__(self):
+        self.calls = []
+
+    def update_options(self, *, endpointing_opts):
+        self.calls.append(endpointing_opts)
+
+
+class _Timer:
+    def __init__(self, fn):
+        self.fn, self.cancelled = fn, False
+
+    def cancel(self):
+        self.cancelled = True
+
+
+def _pace(on=True, **env):
+    sess, timers = _Session(), []
+    s = settings({"SPEECH_DIGIT_PACE": "1" if on else "0", **env})
+    return pace.DigitPace(sess, s, later=lambda secs, fn: timers.append(_Timer(fn)) or timers[-1]), sess, timers
+
+
+_BASE, _WIDE = {"min_delay": 0.3, "max_delay": 2.5}, {"min_delay": 1.2, "max_delay": 4.0}
+
+
+def test_arm_widens_and_release_restores_the_base_values_explicitly():
+    p, sess, _ = _pace()
+    p.arm()
+    p.release()
+    assert sess.calls == [_WIDE, _BASE] and not p.armed
+
+
+def test_the_window_timer_releases_and_a_second_release_is_a_no_op():
+    p, sess, timers = _pace()
+    p.arm()
+    timers[0].fn()  # the window ran out
+    p.release()
+    assert sess.calls == [_WIDE, _BASE]
+
+
+def test_arming_again_restarts_the_window_and_the_old_timer_is_cancelled():
+    p, sess, timers = _pace()
+    p.arm()
+    p.arm()
+    assert timers[0].cancelled and not timers[1].cancelled and sess.calls == [_WIDE, _WIDE]
+    p.release()
+    assert timers[1].cancelled and sess.calls[-1] == _BASE
+
+
+def test_off_by_default_nothing_is_ever_written_to_the_session():
+    p, sess, timers = _pace(on=False)
+    p.arm()
+    p.turn(True)
+    p.release()
+    assert sess.calls == [] and timers == []
+
+
+def test_a_turn_with_digits_rearms_and_any_other_turn_releases():
+    p, sess, _ = _pace()
+    p.turn(True)
+    p.turn(True)
+    p.turn(False)
+    assert sess.calls == [_WIDE, _WIDE, _BASE]
+
+
+def test_the_pace_holds_no_text_only_a_bool_and_a_timer():
+    p, *_ = _pace()
+    p.turn(True)
+    assert {k for k, v in vars(p).items() if isinstance(v, str)} == set()  # no string attribute that could hold caller text
+    assert isinstance(p.armed, bool)
+
+
+def test_the_real_session_gets_the_wide_values_then_the_base_back():
+    from livekit.agents import AgentSession
+
+    async def go():
+        sess = AgentSession()
+        p = pace.DigitPace(sess, settings({"SPEECH_DIGIT_PACE": "1"}), later=lambda *_: _Timer(None))
+        got = []
+        for step in (p.arm, p.release):
+            step()
+            got.append((sess.options.endpointing["min_delay"], sess.options.endpointing["max_delay"]))
+        return got
+    assert asyncio.run(go()) == [(1.2, 4.0), (0.3, 2.5)]
+
+
+def test_the_knowledge_agents_own_filler_follows_the_speech_settings(monkeypatch):
+    from types import SimpleNamespace
+
+    from synapse.workers import knowledge
+    said = []
+    stub = SimpleNamespace(session=SimpleNamespace(say=said.append, userdata=SimpleNamespace(filler_fired=0)))
+
+    async def go(delay):
+        monkeypatch.setenv("SPEECH_FILLER_DELAY", delay)
+        monkeypatch.setenv("SPEECH_FILLER_VARIANTS", "1")
+        t = asyncio.ensure_future(knowledge.KnowledgeAgent._filler_after_delay(stub))
+        await asyncio.sleep(0.45)
+        t.cancel()
+    asyncio.run(go("3.0"))
+    assert said == []  # the setting, not the constant 0.6 s, sets the wait
+    asyncio.run(go("0.3"))
+    assert said == [lines.FILLER_FIRST[0]]  # and the variants apply here too

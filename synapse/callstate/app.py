@@ -609,6 +609,17 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     reset_token = os.environ.get("TEST_RESET_TOKEN", "")
     if test_posture and len(reset_token) < 32:
         raise ValueError("TEST_RESET_TOKEN must be set to at least 32 characters when SYNAPSE_TEST_POSTURE=1")
+    # test posture only: a bank read (list_cards, balance, transactions) answers this many seconds late, so the slow-tool filler
+    # can be measured end to end. Set without the posture it refuses to start; an unset value is no delay.
+    read_delay_raw = os.environ.get("TEST_READ_DELAY", "")
+    read_delay = 0.0
+    if read_delay_raw:
+        try:
+            read_delay = float(read_delay_raw)
+        except ValueError:
+            read_delay = math.nan
+        if not test_posture or not 0 < read_delay <= 10:
+            raise ValueError("TEST_READ_DELAY is a number of seconds from 0 to 10 and needs SYNAPSE_TEST_POSTURE=1")
     limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client, token_ttl)
 
     lister = lister or LiveKitRoomLister(lk_key, lk_secret)
@@ -1664,6 +1675,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return {**rec.model_dump(), "flow": flow_view(call)} if flow else rec.model_dump()
 
     def run_action(call_id, name, body, authorization, request, caller_sid, flow=False):
+        if read_delay and name in READS:
+            time.sleep(read_delay)  # a sync route on a worker thread: the delay holds no lock
         action = "bank." + name
         subject = worker_subject(request, call_id, authorization, action)
         customer = calls[call_id]["customer_id"]

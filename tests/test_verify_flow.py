@@ -349,6 +349,54 @@ async def test_verify_caller_returns_only_tier_words(tmp_path):
 
 
 @sync
+async def test_two_verify_caller_calls_in_one_turn_run_one_flow(tmp_path):
+    h = good(tmp_path)
+    llm = FakeLLM([calls("hello", ("verify_caller", {"level": "voice"}), ("verify_caller", {"level": "voice"}))])
+    r = await h.run(FrontDoor(), [Speech("hello", 0.5, 1.5)] + [Speech(SAY_ID, 5.0, 7.5, tone(3))], llm=llm)
+    assert r.said.count(lines.ASK_CUSTOMER_ID) == 1 and lines.FINISH_FIRST in heard(r) and h.record()["tier"] == "voice_verified"
+
+
+class _Wrap:
+    """The call-state client with one date-of-birth answer replaced."""
+
+    def __init__(self, inner, answer):
+        self._inner, self._answer = inner, answer
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    async def verify_dob(self, dob_iso):
+        return await self._reply()
+
+    async def voice_verify(self, customer_id, embedding):
+        return await self._reply()
+
+    async def _reply(self):
+        if isinstance(self._answer, Exception):
+            raise self._answer
+        return self._answer
+
+
+@sync
+async def test_a_refusal_with_attempts_left_ends_the_dob_step_without_a_retry(tmp_path):
+    h = good(tmp_path, tier="voice_verified")
+    await h._ready()
+    h.spy._inner = _Wrap(h.real, {"refused": "date of birth locked", "attempts_left": 2})
+    r = await h.run(DateOfBirthTask(h.deps), dob_turns(DOB1))
+    assert heard(r) == heard_of(lines.ASK_DOB, lines.DOB_FAILED) and h.result.status == "failed"
+
+
+@sync
+async def test_a_failed_step_below_the_needed_tier_is_not_verified(tmp_path):
+    h = good(tmp_path)  # unverified
+    await h._ready()
+    h.spy._inner = _Wrap(h.real, RuntimeError("down"))
+    llm = FakeLLM([call("verify me", "verify_caller", level="voice")])
+    r = await h.run(FrontDoor(), [Speech("verify me", 0.5, 1.5), Speech(SAY_ID, 6.0, 8.5, tone(3))], llm=llm)
+    assert tool_outputs(r) == ["not verified: use the keypad"] and h.record()["tier"] == "unverified"
+
+
+@sync
 async def test_verify_caller_service_down_is_not_verified(tmp_path):
     from session_harness import Down
     h = good(tmp_path, client=Down())

@@ -128,20 +128,23 @@ def redact_keypad(text: str) -> str:
 
 
 _B64 = r"[A-Za-z0-9_-]"
+# Every quantifier is bounded and every rule starts only at a real word start, so hostile text (100,000 characters of "a-" or
+# "key=") costs linear time: the text is caller-controlled and the trace exporter masks whole messages.
 _SECRET_RULES = (
     # a JWT: three base64url parts holding a digit
-    (re.compile(rf"(?<!{_B64})(?=\S*\d){_B64}{{8,}}\.{_B64}{{8,}}\.{_B64}{{8,}}(?!{_B64})"), "[token]"),
-    (re.compile(r"(?i)\bbearer\s+\S{6,}"), "[token]"),
+    (re.compile(rf"(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]{{0,300}}\d){_B64}{{8,100}}\.{_B64}{{8,200}}\.{_B64}{{8,200}}(?!{_B64})"), "[token]"),
+    (re.compile(r"(?i)(?<![\w-])(?:bearer|basic)\s{1,3}\S{6,300}"), "[token]"),
+    (re.compile(r"(?<![\w-])(?:AKIA[0-9A-Z]{16}|xox[bap]-[A-Za-z0-9-]{10,200})(?![\w-])|-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----"), "[token]"),
     # name=value or name: value, where the name says it is a secret (X-Keypad-Token=..., api_key = ..., password: ...)
-    (re.compile(r"(?i)\b(?:[\w-]*token|api[_-]?key|key|secret|password|passwd|authorization)\b\s*[:=]\s*\S{8,}"), "[token]"),
-    (re.compile(r"(?i)\btoken\s+(?=\S*\d)\S{8,}"), "[token]"),
+    (re.compile(r"(?i)(?<![\w-])[\w-]{0,30}(?:token|key|secret|password|passwd|pwd|cookie|authorization)\s{0,3}[:=]\s{0,3}\S{8,200}"), "[token]"),
+    (re.compile(r"(?i)(?<![\w-])token\s{1,3}(?=\S{0,200}\d)\S{8,200}"), "[token]"),
     # known prefixes: always a token; key_, secret_, api_ and pat_ only with a digit (so "key_worker" is a name)
-    (re.compile(r"(?i)\b(?:tok|sk|pk|ghp|gho|xox[bap])_[A-Za-z0-9_]{6,}|\b(?:sk|pk|tok)-(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{6,}"), "[token]"),
-    (re.compile(r"(?i)\b(?:key|secret|api|pat)[_-](?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{6,}"), "[token]"),
-    (re.compile(r"(?i)\bcust(?:omer)?(?:[ _-]?id)?[ :=_-]*[A-Za-z]{0,3}[-_]?\d{3,}\b"), "[customer]"),
+    (re.compile(r"(?i)(?<![\w-])(?:tok|sk|pk|ghp|gho|xox[bap])_[A-Za-z0-9_]{6,200}|(?<![\w-])(?:sk|pk|tok)-(?=[A-Za-z0-9_-]{0,200}\d)[A-Za-z0-9_-]{6,200}"), "[token]"),
+    (re.compile(r"(?i)(?<![\w-])(?:key|secret|api|pat)[_-](?=[A-Za-z0-9_-]{0,200}\d)[A-Za-z0-9_-]{6,200}"), "[token]"),
+    (re.compile(r"(?i)(?<![\w-])cust(?:omer)?(?:[ _-]?id)?[ :=_-]{0,4}[A-Za-z]{0,3}[-_]?\d{3,}\b"), "[customer]"),
     # long random runs: 32 or more hex digits, or 28 or more URL-safe characters with a letter and a digit (token_urlsafe)
     (re.compile(r"(?<![0-9A-Za-z])[0-9a-fA-F]{32,}(?![0-9A-Za-z])"), "[token]"),
-    (re.compile(rf"(?<!{_B64})(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z]){_B64}{{28,}}(?!{_B64})"), "[token]"),
+    (re.compile(rf"(?<!{_B64})(?=[A-Za-z0-9_-]{{0,400}}\d)(?=[A-Za-z0-9_-]{{0,400}}[A-Za-z]){_B64}{{28,}}(?!{_B64})"), "[token]"),
 )
 
 

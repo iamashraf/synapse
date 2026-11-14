@@ -1,6 +1,7 @@
 """Guardrails for agent workers: quote untrusted text, screen it, mask output."""
 import re
 import unicodedata
+from bisect import bisect_right
 from dataclasses import dataclass, field
 
 from synapse.guard import patterns
@@ -119,9 +120,16 @@ _CODE_CUE = re.compile(rf"(?i)(?<![a-z])code(?![a-z])(?:[\s:,.\-=]+(?:is|was|are
 _MONTH = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
 _DOB = re.compile(rf"(?i)(?<![\w])\d{{1,2}}(?:st|nd|rd|th)?[\s,-]+(?:of[\s,-]+)?{_MONTH}\.?[\s,-]+['\u2019]?(?:19\d\d|200\d|2010|\d{{2}})"
                   r"(?![\d:%]|\s*(?:[ap]\.?m|pounds?|quid|pence|p|gbp|usd|eur|dollars?|euros?|percent)\b)")
-# a bare year 2011..2099 right after a month name ("effective from 1 Jan 2026", "March 2026") is a date the knowledge answers quote: readable
+# A bare year 2011..2099 right after a month name stays readable ("effective from 1 Jan 2026", "1 January 2026", "from 1 January 2011
+# to 31 December 2026"): knowledge answers quote effective dates. Only with a day number before the month or a date-context word
+# earlier on the line, and never on a line that talks about a birth (a child's DOB is a DOB). Bare "may 2026" or "June 2043" stay
+# withheld. The look-back is the 30 characters before the year, and the line facts come from one pass over the text: linear.
+# Known gap: a cue on the previous line ("my pin is" / "1 January 2026") does not reach the next line.
 _DATE_YEAR = re.compile(r"20(?:1[1-9]|[2-9]\d)")
-_AFTER_MONTH = re.compile(rf"(?i)(?<![a-z]){_MONTH}\.?[ ]+$")
+_AFTER_MONTH = re.compile(rf"(?i)(?<![a-z]){_MONTH}\.?[ ]{{1,3}}$")
+_DAY_MONTH = re.compile(rf"(?i)(?<!\w)\d{{1,2}}(?:st|nd|rd|th)?(?:[ ,-]+of)?[ ,-]+{_MONTH}\.?[ ]{{1,3}}$")
+_DATE_CONTEXT = re.compile(r"(?i)(?<![a-z])(?:effective|from|until|valid|expires|expiry|to|before|after|by|on|since)(?![a-z])")
+_BIRTH = re.compile(r"(?i)(?<![a-z])(?:born|birth|birthday|dob|date of birth)(?![a-z])")
 _CUED_ITEM = rf"(?:{_ITEM}|\b(?:hundred|thousand)\b)"
 _CUED_RUN = re.compile(rf"(?i){_CUED_ITEM}(?:[\s,.\-/;:_+]+(?:and\s+)?{_CUED_ITEM})*")
 
@@ -154,8 +162,15 @@ def redact_keypad(text: str, min_digits: int = 4) -> str:
     text = "".join("-" if unicodedata.category(c) == "Pd" or c == "\u2212" else " " if unicodedata.category(c) == "Zs" else c
                    for c in text)
 
+    starts, facts = [], []  # per line of the final text: its start, offset of its first date-context word (or None), whether it talks about a birth
+
+    def date_exempt(m):
+        tail = m.string[max(0, m.start() - 30):m.start()]
+        ctx, birth = facts[bisect_right(starts, m.start()) - 1]
+        return not birth and bool(_DAY_MONTH.search(tail) or (_AFTER_MONTH.search(tail) and ctx is not None and ctx < m.start()))
+
     def mask(m, n=min_digits):
-        if _DATE_YEAR.fullmatch(m.group()) and _AFTER_MONTH.search(m.string, 0, m.start()):
+        if starts and _DATE_YEAR.fullmatch(m.group()) and date_exempt(m):
             return m.group()
         return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= n else m.group()
 
@@ -164,6 +179,12 @@ def redact_keypad(text: str, min_digits: int = 4) -> str:
             return _CUED_RUN.sub("[number withheld]", line)
         return _CODE_CUE.sub(lambda m: m.group()[:m.start("run") - m.start()] + mask(re.fullmatch(_RUN, m["run"]), min(3, min_digits)), line)
     text = "\n".join(cue_line(line) for line in _DOB.sub("[number withheld]", text).split("\n"))
+    offset = 0
+    for line in text.split("\n"):
+        first = _DATE_CONTEXT.search(line)
+        starts.append(offset)
+        facts.append((offset + first.start() if first else None, bool(_BIRTH.search(line))))
+        offset += len(line) + 1
     return _RUN.sub(mask, text)
 
 

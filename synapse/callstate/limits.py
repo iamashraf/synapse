@@ -16,6 +16,7 @@ class CallLimiter(Protocol):
     def admit(self, client: str, now: float, call_id: str) -> Refusal | None: ...  # records the call if admitted
     def release(self, call_id: str) -> None: ...  # call ended or creation failed; unknown ids are ignored
     def mark_joined(self, call_id: str) -> None: ...  # the caller is in the room; unknown ids are ignored
+    def clear(self) -> None: ...  # forget every call and every client's history (test posture reset only)
     def take_lapsed(self, now: float) -> list[str]: ...  # ids of calls that expired (unjoined past the token life, or joined past max seconds) since the last call; each is returned once
 
 
@@ -82,6 +83,10 @@ class InMemoryCallLimiter:
             self._expire(now)
             lapsed, self._lapsed = self._lapsed, []
             return lapsed
+
+    def clear(self) -> None:
+        with self._lock:
+            self._clients.clear(), self._live.clear(), self._per_client.clear(), self._joined.clear(), self._lapsed.clear()
 
     def _drop(self, call_id: str) -> None:
         self._joined.discard(call_id)

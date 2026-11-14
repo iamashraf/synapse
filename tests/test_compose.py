@@ -184,3 +184,10 @@ def test_only_callstate_mounts_flows_and_read_only():
     assert {n: m for n, m in mounts.items() if m} == {"callstate": ["../flows:/flows:ro"]}
     assert env("callstate")["FLOWS_ROOT"] == "/flows"
     assert not any("FLOWS_ROOT" in env(n) for n in services() if n != "callstate")
+
+
+def test_callstate_test_posture_defaults_to_off_and_the_token_is_never_written_here():
+    e = env("callstate")
+    assert e["SYNAPSE_TEST_POSTURE"] == "${SYNAPSE_TEST_POSTURE:-}"  # empty unless scripts/stack.sh up --test sets it
+    assert e["TEST_RESET_TOKEN"] == "${TEST_RESET_TOKEN:-}"
+    assert not any("TEST_POSTURE" in str(s.get("environment", {})) for n, s in services().items() if n != "callstate")

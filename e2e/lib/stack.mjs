@@ -1,5 +1,5 @@
 // Reads the running stack from outside the services: the audit log, the memory database, logs and host listeners.
-// Never reads .env or any token, except intruderToken, which has a fixed script read the env file; scripts/stack.sh passes the env file to compose itself.
+// Never reads .env or any token, except intruderToken (a fixed script reads the env file) and testResetToken (the one line it needs); scripts/stack.sh passes the env file to compose itself.
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -49,8 +49,12 @@ export const stackLogs = () => run(`${ROOT}/scripts/stack.sh`, ['logs']);
 export const stackLogFiles = () =>
   Object.fromEntries(readdirSync(STACK).filter((f) => f.endsWith('.log')).map((f) => [f, readFileSync(`${STACK}/${f}`, 'utf8')]));
 
-// Seconds since the epoch when the call-state container (and so its in-memory bank) last started.
+// Seconds since the epoch when the call-state container last started. The bank is durable now: a restart keeps it.
 export const callstateStarted = () => Number(run('podman', ['inspect', '--format', '{{.State.StartedAt.Unix}}', 'synapse-callstate-1']).trim());
+
+// Seconds since the epoch from which the bank's state is known to be seed data: the later of the container's start (a fresh
+// database) and the last "bank reset" audit row. `rows` are audit rows; the reset row's ts has one-second resolution.
+export const bankSince = (rows, startedAt) => Math.max(startedAt, ...rows.filter((r) => r.action === 'bank reset').map((r) => Date.parse(r.ts) / 1000));
 
 // lsof lines without the header. lsof exits 1 both when nothing matched and when one of several -p pids has gone,
 // still printing the matches it found, so a status-1 exit keeps its stdout; anything else is an error.
@@ -124,6 +128,14 @@ const INTRUDER = 'import sys, datetime\nfrom livekit import api\n'
   + '.with_ttl(datetime.timedelta(seconds=60)).with_grants(g).to_jwt())';
 export const intruderToken = (room) => run(`${ROOT}/.venv/bin/python`, ['-c', INTRUDER, room, `${ROOT}/.env`]).trim();
 
+// The bank-reset route's credential, from the stack's env file (the line TEST_RESET_TOKEN only). It goes into one request header:
+// it is never returned in a message, logged or printed. A missing line means the stack was not started with `up --test`.
+export function testResetToken(file = `${ROOT}/.env`) {
+  const m = (existsSync(file) ? readFileSync(file, 'utf8') : '').match(/^TEST_RESET_TOKEN=(.+)$/m);
+  if (!m) throw new Error('no TEST_RESET_TOKEN in .env: start the stack with scripts/stack.sh up --test');
+  return m[1];
+}
+
 // Runs inside an agent container (python is there; nothing is installed): every TCP and UDP socket of its network namespace
 // that has a remote end (any state but LISTEN, so attempts and closing connections count too) as "proto ip:port", the addresses of the names the worker legitimately uses and the container's configured resolvers.
 export const SOCKETS = 'import json, socket, ipaddress\n'
@@ -152,8 +164,8 @@ export const AGENT_DESTINATIONS = { livekit: [9980], callstate: [8800], memory: 
 // Remote ends of `sockets` ("proto ip:port") that are not an allowed address:port pair (`allowed` = { name: [ports] }, addresses from
 // `names` = { name: [addresses] }). Not reported: loopback (the worker's own health check and its media on its own loopback),
 // DNS to one of the container's own `resolvers` (port 53, other servers are reported), and `stale`: call-state's port at another
-// address of the compose network ({ subnet: '10.89.1.0/24', port: 8800 }). That one exists because the suite restarts the call-state
-// container to reset the bank, and a worker started earlier still holds a connection to the old address until it next uses it.
+// address of the compose network ({ subnet: '10.89.1.0/24', port: 8800 }). That one exists because call-state can be restarted (the dispatch spec restarts workers, a deploy restarts call-state) and a worker
+// started earlier still holds a connection to the old address until it next uses it.
 // A poll once a second cannot see a connection that opens and closes between two polls.
 export function unexpectedDestinations(sockets, names, { allowed = AGENT_DESTINATIONS, resolvers = [], stale = null } = {}) {
   const pairs = new Set(Object.entries(allowed).flatMap(([n, ports]) => (names[n] ?? []).flatMap((ip) => ports.map((p) => `${ip}:${p}`))));

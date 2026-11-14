@@ -4,6 +4,7 @@ import { apiQuery, endpoints, request, type NavEntry } from '@/api';
 import { useMe } from '@/auth';
 import { LiveBanner } from '@/live';
 import { Avatar, Button, Icon, IconButton, Link, Segmented, iconNames, useRouter, type IconName } from '@/ui';
+import { markSessionEnding } from './providers';
 import { useTheme } from './theme';
 import { findRoute } from './RouteOutlet';
 import './AppShell.css';
@@ -44,6 +45,7 @@ function SignOut() {
       onClick={() => {
         // Stop what is in flight and drop every other screen's data, so nothing refetches and answers 401
         // ("session ended"). Only /api/me is reset: the gate then shows the truth, even if logout failed.
+        markSessionEnding();
         const me = apiQuery(endpoints.me).queryKey;
         void queryClient.cancelQueries()
           .then(() => request(endpoints.logout))

@@ -1,5 +1,5 @@
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { createQueryClient, setUnauthenticatedHandler } from '@/api';
 import { AuthProvider, useMe } from '@/auth';
 import { LiveProvider, type SourceFactory } from '@/live';
@@ -34,6 +34,13 @@ function SignedIn({ createSource, children }: { readonly createSource: SourceFac
   );
 }
 
+/** True once the session is known to be over (a 401, or a deliberate sign-out): later 401s must not show "session ended". */
+const ended = { current: false };
+/** Sign-out calls this before it asks the server to log out, so a 401 racing the logout is not read as a lost session. */
+export function markSessionEnding(): void {
+  ended.current = true;
+}
+
 interface AppProvidersProps {
   readonly children: ReactNode;
   /** Tests pass their own client and event source. */
@@ -46,9 +53,9 @@ export function AppProviders({ children, queryClient, createSource }: AppProvide
   const [client] = useState(() => queryClient ?? createQueryClient());
   const fallback = useDefaultSource(createSource !== undefined);
   const [sessionEnded, setSessionEnded] = useState(false);
-  const ended = useRef(false);
   // Any API call answered 401 sends the user to the sign-in form; the URL stays, so sign-in lands back on the same screen.
   useEffect(() => {
+    ended.current = false;
     setUnauthenticatedHandler(() => {
       if (ended.current) return;
       ended.current = true;

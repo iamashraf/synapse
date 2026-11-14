@@ -227,6 +227,30 @@ describe('session gate', () => {
     expect(screen.queryByText(messages.sessionEnded)).toBeNull();
   });
 
+  it('a 401 that lands after sign-out starts but before cleanup is not a lost session', async () => {
+    let finishLogout: () => void = () => undefined;
+    let signedOut = false;
+    setTransport((request) => {
+      if (request.url === '/api/logout') {
+        signedOut = true;
+        return new Promise<Response>((resolve) => { finishLogout = () => { resolve(new Response(null, { status: 204 })); }; });
+      }
+      if (signedOut && request.url.startsWith('/api/calls')) return Promise.resolve(fail(401, 'unauthenticated'));
+      if (signedOut && request.url === '/api/me') return Promise.resolve(fail(401, 'unauthenticated'));
+      return fixtureTransport(request);
+    });
+    setFixtureUser('supervisor');
+    renderApp('/wall');
+    await screen.findByRole('table', { name: 'Live calls' });
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => { expect(signedOut).toBe(true); });
+    await apiRequest(endpoints.calls).catch(() => undefined);
+    finishLogout();
+    expect(await screen.findByRole('heading', { name: 'Sign in to Synapse console' })).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(screen.queryByText(messages.sessionEnded)).toBeNull();
+  });
+
   it('tells the user when sign-in worked but /api/me still answers 401', async () => {
     setTransport((request) => {
       if (request.url === '/api/login') return Promise.resolve(new Response(null, { status: 204 }));

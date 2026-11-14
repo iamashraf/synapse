@@ -46,7 +46,12 @@ async function check(context, name, path, { owner, needs, ...opts } = {}) {
       const hasCanvas = () => r.page.getByLabel('Flow canvas').first().isVisible().catch(() => false);
       if (!(await hasCanvas())) {
         await r.page.goto('/flows');
-        await r.page.locator(`a[href^="/flows/${opts.viaList}"]`).first().click({ timeout: 10000 }).catch(() => {});
+        // FlowsPanel: a button "Show versions of <flow>" opens the history; VersionHistory: a link "Open <flow> <version>"
+        const version = new URL(path, 'http://x').searchParams.get('version') ?? '';
+        await r.page.getByRole('button', { name: `Show versions of ${opts.viaList}` }).click({ timeout: 10000 }).catch(() => {});
+        await r.page.getByRole('link', { name: `Open ${opts.viaList} ${version}` }).click({ timeout: 10000 }).catch(() => {});
+        await r.page.getByLabel('Flow canvas').first().waitFor({ timeout: 10000 }).catch(() => {});
+        r.text = await r.page.locator('body').innerText().catch(() => r.text);
       }
     }
     if (/not built yet/i.test(r.text)) return add(name, 'NOT YET', `screen is a placeholder, owner ${owner}`);

@@ -188,7 +188,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
 
     def audit(request, action, outcome, reason, eid=None, call_id=None):
         """The legacy log's row, checked as the chain row it mirrors: the rule and subject the request was decided on."""
-        state = request.scope.get("state", {}) if request else {}
+        state = request.scope.get("state", {})
         d, s = state.get("decision"), state.get("subject")
         try:
             ev = AuditEvent(kind="outcome", action=action, decision="ok" if outcome == "ok" else "error",
@@ -223,34 +223,22 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
         except MediaUnavailable:
             raise Refused("media_unavailable") from None
 
-    def run(action, fn, *, eid=None, call_id=None, ok="ok"):
-        """fn() or the refusal as the fixed error body, audited either way."""
-        try:
-            out = fn()
-        except EscalationRefused as e:
-            code = REFUSED.get(e.code, "conflict")
-            audit(None, action, "deny", "forbidden" if code == "not_offered_to_you" else "invalid request", eid, call_id)
-            return _fail(code)
-        except EscalationUnavailable:
-            audit(None, action, "error", "state unavailable", eid, call_id)
-            return _fail("unavailable")
-        except MediaUnavailable:
-            audit(None, action, "error", "state unavailable", eid, call_id)
-            return _fail("media_unavailable")
-        audit(None, action, "ok", ok, eid, call_id)
-        return out
+    def run(request, action, fn, *, eid=None, call_id=None, ok="ok"):
+        """fn(), or a Refused raised (the fixed error body), audited either way."""
+        with logged(request, Rec(action, eid, call_id, ok)):
+            return refusing(fn)
 
     @r.put("/staff/presence")
-    def set_presence(body: Presence, user: str | None = Depends(user_of)):
+    def set_presence(body: Presence, request: Request, user: str | None = Depends(user_of)):
         if user is None:
             return _fail("bad_request")
         def f():
             try:
                 eng.set_presence(user, body.state, body.reason, skills=body.skills, team=body.team, display_name=body.display_name)
             except EscalationRefused:
-                return _fail("move_not_allowed")
+                raise Refused("move_not_allowed") from None
             return {"state": body.state}
-        return run("presence.set", f)
+        return run(request, "presence.set", f)
 
     @r.post("/staff/heartbeat")
     def heartbeat(user: str | None = Depends(user_of)):
@@ -269,7 +257,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
                            for e in eng.queue_view("agent", user).escalations if e.state == "offered"]}
 
     @r.post("/staff/escalations/{eid}/accept")
-    def accept(eid: str, user: str | None = Depends(user_of)):
+    def accept(eid: str, request: Request, user: str | None = Depends(user_of)):
         if user is None:
             return _fail("bad_request")
         def f():
@@ -277,32 +265,32 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
                 e = eng.store.get(eid)
                 p = eng.store.presence(user)
                 if e and e.state == "offered" and e.offered_to == user and not (p and pres.signed_in(p, ctx.wall())):
-                    return _fail("session_expired")
+                    raise Refused("session_expired")
                 m = eng.accept(user, eid)
                 token = media.tokens.pop((e.call_id, user), None)
             return {"eid": m.eid, "state": m.state, "token": token, "room": f"call-{e.call_id}", "identity": f"{AGENT_PREFIX}{user}"}
-        return run("escalation.accept", f, eid=eid, ok="escalation offer accepted")
+        return run(request, "escalation.accept", f, eid=eid, ok="escalation offer accepted")
 
     @r.post("/staff/escalations/{eid}/decline")
-    def decline(eid: str, user: str | None = Depends(user_of)):
+    def decline(eid: str, request: Request, user: str | None = Depends(user_of)):
         if user is None:
             return _fail("bad_request")
         def f():
             m = eng.decline(user, eid)
             return {"eid": m.eid, "state": m.state}
-        return run("escalation.decline", f, eid=eid, ok="escalation offer declined")
+        return run(request, "escalation.decline", f, eid=eid, ok="escalation offer declined")
 
     @r.post("/staff/escalations/{eid}/say")
-    def say(eid: str, body: Say, user: str | None = Depends(user_of)):
+    def say(eid: str, body: Say, request: Request, user: str | None = Depends(user_of)):
         if user is None:
             return _fail("bad_request")
         def f():
             eng.say(user, eid, mask_display(body.text))
             return {"ok": True}
-        return run("escalation.say", f, eid=eid, ok="escalation person turn")
+        return run(request, "escalation.say", f, eid=eid, ok="escalation person turn")
 
     @r.post("/staff/escalations/media")
-    def media_event(body: Media):
+    def media_event(body: Media, request: Request):
         """LiveKit says the human agent's track appeared or the agent left; whoever relays the webhook calls this."""
         user = body.identity.removeprefix(AGENT_PREFIX)
         if not body.identity.startswith(AGENT_PREFIX) or not USER.fullmatch(user):
@@ -316,10 +304,10 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
             else:
                 eng.media_lost(body.call_id, ctx.wall())
             return {"state": eng.store.get(e.eid).state}
-        return run("escalation.media", f, call_id=body.call_id, ok="escalation live" if body.event == "track_published" else "ok")
+        return run(request, "escalation.media", f, call_id=body.call_id, ok="escalation live" if body.event == "track_published" else "ok")
 
     @r.post("/staff/wrapup")
-    def wrapup(body: Wrapup, user: str | None = Depends(user_of)):
+    def wrapup(body: Wrapup, request: Request, user: str | None = Depends(user_of)):
         if user is None:
             return _fail("bad_request")
         if body.disposition not in DISPOSITIONS:
@@ -328,7 +316,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
             eng.wrapup_saved(user, body.disposition)
             return {"state": "ready", "disposition": body.disposition}
         last = eng.store.last_final_owned_by(user)
-        return run("escalation.wrapup", f, eid=last and last.eid, call_id=last and last.call_id, ok="escalation wrap-up saved")
+        return run(request, "escalation.wrapup", f, eid=last and last.eid, call_id=last and last.call_id, ok="escalation wrap-up saved")
 
     # worker routes: the call's own worker token, like /closed (not the staff token). The gate writes the chain's terminal
     # row (a raised Refused is a refusal there too); `logged` writes the legacy one.

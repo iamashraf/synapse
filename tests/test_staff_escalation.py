@@ -413,3 +413,13 @@ def test_say_text_must_be_1_to_1000_chars_and_nothing_else(w):
     r = w.c.post(f"/staff/escalations/{eid}/say", json={"text": "hi", "extra": 1}, headers=w.h())
     assert r.status_code == 422
     assert w.c.post(f"/staff/escalations/{eid}/say", json={"text": "hi"}, headers={"X-Staff-User": "ann"}).status_code == 403
+
+
+def test_staff_refusals_are_logged_as_refusals_not_ok(w):
+    w.ready()
+    err(w.c.put("/staff/presence", json={"state": "on_call"}, headers=w.h()), 422, "move_not_allowed")
+    assert (w.rows()[-1]["outcome"], w.rows()[-1]["reason"]) == ("refused", "move not allowed")
+    eid = w.offer()
+    w.t += 46  # heartbeat ttl 45: the session expired
+    err(w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()), 409, "session_expired")
+    assert (w.rows()[-1]["outcome"], w.rows()[-1]["reason"], w.rows()[-1]["resource"]) == ("refused", "expired", f"esc:{eid}")

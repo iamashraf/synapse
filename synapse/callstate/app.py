@@ -1239,7 +1239,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, "voice_verify", "allowed")
                 return {"verified": True}
             # a wrong probe, an unenrolled or unknown customer and a locked customer give the same answer and the same row
-            if known and not locked:
+            if known and not locked and consented and score is not None:  # only a live template with consent: a stranger's probes for others lock nobody
                 note_failure(body.customer_id, "voice")
             audit(call, "voice_verify", "refused", REASON_NO_MATCH)
             return {"verified": False, "attempts_left": MAX_VOICE_ATTEMPTS - call["voice_attempts"]}

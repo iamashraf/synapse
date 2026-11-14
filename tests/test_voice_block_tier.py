@@ -186,3 +186,53 @@ def test_the_state_answer_carries_the_demo_switch_only_when_it_is_on(tmp_path, m
     assert "voice_as_strong" not in state(env)
     monkeypatch.setenv("SYNAPSE_VOICE_AS_STRONG", "1")
     assert state(env)["voice_as_strong"] is True
+
+
+def voice_failures(env, cid):
+    return env.app.state.bank.execute("SELECT voice_failures FROM customers WHERE id=?", (cid,)).fetchone()[0]
+
+
+def test_a_probe_for_a_customer_with_no_template_or_no_consent_does_not_count_toward_the_lockout(tmp_path, on):
+    env = make_env(tmp_path, VoicePrints({"C1001": unit(0)}), consent=False)  # C1001: template, no consent; C1002: neither
+    for cid in ("C1001", "C1002"):
+        assert voice(env, cid, unit(3)).json()["verified"] is False
+    assert voice_failures(env, "C1001") == voice_failures(env, "C1002") == 0
+    env = make_env(tmp_path, VoicePrints({"C1001": unit(0)}), name="b")  # template and consent: a wrong voice counts
+    assert voice(env, "C1001", unit(3)).json()["verified"] is False and voice_failures(env, "C1001") == 1
+
+
+def test_the_consent_of_another_customer_grants_no_voice_authority(tmp_path, on):
+    env = make_env(tmp_path, consent=False)  # C1001 has a template and no consent
+    env.app.state.bank.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES ('C1002','x',1.0)")
+    assert voice(env, "C1001", unit(0)).json()["verified"] is False and record(env)["tier"] == "unverified"
+
+
+@pytest.mark.parametrize("junk", ["0", "true", "yes", "", "01", "True"])
+def test_junk_flag_values_stay_off(monkeypatch, junk):
+    from synapse import specialists
+    monkeypatch.setenv("SYNAPSE_VOICE_ENROL", junk)
+    monkeypatch.setenv("SYNAPSE_VOICE_AS_STRONG", junk)
+    assert not specialists.voice_block() and not specialists.voice_as_strong()
+    assert specialists.entry_tier("lost_card") == "strong_verified" and not specialists.tier_ok("voice_verified", "get_balance")
+    assert specialists.min_tier("list_cards") == "strong_verified"
+
+
+def test_an_unknown_key_is_never_overridable_and_an_unknown_tier_is_refused(monkeypatch):
+    from synapse import specialists
+    monkeypatch.setenv("SYNAPSE_VOICE_AS_STRONG", "1")
+    assert not specialists.tier_ok("voice_verified", "no.such.key", "strong_verified")
+    assert not specialists.admitted_by_flag("voice_verified", "no.such.key", "strong_verified")
+    with pytest.raises(KeyError):
+        specialists.min_tier("no.such.key")
+    with pytest.raises(ValueError):
+        specialists.tier_ok("root", "get_balance")
+
+
+def test_staff_views_show_the_true_tier_with_the_demo_switch_on(tmp_path, monkeypatch, staff_file):  # noqa: F811
+    from test_voice_callstate import STAFF
+    monkeypatch.setenv("SYNAPSE_VOICE_AS_STRONG", "1")
+    env = make_env(tmp_path)
+    assert voice(env, "C1001", unit(0)).json() == {"verified": True}
+    assert env.c.get(f"/staff/calls/{env.id}/state", headers=STAFF).json()["tier"] == "voice_verified"
+    assert env.c.get(f"/staff/calls/{env.id}", headers=STAFF).json()["tier"] == "voice_verified"
+    assert {i["tier"] for i in env.c.get("/staff/calls", headers=STAFF).json()["items"] if i["id"] == env.id} == {"voice_verified"}

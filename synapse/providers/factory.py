@@ -57,10 +57,40 @@ def _anthropic_kwargs(r: Resolved, *, is_async: bool = True) -> dict:
     return kw  # anthropic-login passes no key: the SDK reads the login profile
 
 
+class _RequestDefaults:
+    """The client's `messages` resource with the role's thinking and effort added to every create and stream request
+    the caller did not set them on. A proxy, not an httpx hook: the SDK still builds, streams and parses the request
+    itself, so its streaming and error classes are untouched (a hook would have to rewrite the body and its length)."""
+
+    def __init__(self, inner: Any, defaults: dict):
+        self._inner, self._defaults = inner, defaults
+
+    def create(self, **kw):
+        return self._inner.create(**{**self._defaults, **kw})
+
+    def stream(self, **kw):
+        return self._inner.stream(**{**self._defaults, **kw})
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+def _with_role_settings(client: Any, r: Resolved) -> Any:
+    """The client unchanged unless the role sets thinking or effort."""
+    d: dict[str, Any] = {}
+    if r.thinking == "disabled":
+        d["thinking"] = {"type": "disabled"}
+    if r.effort:
+        d["output_config"] = {"effort": r.effort}
+    if d:
+        client.messages = _RequestDefaults(client.messages, d)  # messages is a cached_property: an instance value wins
+    return client
+
+
 def _build(r: Resolved, *, is_async: bool) -> BoundSDK:
     if r.kind.startswith("anthropic"):
         cls = anthropic.AsyncAnthropic if is_async else anthropic.Anthropic
-        return BoundSDK(cls(**_anthropic_kwargs(r, is_async=is_async)), r)
+        return BoundSDK(_with_role_settings(cls(**_anthropic_kwargs(r, is_async=is_async)), r), r)
     key = read_secret_file(r.secret_file, entry=r.entry_name) if r.secret_file else None
     return BoundSDK((AsyncOpenAICompatSDK if is_async else OpenAICompatSDK)(r, key), r)
 
@@ -167,7 +197,7 @@ def _livekit_one(r: Resolved, caching: bool):
         kw = {"max_retries": 0, **_anthropic_kwargs(r)}
         key = kw.get("api_key", "unused-profile-auth")  # the plugin insists on a key string; the login profile is what is used
         extra = {"caching": "ephemeral"} if caching and r.capabilities.caching == "ephemeral" else {}
-        return _safe_errors(lk_anthropic.LLM(model=r.model, max_tokens=1024, client=anthropic.AsyncAnthropic(**kw), api_key=key, **extra))
+        return _safe_errors(lk_anthropic.LLM(model=r.model, max_tokens=1024, client=_with_role_settings(anthropic.AsyncAnthropic(**kw), r), api_key=key, **extra))
     key = read_secret_file(r.secret_file, entry=r.entry_name) if r.secret_file else None
     compat = r.kind == "openai-compatible"
     return _safe_errors(lk_openai.LLM(
@@ -176,11 +206,12 @@ def _livekit_one(r: Resolved, caching: bool):
         client=_openai_client(r, key), _strict_tool_schema=not compat, **({"prompt_cache_breakpoints": False} if compat else {})))
 
 
-def make_livekit_llm(role: str, *, agent: str | None = None, registry: Providers | None = None, caching: bool = False,
+def make_livekit_llm(role: str, *, agent: str | None = None, registry: Providers | None = None, caching: bool | None = None,
                      pinned: Callable[[], bool] = lambda: False):
     """The LLM an AgentSession uses for this role. With a fallback list it is a GuardedFallback."""
     reg = _registry(registry)
     r = _resolve(reg, role, agent)
+    caching = r.caching if caching is None else caching  # the role's setting unless the caller says
     primary = _livekit_one(r, caching)
     if not r.fallback:
         return primary

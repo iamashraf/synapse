@@ -50,6 +50,9 @@ class Resolved:
     max_tokens_param: str
     price_spec: str | Prices
     fallback: tuple[str, ...]
+    thinking: str = "default"
+    effort: str | None = None
+    caching: bool = False
 
 
 class EgressView(Protocol):
@@ -138,6 +141,10 @@ class Providers:
         def first(attr: str):
             return next((v for b in bindings if (v := getattr(b, attr)) is not None), None)
 
+        def setting(attr: str, default):
+            """The nearest binding that sets the field explicitly (voice.<agent> first, then voice)."""
+            return next((getattr(b, attr) for b in bindings if attr in b.model_fields_set), default)
+
         rd = role_def(chain[0])
         timeout = first("timeout_s") if first("timeout_s") is not None else (
             e.timeout_s if e.timeout_s is not None else rd.timeout_s)
@@ -148,7 +155,8 @@ class Providers:
             capabilities=effective(e), data_leaves_machine=self.data_leaves_machine(e), timeout_s=timeout,
             connect_timeout_s=e.connect_timeout_s, retries=retries,
             max_tokens_param=e.max_tokens_param or ("max_completion_tokens" if e.kind == "openai" else "max_tokens"),
-            price_spec=e.prices, fallback=tuple(next((b.fallback for b in bindings if b.fallback), ())))
+            price_spec=e.prices, fallback=tuple(next((b.fallback for b in bindings if b.fallback), ())),
+            thinking=setting("thinking", "default"), effort=setting("effort", None), caching=setting("caching", False))
 
     # --- start-up check -------------------------------------------------------------------------------------------
 
@@ -171,6 +179,8 @@ class Providers:
             except SecretFileError as x:
                 return f"role {role}: entry {name} needs its key file {e.secret_file}: {x.why}"
         caps, rd = effective(e), role_def(role)
+        if bad := self._setting_problem(role, name, e, caps):
+            return bad
         lacks = sorted(n for n in rd.needs if not caps.has(n))
         if lacks:
             return f"role {role}: entry {name} (model {e.model}) lacks {', '.join(lacks)}, which the role needs"
@@ -190,6 +200,20 @@ class Providers:
             host, port = _host_port(e)
             if not egress.allows(host, port):
                 return f"role {role}: entry {name} needs {host}:{port}, which the egress allow-list does not include"
+        return None
+
+    def _setting_problem(self, role: str, name: str, e: ProviderEntry, caps: Capabilities) -> str | None:
+        """thinking, effort and caching are applied or refused, never silently dropped."""
+        r = self.resolve(role)
+        who = f"role {role}: entry {name} (model {e.model})"
+        if (r.thinking != "default" or r.effort) and not e.kind.startswith("anthropic"):
+            return f"{who} is not an Anthropic entry, so the role's thinking and effort settings cannot apply"
+        if r.thinking == "disabled" and not caps.thinking_disable:
+            return f"{who} does not accept thinking = \"disabled\", which the role sets"
+        if r.thinking == "disabled" and r.effort not in (None, "low", "medium", "high"):
+            return f"{who}: thinking = \"disabled\" is accepted only at effort high or below"
+        if r.caching and caps.caching != "ephemeral":
+            return f"{who} does not support caching = true, which the role sets"
         return None
 
     def _foreign_base_url_in_env(self) -> bool:
@@ -262,8 +286,14 @@ class Providers:
                 "data_leaves_machine": r.data_leaves_machine, "capabilities": dict(vars(r.capabilities)),
                 "probe": probe_state(r.entry_name, e, self.root) if needs_probe else "not needed",
                 "prices": r.price_spec if isinstance(r.price_spec, str) else r.price_spec.model_dump(),
-                "fallback": list(r.fallback)}})
+                "fallback": list(r.fallback), **self._settings_text(r)}})
         return rows
+
+    @staticmethod
+    def _settings_text(r: Resolved) -> dict:
+        parts = ([f"thinking {'off' if r.thinking == 'disabled' else r.thinking}"] if r.thinking != "default" else []) \
+            + ([f"effort {r.effort}"] if r.effort else []) + (["caching on"] if r.caching else [])
+        return {"settings": ", ".join(parts)} if parts else {}
 
     def _prompt_status(self, role: str) -> str | None:
         """Whether the active prompt is gated for the model of a voice role: one agent, or all that have no role of their own."""

@@ -42,7 +42,10 @@ class ChatReader:
                 await asyncio.sleep(1)
                 continue
             for ev in sorted(events, key=lambda e: e["id"]):
-                await self.handle(ev)
+                try:
+                    await self.handle(ev)
+                except Exception as e:  # the type only (never the text): one failed turn (interrupt's RESUME_FAILED) must not end the reader
+                    log.warning("chat inbound %s failed: %s", ev["id"], type(e).__name__)
 
     async def handle(self, ev: dict) -> None:
         eid = ev["id"]

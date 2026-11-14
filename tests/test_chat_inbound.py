@@ -276,3 +276,30 @@ def test_ignored_turn_is_posted_by_the_reader_with_chat_origin(monkeypatch):
         await asyncio.sleep(0.05)
     asyncio.run(go())
     assert ctx.lines == [("caller", "ignored text", "chat")]
+
+
+def test_a_turn_whose_interrupt_raises_does_not_end_the_reader(tmp_path, monkeypatch, caplog):
+    h, r, posted = mk(tmp_path)
+    batches = [[ev(1, "SECRET what is my balance")], [ev(2, "freeze my debit card")]]
+
+    async def poll(after, wait):
+        if not batches:
+            raise asyncio.CancelledError
+        return batches.pop(0)
+    monkeypatch.setattr(r._source, "chat_inbound", poll)
+    interrupt, calls = h.session.interrupt, []
+
+    async def flaky():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("RESUME_FAILED SECRET")
+        return await interrupt()
+    monkeypatch.setattr(h.session, "interrupt", flaky)
+
+    async def go():
+        with pytest.raises(asyncio.CancelledError):
+            await r.run()
+        await h._settle_after_stop()
+    h.runner.run(go())
+    assert r.cursor == 2 and "freeze my debit card" in posted  # the next turn was still fed
+    assert "chat inbound 1 failed: RuntimeError" in caplog.text and "SECRET" not in caplog.text

@@ -440,6 +440,8 @@ seed_ready() {
 }
 
 seed() {
+  # the same switch that makes `up` layer compose.demo.yaml; checked first, before any podman call
+  [ "${STACK_DEMO:-}" = 1 ] || { echo "seed FAILED: STACK_DEMO=1 is not set (the demo stack is started with STACK_DEMO=1)"; exit 1; }
   end=$(( $(date +%s) + ${SEED_WAIT_SECS:-60} ))
   for s in callstate console memory knowledge tts; do
     until seed_ready "$s"; do
@@ -470,9 +472,11 @@ seed() {
   # The roster command runs in the console container (it writes the console user DB and audit file through its own path; this
   # script writes no database). Its output is discarded: the roster holds credentials. The container copy goes on every exit.
   c=synapse-console-1 rf=/tmp/demo-roster.md host="$ROOT/secrets/demo-roster.md"
+  # the console must have the demo flag (compose.demo.yaml); only the exact value 1 passes and no other value is printed
+  [ "$(command podman exec "$c" printenv SYNAPSE_DEMO_SEED 2>/dev/null)" = 1 ] || { echo "seed FAILED: console lacks SYNAPSE_DEMO_SEED=1 (start the stack with deploy/compose.demo.yaml)"; exit 1; }
   trap 'command podman exec "$c" rm -f "$rf" >/dev/null 2>&1' EXIT
   rc=0
-  command podman exec -e SYNAPSE_DEMO_SEED=1 -e CONSOLE_INSECURE_LOOPBACK_COOKIES=1 "$c" sh -c 'umask 077; exec python -m synapse.console seed --out "$0"' "$rf" >/dev/null 2>&1 || rc=$?
+  command podman exec "$c" sh -c 'umask 077; exec python -m synapse.console seed --out "$0"' "$rf" >/dev/null 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || { echo "seed FAILED: roster seed exited $rc"; exit 1; }
   # cp makes the file with the container's mode: copy under umask 077 into the 0700 directory, then fix and check the mode
   (umask 077; command podman cp "$c:$rf" "$host" >/dev/null 2>&1) || { rm -f "$host"; echo "seed FAILED: roster copy failed"; exit 1; }

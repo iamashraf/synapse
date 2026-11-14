@@ -17,13 +17,13 @@ CALLS = """CREATE TABLE IF NOT EXISTS calls(
     record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT, caller_seen INT, created_at REAL, caller_sid TEXT,
     flow TEXT, transcript TEXT NOT NULL DEFAULT '[]', trace_id TEXT,
     ended_reason TEXT, ended_at REAL,
-    client TEXT, caller_joined INT DEFAULT 0, voice_attempts INT DEFAULT 0)"""
+    client TEXT, caller_joined INT DEFAULT 0, voice_attempts INT DEFAULT 0, trace_span TEXT)"""
 EVENTS = """CREATE TABLE IF NOT EXISTS call_events(
     seq INTEGER PRIMARY KEY AUTOINCREMENT, call_id TEXT NOT NULL, trace_id TEXT, at TEXT NOT NULL, kind TEXT NOT NULL,
     data TEXT NOT NULL)"""
 COLUMNS = ("id, room, state, customer_id, keypad_hash, worker_hash, record, pending, pending_handoff, dispatches, "
            "agent_seen, caller_seen, created_at, caller_sid, flow, transcript, trace_id, ended_reason, ended_at, "
-           "client, caller_joined, voice_attempts")
+           "client, caller_joined, voice_attempts, trace_span")
 END_REASONS = ("hangup", "closed", "expired")
 EVENT_KEYS = {"call_id", "trace_id", "at", "kind", "data"}
 EVENT_CAP = 20000  # newest rows kept
@@ -42,7 +42,7 @@ class Store:
         have = {r[1] for r in self.conn.execute("PRAGMA table_info(calls)")}
         for col, ddl in (("caller_sid", "TEXT"), ("flow", "TEXT"), ("transcript", "TEXT NOT NULL DEFAULT '[]'"), ("trace_id", "TEXT"),
                          ("ended_reason", "TEXT"), ("ended_at", "REAL"), ("client", "TEXT"),
-                         ("caller_joined", "INT DEFAULT 0"), ("voice_attempts", "INT DEFAULT 0")):
+                         ("caller_joined", "INT DEFAULT 0"), ("voice_attempts", "INT DEFAULT 0"), ("trace_span", "TEXT")):
             if col not in have:  # a file from before this column
                 self.conn.execute(f"ALTER TABLE calls ADD COLUMN {col} {ddl}")
         self.conn.execute(EVENTS)
@@ -69,13 +69,13 @@ class Store:
         if reason is not None and reason not in END_REASONS:
             raise ValueError("ended_reason must be one of " + ", ".join(END_REASONS))
         self.conn.execute(
-            f"INSERT OR REPLACE INTO calls({COLUMNS}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            f"INSERT OR REPLACE INTO calls({COLUMNS}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (call["id"], call["room"], call["state"], call["customer_id"], call["keypad_hash"], call["worker_hash"],
              call["record"].model_dump_json(), None if ended or not pending else json.dumps(pending),
              None if ended else call["pending_handoff"], call["dispatches"], int(call["agent_seen"]),
              int(call["caller_seen"]), call["created_at"], call.get("caller_sid"), json.dumps(call.get("flow")),
              json.dumps(call.get("transcript") or []), call.get("trace_id"), reason, call.get("ended_at"),
-             call.get("client"), int(call.get("caller_joined", False)), call.get("voice_attempts", 0)))
+             call.get("client"), int(call.get("caller_joined", False)), call.get("voice_attempts", 0), call.get("trace_span")))
 
     def add_events(self, rows: list[dict]) -> None:
         """Append events and trim to the newest EVENT_CAP. Joins an open tx, else runs in its own."""
@@ -115,7 +115,7 @@ class Store:
         """Rows to call dicts; tail is a fixed SQL fragment from this module, never caller text."""
         out = []
         for (cid, room, state, cust, kh, wh, rec, pend, ph, disp, a, c, created, sid, flow, transcript, trace_id,
-             ended_reason, ended_at, client, joined, va) in self.conn.execute(f"SELECT {COLUMNS} FROM calls {tail}", args).fetchall():
+             ended_reason, ended_at, client, joined, va, trace_span) in self.conn.execute(f"SELECT {COLUMNS} FROM calls {tail}", args).fetchall():
             handles = {}
             if cust:  # same order as verify builds them
                 ids = [r[0] for r in self.conn.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (cust,))]
@@ -127,7 +127,7 @@ class Store:
                         "created_at": created, "caller_sid": sid, "flow": json.loads(flow) if flow else None,
                         "transcript": json.loads(transcript), "trace_id": trace_id,
                         "ended_reason": ended_reason, "ended_at": ended_at, "client": client or "unknown",
-                        "caller_joined": bool(joined), "voice_attempts": va or 0})
+                        "caller_joined": bool(joined), "voice_attempts": va or 0, "trace_span": trace_span})
         return out
 
     def load_calls(self) -> dict[str, dict]:

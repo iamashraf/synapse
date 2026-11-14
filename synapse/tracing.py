@@ -25,6 +25,7 @@ from synapse.guard import _ITEM_RE, _RUN, _weight, mask_output, redact_keypad, r
 AGENT_KEY = "langfuse.observation.metadata.agent"
 AGENT_HEADER = "X-Synapse-Agent"
 _AGENT_RE = re.compile(r"[a-z_]{1,32}")
+_CALL_PATH = re.compile(r"/(?:staff/)?calls/([0-9a-f]{32})(?:/|$)")
 _CALL_ID_RE = re.compile(r"[0-9a-f]{32}")  # what call-state's create_call generates (token_hex(16))
 
 # Transcript-bearing keys that is_pii_attribute() does not cover (checked against livekit trace_types.py):
@@ -292,12 +293,23 @@ class _TraceRequests:
     `caller` on a fresh root span, so an anonymous client cannot forge a label or switch sampling off.
     """
 
-    def __init__(self, app, service: str, provider: TracerProvider):
+    def __init__(self, app, service: str, provider: TracerProvider,
+                 stored_trace: Callable[[str], tuple[str, str] | None] | None = None):
         self.app, self.service, self.tracer = app, service, provider.get_tracer("synapse.service")
+        self.stored_trace = stored_trace  # call id -> (trace id, parent span id): the call's own trace
+
+    def _parent(self, path: str, trusted: bool, carrier: dict) -> otel_context.Context:
+        """A bearer request's own traceparent wins; else the call's stored trace; else a fresh root."""
+        if trusted and (ctx := extract(carrier)) and trace.get_current_span(ctx).get_span_context().is_valid:
+            return ctx
+        if self.stored_trace and (m := _CALL_PATH.match(path)) and (found := self.stored_trace(m.group(1))):
+            sc = trace.SpanContext(int(found[0], 16), int(found[1], 16), is_remote=True, trace_flags=trace.TraceFlags(1))
+            return trace.set_span_in_context(trace.NonRecordingSpan(sc))
+        return otel_context.Context()
 
     async def __call__(self, scope, receive, send):
         path = scope.get("path", "")
-        if scope["type"] != "http" or not (path == "/calls" or path.startswith("/calls/")):
+        if scope["type"] != "http" or not (path == "/calls" or path.startswith("/calls/") or _CALL_PATH.match(path)):
             return await self.app(scope, receive, send)
         trusted = _has_bearer(scope)
         carrier = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"] if k == b"traceparent"}
@@ -312,7 +324,7 @@ class _TraceRequests:
 
         with self.tracer.start_as_current_span(
                 f"{self.service} {scope['method']} unmatched", kind=SpanKind.SERVER,
-                context=extract(carrier) if trusted else otel_context.Context(),
+                context=self._parent(path, trusted, carrier),
                 attributes={AGENT_KEY: agent}, record_exception=False, set_status_on_exception=False) as span:
             failed = False
             try:
@@ -343,8 +355,8 @@ class _TraceRequests:
                 span.set_attribute("synapse.refusal_reason", f"http {status}")
 
 
-def trace_requests(app, service: str, provider: TracerProvider) -> None:
-    app.add_middleware(_TraceRequests, service=service, provider=provider)
+def trace_requests(app, service: str, provider: TracerProvider, stored_trace=None) -> None:
+    app.add_middleware(_TraceRequests, service=service, provider=provider, stored_trace=stored_trace)
     inner = app.router.lifespan_context
 
     @asynccontextmanager

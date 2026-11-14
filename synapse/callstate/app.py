@@ -416,7 +416,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                        overrides={("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/transcript"): TRANSCRIPT_MAX_BODY},
                        on_refused=lambda m, size, h: refuse_oversize(m["call_id"], size, h.get(b"authorization", b"").decode("latin-1")))
     if provider := tracer_provider or make_provider("callstate"):
-        trace_requests(app, "callstate", provider)
+        trace_requests(app, "callstate", provider, stored_trace=lambda cid: stored_trace(cid))
 
     @app.exception_handler(RequestValidationError)
     def invalid(request, exc):  # fixed text: a 422 never echoes the caller's or the model's input
@@ -799,7 +799,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             used.append(secrets.token_urlsafe(24))
             with mutate(cid) as c:
                 set_worker(c, used[-1])
-            return json.dumps({"call_id": cid, "worker_token": used[-1], "resume": resume})
+            m = {"call_id": cid, "worker_token": used[-1], "resume": resume}
+            if (t := stored_trace(cid)):  # the worker parents its session span here: one trace per call
+                m["traceparent"] = f"00-{t[0]}-{t[1]}-01"
+            return json.dumps(m)
 
         dispatch_with_retry(dispatcher, "agent", f"call-{cid}", meta, sleep=dispatch_sleep)
         return used[-1]
@@ -807,9 +810,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def set_worker(c, token):
         c["worker_token"], c["worker_hash"] = token, hashlib.sha256(token.encode()).hexdigest()
 
-    def trace_id_now():
+    def trace_now():
         ctx = trace.get_current_span().get_span_context()
-        return format(ctx.trace_id, "032x") if ctx.is_valid else None
+        return (format(ctx.trace_id, "032x"), format(ctx.span_id, "016x")) if ctx.is_valid else (None, None)
+
+    def stored_trace(cid):
+        """(trace id, creation span id) of a call, live or ended; None when unknown or untraced."""
+        call = calls.get(cid) or store.get_ended(cid)
+        return (call["trace_id"], call["trace_span"]) if call and call.get("trace_id") and call.get("trace_span") else None
 
     def start_call(cid, client, body=None):
         # the line decides the flow, from the verified copy in memory. Nothing is dispatched for a refused call
@@ -824,6 +832,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             audit({"id": None, "customer_id": None}, "flow", "refused", "line unavailable")
             raise HTTPException(503, "line unavailable") from None
         keypad_token = secrets.token_urlsafe(24)
+        trace_id, trace_span = trace_now()
         # the plain tokens live in this process's dict only; the store keeps their hashes. Until a dispatch is attempted,
         # the worker hash is of a token nobody holds
         call = {"id": cid, "room": f"call-{cid}", "state": "unverified", "customer_id": None,
@@ -835,7 +844,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 "flow": flow,  # pinned for the life of the call: a later publish, rebind or rollback never reaches it
                 "dispatches": 1, "voice_attempts": 0, "agent_seen": False, "caller_seen": False, "caller_joined": False,
                 "client": client, "created_at": time.time(),
-                "transcript": [], "trace_id": trace_id_now(), "ended_reason": None, "ended_at": None}  # the last two are memory only
+                "transcript": [], "trace_id": trace_id, "trace_span": trace_span, "ended_reason": None, "ended_at": None}  # the last two are memory only
         try:  # save first: a crash after the dispatch must not leave a worker for a call nobody stored
             with lock, store.tx():
                 store.add_events([{"call_id": cid, "trace_id": call["trace_id"], "at": rfc3339(call["created_at"]),

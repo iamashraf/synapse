@@ -11,7 +11,7 @@ MIN_LEN = 13  # shorter lines (braces, "else:") match anywhere and say nothing
 
 
 def git(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], capture_output=True, text=True)
+    return subprocess.run(["git", *args], capture_output=True, text=True, errors="replace")  # .wav diffs are not utf-8
 
 
 def absent(branch: str, ours: str = "HEAD^1", head: str = "HEAD") -> dict[str, list[str]]:

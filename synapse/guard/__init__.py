@@ -134,6 +134,23 @@ _CUED_ITEM = rf"(?:{_ITEM}|\b(?:hundred|thousand)\b)"
 _CUED_RUN = re.compile(rf"(?i){_CUED_ITEM}(?:[\s,.\-/;:_+]+(?:and\s+)?{_CUED_ITEM})*")
 
 
+# A date of birth: a month name beside a day and a year, the year in any form ("14 March 88", "the fourteenth of March eighty eight",
+# "March 14th 88"); a date with no year ("on 13 November") stays readable. Or a day/month pair that is only a date ("3/14"). Withheld whole, so a 2-digit or spoken year cannot slip through.
+_DMONTH = (r"(?:january|february|march|april|may|june|july|august|september|october|november|december|"
+          r"jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.?")
+_ORD = (r"(?:\d+(?:st|nd|rd|th)?|(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|(?:thirteen|fourteen|fifteen|"
+        r"sixteen|seventeen|eighteen|nineteen|twent(?:y|ieth)|thirt(?:y|ieth))(?:th|ieth)?|twentieth|thirtieth)(?:[\s-]+(?:first|second|third|"
+        r"fourth|fifth|sixth|seventh|eighth|ninth))?)")
+_YEAR = rf"[\s,.\-]+'?(?P<y>{_ITEM}(?:[\s-]+{_ITEM})*)"
+_S = r"[\s,.\-]+"
+_DATE = re.compile(rf"(?i){_B}(?:{_ORD}(?:{_S}(?:of|the))*{_S}{_DMONTH}|{_DMONTH}{_S}(?:the{_S})?{_ORD}){_YEAR}"
+                   r"|(?<![\d/])(?:(?:1[3-9]|2\d|3[01])/(?:0?[1-9]|1[0-2])|(?:0?[1-9]|1[0-2])/(?:1[3-9]|2\d|3[01]))(?![\d/])")
+# A line that is only numbers with at least one written digit ("4 8", "123", "twenty 1") is withheld whole: a PIN or OTP given in pieces,
+# or a bare CVV. shortcut: lines of number words only ("four eight") are not, "one two three" and "ten" are pinned readable; upgrade with
+# per-call state (the agent just asked for a PIN).
+_BARE = re.compile(rf"(?i)(?=[^\d]*\d){_ITEM}(?:[\s,.\-/]+{_ITEM})*[\s.,!?]*")  # plain separators only: "2+2=4" and "1;2;3" stay readable
+
+
 def _weight(item: str) -> int:
     """How many digits an item stands for: "48" is 2, "twenty-one" is 2, "one" is 1."""
     if item[0] in "dDtT" and _REPEAT_RE.match(item):
@@ -141,7 +158,7 @@ def _weight(item: str) -> int:
     return len(item) if item[0].isdigit() else 1 if _ONES_RE.fullmatch(item) else 2
 
 
-def redact_keypad(text: str, min_digits: int = 4) -> str:
+def redact_keypad(text: str, min_digits: int = 4, bare: bool = True) -> str:
     """Mask a keypad factor (a card's last 4, a PIN) before text is stored or recalled.
 
     The text is normalised first (NFKC, so fullwidth and other Unicode digits become ASCII; format characters such as
@@ -153,7 +170,8 @@ def redact_keypad(text: str, min_digits: int = 4) -> str:
 
     It deliberately also masks what is not a code: a year, an amount, a 4-digit run of number words in a sentence
     ("one two three four people"). Failing safe costs a masked year; a missed factor costs a leaked one.
-    `min_digits` lowers the bar (1 masks every run, for text that is still being spoken).
+    `min_digits` lowers the bar (1 masks every run, for text that is still being spoken). A line of only numbers with a digit
+    in it ("4 8", "123") is withheld whole; `bare=False` turns that off, for a JSON number that is not speech.
     "double" or "triple" before one digit or digit word counts as 2 or 3 digits ("double four eight two").
     Not caught: digits split across two writes, digits with other words between them ("four, then eight, ..."),
     and homophones ("for", "to")."""
@@ -164,27 +182,39 @@ def redact_keypad(text: str, min_digits: int = 4) -> str:
 
     starts, facts = [], []  # per line of the final text: its start, offset of its first date-context word (or None), whether it talks about a birth
 
-    def date_exempt(m):
-        tail = m.string[max(0, m.start() - 30):m.start()]
-        ctx, birth = facts[bisect_right(starts, m.start()) - 1]
-        return not birth and bool(_DAY_MONTH.search(tail) or (_AFTER_MONTH.search(tail) and ctx is not None and ctx < m.start()))
+    def index(t):
+        starts.clear(), facts.clear()
+        offset = 0
+        for line in t.split("\n"):
+            first = _DATE_CONTEXT.search(line)
+            starts.append(offset)
+            facts.append((offset + first.start() if first else None, bool(_BIRTH.search(line))))
+            offset += len(line) + 1
+
+    def date_exempt(m, at):
+        tail = m.string[max(0, at - 30):at]
+        ctx, birth = facts[bisect_right(starts, at) - 1]
+        return not birth and bool(_DAY_MONTH.search(tail) or (_AFTER_MONTH.search(tail) and ctx is not None and ctx < at))
 
     def mask(m, n=min_digits):
-        if starts and _DATE_YEAR.fullmatch(m.group()) and date_exempt(m):
+        if starts and _DATE_YEAR.fullmatch(m.group()) and date_exempt(m, m.start()):
             return m.group()
         return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= n else m.group()
 
     def cue_line(line):
+        if bare and _BARE.fullmatch(line.strip()):
+            return "[number withheld]"
         if _CUE.search(line):
             return _CUED_RUN.sub("[number withheld]", line)
         return _CODE_CUE.sub(lambda m: m.group()[:m.start("run") - m.start()] + mask(re.fullmatch(_RUN, m["run"]), min(3, min_digits)), line)
+
+    def date(m):  # a bare 2011..2099 year after a day and month in a dated sentence stays readable, like the _RUN pass
+        y = m["y"]
+        return m.group() if y and _DATE_YEAR.fullmatch(y.strip(" ,.-'")) and date_exempt(m, m.start("y") + len(y) - len(y.lstrip(" ,.-'"))) else "[number withheld]"
     text = "\n".join(cue_line(line) for line in _DOB.sub("[number withheld]", text).split("\n"))
-    offset = 0
-    for line in text.split("\n"):
-        first = _DATE_CONTEXT.search(line)
-        starts.append(offset)
-        facts.append((offset + first.start() if first else None, bool(_BIRTH.search(line))))
-        offset += len(line) + 1
+    index(text)
+    text = _DATE.sub(date, text)
+    index(text)
     return _RUN.sub(mask, text)
 
 

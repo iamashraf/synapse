@@ -379,3 +379,15 @@ def test_an_at_with_unicode_digits_is_never_purged(tmp_path):
     s.conn.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES('c1', ?, 'call.transcript', ?)", (arabic, json.dumps({"text": "EVKEEP", "seq": 0})))
     n = s.purge_chat_text(NOW)
     assert n["transcript_lines"] == 0 and n["events"] == 0
+
+
+def test_a_missing_or_null_at_is_kept_and_counted(tmp_path):
+    s = Store(str(tmp_path / "s.db"))
+    lines = [{"seq": 0, "who": "caller", "text": "KEEP0"}, {"seq": 1, "at": None, "who": "caller", "text": "KEEP1"}]  # call_events.at is NOT NULL: lines only
+    s.conn.execute("INSERT INTO calls(id, channel, transcript) VALUES('c1', 'chat', ?)", (json.dumps(lines),))
+    cache = {"c1": {"channel": "chat", "transcript": json.loads(json.dumps(lines))}}
+    rows = []
+    run_once(s, cache, rows)
+    assert [l["text"] for l in json.loads(s.conn.execute("SELECT transcript FROM calls").fetchone()[0])] == ["KEEP0", "KEEP1"]
+    assert [l["text"] for l in cache["c1"]["transcript"]] == ["KEEP0", "KEEP1"]
+    assert rows[0]["reason"] == "chat_inbound=0 transcript_lines=0 events=0 skipped=2" and "KEEP" not in json.dumps(rows)

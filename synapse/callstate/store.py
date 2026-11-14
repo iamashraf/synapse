@@ -67,9 +67,8 @@ def blank_chat(lines: list[dict], call_channel: str | None, cutoff: str) -> int:
 
 
 def malformed_chat(lines: list[dict], call_channel: str | None) -> int:
-    """Chat lines with text whose `at` is present but not a valid timestamp: never purged, so counted as skipped."""
-    return sum(1 for l in lines if l.get("text") and (l.get("channel") or call_channel) == "chat"
-               and l.get("at") is not None and not valid_at(l["at"]))
+    """Chat lines with text whose `at` is missing, null or not a valid timestamp: never purged, so counted (visible, not silent)."""
+    return sum(1 for l in lines if l.get("text") and (l.get("channel") or call_channel) == "chat" and not valid_at(l.get("at")))
 
 
 class Store:

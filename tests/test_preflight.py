@@ -584,3 +584,38 @@ def test_repo_flows_guard_sees_a_changed_file_and_a_clean_tree(tmp_path):
     (repo / "flows" / "a.yaml").write_text("y")
     pp.repo_flows_untouched(repo, before, rep)
     assert [v for _, v, _ in rep.rows] == ["PASS", "FAIL"]
+
+
+# ---- configurable ports ----
+def test_set_ports_builds_the_urls_and_validates(tmp_path):
+    import pytest
+    try:
+        preflight.set_ports(18900, 18911)
+        assert (preflight.GW, preflight.CS) == ("http://127.0.0.1:18900", "http://127.0.0.1:18911")
+        for bad in ((80, 18911), (70000, 18911), (8800, 18911), (18900, 8800), (18900, 18900)):
+            with pytest.raises(ValueError):
+                preflight.set_ports(*bad)
+        assert preflight.GW == "http://127.0.0.1:18900"  # a refused pair changes nothing
+    finally:
+        preflight.set_ports(8900, 8911)
+    assert (preflight.GW, preflight.CS) == ("http://127.0.0.1:8900", "http://127.0.0.1:8911")
+
+
+def test_main_refuses_a_stack_port_before_starting_anything(capsys):
+    assert preflight.main(["--web-dir", "/nonexistent", "--gateway-port", "8800"]) == 2
+    assert "not allowed" in capsys.readouterr().err
+
+
+def test_host_check_proves_both_sides_on_the_configured_port(monkeypatch):
+    def run(port, allowed):
+        def h(q):
+            host = q.headers["host"]
+            return httpx.Response(200, json={"ok": True}) if host == f"127.0.0.1:{allowed}" else httpx.Response(403, json={"error": {"code": "host_not_allowed"}})
+        real = httpx.get
+        monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Client(transport=httpx.MockTransport(h)).get(url, **kw))
+        rep = preflight.Report()
+        preflight.host_check(rep, "http://127.0.0.1:1", port)
+        monkeypatch.setattr(httpx, "get", real)
+        return rep.rows[0][1]
+    assert run(8912, 8912) == "PASS"
+    assert run(8912, 8900) == "FAIL"  # a gateway still pinned to 8900 is caught

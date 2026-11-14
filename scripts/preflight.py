@@ -28,9 +28,34 @@ from scripts.preflight_publish import login, publish_and_bind, repo_flows_untouc
 from scripts.preflight_wire import Wire, capture_sse, fetch, fetch_flows, sse_live, sse_resume, sse_summary, wrong_password_login  # noqa: E402
 CS_PORT, GW_PORT = 8911, 8900
 CS, GW = f"http://127.0.0.1:{CS_PORT}", f"http://127.0.0.1:{GW_PORT}"
+STACK_CALLSTATE = 8800  # the compose stack's call-state: a preflight beside the stack must never take it
 CARD, PIN = "4111111111111111", "4821"  # planted fakes, the same as e2e/tests/demo-1.spec.mjs
 BUILD = "cd synapse/console/web && npm ci --ignore-scripts && npm run build"
 OWNER_CS, OWNER_GW, OWNER_UI = "call-live synapse-d1", "gateway synapse-42", "console-screens synapse-45"
+
+
+def set_ports(gateway: int, callstate: int) -> None:
+    """Sets the module's ports and URLs (main calls it once, before anything starts). Raises ValueError on a bad pair."""
+    for n in (gateway, callstate):
+        if not 1024 <= n <= 65535 or n == STACK_CALLSTATE:
+            raise ValueError(f"port {n} is not allowed: use 1024-65535 and not {STACK_CALLSTATE}")
+    if gateway == callstate:
+        raise ValueError("the gateway and call-state ports must differ")
+    global CS_PORT, GW_PORT, CS, GW
+    CS_PORT, GW_PORT = callstate, gateway
+    CS, GW = f"http://127.0.0.1:{CS_PORT}", f"http://127.0.0.1:{GW_PORT}"
+
+
+def host_check(report: Report, base: str, port: int) -> None:
+    """The gateway's Host check on its configured port: its own host:port is served, another port or name is a 403 host_not_allowed."""
+    def get(host):
+        return httpx.get(base + "/api/health", headers={"Host": host})
+    ok = get(f"127.0.0.1:{port}").status_code == 200
+    other = get(f"127.0.0.1:{port + 1}")
+    evil = get("evil.example")
+    refused = all(r.status_code == 403 and "host_not_allowed" in r.text for r in (other, evil))
+    report.add("wrong host refused, own host:port accepted", "PASS" if ok and refused else "FAIL",
+               "" if ok and refused else f"own {200 if ok else 'refused'}, other port {other.status_code}, other name {evil.status_code}")
 
 
 def mask(card: str) -> str:
@@ -308,7 +333,7 @@ def run_playwright(web: dict, report: Report, root: Path, spec: str = "preflight
     try:
         subprocess.run([npx, "playwright", "test", "-c", "playwright.preflight.config.mjs", spec], cwd=e2e, timeout=timeout, check=False,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-                       env={**os.environ, **web, "PREFLIGHT_RESULT": str(result), "PREFLIGHT_PAGES_RESULT": str(result), "PREFLIGHT_BASE": GW})
+                       env={**os.environ, **web, "PREFLIGHT_RESULT": str(result), "PREFLIGHT_PAGES_RESULT": str(result), "PREFLIGHT_BASE": GW, "PREFLIGHT_GW_PORT": str(GW_PORT)})
     except subprocess.TimeoutExpired:
         report.add("browser steps", "FAIL", f"timed out after {timeout} s")
     rows = json.loads(result.read_text()) if result.exists() else []
@@ -323,7 +348,14 @@ def main(argv=None) -> int:
     ap.add_argument("--web-dir")
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--wire-dir", nargs="?", const="results/wire", help="save the gateway's raw JSON bodies here (default folder results/wire/)")
+    ap.add_argument("--gateway-port", type=int, default=8900, help="port for the gateway (default 8900)")
+    ap.add_argument("--callstate-port", type=int, default=8911, help="port for call-state (default 8911)")
     a = ap.parse_args(argv)
+    try:
+        set_ports(a.gateway_port, a.callstate_port)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 2
     web_dir = Path(a.web_dir) if a.web_dir else REPO / "synapse/console/web/dist"
     if not (web_dir / "index.html").is_file():
         print(f"the console web build is missing at {web_dir.name}/: build it with `{BUILD}` or pass --web-dir", file=sys.stderr)
@@ -352,9 +384,7 @@ def main(argv=None) -> int:
             procs.append(start([sys.executable, "scripts/preflight_gateway.py"], gw_env))
             if report.add("gateway starts", "PASS" if wait_ready(GW, path="/api/health") else "FAIL") == "FAIL":
                 return report_out(report)
-            wrong = httpx.get(GW + "/api/health", headers={"Host": "evil.example"})
-            ok = wrong.status_code == 403 and "host_not_allowed" in wrong.text
-            report.add("wrong host refused", "PASS" if ok else "FAIL", "" if ok else f"status {wrong.status_code}")
+            host_check(report, GW, GW_PORT)
             hdr = {"X-Staff-Token": token}
             gw, wire, stop_sse, seen, sse_thread = httpx.Client(base_url=GW, timeout=10), None, threading.Event(), {}, None
             if a.wire_dir:

@@ -42,7 +42,12 @@ class ChatReader:
                 await asyncio.sleep(1)
                 continue
             for ev in sorted(events, key=lambda e: e["id"]):
-                await self.handle(ev)
+                try:
+                    await self.handle(ev)
+                except Exception as e:  # the type only (never the text): one failed turn (interrupt's RESUME_FAILED) must not end the reader
+                    log.warning("chat inbound %s failed: %s", ev["id"], type(e).__name__)
+            if events and self.cursor < max(e["id"] for e in events):  # a failed or lost turn holds the cursor: the poll would return it at once
+                await asyncio.sleep(1)
 
     async def handle(self, ev: dict) -> None:
         eid = ev["id"]
@@ -53,12 +58,14 @@ class ChatReader:
         msg = llm.ChatMessage(role="user", content=[str(ev["text"])])
         # bound to this message's id, not a shared slot: an audio turn committed while the hook awaits stays voice
         self._source.typed_ids.add(msg.id)
+        self._source.origin = "chat"  # this turn's agent lines (a fixed line the hook says) are chat, whatever came before
         recorded = asyncio.Event()  # the session recorded this turn: the house listener queues its transcript line
 
         def on_item(e):
             if e.item.type == "message" and e.item.id == msg.id:
                 recorded.set()
         sess.on("conversation_item_added", on_item)
+        lost = False
         try:
             stopped = False
             try:  # outside the claim: a confirmation reads user_state, which a claim pins to "speaking"
@@ -75,10 +82,12 @@ class ChatReader:
             except TimeoutError:
                 if not stopped:
                     log.warning("chat inbound %s: turn not recorded; cursor held", eid)
+                    lost = True
                     return
                 self._post("caller", msg.text_content or "")  # ignored by code, recorded by nobody else
         finally:
-            self._source.typed_ids.discard(msg.id)
+            if not lost:  # a lost turn keeps its id: if the session records it late, it is still typed
+                self._source.typed_ids.discard(msg.id)
             sess.off("conversation_item_added", on_item)
         self.cursor = eid
         self._seen.discard(eid)

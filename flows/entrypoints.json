@@ -8,6 +8,13 @@
       "flow": "main_line",
       "version": "v003",
       "exposure": "public"
+    },
+    "person": {
+      "label": "Person line",
+      "number": null,
+      "flow": "person_line",
+      "version": "v001",
+      "exposure": "public"
     }
   }
 }

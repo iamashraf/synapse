@@ -309,3 +309,39 @@ def test_chat_accept_returns_no_token(tmp_path, monkeypatch):
     w, cid, offers = chat_to_accept(tmp_path, monkeypatch, "chat")
     chat = w.c.post(f"/staff/escalations/{offers[0]['eid']}/accept", headers=w.h()).json()
     assert chat["token"] is None
+
+
+# ---- the person line is its own bound line (B1: each case its own flow) ----
+
+def test_the_person_line_is_bound_public_with_its_own_flow_id():
+    from synapse.flow import lines, store
+    rows = {r["id"]: r for r in lines.list_lines()}
+    p = rows["person"]
+    assert (p["flow"], p["version"], p["exposure"], p["number"]) == ("person_line", "v001", "public", None)
+    assert p["flow"] != rows["main"]["flow"]  # not inside main_line
+    assert len({r["flow"] for r in rows.values()}) == len(rows)  # every bound line runs its own flow
+    r = lines.resolve_line("person")  # validated again at resolve: the escalate step passes the validator
+    assert r.flow == "person_line" and validate(r.doc).ok
+    assert store.load_registry().flows["person_line"].versions["v001"].gate["ok"]
+
+
+# ---- a non-person flow: request_human reaches the desk (it is on every flow step when the flag is on) ----
+
+@pytest.mark.parametrize("channel", ["voice", "chat"])
+def test_request_human_from_lost_card_line_reaches_the_desk(tmp_path, monkeypatch, channel):
+    w = World(tmp_path, monkeypatch, flows_root=v002_flows(tmp_path))  # main = lost_card_line v002: no handoff_human edge
+    w.ready()
+    cid, h = new_call(w, channel)
+    assert w.app.state.calls[cid]["flow"]["name"] == "lost_card_line"
+    assert ask(w, cid, h).status_code == 200
+    w.app.state.escalation.tick()
+    offers = w.c.get("/staff/escalations/offers", headers=w.h()).json()["offers"]
+    assert [(o["call_id"], o["kind"]) for o in offers] == [(cid, channel)]
+    assert step_of(w, cid) == "front"  # no edge: the position stays, the escalation stands
+
+
+def test_every_flow_agent_step_gets_request_human_when_the_flag_is_on():
+    from synapse.workers.lost_card import LostCard
+    d = load_file(__import__("pathlib").Path("flows/lost_card_line/v002.yaml"))[0]
+    for cls, sid in ((FrontDoor, "front"), (LostCard, "lost_card")):
+        assert "request_human" in {t.id for t in cls(step=d.steps[sid], humans=True)._step_tools(d.steps[sid])}

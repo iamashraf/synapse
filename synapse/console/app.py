@@ -4,7 +4,9 @@ The OpenAPI document is committed at synapse/console/web/src/api/openapi.json fo
 Later tasks that add or change a route regenerate it: python -m synapse.console openapi
 (the test suite fails while the file is stale).
 """
+import dataclasses
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Sequence
 
@@ -21,6 +23,7 @@ from .store import init
 from .throttle import RateLimit, Throttle
 from .users import Users
 from .errors import ApiError
+from .calls_api import CallsConfig, build_router as build_calls_router, make_hub
 from .flows_api import FlowsConfig, build_router as build_flows_router
 
 MAX_BODY = 1024 * 1024  # the API carries JSON documents, nothing large
@@ -112,11 +115,22 @@ def _static_file(web_dir: Path | None, rel: str) -> Path | None:
 def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = (), max_body: int = MAX_BODY,
                data_dir: Path | None = None, clock=time.time, insecure_loopback_cookies: bool = False,
                audit: AuditWriter | None = None, second_factor: SecondFactor | None = None,
-               flows: FlowsConfig | None = None) -> FastAPI:
+               flows: FlowsConfig | None = None, calls: CallsConfig | None = None) -> FastAPI:
     """data_dir holds users, sessions and the audit file; without it the staff routes are not mounted.
     flows (the flow and prompt roots and the publish_event, adopt and reload seams) mounts the catalogue, flow and line routes.
     insecure_loopback_cookies drops the cookie's Secure flag: only for HTTP on a loopback address."""
-    app = FastAPI(title="Synapse console", docs_url=None, redoc_url=None, openapi_url=None)
+    @asynccontextmanager
+    async def lifespan(app):
+        hub = getattr(app.state, "hub", None)
+        if hub is not None:
+            hub.start()
+        try:
+            yield
+        finally:
+            if hub is not None:
+                await hub.stop()
+
+    app = FastAPI(title="Synapse console", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     errors.install(app, secure)
     hosts = DEV_HOSTS if insecure_loopback_cookies else (HOST,)
     app.add_middleware(_Limit, limit=max_body)
@@ -135,8 +149,13 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
                             limiter=RateLimit(clock),
                             origins=frozenset(("http://" if insecure_loopback_cookies else "https://") + h for h in hosts))
         app.include_router(build_router())
+        calls = calls or CallsConfig(client=None)  # no call-state: the calls routes answer 503
+        hub = app.state.hub = make_hub(calls)
         if flows is not None:
+            sink = flows.publish_event  # the configured sink still gets every event; the hub gets it too
+            flows = dataclasses.replace(flows, publish_event=lambda kind, payload: (sink(kind, payload), hub.publish(kind, payload)))
             app.include_router(build_flows_router(flows))
+        app.include_router(build_calls_router(calls, hub))
     for r in routers:
         app.include_router(r)
 

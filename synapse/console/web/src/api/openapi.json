@@ -86,6 +86,392 @@
         "title": "BindIn",
         "type": "object"
       },
+      "CallDetail": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "can": {
+            "items": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "title": "Can",
+            "type": "array"
+          },
+          "ended_reason": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended Reason"
+          },
+          "flow": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow"
+          },
+          "graph_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "maxLength": 200,
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "path": {
+            "items": {
+              "$ref": "#/components/schemas/PathItem"
+            },
+            "title": "Path",
+            "type": "array"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "enum": [
+              "live",
+              "ended"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "step_entered_at": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Entered At"
+          },
+          "step_type": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Type"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Id"
+          },
+          "trace_ref": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Ref"
+          },
+          "transcript": {
+            "items": {
+              "$ref": "#/components/schemas/TranscriptItem"
+            },
+            "title": "Transcript",
+            "type": "array"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "can",
+          "transcript",
+          "path"
+        ],
+        "title": "CallDetail",
+        "type": "object"
+      },
+      "CallItem": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "can": {
+            "items": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "title": "Can",
+            "type": "array"
+          },
+          "flow": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow"
+          },
+          "id": {
+            "maxLength": 200,
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "enum": [
+              "live",
+              "ended"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "step_entered_at": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Entered At"
+          },
+          "step_type": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Type"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Id"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "can"
+        ],
+        "title": "CallItem",
+        "type": "object"
+      },
+      "CallList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CallItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CallList",
+        "type": "object"
+      },
       "CatalogueOut": {
         "additionalProperties": false,
         "properties": {
@@ -431,6 +817,26 @@
         "title": "GateOut",
         "type": "object"
       },
+      "GraphRef": {
+        "properties": {
+          "flow": {
+            "maxLength": 2000,
+            "title": "Flow",
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 2000,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "flow",
+          "version"
+        ],
+        "title": "GraphRef",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -639,6 +1045,32 @@
         "title": "LineOut",
         "type": "object"
       },
+      "PathItem": {
+        "properties": {
+          "at": {
+            "maxLength": 200,
+            "title": "At",
+            "type": "string"
+          },
+          "event": {
+            "maxLength": 2000,
+            "title": "Event",
+            "type": "string"
+          },
+          "step": {
+            "maxLength": 2000,
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "event",
+          "at"
+        ],
+        "title": "PathItem",
+        "type": "object"
+      },
       "Pinned": {
         "additionalProperties": false,
         "properties": {
@@ -772,6 +1204,40 @@
           "state_changing"
         ],
         "title": "ToolOut",
+        "type": "object"
+      },
+      "TranscriptItem": {
+        "properties": {
+          "at": {
+            "maxLength": 200,
+            "title": "At",
+            "type": "string"
+          },
+          "flag": {
+            "title": "Flag",
+            "type": "null"
+          },
+          "text": {
+            "maxLength": 2000,
+            "title": "Text",
+            "type": "string"
+          },
+          "who": {
+            "enum": [
+              "caller",
+              "agent",
+              "system"
+            ],
+            "title": "Who",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "who",
+          "text"
+        ],
+        "title": "TranscriptItem",
         "type": "object"
       },
       "ValidateIn": {
@@ -953,6 +1419,90 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/calls": {
+      "get": {
+        "operationId": "list_calls_api_calls_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "live",
+              "enum": [
+                "live",
+                "ended",
+                "all"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Calls"
+      }
+    },
+    "/api/calls/{call_id}": {
+      "get": {
+        "operationId": "get_call_api_calls__call_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Call"
+      }
+    },
     "/api/catalogue": {
       "get": {
         "operationId": "get_catalogue_api_catalogue_get",
@@ -969,6 +1519,24 @@
           }
         },
         "summary": "Get Catalogue"
+      }
+    },
+    "/api/events": {
+      "get": {
+        "operationId": "stream_api_events_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-sent events"
+          }
+        },
+        "summary": "Stream"
       }
     },
     "/api/flows": {

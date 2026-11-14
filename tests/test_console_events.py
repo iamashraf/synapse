@@ -1,0 +1,282 @@
+"""The event hub and GET /api/events (SSE): ring, resume, reset, queues, streams per session, role filter, acceptance."""
+import asyncio
+import json
+import logging
+import threading
+import time
+
+import pytest
+
+from console_fixtures import CALL, PLANTED, TRACE, calls_env
+from synapse.console import events
+from synapse.console.errors import ApiError
+
+NAME = "lost_card_line"
+
+
+def poll(env):
+    asyncio.run(env.app.state.hub.poll_once())
+
+
+def kinds(env):
+    return [e.kind for e in env.app.state.hub.ring]
+
+
+def sse(env, c, path="/api/events", after=0.4, kill=None, **kw):
+    """Read a whole stream. It stays open until the session ends, so end it `after` seconds in."""
+    kill = kill or (lambda: env.app.state.ctx.sessions.destroy_user(c.id))
+    t = threading.Timer(after, kill)
+    t.start()
+    try:
+        return c.get(path, **kw)
+    finally:
+        t.join()
+
+
+def parse(text):
+    out = []
+    for block in text.split("\n\n"):
+        f = dict(line.split(": ", 1) for line in block.split("\n") if ": " in line and not line.startswith(": "))
+        if "event" in f:
+            out.append({"id": int(f["id"]) if "id" in f else None, "event": f["event"], "data": json.loads(f["data"])})
+    return out
+
+
+# ---- hub ----------------------------------------------------------------------------------------------------------
+
+def test_ids_increase_and_the_ring_evicts_the_oldest(tmp_path):
+    env = calls_env(tmp_path, ring_size=3)
+    hub = env.app.state.hub
+    ids = [hub.publish("flow.published", {"flow": "f", "version": "v001", "sha256": "0" * 64}) for _ in range(5)]
+    assert ids == [1, 2, 3, 4, 5] and [e.id for e in hub.ring] == [3, 4, 5]
+
+
+def test_since_resumes_or_asks_for_a_reset(tmp_path):
+    env = calls_env(tmp_path, ring_size=3)
+    hub = env.app.state.hub
+    assert hub.since(None) == ([], False)
+    for _ in range(5):
+        hub.publish("line.bound", {"line": "main", "flow": "f", "version": "v001"})
+    assert [e.id for e in hub.since(3)[0]] == [4, 5] and hub.since(5) == ([], False)
+    assert hub.since(2)[0] == [e for e in hub.ring] and hub.since(2)[1] is False  # 2 is just before the oldest kept
+    assert hub.since(1) == ([], True)    # older than the ring
+    assert hub.since(99) == ([], True)   # ahead of it: the gateway restarted
+
+
+def test_polling_relays_call_state_in_order_with_exact_shapes(tmp_path):
+    env = calls_env(tmp_path)
+    poll(env)  # first poll fixes the cursor "from now"
+    env.cs.scenario(CALL)
+    poll(env)
+    hub = env.app.state.hub
+    assert kinds(env) == ["call.started", "call.step", "call.step", "call.transcript", "call.ended"]
+    assert [e.id for e in hub.ring] == [1, 2, 3, 4, 5]
+    started, step, _, say, end = (e.data for e in hub.ring)
+    assert started["id"] == CALL and started["step"] == "block" and started["trace_id"] == TRACE and "can" not in started
+    assert step == {"id": CALL, "step": "verify", "event": "caller_ready", "at": step["at"]}
+    assert set(say) == {"id", "at", "who", "text", "flag"} and say["flag"] is None
+    assert end == {"id": CALL, "at": end["at"], "reason": "hangup"}
+
+
+def test_call_started_is_still_emitted_when_the_detail_fetch_fails(tmp_path):
+    env = calls_env(tmp_path)
+    poll(env)
+    env.cs.start(CALL)
+    env.cs.fail_get = True
+    poll(env)
+    d = env.app.state.hub.ring[0].data
+    assert d["id"] == CALL and d["line"] == "main" and d["flow"] == NAME and d["step"] is None and d["agent"] is None
+
+
+def test_a_gap_appends_a_reset(tmp_path):
+    env = calls_env(tmp_path)
+    poll(env)
+    env.cs.start(CALL)
+    poll(env)
+    env.cs.gap_before = 10 ** 6
+    poll(env)
+    assert kinds(env) == ["call.started", "reset"]
+
+
+def test_the_poller_survives_garbage_and_backs_off(tmp_path, caplog):
+    caplog.set_level(logging.INFO)
+    env = calls_env(tmp_path)
+    hub = env.app.state.hub
+    poll(env)
+    env.cs.garbage = True
+    for _ in range(12):
+        poll(env)
+    assert hub.backoff == 10.0 and not list(hub.ring)
+    assert sum('"event": "poll_failed"' in r.message for r in caplog.records) >= 1
+    env.cs.garbage = False
+    env.cs.start(CALL)
+    poll(env)
+    assert hub.backoff == 0 and kinds(env) == ["call.started"]
+
+
+def test_a_malformed_event_is_skipped_not_fatal(tmp_path):
+    env = calls_env(tmp_path)
+    poll(env)
+    env.cs.start(CALL)
+    env.cs.events_log.append({"seq": 99, "kind": "call.step", "id": "NOT HEX", "trace_id": None, "at": "x", "data": {}})
+    env.cs.seq = 99
+    poll(env)
+    assert kinds(env) == ["call.started"]
+
+
+def test_flow_and_line_events_from_the_routes_feed_the_same_ring(tmp_path):
+    env = calls_env(tmp_path, "candidate")
+    sha = env.admin.get(f"/api/flows/{NAME}/versions/v001").json()["sha256"]
+    assert env.admin.post(f"/api/flows/{NAME}/versions/v001/publish", json={"sha256": sha}, headers=env.admin.h).status_code == 200
+    e = env.app.state.hub.ring[0]
+    assert (e.kind, e.data) == ("flow.published", {"flow": NAME, "version": "v001", "sha256": sha})
+    assert env.events and env.events[0][0] == "flow.published"  # the configured sink still gets it
+
+
+def test_poller_starts_and_stops_with_the_app_and_leaks_no_thread(tmp_path):
+    from fastapi.testclient import TestClient
+    env = calls_env(tmp_path)
+    before = threading.active_count()
+    with TestClient(env.app):
+        env.cs.requests.clear()
+        time.sleep(0.2)
+        assert env.cs.requests  # polling
+    n = len(env.cs.requests)
+    time.sleep(0.15)
+    assert len(env.cs.requests) == n and env.app.state.hub.task is None
+    assert threading.active_count() <= before
+
+
+def test_stream_accounting_allows_three_per_session(tmp_path):
+    hub = calls_env(tmp_path).app.state.hub
+    for _ in range(3):
+        hub.acquire("s1")
+    with pytest.raises(ApiError) as e:
+        hub.acquire("s1")
+    assert e.value.status == 429 and e.value.code == "too_many_streams"
+    hub.acquire("s2")
+    hub.release("s1")
+    hub.acquire("s1")
+
+
+def test_a_full_queue_becomes_a_reset_and_closes():
+    s = events.Subscriber(size=2)
+    for i in range(3):
+        s.put(i, "call.step", {})
+    assert s.closed and [f.kind for f in s.drain()] == ["reset"]
+
+
+def test_the_role_filter_fails_closed():
+    from synapse.console.users import User
+    sup, agent = User(1, "s", "supervisor"), User(2, "a", "agent")
+    step = {"id": CALL, "step": "x", "event": "y", "at": "t"}
+    assert events.visible(sup, "call.step", step) and events.visible(sup, "flow.published", {}) and events.visible(agent, "reset", {})
+    assert not events.visible(agent, "call.step", step)                      # no owner field: denied
+    assert not events.visible(agent, "call.step", {**step, "owner_id": 3})   # someone else's
+    assert events.visible(agent, "call.step", {**step, "owner_id": 2})
+    assert not events.visible(agent, "flow.published", {}) and not events.visible(sup, "unknown.kind", {})
+
+
+# ---- the stream ---------------------------------------------------------------------------------------------------
+
+def test_acceptance_a_whole_call_over_one_stream_masked(tmp_path, caplog):
+    caplog.set_level(logging.INFO)
+    env = calls_env(tmp_path)
+    poll(env)
+    threading.Timer(0.15, env.cs.scenario).start()
+    from fastapi.testclient import TestClient
+    with TestClient(env.app):  # runs the poller
+        r = sse(env, env.sup, after=0.6)
+    assert r.status_code == 200
+    got = parse(r.text)
+    assert [g["event"] for g in got] == ["call.started", "call.step", "call.step", "call.transcript", "call.ended"]
+    ids = [g["id"] for g in got]
+    assert ids == sorted(ids) and len(set(ids)) == 5
+    assert got[0]["data"]["can"] == ["calls.watch"] and got[0]["data"]["id"] == CALL
+    assert got[3]["data"]["text"].count("****") >= 2 and got[4]["data"]["reason"] == "hangup"
+    detail, listing = env.admin.get(f"/api/calls/{CALL}").text, env.admin.get("/api/calls?state=all").text
+    for text in (r.text, detail, listing, caplog.text, json.dumps(env.audit.rows)):
+        for bad in PLANTED:
+            assert bad not in text, bad
+    assert any(CALL in rec.message and "call_event" in rec.message for rec in caplog.records)
+
+
+def test_headers_retry_first_and_pings(tmp_path):
+    env = calls_env(tmp_path)
+    r = sse(env, env.sup, after=0.45)
+    assert r.headers["content-type"].startswith("text/event-stream") and r.headers["cache-control"] == "no-store"
+    assert r.headers["x-accel-buffering"] == "no" and r.text.startswith("retry: 2000\n\n")
+    assert r.text.count(": ping") >= 2
+
+
+def seeded(tmp_path, **kw):
+    env = calls_env(tmp_path, **kw)
+    poll(env)
+    env.cs.scenario(CALL)
+    poll(env)
+    return env
+
+
+def test_resume_by_header_and_by_query_and_nothing_replays_without_an_id(tmp_path):
+    env = seeded(tmp_path)
+    by_header = parse(sse(env, env.session("sam"), headers={"Last-Event-ID": "3"}).text)  # each stream's end logs its user out
+    by_query = parse(sse(env, env.session("sam"), "/api/events?last_event_id=3").text)
+    assert [g["id"] for g in by_header] == [g["id"] for g in by_query] == [4, 5]
+    assert parse(sse(env, env.session("sam")).text) == []  # live only
+
+
+@pytest.mark.parametrize("last", ["99", "abc", "-1"])
+def test_an_id_ahead_or_unreadable_gets_one_reset(tmp_path, last):
+    env = seeded(tmp_path)
+    got = parse(sse(env, env.sup, f"/api/events?last_event_id={last}").text)
+    assert [g["event"] for g in got] == ["reset"] and got[0]["data"] == {}
+
+
+def test_an_id_older_than_the_ring_gets_one_reset(tmp_path):
+    env = seeded(tmp_path, ring_size=2)
+    got = parse(sse(env, env.sup, headers={"Last-Event-ID": "1"}).text)
+    assert [g["event"] for g in got] == ["reset"]
+
+
+def test_a_replay_larger_than_the_queue_resets_and_closes(tmp_path):
+    env = seeded(tmp_path, queue_size=2)
+    t0 = time.time()
+    r = env.sup.get("/api/events?last_event_id=0")  # no killer: it must close by itself
+    assert [g["event"] for g in parse(r.text)] == ["reset"] and time.time() - t0 < 1.5
+
+
+def test_a_fourth_stream_is_429(tmp_path):
+    env = calls_env(tmp_path)
+    hub = env.app.state.hub
+    sid = env.sup.cookies.get(env.app.state.ctx.cookie_name)
+    for _ in range(3):
+        hub.acquire(sid)
+    r = env.sup.get("/api/events")
+    assert r.status_code == 429 and r.json()["error"]["code"] == "too_many_streams"
+    hub.release(sid)
+    assert sse(env, env.sup, after=0.2).status_code == 200
+
+
+def test_the_stream_ends_within_a_second_of_logout_disable_or_expiry(tmp_path):
+    env = calls_env(tmp_path)
+    ctx = env.app.state.ctx
+    for how in ("destroy", "disable", "expire"):
+        name = "u_" + how
+        ctx.users.add_user(name, "correct horse battery", "supervisor")
+        c, hit = env.session(name), {}
+
+        def kill(how=how, name=name, c=c):
+            hit["t"] = time.time()
+            if how == "destroy":
+                ctx.sessions.destroy_user(c.id)
+            elif how == "disable":
+                ctx.users.disable(name)
+            else:
+                env.clock.t += 20 * 60
+        sse(env, c, after=0.3, kill=kill)
+        assert time.time() - hit["t"] < 1.0, how
+
+
+def test_an_agent_stream_carries_nothing_but_the_reset_rule(tmp_path):
+    env = seeded(tmp_path)
+    assert parse(sse(env, env.agent, "/api/events?last_event_id=0").text) == []

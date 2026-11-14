@@ -178,3 +178,49 @@ def test_dates_in_exported_content_are_withheld_by_policy():  # accepted tighten
 def test_card_pin_and_last_four_forms_are_masked_in_attributes_too(text):
     out = str(export_one({"gen_ai.input.messages": f"user said {text} ok"}).attributes)
     assert not re.search(r"\d{4}|four eight|one one one", out)
+
+
+# livekit puts content into JSON text (escaped) and lists before the exporter sees it
+import json as _json  # noqa: E402
+from opentelemetry.trace import Status, StatusCode  # noqa: E402
+
+
+def leaked(out: str) -> bool:
+    text = _json.dumps(out) if not isinstance(out, str) else out
+    plain = text.encode().decode("unicode_escape", errors="ignore") if "\\u" in text or "\\n" in text else text
+    return bool(re.search(r"[4４][^0-9a-z]{0,8}[8８][^0-9a-z]{0,8}[2２][^0-9a-z]{0,8}[1１]", plain)
+                or re.search(r"(?i)four\W+eight\W+two\W+one", plain))
+
+
+JSON_PINS = ["4 8 2 1", "4\n8\n2\n1", "4–8–2–1", "4​8​2​1", "４８２１",
+             "four\neight\ntwo\none", "4\t8\t2\t1", "4821"]
+
+
+@pytest.mark.parametrize("key", ["lk.pii.chat_ctx", "gen_ai.input.messages", "gen_ai.output.messages", "gen_ai.tool.call.arguments"])
+@pytest.mark.parametrize("pin", JSON_PINS)
+def test_a_pin_inside_json_text_is_masked(key, pin):
+    chat = _json.dumps([{"role": "user", "content": [f"my pin is {pin} thanks"]}, {"role": "assistant", "content": "ok"}])
+    nested = _json.dumps({"arguments": _json.dumps({"note": f"pin {pin}"})})
+    for value in (chat, nested):
+        out = export_one({key: value}).attributes[key]
+        assert not leaked(out), out
+        assert _json.loads(out)  # still valid JSON for the viewer
+
+
+def test_list_and_bytes_values_under_content_keys_are_masked():
+    s = export_one({"some.key": ["my pin is 4821", "ok"], "other.key": b"pin 4821"})
+    assert "4821" not in str(s.attributes)
+
+
+def test_status_description_is_masked():
+    inner = InMemorySpanExporter()
+    p = TracerProvider()
+    p.add_span_processor(SimpleSpanProcessor(MaskingExporter(inner)))
+    with p.get_tracer("t").start_as_current_span("s") as span:
+        span.set_status(Status(StatusCode.ERROR, "failed for pin 4821"))
+    assert "4821" not in inner.get_finished_spans()[0].status.description
+
+
+@pytest.mark.parametrize("key", ["lk.user_text", "lk.something.else", "synapse", "synapsex.text", "gen_ai.usagex"])
+def test_the_allowlist_prefixes_do_not_match_near_keys(key):
+    assert "4821" not in str(export_one({key: "pin 4821"}).attributes)

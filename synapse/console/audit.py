@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Protocol
 
 REASONS = frozenset({"sign_in_failed", "rate_limit", "locked", "sha_mismatch", "stale_base", "invalid_flow",
-                     "publish_refused", "stale_binding", "bind_refused", "denied", "csrf_invalid", "ok"})
+                     "publish_refused", "stale_binding", "bind_refused", "denied", "csrf_invalid", "upstream_down", "ok"})
 
 
 class AuditWriter(Protocol):

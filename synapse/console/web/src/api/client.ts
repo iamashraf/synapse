@@ -83,7 +83,7 @@ function parseJson(text: string): unknown {
 }
 
 /** The contract's error body: `{"error": {code, message, ref, details?}}`. */
-function httpError(describe: string, status: number, payload: unknown): ApiError {
+export function httpError(describe: string, status: number, payload: unknown): ApiError {
   const outer = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>)['error'] : undefined;
   const fields = typeof outer === 'object' && outer !== null ? (outer as Record<string, unknown>) : {};
   const text = (key: string) => (typeof fields[key] === 'string' ? fields[key] : undefined);

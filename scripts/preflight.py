@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,6 +23,7 @@ import httpx
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))  # run as a script
+from scripts.preflight_wire import Wire, capture_sse, fetch, wrong_password_login  # noqa: E402
 CS_PORT, GW_PORT = 8911, 8900
 CS, GW = f"http://127.0.0.1:{CS_PORT}", f"http://127.0.0.1:{GW_PORT}"
 CARD, PIN = "4111111111111111", "4821"  # planted fakes, the same as e2e/tests/demo-1.spec.mjs
@@ -263,6 +265,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--web-dir")
     ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--wire-dir", nargs="?", const="results/wire", help="save the gateway's raw JSON bodies here (default folder results/wire/)")
     a = ap.parse_args(argv)
     web_dir = Path(a.web_dir) if a.web_dir else REPO / "synapse/console/web/dist"
     if not (web_dir / "index.html").is_file():
@@ -292,6 +295,15 @@ def main(argv=None) -> int:
             ok = wrong.status_code == 403 and "host_not_allowed" in wrong.text
             report.add("wrong host refused", "PASS" if ok else "FAIL", "" if ok else f"status {wrong.status_code}")
             hdr = {"X-Staff-Token": token}
+            gw, wire, stop_sse = httpx.Client(base_url=GW, timeout=10), None, threading.Event()
+            if a.wire_dir:
+                wire = Wire(REPO / a.wire_dir, [token, password])
+                login = gw.post("/api/login", headers={"Origin": GW}, json={"username": name, "password": password})
+                report.add("wire login", "PASS" if login.status_code == 204 else "FAIL", f"status {login.status_code}")
+                fetch(gw, wire, report, "me", "/api/me")
+                fetch(gw, wire, report, "health", "/api/health")
+                wrong_password_login(gw, wire, report, name, GW, secrets.token_hex)
+                threading.Thread(target=capture_sse, args=(gw, wire, report, stop_sse), daemon=True).start()
             with httpx.Client(base_url=CS, timeout=10) as c:
                 call = play_call(c, CS, w.handoff, report, token)
                 if call.get("id"):
@@ -307,6 +319,13 @@ def main(argv=None) -> int:
             web = {"PREFLIGHT_USER": name, "PREFLIGHT_PASSWORD": password, "PREFLIGHT_CALL_ID": call.get("id", ""),
                    "PREFLIGHT_LIVE_ID": live.json().get("call_id", "") if live.status_code == 200 else "",
                    "PREFLIGHT_CARD": CARD, "PREFLIGHT_PIN": PIN}
+            if wire:
+                fetch(gw, wire, report, "calls", "/api/calls", state="live")
+                for cid in (call.get("id"), web["PREFLIGHT_LIVE_ID"]):  # one after the end, one while live
+                    if cid:
+                        fetch(gw, wire, report, "call", f"/api/calls/{cid}", cid)
+                stop_sse.set()
+                time.sleep(0.5)  # lets the stream thread write its row
             run_playwright(web, report, w.root)
             run_playwright(web, report, w.root, "preflight-pages.spec.mjs", 300)
         except Exception as e:  # a real failure of the script itself: name the type only

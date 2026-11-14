@@ -1,8 +1,9 @@
 """Demo-2 preflight, offline half: for each of the 5 cases in notes/sdd/tracks/demo-2.md, does a flow exist, load,
 pass the gate's static checks and carry the tools and handoffs that case needs? No stack, no model, no request.
 
-Run: .venv/bin/python scripts/preflight_demo2.py   Prints PASS / NOT YET / FAIL per check; exits 1 only on a FAIL.
+Run: .venv/bin/python scripts/preflight_demo2.py [--strict]   Prints PASS / NOT YET / FAIL per check; exits 1 only on a FAIL (with --strict, on a NOT YET too).
 NOT YET means 1a's flow for that case is not on this branch. Tool names are 1a's; flow folder names and the handoff event are provisional until 1a edits CASES."""
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,7 +40,7 @@ CASES = (
 
 
 def latest(flow: str, root: Path) -> Path | None:
-    versions = sorted((root / flow).glob("v*.yaml"))
+    versions = sorted((root / flow).glob("v*.yaml"), key=lambda f: int(re.sub(r"\D", "", f.stem) or 0))  # v10 after v2
     return versions[-1] if versions else None
 
 
@@ -72,12 +73,15 @@ def check_case(case: Case, report: Report, root: Path = store.FLOWS_ROOT) -> Non
         report.add(f"{case.name}: has a {case.handoff_event} edge", "PASS" if case.handoff_event in events else "FAIL")
 
 
-def main(root: Path = store.FLOWS_ROOT) -> int:
+def main(argv=None, root: Path = store.FLOWS_ROOT) -> int:
+    strict = "--strict" in (argv if argv is not None else sys.argv[1:])
     report = Report()
     for case in CASES:
         check_case(case, report, root)
     print(report.summary())
-    return report.exit_code()
+    n = {v: sum(r[1] == v for r in report.rows) for v in ("PASS", "NOT YET", "FAIL")}
+    print(f"{n['PASS']} PASS, {n['NOT YET']} NOT YET, {n['FAIL']} FAIL" + ("" if n["NOT YET"] == 0 else "  (not demo-ready until NOT YET is 0)"))
+    return report.exit_code() or int(strict and n["NOT YET"] > 0)
 
 
 if __name__ == "__main__":

@@ -271,7 +271,21 @@ def standin(tmp_path, monkeypatch):
     return d
 
 
+def _by_dir_fd(p, how):
+    """Open the file by its bare name relative to a directory descriptor: the name alone shows neither the directory nor the file."""
+    p = Path(p)
+    dfd = _REAL_OS_OPEN(p.parent, os.O_RDONLY)
+    try:
+        if how == "os.open":
+            return os.open(p.name, os.O_RDONLY, dir_fd=dfd)
+        return open(p.name, opener=lambda name, flags: _REAL_OS_OPEN(name, flags, dir_fd=dfd))
+    finally:
+        os.close(dfd)
+
+
 OPENERS = {
+    "os.open dir_fd": lambda p: _by_dir_fd(p, "os.open"),
+    "open opener dir_fd": lambda p: _by_dir_fd(p, "open"),
     "open": lambda p: open(p),
     "io.open": lambda p: io.open(p),
     "Path.open": lambda p: Path(p).open(),
@@ -309,3 +323,17 @@ def test_load_set_refuses_an_upper_case_name_and_a_link(standin, tmp_path, monke
     for path in (standin / ("ANSWERS_" + "HELDOUT.JSONL"), tmp_path / "innocent.txt"):
         with pytest.raises(PermissionError, match="held-out"):
             mod.load_set(path)
+
+
+def test_an_entry_that_cannot_be_stat_ed_does_not_open_the_scan(standin, tmp_path):
+    from synapse.evals.answer_set import is_protected
+    for name in ("answers_aaa", "answers_mmm", "answers_zzz"):
+        (standin / name).symlink_to(standin / "nowhere")   # dangling: stat on the entry fails
+    tune = standin / "answers_tune.jsonl"
+    assert is_protected(tmp_path / "innocent.txt", standin, tune)
+    fd = _REAL_OS_OPEN(standin / ("answers_" + "heldout.jsonl"), os.O_RDONLY)
+    try:
+        assert is_protected(fd, standin, tune)
+    finally:
+        os.close(fd)
+    assert not is_protected(tmp_path / "tune_link.txt", standin, tune)

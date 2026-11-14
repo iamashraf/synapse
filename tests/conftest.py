@@ -11,7 +11,10 @@ def allow_heldout(request):
 
 def install_heldout_guard(monkeypatch, protected) -> None:
     """Make every way of opening a file raise for a path or descriptor that `protected(file)` accepts: open, io.open, Path.open
-    (so read_text and read_bytes), os.open, io.FileIO and os.fdopen (a descriptor opened before this is checked by identity)."""
+    (so read_text and read_bytes), os.open, io.FileIO and os.fdopen. A descriptor is also checked by file identity after the real open,
+    so dir_fd and opener= are caught. 
+    shortcut: not covered are tarfile (binds the original open at import), io.open_code, _io.open/_io.FileIO called directly, other
+    processes (subprocess cat, posix_spawn), sqlite3.connect, mmap and reads before the fixture; upgrade if one becomes a real route."""
     import builtins
     import io
     import os
@@ -21,17 +24,46 @@ def install_heldout_guard(monkeypatch, protected) -> None:
         if protected(file):
             raise PermissionError("refusing to open a held-out answer file outside the gate")
 
+    def check_fd(fd):
+        """After the real open: the name told nothing (dir_fd, opener=), so test the file the descriptor leads to."""
+        if protected(fd):
+            raise PermissionError("refusing to open a held-out answer file outside the gate")
+
+    def guarded_os_open(real):
+        def wrapper(file, *a, **kw):
+            check(file)
+            fd = real(file, *a, **kw)
+            try:
+                check_fd(fd)
+            except PermissionError:
+                os.close(fd)
+                raise
+            return fd
+        return wrapper
+
     def guarded(real):
         def wrapper(file, *a, **kw):
             check(file)
-            return real(file, *a, **kw)
+            f = real(file, *a, **kw)
+            try:
+                check_fd(f.fileno())
+            except PermissionError:
+                f.close()
+                raise
+            return f
         return wrapper
 
     class GuardedFileIO(io.FileIO):
         def __init__(self, file, *a, **kw):
             check(file)
             super().__init__(file, *a, **kw)
-    for owner, name in ((builtins, "open"), (io, "open"), (os, "open"), (os, "fdopen")):
+            try:
+                check_fd(self.fileno())
+            except PermissionError:
+                self.close()
+                raise
+    monkeypatch.setattr(os, "open", guarded_os_open(os.open))
+    for owner, name in ((builtins, "open"), (io, "open"), (os, "fdopen")):
         monkeypatch.setattr(owner, name, guarded(getattr(owner, name)))
     monkeypatch.setattr(io, "FileIO", GuardedFileIO)
     real_open = pathlib.Path.open

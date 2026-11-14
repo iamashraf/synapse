@@ -65,7 +65,18 @@ def is_protected(file, eval_dir: Path = None, tune: Path = None) -> bool:
     """Whether `file` (a path or an open descriptor) is an answers_* file in the eval directory other than the tuning file.
     By name, ignoring case (the disk may be case-insensitive), so a file that does not exist counts; and by file identity
     (device and inode of the file the path or descriptor leads to, links followed), so a link or another name for it counts.
-    Nothing is read: only directory entries and stat results."""
+    Nothing is read: only directory entries and stat results. A directory entry that cannot be stat'ed (a dangling link) is
+    skipped: it cannot be the file asked about, and its own name already counts.
+
+    Limits, stated plainly:
+    - A COPY of the held-out file under another name is not detected: there is no content hash. Copies are out of scope.
+    - Only load_set uses this in production (the gate script passes heldout=True for `--set heldout` alone). The runtime guard that
+      also checks every open exists only in the test harness (tests/conftest.py `heldout_read_guard`).
+
+    shortcut: the harness guard patches builtins.open, io.open, Path.open, os.open, io.FileIO and os.fdopen, and re-checks the
+    descriptor after the real open (so dir_fd and opener= are caught). It does not cover: tarfile (binds the original open at
+    import), io.open_code, _io.open and _io.FileIO called directly, other processes (subprocess cat, posix_spawn), sqlite3.connect,
+    mmap, or reads made before the fixture runs. Upgrade to an OS-level control if one of those becomes a real route."""
     eval_dir, tune = eval_dir or EVAL_DIR, tune or TUNE
     try:
         if isinstance(file, int):
@@ -78,8 +89,14 @@ def is_protected(file, eval_dir: Path = None, tune: Path = None) -> bool:
         else:
             return False
         with os.scandir(eval_dir) as entries:
-            return any(e.name.lower().startswith("answers_") and e.name.lower() != tune.name.lower() and _identity(e.stat()) == _identity(st)
-                       for e in entries)
+            for e in entries:
+                if e.name.lower().startswith("answers_") and e.name.lower() != tune.name.lower():
+                    try:
+                        if _identity(e.stat()) == _identity(st):
+                            return True
+                    except OSError:
+                        continue
+        return False
     except OSError:
         return False
 

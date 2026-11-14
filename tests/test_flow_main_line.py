@@ -50,9 +50,9 @@ def test_handoff_to_each_specialist_allowed_on_main_line(tmp_path):
         assert go(h2, to) == {"allowed": True}, to
 
 
-def test_real_main_line_binding_is_unchanged():
+def test_real_main_line_is_bound_to_main_line_v001():  # coordinator ruling on integration-3: one bind row, not on the live stack
     got = lines.resolve_line(None, root=FLOWS)
-    assert (got.flow, got.version) == ("lost_card_line", "v001")
+    assert (got.flow, got.version) == ("main_line", "v001")
 
 
 def test_undeclared_handoff_target_is_still_refused_on_a_pinned_call(tmp_path):

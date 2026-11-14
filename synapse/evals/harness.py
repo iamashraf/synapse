@@ -79,6 +79,9 @@ class RunReport:
 
 
 def tool_schemas(agent: str) -> list[dict]:
+    if agent == "studio_assistant":  # not a voice agent: its tools are the builder assistant's fixed list
+        from synapse.studio.assistant.tools import wire_schemas
+        return wire_schemas()
     if agent not in AGENTS:  # a studio-made agent has no tools
         return []
     return llm.ToolContext(AGENTS[agent]().tools).parse_function_tools("anthropic", strict=True)

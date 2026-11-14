@@ -210,3 +210,12 @@ def test_wire_dump_has_no_secret(tmp_path):
         text = f.read_text()
         assert not any(s in text for s in (token, pwd, csrf, CARD, "4821")), f.name
         assert stat.S_IMODE(f.stat().st_mode) == 0o600
+
+
+def test_main_does_not_shadow_the_stop_helper():
+    import ast
+    from pathlib import Path
+    tree = ast.parse((Path(__file__).resolve().parents[1] / "scripts" / "preflight.py").read_text())
+    main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
+    names = {t.id for n in ast.walk(main) if isinstance(n, ast.Assign) for tgt in n.targets for t in ast.walk(tgt) if isinstance(t, ast.Name)}
+    assert "stop" not in names  # `stop(p)` in the cleanup must stay the process-stopping helper

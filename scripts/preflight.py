@@ -295,7 +295,7 @@ def main(argv=None) -> int:
             ok = wrong.status_code == 403 and "host_not_allowed" in wrong.text
             report.add("wrong host refused", "PASS" if ok else "FAIL", "" if ok else f"status {wrong.status_code}")
             hdr = {"X-Staff-Token": token}
-            gw, wire, stop = httpx.Client(base_url=GW, timeout=10), None, threading.Event()
+            gw, wire, stop_sse = httpx.Client(base_url=GW, timeout=10), None, threading.Event()
             if a.wire_dir:
                 wire = Wire(REPO / a.wire_dir, [token, password])
                 login = gw.post("/api/login", headers={"Origin": GW}, json={"username": name, "password": password})
@@ -303,7 +303,7 @@ def main(argv=None) -> int:
                 fetch(gw, wire, report, "me", "/api/me")
                 fetch(gw, wire, report, "health", "/api/health")
                 wrong_password_login(gw, wire, report, name, GW, secrets.token_hex)
-                threading.Thread(target=capture_sse, args=(gw, wire, report, stop), daemon=True).start()
+                threading.Thread(target=capture_sse, args=(gw, wire, report, stop_sse), daemon=True).start()
             with httpx.Client(base_url=CS, timeout=10) as c:
                 call = play_call(c, CS, w.handoff, report, token)
                 if call.get("id"):
@@ -324,7 +324,7 @@ def main(argv=None) -> int:
                 for cid in (call.get("id"), web["PREFLIGHT_LIVE_ID"]):  # one after the end, one while live
                     if cid:
                         fetch(gw, wire, report, "call", f"/api/calls/{cid}", cid)
-                stop.set()
+                stop_sse.set()
                 time.sleep(0.5)  # lets the stream thread write its row
             run_playwright(web, report, w.root)
             run_playwright(web, report, w.root, "preflight-pages.spec.mjs", 300)

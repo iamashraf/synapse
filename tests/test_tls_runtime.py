@@ -22,7 +22,7 @@ from synapse.tls.client import AsyncRotatingTransport, ClientTls, RotatingTransp
 from synapse.tls.files import TlsFolder, client_context, public_context, server_context
 from synapse.tls.identity import allowed, peer_identity
 from synapse.tls.policies import CALLSTATE, KNOWLEDGE, MEMORY, STT, TTS
-from tests.tlsutil import NOW, LiveServer, make_pki, raw_ctx
+from tests.tlsutil import NOW, LiveServer, issue_client_with_uris, make_pki, raw_ctx
 
 ROOT = Path(__file__).resolve().parent.parent
 POLICY = {k: frozenset(v) for k, v in {
@@ -492,3 +492,15 @@ def test_stt_wrapper_denies_unlisted_mlx_routes(tmp_path):
         with pytest.raises(httpx.TransportError):  # no certificate, no handshake
             with httpx.Client(verify=raw_ctx(live, None), timeout=10) as c:
                 c.get(f"https://127.0.0.1:{server.ports['stt']}/v1/models", extensions={"sni_hostname": "host.containers.internal"})
+
+
+@pytest.mark.parametrize("uris", [[], ["spiffe://synapse.internal/agent", "spiffe://synapse.internal/memory"]],
+                         ids=["no-uri", "two-uris"])
+def test_ca_leaf_without_exactly_one_spiffe_uri_is_refused_on_the_internal_listener(srv, uris):
+    write_identity(srv.live, "odd-client", issue_client_with_uris(srv.ca, uris))
+    try:
+        r = srv.request(srv.internal, "POST", "/echo", "odd-client", body=b"hello")
+        assert r.status_code == 403
+    except httpx.TransportError:
+        pass  # the connection was closed
+    assert srv.calls == 0

@@ -89,6 +89,9 @@ class StepRealiser:
         elif isinstance(cur, SynapseAgent) and cur.label == view.agent:  # the live agent is kept, never a second one
             if step is not None and cur._step != step:
                 await cur.use_step(step)
+        elif isinstance(cur, SynapseAgent) and view.path and not view.path[-1][1].startswith("handoff_"):
+            await self.engine.hold("agent_mismatch")  # only a handoff changes the agent: nothing moves
+            return
         else:
             session.update_agent(resolve(view.agent)(step=step, chat_ctx=cur.chat_ctx.copy()))
             return  # its on_enter reports the entry

@@ -3,7 +3,8 @@
 // A page with any of them FAILs. A page whose screen is a placeholder ("not built yet") or whose API is absent is NOT YET with an owner.
 // Rows go to PREFLIGHT_PAGES_RESULT. Nothing printed carries a query string, token or cookie.
 import { test, chromium } from '@playwright/test';
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, mkdirSync, chmodSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const { PREFLIGHT_USER: user, PREFLIGHT_PASSWORD: password, PREFLIGHT_CALL_ID: ended, PREFLIGHT_LIVE_ID: live,
   PREFLIGHT_PAGES_RESULT: out, PREFLIGHT_BASE: BASE = 'http://127.0.0.1:8900' } = process.env;
@@ -12,14 +13,38 @@ const add = (step, verdict, note = '') => rows.push({ step, verdict, note });
 const clean = (u) => { try { const x = new URL(u, BASE); return `${x.host}${x.pathname}`; } catch { return String(u).slice(0, 80); } };
 const GW = 'gateway synapse-42', SCREENS = 'console-screens synapse-45', UI = 'console-ui synapse-f2';
 
+// Evidence for the flows pages: results/flows-fail/ (git-ignored), dir 700, files 600, bodies only.
+const EVID = fileURLToPath(new URL('../../results/flows-fail/', import.meta.url));
+const saveFile = (name, text, secrets) => {
+  const hit = secrets.find((x) => x && text.includes(x));
+  if (hit) { writeFileSync(`${EVID}${name}.REFUSED.txt`, 'refused: the body holds a secret (token, password or csrf value)', { mode: 0o600 }); return; }
+  writeFileSync(`${EVID}${name}`, text, { mode: 0o600 });
+};
+async function saveEvidence(context, r, kase, apis) {
+  mkdirSync(EVID, { recursive: true, mode: 0o700 }); chmodSync(EVID, 0o700);
+  const secrets = [password, process.env.PREFLIGHT_STAFF_TOKEN, ...(await context.cookies(BASE)).map((c) => c.value)].filter((x) => x && x.length > 3);
+  const main = await r.page.locator('main, [role=main]').first().innerText({ timeout: 2000 }).catch(() => r.page.locator('body').innerText().catch(() => ''));
+  saveFile(`${kase}-main.txt`, main, secrets);
+  await r.page.screenshot({ path: `${EVID}${kase}.png`, fullPage: true }).then(() => chmodSync(`${EVID}${kase}.png`, 0o600)).catch(() => {});
+  saveFile(`${kase}-console.json`, JSON.stringify(r.log, null, 1), secrets);
+  saveFile(`${kase}-viewport.json`, JSON.stringify(r.page.viewportSize()), secrets);
+  for (const [file, path] of apis) {
+    const res = await context.request.get(`${BASE}${path}`).catch(() => null);
+    if (res) saveFile(file, await res.text().catch(() => ''), secrets);
+  }
+}
+
 // Loads one page in a fresh page of the same context and returns what went wrong, plus the page text.
 async function visit(context, path, { beforeSignIn = false, settle = 2000 } = {}) {
   const page = await context.newPage();
-  const bad = [];
+  const bad = [], log = [];
   await page.addInitScript(() => {
     document.addEventListener('securitypolicyviolation', (e) =>
       (window.__csp = window.__csp || []).push({ d: e.violatedDirective, b: e.blockedURI, s: e.sourceFile }));
   });
+  page.on('console', (m) => log.push({ type: m.type(), text: m.text().replace(/\?\S*/g, '').slice(0, 300) }));
+  page.on('requestfailed', (r) => log.push({ failed: r.method(), path: clean(r.url()) }));
+  page.on('response', (r) => { if (r.status() >= 400) log.push({ method: r.request().method(), path: clean(r.url()), status: r.status() }); });
   page.on('console', (m) => {
     if (m.type() !== 'error' && m.type() !== 'warning') return;
     if (beforeSignIn && /\b401\b/.test(m.text())) return; // the browser's own line for the expected 401
@@ -36,7 +61,7 @@ async function visit(context, path, { beforeSignIn = false, settle = 2000 } = {}
   const csp = await page.evaluate(() => window.__csp || []);
   csp.forEach((v) => bad.push(`csp ${v.d} blocked ${clean(v.b)} from ${clean(v.s || '')}`));
   const text = await page.locator('body').innerText().catch(() => '');
-  return { page, bad, text };
+  return { page, bad, text, log };
 }
 
 // What the page shows for the elements a check needs: counts, attached, box size, alerts, the end of the text.
@@ -74,7 +99,10 @@ async function check(context, name, path, { owner, needs, ...opts } = {}) {
     if (/not built yet/i.test(r.text)) return add(name, 'NOT YET', `screen is a placeholder, owner ${owner}`);
     if (needs && !(await needs(r.page))) return add(name, 'FAIL', `an expected element is not visible; ${await diagnose(r.page, ['Flow canvas', 'Step palette'])}`);
     add(name, r.bad.length ? 'FAIL' : 'PASS', [...new Set(r.bad)].slice(0, 6).join(' | '));
-  } finally { await r.page.close(); }
+  } finally {
+    if (opts.evidence) await saveEvidence(context, r, opts.evidence, opts.apis).catch((e) => console.log(`evidence not saved: ${e.message}`));
+    await r.page.close();
+  }
 }
 
 test('demo-1 preflight pages', async () => {
@@ -119,16 +147,18 @@ test('demo-1 preflight pages', async () => {
       const latest = versions.at(-1);
       const vr = f ? await context.request.get(`${BASE}/api/flows/${f.name}/versions/${latest}`) : null;
       await check(context, 'page /flows', '/flows', { owner: UI });
+      const evApis = (v) => [['api-flows.json', '/api/flows'], [`api-flow-${f.name}-${v}.json`, `/api/flows/${f.name}/versions/${v}`], ['api-catalogue.json', '/api/catalogue']];
       const older = 'page /flows/<flow> read-only (older version)', admin = 'page /flows/<flow> latest as admin (canvas and palette)';
       const appears = (label) => (pg) => pg.getByLabel(label).first().waitFor({ timeout: 10000 }).then(() => true, () => false);
       if (!f || vr.status() !== 200) {
         const why = 'flows page (no version in the preflight flows store)';
         add(older, 'NOT YET', why); add(admin, 'NOT YET', why);
       } else {
-        if (versions.length > 1) await check(context, older, `/flows/${f.name}?version=${versions[0]}`, { owner: UI, viaList: f.name, needs: appears('Flow canvas') });
+        if (versions.length > 1) await check(context, older, `/flows/${f.name}?version=${versions[0]}`, { owner: UI, viaList: f.name, needs: appears('Flow canvas'),
+          evidence: 'flows-older', apis: evApis(versions[0]) });
         else add(older, 'NOT YET', 'needs two versions');
         await check(context, admin, `/flows/${f.name}?version=${latest}`, {
-          owner: UI, viaList: f.name, needs: async (pg) => (await appears('Flow canvas')(pg)) && (await appears('Step palette')(pg)) });
+          owner: UI, viaList: f.name, evidence: 'flows-latest', apis: evApis(latest), needs: async (pg) => (await appears('Flow canvas')(pg)) && (await appears('Step palette')(pg)) });
       }
     }
     await check(context, 'page /lines', '/lines', { owner: UI });
@@ -156,6 +186,7 @@ test('demo-1 preflight pages', async () => {
       add(sse, banner || closed ? 'FAIL' : 'PASS', banner ? 'the wall showed the paused banner' : closed ? 'the event stream closed' : '');
     }
   } finally {
+    console.log(`flows evidence folder: ${EVID}`);
     writeFileSync(out, JSON.stringify(rows));
     await browser.close();
   }

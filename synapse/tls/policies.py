@@ -21,6 +21,7 @@ FLOW_ROUTES = (  # the worker's flow routes of call-state, for the agent only
 CALLSTATE = _table({
     "POST /calls": {"browser"},
     "POST /calls/{call_id}/verify": {"browser"},
+    "POST /calls/{call_id}/messages": {"browser"},
     "MOUNT /sdk": {"browser"},
     "MOUNT /": {"browser"},
     "POST /calls/{call_id}/end": {"browser", "agent"},

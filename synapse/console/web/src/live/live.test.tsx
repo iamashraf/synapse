@@ -2,7 +2,7 @@ import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiQuery, endpoints, setTransport } from '@/api';
-import { callList, fixtureCalls } from '@/api/fixtures/data';
+import { callList, fixtureCalls, wireCall, wireCallList } from '@/api/fixtures/data';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { testQueryClient } from '@/test/helpers';
 import { LiveBanner } from './LiveBanner';
@@ -169,34 +169,34 @@ describe('LiveProvider', () => {
     expect(source.closed).toBe(true);
   });
 
-  it('writes events into the Query cache: new calls go on top, ended calls leave', async () => {
+  it('writes events into the Query cache: new calls go on top, ended calls are marked ended', async () => {
     setFixtureUser('supervisor');
     setTransport((req) => {
-      expect(req.url).toBe('/api/calls');
-      return Promise.resolve(new Response(JSON.stringify(callList(fixtureCalls))));
+      expect(req.url).toBe('/api/calls?state=live');
+      return Promise.resolve(new Response(JSON.stringify(wireCallList(callList(fixtureCalls)))));
     });
     function Calls() {
       const query = useQuery(apiQuery(endpoints.calls));
-      return <ul>{query.data?.items.map((call) => <li key={call.id}>{call.id}</li>)}</ul>;
+      return <ul>{query.data?.items.map((call) => <li key={call.id}>{`${call.id} ${call.state}`}</li>)}</ul>;
     }
     renderLive(<Calls />);
-    await screen.findByText('a210');
+    await screen.findByText('a210 live');
 
     const [first] = fixtureCalls;
     if (!first) throw new Error('fixture has no calls');
-    latest().emit('call.upsert', JSON.stringify({ call: { ...first, id: 'new1' } }));
-    await vi.waitFor(() => { expect(screen.getAllByRole('listitem')[0]?.textContent).toBe('new1'); });
-    expect(screen.getAllByRole('listitem')[1]?.textContent).toBe('a210');
+    latest().emit('call.started', JSON.stringify(wireCall({ ...first, id: 'new1' })));
+    await vi.waitFor(() => { expect(screen.getAllByRole('listitem')[0]?.textContent).toBe('new1 live'); });
+    expect(screen.getAllByRole('listitem')[1]?.textContent).toBe('a210 live');
 
-    latest().emit('call.ended', '{"callId":"a210"}');
-    await vi.waitFor(() => { expect(screen.queryByText('a210')).toBeNull(); });
+    latest().emit('call.ended', '{"id":"a210","at":"2026-11-13T14:03:00Z","reason":"hangup"}');
+    await vi.waitFor(() => { expect(screen.getByText('a210 ended')).toBeTruthy(); });
   });
 
   it('refetches snapshot queries on reset', async () => {
     let served = 0;
     setTransport(() => {
       served += 1;
-      return Promise.resolve(new Response(JSON.stringify(callList(fixtureCalls))));
+      return Promise.resolve(new Response(JSON.stringify(wireCallList(callList(fixtureCalls)))));
     });
     function Calls() {
       useQuery(apiQuery(endpoints.calls));

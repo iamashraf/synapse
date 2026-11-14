@@ -125,7 +125,7 @@ def test_down_reset_and_logs_use_the_placeholders_and_up_does_not():
     disp = STACK.read_text().split('case "$cmd" in')[1]
     for c in ("down", "reset", "logs"):
         assert f"{c}) placeholders_for_missing;" in disp
-    assert "up) up ;;" in disp
+    assert 'up) up "$@" ;;' in disp  # up passes its flag on
 
 
 # --- Task 7a item 5: Whisper is warmed after it reports healthy
@@ -183,3 +183,40 @@ def test_up_warms_whisper_after_it_is_healthy_and_before_compose_starts():
     up = STACK.read_text()
     up = up[up.index("\nup() {"):up.index("\nready() {")]
     assert up.index("until stt_healthy") < up.index("\n  warm_stt\n") < up.index("compose up -d --wait")
+
+
+def run_token(tmp_path):
+    text = STACK.read_text()
+    body = text[text.index("ensure_test_token() {"):text.index("# down, reset and logs only read")]
+    return subprocess.run(["sh", "-c", f'ENV_FILE="{tmp_path}/.env"\n{body}\nensure_test_token\n'], capture_output=True, text=True, timeout=30)
+
+
+def test_up_test_generates_the_reset_token_once_and_never_prints_it(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("LIVEKIT_API_KEY=APIabc")  # no trailing newline
+    env.chmod(0o644)
+    r = run_token(tmp_path)
+    assert r.returncode == 0, r.stderr
+    lines = env.read_text().splitlines()
+    assert lines[0] == "LIVEKIT_API_KEY=APIabc" and lines[1].startswith("TEST_RESET_TOKEN=") and len(lines[1]) == len("TEST_RESET_TOKEN=") + 48
+    assert stat.S_IMODE(env.stat().st_mode) == 0o600
+    assert lines[1].split("=", 1)[1] not in r.stdout + r.stderr
+    before = env.read_text()
+    assert run_token(tmp_path).returncode == 0 and env.read_text() == before  # present: left alone
+    env.write_text("TEST_RESET_TOKEN=\n")
+    r = run_token(tmp_path)
+    assert r.returncode != 0 and "TEST_RESET_TOKEN is empty" in r.stderr
+
+
+def test_the_posture_flag_comes_from_the_command_line_not_from_env():
+    text = STACK.read_text()
+    assert 'export SYNAPSE_TEST_POSTURE=1 ;;' in text and 'export SYNAPSE_TEST_POSTURE= TEST_RESET_TOKEN= ;;' in text  # plain up sets it empty over any .env value
+    assert "SYNAPSE_TEST_POSTURE" not in text[text.index("make_env() {"):text.index("ensure_test_token() {")]
+
+
+def test_a_plain_up_empties_the_reset_token_so_the_product_posture_holds_no_test_secret():
+    text = STACK.read_text()
+    case = text[text.index('case "${1:-}" in'):text.index("report >/dev/null; then")]
+    # `up --test` keeps the token from .env; a plain `up` exports it empty over the .env value, so compose passes an empty string
+    assert 'export SYNAPSE_TEST_POSTURE=1 ;;' in case
+    assert '"") export SYNAPSE_TEST_POSTURE= TEST_RESET_TOKEN= ;;' in case

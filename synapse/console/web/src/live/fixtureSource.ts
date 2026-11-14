@@ -2,7 +2,7 @@
  * The fixture event source: a fake EventSource for fixture mode, so the wall, the queue and the
  * Disconnected banner can be shown with no backend. `dropFixtureStream()` simulates an outage.
  */
-import { FIXTURE_NOW, fixtureCalls } from '@/api/fixtures/data';
+import { FIXTURE_NOW, fixtureCalls, wireCall } from '@/api/fixtures/data';
 import type { EventSourceLike, SourceFactory } from './LiveProvider';
 
 type Listener = (event: MessageEvent<string>) => void;
@@ -44,17 +44,30 @@ class FixtureEventSource implements EventSourceLike {
     this.emit('error', '');
   }
 
+  /** Five beats, repeated: a call starts, moves a step, hears a turn, ends; then the queue changes. */
   private tick(): void {
     this.sequence += 1;
-    if (this.sequence % 2 === 0) {
-      const first = fixtureCalls[0];
-      if (first) {
-        const call = { ...first, id: `c${String(this.sequence)}`, caller: `Caller ${String(2000 + this.sequence)}`, startedAt: FIXTURE_NOW };
-        this.emit('call.upsert', JSON.stringify({ call }));
+    const beat = this.sequence % 5;
+    const id = `live-${String(this.sequence - (beat === 0 ? 4 : beat - 1))}`;
+    const at = new Date(FIXTURE_NOW + this.sequence * TICK_MS).toISOString();
+    switch (beat) {
+      case 1: {
+        const first = fixtureCalls[0];
+        if (first) this.emit('call.started', JSON.stringify(wireCall({ ...first, id, state: 'live', step: 'greet', stepType: 'say', agent: null, traceId: null, startedAt: at, stepEnteredAt: at })));
+        return;
       }
-    } else {
-      this.waiting = (this.waiting + 1) % 5;
-      this.emit('queue.counts', JSON.stringify({ queue: 'q-cards', waiting: this.waiting }));
+      case 2:
+        this.emit('call.step', JSON.stringify({ id, step: 'ask_card', event: 'done', at }));
+        return;
+      case 3:
+        this.emit('call.transcript', JSON.stringify({ id, at, who: 'caller', text: 'I lost my card.' }));
+        return;
+      case 4:
+        this.emit('call.ended', JSON.stringify({ id, at, reason: 'hangup' }));
+        return;
+      default:
+        this.waiting = (this.waiting + 1) % 5;
+        this.emit('queue.counts', JSON.stringify({ queue: 'q-cards', waiting: this.waiting }));
     }
   }
 

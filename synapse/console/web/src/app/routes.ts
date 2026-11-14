@@ -29,8 +29,8 @@ const appRoutes = [
   { path: '/desk/wrapup/:cid', title: 'Wrap-up', permission: 'calls.read', component: NotBuilt },
 
   // Live wall and team (supervisor)
-  { path: '/wall', title: 'Live wall', permission: 'calls.watch', component: NotBuilt },
-  { path: '/wall/:cid', title: 'Call detail', permission: 'calls.watch', component: NotBuilt },
+  { path: '/wall', title: 'Live wall', permission: 'calls.watch', component: lazy(() => import('@/features/wall/WallScreen')) },
+  { path: '/wall/:cid', title: 'Call detail', permission: 'calls.watch', component: lazy(() => import('./screens/CallDetailRoute')) },
   { path: '/team', title: 'Team', permission: 'calls.watch', component: NotBuilt },
 
   // Quality (own calls for agents, team for supervisors, read for auditors)
@@ -47,6 +47,7 @@ const appRoutes = [
   { path: '/flows', title: 'Flows', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowsScreen')) },
   { path: '/flows/:name', title: 'Flow editor', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowEditorScreen')) },
   { path: '/lines', title: 'Lines', permission: 'lines.read', component: NotBuilt },
+  { path: '/simulator', title: 'Caller simulator', permission: 'lines.read', component: lazy(() => import('@/features/simulator/SimulatorScreen')) },
 
   // Admin (separate chunk: gateway serves it only to sessions holding an admin permission)
   { path: '/admin/users', title: 'Users', permission: 'admin.users.manage', component: NotBuilt },

@@ -16,7 +16,8 @@ class CallLimiter(Protocol):
     def admit(self, client: str, now: float, call_id: str) -> Refusal | None: ...  # records the call if admitted
     def release(self, call_id: str) -> None: ...  # call ended or creation failed; unknown ids are ignored
     def mark_joined(self, call_id: str) -> None: ...  # the caller is in the room; unknown ids are ignored
-    def take_lapsed(self, now: float) -> list[str]: ...  # ids of calls that expired unjoined since the last call; each is returned once
+    def clear(self) -> None: ...  # forget every call and every client's history (test posture reset only)
+    def take_lapsed(self, now: float) -> list[str]: ...  # ids of calls that expired (unjoined past the token life, or joined past max seconds) since the last call; each is returned once
 
 
 OVERFLOW = "\0overflow"  # shared key for every client that arrives while the table is full; no real address contains NUL
@@ -46,7 +47,7 @@ class InMemoryCallLimiter:
         self._live: dict[str, tuple[float, str]] = {}  # call_id -> (admit time, client key); oldest first
         self._per_client: dict[str, int] = {}  # client key -> live calls
         self._joined: set[str] = set()  # live calls whose caller is in the room
-        self._lapsed: list[str] = []  # calls that expired unjoined, until take_lapsed hands them over
+        self._lapsed: list[str] = []  # calls that expired (unjoined past the token life, or joined past max seconds), until take_lapsed hands them over
 
     def admit(self, client: str, now: float, call_id: str) -> Refusal | None:
         with self._lock:
@@ -83,6 +84,10 @@ class InMemoryCallLimiter:
             lapsed, self._lapsed = self._lapsed, []
             return lapsed
 
+    def clear(self) -> None:
+        with self._lock:
+            self._clients.clear(), self._live.clear(), self._per_client.clear(), self._joined.clear(), self._lapsed.clear()
+
     def _drop(self, call_id: str) -> None:
         self._joined.discard(call_id)
         entry = self._live.pop(call_id, None)
@@ -96,8 +101,7 @@ class InMemoryCallLimiter:
             joined = call_id in self._joined
             if admitted <= now - (self.max_seconds if joined else self.token_ttl):
                 self._drop(call_id)
-                if not joined:
-                    self._lapsed.append(call_id)
+                self._lapsed.append(call_id)
         while self._clients and next(iter(self._clients.values()))[-1] <= now - self.window:
             del self._clients[next(iter(self._clients))]
 

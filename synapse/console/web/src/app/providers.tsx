@@ -1,6 +1,6 @@
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
-import { createQueryClient } from '@/api';
+import { createQueryClient, setUnauthenticatedHandler } from '@/api';
 import { AuthProvider, useMe } from '@/auth';
 import { LiveProvider, type SourceFactory } from '@/live';
 import { RouterProvider, ToastProvider } from '@/ui';
@@ -34,6 +34,17 @@ function SignedIn({ createSource, children }: { readonly createSource: SourceFac
   );
 }
 
+/** True once the session is known to be over (a 401, or a deliberate sign-out): later 401s must not show "session ended". */
+const ended = { current: false };
+/** Sign-out calls this before it asks the server to log out, so a 401 racing the logout is not read as a lost session. */
+export function markSessionEnding(): void {
+  ended.current = true;
+}
+/** Sign-out calls this when logout failed and the user stays signed in, so a later real expiry still shows the notice. */
+export function clearSessionEnding(): void {
+  ended.current = false;
+}
+
 interface AppProvidersProps {
   readonly children: ReactNode;
   /** Tests pass their own client and event source. */
@@ -45,13 +56,25 @@ interface AppProvidersProps {
 export function AppProviders({ children, queryClient, createSource }: AppProvidersProps) {
   const [client] = useState(() => queryClient ?? createQueryClient());
   const fallback = useDefaultSource(createSource !== undefined);
+  const [sessionEnded, setSessionEnded] = useState(false);
+  // Any API call answered 401 sends the user to the sign-in form; the URL stays, so sign-in lands back on the same screen.
+  useEffect(() => {
+    ended.current = false;
+    setUnauthenticatedHandler(() => {
+      if (ended.current) return;
+      ended.current = true;
+      setSessionEnded(true);
+      void client.resetQueries();
+    });
+    return () => { setUnauthenticatedHandler(undefined); };
+  }, [client]);
   if (!fallback.ready) return null;
   return (
     <QueryClientProvider client={client}>
       <RouterProvider>
         <ToastProvider>
           <AuthProvider>
-            <SessionGate>
+            <SessionGate sessionEnded={sessionEnded} onSignedIn={() => { ended.current = false; setSessionEnded(false); }}>
               <SignedIn createSource={createSource ?? fallback.source}>{children}</SignedIn>
             </SessionGate>
           </AuthProvider>

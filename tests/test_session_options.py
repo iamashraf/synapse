@@ -49,7 +49,7 @@ def test_starting_values():
     assert th["interruption"].get("discard_audio_if_uninterruptible", True) is True  # audio over a read-back is dropped
 
 
-def test_the_built_session_is_local_and_its_model_call_settings_are_explicit(monkeypatch):
+def test_the_built_session_is_local_and_its_model_call_settings_are_explicit(monkeypatch, no_llm_prewarm):
     monkeypatch.setenv("STT_URL", "http://127.0.0.1:1/v1")
     monkeypatch.setenv("TTS_URL", "http://127.0.0.1:2/v1")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
@@ -189,6 +189,14 @@ def test_entrypoint_starts_with_room_options(monkeypatch):
     kw = ctx.start_kwargs
     assert kw["room_options"] == room_options("c1")
     assert kw["record"] is False and kw["session_host"] is False and SESSION_START == {"record": False, "session_host": False}
+
+
+@pytest.mark.parametrize("active,started", [("lost_card", "agent:lost_card"), ("front_door", None), (None, None)])
+def test_a_fresh_session_starts_with_the_agent_call_state_holds(monkeypatch, active, started):
+    # a job re-dispatched to another replica mid-call: the new session adopts call-state's active agent
+    ctx = fake_job_ctx(monkeypatch, active=active)
+    asyncio.run(agent.entrypoint(ctx))
+    assert ctx.start_kwargs["agent"] == started
 
 
 def start_real_room_io(options, **kw):
@@ -437,7 +445,7 @@ def test_the_voice_detector_waits_0_40_s_of_silence_and_the_confirmation_grace_i
     assert confirm.VAD_PREFIX_PADDING == common.VAD_PREFIX_PADDING
 
 
-def test_the_echo_warm_up_is_set_explicitly_to_half_a_second(monkeypatch):
+def test_the_echo_warm_up_is_set_explicitly_to_half_a_second(monkeypatch, no_llm_prewarm):
     monkeypatch.setenv("STT_URL", "http://127.0.0.1:1/v1")
     monkeypatch.setenv("TTS_URL", "http://127.0.0.1:2/v1")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")

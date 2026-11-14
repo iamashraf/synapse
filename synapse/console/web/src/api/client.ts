@@ -12,6 +12,12 @@ export function setCsrfToken(token: string | undefined): void {
   csrfToken = token;
 }
 
+/** Called when any request except sign-in and the session read is answered 401 `unauthenticated`: the session is gone. */
+let onUnauthenticated: (() => void) | undefined;
+export function setUnauthenticatedHandler(next: (() => void) | undefined): void {
+  onUnauthenticated = next;
+}
+
 let transport: Transport | undefined;
 
 /** Tests and tools replace the transport. Pass undefined to go back to the default. */
@@ -77,7 +83,7 @@ function parseJson(text: string): unknown {
 }
 
 /** The contract's error body: `{"error": {code, message, ref, details?}}`. */
-function httpError(describe: string, status: number, payload: unknown): ApiError {
+export function httpError(describe: string, status: number, payload: unknown): ApiError {
   const outer = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>)['error'] : undefined;
   const fields = typeof outer === 'object' && outer !== null ? (outer as Record<string, unknown>) : {};
   const text = (key: string) => (typeof fields[key] === 'string' ? fields[key] : undefined);
@@ -125,7 +131,7 @@ export async function sendRequest<Res>(
     // A POST must never be repeated, so there is no retry here. TanStack Query decides about GETs.
     response = await transmit({
       method: endpoint.method,
-      url: buildUrl(endpoint.path, options.params),
+      url: buildUrl(endpoint.path, options.params) + (endpoint.search === undefined ? '' : `?${endpoint.search}`),
       headers,
       body,
       signal,
@@ -138,7 +144,12 @@ export async function sendRequest<Res>(
   }
 
   const payload = parseJson(await response.text());
-  if (!response.ok) throw httpError(describe, response.status, payload);
+  if (!response.ok) {
+    const failure = httpError(describe, response.status, payload);
+    // Sign-in answers 401 for a wrong password, and the session read already shows the sign-in form.
+    if (failure.unauthenticated && failure.code === 'unauthenticated' && endpoint.key !== 'login' && endpoint.key !== 'me') onUnauthenticated?.();
+    throw failure;
+  }
 
   try {
     return endpoint.parse(payload);

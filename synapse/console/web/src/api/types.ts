@@ -6,7 +6,9 @@ import type { Infer } from './validate';
 import type {
   FlowNode,
   parseCall,
+  parseCallDetail,
   parseCatalogue,
+  parseHealth,
   parseDraftAck,
   parseFlowGraph,
   parseFlowList,
@@ -57,11 +59,12 @@ export type NavEntry = Infer<typeof parseNavEntry>;
 export type MyStats = Infer<typeof parseMyStats>;
 export type PresenceAck = Infer<typeof parsePresenceAck>;
 export type CallSummary = Infer<typeof parseCall>;
+export type CallDetail = Infer<typeof parseCallDetail>;
 export type CallList = Infer<typeof parseCallList>;
+export type Health = Infer<typeof parseHealth>;
 export type QueueList = Infer<typeof parseQueueList>;
 export type Team = Infer<typeof parseTeam>;
 
-export type Handler = CallSummary['handler'];
 export type Presence = PresenceAck['presence'];
 
 export type LoginResult = Infer<typeof parseLoginResult>;

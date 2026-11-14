@@ -1,5 +1,5 @@
 import {
-  parseCall, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseFlowVersion, parseLine, parseLineList,
+  parseCallDetail, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseHealth, parseFlowVersion, parseLine, parseLineList,
   parseLoginResult, parseMe, parseMyStats, parsePresenceAck, parsePublishResult, parseQueueList, parseTeam, parseValidation,
 } from './schemas';
 import type { BindBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
@@ -18,6 +18,8 @@ export interface Endpoint<P extends string, Body, Response> {
   readonly method: Method;
   readonly path: P;
   readonly parse: Parser<Response>;
+  /** A fixed query string, such as `state=live`. */
+  readonly search?: string;
   /** Type only. Never set at run time. */
   readonly bodyType?: Body;
 }
@@ -27,8 +29,9 @@ function endpoint<P extends string, Response, Body = never>(
   method: Method,
   path: P,
   parse: Parser<Response>,
+  search?: string,
 ): Endpoint<P, Body, Response> {
-  return { key, method, path, parse };
+  return { key, method, path, parse, ...(search === undefined ? {} : { search }) };
 }
 
 /**
@@ -47,8 +50,9 @@ export const endpoints = {
     parsePresenceAck,
   ),
   queue: endpoint('queue', 'GET', '/api/queue', parseQueueList),
-  calls: endpoint('calls', 'GET', '/api/calls', parseCallList),
-  call: endpoint('call', 'GET', '/api/calls/{id}', parseCall),
+  calls: endpoint('calls', 'GET', '/api/calls', parseCallList, 'state=live'),
+  call: endpoint('call', 'GET', '/api/calls/{id}', parseCallDetail),
+  health: endpoint('health', 'GET', '/api/health', parseHealth),
   team: endpoint('team', 'GET', '/api/team', parseTeam),
   catalogue: endpoint('catalogue', 'GET', '/api/catalogue', parseCatalogue),
   flows: endpoint('flows', 'GET', '/api/flows', parseFlowList),
@@ -107,4 +111,5 @@ export const foundationRoutes: readonly Route[] = [
   contractRoute('PUT', '/api/me/presence'),
   contractRoute('GET', '/api/queue'),
   contractRoute('GET', '/api/team'),
+  contractRoute('GET', '/api/health'),
 ];

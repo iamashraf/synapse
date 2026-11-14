@@ -6,8 +6,8 @@ import { fixtureGraph } from './fixtures/data';
 
 const label = (route: { method: string; path: string }) => `${route.method} ${route.path}`;
 
-/** The calls and events routes belong to T1b. */
-const LATER = (route: { path: string }) => route.path.startsWith('/api/calls') || route.path === '/api/events';
+/** The event stream is not a request/response endpoint: live/ covers it. */
+const LATER = (route: { path: string }) => route.path === '/api/events';
 
 const graph = fixtureGraph('card-lost');
 const ids = { name: 'card-lost', version: 'v002' };
@@ -25,6 +25,8 @@ const calls: Readonly<Record<string, () => Promise<unknown>>> = {
   publishVersion: () => request(endpoints.publishVersion, { params: ids, body: { sha256: 'x' } }),
   rejectVersion: () => request(endpoints.rejectVersion, { params: ids, body: { reason: 'no' } }),
   lines: () => request(endpoints.lines),
+  calls: () => request(endpoints.calls),
+  call: () => request(endpoints.call, { params: { id: 'a210' } }),
   bindLine: () =>
     request(endpoints.bindLine, {
       params: { id: 'main' },
@@ -39,7 +41,7 @@ describe('contract coverage', () => {
 
   const covered = routeCatalogue.filter((route) => !LATER(route));
 
-  it('gives every contract route (except calls and events) an endpoint and a call', () => {
+  it('gives every contract route (except the event stream) an endpoint and a call', () => {
     for (const route of covered) {
       const found = Object.entries(endpoints).find(([, endpoint]) => label(endpoint) === label(route));
       expect(found, `${label(route)} has no endpoint`).toBeDefined();

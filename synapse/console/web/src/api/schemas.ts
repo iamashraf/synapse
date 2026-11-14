@@ -1,7 +1,7 @@
 /** Validators for every modelled response. Add one when you add an endpoint. */
 import {
   arrayOf, bool, field, jsonValue, literal, nullable, num, object, optional, recordOf, ShapeError, str,
-  type JsonValue, type Parser,
+  type Infer, type JsonValue, type Parser,
 } from './validate';
 
 export const ROLES = ['agent', 'supervisor', 'admin'] as const;
@@ -42,28 +42,61 @@ export const parsePresenceAck = object({
   presence: literal('ready', 'not_ready', 'on_call', 'offline'),
 });
 
-const parseHandler = object({
-  kind: literal('ai', 'human', 'locked'),
-  name: str,
-});
+/** A trace id is 32 lower-case hex characters, or null when the call has no trace. */
+const parseTraceId: Parser<string> = (value, path = '$') => {
+  const text = str(value, path);
+  if (!/^[0-9a-f]{32}$/.test(text)) throw new ShapeError(path, '32 hex characters');
+  return text;
+};
 
-export const parseCall = object({
+/** Why a call ended: `hangup`, `closed` or `expired`; any other string is kept and shown generically. Null while live or when absent. */
+const endedReason = field('ended_reason', (value, path = '$') => (value === undefined ? null : nullable(str)(value, path)));
+
+const callFields = {
   id: str,
-  /** Display name only, already masked by the gateway. */
-  caller: str,
-  line: str,
-  handler: parseHandler,
-  startedAt: num,
-  verification: literal('none', 'level1', 'level2'),
+  // The gateway replaces a malformed value with null, so these may be null (the screens show a dash).
+  line: nullable(str),
+  flow: nullable(str),
+  version: nullable(str),
+  step: nullable(str),
+  stepType: field('step_type', nullable(str)),
+  /** Null on a step that has no agent (a `say` step). The contract does not say; null is accepted. */
+  agent: nullable(str),
+  /** "unverified" | "verified" | any other tier the server names. */
+  tier: nullable(str),
+  state: literal('live', 'ended'),
+  startedAt: field('started_at', nullable(str)),
+  stepEnteredAt: field('step_entered_at', nullable(str)),
+  traceId: field('trace_id', nullable(parseTraceId)),
+  endedReason,
   /** Per-resource permission list (spec 6.2). `can()` reads this. */
   can: arrayOf(str),
+};
+
+export const parseCall = object(callFields);
+
+/** GET /api/calls?state=live. `next` follows flows and lines. */
+const parseCallListWire = object({ items: arrayOf((value) => value), next: nullable(str) });
+export const parseCallList: Parser<{ items: Infer<typeof parseCall>[]; next: string | null }> = (value, path = '$') => {
+  const { items, next } = parseCallListWire(value, path);
+  // A row whose id the gateway nulled is dropped; any other bad row still fails the list.
+  const good = items.flatMap((entry, index) =>
+    typeof entry === 'object' && entry !== null && (entry as { id?: unknown }).id === null ? [] : [parseCall(entry, `${path}.items[${String(index)}]`)],
+  );
+  return { items: good, next };
+};
+
+/** GET /api/calls/{id}: the item plus trace_ref, the masked transcript, the path taken and the graph it ran. */
+export const parseCallDetail = object({
+  ...callFields,
+  traceRef: field('trace_ref', nullable(str)),
+  transcript: arrayOf(object({ at: nullable(str), who: nullable(literal('caller', 'agent', 'system')), text: nullable(str), flag: optional(object({ kind: literal('injection'), reason: str })) })),
+  path: arrayOf(object({ step: nullable(str), event: nullable(str), at: nullable(str) })),
+  graphRef: field('graph_ref', nullable(object({ flow: nullable(str), version: nullable(str) }))),
 });
 
-export const parseCallList = object({
-  items: arrayOf(parseCall),
-  /** When the server built this list (epoch ms). Data older than 2 s is shown timestamped. */
-  asOf: num,
-});
+/** GET /api/health: no auth. `dev_banner` is true on the plain-HTTP demo posture. */
+export const parseHealth = object({ ok: bool, devBanner: field('dev_banner', bool) });
 
 export const parseQueueList = object({
   queues: arrayOf(object({ id: str, name: str, waiting: num })),

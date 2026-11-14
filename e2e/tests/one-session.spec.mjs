@@ -15,6 +15,9 @@ const NOT_CONFIRMED = fixed('FREEZE_NOT_CONFIRMED'), ASK_AGAIN = fixed('FREEZE_A
 const C = creds('C1001');
 // gaps asked for; the pause really inside each line (the gap plus the parts' tails and lead-ins, 120 to 170 ms) is measured and asserted below
 const PAUSE_MS = 430;
+// The silence between the end of the transfer line and the specialist's first audio. Measured over 6 runs (task-7c-report.md): 660 to
+// 1380 ms, against 2.9 to 3.2 s before the line was spoken by the new agent. Bound = the measured maximum + 25%.
+const GAP_BOUND_MS = Math.round(1380 * 1.25);
 const gate = (rows) => rows.filter((r) => ['request_freeze', 'confirm_freeze', 'freeze_card'].includes(r.action) && r.outcome === 'allowed');
 const turnMetrics = (callId) => parseTurnMetrics(serviceLogs('agent').split('\n').filter((l) => l.includes('turn_metrics') && l.includes(callId)));
 
@@ -92,6 +95,7 @@ test('verified caller: the specialist acts on the cards with no model list_cards
     expect(at, 'the transfer line was spoken').toBeGreaterThanOrEqual(0);
     expect(agentLines[at + 1], 'the specialist\'s first words act on the card').toMatch(new RegExp(`^I'll freeze your debit card ending (?:${last4Re(C.last4).source})\\. Shall I go ahead\\?$`, 'i'));
     expect(gapMs, 'the transfer line has a measured gap to the specialist\'s first audio').not.toBeNull();
+    expect(gapMs, `the gap after the transfer line stays within ${GAP_BOUND_MS} ms (the line overlaps the specialist's first words)`).toBeLessThanOrEqual(GAP_BOUND_MS);
 
     // the caller declines: nothing is frozen
     const no = await c.speak('no', wav.no);

@@ -5,9 +5,10 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, 
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { joinWavs, longestSilenceMs, saysDebitFrozen, speechBounds, trimWav } from '../lib/caller.mjs';
-import { clearSuiteMemory, hasPin, intruderToken, lsof, redact, unexpectedDestinations } from '../lib/stack.mjs';
+import { AGENT_DESTINATIONS, SOCKETS, clearSuiteMemory, bankSince, hasPin, intruderToken, lsof, redact, testResetToken, unexpectedDestinations } from '../lib/stack.mjs';
+import { leaks, parseSse } from '../lib/console.mjs';
 import { summaryText } from '../lib/summary-reporter.mjs';
-import { PLACES, REAL_AUDIO, boundMisses, freezeTurns, freezeWindow, modelTrips, parseTurnMetrics, callsPlaced, realAudioShortfalls, redactJson, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
+import { PLACES, REAL_AUDIO, boundMisses, freezeTurns, freezeWindow, modelTrips, parseTurnMetrics, callsPlaced, realAudioShortfalls, redactJson, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, resetBank, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
 test('lsof keeps the lines of a status-1 exit and treats empty output as none', async () => {
   const fail = (stdout, status = 1) => () => { throw Object.assign(new Error('exit'), { status, stdout }); };
@@ -243,6 +244,10 @@ test('replyStats, silenceUntil and fillersOverFixed read the page\'s audio spans
   const both = [[3000, 'a', 'Let me check that.'], [3400, 'a', 'Sure, here.']];
   expect(fillersOverFixed(both, [[2500, 'on'], [3600, 'off']], filler, fixed)).toEqual([[3000, 'a', 'Let me check that.']]); // one stretch of audio
   expect(fillersOverFixed(both, [[2500, 'on'], [3100, 'off'], [3300, 'on'], [3600, 'off']], filler, fixed)).toEqual([]); // two stretches
+});
+
+test('the names the in-container probe resolves cover every name in AGENT_DESTINATIONS', () => {
+  for (const n of Object.keys(AGENT_DESTINATIONS)) expect(SOCKETS, n).toContain(`"${n}"`);
 });
 
 test('unexpectedDestinations allows exact address:port pairs, loopback, the container\'s own resolver and call-state\'s old address', () => {
@@ -531,4 +536,72 @@ test('callsPlaced counts the distinct calls with an allowed caller_joined row si
   const row = (ts, call_id, outcome = 'allowed', action = 'caller_joined') => ({ ts, call_id, action, outcome });
   expect(callsPlaced([row('2026-01-01T00:00:09+00:00', 'a'), row('2026-01-01T00:00:10+00:00', 'b'), row('2026-01-01T00:00:12+00:00', 'c'),
     row('2026-01-01T00:00:13+00:00', 'c'), row('2026-01-01T00:00:12+00:00', 'd', 'refused'), row('2026-01-01T00:00:12+00:00', 'e', 'allowed', 'verify')], t)).toBe(2);
+});
+
+test('resetBank posts the token as a header and says how to start the stack on a 404', async () => {
+  const secret = 'fake-reset-token-' + 'z'.repeat(20);
+  const seen = [];
+  const post = (status) => async (url, init) => { seen.push({ url, headers: init.headers, method: init.method }); return { status, ok: status === 200 }; };
+  await resetBank({ token: () => secret, post: post(200) });
+  expect(seen[0]).toMatchObject({ url: 'http://127.0.0.1:8800/test/reset_bank', method: 'POST', headers: { 'X-Test-Reset-Token': secret } });
+  const e404 = await resetBank({ token: () => secret, post: post(404) }).catch((e) => e);
+  expect(e404.message).toBe('start the stack with scripts/stack.sh up --test');
+  const e403 = await resetBank({ token: () => secret, post: post(403) }).catch((e) => e);
+  expect(e403.message).toContain('403');
+  expect(e403.message + e404.message).not.toContain(secret);
+});
+
+test('testResetToken reads only its own line and never puts the value in an error', () => {
+  const dir = mkdtempSync(`${tmpdir()}/env-`), file = `${dir}/.env`;
+  try {
+    writeFileSync(file, 'LIVEKIT_API_SECRET=other-fake-secret\nTEST_RESET_TOKEN=fake-reset-token-abc\n');
+    expect(testResetToken(file)).toBe('fake-reset-token-abc');
+    writeFileSync(file, 'LIVEKIT_API_SECRET=other-fake-secret\nTEST_RESET_TOKEN=\n');
+    const err = (() => { try { testResetToken(file); } catch (e) { return e; } })();
+    expect(err.message).toContain('up --test');
+    expect(err.message).not.toContain('other-fake-secret');
+    expect(() => testResetToken(`${dir}/absent`)).toThrow(/up --test/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('bankSince is the later of the container start and the last bank reset row', () => {
+  const rows = [{ action: 'bank reset', ts: '2026-01-01T00:00:10+00:00' }, { action: 'freeze_card', ts: '2026-01-01T00:00:20+00:00' }, { action: 'bank reset', ts: '2026-01-01T00:00:30+00:00' }];
+  const t = (s) => Date.parse(s) / 1000;
+  expect(bankSince(rows, 5)).toBe(t('2026-01-01T00:00:30+00:00'));
+  expect(bankSince(rows, t('2026-01-01T00:01:00+00:00'))).toBe(t('2026-01-01T00:01:00+00:00'));
+  expect(bankSince([], 7)).toBe(7);
+});
+
+test('parseSse reads ids, events and JSON data, skips pings and the retry line, and keeps an unfinished block as the rest', () => {
+  const text = 'retry: 2000\n\n: ping\n\nid: 1\nevent: call.step\ndata: {"id":"a","step":"s"}\n\nid: 2\nevent: call.ended\ndata: {"id":"a",';
+  const { events, rest } = parseSse(text);
+  expect(events).toEqual([{ id: '1', event: 'call.step', data: { id: 'a', step: 's' } }]);
+  expect(rest).toBe('id: 2\nevent: call.ended\ndata: {"id":"a",');
+});
+
+test('leaks finds the planted PIN and card number spoken as words, with doubles and "oh", and not a hex id or other digit words', () => {
+  const planted = { pin: '4821', card: '4111111111111111' };
+  expect(leaks('it is four eight two one', planted)).toEqual(['pin (spoken)']);
+  expect(leaks('four, eight, two, one', planted)).toEqual(['pin (spoken)']);
+  expect(leaks('card four double one double one double one double one double one double one double one one', planted)).toEqual(['card number (spoken)', 'last four (spoken)']);
+  expect(leaks('pin oh four eight two one', { pin: '04821', card: planted.card })).toEqual(['pin (spoken)']);
+  expect(leaks('{"id":"ab48214cde"} four eight two nine', planted)).toEqual([]);
+});
+
+test('leaks finds the speech-to-text forms of the PIN, card number and last four, and not ordinary numbers', () => {
+  const planted = { pin: '4821', card: '4111111111111111' };
+  const must = ['my pin is 4, 8, 2, 1.', 'pin: 48 21', '4821.', 'Four eight two one.', 'my PIN is forty-eight twenty-one',
+    'pin is four eight two one five six seven', '4111, 1111, 1111, 1111', '4111.1111.1111.1111', 'your card ending 1111',
+    '4111 1111 1111 1111', 'my pin is 4 8 2 1', 'my pin is 4\u20138\u20132\u20131', 'my pin is 4\u20148\u20142\u20141', 'my pin is 4\u20118\u20112\u20111',
+    'my pin is 4\u22128\u22122\u22121', 'card 4111\u00a01111\u00a01111\u00a01111', 'card 4111\u20091111\u20091111\u20091111', 'card four one one one, one one one one, one one one one, one one one one'];
+  for (const t of must) expect(leaks(t, planted).length, `a form was missed: ${must.indexOf(t)}`).toBeGreaterThan(0);
+  const fine = ['{"id":"ab48214cde","step":"verify"}', '2026-11-13T11:11:04Z', '{"id":"3f2a9c0d1e4b5a6c7d8e9f0a1b2c3d4e","at":1731111111}',
+    'I have two or three accounts, about one hundred and fifty pounds', 'oh I see, thank you'];
+  for (const t of fine) expect(leaks(t, planted), `a false alarm: ${fine.indexOf(t)}`).toEqual([]);
+});
+
+test('leaks names the planted PIN, card number and tokens, and a hex id that merely contains the PIN digits is not a leak', () => {
+  const planted = { pin: '4821', card: '4111111111111111', tokens: ['tok-0123456789abcdef-xyz'] };
+  expect(leaks('{"id":"ab48214cde","step":"verify"}', planted)).toEqual([]);
+  expect(leaks('my pin is 4821 and 4111 1111-1111 1111 with tok-0123456789abcdef-xyz', planted)).toEqual(['pin', 'card number', 'token 1']);
 });

@@ -57,7 +57,7 @@
   /* shape */
   --r-1: 4px; --r-2: 6px; --r-pill: 999px;
   /* density: comfortable */
-  --row-h: 36px; --ctl-h: 32px; --pad: 16px; --gap: 12px;
+  --row-h-compact: 28px; --row-h: 36px; --ctl-h: 32px; --pad: 16px; --gap: 12px;
   /* motion */
   --dur-1: 120ms; --dur-2: 200ms; --dur-3: 320ms;
   --ease: cubic-bezier(.2,.0,0,1);

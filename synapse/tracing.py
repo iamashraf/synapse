@@ -1,6 +1,7 @@
 """Langfuse tracing shared by the services and the workers: one OTLP provider, call attributes, masking."""
 import asyncio
 import base64
+import json
 import os
 import re
 import threading
@@ -112,11 +113,43 @@ def _mask_status(status: Status) -> Status:
     # an exception text can quote the caller; OTel and LiveKit put it in the status description
     if not status.description:
         return status
-    return Status(status.status_code, mask_text(status.description))
+    return Status(status.status_code, _mask_json_or_text(status.description))
+
+
+def _mask_json_or_text(value: str) -> str:
+    """livekit writes content as JSON text: `\\n`, `\\u00a0` and `\\u2013` inside it hide a PIN from the digit rules. Decode,
+    mask every string leaf (a leaf that is itself JSON, such as tool arguments, again), encode; text that does not
+    parse is masked as it is."""
+    if value.lstrip()[:1] in ("{", "[", '"'):
+        try:
+            return json.dumps(_mask_leaves(json.loads(value)))
+        except ValueError:
+            pass
+    return mask_text(value)
+
+
+def _mask_leaves(node):
+    if isinstance(node, str):
+        return _mask_json_or_text(node)
+    if isinstance(node, list):
+        return [_mask_leaves(n) for n in node]
+    if isinstance(node, dict):
+        return {k: _mask_leaves(v) for k, v in node.items()}
+    return node
+
+
+def _mask_value(v):
+    if isinstance(v, str):
+        return _mask_json_or_text(v)
+    if isinstance(v, bytes):
+        return mask_text(v.decode("utf-8", "replace"))
+    if isinstance(v, (list, tuple)):
+        return type(v)(_mask_value(i) for i in v)
+    return v
 
 
 def _mask(attrs: Mapping | None) -> dict:
-    return {k: mask_text(v) if isinstance(v, str) and _is_content(k) else v for k, v in (attrs or {}).items()}
+    return {k: _mask_value(v) if _is_content(k) else v for k, v in (attrs or {}).items()}
 
 
 class MaskingExporter(SpanExporter):

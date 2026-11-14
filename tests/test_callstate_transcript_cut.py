@@ -32,7 +32,7 @@ def two_lines(tmp_path, monkeypatch):
 def test_pure_marker_and_view():
     lines = []
     add_line(lines, "agent", "hello", 0, "t")
-    assert view(lines)[0] == {"at": "t", "who": "agent", "text": "hello", "truncated": False, "final": True}
+    assert view(lines)[0] == {"seq": 0, "at": "t", "who": "agent", "text": "hello", "truncated": False, "final": True}
     assert mark_truncated(lines, 5) is None and mark_truncated(lines, 0) == "agent"
     assert mark_truncated(lines, 0) is None and view(lines)[0]["truncated"] is True
 
@@ -136,3 +136,11 @@ def test_channel_is_voice_by_default_chat_when_set_and_a_closed_set(tmp_path, mo
     assert c.get(f"/staff/calls/{cid}", headers=H).json()["channel"] == "chat"
     app.state.calls[cid]["channel"] = "<script>"
     assert c.get(f"/staff/calls/{cid}", headers=H).json()["channel"] == "voice"
+
+
+def test_staff_item_carries_its_int_seq_and_a_cut_line_is_truncated_with_that_seq(tmp_path, monkeypatch):
+    app, c, call = two_lines(tmp_path, monkeypatch)
+    assert cut(c, call, 0).status_code == 204
+    t = c.get(f"/staff/calls/{call['call_id']}", headers=H).json()["transcript"]
+    assert [(x["seq"], x["truncated"]) for x in t] == [(0, True), (1, False)]
+    assert all(type(x["seq"]) is int for x in t) and "4111" not in json.dumps(t)  # seq added, masking unchanged

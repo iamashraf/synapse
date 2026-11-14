@@ -61,4 +61,4 @@ def mark_truncated(lines: list[dict], seq: int) -> str | None:
 
 
 def view(lines: list[dict], secrets: Sequence[str] = ()) -> list[dict]:
-    return [{"at": l["at"], "who": l["who"], "text": mask(l["text"], secrets), "truncated": bool(l.get("truncated")), "final": l.get("final", True)} for l in lines]
+    return [{"seq": l.get("seq"), "at": l["at"], "who": l["who"], "text": mask(l["text"], secrets), "truncated": bool(l.get("truncated")), "final": l.get("final", True)} for l in lines]

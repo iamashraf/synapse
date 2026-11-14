@@ -2,7 +2,9 @@
 .detail { display: grid; gap: var(--s-4); }
 .detail.stale { opacity: .6; }
 .detail-head { gap: var(--s-3); flex-wrap: wrap; align-items: center; }
-.detail-cols { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.detail-cols { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; }
+.detail-aside { position: sticky; top: var(--s-4); }
+.detail-hint { flex-basis: 100%; }
 .detail-trace { margin: 0; }
 .detail .kv { display: grid; grid-template-columns: var(--kv-label-w) minmax(0, 1fr); gap: var(--s-2) var(--s-3); margin: 0; align-items: center; }
 .detail .kv dt { color: var(--text-2); font-size: var(--fs-sm); }

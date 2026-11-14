@@ -10,6 +10,7 @@ import { ParamsProvider, RouterProvider, ToastProvider } from '@/ui';
 import { renderApp, testQueryClient } from '@/test/helpers';
 import CallDetailScreen, { type FlowViewProps } from './CallDetailScreen';
 import { wallTestIds } from './testIds';
+import detailCss from './detail.css?raw';
 
 type Listener = (event: MessageEvent<string>) => void;
 class FakeSource implements EventSourceLike {
@@ -62,7 +63,7 @@ describe('call detail', () => {
   it('labels the facts, names the AI turns "AI" and marks no current step once ended', async () => {
     await open('g8c4');
     const facts = screen.getByRole('region', { name: /^Call g8c4/ });
-    for (const label of ['Line', 'Flow', 'Step', 'Handled by', 'Time', 'Verification']) expect(within(facts).getByText(label)).toBeTruthy();
+    for (const label of ['Line', 'Flow', 'Step', 'Handled by', 'Call length', 'Verification']) expect(within(facts).getByText(label)).toBeTruthy();
     expect(within(screen.getByRole('list', { name: 'Path taken' })).queryAllByRole('listitem').some((i) => i.getAttribute('aria-current') === 'step')).toBe(false);
     expect(screen.queryByText('Agent')).toBeNull();
   });
@@ -395,5 +396,10 @@ describe('call detail', () => {
     const items = within(steps).getAllByRole('listitem');
     expect(items.map((i) => i.textContent)).toEqual(['greet', 'ask_card', 'assist']);
     expect(items[2]?.getAttribute('aria-current')).toBe('step');
+  });
+
+  it('css: the two columns hug their content and the path card stays in view', () => {
+    expect(/\.detail-cols\s*\{[^}]*align-items:\s*start/.test(detailCss)).toBe(true);
+    expect(/\.detail-aside\s*\{[^}]*position:\s*sticky/.test(detailCss)).toBe(true);
   });
 });

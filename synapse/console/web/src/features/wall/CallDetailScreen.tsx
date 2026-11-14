@@ -80,6 +80,7 @@ function Trace({ label, what, value }: { readonly label: string; readonly what: 
       <dd className="row detail-trace">
         <span className="mono">{value}</span>
         <Copy what={what} text={value} />
+        <span className="xs muted detail-hint">{m.traceHint}</span>
       </dd>
     </>
   );
@@ -199,6 +200,7 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
 
   const path = (
     <Panel title={m.pathTitle}>
+      <p className="xs muted">{m.pathCaption}</p>
       <ol className="detail-list" aria-label={m.pathLabel}>
         {call.path.map((entry, index) => (
           <li key={`${entry.at ?? ''}-${String(index)}`} data-testid={wallTestIds.detailPathItem} aria-current={index === currentIndex ? 'step' : undefined}>
@@ -214,6 +216,7 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
 
   const flow = (
     <Panel title={m.flowTitle}>
+      <p className="xs muted">{m.flowCaption}</p>
       {flowView && call.graphRef?.flow != null && call.graphRef.version != null ? (
         flowView({ flow: call.graphRef.flow, version: call.graphRef.version, currentStep, path: call.path.flatMap(({ step, event, at }) => (step === null || event === null || at === null ? [] : [{ step, event, at }])) })
       ) : (
@@ -228,6 +231,7 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
 
   const transcript = (
     <Panel title={m.transcriptTitle}>
+      <p className="xs muted">{m.transcriptCaption}</p>
       <Transcript turns={call.transcript} />
     </Panel>
   );
@@ -255,7 +259,7 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
         <>
           {flow}
           <div className="detail-cols">
-            {path}
+            <div className="detail-aside">{path}</div>
             {transcript}
           </div>
         </>

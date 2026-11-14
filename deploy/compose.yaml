@@ -212,7 +212,6 @@ services:
       CONSOLE_WEB_DIR: /app/web
       # demo 1 only: plain HTTP on loopback. The product posture is HTTPS at https://console.localhost.
       CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"
-      SYNAPSE_DEMO_SEED: "1"  # demo accounts are allowed only with this; serve refuses to start otherwise
       CONSOLE_LISTEN_HOST: 0.0.0.0  # inside the container only; the host side stays 127.0.0.1:8900 (ports above)
     secrets: [staff_token]
     volumes:

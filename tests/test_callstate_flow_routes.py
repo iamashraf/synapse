@@ -5,6 +5,7 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
+from flow_registry_fixtures import v002_flows
 from synapse.callstate import policy
 from synapse.callstate.app import FLOW_ROUTES, INTERNAL_ROUTES, create_app
 from synapse.flow.catalogue import DEFAULT
@@ -28,7 +29,8 @@ class Clock:
 @pytest.fixture
 def env(tmp_path):
     clk = Clock()
-    app = create_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "audit.jsonl"), clock=clk)
+    app = create_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "audit.jsonl"), clock=clk,
+                     flows_root=v002_flows(tmp_path))
     c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
     return app, c, clk, tmp_path
 
@@ -104,6 +106,28 @@ def test_flow_get_returns_position_and_hides_tokens(env):
         ("main", "lost_card_line", "v002", "front", "agent", 0)
     assert 0 < body["deadline_in"] <= 1800 and body["effects_done"] is False and body["turns"] == 0
     assert call["worker_token"] not in r.text and call["keypad_token"] not in r.text and "doc" not in body
+
+
+def test_view_carries_the_step_body_for_an_agent_and_a_confirm_step(env):
+    _, c, _, _ = env
+    call = new(c)
+    front = position(c, call)
+    assert front["body"] == {
+        "type": "agent", "agent": "front_door", "tools": ["check_verification"], "entry_line": "GREETING",
+        "max_turns": 500, "timeout_s": 1800, "handoffs": ["lost_card"],
+        "on": {"handoff_lost_card": "lost_card", "timeout": "bye", "max_turns": "bye"},
+        "lines": {"handoff_lost_card": "TRANSFER_LINE"}}
+    assert len(front["sha256"]) == 64
+    joined = to_lost_card(c, call)
+    assert joined["flow"]["body"]["tools"] == ["list_cards", "request_freeze", "recall_memory"]  # every flow response
+    confirm = act(c, call, "request_freeze").json()["flow"]
+    assert confirm["body"] == {
+        "type": "confirm", "action": "request_freeze", "timeout_s": 120,
+        "on": {"yes": "freeze", "no": "lost_card", "unclear": "lost_card", "failed": "lost_card", "timeout": "lost_card"},
+        "lines": {"no": "FREEZE_NOT_CONFIRMED", "unclear": "FREEZE_NOT_CONFIRMED", "failed": "FREEZE_FAILED",
+                  "timeout": "FREEZE_NOT_CONFIRMED"}}
+    assert confirm["sha256"] == front["sha256"]  # the pinned doc's hash, whatever the step
+    assert call["worker_token"] not in json.dumps(confirm)
 
 
 def test_event_not_in_step_409(env):
@@ -274,6 +298,68 @@ def test_an_action_step_that_never_runs_ends_on_its_error_edge(env):
     assert position(c, call)["step"] == "lost_card"
 
 
+def test_a_freeze_after_the_action_step_timed_out_is_refused(env):
+    app, c, clk, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "request_freeze"); act(c, call, "confirm_freeze")
+    clk.t += 31  # the action step's timeout_s is 30; the yes itself (120 s) is still fresh
+    assert position(c, call)["step"] == "lost_card"
+    r = act(c, call, "freeze_card")
+    assert (r.status_code, r.json()["detail"]) == (403, "not confirmed")
+    assert app.state.bank.execute("SELECT status FROM cards WHERE card_id='CARD-1001-A'").fetchone()[0] == "active"
+
+
+def test_a_freeze_after_the_action_step_was_abandoned_is_refused(env):
+    app, c, _, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "request_freeze"); act(c, call, "confirm_freeze")
+    assert act(c, call, "list_cards").status_code == 200  # a new request ends the waiting action step on `error`
+    assert act(c, call, "freeze_card").status_code == 403
+    assert app.state.bank.execute("SELECT status FROM cards WHERE card_id='CARD-1001-A'").fetchone()[0] == "active"
+
+
+def test_a_freeze_for_another_card_after_yes_is_refused(env):
+    app, c, _, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "list_cards")
+    act(c, call, "request_freeze", card="card-1"); act(c, call, "confirm_freeze", card="card-1")
+    r = act(c, call, "freeze_card", card="card-2")
+    assert r.status_code == 403
+    rows = dict(app.state.bank.execute("SELECT card_id,status FROM cards WHERE customer_id='C1001'").fetchall())
+    assert set(rows.values()) == {"active"}
+    assert position(c, call)["step"] == "lost_card"  # the refused run took the action step's `refused` edge
+
+
+def test_confirm_freeze_for_another_card_than_the_pending_one_is_refused(env):
+    app, c, _, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "request_freeze", card="card-1")
+    pending = dict(app.state.calls[call["call_id"]]["pending"])
+    before = position(c, call)
+    r = act(c, call, "confirm_freeze", card="card-2")
+    assert r.status_code == 403
+    assert app.state.calls[call["call_id"]]["pending"] == pending and pending["confirmed_at"] is None
+    assert position(c, call) == before
+    rows = dict(app.state.bank.execute("SELECT card_id,status FROM cards WHERE customer_id='C1001'").fetchall())
+    assert set(rows.values()) == {"active"}
+
+
+def test_a_yes_at_the_confirm_timeout_edge_is_refused(env):
+    app, c, clk, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "request_freeze")
+    clk.t += 120  # freeze_confirm timeout_s is 120: the clock moves first, then the yes arrives
+    r = act(c, call, "confirm_freeze")
+    assert r.status_code == 403
+    assert app.state.calls[call["call_id"]]["pending"]["confirmed_at"] is None
+    assert act(c, call, "freeze_card").status_code == 403
+
+
 def test_a_new_request_ends_a_confirmation_that_was_never_reported(env):
     # until the worker reports outcomes itself, call-state takes the confirm step's own unclear edge
     _, c, _, _ = env
@@ -283,6 +369,30 @@ def test_a_new_request_ends_a_confirmation_that_was_never_reported(env):
     assert act(c, call, "list_cards").status_code == 200
     assert position(c, call)["step"] == "lost_card"
     assert act(c, call, "request_freeze").json()["flow"]["step"] == "freeze_confirm"
+
+
+@pytest.mark.parametrize("card", ["card-9", "CARD-1001-A"])
+def test_a_refused_request_freeze_does_not_move_the_confirmation(env, card):
+    app, c, _, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "request_freeze")
+    before = (position(c, call), app.state.calls[call["call_id"]]["pending"])
+    assert act(c, call, "request_freeze", card=card).status_code == 403  # an unknown handle: the model's input
+    assert (position(c, call), app.state.calls[call["call_id"]]["pending"]) == before
+    assert position(c, call)["step"] == "freeze_confirm"
+
+
+def test_a_refused_handoff_leaves_the_position(env):
+    app, c, _, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "request_freeze")
+    tamper(app, call, lambda s: s["lost_card"]["on"].pop("handoff_front_door"))  # the step the abandon returns to lists none
+    before = position(c, call)
+    r = c.post(url(call, "/handoff"), json={"to": "front_door"}, headers=w(call))
+    assert (r.status_code, r.json()["detail"]) == (403, "not in this step")
+    assert position(c, call) == before and before["step"] == "freeze_confirm"
 
 
 def test_handoff_while_a_confirmation_waits_ends_it(env):
@@ -386,7 +496,7 @@ def test_flow_routes_refuse_an_ended_call(env):
 # ---- durable: the position survives a restart ----------------------------------------------------------------------
 
 def restart(tmp):
-    app = create_app(dispatcher=Dispatcher(), audit_path=str(tmp / "audit.jsonl"))
+    app = create_app(dispatcher=Dispatcher(), audit_path=str(tmp / "audit.jsonl"), flows_root=v002_flows(tmp))
     return app, TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
 
 
@@ -428,3 +538,26 @@ def test_a_stored_flow_that_no_longer_verifies_is_dropped_and_refuses_everything
     assert c2.get(url(call, "/flow"), headers=w(call)).status_code == 404
     c2.post(url(call, "/handoff"), json={"to": "lost_card"}, headers=w(call))
     assert act(c2, call, "list_cards").status_code == 403
+
+
+def test_a_worker_event_that_leaves_the_action_step_spends_the_yes(env):
+    _, c, _, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    act(c, call, "request_freeze")
+    yes = act(c, call, "confirm_freeze").json()["flow"]
+    assert yes["step"] == "freeze"
+    assert event(c, call, "ok", "freeze", yes["seq"]).status_code == 200  # the action step ends without its run
+    assert position(c, call)["step"] == "lost_card"
+    assert act(c, call, "freeze_card").status_code == 403
+    assert c.app.state.bank.execute("SELECT status FROM cards WHERE card_id='CARD-1001-A'").fetchone()[0] == "active"
+
+
+@pytest.mark.parametrize("from_step,seq", [("front", 5), ("lost_card", 0)])  # seq wrong, then from_step wrong
+def test_a_stale_position_is_409_and_audited(env, from_step, seq):
+    _, c, _, tmp = env
+    call = new(c)
+    r = event(c, call, "timeout", from_step, seq)
+    assert (r.status_code, r.json()["detail"]) == (409, "stale position")
+    assert ("flow", "refused", "stale position") in [(a["action"], a["outcome"], a["reason"]) for a in audit_rows(tmp)]
+    assert position(c, call)["step"] == "front"

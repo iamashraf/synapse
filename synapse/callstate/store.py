@@ -15,9 +15,14 @@ from synapse.callmemory import CallMemory
 CALLS = """CREATE TABLE IF NOT EXISTS calls(
     id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT, worker_hash TEXT,
     record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT, caller_seen INT, created_at REAL,
-    flow TEXT)"""
+    flow TEXT, transcript TEXT NOT NULL DEFAULT '[]', trace_id TEXT)"""
+EVENTS = """CREATE TABLE IF NOT EXISTS call_events(
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, call_id TEXT NOT NULL, trace_id TEXT, at TEXT NOT NULL, kind TEXT NOT NULL,
+    data TEXT NOT NULL)"""
 COLUMNS = ("id, room, state, customer_id, keypad_hash, worker_hash, record, pending, pending_handoff, dispatches, "
-           "agent_seen, caller_seen, created_at, flow")
+           "agent_seen, caller_seen, created_at, flow, transcript, trace_id")
+EVENT_KEYS = {"call_id", "trace_id", "at", "kind", "data"}
+EVENT_CAP = 20000  # newest rows kept
 
 
 class Store:
@@ -30,8 +35,11 @@ class Store:
         for pragma in ("journal_mode=DELETE", "synchronous=FULL", "busy_timeout=5000"):
             self.conn.execute(f"PRAGMA {pragma}")
         self.conn.execute(CALLS)
-        if "flow" not in {r[1] for r in self.conn.execute("PRAGMA table_info(calls)")}:  # a file from before flows
-            self.conn.execute("ALTER TABLE calls ADD COLUMN flow TEXT")
+        have = {r[1] for r in self.conn.execute("PRAGMA table_info(calls)")}
+        for col, ddl in (("flow", "TEXT"), ("transcript", "TEXT NOT NULL DEFAULT '[]'"), ("trace_id", "TEXT")):
+            if col not in have:  # a file from before this column
+                self.conn.execute(f"ALTER TABLE calls ADD COLUMN {col} {ddl}")
+        self.conn.execute(EVENTS)
         self._tx = threading.RLock()  # one writer; the app's own lock already serialises, this guards direct use
 
     @contextmanager
@@ -52,15 +60,50 @@ class Store:
             pending = {"card_id": pending["card_id"], "confirmed_at": None}  # ruling 2: a confirmation is not durable
         ended = call["state"] == "ended"
         self.conn.execute(
-            f"INSERT OR REPLACE INTO calls({COLUMNS}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            f"INSERT OR REPLACE INTO calls({COLUMNS}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (call["id"], call["room"], call["state"], call["customer_id"], call["keypad_hash"], call["worker_hash"],
              call["record"].model_dump_json(), None if ended or not pending else json.dumps(pending),
              None if ended else call["pending_handoff"], call["dispatches"], int(call["agent_seen"]),
-             int(call["caller_seen"]), call["created_at"], json.dumps(call.get("flow"))))
+             int(call["caller_seen"]), call["created_at"], json.dumps(call.get("flow")),
+             json.dumps(call.get("transcript") or []), call.get("trace_id")))
+
+    def add_events(self, rows: list[dict]) -> None:
+        """Append events and trim to the newest EVENT_CAP. Joins an open tx, else runs in its own."""
+        for r in rows:
+            if set(r) != EVENT_KEYS:
+                raise ValueError("event keys must be exactly " + ", ".join(sorted(EVENT_KEYS)))
+        args = [(r["call_id"], r["trace_id"], r["at"], r["kind"], json.dumps(r["data"])) for r in rows]
+
+        def write():
+            self.conn.executemany("INSERT INTO call_events(call_id, trace_id, at, kind, data) VALUES(?,?,?,?,?)", args)
+            self.conn.execute("DELETE FROM call_events WHERE seq <= "
+                              "(SELECT seq FROM call_events ORDER BY seq DESC LIMIT 1 OFFSET ?)", (EVENT_CAP,))
+        if self.conn.in_transaction:
+            write()
+        else:
+            with self.tx():
+                write()
+
+    def events_after(self, seq: int, limit: int = 200) -> tuple[list[dict], int, bool]:
+        limit = max(1, min(limit, 1000))
+        rows = self.conn.execute("SELECT seq, call_id, trace_id, at, kind, data FROM call_events WHERE seq > ? "
+                                 "ORDER BY seq LIMIT ?", (seq, limit)).fetchall()
+        oldest = self.conn.execute("SELECT MIN(seq) FROM call_events").fetchone()[0]
+        gap = seq > 0 and oldest is not None and seq < oldest - 1
+        items = [{"seq": a, "call_id": b, "trace_id": c, "at": d, "kind": e, "data": json.loads(f)}
+                 for a, b, c, d, e, f in rows]
+        return items, items[-1]["seq"] if items else seq, gap
+
+    def last_seq(self) -> int:
+        return self.conn.execute("SELECT COALESCE(MAX(seq), 0) FROM call_events").fetchone()[0]
+
+    def delete_call(self, call_id: str) -> None:
+        self.conn.execute("DELETE FROM call_events WHERE call_id=?", (call_id,))
+        self.conn.execute("DELETE FROM calls WHERE id=?", (call_id,))
 
     def load_calls(self) -> dict[str, dict]:
         out = {}
-        for (cid, room, state, cust, kh, wh, rec, pend, ph, disp, a, c, created, flow) in self.conn.execute(
+        for (cid, room, state, cust, kh, wh, rec, pend, ph, disp, a, c, created, flow, transcript, trace_id) in self.conn.execute(
                 f"SELECT {COLUMNS} FROM calls WHERE state != 'ended'").fetchall():
             handles = {}
             if cust:  # same order as verify builds them
@@ -70,5 +113,6 @@ class Store:
                         "worker_hash": wh, "record": CallMemory.model_validate_json(rec),
                         "pending": json.loads(pend) if pend else None, "pending_handoff": ph, "pending_at": 0.0,
                         "handles": handles, "dispatches": disp, "agent_seen": bool(a), "caller_seen": bool(c),
-                        "created_at": created, "flow": json.loads(flow) if flow else None}
+                        "created_at": created, "flow": json.loads(flow) if flow else None,
+                        "transcript": json.loads(transcript), "trace_id": trace_id}
         return out

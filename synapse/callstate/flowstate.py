@@ -121,15 +121,23 @@ def spoken(part: dict, interrupted: bool, chars: int, wall: float) -> None:
     part["trace"] = [*part["trace"], entry][-TRACE_CAP:]
 
 
+def body_of(step: Step) -> dict:
+    """The current step's fields as plain data. The document's other steps and every token stay out."""
+    body = step.model_dump(mode="json")
+    if isinstance(step, AgentStep):
+        body["handoffs"] = sorted(e.removeprefix("handoff_") for e in step.on if e.startswith("handoff_"))
+    return body
+
+
 def view(part: dict | None, now: float) -> dict | None:
-    """What a worker or the console reads. No document body and no token."""
+    """What a worker or the console reads: where the call is and the current step's body. No other step, no token."""
     if part is None:
         return None
     doc, pos = doc_of(part), position(part)
     step = doc.steps[pos.step]
     has_deadline = hasattr(step, "timeout_s")
     return {"line": part["line"], "flow": part["name"], "version": part["version"], "sha256": part["sha256"],
-            "step": pos.step, "type": step.type, "deadline_in": machine.deadline_in(pos, now) if has_deadline else None,
+            "step": pos.step, "type": step.type, "body": body_of(step), "deadline_in": machine.deadline_in(pos, now) if has_deadline else None,
             "turns": pos.turns, "seq": pos.transitions, "effects_done": pos.effects_done,
             "path": [dict(t) for t in part["trace"][-PATH_LAST:]]}
 

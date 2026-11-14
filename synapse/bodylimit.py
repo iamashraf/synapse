@@ -1,18 +1,29 @@
 """Request body cap shared by the HTTP services."""
+import re
+
 from fastapi.responses import JSONResponse
 
 
 class BodyLimit:
     """ASGI middleware: 413 when Content-Length says too much (before reading) or the body read is too long."""
 
-    def __init__(self, app, limit: int):
-        self.app, self.limit = app, limit
+    def __init__(self, app, limit: int, overrides: dict[tuple[str, str], int] | None = None, on_refused=None):
+        """overrides: {(method, path regex): limit} for routes that need more than `limit`.
+        on_refused(match, size): called when an override route refuses a body; size is the bytes seen so far."""
+        self.app, self.limit, self.on_refused = app, limit, on_refused
+        self.overrides = [(m, re.compile(p), n) for (m, p), n in (overrides or {}).items()]
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        limit, match = self.limit, None
+        for method, pattern, n in self.overrides:
+            if scope["method"] == method and (match := pattern.fullmatch(scope["path"])):
+                limit = n
+                break
         length = dict(scope["headers"]).get(b"content-length")
-        if length is not None and (not length.isdigit() or int(length) > self.limit):
+        if length is not None and (not length.isdigit() or int(length) > limit):
+            self._refused(match, int(length) if length.isdigit() else 0)
             return await self._too_large(scope, receive, send)
         body, more = b"", True
         while more:
@@ -21,7 +32,8 @@ class BodyLimit:
                 return
             body += message.get("body", b"")
             more = message.get("more_body", False)
-            if len(body) > self.limit:
+            if len(body) > limit:
+                self._refused(match, len(body))
                 return await self._too_large(scope, receive, send)
         sent = False
 
@@ -32,6 +44,10 @@ class BodyLimit:
                 return {"type": "http.request", "body": body, "more_body": False}
             return await receive()
         await self.app(scope, replay, send)
+
+    def _refused(self, match, size):
+        if match and self.on_refused:
+            self.on_refused(match, size)
 
     @staticmethod
     async def _too_large(scope, receive, send):

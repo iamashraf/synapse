@@ -49,6 +49,7 @@ log = logging.getLogger("synapse.callstate")
 MAX_FAILURES = 3
 ENDED_REASONS = frozenset({"hangup", "closed", "expired"})  # closed: the staff routes return it unmasked
 MAX_BODY = 4096  # the largest legitimate body is a verify of about 100 bytes
+TRANSCRIPT_MAX_BODY = 12288  # a transcript line is up to 2000 characters, 4 bytes each in UTF-8, plus the JSON around it
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # piece 16 moves these off the public listener
 # the flow routes are internal in the same way: piece 16 moves these too (kept apart so the line above stays as it was)
@@ -237,7 +238,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client, token_ttl)
 
     app = FastAPI()
-    app.add_middleware(BodyLimit, limit=MAX_BODY)
+    app.add_middleware(BodyLimit, limit=MAX_BODY, overrides={("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/transcript"): TRANSCRIPT_MAX_BODY},
+                       on_refused=lambda m, size: audit_refusal(m["call_id"], "body_too_large", "transcript", call_id=m["call_id"], size=size))
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider)
 
@@ -267,12 +269,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.state.store = store
     app.state.finish = lambda *a: finish(*a)  # exposed for tests
 
-    def audit(call, action, outcome, reason="", card_id=None, suppressed=0):
+    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None):
         set_outcome(outcome, reason)
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
                "customer_id": call["customer_id"], "action": action, "outcome": outcome, "reason": reason}
         if card_id is not None:  # the bank's internal card id, never a card number
             row["card_id"] = card_id
+        if size is not None:  # bytes of a refused body; the body itself is never kept
+            row["size"] = size
         if suppressed:  # refusals folded into this row since the last one for the same client and reason
             row["suppressed"] = suppressed
         if moved and action != "flow":  # the step this action moved the call to rides on the action's own row
@@ -384,7 +388,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     refusals: dict[tuple[str, str], list] = {}  # (client, reason) -> [window start, refusals folded since the last row]
     app.state.refusals = refusals  # exposed for tests
 
-    def audit_refusal(client, reason, action="create_call"):
+    def audit_refusal(client, reason, action="create_call", call_id=None, size=None):
         """One create_call refusal row per client per reason per window, so a flood cannot grow the log.
 
         Refusals inside a window are counted and carried by the next row for that key. A count whose key never
@@ -401,7 +405,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 return
             refusals.pop(key, None)
             refusals[key] = [now, 0]
-            audit({"id": None, "customer_id": None}, action, "refused", reason, suppressed=entry[1] if entry else 0)
+            audit({"id": call_id, "customer_id": None}, action, "refused", reason, suppressed=entry[1] if entry else 0, size=size)
 
     def get_call(call_id):
         call = calls.get(call_id)

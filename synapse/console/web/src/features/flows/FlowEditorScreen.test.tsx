@@ -39,6 +39,13 @@ describe('flow page', () => {
     expect(screen.getByText('retired', { selector: '.pill' })).toBeTruthy();
   });
 
+  it('reads Flows / Flow editor in the breadcrumb', async () => {
+    setFixtureUser('supervisor');
+    renderApp('/flows/card-lost');
+    await versionSelect();
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('Flows / Flow editor');
+  });
+
   it('says so when the version in the URL does not exist', async () => {
     setFixtureUser('supervisor');
     renderApp('/flows/card-lost?version=v099');

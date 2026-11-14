@@ -6,6 +6,7 @@ import { callList, fixtureCalls, wireCall, wireCallList } from '@/api/fixtures/d
 import { setFixtureUser } from '@/api/fixtures/control';
 import { testQueryClient } from '@/test/helpers';
 import { LiveBanner } from './LiveBanner';
+import { localClock } from './localTime';
 import { LiveProvider, backoffMs, useLiveEvents, type EventSourceLike } from './LiveProvider';
 import { parseLiveEvent, type LiveEvent } from './events';
 
@@ -106,7 +107,7 @@ describe('LiveProvider', () => {
     expect(first.closed).toBe(true);
     expect(screen.getByRole('status').textContent).toContain('Live updates paused.');
     expect(screen.getByRole('status').textContent).toContain('Reconnecting (attempt 1).');
-    expect(screen.getByRole('status').textContent).toContain('Showing data from 14:02:11.');
+    expect(screen.getByRole('status').textContent).toContain(`Showing data from ${localClock(Date.UTC(2026, 10, 13, 14, 2, 11))}.`);
     expect(FakeSource.instances).toHaveLength(1);
 
     act(() => { vi.advanceTimersByTime(999); });

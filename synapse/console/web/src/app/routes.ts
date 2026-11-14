@@ -45,7 +45,7 @@ const appRoutes = [
 
   // Flows and lines (the slice: supervisors read, admins edit)
   { path: '/flows', title: 'Flows', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowsScreen')) },
-  { path: '/flows/:name', title: 'Flow', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowEditorScreen')) },
+  { path: '/flows/:name', title: 'Flow editor', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowEditorScreen')) },
   { path: '/lines', title: 'Lines', permission: 'lines.read', component: NotBuilt },
   { path: '/simulator', title: 'Caller simulator', permission: 'lines.read', component: lazy(() => import('@/features/simulator/SimulatorScreen')) },
 

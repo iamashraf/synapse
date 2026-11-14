@@ -72,8 +72,8 @@ export const messages = {
       tip: (name: string, keys: string) => `${name}, ${keys}`,
     },
     palette: {
-      label: 'Step palette',
-      title: 'Add a step',
+      label: 'Step types',
+      button: 'Add step',
       loading: 'Loading step types',
       empty: { title: 'No step types', body: 'The catalogue lists no step types.' },
       error: { title: 'Could not load step types.', body: 'Try again. Your flow is unchanged.' },
@@ -84,10 +84,11 @@ export const messages = {
       consequence: 'Your edits to this flow are not saved. Leaving discards them.',
       confirm: 'Discard edits',
     },
+    panel: { label: 'Side panel', settings: 'Settings', steps: 'Steps' },
     inspector: {
       stepLabel: 'Step settings',
       edgeLabel: 'Edge settings',
-      empty: { title: 'Nothing selected', body: 'Select a step or an edge on the canvas or in the list to see its settings.' },
+      empty: 'Select a step or a connection.',
       readOnly: (reason: string) => `Settings are read only. ${reason}`,
       loading: 'Loading settings',
       valid: 'Valid',

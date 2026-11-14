@@ -1,5 +1,5 @@
 import type { Catalogue, FlowGraph, JsonValue } from '@/api';
-import { Button, EmptyState, Icon, Pill, SkeletonRows, UntrustedText } from '@/ui';
+import { Button, Icon, Pill, SkeletonRows, UntrustedText } from '@/ui';
 import { edgeIds, kindOf, type CanvasIssue } from '../canvas';
 import { messages } from '../messages';
 import { EdgeControls } from './EdgeControls';
@@ -49,7 +49,7 @@ export function Inspector({ graph, catalogue, selection, select, issues, edit, r
   if (!catalogue) body = <SkeletonRows label={m.loading} />;
   else if (node) body = stepPanel(node, catalogue);
   else if (edge && selection.id !== null) body = edgePanel(edge, selection.id, catalogue);
-  else body = <EmptyState title={m.empty.title}>{m.empty.body}</EmptyState>;
+  else body = <p className="hint">{m.empty}</p>;
 
   function edgeControls(e: FlowGraph['edges'][number], id: string, cat: Catalogue) {
     const source = graph.nodes.find((n) => n.id === e.from);

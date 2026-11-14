@@ -12,7 +12,11 @@ const open = async (user: 'admin' | 'supervisor' = 'admin', path = '/flows/card-
   renderApp(path);
   await screen.findByRole('group', { name: 'Flow canvas' });
 };
-const addSay = async () => userEvent.click(await screen.findByRole('button', { name: 'Add say step' }));
+const addSay = async () => {
+  await userEvent.click(await screen.findByRole('button', { name: 'Add step' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Add say step' }));
+};
+const steps = () => userEvent.click(screen.getByRole('button', { name: 'Steps' }));
 const status = () => screen.getByRole('status', { hidden: true });
 
 describe('flow editing', () => {
@@ -27,8 +31,7 @@ describe('flow editing', () => {
   it('shows no palette or toolbar to a supervisor, and says why', async () => {
     await open('supervisor');
     expect(screen.queryByRole('toolbar', { name: 'Editing' })).toBeNull();
-    expect(screen.queryByRole('complementary', { name: 'Step palette' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Add / })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add step' })).toBeNull();
     expect(screen.getByText('No permission')).toBeTruthy();
   });
 
@@ -113,6 +116,7 @@ describe('flow editing', () => {
   it('shows palette loading and error states', async () => {
     setTransport((request) => (request.url.includes('/catalogue') ? new Promise<Response>(() => undefined) : fixtureTransport(request)));
     await open();
+    await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
     expect(screen.getByRole('status', { name: 'Loading step types' })).toBeTruthy();
   });
 
@@ -123,24 +127,32 @@ describe('flow editing', () => {
         : fixtureTransport(request),
     );
     await open();
+    await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
     expect(await screen.findByText('Could not load step types.')).toBeTruthy();
   });
 
   it('keeps the canvas and the step list in step, and opens the settings of what either selects', async () => {
     await open();
+    await steps();
     const tree = screen.getByRole('tree', { name: 'Steps' });
     await userEvent.click(within(tree).getByText('ask_card, collect'));
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('complementary', { name: 'Step settings' })).toBeTruthy();
     expect(nodes().filter((n) => n.getAttribute('aria-pressed') === 'true')).toHaveLength(1);
     fireEvent.click(nodes()[0] ?? document.body);
-    expect(within(tree).getAllByRole('treeitem').find((r) => r.getAttribute('aria-selected') === 'true')?.textContent).toContain('greet, say');
-    await userEvent.click(within(tree).getByText('done to ask_card'));
+    expect(screen.getByRole('complementary', { name: 'Step settings' })).toBeTruthy(); // the canvas switches to Settings
+    await steps();
+    expect(within(screen.getByRole('tree', { name: 'Steps' })).getAllByRole('treeitem').find((r) => r.getAttribute('aria-selected') === 'true')?.textContent).toContain('greet, say');
+    await userEvent.click(within(screen.getByRole('tree', { name: 'Steps' })).getByText('done to ask_card'));
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('complementary', { name: 'Edge settings' })).toBeTruthy();
   });
 
   it('edits a step field from the settings and shows it as unsaved', async () => {
     await open();
+    await steps();
     await userEvent.click(within(screen.getByRole('tree', { name: 'Steps' })).getByText('greet, say'));
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     const text = within(screen.getByRole('complementary', { name: 'Step settings' })).getByRole('textbox', { name: 'text' });
     await userEvent.clear(text);
     await userEvent.type(text, 'Hello there');
@@ -150,11 +162,40 @@ describe('flow editing', () => {
 
   it('gives a supervisor the list and the settings, read only, with the reason', async () => {
     await open('supervisor');
+    await steps();
     await userEvent.click(within(screen.getByRole('tree', { name: 'Steps' })).getByText('greet, say'));
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     const panel = screen.getByRole('complementary', { name: 'Step settings' });
     expect(within(panel).getByRole<HTMLInputElement>('textbox', { name: 'text' }).disabled).toBe(true);
     expect(within(panel).getAllByText('Settings are read only. No permission').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
     expect(screen.queryByText('Unsaved changes')).toBeNull();
+  });
+
+  it('opens the Add step menu by keyboard, adds with Enter, and returns focus to the button', async () => {
+    await open();
+    const button = await screen.findByRole('button', { name: 'Add step' });
+    button.focus();
+    await userEvent.keyboard('{Enter}');
+    const items = await screen.findAllByRole('menuitem');
+    await waitFor(() => { expect(document.activeElement).toBe(items[0]); });
+    await userEvent.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(items[1]);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    await userEvent.keyboard('{Enter}{Enter}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+  });
+
+  it('has one Tab stop on the canvas: edge labels are clickable but not tab stops', async () => {
+    await open();
+    const labels = screen.getAllByRole('button', { name: /^Connection: / });
+    expect(labels.length).toBeGreaterThan(0);
+    expect(labels.every((l) => l.tabIndex === -1)).toBe(true);
+    fireEvent.click(labels[0] ?? document.body);
+    expect(screen.getByRole('complementary', { name: 'Edge settings' })).toBeTruthy();
   });
 });

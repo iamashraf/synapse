@@ -117,7 +117,8 @@ function StepEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPo
           {...(data.editable
             ? {
                 role: 'button',
-                tabIndex: 0,
+                // Not a Tab stop: the canvas is one stop; edges are reached from the Steps list.
+                tabIndex: -1,
                 'aria-label': messages.canvas.edgeLabel(data.event),
                 'aria-pressed': selected,
                 onKeyDown: (event: KeyboardEvent) => {

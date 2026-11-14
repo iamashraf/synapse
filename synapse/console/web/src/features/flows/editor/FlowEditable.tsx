@@ -4,7 +4,8 @@ import { FlowCanvas, VersionData } from '../canvas';
 import { messages } from '../messages';
 import { useCatalogue } from '../queries';
 import { Inspector } from './Inspector';
-import { Palette } from './Palette';
+import { AddStep } from './AddStep';
+import type { Selection } from './state';
 import { StepList } from './StepList';
 import { useFlowEditor } from './useFlowEditor';
 import './FlowEditable.css';
@@ -20,7 +21,7 @@ interface Props {
 const isTextEntry = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
-/** One latest version, editable: palette, toolbar, canvas, live region. The canvas only gets callbacks. */
+/** One latest version, editable: toolbar with Add step, canvas, side panel (settings or steps), live region. The canvas only gets callbacks. */
 export function FlowEditable({ flow, version, onDirtyChange, readOnlyReason }: Props) {
   return (
     <PanelErrorBoundary what="the flow editor">
@@ -38,6 +39,11 @@ function Editor({ graph, layout, sha, onDirtyChange, readOnlyReason }: Pick<Para
   const t = messages.editor.toolbar;
   const readOnly = readOnlyReason !== undefined;
   const [view, setView] = useState<'canvas' | 'list'>('canvas');
+  const [tab, setTab] = useState<'settings' | 'steps'>('settings');
+  // The canvas and the Canvas/List switch (narrow screens) pick a tab; the Steps tab is one click away.
+  const { select: selectRaw } = editor;
+  const select = useCallback((selection: Selection) => { selectRaw(selection); setTab('settings'); }, [selectRaw]);
+  const chooseView = (next: 'canvas' | 'list') => { setView(next); if (next === 'list') setTab('steps'); };
   const views = useRef<HTMLDivElement>(null);
   // The deleted step's button is gone: park focus on the views so it never falls to the page body.
   const { remove: removeSelection } = editor;
@@ -72,13 +78,13 @@ function Editor({ graph, layout, sha, onDirtyChange, readOnlyReason }: Pick<Para
           <IconButton icon="undo" label={t.tip(t.undo, 'Ctrl+Z')} disabled={!editor.canUndo} onClick={undo} />
           <IconButton icon="redo" label={t.tip(t.redo, 'Ctrl+Shift+Z')} disabled={!editor.canRedo} onClick={redo} />
           <IconButton icon="trash" label={t.tip(t.remove, 'Delete')} disabled={state.selection.kind === null} onClick={remove} />
+          <AddStep onAdd={(type) => { editor.addStep(type); }} />
           {dirty && <Pill tone="warning">{t.dirty}</Pill>}
         </div>
       )}
       <div className="flows-editor-stage flows-editable-stage">
-        {!readOnly && <Palette onAdd={(type) => { editor.addStep(type); }} />}
         <div className="flows-views" data-view={view} ref={views} tabIndex={-1}>
-          <div className="flows-views-switch"><Segmented label={messages.editor.list.view} value={view} onChange={setView} options={[{ value: 'canvas', label: messages.editor.list.canvas }, { value: 'list', label: messages.editor.list.list }]} /></div>
+          <div className="flows-views-switch"><Segmented label={messages.editor.list.view} value={view} onChange={chooseView} options={[{ value: 'canvas', label: messages.editor.list.canvas }, { value: 'list', label: messages.editor.list.list }]} /></div>
           <div className="flows-editable-canvas">
             <FlowCanvas
               graph={state.graph}
@@ -86,19 +92,20 @@ function Editor({ graph, layout, sha, onDirtyChange, readOnlyReason }: Pick<Para
               catalogue={catalogue}
               readOnly={readOnly}
               selection={state.selection}
-              onSelect={editor.select}
+              onSelect={select}
               onMoveNode={readOnly ? undefined : editor.move}
               onMoveEnd={readOnly ? undefined : editor.moveEnd}
               onConnect={readOnly ? undefined : editor.connect}
               onDelete={readOnly ? undefined : remove}
             />
           </div>
-          <details className="flows-views-list" open>
-            <summary>{messages.editor.list.title}</summary>
-            <StepList graph={state.graph} catalogue={catalogue} selection={state.selection} onSelect={editor.select} onDelete={readOnly ? undefined : remove} onConnect={readOnly ? undefined : editor.connect} />
-          </details>
         </div>
-        <Inspector graph={state.graph} catalogue={catalogue} selection={state.selection} select={editor.select} edit={edit} reason={readOnlyReason} />
+        <div className="flows-panel">
+          <Segmented label={messages.editor.panel.label} value={tab} onChange={setTab} options={[{ value: 'settings', label: messages.editor.panel.settings }, { value: 'steps', label: messages.editor.panel.steps }]} />
+          {tab === 'settings'
+            ? <Inspector graph={state.graph} catalogue={catalogue} selection={state.selection} select={select} edit={edit} reason={readOnlyReason} />
+            : <StepList graph={state.graph} catalogue={catalogue} selection={state.selection} onSelect={editor.select} onDelete={readOnly ? undefined : remove} onConnect={readOnly ? undefined : editor.connect} />}
+        </div>
       </div>
       <div className="sr" role="status" aria-live="polite">{state.notice}</div>
     </div>

@@ -82,10 +82,14 @@ _REPEAT_RE = re.compile(rf"(?i){_REPEAT}")
 _ONES_RE = re.compile(rf"(?i)\b{_ONES}\b")
 
 
-# A short secret named by its context: "cvv 482", "the code on the back is 482", "pin 482", "security code four eight two", "otp 482".
-# Only a run of 3 or more digits right after the cue is withheld, so "press 1" and "2 cards" stay readable.
-_CUE = r"\b(?:pin|passcode|cvv2?|cvc2?|csc|security code|verification code|one[\s-]*time code|otp|secret number|code on the back|(?:three|3)[\s-]*digit code)\b"
-_CONTEXT = re.compile(rf"(?i)({_CUE}[^\d\n]{{0,20}}?)({_RUN.pattern.removeprefix('(?i)')})")
+# A line that names a secret ("my pin is", "cvv", "security code", "otp", glued forms like pin482) has every number in it withheld,
+# whatever the order, separator ("4;8;2") or form ("four hundred and eighty two"). Lines without a cue keep the 4-digit rule, so
+# "press 1" and "482 pounds" stay readable. It masks more than the secret on that line: failing safe.
+_CUE = re.compile(r"(?i)(?<![a-z])(?:p[ .\-]{0,2}i[ .\-]{0,2}n(?: ?code)?s?|pass ?code|password|cvv2?|cvc2?|cv2|cvn|csc|"
+                  r"security[\s-]{0,3}code|verification[\s-]{0,3}code|one[\s-]{0,3}time[\s-]{0,3}code|otp|secret[\s-]{0,3}number|"
+                  r"code on the back|(?:three|3)[\s-]{0,3}digit code|access code|card security number)(?![a-z])")
+_CUED_ITEM = rf"(?:{_ITEM}|\b(?:hundred|thousand)\b)"
+_CUED_RUN = re.compile(rf"(?i){_CUED_ITEM}(?:[\s,.\-/;:_+]+(?:and\s+)?{_CUED_ITEM})*")
 
 
 def _weight(item: str) -> int:
@@ -115,9 +119,8 @@ def redact_keypad(text: str) -> str:
 
     def mask(m):
         return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= 4 else m.group()
-    def mask_after_cue(m):
-        return m.group(1) + ("[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group(2))) >= 3 else m.group(2))
-    return _RUN.sub(mask, _CONTEXT.sub(mask_after_cue, text))
+    text = "\n".join(_CUED_RUN.sub("[number withheld]", line) if _CUE.search(line) else line for line in text.split("\n"))
+    return _RUN.sub(mask, text)
 
 
 _B64 = r"[A-Za-z0-9_-]"

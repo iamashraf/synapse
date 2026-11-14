@@ -48,6 +48,11 @@ const template = () => {
 };
 const started = (id: string, line = 'main') => { source.emit('call.started', wireCall({ ...template(), id, line, agent: null, state: 'live' })); };
 const table = () => within(screen.getByRole('region', { name: 'Live calls' })).getByRole('table');
+const wallRow = (rows: HTMLElement[], id: string): HTMLElement => {
+  const found = rows.find((r) => r.getAttribute('data-call-id') === id);
+  if (!found) throw new Error(`no row ${id}`);
+  return found;
+};
 const rowIds = () => within(table()).getAllByRole('row').slice(1).map((row) => row.getAttribute('data-call-id'));
 
 afterEach(() => {
@@ -127,14 +132,14 @@ describe('live wall', () => {
     await openWall();
     const rows = within(table()).getAllByTestId(wallTestIds.row);
     expect(rows).toHaveLength(fixtureCalls.length);
-    const state = (id: string) => within(rows.find((r) => r.getAttribute('data-call-id') === id) as HTMLElement).getByTestId(wallTestIds.rowState);
+    const state = (id: string) => within(wallRow(rows, id)).getByTestId(wallTestIds.rowState);
     expect(state('g8c4').getAttribute('title')).toBe('Caller hung up');
     expect(state('h9d5').getAttribute('title')).toBe('Closed by the system');
     expect(state('i0e6').getAttribute('title')).toBe('Timed out');
     expect(state('i0e6').getAttribute('data-reason')).toBe('expired');
     expect(state('a210').getAttribute('data-state')).toBe('live');
     expect(state('a210').getAttribute('title')).toBeNull();
-    expect(within(rows[0] as HTMLElement).getByTestId(wallTestIds.rowStep).textContent).toBe('assist');
+    expect(within(rows[0] ?? document.body).getByTestId(wallTestIds.rowStep).textContent).toBe('assist');
     expect(rows[0]?.getAttribute('data-call-id')).toMatch(/^[0-9a-z]+$/);
   });
 
@@ -142,7 +147,7 @@ describe('live wall', () => {
     await openWall();
     source.emit('call.ended', { id: 'b7c4', at: '2026-11-13T14:03:00Z', reason: 'expired' });
     source.emit('call.ended', { id: 'f7b3', at: '2026-11-13T14:03:00Z', reason: 'something_new' });
-    const row = (id: string) => within(table()).getAllByTestId(wallTestIds.row).find((r) => r.getAttribute('data-call-id') === id) as HTMLElement;
+    const row = (id: string) => wallRow(within(table()).getAllByTestId(wallTestIds.row), id);
     await waitFor(() => { expect(within(row('b7c4')).getByTestId(wallTestIds.rowState).getAttribute('title')).toBe('Timed out'); });
     expect(within(row('f7b3')).getByTestId(wallTestIds.rowState).getAttribute('title')).toBe('Ended');
   });

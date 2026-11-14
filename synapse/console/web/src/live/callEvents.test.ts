@@ -184,7 +184,7 @@ describe('fixture event source', () => {
     }
     vi.advanceTimersByTime(50 + 6000 * 10);
     source.close();
-    expect(JSON.stringify(emitted)).toContain('"reason":"hangup"');
+    expect(emitted.join('\n')).toContain('"reason":"hangup"');
     expect(new Set(seen)).toEqual(new Set(['call.started', 'call.step', 'call.transcript', 'call.ended', 'queue.counts']));
   });
 });

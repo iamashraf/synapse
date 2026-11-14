@@ -139,7 +139,7 @@ describe('login screen', () => {
     renderWithProviders(<LoginScreen onSignedIn={onSignedIn} />);
     await fill('ari', 'pw');
     await submit();
-    expect((await screen.findByRole('status')).textContent).toContain(messages.secondFactor.title);
+    expect((await screen.findByTestId(loginTestIds.error)).textContent).toContain(messages.secondFactor.title);
     expect(onSignedIn).not.toHaveBeenCalled();
     expect(screen.queryByLabelText(/code/i)).toBeNull();
   });
@@ -230,11 +230,11 @@ describe('dev banner', () => {
   });
 
   it('exposes the form hooks', async () => {
+    loginReplies(() => fail(401, 'invalid_credentials'));
     renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
     expect(screen.getByTestId(loginTestIds.username)).toBe(screen.getByLabelText('Username'));
     expect(screen.getByTestId(loginTestIds.password)).toBe(screen.getByLabelText('Password'));
     expect(screen.getByTestId(loginTestIds.submit)).toBe(screen.getByRole('button', { name: 'Sign in' }));
-    loginReplies(() => fail(401, 'invalid_credentials'));
     await fill('ari', 'x{Enter}');
     expect((await screen.findByTestId(loginTestIds.error)).textContent).toContain(messages.invalid.title);
   });

@@ -82,7 +82,8 @@ def main(argv=None, root: Path = store.FLOWS_ROOT) -> int:
         check_case(case, report, root)
     print(report.summary())
     n = {v: sum(r[1] == v for r in report.rows) for v in ("PASS", "NOT YET", "FAIL")}
-    print(f"{n['PASS']} PASS, {n['NOT YET']} NOT YET, {n['FAIL']} FAIL" + ("" if n["NOT YET"] == 0 else "  (not demo-ready until NOT YET is 0)"))
+    print(f"{n['PASS']} PASS (flow loads and passes the static gate; not checked: published/bound), "
+          f"{n['NOT YET']} NOT YET, {n['FAIL']} FAIL" + ("" if n["NOT YET"] == 0 else "  (not demo-ready until NOT YET is 0)"))
     return report.exit_code() or int(strict and n["NOT YET"] > 0)
 
 

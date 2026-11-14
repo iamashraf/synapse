@@ -23,8 +23,15 @@ def test_person_line_does_not_exist_yet_so_it_stays_not_yet():
     assert list(verdicts(PERSON, ROOT).values()) == ["NOT YET"]
 
 
-@pytest.mark.parametrize("case", [LOST, ACCOUNT, PRODUCT, CHAT], ids=["lost_card", "account", "product", "chat"])
-def test_no_repo_case_fails_it_is_pass_or_not_yet(case):  # holds on any base: missing flows and tools are NOT YET
+@pytest.mark.parametrize("case", [LOST, PRODUCT, CHAT], ids=["lost_card", "product", "chat"])
+def test_a_case_whose_flow_is_in_passes_every_check_so_a_regression_fails(case):
+    got = verdicts(case, ROOT)
+    assert got and set(got.values()) == {"PASS"}, got  # no NOT YET, no FAIL
+
+
+@pytest.mark.parametrize("case", [ACCOUNT, PERSON], ids=["account", "person"])
+def test_a_case_whose_owner_work_is_not_in_may_be_not_yet_but_never_fails(case):
+    # owner flow-engine synapse-1a: account_line and person_line are not on integration-3 yet; tighten to all-PASS when they land
     got = verdicts(case, ROOT)
     assert got and set(got.values()) <= {"PASS", "NOT YET"}, got
 
@@ -81,4 +88,5 @@ def test_strict_turns_not_yet_into_a_failing_exit(tmp_path, capsys):
 
 def test_the_repo_has_no_fail(capsys):
     assert p.main([]) == 0
-    assert ", 0 FAIL" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert ", 0 FAIL" in out and "flow loads and passes the static gate; not checked: published/bound" in out

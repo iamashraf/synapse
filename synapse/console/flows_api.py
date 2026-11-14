@@ -523,9 +523,9 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 raise _refuse(who, request, action, f"{name}@new", "invalid_flow", 400, "invalid_flow",
                               "The flow is not valid.", {"issues": issues})
             audit(ctx, who.user.id, action, f"{name}@new", "attempt", "ok")
-            text = json.dumps(doc.model_dump(mode="json"), indent=2)  # step order is kept: it is the canvas order
             try:
                 with _close_attempt(ctx, who, action, f"{name}@new"), _store_errors():
+                    text = json.dumps(doc.model_dump(mode="json"), indent=2)  # step order is kept: it is the canvas order
                     change = store.add_candidate(name, text, fmt="json", actor=_actor(who), channel=CHANNEL,
                                                  root=cfg.root, prompts_root=cfg.prompts_root)
             except store.PublishRefused as e:
@@ -560,12 +560,18 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 raise _refuse(who, request, action, res, "publish_refused", 409, "publish_refused",
                               "The gate refused this version.", {"reasons": list(e.reasons)}) from None
             audit(ctx, who.user.id, action, res, "success", "ok")
-            gate = _registry(cfg).flows[name].versions[version].gate or {}
-            agents, walk = gate.get("agents", []), gate.get("walk", {})
-            checks = [{"name": "validation", "ok": True, "detail": "no issues"},
-                      {"name": "prompts_active", "ok": True,
-                       "detail": ", ".join(f"{a['agent']}@{a['prompt_version']}" for a in agents) or "no agent steps"},
-                      {"name": "walk", "ok": True, "detail": f"{walk.get('edges_covered')} of {walk.get('edges')} edges covered"}]
+            try:
+                with _store_errors():
+                    gate = _registry(cfg).flows[name].versions[version].gate or {}
+            except Exception as e:  # committed and audited: answer without the gate detail rather than report failure
+                log.error(json.dumps({"event": "publish_gate_read_failed", "error_type": type(e).__name__}))
+                gate = None
+            agents, walk = (gate or {}).get("agents", []), (gate or {}).get("walk", {})
+            checks = [] if gate is None else [
+                {"name": "validation", "ok": True, "detail": "no issues"},
+                {"name": "prompts_active", "ok": True,
+                 "detail": ", ".join(f"{a['agent']}@{a['prompt_version']}" for a in agents) or "no agent steps"},
+                {"name": "walk", "ok": True, "detail": f"{walk.get('edges_covered')} of {walk.get('edges')} edges covered"}]
             if cfg.reload is not None:
                 try:
                     cfg.reload()

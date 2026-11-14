@@ -1,10 +1,10 @@
-import { Background, BackgroundVariant, Handle, Position, ReactFlow, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
+import { Background, BackgroundVariant, Handle, Position, ReactFlow, useNodesInitialized, useReactFlow, useStore, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
 import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath } from '@xyflow/react';
-import { useMemo, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
 import type { Catalogue, FlowGraph, FlowLayout } from '@/api';
 import { cx, Icon, IconButton } from '@/ui';
 import { messages } from '../messages';
-import { kindOf, NODE_H, NODE_W, pathMarks, toViewModel, type PathStep } from './model';
+import { FIT, kindOf, NODE_H, NODE_W, neighbour, pathMarks, startWindow, toViewModel, type Direction, type PathStep, type ViewNode } from './model';
 import '@xyflow/react/dist/style.css';
 import './FlowCanvas.css';
 
@@ -50,6 +50,8 @@ interface NodeData extends Record<string, unknown> {
   visited: boolean;
   issues: readonly CanvasIssue[];
   editable: boolean;
+  /** The one node in the Tab order; arrow keys move between the others. */
+  tabStop: boolean;
   select: () => void;
 }
 
@@ -60,6 +62,9 @@ interface EdgeData extends Record<string, unknown> {
   editable: boolean;
   select: () => void;
 }
+
+/** An edge label longer than this is cut with an ellipsis (CSS max-width is the same number in ch). */
+const EVENT_CHARS = 16;
 
 const worst = (issues: readonly CanvasIssue[]) => (issues.some((i) => i.severity === 'error') ? 'error' : 'warning');
 
@@ -73,7 +78,7 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
   return (
     <div
       className={cx('flows-canvas-node', `flows-canvas-kind-${data.group}`, selected && 'is-selected', data.current && 'is-current', data.visited && 'is-path', issue && `has-${issue}`)}
-      tabIndex={0}
+      tabIndex={data.tabStop ? 0 : -1}
       role="button"
       aria-label={messages.canvas.nodeLabel(data.label, data.type)}
       aria-pressed={selected}
@@ -123,7 +128,7 @@ function StepEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPo
               }
             : {})}
         >
-          {data.event}
+          <span className="flows-canvas-event" title={data.event.length > EVENT_CHARS ? data.event : undefined}>{data.event}</span>
           {data.line !== undefined && <span className="flows-canvas-chip">{data.line}</span>}
         </span>
       </EdgeLabelRenderer>
@@ -139,23 +144,44 @@ const handles = [
   { type: 'source' as const, position: Position.Right, x: NODE_W, y: NODE_H / 2, width: 1, height: 1 },
 ];
 
-function Tools() {
+function Tools({ nodes, start }: { readonly nodes: readonly ViewNode[]; readonly start: string }) {
   const flow = useReactFlow();
+  const width = useStore((state) => state.width);
+  const height = useStore((state) => state.height);
+  const initialized = useNodesInitialized();
+  // A graph too big to read at the minimum zoom opens on its start and is panned; a small one is fitted whole.
+  const fit = () => {
+    const ids = startWindow(nodes, start, width, height);
+    void flow.fitView({ ...FIT, duration: 0, ...(ids ? { nodes: ids.map((id) => ({ id })) } : {}) });
+  };
+  const latest = useRef(fit);
+  useEffect(() => { latest.current = fit; });
+  const sized = width > 0 && height > 0;
+  useEffect(() => {
+    if (initialized && sized) latest.current();
+  }, [initialized, sized]);
   return (
     <div className="flows-canvas-tools" role="toolbar" aria-label="Zoom">
       <IconButton icon="plus" label={messages.canvas.zoomIn} onClick={() => void flow.zoomIn({ duration: 0 })} />
       <IconButton icon="minus" label={messages.canvas.zoomOut} onClick={() => void flow.zoomOut({ duration: 0 })} />
-      <IconButton icon="fit" label={messages.canvas.fit} onClick={() => void flow.fitView({ duration: 0 })} />
+      <IconButton icon="fit" label={messages.canvas.fit} onClick={fit} />
     </div>
   );
 }
 
+const arrows: Readonly<Record<string, Direction>> = { ArrowRight: 'right', ArrowLeft: 'left', ArrowUp: 'up', ArrowDown: 'down' };
+
 /** The only component that talks to xyflow. Zoom and fit never animate, so reduced motion is honoured by default. */
 export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSelect, issues = {}, current, path = [], onMoveNode, onMoveEnd, onConnect, onDelete }: FlowCanvasProps) {
-  const { nodes, edges } = useMemo(() => {
+  const root = useRef<HTMLDivElement>(null);
+  const { model, nodes, edges } = useMemo(() => {
     const model = toViewModel(graph, layout, catalogue);
+    // Exactly one node is tabbable: the selected one, else the current step, else the start.
+    const known = (id: string | null | undefined) => model.nodes.some((n) => n.id === id);
+    const tabStop = [selection.kind === 'node' ? selection.id : null, current, graph.start].find(known) ?? model.nodes[0]?.id;
     const marks = pathMarks(model.edges, path);
     return {
+      model,
       nodes: model.nodes.map<Node<NodeData>>((n) => ({
         id: n.id,
         type: 'step',
@@ -167,7 +193,7 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
         selected: selection.kind === 'node' && selection.id === n.id,
         data: {
           label: n.label, type: n.type, subtitle: n.subtitle, ...kindOf(n.type),
-          current: n.id === current, visited: marks.nodes.has(n.id), issues: issues[n.id] ?? [], editable: !readOnly,
+          current: n.id === current, visited: marks.nodes.has(n.id), issues: issues[n.id] ?? [], editable: !readOnly, tabStop: n.id === tabStop,
           select: () => { onSelect({ kind: 'node', id: n.id }); },
         },
       })),
@@ -182,10 +208,23 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
 
   return (
     <div
+      ref={root}
       className="flows-canvas"
       role="group"
+      tabIndex={-1}
       aria-label={messages.canvas.label}
       onKeyDown={(event) => {
+        if (event.target instanceof HTMLElement && event.target.classList.contains('flows-canvas-node') && !textEntry(event.target)) {
+          if (event.key === 'Escape') { root.current?.focus(); return; }
+          const direction = arrows[event.key];
+          const from = event.target.closest('.react-flow__node')?.getAttribute('data-id');
+          if (direction && from) {
+            event.preventDefault();
+            const to = neighbour(model, from, direction);
+            if (to !== undefined) root.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(to)}"] .flows-canvas-node`)?.focus();
+            return;
+          }
+        }
         if (readOnly || !onDelete || selection.kind === null || textEntry(event.target)) return;
         if (event.key !== 'Delete' && event.key !== 'Backspace') return;
         event.preventDefault();
@@ -212,12 +251,12 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
         deleteKeyCode={null}
         minZoom={0.5}
         maxZoom={1}
-        fitView
+        elevateNodesOnSelect={false}
         // The owner chose to hide the xyflow attribution on 2026-11-13.
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
-        <Tools />
+        <Tools nodes={model.nodes} start={graph.start} />
       </ReactFlow>
     </div>
   );

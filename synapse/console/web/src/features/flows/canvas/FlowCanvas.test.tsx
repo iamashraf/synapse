@@ -31,7 +31,7 @@ describe('FlowCanvas', () => {
   it('names a step "<label>, <type>" and selects it by click and by Enter', async () => {
     const onSelect = show();
     const node = screen.getByRole('button', { name: 'finish, end' });
-    expect(node.tabIndex).toBe(0);
+    expect(node.tabIndex).toBe(-1); // not the tab stop (that is the start), but focusable
     // fireEvent: user-event's mousedown has no `view`, which d3-zoom's pan handler reads in jsdom.
     fireEvent.click(node);
     expect(onSelect).toHaveBeenLastCalledWith({ kind: 'node', id: 'finish' });
@@ -90,5 +90,52 @@ describe('FlowCanvas', () => {
   it('renders the 40-step chain without error', () => {
     show({}, 'branch-hours', 'v001');
     expect(screen.getAllByRole('button', { name: /, (say|collect|end)$/ })).toHaveLength(40);
+  });
+
+  describe('keyboard', () => {
+    const stops = () => screen.getAllByRole('button', { name: /, (say|collect|agent|confirm|action|end|escalate)$/ }).filter((n) => n.tabIndex === 0).map((n) => n.getAttribute('aria-label'));
+    const node = (name: string) => screen.getByRole('button', { name });
+
+    it('has one Tab stop, the start step by default', () => {
+      show();
+      expect(stops()).toEqual(['Hello, you have reached the…, say']);
+    });
+
+    it('makes the current step the stop', () => {
+      show({ current: 'block' });
+      expect(stops()).toEqual(['block, action']);
+    });
+
+    it('makes the selected step the stop, ahead of the current one', () => {
+      show({ current: 'block', selection: { kind: 'node', id: 'finish' } });
+      expect(stops()).toEqual(['finish, end']);
+    });
+
+    it('moves focus along edges with Right and Left', async () => {
+      show();
+      node('Hello, you have reached the…, say').focus();
+      await userEvent.keyboard('{ArrowRight}');
+      expect(document.activeElement).toBe(node('Which card did you lose?, collect'));
+      await userEvent.keyboard('{ArrowLeft}');
+      expect(document.activeElement).toBe(node('Hello, you have reached the…, say'));
+      await userEvent.keyboard('{ArrowLeft}');
+      expect(document.activeElement).toBe(node('Hello, you have reached the…, say'));
+    });
+
+    it('moves focus between steps of the same layer with Down and Up', async () => {
+      show();
+      node('Your card is blocked., say').focus();
+      await userEvent.keyboard('{ArrowDown}');
+      expect(document.activeElement).toBe(node('Caller could not be helped., escalate'));
+      await userEvent.keyboard('{ArrowUp}');
+      expect(document.activeElement).toBe(node('Your card is blocked., say'));
+    });
+
+    it('returns focus to the canvas group on Escape', async () => {
+      show();
+      node('finish, end').focus();
+      await userEvent.keyboard('{Escape}');
+      expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Flow canvas' }));
+    });
   });
 });

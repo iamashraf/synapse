@@ -13,11 +13,9 @@ from contract_world import (CALL_DETAIL, CALL_ITEM, CARD, ERROR, ME, PLANTED, PL
 from synapse.tls.policies import CALLSTATE
 
 GATEWAY = "gateway synapse-42: no GET /api/calls, /api/calls/{id}, /api/events and no call-state client in synapse/console"
-STAFF = "call-live synapse-d1: call-state has no /staff/* routes on demo-1"
-TRANSCRIPT = "call-live synapse-d1: call-state has no POST /calls/{id}/transcript (W1)"
 needs_gateway = pytest.mark.xfail(strict=True, reason=GATEWAY)
-needs_staff = pytest.mark.xfail(strict=True, reason=GATEWAY + "; " + STAFF)
-needs_transcript = pytest.mark.xfail(strict=True, reason=GATEWAY + "; " + TRANSCRIPT + "; " + STAFF)
+needs_staff = needs_gateway
+needs_transcript = needs_gateway
 
 
 @pytest.fixture(autouse=True)
@@ -187,12 +185,12 @@ def test_ended_call_has_state_reason_and_leaves_the_live_list(world):
 
 # 7. who may call what ------------------------------------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason=STAFF)
 @pytest.mark.parametrize("peer", [None, "browser", "agent", "memory", "knowledge"])
 def test_callstate_staff_routes_refuse_everyone_but_console(world, peer):
     c = world.cs_as(peer)
+    c.headers["X-Staff-Token"] = world.staff_secret  # the right token does not help the wrong identity
     assert c.get("/staff/calls").status_code == 403
-    assert world.cs_as("console").get("/staff/calls").status_code == 200
+    assert world.console.get("/staff/calls").status_code == 200
 
 
 def test_the_policy_table_gives_console_no_worker_or_browser_route():
@@ -248,8 +246,6 @@ def check_item(p, notes):
 
 from contract_world import DEFAULT_STAFF_SECRET, build_world  # noqa: E402
 
-needs_staff_auth = pytest.mark.xfail(strict=True, reason="staff_auth.py arrives with synapse-d1's head (ETA 19:25) on track-staff-routes, "
-                                     "synapse-67; owner call-live synapse-d1")
 STAFF_PATHS = ["/staff/calls", "/staff/calls/" + "0" * 32, "/staff/events"]
 FIXED_503 = {"detail": "staff access unavailable"}
 
@@ -258,7 +254,6 @@ def staff_refused(rows):
     return [r for r in rows if r.get("action") == "staff"]
 
 
-@needs_staff_auth
 @pytest.mark.parametrize("path", STAFF_PATHS)
 @pytest.mark.parametrize("header", [None, "", "wrong-token", DEFAULT_STAFF_SECRET[:-1]])
 def test_staff_routes_refuse_a_missing_or_wrong_token_and_audit_it(world, path, header):
@@ -270,7 +265,6 @@ def test_staff_routes_refuse_a_missing_or_wrong_token_and_audit_it(world, path, 
     assert DEFAULT_STAFF_SECRET not in json.dumps(world.audit_rows()) + r.text
 
 
-@needs_staff_auth
 def test_console_request_with_the_staff_token_gets_200(world):
     call = world.start_call()
     assert world.console.get("/staff/calls").status_code == 200
@@ -278,13 +272,11 @@ def test_console_request_with_the_staff_token_gets_200(world):
     assert world.console.get("/staff/events").status_code == 200
 
 
-@needs_staff_auth
 def test_a_wrong_staff_secret_in_the_gateway_client_is_refused(tmp_path, monkeypatch):
     w = build_world(tmp_path / "w2", staff_secret="x" * 40, monkeypatch=monkeypatch)
     assert w.console.get("/staff/calls").status_code == 403
 
 
-@needs_staff_auth
 @pytest.mark.parametrize("content", [None, "short-token"])
 def test_missing_or_short_token_file_gives_503_with_the_fixed_body(tmp_path, monkeypatch, content):
     w = build_world(tmp_path / "w2", staff_token_file=content, monkeypatch=monkeypatch)
@@ -294,7 +286,6 @@ def test_missing_or_short_token_file_gives_503_with_the_fixed_body(tmp_path, mon
         assert "short-token" not in r.text
 
 
-@needs_staff_auth
 def test_the_staff_token_is_in_no_body_frame_log_or_audit_row(world, caplog):
     caplog.set_level(0)
     call = world.start_call()

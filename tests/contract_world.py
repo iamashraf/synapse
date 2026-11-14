@@ -196,7 +196,8 @@ class World:
     clients: list = field(default_factory=list)
 
     def _client(self, app, origin, peer=None, **kw):
-        c = Rec(Peer(app, peer) if peer else app, base_url=origin, headers={"Origin": origin}, raise_server_exceptions=False, **kw)
+        # call-state sits behind the real mTLS policy; a client with no peer (peer=None, the gateway app) is not wrapped
+        c = Rec(Peer(PolicyMiddleware(app, CALLSTATE), peer) if app is self.cs else app, base_url=origin, headers={"Origin": origin}, raise_server_exceptions=False, **kw)
         c.bodies = self.bodies
         return c
 
@@ -205,7 +206,7 @@ class World:
         self.gw.state.ctx.users.add_user(name, password, role)
 
     def cs_as(self, peer):
-        return self._client(self.cs, CS_ORIGIN, peer)
+        return self._client(self.cs, CS_ORIGIN, peer)  # peer None: a connection with no identity
 
     def session(self, name="alice", password=PW):
         """A new gateway client, logged in; `.h` is the CSRF header."""
@@ -234,7 +235,8 @@ class World:
         assert r.status_code == 200, r.text
 
     def transcript(self, call, who, text):
-        return self.worker.post(f"/calls/{call['call_id']}/transcript", json={"who": who, "text": text},
+        call["seq"] = call.get("seq", -1) + 1  # call-state's W1 body needs `seq` (routes.md says {who, text}: see the mismatch log)
+        return self.worker.post(f"/calls/{call['call_id']}/transcript", json={"who": who, "text": text, "seq": call["seq"]},
                                 headers={"Authorization": f"Bearer {call['worker_token']}"})
 
     def audit_rows(self):

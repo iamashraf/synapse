@@ -669,3 +669,36 @@ describe('fixture transport (default in fixture mode)', () => {
     expect(await screen.findByText('A person joined', { selector: 'b' })).toBeTruthy();
   });
 });
+
+describe('caller page: pretend-to-be card in the verify form', () => {
+  it('shows the matched customer last 4 above the PIN field and links labels to inputs', async () => {
+    const asked: string[] = [];
+    const u = userEvent.setup();
+    const f = fake({ identity: () => { asked.push('x'); return Promise.resolve({ card_last4: '1111' }); } });
+    setCallerTransportFactory(() => f.transport);
+    renderApp('/simulator');
+    await screen.findByText('Main line');
+    await chatChooser(u);
+    await u.click(await screen.findByRole('button', { name: 'Start chat' }));
+    const card = await screen.findByRole('region', { name: 'Pretend to be' });
+    expect(within(card).getByText('1111')).toBeTruthy();
+    expect(asked[0]).toBeTruthy();
+    const pin = screen.getByLabelText(/^PIN/);
+    expect(card.compareDocumentPosition(pin) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByLabelText(/^Last 4 digits/).getAttribute('placeholder')).toBe('4 digits');
+    expect(document.body.textContent).not.toMatch(/customer_id|C100\d/);
+  });
+
+  it('shows the info line and keeps the fields when identities are unavailable', async () => {
+    const u = userEvent.setup();
+    const f = fake({ identity: () => Promise.resolve(undefined) });
+    setCallerTransportFactory(() => f.transport);
+    renderApp('/simulator');
+    await screen.findByText('Main line');
+    await chatChooser(u);
+    await u.click(await screen.findByRole('button', { name: 'Start chat' }));
+    expect(await screen.findByText('Test customer details are not available in this demo.')).toBeTruthy();
+    expect(screen.getByLabelText(/^PIN/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Last 4 digits/)).toBeTruthy();
+  });
+});

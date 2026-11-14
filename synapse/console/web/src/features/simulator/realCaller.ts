@@ -99,6 +99,7 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
     void p.then((m) => { if (!m.size && identities === p) identities = undefined; });
     return p;
   };
+  const findWho = async () => [...(await loadIdentities())].filter(([name]) => customerName === name || customerName.startsWith(`${name} `)).sort((x, y) => y[0].length - x[0].length)[0]?.[1];
   const finish = (reason: EndReason) => { if (closed) return; closed = true; abort.abort(); emit({ type: 'ended', reason }); };
 
   const onEvent = (name: string, raw: string) => {
@@ -161,9 +162,14 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
       if (!res.ok) throw await refusal(res);
     },
     switchToCall: () => notWired('switching to a call'),
+    async identity() {
+      // Only the last 4: the customer id stays inside this file.
+      const card_last4 = (await findWho())?.card_last4;
+      return card_last4 === undefined ? undefined : { card_last4 };
+    },
     async verify(input) {
       if (!callId) throw new TransportError('session');
-      const who = [...(await loadIdentities())].filter(([name]) => customerName === name || customerName.startsWith(`${name} `)).sort((x, y) => y[0].length - x[0].length)[0]?.[1];
+      const who = await findWho();
       if (!who) return { ok: false, unavailable: true };
       const res = await call(callerEndpoints.verify(callId), { ...input, customer_id: who.customer_id }).catch(() => { throw new TransportError('service'); });
       // Any non-200 is the uniform cannot-verify answer.

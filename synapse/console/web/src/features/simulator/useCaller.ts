@@ -200,7 +200,9 @@ export function useCaller() {
     return unavailable ? 'unavailable' : ok;
   }, [append, channel]);
 
+  const identity = useCallback(async () => (await transport.current?.identity?.().catch(() => undefined)) ?? undefined, []);
+
   useEffect(() => () => { run.current += 1; unsubscribe.current(); }, []);
 
-  return { phase, target, channel, switched, step, ref, thread, typing, person, muted, muteError, mutePending, verified, problem, switchError, endReason, elapsed, since, start, hangup, cancel, reset, send, retry, switchToCall, stay, setMute, verify };
+  return { phase, target, channel, switched, step, ref, thread, typing, person, muted, muteError, mutePending, verified, problem, switchError, endReason, elapsed, since, start, hangup, cancel, reset, send, retry, switchToCall, stay, setMute, verify, identity };
 }

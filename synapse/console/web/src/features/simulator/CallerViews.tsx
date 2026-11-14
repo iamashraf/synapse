@@ -1,6 +1,7 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Line } from '@/api';
 import { Banner, Button, ExternalLink, Field, Icon, Input, NumberPad, Panel, Pill, Select, Stepper, Thread, Timer, formatClock, formatVersion, useToast, UntrustedText, type ThreadMessage } from '@/ui';
+import { CallerCard } from './CallerCard';
 import type { Channel } from './callerTransport';
 import { messages } from './messages';
 import type { Problem, useCaller } from './useCaller';
@@ -112,13 +113,16 @@ export function Connecting({ c }: { readonly c: Caller }) {
   );
 }
 
-function VerifyForm({ chat, who, onVerify }: { readonly chat: boolean; readonly who: string; readonly onVerify: Caller['verify'] }) {
+function VerifyForm({ chat, who, onVerify, onIdentity }: { readonly chat: boolean; readonly who: string; readonly onVerify: Caller['verify']; readonly onIdentity: Caller['identity'] }) {
   const m = messages.verify;
   // Uncontrolled: a controlled input mirrors its value into the DOM `value` attribute, which would put the PIN in the markup.
   const pinRef = useRef<HTMLInputElement>(null);
   const last4Ref = useRef<HTMLInputElement>(null);
   const clear = () => { if (pinRef.current) pinRef.current.value = ''; if (last4Ref.current) last4Ref.current.value = ''; };
   const [status, setStatus] = useState<'idle' | 'busy' | 'ok' | 'failed' | 'unavailable'>('idle');
+  // undefined while loading (show nothing, so "unavailable" does not flash); null when the demo cannot say.
+  const [last4, setLast4] = useState<string | null | undefined>(undefined);
+  useEffect(() => { let live = true; void onIdentity().then((i) => { if (live) setLast4(i?.card_last4 ?? null); }); return () => { live = false; }; }, [onIdentity]);
   const digits = (v: string, max: number) => v.replace(/\D/g, '').slice(0, max);
   const submit = async () => {
     const pin = pinRef.current?.value ?? '';
@@ -130,16 +134,17 @@ function VerifyForm({ chat, who, onVerify }: { readonly chat: boolean; readonly 
     try { const r = await onVerify({ pin, card_last4: last4 }); setStatus(r === 'unavailable' ? 'unavailable' : r ? 'ok' : 'failed'); } catch { setStatus('failed'); }
   };
   return (
-    <details open={chat} onToggle={(e) => { if (!e.currentTarget.open) clear(); }}>
+    <details className="verify" open={chat} onToggle={(e) => { if (!e.currentTarget.open) clear(); }}>
       <summary><Icon name="shield-check" /> {m.summary}</summary>
       <form className="col g3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        {last4 !== undefined && <CallerCard name={last4 === null ? undefined : who} last4={last4 ?? undefined} />}
         <p className="sm">{m.checkingAs(who)} {chat ? m.chatWhere : m.callWhere}</p>
         <Field label={m.pin}>
           {(control) => <Input {...control} ref={pinRef} type="password" inputMode="numeric" autoComplete="one-time-code" maxLength={6} onInput={(e) => { e.currentTarget.value = digits(e.currentTarget.value, 6); }} />}
         </Field>
         <NumberPad deleteLabel={m.deleteDigit} onDigit={(d) => { if (pinRef.current) pinRef.current.value = (pinRef.current.value + d).slice(0, 6); }} onDelete={() => { if (pinRef.current) pinRef.current.value = pinRef.current.value.slice(0, -1); }} />
         <Field label={m.last4}>
-          {(control) => <Input {...control} ref={last4Ref} inputMode="numeric" autoComplete="off" maxLength={4} onInput={(e) => { e.currentTarget.value = digits(e.currentTarget.value, 4); }} />}
+          {(control) => <Input {...control} ref={last4Ref} placeholder={m.last4Placeholder} inputMode="numeric" autoComplete="off" maxLength={4} onInput={(e) => { e.currentTarget.value = digits(e.currentTarget.value, 4); }} />}
         </Field>
         <div className="row g3 wrap">
           <Button type="submit" loading={status === 'busy'}>{m.submit}</Button>
@@ -269,7 +274,7 @@ export function Live({ c }: { readonly c: Caller }) {
                     <div className="col"><Button variant="danger-solid" icon="phone-off" onClick={() => { void c.hangup(); }}>{m.hangUp}</Button><span className="sm">{c.switched ? m.hangUpKept : m.hangUpHint}</span></div>
                   </>
                 )}
-                <VerifyForm chat={chat} who={who} onVerify={c.verify} />
+                <VerifyForm chat={chat} who={who} onVerify={c.verify} onIdentity={c.identity} />
                 <WallLink>{chat ? ch.watch : m.watch}</WallLink>
               </div>
             </Panel>

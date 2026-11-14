@@ -50,6 +50,8 @@ export interface CallerTransport {
   switchToCall(): Promise<void>;
   /** The PIN and last 4 go here and nowhere else: never as a chat message. */
   verify(input: VerifyInput): Promise<{ readonly ok: boolean; /** The caller's ids could not be found, so nothing was sent. */ readonly unavailable?: true }>;
+  /** The chosen customer's card last 4 for the "Pretend to be" card; undefined when the demo cannot say. Never the customer id. */
+  identity?(): Promise<{ readonly card_last4: string } | undefined>;
   /** Rejects when the microphone could not be changed. */
   mute(on: boolean): Promise<void>;
   hangup(): Promise<void>;

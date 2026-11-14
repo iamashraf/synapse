@@ -219,9 +219,9 @@ describe('real caller: verify identity from the demo route', () => {
   });
 
   it('takes the longest matching name', async () => {
-    const both = { callers: [{ name: 'Dan', customer_id: 'C9', card_last4: '0000' }, ...callers.callers] };
-    const { requests } = await run('Daniel Osei (test customer)', () => json(both));
-    expect(verifyBody(requests)).toEqual([{ customer_id: 'C1002', pin: '2468', card_last4: '9999' }]);
+    const both = { callers: [{ name: 'Dan', customer_id: 'C9', card_last4: '0000' }, { name: 'Dan Osei', customer_id: 'C8', card_last4: '0001' }] };
+    const { requests } = await run('Dan Osei (x)', () => json(both));
+    expect(verifyBody(requests)).toEqual([{ customer_id: 'C8', pin: '2468', card_last4: '9999' }]);
   });
 
   it.each([
@@ -250,5 +250,20 @@ describe('real caller: verify identity from the demo route', () => {
     const { requests, result } = await run('Zed Nobody', () => json(callers));
     expect(result).toEqual({ ok: false, unavailable: true });
     expect(verifyBody(requests)).toEqual([]);
+  });
+});
+
+describe('real caller: identity', () => {
+  it('gives the matched customer last 4 only, never the customer id', async () => {
+    const h = setup((url) => created(url) ?? demo(url) ?? sseResponse([]));
+    await h.t.create('chat', 'l', 'Daniel Osei');
+    expect(await h.t.identity?.()).toEqual({ card_last4: '3333' });
+  });
+  it('is undefined when the route is off or nothing matches', async () => {
+    const h = setup((url) => created(url) ?? (url === '/api/demo/simulator' ? json({}, 403) : sseResponse([])));
+    await h.t.create('chat', 'l', 'Daniel Osei');
+    expect(await h.t.identity?.()).toBeUndefined();
+    const g = setup((url) => created(url) ?? demo(url) ?? sseResponse([]));
+    expect(await g.t.identity?.()).toBeUndefined();
   });
 });

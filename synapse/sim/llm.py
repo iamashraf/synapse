@@ -6,7 +6,7 @@ import anthropic as anthropic_sdk
 from livekit.plugins import anthropic
 from synapse.evals.client import MAX_TOKENS, MODEL, BudgetExceeded, ClaudeClient
 
-TIMEOUT_S, RETRIES = 30.0, 2  # evals.client no longer exports them; swap for llm-wiring's make_livekit_llm once merged
+TIMEOUT_S, RETRIES = 30.0, 0  # no SDK retries: the framework's own (the runner passes agent.LLM_CONN) bound a turn's requests
 
 
 class BudgetedLLM(anthropic.LLM):

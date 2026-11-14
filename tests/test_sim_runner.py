@@ -215,3 +215,30 @@ def test_a_wrong_sid_in_the_runner_path_is_refused(tmp_path, monkeypatch):
     assert answers == [{"refused": "reverify"}]
     audit = "".join(f.read_text() for f in tmp_path.rglob("*.jsonl"))
     assert "caller_rejoined" in audit and "request_freeze" not in audit and "freeze_card" not in audit  # no state changed
+
+
+def _count_model_requests(monkeypatch, tmp_path, status=500):
+    import anthropic as sdk
+    import httpx2
+    from synapse.sim import llm as simllm
+    n = []
+    orig = sdk.AsyncAnthropic
+
+    def handler(req):
+        n.append(req.method == 'POST')  # the plugin's one GET /v1/models warm-up is not a generation
+        return httpx2.Response(status, json={"type": "error", "error": {"type": "api_error", "message": "x"}})
+
+    class Counted(orig):
+        def __init__(self, **kw):
+            super().__init__(api_key="x", base_url="http://model.test", http_client=httpx2.AsyncClient(
+                transport=httpx2.MockTransport(handler)), **kw)
+    monkeypatch.setattr(simllm.anthropic_sdk, "AsyncAnthropic", Counted)
+    client = ClaudeClient(100_000, sdk=FakeSDK([]))
+    rec = asyncio.run(runner.run_call(client, scenario(FREEZE[:2]), None, tmp_path))
+    return sum(n), rec
+
+
+def test_one_agent_turn_makes_at_most_two_model_requests_when_every_one_fails(tmp_path, monkeypatch):
+    # the worker's own bound (agent.LLM_CONN: one retry, no SDK retries); the SDK's 2 retries under the framework's 3 made 15
+    n, _ = _count_model_requests(monkeypatch, tmp_path)
+    assert 0 < n <= 2

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import httpx
 
-from livekit.agents import AgentSession, StopResponse, llm
+from livekit.agents import AgentSession, SessionConnectOptions, StopResponse, llm
 from synapse.callstate.app import create_app
 from synapse.evals.client import ClaudeClient, Usage
 from synapse.prompts.registry import PROMPTS_ROOT, compose, read_shared
@@ -23,6 +23,7 @@ from synapse.sim.caller import SimCaller
 from synapse.sim.llm import BudgetedLLM
 from synapse.sim.scenario import Hangup, Keypad, Scenario
 from synapse.sim.seed import credentials
+from synapse.workers.agent import LLM_CONN
 from synapse.workers.base import CallDeps, resolve
 from synapse.workers.common import CallStateClient, TurnEvidence
 
@@ -124,7 +125,7 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
             assert await csc.request_handoff(scenario.agent) == {"allowed": True}  # through the real service
             await csc.mark_joined(scenario.agent)
             instructions = compose_prompt(scenario.agent, raw) if raw is not None else None
-            session = AgentSession(llm=model, userdata=CallDeps(call_id, csc, None, evidence=evidence))
+            session = AgentSession(llm=model, conn_options=SessionConnectOptions(llm_conn_options=LLM_CONN), userdata=CallDeps(call_id, csc, None, evidence=evidence))
             await session.start(agent=resolve(scenario.agent)(instructions=instructions))
             await _settle(session)  # the greeting is spoken by code
             transcript = [("agent", t) for t in _assistant_texts(session)]

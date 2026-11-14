@@ -8,8 +8,7 @@ import re
 
 import pytest
 
-from contract_world import (CALL_DETAIL, CALL_ITEM, CARD, ERROR, ME, PLANTED, PLANTED_TEXT, PIN, SSE_DATA, TOKEN, Tap,
-                            must)
+from contract_world import (CALL_DETAIL, CALL_ITEM, CARD, ERROR, ME, PLANTED, PLANTED_TEXT, PIN, SSE_DATA, TOKEN, must, sse)
 from synapse.tls.policies import CALLSTATE
 
 GATEWAY = "gateway synapse-42: no GET /api/calls, /api/calls/{id}, /api/events and no call-state client in synapse/console"
@@ -53,14 +52,13 @@ def test_call_starts_on_main_with_its_flow_pinned(world):
     assert (pinned["line"], pinned["name"], pinned["version"], pinned["pos"]["step"]) == ("main", "lost_card_line", "v001", "front")
 
 
-@needs_staff
 def test_started_call_is_listed_live_with_every_field(world):
     gw = world.session()
     call = world.start_call()
     items = live(gw, world)
     item = next(i for i in items if i["id"] == call["call_id"])
     assert (item["line"], item["flow"], item["version"], item["step"], item["state"]) == ("main", "lost_card_line", "v001", "front", "live")
-    assert item["step_type"] == "agent" and item["tier"] in ("unverified", "verified")
+    assert item["step_type"] == "agent" and isinstance(item["tier"], str) and item["tier"]  # the contract lists "unverified"|"verified"|...: call-state also says strong_verified
 
 
 # 3. the flow position moves through the worker routes -----------------------------------------------------------------
@@ -73,7 +71,6 @@ def test_worker_handoff_moves_the_position_in_call_state(world):
     assert flow["path"][-1]["event"] == "handoff_lost_card"
 
 
-@needs_staff
 def test_detail_shows_step_path_graph_ref_and_no_end_reason(world):
     gw = world.session()
     call = world.start_call()
@@ -96,23 +93,23 @@ def scan(world):
     assert not hits, f"a planted secret reached a response or frame: {hits}"
 
 
-@needs_transcript
 def test_transcript_is_masked_and_no_planted_secret_appears_anywhere(world):
     gw = world.session()
-    tap = Tap(world.session(), headers={})
     call = world.start_call()
+    world.poll()
     world.move_to_lost_card(call)
     assert world.transcript(call, "caller", PLANTED_TEXT).status_code == 204
     assert world.transcript(call, "agent", "Thank you, I have noted that.").status_code == 204
+    world.poll()
     detail = gw.get(f"/api/calls/{call['call_id']}").json()
     must(detail, CALL_DETAIL, world.notes)
     first = detail["transcript"][0]
     assert first["who"] == "caller" and "my pin is" in first["text"]
     assert PIN not in first["text"] and TOKEN not in first["text"] and CARD not in first["text"]
     live(gw, world)
-    tap.wait(4)
-    tap.stop()
+    sse(world, world.session(), headers=REPLAY)
     world.end(call)
+    world.poll()
     gw.get(f"/api/calls/{call['call_id']}")
     gw.get("/api/calls?state=live")
     scan(world)
@@ -120,20 +117,24 @@ def test_transcript_is_masked_and_no_planted_secret_appears_anywhere(world):
 
 # 5. SSE --------------------------------------------------------------------------------------------------------------
 
+REPLAY = {"Last-Event-ID": "0"}  # a stream with no resume id only carries what happens after it opens
+
+
 def run_call(world):
     call = world.start_call()
+    world.poll()
     world.move_to_lost_card(call)
+    world.poll()
     world.transcript(call, "caller", "I lost my card")
+    world.poll()
     world.end(call)
+    world.poll()
     return call
 
 
-@needs_transcript
 def test_sse_events_have_v13_shapes_and_increasing_integer_ids(world):
-    tap = Tap(world.session())
     call = run_call(world)
-    frames = tap.wait(4)
-    tap.stop()
+    frames = sse(world, world.session(), headers=REPLAY)
     assert frames[0] == {"retry": "2000"}
     events = [f for f in frames if "event" in f]
     assert [e["event"] for e in events][:4] == ["call.started", "call.step", "call.transcript", "call.ended"]
@@ -145,34 +146,25 @@ def test_sse_events_have_v13_shapes_and_increasing_integer_ids(world):
     assert events[3]["data"]["reason"] in ("hangup", "closed", "expired")
 
 
-@needs_transcript
 @pytest.mark.parametrize("how", ["header", "query"])
 def test_sse_resumes_after_the_last_event_id(world, how):
-    tap = Tap(world.session())
     run_call(world)
-    events = [f for f in tap.wait(4) if "event" in f]
-    tap.stop()
+    events = [f for f in sse(world, world.session(), headers=REPLAY) if "event" in f]
     seen = int(events[1]["id"])
     gw = world.session()
-    again = (Tap(gw, headers={"Last-Event-ID": str(seen)}) if how == "header"
-             else Tap(gw, path=f"/api/events?last_event_id={seen}"))
-    got = [f for f in again.wait(len(events) - 2) if "event" in f]
-    again.stop()
+    got = [f for f in (sse(world, gw, headers={"Last-Event-ID": str(seen)}) if how == "header"
+                       else sse(world, gw, path=f"/api/events?last_event_id={seen}")) if "event" in f]
     assert [int(f["id"]) for f in got] == [int(e["id"]) for e in events[2:]]
 
 
-@needs_gateway
 def test_sse_stale_resume_id_gets_reset(world):
-    tap = Tap(world.session(), headers={"Last-Event-ID": "1000000000"})
-    frames = [f for f in tap.wait(1) if "event" in f]
-    tap.stop()
+    frames = [f for f in sse(world, world.session(), headers={"Last-Event-ID": "1000000000"}) if "event" in f]
     assert frames[0]["event"] == "reset"
     assert frames[0]["data"] in ({}, None)
 
 
 # 6. the call ends ----------------------------------------------------------------------------------------------------
 
-@needs_staff
 def test_ended_call_has_state_reason_and_leaves_the_live_list(world):
     gw = world.session()
     call = world.start_call()
@@ -198,7 +190,6 @@ def test_the_policy_table_gives_console_no_worker_or_browser_route():
         assert "console" not in who or "/staff" in key, key
 
 
-@needs_gateway
 def test_calls_routes_need_a_session(world):
     anon = world._client(world.gw, "http://127.0.0.1:8900")
     for path in ("/api/calls?state=live", "/api/calls/" + "0" * 32, "/api/events"):

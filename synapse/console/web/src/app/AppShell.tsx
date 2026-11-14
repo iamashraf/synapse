@@ -1,4 +1,4 @@
-import { Suspense, lazy, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { NavEntry } from '@/api';
 import { useMe } from '@/auth';
 import { LiveBanner } from '@/live';
@@ -39,6 +39,26 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
   const { resolved, setTheme, density, setDensity } = useTheme();
   const current = me.nav.find((entry) => path === entry.path || path.startsWith(`${entry.path}/`));
   // A screen below a nav entry names itself in the breadcrumb: Flows / Flow editor.
+  // Below 1024 px the sidebar is a drawer; CSS decides when. At wide widths this state is never set.
+  const [navOpen, setNavOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLElement>(null);
+  const closeNav = () => {
+    if (!navOpen) return;
+    setNavOpen(false);
+    menuButton.current?.focus();
+  };
+  useEffect(() => {
+    if (!navOpen) return undefined;
+    drawer.current?.querySelector<HTMLElement>('a')?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setNavOpen(false);
+      menuButton.current?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); };
+  }, [navOpen]);
   const crumb = current && path !== current.path ? findRoute(path)?.route.title ?? current.label : current?.label;
 
   return (
@@ -47,6 +67,17 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
         Skip to content
       </a>
       <header className="top">
+        <button
+          ref={menuButton}
+          type="button"
+          className="btn icon quiet menu-btn"
+          aria-label="Open navigation"
+          aria-expanded={navOpen}
+          aria-controls="app-nav"
+          onClick={() => { setNavOpen((open) => !open); }}
+        >
+          <Icon name="list" />
+        </button>
         <div className="brand">
           <span className="mark">
             <Icon name="sliders" />
@@ -89,13 +120,14 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
         </div>
       </header>
 
-      <aside className="side">
+      {navOpen && <div className="scrim" aria-hidden="true" onClick={closeNav} />}
+      <aside ref={drawer} id="app-nav" className={navOpen ? 'side is-open' : 'side'}>
         <nav aria-label="Main">
           {groupNav(me.nav).map(({ group, items }) => (
             <div key={group} className="nav-group">
               <h4>{group}</h4>
               {items.map((entry) => (
-                <Link key={entry.id} to={entry.path} className="nav">
+                <Link key={entry.id} to={entry.path} className="nav" onClick={closeNav}>
                   <Icon name={iconFor(entry.icon)} />
                   <span>{entry.label}</span>
                 </Link>

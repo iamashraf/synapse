@@ -1,4 +1,8 @@
-/* The shell: top bar, side navigation, call bar slot, main. Tokens only. */
+/* The shell: top bar, side navigation, call bar slot, main. Tokens only.
+   Breakpoints (media queries cannot read custom properties, so the numbers live only in the two blocks at the end):
+   >= 1024 px  sidebar and content side by side.
+   768-1023 px the sidebar is an off-canvas drawer opened from the top bar.
+   < 768 px    same, and the top bar wraps onto more rows; the content area scrolls inside itself. */
 .app {
   display: grid;
   grid-template-columns: var(--nav-w) minmax(0, 1fr);
@@ -88,4 +92,25 @@
 .main:focus { outline: none; }
 @media (min-width: 1900px) {
   .main { padding-left: var(--page-pad-wide); padding-right: var(--page-pad-wide); }
+}
+
+.menu-btn, .scrim { display: none; }
+
+@media (max-width: 1023.98px) {
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+  .top { grid-column: 1; flex-wrap: wrap; min-height: var(--topbar-h); padding-top: var(--s-1); padding-bottom: var(--s-1); }
+  .menu-btn { display: inline-flex; }
+  .callbar, .main { grid-column: 1; }
+  .side {
+    position: fixed; top: 0; bottom: 0; left: 0; width: var(--nav-w);
+    z-index: var(--z-overlay);
+    visibility: hidden;
+  }
+  .side.is-open { visibility: visible; }
+  .scrim { display: block; position: fixed; inset: 0; z-index: var(--z-overlay); background: var(--scrim); }
+}
+@media (max-width: 767.98px) {
+  .brand { width: auto; }
+  .crumb { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top-end, .top-end .row { flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 }

@@ -132,18 +132,19 @@ class Store:
 
     def add_inbound_chat(self, call_id: str, text: str) -> dict:
         """Store one chat message from the caller, masked like a transcript line (only the masked text is kept), and wake
-        the call's long-polls. ValueError for an unknown or ended call."""
+        the call's long-polls. ValueError for an unknown or ended call, or past MAX_INBOUND rows. The call's tokens are masked
+        only while they are in memory (secrets_of), so after a restart only the house masker applies, as with add_line."""
         row = self.conn.execute("SELECT state FROM calls WHERE id=?", (call_id,)).fetchone()
         if row is None:
             raise ValueError("unknown call")
         if row[0] == "ended":
             raise ValueError("call ended")
-        if self.conn.execute("SELECT COUNT(*) FROM chat_inbound WHERE call_id=?", (call_id,)).fetchone()[0] >= MAX_INBOUND:
-            raise ValueError("too many messages")
         text = mask(text, self.secrets_of(call_id))[:MAX_TEXT]  # the call's own keypad and worker tokens too, as add_line does
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-        def write():
+        def write():  # the cap is counted inside the insert's transaction so two writers cannot both pass it
+            if self.conn.execute("SELECT COUNT(*) FROM chat_inbound WHERE call_id=?", (call_id,)).fetchone()[0] >= MAX_INBOUND:
+                raise ValueError("too many messages")
             return self.conn.execute("INSERT INTO chat_inbound(call_id, text, channel, ts) VALUES(?,?,'chat',?)",
                                      (call_id, text, ts)).lastrowid
         if self.conn.in_transaction:

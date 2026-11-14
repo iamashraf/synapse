@@ -144,6 +144,9 @@ def _seed(roster: Path, default: bool, rotate: bool, users: Users, audit) -> int
     old = _parse(seedfile.read_text(roster)) if roster.exists() else None  # refuses a bad mode, owner or type before any user is touched
     marked = {n for _, n, _ in users.demo_accounts()}
     if old is None and not rotate and marked:
+        if {n for n, _ in ACTIVE + INVITED} <= marked:  # nothing to create or change: do not write credentials anywhere
+            print("roster unchanged: every demo user exists, no credentials written (run seed --rotate for a new roster)")
+            return 0
         print("credentials file missing: run seed --rotate", file=sys.stderr)
         return 3
     plan, secrets_by_name = {}, {}

@@ -248,12 +248,24 @@ def test_the_old_8986f83_accounts_are_disabled_once_and_never_re_enabled(env):
     assert not [x for x in audit_rows(env)[n_rows:] if x["action"] == "users.disable"]
 
 
-def test_roster_missing_but_demo_users_present_exits_3_naming_rotate(env, capsys):
+def test_second_run_with_no_roster_file_and_every_user_present_exits_0_and_changes_nothing(env, capsys):
     run(env)
-    (env / "roster.md").unlink()
+    (env / "roster.md").unlink()  # stack.sh deletes the container copy on exit
+    before = (users(env).raw("SELECT name, pwhash FROM users"), users(env).raw("SELECT * FROM invites"), len(audit_rows(env)))
+    capsys.readouterr()
+    assert run(env) == 0
+    cap = capsys.readouterr()
+    assert not (env / "roster.md").exists() and "unchanged" in cap.out
+    assert (users(env).raw("SELECT name, pwhash FROM users"), users(env).raw("SELECT * FROM invites"), len(audit_rows(env))) == before
+    assert len(users(env).raw("SELECT name FROM users")) == len(before[0])
+    assert run(env, "--rotate") == 0 and set(roster(env)) == set(ACTIVE + INVITED)  # rotate still writes the roster
+
+
+def test_no_roster_file_and_a_user_that_does_not_exist_exits_3_naming_rotate(env, capsys):
+    users(env).add_user("demo-admin-1", "Some-pass-12345", "admin", roles=("admin",), demo=True)
     capsys.readouterr()
     assert run(env) == 3 and "--rotate" in capsys.readouterr().err
-    assert run(env, "--rotate") == 0 and set(roster(env)) == set(ACTIVE + INVITED)
+    assert not (env / "roster.md").exists() and len(users(env).raw("SELECT name FROM users")) == 1
 
 
 def test_forget_removes_the_roster_disables_the_demo_accounts_and_rotate_brings_them_back(env, capsys):

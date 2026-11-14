@@ -13,7 +13,7 @@ def stub(d, name, body):
     (d / name).chmod(0o755)
 
 
-def setup(tmp_path, ignore=True, model=True, ready=True, bank_code=200, exec_exit=0, cp_fail=False, cp_nofile=False, no_response=False, chmod_fail=False, demo_seed="1", counts='{"customers":2,"cards":3}'):
+def setup(tmp_path, ignore=True, model=True, ready=True, bank_code=200, exec_exit=0, cp_fail=False, cp_nofile=False, no_response=False, chmod_fail=False, no_roster=False, demo_seed="1", counts='{"customers":2,"cards":3}'):
     root = tmp_path / "root"
     (root / "knowledge" / "docs").mkdir(parents=True)
     (root / "knowledge" / "docs" / "a.md").write_text("x")
@@ -34,7 +34,8 @@ case "$1" in
   exec) case "$2" in
     synapse-console-1) case "$3" in
       printenv) {"exit 1" if demo_seed is None else f"printf '%s\\n' '{demo_seed}'"};;
-      sh) echo "{PASSWORD}"; echo "{PASSWORD}" >&2; [ {exec_exit} -eq 0 ] || exit {exec_exit}; echo "{PASSWORD}" > "{ctr}";;
+      test) [ -f "{ctr}" ];;
+      sh) echo "{PASSWORD}"; echo "{PASSWORD}" >&2; [ {exec_exit} -eq 0 ] || exit {exec_exit}; [ {'1' if no_roster else '0'} -eq 1 ] || echo "{PASSWORD}" > "{ctr}";;
       *) rm -f "{ctr}";; esac;;
     *) echo '{{"status": "ok", "passages": 7}}';; esac;;
   cp) {"exit 1" if cp_fail else ":"}; {"exit 0" if cp_nofile else ":"}; cat "{ctr}" > "$3"; chmod 644 "$3";;
@@ -257,3 +258,24 @@ def test_stack_demo_banner_only_when_exactly_1(tmp_path):
     assert err("1").startswith("DEMO MODE: STACK_DEMO=1, demo accounts and /demo/simulator are ON")
     assert err(None) == err("0") == err("true") == ""
     assert "  demo_banner\n" in text and "status() { demo_banner;" in text
+
+
+def test_second_run_where_seed_writes_no_roster_keeps_the_host_roster_untouched(tmp_path):
+    root, path = setup(tmp_path)
+    assert run(root, path).returncode == 0
+    host = root / "secrets" / "demo-roster.md"
+    first = host.read_text()
+    root2, path2 = setup(tmp_path / "again", no_roster=True)  # seed exits 0, no container file
+    (root2 / "secrets").mkdir(mode=0o700)
+    (root2 / "secrets" / "demo-roster.md").write_text(first)
+    (root2 / "secrets" / "demo-roster.md").chmod(0o600)
+    r = run(root2, path2)
+    assert r.returncode == 0 and r.stdout.splitlines()[-1] == "seed ok" and "roster: unchanged" in r.stdout
+    assert (root2 / "secrets" / "demo-roster.md").read_text() == first and (root2 / "secrets" / "demo-roster.md").stat().st_mode & 0o777 == 0o600
+    assert PASSWORD not in r.stdout + r.stderr
+
+
+def test_no_container_roster_and_no_host_roster_fails_naming_rotate(tmp_path):
+    root, path = setup(tmp_path, no_roster=True)
+    r = run(root, path)
+    assert r.returncode == 1 and "run seed --rotate" in r.stdout

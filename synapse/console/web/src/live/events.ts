@@ -11,7 +11,7 @@ export type LiveEvent =
   /** Contract v1.3 payloads. Parsers ignore unknown fields. `reason` is `hangup`, `closed` or `expired` (any other string is kept and shows as a plain "Ended"); `reason` and `at` are null when the gateway masked them. */
   | { readonly type: 'call.started'; readonly call: CallSummary }
   | { readonly type: 'call.step'; readonly id: string; readonly step: string | null; readonly event: string | null; readonly at: string | null }
-  | { readonly type: 'call.transcript'; readonly id: string; readonly at: string | null; readonly who: 'caller' | 'agent' | 'system' | null; readonly text: string | null }
+  | { readonly type: 'call.transcript'; readonly id: string; readonly at: string | null; readonly who: 'caller' | 'agent' | 'system' | null; readonly text: string | null; readonly eventId?: string }
   | { readonly type: 'call.ended'; readonly id: string; readonly at: string | null; readonly reason: string | null }
   | { readonly type: 'flow.published'; readonly flow: string; readonly version: string; readonly sha256: string }
   | { readonly type: 'line.bound'; readonly line: string; readonly flow: string; readonly version: string }

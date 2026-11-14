@@ -19,8 +19,8 @@ class FakeSource implements EventSourceLike {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
   close(): void { return undefined; }
-  emit(type: string, data: unknown = ''): void {
-    const event = new MessageEvent<string>(type, { data: typeof data === 'string' ? data : JSON.stringify(data) });
+  emit(type: string, data: unknown = '', lastEventId = ''): void {
+    const event = new MessageEvent<string>(type, { data: typeof data === 'string' ? data : JSON.stringify(data), lastEventId });
     act(() => {
       this.listeners.get(type)?.forEach((listener) => { listener(event); });
     });
@@ -160,6 +160,76 @@ describe('call detail', () => {
     await waitFor(() => { expect(turns()).toHaveLength(5); });
     expect(log.scrollTop).toBe(1000);
     expect(screen.queryByRole('button', { name: /new turn/ })).toBeNull();
+  });
+
+  describe('live transcript', () => {
+    const say = (who: 'caller' | 'agent', text: string, at = '2026-11-13T14:02:12Z', id = '') => { source.emit('call.transcript', { id: 'a210', at, who, text }, id); };
+
+    it('shows each of three spaced turns at once, with its who label, and fetches the call once', async () => {
+      const asked: string[] = [];
+      setTransport((req) => { asked.push(req.url); return fixtureTransport(req); });
+      await open('a210');
+      const before = turns().length;
+      const lines: Array<['caller' | 'agent', string, string]> = [['caller', 'First live line.', 'Caller said'], ['agent', 'Second live line.', 'Written by the AI'], ['caller', 'Third live line.', 'Caller said']];
+      for (const [i, [who, text, label]] of lines.entries()) {
+        say(who, text, `2026-11-13T14:02:${String(20 + i * 5)}Z`);
+        const turn = turns()[before + i];
+        expect(turn?.textContent).toContain(text);
+        expect(turn?.textContent).toContain(label);
+        expect(turns()).toHaveLength(before + i + 1);
+        expect(within(screen.getByRole('log')).getAllByTestId(wallTestIds.detailTurn)).toHaveLength(before + i + 1);
+      }
+      expect(asked.filter((url) => url === '/api/calls/a210')).toHaveLength(1);
+    });
+
+    it('keeps a repeated "yes" in the same second when the SSE ids differ', async () => {
+      await open('a210');
+      const before = turns().length;
+      say('caller', 'yes', '2026-11-13T14:02:30Z', '101');
+      say('caller', 'yes', '2026-11-13T14:02:30Z', '102');
+      expect(turns()).toHaveLength(before + 2);
+    });
+
+    it('drops the same SSE event delivered twice', async () => {
+      await open('a210');
+      const before = turns().length;
+      say('caller', 'yes', '2026-11-13T14:02:30Z', '101');
+      say('caller', 'yes', '2026-11-13T14:02:30Z', '101');
+      expect(turns()).toHaveLength(before + 1);
+    });
+
+    it('without an SSE id still drops an identical (at, who, text) line', async () => {
+      await open('a210');
+      const before = turns().length;
+      say('caller', 'yes', '2026-11-13T14:02:30Z');
+      say('caller', 'yes', '2026-11-13T14:02:30Z');
+      expect(turns()).toHaveLength(before + 1);
+    });
+
+    it('keeps the turn in the DOM when scrolled up and counts it in "N new turns"', async () => {
+      await open('a210');
+      const log = screen.getByRole('log');
+      Object.defineProperty(log, 'scrollHeight', { configurable: true, value: 1000 });
+      Object.defineProperty(log, 'clientHeight', { configurable: true, value: 200 });
+      Object.defineProperty(log, 'scrollTop', { configurable: true, writable: true, value: 100 });
+      fireEvent.scroll(log);
+      const before = turns().length;
+      say('caller', 'One.', '2026-11-13T14:02:20Z');
+      say('agent', 'Two.', '2026-11-13T14:02:25Z');
+      expect(await screen.findByRole('button', { name: '2 new turns' })).toBeTruthy();
+      expect(turns()).toHaveLength(before + 2);
+      expect(turns()[before]?.textContent).toContain('One.');
+      expect(turns()[before + 1]?.textContent).toContain('Two.');
+    });
+
+    it('does not throw for a call whose detail is not open, and a later open shows the fetched transcript', async () => {
+      await open('a210');
+      expect(() => { source.emit('call.transcript', { id: '3f9a', at: '2026-11-13T14:02:12Z', who: 'caller', text: 'Not open.' }); }).not.toThrow();
+      act(() => { window.history.pushState(null, '', '/wall/3f9a'); window.dispatchEvent(new PopStateEvent('popstate')); });
+      await waitFor(() => { expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('3f9a'); });
+      await waitFor(() => { expect(turns()).toHaveLength(3); });
+      expect(turns().some((t) => t.textContent?.includes('Not open.'))).toBe(false);
+    });
   });
 
   it('shows a Call ended banner and no live indicator for an ended call', async () => {

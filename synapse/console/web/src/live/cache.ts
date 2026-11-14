@@ -25,6 +25,17 @@ function updateCall(
   });
 }
 
+/** SSE ids already applied, per client: with an id, only the same id twice is a duplicate. */
+const seenEventIds = new WeakMap<QueryClient, Set<string>>();
+function firstTime(queryClient: QueryClient, eventId: string | undefined): boolean {
+  if (eventId === undefined) return true;
+  const seen = seenEventIds.get(queryClient) ?? new Set<string>();
+  seenEventIds.set(queryClient, seen);
+  if (seen.has(eventId)) return false;
+  seen.add(eventId);
+  return true;
+}
+
 /**
  * Live events write into the Query cache (spec 6.3), so screens read queries only.
  * An event that carries its whole object updates the cache; one that does not invalidates.
@@ -52,13 +63,16 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
       });
       return;
     }
-    case 'call.transcript':
+    case 'call.transcript': {
+      if (!firstTime(queryClient, event.eventId)) return;
+      const byId = event.eventId !== undefined;
       updateCall(queryClient, event.id, undefined, (detail) => {
         const turn = { at: event.at, who: event.who, text: event.text };
-        const known = detail.transcript.some((t) => t.at === turn.at && t.who === turn.who && t.text === turn.text);
+        const known = !byId && detail.transcript.some((t) => t.at === turn.at && t.who === turn.who && t.text === turn.text);
         return known ? detail : { ...detail, transcript: [...detail.transcript, turn] };
       });
       return;
+    }
     case 'call.ended':
       updateCall(queryClient, event.id, (call) => (call.state === 'ended' && call.endedReason !== null ? call : { ...call, state: 'ended', endedReason: event.reason }));
       return;

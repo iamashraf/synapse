@@ -57,6 +57,7 @@ CALLSTATE = _table({
     "DELETE /calls/{call_id}/voiceprint": {"agent"},
     "POST /admin/customers/{customer_id}/forget": {"retention"},  # the route itself arrives with the full forget (Task 4A)
     "GET /healthz": {"*"},
+    "GET /demo/simulator": {"console"},  # demo seed only; policy_for drops it while the route is absent
     "POST /test/reset_bank": {"e2e"},  # test posture only; policy_for drops it while the route is absent
 })
 

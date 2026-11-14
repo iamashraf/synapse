@@ -1033,7 +1033,7 @@ def test_the_call_state_app_has_no_route_without_an_entry_and_the_table_agrees_w
     monkeypatch.setenv("SDK_DIST", str(tmp_path))  # the /sdk mount exists only then
     app = create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "a.jsonl"))
     check_routes(app, CALLSTATE_ROUTES)  # raises naming any route with no entry and any entry with no route
-    check_alignment(CALLSTATE_ROUTES, {k: v for k, v in CALLSTATE.items() if k not in ("POST /test/reset_bank", *RESERVED_ROWS)})  # posture row: see test_callstate_store
+    check_alignment(CALLSTATE_ROUTES, {k: v for k, v in CALLSTATE.items() if k not in ("POST /test/reset_bank", "GET /demo/simulator", *RESERVED_ROWS)})  # flag rows: see test_callstate_store and test_callstate_demo_simulator
     for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card"):
         spec = CALLSTATE_ROUTES[f"POST /calls/{{call_id}}/action/{n}"]
         assert (spec.action, spec.listeners, spec.static) == (f"bank.{n}", frozenset({"internal"}), False)

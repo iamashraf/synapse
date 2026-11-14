@@ -41,6 +41,7 @@ CALLSTATE = {
     "POST /staff/flows/reload": C,
     "GET /staff/flows/adopted": C,
     "GET /healthz": W,
+    "GET /demo/simulator": {"console"},  # demo seed only: policy_for drops it while the route is absent
     "POST /test/reset_bank": {"e2e"},  # test posture only: policy_for drops it while the route is absent
     "POST /calls/{call_id}/voice/verify": A,
     "POST /calls/{call_id}/dob": A,

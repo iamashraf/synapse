@@ -47,6 +47,7 @@ from . import flowstate
 from .flowsnap import Flows
 from .store import Store
 from . import chat_routes, feed, flow_admin, staff, staff_state, transcript_routes
+from .staff_auth import staff_auth
 from .ctx import Ctx
 from .voiceprints import (DEFAULT_THRESHOLD, REASON_CALL_ENDED, REASON_DOB_LOCKED, REASON_DOB_UNAVAILABLE, REASON_NO_MATCH,
                           REASON_TIER_TOO_LOW, REASON_TOO_MANY_ATTEMPTS, VoicePrints)
@@ -168,21 +169,23 @@ def _seed(db: sqlite3.Connection):
     db.execute("COMMIT")
 
 
+SEED_PINS = [("C1001", "4821"), ("C1002", "7305")]
+SEED_CARDS = [
+    ("CARD-1001-A", "C1001", "1111", "debit", "active"),
+    ("CARD-1001-B", "C1001", "2222", "credit", "active"),
+    ("CARD-1002-A", "C1002", "3333", "debit", "active"),
+]
+DEMO_CALLERS = {"C1001": "Marta Lindqvist", "C1002": "Daniel Osei"}  # the demo simulator's names for the seed customers
+
+
 def _insert_seed(db: sqlite3.Connection):
     """The bank's seed rows, inside the caller's transaction: a fresh database and the test reset share them."""
     rows = []
-    for cid, pin in [("C1001", "4821"), ("C1002", "7305")]:
+    for cid, pin in SEED_PINS:
         salt = secrets.token_bytes(16)
         rows.append((cid, salt, _scrypt(pin, salt)))
     db.executemany("INSERT INTO customers(id,salt,pin_hash) VALUES(?,?,?)", rows)
-    db.executemany(
-        "INSERT INTO cards VALUES(?,?,?,?,?)",
-        [
-            ("CARD-1001-A", "C1001", "1111", "debit", "active"),
-            ("CARD-1001-B", "C1001", "2222", "credit", "active"),
-            ("CARD-1002-A", "C1002", "3333", "debit", "active"),
-        ],
-    )
+    db.executemany("INSERT INTO cards VALUES(?,?,?,?,?)", SEED_CARDS)
 
 
 class Reverify(HTTPException):
@@ -307,12 +310,14 @@ def token_ok(presented: str, stored_hash: str) -> bool:
 RESERVED_ROWS = {"POST /admin/customers/{customer_id}/forget"}  # a policy row ahead of its route (full forget, Task 4A)
 
 
+FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator"}  # rows whose route exists only behind an env flag
+
+
 def policy_for(app) -> dict:
     """The shared table, minus a MOUNT entry for a mount this app does not have (no SDK_DIST) and the test-posture route when absent."""
     mounts = {f"MOUNT {r.path or '/'}" for r in app.routes if type(r).__name__ == "Mount"}
-    posture = "POST /test/reset_bank" in app.state.routes
     return {k: v for k, v in policies.CALLSTATE.items()
-            if (not k.startswith("MOUNT ") or k in mounts) and (k != "POST /test/reset_bank" or posture)
+            if (not k.startswith("MOUNT ") or k in mounts) and (k not in FLAG_ROWS or k in app.state.routes)
             and k not in RESERVED_ROWS}
 
 
@@ -386,6 +391,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     allowed_hosts = {h.lower() for h in env_list("CALL_ALLOWED_HOSTS", hosts, HOST)}
     # test posture: one switch, read once here, so no request can change it. Without it the reset route does not exist.
     test_posture = os.environ.get("SYNAPSE_TEST_POSTURE") == "1"
+    demo_seed = os.environ.get("SYNAPSE_DEMO_SEED") == "1"  # likewise: without it /demo/simulator does not exist
     reset_token = os.environ.get("TEST_RESET_TOKEN", "")
     if test_posture and len(reset_token) < 32:
         raise ValueError("TEST_RESET_TOKEN must be set to at least 32 characters when SYNAPSE_TEST_POSTURE=1")
@@ -422,7 +428,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.decider, app.state.chain = decider, audit_chain  # exposed for tests
-    routes = {**CALLSTATE_ROUTES, **({"POST /test/reset_bank": RouteSpec("test.reset_bank", frozenset({"internal"}), static=True)} if test_posture else {})}
+    routes = {**CALLSTATE_ROUTES, **({"POST /test/reset_bank": RouteSpec("test.reset_bank", frozenset({"internal"}), static=True)} if test_posture else {}),
+              **({"GET /demo/simulator": RouteSpec("staff.demo_simulator", frozenset({"internal"}), static=True)} if demo_seed else {})}
     app.state.routes = routes  # the shared table plus the posture route only while it exists
     app.add_middleware(DecisionGuard, starlette_app=app, routes=routes, decider=decider)
     app.add_middleware(BodyLimit, limit=MAX_BODY, wide=(VOICE_ROUTE, MAX_VOICE_BODY),
@@ -1523,10 +1530,21 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 refusals.clear()
                 audit({"id": None, "customer_id": None}, "bank reset", "allowed", "ok")
             return {"reset": True}
-    else:
+
+    if demo_seed:
+        @app.get("/demo/simulator")
+        def demo_simulator(_=Depends(staff_auth(ctx))):
+            """Demo seed only, console identity plus the staff token: who the simulator may call as. Names, ids and card endings; never a PIN or a date of birth."""
+            last4 = {}
+            for _card, cid, l4, *_ in SEED_CARDS:
+                last4.setdefault(cid, l4)
+            return {"callers": [{"name": n, "customer_id": cid, "card_last4": last4[cid]} for cid, n in DEMO_CALLERS.items()]}
+
+    absent = {p for p, on in (("/test/reset_bank", test_posture), ("/demo/simulator", demo_seed)) if not on}
+    if absent:
         @app.exception_handler(405)
         async def not_here(request: Request, exc):  # the call page's static mount answers 405 to a POST: here that path is simply absent
-            if request.url.path == "/test/reset_bank":
+            if request.url.path in absent:
                 return await http_exception_handler(request, StarletteHTTPException(404))  # the framework's own 404 body: no reason text of ours
             return await http_exception_handler(request, exc)
 

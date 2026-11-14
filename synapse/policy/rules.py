@@ -65,7 +65,9 @@ RULES: tuple[Rule, ...] = (
                    "call.transcript_write", "call.chat_ack"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     # staff routes: the console's identity only (X-Staff-Token is checked by call-state, outside the library); no call binding.
     # The call reads may write one system flow row (lazy expiry), flows_reload writes one flow_store/reloaded row and changes no call
-    Rule("P30", F({"staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload"}),
+    Rule("P30", F({"staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload",
+                   "staff.demo_simulator"}),  # the last: the demo seed's caller list, route present only with SYNAPSE_DEMO_SEED=1
+
          listeners=INTERNAL, identities=F({"console"})),
     Rule("P31", F({"staff.call_state_read"}), listeners=INTERNAL, identities=F({"console", "e2e"})),
     Rule("P28", F({"staff.manage"}), effect="deny"),

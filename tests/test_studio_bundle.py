@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -562,3 +563,39 @@ def test_a_manifest_older_than_the_watermark_is_refused_and_carries_kill(env):
     wm = B.Watermark()
     env.read(watermark=wm)
     assert (wm.seq, wm.manifest_seq) == (2, 2)
+
+
+def test_an_unreadable_manifest_is_current_missing_and_keeps_the_kill_record(env):
+    _killed(env)
+    m = env.current_dir() / "manifest.json"
+    m.chmod(0)
+    try:
+        e = pytest.raises(BundleError, env.read).value
+    finally:
+        m.chmod(0o644)
+    assert e.code == "current_missing" and e.kill is True
+
+
+def test_reconcile_waits_for_the_publisher_lock_only_as_long_as_the_caller_allows(env):
+    import fcntl
+    env.write()
+    (env.root / "KILL").unlink()
+    with open(env.root / ".lock", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        t = time.monotonic()
+        assert code(lambda: reconcile(env.store, env.root, env.keys, now=NOW, lock_timeout=0.1)) == "publish_locked"
+    assert time.monotonic() - t < 5
+
+
+def test_a_publish_removes_stale_tmp_and_old_bundle_leftovers(env):
+    env.write()
+    stale = [env.root / ".tmp-kill-x", env.root / ".tmp-current-x", env.root / ".old-bundle-x"]
+    stale[0].write_text("k")
+    stale[1].write_text("c")
+    stale[2].mkdir()
+    (stale[2] / "f").write_text("f")
+    for p in stale:
+        os.utime(p, (1, 1))
+    env.bump()
+    env.write()
+    assert not any(p.exists() for p in stale)

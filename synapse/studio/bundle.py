@@ -40,6 +40,7 @@ _BLOCK_PATH = re.compile(r"blocks/(tool|guardrail|policy|template|agent)/([a-z][
 _FLOW_PATH = re.compile(r"flows/([a-z][a-z0-9_]{0,39})/(v[0-9]{3})\.json")
 _LOCKS_PATH = re.compile(r"flows/([a-z][a-z0-9_]{0,39})/(v[0-9]{3})\.locks\.json")
 _MODELS = {"tool": ToolDef, "guardrail": GuardrailDef, "policy": PolicyDef, "template": TemplateDef, "agent": AgentDef}
+_LEFTOVER = re.compile(r"\.(tmp-kill-|tmp-current-|old-bundle-)")
 _KILL_PREFIX = b"synapse.studio.kill.v1\0"
 _RETRIES = 4  # a reader that loses the race with retention re-reads CURRENT
 
@@ -306,21 +307,25 @@ def _retain(root: Path, current: str) -> None:
     for p in ours[:-KEEP]:
         if p.name != current:
             shutil.rmtree(p, ignore_errors=True)
+    stamp = (root / "CURRENT").stat().st_mtime  # the caller holds the publisher lock: a leftover older than this publish is dead
+    for p in root.iterdir():
+        if _LEFTOVER.match(p.name) and p.stat().st_mtime <= stamp:
+            shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
 
 
 def _manifest(m: dict) -> Manifest:
     return Manifest(**{**m, "disabled": tuple(m["disabled"]), "active": tuple(m["active"]), "files": dict(m["files"])})
 
 
-def reconcile(store: Store, out_root: Path, keys: KeyRing, *, now: datetime) -> Manifest | None:
+def reconcile(store: Store, out_root: Path, keys: KeyRing, *, now: datetime, lock_timeout: float = 10.0) -> Manifest | None:
     desired = int(store.meta_get("desired_seq") or 0)
     if desired == int(store.meta_get("published_seq") or 0) and _names_intact(out_root, f"bundle-{desired:06d}"):
         rec = _kill_record(out_root, keys)
         if rec is None or rec["seq"] != desired:  # a record that is missing, stale or unverified is rewritten
-            with _publisher_lock(out_root, 10.0):
+            with _publisher_lock(out_root, lock_timeout):
                 _write_kill(out_root, keys, store.meta_get("kill_switch") == "1", desired)
         return None  # an unreadable or old-format pointer counts as unpublished
-    return write_bundle(store, out_root, keys, now=now)
+    return write_bundle(store, out_root, keys, now=now, lock_timeout=lock_timeout)
 
 
 def read_bundle(root: Path, keys: KeyRing, *, expect: Expected, validate_flow_body: FlowCheck | None = None,
@@ -343,6 +348,10 @@ def read_bundle(root: Path, keys: KeyRing, *, expect: Expected, validate_flow_bo
                 err.manifest = getattr(e, "manifest", None)  # set once the MAC verified: kill is still readable
                 err.kill_record = killed
                 raise err from None
+        except OSError:  # unreadable, not gone (a PermissionError): never escapes raw
+            err = BundleError("current_missing")
+            err.kill_record = killed
+            raise err from None
     raise AssertionError("unreachable")
 
 

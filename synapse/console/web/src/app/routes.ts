@@ -23,6 +23,7 @@ export interface RouteDef {
 }
 
 const NotBuilt = lazy(() => import('./screens/NotBuilt'));
+const NoDesign = lazy(() => import('./screens/NoDesign'));
 
 const appRoutes = [
   // Agent desk (agent)
@@ -41,8 +42,8 @@ const appRoutes = [
   // Set up (admin)
   { path: '/overview', title: 'Overview', permission: 'flows.draft', component: NotBuilt },
   { path: '/agents', title: 'Specialist agents', permission: 'flows.draft', component: NotBuilt },
-  { path: '/tools', title: 'Tools', permission: 'flows.draft', component: NotBuilt },
-  { path: '/policies', title: 'Policies', permission: 'flows.draft', component: NotBuilt },
+  { path: '/tools', title: 'Tools', permission: 'flows.draft', component: NoDesign },
+  { path: '/policies', title: 'Policies', permission: 'flows.draft', component: NoDesign },
   { path: '/phone-numbers', title: 'Phone numbers', permission: 'lines.read', component: NotBuilt },
   { path: '/people', title: 'Users', permission: 'admin.users.manage', component: NotBuilt },
 

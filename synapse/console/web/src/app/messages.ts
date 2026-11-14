@@ -1,6 +1,9 @@
 /** Strings of the app shell and its route guard. */
 export const messages = {
   notBuilt: 'This page is not built yet',
+  notBuiltNote: 'It is planned. Use the other pages in the navigation for now.',
+  noDesign: 'No design yet',
+  noDesignNote: 'The specs do not describe this screen. It is listed under "to decide".',
   /** The sentence for a page that exists but is not one of this person's views. */
   notYourView: "This page is not part of your role's views.",
   switchAccount: 'Switch account',

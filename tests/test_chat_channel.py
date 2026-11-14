@@ -41,9 +41,9 @@ def test_chat_lines_differ_and_are_written():
     assert chat.FREEZE_FAILED == voice.FREEZE_FAILED
 
 
-def test_room_options_chat_has_text_in_and_audio_io_that_entrypoint_starts_off():
+def test_room_options_chat_has_no_room_text_input_and_audio_io_that_entrypoint_starts_off():
     o = room_options("c1", "chat")
-    assert o.get_text_input_options() is not None and o.get_audio_input_options() is not None
+    assert o.get_text_input_options() is None and o.get_audio_input_options() is not None
     assert room_options("c1") == room_options("c1", "voice") == room_options("c1", "chat+voice")
     assert room_options("c1").get_text_input_options() is None
 
@@ -92,6 +92,12 @@ def test_chat_starts_audio_off_and_metadata_switch_enables_it_once(monkeypatch):
     s.input.set_audio_enabled(False)  # a repeat event must not touch audio again
     fire('{"channel":"chat+voice"}')
     assert s.input.audio_enabled is False
+
+
+@pytest.mark.parametrize("channel", ["voice", "chat", "chat+voice"])
+def test_entrypoint_starts_the_session_with_no_room_text_input(monkeypatch, channel):
+    # livekit's default text callback would call generate_reply itself, past guard_turn and the confirm classifier
+    assert _entry(monkeypatch, channel).start_kwargs["room_options"].get_text_input_options() is None
 
 
 def test_voice_call_registers_no_switch_listener(monkeypatch):

@@ -87,10 +87,10 @@ def room_options(call_id: str, channel: str = "voice") -> room_io.RoomOptions:
     """The only input is the audio of the caller whose token POST /calls made. No typed text (the default would
     accept `lk.chat` messages as turns), no video, no other kind of participant, no pre-connect audio buffer (the
     default handler takes a buffer from any participant), no noise-cancellation service (the default is none).
-    Channel "chat" is the exception: typed text in. Its audio input and output exist but entrypoint starts them
-    disabled, so a later switch to chat+voice only enables them (the STT and TTS plugins are built either way)."""
+    Chat calls get no room text input either: their text arrives through the inbound-chat reader, not the room's
+    text stream. Their audio input and output exist but entrypoint starts them disabled, so a later switch to chat+voice only enables them (the STT and TTS plugins are built either way)."""
     return room_io.RoomOptions(
-        text_input=channel == "chat", audio_input=room_io.AudioInputOptions(pre_connect_audio=False), video_input=False,
+        text_input=False, audio_input=room_io.AudioInputOptions(pre_connect_audio=False), video_input=False,
         participant_identity=f"caller-{call_id}", participant_kinds=[rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD])
 
 

@@ -138,10 +138,14 @@ class StepGuardLLM(llm.LLM):
     def chat(self, *, chat_ctx, tools=None, conn_options=DEFAULT_API_CONNECT_OPTIONS, parallel_tool_calls=NOT_GIVEN,
              tool_choice=NOT_GIVEN, extra_kwargs=NOT_GIVEN) -> llm.LLMStream:
         view = self._view()
+        self._admit(view)
         allowed = view.tool_names if view is not None else frozenset()  # no position: no tools
         return _GuardStream(self, chat_ctx=chat_ctx, tools=[t for t in tools or [] if t.id in allowed],
                             conn_options=conn_options, allowed=allowed,
                             extra=(parallel_tool_calls, tool_choice, extra_kwargs))
+
+    def _admit(self, view: PositionView | None) -> None:
+        """A hook for a subclass: raise to refuse a request before any token. The guard itself refuses nothing."""
 
     async def aclose(self) -> None:
         await super().aclose()

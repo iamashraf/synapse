@@ -14,10 +14,20 @@ from synapse.flow.graphview import from_graph_view
 from synapse.flow.loader import FlowFormatError
 from synapse.flow.machine import Refused
 from synapse.workers.flow_direct import DirectEngine
-from synapse.workers.flow_engine import FlowRefused, PositionView
+from synapse.workers.flow_engine import FlowRefused, PositionView, StepGuardLLM
 from synapse.workers.flow_graph import build, is_waiting
 
 log = logging.getLogger(__name__)
+
+
+class GraphLLM(StepGuardLLM):
+    """The LangGraph engine's model path: the step guard (the step's tools, a tool outside them refused, every chunk
+    forwarded, label and model from the inner model), and only an agent step gets a model. Any other step raises before
+    a token, so SynapseAgent.llm_node speaks MODEL_TROUBLE. It reads the engine's cached position, never the graph."""
+
+    def _admit(self, view: PositionView | None) -> None:
+        if view is None or view.type != "agent":
+            raise FlowRefused("not_an_agent_step")
 
 
 @dataclass
@@ -38,6 +48,9 @@ class LangGraphEngine(DirectEngine):
         self._jobs: asyncio.Queue | None = None
         self._gseq: int | None = None  # call-state's seq the graph stands at; behind the view while an action step runs
         self._drive: _Drive | None = None
+
+    def llm(self, inner):
+        return GraphLLM(inner, lambda: self.view)
 
     async def _first(self, view: PositionView) -> None:
         try:

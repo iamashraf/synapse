@@ -13,7 +13,7 @@ def stub(d, name, body):
     (d / name).chmod(0o755)
 
 
-def setup(tmp_path, ignore=True, model=True, ready=True, bank_code=200, exec_exit=0, cp_fail=False, cp_nofile=False, no_response=False, counts='{"customers":2,"cards":3}'):
+def setup(tmp_path, ignore=True, model=True, ready=True, bank_code=200, exec_exit=0, cp_fail=False, cp_nofile=False, no_response=False, chmod_fail=False, counts='{"customers":2,"cards":3}'):
     root = tmp_path / "root"
     (root / "knowledge" / "docs").mkdir(parents=True)
     (root / "knowledge" / "docs" / "a.md").write_text("x")
@@ -37,6 +37,8 @@ case "$1" in
     *) echo '{{"status": "ok", "passages": 7}}';; esac;;
   cp) {"exit 1" if cp_fail else ":"}; {"exit 0" if cp_nofile else ":"}; cat "{ctr}" > "$3"; chmod 644 "$3";;
 esac""")
+    if chmod_fail:
+        stub(b, "chmod", 'case "$1" in 600) exit 1;; esac; exec /bin/chmod "$@"')
     (root / "results" / "stack").mkdir(parents=True)
     (root / "results" / "stack" / "staff_token").write_text("STAFFTOKEN-" + "x" * 40 + "\n")
     return root, f"{b}:{os.environ['PATH']}"
@@ -128,7 +130,7 @@ def test_roster_is_copied_to_a_0600_file_in_a_0700_dir_and_the_container_copy_re
     assert r.returncode == 0 and (root / "secrets" / "demo-roster.md").stat().st_mode & 0o777 == 0o600
     assert (root / "secrets").stat().st_mode & 0o777 == 0o700
     log = podman_log(tmp_path)
-    assert any(x.startswith("exec -e SYNAPSE_DEMO_SEED=1 -e CONSOLE_INSECURE_LOOPBACK_COOKIES=1 synapse-console-1 python -m synapse.console seed --out /tmp/demo-roster.md") for x in log)
+    assert any(x.startswith("exec -e SYNAPSE_DEMO_SEED=1 -e CONSOLE_INSECURE_LOOPBACK_COOKIES=1 synapse-console-1 sh -c umask 077; exec python -m synapse.console seed --out \"$0\" /tmp/demo-roster.md") for x in log)
     assert log[-1] == CLEANUP and not (tmp_path / "container_roster").exists()
     assert PASSWORD not in r.stdout + r.stderr + " ".join(log)
 
@@ -159,3 +161,22 @@ def test_sh_x_shows_no_secret(tmp_path):
     root, path = setup(tmp_path)
     r = run(root, path, flags="-x")
     assert r.returncode == 0 and PASSWORD not in r.stdout + r.stderr
+
+
+def test_chmod_failure_removes_the_host_file_and_exits_1(tmp_path):
+    root, path = setup(tmp_path, chmod_fail=True)
+    r = run(root, path)
+    assert r.returncode == 1 and "roster file chmod failed" in r.stdout and not (root / "secrets" / "demo-roster.md").exists()
+
+
+def test_existing_secrets_dir_is_made_0700(tmp_path):
+    root, path = setup(tmp_path)
+    (root / "secrets").mkdir(mode=0o755)
+    (root / "secrets").chmod(0o755)
+    assert run(root, path).returncode == 0 and (root / "secrets").stat().st_mode & 0o777 == 0o700
+
+
+def test_roster_command_runs_under_umask_077(tmp_path):
+    root, path = setup(tmp_path)
+    run(root, path)
+    assert "umask 077; exec python -m synapse.console seed --out" in (tmp_path / "podman.log").read_text()

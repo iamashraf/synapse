@@ -2,7 +2,7 @@
 pass the gate's static checks and carry the tools and handoffs that case needs? No stack, no model, no request.
 
 Run: .venv/bin/python scripts/preflight_demo2.py   Prints PASS / NOT YET / FAIL per check; exits 1 only on a FAIL.
-NOT YET means 1a's flow for that case is not on this branch. FLOW names and TOOLS are provisional until 1a fixes them."""
+NOT YET means 1a's flow for that case is not on this branch. Tool names are 1a's; flow folder names and the handoff event are provisional until 1a edits CASES."""
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,8 +30,8 @@ class Case:
 
 
 CASES = (
-    Case("lost or stolen card", "lost_card_line", needs=(VERIFY, "request_freeze")),
-    Case("account question", "account_line", needs=(VERIFY,), read_only=True),
+    Case("lost or stolen card", "lost_card_line", needs=(VERIFY, "request_freeze", "order_replacement_card")),
+    Case("account question", "account_line", needs=(VERIFY, "check_balance", "list_transactions"), read_only=True),
     Case("product question from the knowledge base", "product_line", needs=("search_knowledge",), forbids=(VERIFY,), read_only=True),
     Case("ask for a person", "person_line", handoff_event="handoff_human"),
     Case("chat that switches to a call", "chat_to_call_line"),
@@ -59,7 +59,10 @@ def check_case(case: Case, report: Report, root: Path = store.FLOWS_ROOT) -> Non
     granted = {t for s in doc.steps.values() if s.type == "agent" for t in s.tools}
     events = {e for s in doc.steps.values() for e in getattr(s, "on", {})}
     for tool in case.needs:
-        report.add(f"{case.name}: grants {tool}", "PASS" if tool in granted else "FAIL")
+        if DEFAULT.tool(tool) is None:  # not in the catalogue yet: the tool is unbuilt, not the flow wrong
+            report.add(f"{case.name}: grants {tool}", "NOT YET", f"tool not in the catalogue, owner {OWNER}")
+        else:
+            report.add(f"{case.name}: grants {tool}", "PASS" if tool in granted else "FAIL")
     for tool in case.forbids:
         report.add(f"{case.name}: does not grant {tool}", "FAIL" if tool in granted else "PASS")
     if case.read_only:

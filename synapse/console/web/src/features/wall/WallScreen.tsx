@@ -65,7 +65,8 @@ function columns(fresh: ReadonlySet<string>): readonly Column<CallSummary>[] {
       header: messages.columns.step,
       cell: (call) => (
         <span title={`${call.step} (${call.stepType})`}>
-          <span data-testid={wallTestIds.rowStep}><UntrustedText text={call.step} /></span> <span className="xs muted"><UntrustedText text={call.stepType} /></span>
+          {/* Plain text child (still escaped by React) so the spec reads exactly the step name. */}
+          <span data-testid={wallTestIds.rowStep}>{call.step}</span> <span className="xs muted"><UntrustedText text={call.stepType} /></span>
         </span>
       ),
     },

@@ -165,7 +165,7 @@ describe('live wall', () => {
     expect(box.getAttribute('data-code')).toBe(code);
     expect(box.textContent).toContain(title);
     expect(box.textContent).toContain('e-55');
-    expect(within(box).getByRole('button', { name: /retry/i })).toBeTruthy();
+    expect(within(box).getByRole('button', { name: /try again/i })).toBeTruthy();
     if (code === 'dependency_down') expect(box.textContent).toContain('Calls in progress are not affected.');
   });
 

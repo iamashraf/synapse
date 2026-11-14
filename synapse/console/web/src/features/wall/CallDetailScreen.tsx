@@ -181,7 +181,7 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
         </Fact>
         <Fact label={m.facts.line}><UntrustedText text={call.line} /></Fact>
         <Fact label={m.facts.flow}><span className="mono"><UntrustedText text={`${call.flow}@${call.version}`} /></span></Fact>
-        <Fact label={m.facts.step}>{currentStep === null ? <span className="muted" data-testid={wallTestIds.detailStep}>{m.none}</span> : <span className="mono" data-testid={wallTestIds.detailStep}><UntrustedText text={currentStep} /></span>}</Fact>
+        <Fact label={m.facts.step}>{currentStep === null ? <span className="muted" data-testid={wallTestIds.detailStep}>{m.none}</span> : <span className="mono" data-testid={wallTestIds.detailStep}>{currentStep}</span>}</Fact>
         <Fact label={m.facts.handledBy}>{call.agent === null ? <span className="muted">{m.noAgent}</span> : <Pill tone="ai"><UntrustedText text={call.agent} /></Pill>}</Fact>
         <Fact label={m.facts.time}>{ended ? <Timer seconds={(entered - started) / 1000} /> : <Timer since={started} />}</Fact>
         {!ended && <Fact label={m.facts.inStep}><Timer since={entered} /></Fact>}

@@ -103,6 +103,9 @@ def redact_keypad(text: str) -> str:
     Not caught: digits split across two writes, digits with other words between them ("four, then eight, ..."),
     and homophones ("for", "to")."""
     text = "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
+    # any dash (en, em, figure, non-breaking hyphen) or the minus sign is a hyphen, any other space a plain space
+    text = "".join("-" if unicodedata.category(c) == "Pd" or c == "\u2212" else " " if unicodedata.category(c) == "Zs" else c
+                   for c in text)
 
     def mask(m):
         return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= 4 else m.group()

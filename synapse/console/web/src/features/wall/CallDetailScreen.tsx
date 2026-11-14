@@ -23,7 +23,8 @@ import {
   type IconName,
 } from '@/ui';
 import { formatClock as clock } from './clock';
-import { detailMessages as m } from './messages';
+import { detailMessages as m, endedReasonText } from './messages';
+import { wallTestIds } from './testIds';
 import { useCallDetail } from './queries';
 import './detail.css';
 
@@ -136,7 +137,7 @@ function Transcript({ turns }: { readonly turns: readonly Turn[] }) {
         ) : (
           <ol className="detail-turns">
             {turns.map((turn, index) => (
-              <li key={`${turn.at}-${String(index)}`} className={cx('detail-turn', turn.who === 'agent' ? 'ai' : turn.who === 'system' && 'system')}>
+              <li key={`${turn.at}-${String(index)}`} data-testid={wallTestIds.detailTurn} data-who={turn.who} className={cx('detail-turn', turn.who === 'agent' ? 'ai' : turn.who === 'system' && 'system')}>
                 <header>
                   <Icon name={turnIcon[turn.who]} size="sm" />
                   <b>{m.who[turn.who]}</b>
@@ -164,6 +165,7 @@ function Fact({ label, children }: { readonly label: string; readonly children: 
 
 function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailScreenProps) {
   const narrow = useNarrow();
+  const frozen = useLiveState().status === 'reconnecting';
   const ended = call.state === 'ended';
   // An ended call has no current step: no mark in the path, none on the canvas.
   const currentStep = ended ? null : call.step;
@@ -180,10 +182,10 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
         </Fact>
         <Fact label={m.facts.line}><UntrustedText text={call.line} /></Fact>
         <Fact label={m.facts.flow}><span className="mono"><UntrustedText text={`${call.flow}@${call.version}`} /></span></Fact>
-        <Fact label={m.facts.step}>{currentStep === null ? <span className="muted">{m.none}</span> : <span className="mono"><UntrustedText text={currentStep} /></span>}</Fact>
+        <Fact label={m.facts.step}>{currentStep === null ? <span className="muted" data-testid={wallTestIds.detailStep}>{m.none}</span> : <span className="mono" data-testid={wallTestIds.detailStep}>{currentStep}</span>}</Fact>
         <Fact label={m.facts.handledBy}>{call.agent === null ? <span className="muted">{m.noAgent}</span> : <Pill tone="ai"><UntrustedText text={call.agent} /></Pill>}</Fact>
-        <Fact label={m.facts.time}>{ended ? <Timer seconds={(entered - started) / 1000} /> : <Timer since={started} />}</Fact>
-        {!ended && <Fact label={m.facts.inStep}><Timer since={entered} /></Fact>}
+        <Fact label={m.facts.time}>{ended ? <Timer seconds={(entered - started) / 1000} /> : <Timer since={started} frozen={frozen} />}</Fact>
+        {!ended && <Fact label={m.facts.inStep}><Timer since={entered} frozen={frozen} /></Fact>}
         {call.traceId !== null && <Trace label={m.facts.traceId} what={m.traceId} value={call.traceId} />}
         {call.traceRef !== null && <Trace label={m.facts.traceRef} what={m.traceRef} value={call.traceRef} />}
         {call.traceId === null && call.traceRef === null && <Fact label={m.facts.trace}><span className="muted">{m.noTrace}</span></Fact>}
@@ -195,7 +197,7 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
     <Panel title={m.pathTitle}>
       <ol className="detail-list" aria-label={m.pathLabel}>
         {call.path.map((entry, index) => (
-          <li key={`${entry.at}-${String(index)}`} aria-current={index === currentIndex ? 'step' : undefined}>
+          <li key={`${entry.at}-${String(index)}`} data-testid={wallTestIds.detailPathItem} aria-current={index === currentIndex ? 'step' : undefined}>
             <time className="mono xs muted" dateTime={entry.at}>{clock(entry.at)}</time>
             <span className="detail-step mono">{entry.step}</span>
             <span className="xs muted">{entry.event}</span>
@@ -228,7 +230,13 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
 
   return (
     <>
-      {ended && <Banner tone="unverified" title={m.ended}>{m.endedBody}</Banner>}
+      {ended && (
+        <div data-testid={wallTestIds.detailEnded} data-reason={call.endedReason ?? ''}>
+          <Banner tone="unverified" title={m.ended}>
+            <span data-testid={wallTestIds.detailEndedReason}>{endedReasonText(call.endedReason)}</span>. {m.endedBody}
+          </Banner>
+        </div>
+      )}
       {facts}
       {narrow ? (
         <Tabs
@@ -262,7 +270,7 @@ export default function CallDetailScreen({ flowView }: CallDetailScreenProps) {
   useEffect(() => { heading.current?.focus(); }, [cid]);
 
   return (
-    <div className={cx('detail', live.status === 'reconnecting' && 'stale')}>
+    <div data-testid={wallTestIds.detail} className={cx('detail', live.status === 'reconnecting' && 'stale')}>
       <Link to="/wall">{m.back}</Link>
       <div className="row detail-head">
         <h1 ref={heading} tabIndex={-1} className="mono">{cid}</h1>
@@ -277,9 +285,15 @@ export default function CallDetailScreen({ flowView }: CallDetailScreenProps) {
           ) : isApiError(error) && error.status === 404 ? (
             <EmptyState title={m.notFound.title}>{m.notFound.body}</EmptyState>
           ) : (
-            <ErrorState title={m.error.title} onRetry={() => { void query.refetch(); }} reference={isApiError(error) ? error.ref : undefined}>
-              {m.error.body}
-            </ErrorState>
+            <div data-testid={wallTestIds.detailError} data-code={isApiError(error) ? (error.code ?? '') : ''}>
+              <ErrorState
+                title={isApiError(error) && error.code === 'dependency_down' ? m.down.title : m.error.title}
+                onRetry={() => { void query.refetch(); }}
+                reference={isApiError(error) ? error.ref : undefined}
+              >
+                {isApiError(error) && error.code === 'dependency_down' ? m.down.body : m.error.body}
+              </ErrorState>
+            </div>
           )
         ) : (
           <SkeletonRows label={m.loading} />

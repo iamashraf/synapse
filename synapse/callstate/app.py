@@ -3,6 +3,7 @@ import copy
 import hashlib
 import hmac
 import json
+import logging
 import math
 import os
 import secrets
@@ -21,6 +22,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from livekit import api
+from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -30,6 +32,8 @@ from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, en
 from . import flowstate
 from .flowsnap import Flows
 from .store import Store
+from . import feed, staff, transcript_routes
+from .ctx import Ctx
 from .policy import action_refusal, flow_handoff_refusal, flow_refusal, handoff_refusal, joined_refusal, pending_refusal
 from synapse.flow.catalogue import DEFAULT as FLOW_CATALOGUE
 from synapse.flow.graphview import graph_view
@@ -41,7 +45,9 @@ from synapse.prompts.registry import PROMPTS_ROOT
 from synapse.specialists import FRONT_DOOR, get, names as specialist_names
 from synapse.tracing import make_provider, set_call, set_outcome, trace_requests
 
+log = logging.getLogger("synapse.callstate")
 MAX_FAILURES = 3
+ENDED_REASONS = frozenset({"hangup", "closed", "expired"})  # closed: the staff routes return it unmasked
 MAX_BODY = 4096  # the largest legitimate body is a verify of about 100 bytes
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # piece 16 moves these off the public listener
@@ -162,6 +168,28 @@ class ActionBody(BaseModel):
     card: str = Field("", max_length=64)  # wide enough that a probe is audited as an unknown card, not a 422
 
 
+def rfc3339(wall: float) -> str:
+    return datetime.fromtimestamp(wall, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _moves(call: dict) -> list[dict]:
+    flow = call.get("flow")
+    return [t for t in flow["trace"] if t["event"] != "spoken"] if flow else []
+
+
+def new_events(before: dict, work: dict) -> list[tuple[str, dict]]:
+    """What changed between two states of one call, as (kind, data): moves, transcript lines, the end."""
+    out, old, now = [], _moves(before), _moves(work)
+    # the trace keeps only its newest entries: the new ones are what follows the longest tail of `old` that `now` still holds
+    n = next(n for n in range(len(now) + 1) if now[:len(now) - n] == old[max(0, len(old) - len(now) + n):])
+    out += [("call.step", {"step": t["step"], "event": t["event"]}) for t in now[len(now) - n:]]
+    last = (before.get("transcript") or [{"seq": -1}])[-1]["seq"]
+    out += [("call.transcript", {"who": l["who"], "text": l["text"]}) for l in work.get("transcript") or [] if l["seq"] > last]
+    if work["state"] == "ended" and before["state"] != "ended":
+        out.append(("call.ended", {"reason": work.get("ended_reason")}))
+    return out
+
+
 def token_ok(presented: str, stored_hash: str) -> bool:
     return hmac.compare_digest(hashlib.sha256(presented.encode()).hexdigest(), stored_hash)
 
@@ -236,6 +264,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     deferred: list[dict] | None = None  # audit rows held until the write that they describe has committed
     moved: list[str] = []  # steps an action just moved its call to; the action's audit row takes it (under the lock)
     app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
+    app.state.store = store
+    app.state.finish = lambda *a: finish(*a)  # exposed for tests
 
     def audit(call, action, outcome, reason="", card_id=None, suppressed=0):
         set_outcome(outcome, reason)
@@ -354,7 +384,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     refusals: dict[tuple[str, str], list] = {}  # (client, reason) -> [window start, refusals folded since the last row]
     app.state.refusals = refusals  # exposed for tests
 
-    def audit_refusal(client, reason):
+    def audit_refusal(client, reason, action="create_call"):
         """One create_call refusal row per client per reason per window, so a flood cannot grow the log.
 
         Refusals inside a window are counted and carried by the next row for that key. A count whose key never
@@ -371,7 +401,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 return
             refusals.pop(key, None)
             refusals[key] = [now, 0]
-            audit({"id": None, "customer_id": None}, "create_call", "refused", reason, suppressed=entry[1] if entry else 0)
+            audit({"id": None, "customer_id": None}, action, "refused", reason, suppressed=entry[1] if entry else 0)
 
     def get_call(call_id):
         call = calls.get(call_id)
@@ -404,6 +434,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     except HTTPException as e:
                         refusal = e
                     if work != before:
+                        wall = time.time()
+                        store.add_events([{"call_id": call_id, "trace_id": work.get("trace_id"), "at": rfc3339(wall),
+                                           "kind": k, "data": d} for k, d in new_events(before, work)])
                         store.save_call(work)
             except sqlite3.Error:
                 set_outcome("refused", "state unavailable")
@@ -419,7 +452,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         """End the calls nobody joined within the room token's life; their line is already free, and a late join must not use them."""
         for cid in limiter.take_lapsed(clock()):
             if (call := calls.get(cid)) and call["state"] != "ended":
-                finish(call, "expired")
+                finish(call, "expired", "expired")
 
     @app.post("/calls")
     def create_call(request: Request, body: EntryBody | None = None):
@@ -444,6 +477,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             limiter.release(cid)
             raise
 
+    def trace_id_now():
+        ctx = trace.get_current_span().get_span_context()
+        return format(ctx.trace_id, "032x") if ctx.is_valid else None
+
     def start_call(cid, body=None):
         # the line decides the flow, from the verified copy in memory. Nothing is dispatched for a refused call
         flows.check_reload()
@@ -465,7 +502,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 "record": CallMemory(), "pending": None, "pending_handoff": None, "pending_at": 0.0,
                 "handles": {},  # "card-1" -> bank card id, this call only
                 "flow": flow,  # pinned for the life of the call: a later publish, rebind or rollback never reaches it
-                "dispatches": 1, "agent_seen": False, "caller_seen": False, "created_at": time.time()}
+                "dispatches": 1, "agent_seen": False, "caller_seen": False, "created_at": time.time(),
+                "transcript": [], "trace_id": trace_id_now(), "ended_reason": None, "ended_at": None}  # the last two are memory only
         meta = json.dumps({"call_id": cid, "worker_token": call["worker_token"]})
         try:
             dispatcher.dispatch("agent", call["room"], meta)
@@ -473,6 +511,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise HTTPException(502, "dispatch failed")  # call never registered, so nothing usable
         try:
             with lock, store.tx():
+                store.add_events([{"call_id": cid, "trace_id": call["trace_id"], "at": rfc3339(call["created_at"]),
+                                   "kind": "call.started", "data": {"line": flow["line"], "flow": flow["name"],
+                                                                     "version": flow["version"]}}])
                 store.save_call(call)
         except sqlite3.Error:
             raise HTTPException(503, "state unavailable") from None
@@ -752,10 +793,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if (body.from_step, body.seq) != (pos.step, pos.transitions):
                 audit(call, "flow", "refused", "stale position")
                 raise HTTPException(409, "stale position")
+            was_action = isinstance(flowstate.step_of(part), ActionStep)
             try:
                 flowstate.enter(part, body.event, clock(), time.time(), flow_audit(call))
             except Refused as e:
                 raise HTTPException(409, e.reason) from None
+            spend_yes_if_left(call, was_action)  # leaving the action step without its run spends the yes
         return flow_change(call_id, authorization, change)
 
     @app.post("/calls/{call_id}/flow/turn")
@@ -779,9 +822,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             flowstate.spoken(part, body.interrupted, body.chars, time.time())
         return flow_change(call_id, authorization, change)
 
-    def finish(call, action):
+    def finish(call, action, reason):
+        if reason not in ENDED_REASONS:
+            raise ValueError("ended reason must be one of " + ", ".join(sorted(ENDED_REASONS)))
         with mutate(call["id"]) as c:
-            c["state"] = "ended"
+            c["state"], c["ended_reason"], c["ended_at"] = "ended", reason, time.time()
             c["pending_handoff"] = c["pending"] = None  # a join after the end is refused; a confirmation never outlives its call
             audit(c, action, "allowed")
         limiter.release(call["id"])  # not reached when the write failed, so the line stays with the call that still exists
@@ -791,9 +836,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def end(call_id: str, authorization: str = Header(""), x_keypad_token: str = Header("")):
         # worker token or the browser's keypad token (hang-up) may end a call
         call = get_call(call_id)
-        if not token_ok(x_keypad_token, call["keypad_hash"]):
+        by_keypad = token_ok(x_keypad_token, call["keypad_hash"])
+        if not by_keypad:
             worker_call(call_id, authorization)
-        return finish(call, "end")
+        return finish(call, "end", "hangup" if by_keypad else "closed")
 
     @app.post("/calls/{call_id}/closed")
     def closed(call_id: str, authorization: str = Header("")):
@@ -802,7 +848,37 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with lock:
             if call["state"] == "ended":
                 return {"state": "ended"}
-            return finish(call, "closed")
+            return finish(call, "closed", "closed")
+
+    def fresh(call_id):
+        """A deep copy of the call after lazy flow expiry (only a live call expires), safe to read without the lock."""
+        if call_id not in calls and (gone := store.get_ended(call_id)):  # after a restart ended calls are only in the store
+            return gone
+        call = get_call(call_id)
+        if call["state"] != "ended" and call.get("flow") is not None and flowstate.due_event(call["flow"], clock()):
+            with mutate(call_id) as c:
+                flow_expire(c)
+        with lock:
+            return copy.deepcopy(calls[call_id])
+
+    def fresh_all():
+        live = [fresh(cid) for cid in list(calls)]
+        return live + [c for c in store.load_ended(200) if c["id"] not in calls]
+
+    def staff_audit(call, action, outcome, reason):
+        # no call: the folded refusal table, so a flood of bad staff tokens cannot fill the audit file
+        audit_refusal("staff", reason, action) if call is None else audit(call, action, outcome, reason)
+
+    if not (os.environ.get("TLS_SERVER_DIR") or os.environ.get("TLS_CLIENT_DIR")):
+        log.warning("staff routes are served without TLS: loopback and the shared staff token are the only protection")
+    ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh,
+              fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit,
+              wall=lambda: time.time())
+    # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
+    app.state.ctx = ctx  # exposed for tests
+    for module in (transcript_routes, staff, feed):  # before the "/" mount, which would shadow them
+        # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
+        app.router.routes.extend(module.router(ctx).routes)
 
     if test_posture:
         @app.post("/test/reset_bank")

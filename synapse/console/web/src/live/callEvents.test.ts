@@ -18,9 +18,32 @@ describe('call events: parsing', () => {
   it('parses each event', () => {
     expect(mustParse('call.step', { id: 'a', step: 's', event: 'done', at: AT })).toEqual({ type: 'call.step', id: 'a', step: 's', event: 'done', at: AT });
     expect(mustParse('call.transcript', { id: 'a', at: AT, who: 'caller', text: 'hi' })).toEqual({ type: 'call.transcript', id: 'a', at: AT, who: 'caller', text: 'hi' });
-    expect(mustParse('call.ended', { id: 'a', at: AT })).toEqual({ type: 'call.ended', id: 'a', at: AT });
-    expect(mustParse('flow.published', { flow: 'card-lost', version: 'v004' })).toEqual({ type: 'flow.published', flow: 'card-lost', version: 'v004' });
+    expect(mustParse('call.ended', { id: 'a', at: AT, reason: 'hangup' })).toEqual({ type: 'call.ended', id: 'a', at: AT, reason: 'hangup' });
+    expect(mustParse('flow.published', { flow: 'card-lost', version: 'v004', sha256: 'ab' })).toEqual({ type: 'flow.published', flow: 'card-lost', version: 'v004', sha256: 'ab' });
     expect(mustParse('line.bound', { line: 'main', flow: 'card-lost', version: 'v004' })).toEqual({ type: 'line.bound', line: 'main', flow: 'card-lost', version: 'v004' });
+  });
+
+  it('ignores unknown fields in every event payload', () => {
+    const extra = { future: 1, nested: { a: [1] } };
+    const wire = { id: 'n', line: 'main', flow: 'f', version: 'v1', step: 's', step_type: 'say', agent: null, tier: 'unverified', state: 'live', started_at: AT, step_entered_at: AT, trace_id: null, can: [] };
+    const cases: [string, Record<string, unknown>][] = [
+      ['call.started', wire],
+      ['call.step', { id: 'a', step: 's', event: 'done', at: AT }],
+      ['call.transcript', { id: 'a', at: AT, who: 'agent', text: 'hi' }],
+      ['call.ended', { id: 'a', at: AT, reason: 'closed' }],
+      ['flow.published', { flow: 'f', version: 'v1', sha256: 'ab' }],
+      ['line.bound', { line: 'main', flow: 'f', version: 'v1' }],
+    ];
+    for (const [name, payload] of cases) {
+      expect(mustParse(name, { ...payload, ...extra }), name).toEqual(mustParse(name, payload));
+    }
+    expect(mustParse('reset', extra)).toEqual({ type: 'reset' });
+  });
+
+  it('call.ended needs a reason and keeps an unknown one; flow.published needs sha256', () => {
+    expect(parseLiveEvent('call.ended', JSON.stringify({ id: 'a', at: AT }))).toBeUndefined();
+    expect(mustParse('call.ended', { id: 'a', at: AT, reason: 'weird' })).toMatchObject({ reason: 'weird' });
+    expect(parseLiveEvent('flow.published', JSON.stringify({ flow: 'f', version: 'v1' }))).toBeUndefined();
   });
 
   it('call.started carries the wire list item', () => {
@@ -81,16 +104,17 @@ describe('call events: cache', () => {
   });
 
   it('call.ended sets state ended in the list and the detail', () => {
-    applyLiveEvent(client, { type: 'call.ended', id: 'a210', at: AT });
-    expect(row('a210')?.state).toBe('ended');
-    expect(detail('a210')?.state).toBe('ended');
+    expect(detail('a210')?.endedReason).toBeNull();
+    applyLiveEvent(client, { type: 'call.ended', id: 'a210', at: AT, reason: 'expired' });
+    expect(row('a210')).toMatchObject({ state: 'ended', endedReason: 'expired' });
+    expect(detail('a210')).toMatchObject({ state: 'ended', endedReason: 'expired' });
   });
 
   it('is idempotent: the same event twice changes nothing more', () => {
     const events: LiveEvent[] = [
       { type: 'call.step', id: 'a210', step: 'confirm_block', event: 'done', at: AT },
       { type: 'call.transcript', id: 'a210', at: AT, who: 'caller', text: 'yes please' },
-      { type: 'call.ended', id: 'a210', at: AT },
+      { type: 'call.ended', id: 'a210', at: AT, reason: 'hangup' },
     ];
     events.forEach((e) => { applyLiveEvent(client, e); });
     const once = JSON.stringify([list(), detail('a210')]);
@@ -110,19 +134,34 @@ describe('call events: cache', () => {
     const snapshot = JSON.stringify(list());
     applyLiveEvent(client, { type: 'call.step', id: 'zzz', step: 's', event: 'e', at: AT });
     applyLiveEvent(client, { type: 'call.transcript', id: 'zzz', at: AT, who: 'agent', text: 'x' });
-    applyLiveEvent(client, { type: 'call.ended', id: 'zzz', at: AT });
+    applyLiveEvent(client, { type: 'call.ended', id: 'zzz', at: AT, reason: 'hangup' });
     expect(JSON.stringify(list())).toBe(snapshot);
     expect(detail('zzz')).toBeUndefined();
     const empty = testQueryClient();
-    expect(() => { applyLiveEvent(empty, { type: 'call.ended', id: 'a', at: AT }); }).not.toThrow();
+    expect(() => { applyLiveEvent(empty, { type: 'call.ended', id: 'a', at: AT, reason: 'hangup' }); }).not.toThrow();
   });
 
   it('flow.published and line.bound refetch the flows and lines queries', () => {
     const spy = vi.spyOn(client, 'invalidateQueries');
-    applyLiveEvent(client, { type: 'flow.published', flow: 'card-lost', version: 'v004' });
+    applyLiveEvent(client, { type: 'flow.published', flow: 'card-lost', version: 'v004', sha256: 'ab' });
     expect(spy).toHaveBeenLastCalledWith({ queryKey: [endpoints.flows.key] });
     applyLiveEvent(client, { type: 'line.bound', line: 'main', flow: 'card-lost', version: 'v004' });
     expect(spy).toHaveBeenLastCalledWith({ queryKey: [endpoints.lines.key] });
+  });
+});
+
+describe('reset', () => {
+  it('refetches the calls list and every open call detail, then carries on', () => {
+    const client = testQueryClient();
+    const listKey = apiQuery(endpoints.calls).queryKey;
+    const detailKey = apiQuery(endpoints.call, { params: { id: 'a210' } }).queryKey;
+    client.setQueryData(listKey, callList(fixtureCalls));
+    client.setQueryData(detailKey, fixtureCallDetails[0]);
+    applyLiveEvent(client, { type: 'reset' });
+    expect(client.getQueryState(listKey)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(detailKey)?.isInvalidated).toBe(true);
+    applyLiveEvent(client, { type: 'call.step', id: 'a210', step: 'block', event: 'yes', at: '2026-11-13T14:06:00Z' });
+    expect(client.getQueryData(detailKey)?.step).toBe('block');
   });
 });
 
@@ -135,14 +174,17 @@ describe('fixture event source', () => {
     vi.useFakeTimers();
     const source = createFixtureSource('/api/events');
     const seen: string[] = [];
+    const emitted: string[] = [];
     for (const name of ['call.started', 'call.step', 'call.transcript', 'call.ended', 'queue.counts']) {
       source.addEventListener(name, (event) => {
         expect(parseLiveEvent(name, event.data), `${name} payload`).toBeDefined();
         seen.push(name);
+        emitted.push(event.data);
       });
     }
     vi.advanceTimersByTime(50 + 6000 * 10);
     source.close();
+    expect(emitted.join('\n')).toContain('"reason":"hangup"');
     expect(new Set(seen)).toEqual(new Set(['call.started', 'call.step', 'call.transcript', 'call.ended', 'queue.counts']));
   });
 });

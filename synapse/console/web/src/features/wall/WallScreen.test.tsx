@@ -7,6 +7,8 @@ import { callList, fixtureCalls, wireCall, wireCallList } from '@/api/fixtures/d
 import { setFixtureUser } from '@/api/fixtures/control';
 import type { EventSourceLike } from '@/live';
 import { renderApp } from '@/test/helpers';
+import { endedReasonText } from './messages';
+import { wallTestIds } from './testIds';
 
 type Listener = (event: MessageEvent<string>) => void;
 class FakeSource implements EventSourceLike {
@@ -37,7 +39,7 @@ async function openWall(role: 'supervisor' | 'agent' = 'supervisor') {
   setFixtureUser(role);
   source = new FakeSource();
   renderApp('/wall', { createSource: () => source });
-  if (role === 'supervisor') await screen.findByRole('region', { name: 'Live calls' });
+  if (role === 'supervisor') await screen.findByRole('table', { name: 'Live calls' });
 }
 const template = () => {
   const first = fixtureCalls[0];
@@ -45,8 +47,18 @@ const template = () => {
   return first;
 };
 const started = (id: string, line = 'main') => { source.emit('call.started', wireCall({ ...template(), id, line, agent: null, state: 'live' })); };
-const table = () => within(screen.getByRole('region', { name: 'Live calls' })).getByRole('table');
-const rowIds = () => within(table()).getAllByRole('row').slice(1).map((row) => row.querySelector('[data-call-id]')?.textContent);
+const table = () => screen.getByRole('table', { name: 'Live calls' });
+const wallRow = (rows: HTMLElement[], id: string): HTMLElement => {
+  const found = rows.find((r) => r.getAttribute('data-call-id') === id);
+  if (!found) throw new Error(`no row ${id}`);
+  return found;
+};
+const main = (): HTMLElement => {
+  const found = table().closest<HTMLElement>('.main');
+  if (!found) throw new Error('no .main');
+  return found;
+};
+const rowIds = () => within(table()).getAllByRole('row').slice(1).map((row) => row.getAttribute('data-call-id'));
 
 afterEach(() => {
   vi.useRealTimers();
@@ -64,7 +76,7 @@ describe('live wall', () => {
     expect(first?.textContent).toContain('lost-card-agent');
     expect(first?.textContent).toContain('Verified');
     expect(within(tbl).getAllByText('Not verified').length).toBeGreaterThan(0);
-    expect(screen.getByText(/10 calls/)).toBeTruthy();
+    expect(screen.getByText(/11 calls/)).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Calls' })).toBeTruthy();
     expect(screen.getByText('Arrow keys move between rows. Enter opens detail.')).toBeTruthy();
     expect(screen.getByText(/Updated \d\d:\d\d:\d\d/)).toBeTruthy();
@@ -97,7 +109,7 @@ describe('live wall', () => {
 
   it('holds new calls behind a "N new" chip while the user is scrolled down', async () => {
     await openWall();
-    const scroller = screen.getByRole('region', { name: 'Live calls' });
+    const scroller = main();
     Object.defineProperty(scroller, 'scrollTop', { configurable: true, writable: true, value: 120 });
     started('n1');
     started('n2');
@@ -111,14 +123,60 @@ describe('live wall', () => {
 
   it('updates an ended call in place and filters by state', async () => {
     await openWall();
-    source.emit('call.ended', { id: 'b7c4', at: '2026-11-13T14:03:00Z' });
+    source.emit('call.ended', { id: 'b7c4', at: '2026-11-13T14:03:00Z', reason: 'hangup' });
     await waitFor(() => { expect(screen.getAllByText('Ended').length).toBeGreaterThan(1); });
     expect(rowIds()).toEqual(fixtureCalls.map((c) => c.id));
     await userEvent.click(screen.getByRole('button', { name: 'Ended' }));
-    expect(rowIds()).toEqual(['b7c4', 'g8c4', 'h9d5']);
+    expect(rowIds()).toEqual(['b7c4', 'g8c4', 'h9d5', 'i0e6']);
     await userEvent.click(screen.getByRole('button', { name: 'Live' }));
     expect(rowIds()).not.toContain('b7c4');
     expect(rowIds()).toHaveLength(7);
+  });
+
+  it('says why each ended call ended, in plain words, and marks the row for the browser spec', async () => {
+    await openWall();
+    const rows = within(table()).getAllByTestId(wallTestIds.row);
+    expect(rows).toHaveLength(fixtureCalls.length);
+    const state = (id: string) => within(wallRow(rows, id)).getByTestId(wallTestIds.rowState);
+    expect(state('g8c4').getAttribute('title')).toBe('Caller hung up');
+    expect(state('h9d5').getAttribute('title')).toBe('Closed by the system');
+    expect(state('i0e6').getAttribute('title')).toBe('Timed out');
+    expect(state('i0e6').getAttribute('data-reason')).toBe('expired');
+    expect(state('a210').getAttribute('data-state')).toBe('live');
+    expect(state('a210').getAttribute('title')).toBeNull();
+    expect(within(rows[0] ?? document.body).getByTestId(wallTestIds.rowStep).textContent).toBe('assist');
+    expect(rows[0]?.getAttribute('data-call-id')).toMatch(/^[0-9a-z]+$/);
+  });
+
+  it('shows the reason of a call that ends live, and a generic Ended for an unknown reason', async () => {
+    await openWall();
+    source.emit('call.ended', { id: 'b7c4', at: '2026-11-13T14:03:00Z', reason: 'expired' });
+    source.emit('call.ended', { id: 'f7b3', at: '2026-11-13T14:03:00Z', reason: 'something_new' });
+    const row = (id: string) => wallRow(within(table()).getAllByTestId(wallTestIds.row), id);
+    await waitFor(() => { expect(within(row('b7c4')).getByTestId(wallTestIds.rowState).getAttribute('title')).toBe('Timed out'); });
+    expect(within(row('f7b3')).getByTestId(wallTestIds.rowState).getAttribute('title')).toBe('Ended');
+  });
+
+  it('words every ended reason', () => {
+    expect([endedReasonText('hangup'), endedReasonText('closed'), endedReasonText('expired'), endedReasonText('x'), endedReasonText(null)]).toEqual([
+      'Caller hung up', 'Closed by the system', 'Timed out', 'Ended', 'Ended',
+    ]);
+    expect(endedReasonText('toString')).toBe('Ended');
+  });
+
+  it.each([
+    ['dependency_down', 'Live calls are unavailable'],
+    ['internal', 'Could not load live calls.'],
+  ])('shows the right error text for %s, with retry, ref and code', async (code, title) => {
+    setFixtureUser('supervisor');
+    setTransport(callsAnswer(() => new Response(JSON.stringify({ error: { code, message: 'x', ref: 'e-55' } }), { status: 503 })));
+    renderApp('/wall', { createSource: () => new FakeSource() });
+    const box = await screen.findByTestId(wallTestIds.error, undefined, { timeout: 5000 });
+    expect(box.getAttribute('data-code')).toBe(code);
+    expect(box.textContent).toContain(title);
+    expect(box.textContent).toContain('e-55');
+    expect(within(box).getByRole('button', { name: /try again/i })).toBeTruthy();
+    if (code === 'dependency_down') expect(box.textContent).toContain('Calls in progress are not affected.');
   });
 
   it('shows the empty state', async () => {
@@ -156,9 +214,24 @@ describe('live wall', () => {
     await openWall();
     source.emit('open');
     source.emit('error');
-    const region = await screen.findByRole('region', { name: 'Live calls' });
-    await waitFor(() => { expect(region.className).toContain('stale'); });
+    const region = await screen.findByRole('table', { name: 'Live calls' });
+    await waitFor(() => { expect(region.parentElement?.className).toContain('stale'); });
     expect(screen.getByText(/Last fresh \d\d:\d\d:\d\d/)).toBeTruthy();
+  });
+
+  it('freezes the running timers while the stream is down and resumes after', async () => {
+    await openWall();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const times = () => Array.from(document.querySelectorAll('tbody time'), (t) => t.textContent);
+    source.emit('open');
+    source.emit('error');
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    const held = times();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(times()).toEqual(held);
+    source.emit('open');
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(times()).not.toEqual(held);
   });
 
   it('announces arrivals in one polite region at most once per 5 seconds', async () => {
@@ -186,6 +259,6 @@ describe('live wall', () => {
     expect(marker()?.textContent).toBe('n1');
     await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
     expect(marker()).toBeNull();
-    fireEvent.scroll(screen.getByRole('region', { name: 'Live calls' }));
+    fireEvent.scroll(main());
   });
 });

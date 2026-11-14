@@ -1,5 +1,5 @@
 import { Background, BackgroundVariant, Handle, Position, ReactFlow, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
-import { BaseEdge, EdgeLabelRenderer, getBezierPath } from '@xyflow/react';
+import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath } from '@xyflow/react';
 import { useMemo, type KeyboardEvent } from 'react';
 import type { Catalogue, FlowGraph, FlowLayout } from '@/api';
 import { cx, Icon, IconButton } from '@/ui';
@@ -90,6 +90,7 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
         </span>
       )}
       <span className="flows-canvas-sub">{data.subtitle}</span>
+      {data.current && <span className="flows-canvas-now">{messages.canvas.now}</span>}
       <Handle type="source" position={Position.Right} isConnectable={data.editable} />
     </div>
   );
@@ -98,7 +99,7 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
 const textEntry = (target: EventTarget) => target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
 function StepEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, selected, markerEnd }: EdgeProps<Edge<EdgeData>>) {
-  const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
+  const [path, labelX, labelY] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
   if (!data) return null;
   return (
     <>
@@ -209,9 +210,10 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
         onNodeClick={(_, node) => { onSelect({ kind: 'node', id: node.id }); }}
         disableKeyboardA11y
         deleteKeyCode={null}
-        minZoom={0.3}
-        maxZoom={1.6}
+        minZoom={0.5}
+        maxZoom={1}
         fitView
+        // The owner chose to hide the xyflow attribution on 2026-11-13.
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} />

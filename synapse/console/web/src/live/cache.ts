@@ -57,7 +57,7 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
       });
       return;
     case 'call.ended':
-      updateCall(queryClient, event.id, (call) => (call.state === 'ended' ? call : { ...call, state: 'ended' }));
+      updateCall(queryClient, event.id, (call) => (call.state === 'ended' && call.endedReason !== null ? call : { ...call, state: 'ended', endedReason: event.reason }));
       return;
     case 'flow.published':
       void queryClient.invalidateQueries({ queryKey: [endpoints.flows.key] });

@@ -146,7 +146,6 @@ def validate_policy(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Pat
     def add(code: str, step: str | None, message: str) -> None:
         issues.append(Issue(code, step, message))
 
-    changing = specialists.STATE_CHANGING
     prompts: dict[str, bool] = {}
     incoming: dict[str, list[tuple[str, str]]] = {sid: [] for sid in doc.steps}
     for sid, step in doc.steps.items():
@@ -176,7 +175,7 @@ def validate_policy(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Pat
         elif isinstance(step, ActionStep):
             if step.action not in cat.runnable_actions:
                 add("action_not_runnable", sid, f"{step.action} is not an action call-state can run in a step")
-            if step.action in changing:
+            if specialists.state_changing(step.action):
                 entered = incoming[sid]
                 confirmed = {(src, ev) for src, ev in entered if doc.steps[src].type == "confirm" and ev == "yes"}
                 if doc.start == sid or any(e not in confirmed for e in entered):

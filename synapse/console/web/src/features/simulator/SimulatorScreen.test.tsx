@@ -10,7 +10,7 @@ function linesScenario(scenario: Scenario): void {
   setTransport((request) => fixtureTransport(request.url === '/api/lines' ? { ...request, scenario } : request));
 }
 
-const rowOf = (name: string) => within(screen.getByRole('region', { name: 'Lines you can call' })).getByText(name).closest('tr') as HTMLElement;
+const rowOf = (name: string) => within(screen.getByRole('table', { name: 'Lines you can call' })).getByText(name).closest('tr') as HTMLElement;
 
 describe('caller simulator', () => {
   it('shows the banner verbatim and the explanation with a link to the wall', async () => {
@@ -24,7 +24,7 @@ describe('caller simulator', () => {
   it('lists the lines with flow@version and a Test only pill on the test line', async () => {
     setFixtureUser('supervisor');
     renderApp('/simulator');
-    await screen.findByRole('region', { name: 'Lines you can call' });
+    await screen.findByRole('table', { name: 'Lines you can call' });
     const main = await screen.findByText('Main line');
     expect(main).toBeTruthy();
     expect(rowOf('Main line').textContent).toContain('+1 555 0100');

@@ -1,9 +1,6 @@
 import { Banner } from '@/ui';
+import { localClock } from './localTime';
 import { useLiveState } from './LiveProvider';
-
-function clock(epochMs: number): string {
-  return new Date(epochMs).toISOString().slice(11, 19);
-}
 
 /** The Disconnected state (spec 4.3): shown only while the stream is down and has been up before or is retrying. */
 export function LiveBanner() {
@@ -12,7 +9,7 @@ export function LiveBanner() {
   return (
     <Banner tone="warning" title="Live updates paused.">
       Reconnecting (attempt {attempt}).
-      {lastFreshAt !== undefined && <> Showing data from {clock(lastFreshAt)}.</>}
+      {lastFreshAt !== undefined && <> Showing data from {localClock(lastFreshAt)}.</>}
     </Banner>
   );
 }

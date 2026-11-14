@@ -152,7 +152,7 @@ def test_a_call_nobody_joins_expires_after_the_token_ttl_but_a_joined_one_lasts_
     assert lim.take_lapsed(600.0) == ["unjoined"]
     assert lim.take_lapsed(601.0) == []  # handed over once
     assert "joined" in lim._live
-    assert lim.take_lapsed(1801.0) == [] and "joined" not in lim._live  # the backstop frees it; only unjoined calls are reported
+    assert lim.take_lapsed(1801.0) == ["joined"] and "joined" not in lim._live  # a joined call past max seconds is freed and reported too
 
 
 def test_a_younger_unjoined_call_expires_before_an_older_joined_one():

@@ -65,6 +65,15 @@ describe('FlowCanvas', () => {
     expect(document.querySelectorAll('.flows-canvas-edge.is-path')).toHaveLength(1);
   });
 
+  it('tags only the current step with "Now", so current and selected differ by more than colour', () => {
+    show({ current: 'ask_card', selection: { kind: 'node', id: 'greet' } });
+    const nodes = document.querySelectorAll('.flows-canvas-node');
+    const tagged = [...nodes].filter((node) => within(node as HTMLElement).queryByText('Now'));
+    expect(tagged).toHaveLength(1);
+    expect(tagged[0]?.getAttribute('aria-current')).toBe('step');
+    expect(document.querySelector('.flows-canvas-node.is-selected')?.textContent).not.toContain('Now');
+  });
+
   it('shows an issue as a badge with text for a screen reader', () => {
     show({ issues: { block: [{ severity: 'warning', message: 'Needs a guard' }] } });
     const node = screen.getByRole('button', { name: 'block, action' });

@@ -193,6 +193,11 @@ langfuse_port_ok() {
 
 # synapse-app carries the label synapse.src (scripts/app_src_id.sh at build time). Stale = the image has no label or an older one.
 app_image_stale() { [ -z "$1" ] || [ "$1" != "$2" ]; }
+# sets want (the id of the code the image copies) and have (the label of the image on this machine)
+app_image_ids() {
+  want="$("$ROOT/scripts/app_src_id.sh" "$ROOT")"
+  have="$(command podman image inspect --format '{{index .Labels "synapse.src"}}' localhost/synapse-app:latest 2>/dev/null || true)"
+}
 
 # The console web app is built on the host (no node image). Rebuilds when dist is missing or older than src or package-lock.json.
 WEB="${WEB:-$ROOT/synapse/console/web}"
@@ -216,7 +221,13 @@ ensure_staff_token() {
   chmod 600 "$f"
 }
 
+# plain-HTTP demo mode: the login cookie holds only on 127.0.0.1:8900 when the console runs with this setting
+check_console_cookies() {
+  grep -q '^ *CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"' "$ROOT/deploy/compose.yaml" || { echo "deploy/compose.yaml: the console service must set CONSOLE_INSECURE_LOOPBACK_COOKIES to \"1\"; refusing to start" >&2; exit 1; }
+}
+
 up() {
+  check_console_cookies
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
   if ! command podman info >/dev/null 2>&1; then
     echo "starting the Podman VM"
@@ -233,6 +244,12 @@ up() {
     *) usage ;;
   esac
   if report >/dev/null; then
+    # recreating call-state alone onto a newer image would leave the workers on older code: refuse, a down then up rebuilds
+    app_image_ids
+    if app_image_stale "$have" "$want"; then
+      echo "the stack is up on a stale synapse-app image (label ${have:-none}, code $want): run scripts/stack.sh down, then up" >&2
+      exit 1
+    fi
     # compose recreates call-state only if its posture changed
     compose up -d --no-deps --wait callstate || { echo "compose up failed; see: scripts/stack.sh logs" >&2; exit 1; }
     langfuse_port_ok || { echo "Langfuse is healthy in its container but 127.0.0.1:3000 does not answer (Podman's port forward is stuck); run: scripts/stack.sh down, then up" >&2; exit 1; }
@@ -257,8 +274,7 @@ up() {
       echo "image $img is missing: run scripts/build_images.sh" >&2; exit 1; }
   done
   # `up` never rebuilds on its own otherwise, so a worker could run older code than the tree; build (cached) only the app image
-  want="$("$ROOT/scripts/app_src_id.sh" "$ROOT")"
-  have="$(command podman image inspect --format '{{index .Labels "synapse.src"}}' localhost/synapse-app:latest 2>/dev/null || true)"
+  app_image_ids
   if app_image_stale "$have" "$want"; then
     echo "rebuilding synapse-app: its source label (${have:-none}) is not the id of the code the image copies ($want)"
     "$ROOT/scripts/build_images.sh" app || { echo "synapse-app build failed" >&2; exit 1; }
@@ -301,7 +317,8 @@ ready() {
   case "$(service_line langfuse-web-1)" in running*)
     echo "Langfuse:  http://127.0.0.1:3000/"
     echo "Langfuse login: admin@synapse.local, password in .env (LANGFUSE_ADMIN_PASSWORD)" ;; esac
-  echo "Console:    http://127.0.0.1:8900/  (first admin: podman compose -f deploy/compose.yaml exec console python -m synapse.console users add NAME --role admin, needs a terminal)"
+  echo "Console: http://127.0.0.1:8900 (open this exact address)"
+  echo "First admin: podman compose -f deploy/compose.yaml exec console python -m synapse.console users add NAME --role admin (needs a terminal)"
   echo "Test customer: C1001, PIN 4821, card ending 1111"
 }
 

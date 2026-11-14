@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { isApiError, type CallSummary } from '@/api';
 import { useLiveState } from '@/live';
 import {
@@ -23,7 +23,8 @@ import {
   type SortState,
 } from '@/ui';
 import { formatClock as clock } from './clock';
-import { messages } from './messages';
+import { endedReasonText, messages } from './messages';
+import { wallTestIds } from './testIds';
 import { useWallCalls } from './queries';
 import { useWallRows } from './useWallRows';
 import './wall.css';
@@ -43,15 +44,17 @@ function Verification({ tier }: { readonly tier: string }) {
   );
 }
 
-function columns(fresh: ReadonlySet<string>): readonly Column<CallSummary>[] {
+function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<CallSummary>[] {
   return [
     {
       id: 'call',
       header: messages.columns.call,
       cell: (call) => (
         <span className={cx('row', 'wall-call', fresh.has(call.id) && 'wall-fresh')}>
-          <span className="mono" data-call-id="">{call.id}</span>
-          {call.state === 'ended' && <Pill tone="unverified" icon="phone-off">{messages.ended}</Pill>}
+          <span className="mono">{call.id}</span>
+          <span data-testid={wallTestIds.rowState} data-state={call.state} {...(call.state === 'ended' && { title: endedReasonText(call.endedReason), 'data-reason': call.endedReason ?? '' })}>
+            {call.state === 'ended' && <Pill tone="unverified" icon="phone-off">{messages.ended}</Pill>}
+          </span>
         </span>
       ),
     },
@@ -62,7 +65,8 @@ function columns(fresh: ReadonlySet<string>): readonly Column<CallSummary>[] {
       header: messages.columns.step,
       cell: (call) => (
         <span title={`${call.step} (${call.stepType})`}>
-          <UntrustedText text={call.step} /> <span className="xs muted"><UntrustedText text={call.stepType} /></span>
+          {/* Plain text child (still escaped by React) so the spec reads exactly the step name. */}
+          <span data-testid={wallTestIds.rowStep}>{call.step}</span> <span className="xs muted"><UntrustedText text={call.stepType} /></span>
         </span>
       ),
     },
@@ -80,7 +84,7 @@ function columns(fresh: ReadonlySet<string>): readonly Column<CallSummary>[] {
         return call.state === 'ended' ? (
           <span title={messages.endedTitle}><Timer seconds={(Date.parse(call.stepEnteredAt) - Date.parse(call.startedAt)) / 1000} /></span>
         ) : (
-          <Timer since={Date.parse(call.startedAt)} />
+          <Timer since={Date.parse(call.startedAt)} frozen={stale} />
         );
       },
     },
@@ -89,7 +93,7 @@ function columns(fresh: ReadonlySet<string>): readonly Column<CallSummary>[] {
       header: messages.columns.inStep,
       align: 'end',
       sortValue: (call) => (call.state === 'ended' ? -1 : Date.parse(call.stepEnteredAt)),
-      cell: (call) => (call.state === 'ended' ? dash : <span className="mono" title={messages.inStepTitle}><Timer since={Date.parse(call.stepEnteredAt)} /></span>),
+      cell: (call) => (call.state === 'ended' ? dash : <span className="mono" title={messages.inStepTitle}><Timer since={Date.parse(call.stepEnteredAt)} frozen={stale} /></span>),
     },
     { id: 'tier', header: messages.columns.verification, cell: (call) => <Verification tier={call.tier} /> },
   ];
@@ -105,9 +109,18 @@ export default function WallScreen() {
   // Sorting only on the user's click; live inserts never re-sort.
   const [sort, setSort] = useState<SortState | null>(null);
 
-  const scroller = () => body.current?.querySelector<HTMLElement>('[role="region"]');
+  // The app shell's main area is the one vertical scroll container.
+  const scroller = () => body.current?.closest<HTMLElement>('.main') ?? null;
   const isScrolled = useCallback(() => (scroller()?.scrollTop ?? 0) > 0, []);
   const { rows, heldCount, fresh, release, announcement } = useWallRows(query.data?.items, isScrolled);
+
+  useEffect(() => {
+    const main = scroller();
+    if (!main || heldCount === 0) return;
+    const onScroll = () => { if (main.scrollTop === 0) release(); };
+    main.addEventListener('scroll', onScroll);
+    return () => { main.removeEventListener('scroll', onScroll); };
+  }, [heldCount, release]);
 
   const shown = rows?.filter((call) => filter === 'all' || call.state === filter);
   const stale = live.status === 'reconnecting';
@@ -155,19 +168,17 @@ export default function WallScreen() {
           ref={body}
           onKeyDown={onKeyDown}
           onFocus={(event) => {
-            const id = event.target instanceof HTMLTableRowElement ? event.target.querySelector('[data-call-id]')?.textContent : null;
+            const id = event.target instanceof HTMLTableRowElement ? event.target.dataset['callId'] : null;
             if (id) setSelectedId(id);
-          }}
-          onScrollCapture={(event) => {
-            if (event.target instanceof HTMLElement && event.target.scrollTop === 0 && heldCount > 0) release();
           }}
         >
           {shown ? (
             <Table
               label={messages.tableLabel}
-              columns={columns(fresh)}
+              columns={columns(fresh, stale)}
               rows={shown}
               getRowId={(call) => call.id}
+              rowAttrs={(call) => ({ 'data-testid': wallTestIds.row, 'data-call-id': call.id })}
               spine={(call) => (call.state === 'live' ? 'ai' : undefined)}
               {...(selectedId === undefined ? {} : { selectedId })}
               sorting={{ state: sort, onChange: setSort }}
@@ -185,13 +196,15 @@ export default function WallScreen() {
             isApiError(query.error) && query.error.forbidden ? (
               <ForbiddenState>{messages.forbidden}</ForbiddenState>
             ) : (
-              <ErrorState
-                title={messages.error.title}
-                onRetry={() => { void query.refetch(); }}
-                reference={isApiError(query.error) ? query.error.ref : undefined}
-              >
-                {messages.error.body}
-              </ErrorState>
+              <div data-testid={wallTestIds.error} data-code={isApiError(query.error) ? (query.error.code ?? '') : ''}>
+                <ErrorState
+                  title={isApiError(query.error) && query.error.code === 'dependency_down' ? messages.down.title : messages.error.title}
+                  onRetry={() => { void query.refetch(); }}
+                  reference={isApiError(query.error) ? query.error.ref : undefined}
+                >
+                  {isApiError(query.error) && query.error.code === 'dependency_down' ? messages.down.body : messages.error.body}
+                </ErrorState>
+              </div>
             )
           ) : (
             <SkeletonRows label={messages.loading} />

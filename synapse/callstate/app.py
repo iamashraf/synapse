@@ -464,9 +464,6 @@ def token_ok(presented: str, stored_hash: str) -> bool:
     return hmac.compare_digest(hashlib.sha256(presented.encode()).hexdigest(), stored_hash)
 
 
-RESERVED_ROWS: set[str] = set()  # policy rows ahead of their route; empty now the forget routes exist
-
-
 FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}"}  # rows whose route exists only behind an env flag
 
 # shortcut: rows merged ahead of their route (the chat lineage); create_app drops one whose route is absent. Empty it once the route lands
@@ -477,8 +474,7 @@ def policy_for(app) -> dict:
     """The shared table, minus a MOUNT entry for a mount this app does not have (no SDK_DIST) and the test-posture route when absent."""
     mounts = {f"MOUNT {r.path or '/'}" for r in app.routes if type(r).__name__ == "Mount"}
     return {k: v for k, v in policies.CALLSTATE.items()
-            if (not k.startswith("MOUNT ") or k in mounts) and (k not in FLAG_ROWS | PENDING_ROWS or k in app.state.routes)
-            and k not in RESERVED_ROWS}
+            if (not k.startswith("MOUNT ") or k in mounts) and (k not in FLAG_ROWS | PENDING_ROWS or k in app.state.routes)}
 
 
 def check_registered(app) -> None:

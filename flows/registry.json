@@ -185,12 +185,52 @@
           "approval": null
         },
         "v003": {
-          "state": "active",
+          "state": "retired",
           "sha256": "be54cc845fd3ba7a8e36d72eaa16de95380d8fd18971b6d545b09ddd1c08fd07",
           "file_sha256": "80d635303bfe5ec0c8788d1f9d02a500daf3d31ffe5e5b43077c4b1b80122dc8",
           "parent": "v002",
-          "state_changed_at": "2026-11-14T12:39:54Z",
+          "state_changed_at": "2026-11-14T13:08:59Z",
           "replaced": "v002",
+          "gate": {
+            "ok": true,
+            "agents": [
+              {
+                "agent": "front_door",
+                "prompt_version": "v006",
+                "system_sha256": "17cd898d27c9eb0b8c4e595c80f3927a87ad82ae2567c8a45131ec95384dd0a8"
+              },
+              {
+                "agent": "general_help",
+                "prompt_version": "v001",
+                "system_sha256": "21c1433b485c25a0ce9b2dad5f5c7b17438c929a0a7cd1b3363668dff76043dd"
+              },
+              {
+                "agent": "lost_card",
+                "prompt_version": "v005",
+                "system_sha256": "84a9d141e7773cb1a9801c895dac61d8dfb5b330be95f462e784aa517919b27d"
+              },
+              {
+                "agent": "products_loans",
+                "prompt_version": "v001",
+                "system_sha256": "be8ed702a9b6699d0d2e4c0cf81d2b1908210cbb9a5c724410749209da579606"
+              }
+            ],
+            "walk": {
+              "edges": 32,
+              "edges_covered": 32
+            }
+          },
+          "by": "user",
+          "channel": "shell",
+          "approval": null
+        },
+        "v004": {
+          "state": "active",
+          "sha256": "394f96c5c0947fcc65d2bda029d562829718d6e083f47a4887fa4dea42db5729",
+          "file_sha256": "d5a1f4fab20f105195af80f113cbee4fcfe8e6cc55f373f81fd5fcd90ab56772",
+          "parent": "v003",
+          "state_changed_at": "2026-11-14T13:08:59Z",
+          "replaced": "v003",
           "gate": {
             "ok": true,
             "agents": [
@@ -281,6 +321,27 @@
           "to_state": "retired",
           "at": "2026-11-14T12:39:54Z",
           "reason": "replaced by v003"
+        },
+        {
+          "version": "v004",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-11-14T13:08:59Z",
+          "reason": "candidate added"
+        },
+        {
+          "version": "v004",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-11-14T13:08:59Z",
+          "reason": "front step tools gain verify_caller and forget_me: a bound flow stripped them (voice-auth finding M3)"
+        },
+        {
+          "version": "v003",
+          "from_state": "active",
+          "to_state": "retired",
+          "at": "2026-11-14T13:08:59Z",
+          "reason": "replaced by v004"
         }
       ]
     },

@@ -169,7 +169,7 @@ def _snapshot(store: Store):
     """One transaction, so the sequence number and the content agree."""
     def go():
         seq = int(store.meta_get("desired_seq") or 0)
-        active = [v for v in store.all_active() if not v.regate]  # a marked agent is inactive until it is re-gated
+        active = [v for v in store.all_active() if not v.regate]  # a flagged item is inactive until a new version of it is activated
         blocks = {(v.kind, v.name, v.version): v for v in active if v.kind != "binding"}
         for v in active:
             if v.kind == "flow":

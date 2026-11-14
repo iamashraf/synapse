@@ -507,3 +507,22 @@ def test_an_agent_below_its_tool_tier_is_refused_by_the_reader_unless_marked_for
     env.bump()
     env.write()
     assert code(env.read) == "body_invalid"
+
+
+def test_flagged_agent_and_flow_are_absent_and_the_rest_of_the_bundle_reads_clean(env):
+    ok = env.put("agent", "card_replacement", agent_body())
+    other = env.put("agent", "other_agent", agent_body(name="other_agent", routing={
+        "menu": "balance questions", "intents_yes": ["what is my balance", "how much money", "balance please",
+                                                      "account balance", "show my balance"],
+        "intents_no": ["lost my card", "stolen card", "change address"], "queue": "cards_q"}))
+    f = env.put("flow", "f_one", {"nodes": []}, locks=locks_for(ok, "agent:card_replacement"))
+    env.bump()
+    env.write()
+    assert env.read(validate_flow_body=OK_FLOW, verify_locks=OK_FLOW).activeset.agents.keys() == {"card_replacement", "other_agent"}
+    for v in (ok, f):
+        env.store.set_regate(v.kind, v.name, v.version, True)
+    env.bump()
+    env.write()
+    vb = env.read(validate_flow_body=OK_FLOW, verify_locks=OK_FLOW)
+    assert vb.activeset.agents.keys() == {"other_agent"} and vb.flows == {}
+    assert "flow/f_one/v001" not in vb.manifest.active and other.version == "v001"

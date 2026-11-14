@@ -191,16 +191,12 @@ class Studio:
             raise StoreError("invalid", "status")
 
         def go(v: Version) -> None:
-            if not (v.state == "candidate" or v.state == "active" and v.regate):  # an active agent marked for a new gate
-                raise Refused("state")
+            self._expect(v, "candidate")
             if not isinstance(report, dict) or hashlib.sha256(canonical_json(report)).hexdigest() != report_sha:
                 raise Refused("hash")
             self.store.put_gate(kind, name, version, status=status, version_sha=v.sha256, report_sha=report_sha,
                                 report=report, catalogue_sha256=report.get("catalogue_sha256"),
                                 floor_sha256=report.get("floor_sha256"), packs_sha256=report.get("packs_sha256"))
-            if v.regate and status == "passed":  # back in the next bundle
-                self.store.set_regate(kind, name, version, False)
-                self.store.meta_incr("desired_seq")
 
         self._version_run("studio.gate", kind, name, version, subject, go,
                           {"passed": "gate passed", "failed": "gate failed"}.get(status, "updated"))
@@ -303,9 +299,31 @@ class Studio:
                 regate.append(agent)
         if bad:
             raise Refused("in_use", issues=tuple(BlockIssue("in_use", f"agent:{n}", "the new version breaks this active agent") for n in bad))
-        for agent in regate:
-            self.store.set_regate("agent", agent.name, agent.version, True)  # inactive in the bundle until re-gated
-            self.store.add_transition("agent", agent.name, agent.version, "active", "active", "regate", actor,
+        if not regate:
+            return
+        old = self.store.active_version(v.kind, v.name)
+        flagged = {("agent", x.name, x.version): x for x in regate}
+        while True:  # templates and flows that ship a flagged item go too, until nothing more falls
+            reduced = replace(a, agents={n: p for n, p in a.agents.items() if ("agent", n, p[0].version) not in flagged},
+                              templates={n: p for n, p in a.templates.items() if ("template", n, p[0].version) not in flagged})
+            more = {}
+            for x in self.store.all_active():
+                if (x.kind, x.name, x.version) in flagged or x.kind not in ("template", "flow"):
+                    continue
+                if x.kind == "template":
+                    hit = bool(self.validators["template"](x.body, reduced))
+                else:
+                    hit = any((k.partition(":")[0], k.partition(":")[2], (lk or {}).get("version")) in flagged
+                              or (k, (lk or {}).get("version")) == (f"{old.kind}:{old.name}", old.version)
+                              for k, lk in (x.locks or {}).items())
+                if hit:
+                    more[(x.kind, x.name, x.version)] = x
+            if not more:
+                break
+            flagged.update(more)
+        for x in flagged.values():  # inactive in the bundle until a NEW version of it is activated
+            self.store.set_regate(x.kind, x.name, x.version, True)
+            self.store.add_transition(x.kind, x.name, x.version, "active", "active", "regate", actor,
                                       f"{v.kind}:{v.name}@{v.version}")
 
     def _locks_current(self, v: Version) -> None:

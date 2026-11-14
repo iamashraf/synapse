@@ -492,13 +492,22 @@ def test_rollback_candidate_keeps_the_old_authors_so_they_cannot_approve_as_othe
     refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=ALICE))
 
 
-def test_a_marked_agent_is_back_after_a_new_gate_passes(env):
+def test_a_tier_raise_flags_the_dependent_template_and_flow_and_a_passed_gate_never_clears_it(env):
     agent = _tool_and_agent(env)
+    env.validators["template"] = lambda body, a: (
+        [BlockIssue("agent_unknown", "x", "x")] if body.get("uses") and a.agents is not env.active.agents else [])
+    tpl = env.live("template", "t_uses", {"uses": "a_one"})
+    other = env.live("template", "t_other", BODY)
+    lock = {"agent:a_one": {"version": agent.version, "sha256": agent.sha256}}
+    flow = env.s.activate("flow", "f_one", env.ready(env.candidate("flow", "f_one", BODY, locks=lock), r1=True).version, subject=ALICE)
     env.issues["agent"] = [BlockIssue("entry_tier_below_grants", "entry_tier", "x")]
     env.s.activate("tool", "t_one", env.ready(env.candidate("tool", "t_one", {**TOOL, "title": "two"}), approvers=(BOB,)).version,
                    subject=ALICE)
-    assert env.store.get_version("agent", "a_one", agent.version).regate is True
-    seq = env.store.meta_get("desired_seq")
-    env.gate(agent)
-    assert env.store.get_version("agent", "a_one", agent.version).regate is False
-    assert int(env.store.meta_get("desired_seq")) == int(seq) + 1
+    flagged = lambda v: env.store.get_version(v.kind, v.name, v.version).regate  # noqa: E731
+    assert [flagged(v) for v in (agent, tpl, flow, other)] == [True, True, True, False]
+    refused("state", lambda: env.gate(agent))  # re-gating the same body cannot clear it
+    assert flagged(agent) is True
+    env.issues["agent"] = []
+    v2 = env.s.activate("agent", "a_one", env.ready(env.candidate("agent", "a_one", {"grants": ["t_one"], "v": 2}), r1=True).version,
+                        subject=ALICE)
+    assert flagged(v2) is False

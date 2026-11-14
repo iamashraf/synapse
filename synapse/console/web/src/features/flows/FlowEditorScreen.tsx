@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { isApiError, type FlowVersionInfo } from '@/api';
 import { useCan, useMe } from '@/auth';
 import { Button, ConfirmDialog, EmptyState, ErrorState, ForbiddenState, Field, Icon, Link, PageHeader, Pill, Select, SkeletonRows, Tooltip, useParams, useRouter } from '@/ui';
-import { FlowReadOnly } from './canvas';
 import { FlowEditable } from './editor/FlowEditable';
 import { newestFirst, shortSha, stateTone } from './format';
 import { messages } from './messages';
@@ -99,21 +98,15 @@ export default function FlowEditorScreen() {
       >
         {flow.description}
       </PageHeader>
-      {editable ? (
-        <FlowEditable flow={name} version={version} onDirtyChange={setDirty} />
-      ) : (
-        <>
-          <p className="flows-editor-reason">
-            {reason}
-            {allowed && latest !== undefined && (
-              <Button variant="quiet" onClick={() => { open(latest); }}>{messages.editor.readOnly.openLatest(latest)}</Button>
-            )}
-          </p>
-          <div className="flows-editor-stage">
-            <FlowReadOnly flow={name} version={version} currentStep={null} path={[]} />
-          </div>
-        </>
+      {!editable && (
+        <p className="flows-editor-reason">
+          {reason}
+          {allowed && latest !== undefined && (
+            <Button variant="quiet" onClick={() => { open(latest); }}>{messages.editor.readOnly.openLatest(latest)}</Button>
+          )}
+        </p>
       )}
+      <FlowEditable flow={name} version={version} onDirtyChange={setDirty} readOnlyReason={editable ? undefined : reason} />
       <ConfirmDialog
         open={pending !== null}
         title={messages.editor.leave.title}

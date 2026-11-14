@@ -125,4 +125,36 @@ describe('flow editing', () => {
     await open();
     expect(await screen.findByText('Could not load step types.')).toBeTruthy();
   });
+
+  it('keeps the canvas and the step list in step, and opens the settings of what either selects', async () => {
+    await open();
+    const tree = screen.getByRole('tree', { name: 'Steps' });
+    await userEvent.click(within(tree).getByText('ask_card, collect'));
+    expect(screen.getByRole('complementary', { name: 'Step settings' })).toBeTruthy();
+    expect(nodes().filter((n) => n.getAttribute('aria-pressed') === 'true')).toHaveLength(1);
+    fireEvent.click(nodes()[0] ?? document.body);
+    expect(within(tree).getAllByRole('treeitem').find((r) => r.getAttribute('aria-selected') === 'true')?.textContent).toContain('greet, say');
+    await userEvent.click(within(tree).getByText('done to ask_card'));
+    expect(screen.getByRole('complementary', { name: 'Edge settings' })).toBeTruthy();
+  });
+
+  it('edits a step field from the settings and shows it as unsaved', async () => {
+    await open();
+    await userEvent.click(within(screen.getByRole('tree', { name: 'Steps' })).getByText('greet, say'));
+    const text = within(screen.getByRole('complementary', { name: 'Step settings' })).getByRole('textbox', { name: 'text' });
+    await userEvent.clear(text);
+    await userEvent.type(text, 'Hello there');
+    await userEvent.tab();
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+  });
+
+  it('gives a supervisor the list and the settings, read only, with the reason', async () => {
+    await open('supervisor');
+    await userEvent.click(within(screen.getByRole('tree', { name: 'Steps' })).getByText('greet, say'));
+    const panel = screen.getByRole('complementary', { name: 'Step settings' });
+    expect(within(panel).getByRole<HTMLInputElement>('textbox', { name: 'text' }).disabled).toBe(true);
+    expect(within(panel).getAllByText('Settings are read only. No permission').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+  });
 });

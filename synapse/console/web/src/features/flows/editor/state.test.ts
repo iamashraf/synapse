@@ -125,6 +125,16 @@ describe('editor state', () => {
     expect(s.graph.start).toBe('ask_card');
   });
 
+  it('clears an optional field with null, and connects with an explicit event unless it is taken', () => {
+    let s = run(fresh(), { type: 'updateNode', id: 'greet', patch: { text: null } });
+    expect(s.graph.nodes.find((n) => n.id === 'greet')).toEqual({ id: 'greet', type: 'say' });
+    s = run(fresh(), { type: 'connect', from: 'confirm_block', to: 'finish', fixedEvents: fixed('confirm'), event: 'unclear' });
+    expect(s.graph.edges.at(-1)).toEqual({ from: 'confirm_block', event: 'unclear', to: 'finish' });
+    const refused = run(s, { type: 'connect', from: 'confirm_block', to: 'blocked', fixedEvents: fixed('confirm'), event: 'unclear' });
+    expect(refused.graph.edges).toHaveLength(s.graph.edges.length);
+    expect(refused.notice).toMatch(/already has an edge/);
+  });
+
   it('produces a graph the contract parser accepts', () => {
     const s = run(fresh(), add('say'), add('end'), { type: 'connect', from: 'say-1', to: 'end-1', fixedEvents: fixed('say') });
     expect(parseFlowGraph(JSON.parse(JSON.stringify(s.graph)))).toEqual(s.graph);

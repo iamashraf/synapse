@@ -1,4 +1,17 @@
 .flows-editable { display: flex; flex-direction: column; gap: var(--gap); }
 .flows-toolbar { display: flex; align-items: center; gap: var(--s-2); }
 .flows-editable-stage { display: flex; }
-.flows-editable-canvas { flex: 1; min-width: 0; }
+.flows-views { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.flows-views:focus { outline: none; }
+.flows-views-switch { display: none; padding: var(--s-2); border-bottom: var(--bw) solid var(--line); }
+.flows-editable-canvas { flex: 1; min-height: 0; min-width: 0; }
+.flows-views-list { flex: none; max-height: 40%; overflow: auto; border-top: var(--bw) solid var(--line); background: var(--bg-surface); }
+.flows-views-list > summary { padding: var(--s-2) var(--s-3); font-size: var(--fs-sm); font-weight: var(--fw-semibold); cursor: pointer; }
+@media (max-width: 900px) {
+  .flows-editable-stage { flex-direction: column; height: auto; }
+  .flows-views { min-height: 24rem; }
+  .flows-views-switch { display: block; }
+  .flows-views[data-view="canvas"] .flows-views-list,
+  .flows-views[data-view="list"] .flows-editable-canvas { display: none; }
+  .flows-views[data-view="list"] .flows-views-list { max-height: none; }
+}

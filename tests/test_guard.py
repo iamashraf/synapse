@@ -169,3 +169,27 @@ def test_call_record_is_a_known_source():
 def test_redact_keypad_masks_unicode_dash_and_space_separators(sep, make):
     out = redact_keypad(make(sep))
     assert "[number withheld]" in out and not re.search(r"\d", out) and "eight" not in out
+
+
+from synapse.guard import mask_display  # noqa: E402
+
+
+@pytest.mark.parametrize("text", ["my pin is 4821", "sure, 4821", "4, 8, 2, 1", "pin: 48 21", "forty-eight twenty-one",
+                                  "4–8–2–1", "my pin is four eight two one", "card ending 1111",
+                                  "4111 1111 1111 1111", "4111.1111.1111.1111", "four one one one one one one one one one one one one one one one",
+                                  "the pin is oh four double five"])
+def test_mask_display_withholds_pin_and_card_forms(text):
+    out = mask_display(text)
+    assert not re.search(r"\d{4}", out) and "[number withheld]" in out
+
+
+@pytest.mark.parametrize("text", ["lost_card", "front_door", "unverified", "verified", "ask_pin", "confirm_freeze", "step 2",
+                                  "products_loans", "general_help", "waiting for the caller", "one", "two three",
+                                  "main", "call ended: caller hung up", "agent", "tier 1"])
+def test_mask_display_leaves_names_and_short_fields_alone(text):
+    assert mask_display(text) == text
+
+
+def test_mask_display_is_idempotent():
+    once = mask_display("pin 4821 and card 4111 1111 1111 1111")
+    assert mask_display(once) == once

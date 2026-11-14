@@ -208,6 +208,7 @@ class Store:
         call.transcript / call.transcript_update events (text blanked; at, who, seq and the call rows stay). Every
         timestamp here is %Y-%m-%dT%H:%M:%SZ in UTC, so the cutoff compares as a string. Returns what changed; a rerun changes 0.
         `call_ids` limits the purge to those calls (a batch); None is every call.
+        SSE replay buffers: none exist for this text, so none are purged.
         Not purged: the CallMemory copy of a transcript kept by the worker (workers/common.py).
         Known limits: a call that switched to chat+voice before the switch stamped its lines keeps them (untagged, so
         they read as voice-era); chat typed after the switch is purged only once the worker sends each turn's channel."""

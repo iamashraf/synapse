@@ -297,20 +297,22 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
         with lock:
             ids = store.call_ids()
         n = {"chat_inbound": 0, "transcript_lines": 0, "events": 0}
-        for i in range(0, len(ids), PURGE_BATCH):  # the lock is free between batches; each batch blanks DB and cache together
-            batch = ids[i:i + PURGE_BATCH]
+        try:
+            for i in range(0, len(ids), PURGE_BATCH):  # the lock is free between batches; each batch blanks DB and cache together
+                batch = ids[i:i + PURGE_BATCH]
+                with lock:
+                    for k, v in store.purge_chat_text(now(), days, batch).items():
+                        n[k] += v
+                    for cid in batch:
+                        if c := calls.get(cid):
+                            blank_chat(c.get("transcript") or [], c.get("channel", "voice"), cutoff_of(now(), days))
             with lock:
-                for k, v in store.purge_chat_text(now(), days, batch).items():
-                    n[k] += v
-                for cid in batch:
-                    if c := calls.get(cid):
-                        blank_chat(c.get("transcript") or [], c.get("channel", "voice"), cutoff_of(now(), days))
-        with lock:
-            n["chat_inbound"] += store.purge_old_inbound(now(), days)  # rows whose call is gone
-        if any(n.values()):
-            with lock:
-                audit([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": None, "customer_id": None,
-                        "action": "chat_purge", "outcome": "ok", "reason": " ".join(f"{k}={v}" for k, v in n.items())}])
+                n["chat_inbound"] += store.purge_old_inbound(now(), days)  # every old row, orphans included
+        finally:  # a failed batch still audits what the completed ones did (counts only), then the error propagates
+            if any(n.values()):
+                with lock:
+                    audit([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": None, "customer_id": None,
+                            "action": "chat_purge", "outcome": "ok", "reason": " ".join(f"{k}={v}" for k, v in n.items())}])
     while True:
         try:
             await asyncio.to_thread(run)

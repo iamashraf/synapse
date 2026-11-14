@@ -162,6 +162,8 @@ class CallStateClient:
         )
 
     async def aclose(self):
+        if self._rereport:
+            self._rereport.cancel()
         await self._http.aclose()
 
     def set_agent(self, label: str) -> None:  # the active agent, for the X-Synapse-Agent header of later requests

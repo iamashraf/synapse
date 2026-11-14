@@ -140,3 +140,73 @@ def test_loopback_smoke_plays_a_call_and_survives_a_restart(tmp_path):
         assert CARD not in rep.summary()
     finally:
         preflight.stop(p)
+
+
+# ---- wire dump ----
+from scripts import preflight_wire as pw  # noqa: E402
+
+CID = "a" * 32
+
+
+def test_parse_sse_multiline_data_and_reset():
+    lines = ["event: call.step", "id: 7", 'data: {"a":', 'data: 1}', "", ": keepalive", "event: reset", "data: {}", "", "data:", ""]
+    assert list(pw.parse_sse(lines)) == [("call.step", "7", {"a": 1}), ("reset", "", {})]
+
+
+def test_parse_sse_drops_bad_json_and_incomplete_event():
+    assert list(pw.parse_sse(["event: x", "data: {nope", "", "event: y", "data: {}"])) == []
+
+
+def test_file_names_are_validated(tmp_path):
+    w = pw.Wire(tmp_path / "w", [])
+    assert w.file_name("sse", "call.step") == "sse-call.step.json" and w.file_name("call", CID) == f"call-{CID}.json"
+    assert w.file_name("error", "401-invalid_credentials") == "error-401-invalid_credentials.json"
+    for kind, key in (("sse", "../x"), ("sse", "Call"), ("sse", "a" * 42), ("call", "abc"), ("call", "../" + CID), ("error", "401-../x"), ("me", "x"), ("other", "")):
+        try:
+            w.file_name(kind, key)
+        except ValueError:
+            continue
+        raise AssertionError((kind, key))
+    assert stat.S_IMODE((tmp_path / "w").stat().st_mode) == 0o700
+
+
+def test_fetch_skips_404_and_prints_not_yet(tmp_path, capsys):
+    w, r = pw.Wire(tmp_path / "w", []), preflight.Report()
+    c = httpx.Client(transport=httpx.MockTransport(lambda q: httpx.Response(404, json={"error": {"code": "not_found"}})), base_url="http://x")
+    assert pw.fetch(c, w, r, "calls", "/api/calls", state="live") is None
+    assert list((tmp_path / "w").iterdir()) == [] and r.rows[0][1] == "NOT YET"
+    assert "NOT YET: wire calls.json (/api/calls, owner gateway synapse-42)" in capsys.readouterr().out
+
+
+def test_fetch_replaces_csrf_and_refuses_a_secret(tmp_path):
+    w, r = pw.Wire(tmp_path / "w", ["tok"]), preflight.Report()
+    c = httpx.Client(transport=httpx.MockTransport(lambda q: httpx.Response(200, json={"user": {}, "csrf": "REALCSRF"})), base_url="http://x")
+    pw.fetch(c, w, r, "me", "/api/me")
+    assert json.loads((tmp_path / "w/me.json").read_text())["csrf"] == "x"
+    assert "REALCSRF" in w.secrets
+    try:
+        w.save("health", "", {"v": "tok"})
+        raise AssertionError
+    except ValueError:
+        pass
+
+
+def test_error_body_saved_by_status_and_code(tmp_path):
+    w = pw.Wire(tmp_path / "w", [])
+    pw.save_error(w, httpx.Response(401, json={"error": {"code": "invalid_credentials", "message": "m"}}))
+    pw.save_error(w, httpx.Response(404, json={"error": {"code": "not_found"}}))
+    assert [p.name for p in (tmp_path / "w").iterdir()] == ["error-401-invalid_credentials.json"]
+
+
+def test_wire_dump_has_no_secret(tmp_path):
+    token, pwd, csrf = "t" * 48, "Pf-secretpassword", "CSRFVALUE"
+    w, r = pw.Wire(tmp_path / "w", [token, pwd]), preflight.Report()
+    c = httpx.Client(transport=httpx.MockTransport(lambda q: httpx.Response(200, json={"csrf": csrf, "card": preflight.mask(CARD)})), base_url="http://x")
+    pw.fetch(c, w, r, "me", "/api/me")
+    pw.save_events(w, [("call.step", "1", {"text": f"card {preflight.mask(CARD)}"})], [])
+    files = list((tmp_path / "w").iterdir())
+    assert len(files) == 2
+    for f in files:
+        text = f.read_text()
+        assert not any(s in text for s in (token, pwd, csrf, CARD, "4821")), f.name
+        assert stat.S_IMODE(f.stat().st_mode) == 0o600

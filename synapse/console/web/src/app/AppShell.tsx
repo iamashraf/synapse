@@ -3,7 +3,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, request, type NavEntry } from '@/api';
 import { useMe } from '@/auth';
 import { LiveBanner } from '@/live';
-import { Avatar, Button, Icon, IconButton, Link, Segmented, iconNames, useRouter, type IconName } from '@/ui';
+import { Avatar, Button, Icon, IconButton, Link, Segmented, iconNames, useRouter, useToast, type IconName } from '@/ui';
+import { messages } from './messages';
 import { clearSessionEnding, markSessionEnding } from './providers';
 import { useTheme } from './theme';
 import { findRoute } from './RouteOutlet';
@@ -38,6 +39,7 @@ function groupNav(entries: readonly NavEntry[]): readonly { group: string; items
 /** Ends the session on the server, then drops every cached answer so the gate asks /api/me again and shows sign-in. */
 function SignOut() {
   const queryClient = useQueryClient();
+  const { push } = useToast();
   return (
     <Button
       size="sm"
@@ -49,7 +51,11 @@ function SignOut() {
         const me = apiQuery(endpoints.me).queryKey;
         void queryClient.cancelQueries()
           .then(() => request(endpoints.logout))
-          .catch(clearSessionEnding)
+          .catch(() => {
+            clearSessionEnding();
+            // Fixed text only: never the server's message.
+            push({ tone: 'danger', ...messages.signOutFailed });
+          })
           .then(() => queryClient.cancelQueries())
           .then(() => {
             queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== me[0] });

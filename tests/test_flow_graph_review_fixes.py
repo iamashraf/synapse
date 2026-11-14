@@ -168,3 +168,35 @@ def test_a_failing_effect_then_a_good_view_is_no_false_mismatch(clock):
         assert e.holds == 0 and e.view.step == "lost_card" and await at(e) == ("lost_card__wait",)
         await e.aclose()
     asyncio.run(go())
+
+
+# --- S5: a slow deliver response never moves the cached view back
+
+from test_flow_engine_langgraph import Rec  # noqa: E402
+from test_worker_flow_engine import DOC, FakeClient, FakeSession  # noqa: E402
+from synapse.workers.flow_direct import DirectEngine  # noqa: E402
+from synapse.workers.flow_langgraph import LangGraphEngine  # noqa: E402
+from synapse.workers.front_door import FrontDoor  # noqa: E402
+
+
+def engine_of(kind, c):
+    return kind(c, FakeSession(FrontDoor(step=DOC.steps["front"])), Rec())
+
+
+@pytest.mark.parametrize("kind", [DirectEngine, LangGraphEngine])
+def test_a_slow_deliver_response_does_not_move_the_view_back(clock, kind):
+    async def go():
+        c = FakeClient(flow=d("freeze_confirm", seq=2, deadline_in=100.0), events=[d("lost_card", seq=3, path=P(("lost_card", "no")))])
+        e = engine_of(kind, c)
+        orig = c.flow_event
+
+        async def slow(event, from_step, seq):
+            r = await orig(event, from_step, seq)
+            await e.observed(d("lost_card", seq=4, path=P(("lost_card", "no"), ("lost_card", "spoken"))))  # newer, taken while this one was in flight
+            return r
+        c.flow_event = slow
+        await e.start()
+        await e.deliver("no")
+        assert e.view.seq == 4
+        await e.aclose()
+    asyncio.run(go())

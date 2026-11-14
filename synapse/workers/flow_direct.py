@@ -129,6 +129,8 @@ class DirectEngine:
         if "refused" in r:
             raise FlowRefused("refused")
         new = self._view(r)
+        if new.seq < self.view.seq:
+            return self.view  # an observed position newer than this response was taken while it was in flight
         self._trace("deliver", event, new)
         said = False
         if speak and (line := LINES.get(dict(before.lines).get(event, ""))):

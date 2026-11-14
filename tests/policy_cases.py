@@ -313,3 +313,4 @@ for act in ("staff.presence_set", "staff.heartbeat", "staff.wrapup", "staff.offe
             "staff.escalation_decline", "staff.escalation_say", "staff.escalation_media"):
     add("P4D", f"{act} from the console", Subject("console", "internal"), act, Resource("staff"), ctx(), True)
     add("P4D", f"{act} from the agent", AGENT_CAP, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
+    add("P4D", f"{act} from e2e", Subject("e2e", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")

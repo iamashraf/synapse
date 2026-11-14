@@ -14,6 +14,7 @@ QUERY_INSTRUCTION_ON: bool = True
 GATE_SIGNAL: Literal["bm25_top", "cosine_top"] = "cosine_top"
 GATE_THRESHOLD: float = 0.6559138298034668
 TOP_K = 3
+LOW_CONFIDENCE_MARGIN = 0.05   # a pass this close to the gate offers the caller a human; a starting value, 8c Task 5 sets the final one
 
 
 @dataclass

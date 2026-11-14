@@ -396,7 +396,9 @@ def test_committed_registry_loads_unchanged_and_active_versions_are_gated_for_th
     raw = (Path(__file__).resolve().parents[1] / "prompts" / "registry.json").read_text()
     assert "model_gates" not in raw and "token_model" not in raw  # the file as committed has none of the new fields
     for agent, entry in load_registry().agents.items():
-        v = next(v for v in entry.versions.values() if v.state == "active")
+        v = next((v for v in entry.versions.values() if v.state == "active"), None)
+        if v is None:  # a studio-added agent that was never active (registry._validate allows it)
+            continue
         assert v.model_gates == {} and v.token_model is None and LEGACY_MODEL in gated_models(v), agent
 
 

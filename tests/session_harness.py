@@ -266,6 +266,10 @@ class Harness:
                 return
 
     def close(self):
+        if getattr(self, "_closed", False):   # a test may close its harness itself; the autouse close_all then finds it closed
+            return
+        self._closed = True
+
         async def go():
             if self.engine:
                 await self.engine.aclose()

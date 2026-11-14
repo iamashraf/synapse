@@ -41,6 +41,10 @@ KNOWLEDGE_DOWN = "Sorry, I can't look that up right now. Please try again in a m
 ACK_LINE = "You're welcome. Let me know if there's anything else."
 ADVICE_DISCLOSURE = "I can tell you about our products, but I can't give advice or say what's right for you."
 PARTIAL_LINE = "I can't confirm the rest of that from our information."
+HUMAN_OFFER = "Would you like me to pass your question to our team?"
+REGULATED_OFFER = "Our team can help with this directly. Would you like me to pass your question to them?"
+ESCALATION_NOTED = "I've passed your question to our team. There's no one free to talk right now, so I'll keep helping you myself."
+ESCALATION_FAILED = "Sorry, I couldn't pass that to our team just now. I'll keep helping you myself."
 CONTINUE = "Answer the caller's latest request now. Do not ask them to repeat it."
 # Notes to the model, built by code: never spoken, never carrying anything the caller said or typed.
 SYSTEM_LINES_NOTE = ("Lines the system speaks (read-backs, transfer lines, outcome lines) appear in this conversation as "
@@ -143,4 +147,4 @@ def fixed_lines() -> tuple[str, ...]:
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, RESUME_FAILED, STT_DOWN_TEXT, LAPSE,
             FILTER_APOLOGY, KNOWLEDGE_DOWN, ACK_LINE, MODEL_UNAVAILABLE,
-            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), *FILLER)
+            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, *FILLER)

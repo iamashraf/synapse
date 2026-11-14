@@ -60,7 +60,7 @@ Layers are checked by `src/architecture.test.ts`:
 7. Caller, model and document text goes through `UntrustedText`. No `dangerouslySetInnerHTML`, no `innerHTML`.
 8. No colour, font name or px font size in your code. Use tokens (`var(--text-2)`). Prefix your CSS classes with the feature name.
 9. Every visible control is keyboard reachable and has an accessible name.
-10. Nothing in `localStorage`, `sessionStorage` or cookies.
+10. Nothing in `localStorage`, `sessionStorage` or cookies. The only two exceptions are the theme and `auth/recentUsernames.ts`, which holds usernames only.
 11. Write tests next to the code. Run `npm run typecheck && npm run lint && npm test`.
 
 ## How to
@@ -88,7 +88,7 @@ Tokens name IBM Plex first and fall back to the system fonts. To self-host Plex,
 
 - `csp.ts` holds the policy. The build injects it as a meta tag. The gateway sends the same policy as a header (`cspHeader`; the header also carries `frame-ancestors`).
 - No inline script or style, no `data:` URIs, no source maps. Tests check `index.html` and the rules above.
-- The session is an HttpOnly cookie. The CSRF token stays in memory. `localStorage` holds only `synapse.theme.<user id>`.
+- The session is an HttpOnly cookie. The CSRF token stays in memory. `localStorage` holds only `synapse.theme.<user id>` and `synapse.recent-usernames` (up to 5 usernames, never a password or token).
 - The dev server injects inline scripts, so it has no CSP. It runs on loopback against fixtures only.
 
 ## Supply chain

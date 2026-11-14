@@ -34,6 +34,7 @@ CALLSTATE = {
     "POST /calls/{call_id}/chat/inbound/ack": A,
     "POST /calls/{call_id}/voice-leg": {"browser"},
     "GET /calls/{call_id}/chat/stream": {"browser"},
+    "GET /staff/bank/counts": {"e2e"},
     "GET /staff/calls": C,
     "GET /staff/calls/{call_id}": C,
     "GET /staff/calls/{call_id}/state": {"console", "e2e"},
@@ -57,7 +58,7 @@ MEMORY = {
     "GET /calls/{call_id}/checkpoint": A,
     "GET /healthz": W,
 }
-KNOWLEDGE = {"POST /search": A, "GET /healthz": W}
+KNOWLEDGE = {"POST /search": A, "POST /answers": A, "GET /healthz": W}
 TTS = {"POST /v1/audio/speech": A, "GET /v1/models": A, "GET /healthz": W}
 RELAY = {"POST /v1/traces": {"agent", "callstate", "memory", "knowledge", "control"}, "GET /healthz": W}
 STT = {"POST /v1/audio/transcriptions": A, "GET /v1/models": {"agent", "ops"}}

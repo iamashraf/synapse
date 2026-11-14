@@ -5,7 +5,7 @@ import pytest
 from flow_fixtures import EXAMPLE
 from flow_registry_fixtures import ACTOR, CHANNEL, EXAMPLE_V2, add, clock, publish, roots, two_published
 from synapse import specialists
-from synapse.flow import store
+from synapse.flow import lock, store
 from synapse.flow.store import AuditChainError, FlowRegistryError, PublishRefused
 
 
@@ -360,3 +360,53 @@ def test_audit_append_only_never_rewritten(rp):
     first = (root / "audit.jsonl").read_bytes()
     publish(root, prompts, "v001")
     assert (root / "audit.jsonl").read_bytes().startswith(first)
+
+
+def test_writers_take_the_flows_lock(rp, monkeypatch):
+    import fcntl
+    root, prompts = rp
+    add(root, prompts)
+    _short_lock_wait(monkeypatch)
+    with open(root / ".lock", "a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)  # another writer holds it
+        with pytest.raises(lock.LockTimeout):
+            add(root, prompts, EXAMPLE_V2)
+        with pytest.raises(lock.LockTimeout):
+            store.reject("lost_card_line", "v001", "no", actor=ACTOR, channel=CHANNEL, now=clock, root=root)
+    assert add(root, prompts, EXAMPLE_V2).version == "v002"  # released: the writer goes through
+    assert states(root) == {"v001": "candidate", "v002": "candidate"}
+
+
+def test_the_flows_lock_depth_is_per_thread(rp, monkeypatch):
+    import threading
+    root, prompts = rp
+    add(root, prompts)
+    _short_lock_wait(monkeypatch)
+    held, done, out = threading.Event(), threading.Event(), []
+
+    def holder():
+        with lock.flow_lock(root):
+            held.set()
+            done.wait(5)
+
+    def other():
+        try:
+            with lock.flow_lock(root):
+                out.append("entered")
+        except lock.LockTimeout:
+            out.append("refused")
+
+    t = threading.Thread(target=holder)
+    t.start()
+    held.wait(5)
+    o = threading.Thread(target=other)
+    o.start()
+    o.join(5)
+    done.set()
+    t.join(5)
+    assert out == ["refused"]
+
+
+def _short_lock_wait(monkeypatch):
+    real = lock._flock
+    monkeypatch.setattr(lock, "_flock", lambda fd, shared, timeout: real(fd, shared, 0.1))

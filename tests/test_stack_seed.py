@@ -1,0 +1,182 @@
+"""stack.sh seed: waits for the services, verifies knowledge, runs the roster command silently, enforces 0600 and an ignored secrets/."""
+import os
+import subprocess
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+STACK = REPO / "scripts" / "stack.sh"
+PASSWORD = "Hunter2-fake-password"
+
+
+def stub(d, name, body):
+    (d / name).write_text("#!/bin/sh\n" + body + "\n")
+    (d / name).chmod(0o755)
+
+
+def setup(tmp_path, ignore=True, model=True, ready=True, bank_code=200, exec_exit=0, cp_fail=False, cp_nofile=False, no_response=False, chmod_fail=False, counts='{"customers":2,"cards":3}'):
+    root = tmp_path / "root"
+    (root / "knowledge" / "docs").mkdir(parents=True)
+    (root / "knowledge" / "docs" / "a.md").write_text("x")
+    (root / "knowledge" / "docs" / "b.md").write_text("y")
+    if model:
+        (root / "models" / "bge-small-en-v1.5").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    if ignore:
+        (root / ".gitignore").write_text("secrets/\n")
+    b = tmp_path / "bin"
+    b.mkdir()
+    stub(b, "curl", f"cat > \"{tmp_path}/curl_stdin\"; " + f"case \"$*\" in *bank/counts*) " + ("exit 7; " if no_response else "") + f"echo '{counts}';; esac; case \"$*\" in *http_code*) printf '\\n{bank_code}\\n';; esac; " + ("exit 0" if ready else "exit 22"))
+    log, ctr = tmp_path / "podman.log", tmp_path / "container_roster"
+    # exec -e ... = the roster command (writes the container copy, prints a password); exec <ctr> rm = the cleanup; other exec = the knowledge health
+    stub(b, "podman", f"""echo "$*" >> "{log}"
+case "$1" in
+  inspect) echo "running healthy";; port) echo x;;
+  exec) case "$2" in
+    -e) echo "{PASSWORD}"; echo "{PASSWORD}" >&2; [ {exec_exit} -eq 0 ] || exit {exec_exit}; echo "{PASSWORD}" > "{ctr}";;
+    synapse-console-1) rm -f "{ctr}";;
+    *) echo '{{"status": "ok", "passages": 7}}';; esac;;
+  cp) {"exit 1" if cp_fail else ":"}; {"exit 0" if cp_nofile else ":"}; cat "{ctr}" > "$3"; chmod 644 "$3";;
+esac""")
+    if chmod_fail:
+        stub(b, "chmod", 'case "$1" in 600) exit 1;; esac; exec /bin/chmod "$@"')
+    (root / "results" / "stack").mkdir(parents=True)
+    (root / "results" / "stack" / "staff_token").write_text("STAFFTOKEN-" + "x" * 40 + "\n")
+    return root, f"{b}:{os.environ['PATH']}"
+
+
+def run(root, path, wait="2", flags=""):
+    text = STACK.read_text()
+    fns = text[text.index("service_line() {"):text.index("# prints one line per service")] + text[text.index("# seed: verify"):text.index("usage() {")]
+    return subprocess.run(["sh", *([flags] if flags else []), "-c", f'ROOT="{root}"\nOUT="{root}/results/stack"\n{fns}\nseed\n'], capture_output=True, text=True, timeout=30, env={**os.environ, "PATH": path, "SEED_WAIT_SECS": wait})
+
+
+def test_happy_path_lines_and_second_run_identical(tmp_path):
+    root, path = setup(tmp_path)
+    r = run(root, path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    lines = r.stdout.splitlines()
+    assert "bank: already present 2 customers, 3 cards" in lines and "knowledge: already present 2" in lines and "knowledge: passages 7" in lines and lines[-1] == "seed ok"
+    assert PASSWORD not in r.stdout + r.stderr  # the roster command's output never reaches ours
+    assert run(root, path).stdout == r.stdout
+
+
+def test_never_ready_service_exits_2(tmp_path):
+    root, path = setup(tmp_path, ready=False)
+    r = run(root, path, wait="1")
+    assert r.returncode == 2 and r.stdout.strip() == "seed FAILED: callstate not ready"
+
+
+def test_empty_bank_exits_1(tmp_path):
+    root, path = setup(tmp_path, counts='{"customers":0,"cards":0}')
+    r = run(root, path)
+    assert r.returncode == 1 and "seed FAILED: bank empty" in r.stdout and "STAFFTOKEN" not in r.stdout + r.stderr
+
+
+def test_missing_model_exits_1(tmp_path):
+    root, path = setup(tmp_path, model=False)
+    r = run(root, path)
+    assert r.returncode == 1 and "seed FAILED: knowledge model missing, run scripts/fetch_models.py" in r.stdout
+
+
+def test_unignored_secrets_exits_1(tmp_path):
+    root, path = setup(tmp_path, ignore=False)
+    r = run(root, path)
+    assert r.returncode == 1 and "seed FAILED: secrets/ not gitignored" in r.stdout
+
+
+def test_repo_ignores_secrets():
+    assert subprocess.run(["git", "-C", str(REPO), "check-ignore", "-q", "secrets/demo-roster.md"]).returncode == 0
+
+
+def test_token_never_appears_under_sh_x(tmp_path):
+    root, path = setup(tmp_path)
+    r = run(root, path, flags="-x")
+    assert r.returncode == 0 and "STAFFTOKEN" not in r.stdout + r.stderr
+
+
+def test_bank_auth_and_empty_messages_differ(tmp_path):
+    root, path = setup(tmp_path, bank_code=403, counts="{}")
+    assert run(root, path).stdout.strip().endswith("seed FAILED: bank auth (HTTP 403)")
+
+
+def test_curl_stdin_is_exactly_the_header_and_token(tmp_path):
+    root, path = setup(tmp_path)
+    run(root, path)
+    assert (tmp_path / "curl_stdin").read_text() == "X-Staff-Token: STAFFTOKEN-" + "x" * 40 + "\n"
+
+
+def test_bank_503_other_codes_and_no_response_are_told_apart(tmp_path):
+    for kw, want in (({"bank_code": 503}, "bank auth (HTTP 503)"), ({"bank_code": 500}, "bank check failed (HTTP 500)"),
+                     ({"no_response": True}, "bank check failed (no response)")):
+        root, path = setup(tmp_path / str(len(want)), **kw)
+        r = run(root, path)
+        assert r.returncode == 1 and r.stdout.strip().endswith("seed FAILED: " + want), (kw, r.stdout)
+
+
+def podman_log(tmp_path):
+    return (tmp_path / "podman.log").read_text().splitlines()
+
+
+CLEANUP = "exec synapse-console-1 rm -f /tmp/demo-roster.md"
+
+
+def test_roster_is_copied_to_a_0600_file_in_a_0700_dir_and_the_container_copy_removed(tmp_path):
+    root, path = setup(tmp_path)  # the stub's cp leaves the file 0644, as a container's would
+    old = os.umask(0o022)
+    try:
+        r = run(root, path)
+    finally:
+        os.umask(old)
+    assert r.returncode == 0 and (root / "secrets" / "demo-roster.md").stat().st_mode & 0o777 == 0o600
+    assert (root / "secrets").stat().st_mode & 0o777 == 0o700
+    log = podman_log(tmp_path)
+    assert any(x.startswith("exec -e SYNAPSE_DEMO_SEED=1 -e CONSOLE_INSECURE_LOOPBACK_COOKIES=1 synapse-console-1 sh -c umask 077; exec python -m synapse.console seed --out \"$0\" /tmp/demo-roster.md") for x in log)
+    assert log[-1] == CLEANUP and not (tmp_path / "container_roster").exists()
+    assert PASSWORD not in r.stdout + r.stderr + " ".join(log)
+
+
+def test_failed_exec_exits_1_and_still_removes_the_container_copy(tmp_path):
+    root, path = setup(tmp_path, exec_exit=2)
+    r = run(root, path)
+    assert r.returncode == 1 and "roster seed exited 2" in r.stdout and PASSWORD not in r.stdout + r.stderr
+    assert podman_log(tmp_path)[-1] == CLEANUP and not (root / "secrets" / "demo-roster.md").exists()
+
+
+def test_failed_cp_exits_1_removes_the_host_file_and_the_container_copy(tmp_path):
+    root, path = setup(tmp_path, cp_fail=True)
+    (root / "secrets").mkdir()
+    (root / "secrets" / "demo-roster.md").write_text("half")
+    r = run(root, path)
+    assert r.returncode == 1 and "seed FAILED: roster copy failed" in r.stdout
+    assert podman_log(tmp_path)[-1] == CLEANUP and not (root / "secrets" / "demo-roster.md").exists()
+
+
+def test_cp_that_leaves_no_file_says_so_and_cleans_up(tmp_path):
+    root, path = setup(tmp_path, cp_nofile=True)
+    r = run(root, path)
+    assert r.returncode == 1 and "seed FAILED: roster file not created" in r.stdout and podman_log(tmp_path)[-1] == CLEANUP
+
+
+def test_sh_x_shows_no_secret(tmp_path):
+    root, path = setup(tmp_path)
+    r = run(root, path, flags="-x")
+    assert r.returncode == 0 and PASSWORD not in r.stdout + r.stderr
+
+
+def test_chmod_failure_removes_the_host_file_and_exits_1(tmp_path):
+    root, path = setup(tmp_path, chmod_fail=True)
+    r = run(root, path)
+    assert r.returncode == 1 and "roster file chmod failed" in r.stdout and not (root / "secrets" / "demo-roster.md").exists()
+
+
+def test_existing_secrets_dir_is_made_0700(tmp_path):
+    root, path = setup(tmp_path)
+    (root / "secrets").mkdir(mode=0o755)
+    (root / "secrets").chmod(0o755)
+    assert run(root, path).returncode == 0 and (root / "secrets").stat().st_mode & 0o777 == 0o700
+
+
+def test_roster_command_runs_under_umask_077(tmp_path):
+    root, path = setup(tmp_path)
+    run(root, path)
+    assert "umask 077; exec python -m synapse.console seed --out" in (tmp_path / "podman.log").read_text()

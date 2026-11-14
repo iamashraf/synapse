@@ -132,7 +132,7 @@ def test_policy_tables_cover_the_plan():
     assert CALLSTATE["GET /calls/{call_id}/state"] == {"agent", "memory", "knowledge"}
     assert all(CALLSTATE[k] == {"browser"} for k in ("POST /calls", "POST /calls/{call_id}/verify", "MOUNT /sdk", "MOUNT /"))
     assert {"GET", "POST", "DELETE"} == {k.split()[0] for k in MEMORY if k.endswith("/memory")}
-    assert KNOWLEDGE["POST /search"] == {"agent"}
+    assert KNOWLEDGE["POST /search"] == {"agent"} and KNOWLEDGE["POST /answers"] == {"agent"}
     assert TTS["POST /v1/audio/speech"] == {"agent"} and STT["GET /v1/models"] == {"agent", "ops"}
     assert all(p["GET /healthz"] == {"*"} for p in (CALLSTATE, MEMORY, KNOWLEDGE, TTS))
 
@@ -160,6 +160,7 @@ def test_every_callstate_route_is_in_the_policy_table(tmp_path):
     assert CALLSTATE["POST /calls/{call_id}/transcript"] == {"agent"}
     assert CALLSTATE["PATCH /calls/{call_id}/transcript/{seq}"] == CALLSTATE["POST /calls/{call_id}/speaking"] == {"agent"}
     assert {k: v for k, v in CALLSTATE.items() if "/staff/" in k} == {
+        "GET /staff/bank/counts": {"e2e"},
         "GET /staff/calls": {"console"}, "GET /staff/calls/{call_id}": {"console"},
         "GET /staff/calls/{call_id}/state": {"console", "e2e"}, "GET /staff/events": {"console"},
         "POST /staff/flows/reload": {"console"}, "GET /staff/flows/adopted": {"console"}}

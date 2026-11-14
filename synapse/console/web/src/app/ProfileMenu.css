@@ -1,0 +1,16 @@
+/* The profile menu in the top bar. Quiet: no primary styling. Tokens only. */
+.profile { position: relative; }
+.profile-btn { gap: var(--s-2); }
+.profile-panel {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: var(--z-skip);
+  width: 20rem;
+  max-width: 90vw;
+  padding: var(--s-3);
+  background: var(--bg-surface);
+  border-radius: var(--r-1);
+  box-shadow: var(--shadow-pop);
+}
+.profile-panel ul { padding-left: var(--s-4); }

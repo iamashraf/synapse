@@ -1,5 +1,7 @@
 .flows-editable { display: flex; flex-direction: column; gap: var(--gap); flex: 1; min-height: 0; }
 .flows-toolbar { display: flex; align-items: center; gap: var(--s-2); }
+.flows-toolbar-save { margin-left: auto; display: flex; align-items: center; gap: var(--s-2); }
+.flows-unplaced { margin: 0; padding-left: var(--s-4); font-size: var(--fs-sm); }
 .flows-editable-stage { display: flex; flex: 1; min-height: 0; }
 .flows-views { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .flows-views:focus { outline: none; }

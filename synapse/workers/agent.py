@@ -26,9 +26,9 @@ from synapse.workers.faults import (TTS_DOWN_WAV, DependencyHealth, default_prob
 from synapse.workers.flow_engine import ENGINES, make_engine
 from synapse.workers.flow_steps import StepRealiser
 from synapse.workers.front_door import FrontDoor
+from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
 from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
-from synapse.workers.knowledge import KnowledgeClient
 
 log = logging.getLogger(__name__)
 
@@ -42,6 +42,7 @@ CALLER_JOIN_TIMEOUT = env_setting("CALLER_JOIN_TIMEOUT", "60", float, 10, 600)  
 # 2 + the memory save 5 + the trace flush 2 = 9 s, so the report and the flush always fit; the clients close at once.
 CLOSED_BUDGET = 2.0
 SAVE_BUDGET = 5.0
+ANSWER_BUDGET = 5.0  # the last answer record: two tries of 2 s
 
 
 # The model call: the framework owns retries (the vendor client's are off, so they do not multiply). Slow turns seen in
@@ -186,6 +187,7 @@ async def entrypoint(ctx: JobContext):
     deps = CallDeps(call_id, client, memory, evidence=evidence, knowledge=knowledge,
                     provider_report=ctx.proc.userdata.get("providers"))
     failures = deps.failures
+    session = None  # set once the caller has joined
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
     background: set[asyncio.Task] = set()
 
@@ -198,11 +200,20 @@ async def entrypoint(ctx: JobContext):
     # Registered before anything can fail. Runs: report the call closed (frees its slot; the memory service accepts
     # a save for an ended call), save, close the clients, and last the trace flush, each step even when an earlier
     # one raised and each bounded so the report and the flush fit the supervisor's window.
+    async def flush_answer() -> None:
+        try:
+            agent = session.current_agent
+        except Exception:  # no session was started: no answer to post
+            return
+        if isinstance(agent, KnowledgeAgent):
+            await agent.flush_answer()
+
     async def finish():
         adopt_call_trace(ctx)  # the framework runs this callback in a context of its own
         async with AsyncExitStack() as after:  # runs last-pushed first
             after.push_async_callback(flush_job, ctx)
             after.push_async_callback(knowledge.aclose)
+            after.push_async_callback(bounded, "answer record", ANSWER_BUDGET, flush_answer)
             after.push_async_callback(memory.aclose)
             after.push_async_callback(client.aclose)
             if deps.engine is not None:

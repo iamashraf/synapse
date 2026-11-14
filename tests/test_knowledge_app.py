@@ -91,7 +91,7 @@ def test_superseded_edition_is_labelled(tmp_path, monkeypatch):
 
 
 def test_unknown_question_not_in_context(client):
-    assert post(client, "u", "what film is showing at the cinema tonight", "unverified").json() == {"status": "not_in_context", "gate_score": ANY, "passages": []}
+    assert post(client, "u", "what film is showing at the cinema tonight", "unverified").json() == {"status": "not_in_context", "gate_score": ANY, "passages": [], "low_confidence": False}
 
 
 def test_punctuation_only_query_not_in_context(client):
@@ -346,6 +346,14 @@ def test_one_search_embeds_the_query_once(tmp_path, monkeypatch):
     monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
     assert search.search(index, "SWIFT payment fee", "unverified").status == "ok"
     assert seen == [["SWIFT payment fee"]]
+
+
+@pytest.mark.parametrize("status,score,low", [("ok", search.GATE_THRESHOLD + 0.01, True), ("ok", search.GATE_THRESHOLD + search.LOW_CONFIDENCE_MARGIN + 0.01, False),
+                                              ("not_in_context", search.GATE_THRESHOLD - 0.1, False)])
+def test_low_confidence_is_a_thin_pass_only(status, score, low):
+    from synapse.knowledge.app import response_body
+    assert search.LOW_CONFIDENCE_MARGIN == 0.05
+    assert response_body(search.SearchResult(status, score, []), "q", count_words)["low_confidence"] is low
 
 
 def _http_app(tmp_path, transport):

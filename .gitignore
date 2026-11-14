@@ -13,3 +13,4 @@ synapse/console/web/dist/
 .secrets/
 data/console/
 flows/.lock
+secrets/

@@ -332,7 +332,10 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
                 n["chat_inbound"] += store.purge_old_inbound(now(), days)  # first: every old row, orphans included
             except Exception:
                 skipped += 1
-            ids = store.call_ids()
+            try:
+                ids = store.call_ids()
+            except Exception:  # the sweep above may have committed: still audit it
+                ids, skipped = [], skipped + 1
         for i in range(0, len(ids), PURGE_BATCH):  # the lock is free between batches
             batch = ids[i:i + PURGE_BATCH]
             if (bad := purge(batch)) is None:  # retry call by call so one bad row costs only its own call
@@ -343,7 +346,7 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
         if any(n.values()) or skipped:
             with lock:
                 audit([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": None, "customer_id": None,
-                        "action": "chat_purge", "outcome": "ok",
+                        "action": "chat_purge", "outcome": "error" if skipped and not any(n.values()) else "ok",
                         "reason": " ".join(f"{k}={v}" for k, v in n.items()) + (f" skipped={skipped}" if skipped else "")}])
     while True:
         try:

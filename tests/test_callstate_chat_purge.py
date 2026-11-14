@@ -333,3 +333,25 @@ def test_a_malformed_at_is_never_purged_and_counts_as_skipped_in_db_and_cache(tm
     assert [json.loads(r[0])["text"] for r in s.conn.execute("SELECT data FROM call_events")] == ["EVKEEP", "EVKEEP"]
     assert [l["text"] for l in cache["c1"]["transcript"]] == ["KEEP0", "KEEP1"]
     assert rows[0]["reason"] == "chat_inbound=0 transcript_lines=0 events=0 skipped=4"
+
+
+def test_the_audit_outcome_is_error_when_everything_was_skipped_and_ok_otherwise(tmp_path, monkeypatch):
+    s, calls = cached_poison(tmp_path)
+    monkeypatch.setattr(s, "purge_chat_text", lambda *a: (_ for _ in ()).throw(sqlite3.OperationalError("x")))
+    rows = []
+    run_once(s, calls, rows)
+    assert [r["outcome"] for r in rows] == ["error"] and rows[0]["reason"].endswith("skipped=1")
+    monkeypatch.undo()
+    rows.clear()
+    run_once(s, calls, rows)
+    assert [r["outcome"] for r in rows] == ["ok"]
+
+
+def test_an_orphan_sweep_is_audited_even_if_listing_the_calls_fails(tmp_path, monkeypatch):
+    s = Store(str(tmp_path / "s.db"))
+    s.conn.execute("INSERT INTO chat_inbound(call_id, text, ts) VALUES('gone', 'ORPHAN', ?)", (OLD,))
+    monkeypatch.setattr(s, "call_ids", lambda: (_ for _ in ()).throw(sqlite3.OperationalError("x")))
+    rows = []
+    run_once(s, {}, rows)
+    assert s.conn.execute("SELECT COUNT(*) FROM chat_inbound").fetchone()[0] == 0
+    assert rows[0]["reason"] == "chat_inbound=1 transcript_lines=0 events=0 skipped=1" and rows[0]["outcome"] == "ok"

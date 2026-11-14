@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fixtureCatalogue, fixtureFlowVersion } from '@/api/fixtures/data';
 import type { FlowGraph } from '@/api';
-import { autoLayout, kindOf, pathMarks, toViewModel } from './model';
+import { autoLayout, kindOf, NODE_H, pathMarks, toViewModel } from './model';
 
 const version = (name: string, v: string) => {
   const found = fixtureFlowVersion(name, v);
@@ -21,7 +21,7 @@ describe('toViewModel', () => {
     expect(model.edges).toHaveLength(10);
     const greet = model.nodes.find((x) => x.id === 'greet');
     expect(greet).toMatchObject({ label: 'Hello, you have reached the…', subtitle: 'say', x: 0, y: 0 });
-    expect(model.nodes.find((x) => x.id === 'handoff')).toMatchObject({ x: 260, y: 360 });
+    expect(model.nodes.find((x) => x.id === 'handoff')).toMatchObject({ x: 1300, y: 110 });
     expect(model.edges[2]).toEqual({ id: 'ask_card:failed:handoff', from: 'ask_card', to: 'handoff', event: 'failed', line: 'sorry-again' });
   });
 
@@ -71,10 +71,26 @@ describe('autoLayout', () => {
     expect(autoLayout(graph('nope', ['a'], []))['a']).toEqual({ x: 0, y: 0 });
   });
 
-  it('lays out the 40-step chain across 40 columns', () => {
+  it('wraps the 40-step chain into 5 bands of 8, with unique positions and no overlap', () => {
     const at = autoLayout(version('branch-hours', 'v001').graph);
-    expect(Object.keys(at)).toHaveLength(40);
+    const spots = Object.values(at);
+    expect(spots).toHaveLength(40);
+    expect(new Set(spots.map((p) => `${String(p.x)},${String(p.y)}`)).size).toBe(40);
+    // step_40 is also reached from step_02, so it takes a second row in band 0; the chain itself is 5 bands.
+    const chain = Object.entries(at).filter(([id]) => id !== 'step_40').map(([, p]) => p.y);
+    expect(new Set(chain).size).toBe(5);
     expect(at['step_01']).toEqual({ x: 0, y: 0 });
+    expect(at['step_08']?.x).toBe(7 * 250);
+    expect(at['step_09']?.x).toBe(0);
+    expect(at['step_09']?.y).toBeGreaterThan(NODE_H);
+  });
+
+  it('keeps the fixture layouts of card-lost left to right: x grows along every edge', () => {
+    for (const v of ['v001', 'v002']) {
+      const model = toViewModel(version('card-lost', v).graph, version('card-lost', v).layout);
+      const x = (id: string) => model.nodes.find((node) => node.id === id)?.x ?? NaN;
+      for (const edge of model.edges) expect(x(edge.to)).toBeGreaterThan(x(edge.from));
+    }
   });
 });
 

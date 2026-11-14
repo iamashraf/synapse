@@ -48,7 +48,7 @@ export function FlowsPanel({ scenario }: { readonly scenario?: Scenario }) {
         ),
         sortValue: (flow) => flow.name,
       },
-      { id: 'description', header: messages.columns.description, cell: (flow) => <UntrustedText text={flow.description} /> },
+      { id: 'description', header: messages.columns.description, cell: (flow) => <span className="flows-clamp"><UntrustedText text={flow.description} /></span> },
       {
         id: 'active',
         header: messages.columns.active,
@@ -69,7 +69,7 @@ export function FlowsPanel({ scenario }: { readonly scenario?: Scenario }) {
         },
       },
       { id: 'changed', header: messages.columns.changed, cell: (flow) => formatWhen(latestVersion(flow)?.createdAt ?? '') },
-      { id: 'by', header: messages.columns.by, cell: (flow) => <UntrustedText text={latestVersion(flow)?.by ?? ''} /> },
+      { id: 'by', header: messages.columns.by, cell: (flow) => <span className="flows-nowrap"><UntrustedText text={latestVersion(flow)?.by ?? ''} /></span> },
     ];
     return (
       <div className="flows-stack">

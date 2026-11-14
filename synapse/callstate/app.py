@@ -49,6 +49,7 @@ log = logging.getLogger("synapse.callstate")
 MAX_FAILURES = 3
 ENDED_REASONS = frozenset({"hangup", "closed", "expired"})  # closed: the staff routes return it unmasked
 MAX_BODY = 4096  # the largest legitimate body is a verify of about 100 bytes
+ESCALATE_MAX_BODY = 16384  # attachment up to 12288 bytes plus the trigger and reason
 TRANSCRIPT_MAX_BODY = 12288  # a transcript line is up to 2000 characters, 4 bytes each in UTF-8, plus the JSON around it
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # piece 16 moves these off the public listener
@@ -238,7 +239,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client, token_ttl)
 
     app = FastAPI()
-    app.add_middleware(BodyLimit, limit=MAX_BODY, overrides={("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/transcript"): TRANSCRIPT_MAX_BODY},
+    app.add_middleware(BodyLimit, limit=MAX_BODY, overrides={("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/transcript"): TRANSCRIPT_MAX_BODY,
+                                  ("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/escalate"): ESCALATE_MAX_BODY},
                        on_refused=lambda m, size, h: refuse_oversize(m["call_id"], size, h.get(b"authorization", b"").decode("latin-1")))
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider)

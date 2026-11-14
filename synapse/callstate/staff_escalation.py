@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -306,9 +306,9 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, lk_key: str, l
         return worker_run("escalation.cancel", call_id, f)
 
     @w.get("/calls/{call_id}/directives")
-    async def directives(call_id: str, after: int = 0, wait: float = 0, authorization: str = Header("")):
+    async def directives(call_id: str, after: int = Query(0, ge=0), wait: float = Query(0, ge=0, le=30, allow_inf_nan=False), authorization: str = Header("")):
         ctx.worker_call(call_id, authorization)
-        end = time.monotonic() + min(max(wait, 0), 30)
+        end = time.monotonic() + wait
         while True:  # polls the store without holding the lock between reads
             out = await asyncio.to_thread(eng.directive_json, call_id, after)
             if out or time.monotonic() >= end:

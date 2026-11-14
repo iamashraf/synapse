@@ -85,3 +85,17 @@ def test_worker_client_end_to_end(w):
         return a, d
     a, d = asyncio.run(go())
     assert a["mode"] == "waiting" and d["directives"][0]["key"] == a["directives"][0]["key"]
+
+
+def test_escalate_body_cap_is_16k(w):
+    cid, h = call_of(w)
+    big = {"trigger": "caller_request", "reason": "asked_for_person", "attachment": {"summary": "x" * 6000}}
+    assert w.c.post(f"/calls/{cid}/escalate", headers=h, json=big).status_code == 200  # was 413 at 4096
+    huge = {**big, "attachment": {"summary": "x" * 17000}}
+    assert w.c.post(f"/calls/{cid}/escalate", headers=h, json=huge).status_code == 413
+
+
+@pytest.mark.parametrize("q", ["wait=nan", "wait=inf", "wait=-1", "wait=31", "after=-1"])
+def test_directives_query_bounded(w, q):
+    cid, h = call_of(w)
+    assert w.c.get(f"/calls/{cid}/directives?{q}", headers=h).status_code == 422

@@ -24,7 +24,7 @@ from .store import EscalationStore
 log = logging.getLogger("synapse.escalation")
 
 _HIGH = ("ai_flag", "supervisor_flag", "consult_take_call")
-_MAX_ATTACHMENT = 4096
+_MAX_ATTACHMENT = 12288
 _REASSURE_S = 45
 _MEDIA_LOST_S = 20
 

@@ -49,12 +49,24 @@ IMPLS: tuple[Impl, ...] = (
     Impl("search_knowledge", "knowledge", "Search the bank's reference documents", F(), ("knowledge.search",), "unverified", 6,
          F(), None, ("go_by_tool_result",), F({"citation_gate", "quote_and_screen"}),
          "synapse.workers.tools.knowledge:make_search_knowledge", F(), None),
+    Impl("check_balance", "lookup", "Check the account balance", F({"get_balance"}), ("bank.get_balance",), "strong_verified", 6, F(),
+         None, ("verify_via_keypad", "go_by_tool_result"), F({"screen_tool_result", "policy_tier"}),
+         "synapse.workers.tools.account:make_check_balance", F(), "get_balance"),
+    Impl("list_transactions", "lookup", "List recent transactions", F({"list_transactions"}), ("bank.list_transactions",),
+         "strong_verified", 6, F(), None, ("verify_via_keypad", "go_by_tool_result"), F({"screen_tool_result", "policy_tier"}),
+         "synapse.workers.tools.account:make_list_transactions", F(), "list_transactions"),
     Impl("request_freeze", "bank_action", "Freeze a lost card", F({"request_freeze", "confirm_freeze", "freeze_card"}),
          ("bank.request_freeze", "bank.confirm_freeze", "bank.freeze_card"), "strong_verified", 2, F({"list_cards"}), "readback",
          ("freeze_flow",), F({"confirmation", "output_mask", "policy_ownership"}),
          "synapse.workers.tools.freeze:make_request_freeze", F(), "request_freeze"),
+    # as request_freeze: call-state holds one pending record, the caller's yes is recorded by worker code, then order_card runs once
+    Impl("order_replacement_card", "bank_action", "Order a replacement card",
+         F({"request_order_card", "confirm_order_card", "order_card"}),
+         ("bank.request_order_card", "bank.confirm_order_card", "bank.order_card"), "strong_verified", 2, F({"list_cards"}), "readback",
+         ("verify_via_keypad", "go_by_tool_result"), F({"confirmation", "output_mask", "policy_ownership"}),
+         "synapse.workers.tools.order:make_order_replacement_card", F(), "request_order_card"),
 )
-PLANNED: frozenset[str] = F({"check_balance", "list_transactions", "open_dispute"})
+PLANNED: frozenset[str] = F({"open_dispute"})  # call-state refuses it for every caller: no Impl until it has a confirmation of its own
 ALL_TOOL_NAMES: frozenset[str] = F(i.id for i in IMPLS)
 
 

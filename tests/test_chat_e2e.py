@@ -130,7 +130,8 @@ def test_three_messages_transcript_replies_acks_restart_and_duplicate(chat):
 
 
 def strip_ids(body):
-    return re.sub(r"[0-9a-f]{16,}", "<id>", body)
+    # random ids (32-hex call ids, item_<12 hex>) and float timestamps (created_at=1794671587.6467142) hold digits by chance
+    return re.sub(r"[0-9a-f]{16,}|item_[0-9a-f]+|\d+\.\d+", "<id>", body)
 
 
 def assert_no_bare_fragments(body):
@@ -142,6 +143,7 @@ def assert_no_bare_fragments(body):
 
 def test_bare_fragment_check_ignores_random_ids_but_not_plain_fragments():
     assert_no_bare_fragments("call 81ce7722c0343c3696059791da923497: started")
+    assert_no_bare_fragments("id='item_d2af4bdf0343' created_at=1794671587.6467142")
     with pytest.raises(AssertionError):
         assert_no_bare_fragments("card ending 0343")
     with pytest.raises(AssertionError):

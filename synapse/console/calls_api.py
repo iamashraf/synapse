@@ -227,9 +227,10 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
                 row = await client.get_call(call_id)
             if row is None:
                 raise ApiError(404, "not_found", "Nothing was found here.")
-            tid = row.get("trace_id")
-            out = CallDetail(**{**row, "can": _can(who.user), "trace_ref": f"trace:{tid}" if tid else None,
-                                "transcript": [{**t, "flag": None} for t in row.get("transcript", [])]}).model_dump()
+            out = CallDetail(**{**row, "can": _can(who.user), "trace_ref": None,
+                                "transcript": [{**t, "flag": None} for t in row.get("transcript", [])]})
+            out.trace_ref = f"trace:{out.trace_id}" if out.trace_id else None  # only from the validated id, never invented
+            out = out.model_dump()
         except (CallStateDown, ValidationError, TypeError, AttributeError) as e:
             log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))
             raise _down(request, who, call_id, _cause(e)) from None

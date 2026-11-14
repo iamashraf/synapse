@@ -177,7 +177,7 @@ describe('call detail', () => {
         expect(turn?.textContent).toContain(text);
         expect(turn?.textContent).toContain(label);
         expect(turns()).toHaveLength(before + i + 1);
-        expect(within(screen.getByRole('log')).getAllByTestId(wallTestIds.detailTurn)).toHaveLength(before + i + 1);
+        expect(within(screen.getByRole('log')).getAllByTestId(transcriptTestIds.turn)).toHaveLength(before + i + 1);
       }
       expect(asked.filter((url) => url === '/api/calls/a210')).toHaveLength(1);
     });

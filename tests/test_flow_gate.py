@@ -27,7 +27,7 @@ def test_gate_ok_for_example(rp):
 def test_gate_fails_on_validation_issue(rp, monkeypatch):
     from synapse import specialists
     root, prompts = rp
-    monkeypatch.setattr(specialists, "STATE_CHANGING", frozenset())
+    monkeypatch.setattr(specialists, "READ_ONLY", specialists.READ_ONLY | {"request_freeze", "confirm_freeze", "freeze_card"})
     result = gate.run("lost_card_line", "v001", root=root, prompts_root=prompts)
     assert not result.ok and "confirm_target_wrong" in codes(result)
     assert gate.reasons_for(result.issues) == ("validation_failed",)

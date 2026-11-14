@@ -1,10 +1,11 @@
 import { Suspense, lazy, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { endpoints, request, type NavEntry } from '@/api';
+import { apiQuery, endpoints, request, type NavEntry } from '@/api';
 import { useMe } from '@/auth';
 import { LiveBanner } from '@/live';
 import { Avatar, Button, Icon, IconButton, Link, Segmented, iconNames, useRouter, type IconName } from '@/ui';
 import { useTheme } from './theme';
+import { findRoute } from './RouteOutlet';
 import './AppShell.css';
 
 // Loaded only in fixture mode. The env check is spelled out so a normal build drops the chunk.
@@ -41,10 +42,17 @@ function SignOut() {
       size="sm"
       variant="quiet"
       onClick={() => {
-        // Even if the call fails the cache is reset: the gate then shows the truth from /api/me.
-        void request(endpoints.logout)
+        // Stop what is in flight and drop every other screen's data, so nothing refetches and answers 401
+        // ("session ended"). Only /api/me is reset: the gate then shows the truth, even if logout failed.
+        const me = apiQuery(endpoints.me).queryKey;
+        void queryClient.cancelQueries()
+          .then(() => request(endpoints.logout))
           .catch(() => undefined)
-          .then(() => queryClient.resetQueries());
+          .then(() => queryClient.cancelQueries())
+          .then(() => {
+            queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== me[0] });
+            return queryClient.resetQueries({ queryKey: me });
+          });
       }}
     >
       Sign out
@@ -57,6 +65,8 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
   const { path } = useRouter();
   const { resolved, setTheme, density, setDensity } = useTheme();
   const current = me.nav.find((entry) => path === entry.path || path.startsWith(`${entry.path}/`));
+  // A screen below a nav entry names itself in the breadcrumb: Flows / Flow editor.
+  const crumb = current && path !== current.path ? findRoute(path)?.route.title ?? current.label : current?.label;
 
   return (
     <div className="app">
@@ -73,7 +83,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
         <nav className="crumb sm" aria-label="Breadcrumb">
           {current ? (
             <>
-              {current.group} / <b>{current.label}</b>
+              {current.group} / <b>{crumb}</b>
             </>
           ) : (
             <b>Synapse console</b>

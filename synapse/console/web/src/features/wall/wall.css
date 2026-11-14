@@ -1,5 +1,7 @@
 /* Live wall. Compact rows, tokens only. */
-.wall { --row-h: var(--row-h-compact); height: calc(100vh - var(--topbar-h) - var(--s-7) - var(--s-7)); }
+.wall { --row-h: var(--row-h-compact); }
+/* The shell's main area scrolls, so the header sticks to it; the wrapper must not become its own scroller. */
+.wall .tblwrap { overflow: visible; }
 .wall-call { gap: var(--s-2); align-items: center; }
 .wall-wrap { position: relative; }
 /* Over the table's top edge, so it never pushes the rows being read. */

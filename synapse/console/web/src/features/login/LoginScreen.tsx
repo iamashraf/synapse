@@ -1,19 +1,26 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
-import { endpoints, isApiError, request } from '@/api';
+import { useQuery } from '@tanstack/react-query';
+import { apiQuery, endpoints, isApiError, request } from '@/api';
 import { Banner, Button, Field, Input } from '@/ui';
 import { messages } from './messages';
+import { loginTestIds } from './testIds';
 
-type Failure = 'invalid' | 'tooMany' | 'network' | 'secondFactor';
+type Failure = 'invalid' | 'server' | 'sessionLost' | 'tooMany' | 'network' | 'secondFactor';
 
 interface LoginScreenProps {
-  readonly onSignedIn: () => void;
+  /** Resolves false when the session did not start (the follow-up /api/me still answered 401). */
+  readonly onSignedIn: () => unknown;
+  /** The user was signed out under a running screen: say so above the form. */
+  readonly sessionEnded?: boolean;
 }
 
 /**
  * The sign-in form. The password lives only in this component's state and is cleared after every
  * attempt. It goes through `request` directly, not a mutation or query, so no cache keeps it.
  */
-export default function LoginScreen({ onSignedIn }: LoginScreenProps) {
+export default function LoginScreen({ onSignedIn, sessionEnded = false }: LoginScreenProps) {
+  // A failed health call shows nothing extra: it must never block sign-in.
+  const health = useQuery({ ...apiQuery(endpoints.health), retry: false });
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [touched, setTouched] = useState({ username: false, password: false });
@@ -45,13 +52,14 @@ export default function LoginScreen({ onSignedIn }: LoginScreenProps) {
       const result = await request(endpoints.login, { body: { username: username.trim(), password } });
       setPassword('');
       if (result.kind === 'second_factor') setFailure({ kind: 'secondFactor' });
-      else onSignedIn();
+      else if ((await onSignedIn()) === false) setFailure({ kind: 'sessionLost' });
     } catch (error) {
       setPassword('');
       if (isApiError(error) && error.status === 429) setFailure({ kind: 'tooMany' });
       else if (isApiError(error) && (error.kind === 'network' || error.kind === 'timeout')) {
         setFailure({ kind: 'network', ...(error.ref !== undefined && { ref: error.ref }) });
-      } else setFailure({ kind: 'invalid' });
+      } else if (isApiError(error) && ((error.status ?? 0) >= 500 || error.code === 'host_not_allowed')) setFailure({ kind: 'server' });
+      else setFailure({ kind: 'invalid' });
     } finally {
       posting.current = false;
       setBusy(false);
@@ -67,17 +75,26 @@ export default function LoginScreen({ onSignedIn }: LoginScreenProps) {
       <main id="main" tabIndex={-1}>
         <form className="col g3" onSubmit={(event) => void submit(event)} noValidate>
           <h1>{messages.title}</h1>
+          {health.data?.devBanner === true && (
+            <div data-testid={loginTestIds.devBanner}>
+              <Banner tone="warning" title={messages.devBanner.title}>{messages.devBanner.body} {messages.devBanner.openAt} {window.location.origin}. {messages.devBanner.exact}</Banner>
+            </div>
+          )}
+          {sessionEnded && <Banner tone="warning" title={messages.sessionEnded} />}
           {failure && text && (
-            <Banner tone={failure.kind === 'secondFactor' ? 'warning' : 'danger'} title={text.title}>
-              {text.body}
-              {failure.ref !== undefined && ` ${messages.ref} ${failure.ref}`}
-            </Banner>
+            <div data-testid={failure.kind === 'sessionLost' ? loginTestIds.sessionLost : loginTestIds.error}>
+              <Banner tone={failure.kind === 'secondFactor' ? 'warning' : 'danger'} title={text.title}>
+                {text.body}
+                {failure.ref !== undefined && ` ${messages.ref} ${failure.ref}`}
+              </Banner>
+            </div>
           )}
           <Field label={messages.username} hint={messages.usernameHint} {...(usernameError && { error: usernameError })}>
             {(control) => (
               <Input
                 {...control}
                 ref={first}
+                data-testid={loginTestIds.username}
                 value={username}
                 autoComplete="username"
                 onChange={(event) => { setUsername(event.target.value); }}
@@ -90,6 +107,7 @@ export default function LoginScreen({ onSignedIn }: LoginScreenProps) {
               <Input
                 {...control}
                 ref={second}
+                data-testid={loginTestIds.password}
                 type="password"
                 value={password}
                 autoComplete="current-password"
@@ -98,7 +116,7 @@ export default function LoginScreen({ onSignedIn }: LoginScreenProps) {
               />
             )}
           </Field>
-          <Button type="submit" variant="primary" loading={busy}>
+          <Button type="submit" variant="primary" loading={busy} data-testid={loginTestIds.submit}>
             {messages.submit}
           </Button>
         </form>

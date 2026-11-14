@@ -14,8 +14,8 @@ class Tool:
 
     @property
     def state_changing(self) -> bool:
-        """Derived, never set by hand: a tool that runs any action call-state lists as state-changing is one."""
-        return bool(self.call_actions & specialists.STATE_CHANGING)
+        """Derived, never set by hand: a tool is state-changing unless every action it runs is read-only."""
+        return any(specialists.state_changing(a) for a in self.call_actions)
 
 
 @dataclass(frozen=True)

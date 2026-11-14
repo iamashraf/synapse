@@ -2,7 +2,7 @@
 
 The staff/gateway surface is not built on this branch, so those cases are strict xfails written to the contract
 (notes/sdd/tracks/slice-api-contract.md v1.3). They flip to a hard failure when the surface lands.
-The world fixture comes from tests/contract_world.py (branch demo-1-contract), imported lazily in _world().
+The world comes from tests/contract_world.py.
 """
 import json
 import logging
@@ -11,7 +11,9 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from contract_world import Tap, build_world
 from flow_registry_fixtures import v002_flows
+from synapse.console.sessions import IDLE
 from synapse.callstate.app import create_app
 
 ORIGIN = "http://127.0.0.1:8800"
@@ -19,9 +21,8 @@ FAKE_SECRET = "fake-staff-secret-for-test"
 FAKE_PIN, FAKE_CARD = "0000", "4000000000000002"
 
 
-def _world(**kw):
-    from contract_world import build_world  # absent here: the ImportError is the expected xfail
-    return build_world(**kw)
+def _world(tmp_path, **kw):
+    return build_world(tmp_path, **kw)
 
 
 def _assert_error(resp, status, code):
@@ -30,43 +31,44 @@ def _assert_error(resp, status, code):
     assert err["code"] == code and {"code", "message", "ref"} <= err.keys()
 
 
-def _sse_events(resp):
-    """Parse an SSE body into (id, event, data) triples."""
-    out = []
-    for block in resp.text.split("\n\n"):
-        f = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
-        if f:
-            out.append((f.get("id"), f.get("event"), f.get("data")))
-    return out
-
-
 # ---- surface not built: strict xfails -------------------------------------------------------------------------
 
+def _events(tap, n):
+    """The SSE events a Tap has read; the stream must exist (200) or the test fails here, on the missing route."""
+    frames = tap.wait(n, timeout=1.0)
+    for _ in range(40):  # the status arrives once the thread has connected
+        if hasattr(tap, "status"):
+            break
+        time.sleep(0.05)
+    assert tap.status == 200
+    return [f for f in frames if "event" in f]
+
+
 @pytest.mark.xfail(strict=True, reason="gateway has no call-state client or GET /api/calls on this branch")
-def test_calls_list_answers_503_dependency_down_when_callstate_is_down():
+def test_calls_list_answers_503_dependency_down_when_callstate_is_down(tmp_path):
     def boom(*a, **k):
         raise ConnectionError("call-state down")
-    w = _world(transport=boom)
+    w = _world(tmp_path, transport=boom)  # missing: the gateway never calls w.transport yet
     t0 = time.monotonic()
-    r = w.client.get("/api/calls", headers=w.staff_headers)
+    r = w.session().get("/api/calls")
     assert time.monotonic() - t0 < 5
     _assert_error(r, 503, "dependency_down")
 
 
 @pytest.mark.xfail(strict=True, reason="gateway has no call-state client or GET /api/calls on this branch")
-def test_calls_list_answers_503_dependency_down_when_callstate_hangs():
-    w = _world(transport=lambda *a, **k: time.sleep(60))
-    r = w.client.get("/api/calls", headers=w.staff_headers)
+def test_calls_list_answers_503_dependency_down_when_callstate_hangs(tmp_path):
+    w = _world(tmp_path, transport=lambda *a, **k: time.sleep(60))  # missing: the gateway never calls w.transport yet
+    r = w.session().get("/api/calls")
     _assert_error(r, 503, "dependency_down")
 
 
 @pytest.mark.xfail(strict=True, reason="call-state has no staff routes and the gateway has no staff secret handling on this branch")
 @pytest.mark.parametrize("secret", [None, "wrong-" + FAKE_SECRET])
-def test_staff_secret_missing_or_wrong_is_refused_and_never_leaked(secret, caplog):
+def test_staff_secret_missing_or_wrong_is_refused_and_never_leaked(secret, caplog, tmp_path):
     caplog.set_level(logging.DEBUG)
-    w = _world(staff_secret=FAKE_SECRET)
+    w = _world(tmp_path, staff_secret=FAKE_SECRET)  # missing: call-state does not check w.staff_secret on /staff/*
     headers = {"Authorization": f"Bearer {secret}"} if secret else {}
-    r = w.client.get("/api/calls", headers=headers)
+    r = w.console.get("/staff/calls", headers=headers)
     assert r.status_code in (401, 403)
     assert "error" in r.json()
     assert FAKE_SECRET not in r.text and FAKE_SECRET not in caplog.text
@@ -74,49 +76,61 @@ def test_staff_secret_missing_or_wrong_is_refused_and_never_leaked(secret, caplo
 
 @pytest.mark.xfail(strict=True, reason="no GET /api/events SSE route or event ids on this branch")
 @pytest.mark.parametrize("how", ["header", "query"])
-def test_sse_resume_loses_and_duplicates_nothing(how):
-    w = _world()
+def test_sse_resume_loses_and_duplicates_nothing(how, tmp_path):
+    w = _world(tmp_path)
+    tap = Tap(w.session())
     call = w.start_call()
-    first = _sse_events(w.client.get("/api/events", headers=w.staff_headers))
-    cut = first[1][0]  # drop the stream after the second event
-    w.add_step(call)
-    kw = {"headers": {**w.staff_headers, "Last-Event-ID": cut}} if how == "header" else \
-         {"headers": w.staff_headers, "params": {"last_event_id": cut}}
-    resumed = _sse_events(w.client.get("/api/events", **kw))
-    ids = [e[0] for e in first] + [e[0] for e in resumed]
-    assert [e[0] for e in resumed][0] != cut
+    w.move_to_lost_card(call)
+    first = _events(tap, 2)
+    tap.stop()
+    cut = first[1]["id"]  # drop the stream after the second event
+    w.transcript(call, "caller", "I lost my card")  # missing: call-state has no POST /transcript
+    gw = w.session()
+    again = Tap(gw, headers={"Last-Event-ID": cut}) if how == "header" else Tap(gw, path=f"/api/events?last_event_id={cut}")
+    resumed = _events(again, 1)
+    again.stop()
+    ids = [int(e["id"]) for e in first + resumed]
+    assert resumed[0]["id"] != cut
     assert len(ids) == len(set(ids))  # none duplicated
-    assert ids == sorted(ids, key=int)  # none lost or reordered
+    assert ids == sorted(ids)  # none lost or reordered
 
 
 @pytest.mark.xfail(strict=True, reason="no GET /api/events SSE route or event ids on this branch")
-def test_sse_resume_from_an_id_older_than_the_buffer_gets_reset():
-    w = _world()
+def test_sse_resume_from_an_id_older_than_the_buffer_gets_reset(tmp_path):
+    w = _world(tmp_path)
+    _events(Tap(w.session()), 0)  # the stream exists before the buffer is overrun
     for _ in range(2000):
         w.start_call()
-    events = _sse_events(w.client.get("/api/events", headers={**w.staff_headers, "Last-Event-ID": "1"}))
-    assert events[0][1] == "reset"
+    tap = Tap(w.session(), headers={"Last-Event-ID": "1"})
+    events = _events(tap, 1)
+    tap.stop()
+    assert events[0]["event"] == "reset"
 
 
 @pytest.mark.xfail(strict=True, reason="no GET /api/events SSE route or staff session on this branch")
-def test_stream_ends_with_no_data_after_the_session_expires():
-    w = _world()
-    stream = w.client.stream("GET", "/api/events", headers=w.staff_headers)
-    w.clock.advance(w.session_seconds + 1)
+def test_stream_ends_with_no_data_after_the_session_expires(tmp_path):
+    w = _world(tmp_path)
+    tap = Tap(w.session())
+    _events(tap, 0)
+    w.clock.advance(IDLE + 1)  # the shared clock moves the gateway session past its idle limit
     w.start_call()
-    assert _sse_events(stream)[-1][1] != "call.started"
+    events = _events(tap, 1)
+    tap.stop()
+    assert not events or events[-1]["event"] != "call.started"
 
 
 @pytest.mark.xfail(strict=True, reason="no GET /api/events SSE route on this branch")
-def test_two_supervisors_watching_one_call_get_the_same_events_in_order():
-    w = _world()
+def test_two_supervisors_watching_one_call_get_the_same_events_in_order(tmp_path):
+    w = _world(tmp_path)
+    a, b = Tap(w.session()), Tap(w.session())
     call = w.start_call()
-    w.add_step(call)
-    w.end_call(call)
-    a = _sse_events(w.client.get("/api/events", headers=w.staff_headers))
-    b = _sse_events(w.client.get("/api/events", headers=w.staff_headers))
-    assert a and a == b
-    assert [e[1] for e in a if e[1].startswith("call.")][-1] == "call.ended"
+    w.move_to_lost_card(call)
+    w.end(call)
+    ea, eb = _events(a, 3), _events(b, 3)
+    a.stop()
+    b.stop()
+    assert ea and ea == eb
+    assert [e["event"] for e in ea if e["event"].startswith("call.")][-1] == "call.ended"
 
 
 # ---- real call-state tests ------------------------------------------------------------------------------------

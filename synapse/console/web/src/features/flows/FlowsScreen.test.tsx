@@ -26,7 +26,7 @@ describe('flows list', () => {
     setFixtureUser('supervisor');
     renderApp('/flows');
     await screen.findByRole('heading', { level: 1, name: 'Call flows' });
-    const table = await screen.findByRole('region', { name: 'Call flows list' });
+    const table = await screen.findByRole('table', { name: 'Call flows list' });
     const rows = within(table).getAllByRole('row');
     expect(rows).toHaveLength(1 + fixtureFlowList.items.length);
     const card = within(rowOf(rows, 'card-lost'));
@@ -44,7 +44,7 @@ describe('flows list', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     await userEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    const history = await screen.findByRole('region', { name: 'Versions of card-lost' });
+    const history = await screen.findByRole('table', { name: 'Versions of card-lost' });
     const versions = within(history).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0]?.textContent);
     expect(versions).toEqual(['v003', 'v002', 'v001']);
     const full = fixtureFlowList.items[0]?.versions[1]?.sha256 ?? '';
@@ -76,7 +76,7 @@ describe('flows list', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     await userEvent.keyboard(' ');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('region', { name: 'Versions of card-lost' })).toBeNull();
+    expect(screen.queryByRole('table', { name: 'Versions of card-lost' })).toBeNull();
   });
 
   it('has no New draft control for a supervisor, a disabled one with a reason for an admin', async () => {
@@ -136,7 +136,7 @@ describe('flows list', () => {
     renderApp('/flows', { createSource: () => source });
     await cardLost();
     act(() => { listeners.get('error')?.(new MessageEvent('error')); });
-    await waitFor(() => { expect(screen.getByRole('region', { name: 'Call flows list' }).className).toContain('stale'); });
+    await waitFor(() => { expect(screen.getByRole('table', { name: 'Call flows list' }).parentElement?.className).toContain('stale'); });
   });
 
   it('renders flow text as text, never as markup', async () => {

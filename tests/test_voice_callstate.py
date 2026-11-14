@@ -41,7 +41,7 @@ def unit(i):
     return v
 
 
-def make_env(tmp_path, voiceprints="default", threshold=0.5, pepper=PEPPER, clock=None, tracer_provider=None, name="a", **extra):
+def make_env(tmp_path, voiceprints="default", threshold=0.5, pepper=PEPPER, clock=None, tracer_provider=None, name="a", consent=True, **extra):
     if voiceprints == "default":
         voiceprints = VoicePrints({"C1001": unit(0)})
     kw = {"clock": clock} if clock else {}
@@ -51,6 +51,8 @@ def make_env(tmp_path, voiceprints="default", threshold=0.5, pepper=PEPPER, cloc
                      state_db=str(tmp_path / f"{name}.db"),
                      limiter=InMemoryCallLimiter(1000, 60, 1000, 1800, 10000, 1000, 600), **kw)
     c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+    for cid in (voiceprints._t if consent and voiceprints is not None else ()) or ("C1001",) * (consent and voiceprints is None):  # as the enrolment that stored each template left it
+        app.state.bank.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES (?,?,1.0)", (cid, "x"))
     return new_call(SimpleNamespace(c=c, app=app, audit_path=tmp_path / f"{name}.jsonl", vp=voiceprints))
 
 

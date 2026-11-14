@@ -55,6 +55,16 @@ def test_the_card_last4_is_masked_below_strong_and_shown_after_the_date_of_birth
     assert all(c["last4"] != "****" for c in act(env, "list_cards").json()["cards"])
 
 
+def test_a_template_with_no_consent_or_a_revoked_one_grants_no_block_authority(tmp_path, on):
+    env = make_env(tmp_path, consent=False)  # a template enrolled before consent was recorded
+    assert voice(env, "C1001", unit(0)).json()["verified"] is False and record(env)["tier"] == "unverified"
+    env = make_env(tmp_path, name="b")
+    env.app.state.bank.execute("UPDATE voice_consent SET revoked_at=2.0 WHERE customer_id='C1001'")
+    assert voice(env, "C1001", unit(0)).json()["verified"] is False and record(env)["tier"] == "unverified"
+    env = make_env(tmp_path, name="c")  # consent on record: the same probe verifies
+    assert voice(env, "C1001", unit(0)).json() == {"verified": True}
+
+
 def test_the_same_voice_is_still_refused_account_data_replacement_order_and_dispute(tmp_path, on):
     env = make_env(tmp_path)
     joined_by_voice(env)

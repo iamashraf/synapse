@@ -30,7 +30,7 @@ def store(tmp_path):
 @pytest.fixture
 def strong(tmp_path, on):
     seed, vp = store(tmp_path)
-    env = make_env(tmp_path, vp)
+    env = make_env(tmp_path, vp, consent=False)  # the rows here are the enrolment's own
     env.seed, env.db = seed, tmp_path / "a.db"
     assert keypad(env).status_code == 200  # C1001 is not enrolled; the keypad gives strong_verified
     return env
@@ -106,7 +106,7 @@ def test_consent_row_has_a_time_and_forget_my_voice_revokes_it(strong):
 
 def test_forget_me_revokes_consent_and_deletes_the_template(tmp_path, on):
     _, vp = store(tmp_path)
-    env = make_env(tmp_path, vp, memory_delete=lambda cid: 0)
+    env = make_env(tmp_path, vp, consent=False, memory_delete=lambda cid: 0)
     env.db = tmp_path / "a.db"
     keypad(env)
     enrol(env)

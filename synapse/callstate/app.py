@@ -1225,7 +1225,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             known = bank.execute("SELECT 1 FROM customers WHERE id=?", (body.customer_id,)).fetchone() is not None
             locked = failures(body.customer_id, "voice") >= MAX_VOICE_FAILURES
             score = voiceprints.score(body.customer_id, np.asarray(body.embedding))
-            if known and not locked and score is not None and score >= voice_threshold:
+            consented = bank.execute("SELECT 1 FROM voice_consent WHERE customer_id=? AND revoked_at IS NULL", (body.customer_id,)).fetchone() is not None
+            if known and not locked and consented and score is not None and score >= voice_threshold:
                 bank.execute("UPDATE customers SET voice_failures=0, voice_failure_at=NULL WHERE id=?", (body.customer_id,))
                 rec = call["record"]
                 call["state"], call["customer_id"] = "verified", body.customer_id

@@ -45,6 +45,7 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "POST /calls/{call_id}/chat/inbound/ack": RouteSpec("call.chat_ack", _I),
     "POST /calls/{call_id}/voice-leg": RouteSpec("call.voice_leg", _P),
     # staff routes are decided by the guard on the peer's identity alone (the staff token is the route's own check)
+    "GET /staff/bank/counts": RouteSpec("staff.bank_counts", _I, static=True),
     "GET /staff/calls": RouteSpec("staff.calls_list", _I, static=True),
     "GET /staff/calls/{call_id}": RouteSpec("staff.call_read", _I, static=True),
     "GET /staff/calls/{call_id}/state": RouteSpec("staff.call_state_read", _I, static=True),

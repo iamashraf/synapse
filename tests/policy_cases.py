@@ -238,5 +238,11 @@ for act in STAFF_S1 + ("staff.call_state_read",):
 for act in STAFF_S1 + ("staff.call_state_read",):
     add("P31" if act == "staff.call_state_read" else "P30", f"{act} from owner-cli", Subject("owner-cli", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
 
+# P32 bank counts: the e2e identity only, not even the console
+add("P32", "staff.bank_counts from e2e", Subject("e2e", "internal"), "staff.bank_counts", Resource("staff"), ctx(), True)
+for who, subj in (("console", Subject("console", "internal")), ("the agent", AGENT_CAP), ("no identity", Subject(None, "internal"))):
+    add("P32", f"staff.bank_counts from {who}", subj, "staff.bank_counts", Resource("staff"), ctx(), False, "P29", "identity not allowed")
+add("P32", "staff.bank_counts on public", Subject("e2e", "public"), "staff.bank_counts", Resource("staff"), ctx(), False, "P29", "wrong listener")
+
 add("P28", "nobody manages staff", Subject("staff-gateway", "internal", None, None, "u1", "admin"), "staff.manage", Resource("staff"), ctx(), False, "P28")
 add("P28", "not even the agent", AGENT_CAP, "staff.manage", Resource("staff"), ctx(), False, "P28")

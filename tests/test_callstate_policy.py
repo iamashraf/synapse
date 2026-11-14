@@ -531,7 +531,7 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "POST /calls/{call_id}/reset_verification": ("call.reset_verification", ("internal",), False),
         "DELETE /calls/{call_id}/voiceprint": ("call.forget_voiceprint", ("internal",), False),
         **{f"{m} /staff/{n}": (a, ("internal",), True)  # decided by the guard on the peer's identity; the staff token is the route's own
-           for m, n, a in (("GET", "calls", "staff.calls_list"), ("GET", "calls/{call_id}", "staff.call_read"),
+           for m, n, a in (("GET", "bank/counts", "staff.bank_counts"), ("GET", "calls", "staff.calls_list"),("GET", "calls/{call_id}", "staff.call_read"),
                            ("GET", "calls/{call_id}/state", "staff.call_state_read"), ("GET", "events", "staff.events_read"),
                            ("GET", "flows/adopted", "staff.flows_adopted"), ("POST", "flows/reload", "staff.flows_reload"))},
         "MOUNT /": ("page.read", ("public",), True),

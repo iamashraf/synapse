@@ -311,3 +311,43 @@ def test_media_event_for_another_identity_or_without_the_token_is_refused(w):
                  headers={"X-Staff-Token": STAFF}), 400, "bad_request")
     assert w.c.post("/staff/escalations/media", json={}, headers={}).status_code == 403
     assert w.app.state.escalation.store.get(eid).state == "connecting"
+
+
+def test_media_ids_and_events_must_match_exactly(w):
+    for call, event in ((f"x{CALL}", "track_published"), (f"{CALL}\n", "track_published"), (CALL, "xtrack_published"),
+                        (CALL, "participant_left!")):
+        assert _media(w, event, call=call).status_code == 422
+
+
+def _real_call(w):
+    return w.c.post("/calls").json()
+
+
+def test_ending_a_live_escalated_call_puts_the_agent_in_wrap_up(w):
+    call = _real_call(w)
+    cid = call["call_id"]
+    w.ready()
+    eng = w.app.state.escalation
+    eng.trigger(cid, "front_door", "caller_request", "asked_for_person")
+    eng.tick()
+    eid = eng.store.open_escalation_of(cid).eid
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    eng.track_seen(cid)
+    assert eng.store.get(eid).state == "live"
+    r = w.c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]})
+    assert r.status_code == 200, r.text
+    assert eng.store.presence("ann").state == "wrap_up"
+    assert w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()).status_code == 200
+
+
+def test_closing_a_call_with_a_queued_escalation_closes_it(w):
+    call = _real_call(w)
+    cid = call["call_id"]
+    w.ready()
+    eng = w.app.state.escalation
+    eng.trigger(cid, "front_door", "caller_request", "asked_for_person")
+    eid = eng.store.open_escalation_of(cid).eid
+    token = w.app.state.calls[cid]["worker_token"]
+    assert w.c.post(f"/calls/{cid}/closed", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+    assert eng.store.open_escalation_of(cid) is None
+    assert eng.store.get(eid).state == "closed"

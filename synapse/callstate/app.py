@@ -845,6 +845,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         limiter.release(call["id"])  # not reached when the write failed, so the line stays with the call that still exists
         return {"state": "ended"}
 
+    def call_ended(call_id):
+        if (eng := getattr(app.state, "escalation", None)) is not None:  # only with ESCALATION_HUMANS=1
+            eng.call_ended(call_id)
+
     @app.post("/calls/{call_id}/end")
     def end(call_id: str, authorization: str = Header(""), x_keypad_token: str = Header("")):
         # worker token or the browser's keypad token (hang-up) may end a call
@@ -852,7 +856,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         by_keypad = token_ok(x_keypad_token, call["keypad_hash"])
         if not by_keypad:
             worker_call(call_id, authorization)
-        return finish(call, "end", "hangup" if by_keypad else "closed")
+        out = finish(call, "end", "hangup" if by_keypad else "closed")
+        call_ended(call_id)
+        return out
 
     @app.post("/calls/{call_id}/closed")
     def closed(call_id: str, authorization: str = Header("")):
@@ -861,7 +867,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with lock:
             if call["state"] == "ended":
                 return {"state": "ended"}
-            return finish(call, "closed", "closed")
+            out = finish(call, "closed", "closed")
+        call_ended(call_id)  # after the lock is released: the engine takes it itself and runs its media hooks outside it
+        return out
 
     def fresh(call_id):
         """A deep copy of the call after lazy flow expiry (only a live call expires), safe to read without the lock."""

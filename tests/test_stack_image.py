@@ -17,7 +17,7 @@ def src_id(repo) -> str:
 
 
 def make_repo(tmp_path):
-    for p, text in {"synapse/a.py": "1", "prompts/p.md": "1", "deploy/requirements.lock": "1", "deploy/synapse.Dockerfile": "1", "tests/t.py": "1"}.items():
+    for p, text in {"synapse/a.py": "1", "prompts/p.md": "1", "deploy/requirements.lock": "1", "deploy/providers.toml": "1", "deploy/synapse.Dockerfile": "1", "tests/t.py": "1"}.items():
         (tmp_path / p).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / p).write_text(text)
     git(tmp_path, "init", "-q")
@@ -32,7 +32,7 @@ def test_id_follows_every_file_the_image_copies(tmp_path):
     assert base == src_id(repo) and len(base) == 64
     (repo / "tests/t.py").write_text("2")  # not copied into the image
     assert src_id(repo) == base
-    for rel in ("synapse/a.py", "prompts/p.md", "deploy/requirements.lock", "deploy/synapse.Dockerfile"):
+    for rel in ("synapse/a.py", "prompts/p.md", "deploy/requirements.lock", "deploy/providers.toml", "deploy/synapse.Dockerfile"):
         (repo / rel).write_text("2")  # an uncommitted edit counts: the image copies the working tree
         changed = src_id(repo)
         assert changed != base, rel
@@ -62,3 +62,15 @@ def test_up_rebuilds_with_the_label_and_never_removes_an_image():
     build = (ROOT / "scripts" / "build_images.sh").read_text()
     assert 'build_images.sh" app' in up and "synapse.src" in build
     assert "image rm" not in up + build and "prune" not in up + build
+
+
+def test_an_up_stack_on_a_stale_image_is_refused_before_call_state_is_recreated():
+    up = (ROOT / "scripts" / "stack.sh").read_text()
+    branch = up[up.index("if report >/dev/null; then"):up.index('echo "stack already up"')]
+    assert "app_image_stale" in branch and "down" in branch  # tells the caller to run down, then up
+    assert branch.index("app_image_stale") < branch.index("compose up -d --no-deps --wait callstate")
+
+
+def test_the_image_copies_the_providers_file_the_worker_needs_to_start():
+    text = (ROOT / "deploy" / "synapse.Dockerfile").read_text()
+    assert "COPY deploy/providers.toml deploy/providers.toml" in text  # WORKDIR /app: synapse.providers.config reads /app/deploy/providers.toml

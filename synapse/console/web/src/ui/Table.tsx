@@ -1,0 +1,169 @@
+import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { cx } from './cx';
+import { Icon } from './Icon';
+import './Table.css';
+
+export interface Column<Row> {
+  readonly id: string;
+  readonly header: string;
+  readonly cell: (row: Row) => ReactNode;
+  /** Numbers and times align to the end. */
+  readonly align?: 'start' | 'end';
+  /** Present means the header sorts by this value. */
+  readonly sortValue?: (row: Row) => string | number;
+}
+
+export interface SortState {
+  readonly columnId: string;
+  readonly direction: 'asc' | 'desc';
+}
+
+/** Who owns the row: the 3 px spine on its first cell (never the only cue; pair it with a pill). */
+export type Spine = 'ai' | 'human' | 'locked';
+
+/** Returns a sorted copy. Live feeds must not call this on every update: sort only when the user asks. */
+export function sortRows<Row>(rows: readonly Row[], columns: readonly Column<Row>[], sort: SortState): Row[] {
+  const value = columns.find((column) => column.id === sort.columnId)?.sortValue;
+  if (!value) return [...rows];
+  const sign = sort.direction === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const x = value(a);
+    const y = value(b);
+    return (x < y ? -1 : x > y ? 1 : 0) * sign;
+  });
+}
+
+interface TableProps<Row> {
+  /** Names the table for screen readers. */
+  readonly label: string;
+  readonly columns: readonly Column<Row>[];
+  readonly rows: readonly Row[];
+  readonly getRowId: (row: Row) => string;
+  /** Shown in place of the table when there are no rows. */
+  readonly empty?: ReactNode;
+  readonly sorting?: { readonly state: SortState | null; readonly onChange: (next: SortState) => void };
+  readonly selectedId?: string;
+  /**
+   * Makes rows focusable and opens one on a click or Enter or Space. Rows are one tab stop (roving tabindex):
+   * ArrowUp, ArrowDown, Home and End move between them.
+   * The selected row carries aria-current="true", not aria-selected: this is a plain table, and aria-selected
+   * is only valid on grid, listbox and tree rows. It marks the row whose detail is open, which is what "current" means.
+   */
+  readonly onActivate?: (row: Row) => void;
+  readonly spine?: (row: Row) => Spine | undefined;
+  /** Extra attributes for a row, such as `data-testid`. */
+  readonly rowAttrs?: (row: Row) => Readonly<Record<`data-${string}`, string>>;
+  /** Disconnected: data dims to 60 percent. */
+  readonly stale?: boolean;
+}
+
+export function Table<Row>({
+  label,
+  columns,
+  rows,
+  getRowId,
+  empty = null,
+  sorting,
+  selectedId,
+  onActivate,
+  spine,
+  rowAttrs,
+  stale = false,
+}: TableProps<Row>) {
+  // The row that holds the one tab stop: the last focused, else the selected, else the first.
+  const [focusedId, setFocusedId] = useState<string>();
+  if (rows.length === 0) return <>{empty}</>;
+
+  const shown = sorting?.state ? sortRows(rows, columns, sorting.state) : rows;
+  const firstId = shown[0] ? getRowId(shown[0]) : undefined;
+  const ids = shown.map(getRowId);
+  const tabbable = [focusedId, selectedId].find((id) => id !== undefined && ids.includes(id)) ?? firstId;
+
+  const onRowKey = (event: KeyboardEvent<HTMLTableRowElement>, row: Row) => {
+    if ((event.key === 'Enter' || event.key === ' ') && onActivate) {
+      event.preventDefault();
+      onActivate(row);
+      return;
+    }
+    const rowEl = event.currentTarget;
+    const target =
+      event.key === 'ArrowDown' ? rowEl.nextElementSibling
+      : event.key === 'ArrowUp' ? rowEl.previousElementSibling
+      : event.key === 'Home' ? rowEl.parentElement?.firstElementChild
+      : event.key === 'End' ? rowEl.parentElement?.lastElementChild
+      : null;
+    if (target instanceof HTMLElement) {
+      event.preventDefault();
+      target.focus();
+    }
+  };
+
+  // One click opens the row. A second click of a double-click (detail 2) must not open it again,
+  // and a click on a link or button inside a cell belongs to that control.
+  const onRowClick = (event: MouseEvent<HTMLTableRowElement>, row: Row) => {
+    if (event.detail > 1 || (event.target instanceof Element && event.target.closest('a, button, input, select, textarea'))) return;
+    onActivate?.(row);
+  };
+
+  return (
+    // Scroll wrapper: focusable so keyboard users can scroll it. The table carries the name.
+    <div className={cx('tblwrap', stale && 'stale')} tabIndex={0}>
+      <table className="tbl" aria-label={label}>
+        <thead>
+          <tr>
+            {columns.map((column) => {
+              const active = sorting?.state?.columnId === column.id ? sorting.state : null;
+              const sortable = column.sortValue !== undefined && sorting !== undefined;
+              return (
+                <th
+                  key={column.id}
+                  scope="col"
+                  className={cx(column.align === 'end' && 'num')}
+                  aria-sort={sortable ? (active ? (active.direction === 'asc' ? 'ascending' : 'descending') : 'none') : undefined}
+                >
+                  {sortable ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sorting.onChange({ columnId: column.id, direction: active?.direction === 'asc' ? 'desc' : 'asc' });
+                      }}
+                    >
+                      {column.header}
+                      {active && <Icon name={active.direction === 'asc' ? 'chevron-down' : 'chevron-right'} size="sm" />}
+                    </button>
+                  ) : (
+                    column.header
+                  )}
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((row) => {
+            const id = getRowId(row);
+            const owner = spine?.(row);
+            return (
+              <tr
+                key={id}
+                {...rowAttrs?.(row)}
+                className={cx(owner && `spine spine-${owner}`)}
+                aria-current={id === selectedId ? 'true' : undefined}
+                tabIndex={onActivate ? (id === tabbable ? 0 : -1) : undefined}
+                onFocus={onActivate ? () => { setFocusedId(id); } : undefined}
+                onKeyDown={onActivate ? (event) => { onRowKey(event, row); } : undefined}
+                onClick={onActivate ? (event) => { onRowClick(event, row); } : undefined}
+              >
+                {columns.map((column) => (
+                  <td key={column.id} className={cx(column.align === 'end' && 'num')}>
+                    {column.cell(row)}
+                  </td>
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

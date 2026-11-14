@@ -1,0 +1,80 @@
+/* Base styles: reset, type, focus ring, motion and a few layout helpers. Tokens only. */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg-app);
+  color: var(--text);
+  font: var(--fw-regular) var(--fs-md) / var(--lh-md) var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, h4, p { margin: 0; }
+h1 { font-size: var(--fs-h1); line-height: var(--lh-h1); font-weight: var(--fw-semibold); letter-spacing: var(--ls-tight); }
+h2 { font-size: var(--fs-h2); line-height: var(--lh-h2); font-weight: var(--fw-semibold); }
+h3 { font-size: var(--fs-h3); line-height: var(--lh-h3); font-weight: var(--fw-semibold); }
+h4 { font-size: var(--fs-sm); line-height: var(--lh-sm); font-weight: var(--fw-semibold); color: var(--text-2); }
+a { color: var(--accent); text-underline-offset: var(--ring-offset); }
+a:hover { color: var(--accent-strong); }
+code, .mono { font-family: var(--font-mono); font-size: .93em; }
+kbd {
+  font: var(--fw-medium) var(--fs-2xs) / var(--lh-xs) var(--font-mono);
+  padding: 0 var(--s-1);
+  border: var(--bw) solid var(--line-strong);
+  border-bottom-width: var(--bw-2);
+  border-radius: var(--r-1);
+  color: var(--text-2);
+  background: var(--bg-surface);
+}
+
+/* Focus is always visible. Never remove this. */
+:focus { outline: none; }
+:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); border-radius: var(--r-1); }
+
+/* Visually hidden, still read by screen readers. */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.skip { position: absolute; left: var(--s-2); top: calc(-1 * var(--topbar-h)); background: var(--bg-surface); padding: var(--s-2) var(--s-3); border-radius: var(--r-1); z-index: var(--z-skip); }
+.skip:focus { top: var(--s-2); }
+
+/* Text helpers */
+.muted { color: var(--text-2); }
+.faint { color: var(--text-3); }
+.sm { font-size: var(--fs-sm); line-height: var(--lh-sm); }
+.xs { font-size: var(--fs-xs); line-height: var(--lh-xs); }
+.num { font-variant-numeric: tabular-nums; text-align: right; }
+.trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* Layout helpers: row and column stacks, spacing from the scale. */
+.row { display: flex; align-items: center; gap: var(--s-2); }
+.row.g3 { gap: var(--s-3); }
+.row.wrap { flex-wrap: wrap; }
+.col { display: flex; flex-direction: column; gap: var(--s-2); }
+.col.g3 { gap: var(--s-3); }
+.col.g4 { gap: var(--s-4); }
+.grow { flex: 1 1 auto; min-width: 0; }
+.right { margin-left: auto; }
+.grid { display: grid; gap: var(--gap); }
+
+/* Status colours for text and icons (colour is never alone: pair with an icon and a word). */
+.t-ok { color: var(--verified); }
+.t-bad { color: var(--danger); }
+.t-warn { color: var(--warning); }
+.t-ai { color: var(--ai); }
+.t-human { color: var(--human); }
+.t-live { color: var(--live); }
+.t-lock { color: var(--locked); }
+
+/* Icons */
+.ic { width: var(--icon); height: var(--icon); flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ic.lg { width: var(--icon-lg); height: var(--icon-lg); }
+.ic.sm { width: var(--icon-sm); height: var(--icon-sm); }
+
+/* Reduced motion: no transitions, no pulse, no shimmer, nothing smooth. The end state stays visible. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

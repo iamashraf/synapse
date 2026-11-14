@@ -1,0 +1,2 @@
+.empty { display: grid; place-items: center; text-align: center; gap: var(--s-2); padding: var(--s-6) var(--s-4); color: var(--text-2); }
+.empty .art { width: var(--art-w); height: var(--art-h); stroke: var(--line-strong); fill: none; stroke-width: 1.5; }

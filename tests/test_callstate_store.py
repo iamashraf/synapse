@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import signal
 import sqlite3
 import stat
@@ -11,7 +12,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from flow_registry_fixtures import v002_flows
 from synapse.callstate.app import create_app
+from synapse.callmemory import CallMemory
 from synapse.callstate.store import Store
 
 ORIGIN = "http://127.0.0.1:8800"
@@ -24,7 +27,8 @@ class FakeDispatcher:
 
 
 def make_app(tmp_path):  # a new app on the same file is a restart
-    return create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "audit.jsonl"), state_db=str(tmp_path / "state.db"))
+    return create_app(dispatcher=FakeDispatcher(), audit_path=str(tmp_path / "audit.jsonl"), state_db=str(tmp_path / "state.db"),
+                      flows_root=v002_flows(tmp_path))
 
 
 def client(app):
@@ -118,7 +122,7 @@ def test_tokens_stored_as_hashes_only(tmp_path):
     a = make_app(tmp_path); call = mk(a); verify(a, call)
     dump = "\n".join(sqlite3.connect(tmp_path / "state.db").iterdump())
     assert call["worker_token"] not in dump and call["keypad_token"] not in dump
-    assert "4821" not in dump  # the PIN is only ever a salted scrypt hash in the bank
+    assert not re.search(r"(?<![0-9A-Za-z])4821(?![0-9A-Za-z])", dump)  # the PIN is only ever a salted scrypt hash in the bank; a bare match, not 4821 inside random hex
 
 
 def test_old_tokens_work_after_restart(tmp_path):
@@ -193,7 +197,8 @@ def test_sigkill_mid_write_leaves_a_valid_database(tmp_path):
 def crash(tmp_path, stop):
     r = subprocess.run([sys.executable, str(ROOT / "tests" / "crash_child.py"), str(tmp_path / "state.db"), stop],
                        capture_output=True, text=True, timeout=60,
-                       env={**os.environ, "PYTHONPATH": str(ROOT), "LIVEKIT_API_KEY": "k", "LIVEKIT_API_SECRET": "s" * 32})
+                       env={**os.environ, "PYTHONPATH": str(ROOT), "LIVEKIT_API_KEY": "k", "LIVEKIT_API_SECRET": "s" * 32,
+                            "FLOWS_ROOT": str(v002_flows(tmp_path))})
     assert r.returncode == 9, r.stderr
     lines = r.stdout.splitlines()
     return {**json.loads(lines[0]), "died": "mid-transaction" if "dying mid-transaction" in lines else ""}
@@ -330,3 +335,25 @@ def test_a_restart_preserves_a_frozen_card_even_in_test_posture(tmp_path, monkey
 def test_reset_body_is_size_limited(tmp_path, monkeypatch):
     a = posture_app(tmp_path, monkeypatch)
     assert reset(a, content=b"x" * 5000).status_code == 413
+
+
+def test_a_file_from_before_flows_gets_the_flow_column_once(tmp_path):
+    db = tmp_path / "old.db"
+    old = sqlite3.connect(db)
+    old.execute("""CREATE TABLE calls(id TEXT PRIMARY KEY, room TEXT, state TEXT, customer_id TEXT, keypad_hash TEXT,
+        worker_hash TEXT, record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT,
+        caller_seen INT, created_at REAL)""")
+    record = CallMemory().model_dump_json()
+    old.execute("INSERT INTO calls VALUES('c1','call-c1','unverified',NULL,'kh','wh',?,NULL,NULL,1,0,0,1.0)", (record,))
+    old.commit()
+    old.close()
+
+    def columns(s):
+        return [r[1] for r in s.conn.execute("PRAGMA table_info(calls)")]
+    s = Store(str(db))
+    assert columns(s).count("flow") == 1
+    row = s.load_calls()["c1"]
+    assert row["state"] == "unverified" and row["flow"] is None
+    s.conn.close()
+    again = Store(str(db))  # a second open is a no-op
+    assert columns(again).count("flow") == 1 and list(again.load_calls()) == ["c1"]

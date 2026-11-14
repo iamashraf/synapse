@@ -82,6 +82,16 @@ _REPEAT_RE = re.compile(rf"(?i){_REPEAT}")
 _ONES_RE = re.compile(rf"(?i)\b{_ONES}\b")
 
 
+# A line that names a secret ("my pin is", "cvv", "security code", "otp", glued forms like pin482) has every number in it withheld,
+# whatever the order, separator ("4;8;2") or form ("four hundred and eighty two"). Lines without a cue keep the 4-digit rule, so
+# "press 1" and "482 pounds" stay readable. It masks more than the secret on that line: failing safe.
+_CUE = re.compile(r"(?i)(?<![a-z])(?:p[ .\-]{0,2}i[ .\-]{0,2}n(?: ?code)?s?|pass ?code|password|cvv2?|cvc2?|cv2|cvn|csc|"
+                  r"security[\s-]{0,3}code|verification[\s-]{0,3}code|one[\s-]{0,3}time[\s-]{0,3}code|otp|secret[\s-]{0,3}number|"
+                  r"code on the back|(?:three|3)[\s-]{0,3}digit code|access code|card security number)(?![a-z])")
+_CUED_ITEM = rf"(?:{_ITEM}|\b(?:hundred|thousand)\b)"
+_CUED_RUN = re.compile(rf"(?i){_CUED_ITEM}(?:[\s,.\-/;:_+]+(?:and\s+)?{_CUED_ITEM})*")
+
+
 def _weight(item: str) -> int:
     """How many digits an item stands for: "48" is 2, "twenty-one" is 2, "one" is 1."""
     if item[0] in "dDtT" and _REPEAT_RE.match(item):
@@ -103,7 +113,49 @@ def redact_keypad(text: str) -> str:
     Not caught: digits split across two writes, digits with other words between them ("four, then eight, ..."),
     and homophones ("for", "to")."""
     text = "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
+    # any dash (en, em, figure, non-breaking hyphen) or the minus sign is a hyphen, any other space a plain space
+    text = "".join("-" if unicodedata.category(c) == "Pd" or c == "\u2212" else " " if unicodedata.category(c) == "Zs" else c
+                   for c in text)
 
     def mask(m):
         return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= 4 else m.group()
+    text = "\n".join(_CUED_RUN.sub("[number withheld]", line) if _CUE.search(line) else line for line in text.split("\n"))
     return _RUN.sub(mask, text)
+
+
+_B64 = r"[A-Za-z0-9_-]"
+# Every quantifier is bounded and every rule starts only at a real word start, so hostile text (100,000 characters of "a-" or
+# "key=") costs linear time: the text is caller-controlled and the trace exporter masks whole messages.
+_SECRET_RULES = (
+    # a JWT: three base64url parts holding a digit
+    (re.compile(rf"(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]{{0,300}}\d){_B64}{{8,100}}\.{_B64}{{8,200}}\.{_B64}{{8,200}}(?!{_B64})"), "[token]"),
+    (re.compile(r"(?i)(?<![\w-])(?:bearer|basic)\s{1,3}\S{6,300}"), "[token]"),
+    (re.compile(r"(?<![\w-])(?:AKIA[0-9A-Z]{16}|xox[bap]-[A-Za-z0-9-]{10,200})(?![\w-])|-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----"), "[token]"),
+    # name=value or name: value, where the name says it is a secret (X-Keypad-Token=..., api_key = ..., password: ...)
+    (re.compile(r"(?i)(?<![\w-])[\w-]{0,30}(?:token|key|secret|password|passwd|pwd|cookie|authorization)\s{0,3}[:=]\s{0,3}\S{8,200}"), "[token]"),
+    (re.compile(r"(?i)(?<![\w-])token\s{1,3}(?=\S{0,200}\d)\S{8,200}"), "[token]"),
+    # known prefixes: always a token; key_, secret_, api_ and pat_ only with a digit (so "key_worker" is a name)
+    (re.compile(r"(?i)(?<![\w-])(?:tok|sk|pk|ghp|gho|xox[bap])_[A-Za-z0-9_]{6,200}|(?<![\w-])(?:sk|pk|tok)-(?=[A-Za-z0-9_-]{0,200}\d)[A-Za-z0-9_-]{6,200}"), "[token]"),
+    (re.compile(r"(?i)(?<![\w-])(?:key|secret|api|pat)[_-](?=[A-Za-z0-9_-]{0,200}\d)[A-Za-z0-9_-]{6,200}"), "[token]"),
+    (re.compile(r"(?i)(?<![\w-])cust(?:omer)?(?:[ _-]?id)?[ :=_-]{0,4}[A-Za-z]{0,3}[-_]?\d{3,}\b"), "[customer]"),
+    # long random runs: 32 or more hex digits, or 28 or more URL-safe characters with a letter and a digit (token_urlsafe)
+    (re.compile(r"(?<![0-9A-Za-z])[0-9a-fA-F]{32,}(?![0-9A-Za-z])"), "[token]"),
+    (re.compile(rf"(?<!{_B64})(?=[A-Za-z0-9_-]{{0,400}}\d)(?=[A-Za-z0-9_-]{{0,400}}[A-Za-z]){_B64}{{28,}}(?!{_B64})"), "[token]"),
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Whole tokens, keys and customer ids withheld: bearer and JWT values, name=value pairs whose name says secret, known
+    prefixes (tok_, sk_, pk_, key_ with a digit), customer ids, long hex runs and long random URL-safe runs. Ordinary words
+    ("token expired", "customer service", "key worker") are left alone. Idempotent."""
+    for rule, replacement in _SECRET_RULES:
+        text = rule.sub(replacement, text)
+    return text
+
+
+def mask_display(text: str) -> str:
+    """The one masker for text shown to a person (the console, the wall, the transcript view): mask_output(redact_keypad(text)),
+    the chain the stored call summary, the transcript and the trace export use. Tokens, keys and customer ids are withheld whole (redact_secrets). A PIN, a card's last four and a card number
+    are withheld in any written or spoken form; ordinary words and short names ("lost_card", "unverified", "step 2") are
+    unchanged. Do not pass ids (a 32-hex call id would be partly rewritten): show those as they are, by key."""
+    return mask_output(redact_keypad(redact_secrets(text)))

@@ -1,0 +1,18 @@
+{
+  "items": [
+    {
+      "id": "main",
+      "label": "Main line",
+      "number": null,
+      "flow": "lost_card_line",
+      "version": "v001",
+      "test_only": false,
+      "bound_at": "2026-11-13T22:49:20Z",
+      "by": "call-live",
+      "can": [
+        "lines.bind"
+      ]
+    }
+  ],
+  "next": null
+}

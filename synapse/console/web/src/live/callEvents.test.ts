@@ -1,0 +1,283 @@
+import type { QueryClient } from '@tanstack/react-query';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { apiQuery, endpoints } from '@/api';
+import { callList, fixtureCallDetails, fixtureCalls } from '@/api/fixtures/data';
+import { testQueryClient } from '@/test/helpers';
+import { applyLiveEvent } from './cache';
+import { parseLiveEvent, type LiveEvent } from './events';
+import { createFixtureSource } from './fixtureSource';
+
+const AT = '2026-11-13T14:05:00Z';
+const mustParse = (name: string, payload: unknown): LiveEvent => {
+  const event = parseLiveEvent(name, JSON.stringify(payload));
+  if (!event) throw new Error(`${name} did not parse`);
+  return event;
+};
+
+describe('call events: parsing', () => {
+  it('parses each event', () => {
+    expect(mustParse('call.step', { id: 'a', step: 's', event: 'done', at: AT })).toEqual({ type: 'call.step', id: 'a', step: 's', event: 'done', at: AT });
+    expect(mustParse('call.transcript', { id: 'a', at: AT, who: 'caller', text: 'hi' })).toEqual({ type: 'call.transcript', id: 'a', at: AT, who: 'caller', text: 'hi' });
+    expect(mustParse('call.ended', { id: 'a', at: AT, reason: 'hangup' })).toEqual({ type: 'call.ended', id: 'a', at: AT, reason: 'hangup' });
+    expect(mustParse('flow.published', { flow: 'card-lost', version: 'v004', sha256: 'ab' })).toEqual({ type: 'flow.published', flow: 'card-lost', version: 'v004', sha256: 'ab' });
+    expect(mustParse('line.bound', { line: 'main', flow: 'card-lost', version: 'v004' })).toEqual({ type: 'line.bound', line: 'main', flow: 'card-lost', version: 'v004' });
+  });
+
+  it('ignores unknown fields in every event payload', () => {
+    const extra = { future: 1, nested: { a: [1] } };
+    const wire = { id: 'n', line: 'main', flow: 'f', version: 'v1', step: 's', step_type: 'say', agent: null, tier: 'unverified', state: 'live', started_at: AT, step_entered_at: AT, trace_id: null, can: [] };
+    const cases: [string, Record<string, unknown>][] = [
+      ['call.started', wire],
+      ['call.step', { id: 'a', step: 's', event: 'done', at: AT }],
+      ['call.transcript', { id: 'a', at: AT, who: 'agent', text: 'hi' }],
+      ['call.ended', { id: 'a', at: AT, reason: 'closed' }],
+      ['flow.published', { flow: 'f', version: 'v1', sha256: 'ab' }],
+      ['line.bound', { line: 'main', flow: 'f', version: 'v1' }],
+    ];
+    for (const [name, payload] of cases) {
+      expect(mustParse(name, { ...payload, ...extra }), name).toEqual(mustParse(name, payload));
+    }
+    expect(mustParse('reset', extra)).toEqual({ type: 'reset' });
+  });
+
+  it('call.ended keeps an unknown reason and takes a null reason or time; an id or a key is still needed; flow.published needs sha256', () => {
+    expect(parseLiveEvent('call.ended', JSON.stringify({ id: 'a', at: AT }))).toBeUndefined();
+    expect(parseLiveEvent('call.ended', JSON.stringify({ id: null, at: AT, reason: 'x' }))).toBeUndefined();
+    expect(mustParse('call.ended', { id: 'a', at: null, reason: null })).toEqual({ type: 'call.ended', id: 'a', at: null, reason: null });
+    expect(mustParse('call.started', { id: 'n', line: null, flow: null, version: null, step: null, step_type: null, agent: null, tier: null, state: 'live', started_at: null, step_entered_at: null, trace_id: null, can: [] })).toMatchObject({ call: { line: null, flow: null, version: null } });
+    expect(mustParse('call.ended', { id: 'a', at: AT, reason: 'weird' })).toMatchObject({ reason: 'weird' });
+    expect(parseLiveEvent('flow.published', JSON.stringify({ flow: 'f', version: 'v1' }))).toBeUndefined();
+  });
+
+  it('call.started carries the wire list item', () => {
+    const wire = { id: 'n', line: 'main', flow: 'f', version: 'v1', step: 's', step_type: 'say', agent: null, tier: 'unverified', state: 'live', started_at: AT, step_entered_at: AT, trace_id: null, can: [] };
+    const event = mustParse('call.started', wire);
+    expect(event).toMatchObject({ type: 'call.started', call: { id: 'n', stepType: 'say', traceId: null } });
+  });
+
+  it('ignores call.upsert, bad shapes and the old payloads', () => {
+    expect(parseLiveEvent('call.upsert', '{}')).toBeUndefined();
+    expect(parseLiveEvent('call.step', '{"id":"a"}')).toBeUndefined();
+    expect(parseLiveEvent('call.transcript', JSON.stringify({ id: 'a', at: AT, who: 'bot', text: 'x' }))).toBeUndefined();
+    expect(parseLiveEvent('call.ended', '{"callId":"a"}')).toBeUndefined();
+    expect(parseLiveEvent('call.started', '{"id":"n"}')).toBeUndefined();
+  });
+});
+
+describe('call events: nulls from the gateway', () => {
+  const client = () => {
+    const c = testQueryClient();
+    c.setQueryData(apiQuery(endpoints.calls).queryKey, callList(fixtureCalls));
+    for (const d of fixtureCallDetails) c.setQueryData(apiQuery(endpoints.call, { params: { id: d.id } }).queryKey, d);
+    return c;
+  };
+  const detail = (c: QueryClient) => c.getQueryData(apiQuery(endpoints.call, { params: { id: 'a210' } }).queryKey);
+
+  it('drops an event without an id', () => {
+    expect(parseLiveEvent('call.step', JSON.stringify({ id: null, step: 's', event: 'e', at: AT }))).toBeUndefined();
+    expect(parseLiveEvent('call.transcript', JSON.stringify({ id: null, at: AT, who: 'agent', text: 'x' }))).toBeUndefined();
+  });
+
+  it('a call.step with a null step or time parses but changes nothing', () => {
+    for (const bad of [{ step: null, at: AT }, { step: 's', at: null }]) {
+      const c = client();
+      const before = detail(c);
+      applyLiveEvent(c, mustParse('call.step', { id: 'a210', event: 'done', ...bad }));
+      expect(detail(c)).toEqual(before);
+    }
+  });
+
+  it('a call.step moves a call whose step times are null', () => {
+    const c = client();
+    c.setQueryData(apiQuery(endpoints.call, { params: { id: 'a210' } }).queryKey, (d) => (d ? { ...d, step: null, stepEnteredAt: null } : d));
+    applyLiveEvent(c, mustParse('call.step', { id: 'a210', step: 'next', event: 'done', at: AT }));
+    expect(detail(c)).toMatchObject({ step: 'next', stepEnteredAt: AT });
+  });
+
+  it('a call.transcript with null at, who and text is kept', () => {
+    const c = client();
+    const before = detail(c)?.transcript.length ?? 0;
+    applyLiveEvent(c, mustParse('call.transcript', { id: 'a210', at: null, who: null, text: null }));
+    expect(detail(c)?.transcript).toHaveLength(before + 1);
+    expect(detail(c)?.transcript.at(-1)).toEqual({ at: null, who: null, text: null });
+  });
+});
+
+describe('call events: cache', () => {
+  let client: QueryClient;
+  const listKey = () => apiQuery(endpoints.calls).queryKey;
+  const detailKey = (id: string) => apiQuery(endpoints.call, { params: { id } }).queryKey;
+  const list = () => client.getQueryData(listKey());
+  const row = (id: string) => list()?.items.find((c) => c.id === id);
+  const detail = (id: string) => client.getQueryData(detailKey(id));
+
+  beforeEach(() => {
+    client = testQueryClient();
+    client.setQueryData(listKey(), callList(fixtureCalls));
+    for (const d of fixtureCallDetails) client.setQueryData(detailKey(d.id), d);
+  });
+
+  it('call.ended with a null reason and time is applied to the list and the detail', () => {
+    applyLiveEvent(client, mustParse('call.ended', { id: 'a210', at: null, reason: null }));
+    expect(row('a210')).toMatchObject({ state: 'ended', endedReason: null });
+    expect(detail('a210')).toMatchObject({ state: 'ended', endedReason: null });
+  });
+
+  it('call.started puts a new call on top and ignores a duplicate', () => {
+    const [first] = fixtureCalls;
+    if (!first) throw new Error('no fixture call');
+    const fresh = { ...first, id: 'n1', state: 'live' as const };
+    const event: LiveEvent = { type: 'call.started', call: fresh };
+    applyLiveEvent(client, event);
+    applyLiveEvent(client, event);
+    expect(list()?.items[0]?.id).toBe('n1');
+    expect(list()?.items.filter((c) => c.id === 'n1')).toHaveLength(1);
+    expect(list()?.items).toHaveLength(fixtureCalls.length + 1);
+  });
+
+  it('call.step updates step, step_entered_at and appends to the path (list and detail)', () => {
+    const before = detail('a210')?.path.length ?? 0;
+    applyLiveEvent(client, { type: 'call.step', id: 'a210', step: 'confirm_block', event: 'done', at: AT });
+    expect(row('a210')).toMatchObject({ step: 'confirm_block', stepEnteredAt: AT });
+    expect(detail('a210')).toMatchObject({ step: 'confirm_block', stepEnteredAt: AT });
+    expect(detail('a210')?.path).toHaveLength(before + 1);
+    expect(detail('a210')?.path.at(-1)).toEqual({ step: 'confirm_block', event: 'done', at: AT });
+  });
+
+  it('call.transcript appends to the detail', () => {
+    const before = detail('a210')?.transcript.length ?? 0;
+    applyLiveEvent(client, { type: 'call.transcript', id: 'a210', at: AT, who: 'caller', text: 'yes please' });
+    expect(detail('a210')?.transcript).toHaveLength(before + 1);
+    expect(detail('a210')?.transcript.at(-1)).toEqual({ at: AT, who: 'caller', text: 'yes please' });
+  });
+
+  describe('call.transcript dedupe', () => {
+    const turns = () => detail('a210')?.transcript ?? [];
+    const say = (eventId?: string, text = 'yes', at = AT): LiveEvent => ({ type: 'call.transcript', id: 'a210', at, who: 'caller', text, ...(eventId ? { eventId } : {}) });
+
+    it('a live event with a new id that matches a fetched turn is shown once', () => {
+      const t = turns()[0];
+      if (!t) throw new Error('fixture has no turn');
+      const before = turns().length;
+      applyLiveEvent(client, { type: 'call.transcript', id: 'a210', at: t.at, who: t.who, text: t.text, eventId: '1' });
+      expect(turns()).toHaveLength(before);
+    });
+
+    it('then a second identical live event with another id is kept (a repeated yes)', () => {
+      const t = turns()[0];
+      if (!t) throw new Error('fixture has no turn');
+      const before = turns().length;
+      const dup = { type: 'call.transcript', id: 'a210', at: t.at, who: t.who, text: t.text } as const;
+      applyLiveEvent(client, { ...dup, eventId: '1' });
+      applyLiveEvent(client, { ...dup, eventId: '2' });
+      expect(turns()).toHaveLength(before + 1);
+    });
+
+    it('the same id twice is applied once', () => {
+      const before = turns().length;
+      applyLiveEvent(client, say('7'));
+      applyLiveEvent(client, say('7'));
+      expect(turns()).toHaveLength(before + 1);
+    });
+
+    it('without an id identical lines dedupe', () => {
+      const before = turns().length;
+      applyLiveEvent(client, say());
+      applyLiveEvent(client, say());
+      expect(turns()).toHaveLength(before + 1);
+    });
+
+    it('keeps arrival order', () => {
+      const before = turns().length;
+      applyLiveEvent(client, say('1', 'a'));
+      applyLiveEvent(client, say('2', 'b'));
+      applyLiveEvent(client, say('3', 'a'));
+      expect(turns().slice(before).map((t) => t.text)).toEqual(['a', 'b', 'a']);
+    });
+  });
+
+  it('call.ended sets state ended in the list and the detail', () => {
+    expect(detail('a210')?.endedReason).toBeNull();
+    applyLiveEvent(client, { type: 'call.ended', id: 'a210', at: AT, reason: 'expired' });
+    expect(row('a210')).toMatchObject({ state: 'ended', endedReason: 'expired' });
+    expect(detail('a210')).toMatchObject({ state: 'ended', endedReason: 'expired' });
+  });
+
+  it('is idempotent: the same event twice changes nothing more', () => {
+    const events: LiveEvent[] = [
+      { type: 'call.step', id: 'a210', step: 'confirm_block', event: 'done', at: AT },
+      { type: 'call.transcript', id: 'a210', at: AT, who: 'caller', text: 'yes please' },
+      { type: 'call.ended', id: 'a210', at: AT, reason: 'hangup' },
+    ];
+    events.forEach((e) => { applyLiveEvent(client, e); });
+    const once = JSON.stringify([list(), detail('a210')]);
+    events.forEach((e) => { applyLiveEvent(client, e); });
+    expect(JSON.stringify([list(), detail('a210')])).toBe(once);
+  });
+
+  it('keeps the newest step when events arrive out of order, but still records the path', () => {
+    applyLiveEvent(client, { type: 'call.step', id: 'a210', step: 'block', event: 'yes', at: '2026-11-13T14:06:00Z' });
+    applyLiveEvent(client, { type: 'call.step', id: 'a210', step: 'confirm_block', event: 'done', at: AT });
+    expect(row('a210')?.step).toBe('block');
+    expect(detail('a210')?.step).toBe('block');
+    expect(detail('a210')?.path.map((p) => p.step)).toContain('confirm_block');
+  });
+
+  it('ignores events for a call it does not hold, and never throws', () => {
+    const snapshot = JSON.stringify(list());
+    applyLiveEvent(client, { type: 'call.step', id: 'zzz', step: 's', event: 'e', at: AT });
+    applyLiveEvent(client, { type: 'call.transcript', id: 'zzz', at: AT, who: 'agent', text: 'x' });
+    applyLiveEvent(client, { type: 'call.ended', id: 'zzz', at: AT, reason: 'hangup' });
+    expect(JSON.stringify(list())).toBe(snapshot);
+    expect(detail('zzz')).toBeUndefined();
+    const empty = testQueryClient();
+    expect(() => { applyLiveEvent(empty, { type: 'call.ended', id: 'a', at: AT, reason: 'hangup' }); }).not.toThrow();
+  });
+
+  it('flow.published and line.bound refetch the flows and lines queries', () => {
+    const spy = vi.spyOn(client, 'invalidateQueries');
+    applyLiveEvent(client, { type: 'flow.published', flow: 'card-lost', version: 'v004', sha256: 'ab' });
+    expect(spy).toHaveBeenLastCalledWith({ queryKey: [endpoints.flows.key] });
+    applyLiveEvent(client, { type: 'line.bound', line: 'main', flow: 'card-lost', version: 'v004' });
+    expect(spy).toHaveBeenLastCalledWith({ queryKey: [endpoints.lines.key] });
+  });
+});
+
+describe('reset', () => {
+  it('refetches the calls list and every open call detail, then carries on', () => {
+    const client = testQueryClient();
+    const listKey = apiQuery(endpoints.calls).queryKey;
+    const detailKey = apiQuery(endpoints.call, { params: { id: 'a210' } }).queryKey;
+    client.setQueryData(listKey, callList(fixtureCalls));
+    client.setQueryData(detailKey, fixtureCallDetails[0]);
+    applyLiveEvent(client, { type: 'reset' });
+    expect(client.getQueryState(listKey)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(detailKey)?.isInvalidated).toBe(true);
+    applyLiveEvent(client, { type: 'call.step', id: 'a210', step: 'block', event: 'yes', at: '2026-11-13T14:06:00Z' });
+    expect(client.getQueryData(detailKey)?.step).toBe('block');
+  });
+});
+
+describe('fixture event source', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('emits call.started, call.step, call.transcript and call.ended that all parse', () => {
+    vi.useFakeTimers();
+    const source = createFixtureSource('/api/events');
+    const seen: string[] = [];
+    const emitted: string[] = [];
+    for (const name of ['call.started', 'call.step', 'call.transcript', 'call.ended', 'queue.counts']) {
+      source.addEventListener(name, (event) => {
+        expect(parseLiveEvent(name, event.data), `${name} payload`).toBeDefined();
+        seen.push(name);
+        emitted.push(event.data);
+      });
+    }
+    vi.advanceTimersByTime(50 + 6000 * 10);
+    source.close();
+    expect(emitted.join('\n')).toContain('"reason":"hangup"');
+    expect(new Set(seen)).toEqual(new Set(['call.started', 'call.step', 'call.transcript', 'call.ended', 'queue.counts']));
+  });
+});

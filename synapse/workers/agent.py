@@ -24,6 +24,9 @@ from synapse.workers.waiting import DirectivePump
 
 log = logging.getLogger(__name__)
 
+TRANSCRIPT_QUEUE = 100  # lines waiting to be posted; past this a line is dropped (logged), never waited for
+TRANSCRIPT_CHARS = 2000  # the most call-state accepts; it masks the whole line first and cuts to 500 itself, so a number is never split by a cut here
+
 # shortcut: plain HTTP on loopback to the call-state and memory services; upgrade before leaving localhost
 # shortcut: per-call worker token arrives in dispatch metadata; no per-worker credentials yet
 CALLER_JOIN_TIMEOUT = env_setting("CALLER_JOIN_TIMEOUT", "60", float, 10, 600)  # seconds a dispatched call waits for its caller
@@ -139,6 +142,8 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
     import anthropic as anthropic_sdk
     from livekit.plugins import anthropic, openai
 
+    from synapse.providers.factory import checked_anthropic_env
+    checked_anthropic_env("voice")
     return AgentSession(
         vad=vad,
         stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local",
@@ -194,6 +199,18 @@ async def entrypoint(ctx: JobContext):
 
     ctx.add_shutdown_callback(finish)
 
+    # Each final caller utterance and agent line goes to call-state for the supervisor's view. One queue and one task keep
+    # them in order; the call never waits for it (the client is bounded and returns False on failure).
+    transcript: asyncio.Queue[tuple[str, str]] = asyncio.Queue(TRANSCRIPT_QUEUE)
+
+    async def post_transcript() -> None:
+        while True:
+            who, text = await transcript.get()
+            try:
+                await client.transcript(who, text)
+            except Exception as e:  # the type only, never the text
+                log.warning("call %s: transcript post failed: %s", call_id, type(e).__name__)
+
     # Nothing is spoken and no model is called until the caller is in the room: the session starts only after this.
     try:
         await asyncio.wait_for(ctx.wait_for_participant(identity=f"caller-{call_id}"), CALLER_JOIN_TIMEOUT)
@@ -205,6 +222,8 @@ async def entrypoint(ctx: JobContext):
     background.add(joined)
 
     session = build_session(ctx.proc.userdata["vad"], deps)
+    poster = asyncio.create_task(post_transcript())
+    background.add(poster)
     evidence.attach(session)
     # save once: the session closes when the caller leaves and starts the save; shutdown waits for that same save
     # (the summary takes a Claude request) before it closes the memory client
@@ -221,6 +240,11 @@ async def entrypoint(ctx: JobContext):
     @session.on("conversation_item_added")
     def _(ev):
         item = ev.item
+        if item.type == "message" and item.role in ("user", "assistant") and (text := getattr(item, "text_content", None)):
+            try:
+                transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS]))
+            except asyncio.QueueFull:
+                log.warning("call %s: transcript line dropped, the queue is full", call_id)
         if item.type == "message":  # timings only, never the text; Task 7 reads these lines
             log_turn_metrics(item, call_id, ctx.proc.userdata.get("synapse_agent", specialists.FRONT_DOOR),
                              failures.take() if item.role == "assistant" else None,
@@ -259,6 +283,8 @@ async def _set_attribute(ctx: JobContext, agent_id: str) -> None:
 
 def main() -> None:
     refuse_dev_mode(sys.argv, os.environ)
+    from synapse.providers.factory import refuse_foreign_anthropic_base_url
+    refuse_foreign_anthropic_base_url()
     # Here, in the main process: a fault in a job process's own prewarm is only logged and the process respawned, while this
     # process stays registered and healthy, so every call would fail behind a green health check.
     load_prompts()

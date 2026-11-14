@@ -531,3 +531,52 @@ def test_a_tier_raise_flags_the_dependent_template_and_flow_and_a_passed_gate_ne
     v2 = env.s.activate("agent", "a_one", env.ready(env.candidate("agent", "a_one", {"grants": ["t_one"], "v": 2}), r1=True).version,
                         subject=ALICE)
     assert flagged(v2) is False
+
+
+def _flow_locking(env, name, tool, ver):
+    lock = {f"tool:{tool}": {"version": ver.version, "sha256": ver.sha256}}
+    return env.s.activate("flow", name, env.ready(env.candidate("flow", name, BODY, locks=lock), r1=True).version, subject=ALICE)
+
+
+def test_a_tier_raise_flags_flows_locking_any_lower_tier_version_with_no_agent_flagged(env):
+    low = {**TOOL, "config": {"min_tier": "unverified", "max_calls": 1}}
+    v1 = env.live("tool", "t_one", low, approvers=(BOB,))
+    old = _flow_locking(env, "f_old", "t_one", v1)
+    v2 = env.live("tool", "t_one", {**low, "title": "two"}, approvers=(BOB,))  # same tier: nothing is flagged
+    cur = _flow_locking(env, "f_cur", "t_one", v2)
+    assert not env.store.get_version("flow", "f_old", old.version).regate
+    env.live("agent", "a_one", {"grants": ["t_one"]}, r1=True)  # the one grantee has no issue at the new tier
+    d = env.store.get_draft("tool", "t_one")
+    env.store.put_draft("tool", "t_one", {**TOOL, "title": "three"}, expected_rev=d.rev, actor="alice")
+    env.s.activate("tool", "t_one", env.ready(env.candidate("tool", "t_one"), approvers=(BOB,)).version, subject=ALICE)
+    flagged = lambda v: env.store.get_version(v.kind, v.name, v.version).regate  # noqa: E731
+    assert flagged(old) and flagged(cur) and not flagged(env.store.active_version("agent", "a_one"))
+
+
+def test_a_tier_raise_over_a_builtin_flags_the_flow_locked_to_v000_with_no_grantee(env):
+    b = env.active.tools["check_verification"]
+    cfg = {"min_tier": "voice_verified", "max_calls": 1}
+    flow = env.s.activate("flow", "f_one", env.ready(env.candidate(
+        "flow", "f_one", BODY, locks={"tool:check_verification": {"version": "v000", "sha256": b[0].sha256}}), r1=True).version, subject=ALICE)
+    tool = {"name": "check_verification", "impl": b[1].impl, "title": "cv", "config": cfg}
+    env.s.activate("tool", "check_verification", env.ready(env.candidate("tool", "check_verification", tool), approvers=(BOB,)).version,
+                   subject=ALICE)
+    assert env.store.get_version("flow", "f_one", flow.version).regate is True
+
+
+def test_a_tier_raise_flags_nothing_until_it_is_activated(env):
+    low = {**TOOL, "config": {"min_tier": "unverified", "max_calls": 1}}
+    v1 = env.live("tool", "t_one", low, approvers=(BOB,))
+    old = _flow_locking(env, "f_old", "t_one", v1)
+    agent = env.live("agent", "a_one", {"grants": ["t_one"]}, r1=True)
+    env.issues["agent"] = [BlockIssue("entry_tier_below_grants", "entry_tier", "x")]
+    flagged = lambda v: env.store.get_version(v.kind, v.name, v.version).regate  # noqa: E731
+    d = env.store.get_draft("tool", "t_one") or env.store.create_draft("tool", "t_one", low, actor="alice")
+    d = env.store.put_draft("tool", "t_one", TOOL, expected_rev=d.rev, actor="alice")  # the raise, as a draft
+    v2 = env.s.submit("tool", "t_one", expected_rev=d.rev, subject=ALICE)  # a candidate
+    assert not (flagged(old) or flagged(agent))
+    env.gate(v2)
+    env.s.approve("tool", "t_one", v2.version, subject=BOB)
+    assert not (flagged(old) or flagged(agent))  # gate and approval flag nothing either
+    env.s.activate("tool", "t_one", v2.version, subject=ALICE)
+    assert flagged(old) and flagged(agent)

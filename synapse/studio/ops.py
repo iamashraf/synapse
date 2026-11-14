@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from synapse.audit.row import SubjectRef
+from synapse.specialists import TIERS
 from synapse.studio import lifecycle
 from synapse.studio.activeset import ActiveSet, Locked
 from synapse.studio.approval import MODES, ApprovalRow, Channel, Requirement, required_signers, satisfied
@@ -285,11 +286,15 @@ class Studio:
         issue is a raised tool tier stays active (the stricter tier is what the runtime enforces) and is marked for a
         new gate with a `regate` transition; any other issue refuses with in_use, naming the agents."""
         slot = _SLOT.get(v.kind)
-        if slot is None or not (users := self._users(v.kind, v.name)):
+        if slot is None:
+            return
+        users = self._users(v.kind, v.name)
+        if not users and v.kind != "tool":
             return
         a = self.activeset()
-        a = replace(a, **{slot: {**getattr(a, slot), v.name: (Locked(v.name, v.version, v.sha256),
-                                                              _MODELS[v.kind].model_validate(v.body))}})
+        if users:
+            a = replace(a, **{slot: {**getattr(a, slot), v.name: (Locked(v.name, v.version, v.sha256),
+                                                                  _MODELS[v.kind].model_validate(v.body))}})
         bad, regate = [], []
         for n in users:
             agent = self.store.active_version("agent", n)
@@ -300,9 +305,10 @@ class Studio:
                 regate.append(agent)
         if bad:
             raise Refused("in_use", issues=tuple(BlockIssue("in_use", f"agent:{n}", "the new version breaks this active agent") for n in bad))
-        if not regate:
-            return
         old = self.store.active_version(v.kind, v.name)
+        floor = self._tier_floor(v)  # a flow that locks the tool below the new min_tier is flagged even with no agent flagged
+        if not regate and floor is None:
+            return
         flagged = {("agent", x.name, x.version): x for x in regate}
         while True:  # templates and flows that ship a flagged item go too, until nothing more falls
             reduced = replace(a, agents={n: p for n, p in a.agents.items() if ("agent", n, p[0].version) not in flagged},
@@ -312,10 +318,11 @@ class Studio:
                 if (x.kind, x.name, x.version) in flagged or x.kind not in ("template", "flow"):
                     continue
                 if x.kind == "template":
-                    hit = bool(self.validators["template"](x.body, reduced))
+                    hit = bool(regate) and bool(self.validators["template"](x.body, reduced))
                 else:
                     hit = any((k.partition(":")[0], k.partition(":")[2], (lk or {}).get("version")) in flagged
-                              or (k, (lk or {}).get("version")) == (f"{old.kind}:{old.name}", old.version)
+                              or old and (k, (lk or {}).get("version")) == (f"{old.kind}:{old.name}", old.version)
+                              or floor is not None and k == f"tool:{v.name}" and self._tier_below((lk or {}).get("version"), v.name, floor)
                               for k, lk in (x.locks or {}).items())
                 if hit:
                     more[(x.kind, x.name, x.version)] = x
@@ -326,6 +333,28 @@ class Studio:
             self.store.set_regate(x.kind, x.name, x.version, True)
             self.store.add_transition(x.kind, x.name, x.version, "active", "active", "regate", actor,
                                       f"{v.kind}:{v.name}@{v.version}")
+
+    def _tier_floor(self, v: Version) -> int | None:
+        """The new tool's min_tier rank when this supersede raises it over the active (or built-in) one, else None."""
+        if v.kind != "tool":
+            return None
+        old = self.store.active_version("tool", v.name)
+        before = self._tier_of(v.name, old.version if old else "v000")
+        new = self._tier_of(v.name, v.version, v)
+        return new if before is not None and new > before else None
+
+    def _tier_of(self, name: str, version: Any, v: Version | None = None) -> int | None:
+        """Rank of a tool version's min_tier: v000 is the built-in; a version that does not resolve is None."""
+        try:
+            if version == "v000":
+                return TIERS.index(self.activeset().tools[name][1].config.min_tier)
+            return TIERS.index((v or self.store.get_version("tool", name, version)).body["config"]["min_tier"])
+        except (KeyError, TypeError, ValueError, AttributeError, StoreError):
+            return None
+
+    def _tier_below(self, version: Any, name: str, floor: int) -> bool:
+        r = self._tier_of(name, version)
+        return r is not None and r < floor
 
     def _locks_current(self, v: Version) -> None:
         for key, lock in (v.locks or {}).items():

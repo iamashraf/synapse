@@ -1,4 +1,7 @@
 """Task 11 opus-review fixes (M1, S1 to S5, N1 to N3): each test was written before its fix."""
+import pytest
+
+pytest.importorskip("langgraph")
 import asyncio
 
 from test_flow_engine_langgraph import P, Real, at, clock, d, lg  # noqa: F401 (clock is a fixture)

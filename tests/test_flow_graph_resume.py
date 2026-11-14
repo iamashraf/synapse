@@ -1,5 +1,8 @@
 """Task 11a: agent_mismatch, and the resume cases not already covered by test_flow_engine_langgraph.py
 (test_resume_after_start_at_a_recorded_step there covers the restart, effects-not-done and effects-done cases)."""
+import pytest
+
+pytest.importorskip("langgraph")
 import asyncio
 
 from session_harness import lost_card_harness

@@ -1,4 +1,5 @@
 """masking.py: the house masker is the only masker, Safe fields are format-checked, response models cannot carry unmarked text."""
+import json
 import re
 import unicodedata
 
@@ -33,7 +34,7 @@ def test_mask_text_is_only_a_thin_wrapper_over_the_house_function():
     from synapse.guard import mask_display
     assert all(mask_text(t) == mask_display(t) for t in SPOKEN)
     src = open(masking.__file__).read()
-    assert "re.compile" in src and src.count("re.compile") == 1  # only the Safe-field pattern compile, no second regex set
+    assert "_PIN" not in src and "_CARD" not in src and "_TOKEN" not in src and "_CUST" not in src  # no second masking regex set
 
 
 @pytest.mark.parametrize("text", ["I lost my card", "step front", "room 12", "call me at 5", "lost_card", "unverified"])
@@ -94,3 +95,30 @@ def test_a_strict_safe_field_rejects_and_a_lenient_one_nulls(caplog):
     assert m.l is None and m.s == "2026"
     logged = [r.message for r in caplog.records if "unsafe_field" in r.message]
     assert logged and CALL in logged[0] and "4821" not in logged[0]
+
+
+def test_a_format_key_passes_only_when_it_matches_its_format():
+    out = mask_value({"at": "my pin is four eight two one", "who": "Bearer abcdefghijkl1234", "id": "cust_48213",
+                      "state": "pin 1234", "sha256": "x" * 5, "trace_id": "4 8 2 1", "started_at": {"x": 1}, "flag": "pin 1234",
+                      "next": "my pin is 4 8 2 1", "can": ["calls.watch", "pin 1234", {"a": 1}], "step_entered_at": ["x"]})
+    assert not leaked(str(out)) and "Bearer abcdefghijkl1234" not in str(out)
+    assert out["id"] == "[customer]" and out["started_at"] is None and out["flag"] is None and out["step_entered_at"] is None
+    assert out["can"] == ["calls.watch"]
+
+
+def test_matching_format_values_pass_unchanged():
+    d = {"id": CALL, "trace_id": None, "at": "2026-11-13T16:31:05Z", "state": "live", "who": "caller", "flag": None,
+         "next": None, "can": ["calls.watch"], "sha256": "0" * 64, "trace_ref": "trace:" + CALL, "started_at": None}
+    assert mask_value(d) == d
+
+
+def test_a_hand_built_payload_cannot_bypass_the_models(tmp_path):
+    from console_fixtures import calls_env
+    from synapse.console.events import Event
+    from synapse.console.calls_api import _sse
+    hub = calls_env(tmp_path).app.state.hub
+    bad = {"id": "pin 1234", "at": "my pin is four eight two one", "who": "Bearer abcdefghijkl1234", "step": "pin 1234"}
+    hub.publish("call.step", bad)
+    assert not leaked(json.dumps(hub.ring[0].data)) and "Bearer abcdefghijkl1234" not in json.dumps(hub.ring[0].data)
+    framed = _sse(Event(9, "call.step", bad))
+    assert not leaked(framed) and "Bearer abcdefghijkl1234" not in framed

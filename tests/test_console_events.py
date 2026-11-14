@@ -371,3 +371,38 @@ def test_a_global_cap_on_streams(tmp_path):
 def test_an_agent_resuming_from_anyones_id_gets_no_call_events(tmp_path):
     env = seeded(tmp_path)
     assert parse(sse(env, env.agent, headers={"Last-Event-ID": "0"}).text) == []
+
+
+# ---- planted tokens through the real list, detail and SSE paths ---------------------------------------------------
+
+TOK = "tok_live_9f8e7d6c5b4a3210"
+JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.c2lnbmF0dXJl"
+KEYPAD = "0123456789abcdef0123456789abcdef"
+SECRETS = (TOK, f"Bearer {JWT}", f"X-Keypad-Token={KEYPAD}", "cust_48213")
+TOKEN_TEXT = " | ".join(SECRETS)
+PARTS = (TOK[:12], JWT[:12], JWT.split(".")[1][:12], KEYPAD[:12], "cust_48213", "48213")
+
+
+def _no_token(*texts):
+    for t in texts:
+        for bad in (*SECRETS, *PARTS):
+            assert bad not in t, bad
+
+
+def test_planted_tokens_never_appear_on_list_detail_stream_logs_or_audit(tmp_path, caplog):
+    caplog.set_level(logging.DEBUG)
+    env = calls_env(tmp_path)
+    poll(env)
+    env.cs.start(CALL)
+    env.cs.calls[CALL].update(agent=TOK, step=f"Bearer {JWT}")  # a name field: the Safe check nulls it
+    env.cs.say(CALL, "caller", TOKEN_TEXT)
+    env.cs.calls[CALL]["path"].append({"step": TOK, "event": "cust_48213", "at": "2026-11-13T16:31:30Z"})
+    poll(env)
+    lst, detail = env.sup.get("/api/calls?state=all"), env.sup.get(f"/api/calls/{CALL}")
+    stream = sse(env, env.sup, "/api/events?last_event_id=0").text  # ends the session, so last
+    _no_token(stream, lst.text, detail.text, caplog.text, json.dumps(env.audit.rows))
+    d = detail.json()
+    assert "[token]" in d["transcript"][0]["text"] and "[customer]" in d["transcript"][0]["text"]
+    assert lst.json()["items"][0]["agent"] is None and lst.json()["items"][0]["step"] is None
+    spoken = next(g for g in parse(stream) if g["event"] == "call.transcript")
+    assert "[token]" in spoken["data"]["text"] and "[customer]" in spoken["data"]["text"]

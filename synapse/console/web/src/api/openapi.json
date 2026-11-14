@@ -1214,7 +1214,6 @@
             "type": "null"
           },
           "text": {
-            "maxLength": 2000,
             "title": "Text",
             "type": "string"
           },

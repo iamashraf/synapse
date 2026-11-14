@@ -11,7 +11,7 @@ import re
 import typing
 from typing import Annotated, Any
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, Field
+from pydantic import AfterValidator, BaseModel, BeforeValidator
 
 from synapse.guard import mask_display
 
@@ -22,14 +22,28 @@ def mask_text(text: str) -> str:
     return mask_display(text)
 
 
-# values under these keys are format-checked ids, times and enums: never passed through the masker (it would rewrite a 32-hex id)
-FORMAT_KEYS = frozenset({"id", "trace_id", "trace_ref", "sha256", "at", "started_at", "step_entered_at", "can", "state", "who",
-                         "flag", "next"})
+_STAMP = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z"
+# keys whose values are ids, times and enums: they pass ONLY when they fully match (or are None), never unchecked
+FORMATS = {k: re.compile(p) for k, p in {
+    "id": r"[0-9a-f]{32}", "trace_id": r"[0-9a-f]{32}", "trace_ref": r"trace:[0-9a-f]{32}", "sha256": r"[0-9a-f]{64}",
+    "at": _STAMP, "started_at": _STAMP, "step_entered_at": _STAMP, "state": r"live|ended",
+    "who": r"caller|agent|system", "next": r"[A-Za-z0-9_-]{1,64}", "can": r"[a-z]+\.[a-z]+"}.items()}
+
+
+def _checked(key: str, v: Any) -> Any:
+    rx = FORMATS[key]
+    if key == "can":
+        return [x for x in v if isinstance(x, str) and rx.fullmatch(x)] if isinstance(v, list) else None
+    if v is None or (isinstance(v, str) and rx.fullmatch(v)):
+        return v
+    return mask_text(v) if isinstance(v, str) else None  # a non-matching string is masked, anything else dropped
 
 
 def mask_value(v: Any, key: str | None = None) -> Any:
-    if key in FORMAT_KEYS:
-        return v
+    if key == "flag":
+        return None  # always null this milestone
+    if key in FORMATS:
+        return _checked(key, v)
     if isinstance(v, str):
         return mask_text(v)
     if isinstance(v, dict):
@@ -44,7 +58,15 @@ class _Safe:
         self.pattern = pattern
 
 
-Masked = Annotated[str, AfterValidator(mask_text), Field(max_length=2000)]
+TEXT_MAX = 2000
+
+
+def mask_capped(text: str) -> str:
+    """Mask first, then cap: cutting first could leave half a secret that no longer matches."""
+    return mask_text(text)[:TEXT_MAX]
+
+
+Masked = Annotated[str, AfterValidator(mask_capped)]
 Safe = Annotated[str, _Safe(None)]  # a bare marker: check_models refuses it (no pattern)
 
 
@@ -69,7 +91,7 @@ def safe(pattern: str, *, lenient: bool = False, mask: bool = False):
 def _bare_str(ann) -> bool:
     if typing.get_origin(ann) is Annotated:
         base, *meta = typing.get_args(ann)
-        if any(isinstance(m, _Safe) for m in meta) or any(isinstance(m, AfterValidator) and m.func is mask_text for m in meta):
+        if any(isinstance(m, _Safe) for m in meta) or any(isinstance(m, AfterValidator) and m.func is mask_capped for m in meta):
             return False
         return _bare_str(base)
     if ann is str:

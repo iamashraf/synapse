@@ -1293,6 +1293,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return {"verified": False, "attempts_left": 0}
         return {"verified": False, "attempts_left": MAX_DOB_FAILURES - dob_count("call_id", call_id)}
 
+    def kill_code(call_id) -> None:
+        """A code is dead (expired, used up, replaced, locked out or consumed): the demo phone must stop showing it."""
+        app.state.otp_outbox.pop(call_id, None)
+
     def otp_hash(call_id, cid, code) -> bytes:
         return hmac.new(dob_pepper.encode(), f"{call_id}:{cid}:{code}".encode(), "sha256").digest()
 
@@ -1317,6 +1321,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 return dob_miss(call, cid, call_id)
             code = f"{secrets.randbelow(10**6):06d}"
             bank.execute("UPDATE otp SET used=1 WHERE call_id=?", (call_id,))  # one live code per call
+            kill_code(call_id)  # the old code is gone even if the insert below fails
             bank.execute("INSERT INTO otp(call_id,customer_id,code_hash,expires_at) VALUES(?,?,?,?)",
                          (call_id, cid, otp_hash(call_id, cid, code), clock() + OTP_TTL))
             app.state.otp_outbox[call_id] = code
@@ -1340,16 +1345,19 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             rid, cid, stored, expires, attempts = row
             if clock() >= expires or dob_locked(cid):
                 bank.execute("UPDATE otp SET used=1 WHERE rowid=?", (rid,))
+                kill_code(call_id)
                 audit(call, "otp_verify", "refused", REASON_OTP_EXPIRED)
                 return dead
             if not hmac.compare_digest(otp_hash(call_id, cid, body.code), stored):
                 attempts += 1
                 bank.execute("UPDATE otp SET attempts=?, used=? WHERE rowid=?", (attempts, attempts >= MAX_OTP_ATTEMPTS, rid))
+                if attempts >= MAX_OTP_ATTEMPTS:
+                    kill_code(call_id)
                 audit(call, "otp_verify", "refused", REASON_OTP_WRONG)
                 return {"verified": False, "attempts_left": MAX_OTP_ATTEMPTS - attempts}
             bank.execute("UPDATE otp SET used=1 WHERE rowid=?", (rid,))
             bank.execute("DELETE FROM dob_failure_log WHERE customer_id=?", (cid,))
-            app.state.otp_outbox.pop(call_id, None)
+            kill_code(call_id)
             rec = call["record"]
             call["state"], call["customer_id"] = "verified", cid
             if not meets_tier(rec.tier, "strong_verified"):
@@ -1986,11 +1994,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         @app.get("/staff/simulator/phone/{call_id}", dependencies=[Depends(staff_auth(ctx))])
         def simulator_phone(call_id: str):
             """The demo phone: the code last sent for this call and the contact it went to. The audit row names neither."""
-            code = app.state.otp_outbox.get(call_id)
-            if code is None or call_id not in calls:
+            code, call = app.state.otp_outbox.get(call_id), calls.get(call_id)
+            # a live row only: unused, unexpired, on a call that has not ended. Anything else is "nothing sent" (404), never a 500
+            row = bank.execute("SELECT c.contact, o.expires_at FROM otp o JOIN customers c ON c.id=o.customer_id WHERE o.call_id=? AND o.used=0",
+                               (call_id,)).fetchone()
+            if code is None or call is None or call["state"] == "ended" or row is None or row[0] is None or clock() >= row[1]:
+                kill_code(call_id)
                 raise HTTPException(404, "nothing sent")
-            audit(calls[call_id], "simulator_phone", "allowed", "pending code read")
-            return {"code": code, "contact": bank.execute("SELECT contact FROM customers WHERE id=(SELECT customer_id FROM otp WHERE call_id=? AND used=0)", (call_id,)).fetchone()[0]}
+            audit(call, "simulator_phone", "allowed", "pending code read")
+            return {"code": code, "contact": row[0]}
 
     if os.environ.get("ESCALATION_HUMANS") == "1":  # human agents: off unless set
         esc_router, app.state.escalation = staff_escalation.router(ctx, store=store, lock=lock, write_rows=write_rows, decider=decider,

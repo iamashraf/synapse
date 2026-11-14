@@ -19,6 +19,7 @@ RETRY_FLOOR = 0.5  # seconds before a timer that call-state answered "not due" t
 SPOKEN_WAIT = 1.0  # seconds deliver() waits at most for the report of a reply that started and is not yet reported
 LAPSE_EVENTS = ("timeout", "max_turns")  # an `end` step reached by one of these, with no line of its own, says LAPSE first
 HOLD_REASONS = ("graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit")  # the closed list
+HOLD_POST_WAIT = 1.0  # seconds a report of the closing hold is waited for, and the longest any report may run
 NO_PROGRESS_LIMIT = 3  # firings in a row that moved nothing: the timer stops (call-state's own clock still applies)
 
 
@@ -46,6 +47,7 @@ class DirectEngine:
         self._worker: asyncio.Task | None = None
         self._stopped = False
         self._idle = 0
+        self._reports: set[asyncio.Task] = set()
 
     def agent_state(self, ev) -> None:
         """The session's `agent_state_changed`: a reply that starts speaking is outstanding until its item is reported."""
@@ -113,6 +115,7 @@ class DirectEngine:
         match r.get("status"):
             case 403 if r.get("refused") == "not a worker event":  # this event is refused: the worker is not stale
                 log.warning("call %s: event %s refused by call-state: not a worker event (event_refused)", self.client.call_id, event)
+                self._report("event_refused")
                 return self.view
             case 403:
                 await self._stop()
@@ -229,12 +232,26 @@ class DirectEngine:
         self.holds += 1
         log.warning("call %s: flow hold %d: %s", self.client.call_id, self.holds, reason)
         self._trace("hold", reason)
+        self._report(reason)
         if self.holds == 1:
             self.session.say(lines.MODEL_TROUBLE)
         else:
             log.warning("call %s: hold_limit, the call ends", self.client.call_id)
+            await asyncio.wait([self._report("hold_limit")], timeout=HOLD_POST_WAIT)  # before the closing
             self.session.say(lines.MODEL_CLOSING)
             self.session.shutdown(drain=True)
+
+    def _report(self, reason: str) -> asyncio.Task:
+        """Tell call-state (fire and forget, bounded): a failure or a False answer never disturbs the call."""
+        async def post():
+            try:
+                await asyncio.wait_for(self.client.flow_hold(reason), HOLD_POST_WAIT)
+            except Exception as e:  # the type only; the log line above stays the record
+                log.warning("call %s: hold %s not reported: %s", self.client.call_id, reason, type(e).__name__)
+        t = asyncio.create_task(post())
+        self._reports.add(t)
+        t.add_done_callback(self._reports.discard)
+        return t
 
     # --- the deadline timer
 
@@ -315,7 +332,7 @@ class DirectEngine:
     async def aclose(self) -> None:
         self._stopped = True
         self._cancel_timer()
-        for t in (self._worker, *self.realiser.background):
+        for t in (self._worker, *self.realiser.background, *self._reports):
             if t is not None:
                 t.cancel()
 

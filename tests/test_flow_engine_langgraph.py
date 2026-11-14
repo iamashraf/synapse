@@ -398,3 +398,92 @@ def test_hold_codes_for_refused_event_transition_limit_and_second_hold(clock, ca
             assert any(code in m and CALL in m for m in msgs), code
         await e.aclose()
     asyncio.run(go())
+
+
+# --- holds reported to call-state (client.flow_hold)
+
+class HoldClient(FakeClient):
+    def __init__(self, result=True, **kw):
+        super().__init__(**kw)
+        self.holds, self.result = [], result
+
+    async def flow_hold(self, reason):
+        self.holds.append((reason, len(self.calls)))
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+def _engine(kind, client):
+    if kind == "direct":
+        return flow_direct.DirectEngine(client, FakeSession(FrontDoor(step=DOC.steps["front"])), None)
+    return LangGraphEngine(client, FakeSession(FrontDoor(step=DOC.steps["front"])), Rec())
+
+
+@pytest.mark.parametrize("kind", ["direct", "langgraph"])
+def test_the_code_posted_equals_the_reason_for_each_of_the_five_codes(clock, kind):
+    async def go():
+        c = HoldClient(events=[{"refused": "not a worker event", "status": 403}])
+        e = _engine(kind, c)
+        await e.start()
+        await e.deliver("yes")  # event_refused
+        await e.hold("graph_mismatch")
+        await e.hold("agent_mismatch")  # the second hold: hold_limit follows
+        await tick(10)
+        assert [r for r, _ in c.holds] == ["event_refused", "graph_mismatch", "agent_mismatch", "hold_limit"]
+        await e.aclose()
+        c = HoldClient(events=[{"refused": "too_many_transitions", "status": 409}])
+        e = _engine(kind, c)
+        await e.start()
+        await e.deliver("timeout")
+        await tick(10)
+        assert [r for r, _ in c.holds] == ["transition_limit"]
+        await e.aclose()
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("kind", ["direct", "langgraph"])
+@pytest.mark.parametrize("result", [False, RuntimeError("down")])
+def test_a_flow_hold_that_fails_leaves_the_call_going(clock, kind, result):
+    async def go():
+        c = HoldClient(result=result)
+        e = _engine(kind, c)
+        await e.start()
+        await e.hold("graph_mismatch")
+        await tick(10)
+        assert c.holds and e.session.said == [lines.MODEL_TROUBLE] and e.session.shut == []
+        await e.aclose()
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("kind", ["direct", "langgraph"])
+def test_second_hold_sends_hold_limit_then_ends(clock, kind):
+    async def go():
+        c = HoldClient()
+        e = _engine(kind, c)
+        order = []
+        await e.start()
+        orig = e.session.say
+        e.session.say = lambda t, **kw: (order.append(("say", t)), orig(t, **kw))[1]
+        flow_hold = c.flow_hold
+
+        async def spy(reason):
+            order.append(("hold", reason))
+            return await flow_hold(reason)
+        c.flow_hold = spy
+        await e.hold("graph_mismatch")
+        await e.hold("graph_mismatch")
+        assert order[-2:] == [("hold", "hold_limit"), ("say", lines.MODEL_CLOSING)] and e.session.shut == [{"drain": True}]
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_a_client_without_flow_hold_is_fine(clock):
+    async def go():
+        e = _engine("direct", FakeClient())
+        await e.start()
+        await e.hold("graph_mismatch")
+        await tick(10)
+        assert e.session.said == [lines.MODEL_TROUBLE]
+        await e.aclose()
+    asyncio.run(go())

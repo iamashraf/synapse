@@ -189,18 +189,19 @@ class Store:
         self.conn.execute("PRAGMA secure_delete=ON")  # freed and overwritten bytes are zeroed on disk: this text can hold a secret
         with self.tx():
             n["chat_inbound"] = self.conn.execute("DELETE FROM chat_inbound WHERE ts < ?", (cutoff,)).rowcount
-            for cid, raw in self.conn.execute("SELECT id, transcript FROM calls").fetchall():
-                lines = json.loads(raw)
-                old = [l for l in lines if l["at"] < cutoff and l.get("text")]
+            for cid, chan, raw in self.conn.execute("SELECT id, channel, transcript FROM calls").fetchall():
+                lines = json.loads(raw)  # a line's own channel (chat+voice calls tag each turn) else its call's: only chat goes
+                old = [l for l in lines if l["at"] < cutoff and l.get("text") and (l.get("channel") or chan) == "chat"]
                 for l in old:
                     l["text"] = ""
                 if old:
                     self.conn.execute("UPDATE calls SET transcript=? WHERE id=?", (json.dumps(lines), cid))
                     n["transcript_lines"] += len(old)
-            for seq, raw in self.conn.execute("SELECT seq, data FROM call_events WHERE at < ? AND kind IN "
-                                              "('call.transcript', 'call.transcript_update')", (cutoff,)).fetchall():
+            for seq, raw, chan in self.conn.execute(
+                    "SELECT e.seq, e.data, c.channel FROM call_events e LEFT JOIN calls c ON c.id = e.call_id "
+                    "WHERE e.at < ? AND e.kind IN ('call.transcript', 'call.transcript_update')", (cutoff,)).fetchall():
                 data = json.loads(raw)
-                if data.get("text"):
+                if data.get("text") and (data.get("channel") or chan) == "chat":
                     data["text"] = ""
                     self.conn.execute("UPDATE call_events SET data=? WHERE seq=?", (json.dumps(data), seq))
                     n["events"] += 1

@@ -279,16 +279,23 @@ def rfc3339(wall: float) -> str:
     return datetime.fromtimestamp(wall, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-async def purge_loop(store: Store, lock, now=lambda: datetime.now(timezone.utc)) -> None:
+async def purge_loop(store: Store, lock, audit, now=lambda: datetime.now(timezone.utc)) -> None:
     """Daily retention purge of chat text (CHAT_RETENTION_DAYS, default 30). Runs on the loop under the app lock: the
-    store's one connection is shared with the request threads."""
+    store's one connection is shared with the request threads. `audit` takes a row: counts only, none when all are 0."""
     while True:
         try:
             with lock:
-                store.purge_chat_text(now(), int(os.environ.get("CHAT_RETENTION_DAYS", "30")))
+                n = store.purge_chat_text(now(), int(os.environ.get("CHAT_RETENTION_DAYS", "30")))
+                if any(n.values()):
+                    audit([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": None, "customer_id": None,
+                            "action": "chat_purge", "outcome": "ok", "reason": " ".join(f"{k}={v}" for k, v in n.items())}])
         except Exception:
             logging.getLogger(__name__).exception("chat purge failed")  # try again tomorrow
         await asyncio.sleep(86400)
+
+
+def _chan(line: dict) -> dict:
+    return {"channel": line["channel"]} if line.get("channel") else {}  # a turn's own channel (chat+voice calls) beats its call's
 
 
 def _moves(call: dict) -> list[dict]:
@@ -303,12 +310,12 @@ def new_events(before: dict, work: dict) -> list[tuple[str, dict]]:
     n = next(n for n in range(len(now) + 1) if now[:len(now) - n] == old[max(0, len(old) - len(now) + n):])
     out += [("call.step", {"step": t["step"], "event": t["event"]}) for t in now[len(now) - n:]]
     last = (before.get("transcript") or [{"seq": -1}])[-1]["seq"]
-    out += [("call.transcript", {"who": l["who"], "text": l["text"], "seq": l["seq"], "final": l.get("final", True)}) for l in work.get("transcript") or [] if l["seq"] > last]
+    out += [("call.transcript", {"who": l["who"], "text": l["text"], "seq": l["seq"], "final": l.get("final", True), **_chan(l)}) for l in work.get("transcript") or [] if l["seq"] > last]
     was = {l["seq"]: bool(l.get("truncated")) for l in before.get("transcript") or []}
     out += [("call.transcript_cut", {"who": l["who"], "seq": l["seq"]}) for l in work.get("transcript") or []
             if l.get("truncated") and was.get(l["seq"]) is False]
     old = {l["seq"]: (l["text"], l.get("final", True)) for l in before.get("transcript") or []}
-    out += [("call.transcript_update", {"who": l["who"], "seq": l["seq"], "text": l["text"], "final": l.get("final", True)})
+    out += [("call.transcript_update", {"who": l["who"], "seq": l["seq"], "text": l["text"], "final": l.get("final", True), **_chan(l)})
             for l in work.get("transcript") or [] if l["seq"] in old and old[l["seq"]] != (l["text"], l.get("final", True))]
     if work["state"] == "ended" and before["state"] != "ended":
         out.append(("call.ended", {"reason": work.get("ended_reason")}))
@@ -414,7 +421,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @asynccontextmanager
     async def lifespan(_):
         task = asyncio.create_task(app.state.watcher.run()) if watch else None
-        purge = asyncio.create_task(purge_loop(store, lock))
+        purge = asyncio.create_task(purge_loop(store, lock, lambda rows: write_rows(rows)))
         try:
             yield
         finally:
@@ -762,7 +769,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     if work != before:
                         wall = time.time()
                         store.add_events([{"call_id": call_id, "trace_id": work.get("trace_id"), "at": rfc3339(wall),
-                                           "kind": k, "data": {**d, "channel": work.get("channel", "voice")}, **({"replaces": "seq"} if k == "call.transcript_update" else {})}
+                                           "kind": k, "data": {"channel": work.get("channel", "voice"), **d}, **({"replaces": "seq"} if k == "call.transcript_update" else {})}
                                           for k, d in new_events(before, work)])
                         store.save_call(work)
             except sqlite3.Error:

@@ -15,6 +15,7 @@ class LineBody(BaseModel):
     text: str = Field(max_length=2000)  # masked first, then cut to MAX_TEXT: a number split by the cut cannot leak
     seq: int = Field(ge=0)
     final: bool = True
+    channel: Literal["voice", "chat"] | None = None  # the turn's own channel, for chat+voice calls; absent: the call's
 
 
 class UpdateBody(BaseModel):
@@ -70,8 +71,10 @@ def router(ctx: Ctx) -> APIRouter:
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
             at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            add_line(call.setdefault("transcript", []), body.who, body.text, body.seq, at,
-                     secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), final=body.final)
+            line = add_line(call.setdefault("transcript", []), body.who, body.text, body.seq, at,
+                            secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), final=body.final)
+            if line and body.channel:
+                line["channel"] = body.channel
         return Response(status_code=204)  # events are written by create_app's mutate, which diffs the list
 
     @r.post("/calls/{call_id}/transcript/{seq}/cut", status_code=204)

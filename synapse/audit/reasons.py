@@ -25,7 +25,7 @@ _TEMPLATES = [
     "graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit",
     "unknown_step", "event_not_in_step", "not_due", "too_many_transitions",
     "not a worker event", "stale position", "line unavailable", "stored flow failed verification", "lock busy", "reloaded", "no flow", "caller sid mismatch", "not the current step",
-    "invalid query", "staff access unavailable",
+    "invalid query", "staff access unavailable", "body_too_large",
     # memory and knowledge details
     "invalid request", "call state unavailable", "search unavailable", "state unavailable",
     # edge limits

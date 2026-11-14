@@ -317,7 +317,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.state.routes = routes  # the shared table plus the posture route only while it exists
     app.add_middleware(DecisionGuard, starlette_app=app, routes=routes, decider=decider)
     app.add_middleware(BodyLimit, limit=MAX_BODY, overrides={("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/transcript"): TRANSCRIPT_MAX_BODY},
-                       on_refused=lambda m, size: audit_refusal(m["call_id"], "body_too_large", "transcript", call_id=m["call_id"], size=size))
+                       on_refused=lambda m, size: audit_refusal(m["call_id"], "body_too_large", action="transcript", call_id=m["call_id"], size=size))
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider)
 

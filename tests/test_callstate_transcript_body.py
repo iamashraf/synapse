@@ -95,6 +95,7 @@ def test_the_worker_client_sends_a_2000_character_cjk_line(tmp_path, monkeypatch
         t = httpx.ASGITransport(app=app)
         client = CallStateClient(call["call_id"], call["worker_token"], agent="front_door", base_url=ORIGIN, transport=t)
         client._http.headers["Origin"] = ORIGIN
+        client.caller_sid = "PA_first"  # the identity gate on this branch needs the caller sid
         try:
             return await client.transcript("caller", "中" * 2000)
         finally:

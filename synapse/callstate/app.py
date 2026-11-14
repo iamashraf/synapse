@@ -398,6 +398,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             refusals[key] = [now, 0]
             audit({"id": None, "customer_id": None}, action, "refused", reason, suppressed=entry[1] if entry else 0)
 
+    holds: dict[tuple[str, str], list] = {}  # (call id, reason) -> [window start, holds folded since the last row]; capped like refusals
+
     def get_call(call_id):
         call = calls.get(call_id)
         if not call:
@@ -804,7 +806,17 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with lock:
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
-            audit(call, "flow", "hold", body.reason)
+            now, key = clock(), (call_id, body.reason)
+            while len(holds) >= max_clients and next(iter(holds.values()))[0] <= now - window:
+                del holds[next(iter(holds))]  # the oldest expired entry goes first; shortcut: a table full of live windows shares one key per reason
+            key = key if key in holds or len(holds) < max_clients else ("*", body.reason)
+            entry = holds.get(key)
+            if entry and now - entry[0] < window:  # same call, same reason, same window: counted, carried by the next row
+                entry[1] += 1
+                return
+            holds.pop(key, None)
+            holds[key] = [now, 0]
+            audit(call, "flow", "hold", body.reason, suppressed=entry[1] if entry else 0)
 
     @app.post("/calls/{call_id}/flow/turn")
     def flow_turn(call_id: str, authorization: str = Header("")):

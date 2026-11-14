@@ -303,3 +303,30 @@ def test_a_turn_whose_interrupt_raises_does_not_end_the_reader(tmp_path, monkeyp
     h.runner.run(go())
     assert r.cursor == 2 and "freeze my debit card" in posted  # the next turn was still fed
     assert "chat inbound 1 failed: RuntimeError" in caplog.text and "SECRET" not in caplog.text
+
+
+@pytest.mark.parametrize("how", ["raises", "lost"])
+def test_a_held_turn_does_not_spin_the_poll(tmp_path, monkeypatch, how):  # the poll returns a held event at once: the reader must sleep, not loop
+    h, r, _ = mk(tmp_path)
+    polls, sleeps = [], []
+
+    async def poll(after, wait):
+        polls.append(after)
+        if len(polls) > 20:
+            raise asyncio.CancelledError
+        return [ev(1, "SECRET")]
+
+    async def handle(e):
+        if how == "raises":
+            raise RuntimeError("SECRET")  # a lost turn returns with the cursor held
+    async def sleep(t):
+        sleeps.append(t)
+    monkeypatch.setattr(r._source, "chat_inbound", poll)
+    monkeypatch.setattr(r, "handle", handle)
+    monkeypatch.setattr("synapse.workers.chat_inbound.asyncio.sleep", sleep)
+
+    async def go():
+        with pytest.raises(asyncio.CancelledError):
+            await r.run()
+    h.runner.run(go())
+    assert len(sleeps) >= len(polls) - 1 and all(t >= 1 for t in sleeps)  # one sleep per held round: at most 1 poll a second

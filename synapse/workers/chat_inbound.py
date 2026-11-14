@@ -46,6 +46,8 @@ class ChatReader:
                     await self.handle(ev)
                 except Exception as e:  # the type only (never the text): one failed turn (interrupt's RESUME_FAILED) must not end the reader
                     log.warning("chat inbound %s failed: %s", ev["id"], type(e).__name__)
+            if events and self.cursor < max(e["id"] for e in events):  # a failed or lost turn holds the cursor: the poll would return it at once
+                await asyncio.sleep(1)
 
     async def handle(self, ev: dict) -> None:
         eid = ev["id"]

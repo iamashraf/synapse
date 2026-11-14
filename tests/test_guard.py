@@ -354,22 +354,29 @@ def test_mask_display_withholds_cue_code_digits_and_spoken_forms(text):
     assert "[number withheld]" in out and not re.search(r"\d{2,}|four|eight|twenty|hundred|one two|2 3| 4 | 8 ", out), out
 
 
-@pytest.mark.parametrize("text", ["I have 3 cards", "at 10 past 4", "my postcode is 482", "code 12", "the code is one of three", "the code is wrong",
+@pytest.mark.parametrize("text", ["I have 3 cards", "at 10 past 4", "my postcode is 482", "code 12", "the code is one of three", "the code is wrong", "250 pounds, the code is wrong", "the code is wrong, I paid 250 pounds", "codex 482",
                                   "I have three cards", "ten past four", "one twenty three main street", "press 1 for the code"])
 def test_mask_display_cue_code_leaves_ordinary_lines_readable(text):
     assert mask_display(text) == text
 
 
 # --- a 2-digit-year date of birth loses day and month too
-@pytest.mark.parametrize("text", ["14 March 88", "born on 14 March 88", "14th of March '88", "3 Sept 91", "1st Jan 05", "22, February, 79", "14 March 1988"])
+@pytest.mark.parametrize("text", ["14 March 88", "born on 14 March 88", "14th of March '88", "3 Sept 91", "1st Jan 05", "22, February, 79", "14 March 1988", "14 Jun 88", "14 Sept. 88", "14 March 2010", "14 March 1900"])
 def test_mask_display_withholds_a_two_digit_year_dob(text):
     out = mask_display(text)
     assert not re.search(r"14|22|March|Sept|Jan|February|88|91|79|1988", out.replace("born on", "")), out
 
 
-@pytest.mark.parametrize("text", ["I have 3 cards", "at 10 past 4", "the 14th of March", "March 88", "see you 5 May at 10", "5 May 10:30", "5 May 10 am", "on 14 March I called"])
+@pytest.mark.parametrize("text", ["I have 3 cards", "at 10 past 4", "the 14th of March", "March 88", "see you 5 May at 10", "5 May 10:30", "5 May 10 am", "on 14 March I called",
+                                  "5 May 20 pounds", "3 June 25 quid", "5 May 20p", "5 May 20 GBP", "5 May 15%", "114 March 88"])
+
 def test_mask_display_dob_rule_leaves_ordinary_dates_readable(text):
     assert mask_display(text) == text
+
+
+def test_dob_rule_leaves_day_and_month_of_a_non_birth_year():  # the 4-digit year itself is withheld by the 4-digit rule, as before
+    assert mask_display("effective 1 January 2026") == "effective 1 January [number withheld]"
+    assert mask_display("from 1 January 2011") == "from 1 January [number withheld]"
 
 
 @pytest.mark.parametrize("unit", ["pin ", "one-", "one", "one ", "pin1 ", "cvv 4 ", "one time ", "p i n ", "security ", "otp1,"])

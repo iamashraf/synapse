@@ -245,3 +245,45 @@ def test_the_speech_settings_reach_the_containers_with_the_old_behaviour_as_defa
                           "SPEECH_FILLER_VARIANTS": "0", "SPEECH_FILLER_DELAY": "0.6"}.items():  # today's behaviour, spelled out
         assert env[name] == f"${{{name}:-{default}}}"
     assert env["SPEECH_STREAM_TTS"] == "${SPEECH_STREAM_TTS:-}" and env["SPEECH_MIN_SENTENCE_LEN"] == "${SPEECH_MIN_SENTENCE_LEN:-}"
+
+
+# studio-assistant (piece 41 T8): defined behind a profile, so `stack.sh up` does not start it until the studio service and job queue exist
+A = "studio-assistant"
+FORBIDDEN_NETS = {"lfdata"}
+
+
+def test_assistant_hardening_and_no_port():
+    d = svc(A)
+    assert d["profiles"] == [A]  # not in the default stack
+    assert d["read_only"] is True and d["cap_drop"] == ["ALL"] and d["security_opt"] == ["no-new-privileges"]
+    assert d["pull_policy"] == "never" and "ports" not in d and "user" not in d
+
+
+def test_assistant_not_on_bank_gateway_or_worker_networks():
+    d = svc(A)
+    assert set(d["networks"]) == {"offline", "egress"} and not set(d["networks"]) & FORBIDDEN_NETS
+    assert "depends_on" not in d  # no wait on callstate, memory or the voice stack
+    blob = yaml.safe_dump(d)
+    for name in ("callstate", "memory", "livekit", "tts", "knowledge", "console", "CALLSTATE_URL", "MEMORY_URL", "LIVEKIT"):
+        assert name not in blob, name
+
+
+def test_assistant_has_no_signing_key_and_tracing_is_off():
+    e = env(A)
+    assert not [k for k in e if SECRET_KEYS.search(k)], e
+    assert not [k for k in e if k.startswith("LANGFUSE")]  # tracing env off
+    assert "secrets" not in svc(A)  # no staff token, no report key
+
+
+def mounts_claude(name: str) -> bool:
+    return any(".config/anthropic" in str(v) for v in svc(name).get("volumes", []))
+
+
+def test_only_the_worker_and_the_assistant_mount_claude_credentials_and_the_assistant_one_is_read_only():
+    assert sorted(s for s in services() if mounts_claude(s)) == sorted(["agent", A])
+    assert [v for v in svc(A)["volumes"] if ".config/anthropic" in v][0].endswith(":ro")
+    assert not svc(A)["volumes"] == svc("agent")["volumes"]  # its own mount list, not the worker's anchor
+
+
+def test_the_fake_model_switch_is_not_in_the_default_definition():
+    assert "STUDIO_ASSISTANT_FAKE_MODEL" not in (ROOT / "deploy" / "compose.yaml").read_text()

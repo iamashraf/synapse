@@ -315,6 +315,21 @@ services:
       retries: 5
       start_period: 60s
 
+  # The builder assistant (piece 41). Behind a profile: `__main__` refuses to start until the studio service and the job queue exist.
+  # Own container, own read-only Claude credentials mount, no port, no signing key, no tracing, no bank, call-state or voice route.
+  studio-assistant:
+    <<: *hardened
+    profiles: [studio-assistant]
+    restart: "no"  # it exits 2 until wired; a restart loop would only hide that
+    image: localhost/synapse-app:latest
+    cpus: 0.5
+    mem_limit: 512m
+    networks: [offline, egress]
+    command: ["python", "-m", "synapse.studio.assistant"]
+    volumes:
+      - ${HOME}/.config/anthropic:/home/app/.config/anthropic:ro
+      - ./providers.toml:/app/deploy/providers.toml:ro
+
   # Langfuse: the trace store and viewer. Only the web page is published, on loopback. The four stores sit on lfdata, which no
   # Synapse service joins. Web and worker also join offline so Synapse services can send spans to http://langfuse-web:3000.
   langfuse-web:

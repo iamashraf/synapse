@@ -423,3 +423,54 @@ def test_typed_request_spoken_turn_between_then_spoken_yes_the_fixed_line_is_cha
 def test_voice_only_call_with_a_stopped_spoken_turn_stays_voice(monkeypatch):
     got = _turns(monkeypatch, "voice", [("audio", "freeze my card"), ("agent", "READBACK"), ("agent", "FROZEN")])
     assert got == [("caller", "voice"), ("agent", "voice"), ("agent", "voice")]
+
+
+def test_reader_waits_for_its_own_item_not_any_caller_item(monkeypatch):
+    """A spoken item recorded during the typed turn is not the typed turn: with its own item never recorded the cursor holds."""
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from livekit.agents import llm
+
+    from synapse.workers.chat_inbound import ChatReader
+    listeners = []
+
+    def emit(item):
+        for f in list(listeners):
+            f(SimpleNamespace(item=item))
+
+    class Sess:
+        class current_agent:
+            @staticmethod
+            async def on_user_turn_completed(turn_ctx, msg):
+                emit(llm.ChatMessage(role="user", content=["SPOKEN"]))
+
+        history = SimpleNamespace(copy=lambda: None)
+
+        def on(self, name, f):
+            listeners.append(f)
+
+        def off(self, name, f):
+            listeners.remove(f)
+
+        @asynccontextmanager
+        async def _claim_user_turn(self):
+            yield
+
+        async def interrupt(self):
+            pass
+
+        def generate_reply(self, user_input):
+            emit(llm.ChatMessage(role="assistant", content=["REPLY"]))  # the typed item itself is never recorded
+
+    src = SimpleNamespace(typed_ids=set(), acks=[])
+    r = ChatReader(src, Sess(), lambda w, t: True, item_wait=0.05)
+    asyncio.run(r.handle({"id": 1, "text": "TYPED"}))
+    assert r.cursor == 0 and src.acks == []
+
+
+def test_chat_call_reports_a_voice_leg_caller_already_in_the_room_with_no_join_event(monkeypatch):
+    from synapse.workers import agent
+    ctx = _chat_entry(monkeypatch, present=[("caller-c1", "PA_early"), ("someone", "PA_x")])
+    asyncio.run(agent.entrypoint(ctx))
+    assert ctx.sids == ["PA_early"] and ctx.client.caller_sid == "PA_early"

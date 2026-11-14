@@ -27,6 +27,7 @@ import {
   type Column,
   type SortState,
 } from '@/ui';
+import { ChannelPill } from './ChannelPill';
 import { timeMs } from './clock';
 import { endedReasonText, messages } from './messages';
 import { aiName, stepText } from './names';
@@ -67,6 +68,7 @@ function columns(fresh: ReadonlySet<string>, stale: boolean, label: (lineId: str
         </span>
       ),
     },
+    { id: 'channel', header: messages.columns.channel, cell: (call) => <ChannelPill channel={call.channel} /> },
     {
       id: 'line',
       header: messages.columns.line,

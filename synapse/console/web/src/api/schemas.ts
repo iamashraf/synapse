@@ -52,7 +52,11 @@ const parseTraceId: Parser<string> = (value, path = '$') => {
 /** Why a call ended: `hangup`, `closed` or `expired`; any other string is kept and shown generically. Null while live or when absent. */
 const endedReason = field('ended_reason', (value, path = '$') => (value === undefined ? null : nullable(str)(value, path)));
 
+/** `voice` or `chat`; absent or null means voice. Any other string is kept and shown as 'Other'. */
+const channel: Parser<string> = (value, path = '$') => (value === undefined || value === null ? 'voice' : str(value, path));
+
 const callFields = {
+  channel,
   id: str,
   // The gateway replaces a malformed value with null, so these may be null (the screens show a dash).
   line: nullable(str),

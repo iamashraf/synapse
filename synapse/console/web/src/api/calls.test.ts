@@ -19,6 +19,17 @@ const detail = {
   graph_ref: { flow: 'card-lost', version: 'v002' },
 };
 
+describe('call parsers: channel', () => {
+  it('defaults to voice when absent or null and keeps chat and unknown values', () => {
+    const { channel: _drop, ...bare } = { ...item, channel: 'x' };
+    expect(parseCall(bare).channel).toBe('voice');
+    expect(parseCall({ ...bare, channel: null }).channel).toBe('voice');
+    expect(parseCall({ ...bare, channel: 'chat' }).channel).toBe('chat');
+    expect(parseCallDetail({ ...detail, channel: 'chat' }).channel).toBe('chat');
+    expect(() => parseCall({ ...bare, channel: 5 })).toThrow(ShapeError);
+  });
+});
+
 describe('call parsers: nulls from the gateway', () => {
   it('accepts a null line, flow and version on an item and a detail; a number is still a failure', () => {
     const nulls = { line: null, flow: null, version: null };
@@ -167,8 +178,8 @@ describe('wall fixtures', () => {
   const live = fixtureCalls.filter((c) => c.state === 'live');
   const lineBinding = (id: string) => fixtureCalls.filter((c) => c.line === id).map((c) => `${c.flow}@${c.version}`);
 
-  it('has about 8 live and 3 ended calls over the three lines', () => {
-    expect(live).toHaveLength(8);
+  it('has about 9 live and 3 ended calls over the three lines', () => {
+    expect(live).toHaveLength(9);
     expect(fixtureCalls.filter((c) => c.state === 'ended')).toHaveLength(3);
     expect(new Set(lineBinding('main'))).toEqual(new Set(['card-lost@v002']));
     expect(new Set(lineBinding('test-line'))).toEqual(new Set(['card-lost@v003']));

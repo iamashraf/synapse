@@ -37,6 +37,14 @@ async function open(cid: string, role: 'supervisor' | 'agent' = 'supervisor') {
 const turns = () => within(screen.getByRole('log')).getAllByRole('listitem');
 
 describe('call detail', () => {
+  it('shows Chat on <line>, the Chat length fact and the Chat pill for a chat call', async () => {
+    await open('k1c7');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Chat on Main line');
+    const facts = document.querySelector<HTMLElement>('.detail-facts')!;
+    expect(within(facts).getByText('Chat length')).toBeTruthy();
+    expect(within(facts).getByText('Chat')).toBeTruthy();
+  });
+
   it('renders the card-lost@v002 call: header, path, transcript', async () => {
     await open('a210');
     expect(screen.getByRole('link', { name: /Wall/ })).toBeTruthy();

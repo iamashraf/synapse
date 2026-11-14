@@ -29,6 +29,7 @@ import {
   type IconName,
 } from '@/ui';
 import { timeMs } from './clock';
+import { ChannelPill } from './ChannelPill';
 import { detailMessages as m, endedReasonText } from './messages';
 import { wallTestIds } from './testIds';
 import { aiName } from './names';
@@ -176,11 +177,12 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
       <Fact label={m.facts.verification}>
         {call.tier === 'verified' || call.tier === 'unverified' ? <Pill tone={call.tier === 'verified' ? 'verified' : 'unverified'}>{tierLabel(call.tier)}</Pill> : <Pill tone="unverified" icon="info">{call.tier === null ? m.unknownTier : <UntrustedText text={call.tier} />}</Pill>}
       </Fact>
+      <Fact label={m.facts.channel}><ChannelPill channel={call.channel} /></Fact>
       <Fact label={m.facts.line}>{call.line === null ? <span className="muted">{m.none}</span> : <span title={call.line}><UntrustedText text={lineName(call.line)} /></span>}</Fact>
       <Fact label={m.facts.flow}>{call.flow === null || call.version === null ? <span className="muted">{m.none}</span> : <span title={`${call.flow}@${call.version}`}><UntrustedText text={`${call.flow} ${formatVersion(call.version)}`} /></span>}</Fact>
       <Fact label={m.facts.step}>{currentStep === null ? <span className="muted" data-testid={wallTestIds.detailStep}>{m.none}</span> : <span className="mono" data-testid={wallTestIds.detailStep}>{currentStep}</span>}</Fact>
       <Fact label={m.facts.handledBy}>{call.agent === null ? <span className="muted">{m.noAi}</span> : <span title={call.agent}><Pill tone="ai"><UntrustedText text={aiName(call.agent)} /></Pill></span>}</Fact>
-      <Fact label={m.facts.time}>{started === null ? <span className="muted">{m.none}</span> : ended ? (entered === null ? <span className="muted">{m.none}</span> : formatDurationWords((entered - started) / 1000)) : <Timer since={started} frozen={frozen} />}</Fact>
+      <Fact label={call.channel === 'chat' ? m.chatLength : m.facts.time}>{started === null ? <span className="muted">{m.none}</span> : ended ? (entered === null ? <span className="muted">{m.none}</span> : formatDurationWords((entered - started) / 1000)) : <Timer since={started} frozen={frozen} />}</Fact>
       {!ended && <Fact label={m.facts.inStep}>{entered === null ? <span className="muted">{m.none}</span> : <Timer since={entered} frozen={frozen} />}</Fact>}
       <Fact label={m.facts.trace}>
         {call.traceId === null && call.traceRef === null ? (
@@ -295,11 +297,14 @@ export default function CallDetailScreen({ flowView }: CallDetailScreenProps) {
     h1?.focus();
   }, [cid]);
 
+  const chat = query.data?.channel === 'chat';
+  const pageTitle = query.data?.line == null ? (chat ? m.chatTitleNoLine : m.titleNoLine) : (chat ? m.chatTitle : m.title)(lineName(query.data.line));
+
   return (
     <div data-testid={wallTestIds.detail} className={cx('detail', live.status === 'reconnecting' && 'stale')}>
       <a href="/wall" onClick={(event) => { event.preventDefault(); navigate('/wall'); }}>{m.back}</a>
       <div ref={head}>
-        <PageHeader title={query.data?.line == null ? m.titleNoLine : m.title(lineName(query.data.line))} />
+        <PageHeader title={pageTitle} />
       </div>
       <div className="row detail-head">
         <span className="xs muted mono">{cid}</span>

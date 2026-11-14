@@ -55,6 +55,13 @@ describe('call events: parsing', () => {
     expect(event).toMatchObject({ type: 'call.started', call: { id: 'n', stepType: 'say', traceId: null } });
   });
 
+  it('call.started channel: absent is voice, chat is kept, an unknown string is kept', () => {
+    const wire = { id: 'n', line: 'main', flow: 'f', version: 'v1', step: 's', step_type: 'say', agent: null, tier: 'unverified', state: 'live', started_at: AT, step_entered_at: AT, trace_id: null, can: [] };
+    expect(mustParse('call.started', wire)).toMatchObject({ call: { channel: 'voice' } });
+    expect(mustParse('call.started', { ...wire, channel: 'chat' })).toMatchObject({ call: { channel: 'chat' } });
+    expect(mustParse('call.started', { ...wire, channel: 'fax' })).toMatchObject({ call: { channel: 'fax' } });
+  });
+
   it('ignores call.upsert, bad shapes and the old payloads', () => {
     expect(parseLiveEvent('call.upsert', '{}')).toBeUndefined();
     expect(parseLiveEvent('call.step', '{"id":"a"}')).toBeUndefined();

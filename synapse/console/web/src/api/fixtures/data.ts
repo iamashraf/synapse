@@ -79,6 +79,7 @@ interface WallCall {
   readonly stepType: string;
   readonly agent: string | null;
   readonly tier?: string;
+  readonly channel?: 'voice' | 'chat';
   readonly state?: 'live' | 'ended';
   readonly endedReason?: string;
   readonly startedAgo: number;
@@ -89,7 +90,7 @@ interface WallCall {
 }
 
 const wallItem = (w: WallCall, index: number): CallSummary => ({
-  id: w.id, line: w.line, flow: w.flow, version: w.version, step: w.step, stepType: w.stepType, agent: w.agent,
+  id: w.id, channel: w.channel ?? 'voice', line: w.line, flow: w.flow, version: w.version, step: w.step, stepType: w.stepType, agent: w.agent,
   tier: w.tier ?? 'unverified', state: w.state ?? 'live', startedAt: ago(w.startedAgo), stepEnteredAt: ago(w.enteredAgo),
   traceId: w.traced === undefined ? null : hex32(0xa00 + index),
   endedReason: w.endedReason ?? null,
@@ -118,6 +119,8 @@ const wallCalls: readonly WallCall[] = [
     transcript: [turn(80, 'caller', 'Let me talk to a person.')], path: [visit(85, 'greet', 'start'), visit(30, 'handoff', 'failed')] },
   { id: 'e6a2', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_04', stepType: 'collect', agent: null, startedAgo: 150, enteredAgo: 25,
     transcript: [turn(140, 'agent', 'Hours question 1.'), turn(120, 'caller', 'The north branch.')], path: [visit(145, 'step_01', 'start'), visit(25, 'step_04', 'done')] },
+  { id: 'k1c7', channel: 'chat', line: 'main', flow: 'card-lost', version: 'v002', step: 'ask_card', stepType: 'collect', agent: null, startedAgo: 60, enteredAgo: 20,
+    transcript: [turn(55, 'caller', 'Hi, I lost my card.'), turn(50, 'agent', 'Sorry to hear that. Which card is it?')], path: [visit(58, 'greet', 'start'), visit(20, 'ask_card', 'done')] },
   { id: 'f7b3', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_01', stepType: 'say', agent: null, startedAgo: 12, enteredAgo: 12 },
   { id: 'g8c4', line: 'test-line', flow: 'card-lost', version: 'v003', step: 'finish', stepType: 'end', agent: null, state: 'ended', endedReason: 'hangup', startedAgo: 900, enteredAgo: 700, traced: 'both',
     transcript: [turn(890, 'caller', 'Thanks, that is all.')], path: [visit(895, 'greet', 'start'), visit(700, 'finish', 'no')] },

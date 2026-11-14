@@ -71,11 +71,19 @@ describe('live wall', () => {
     expect(row?.textContent).not.toContain('Untrusted text');
   });
 
+  it('shows a Call pill on voice rows and a Chat pill on chat rows', async () => {
+    await openWall();
+    const rows = within(table()).getAllByRole('row');
+    const rowOf = (id: string) => rows.find((r) => r.textContent.includes(id))!;
+    expect(within(rowOf('a210')).getByText('Call')).toBeTruthy();
+    expect(within(rowOf('k1c7')).getByText('Chat')).toBeTruthy();
+  });
+
   it('renders the fixture calls with the contract columns and the page header', async () => {
     await openWall();
     expect(screen.getByRole('heading', { level: 1, name: 'Live wall' })).toBeTruthy();
     const tbl = table();
-    expect(within(tbl).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Call', 'State', 'Line and flow', 'Step', 'Handled by', 'Duration', 'In step', 'Verification']);
+    expect(within(tbl).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Call', 'State', 'Type', 'Line and flow', 'Step', 'Handled by', 'Duration', 'In step', 'Verification']);
     expect(rowIds()).toEqual(fixtureCalls.map((c) => c.id));
     const first = within(tbl).getAllByRole('row')[1];
     expect(first?.textContent).toContain('Main line, card-lost v2');
@@ -120,7 +128,7 @@ describe('live wall', () => {
     renderApp('/wall', { createSource: () => source });
     await screen.findByRole('table', { name: 'Live calls' });
     const cells = within(wallRow(within(table()).getAllByRole('row'), 'nul1')).getAllByRole('cell');
-    expect(cells[2]?.textContent).toBe('-');
+    expect(cells[3]?.textContent).toBe('-');
     expect(screen.queryByTestId(wallTestIds.error)).toBeNull();
     expect(table().textContent).not.toMatch(/NaN|null|undefined/);
     source.emit('call.started', { ...bad, id: 'nul2' });
@@ -175,7 +183,7 @@ describe('live wall', () => {
     expect(rowIds()).toEqual(['b7c4', 'g8c4', 'h9d5', 'i0e6']);
     await userEvent.click(screen.getByRole('button', { name: 'Live' }));
     expect(rowIds()).not.toContain('b7c4');
-    expect(rowIds()).toHaveLength(7);
+    expect(rowIds()).toHaveLength(8);
   });
 
   it('says why each ended call ended, in plain words, and marks the row for the browser spec', async () => {

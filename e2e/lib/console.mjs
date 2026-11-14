@@ -68,3 +68,17 @@ export function leaks(text, { pin, card, last4 = card.slice(-4), tokens = [] }) 
   tokens.forEach((t, i) => { if (t && text.includes(t)) found.push(`token ${i + 1}`); });
   return found;
 }
+
+// The streaming guard's verdict. `rx` are the arrival times (ms) of the call's caller `call.transcript` events on the console's
+// event stream, `shown` when the open call-detail page showed each of those lines (undefined if it never did). Returns what is
+// wrong, or [] when the lines streamed: spread across the call, and on the page soon after their event arrived.
+export function streamingProblems(rx, shown, { maxRenderLagMs = 3000, minSpreadMs = 8000 } = {}) {
+  const out = [];
+  if (rx.length < 2) out.push('fewer than two transcript events arrived');
+  else if (rx.at(-1) - rx[0] < minSpreadMs) out.push(`the transcript events arrived within ${rx.at(-1) - rx[0]} ms of each other: batched, not streamed`);
+  rx.forEach((t, i) => {
+    if (shown[i] === undefined) out.push(`line ${i + 1} never showed on the open detail page`);
+    else if (shown[i] - t > maxRenderLagMs) out.push(`line ${i + 1} showed ${shown[i] - t} ms after its event arrived`);
+  });
+  return out;
+}

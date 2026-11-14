@@ -137,6 +137,14 @@ def _no_tokens() -> dict[str, int]:
     return {"input": 0, "cache_read": 0, "cache_creation": 0, "output": 0}
 
 
+def _reply_speech():
+    """The speech handle of the reply being generated, which carries what llm_node yields. Not session.current_speech: the model
+    starts before the reply's speech does, so that can be the advice disclosure or a filler. The library sets this context
+    variable for the reply's task. It is private; None (outside a reply) arms nothing."""
+    from livekit.agents.voice.agent_activity import _SpeechHandleContextVar
+    return _SpeechHandleContextVar.get(None)
+
+
 _YES = {"yes", "yeah", "yep", "yes please", "yeah please", "yes pass it on", "pass it on", "please do", "yes please do", "sure", "sure please",
         "okay yes", "ok yes", "yes okay", "yes ok"}   # exactly these, whatever the case or punctuation; nothing else is a yes to a human offer
 
@@ -246,7 +254,7 @@ class KnowledgeAgent(SynapseAgent):
         """Keep the offer for the caller's next turn when this reply spoke one. The trigger comes from the status, the
         caller's words and the searches; the offer counts only if its line was in what was said. It is answerable only
         once its speech has finished playing: the turn after it checks that (see _answer_offer)."""
-        speech, self._speech = self._speech or self.session.current_speech, None
+        speech, self._speech = self._speech or _reply_speech(), None
         if speech is None or not self._can_escalate():
             return None
         topic = regulated_topic(self._asked)

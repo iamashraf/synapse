@@ -159,7 +159,7 @@ def redact_secrets(text: str) -> str:
 
 def mask_display(text: str) -> str:
     """The one masker for text shown to a person (the console, the wall, the transcript view): mask_output(redact_keypad(text)),
-    the chain the stored call summary, the transcript and the trace export use. Tokens, keys and customer ids are withheld whole (redact_secrets). A PIN, a card's last four and a card number
+    the chain the stored call summary and the transcript use (the trace export, synapse/tracing.py, does not call this: it masks span text with its own mask_text, which leaves tokens, keys and customer ids). Tokens, keys and customer ids are withheld whole (redact_secrets). A PIN, a card's last four and a card number
     are withheld in any written or spoken form; ordinary words and short names ("lost_card", "unverified", "step 2") are
     unchanged. Do not pass ids (a 32-hex call id would be partly rewritten): show those as they are, by key."""
     return mask_output(redact_keypad(redact_secrets(text)))

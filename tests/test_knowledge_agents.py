@@ -792,3 +792,78 @@ def test_an_offer_that_was_not_spoken_cannot_be_accepted(tmp_path):
     finally:
         knowledge.PLACEMENT = was
     assert h.escalations() == []
+
+
+# --- round 2: the offer is armed on the speech that carries it
+
+QADV = "Should I invest in shares"
+ADV_ANSWER = "The Cash ISA pays 3.10% AER [1]."
+
+
+def _advice_harness(tmp_path):
+    return kharness(tmp_path, knowledge={QADV: ISA}, responses=[say(QADV, ADV_ANSWER)], audio=0.4)
+
+
+def test_a_yes_over_the_answer_after_the_disclosure_played_is_not_an_answer(tmp_path, placement):
+    """The disclosure is said first and the reply is generated while it plays; the offer belongs to the reply's own speech."""
+    from livekit.agents import StopResponse
+    h = _advice_harness(tmp_path)
+    handles = []
+    h.session.on("speech_created", lambda ev: handles.append(ev.speech_handle))
+
+    async def go():
+        agent = h.session.current_agent
+        run = None
+        try:
+            await agent.on_user_turn_completed(h.session.history.copy(), llm.ChatMessage(role="user", content=[QADV]))
+            run = h.session.run(user_input=QADV)
+        except StopResponse:
+            pass
+        for _ in range(400):   # until the disclosure has played and the answer is still playing
+            await asyncio.sleep(0.02)
+            if len(handles) >= 2 and handles[0].done() and not handles[-1].done():
+                break
+        assert len(handles) >= 2 and handles[0].done() and not handles[-1].done(), "the answer was not playing after the disclosure"
+        try:
+            await agent.on_user_turn_completed(h.session.history.copy(), llm.ChatMessage(role="user", content=["yes"]))
+        except StopResponse:
+            pass
+        if run is not None:
+            await run
+        await h._settle_after_stop()
+    h.runner.run(go())
+    assert h.escalations() == [] and ESCALATION_NOTED not in h.assistant_texts()
+
+
+def test_after_the_answer_played_a_yes_escalates_on_a_regulated_advice_question(tmp_path, placement):
+    h = _advice_harness(tmp_path)
+    h.run(QADV)
+    assert h.assistant_texts()[-1].endswith(REGULATED_OFFER)
+    h.run("yes")
+    assert len(h.escalations()) == 1 and h.escalations()[0]["trigger"] == "regulated_topic"
+
+
+def test_an_interrupted_offer_is_disarmed(tmp_path):
+    h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}, audio=1.0)
+    h.deps.client.calls.clear()
+
+    async def go():
+        from livekit.agents import StopResponse
+        agent = h.session.current_agent
+        try:
+            await agent.on_user_turn_completed(h.session.history.copy(), llm.ChatMessage(role="user", content=[U]))
+        except StopResponse:
+            pass
+        await asyncio.sleep(0.2)
+        await h.session.interrupt(force=True)   # the caller talks over the offer and it is cut off
+        await asyncio.sleep(0.1)
+    h.runner.run(go())
+    h.run("yes")   # a yes after the cut: the offer was never heard
+    assert h.escalations() == []
+
+
+def test_no_speech_handle_arms_nothing(tmp_path):
+    h = kharness(tmp_path)
+    agent = h.session.current_agent
+    agent._asked, agent._low, agent._speech = U, False, None
+    assert agent._arm_offer("a" * 32, "refused_in_code", [], [], knowledge_refusal() + " " + HUMAN_OFFER) is None and agent._pending is None

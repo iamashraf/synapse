@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /* global console, process */
-export const FORBIDDEN = ['synapse-fixture-data-v1', 'fixtureTransport', 'Ari Admin', 'card-lost'];
+export const FORBIDDEN = ['synapse-fixture-data-v1', 'fixtureTransport', 'Ari Admin', 'card-lost', 'Caller ending 6042', 'Ines Duarte', 'Sol Supervisor'];
 
 /** Pure: returns "file: marker" for every forbidden string found in any entry. */
 export function scanEntries(entries) {

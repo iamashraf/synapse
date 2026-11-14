@@ -1657,6 +1657,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 info = flowstate.step_info(call.get("flow"))
             if reason := flow_refusal(info, name, FLOW_CATALOGUE):  # extra, never instead of the library's decision
                 refuse(reason)
+            def shown(last4):  # a keypad factor: below strong_verified (a voice match) the caller sees it masked
+                return last4 if meets_tier(rec.tier, "strong_verified") else "****"
             if name == "get_balance":
                 (cents,) = bank.execute("SELECT COALESCE(SUM(balance_cents),0) FROM accounts WHERE customer_id=?", (cust,)).fetchone()
                 result = {"balance": f"{cents / 100:,.2f}"}
@@ -1671,7 +1673,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 ordered = {r[0] for r in bank.execute("SELECT card_id FROM card_orders WHERE customer_id=?", (cust,))}
                 handle_of = {v: k for k, v in call["handles"].items()}
                 # the last 4 is a keypad factor: it is given only here, after verification, and never stored (rec holds kind and status)
-                result = {"cards": [{"card": handle_of[r[0]], "kind": r[1], "last4": r[2], "status": r[3], "ordered": r[0] in ordered}
+                result = {"cards": [{"card": handle_of[r[0]], "kind": r[1], "last4": shown(r[2]), "status": r[3], "ordered": r[0] in ordered}
                                     for r in rows if r[0] in handle_of]}
             else:
                 kind, last4, status = bank.execute("SELECT kind,last4,status FROM cards WHERE card_id=?", (real,)).fetchone()
@@ -1686,7 +1688,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     flow_move(call, "confirm_order_replacement_card", refuse)
                     call["pending"] = {"card_id": real, "confirmed_at": None, "action": "order_card"}
                     rec.set_pending(f"replace {kind} card")
-                    result = {"card": body.card, "kind": kind, "last4": last4}
+                    result = {"card": body.card, "kind": kind, "last4": shown(last4)}
                 elif name == "confirm_order_card":
                     flow_move(call, "yes", refuse)
                     call["pending"]["confirmed_at"] = time.monotonic()
@@ -1702,7 +1704,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     call["pending"] = {"card_id": real, "confirmed_at": None, "action": "freeze_card"}
                     rec.set_fact("card", f"{kind} card")
                     rec.set_pending(f"freeze {kind} card")
-                    result = {"card": body.card, "kind": kind, "last4": last4}
+                    result = {"card": body.card, "kind": kind, "last4": shown(last4)}
                 elif name == "confirm_freeze":
                     flow_move(call, "yes", refuse)  # before the yes is recorded
                     call["pending"]["confirmed_at"] = time.monotonic()

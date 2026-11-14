@@ -45,6 +45,16 @@ def test_state_carries_the_tier_for_memory_and_the_voice_caller_is_refused_recal
         assert d.allow is allow, tier
 
 
+def test_the_card_last4_is_masked_below_strong_and_shown_after_the_date_of_birth(tmp_path, on):
+    env = make_env(tmp_path)
+    joined_by_voice(env)
+    cards = act(env, "list_cards").json()["cards"]
+    assert cards and all(c["last4"] == "****" for c in cards)
+    assert act(env, "request_freeze", "card-1").json()["last4"] == "****"
+    assert dob(env, DOB).status_code == 200
+    assert all(c["last4"] != "****" for c in act(env, "list_cards").json()["cards"])
+
+
 def test_the_same_voice_is_still_refused_account_data_replacement_order_and_dispute(tmp_path, on):
     env = make_env(tmp_path)
     joined_by_voice(env)

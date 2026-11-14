@@ -226,6 +226,15 @@ describe('caller page: call', () => {
     expect(r).toBe('unavailable');
   });
 
+  it('verify adds no PIN received line when no request was sent', async () => {
+    const f = fake({ verify: () => Promise.resolve({ ok: false, unavailable: true }) });
+    setCallerTransportFactory(() => f.transport);
+    const { result } = renderHook(() => useCaller());
+    await act(async () => { await result.current.start(target); });
+    await act(async () => { await result.current.verify({ pin: '1' }); });
+    expect(result.current.thread.some((m) => m.text.startsWith('PIN received'))).toBe(false);
+  });
+
   it('verify returns ok:false when the transport throws', async () => {
     const f = fake({ verify: () => Promise.reject(new TransportError('service')) });
     setCallerTransportFactory(() => f.transport);

@@ -173,6 +173,24 @@ describe('real caller: verify identity from the demo route', () => {
     expect(requests.filter((r) => r.url === '/api/demo/simulator').length).toBe(1);
   });
 
+  it('the demo ids win over fields in the input', async () => {
+    const h = setup((url) => created(url) ?? demo(url) ?? (url.endsWith('/verify') ? json({ state: 'verified' }) : new Promise<Response>(() => undefined)));
+    await h.t.create('chat', 'l', 'Daniel Okoye');
+    await h.t.verify({ pin: '1', customer_id: 'EVIL', card_last4: '0000' } as never);
+    expect(verifyBody(h.requests)).toEqual([{ customer_id: 'C1002', pin: '1', card_last4: '3333' }]);
+  });
+
+  it('does not cache a failed fetch: the next verify retries', async () => {
+    let n = 0;
+    const { t, requests } = setup((url) => created(url) ?? (url === '/api/demo/simulator' ? (++n === 1 ? json({}, 500) : json(callers)) : url.endsWith('/verify') ? json({ state: 'verified' }) : new Promise<Response>(() => undefined)));
+    await t.create('chat', 'l', 'Daniel Okoye');
+    expect(await t.verify({ pin: '1' })).toEqual({ ok: false, unavailable: true });
+    expect(await t.verify({ pin: '1' })).toEqual({ ok: true });
+    expect(verifyBody(requests)).toHaveLength(1);
+    await t.verify({ pin: '1' });
+    expect(n).toBe(2);
+  });
+
   it.each([
     ['404', () => json({}, 404)],
     ['403', () => json({ detail: 'forbidden' }, 403)],

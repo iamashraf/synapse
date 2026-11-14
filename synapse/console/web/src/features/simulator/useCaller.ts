@@ -192,7 +192,7 @@ export function useCaller() {
     const { ok, unavailable } = (await transport.current?.verify(input).catch(() => ({ ok: false, unavailable: undefined }))) ?? { ok: false, unavailable: undefined };
     if (ok) setVerified(true);
     if (channel === 'chat') {
-      if (input.pin) append({ from: 'system', icon: 'lock', text: messages.chat.pinReceived, at: Date.now() });
+      if (input.pin && !unavailable) append({ from: 'system', icon: 'lock', text: messages.chat.pinReceived, at: Date.now() });
     }
     return unavailable ? 'unavailable' : ok;
   }, [append, channel]);

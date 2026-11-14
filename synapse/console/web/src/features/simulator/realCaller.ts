@@ -80,17 +80,18 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
     if (token) headers[KEYPAD_HEADER] = token;
     return doFetch(path, { method: 'POST', signal: abort.signal, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   };
-  /** The demo route's callers by first name. Anything not a short string is dropped; failures give an empty map. Cached for the page. */
+  /** The demo route's callers by first name. Anything not a short string is dropped; failures give an empty map and are not cached. Success is cached for the page. */
   const loadIdentities = () => (identities ??= (async () => {
     const found = new Map<string, { customer_id: string; card_last4: string }>();
     try {
       const res = await doFetch(callerEndpoints.demoCallers, { signal: abort.signal });
+      if (res.status !== 200) identities = undefined; // a failure is not cached: the next verify retries
       const list = res.status === 200 ? ((await res.json()) as { callers?: unknown }).callers : undefined;
       for (const c of Array.isArray(list) ? list : []) {
         const { name, customer_id, card_last4 } = (c ?? {}) as Record<string, unknown>;
         if ([name, customer_id, card_last4].every((v) => typeof v === 'string' && v.length > 0 && v.length <= 64)) found.set(name as string, { customer_id: customer_id as string, card_last4: card_last4 as string });
       }
-    } catch { /* unavailable */ }
+    } catch { identities = undefined; /* unavailable, retried next time */ }
     return found;
   })());
   const finish = (reason: EndReason) => { if (closed) return; closed = true; abort.abort(); emit({ type: 'ended', reason }); };
@@ -159,7 +160,7 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
       if (!callId) throw new TransportError('session');
       const who = (await loadIdentities()).get(customerName.trim().split(/\s+/)[0] ?? '');
       if (!who) return { ok: false, unavailable: true };
-      const res = await call(callerEndpoints.verify(callId), { customer_id: who.customer_id, ...input, card_last4: who.card_last4 }).catch(() => { throw new TransportError('service'); });
+      const res = await call(callerEndpoints.verify(callId), { ...input, customer_id: who.customer_id, card_last4: who.card_last4 }).catch(() => { throw new TransportError('service'); });
       // Any non-200 is the uniform cannot-verify answer.
       const body = res.status === 200 ? ((await res.json().catch(() => ({}))) as { state?: unknown }) : {};
       return { ok: body.state === 'verified' };

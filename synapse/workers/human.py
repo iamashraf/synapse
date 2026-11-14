@@ -25,8 +25,7 @@ def make_request_human_tool():
         # own claim kind, so a transfer in the same turn (either order) is refused, and so is a second request
         if agent._claim == "human" or not agent._claim_turn("human"):
             raise StopResponse()
-        try:
-            answer = await deps.client.escalate("caller_request", reason, None)
+        def apply(answer):
             for d in answer.get("directives", []):
                 line = escalation_line(d["key"], d.get("display_name"))
                 if line:
@@ -37,9 +36,21 @@ def make_request_human_tool():
                 deps.mode = answer["mode"]
                 if getattr(deps, "pump", None) is not None:
                     deps.pump.mode = answer["mode"]  # the pump's fail-safe is keyed on its own mode
+        try:
+            apply(await deps.client.escalate("caller_request", reason, None))
         except Exception as e:
             log.warning("request_human failed: %s", type(e).__name__)
-            # a flow edge to a person with the flag off lands here (no route): the caller is told and the agent carries on
-            session.say(UNAVAILABLE)
+            # a timeout may have come after call-state queued the caller: ask it, so the caller is not told "I'll keep helping
+            # you myself" and then "queued". A flow edge to a person with the flag off lands here too (no route): UNAVAILABLE.
+            try:
+                after = deps.pump.after if getattr(deps, "pump", None) is not None else 0
+                answer = await deps.client.directives(after, 0)
+                queued = answer.get("mode") == "waiting"
+            except Exception:
+                answer, queued = None, False
+            if queued:
+                apply(answer)
+            else:
+                session.say(UNAVAILABLE)
         raise StopResponse()
     return request_human

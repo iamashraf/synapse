@@ -36,7 +36,7 @@ MODEL_UNAVAILABLE = "Sorry, we can't take your call right now. Please try again 
 FILLER = ("Let me check that.", "Still working on it, thanks for waiting.")
 FILLER_DELAY = 0.6  # seconds of silence before the first filler
 FILLER_INTERVAL = 3.4  # seconds between fillers
-from synapse.workers.escalation_lines import ESCALATION, escalation_line  # noqa: F401  (re-exported)
+from synapse.workers.escalation_lines import ESCALATION, UNAVAILABLE, escalation_line  # noqa: F401  (re-exported)
 RESUME_LINE = "Sorry, I lost the line for a moment. I'm back."
 RESUME_FAILED = "Sorry, I can't pick this call back up. Please call back in a few minutes. Goodbye."
 RESUME_CONTINUE = ("The line dropped and you took over. Use the handoff note. Do not repeat anything already done. "
@@ -186,7 +186,7 @@ def fixed_lines() -> tuple[str, ...]:
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, ORDER_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, RESUME_FAILED, STT_DOWN_TEXT, LAPSE,
             FILTER_APOLOGY, KNOWLEDGE_DOWN, BANK_DOWN, ACK_LINE, MODEL_UNAVAILABLE,
-            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, *FILLER)
+            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, *FILLER)
 
 
 # The written-text set for channel "chat": the same names as this module, so a call site reads `deps.lines.X` and gets

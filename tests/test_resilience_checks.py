@@ -244,8 +244,8 @@ def test_C_a_failing_escalate_route_says_the_fixed_unavailable_line_and_the_call
     assert said == [UNAVAILABLE] and deps.mode == "active"
 
 
-def test_C_the_unavailable_line_is_worker_only_text_outside_the_pre_rendered_fixed_set():
-    assert UNAVAILABLE not in lines.fixed_lines()
+def test_C_the_unavailable_line_is_in_the_pre_rendered_fixed_set():
+    assert UNAVAILABLE in lines.fixed_lines()
 
 
 def test_C_nobody_ready_is_the_fixed_nobody_line_and_the_mode_stays_active():
@@ -271,34 +271,31 @@ def test_C_a_request_human_with_the_route_absent_leaves_the_flow_position_and_th
     assert h.assistant_texts()[-1] == "Sure."
 
 
-def test_C_a_timeout_after_the_server_queued_the_caller_says_unavailable_then_the_pump_corrects_the_mode():
-    """Ambiguous timeout: call-state queued the caller but the answer was lost. The caller hears UNAVAILABLE ('I'll keep
-    helping you myself'); the pump's next poll delivers the queued directive and mode=waiting, so the agent then goes quiet
-    and the queued line follows. Pins the sequence (a contradiction, not a hang)."""
-    async def go():
-        async def esc(*a, **k):
-            raise httpx.ReadTimeout("slow")
-        ctx, deps, said = human_ctx(SimpleNamespace(escalate=esc))
-        with pytest.raises(StopResponse):
-            await make_request_human_tool()(ctx, reason="asked_for_person")
+def test_C_a_timeout_after_the_server_queued_the_caller_says_queued_not_unavailable():
+    """Ambiguous timeout: call-state queued the caller but the answer was lost. The tool asks call-state (one read, no wait):
+    the caller hears the queued line and the mode is waiting; UNAVAILABLE ('I'll keep helping you myself') is never said."""
+    async def esc(*a, **k):
+        raise httpx.ReadTimeout("slow")
 
-        class Poll:
-            n = 0
+    async def directives(after, wait):
+        assert wait == 0
+        return {"directives": [{"seq": 1, "key": "queued"}], "mode": "waiting"}
+    ctx, deps, said = human_ctx(SimpleNamespace(escalate=esc, directives=directives))
+    with pytest.raises(StopResponse):
+        asyncio.run(make_request_human_tool()(ctx, reason="asked_for_person"))
+    assert said == [escalation_line("queued")] and deps.mode == "waiting"
 
-            async def directives(self, after, wait):
-                self.n += 1
-                if self.n > 1:
-                    raise asyncio.CancelledError
-                return {"directives": [{"seq": 1, "key": "queued"}], "mode": "waiting"}
 
-        async def speak(t):
-            said.append(t)
-        pump = DirectivePump(Poll(), speak, lambda m: setattr(deps, "mode", m), backoff=0)
-        with pytest.raises(asyncio.CancelledError):
-            await pump.run()
-        return said, deps
-    said, deps = asyncio.run(go())
-    assert said[0] == UNAVAILABLE and escalation_line("queued") in said and deps.mode == "waiting"
+def test_C_a_timeout_when_the_server_did_not_queue_the_caller_still_says_unavailable():
+    async def esc(*a, **k):
+        raise httpx.ReadTimeout("slow")
+
+    async def directives(after, wait):
+        return {"directives": [], "mode": "active"}
+    ctx, deps, said = human_ctx(SimpleNamespace(escalate=esc, directives=directives))
+    with pytest.raises(StopResponse):
+        asyncio.run(make_request_human_tool()(ctx, reason="asked_for_person"))
+    assert said == [UNAVAILABLE] and deps.mode == "active"
 
 
 # ---------------------------------------------------------------- D: recall failing

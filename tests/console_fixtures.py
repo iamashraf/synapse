@@ -10,7 +10,7 @@ from synapse.console.app import create_app
 from synapse.console.callstate_client import CallStateDown
 from synapse.console.calls_api import CallsConfig
 from synapse.tracing import inject_headers
-from synapse.console.flows_api import FlowsConfig
+from synapse.console.flows_api import AdoptResult, FlowsConfig
 from synapse.flow import loader
 from synapse.flow.graphview import graph_view
 
@@ -48,6 +48,8 @@ class Env:
             two_published(self.root, self.prompts)
         elif seed == "candidate":
             add(self.root, self.prompts)
+        if not cfg.pop("fail_closed", False):  # the test-only adopter; the real default refuses when call-state is absent
+            cfg.setdefault("adopt", lambda flow, version: AdoptResult(True))
         self.events, self.audit = [], Rows()
         self.cfg = FlowsConfig(root=self.root, prompts_root=self.prompts,
                                publish_event=lambda k, p: self.events.append((k, p)), **cfg)
@@ -111,6 +113,7 @@ class FakeCallState:
         self.down = self.garbage = self.fail_get = False
         self.gap_before = 0
         self.requests, self.traceparents = [], []
+        self.verified, self.lines_map = True, {}
 
     def _go(self, what):
         self.requests.append(what)
@@ -201,7 +204,7 @@ class FakeCallState:
 
     async def reload_flows(self):
         self._go(("reload",))
-        return {"verified": True, "set_sha": "0" * 64, "head": "x", "lines": {}}
+        return {"verified": self.verified, "set_sha": "0" * 64, "head": "x", "lines": self.lines_map}
 
     adopted = reload_flows
 

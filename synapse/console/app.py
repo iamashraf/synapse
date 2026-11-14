@@ -24,7 +24,8 @@ from .throttle import RateLimit, Throttle
 from .users import Users
 from .errors import ApiError
 from .calls_api import CallsConfig, build_router as build_calls_router, make_hub
-from .flows_api import FlowsConfig, build_router as build_flows_router
+from .flows_api import FlowsConfig, _adopt_refused, build_router as build_flows_router
+from .adopt import make_adopter
 
 MAX_BODY = 1024 * 1024  # the API carries JSON documents, nothing large
 
@@ -158,6 +159,8 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         if flows is not None:
             sink = flows.publish_event  # the configured sink still gets every event; the hub gets it too
             flows = dataclasses.replace(flows, publish_event=lambda kind, payload: (sink(kind, payload), hub.publish(kind, payload)))
+            if flows.adopt is _adopt_refused and calls.client is not None:
+                flows.adopt = make_adopter(calls.client, hub, flows)
             app.include_router(build_flows_router(flows))
         app.include_router(build_calls_router(calls, hub))
     for r in routers:

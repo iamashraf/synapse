@@ -41,6 +41,7 @@ RESUME_FAILED = "Sorry, I can't pick this call back up. Please call back in a fe
 RESUME_CONTINUE = ("The line dropped and you took over. Use the handoff note. Do not repeat anything already done. "
                    "Ask the caller what they still need.")
 KNOWLEDGE_DOWN = "Sorry, I can't look that up right now. Please try again in a moment."
+BANK_DOWN = "Sorry, I can't reach the bank right now. Please try again in a moment."
 ACK_LINE = "You're welcome. Let me know if there's anything else."
 ADVICE_DISCLOSURE = "I can tell you about our products, but I can't give advice or say what's right for you."
 PARTIAL_LINE = "I can't confirm the rest of that from our information."
@@ -183,7 +184,7 @@ def fixed_lines() -> tuple[str, ...]:
     return (GREETING, *(transfer_line(t) for t in targets), BACK_AT_MENU, ENTRY_FAILED, KEYPAD_ENTRY, HOP_LIMIT, TRANSFER_NOT_POSSIBLE,
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, RESUME_FAILED, STT_DOWN_TEXT, LAPSE,
-            FILTER_APOLOGY, KNOWLEDGE_DOWN, ACK_LINE, MODEL_UNAVAILABLE,
+            FILTER_APOLOGY, KNOWLEDGE_DOWN, BANK_DOWN, ACK_LINE, MODEL_UNAVAILABLE,
             ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, *FILLER)
 
 

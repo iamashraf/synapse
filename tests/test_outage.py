@@ -5,6 +5,8 @@ import pytest
 from fake_llm import call, say
 from session_harness import Down, lost_card_harness
 
+from synapse.workers import lines
+
 # (agent, tool, arguments, the service that is down). Tools that need the session (transfer) are not in the table.
 SERVICE_TOOLS = [
     ("lost_card", "list_cards", {}, "callstate"),
@@ -38,6 +40,12 @@ def outage_harness(tmp_path, service, responses=()):
 def test_service_tools_degrade(tmp_path, agent, tool, args, service):
     assert agent == "lost_card"
     h = outage_harness(tmp_path, service, [call("x", tool, **args)])
+    if service == "callstate":  # the caller hears the fixed BANK_DOWN line, said by code (test_resilience_checks)
+        h.run("x")
+        assert [s.text for s in h.says][-1] == lines.BANK_DOWN
+        h.run("hello again")
+        assert h.session.current_agent is not None and len(h.llm.requests) >= 2  # the second turn reached the model
+        return
     out = h.tool_output("x")
     assert isinstance(out, str) and "Traceback" not in out and "Error" not in out and "secret" not in out
     assert any(w in out.lower() for w in PLAIN)

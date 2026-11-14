@@ -136,22 +136,15 @@ def test_B_a_failed_record_read_never_stops_the_turn_and_says_nothing_extra(tmp_
     assert h.assistant_texts()[-1] == "How can I help?" and not [s for s in h.says if s.text != lines.GREETING]
 
 
-def test_B_a_bank_tool_with_call_state_down_returns_plain_text_to_the_model_and_leaks_nothing(tmp_path):
-    h = lost_card_harness(tmp_path, responses=[call("cards", "list_cards"), call("balance", "check_balance"),
-                                               call("txns", "list_transactions")], client=Down())
-    for t in ("cards", "balance", "txns"):
-        out = h.tool_output(t)
-        assert out == "Cannot reach the bank right now. Tell the caller you cannot help at the moment."
-
-
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="DEFECT (should-fix): with call-state down, list_cards / check_balance / list_transactions / "
-                   "request_freeze / order_replacement_card / check_verification return an instruction string to the model; the "
-                   "caller hears whatever the MODEL says (not a fixed lines.py line, and it may promise). Fix: say a fixed "
-                   "BANK_DOWN line by code and raise StopResponse in those excepts (as knowledge does with KNOWLEDGE_DOWN).")
-def test_B_the_caller_hears_a_fixed_line_when_the_bank_is_down(tmp_path):
-    h = lost_card_harness(tmp_path, responses=[call("cards", "list_cards")], client=Down())
-    h.run("cards")
-    assert any(s.text in lines.fixed_lines() for s in h.says if s.text != lines.GREETING)
+@pytest.mark.parametrize("tool,args", [("list_cards", {}), ("check_balance", {}), ("list_transactions", {}),
+                                       ("request_freeze", {"card": "card-1"}), ("order_replacement_card", {"card": "card-1"})])
+def test_B_the_caller_hears_a_fixed_line_when_the_bank_is_down(tmp_path, tool, args):
+    """Each bank tool with call-state down: BANK_DOWN said by code (in the fixed set), no instruction text for the model."""
+    h = lost_card_harness(tmp_path, responses=[call("go", tool, **args)], client=Down())
+    h.run("go")
+    spoken = [s.text for s in h.says if s.text != lines.GREETING]
+    assert spoken == [lines.BANK_DOWN] and lines.BANK_DOWN in lines.fixed_lines()
+    assert h.tool_outputs() == [""]  # StopResponse: the model gets no tool result to word
 
 
 def test_B_call_state_dying_during_the_read_back_ends_in_the_fixed_failed_line_and_no_exception(tmp_path):
@@ -366,11 +359,12 @@ def test_D_a_null_entries_answer_is_not_reported_as_no_earlier_calls():
     assert out == "Earlier calls are not available right now."
 
 
-def test_D_front_door_has_no_recall_and_its_only_call_state_read_degrades_to_plain_text():
+def test_D_front_door_has_no_recall_and_its_only_call_state_read_says_the_fixed_bank_down_line():
     assert not hasattr(front_door.FrontDoor, "recall_memory")
     a = front_door.FrontDoor.__new__(front_door.FrontDoor)
-    deps = SimpleNamespace(client=Down())
+    deps, said = SimpleNamespace(client=Down(), lines=lines), []
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(front_door.FrontDoor, "session", property(lambda self: SimpleNamespace(userdata=deps)))
-        out = asyncio.run(front_door.FrontDoor.check_verification._func(a))
-    assert out == "Cannot check right now."
+        mp.setattr(front_door.FrontDoor, "session", property(lambda self: SimpleNamespace(userdata=deps, say=said.append)))
+        with pytest.raises(StopResponse):
+            asyncio.run(front_door.FrontDoor.check_verification._func(a))
+    assert said == [lines.BANK_DOWN]

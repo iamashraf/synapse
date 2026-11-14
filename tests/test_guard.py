@@ -246,3 +246,70 @@ def test_masking_is_linear_on_long_hostile_input(unit):  # caller-controlled tex
         start = time.perf_counter()
         fn(text)
         assert time.perf_counter() - start < 1.5, (fn.__name__, unit)
+
+
+# --- short secrets given in context (a CVV, a 3-digit PIN) on final lines; bare short numbers stay readable
+@pytest.mark.parametrize("text", [
+    "the code on the back is 482", "pin 482", "my pin is 482", "cvv 482", "CVV: 482", "cvc 482", "cvv2 482",
+    "security code four eight two", "security code is 482 thanks", "the three digit code is 4 8 2", "3 digit code 482",
+    "my pin is four eight two", "the code on the back is four eight two", "the security code is four, eight, two"])
+def test_mask_display_withholds_a_short_secret_given_in_context(text):
+    out = mask_display(text)
+    assert "[number withheld]" in out and not re.search(r"\d{2,}|four|eight| 4 | 8 ", out), out
+
+
+@pytest.mark.parametrize("text", ["press 1 for cards", "I have 2 cards", "press 1 then 2", "pin", "the pin is wrong", "security code",
+                                  "the code is one of three", "I need 3 cards", "code 12", "you have 482 pounds"])
+def test_mask_display_context_rule_leaves_ordinary_short_numbers_readable(text):
+    assert mask_display(text) == text
+
+
+@pytest.mark.parametrize("text", ["verification code 482", "my verification code is four eight two", "the one-time code is 482", "one time code 482",
+                                  "otp 482", "OTP: 4 8 2", "passcode 482", "my secret number is 482", "secret number four eight two"])
+def test_mask_display_withholds_a_short_secret_after_the_other_cues(text):
+    out = mask_display(text)
+    assert "[number withheld]" in out and not re.search(r"\d{2,}|four|eight| 4 | 8 ", out), out
+
+
+@pytest.mark.parametrize("text", ["verification code", "I need a verification code", "one time", "the otp is wrong", "secret number", "a secret number of people",
+                                  "the code is one of three", "press 1 then 2 for cards"])
+def test_mask_display_other_cues_leave_ordinary_text_readable(text):
+    assert mask_display(text) == text
+
+
+# --- ruling: a line with a cue has EVERY number in it withheld; lines without one keep the 4-digit rule
+@pytest.mark.parametrize("text", [
+    "my pin, oh, wait, it's 482", "the security code, the one on the back, is 482", "the cvv, the three digit code, is 482",
+    "pin or one time code 482", "PIN for card 2 is 482", "pin #1 is 482", "my pin is 4 and 82", "my pin is four hundred and eighty two",
+    "the cvv on the back of my card is 482", "pin482", "cvv482", "otp482", "P I N 482", "p.i.n. 482", "pincode 482", "my pins are 482",
+    "cv2 482", "password is 482", "pass code 482", "security-code 482", "security  code 482", "access code 482",
+    "card security number 482", "482 is my cvv", "482, that's the security code", "pin 4;8;2", "pin 4:8:2", "pin 4_8_2", "pin 4+8+2",
+    "my PIN is 4 8 2", "pin\u00a0482", "pin ٤٨٢", "pin 4\u200b8\u200b2"])
+def test_a_cued_line_has_every_number_withheld(text):
+    out = mask_display(text)
+    assert "[number withheld]" in out and not re.search(r"\d|four|eight|two|4|8", out.replace("[number withheld]", "")), out
+
+
+@pytest.mark.parametrize("text", ["press 1 for cards", "482 pounds", "I have 2 cards", "step 2 of 3", "the pin is wrong", "pinned 3 messages", "spin 482"])
+def test_a_line_without_a_cue_keeps_short_numbers(text):
+    assert mask_display(text) == text
+
+
+def test_the_cue_does_not_cross_lines_and_masking_is_idempotent():
+    text = "my pin is 482\npress 1 for cards\n482 pounds"
+    out = mask_display(text)
+    assert out == "my pin is [number withheld]\npress 1 for cards\n482 pounds"
+    assert mask_display(out) == out
+
+
+@pytest.mark.parametrize("unit", ["pin ", "one-", "one", "one ", "pin1 ", "cvv 4 ", "one time ", "p i n ", "security ", "otp1,"])
+def test_cue_rules_are_linear_on_long_hostile_input(unit):
+    import time
+    text = unit * (100_000 // len(unit)) + ("x" if unit == "one" else "")
+    start = time.perf_counter()
+    mask_display(text)
+    assert time.perf_counter() - start < 1.5, unit
+
+
+def test_agent_wording_with_a_cue_is_masked_too_by_design():  # the whole cued line fails safe: costs a masked "4" in "your 4 digit PIN"
+    assert mask_display("your 4 digit PIN") == "your [number withheld] digit PIN"

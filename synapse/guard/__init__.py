@@ -97,6 +97,16 @@ _REPEAT_RE = re.compile(rf"(?i){_REPEAT}")
 _ONES_RE = re.compile(rf"(?i)\b{_ONES}\b")
 
 
+# A line that names a secret ("my pin is", "cvv", "security code", "otp", glued forms like pin482) has every number in it withheld,
+# whatever the order, separator ("4;8;2") or form ("four hundred and eighty two"). Lines without a cue keep the 4-digit rule, so
+# "press 1" and "482 pounds" stay readable. It masks more than the secret on that line: failing safe.
+_CUE = re.compile(r"(?i)(?<![a-z])(?:p[ .\-]{0,2}i[ .\-]{0,2}n(?: ?code)?s?|pass ?code|password|cvv2?|cvc2?|cv2|cvn|csc|"
+                  r"security[\s-]{0,3}code|verification[\s-]{0,3}code|one[\s-]{0,3}time[\s-]{0,3}code|otp|secret[\s-]{0,3}number|"
+                  r"code on the back|(?:three|3)[\s-]{0,3}digit code|access code|card security number)(?![a-z])")
+_CUED_ITEM = rf"(?:{_ITEM}|\b(?:hundred|thousand)\b)"
+_CUED_RUN = re.compile(rf"(?i){_CUED_ITEM}(?:[\s,.\-/;:_+]+(?:and\s+)?{_CUED_ITEM})*")
+
+
 def _weight(item: str) -> int:
     """How many digits an item stands for: "48" is 2, "twenty-one" is 2, "one" is 1."""
     if item[0] in "dDtT" and _REPEAT_RE.match(item):
@@ -124,6 +134,7 @@ def redact_keypad(text: str) -> str:
 
     def mask(m):
         return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= 4 else m.group()
+    text = "\n".join(_CUED_RUN.sub("[number withheld]", line) if _CUE.search(line) else line for line in text.split("\n"))
     return _RUN.sub(mask, text)
 
 

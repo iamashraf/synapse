@@ -20,7 +20,7 @@ from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor, TracerPr
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
 from opentelemetry.trace import SpanKind, Status
 
-from synapse.guard import _ITEM_RE, _RUN, _weight, mask_output, redact_keypad, redact_secrets
+from synapse.guard import _CUE, _ITEM_RE, _RUN, _weight, mask_output, redact_keypad, redact_secrets
 
 AGENT_KEY = "langfuse.observation.metadata.agent"
 AGENT_HEADER = "X-Synapse-Agent"
@@ -66,10 +66,11 @@ _LAST4 = re.compile(rf"(\bending\s+)(?:\d{{4}}(?!\d)|{_WORD}(?:[\s,.-]+{_WORD}){
 
 
 def mask_text(text: str) -> str:
-    """The house chain, mask_output(redact_keypad(text)): any run of 4 or more digits, number words, doubles or dashes
-    and spaces of any kind, in any mix, is withheld (a PIN, a card's last four, a card number), so no PIN is exported as
-    text. It also withholds a year or an amount in content text: failing safe costs a masked year. The older rules stay
-    on top: a card's last four after "ending" and a long run of digit words."""
+    """The chain, in order: redact_secrets (tokens, keys, ids), redact_keypad (a run of 4 or more digits, number words,
+    doubles, dashes and spaces of any kind is withheld, and every number on a line that names a secret: pin, cvv, otp),
+    mask_output (card numbers, a PIN after "pin"), _LAST4 (a card's last four after "ending", in digits or words), then
+    the digit-word rule below (a long run of digit words). A year or an amount in content text is withheld too: failing
+    safe costs a masked year."""
     text = _LAST4.sub(r"\1[last four masked]", mask_output(redact_keypad(redact_secrets(text))))
 
     def mask(m: re.Match) -> str:
@@ -159,19 +160,32 @@ def _digit_scalars(node: list) -> list[str] | None:
     return out
 
 
-def _mask_leaves(node):
+def _key_words(key: str) -> str:
+    """A JSON key as words, so the guard's cue list applies: "security_code" and "securityCode" read as "security code"."""
+    return re.sub(r"[_.\-]+", " ", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", key))
+
+
+def _cued(text: str) -> str:
+    """A leaf under a cue key: masked as the line "pin <text>" is, so every number in it goes."""
+    return mask_text("pin " + text)[4:]
+
+
+def _mask_leaves(node, cue=False):
+    """`cue`: an enclosing key (pin, cvv, otp, ...) names a secret, so every number below it is withheld, as in text."""
     if isinstance(node, str):
-        return _mask_json_or_text(node)
+        out = _mask_json_or_text(node)
+        return _cued(out) if cue else out
     if _is_number(node):  # request_freeze(card=1111): the last four as a JSON number
         text = str(node)
-        masked = mask_text(text)
+        masked = _cued(text) if cue else mask_text(text)
         return masked if masked != text else node
     if isinstance(node, list):
         if (digits := _digit_scalars(node)) and (masked := mask_text(joined := " ".join(digits))) != joined:
             return masked  # [4, 8, 2, 1], ["4", "8", "2", "1"], [48, 21], [[4, 8], [2, 1]]: one number, the whole list goes
-        return [_mask_leaves(n) for n in node]
+        return [_mask_leaves(n, cue) for n in node]
     if isinstance(node, dict):
-        return {mask_text(k) if isinstance(k, str) else k: _mask_leaves(v) for k, v in node.items()}
+        return {mask_text(k) if isinstance(k, str) else k:
+                _mask_leaves(v, cue or (isinstance(k, str) and bool(_CUE.search(_key_words(k))))) for k, v in node.items()}
     return node
 
 

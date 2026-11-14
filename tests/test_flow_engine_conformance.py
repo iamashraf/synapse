@@ -194,8 +194,8 @@ def test_same_refusals_for_every_event_not_in_step(clock, kind, doc):
                 await e.aclose()
                 return before
             before = asyncio.run(go())
-            expected = 409 if worker_deliverable(event) and step.type != "action" else 403
-            assert c.answers == [expected], (sid, event)
+            expected = [] if not worker_deliverable(event) else [409 if step.type != "action" else 403]  # a non-worker event is refused before call-state
+            assert c.answers == expected, (sid, event)
             assert (e.view.step, e.view.seq, c.pos) == before and e.holds == 0 and e.session.said == [], (sid, event)
 
 

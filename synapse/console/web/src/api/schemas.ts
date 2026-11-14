@@ -54,10 +54,10 @@ const endedReason = field('ended_reason', (value, path = '$') => (value === unde
 
 const callFields = {
   id: str,
-  line: str,
-  flow: str,
-  version: str,
   // The gateway replaces a malformed value with null, so these may be null (the screens show a dash).
+  line: nullable(str),
+  flow: nullable(str),
+  version: nullable(str),
   step: nullable(str),
   stepType: field('step_type', nullable(str)),
   /** Null on a step that has no agent (a `say` step). The contract does not say; null is accepted. */
@@ -92,7 +92,7 @@ export const parseCallDetail = object({
   traceRef: field('trace_ref', nullable(str)),
   transcript: arrayOf(object({ at: nullable(str), who: nullable(literal('caller', 'agent', 'system')), text: nullable(str), flag: optional(object({ kind: literal('injection'), reason: str })) })),
   path: arrayOf(object({ step: nullable(str), event: nullable(str), at: nullable(str) })),
-  graphRef: field('graph_ref', object({ flow: str, version: str })),
+  graphRef: field('graph_ref', nullable(object({ flow: nullable(str), version: nullable(str) }))),
 });
 
 /** GET /api/health: no auth. `dev_banner` is true on the plain-HTTP demo posture. */

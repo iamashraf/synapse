@@ -184,8 +184,8 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
         <Fact label={m.facts.verification}>
           {call.tier === 'verified' ? <Pill tone="verified">{m.verified}</Pill> : call.tier === 'unverified' ? <Pill tone="unverified" icon="lock">{m.notVerified}</Pill> : <Pill tone="unverified" icon="info">{call.tier === null ? m.unknownTier : <UntrustedText text={call.tier} />}</Pill>}
         </Fact>
-        <Fact label={m.facts.line}><UntrustedText text={call.line} /></Fact>
-        <Fact label={m.facts.flow}><span className="mono"><UntrustedText text={`${call.flow}@${call.version}`} /></span></Fact>
+        <Fact label={m.facts.line}>{call.line === null ? <span className="muted">{m.none}</span> : <UntrustedText text={call.line} />}</Fact>
+        <Fact label={m.facts.flow}>{call.flow === null || call.version === null ? <span className="muted">{m.none}</span> : <span className="mono"><UntrustedText text={`${call.flow}@${call.version}`} /></span>}</Fact>
         <Fact label={m.facts.step}>{currentStep === null ? <span className="muted" data-testid={wallTestIds.detailStep}>{m.none}</span> : <span className="mono" data-testid={wallTestIds.detailStep}>{currentStep}</span>}</Fact>
         <Fact label={m.facts.handledBy}>{call.agent === null ? <span className="muted">{m.noAgent}</span> : <Pill tone="ai"><UntrustedText text={call.agent} /></Pill>}</Fact>
         <Fact label={m.facts.time}>{started === null ? <span className="muted">{m.none}</span> : ended ? (entered === null ? <span className="muted">{m.none}</span> : <Timer seconds={(entered - started) / 1000} />) : <Timer since={started} frozen={frozen} />}</Fact>
@@ -214,7 +214,7 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
 
   const flow = (
     <Panel title={m.flowTitle}>
-      {flowView ? (
+      {flowView && call.graphRef?.flow != null && call.graphRef.version != null ? (
         flowView({ flow: call.graphRef.flow, version: call.graphRef.version, currentStep, path: call.path.flatMap(({ step, event, at }) => (step === null || event === null || at === null ? [] : [{ step, event, at }])) })
       ) : (
         <ol className="detail-list" aria-label={m.stepsLabel}>

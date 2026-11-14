@@ -8,11 +8,11 @@ import type { CallSummary, Presence } from '@/api';
 export type LiveEvent =
   | { readonly type: 'presence'; readonly userId: string; readonly presence: Presence }
   | { readonly type: 'queue.counts'; readonly queue: string; readonly waiting: number }
-  /** Contract v1.3 payloads. Parsers ignore unknown fields. `reason` is `hangup`, `closed` or `expired`; another string still parses and shows as a plain "Ended". */
+  /** Contract v1.3 payloads. Parsers ignore unknown fields. `reason` is `hangup`, `closed` or `expired` (any other string is kept and shows as a plain "Ended"); `reason` and `at` are null when the gateway masked them. */
   | { readonly type: 'call.started'; readonly call: CallSummary }
   | { readonly type: 'call.step'; readonly id: string; readonly step: string | null; readonly event: string | null; readonly at: string | null }
   | { readonly type: 'call.transcript'; readonly id: string; readonly at: string | null; readonly who: 'caller' | 'agent' | 'system' | null; readonly text: string | null }
-  | { readonly type: 'call.ended'; readonly id: string; readonly at: string; readonly reason: string }
+  | { readonly type: 'call.ended'; readonly id: string; readonly at: string | null; readonly reason: string | null }
   | { readonly type: 'flow.published'; readonly flow: string; readonly version: string; readonly sha256: string }
   | { readonly type: 'line.bound'; readonly line: string; readonly flow: string; readonly version: string }
   | { readonly type: 'offer'; readonly escalationId: string; readonly callId: string; readonly expiresAt: number }
@@ -30,7 +30,7 @@ const parsers: { readonly [T in LiveEventType]: Parser<Extract<LiveEvent, { type
   'call.step': (value, path) => ({ type: 'call.step', ...object({ id: str, step: nullable(str), event: nullable(str), at: nullable(str) })(value, path) }),
   'call.transcript': (value, path) =>
     ({ type: 'call.transcript', ...object({ id: str, at: nullable(str), who: nullable(literal('caller', 'agent', 'system')), text: nullable(str) })(value, path) }),
-  'call.ended': (value, path) => ({ type: 'call.ended', ...object({ id: str, at: str, reason: str })(value, path) }),
+  'call.ended': (value, path) => ({ type: 'call.ended', ...object({ id: str, at: nullable(str), reason: nullable(str) })(value, path) }),
   'flow.published': (value, path) => ({ type: 'flow.published', ...object({ flow: str, version: str, sha256: str })(value, path) }),
   'line.bound': (value, path) => ({ type: 'line.bound', ...object({ line: str, flow: str, version: str })(value, path) }),
   offer: (value, path) =>

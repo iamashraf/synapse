@@ -8,8 +8,8 @@ type Row = CallSummary & { readonly startedMs: number };
 
 const columns: readonly Column<Row>[] = [
   { id: 'id', header: 'Call', cell: (call) => <span className="mono">{call.id}</span>, sortValue: (call) => call.id },
-  { id: 'line', header: 'Line', cell: (call) => call.line, sortValue: (call) => call.line },
-  { id: 'flow', header: 'Flow', cell: (call) => <span className="mono">{`${call.flow}@${call.version}`}</span> },
+  { id: 'line', header: 'Line', cell: (call) => call.line ?? '-', sortValue: (call) => call.line ?? '' },
+  { id: 'flow', header: 'Flow', cell: (call) => (call.flow === null || call.version === null ? '-' : <span className="mono">{`${call.flow}@${call.version}`}</span>) },
   { id: 'step', header: 'Step', cell: (call) => call.step ?? '-' },
   { id: 'tier', header: 'Tier', cell: (call) => <Pill tone={call.tier === 'verified' ? 'verified' : 'unverified'}>{call.tier ?? 'Unknown'}</Pill> },
   { id: 'time', header: 'Time', align: 'end', cell: (call) => (Number.isNaN(call.startedMs) ? '-' : <Timer since={call.startedMs} />), sortValue: (call) => call.startedMs },

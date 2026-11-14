@@ -20,6 +20,20 @@ const detail = {
 };
 
 describe('call parsers: nulls from the gateway', () => {
+  it('accepts a null line, flow and version on an item and a detail; a number is still a failure', () => {
+    const nulls = { line: null, flow: null, version: null };
+    expect(parseCall({ ...item, ...nulls })).toMatchObject(nulls);
+    expect(parseCallDetail({ ...detail, ...nulls })).toMatchObject(nulls);
+    expect(parseCallList({ items: [{ ...item, ...nulls }], next: null }).items).toHaveLength(1);
+    expect(() => parseCall({ ...item, line: 5 })).toThrow(ShapeError);
+  });
+
+  it('accepts a null graph_ref and null members; a number member is still a failure', () => {
+    expect(parseCallDetail({ ...detail, graph_ref: null }).graphRef).toBeNull();
+    expect(parseCallDetail({ ...detail, graph_ref: { flow: null, version: null } }).graphRef).toEqual({ flow: null, version: null });
+    expect(() => parseCallDetail({ ...detail, graph_ref: { flow: 5, version: null } })).toThrow(ShapeError);
+  });
+
   it('accepts null step, step_type, agent, times and tier on an item', () => {
     const parsed = parseCall({ ...item, step: null, step_type: null, agent: null, started_at: null, step_entered_at: null, tier: null });
     expect(parsed).toMatchObject({ step: null, stepType: null, agent: null, startedAt: null, stepEnteredAt: null, tier: null });
@@ -144,7 +158,7 @@ describe('call endpoints', () => {
     const list = await request(endpoints.calls);
     expect(list.items.map((c) => c.id)).toEqual(fixtureCalls.map((c) => c.id));
     const found = await request(endpoints.call, { params: { id: 'a210' } });
-    expect(found.graphRef.flow).toBe(found.flow);
+    expect(found.graphRef?.flow).toBe(found.flow);
     await expect(request(endpoints.call, { params: { id: 'nope' } })).rejects.toMatchObject({ status: 404 });
   });
 });
@@ -164,7 +178,7 @@ describe('wall fixtures', () => {
 
   it('puts every call on a real step of its flow version, with that step type', () => {
     for (const call of fixtureCalls) {
-      const node = fixtureGraph(call.flow, call.version).nodes.find((n) => n.id === call.step);
+      const node = fixtureGraph(call.flow ?? '', call.version ?? '').nodes.find((n) => n.id === call.step);
       expect(node, `${call.id} step ${call.step}`).toBeDefined();
       expect(node?.type).toBe(call.stepType);
     }

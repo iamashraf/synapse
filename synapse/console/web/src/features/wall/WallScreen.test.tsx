@@ -111,6 +111,23 @@ describe('live wall', () => {
     expect(table().textContent).not.toContain('NaN');
   });
 
+  it('shows a dash for a null line, flow and version, with no error state and no NaN', async () => {
+    setFixtureUser('supervisor');
+    const good = wireCallList(callList(fixtureCalls)).items;
+    const bad = { ...good[0], id: 'nul1', line: null, flow: null, version: null };
+    setTransport(callsAnswer(() => new Response(JSON.stringify({ items: [bad, ...good], next: null }))));
+    source = new FakeSource();
+    renderApp('/wall', { createSource: () => source });
+    await screen.findByRole('table', { name: 'Live calls' });
+    const cells = within(wallRow(within(table()).getAllByRole('row'), 'nul1')).getAllByRole('cell');
+    expect(cells[1]?.textContent).toBe('-');
+    expect(cells[2]?.textContent).toBe('-');
+    expect(screen.queryByTestId(wallTestIds.error)).toBeNull();
+    expect(table().textContent).not.toMatch(/NaN|null|undefined/);
+    source.emit('call.started', { ...bad, id: 'nul2' });
+    await waitFor(() => { expect(rowIds()).toContain('nul2'); });
+  });
+
   it('moves with arrow keys, Home and End, and opens a call with Enter', async () => {
     await openWall();
     const rows = within(table()).getAllByRole('row').slice(1);

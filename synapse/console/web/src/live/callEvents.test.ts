@@ -40,8 +40,11 @@ describe('call events: parsing', () => {
     expect(mustParse('reset', extra)).toEqual({ type: 'reset' });
   });
 
-  it('call.ended needs a reason and keeps an unknown one; flow.published needs sha256', () => {
+  it('call.ended keeps an unknown reason and takes a null reason or time; an id or a key is still needed; flow.published needs sha256', () => {
     expect(parseLiveEvent('call.ended', JSON.stringify({ id: 'a', at: AT }))).toBeUndefined();
+    expect(parseLiveEvent('call.ended', JSON.stringify({ id: null, at: AT, reason: 'x' }))).toBeUndefined();
+    expect(mustParse('call.ended', { id: 'a', at: null, reason: null })).toEqual({ type: 'call.ended', id: 'a', at: null, reason: null });
+    expect(mustParse('call.started', { id: 'n', line: null, flow: null, version: null, step: null, step_type: null, agent: null, tier: null, state: 'live', started_at: null, step_entered_at: null, trace_id: null, can: [] })).toMatchObject({ call: { line: null, flow: null, version: null } });
     expect(mustParse('call.ended', { id: 'a', at: AT, reason: 'weird' })).toMatchObject({ reason: 'weird' });
     expect(parseLiveEvent('flow.published', JSON.stringify({ flow: 'f', version: 'v1' }))).toBeUndefined();
   });
@@ -112,6 +115,12 @@ describe('call events: cache', () => {
     client = testQueryClient();
     client.setQueryData(listKey(), callList(fixtureCalls));
     for (const d of fixtureCallDetails) client.setQueryData(detailKey(d.id), d);
+  });
+
+  it('call.ended with a null reason and time is applied to the list and the detail', () => {
+    applyLiveEvent(client, mustParse('call.ended', { id: 'a210', at: null, reason: null }));
+    expect(row('a210')).toMatchObject({ state: 'ended', endedReason: null });
+    expect(detail('a210')).toMatchObject({ state: 'ended', endedReason: null });
   });
 
   it('call.started puts a new call on top and ignores a duplicate', () => {

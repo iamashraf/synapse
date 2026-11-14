@@ -21,7 +21,7 @@ export const messages = {
   notVerified: 'Not verified',
   newChip: (n: number) => `${String(n)} new`,
   newChipLabel: (n: number) => `Show ${String(n)} new ${n === 1 ? 'call' : 'calls'}`,
-  announceOne: (id: string, line: string) => `New call ${id} on ${line}`,
+  announceOne: (id: string, line: string | null) => `New call ${id}${line === null ? '' : ` on ${line}`}`,
   announceMany: (n: number) => `${String(n)} new calls`,
   empty: { title: 'No live calls', body: 'Calls appear here as they start.', filtered: (word: string) => `No ${word} calls` },
   error: { title: 'Could not load live calls.', body: 'The console API did not answer. Your data is unchanged.' },

@@ -59,8 +59,8 @@ function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<Ca
         </span>
       ),
     },
-    { id: 'line', header: messages.columns.line, cell: (call) => <span title={call.line}>{call.line}</span> },
-    { id: 'flow', header: messages.columns.flow, cell: (call) => <span className="mono" title={`${call.flow}@${call.version}`}>{`${call.flow}@${call.version}`}</span> },
+    { id: 'line', header: messages.columns.line, cell: (call) => (call.line === null ? dash : <span title={call.line}>{call.line}</span>) },
+    { id: 'flow', header: messages.columns.flow, cell: (call) => (call.flow === null || call.version === null ? dash : <span className="mono" title={`${call.flow}@${call.version}`}>{`${call.flow}@${call.version}`}</span>) },
     {
       id: 'step',
       header: messages.columns.step,

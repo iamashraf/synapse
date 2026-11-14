@@ -242,6 +242,42 @@ describe('call detail', () => {
   });
 
   it.each([
+    ['null', null],
+    ['null members', { flow: null, version: null }],
+  ])('shows the step list and never calls flowView for a graph_ref of %s', async (_name, graphRef) => {
+    setFixtureUser('supervisor');
+    setTransport((req) => (req.url !== '/api/calls/a210' ? fixtureTransport(req) : fixtureTransport(req).then(async (res) => {
+      const body = await res.json() as Record<string, unknown>;
+      return new Response(JSON.stringify({ ...body, line: null, flow: null, version: null, graph_ref: graphRef }), { status: 200 });
+    })));
+    const flowView = vi.fn(() => <div>graph</div>);
+    window.history.replaceState(null, '', '/wall/a210');
+    render(
+      <QueryClientProvider client={testQueryClient()}>
+        <RouterProvider>
+          <ToastProvider>
+            <LiveProvider enabled={false}>
+              <ParamsProvider pattern="/wall/:cid" params={{ cid: 'a210' }}>
+                <CallDetailScreen flowView={flowView} />
+              </ParamsProvider>
+            </LiveProvider>
+          </ToastProvider>
+        </RouterProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole('list', { name: 'Steps' })).toBeTruthy();
+    expect(flowView).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toMatch(/NaN|null@|@null/);
+  });
+
+  it('shows a plain Ended for a call.ended with a null reason and time', async () => {
+    await open('a210');
+    source.emit('call.ended', { id: 'a210', at: null, reason: null });
+    expect((await screen.findByTestId(wallTestIds.detailEndedReason)).textContent).toBe('Ended');
+    expect(document.body.textContent).not.toContain('NaN');
+  });
+
+  it.each([
     ['dependency_down', 'This call cannot be loaded right now.'],
     ['not_configured', 'Call records are not available'],
     ['internal', 'Could not load this call.'],

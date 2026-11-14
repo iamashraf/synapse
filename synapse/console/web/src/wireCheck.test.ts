@@ -40,6 +40,9 @@ describe('wire-check', () => {
     expect(ok.failed).toBe(0);
     const bad = checkDir(folder({ 'calls.json': { ...list, items: [{ ...first, id: 5 }] } }));
     expect(bad.failed).toBe(1);
+    const nulls = checkDir(folder({ 'calls.json': { ...list, items: [{ ...first, line: null, flow: null, version: null }] } }));
+    expect(nulls.failed).toBe(0);
+    expect(checkDir(folder({ 'calls.json': { ...list, items: [{ ...first, line: 5 }] } })).failed).toBe(1);
   });
 
   it('names the field, expected and received type of a broken file', () => {

@@ -51,6 +51,7 @@ class CallDeps:
     failures: LlmFailures = field(default_factory=LlmFailures)  # this call's failed model attempts
     evidence: TurnEvidence = field(default_factory=TurnEvidence)  # this call's timings since the last assistant line
     mode: str = "active"  # call-state's escalation mode for this call: active, waiting or passive
+    waiting_told: bool = False  # the one WAITING_NOTICE of this call has been said
     pump: object | None = None  # the DirectivePump, when one runs
     knowledge: "KnowledgeClient | None" = None  # the knowledge service client; None when there is none (a knowledge agent then refuses)
     engine: object | None = None  # the flow engine, when call-state holds a flow for this call; None: the old path
@@ -207,7 +208,7 @@ class SynapseAgent(Agent):
             deps = self.session.userdata
         except RuntimeError:  # no session (a hook run alone): no mode to gate on
             return
-        await gate(deps, new_message.text_content or "")  # last: the turn is observed first
+        await gate(deps, new_message.text_content or "", lambda: self.session.say(deps.lines.WAITING_NOTICE))  # last: the turn is observed first
 
     async def _tell_verification(self, turn_ctx) -> None:
         """The model cannot see the keypad: when call-state's tier differs from what this context was last told (a note

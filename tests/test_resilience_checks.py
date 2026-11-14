@@ -298,6 +298,47 @@ def test_C_a_timeout_when_the_server_did_not_queue_the_caller_still_says_unavail
     assert said == [UNAVAILABLE] and deps.mode == "active"
 
 
+# ---------------------------------------------------------------- E: waiting mode (a signed-in agent who is not Ready)
+
+def test_E_the_first_dropped_turn_in_waiting_mode_says_the_notice_once_and_the_model_is_not_asked(tmp_path):
+    h = lost_card_harness(tmp_path, responses=[say("hello", "never said")])
+    h.deps.mode = "waiting"
+    h.run("hello")
+    h.run("hello again")
+    notices = [s.text for s in h.says if s.text == lines.WAITING_NOTICE]
+    assert notices == [lines.WAITING_NOTICE] and lines.WAITING_NOTICE in lines.fixed_lines()
+    assert h.assistant_texts()[-1] != "never said" and "chat" in lines.WAITING_NOTICE and "carry on" in lines.WAITING_NOTICE
+
+
+def test_E_the_notice_is_not_said_in_active_or_passive_mode_or_for_a_cancel():
+    said = []
+    for mode in ("active", "passive"):
+        d = SimpleNamespace(mode=mode, client=None)
+        with contextlib.suppress(StopResponse):
+            asyncio.run(gate(d, "hello", lambda: said.append(1)))
+    class C:
+        async def cancel_escalation(self):
+            return {}
+    d = SimpleNamespace(mode="waiting", client=C())
+    asyncio.run(gate(d, "never mind", lambda: said.append(1)))
+    assert said == [] and d.mode == "active"
+
+
+def test_E_the_wait_is_bounded_by_the_seeded_queue_max_wait_of_180_seconds():
+    """The bound lives in call-state: the seeded queue's max_wait_s is the deadline set at queueing (R3). That the timeout line
+    follows and the mode returns to active is pinned by test_escalation_engine (181 s)."""
+    import sqlite3
+
+    from synapse.escalation import machine
+    from synapse.escalation.model import Snapshot
+    from synapse.escalation.store import EscalationStore
+    q = EscalationStore(sqlite3.connect(":memory:", isolation_level=None)).queue_for("front_door")
+    assert q.max_wait_s == 180
+    snap = Snapshot(q.ring_s, q.max_wait_s, q.sl_target_s, q.wrapup_s, q.skills, 60, True)
+    mv = machine.open_escalation(machine.Trigger("caller_request", "x", "normal"), machine.StepCtx(1000.0, True, True, snap))
+    assert machine.Deadline("max_wait", 1180.0) in mv.effects and machine.SetMode("waiting") in mv.effects
+
+
 # ---------------------------------------------------------------- D: recall failing
 
 class Mem:

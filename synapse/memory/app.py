@@ -114,8 +114,8 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         return {"id": cur.lastrowid}
 
     @app.put("/calls/{call_id}/checkpoint")
-    def put_checkpoint(call_id: str, body: CheckpointBody, authorization: str = Header("")):
-        cust = verified_customer(call_id, authorization)  # a call that has ended saves its transcript instead
+    def put_checkpoint(call_id: str, body: CheckpointBody, authorization: str = Header(""), x_caller_sid: str = Header("")):
+        cust = verified_customer(call_id, authorization, x_caller_sid)  # a call that has ended saves its transcript instead
         with lock:
             purge()
             db.execute("INSERT INTO checkpoints(call_id,customer_id,ts,text) VALUES(?,?,?,?) ON CONFLICT(call_id) DO UPDATE "
@@ -125,8 +125,8 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         return {"saved": True}
 
     @app.get("/calls/{call_id}/checkpoint")
-    def get_checkpoint(call_id: str, authorization: str = Header("")):
-        cust = verified_customer(call_id, authorization)
+    def get_checkpoint(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header("")):
+        cust = verified_customer(call_id, authorization, x_caller_sid)
         with lock:
             row = db.execute("SELECT text FROM checkpoints WHERE call_id=? AND customer_id=?", (call_id, cust)).fetchone()
         if not row:

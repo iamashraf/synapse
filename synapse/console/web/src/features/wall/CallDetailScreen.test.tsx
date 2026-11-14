@@ -545,8 +545,8 @@ describe('call detail', () => {
     expect(items[2]?.getAttribute('aria-current')).toBe('step');
   });
 
-  it('css: the two columns hug their content and the path card stays in view', () => {
-    expect(/\.detail-cols\s*\{[^}]*align-items:\s*start/.test(detailCss)).toBe(true);
+  it('css: the path card hugs its content and stays in view while the transcript column fills the height', () => {
+    expect(/\.detail-aside\s*\{[^}]*align-self:\s*start/.test(detailCss)).toBe(true);
     expect(/\.detail-aside\s*\{[^}]*position:\s*sticky/.test(detailCss)).toBe(true);
   });
 });

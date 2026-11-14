@@ -178,12 +178,12 @@ describe('wall fixtures', () => {
   const live = fixtureCalls.filter((c) => c.state === 'live');
   const lineBinding = (id: string) => fixtureCalls.filter((c) => c.line === id).map((c) => `${c.flow}@${c.version}`);
 
-  it('has about 9 live and 3 ended calls over the three lines', () => {
-    expect(live).toHaveLength(9);
+  it('has about 11 live and 3 ended calls over the lines', () => {
+    expect(live).toHaveLength(11);
     expect(fixtureCalls.filter((c) => c.state === 'ended')).toHaveLength(3);
     expect(new Set(lineBinding('main'))).toEqual(new Set(['card-lost@v002']));
     expect(new Set(lineBinding('test-line'))).toEqual(new Set(['card-lost@v003']));
-    expect(new Set(fixtureCalls.filter((c) => c.line !== 'main' && c.line !== 'test-line').map((c) => `${c.flow}@${c.version}`))).toEqual(new Set(['branch-hours@v001']));
+    expect(new Set(fixtureCalls.filter((c) => !['main', 'test-line', 'long-line', 'de-line'].includes(c.line ?? '')).map((c) => `${c.flow}@${c.version}`))).toEqual(new Set(['branch-hours@v001']));
     expect(new Set(fixtureCalls.map((c) => c.id)).size).toBe(fixtureCalls.length);
   });
 

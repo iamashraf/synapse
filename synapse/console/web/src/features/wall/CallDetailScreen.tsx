@@ -204,7 +204,7 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
         {call.path.map((entry, index) => (
           <li key={`${entry.at ?? ''}-${String(index)}`} data-testid={wallTestIds.detailPathItem} aria-current={index === currentIndex ? 'step' : undefined}>
             {entry.at !== null && timeMs(entry.at) !== null && <time className="mono xs muted" dateTime={entry.at}>{formatClock(entry.at)}</time>}
-            <span className="detail-step mono">{entry.step ?? m.unknownStep}</span>
+            <span className="detail-step mono" title={entry.step ?? undefined}>{entry.step ?? m.unknownStep}</span>
             <span className="xs muted">{entry.event}</span>
             {index === currentIndex && call.agent !== null && <span className="xs"><UntrustedText text={call.agent} /></span>}
           </li>

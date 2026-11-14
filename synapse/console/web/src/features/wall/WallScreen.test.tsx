@@ -187,7 +187,7 @@ describe('live wall', () => {
     expect(rowIds()).toEqual(['b7c4', 'g8c4', 'h9d5', 'i0e6']);
     await userEvent.click(screen.getByRole('button', { name: 'Live' }));
     expect(rowIds()).not.toContain('b7c4');
-    expect(rowIds()).toHaveLength(8);
+    expect(rowIds()).toHaveLength(10);
   });
 
   it('says why each ended call ended, in plain words, and marks the row for the browser spec', async () => {

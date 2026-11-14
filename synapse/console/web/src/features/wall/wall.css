@@ -15,6 +15,9 @@
 .wall-wrap { position: relative; }
 /* Over the table's top edge, so it never pushes the rows being read. */
 .wall-chip { position: absolute; top: var(--s-2); left: 50%; transform: translateX(-50%); z-index: 3; }
+/* Long names wrap inside their cell instead of widening the column; rows grow with the text. */
+.wall .tbl td { overflow-wrap: anywhere; }
+.wall .tbl td .pill { white-space: normal; height: auto; min-height: var(--pill-h); padding-block: var(--s-1); line-height: var(--lh-sm, 1.2); text-align: start; }
 /* Long untrusted values keep the compact row and ellipsis; the full text is in the cell title. */
 .wall .tbl td .untrusted { white-space: nowrap; }
 .wall tbody tr:has(.wall-fresh) td { animation: wall-fade 2.4s ease-out; }

@@ -1,21 +1,32 @@
 /* Call detail. Tokens only. */
-.detail { display: grid; gap: var(--s-4); }
+.detail { display: flex; flex-direction: column; gap: var(--s-4); height: 100%; min-height: 32rem; }
+/* Long values wrap anywhere; no card, tile or box has a fixed height. */
+.detail, .detail .panel { overflow-wrap: anywhere; }
 .detail.stale { opacity: .6; }
 .detail-head { gap: var(--s-3); flex-wrap: wrap; align-items: center; }
-.detail-cols { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; }
-.detail-aside { position: sticky; top: var(--s-4); }
+.detail-cols { display: grid; gap: var(--s-4); grid-template-columns: minmax(min(16rem, 100%), 1fr) minmax(min(24rem, 100%), 2fr); align-items: stretch; flex: 1; min-height: 0; }
+.detail-aside { position: sticky; top: var(--s-4); align-self: start; min-width: 0; }
 /* The facts are one compact strip, so the flow and the transcript stay in view. */
 .detail .kv { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); margin: 0; align-items: center; }
-.detail .kv > div { display: flex; gap: var(--s-2); align-items: center; }
+.detail .kv > div { display: flex; gap: var(--s-2); align-items: center; min-width: 0; max-width: 100%; }
 .detail .kv dt { color: var(--text-2); font-size: var(--fs-sm); }
-.detail .kv dd { margin: 0; }
+.detail .kv dd { margin: 0; min-width: 0; }
+.detail .kv .pill, .detail-head .pill { white-space: normal; height: auto; min-height: var(--pill-h); padding-block: var(--s-1); }
+.detail-head > * { min-width: 0; }
 .detail-trace { gap: var(--s-2); align-items: center; flex-wrap: wrap; }
 .detail-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
-.detail-list li { display: flex; gap: var(--s-2); align-items: baseline; flex-wrap: wrap; }
+.detail-list li { display: flex; gap: var(--s-2); align-items: baseline; flex-wrap: wrap; min-width: 0; }
+.detail-step { min-width: 0; }
 .detail-list li[aria-current="step"] { font-weight: var(--fw-semibold); border-left: var(--spine) solid var(--ai); padding-left: var(--s-2); }
-.detail-log { max-height: 60vh; overflow-y: auto; padding: var(--s-2); }
+/* The transcript box takes the rest of the viewport height and scrolls inside; 14rem is only a floor. */
+.detail-aside, .detail-cols > .panel, .detail > div:has(> [role="tabpanel"]), .detail [role="tabpanel"]:not([hidden]) { min-width: 0; }
+.detail .panel:has(.detail-log), .detail > div:has(> [role="tabpanel"]), .detail [role="tabpanel"]:not([hidden]) { display: flex; flex-direction: column; min-height: 0; }
+.detail > div:has(> [role="tabpanel"]) { flex: 1; }
+.detail [role="tabpanel"]:not([hidden]), .detail .panel:has(.detail-log) > .body { flex: 1; }
+.detail .panel:has(.detail-log) > .body { display: flex; flex-direction: column; min-height: 0; }
+.detail-log { flex: 1; min-height: 14rem; overflow-y: auto; padding: var(--s-2); }
 .detail-log:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: 2px; }
-.detail-turns { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-3); font-size: var(--fs-lg); line-height: var(--lh-lg); max-width: 72ch; }
+.detail-turns { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-3); font-size: var(--fs-lg); line-height: var(--lh-lg); max-width: 72ch; min-width: 0; }
 /* Calm by default: a plain bar per speaker. The amber dashed style is kept for flagged turns. */
 .detail-turn { padding: var(--s-2) var(--s-3); border-left: var(--spine) solid var(--text-3); }
 .detail-turn.ai { border-left-color: var(--ai); }

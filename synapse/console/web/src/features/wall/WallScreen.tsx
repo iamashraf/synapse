@@ -57,7 +57,7 @@ function columns(fresh: ReadonlySet<string>, stale: boolean, label: (lineId: str
     {
       id: 'call',
       header: messages.columns.call,
-      cell: (call) => <span className={cx('mono', 'wall-call', fresh.has(call.id) && 'wall-fresh')}>{call.id}</span>,
+      cell: (call) => <span className={cx('mono', 'wall-call', fresh.has(call.id) && 'wall-fresh')} title={call.id}>{call.id}</span>,
     },
     {
       id: 'state',

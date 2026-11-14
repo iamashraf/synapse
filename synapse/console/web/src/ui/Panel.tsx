@@ -3,7 +3,7 @@ import { cx } from './cx';
 import './Panel.css';
 
 interface PanelProps {
-  readonly title: string;
+  readonly title: ReactNode;
   /** Heading level inside the page. The page title is h1, so panels default to h3 under an h2. */
   readonly headingLevel?: 2 | 3 | 4;
   /** Right side of the header: a status pill, a button or a count. */

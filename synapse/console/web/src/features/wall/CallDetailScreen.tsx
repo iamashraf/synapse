@@ -22,6 +22,7 @@ import {
   useRouter,
   useToast,
 } from '@/ui';
+import { ChannelPill } from './ChannelPill';
 import { detailMessages as m, endedReasonText } from './messages';
 import { wallTestIds } from './testIds';
 import { useCallDetail } from './queries';
@@ -109,11 +110,12 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
         <Fact label={m.facts.verification}>
           {call.tier === 'verified' ? <Pill tone="verified">{m.verified}</Pill> : call.tier === 'unverified' ? <Pill tone="unverified" icon="lock">{m.notVerified}</Pill> : <Pill tone="unverified" icon="info">{call.tier === null ? m.unknownTier : <UntrustedText text={call.tier} />}</Pill>}
         </Fact>
+        <Fact label={m.facts.channel}><ChannelPill channel={call.channel} /></Fact>
         <Fact label={m.facts.line}>{call.line === null ? <span className="muted">{m.none}</span> : <UntrustedText text={call.line} />}</Fact>
         <Fact label={m.facts.flow}>{call.flow === null || call.version === null ? <span className="muted">{m.none}</span> : <span className="mono"><UntrustedText text={`${call.flow}@${call.version}`} /></span>}</Fact>
         <Fact label={m.facts.step}>{currentStep === null ? <span className="muted" data-testid={wallTestIds.detailStep}>{m.none}</span> : <span className="mono" data-testid={wallTestIds.detailStep}>{currentStep}</span>}</Fact>
         <Fact label={m.facts.handledBy}>{call.agent === null ? <span className="muted">{m.noAgent}</span> : <Pill tone="ai"><UntrustedText text={call.agent} /></Pill>}</Fact>
-        <Fact label={m.facts.time}>{started === null ? <span className="muted">{m.none}</span> : ended ? (entered === null ? <span className="muted">{m.none}</span> : <Timer seconds={(entered - started) / 1000} />) : <Timer since={started} frozen={frozen} />}</Fact>
+        <Fact label={call.channel === 'chat' ? m.chatLength : m.facts.time}>{started === null ? <span className="muted">{m.none}</span> : ended ? (entered === null ? <span className="muted">{m.none}</span> : <Timer seconds={(entered - started) / 1000} />) : <Timer since={started} frozen={frozen} />}</Fact>
         {!ended && <Fact label={m.facts.inStep}>{entered === null ? <span className="muted">{m.none}</span> : <Timer since={entered} frozen={frozen} />}</Fact>}
         {call.traceId !== null && <Trace label={m.facts.traceId} what={m.traceId} value={call.traceId} />}
         {call.traceRef !== null && <Trace label={m.facts.traceRef} what={m.traceRef} value={call.traceRef} />}
@@ -129,7 +131,7 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
         {call.path.map((entry, index) => (
           <li key={`${entry.at ?? ''}-${String(index)}`} data-testid={wallTestIds.detailPathItem} aria-current={index === currentIndex ? 'step' : undefined}>
             {entry.at !== null && timeMs(entry.at) !== null && <time className="mono xs muted" dateTime={entry.at}>{clock(entry.at)}</time>}
-            <span className="detail-step mono">{entry.step ?? m.unknownStep}</span>
+            <span className="detail-step mono" title={entry.step ?? undefined}>{entry.step ?? m.unknownStep}</span>
             <span className="xs muted">{entry.event}</span>
             {index === currentIndex && call.agent !== null && <span className="xs"><UntrustedText text={call.agent} /></span>}
           </li>

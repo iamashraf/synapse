@@ -24,6 +24,7 @@ import {
   type Column,
   type SortState,
 } from '@/ui';
+import { ChannelPill } from './ChannelPill';
 import { endedReasonText, messages } from './messages';
 import { wallTestIds } from './testIds';
 import { useWallCalls } from './queries';
@@ -53,15 +54,16 @@ function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<Ca
       header: messages.columns.call,
       cell: (call) => (
         <span className={cx('row', 'wall-call', fresh.has(call.id) && 'wall-fresh')}>
-          <span className="mono">{call.id}</span>
+          <span className="mono wall-long" title={call.id}>{call.id}</span>
           <span data-testid={wallTestIds.rowState} data-state={call.state} {...(call.state === 'ended' && { title: endedReasonText(call.endedReason), 'data-reason': call.endedReason ?? '' })}>
             {call.state === 'ended' && <Pill tone="unverified" icon="phone-off">{messages.ended}</Pill>}
           </span>
         </span>
       ),
     },
+    { id: 'channel', header: messages.columns.channel, cell: (call) => <ChannelPill channel={call.channel} /> },
     { id: 'line', header: messages.columns.line, cell: (call) => (call.line === null ? dash : <span title={call.line}>{call.line}</span>) },
-    { id: 'flow', header: messages.columns.flow, cell: (call) => (call.flow === null || call.version === null ? dash : <span className="mono" title={`${call.flow}@${call.version}`}>{`${call.flow}@${call.version}`}</span>) },
+    { id: 'flow', header: messages.columns.flow, cell: (call) => (call.flow === null || call.version === null ? dash : <span className="mono wall-long" title={`${call.flow}@${call.version}`}>{`${call.flow}@${call.version}`}</span>) },
     {
       id: 'step',
       header: messages.columns.step,

@@ -1,6 +1,7 @@
 /** Every string the transcript shows. Turn text goes through UntrustedText. */
 export const transcriptMessages = {
   removed: '(removed)',
+  interrupted: 'interrupted',
   transcriptLabel: 'Call transcript',
   noTranscript: 'No transcript yet',
   newTurns: (n: number) => `${String(n)} new ${n === 1 ? 'turn' : 'turns'}`,

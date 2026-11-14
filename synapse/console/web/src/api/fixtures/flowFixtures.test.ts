@@ -28,13 +28,14 @@ describe('flow fixtures', () => {
     await request(endpoints.logout);
   });
 
-  it('lists the three flows with the version states the screens need', async () => {
+  it('lists the flows with the version states the screens need', async () => {
     const { items } = await request(endpoints.flows);
     const states = Object.fromEntries(items.map((f) => [f.name, f.versions.map((v) => v.state)]));
     expect(states).toEqual({
       'card-lost': ['retired', 'active', 'candidate'],
       'branch-hours': ['candidate'],
       'dispute-intake': ['rejected', 'candidate'],
+      'long-names': ['candidate'],
     });
     expect(items[0]?.active).toBe('v002');
   });
@@ -109,12 +110,14 @@ describe('flow fixtures', () => {
     await request(endpoints.rejectVersion, { params: { name: 'card-lost', version: 'v003' }, body: { reason: 'no' } });
   });
 
-  it('lines: three bound lines, bind ok, stale_binding, bind_refused', async () => {
+  it('lines: bound lines, bind ok, stale_binding, bind_refused', async () => {
     const { items } = await request(endpoints.lines);
     expect(items.map((l) => [l.id, l.flow, l.version, l.testOnly])).toEqual([
       ['main', 'card-lost', 'v002', false],
       ['test-line', 'card-lost', 'v003', true],
       ['branch', 'branch-hours', 'v001', false],
+      ['long-line', 'long-names', 'v001', true],
+      ['de-line', 'long-names', 'v001', true],
     ]);
     const params = { id: 'main' };
     const expected = { flow: 'card-lost', version: 'v002' };

@@ -14,6 +14,8 @@ export interface Turn {
   readonly at: string | null;
   readonly who: 'caller' | 'agent' | 'system' | 'person' | 'other' | null;
   readonly text: string | null;
+  /** The caller cut this line off (contract v1.6c). */
+  readonly truncated?: boolean | undefined;
 }
 
 type Who = NonNullable<Turn['who']> | 'unknown';
@@ -79,6 +81,7 @@ export function Transcript({ turns }: { readonly turns: readonly Turn[] }) {
                     <span className="xs muted">{turnSource[who]}</span>
                   </header>
                   {turn.text === null ? <span className="muted">{m.removed}</span> : <UntrustedText text={turn.text} />}
+                  {turn.truncated === true && <span className="xs muted" data-testid={transcriptTestIds.cut}>… {m.interrupted}</span>}
                 </li>
               );
             })}

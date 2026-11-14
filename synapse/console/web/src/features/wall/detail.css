@@ -13,3 +13,7 @@
 .detail-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
 .detail-list li { display: flex; gap: var(--s-2); align-items: baseline; flex-wrap: wrap; }
 .detail-list li[aria-current="step"] { font-weight: 600; border-left: 3px solid var(--ai); padding-left: var(--s-2); }
+/* Long values wrap anywhere; boxes grow with the text. */
+.detail, .detail .panel { overflow-wrap: anywhere; }
+.detail .kv dd, .detail-list li, .detail-step { min-width: 0; }
+.detail .kv .pill { white-space: normal; height: auto; min-height: var(--pill-h); padding-block: var(--s-1); }

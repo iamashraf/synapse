@@ -19,12 +19,33 @@ const detail = {
   graph_ref: { flow: 'card-lost', version: 'v002' },
 };
 
+describe('call parsers: channel', () => {
+  it('defaults to voice when absent or null and keeps chat and unknown values', () => {
+    const { channel: _drop, ...bare } = { ...item, channel: 'x' };
+    expect(parseCall(bare).channel).toBe('voice');
+    expect(parseCall({ ...bare, channel: null }).channel).toBe('voice');
+    expect(parseCall({ ...bare, channel: 'chat' }).channel).toBe('chat');
+    expect(parseCallDetail({ ...detail, channel: 'chat' }).channel).toBe('chat');
+    expect(() => parseCall({ ...bare, channel: 5 })).toThrow(ShapeError);
+  });
+});
+
 describe('call parser: speakers', () => {
   it('accepts who person and reads an unknown speaker as other', () => {
     const withWho = (who: string) => ({ ...detail, transcript: [{ at: null, who, text: 'hi' }] });
     expect(parseCallDetail(withWho('person')).transcript[0]?.who).toBe('person');
     expect(parseCallDetail(withWho('staff')).transcript[0]?.who).toBe('other');
     expect(() => parseCallDetail({ ...detail, transcript: [{ at: null, who: 7, text: 'hi' }] })).toThrow(ShapeError);
+  });
+});
+
+describe('call parser: transcript seq and truncated', () => {
+  const withLine = (extra: object) => ({ ...detail, transcript: [{ at: null, who: 'agent', text: 'hi', ...extra }] });
+  it('reads null as missing, keeps a real seq and truncated, rejects a bad seq', () => {
+    expect(parseCallDetail(withLine({ seq: null, truncated: null })).transcript[0]).toEqual({ at: null, who: 'agent', text: 'hi' });
+    expect(parseCallDetail(withLine({ seq: 9, truncated: true })).transcript[0]).toMatchObject({ seq: 9, truncated: true });
+    for (const seq of [1e20, 1.5, -1, '3', true]) expect(() => parseCallDetail(withLine({ seq }))).toThrow(ShapeError);
+    expect(() => parseCallDetail(withLine({ truncated: 'yes' }))).toThrow(ShapeError);
   });
 });
 
@@ -178,12 +199,12 @@ describe('wall fixtures', () => {
   const live = fixtureCalls.filter((c) => c.state === 'live');
   const lineBinding = (id: string) => fixtureCalls.filter((c) => c.line === id).map((c) => `${c.flow}@${c.version}`);
 
-  it('has about 8 live and 3 ended calls over the three lines', () => {
-    expect(live).toHaveLength(8);
+  it('has about 11 live and 3 ended calls over the lines', () => {
+    expect(live).toHaveLength(11);
     expect(fixtureCalls.filter((c) => c.state === 'ended')).toHaveLength(3);
     expect(new Set(lineBinding('main'))).toEqual(new Set(['card-lost@v002']));
     expect(new Set(lineBinding('test-line'))).toEqual(new Set(['card-lost@v003']));
-    expect(new Set(fixtureCalls.filter((c) => c.line !== 'main' && c.line !== 'test-line').map((c) => `${c.flow}@${c.version}`))).toEqual(new Set(['branch-hours@v001']));
+    expect(new Set(fixtureCalls.filter((c) => !['main', 'test-line', 'long-line', 'de-line'].includes(c.line ?? '')).map((c) => `${c.flow}@${c.version}`))).toEqual(new Set(['branch-hours@v001']));
     expect(new Set(fixtureCalls.map((c) => c.id)).size).toBe(fixtureCalls.length);
   });
 

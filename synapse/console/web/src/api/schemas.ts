@@ -4,6 +4,12 @@ import {
   type Infer, type JsonValue, type Parser,
 } from './validate';
 
+/** A transcript line's sequence number: a non-negative safe integer. */
+export const seqNum: Parser<number> = (value, path = '$') => {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value;
+  throw new ShapeError(path, 'non-negative integer');
+};
+
 export const ROLES = ['agent', 'supervisor', 'admin'] as const;
 
 export const parseNavEntry = object({
@@ -64,7 +70,11 @@ export const speaker: Parser<'caller' | 'agent' | 'system' | 'person' | 'other'>
 /** Why a call ended: `hangup`, `closed` or `expired`; any other string is kept and shown generically. Null while live or when absent. */
 const endedReason = field('ended_reason', (value, path = '$') => (value === undefined ? null : nullable(str)(value, path)));
 
+/** `voice` or `chat`; absent or null means voice. Any other string is kept and shown as 'Other'. */
+const channel: Parser<string> = (value, path = '$') => (value === undefined || value === null ? 'voice' : str(value, path));
+
 const callFields = {
+  channel,
   id: str,
   // The gateway replaces a malformed value with null, so these may be null (the screens show a dash).
   line: nullable(str),
@@ -102,7 +112,7 @@ export const parseCallList: Parser<{ items: Infer<typeof parseCall>[]; next: str
 export const parseCallDetail = object({
   ...callFields,
   traceRef: field('trace_ref', nullable(str)),
-  transcript: arrayOf(object({ at: nullable(str), who: nullable(speaker), text: nullable(str), flag: optional(object({ kind: literal('injection'), reason: str })) })),
+  transcript: arrayOf(object({ at: nullable(str), who: nullable(speaker), text: nullable(str), seq: optional(seqNum), final: optional(bool), channel: optional(str), truncated: optional(bool), flag: optional(object({ kind: literal('injection'), reason: str })) })),
   path: arrayOf(object({ step: nullable(str), event: nullable(str), at: nullable(str) })),
   graphRef: field('graph_ref', nullable(object({ flow: nullable(str), version: nullable(str) }))),
 });

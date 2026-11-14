@@ -147,3 +147,20 @@ def test_cli_never_takes_password_from_argv_or_env(clienv, monkeypatch):
     monkeypatch.setattr("getpass.getpass", lambda prompt="": asked.append(prompt) or "env-is-ignored-1")
     assert cli.main(["users", "add", "u01", "--role", "agent"]) == 0
     assert len(asked) == 2
+
+
+def test_cli_disable_of_the_last_superuser_exits_cleanly_with_a_message(clienv, monkeypatch, capsys):
+    import json
+    answers = iter([PW, PW])
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
+    assert cli.main(["users", "add", "root", "--role", "superuser"]) == 0
+    capsys.readouterr()
+    assert cli.main(["users", "disable", "root"]) == 1  # no traceback: a return code
+    cap = capsys.readouterr()
+    assert "last active superuser" in cap.err and "Traceback" not in cap.err and "disabled" not in cap.out
+    rows = [json.loads(l) for l in (clienv / "audit.jsonl").read_text().splitlines()]
+    assert [(r["action"], r["outcome"], r["reason"]) for r in rows if r["action"] == "users.disable"] == [
+        ("users.disable", "attempt", "ok"), ("users.disable", "refused", "last_superuser")]
+    from synapse.console.store import init
+    from synapse.console.users import Users
+    assert Users(init(clienv)).count_active("superuser") == 1

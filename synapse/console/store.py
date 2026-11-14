@@ -9,11 +9,11 @@ USERS = """CREATE TABLE IF NOT EXISTS users(
   role TEXT NOT NULL CHECK(role IN ('agent','supervisor','admin','superuser')),
   pwhash TEXT NOT NULL, disabled INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL,
   must_change_password INTEGER NOT NULL DEFAULT 0, staff_id TEXT UNIQUE,
-  roles TEXT NOT NULL DEFAULT '');  -- `role` is the highest of `roles` (comma list, highest first)
+  roles TEXT NOT NULL DEFAULT '', demo INTEGER NOT NULL DEFAULT 0);  -- `role` is the highest of `roles` (comma list, highest first)
 """
 SCHEMA = USERS + """CREATE TABLE IF NOT EXISTS invites(user_id INTEGER PRIMARY KEY, code_hash TEXT NOT NULL, expires_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS counters(prefix TEXT PRIMARY KEY, n INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS teams(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS teams(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, supervisor_user_id INTEGER);
 CREATE TABLE IF NOT EXISTS team_members(user_id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(
   id_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, csrf TEXT NOT NULL, created_at REAL NOT NULL, last_seen REAL NOT NULL);
@@ -81,4 +81,7 @@ def init(data_dir: Path) -> Path:
         if c.execute("SELECT 1 FROM sqlite_master WHERE name='users'").fetchone():
             _migrate(c)
         c.executescript(SCHEMA)
+        for table, col, ddl in (("users", "demo", "INTEGER NOT NULL DEFAULT 0"), ("teams", "supervisor_user_id", "INTEGER")):
+            if not any(r[1] == col for r in c.execute(f"PRAGMA table_info({table})")):  # an older data dir
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
     return path

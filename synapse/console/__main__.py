@@ -16,7 +16,7 @@ from .callstate_client import HttpCallState
 from .flows_api import FlowsConfig
 from .store import init
 from .throttle import Throttle
-from .users import ROLES, Users
+from .users import ROLES, LastSuperuser, Users
 
 HERE = Path(__file__).parent
 OPENAPI_PATH = HERE / "web" / "src" / "api" / "openapi.json"
@@ -88,6 +88,11 @@ def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
     configure_logging()
     web_dir = Path(os.environ.get("CONSOLE_WEB_DIR", HERE / "web" / "dist"))
     insecure = os.environ.get("CONSOLE_INSECURE_LOOPBACK_COOKIES") == "1"  # plain-HTTP cookies: safe only because the host-side publish is 127.0.0.1 and the Host check holds
+    if not insecure or os.environ.get("SYNAPSE_REQUIRE_TLS") == "1":
+        n = Users(init(data_dir())).demo_enabled_count()
+        if n:  # demo accounts have passwords in a file: never behind a real posture
+            print(f"refused to start: {n} enabled demo account(s) exist but CONSOLE_INSECURE_LOOPBACK_COOKIES is not 1 (or TLS is required); run seed --forget", file=sys.stderr)
+            raise SystemExit(2)
     app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure,
                      flows=FlowsConfig(), calls=calls_config(), port=port,
                      bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None)
@@ -149,8 +154,9 @@ def _audit(users: Users, uid: int, action: str, reason: str) -> int:
 def run_users(a) -> int:
     users = Users(init(data_dir()))
     if a.users_cmd == "list":
+        demo = {n for _, n, _ in users.demo_accounts()}
         for name, role, disabled in users.list():
-            print(f"{name}\t{role}{'\tdisabled' if disabled else ''}")
+            print(f"{name}\t{role}{'\tdisabled' if disabled else ''}{'\tdemo' if name in demo else ''}")
         return 0
     if a.users_cmd == "unlock":
         uid = users.find(a.name)
@@ -171,7 +177,15 @@ def run_users(a) -> int:
             return 1
         if not _attempt(users, uid, "users.disable"):
             return 3
-        users.disable(a.name)
+        try:
+            users.disable(a.name)
+        except LastSuperuser:
+            try:
+                _row(users, uid, "users.disable", "refused", "last_superuser")
+            except Exception:
+                pass  # the attempt row is already on file; the refusal below is what the owner needs
+            print("refused: the last active superuser cannot be disabled", file=sys.stderr)
+            return 1
         print("disabled")
         return _audit(users, uid, "users.disable", "user_disabled")
     if not sys.stdin.isatty():
@@ -201,8 +215,8 @@ def main(argv: list[str]) -> int:
     o = sub.add_parser("openapi")
     o.add_argument("--check", action="store_true")
     sd = sub.add_parser("seed")
-    sd.add_argument("--out", required=True)
-    sd.add_argument("--reset-passwords", action="store_true")
+    sd.add_argument("--out", help="the roster file (default secrets/demo-roster.md)")
+    sd.add_argument("--rotate", "--reset-passwords", dest="reset_passwords", action="store_true")
     sd.add_argument("--forget", action="store_true")
     u = sub.add_parser("users").add_subparsers(dest="users_cmd", required=True)
     add = u.add_parser("add")
@@ -227,7 +241,7 @@ def main(argv: list[str]) -> int:
         return 0
     if a.cmd == "seed":
         from . import seed
-        return seed.run(Path(a.out), reset=a.reset_passwords, forget=a.forget, data_dir=data_dir())
+        return seed.run(a.out, reset=a.reset_passwords, forget=a.forget, data_dir=data_dir())
     if a.cmd == "users":
         return run_users(a)
     if a.cmd == "serve":

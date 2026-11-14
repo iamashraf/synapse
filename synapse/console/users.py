@@ -74,6 +74,11 @@ def password_reasons(name: str, password: str, current: str | None = None) -> li
     return out
 
 
+def new_invite_code() -> str:
+    raw = "".join(secrets.choice(INVITE_ALPHABET) for _ in range(16))
+    return "-".join(raw[i:i + 4] for i in range(0, 16, 4))
+
+
 def generate_password(name: str) -> str:
     """A random one-time password that satisfies the rule."""
     while True:
@@ -127,7 +132,7 @@ class Users:
                         (ref if isinstance(ref, int) else fold(ref),)).fetchone()
         return row[0] if row else None
 
-    def _insert(self, name: str, role: str, pwhash: str, must_change: bool = False, roles=None) -> User:
+    def _insert(self, name: str, role: str, pwhash: str, must_change: bool = False, roles=None, demo: bool = False) -> User:
         name = fold(name)
         if not name or len(name) > 64:
             raise ValueError("the name must be 1 to 64 characters")
@@ -137,18 +142,29 @@ class Users:
             if c.execute("SELECT 1 FROM users WHERE name=?", (name,)).fetchone():
                 raise ValueError("that user already exists")
             sid = next_staff_id(c, role)
-            cur = c.execute("INSERT INTO users(name, role, pwhash, created_at, must_change_password, staff_id, roles) VALUES(?,?,?,?,?,?,?)",
-                            (name, role, pwhash, time.time(), int(must_change), sid, ",".join(roles)))
+            cur = c.execute("INSERT INTO users(name, role, pwhash, created_at, must_change_password, staff_id, roles, demo) VALUES(?,?,?,?,?,?,?,?)",
+                            (name, role, pwhash, time.time(), int(must_change), sid, ",".join(roles), int(demo)))
             return User(cur.lastrowid, name, role, sid, must_change, roles)
 
-    def add_user(self, name: str, password: str, role: str, must_change: bool = False, roles=None) -> User:
+    def add_user(self, name: str, password: str, role: str, must_change: bool = False, roles=None, demo: bool = False) -> User:
         check_password_rule(fold(name), password)
         self.norm_roles(role, roles)  # refuse a bad role before the slow hash
-        return self._insert(name, role, make_hash(password), must_change, roles)
+        return self._insert(name, role, make_hash(password), must_change, roles, demo)
 
-    def create_invited(self, name: str, role: str, roles=None) -> User:
+    def create_invited(self, name: str, role: str, roles=None, demo: bool = False) -> User:
         """A user with no password yet: status `invited` until the invite is used."""
-        return self._insert(name, role, "", roles=roles)
+        return self._insert(name, role, "", roles=roles, demo=demo)
+
+    def mark_demo(self, uid: int) -> None:
+        with tx(self.path) as c:
+            c.execute("UPDATE users SET demo=1 WHERE id=?", (uid,))
+
+    def demo_accounts(self) -> list[tuple[int, str, bool]]:
+        """(id, name, disabled) of every demo-marked account."""
+        return [(i, n, bool(d)) for i, n, d in self.raw("SELECT id, name, disabled FROM users WHERE demo=1 ORDER BY id")]
+
+    def demo_enabled_count(self) -> int:
+        return self.raw("SELECT COUNT(*) FROM users WHERE demo=1 AND disabled=0")[0][0]
 
     def set_roles(self, uid: int, roles) -> bool:
         """Replace the role set. The staff id never changes; `role` stays the highest of the new set."""
@@ -160,10 +176,9 @@ class Users:
             c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
             return True
 
-    def invite(self, uid: int, now: float) -> tuple[str, float]:
+    def invite(self, uid: int, now: float, code: str | None = None) -> tuple[str, float]:
         """A fresh code replaces any live one. Only its hash is stored; the code is returned once."""
-        raw = "".join(secrets.choice(INVITE_ALPHABET) for _ in range(16))
-        code, exp = "-".join(raw[i:i + 4] for i in range(0, 16, 4)), now + INVITE_TTL
+        code, exp = code or new_invite_code(), now + INVITE_TTL
         with tx(self.path) as c:
             c.execute("INSERT OR REPLACE INTO invites VALUES(?,?,?)", (uid, code_hash(code), exp))
         return code, exp
@@ -211,12 +226,12 @@ class Users:
             c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
             return True
 
-    def create_team(self, name: str) -> int:
+    def create_team(self, name: str, supervisor_id: int | None = None) -> int:
         name = " ".join(name.split())
         with tx(self.path) as c:
             if c.execute("SELECT 1 FROM teams WHERE name=? COLLATE NOCASE", (name,)).fetchone():
                 raise ValueError("that team already exists")
-            return c.execute("INSERT INTO teams(name) VALUES(?)", (name,)).lastrowid
+            return c.execute("INSERT INTO teams(name, supervisor_user_id) VALUES(?,?)", (name, supervisor_id)).lastrowid
 
     def teams(self) -> list[tuple[int, str]]:
         return self.raw("SELECT id, name FROM teams ORDER BY id")

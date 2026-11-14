@@ -260,7 +260,7 @@ class KnowledgeAgent(SynapseAgent):
     def _observe(self, body: dict) -> None:
         g = body.get("gate_score")
         if isinstance(g, (int, float)) and not isinstance(g, bool):
-            g = min(1.0, max(0.0, float(g))) if math.isfinite(g) else 0.0  # a cosine can stray past [0, 1]; the attachment is bounded to it
+            g = round(min(1.0, max(0.0, float(g))), 3) if math.isfinite(g) else 0.0  # 3 decimals: a card number fits behind "0." otherwise; a cosine can stray past [0, 1]; the attachment is bounded to it
             self._gate = g if self._gate is None else max(self._gate, g)
         self._low = self._low or body.get("low_confidence") is True
 

@@ -74,6 +74,11 @@ class KnowledgeAttachment(BaseModel):
     passages: list[AttachedPassage] = Field(max_length=6)
     cited: list[str] = Field(max_length=6)
 
+    @field_validator("gate_score")
+    @classmethod
+    def _coarse(cls, v: float | None) -> float | None:
+        return None if v is None else round(v, 3)  # stored verbatim, a PAN would fit behind "0."
+
     @model_validator(mode="after")
     def _small_enough(self):
         if attachment_json_size(self) > MAX_ATTACHMENT_BYTES:

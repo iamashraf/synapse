@@ -917,7 +917,8 @@ def test_when_the_speech_handle_symbol_is_missing_the_refusal_offers_no_human(tm
     assert len(warns) == 1   # one per process still holds
 
 
-@pytest.mark.parametrize("seen,want", [([0.8], 0.8), ([1.0000001], 1.0), ([-0.2], 0.0), ([float("nan")], 0.0), ([float("inf")], 0.0), ([0.4, 0.9, 0.5], 0.9)])
+@pytest.mark.parametrize("seen,want", [([0.8], 0.8), ([1.0000001], 1.0), ([-0.2], 0.0), ([float("nan")], 0.0), ([float("inf")], 0.0), ([0.4, 0.9, 0.5], 0.9),
+                                      ([0.4111111111111111], 0.411), ([0.5555555555554444], 0.556), ([4.111111111111111e-05], 0.0)])
 def test_the_observed_gate_score_is_clamped_into_the_attachments_bounds(seen, want):
     from synapse.workers.knowledge import KnowledgeAgent
     a = object.__new__(KnowledgeAgent); a._gate, a._low = None, False

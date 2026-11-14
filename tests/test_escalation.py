@@ -133,3 +133,9 @@ def test_a_real_date_is_kept_and_nothing_else_is_exempt():
     assert _is_shape("effective_date", "2026-02-28") and not _is_shape("passage_id", "2026-02-28")
     card = "41111111111111111357135713571357"
     assert card not in json.dumps(_masked({"answer_id": card, "effective_date": "2026-02-28"}))
+
+
+@pytest.mark.parametrize("g", [0.4111111111111111, 0.5555555555554444, 4.111111111111111e-05])
+def test_gate_score_cannot_carry_a_card_number_behind_0_point(g):
+    stored = KnowledgeAttachment(**{**ATT, "gate_score": g}).gate_score
+    assert stored == round(g, 3) and len(repr(stored).split(".")[-1]) <= 3 and "e" not in repr(stored)

@@ -1,6 +1,46 @@
 import pytest
 
 
+@pytest.fixture
+def allow_heldout(request):
+    """Only tests/test_answer_set.py asks for this; see heldout_read_guard."""
+    request.config.heldout_allowed = True
+    yield
+    request.config.heldout_allowed = False
+
+
+@pytest.fixture(autouse=True)
+def heldout_read_guard(request, monkeypatch):
+    """Runtime backstop of the held-out rule: an open of any answers_* file in knowledge/eval other than the tuning file raises
+    (open, io.open, Path.open, read_text, read_bytes; by name, so a file that does not exist raises too), unless the test asked
+    for `allow_heldout`. A static scan of the source cannot see every way to build that name; this sees the path that is opened."""
+    import builtins
+    import io
+    import os
+    import pathlib
+
+    try:
+        from synapse.evals.answer_set import EVAL_DIR, TUNE
+    except ImportError:   # test_network_guard runs a copy of this file in a bare directory
+        return
+
+    def check(file):
+        if not getattr(request.config, "heldout_allowed", False) and isinstance(file, (str, bytes, os.PathLike)):
+            p = pathlib.Path(os.fsdecode(file))
+            if p.name.startswith("answers_") and p.name != TUNE.name and p.resolve().parent == EVAL_DIR.resolve():
+                raise PermissionError("refusing to open a held-out answer file outside the gate")
+
+    def guarded(real):
+        def wrapper(file, *a, **kw):
+            check(file)
+            return real(file, *a, **kw)
+        return wrapper
+    monkeypatch.setattr(builtins, "open", guarded(builtins.open))
+    monkeypatch.setattr(io, "open", guarded(io.open))
+    real_open = pathlib.Path.open
+    monkeypatch.setattr(pathlib.Path, "open", lambda self, *a, **kw: (check(self), real_open(self, *a, **kw))[1])
+
+
 @pytest.fixture(autouse=True)
 def livekit_credentials(monkeypatch):
     monkeypatch.setenv("LIVEKIT_API_KEY", "test-key")

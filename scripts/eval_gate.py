@@ -110,7 +110,7 @@ def main(argv: list[str], sdk=None) -> int:
     if args.client == "fake" and sdk is None:
         print("refused: --client fake needs an injected SDK (tests only)")
         return 2
-    qs = sorted(load_set(HELDOUT if heldout else TUNE), key=lambda q: q.id)
+    qs = sorted(load_set(HELDOUT, heldout=True) if heldout else load_set(TUNE), key=lambda q: q.id)
     if args.sample:
         qs = qs[:args.sample]
     run_id = uuid.uuid4().hex

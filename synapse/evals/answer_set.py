@@ -56,7 +56,12 @@ def answer_split(question: str) -> Literal["tune", "heldout"]:
     return "heldout" if int(digest[:8], 16) % 2 == 0 else "tune"
 
 
-def load_set(path: Path) -> list[Question]:
+def load_set(path: Path, *, heldout: bool = False) -> list[Question]:
+    """Read a question file. Any answers_* file in knowledge/eval other than the tuning file needs heldout=True, which only the
+    gate script passes, and only for `--set heldout` after its clean-tree check."""
+    here = Path(path).resolve()
+    if not heldout and here.parent == EVAL_DIR.resolve() and here.name.startswith("answers_") and here != TUNE.resolve():
+        raise PermissionError("refusing to read a held-out answer file outside the gate")
     out = []
     for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():

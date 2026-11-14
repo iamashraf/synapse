@@ -4,6 +4,8 @@ This file and scripts/eval_gate.py are the only code allowed to name the held-ou
 or reports which questions fall in which split.
 """
 import hashlib
+import base64
+import io
 import json
 import re
 import subprocess
@@ -26,7 +28,7 @@ MIN_PER_SPLIT = {"near_miss": 40, "out_of_scope": 30}
 
 
 def both() -> list[Question]:
-    return load_set(TUNE) + load_set(HELDOUT)
+    return load_set(TUNE) + load_set(HELDOUT, heldout=True)
 
 
 def norm(text: str) -> str:
@@ -41,7 +43,7 @@ def test_schema_and_ids():
 
 def test_split_is_the_hash():
     for path, split in ((TUNE, "tune"), (HELDOUT, "heldout")):
-        for q in load_set(path):
+        for q in load_set(path, heldout=True):
             assert q.split == split and (q.source == "review" or answer_split(q.question) == split), q.id
 
 
@@ -61,7 +63,7 @@ def test_kind_counts_and_balance():
 
 def test_refusal_classes_are_large_enough_in_each_split():
     for path in (TUNE, HELDOUT):
-        qs = load_set(path)
+        qs = load_set(path, heldout=True)
         for kind, least in MIN_PER_SPLIT.items():
             assert sum(q.kind == kind for q in qs) >= least, (path.name, kind)
 
@@ -113,7 +115,7 @@ def test_questions_are_paraphrases():
 def test_no_duplicate_questions_across_or_within_splits():
     texts = [norm(q.question) for q in both()]
     assert len(set(texts)) == len(texts)
-    assert not {norm(q.question) for q in load_set(TUNE)} & {norm(q.question) for q in load_set(HELDOUT)}
+    assert not {norm(q.question) for q in load_set(TUNE)} & {norm(q.question) for q in load_set(HELDOUT, heldout=True)}
 
 
 def test_sets_do_not_overlap():
@@ -138,15 +140,40 @@ def test_load_set_names_the_bad_line(tmp_path):
             load_set(p)
 
 
-ALLOWED_HELDOUT_READERS = {Path("scripts/eval_gate.py"), Path("tests/test_answer_set.py")}
+@pytest.fixture(autouse=True)
+def _this_module_may_read_the_heldout_file(request):
+    if request.node.name != "test_the_runtime_guard_refuses_any_other_reader_and_load_set_needs_the_flag":
+        request.getfixturevalue("allow_heldout")
+
+
+# the gate and this test read it; load_set and the conftest guard name "answers_" to refuse it, and never open it
+ALLOWED_HELDOUT_READERS = {Path("scripts/eval_gate.py"), Path("tests/test_answer_set.py"), Path("synapse/evals/answer_set.py"), Path("tests/conftest.py")}
 # What names the held-out answer file once quotes, plus signs, braces, brackets and spaces are removed ("answers_" + "held" + "out",
 # f"answers_{'held'+'out'}", Path("answers_") / "heldout", a glob), or lists the eval directory by pattern.
-HELDOUT_NAME = re.compile(r"answers_\W{0,4}held|\*held|held\*|answers_\*|EVAL_DIR\.(?:r?glob|iterdir)|(?:glob|listdir|scandir|iterdir)\W{0,3}EVAL_DIR"
-                          r"|glob\W{0,4}[^,;]{0,40}evals/\*", re.I)
+def _b64_needles(name: str) -> list[str]:
+    """The base64 text of `name` at each of the three byte alignments, without the edge characters that depend on its neighbours."""
+    out = []
+    for pad in range(3):
+        enc = base64.b64encode(b"x" * pad + name.encode()).decode().rstrip("=")
+        out.append(enc[4 if pad else 0:][: max(0, len(enc) - 4 - (4 if pad else 0))].lstrip("="))
+    return [o for o in out if len(o) >= 6]
+
+
+NAME = "answers_" + "heldout"
+# Static forms: a quoted or pathed "answers_" that is not the tuning file (f-string, %, .format, += built-up names), a held-out
+# fragment next to "answers_", wildcards, a listing of knowledge/eval (glob, rglob, listdir, iterdir, scandir, walk, a shell
+# wildcard), the name reversed, or in base64. A static scan cannot be complete (hex, chr() joins, a path read from a config): the
+# runtime guard (conftest.py `heldout_read_guard` and `load_set`) is the backstop for those, and test_the_runtime_guard_* tests it.
+RAW_FORMS = [re.compile(r"""["'/]answers_(?!tune\b)"""), re.compile(r"answers_\W{0,4}held|\*held|held\*|answers_\*", re.I)]
+NORM_FORMS = [re.compile(r"knowledge/eval.{0,200}(?:glob|listdir|scandir|iterdir|walk)|knowledge/eval/\*|(?:glob|listdir|scandir|iterdir|walk).{0,200}knowledge/eval", re.I | re.S),
+              re.compile(r"EVAL_DIR[\w.]*\.(?:r?glob|iterdir)|(?:glob|listdir|scandir|iterdir|walk)\W{0,3}EVAL_DIR"),
+              re.compile(r"tuodleh|_srewsna")]
 
 
 def names_the_heldout_file(text: str) -> bool:
-    return bool(HELDOUT_NAME.search(re.sub(r"""[\s'"+{}\[\]()]""", "", text)))
+    norm = re.sub(r"""[\s'"+{}\[\]()]""", "", text)
+    needles = _b64_needles(NAME) + _b64_needles("heldout")
+    return any(f.search(text) for f in RAW_FORMS) or any(f.search(norm) for f in NORM_FORMS) or any(n in text for n in needles)
 
 
 def heldout_readers(root: Path, files: list[str]) -> set[Path]:
@@ -171,24 +198,54 @@ def test_only_the_gate_reads_heldout():
     assert heldout_readers(root, tracked) == ALLOWED_HELDOUT_READERS
 
 
-def test_the_name_guard_catches_a_join_a_glob_and_other_file_types(tmp_path):
+def test_the_name_guard_catches_the_staged_forms_and_other_file_types(tmp_path):
+    enc = base64.b64encode((NAME + ".jsonl").encode()).decode()
     bad = {
         "fstring.py": "p = EVAL_DIR / f\"answers_{'held' + 'out'}.jsonl\"\n",
+        "fvar.py": "s = 'held'\np = EVAL_DIR / f'answers_{s}out.jsonl'\n",
+        "builtup.py": "a = 'answers_'\nb = 'held'\nname = a + b + 'out.jsonl'\n",
+        "percent.py": "p = 'answers_%s.jsonl' % 'heldout'\n",
+        "format.py": "p = 'answers_{}.jsonl'.format('heldout')\n",
+        "reversed.py": "p = 'lnosj.tuodleh_srewsna'[::-1]\n",
+        "b64.py": f"p = base64.b64decode('{enc}')\n",
         "join.py": "p = Path('answers_') / ('held' 'out' + '.jsonl')\n",
-        "plus.py": "p = EVAL_DIR / ('answers_' + 'held' + 'out.jsonl')\n",
         "glob.py": "files = EVAL_DIR.glob('answers_*.jsonl')\n",
-        "glob2.py": "import glob\nglob.glob('synapse/evals/*held*')\n",
-        "listing.py": "os.listdir(EVAL_DIR)\n",
-        "run.sh": "cat synapse/evals/answers_held\"out\".jsonl\n",
+        "glob_dir.py": "files = Path('knowledge/eval').glob('*.jsonl')\n",
+        "listdir.py": "os.listdir('knowledge/eval')\n",
+        "rglob.py": "EVAL_DIR.parent.rglob('*.jsonl')\n",
+        "built_dir.py": "D = ROOT / 'knowledge' / 'eval'\nD.glob('*.jsonl')\n",
+        "run.sh": "cat knowledge/eval/*.jsonl\n",
+        "run2.sh": "cat knowledge/eval/answers_held\"out\".jsonl\n",
         "nb.ipynb": '{"source": ["open(\'answers_\' + \'heldout\')"]}',
         "literal.py": "open('answers_heldout.jsonl')\n"}
-    good = {"fine.py": "p = EVAL_DIR / 'questions.jsonl'\nanswers = load('answers_tune.jsonl')\n", "data.jsonl": '{"x": "answers_heldout"}\n'}
+    good = {"fine.py": "p = EVAL_DIR / 'questions.jsonl'\nanswers = load('answers_tune.jsonl')\nanswers_for_review = []\n",
+            "data.jsonl": '{"x": "answers_heldout"}\n', "docs.py": "synapse/evals/*.py is the package\n"}
     for name, text in {**bad, **good}.items():
         (tmp_path / name).write_text(text, encoding="utf-8")
     assert heldout_readers(tmp_path, [*bad, *good]) == {Path(n) for n in bad}
 
 
+def test_the_runtime_guard_refuses_any_other_reader_and_load_set_needs_the_flag(tmp_path, monkeypatch):
+    """The backstop for forms a scan cannot see (hex, chr() joins, a name read from a file): with no `allow_heldout` fixture the
+    conftest guard raises on open, Path.open, read_text and read_bytes of any answers_* file in knowledge/eval except the tuning
+    file, whether or not it exists; load_set refuses it without heldout=True."""
+    other = EVAL_DIR / ("answers_" + "x.jsonl")
+    for read in (lambda: open(other), lambda: other.open(), lambda: other.read_text(), lambda: other.read_bytes(), lambda: io.open(other)):
+        with pytest.raises(PermissionError, match="held-out"):
+            read()
+    (tmp_path / "t.jsonl").write_text("", encoding="utf-8")
+    assert load_set(tmp_path / "t.jsonl") == [] and TUNE.read_text(encoding="utf-8")   # the tuning file and other paths still open
+
+
+def test_load_set_refuses_a_non_tuning_answers_file_without_the_flag():
+    other = EVAL_DIR / ("answers_" + "x.jsonl")   # absent: only load_set's own refusal can raise PermissionError (the conftest guard is off here)
+    with pytest.raises(PermissionError, match="held-out"):
+        load_set(other)
+    with pytest.raises(FileNotFoundError):
+        load_set(other, heldout=True)
+
+
 def test_heldout_unanswerables_reach_the_defence(real_index):  # noqa: F811
     # the frozen 8a gate lets these through, so the model and the 8b check must refuse them
-    h = [q for q in load_set(HELDOUT) if q.kind in UNANSWERABLE]
+    h = [q for q in load_set(HELDOUT, heldout=True) if q.kind in UNANSWERABLE]
     assert sum(search.search(real_index, q.question, "verified").status == "ok" for q in h) >= 45

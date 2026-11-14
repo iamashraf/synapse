@@ -257,7 +257,7 @@ describe('call detail', () => {
       req.url.startsWith('/api/calls/') ? Promise.resolve(new Response('{}', { status: 403 })) : fixtureTransport(req));
     setFixtureUser('supervisor');
     renderApp('/wall/a210');
-    expect(await screen.findByText(/Call detail needs the supervisor role/)).toBeTruthy();
+    expect(await screen.findByText(/Your role cannot view the live wall/)).toBeTruthy();
   });
 
   it('fetches nothing for a role without calls.watch', async () => {
@@ -273,6 +273,7 @@ describe('call detail', () => {
 
   it('goes back to the wall', async () => {
     await open('a210');
+    expect(screen.getByRole('link', { name: /Wall/ }).getAttribute('aria-current')).toBeNull();
     await userEvent.click(screen.getByRole('link', { name: /Wall/ }));
     expect(window.location.pathname).toBe('/wall');
   });

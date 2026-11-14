@@ -136,7 +136,8 @@ def response_body(result: search.SearchResult, query: str, count_tokens: Callabl
         passages.append({"n": n, "passage_id": p.passage_id, "document": p.document, "heading_path": p.heading_path,
                          "effective_date": p.effective_date, "superseded_by": p.superseded_by, "score": float(s),
                          "text": text, "tokens": count_tokens(text)})
-    return {"status": result.status, "gate_score": result.gate_score, "passages": passages}
+    return {"status": result.status, "gate_score": result.gate_score, "passages": passages,
+            "low_confidence": result.status == "ok" and result.gate_score < search.GATE_THRESHOLD + search.LOW_CONFIDENCE_MARGIN}
 
 
 def _build_index() -> tuple[Index, Callable[[str], int]]:

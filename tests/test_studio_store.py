@@ -324,3 +324,16 @@ def test_v3_migration_adds_idempotency_to_a_database_made_by_v2(tmp_path, monkey
     s.idem_put("u|POST /x", "k", "b" * 64, 200, "{}", 100.0)
     assert s.idem_get("u|POST /x", "k", since=50.0) == ("b" * 64, 200, "{}")
     assert s.idem_get("u|POST /x", "k", since=150.0) is None  # expired entries are gone
+
+
+def test_had_history_counts_a_disabled_version_and_a_retired_one(st):
+    for _ in range(3):
+        add(st)
+    assert st.had_history("agent", "alpha", besides="v003") is False
+    st.set_state("agent", "alpha", "v001", "active", None)
+    st.set_disabled("agent", "alpha", "v001")  # disabled, still active: not retired
+    assert st.get_version("agent", "alpha", "v001").state == "active"
+    assert st.had_history("agent", "alpha", besides="v003") is True
+    assert st.had_history("agent", "alpha", besides="v001") is False
+    st.set_state("agent", "alpha", "v001", "retired", "old")  # disabled then retired
+    assert st.had_history("agent", "alpha", besides="v003") is True

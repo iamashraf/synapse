@@ -116,3 +116,10 @@ def test_second_approver_is_configuration_only():
     assert judge(required_signers("R1", "alice", pool, "auto"), rows).ok
     assert judge(required_signers("R1", "alice", pool, "two_person"), rows).ok
     assert not judge(required_signers("R1", "alice", pool, "two_person"), rows[:1]).ok
+
+
+def test_every_editor_is_an_author_for_the_other_seat():
+    rule = required_signers("R1", "alice", frozenset({"bob", "carol"}), "auto")
+    r = judge(rule, [row("carol")], authors=frozenset({"carol"}))
+    assert not r.ok and r.missing == ("self_approval",)
+    assert judge(rule, [row("bob")], authors=frozenset({"carol"})).ok

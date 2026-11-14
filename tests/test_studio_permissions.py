@@ -171,3 +171,9 @@ def test_existing_golden_table_rows_unchanged():
     assert {k: v for k, v in pr.ACTIONS.items() if k in production.ACTIONS} == production.ACTIONS
     assert not any(a.startswith("studio.") for a in production.ACTIONS)
     assert json.loads((Path(__file__).parent / "fixtures" / "policy_golden.json").read_text())
+
+
+def test_an_editor_who_is_not_the_submitter_cannot_fill_the_other_seat():
+    d = decide(staff("admin", "ann"), "studio.approve", risk="R1", editors=("ann",))
+    assert (d.allow, d.reason) == (False, "self approval refused")
+    assert decide(staff("admin", "bob"), "studio.approve", risk="R1", editors=("ann",)).allow

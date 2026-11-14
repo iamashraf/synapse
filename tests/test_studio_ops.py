@@ -585,9 +585,23 @@ def test_a_tier_raise_flags_nothing_until_it_is_activated(env):
 def test_a_flow_lock_that_is_not_a_dict_is_skipped_by_the_tier_cascade(env):
     low = {**TOOL, "config": {"min_tier": "unverified", "max_calls": 1}}
     v1 = env.live("tool", "t_one", low, approvers=(BOB,))
-    flow = _flow_locking(env, "f_one", "t_one", v1)
-    env.store._db.execute("UPDATE versions SET locks=? WHERE kind='flow'", ('{"tool:t_one": "v001", "agent:x": 5}',))
+    flow = env.store.add_version("flow", "f_one", BODY, parent=None, locks={"tool:t_one": "v001", "agent:x": 5},
+                                 compiled_sha256=None, actor="alice")
+    env.store.set_state("flow", "f_one", flow.version, "active", None)
     d = env.store.get_draft("tool", "t_one")
     env.store.put_draft("tool", "t_one", TOOL, expected_rev=d.rev, actor="alice")
     env.s.activate("tool", "t_one", env.ready(env.candidate("tool", "t_one"), approvers=(BOB,)).version, subject=ALICE)
     assert env.store.get_version("flow", "f_one", flow.version).regate is False
+
+
+def test_rollback_candidate_keeps_every_old_editor_out_of_the_other_seat(env):
+    env.pool = {"bob", "carol", "dan"}
+    env.store.create_draft("guardrail", "g_one", {"screen": "lax"}, actor="alice")
+    d = env.store.put_draft("guardrail", "g_one", {"screen": "strict"}, expected_rev=1, actor="dan")
+    old = env.s.submit("guardrail", "g_one", expected_rev=d.rev, subject=ALICE)
+    assert set(old.editors) == {"alice", "dan"}
+    env.store._db.execute("UPDATE drafts SET editors='[]'")
+    v = env.s.rollback_candidate("guardrail", "g_one", old.version, subject=BOB)
+    env.gate(v)
+    refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=Actor("dan", "admin", "browser", NOW - 10)))
+    refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=ALICE))

@@ -14,7 +14,7 @@ from test_studio_agent import body as agent_body
 from synapse.audit.keys import KeyRing, keygen
 from synapse.studio import bundle as B
 from synapse.studio.activeset import builtin_activeset
-from synapse.studio.blocks.common import dump, version_sha
+from synapse.studio.blocks.common import canonical_json, dump, version_sha
 from synapse.studio.bundle import BundleError, Expected, read_bundle, reconcile, write_bundle
 from synapse.guard.floor import REFUSALS
 from synapse.studio.store import Store
@@ -399,9 +399,10 @@ def test_kill_survives_a_listed_body_file_that_cannot_be_read(env, damage):
     f.unlink()
     if damage == "directory":
         f.mkdir()
+    (env.root / "KILL").unlink()  # only the manifest carried on the error can say kill now
     with pytest.raises(BundleError) as e:
         env.read()
-    assert e.value.kill is True
+    assert e.value.kill is True and e.value.manifest is not None and e.value.manifest.kill_switch is True
 
 
 def _killed(env):
@@ -646,3 +647,16 @@ def test_an_equal_seq_kill_record_with_another_value_is_suspect(env):
     assert B.read_kill(env.root, env.keys, fresh) is False
     _kill_rec(env, True, 2)
     assert B.read_kill(env.root, env.keys, fresh) is None  # nothing killed was seen: no claim either way
+
+
+def test_a_kill_record_whose_mac_lacks_the_domain_prefix_does_not_verify(env):
+    import hashlib
+    import hmac
+    rec = {"kill": True, "seq": 5, "kid": env.keys.current_kid}
+    rec["mac"] = hmac.new(env.keys.key(rec["kid"]), canonical_json({k: rec[k] for k in ("kill", "seq", "kid")}),
+                          hashlib.sha256).hexdigest()
+    env.root.mkdir(parents=True, exist_ok=True)
+    (env.root / "KILL").write_bytes(canonical_json(rec))
+    assert B.read_kill(env.root, env.keys) is None
+    B._write_kill(env.root, env.keys, True, 5)
+    assert B.read_kill(env.root, env.keys) is True  # the same record with the prefix does verify

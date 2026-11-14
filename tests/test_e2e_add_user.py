@@ -11,8 +11,10 @@ PASSWORD = "fake-password-for-the-test"  # obviously fake, never a real credenti
 
 
 def fake_podman(tmp_path: Path, body: str) -> dict:
+    # like the real `podman exec`: typed input reaches the command only with -i, and a password prompt needs a terminal (-t)
+    guard = "import sys\nif '-i' not in sys.argv or '-t' not in sys.argv:\n    import time\n    time.sleep(60)\n"
     exe = tmp_path / "podman"
-    exe.write_text(f"#!{sys.executable}\n{body}")
+    exe.write_text(f"#!{sys.executable}\n{guard}{body}")
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     return {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "DEMO_PASSWORD": PASSWORD, "ADD_USER_TIMEOUT": "3"}
 

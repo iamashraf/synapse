@@ -7,7 +7,7 @@ container, name, role = sys.argv[1:4]
 password = os.environ["DEMO_PASSWORD"]
 pid, fd = pty.fork()
 if pid == 0:
-    os.execvp("podman", ["podman", "exec", "-t", container, "python", "-m", "synapse.console", "users", "add", name, "--role", role])
+    os.execvp("podman", ["podman", "exec", "-i", "-t", container, "python", "-m", "synapse.console", "users", "add", name, "--role", role])
 sent, buf, end = 0, b"", time.time() + float(os.environ.get("ADD_USER_TIMEOUT", "60"))
 while time.time() < end:
     if not select.select([fd], [], [], 1)[0]:

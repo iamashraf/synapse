@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from synapse.providers.capabilities import Capabilities, effective, probe_state, read_probe
 from synapse.prompts.registry import PROMPTS_ROOT
-from synapse.providers.config import REPO_ROOT, Prices, ProviderEntry, ProvidersConfig
+from synapse.providers.config import REPO_ROOT, ConfigError, Prices, ProviderEntry, ProvidersConfig
 from synapse.providers.gating import gate_status, ungated_agents
 from synapse.providers.roles import ROLES, parent_role, role_def, role_names_valid
 from synapse.providers.secrets import SecretFileError, read_secret_file
@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 LOCAL_HOSTS = frozenset({"localhost", "host.containers.internal", "host.docker.internal"})
 LOGIN_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 ANTHROPIC_URL = "https://api.anthropic.com"
+ANTHROPIC_ENV = "ANTHROPIC_BASE_URL"
 DEFAULT_HOSTS = {"anthropic-login": "api.anthropic.com", "anthropic-key": "api.anthropic.com",
                  "openai": "api.openai.com"}
 
@@ -193,13 +194,23 @@ class Providers:
 
     def _foreign_base_url_in_env(self) -> bool:
         """ANTHROPIC_BASE_URL redirects the SDK, with the login token or key and the caller's speech. It is accepted
-        only when unset, the Anthropic default, or a base_url the providers file itself declares on an anthropic entry."""
+        only when unset or empty, exactly the Anthropic default (a trailing slash tolerated), or exactly a base_url the
+        providers file declares on an anthropic entry. Any other spelling (case, port, userinfo, path, query, spaces,
+        a lookalike host) is refused: the comparison is on the whole string, nothing is parsed or normalised."""
         url = self.env.get("ANTHROPIC_BASE_URL")
         if not url:
             return False
-        ok = {ANTHROPIC_URL, *(e.base_url.rstrip("/") for e in self.cfg.providers.values()
+        def one(u: str) -> str:
+            return u[:-1] if u.endswith("/") else u
+        ok = {ANTHROPIC_URL, *(one(e.base_url) for e in self.cfg.providers.values()
                                if e.kind.startswith("anthropic") and e.base_url)}
-        return url.rstrip("/") not in ok
+        return one(url) not in ok
+
+    def require_clean_anthropic_env(self, r: Resolved) -> None:
+        """The same rule as startup_check, for every caller that builds a client (the factory calls this)."""
+        if r.kind.startswith("anthropic") and self._foreign_base_url_in_env():
+            raise ConfigError(f"entry {r.entry_name} talks to Anthropic but {ANTHROPIC_ENV} is set to an address the "
+                              f"providers file does not declare; unset it or declare it as the base_url of an anthropic-key entry")
 
     def _gate_problems(self, role: str, agent: str, entries: Iterable[tuple[str, str]]) -> list[str]:
         """Step 9: the agent's active prompt must be gated for the model of each entry (the primary, then each fallback).

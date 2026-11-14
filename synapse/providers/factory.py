@@ -68,14 +68,21 @@ def _registry(registry: Providers | None) -> Providers:
     return registry or Providers(load_config())
 
 
+def _resolve(reg: Providers, role: str, agent: str | None, entry: str | None = None) -> Resolved:
+    """Every client is built from this: an entry on Anthropic is refused while ANTHROPIC_BASE_URL points elsewhere."""
+    r = reg.resolve(role, agent, entry=entry)
+    reg.require_clean_anthropic_env(r)
+    return r
+
+
 def make_sdk(role: str, *, agent: str | None = None, registry: Providers | None = None,
              entry: str | None = None) -> BoundSDK:
     """`entry` names an entry other than the role's own (regate grades an entry that is not serving yet)."""
-    return _build(_registry(registry).resolve(role, agent, entry=entry), is_async=False)
+    return _build(_resolve(_registry(registry), role, agent, entry), is_async=False)
 
 
 def make_async_sdk(role: str, *, agent: str | None = None, registry: Providers | None = None) -> BoundSDK:
-    return _build(_registry(registry).resolve(role, agent), is_async=True)
+    return _build(_resolve(_registry(registry), role, agent), is_async=True)
 
 
 def make_client(role: str, *, budget_tokens: int, agent: str | None = None, registry: Providers | None = None):
@@ -127,12 +134,13 @@ def _safe_errors(model):
         run = stream._run
 
         async def _run():
+            clean = None
             try:
-                await run()
+                return await run()
             except Exception as e:
                 if (clean := _scrubbed(e)) is None:
                     raise
-                raise clean from None
+            raise clean  # outside the except block: nothing is left as __context__
         stream._run = _run
         return stream
     model.chat = safe_chat
@@ -170,11 +178,11 @@ def make_livekit_llm(role: str, *, agent: str | None = None, registry: Providers
                      pinned: Callable[[], bool] = lambda: False):
     """The LLM an AgentSession uses for this role. With a fallback list it is a GuardedFallback."""
     reg = _registry(registry)
-    r = reg.resolve(role, agent)
+    r = _resolve(reg, role, agent)
     primary = _livekit_one(r, caching)
     if not r.fallback:
         return primary
     from synapse.providers.fallback import GuardedFallback
-    others = [reg.resolve(role, agent, entry=n) for n in r.fallback]
+    others = [_resolve(reg, role, agent, n) for n in r.fallback]
     return GuardedFallback([primary, *(_livekit_one(o, caching) for o in others)], names=[r.entry_name, *r.fallback],
                            role=r.role, attempt_timeout=r.timeout_s or 5.0, pinned=pinned)

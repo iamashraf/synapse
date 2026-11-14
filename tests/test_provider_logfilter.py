@@ -36,6 +36,21 @@ def everything(exc: BaseException) -> str:
     return "\n".join(out)
 
 
+def hidden_text(exc: BaseException) -> str:
+    """Everything the exception can show: the printed traceback, and __cause__ and __context__ walked even when
+    `from None` hides them from the printout."""
+    import traceback
+    out, todo, seen = [], [exc], set()
+    while todo:
+        e = todo.pop()
+        if e is None or id(e) in seen:
+            continue
+        seen.add(id(e))
+        out += [repr(e), str(e), *traceback.format_exception(e)]
+        todo += [e.__cause__, e.__context__]
+    return "\n".join(out)
+
+
 def spans_text(exporter) -> str:
     out = []
     for s in exporter.get_finished_spans():
@@ -240,7 +255,7 @@ def test_an_error_event_inside_a_200_stream_is_in_no_log_no_exception_and_no_spa
     key = tmp_path / "k"
     key.write_text("sk-fake")
     key.chmod(0o600)
-    seen = []
+    seen, hidden = [], []
     with FakeSSEError("openai" if kind == "openai-compatible" else "anthropic") as srv:
         if kind == "openai-compatible":
             entry = compat(srv.base_url)
@@ -256,13 +271,18 @@ def test_an_error_event_inside_a_200_stream_is_in_no_log_no_exception_and_no_spa
                 await drain(make_livekit_llm("voice", registry=reg).chat(chat_ctx=ctx(), conn_options=RETRIES))
             except Exception as e:
                 seen.append(everything(e))
+                hidden.append(hidden_text(e))
             sdk = make_async_sdk("voice", registry=reg)
             try:
                 await sdk.create(max_tokens=8, messages=[{"role": "user", "content": "hi"}])
             except Exception as e:
                 seen.append(everything(e))
+                hidden.append(hidden_text(e))
             await sdk.close()
         asyncio.run(go())
+    assert hidden, "the stream raised, so the chain walk below looked at something"
+    for planted in PLANTED:  # not in __cause__, not in the hidden __context__, not in the printed traceback
+        assert planted not in "\n".join(hidden) and planted.replace(" ", "") not in "\n".join(hidden)
     assert seen and "provider error: " in seen[0], seen  # the neutral anthropic create reads no stream: it may not raise at all
     text = "\n".join([*seen, caplog.text, spans_text(exporter), *(r.getMessage() for r in caplog.records)])
     for planted in PLANTED:

@@ -162,5 +162,5 @@ def test_check_cli_exit_codes_and_messages(tmp_path, capsys, monkeypatch):
 def test_stack_sh_runs_the_check_before_starting_containers():
     text = (ROOT / "scripts" / "stack.sh").read_text()
     check = text.index("-m synapse.providers check --stack")
-    assert check < text.index("compose up")
+    assert check < text.index("compose up -d --wait")  # the full start; the earlier `--no-deps callstate` is the stale-image recreate of an already running stack
     assert "EGRESS_ALLOW=" not in text

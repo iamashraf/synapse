@@ -106,7 +106,7 @@ def _deps(channel):
     calls = []
     s = SimpleNamespace(input=SimpleNamespace(set_audio_enabled=lambda v: calls.append(("in", v))),
                         output=SimpleNamespace(set_audio_enabled=lambda v: calls.append(("out", v))))
-    return switch_to_voice, s, CallDeps("c1", None, None, channel=channel), calls
+    return switch_to_voice, s, CallDeps("c1", SimpleNamespace(channel=channel), None, channel=channel), calls
 
 
 @pytest.mark.parametrize("raw", [None, "", "not json", "[]", '{"channel":"bogus"}', '{"channel":5}', '{"x":1}', '{"channel":"voice"}',
@@ -128,6 +128,7 @@ def test_valid_switch_sets_voice_lines_and_chat_plus_voice_never_downgrades():
     fn(s, d, '{"channel":"chat"}')
     fn(s, d, '{"channel":"voice"}')
     assert d.channel == "chat+voice" and len(calls) == 2
+    assert d.client.channel == "chat+voice"  # transcript lines now carry the switched channel
 
 
 def test_voice_call_ignores_the_switch():

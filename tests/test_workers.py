@@ -882,6 +882,26 @@ def test_transcript_seq_increments_only_on_send():
     assert seen == [{"who": "caller", "text": "a", "seq": 0, "final": True}, {"who": "agent", "text": "b" * 2000, "seq": 1, "final": True}]
 
 
+def test_transcript_line_carries_the_calls_channel_when_set():
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(204)
+
+    async def go():
+        c = transcript_client(handler)
+        try:
+            c.channel = "chat"
+            await c.transcript("caller", "a")
+            c.channel = "chat+voice"  # the switch flips it for the lines after
+            await c.transcript("agent", "b")
+        finally:
+            await c.aclose()
+    asyncio.run(go())
+    assert [m["channel"] for m in seen] == ["chat", "chat+voice"]
+
+
 def test_transcript_false_on_failure_and_never_raises():
     def handler(request):
         if request.content and json.loads(request.content)["text"] == "slow":

@@ -100,7 +100,7 @@ def switch_to_voice(session, deps: CallDeps, raw) -> None:
     still needs a fresh classified yes to its own read-back: nothing here touches that."""
     if deps.channel != "chat" or channel_of(raw) != "chat+voice":
         return
-    deps.channel = "chat+voice"
+    deps.channel = deps.client.channel = "chat+voice"
     deps.lines = lines.for_channel(deps.channel)
     session.input.set_audio_enabled(True)
     session.output.set_audio_enabled(True)
@@ -200,6 +200,7 @@ async def entrypoint(ctx: JobContext):
     memory = MemoryClient(call_id, token, agent=specialists.FRONT_DOOR, evidence=evidence, caller_sid=lambda: client.caller_sid)
     knowledge = KnowledgeClient(call_id, token, agent=specialists.FRONT_DOOR,  # KNOWLEDGE_URL, default http://127.0.0.1:8802
                                 caller_sid=lambda: client.caller_sid)
+    client.channel = channel
     deps = CallDeps(call_id, client, memory, evidence=evidence, knowledge=knowledge,
                     provider_report=ctx.proc.userdata.get("providers"), channel=channel)
     failures = deps.failures

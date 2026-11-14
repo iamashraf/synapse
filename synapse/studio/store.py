@@ -109,7 +109,11 @@ def _schema_v2(db: sqlite3.Connection) -> None:
     db.executescript((Path(__file__).with_name("schema_v2.sql")).read_text())
 
 
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_schema_v1, _schema_v2]
+def _schema_v3(db: sqlite3.Connection) -> None:
+    db.executescript((Path(__file__).with_name("schema_v3.sql")).read_text())
+
+
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_schema_v1, _schema_v2, _schema_v3]
 
 
 def _j(data) -> str | None:
@@ -334,6 +338,19 @@ class Store:
         with self._lock:
             return [tuple(r) for r in self._db.execute(
                 "SELECT kind, name, version FROM versions WHERE disabled=1 ORDER BY kind, name, version")]
+
+    def idem_get(self, scope: str, key: str, *, since: float) -> tuple[str, int, str] | None:
+        """(body_sha, status, response json) of a kept entry newer than `since`; an older one is deleted."""
+        with self._lock:
+            self._db.execute("DELETE FROM idempotency WHERE at < ?", (since,))
+            r = self._db.execute("SELECT body_sha, status, response FROM idempotency WHERE scope=? AND key=?",
+                                 (scope, key)).fetchone()
+        return (r[0], r[1], r[2]) if r else None
+
+    def idem_put(self, scope: str, key: str, body_sha: str, status: int, response: str, at: float) -> None:
+        with self._lock:
+            self._db.execute("INSERT OR IGNORE INTO idempotency VALUES (?, ?, ?, ?, ?, ?)",
+                             (scope, key, body_sha, status, response, at))
 
     def meta_get(self, key: str) -> str | None:
         with self._lock:

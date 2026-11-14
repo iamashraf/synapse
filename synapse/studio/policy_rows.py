@@ -21,7 +21,7 @@ def _staff(id_: str, actions: set[str], roles: set[str], *conditions: str) -> Ru
 
 STUDIO_RULES: tuple[Rule, ...] = (
     Rule("P30", F({"studio.read"}), listeners=INTERNAL, identities=STAFF, roles=READERS),
-    Rule("P41a", F({"studio.read", "studio.assistant_use"}), listeners=INTERNAL, identities=F({"studio-assistant"}),
+    Rule("P41A", F({"studio.read", "studio.assistant_use"}), listeners=INTERNAL, identities=F({"studio-assistant"}),
          conditions=("session_owner",)),
     _staff("P31", {"studio.draft"}, {A, D}, "not_builtin", "draft_owner_or_admin"),
     _staff("P32", {"studio.submit"}, {A, D}, "draft_owner_or_admin"),
@@ -30,7 +30,7 @@ STUDIO_RULES: tuple[Rule, ...] = (
     Rule("P35", F({"studio.cosign"}), listeners=INTERNAL, identities=F({"owner-cli"})),
     _staff("P36", {"studio.activate"}, {A}, "stepup_fresh"),
     _staff("P37", {"studio.rollback", "studio.retire"}, {A}, "stepup_fresh", "reason_code_valid"),
-    Rule("P37a", F({"studio.rollback"}), listeners=INTERNAL, identities=F({"svc/studio-watch"}), conditions=("reason_code_valid",)),
+    Rule("P37W", F({"studio.rollback"}), listeners=INTERNAL, identities=F({"studio-watch"}), conditions=("reason_code_valid",)),
     _staff("P38", {"studio.disable"}, {A, S}, "stepup_fresh", "reason_code_valid"),
     _staff("P39", {"studio.kill_switch"}, {A}, "stepup_fresh", "reason_code_valid"),
     _staff("P40", {"studio.bind"}, {A, D}, "draft_owner_or_admin"),

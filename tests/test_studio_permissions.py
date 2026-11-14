@@ -85,8 +85,8 @@ def test_owner_cli_only_cosign():
 
 
 def test_watcher_system_actor_may_only_roll_back():
-    assert {a for a in pr.STUDIO_ACTIONS if machine("svc/studio-watch", a).allow} == {"studio.rollback"}
-    assert not machine("svc/studio-watch", "studio.rollback", reason_code="free text").allow
+    assert {a for a in pr.STUDIO_ACTIONS if machine("studio-watch", a).allow} == {"studio.rollback"}
+    assert not machine("studio-watch", "studio.rollback", reason_code="free text").allow
 
 
 @pytest.mark.parametrize("action", ["studio.approve", "studio.activate", "studio.rollback", "studio.retire", "studio.disable",

@@ -297,3 +297,19 @@ def test_approval_and_transition_rows_cannot_be_changed_in_sql(st):
     for sql in ("UPDATE transitions SET actor='x'", "DELETE FROM transitions"):
         with pytest.raises(sqlite3.DatabaseError):
             st._db.execute(sql)
+
+
+def test_v3_migration_adds_idempotency_to_a_database_made_by_v2(tmp_path, monkeypatch):
+    p = tmp_path / "s.db"
+    with monkeypatch.context() as m:
+        m.setattr(store_mod, "MIGRATIONS", store_mod.MIGRATIONS[:2])
+        s = Store(p)
+        s.create_draft("agent", "alpha", BODY, actor="u1")
+        assert s.meta_get("schema_version") == "2"
+        s.close()
+    s = Store(p)
+    assert s.meta_get("schema_version") == str(len(store_mod.MIGRATIONS)) and len(store_mod.MIGRATIONS) >= 3
+    assert s.get_draft("agent", "alpha").body == BODY
+    s.idem_put("u|POST /x", "k", "b" * 64, 200, "{}", 100.0)
+    assert s.idem_get("u|POST /x", "k", since=50.0) == ("b" * 64, 200, "{}")
+    assert s.idem_get("u|POST /x", "k", since=150.0) is None  # expired entries are gone

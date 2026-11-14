@@ -214,3 +214,10 @@ def test_a_lock_held_too_long_raises_lock_timeout(tmp_path):
         release.send("go")
     finally:
         _finish(a)
+
+
+def test_taking_an_exclusive_lock_while_holding_a_shared_one_is_refused_not_deadlocked(tmp_path):
+    with flow_lock(tmp_path, shared=True):
+        with pytest.raises(RuntimeError, match="shared to exclusive"):
+            with flow_lock(tmp_path):
+                pass

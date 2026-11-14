@@ -4,6 +4,7 @@ to another version. With no verified copy at all (a cold start with bad files) e
 import hashlib
 import os
 import tempfile
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -72,6 +73,7 @@ def _stamp(root: Path) -> tuple:
 class Flows:
     def __init__(self, root: Path, prompts_root: Path, audit: Audit):
         self.root, self.prompts_root, self._audit = root, prompts_root, audit
+        self._mutex = threading.Lock()  # in-process: stamp, read, verify and adopt are one step, so an older set cannot overwrite a newer
         self._stamp = _stamp(root)
         self.snapshot, self._sha = self._attempt()
         self._verified = self.snapshot is not None
@@ -112,18 +114,24 @@ class Flows:
         return True
 
     def check_reload(self) -> None:
-        stamp = _stamp(self.root)  # taken before the read: a write during it changes the next stamp
-        if stamp == self._stamp:
+        if not self._mutex.acquire(timeout=FLOWS_LOCK_WAIT):  # a reload is running and slow: serve what is adopted, try next call
             return
-        self._stamp = stamp  # a set that fails is tried again only when it changes again
-        self._reload(FLOWS_LOCK_WAIT)
+        try:
+            stamp = _stamp(self.root)  # taken before the read: a write during it changes the next stamp
+            if stamp == self._stamp:
+                return
+            self._stamp = stamp  # a set that fails is tried again only when it changes again
+            self._reload(FLOWS_LOCK_WAIT)
+        finally:
+            self._mutex.release()
 
     def reload_now(self) -> bool:
         """Re-verify by content, not by stat: only a set whose hash differs from the adopted one is loaded."""
-        self._stamp = _stamp(self.root)
-        if self._verified and set_sha(self.root) == self._sha:
-            return True
-        return self._reload(RELOAD_WAIT)
+        with self._mutex:
+            self._stamp = _stamp(self.root)
+            if self._verified and set_sha(self.root) == self._sha:
+                return True
+            return self._reload(RELOAD_WAIT)
 
     def adopted(self) -> dict:
         snap = self.snapshot

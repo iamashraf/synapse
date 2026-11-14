@@ -142,28 +142,80 @@ def test_every_reload_writes_one_audit_row_with_the_set_sha_prefix_and_no_token(
     assert STAFF not in audit.read_text()
 
 
-def test_the_stored_hash_names_the_set_that_is_served_when_a_writer_lands_after_the_load(tmp_path, monkeypatch):
+@pytest.mark.parametrize("when", ["during_verify", "after_load"])
+def test_the_stored_hash_names_the_set_that_is_served_when_a_writer_lands_after_the_copy(tmp_path, monkeypatch, when):
     from synapse.callstate import flowsnap
     app, c, root, prompts = make(tmp_path, monkeypatch)
     flows = app.state.flows
     add(root, prompts, EXAMPLE_V2)
     publish(root, prompts, "v002")
     old_sha, real = set_sha(root), flowsnap.load
-
     (root / ".lock").unlink(missing_ok=True)  # as on the ro VM mount: no lock between the reader and the host's writer
 
-    def load_then_a_writer_lands(r, *a, **kw):  # the writer finishes after the set was read, before anything else is
-        snap = real(r, *a, **kw)
+    def writer():
         w = threading.Thread(target=bind, args=(root, "late", "v002"))
         w.start()
         w.join()
+
+    def load_with_a_writer(r, *a, **kw):  # the copy is already made; the live files change around the verify step
+        if when == "during_verify":
+            writer()
+        snap = real(r, *a, **kw)
+        if when == "after_load":
+            writer()
         return snap
-    monkeypatch.setattr(flowsnap, "load", load_then_a_writer_lands)
+    monkeypatch.setattr(flowsnap, "load", load_with_a_writer)
     first = c.post("/staff/flows/reload", headers=H).json()
     monkeypatch.setattr(flowsnap, "load", real)
     assert "late" not in first["lines"] and first["set_sha"] == old_sha != set_sha(root)  # the hash names what is served
     c.post("/calls")  # the stamp changed after the attempt began: the next call finds the new set
     assert "late" in c.get("/staff/flows/adopted", headers=H).json()["lines"] and flows.adopted()["set_sha"] == set_sha(root)
+
+
+def test_two_calls_reloading_at_once_leave_the_newer_set_adopted(tmp_path, monkeypatch):
+    from synapse.callstate import flowsnap
+    app, c, root, prompts = make(tmp_path, monkeypatch)
+    add(root, prompts, EXAMPLE_V2)
+    publish(root, prompts, "v002")
+    flows, real = app.state.flows, flowsnap.load
+    in_slow_load, release, first = threading.Event(), threading.Event(), []
+
+    def slow_first_load(r, *a, **kw):  # the older set's load is slow, the newer one's is not
+        snap = real(r, *a, **kw)
+        if not first:
+            first.append(1)
+            in_slow_load.set()
+            release.wait(10)
+        return snap
+    monkeypatch.setattr(flowsnap, "load", slow_first_load)
+    bind(root, "one", "v002")
+    t1 = threading.Thread(target=flows.check_reload)
+    t1.start()
+    assert in_slow_load.wait(5)
+    bind(root, "two", "v002")
+    t2 = threading.Thread(target=flows.check_reload)
+    t2.start()
+    threading.Timer(0.3, release.set).start()  # without a mutex, t2 has long finished by now
+    t1.join(10)
+    t2.join(10)
+    assert {"one", "two"} <= set(flows.adopted()["lines"]) and flows.adopted()["set_sha"] == set_sha(root)
+
+
+def test_after_a_lock_busy_the_very_next_call_adopts_the_new_set(tmp_path, monkeypatch):
+    from synapse.callstate import flowsnap
+    app, c, root, prompts = make(tmp_path, monkeypatch)
+    add(root, prompts, EXAMPLE_V2)
+    publish(root, prompts, "v002")
+    monkeypatch.setattr(flowsnap, "FLOWS_LOCK_WAIT", 0.2)
+    release, t = hold_lock(root)
+    try:
+        os.utime(root / "registry.json", None)
+        assert c.post("/calls").status_code == 200 and app.state.flows.adopted()["verified"] is False
+    finally:
+        release.set()
+        t.join()
+    c.post("/calls")  # no file changed since: the stamp was not remembered, so this call retries
+    assert app.state.flows.adopted()["verified"] is True
 
 
 def hold_lock(root):

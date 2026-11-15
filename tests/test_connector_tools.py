@@ -251,6 +251,18 @@ def test_bad_connector_config_fails_closed_audited_and_does_not_raise(tmp_path, 
     assert connector_tools.for_call("c1", None) == []
 
 
+def test_unreadable_tools_db_with_dead_audit_sink_hides_tools_and_does_not_raise(tmp_path, monkeypatch):  # mutant: rt.tools outside for_call's try
+    ok = tmp_path / "c.json"
+    ok.write_text(json.dumps({"connectors": [{"id": "crm", "host": HOST, "port": 9, "scheme": "http", "path": "/c/{cid}", "params": {"cid": "C[0-9]{4}"}, "max_bytes": 2000, "timeout": 2}]}))
+    (tmp_path / "db").mkdir()  # a directory is not a readable sqlite file
+    for k, v in {"TOOLS_DB": str(tmp_path / "db"), "CONSOLE_CONNECTORS_FILE": str(ok), "TOOLS_AUDIT_FILE": "/proc/nope/a.jsonl"}.items():
+        monkeypatch.setenv(k, v)
+    assert connector_tools.for_call("c1", None) == []
+    monkeypatch.setenv("TOOLS_AUDIT_FILE", str(tmp_path / "tools-audit.jsonl"))  # a working sink: still hidden, one audited row
+    assert connector_tools.for_call("c1", None) == []
+    assert len(audit_rows(tmp_path)) == 1
+
+
 def test_caller_or_model_supplied_tier_cannot_lower_the_owner_threshold(tmp_path, monkeypatch):  # mutant: args can set need
     w = active_crm(tmp_path / "a", monkeypatch)  # customer_data, strong_verified from the owner file
     seen = []

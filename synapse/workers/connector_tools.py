@@ -156,11 +156,11 @@ def from_env(env=os.environ, client=None) -> ConnectorRuntime | None:
 def for_call(call_id: str, client) -> list:
     try:
         rt = from_env(client=client)
-    except Exception as e:  # bad owner config or env: no tools this call, the service keeps running, one audited row
+        return rt.tools(call_id) if rt else []
+    except Exception as e:  # bad owner config or env, or tools() failing (unreadable DB with a dead audit sink): no tools this call, the service keeps running, one audited row
         log.error("connector tools disabled: %s", type(e).__name__)
         try:
             JsonlAudit(os.environ.get("TOOLS_AUDIT_FILE", AUDIT_DEFAULT), time.time).write("worker", "tools.call", "tool:*", "refused", call_id=call_id, reason="tool_config_invalid")
         except Exception:
             pass  # the log line above is what is left
         return []
-    return rt.tools(call_id) if rt else []

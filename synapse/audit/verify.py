@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
@@ -12,6 +13,7 @@ from synapse.audit.row import AuditRow
 
 ZERO = "0" * 64
 HEAD = "chain.head"
+WORKER_DIR = re.compile(r"w-\d+-[0-9a-f]+")
 
 
 def canonical(obj: dict) -> bytes:
@@ -54,9 +56,11 @@ class Last(NamedTuple):
 
 
 def chain_dirs(root: Path) -> list[Path]:
-    """The chain directories under `root`: root itself (a single-writer dir) and each per-process subdirectory."""
+    """The chain directories under `root`: root itself (a single-writer dir) and each real per-process subdirectory (w-<pid>-<hex>)."""
     root = Path(root)
-    return ([root] if segments(root) else []) + sorted(d for d in root.glob("*/") if segments(d))
+    has_chain = lambda d: bool(segments(d)) or (d / HEAD).exists()  # a head without segments is a wiped chain: verify reports it
+    return ([root] if has_chain(root) else []) + sorted(
+        d for d in root.iterdir() if WORKER_DIR.match(d.name) and d.is_dir() and not d.is_symlink() and has_chain(d))
 
 
 def walk_segment(path: Path, keys: KeyRing, last: Last | None,
@@ -151,6 +155,8 @@ def verify_dir(log_dir: Path, keys: KeyRing, tolerate_tail: bool = False) -> Ver
         if error:
             rep.ok, rep.error = False, error
             return rep
-    if code := head_error(log_dir, last, head):
+    # a new dir: Chain writes row 0 before chain.head, so a live reader may see seq 0 without a head. Only the reader tolerates it, only at seq 0.
+    new_dir = tolerate_tail and head is None and last is not None and last.seq == 0
+    if not new_dir and (code := head_error(log_dir, last, head)):
         rep.ok, rep.error = False, ChainError(HEAD, 0, last.seq if last else -1, code)
     return rep

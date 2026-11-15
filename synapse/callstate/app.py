@@ -51,6 +51,7 @@ from . import flowstate
 from .flowsnap import Flows
 from .store import Store
 from .transcript import mask
+from .transcript_routes import Window
 from . import chat_routes, feed, flow_admin, staff, staff_escalation, staff_state, transcript_routes
 from .staff_auth import staff_auth
 from .ctx import Ctx
@@ -1488,6 +1489,29 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         if n and call is not None:
             audit(call, "voice_consent_revoked", "allowed")
 
+    def erase_voice(cid, call) -> bool:
+        """The one erase: template, then consent rows (the audit row names no biometric content)."""
+        deleted = voiceprints.delete(cid)
+        revoke_consent(cid, call)
+        return deleted
+
+    forget_w = Window(5, 60.0)  # the caller page's forget: per call id, apart from every staff route
+
+    @app.post("/calls/{call_id}/voice/forget")
+    def voice_forget(call_id: str, _gate=caller_gate("call.voice_forget")):
+        """The caller page deletes the caller's own voiceprint; only a strong-verified call may, and a repeat deletes nothing."""
+        if not forget_w.admit(call_id, clock()):
+            raise HTTPException(429, "too many requests", headers={"Retry-After": "60"})
+        with mutate(call_id) as call:
+            if call["state"] == "ended":
+                raise HTTPException(409, REASON_CALL_ENDED)
+            if not call["customer_id"] or not meets_tier(call["record"].tier, "strong_verified"):
+                audit(call, "forget_voiceprint", "refused", REASON_TIER_TOO_LOW)  # 409, not 403: the page reads 403 as an expired session
+                raise HTTPException(409, REASON_TIER_TOO_LOW)
+            deleted = erase_voice(call["customer_id"], call)
+            audit(call, "forget_voiceprint", "allowed")
+        return {"deleted": deleted}
+
     @app.delete("/calls/{call_id}/voiceprint")
     def forget_voiceprint(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.forget_voiceprint")):
         with mutate(call_id) as call:
@@ -1497,8 +1521,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if not call["customer_id"] or not tier_ok(call["record"].tier, "forget_voiceprint"):
                 audit(call, "forget_voiceprint", "refused", REASON_TIER_TOO_LOW)
                 raise HTTPException(403, REASON_TIER_TOO_LOW)
-            deleted = voiceprints.delete(call["customer_id"])
-            revoke_consent(call["customer_id"], call)
+            deleted = erase_voice(call["customer_id"], call)
             audit(call, "forget_voiceprint", "allowed")
         return {"deleted": deleted}
 

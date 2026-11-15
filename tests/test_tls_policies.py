@@ -35,6 +35,7 @@ CALLSTATE = {
     "GET /calls/{call_id}/chat/inbound": A,
     "POST /calls/{call_id}/chat/inbound/ack": A,
     "POST /calls/{call_id}/voice-leg": {"browser"},
+    "POST /calls/{call_id}/voice/forget": {"browser"},
     "POST /calls/{call_id}/messages": {"browser"},
     "GET /calls/{call_id}/chat/stream": {"browser"},
     "GET /staff/bank/counts": {"e2e"},

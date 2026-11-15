@@ -35,6 +35,8 @@ RULES: tuple[Rule, ...] = (
     Rule("P3c", F({"call.chat_send"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}), conditions=("bound_to_call",)),
     Rule("P3s", F({"call.chat_stream"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}),
          conditions=("bound_to_call",)),  # the chat caller reads its own call's stream; no call_open: an ended call replays, then closes
+    Rule("P3u", F({"call.voice_forget"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}),
+         conditions=("bound_to_call", "call_open")),  # the caller page's own-voice erase; the route checks the tier
     Rule("P3a", F({"call.end", "call.closed"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     Rule("P4", F({"call.read_state", "call.read_record"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call",)),
@@ -93,7 +95,7 @@ _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff
           "memory.save", "memory.forget", "tool.connector_call",
           "escalation.raise", "escalation.cancel", "presence.set", "presence.offline", "escalation.accept",
           "escalation.decline", "call.flag", "routing.edit", "escalation.move",
-          "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.chat_expect", "call.voice_leg", "call.chat_send",
+          "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.chat_expect", "call.voice_leg", "call.chat_send", "call.voice_forget",
           "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
           "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol", "staff.customer_forget", "staff.dob_unlock",
           "staff.flows_reload", "staff.presence_set", "staff.wrapup", "staff.escalation_accept", "staff.escalation_decline",

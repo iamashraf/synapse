@@ -45,7 +45,10 @@ def test_flag_on_layers_the_overlay_after_the_base(tmp_path):
     assert a.index("/r/deploy/compose.yaml") < a.index("/r/deploy/compose.mtls.yaml") and a[-1] == "up"
 
 
-BASE = "dbf2ceac79153b14daf3e48a10d5425e8f9d8d2f"  # the integration-3 commit this overlay was built on; a moving ref would fail after later base changes
+# First parent of the mTLS merge commit 47605d28: the base the overlay was merged onto, so the overlay must leave these files as they were.
+# When the base files change on purpose (a compose default, a livekit setting), re-pin to the commit just before the mTLS overlay's
+# merge, or to the first parent of whichever later merge last touched them: git rev-parse <merge>^1.
+BASE = "b2cb518139d13e34b6a770fc589d101949e4104b"
 
 
 def test_base_files_are_unchanged_from_the_base_commit():

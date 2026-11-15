@@ -186,3 +186,71 @@ def test_loader_rejection_leaves_no_temp_file(tmp_path):
     with pytest.raises(IngestRefused) as e:
         ingest(make_docx(tmp_path / "fees.docx"), root, audience="nobody", approved_by="admin1", effective_date="2026-11-14", chain=Chain())
     assert e.value.reason == "invalid document" and list(root.iterdir()) == []
+
+
+def _flip_method(path: Path) -> None:
+    b = bytearray(path.read_bytes())
+    b[8:10] = (99).to_bytes(2, "little")                                  # local header
+    c = b.rindex(b"PK\x01\x02")
+    b[c + 10:c + 12] = (99).to_bytes(2, "little")                         # central directory
+    path.write_bytes(b)
+
+
+def _encrypted_member(path: Path) -> None:
+    make_docx(path)
+    b = bytearray(path.read_bytes())
+    b[6] |= 1
+    c = b.rindex(b"PK\x01\x02")
+    b[c + 8] |= 1
+    path.write_bytes(b)
+
+
+def _bad_deflate(path: Path) -> None:
+    make_docx(path)
+    b = bytearray(path.read_bytes())
+    n = int.from_bytes(b[18:22], "little")
+    start = 30 + int.from_bytes(b[26:28], "little") + int.from_bytes(b[28:30], "little")
+    b[start:start + n] = b"\xff" * n
+    path.write_bytes(b)
+
+
+@pytest.mark.parametrize("maker,reason", [(_encrypted_member, "encrypted"), (_bad_deflate, "corrupt"), (_flip_method, "corrupt")])
+def test_raw_zip_errors_become_refusals_with_an_audit_row(tmp_path, maker, reason):
+    src = tmp_path / "a.docx"
+    make_docx(src)
+    maker(src)
+    with pytest.raises(IngestRefused) as e:
+        run(src, tmp_path, chain := Chain())
+    assert e.value.reason == reason
+    assert list((tmp_path / "docs").iterdir()) == []
+    assert [(x.decision, x.reason, x.sha is not None) for x in chain.events] == [("error", reason, True)]
+
+
+@pytest.mark.parametrize("name", ["Fees Policy.txt", "fees_policy.txt", "Fees.txt", "fées.txt", "a\\b.txt", "..\\x.txt", "über-fees.md"])
+def test_bad_file_name_is_refused_and_the_corpus_still_loads(tmp_path, name):
+    good, root = run(_write(tmp_path / "good-fees.txt"), tmp_path)
+    before = {p.name: p.read_bytes() for p in root.iterdir()}
+    src = tmp_path / "in" / name
+    src.parent.mkdir()
+    _write(src)
+    chain = Chain()
+    with pytest.raises(IngestRefused) as e:
+        ingest(src, root, audience="public", approved_by="admin1", effective_date="2026-11-14", chain=chain)
+    assert e.value.reason == "invalid name"
+    assert {p.name: p.read_bytes() for p in root.iterdir()} == before
+    assert [(x.decision, x.reason) for x in chain.events] == [("error", "invalid name")]
+    assert load_corpus(root, lambda t: len(t.split()))
+
+
+def test_path_separators_in_the_given_path_do_not_escape_the_corpus(tmp_path):
+    root = tmp_path / "docs"
+    root.mkdir()
+    (tmp_path / "sub").mkdir()
+    src = _write(tmp_path / "x.txt")
+    ingest(Path(str(tmp_path / "sub" / ".." / "x.txt")), root, audience="public", approved_by="admin1", effective_date="2026-11-14", chain=Chain())
+    assert [p.name for p in root.iterdir()] == ["x.md"] and src.exists()
+
+
+def _write(p: Path) -> Path:
+    p.write_text("# Fees\n\nCards cost money.\n", encoding="utf-8")
+    return p

@@ -8,6 +8,7 @@ import hashlib
 import os
 import re
 import zipfile
+import zlib
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -41,6 +42,8 @@ def _docx(path: Path) -> str:
     try:
         with zipfile.ZipFile(path) as z:
             infos = z.infolist()
+            if any(i.flag_bits & 0x1 for i in infos):
+                raise IngestRefused("encrypted")   # a password-protected member
             if sum(i.file_size for i in infos) > MAX_UNZIPPED:   # the zip-bomb guard; sizes in the header can lie, so the read below is bounded too
                 raise IngestRefused("archive too large")
             with z.open("word/document.xml") as f:
@@ -48,7 +51,7 @@ def _docx(path: Path) -> str:
     except zipfile.BadZipFile:
         with open(path, "rb") as f:
             raise IngestRefused("encrypted" if f.read(4) == b"\xd0\xcf\x11\xe0" else "corrupt") from None   # an encrypted .docx is an OLE file
-    except KeyError:
+    except (KeyError, RuntimeError, NotImplementedError, zlib.error, EOFError, OSError, zipfile.LargeZipFile):   # missing part, bad deflate, method 99, truncated
         raise IngestRefused("corrupt") from None
     if len(xml) > MAX_UNZIPPED:
         raise IngestRefused("archive too large")
@@ -153,6 +156,10 @@ def ingest(src: Path, root: Path, *, audience: str, approved_by: str, effective_
 
     dest, tmp = root / f"{src.stem}.md", root / f".{src.stem}.ingest"
     try:
+        try:
+            passages.check_name(src)   # the loader's own rule, before anything is written
+        except ValueError:
+            raise IngestRefused("invalid name") from None
         if dest.exists():
             raise IngestRefused("already exists")
         body = parse(src)

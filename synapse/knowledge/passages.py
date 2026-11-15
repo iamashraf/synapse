@@ -162,6 +162,12 @@ def document_paths(root: Path) -> list[Path]:
     return sorted(p for p in Path(root).glob("*.md") if p.name != "README.md")
 
 
+def check_name(path: Path) -> None:
+    """The loader's file-name rule; docparse.ingest calls it before writing so a refused name never reaches the corpus."""
+    if not re.fullmatch(r"[a-z0-9-]+", path.stem):
+        raise ValueError(f"{path.name}: file name must match [a-z0-9-]+")
+
+
 def load_corpus(root: Path, count_tokens: Callable[[str], int], max_tokens: int = 320, overlap: int = 60) -> list[Passage]:
     parsed = {path: _parse(path) for path in document_paths(root)}
     if not parsed:   # a missing or empty folder must stop startup, not serve an empty index
@@ -169,8 +175,7 @@ def load_corpus(root: Path, count_tokens: Callable[[str], int], max_tokens: int 
     doc_ids = {path.stem for path in parsed}
     passages: list[Passage] = []
     for path, (meta, title, sections) in parsed.items():
-        if not re.fullmatch(r"[a-z0-9-]+", path.stem):
-            raise ValueError(f"{path.name}: file name must match [a-z0-9-]+")
+        check_name(path)
         if "superseded_by" in meta and meta["superseded_by"] not in doc_ids:
             raise ValueError(f"{path.name}: superseded_by names no document: {meta['superseded_by']!r}")
         ordinal = 0

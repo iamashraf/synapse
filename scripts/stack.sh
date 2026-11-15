@@ -575,8 +575,31 @@ seed() {
   echo "seed ok"
 }
 
+# The studio profile (compose profile studio-assistant): its bearer token and audit key are made once, owner-only, git-ignored
+# (.secrets/), mounted read-only. An existing token is kept, never rotated, never printed.
+ensure_studio_secrets() {
+  f="$ROOT/.secrets/studio/token"
+  if [ ! -f "$f" ]; then
+    mkdir -p -m 700 "$ROOT/.secrets/studio"
+    t="$(openssl rand -hex 24)" || t=""
+    [ "${#t}" -eq 48 ] || { echo "could not generate the studio token (openssl failed)" >&2; exit 1; }
+    (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
+  fi
+  chmod 600 "$f"
+  "$ROOT/.venv/bin/python" "$ROOT/scripts/audit_verify.py" keygen --key-dir "$ROOT/.secrets/audit/studio" --if-absent >/dev/null \
+    || { echo "could not create the studio audit key" >&2; exit 1; }
+}
+
+# Additive: starts only studio and studio-assistant beside a running stack. No host port (the compose files publish none).
+studio() {
+  placeholders_for_missing
+  [ "${STACK_MTLS:-0}" = 1 ] && mtls_prepare
+  ensure_studio_secrets
+  compose --profile studio-assistant up -d --no-deps studio studio-assistant
+}
+
 usage() {
-  echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service] | seed [--rotate]" >&2
+  echo "usage: $0 up [--test] | down | reset [--yes] | status | logs [service] | seed [--rotate] | studio" >&2
   echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
   exit 64
 }
@@ -589,6 +612,7 @@ case "$cmd" in
   reset) placeholders_for_missing; ensure_staff_token; reset "$@" ;;
   status) status ;;
   seed) case "$*" in "" | --rotate) seed "$@" ;; *) usage ;; esac ;;
+  studio) studio ;;
   logs) placeholders_for_missing; ensure_staff_token; logs "$@" ;;
   *) usage ;;
 esac

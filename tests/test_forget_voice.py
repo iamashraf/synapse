@@ -55,7 +55,7 @@ async def test_a_voice_forget_phrase_reaches_the_strict_yes_then_deletes_and_rev
     h = verify_harness(tmp_path, embedder=FakeEmbedder(unit(0)), enrolled={"C1001": unit(0)}, tier="strong_verified", memory_delete=mem)
     h.app.state.bank.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES ('C1001','x',1.0)")  # as a past enrolment left it
     note = llm.ChatMessage(role="system", content=[lines.verification_note("strong_verified"), lines.SYSTEM_LINES_NOTE])
-    script = FakeLLM([call(phrase, "forget_me"), call(note.text_content, "forget_me")])  # keyed on the caller's (digit-free, so unmasked) text
+    script = FakeLLM([call(phrase, "forget_me", scope="everything"), call(note.text_content, "forget_me", scope="everything")])  # keyed on the caller's (digit-free, so unmasked) text
     r = await h.run(FrontDoor(), [ask_speech(phrase), reply("yes please")], llm=script, settle=4.0)
     said = " ".join(r.said)
     assert lines.FORGET_READBACK in said and lines.FORGET_OK in said
@@ -71,7 +71,7 @@ async def test_a_voice_forget_phrase_reaches_the_strict_yes_then_deletes_and_rev
 async def test_without_the_yes_nothing_is_deleted(tmp_path, mem):
     h = verify_harness(tmp_path, embedder=FakeEmbedder(unit(0)), enrolled={"C1001": unit(0)}, tier="strong_verified", memory_delete=mem)
     note = llm.ChatMessage(role="system", content=[lines.verification_note("strong_verified"), lines.SYSTEM_LINES_NOTE])
-    script = FakeLLM([call("forget my voice", "forget_me"), call(note.text_content, "forget_me")])
+    script = FakeLLM([call("forget my voice", "forget_me", scope="everything"), call(note.text_content, "forget_me", scope="everything")])
     await h.run(FrontDoor(), [ask_speech("forget my voice"), reply("no")], llm=script, settle=4.0)
     assert "C1001" in h.vp._t
 

@@ -245,7 +245,7 @@ def asks_to_forget(tier="strong_verified") -> FakeLLM:
     """The model's reply is keyed on the last item of its request. A verified caller's request ends in the call system's
     note (the first, early request on the caller's words is dropped), so the call is scripted under both keys."""
     note = llm.ChatMessage(role="system", content=[lines.verification_note(tier), lines.SYSTEM_LINES_NOTE])
-    return FakeLLM([call("delete my saved data", "forget_me"), call(note.text_content, "forget_me")])
+    return FakeLLM([call("delete my saved data", "forget_me", scope="everything"), call(note.text_content, "forget_me", scope="everything")])
 
 
 @sync

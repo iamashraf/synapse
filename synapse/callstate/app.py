@@ -1517,7 +1517,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with mutate(call_id) as call:
             if call["state"] == "ended":
                 raise HTTPException(409, REASON_CALL_ENDED)
-            if not call["customer_id"] or not meets_tier(call["record"].tier, "strong_verified"):
+            if not call["customer_id"] or not tier_ok(call["record"].tier, "forget_voiceprint"):
                 audit(call, "forget_voiceprint", "refused", REASON_TIER_TOO_LOW)  # 409, not 403: the page reads 403 as an expired session
                 raise HTTPException(409, REASON_TIER_TOO_LOW)
             deleted = erase_voice(call["customer_id"], call)

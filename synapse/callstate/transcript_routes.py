@@ -104,7 +104,7 @@ def router(ctx: Ctx) -> APIRouter:
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
             done = update_line(call.setdefault("transcript", []), seq, body.text, body.final,
-                               secrets=(call.get("keypad_token", ""), call.get("worker_token", "")))
+                               secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), call_id=call_id)
             if done == "missing":
                 raise HTTPException(404, "no such line")
             if done == "final":

@@ -283,3 +283,14 @@ def test_a_denied_message_writes_its_deny_row_though_allows_are_deferred(chained
     assert say(c, call, "hi", token="nope").status_code == 403
     assert [r["decision"] for r in chat_rows(chain)] == ["deny"]
     assert stored(c, call) == []
+
+
+@pytest.mark.parametrize("text", ["1", "2", "15"])
+def test_a_short_bare_number_is_accepted_in_chat(env, text):  # the bare-line rule is for display, not for refusing a message
+    c, _, call, _ = env
+    assert say(c, call, text).status_code != 422
+
+
+def test_a_four_digit_message_is_still_refused_in_chat(env):
+    c, _, call, _ = env
+    assert say(c, call, "4821").status_code == 422

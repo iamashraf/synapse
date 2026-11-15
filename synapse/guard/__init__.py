@@ -112,8 +112,8 @@ _ONES_RE = re.compile(rf"(?i)\b{_ONES}\b")
 # whatever the order, separator ("4;8;2") or form ("four hundred and eighty two"). Lines without a cue keep the 4-digit rule, so
 # "press 1" and "482 pounds" stay readable. It masks more than the secret on that line: failing safe.
 _CUE = re.compile(r"(?i)(?<![a-z])(?:p[ .\-]{0,2}i[ .\-]{0,2}n(?: ?code)?s?|pass ?code|password|cvv2?|cvc2?|cv2|cvn|csc|"
-                  r"security[\s-]{0,3}code|verification[\s-]{0,3}code|one[\s-]{0,3}time[\s-]{0,3}code|otp|secret[\s-]{0,3}number|"
-                  r"code on the back|digits on the back|(?:three|3)[\s-]{0,3}digits?(?: code)?|access code|card security number)(?![a-z])")
+                  r"security[\s-]{0,3}(?:code|number)|verification[\s-]{0,3}code|one[\s-]{0,3}time[\s-]{0,3}code|otp|secret[\s-]{0,3}number|"
+                  r"code on the back|digits on the back|(?:three|four|3|4)[\s-]{0,3}digits?(?: code)?|access code|card security number)(?![a-z])")
 # The bare word "code" is a weaker cue ("the code is 482", but also "area code", "code 12", "the code is one of three", "code 3.50"):
 # only the run of numbers directly after it ("code is", "code:") is withheld, and only when it stands for 3 or more digits.
 # "postcode", "codex" are not cues; "250 pounds, the code is wrong" stays readable; "area code 020" is withheld (failing safe).
@@ -253,13 +253,14 @@ def redact_secrets(text: str) -> str:
     return text
 
 
-_CARD_CUE = re.compile(r"(?i)(?<![a-z])(?:card[\s-]{0,3}number|long number on the front)(?![a-z])")
+_CARD_CUE = re.compile(r"(?i)(?<![a-z])(?:card[\s-]{0,3}(?:number[\s-]{0,3})?digits?|card[\s-]{0,3}number|long number on the front)(?![a-z])")
 
 
 class _CueState:
     """Per call, in memory only: "a sensitive-digit cue was seen" for the next N lines or S seconds (SYNAPSE_CUE_LINES, default 4;
     SYNAPSE_CUE_SECONDS, default 30), so a PIN, OTP or card number said in pieces ("4 8", then "2 1"; "four eight", then "two one")
-    is withheld piece by piece. Bounded: SYNAPSE_CUE_CALLS entries (default 10000), oldest dropped; expired ones are dropped from the
+    is withheld piece by piece. Only lines holding a number or number word count against N (filler lines do not); the S-second
+    TTL bounds the rest, so a window never outlives S seconds. Bounded: SYNAPSE_CUE_CALLS entries (default 10000), oldest dropped; expired ones are dropped from the
     front (every deadline is last-set + the same TTL, so the order is the expiry order). Holds counts and deadlines only, never text; nothing is logged."""
 
     def __init__(self):
@@ -275,7 +276,7 @@ class _CueState:
             while self.d and next(iter(self.d.values()))[1] <= t:
                 self.d.popitem(last=False)
             live = self.d.get(call_id)
-            if live is not None:
+            if live is not None and _ITEM_RE.search(text):  # only a line with a number uses a slot: filler ("hold on") cannot drain the window
                 live[0] -= 1
                 if live[0] <= 0:
                     del self.d[call_id]

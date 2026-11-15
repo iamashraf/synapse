@@ -7,10 +7,10 @@ Later tasks add their routes here, and add their actions to ROLE_PERMISSIONS.
 ROLE_PERMISSIONS = {
     "agent": ("calls.read", "desk.handle"),
     "supervisor": ("calls.read", "calls.watch", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset",
-                   "routing.mode"),
+                   "routing.mode", "reviews.read", "reviews.score"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "studio.chat", "routing.mode",
-              "tools.read", "tools.draft", "tools.transition"),
+              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score"),
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "users.reset"),
 }
@@ -72,6 +72,9 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/studio/chat/sessions/{s}/proposals/{p}/accept", "studio.chat"),
     ("GET", "/api/routing/mode", "routing.mode"),
     ("PUT", "/api/routing/mode", "routing.mode"),
+    ("GET", "/api/reviews", "reviews.read"),
+    ("GET", "/api/reviews/{cid}", "reviews.read"),
+    ("PUT", "/api/reviews/{cid}/score", "reviews.score"),
 )
 
 # What /api/me offers each role as navigation, in the groups below (the server orders it, groups first, then this table):

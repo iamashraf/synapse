@@ -1598,6 +1598,69 @@
         "title": "RoutingMode",
         "type": "object"
       },
+      "ScoreBody": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "scores": {
+            "items": {
+              "$ref": "#/components/schemas/ScoreIn"
+            },
+            "maxItems": 5,
+            "minItems": 5,
+            "title": "Scores",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_version",
+          "scores"
+        ],
+        "title": "ScoreBody",
+        "type": "object"
+      },
+      "ScoreIn": {
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "maxLength": 500,
+            "title": "Comment",
+            "type": "string"
+          },
+          "item": {
+            "enum": [
+              "verification",
+              "policy",
+              "grounding",
+              "progress",
+              "tone"
+            ],
+            "title": "Item",
+            "type": "string"
+          },
+          "score": {
+            "enum": [
+              "yes",
+              "partly",
+              "no"
+            ],
+            "title": "Score",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "score",
+          "comment"
+        ],
+        "title": "ScoreIn",
+        "type": "object"
+      },
       "StepTypeOut": {
         "additionalProperties": false,
         "properties": {
@@ -3261,6 +3324,133 @@
           }
         },
         "summary": "Queue"
+      }
+    },
+    "/api/reviews": {
+      "get": {
+        "operationId": "list_reviews_api_reviews_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "unreviewed",
+              "enum": [
+                "unreviewed",
+                "reviewed",
+                "all"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Reviews"
+      }
+    },
+    "/api/reviews/{cid}": {
+      "get": {
+        "operationId": "get_review_api_reviews__cid__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "title": "Cid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Review"
+      }
+    },
+    "/api/reviews/{cid}/score": {
+      "put": {
+        "operationId": "put_score_api_reviews__cid__score_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "title": "Cid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScoreBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Score"
       }
     },
     "/api/routing/mode": {

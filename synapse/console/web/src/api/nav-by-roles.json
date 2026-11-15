@@ -25,6 +25,13 @@
       },
       {
         "group": "Set up",
+        "icon": "policies",
+        "id": "policies",
+        "label": "Policies",
+        "path": "/policies"
+      },
+      {
+        "group": "Set up",
         "icon": "settings",
         "id": "settings",
         "label": "Settings",
@@ -56,7 +63,9 @@
       "studio.chat",
       "tools.read",
       "tools.draft",
-      "tools.transition"
+      "tools.transition",
+      "retrieval.read",
+      "retrieval.write"
     ]
   },
   "admin+agent": {
@@ -99,6 +108,13 @@
       },
       {
         "group": "Set up",
+        "icon": "policies",
+        "id": "policies",
+        "label": "Policies",
+        "path": "/policies"
+      },
+      {
+        "group": "Set up",
         "icon": "settings",
         "id": "settings",
         "label": "Settings",
@@ -132,7 +148,9 @@
       "studio.chat",
       "tools.read",
       "tools.draft",
-      "tools.transition"
+      "tools.transition",
+      "retrieval.read",
+      "retrieval.write"
     ]
   },
   "admin+supervisor": {
@@ -165,6 +183,13 @@
         "id": "lines",
         "label": "Lines",
         "path": "/lines"
+      },
+      {
+        "group": "Set up",
+        "icon": "policies",
+        "id": "policies",
+        "label": "Policies",
+        "path": "/policies"
       },
       {
         "group": "Set up",
@@ -201,7 +226,9 @@
       "studio.chat",
       "tools.read",
       "tools.draft",
-      "tools.transition"
+      "tools.transition",
+      "retrieval.read",
+      "retrieval.write"
     ]
   },
   "agent": {

@@ -10,7 +10,7 @@ ROLE_PERMISSIONS = {
                    "routing.mode", "reviews.read", "reviews.score"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "studio.chat", "routing.mode",
-              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score"),
+              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "retrieval.read", "retrieval.write"),
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "users.reset"),
 }
@@ -72,6 +72,8 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/studio/chat/sessions/{s}/proposals/{p}/accept", "studio.chat"),
     ("GET", "/api/routing/mode", "routing.mode"),
     ("PUT", "/api/routing/mode", "routing.mode"),
+    ("GET", "/api/retrieval/settings", "retrieval.read"),
+    ("PUT", "/api/retrieval/settings/{scope}", "retrieval.write"),
     ("GET", "/api/reviews", "reviews.read"),
     ("GET", "/api/reviews/{cid}", "reviews.read"),
     ("PUT", "/api/reviews/{cid}/score", "reviews.score"),
@@ -88,6 +90,7 @@ NAV = (
     ("overview", "Overview", "Set up", "overview", "flows.draft", "/overview", None),
     ("flows", "Flows", "Set up", "flows", "flows.read", "/flows", None),
     ("lines", "Lines", "Set up", "lines", "lines.read", "/lines", None),
+    ("policies", "Policies", "Set up", "policies", "retrieval.read", "/policies", None),
     ("settings", "Settings", "Set up", "settings", "users.manage", "/settings", None),
     ("users", "Users", "People", "users", "users.read", "/users", None),
 )

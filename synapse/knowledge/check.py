@@ -27,7 +27,8 @@ class AnswerOutcome:
 
 class KnowledgeCheck:
     def __init__(self, visible: Mapping[int, dict], *, refusal: str, partial: str, disclosure: str,
-                 source: Callable[[Sequence[dict]], str], after_answer: str | None = None) -> None:
+                 source: Callable[[Sequence[dict]], str], after_answer: str | None = None, citation_required: bool = True) -> None:
+        self.citation_required = citation_required   # False: a sentence with no figure may be released uncited
         self.visible = visible  # read at check time, never copied or changed: tools add passages during the reply
         self.refusal, self.partial, self.disclosure, self.source, self.after_answer = refusal, partial, disclosure, source, after_answer
         self._held: str | None = None  # a sentence with no valid marker yet: one may follow the full stop
@@ -85,7 +86,7 @@ class KnowledgeCheck:
                 return [text + trailing]
             self._waiting.append(text + trailing)
             return []
-        if not passages:
+        if not passages and (self.citation_required or claims):   # figures are never released without a passage that holds them
             return self._fail("uncited", after_release, bool(claims))
         if not figures_supported(text, [p["text"] for p in passages]):
             return self._fail("figures", after_release, True)
@@ -124,11 +125,13 @@ class KnowledgeCheck:
                 return out
             line = self.disclosure if "advice" in self._failures else self.refusal
             return [*out, line]
-        tail = [self.source(self._unique(self._passages))]
+        tail = [self.source(self._unique(self._passages))] if self._passages else []
         if self._stopped:
             tail.append(self.disclosure if "advice" in self._failures else self.partial)
         if self.after_answer:
             tail.append(self.after_answer)
+        if not tail:
+            return out
         spoken = self._spoken + "".join(out)
         lead = "" if spoken[-1:].isspace() else " "
         return [*out, lead + " ".join(tail)]

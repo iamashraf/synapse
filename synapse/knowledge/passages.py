@@ -9,9 +9,11 @@ from datetime import date
 from pathlib import Path
 
 AUDIENCES = {"public", "verified"}
-KEYS = {"audience", "superseded_by", "approved_by", "effective_date", "tags"}
+KEYS = {"audience", "superseded_by", "approved_by", "effective_date", "tags", "scope"}
 # the closed set of domain tags a document or a question may carry; an unknown tag in front matter stops the load
 DOMAIN_TAGS = frozenset({"fees", "cards", "accounts", "lending", "mortgages", "savings", "payments", "international", "service", "offers"})
+SHARED = "shared"   # a document with no scope line is visible to every scope
+SCOPE = re.compile(r"[a-z][a-z0-9_]{0,39}")   # an agent label
 _APPROVER = re.compile(r"[a-z][a-z0-9_.-]{1,40}")
 _HEADING = re.compile(r"(#{1,6})\s+(.*\S)\s*$")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
@@ -30,6 +32,7 @@ class Passage:
     effective_date: str = ""   # ISO date the document took effect
     approved_by: str = ""
     tags: tuple[str, ...] = ()
+    scope: str = SHARED   # SHARED, or the one agent label that may see this passage
 
 
 @dataclass
@@ -182,6 +185,8 @@ def load_corpus(root: Path, count_tokens: Callable[[str], int], max_tokens: int 
     passages: list[Passage] = []
     for path, (meta, title, sections) in parsed.items():
         check_name(path)
+        if "scope" in meta and not SCOPE.fullmatch(meta["scope"]):
+            raise ValueError(f"{path.name}: scope must match {SCOPE.pattern}")
         if "superseded_by" in meta and meta["superseded_by"] not in doc_ids:
             raise ValueError(f"{path.name}: superseded_by names no document: {meta['superseded_by']!r}")
         ordinal = 0
@@ -190,6 +195,6 @@ def load_corpus(root: Path, count_tokens: Callable[[str], int], max_tokens: int 
             for text in _chunk(_units(lines, count_tokens, max_tokens), count_tokens, max_tokens, overlap):
                 passages.append(Passage(f"{path.stem}#{ordinal}", path.stem, title, " > ".join(heading_path), meta["audience"], text,
                                         meta.get("superseded_by"), meta["effective_date"], meta["approved_by"],
-                                        tuple(meta.get("tags", "").replace(",", " ").split())))
+                                        tuple(meta.get("tags", "").replace(",", " ").split()), meta.get("scope", SHARED)))
                 ordinal += 1
     return passages

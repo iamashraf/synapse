@@ -94,7 +94,7 @@ class DigitPace:
             # set for itself (the confirm hold's 1.0 s): the agent's own delay wins, as in the library's merge
             try:
                 a = self._session.current_agent
-            except RuntimeError:  # no agent running (the call is closing): the base alone
+            except (RuntimeError, AttributeError):  # no agent running (the call is closing), or a bare session: the base alone
                 a = None
             own = {k: v for k, v in (("min_delay", getattr(a, "min_endpointing_delay", NOT_GIVEN)),
                                      ("max_delay", getattr(a, "max_endpointing_delay", NOT_GIVEN))) if is_given(v)}

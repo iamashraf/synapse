@@ -22,7 +22,7 @@ from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor, TracerPr
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
 from opentelemetry.trace import Link, SpanKind, Status
 
-from synapse.guard import _CUE, _ITEM_RE, _RUN, _weight, mask_digits, redact_keypad, redact_secrets
+from synapse.guard import _CUE, _ITEM_RE, _RUN, _CueState, _weight, mask_digits, redact_keypad, redact_secrets
 
 AGENT_KEY = "langfuse.observation.metadata.agent"
 AGENT_HEADER = "X-Synapse-Agent"
@@ -104,8 +104,14 @@ PLAIN_KEYS = frozenset({
     "lk.interrupted", "lk.participant_id", "lk.room_sid", "lk.track_sid", "lk.room_name", "lk.job_id",
     "lk.provider_request_ids", "lk.transcript_confidence", "lk.cloud_agent_id", "lk.deployment_id", "lk.dispatch_id",
     "lk.function_tool.id", "lk.function_tool.name", "lk.input.base_span_id", "lk.keyterms.count",
-    "lk.pre_connect_audio.duration", "lk.room.remote_participant_count"})
-PLAIN_PREFIXES = ("synapse.", "gen_ai.usage.", "lk.blocking.", "lk.eou.", "lk.job.", "lk.interruption.", "lk.rpc.",
+    "lk.pre_connect_audio.duration", "lk.room.remote_participant_count",
+    # our own span attributes, by exact key (ids, codes, scores); any other synapse.* key is masked. No synapse.call.* key is
+    # emitted today: add one here when it is.
+    "synapse.outcome", "synapse.refusal_reason", "synapse.llm_fallback", "synapse.knowledge.gate_score",
+    "synapse.knowledge.tag", "synapse.knowledge.passages", "synapse.knowledge.call_id", "synapse.knowledge.agent",
+    "synapse.flow", "synapse.flow.step", "synapse.flow.event", "synapse.flow.via"})
+# synapse.turn.*: the worker's turn_metrics span (timings, counts, status codes, role), written by one function
+PLAIN_PREFIXES = ("synapse.turn.", "gen_ai.usage.", "lk.blocking.", "lk.eou.", "lk.job.", "lk.interruption.", "lk.rpc.",
                   "lk.amd.", "lk.speech.")
 
 
@@ -148,11 +154,11 @@ def _is_content(key: str) -> bool:
     return not (key in PLAIN_KEYS or key.startswith(PLAIN_PREFIXES))
 
 
-def _mask_status(status: Status) -> Status:
+def _mask_status(status: Status, call_id: str = "") -> Status:
     # an exception text can quote the caller; OTel and LiveKit put it in the status description
     if not status.description:
         return status
-    return Status(status.status_code, _mask_value(status.description))
+    return Status(status.status_code, _mask_value(status.description, call_id))
 
 
 WITHHELD = "[content withheld]"
@@ -226,26 +232,40 @@ def _mask_leaves(node, cue=False):
     return node
 
 
-def _mask_value(v):
+# The exporter's own cue windows (not the transcript's): a PIN said in pieces across spans of one call is masked piece by piece.
+trace_cues = _CueState()
+
+
+def _strict(call_id: str, text: str) -> bool:
+    return bool(call_id) and trace_cues.step(call_id, _unescape(text))
+
+
+def _mask_value(v, call_id: str = ""):
     try:
         if isinstance(v, str):
-            return _mask_json_or_text(v)
+            strict = _strict(call_id, v)
+            return _cued(_mask_json_or_text(v)) if strict else _mask_json_or_text(v)
         if isinstance(v, bytes):
-            return mask_text(_unescape(v.decode("utf-8", "replace")))
+            text = v.decode("utf-8", "replace")
+            return mask_text(_unescape(text), bare=not _strict(call_id, text))
         if isinstance(v, list | tuple):
-            return type(v)(_mask_value(i) for i in v)
+            return type(v)(_mask_value(i, call_id) for i in v)
+        if _is_number(v):  # an integer or float on an unlisted key can be a PIN or a card's last four
+            text = str(v)
+            masked = _cued(text) if _strict(call_id, text) else mask_text(text, bare=False)
+            return masked if masked != text else v
     except Exception:  # never export the raw value and never lose the batch: this one value is withheld
         return WITHHELD
     return v
 
 
-def _mask(attrs: Mapping | None) -> dict:
+def _mask(attrs: Mapping | None, call_id: str = "") -> dict:
     out = {}
     for k, v in (attrs or {}).items():
         if k in SPAN_KEYS:  # exact keys export only a value of their shape
             out[k] = v if _span_value_ok(k, v) else WITHHELD
         elif _is_content(k) or (k.startswith("synapse.") and isinstance(v, str) and _DIGITS.fullmatch(v)):
-            out[k] = _mask_value(v) if _is_content(k) else WITHHELD
+            out[k] = _mask_value(v, call_id) if _is_content(k) else WITHHELD
         else:
             out[k] = v
     return out
@@ -260,14 +280,16 @@ class MaskingExporter(SpanExporter):
         self._inner = inner
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
-        return self._inner.export([self._copy(s) for s in spans])
+        # start order, so a cue span is read before the spans that follow it
+        return self._inner.export([self._copy(s) for s in sorted(spans, key=lambda s: s.start_time or 0)])
 
     @staticmethod
     def _copy(s: ReadableSpan) -> ReadableSpan:
-        events = tuple(Event(e.name, _mask(e.attributes), e.timestamp) for e in s.events)
+        call_id = next((v for k in ("langfuse.session.id", "gen_ai.conversation.id") if isinstance(v := (s.attributes or {}).get(k), str) and v), "")
+        events = tuple(Event(e.name, _mask(e.attributes, call_id), e.timestamp) for e in s.events)
         return ReadableSpan(name=s.name, context=s.context, parent=s.parent, resource=s.resource,
-                            attributes=_mask(s.attributes), events=events, links=s.links, kind=s.kind,
-                            status=_mask_status(s.status), start_time=s.start_time, end_time=s.end_time,
+                            attributes=_mask(s.attributes, call_id), events=events, links=s.links, kind=s.kind,
+                            status=_mask_status(s.status, call_id), start_time=s.start_time, end_time=s.end_time,
                             instrumentation_scope=s.instrumentation_scope)
 
     def shutdown(self) -> None:

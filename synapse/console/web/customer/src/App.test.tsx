@@ -1,7 +1,8 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { DL_WINDOW_MIN } from './messages';
 import { dump, first, stored } from './test/dom';
 import { fakeTransport } from './test/fakeTransport';
 import { TransportError } from './transport/types';
@@ -326,6 +327,22 @@ describe('transcript download', () => {
 });
 
 describe('transcript download after the end', () => {
+  it('hides the Download button once the 10 minute window has passed (mutant: button always shown)', () => {
+    vi.useFakeTimers();
+    try {
+      const { emit, open } = setup();
+      open('chat');
+      emit({ type: 'ended' });
+      const live = () => screen.queryAllByRole('button', { name: 'Download transcript' }).filter((b) => b.getAttribute('aria-disabled') !== 'true');
+      expect(live()).toHaveLength(1);
+      act(() => { vi.advanceTimersByTime(DL_WINDOW_MIN * 60_000 - 1000); });
+      expect(live()).toHaveLength(1);
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(live()).toHaveLength(0);
+      expect(screen.getByText('Start a new chat')).toBeInTheDocument();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('is offered on the ended screen, calls the transport, and says so when it fails', async () => {
     Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);

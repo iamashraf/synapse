@@ -350,7 +350,7 @@ def test_transcript_downloads_after_the_chat_ended(env):
     assert env.c.post("/customer/end", json={}, headers=H).status_code == 200
     n = len(env.seen)
     r = env.c.get("/customer/transcript?call_id=" + "d" * 32 + "&id=" + "e" * 32)
-    assert r.status_code == 200 and "withheld" in r.text and r.headers["content-disposition"].startswith("attachment")
+    assert r.status_code == 200 and "withheld" in r.text and r.headers["content-disposition"] == 'attachment; filename="synapse-bank-chat.txt"'  # mutant: filename taken from the call or the query
     assert env.seen[-1][1] == f"/calls/{CALL}/transcript/export" and env.seen[-1][2]["x-keypad-token"] == KEYPAD and len(env.seen) == n + 1
     for call in (lambda: env.c.post("/customer/chat/messages", json={"text": "x"}, headers=H), lambda: env.c.get("/customer/events"),
                  lambda: env.c.post("/customer/call/token", json={}, headers=H), lambda: env.c.post("/customer/end", json={}, headers=H)):

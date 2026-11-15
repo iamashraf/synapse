@@ -1,4 +1,5 @@
 """mTLS between services in compose: an overlay behind STACK_MTLS=1, off by default. Parses and runs scripts only; starts nothing."""
+import hashlib
 import os
 import re
 import subprocess
@@ -45,18 +46,27 @@ def test_flag_on_layers_the_overlay_after_the_base(tmp_path):
     assert a.index("/r/deploy/compose.yaml") < a.index("/r/deploy/compose.mtls.yaml") and a[-1] == "up"
 
 
-# First parent of the mTLS merge commit 47605d28: the base the overlay was merged onto, so the overlay must leave these files as they were.
-# When the base files change on purpose (a compose default, a livekit setting), re-pin to the commit just before the mTLS overlay's
-# merge, or to the first parent of whichever later merge last touched them: git rev-parse <merge>^1.
-BASE = "b2cb518139d13e34b6a770fc589d101949e4104b"
+# The default files are pinned by content, not by commit: the base moves on purpose (studio service, turn-taking defaults) and a commit pin
+# rots at the first such change. A deliberate change to either file means re-pinning: run
+#   shasum -a 256 deploy/compose.yaml deploy/livekit.yaml
+# and paste the two digests below. An edit without re-pinning fails the test, which is the point: the mTLS wiring lives in the overlay.
+PINNED = {
+    "deploy/compose.yaml": "09b378c97a1f7f9dc26c01d661de9cf2783f977e8d47d7f3e4e42bd082ae7d25",
+    "deploy/livekit.yaml": "6c155889746020d40bb270984c247a9432ee0ad60d6cedb5ef44060cbccc129f",
+}
 
 
-def test_base_files_are_unchanged_from_the_base_commit():
-    r = subprocess.run(["git", "cat-file", "-e", BASE], cwd=ROOT, capture_output=True)
-    if r.returncode:
-        pytest.skip("no .git or base commit")
-    d = subprocess.run(["git", "diff", "--quiet", BASE, "--", "deploy/compose.yaml", "deploy/livekit.yaml"], cwd=ROOT)
-    assert d.returncode == 0, "the default compose and livekit files must not change; the mTLS wiring lives in the overlay"
+@pytest.mark.parametrize("path", PINNED)
+def test_base_files_match_their_pinned_digest(path):
+    got = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+    assert got == PINNED[path], f"{path} changed: if on purpose, re-pin with shasum -a 256 {path}; the mTLS wiring must live in the overlay"
+
+
+def test_overlay_only_adds_or_overrides_and_removes_no_base_service():
+    text = OVERLAY.read_text()
+    assert "!reset" not in text and "!override" not in text  # the only ways an overlay drops base keys or services
+    base, over = services(DEPLOY / "compose.yaml"), services(OVERLAY)
+    assert set(over) - set(base) <= {"livekit-tls"}  # a service the overlay adds is named here on purpose
 
 
 def test_stack_sh_mtls_steps_are_all_behind_the_flag():

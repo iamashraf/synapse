@@ -422,7 +422,7 @@ def test_a_fast_call_does_not_use_up_a_variant(tmp_path, monkeypatch):
 def test_the_variants_are_fixed_lines_in_the_warm_set_without_a_promise():
     from synapse.workers import fixed_audio
     assert set(lines.FILLER_FIRST) <= set(lines.fixed_lines()) and set(lines.FILLER_FIRST) <= set(fixed_audio.sentences())
-    assert len(fixed_audio.fixed_keys()) <= 70
+    assert len(fixed_audio.fixed_keys()) <= 120  # was 70 before voice-auth added its lines (100 now); caps warm-up size, and a fixed line is cached audio, so more of them means less live synthesis
     for text in lines.FILLER_FIRST:
         assert not any(w in text.lower() for w in _PROMISE)
 
@@ -433,7 +433,7 @@ def test_a_chat_call_speaks_no_filler(tmp_path, monkeypatch):
 
 
 def test_the_front_doors_verification_check_covers_a_slow_service(tmp_path):
-    h = harness(tmp_path, delay={"get_state": 1.2}, responses=[call("am i verified", "check_verification")])
+    h = harness(tmp_path, delay={"get_record": 1.2}, responses=[call("am i verified", "check_verification")])
     h.run("am i verified")
     assert h.assistant_texts().count(lines.FILLER[0]) == 1
 

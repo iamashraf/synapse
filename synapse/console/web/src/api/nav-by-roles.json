@@ -10,6 +10,13 @@
         "path": "/cost"
       },
       {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "quality",
+        "label": "Quality",
+        "path": "/quality"
+      },
+      {
         "group": "Set up",
         "icon": "overview",
         "id": "overview",
@@ -50,6 +57,13 @@
         "id": "settings",
         "label": "Settings",
         "path": "/settings"
+      },
+      {
+        "group": "Set up",
+        "icon": "speaker",
+        "id": "simulator",
+        "label": "Caller simulator",
+        "path": "/simulator"
       },
       {
         "group": "Set up",
@@ -115,6 +129,13 @@
         "path": "/cost"
       },
       {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "quality",
+        "label": "Quality",
+        "path": "/quality"
+      },
+      {
         "group": "Set up",
         "icon": "overview",
         "id": "overview",
@@ -155,6 +176,13 @@
         "id": "settings",
         "label": "Settings",
         "path": "/settings"
+      },
+      {
+        "group": "Set up",
+        "icon": "speaker",
+        "id": "simulator",
+        "label": "Caller simulator",
+        "path": "/simulator"
       },
       {
         "group": "Set up",
@@ -215,6 +243,34 @@
         "path": "/cost"
       },
       {
+        "group": "Monitor",
+        "icon": "users",
+        "id": "team",
+        "label": "Team",
+        "path": "/team"
+      },
+      {
+        "group": "Monitor",
+        "icon": "list",
+        "id": "queue",
+        "label": "Queue and agents",
+        "path": "/queue"
+      },
+      {
+        "group": "Monitor",
+        "icon": "flag",
+        "id": "alerts",
+        "label": "Alerts",
+        "path": "/alerts"
+      },
+      {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "quality",
+        "label": "Quality",
+        "path": "/quality"
+      },
+      {
         "group": "Set up",
         "icon": "overview",
         "id": "overview",
@@ -255,6 +311,13 @@
         "id": "settings",
         "label": "Settings",
         "path": "/settings"
+      },
+      {
+        "group": "Set up",
+        "icon": "speaker",
+        "id": "simulator",
+        "label": "Caller simulator",
+        "path": "/simulator"
       },
       {
         "group": "Set up",
@@ -345,6 +408,34 @@
         "path": "/wall"
       },
       {
+        "group": "Monitor",
+        "icon": "users",
+        "id": "team",
+        "label": "Team",
+        "path": "/team"
+      },
+      {
+        "group": "Monitor",
+        "icon": "list",
+        "id": "queue",
+        "label": "Queue and agents",
+        "path": "/queue"
+      },
+      {
+        "group": "Monitor",
+        "icon": "flag",
+        "id": "alerts",
+        "label": "Alerts",
+        "path": "/alerts"
+      },
+      {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "quality",
+        "label": "Quality",
+        "path": "/quality"
+      },
+      {
         "group": "Set up",
         "icon": "flows",
         "id": "flows",
@@ -357,6 +448,13 @@
         "id": "lines",
         "label": "Lines",
         "path": "/lines"
+      },
+      {
+        "group": "Set up",
+        "icon": "speaker",
+        "id": "simulator",
+        "label": "Caller simulator",
+        "path": "/simulator"
       },
       {
         "group": "People",
@@ -413,6 +511,13 @@
         "path": "/settings"
       },
       {
+        "group": "Set up",
+        "icon": "speaker",
+        "id": "simulator",
+        "label": "Caller simulator",
+        "path": "/simulator"
+      },
+      {
         "group": "People",
         "icon": "users",
         "id": "users",
@@ -444,6 +549,34 @@
         "path": "/wall"
       },
       {
+        "group": "Monitor",
+        "icon": "users",
+        "id": "team",
+        "label": "Team",
+        "path": "/team"
+      },
+      {
+        "group": "Monitor",
+        "icon": "list",
+        "id": "queue",
+        "label": "Queue and agents",
+        "path": "/queue"
+      },
+      {
+        "group": "Monitor",
+        "icon": "flag",
+        "id": "alerts",
+        "label": "Alerts",
+        "path": "/alerts"
+      },
+      {
+        "group": "Monitor",
+        "icon": "quote",
+        "id": "quality",
+        "label": "Quality",
+        "path": "/quality"
+      },
+      {
         "group": "Set up",
         "icon": "flows",
         "id": "flows",
@@ -456,6 +589,13 @@
         "id": "lines",
         "label": "Lines",
         "path": "/lines"
+      },
+      {
+        "group": "Set up",
+        "icon": "speaker",
+        "id": "simulator",
+        "label": "Caller simulator",
+        "path": "/simulator"
       },
       {
         "group": "People",

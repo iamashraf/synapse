@@ -100,6 +100,11 @@ NAV = (
     ("cost", "LLM cost", "Monitor", "overview", "cost.read", "/cost", None),
     ("settings", "Settings", "Set up", "settings", "users.manage", "/settings", None),
     ("users", "Users", "People", "users", "users.read", "/users", None),
+    ("team", "Team", "Monitor", "users", "calls.watch", "/team", None),
+    ("queue", "Queue and agents", "Monitor", "list", "calls.watch", "/queue", None),
+    ("alerts", "Alerts", "Monitor", "flag", "calls.watch", "/alerts", None),
+    ("quality", "Quality", "Monitor", "quote", "reviews.read", "/quality", None),
+    ("simulator", "Caller simulator", "Set up", "speaker", "lines.read", "/simulator", None),
     ("builder", "Builder chat", "Set up", "sparkle", "studio.chat", "/builder", None),
 )
 HOME = {"superuser": "/overview", "admin": "/overview", "supervisor": "/wall", "agent": "/desk"}

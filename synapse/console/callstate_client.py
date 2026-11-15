@@ -65,6 +65,8 @@ class CallState(Protocol):
     async def desk(self, method: str, path: str, user: str, body: dict | None = None) -> dict: ...
     async def simulator(self) -> dict: ...
     async def monitor(self) -> dict: ...
+    async def forget_customer(self, customer_id: str) -> dict: ...
+    async def voice_summary(self) -> dict: ...
 
 
 class HttpCallState:
@@ -155,6 +157,14 @@ class HttpCallState:
     async def monitor(self) -> dict:
         """Presence, queues, waiting callers and alerts in one read (the supervisor wall)."""
         return await self._call("GET", "/staff/monitor")
+
+    async def forget_customer(self, customer_id: str) -> dict:
+        """Erase one customer (memory, voiceprint, consent): call-state's admin route; the id is checked there too."""
+        return await self._call("POST", f"/admin/customers/{customer_id}/forget")
+
+    async def voice_summary(self) -> dict:
+        """Aggregate voice opt-in counts: no ids."""
+        return await self._call("GET", "/staff/voice/summary")
 
     async def aclose(self) -> None:
         await self.client.aclose()

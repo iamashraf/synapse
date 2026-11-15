@@ -25,7 +25,7 @@ from .sessions import Sessions
 from .store import init
 from .throttle import RateLimit, Throttle
 from .users import Users
-from . import agent_api, answers_api, audit_api, bootstrap, cost_api, demo_api, monitor_api, retrieval_api, reviews_api, studio_api, tools_api, users_api
+from . import agent_api, answers_api, audit_api, bootstrap, cost_api, demo_api, erasure_api, monitor_api, retrieval_api, reviews_api, studio_api, tools_api, users_api
 from .errors import ApiError
 from .calls_api import CallsConfig, build_router as build_calls_router, make_hub
 from .flows_api import FlowsConfig, _adopt_refused, build_router as build_flows_router
@@ -212,6 +212,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         app.include_router(answers_api.build_router(answers or answers_api.AnswersConfig()))
         app.include_router(monitor_api.build_router(calls))
         app.include_router(cost_api.build_router())
+        app.include_router(erasure_api.build_router(calls))
         app.include_router(audit_api.build_router(tools or tools_api.ToolsConfig()))
         app.include_router(demo_api.build_router(calls))
         app.include_router(studio_api.build_router(studio))  # an httpx.AsyncClient to the studio, or None: 503

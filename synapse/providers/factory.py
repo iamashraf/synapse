@@ -1,5 +1,7 @@
 """The one place a provider SDK object is built. SDKs are looked up as anthropic.X and openai.X at call time, so tests
 can monkeypatch them."""
+import json
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -138,18 +140,49 @@ def make_client(role: str, *, budget_tokens: int, agent: str | None = None, regi
 
 
 
+_ERROR_TYPES = frozenset({"invalid_request_error", "authentication_error", "billing_error", "permission_error", "not_found_error",
+                          "request_too_large", "rate_limit_error", "timeout_error", "api_error", "overloaded_error"})
+_REQ_ID = re.compile(r"req_[A-Za-z0-9]{8,64}")
+_MODEL = re.compile(r"[A-Za-z0-9._-]{1,64}")
+
+
+def _error_facts(response) -> dict:
+    """The only parts of a provider error that may be logged, read BEFORE the body is blanked: error.type from a fixed
+    list (anything else is 'other'), the request-id header if it is exactly req_ plus 8 to 64 letters or digits, and
+    the request's model if it looks like a model id. Each is checked whole (fullmatch), never a piece of text."""
+    facts: dict = {}
+    try:
+        err = (json.loads(response.content).get("error") or {}).get("type")
+    except Exception:  # not JSON, not a dict: no type
+        err = None
+    if err is not None:
+        facts["type"] = err if isinstance(err, str) and err in _ERROR_TYPES else "other"
+    if _REQ_ID.fullmatch(rid := response.headers.get("request-id", "")):
+        facts["req_id"] = rid
+    try:
+        model = json.loads(response.request.content).get("model")
+    except Exception:  # no readable request body: no model
+        model = None
+    if isinstance(model, str) and _MODEL.fullmatch(model):
+        facts["model"] = model
+    return facts
+
+
 async def _blank_error_body(response) -> None:
     """A provider's error body can carry the request, which is the caller's speech, and livekit puts the error text in
     its logs, its spans and the exception it raises. The body is dropped where it arrives, so none of those has it.
-    A 3xx counts too: a redirect is not followed, but its body would be in the error."""
+    A 3xx counts too: a redirect is not followed, but its body would be in the error. What may be logged is taken first
+    (`_error_facts`) and kept on the response for `_scrubbed`."""
     if response.status_code >= 300:
         await response.aread()
+        response.extensions["synapse_facts"] = _error_facts(response)
         response._content = b"{}"  # shortcut: httpx keeps the body here; revisit if httpx2 renames it (a test checks)
 
 
 def _blank_error_body_sync(response) -> None:
     if response.status_code >= 300:
         response.read()
+        response.extensions["synapse_facts"] = _error_facts(response)
         response._content = b"{}"  # same shortcut as _blank_error_body
 
 
@@ -163,11 +196,15 @@ def _scrubbed(e: Exception) -> Exception | None:
     status = getattr(e, "status_code", None) or getattr(root, "status_code", None)
     retryable = getattr(e, "retryable", True)
     text = f"provider error: {type(root).__name__}" + (f" [status {status}]" if status is not None else "")
+    facts = getattr(getattr(root, "response", None), "extensions", {}).get("synapse_facts", {})
     if isinstance(e, APITimeoutError):
-        return APITimeoutError(text, retryable=retryable)
-    if isinstance(e, APIStatusError) or isinstance(status, int):
-        return APIStatusError(text, status_code=status if isinstance(status, int) else -1, retryable=retryable)
-    return APIConnectionError(text, retryable=retryable)
+        clean = APITimeoutError(text, retryable=retryable)
+    elif isinstance(e, APIStatusError) or isinstance(status, int):
+        clean = APIStatusError(text, status_code=status if isinstance(status, int) else -1, retryable=retryable)
+    else:
+        clean = APIConnectionError(text, retryable=retryable)
+    clean.facts = facts  # the allow-list only (see _error_facts): what base.py logs
+    return clean
 
 
 def _safe_errors(model):

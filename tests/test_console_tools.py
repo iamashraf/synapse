@@ -106,7 +106,7 @@ def test_ui_contract_canary_body_and_audit_fields(tmp_path):
     assert set(spec["properties"]) == {"share", "calls"} and spec["required"] == ["share"] and spec["additionalProperties"] is False
     f = tmp_path / "connectors.json"
     f.write_text(json.dumps({"connectors": [{"id": "crm", "host": "crm.example.com", "port": 443}]}))
-    e = Env(tmp_path, tools=ToolsConfig(load_connectors(f), (tmp_path / "audit.jsonl",)), audit=JsonlAudit(tmp_path / "audit.jsonl", time.time))
+    e = Env(tmp_path, tools=ToolsConfig(load_connectors(f), audit_files=(tmp_path / "audit.jsonl",)), audit=JsonlAudit(tmp_path / "audit.jsonl", time.time))
     mk(e.admin)
     body = {"share": 25, "calls": ["c-9", "c-10"]}
     r = e.admin.put("/api/tools/lookup_crm/canary", json=body, headers=e.admin.h)

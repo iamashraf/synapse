@@ -27,6 +27,7 @@ def allowed(roles, action):
 def mw(tmp_path_factory):
     w = W(tmp_path_factory.mktemp("matrix"))
     w.s = {}
+    w.app.state.ctx.limiter.limit = 100  # the clock is frozen, so the per-session 30-write cap would otherwise fill up as routes are added
     for combo in COMBOS:
         name = "m-" + "-".join(combo)
         w.users.add_user(name, PW, combo[0], roles=combo)

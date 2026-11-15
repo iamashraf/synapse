@@ -92,6 +92,7 @@ x-worker-env: &worker-env
   LIVEKIT_URL: ws://livekit:9980
   CALLSTATE_URL: http://callstate:8800
   MEMORY_URL: http://memory:8801
+  KNOWLEDGE_URL: http://knowledge:8802
   TTS_URL: http://tts:8712/v1
   STT_URL: http://host.containers.internal:8711/v1
   WORKER_HOST: 0.0.0.0

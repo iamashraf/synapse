@@ -443,7 +443,7 @@ def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_
 
 
 # demo resource limits (demo-limits-r): raised in the overlay only, so compose.yaml (and its sha pin) stays as is
-DEMO_LIMITS = {"customer": {"cpus": 0.25, "mem_limit": "256m"}, "tts": {"cpus": 2, "mem_limit": "3g"}, "langfuse-clickhouse": {"mem_limit": "2560m"},
+DEMO_LIMITS = {"agent": {"mem_limit": "2g"}, "customer": {"cpus": 0.25, "mem_limit": "256m"}, "tts": {"cpus": 2, "mem_limit": "3g"}, "langfuse-clickhouse": {"mem_limit": "2560m"},
                "demo-crm": {"cpus": 0.25, "mem_limit": "128m"}, "egress": {"cpus": 0.25, "mem_limit": "128m"}}  # the last two are new mock-connector services
 
 
@@ -564,3 +564,15 @@ def test_retrieval_seed_writes_valid_defaults_once_and_never_overwrites(tmp_path
     f.write_text('{"general_help": {"top_k": 5}}')
     subprocess.run([sys.executable, "-c", code], check=True)   # second start: exits 0, file untouched
     assert f.read_text() == '{"general_help": {"top_k": 5}}'
+
+
+def test_every_worker_service_env_has_knowledge_url():
+    workers = {n: s for n, s in services().items() if "WORKER_PORT" in s.get("environment", {})}
+    assert "agent" in workers
+    for n, s in workers.items():
+        assert s["environment"].get("KNOWLEDGE_URL") == "http://knowledge:8802", n
+
+
+def test_demo_agent_has_mem_limit_2g_and_memswap_limit_3g():
+    agent = demo_doc()["services"]["agent"]
+    assert agent["mem_limit"] == "2g" and agent["memswap_limit"] == "3g"

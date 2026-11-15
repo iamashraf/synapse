@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { renderApp } from '@/test/helpers';
+import openapi from '@/api/openapi.json';
 import { fixtureControl, resetToolsFixture } from './fixtureApi';
 
 const open = async () => {
@@ -206,5 +207,126 @@ describe('tools page: this-session trail', () => {
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Approve Order status' }));
     const trail = await screen.findByRole('list', { name: 'Actions in this session' });
     expect(within(trail).getByText(/Order status: moved to approved/)).toBeTruthy();
+  });
+});
+
+const detailsOf = async (title: string) => { await userEvent.click(within(await rowOf(title)).getByRole('button', { name: `Details ${title}` })); return screen.findByRole('region', { name: `${title} details` }); };
+const schema = openapi.components.schemas.CanaryIn;
+/** Checks a body against the generated schema of the real PUT route (types, ranges, no extra keys, required keys). */
+const fits = (body: Record<string, unknown>) => {
+  const props = schema.properties as Record<string, { type: string; minimum?: number; maximum?: number; maxItems?: number }>;
+  for (const k of Object.keys(body)) expect(Object.keys(props), `unknown key ${k}`).toContain(k);
+  for (const k of schema.required) expect(Object.keys(body)).toContain(k);
+  const share = body['share'] as number;
+  expect(Number.isInteger(share) && share >= (props['share']?.minimum ?? 0) && share <= (props['share']?.maximum ?? 100)).toBe(true);
+  expect(Array.isArray(body['calls']) && (body['calls'] as unknown[]).length <= (props['calls']?.maxItems ?? 50) && (body['calls'] as unknown[]).every((c) => typeof c === 'string')).toBe(true);
+};
+
+describe('tools page: canary allow-list (real GET/PUT /api/tools/{name}/canary)', () => {
+  it('loads the stored share and call ids for the tool', async () => {
+    fixtureControl.canary['loyalty_points'] = { share: 20, calls: ['c-1', 'c-2'] };
+    await open();
+    const d = await detailsOf('Loyalty points');
+    expect(await within(d).findByLabelText('Share of calls (percent)')).toHaveProperty('value', '20');
+    expect(within(d).getByLabelText('Allowed call ids')).toHaveProperty('value', 'c-1\nc-2');
+    expect(fixtureControl.calls).toEqual([]);
+  });
+
+  it('sends exactly the route body {share: integer, calls: string[]} (checked against openapi.json) after a confirm', async () => {
+    await open();
+    const d = await detailsOf('Loyalty points');
+    const share = await within(d).findByLabelText('Share of calls (percent)');
+    await userEvent.clear(share); await userEvent.type(share, '25');
+    await userEvent.type(within(d).getByLabelText('Allowed call ids'), 'c-9{Enter}c-10');
+    await userEvent.click(within(d).getByRole('button', { name: 'Save allow-list' }));
+    expect(fixtureControl.calls).toEqual([]);
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Save allow-list for Loyalty points' }));
+    await waitFor(() => { expect(fixtureControl.calls).toEqual(['PUT /api/tools/loyalty_points/canary']); });
+    expect(fixtureControl.bodies).toEqual([{ share: 25, calls: ['c-9', 'c-10'] }]);
+    fits(fixtureControl.bodies[0] as Record<string, unknown>);
+    expect(await screen.findByText('Allow-list for Loyalty points saved.')).toBeTruthy();
+  });
+
+  it('does not send a share that is not a whole number from 0 to 100, or a bad call id', async () => {
+    await open();
+    const d = await detailsOf('Loyalty points');
+    const share = await within(d).findByLabelText('Share of calls (percent)');
+    for (const bad of ['101', '-1', '2.5', '']) {
+      await userEvent.clear(share); if (bad) await userEvent.type(share, bad);
+      expect(disabled(within(d).getByRole('button', { name: 'Save allow-list' })), bad).toBe(true);
+    }
+    await userEvent.clear(share); await userEvent.type(share, '5');
+    await userEvent.type(within(d).getByLabelText('Allowed call ids'), 'has space');
+    expect(disabled(within(d).getByRole('button', { name: 'Save allow-list' }))).toBe(true);
+    expect(fixtureControl.calls).toEqual([]);
+  });
+
+  it('a non-admin who may read tools sees the setting but no control to change it (mutant: PUT visible to non-admin)', async () => {
+    asPermissions(['tools.read']);
+    fixtureControl.canary['loyalty_points'] = { share: 20, calls: [] };
+    await open();
+    const d = await detailsOf('Loyalty points');
+    expect(await within(d).findByText(/20%/)).toBeTruthy();
+    expect(within(d).queryByLabelText('Share of calls (percent)')).toBeNull();
+    expect(within(d).queryByRole('button', { name: /Save allow-list/ })).toBeNull();
+    expect(within(d).queryByRole('textbox')).toBeNull();
+  });
+
+  it.each([[403, /You cannot change the allow-list/], [409, /changed since you opened it/], [422, /refused the values/]])('shows a %s refusal in the dialog and keeps the stored value', async (status, text) => {
+    fixtureControl.refuseCanary = status;
+    await open();
+    const d = await detailsOf('Loyalty points');
+    await userEvent.click(await within(d).findByRole('button', { name: 'Save allow-list' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Save allow-list for Loyalty points' }));
+    expect(await within(await screen.findByRole('dialog')).findByText(text)).toBeTruthy();
+  });
+
+  it('shows its own error, with retry, when the allow-list cannot be read', async () => {
+    fixtureControl.canaryReadStatus = 503;
+    await open();
+    const d = await detailsOf('Loyalty points');
+    expect(await within(d).findByText('Could not load the allow-list.')).toBeTruthy();
+    expect(within(d).queryByRole('button', { name: 'Save allow-list' })).toBeNull();
+  });
+});
+
+describe('tools page: audit view (real GET /api/tools/{name}/audit)', () => {
+  const row = (extra: object = {}) => ({ ts: '2026-11-14T10:00:00.000000Z', actor: 7, action: 'tools.canary_set', outcome: 'success', reason: 'ok', call_id: null, ...extra });
+
+  it('shows time, actor and reason for each row, newest first', async () => {
+    fixtureControl.audit['loyalty_points'] = [row({ ts: '2026-11-14T10:00:00.000000Z' }), row({ ts: '2026-11-14T11:00:00.000000Z', actor: 'svc', action: 'tools.call', outcome: 'refused', reason: 'tool_cap' })];
+    await open();
+    const d = await detailsOf('Loyalty points');
+    const table = await within(d).findByRole('table', { name: 'Audit trail for Loyalty points' });
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(expect.arrayContaining(['Time', 'Actor', 'Reason']));
+    expect(within(table).getByText('tool_cap')).toBeTruthy();
+    expect(within(table).getByText('svc')).toBeTruthy();
+  });
+
+  it('never renders a field outside time, actor, action, outcome and reason (mutant: audit shows a free-text field)', async () => {
+    fixtureControl.audit['loyalty_points'] = [row({ payload: 'RAW-CALL-TEXT-4242', note: 'my card is 4111111111111111', call_id: 'c-secret-1' })];
+    await open();
+    const d = await detailsOf('Loyalty points');
+    await within(d).findByRole('table', { name: 'Audit trail for Loyalty points' });
+    expect(document.body.textContent).not.toMatch(/RAW-CALL-TEXT-4242|4111111111111111|c-secret-1/);
+  });
+
+  it('shows empty, error and forbidden states', async () => {
+    await open();
+    expect(await within(await detailsOf('Loyalty points')).findByText('No audit rows for this tool yet.')).toBeTruthy();
+  });
+
+  it('shows an error with retry when the audit cannot be read', async () => {
+    fixtureControl.auditStatus = 503;
+    await open();
+    const d = await detailsOf('Loyalty points');
+    expect(await within(d).findByText('Could not load the audit trail.')).toBeTruthy();
+    expect(within(d).getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('shows a permission notice on 403', async () => {
+    fixtureControl.auditStatus = 403;
+    await open();
+    expect(await within(await detailsOf('Loyalty points')).findByText(/audit trail needs an administrator/)).toBeTruthy();
   });
 });

@@ -16,11 +16,19 @@ const builtins = (): FixtureTool[] => [{ name: 'lookup_card', title: 'Look up ca
 const CONNECTORS = [{ id: 'orders_api', host: 'orders.example.com', port: 443 }, { id: 'loyalty_api', host: 'loyalty.example.com', port: 443 }];
 
 /** Tests and dev tools choose the state here. `calls` lists "METHOD path" for every request that is not a plain read. */
-export const fixtureControl: { scenario: ToolsScenario; tools: FixtureTool[]; calls: string[]; refuseTransition: number | null; refuseGround: number | null; permissions: string[] | null } = {
+export const fixtureControl: {
+  scenario: ToolsScenario; tools: FixtureTool[]; calls: string[]; refuseTransition: number | null; refuseGround: number | null; permissions: string[] | null;
+  canary: Record<string, { share: number; calls: string[] }>; audit: Record<string, object[]>; bodies: unknown[];
+  refuseCanary: number | null; canaryReadStatus: number | null; auditStatus: number | null;
+} = {
   scenario: 'ok', tools: seed(), calls: [], refuseTransition: null, refuseGround: null, permissions: null,
+  canary: {}, audit: {}, bodies: [], refuseCanary: null, canaryReadStatus: null, auditStatus: null,
 };
 export function resetToolsFixture(): void {
-  Object.assign(fixtureControl, { scenario: 'ok', tools: seed(), calls: [], refuseTransition: null, refuseGround: null, permissions: null });
+  Object.assign(fixtureControl, {
+    scenario: 'ok', tools: seed(), calls: [], refuseTransition: null, refuseGround: null, permissions: null,
+    canary: {}, audit: {}, bodies: [], refuseCanary: null, canaryReadStatus: null, auditStatus: null,
+  });
 }
 
 const fail = (status: number, code: string) => new ApiError('http', `fixture ${String(status)}`, status, code, 'e-fixture');
@@ -39,6 +47,25 @@ const routes = routeLayer([
   { method: 'GET', path: /^\/api\/tools$/, make: async () => {
     await gate();
     return { items: fixtureControl.scenario === 'empty' ? builtins() : [...builtins(), ...fixtureControl.tools] };
+  } },
+  { method: 'GET', path: /^\/api\/tools\/([a-z_0-9]+)\/canary$/, make: async (_r, m) => {
+    await gate();
+    if (fixtureControl.canaryReadStatus) throw fail(fixtureControl.canaryReadStatus, 'unavailable');
+    return fixtureControl.canary[m[1] ?? ''] ?? { share: 0, calls: [] };
+  } },
+  { method: 'PUT', path: /^\/api\/tools\/([a-z_0-9]+)\/canary$/, make: (r, m) => {
+    note(r, m[0]);
+    if (fixtureControl.refuseCanary) throw fail(fixtureControl.refuseCanary, 'refused');
+    const body = JSON.parse(typeof r.body === 'string' ? r.body : '{}') as { share: number; calls: string[] };
+    fixtureControl.bodies.push(body);
+    fixtureControl.canary[m[1] ?? ''] = body;
+    return body;
+  } },
+  { method: 'GET', path: /^\/api\/tools\/([a-z_0-9]+)\/audit$/, make: async (_r, m) => {
+    await gate();
+    if (fixtureControl.auditStatus) throw fail(fixtureControl.auditStatus, 'refused');
+    const items = fixtureControl.audit[m[1] ?? ''] ?? [];
+    return { items, total: items.length, limit: 50, offset: 0 };
   } },
   { method: 'GET', path: /^\/api\/connectors$/, make: async () => { await gate(); return { items: CONNECTORS }; } },
   { method: 'POST', path: /^\/api\/tools\/([a-z_0-9]+)\/(approve|canary|activate)$/, make: (r, m) => {

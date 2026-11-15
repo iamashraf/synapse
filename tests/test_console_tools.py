@@ -95,3 +95,23 @@ def test_builtin_tools_unchanged_and_listed_active(env):
     items = env.admin.get("/api/tools").json()["items"]
     assert {"name": "list_cards", "title": "List the caller's cards", "connector": None, "state": "active", "builtin": True} in items
     assert mk(env.admin, name="list_cards").status_code == 422  # cannot shadow a built-in
+
+
+def test_ui_contract_canary_body_and_audit_fields(tmp_path):
+    """The console page sends exactly {share: int, calls: [str]} and reads exactly these audit fields; openapi.json (the vitest schema source) says the same."""
+    import time
+    from pathlib import Path
+    from synapse.console.audit import JsonlAudit
+    spec = json.loads((Path(__file__).parent.parent / "synapse/console/web/src/api/openapi.json").read_text())["components"]["schemas"]["CanaryIn"]
+    assert set(spec["properties"]) == {"share", "calls"} and spec["required"] == ["share"] and spec["additionalProperties"] is False
+    f = tmp_path / "connectors.json"
+    f.write_text(json.dumps({"connectors": [{"id": "crm", "host": "crm.example.com", "port": 443}]}))
+    e = Env(tmp_path, tools=ToolsConfig(load_connectors(f), (tmp_path / "audit.jsonl",)), audit=JsonlAudit(tmp_path / "audit.jsonl", time.time))
+    mk(e.admin)
+    body = {"share": 25, "calls": ["c-9", "c-10"]}
+    r = e.admin.put("/api/tools/lookup_crm/canary", json=body, headers=e.admin.h)
+    assert r.status_code == 200 and r.json() == {"share": 25, "calls": ["c-10", "c-9"]}  # the route stores the ids sorted and unique
+    assert e.admin.get("/api/tools/lookup_crm/canary").json() == r.json()
+    items = e.admin.get("/api/tools/lookup_crm/audit").json()["items"]
+    assert any(i["action"] == "tools.canary_set" and isinstance(i["actor"], int) and i["reason"] == "ok" and i["ts"].endswith("Z") for i in items)
+    assert all(set(i) == {"ts", "actor", "action", "outcome", "reason", "call_id"} for i in items)

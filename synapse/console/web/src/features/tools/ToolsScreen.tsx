@@ -4,6 +4,7 @@ import { isApiError, request, type Scenario } from '@/api';
 import { Can, roleName, rolesFor, useMe } from '@/auth';
 import { isLiveStale, useLiveState } from '@/live';
 import { Banner, Button, ConfirmDialog, EmptyState, ErrorState, Field, ForbiddenNotice, IdText, Input, PageHeader, Panel, PanelErrorBoundary, Pill, Select, SkeletonRows, Table, UntrustedText, useToast, type Column } from '@/ui';
+import ToolDetail from './ToolDetail';
 import { messages } from './messages';
 import { STATES, toolsEndpoints, toolsKey, useConnectors, useTools, type Connector, type GroundResult, type Tool } from './queries';
 import './ToolsScreen.css';
@@ -39,6 +40,7 @@ function ToolsPanel({ scenario, log }: { readonly scenario?: Scenario; readonly 
   const me = useMe();
   const stale = isLiveStale(useLiveState().status);
   const [dialog, setDialog] = useState<{ readonly name: string; readonly verb: Verb; readonly open: boolean; readonly n: number } | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   const refetch = () => { void query.refetch(); };
 
   if (query.isError) {
@@ -53,6 +55,10 @@ function ToolsPanel({ scenario, log }: { readonly scenario?: Scenario; readonly 
     { id: 'tool', header: messages.columns.tool, cell: (t) => <span className="tools-nowrap"><b>{t.title}</b> <span className="mono">{t.name}</span></span>, sortValue: (t) => t.title },
     { id: 'connector', header: messages.columns.connector, cell: (t) => (t.connector === null ? messages.noConnector : <span className="mono tools-nowrap">{t.connector}</span>) },
     { id: 'state', header: messages.columns.state, cell: (t) => (t.builtin ? <Pill tone="verified">{messages.builtIn}</Pill> : <Pill tone={messages.stateTone[t.state]}>{messages.states[t.state]}</Pill>) },
+    {
+      id: 'details', header: messages.columns.details,
+      cell: (t) => (t.builtin ? null : <Button size="sm" aria-label={messages.detail.open(t.title)} onClick={() => { setSelected(t.name); }}>{messages.columns.details}</Button>),
+    },
     {
       id: 'actions', header: messages.columns.actions,
       cell: (t) => (t.builtin ? null : (
@@ -75,6 +81,7 @@ function ToolsPanel({ scenario, log }: { readonly scenario?: Scenario; readonly 
       )),
     },
   ];
+  const picked = tools.find((t) => t.name === selected);
   const chosen = dialog && tools.find((t) => t.name === dialog.name);
   return (
     <>
@@ -84,6 +91,9 @@ function ToolsPanel({ scenario, log }: { readonly scenario?: Scenario; readonly 
       <Panel title={messages.title} body="flat">
         <Table label={messages.tableLabel} columns={columns} rows={tools} getRowId={(t) => t.name} stale={stale} />
       </Panel>
+      {picked && (
+        <ToolDetail key={picked.name} tool={picked} onClose={() => { setSelected(null); }} />
+      )}
       {dialog && chosen && (
         <MoveDialog key={dialog.n} open={dialog.open} tool={chosen} verb={dialog.verb} log={log} onClose={() => { setDialog((d) => d && { ...d, open: false }); }} />
       )}

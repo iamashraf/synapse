@@ -121,3 +121,33 @@ def test_agent_cue_masks_split_pin_in_the_model_copy(monkeypatch):
     run(monkeypatch, send, post)
     cue_state.d.clear()
     assert seen == ["[number withheld]"] * 2
+
+
+def test_grounding_set_by_the_knowledge_agent_rides_the_next_agent_line_once(monkeypatch):
+    posted = []
+
+    async def post(self, who, text, origin=None, grounding=None):
+        posted.append((who, text, grounding))
+        return True
+
+    g = {"status": "refused_below_floor", "gate_score": 0.1, "sources": []}
+
+    ctx = fake_job_ctx(monkeypatch)
+    monkeypatch.setattr(agent.CallStateClient, "transcript", post, raising=False)
+    seen = {}
+    orig = agent.CallDeps
+
+    def spy(*a, **k):
+        seen["d"] = orig(*a, **k)
+        return seen["d"]
+    monkeypatch.setattr(agent, "CallDeps", spy)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        seen["d"].grounding = g
+        ctx.session.handlers["conversation_item_added"](message("assistant", "not in my sources"))
+        ctx.session.handlers["conversation_item_added"](message("assistant", "anything else"))
+        await asyncio.sleep(0.05)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert posted == [("agent", "not in my sources", g), ("agent", "anything else", None)]

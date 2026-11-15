@@ -9,6 +9,22 @@ from .ctx import Ctx
 from .transcript import add_line, mark_truncated, update_line
 
 
+class Source(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    passage_id: str = Field(max_length=120)
+    document: str = Field(max_length=200)
+    heading_path: str = Field(max_length=300)
+    effective_date: str | None = Field(None, max_length=10)
+
+
+class Grounding(BaseModel):
+    """What backed an agent's reply (workers/knowledge.py): the sources it cited, or that it refused for want of any."""
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["answered", "refused_below_floor"]
+    gate_score: float | None = Field(None, ge=0, le=1)
+    sources: list[Source] = Field(default_factory=list, max_length=6)
+
+
 class LineBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     who: Literal["caller", "agent", "person"]
@@ -16,6 +32,7 @@ class LineBody(BaseModel):
     seq: int = Field(ge=0)
     final: bool = True
     channel: Literal["voice", "chat"] | None = None  # the turn's own channel, for chat+voice calls; absent: the call's
+    grounding: Grounding | None = None  # an agent line's retrieval evidence; masked like the text
 
 
 class UpdateBody(BaseModel):
@@ -72,7 +89,8 @@ def router(ctx: Ctx) -> APIRouter:
                 raise HTTPException(409, "call ended")
             at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             line = add_line(call.setdefault("transcript", []), body.who, body.text, body.seq, at,
-                            secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), final=body.final, call_id=call_id)
+                            secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), final=body.final, call_id=call_id,
+                            grounding=body.grounding.model_dump() if body.grounding else None)
             if line and (chan := "chat" if call.get("channel") == "chat" else body.channel if call.get("channel") == "chat+voice" else None):
                 line["channel"] = chan  # a chat call's lines are chat; chat+voice takes the worker's per-turn tag; a voice call's lines stay untagged
         return Response(status_code=204)  # events are written by create_app's mutate, which diffs the list

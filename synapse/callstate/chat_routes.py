@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .ctx import Ctx
 from .staff import ended_reason
-from .transcript import mask
+from .transcript import mask, mask_grounding
 
 PING_S = 15.0  # tests shorten these
 POLL_S = 0.5  # shortcut: the stream polls the call snapshot; a push from the transcript write when polling cost matters
@@ -39,7 +39,8 @@ async def stream(ctx: Ctx, call_id: str, after: int):
         for l in call.get("transcript") or []:
             if l["seq"] > after and l.get("final", True) and l["seq"] not in sent and l.get("who") in _ROLE:
                 sent.add(l["seq"])
-                yield _frame("message", {"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets), "ts": l["at"]}, l["seq"])
+                yield _frame("message", {"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets), "ts": l["at"],
+                                          **({"grounding": mask_grounding(l["grounding"], secrets)} if l.get("grounding") else {})}, l["seq"])
         channel = call.get("channel", "voice")
         tier = getattr(call.get("record"), "tier", "unverified")  # the page words the verification from this
         cid = call.get("customer_id")  # the call's own customer, never anything from the request; read fresh so an erase shows at once

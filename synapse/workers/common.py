@@ -283,13 +283,13 @@ class CallStateClient:
                 raise
             return await self._read("state", {"state": "unverified"})  # call-state dropped the verification on this request: the state now says so
 
-    async def transcript(self, who, text, final=True, origin=None) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
+    async def transcript(self, who, text, final=True, origin=None, grounding=None) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
         seq, self._line_seq = self._line_seq, self._line_seq + 1  # a failed send leaves a gap, which the server accepts
         self._last_seq[who] = seq
         try:
             r = await self._http.post(f"/calls/{self.call_id}/transcript",
                                       json={"who": who, "text": text[:2000], "seq": seq, "final": final,
-                                            "channel": origin or self.origin},
+                                            "channel": origin or self.origin, **({"grounding": grounding} if grounding else {})},
                                       headers=self._sid())
         except Exception:
             return None

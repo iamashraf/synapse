@@ -2,6 +2,7 @@
 from collections.abc import Sequence
 
 from synapse.guard import mask_display, mask_output, redact_keypad, redact_secrets
+from synapse.knowledge.escalation import is_iso_date
 
 MAX_LINES = 200
 MAX_TEXT = 500
@@ -20,7 +21,14 @@ def mask(text: str, secrets: Sequence[str] = (), final: bool = True, call_id: st
     return mask_output(redact_keypad(redact_secrets(text), 1))  # still being spoken: every run, like mask_display but from one digit
 
 
-def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets: Sequence[str] = (), final: bool = True, call_id: str | None = None) -> dict | None:
+def mask_grounding(g: dict, secrets: Sequence[str] = ()) -> dict:
+    """The grounding object with every string run through mask(), as the line's text is (stored and read). Idempotent."""
+    m = lambda k, v: v if k == "effective_date" and is_iso_date(v) else mask(v, secrets) if isinstance(v, str) else v  # noqa: E731  a strict ISO date cannot hide a number; mask() would star it
+    return {**g, "sources": [{k: m(k, v) for k, v in s.items()} for s in g.get("sources") or []]}
+
+
+def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets: Sequence[str] = (), final: bool = True, call_id: str | None = None,
+             grounding: dict | None = None) -> dict | None:
     """Append one line, newest MAX_LINES kept. A seq at or below the last stored one is a repeat: nothing changes."""
     if who not in _WHO:
         raise ValueError("who must be caller, agent or person")
@@ -29,6 +37,8 @@ def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets:
     if lines and seq <= lines[-1]["seq"]:
         return None
     line = {"seq": seq, "at": at, "who": who, "text": mask(text, secrets, final, call_id)[:MAX_TEXT], "final": final}  # cut after masking: a half number cannot leak
+    if grounding and who == "agent":  # only an agent line is grounded
+        line["grounding"] = mask_grounding(grounding, secrets)
     lines.append(line)
     del lines[:-MAX_LINES]
     return line

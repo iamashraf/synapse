@@ -63,6 +63,7 @@ class CallDeps:
     forgotten: bool = False  # the caller's data was deleted on this call: nothing of it is saved at hang-up
     embedder: "Embedder | None" = None  # the voiceprint model, loaded once per process; None: voice verification is unavailable
     enrol_offered: bool = False  # the voice-enrolment question was asked (or ruled out) on this call: once only
+    grounding: dict | None = None  # the last knowledge reply's grounding, until the agent line it belongs to is posted (agent.py)
     channel: str = "voice"  # "voice", "chat" or "chat+voice": from the dispatch metadata, never from the client
     digit_pace: Any = None  # the call's DigitPace (agent.py makes it with the session); None: no pace
     filler_fired: int = 0  # first fillers spoken this call: picks the variant (a count, never text)

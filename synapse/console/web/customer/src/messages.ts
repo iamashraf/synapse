@@ -48,6 +48,7 @@ export const MSG = {
   exp_h: 'Your session has expired', exp_p: 'For your security we ended your session after 15 minutes without activity. You are no longer verified.',
   exp_btn: 'Start again',
   chat_on_call: 'You are on a call. Continue in chat to type your messages.',
+  g_sources: 'Sources', g_none: 'Not in my sources', g_eff: 'effective {0}',
   chat_log: 'Chat messages', chat_topics: 'Common topics', t_lost: 'I lost my debit card.', t_lost_l: 'Lost or stolen card', t_other_l: 'Something else',
   t_person: 'I want to talk to a person.', t_person_l: 'Talk to a person',
   ph_id: '[customer ID withheld]', ph_dob: '[date of birth withheld]', ph_code: '[code withheld]',

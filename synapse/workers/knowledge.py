@@ -511,8 +511,19 @@ class KnowledgeAgent(SynapseAgent):
             "checks": checks_for(status, failures, shown, past), "model_calls": self._model_calls, "tokens": self._tokens,
             "first_text_ms": first_ms, "total_ms": total_ms, "escalation_eid": None,
             "gate_score": self._gate, "tags": line["tags"], "created_at": datetime.now(UTC).isoformat(timespec="seconds")}
+        deps.grounding = self._grounding(status, passages, shown)  # before the draft's gate score is reset
         self._asked = ""
         self._reset_draft()
+
+    def _grounding(self, status: str, cited, shown) -> dict | None:
+        """What the caller's page shows under the reply: the cited sources, or that the bank's documents had no answer. None for
+        a reply with no retrieval (an ack, a service-down line). The strings are corpus text; call-state masks them as it does the line."""
+        if status in ("refused_in_code", "replaced"):
+            return {"status": "refused_below_floor", "gate_score": self._gate, "sources": []}
+        if status in ("cited", "partial") and (src := [p for p in shown if p["passage_id"] in cited]):
+            return {"status": "answered", "gate_score": self._gate,
+                    "sources": [{k: p[k] for k in ("passage_id", "document", "heading_path", "effective_date")} for p in src[:6]]}
+        return None
 
     # --- the tool
 

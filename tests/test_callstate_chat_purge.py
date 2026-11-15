@@ -408,3 +408,14 @@ def test_lookalike_timestamps_are_never_valid_or_purged_in_lines_and_events(tmp_
     n = s.purge_chat_text(NOW)
     assert n == {"chat_inbound": 0, "transcript_lines": 0, "events": 0, "malformed": 10}
     assert all("KEEP" in l["text"] for l in json.loads(s.conn.execute("SELECT transcript FROM calls").fetchone()[0]))
+
+
+def test_purge_removes_the_grounding_of_an_old_chat_line_and_keeps_a_new_one(tmp_path):  # mutant: l.pop("grounding") removed
+    s = seed(tmp_path / "s.db")
+    g = {"status": "answered", "gate_score": 0.9, "sources": [{"passage_id": "p1", "document": "Fees", "heading_path": "a", "effective_date": None}]}
+    lines = [{"seq": 0, "at": OLD, "who": "agent", "text": "old", "final": True, "grounding": g},
+             {"seq": 1, "at": NEW, "who": "agent", "text": "new", "final": True, "grounding": g}]
+    s.conn.execute("UPDATE calls SET transcript=? WHERE id='c1'", (json.dumps(lines),))
+    s.purge_chat_text(NOW)
+    got = json.loads(s.conn.execute("SELECT transcript FROM calls WHERE id='c1'").fetchone()[0])
+    assert got[0] == {"seq": 0, "at": OLD, "who": "agent", "text": "", "final": True} and got[1]["grounding"] == g

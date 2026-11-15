@@ -1,10 +1,15 @@
+import { useCan } from '@/auth';
 import { CallCostPanel } from '@/features/cost/CallCostPanel';
 import CallDetailScreen, { type FlowViewProps } from '@/features/wall/CallDetailScreen';
 import { FlowReadOnly } from '@/features/flows/canvas';
 
 // Features may not import each other, so the app fills the wall's flow and cost slots.
 const flowView = (props: FlowViewProps) => <FlowReadOnly {...props} />;
-const costPanel = (callId: string) => <CallCostPanel callId={callId} />;
+// The route already needs calls.watch; this also hides the panel (and its request) from a session without it.
+export function CostSlot({ callId }: { readonly callId: string }) {
+  return useCan()('calls.watch') ? <CallCostPanel callId={callId} /> : null;
+}
+const costPanel = (callId: string) => <CostSlot callId={callId} />;
 
 export default function CallDetailRoute() {
   return <CallDetailScreen flowView={flowView} costPanel={costPanel} />;

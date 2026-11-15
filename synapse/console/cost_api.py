@@ -20,6 +20,7 @@ from .errors import ApiError
 CALL_ID = re.compile(r"[0-9a-f]{32}")
 Role = Literal["voice", "summariser", "observer", "supervisor", "eval.judge", "builder"]
 ROLES = Role.__args__
+MAX_BYTES = 16 * 1024 * 1024  # the newest this much of the file is read; older rows drop out (rotate the file before this matters)
 COUNTS = ("requests", "input", "cache_read", "cache_creation", "output")
 
 
@@ -55,7 +56,13 @@ def _read() -> dict[tuple[str, str, str], dict]:
     if not path:
         raise ApiError(503, "not_configured", "Cost data is not configured on this server.")
     try:
-        lines = open(path, encoding="utf-8").read().splitlines()
+        with open(path, "rb") as f:
+            size = f.seek(0, os.SEEK_END)
+            f.seek(max(0, size - MAX_BYTES))
+            raw = f.read(MAX_BYTES)
+        lines = raw.decode("utf-8", "replace").splitlines()
+        if size > MAX_BYTES:
+            lines = lines[1:]  # the first line is cut mid-way
     except FileNotFoundError:
         return {}
     except OSError:

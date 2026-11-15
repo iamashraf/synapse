@@ -51,7 +51,7 @@ def test_grounding_rides_only_the_line_that_has_it(tmp_path):
     end(app, call)
     m = {d["seq"]: d for _, d in messages(stream(app, call).text)}
     assert set(m[1]) == {"seq", "role", "text", "ts"} and set(m[3]) == {"seq", "role", "text", "ts"}
-    assert m[2]["grounding"] == G
+    assert m[2]["grounding"] == {"status": "answered", "sources": [{k: v for k, v in G["sources"][0].items() if k != "passage_id"}]}  # the customer never sees passage_id or gate_score
 
 
 def test_grounding_only_on_an_agent_line(tmp_path):

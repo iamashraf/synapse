@@ -64,6 +64,7 @@ def blank_chat(lines: list[dict], call_channel: str | None, cutoff: str) -> int:
     old = [l for l in chat if valid_at(l.get("at")) and l["at"] < cutoff]
     for l in old:
         l["text"] = ""
+        l.pop("grounding", None)  # the cited sources' titles and the gate score go with the text
     return len(old)
 
 

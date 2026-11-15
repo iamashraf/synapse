@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { t } from '../../messages';
+import { useEffect, useState, type ReactNode } from 'react';
+import { DL_WINDOW_MIN, t } from '../../messages';
 import { isActive, type State } from '../../state/machine';
 import type { Actions } from '../../state/useCaller';
 import { saveBlob } from '../../ui/download';
@@ -20,6 +20,12 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
   const human = state.agent !== null && state.mode === 'chat';
   const queued = state.queue !== null && state.mode === 'chat';
   const ended = state.chatEnded;
+  const [lapsed, setLapsed] = useState(false); // the server stops serving the transcript DL_WINDOW_MIN after the end
+  useEffect(() => {
+    if (!ended) return undefined;
+    const id = setTimeout(() => { setLapsed(true); }, DL_WINDOW_MIN * 60_000);
+    return () => { clearTimeout(id); setLapsed(false); };
+  }, [ended]);
   const onCall = isActive(state) && state.mode === 'call';
   const who = human ? <Pill tone="human" icon="headset">{t('who_human', agentName)}</Pill> : queued ? <Pill tone="warning" icon="clock">{t('hold_status')}</Pill> : <Pill tone="ai" icon="bot">{t('who_ai')}</Pill>;
   const download = async () => {
@@ -38,7 +44,7 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
         <p className="hint">{t('ended_p')}</p>
         {dlFailed ? <p className="hint" role="status">{t('dl_failed')}</p> : null}
         <div className="row">
-          <Btn icon="download" onClick={() => { void download(); }}>{t('menu_dl')}</Btn>
+          {lapsed ? null : <Btn icon="download" onClick={() => { void download(); }}>{t('menu_dl')}</Btn>}
           <Btn variant="primary" icon="chat" onClick={actions.newSession}>{t('ended_new')}</Btn>
         </div>
       </div>

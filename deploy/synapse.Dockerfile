@@ -15,7 +15,7 @@ COPY deploy/providers.toml deploy/providers.toml
 # states.py writes registry.json as 0600 (mkstemp); the non-root app user must be able to read the prompts
 RUN chmod -R a+rX /app/prompts
 # a named volume copies this folder's owner on first use; without it the volume is root's and the app cannot write call state
-RUN mkdir -p /state /data /data/console && chown app /state /data /data/console
+RUN mkdir -p /state /data /data/console /data/customer && chown app /state /data /data/console /data/customer
 # the connector-tool audit volume (demo overlay) copies this folder's owner and mode: owner-only, writable by app
 RUN mkdir -p -m 700 /var/lib/synapse/tools-audit && chown app /var/lib/synapse/tools-audit
 # the tools-only export volume (demo overlay): the console (app) writes it, the agent mounts it read-only

@@ -50,6 +50,7 @@ from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, en
 from . import flowstate
 from .flowsnap import Flows
 from .store import Store
+from synapse.guard.email import mask_email
 from .transcript import mask
 from .transcript_routes import Window
 from . import chat_routes, feed, flow_admin, signals, staff, staff_escalation, staff_state, transcript_routes
@@ -1018,8 +1019,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if call is None:
                 raise HTTPException(404)
             audience = "caller" if token_ok(x_keypad_token, call["keypad_hash"]) else None
-            end = call.get("ended_at")  # shortcut: a call row without ended_at (older rows) is not bounded
-            if end is not None and time.time() - end > _ended_ttl():
+            end = call.get("ended_at")
+            if call["state"] == "ended" and (end is None or time.time() - end > _ended_ttl()):  # no end time (an older row): closed, not open for ever
                 audience = None  # the keypad token of an ended call stops working a while after the end
             subject = subject_of(request, audience, call_id)
             with lock:
@@ -2156,6 +2157,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def feedback(call_id: str, body: FeedbackBody, _gate=caller_gate("call.feedback")):
         """One rating and a short comment after the call; the comment is masked before it is stored, and no row carries it."""
         budget(feedback_w, call_id)
+        if call_id not in calls:  # an ended call that left memory (restart): the gate read it from the store, mutate cannot
+            raise HTTPException(404)
         with mutate(call_id) as call:
             if call["state"] != "ended":
                 raise HTTPException(409, "call not ended")
@@ -2164,7 +2167,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             call["feedback_done"] = True
             at = datetime.fromtimestamp(time.time(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.feedback",
-                               "data": {"rating": body.rating, "comment": mask_display(body.comment)}}])
+                               "data": {"rating": body.rating, "comment": mask_display(mask_email(body.comment))}}])
             audit(call, "feedback", "allowed")
         return {"state": "thanks"}
 

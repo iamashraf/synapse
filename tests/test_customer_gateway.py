@@ -342,3 +342,35 @@ def test_csp_unknown_mode_fails_closed_to_strict(mode):
     """Mutant: an unknown value (or a case variant) selects relaxed."""
     assert csp_for(mode) == CSP
     assert _csp_in_fresh_process(mode).split("; ") == STRICT_DIRECTIVES
+
+
+def test_feedback_comment_masks_an_email_in_the_gateway_file(env):
+    """H2: the gateway's feedback row keeps a typed email address."""
+    env.start()
+    env.c.post("/customer/end", json={}, headers=H)
+    assert env.c.post("/customer/feedback", json={"rating": 4, "comment": "write to jo.smith@example.com please"}, headers=H).status_code == 200
+    assert "jo.smith" not in env.fb.read_text() and "example.com" not in env.fb.read_text()
+
+
+def test_a_stream_the_client_never_starts_releases_its_slot(env):
+    """H3: the stream counter is taken before the body runs and released only inside it, so a response cancelled before its
+    first chunk keeps a slot for good (two such leaks lock the customer out of events)."""
+    import asyncio
+    from starlette.requests import Request
+    env.start()
+    sid = next(iter(env.app.state.sessions.by_id))
+    scope = {"type": "http", "method": "GET", "path": "/customer/events", "query_string": b"", "scheme": "https", "root_path": "",
+             "headers": [(b"cookie", f"__Host-syn_cust={sid}".encode())], "server": ("h", 1), "client": ("1.2.3.4", 5)}
+    endpoint = next(r.endpoint for r in env.app.routes if getattr(r, "path", "") == "/customer/events")
+
+    async def send(m):
+        raise OSError("client gone before the first byte")
+
+    async def go():
+        resp = await endpoint(Request(scope))
+        try:
+            await resp(scope, None, send)
+        except Exception:  # the send error comes back wrapped by the task group
+            pass
+    asyncio.run(go())
+    assert next(iter(env.app.state.sessions.by_id.values())).streams == 0

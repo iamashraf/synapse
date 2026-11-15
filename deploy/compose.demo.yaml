@@ -1,4 +1,4 @@
-# demo stack only: docker/podman compose -f compose.yaml -f compose.demo.yaml
+# demo stack only: docker/podman compose -f compose.yaml -f compose.demo.yaml (STACK_DEMO=1 in scripts/stack.sh); adds the caller page service `customer`
 services:
   console:
     environment:
@@ -13,6 +13,8 @@ services:
       SYNAPSE_VOICE_AS_STRONG: "1"  # a voice match counts as strong_verified where the tier table allows it (demo only); the recorded tier stays voice_verified
       SYNAPSE_DEMO_SEED: "1"  # GET /demo/simulator exists only with this
       ESCALATION_HUMANS: "1"  # the escalation routes (a caller can reach a person); off in the default stack
+      CALL_ALLOWED_ORIGINS: "http://127.0.0.1:8800,http://localhost:8800,http://help.localhost:8901"  # the caller page's origin may create calls
+      SYNAPSE_CHAT_VERIFY: "${SYNAPSE_CHAT_VERIFY:-0}"  # chat verification (B1); off by default, the demo sets SYNAPSE_CHAT_VERIFY=1 (needs the B1 route in the image)
       TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # same file as the agent: the owner tier is looked up here; stale (over 2 minutes) means the strong_verified floor
       CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # same value as the agent
     volumes:
@@ -36,6 +38,42 @@ services:
     mem_limit: 3g  # about 1.5 GB headroom over the 1.45 GB working set (compose.yaml: 2g)
   langfuse-clickhouse:
     mem_limit: 2560m  # 1 GB headroom; ClickHouse scales its own cap to the limit (compose.yaml: 1536m)
+  # The caller page (gateway + page): http://help.localhost:8901/ (8900 is the console; both names resolve to 127.0.0.1).
+  # Holds no secret, no provider key, no providers.toml: it only calls call-state's customer routes, whose limits are call-state's.
+  customer:
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    pull_policy: never
+    cpus: 0.25
+    mem_limit: 256m
+    networks: [offline]
+    image: localhost/synapse-app:latest
+    command: ["python", "-m", "synapse.customer", "serve", "--port", "8901"]
+    environment:
+      CUSTOMER_CALLSTATE_URL: http://callstate:8800
+      CUSTOMER_ORIGIN: http://help.localhost:8901
+      CUSTOMER_WEB_DIR: /app/customer-web
+      CUSTOMER_DATA_DIR: /data/customer
+      CUSTOMER_INSECURE_LOOPBACK_COOKIES: "1"  # demo only: plain HTTP on loopback
+      CUSTOMER_LISTEN_HOST: 0.0.0.0  # inside the container only; the host side stays 127.0.0.1:8901
+      CUSTOMER_DEMO_PHONE: "${CUSTOMER_DEMO_PHONE:-0}"
+    volumes:
+      - customer_data:/data/customer
+      - ../synapse/console/web/dist-customer:/app/customer-web:ro  # built on the host by scripts/stack.sh up
+    ports:
+      - "127.0.0.1:8901:8901/tcp"
+    depends_on:
+      callstate: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8901/customer/lines', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 volumes:
   tools-export:
   tools-audit:
+  customer_data: {}

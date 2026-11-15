@@ -67,12 +67,15 @@ def test_no_token_or_a_wrong_token_is_refused(env, method, suffix, body):
     """CM1: a route accepts a request without the call's keypad token (gate removed)."""
     cid = env.start()
     env.call(cid)["transcript"] = [{"seq": 0, "at": "t", "who": "caller", "text": "hello", "final": True}]
-    other = env.cs.state.calls  # keep a second call to prove its token does not open the first
+    second = TestClient(env.gw, base_url=ORIGIN, raise_server_exceptions=False)  # a second call: its token must not open the first
+    assert second.post("/customer/session", json={"line": "main", "channel": "chat"}, headers=H).status_code == 200
+    other = env.call(next(c for c in env.cs.state.calls if c != cid))["keypad_token"]
     for tok in ("", "KPT-wrong", "x" * 300):
         r = direct(env, method, f"/calls/{cid}{suffix}", tok, **({"json": body} if body is not None else {}))
         assert r.status_code == 403 and "hello" not in r.text, (tok[:6], r.status_code)
     assert direct(env, method, f"/calls/nope{suffix}", "KPT-wrong", **({"json": body} if body is not None else {})).status_code == 404
-    assert other
+    r = direct(env, method, f"/calls/{cid}{suffix}", other, **({"json": body} if body is not None else {}))
+    assert r.status_code == 403 and "hello" not in r.text
 
 
 def test_export_is_masked_and_both_channels_in_order(env):
@@ -128,9 +131,9 @@ def test_state_frame_carries_the_tier(env):
 
 
 def test_feedback_is_masked_bounded_audited_and_once(env):
-    """CM4: the feedback comment is stored unmasked."""
+    """CM4: the feedback comment is stored unmasked (H2: an email address too, in the event and in the gateway file)."""
     cid = env.start("chat")
-    body = {"rating": 4, "comment": f"card {CARD} and pin {PIN} thanks"}
+    body = {"rating": 4, "comment": f"card {CARD} and pin {PIN} thanks, mail jo.smith@example.com"}
     assert env.c.post("/customer/end", json={}, headers=H).status_code == 200
     assert direct(env, "POST", f"/calls/{cid}/feedback", env.call(cid)["keypad_token"], json={"rating": 4, "comment": "x" * 501}).status_code == 422
     r = env.c.post("/customer/feedback", json=body, headers=H)
@@ -139,6 +142,7 @@ def test_feedback_is_masked_bounded_audited_and_once(env):
     assert len(ev) == 1 and ev[0]["data"]["rating"] == 4
     blob = json.dumps(ev) + env.audit.read_text() + (env.audit.parent / "fb.jsonl").read_text()
     assert CARD not in blob and PIN not in blob and "4111" not in blob
+    assert "jo.smith" not in blob and "example.com" not in blob
     assert any(x["action"] == "feedback" for x in env.rows())
     assert direct(env, "POST", f"/calls/{cid}/feedback", env.call(cid)["keypad_token"], json={"rating": 3}).status_code == 409  # once
 
@@ -157,8 +161,8 @@ def test_rate_limit_is_per_call_not_shared_with_staff_or_other_callers(env):
     other = TestClient(env.gw, base_url=ORIGIN, raise_server_exceptions=False)  # a second customer, same gateway peer
     b = next(c for c in env.cs.state.calls if c != a) if other.post("/customer/session", json={"line": "main", "channel": "chat"}, headers=H).status_code == 200 else None
     assert b and direct(env, "GET", f"/calls/{b}/transcript/export", env.call(b)["keypad_token"]).status_code == 200
-    # the staff routes are not touched by a caller's budget
-    assert direct(env, "GET", "/healthz").status_code == 200
+    # the export budget is its own: the same call's other routes are not rate-limited by it (409 call not ended, not 429)
+    assert direct(env, "POST", f"/calls/{a}/feedback", tok, json={"rating": 3}).status_code == 409
 
 
 def test_every_page_line_resolves_to_a_published_flow():
@@ -199,3 +203,23 @@ def test_ended_calls_keypad_token_works_within_the_bound_and_not_after(env, monk
     assert r.status_code == 403 and "hi" not in r.text
     monkeypatch.setenv("CALLER_ENDED_TOKEN_SECONDS", "3600")  # the bound is config
     assert direct(env, "GET", path, tok).status_code == 200
+
+
+def test_feedback_after_memory_eviction_is_a_404_not_a_500(env):
+    """H4: feedback for an ended call that left memory (restart) reaches mutate() and raises a KeyError."""
+    cid = env.start("chat")
+    tok = env.call(cid)["keypad_token"]
+    assert env.c.post("/customer/end", json={}, headers=H).status_code == 200
+    del env.cs.state.calls[cid]
+    r = TestClient(env.cs, base_url="http://127.0.0.1:8800", headers={"Origin": ORIGIN}, raise_server_exceptions=False).post(
+        f"/calls/{cid}/feedback", headers={"X-Keypad-Token": tok}, json={"rating": 3})
+    assert r.status_code == 404
+
+
+def test_an_ended_call_without_an_end_time_does_not_keep_a_working_token(env):
+    """H5: the ended-call token window is only applied when ended_at is set; a row without it never expires."""
+    cid = env.start("chat")
+    tok = env.call(cid)["keypad_token"]
+    env.c.post("/customer/end", json={}, headers=H)
+    env.call(cid)["ended_at"] = None
+    assert direct(env, "GET", f"/calls/{cid}/transcript/export", tok).status_code == 403

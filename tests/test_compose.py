@@ -197,8 +197,8 @@ def test_knowledge_answer_db_is_on_a_named_volume_and_the_root_stays_read_only()
     assert "knowledge-data" in yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["volumes"]
 
 
-def test_image_creates_the_knowledge_data_folder_owned_by_the_app_user():  # a named volume copies the folder's owner on first use
-    assert re.search(r"mkdir -p /state /data /data/console && chown app /state /data /data/console", (ROOT / "deploy" / "synapse.Dockerfile").read_text())
+def test_image_creates_the_knowledge_and_customer_data_folders_owned_by_the_app_user():  # a named volume copies the folder's owner on first use; help_data mounts /data/customer
+    assert re.search(r"mkdir -p /state /data /data/console /data/customer && chown app /state /data /data/console /data/customer", (ROOT / "deploy" / "synapse.Dockerfile").read_text())
 
 
 def test_callstate_audit_volume_is_its_own_rw_named_volume_and_the_keys_mount_ro():
@@ -456,3 +456,29 @@ def test_demo_overlay_sets_exactly_the_three_resource_limits_on_tts_and_clickhou
 def test_base_compose_keeps_its_own_limits():
     assert (svc("tts")["cpus"], svc("tts")["mem_limit"]) == (1, "2g")
     assert (svc("langfuse-clickhouse")["cpus"], svc("langfuse-clickhouse")["mem_limit"]) == (1, "1536m")
+
+
+def demo_customer() -> dict:
+    return yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]["customer"]
+
+
+def test_customer_service_is_demo_only_loopback_8901_and_hardened():
+    assert "customer" not in services()  # the default stack is unchanged
+    d = demo_customer()
+    assert d["ports"] == ["127.0.0.1:8901:8901/tcp"]  # mutant: 0.0.0.0 or a bare 8901:8901
+    assert d["networks"] == ["offline"] and d["read_only"] is True and d["cap_drop"] == ["ALL"]
+    assert d["depends_on"] == {"callstate": {"condition": "service_healthy"}} and "healthcheck" in d
+
+
+def test_customer_service_has_no_secret_key_or_provider_file():
+    d = demo_customer()
+    assert not d.get("secrets") and not d.get("env_file")  # no staff token, no key file
+    assert set(d["environment"]) == {"CUSTOMER_CALLSTATE_URL", "CUSTOMER_ORIGIN", "CUSTOMER_WEB_DIR", "CUSTOMER_DATA_DIR",
+                                     "CUSTOMER_INSECURE_LOOPBACK_COOKIES", "CUSTOMER_LISTEN_HOST", "CUSTOMER_DEMO_PHONE"}  # mutant: a key env
+    assert not [v for v in d["volumes"] if "providers" in v or "secrets" in v or "keys" in v]  # mutant: providers.toml mounted
+
+
+def test_chat_verify_is_off_by_default_and_only_in_the_demo_file():
+    assert "SYNAPSE_CHAT_VERIFY" not in (ROOT / "deploy" / "compose.yaml").read_text()
+    demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]
+    assert demo["callstate"]["environment"]["SYNAPSE_CHAT_VERIFY"] == "${SYNAPSE_CHAT_VERIFY:-0}"

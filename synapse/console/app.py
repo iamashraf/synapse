@@ -4,6 +4,7 @@ The OpenAPI document is committed at synapse/console/web/src/api/openapi.json fo
 Later tasks that add or change a route regenerate it: python -m synapse.console openapi
 (the test suite fails while the file is stale).
 """
+import asyncio
 import dataclasses
 import time
 from contextlib import asynccontextmanager
@@ -118,6 +119,12 @@ def _static_file(web_dir: Path | None, rel: str) -> Path | None:
     return target if target.is_relative_to(root) and target.is_file() else None
 
 
+async def _export_timer(app) -> None:
+    while True:
+        await asyncio.sleep(app.state.tools_every)
+        await asyncio.to_thread(app.state.tools_publish)
+
+
 def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = (), max_body: int = MAX_BODY,
                data_dir: Path | None = None, clock=time.time, insecure_loopback_cookies: bool = False,
                audit: AuditWriter | None = None, second_factor: SecondFactor | None = None,
@@ -132,9 +139,12 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         hub = getattr(app.state, "hub", None)
         if hub is not None:
             hub.start()
+        beat = asyncio.create_task(_export_timer(app)) if getattr(app.state, "tools_publish", None) else None
         try:
             yield
         finally:
+            if beat:
+                beat.cancel()
             if hub is not None:
                 await hub.stop()
 
@@ -168,7 +178,12 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
             if flows.adopt is _adopt_refused and calls.client is not None:
                 flows.adopt = make_adopter(calls.client, hub, flows)
             app.include_router(build_flows_router(flows))
-        app.include_router(tools_api.build_router(tools or tools_api.ToolsConfig(), db, clock))
+        tools_router = tools_api.build_router(tools or tools_api.ToolsConfig(), db, clock)
+        app.include_router(tools_router)
+        if (tools or tools_api.ToolsConfig()).export:
+            tools_router.publish()
+            app.state.tools_publish = tools_router.publish
+            app.state.tools_every = tools.export_every
         app.include_router(build_calls_router(calls, hub))
         app.include_router(agent_api.build_router(calls))
         app.include_router(reviews_api.build_router(calls, db, clock))

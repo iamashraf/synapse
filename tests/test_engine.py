@@ -214,15 +214,19 @@ def test_no_token_in_logs(caplog):
     assert TOKEN not in caplog.text and "c1" in caplog.text
 
 
-def test_the_call_cost_is_logged_once_by_role_on_the_final_turn(mem, caplog):
+def test_the_call_cost_is_logged_once_per_role_at_call_end_not_per_agent_line(mem, caplog):
     sdk = RoutedSDK(GuardOut=guard("medium"), SentimentOut=sentiment("calm"),
                     SupervisorOut=tool_reply("SupervisorOut", {"action": "none", "reason": "r"}, inp=300, out=30))
     eng, _, _, _ = build(mem, sdk)
     with caplog.at_level(logging.INFO, logger="synapse.control.engine"):
         asyncio.run(eng.handle(job(text="my card is 4111")))
-        assert not [r for r in caplog.records if "usage_summary" in r.getMessage()]  # not before the last turn
-        asyncio.run(eng.handle(job(turn=2, final=True)))
+        # three agent lines: the service marks each one final (final=not caller)
+        for t in (2, 3, 4):
+            asyncio.run(eng.handle(job(turn=t, text="", agent_text="Okay.", final=True)))
+        assert not [r for r in caplog.records if "usage_summary" in r.getMessage()]
+        eng.end_call("c1")
+        eng.end_call("c1")  # a repeated end adds nothing
     [rec] = [r for r in caplog.records if "usage_summary" in r.getMessage()]
     agents = json.loads(rec.getMessage())["agents"]
-    assert set(agents) == {"observer", "supervisor"} and agents["supervisor"]["input"] == 600  # two turns, two supervisor calls
+    assert set(agents) == {"observer", "supervisor"} and agents["supervisor"]["input"] == 300  # all four lines' cost in one row
     assert "my card" not in rec.getMessage() and "c1" not in eng._ledgers

@@ -130,7 +130,7 @@ def test_the_entrypoint_adds_the_evidence_to_assistant_lines_only(monkeypatch, c
     ctx = fake_job_ctx(monkeypatch)
     asyncio.run(agent.entrypoint(ctx))
     h = ctx.session.handlers
-    item = lambda role: SimpleNamespace(item=SimpleNamespace(type="message", role=role, text_content="hello", metrics={}))  # noqa: E731
+    item = lambda role: SimpleNamespace(item=SimpleNamespace(id="i1", type="message", role=role, text_content="hello", metrics={}))  # noqa: E731
     with caplog.at_level(logging.INFO):
         h["conversation_item_added"](item("user"))
         h["conversation_item_added"](item("assistant"))

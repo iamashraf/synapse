@@ -68,10 +68,13 @@ class Engine:
             for r in await asyncio.gather(*tasks, return_exceptions=True):
                 if isinstance(r, Exception):
                     log.warning("observer part failed: %s call=%s", type(r).__name__, job.call_id)
-            if job.final and job.call_id in self._ledgers:  # the call's last turn: its cost by role, tokens only
-                log_usage_summary(self._ledgers.pop(job.call_id), job.call_id, None, log)
         except Exception as e:
             log.warning("turn failed: %s call=%s", type(e).__name__, job.call_id)
+
+    def end_call(self, call_id: str) -> None:
+        """The call is over: log its cost by role once, tokens only. `final` is per agent line, so it must not log."""
+        if call_id in self._ledgers:
+            log_usage_summary(self._ledgers.pop(call_id), call_id, None, log)
 
     async def _observe(self, job: TurnJob, name: str, coro) -> tuple[Observation, str, str]:
         """One generation span per observer call: tokens and the agent name, never text."""

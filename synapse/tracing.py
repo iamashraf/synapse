@@ -108,9 +108,22 @@ PLAIN_PREFIXES = ("synapse.", "gen_ai.usage.", "lk.blocking.", "lk.eou.", "lk.jo
                   "lk.amd.", "lk.speech.")
 
 
+# Demo-moment spans (escalation, handoff, filler): exact keys only. These namespaces are NOT covered by the "synapse." prefix
+# above, so a key added here by mistake or by a later change is masked on export, and emit_span drops it before that.
+SPAN_KEYS = frozenset({
+    "synapse.esc.id", "synapse.esc.event", "synapse.esc.state", "synapse.esc.mode", "synapse.esc.routing_mode",
+    "synapse.esc.reason", "synapse.esc.route_reason", "synapse.handoff.from", "synapse.handoff.to",
+    "synapse.filler.line", "synapse.filler.step", "synapse.filler.delay_s"})
+STRICT_PREFIXES = ("synapse.esc.", "synapse.handoff.", "synapse.filler.")
+_REASON_KEYS = frozenset({"synapse.esc.reason", "synapse.esc.route_reason"})
+_TOKEN = re.compile(r"[A-Za-z0-9_.\-]{1,64}")  # an id, a state or an event name: no space, so no sentence
+
+
 def _is_content(key: str) -> bool:
     if key in CONTENT_KEYS or is_pii_attribute(key):
         return True
+    if key.startswith(STRICT_PREFIXES):
+        return key not in SPAN_KEYS
     return not (key in PLAIN_KEYS or key.startswith(PLAIN_PREFIXES))
 
 
@@ -282,6 +295,22 @@ def set_outcome(outcome: Literal["allowed", "refused", "error"], reason: str = "
     span.set_attribute("synapse.outcome", outcome)
     if reason and outcome == "refused":
         span.set_attribute("synapse.refusal_reason", reason)
+
+
+def emit_span(name: str, attrs: Mapping, call_id: str = "") -> None:
+    """A short span for one demo moment. Only SPAN_KEYS pass; a string is an id or code (a reason must be a registered audit
+    reason), never free text. Never raises: tracing must not fail the call."""
+    try:
+        from synapse.audit.reasons import registered
+        safe = {k: v for k, v in attrs.items() if k in SPAN_KEYS and (
+            isinstance(v, bool | int | float) or (isinstance(v, str) and (
+                registered(v) if k in _REASON_KEYS else _TOKEN.fullmatch(v))))}
+        if call_id:
+            safe |= {k: v for k, v in call_attributes(call_id, "").items() if k != AGENT_KEY}
+        with trace.get_tracer("synapse.moments").start_as_current_span(name, attributes=safe):
+            pass
+    except Exception:
+        pass
 
 
 def set_call(call_id: str) -> None:

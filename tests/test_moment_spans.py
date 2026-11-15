@@ -1,0 +1,104 @@
+"""Demo-moment spans: escalation moves and route, agent handoff, filler. Ids, codes and counts only; an exact-key allowlist."""
+import re
+from types import SimpleNamespace
+
+import pytest
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+import synapse.tracing as tracing
+from synapse.tracing import MaskingExporter, emit_span
+from synapse.workers import lines
+from test_escalation_engine import CALL, Env, Hooks
+
+SECRET = "my card is 4111 1111 1111 1234 and my pin is 4821"
+
+
+@pytest.fixture
+def spans(monkeypatch):
+    inner, raw = InMemorySpanExporter(), InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(MaskingExporter(inner)))
+    provider.add_span_processor(SimpleSpanProcessor(raw))
+    monkeypatch.setattr(trace, "get_tracer", lambda *a, **k: provider.get_tracer("t"))
+    inner.raw = raw
+    return inner
+
+
+def named(spans, name):
+    return [s for s in spans.get_finished_spans() if s.name == name]
+
+
+@pytest.fixture
+def env(tmp_path):
+    return Env(tmp_path / "e.db", hooks=Hooks())
+
+
+def test_move_spans_cover_start_offer_decline_accept(env, spans):
+    env.sign_in("u1")
+    r = env.trigger()
+    env.eng.tick()
+    env.eng.decline("u1", r.eid)  # the decline path
+    env.t += 1
+    env.sign_in("u2")
+    env.eng.tick()
+    env.eng.accept("u2", r.eid)
+    got = [(s.attributes["synapse.esc.event"], s.attributes["synapse.esc.state"]) for s in named(spans, "escalation.move")]
+    assert got[0] == ("Trigger", "queued") and ("Offer", "offered") in got
+    assert ("Decline", "queued") in got and got[-1][0] == "Accept"
+    a = named(spans, "escalation.move")[0].attributes
+    assert a["synapse.esc.id"] == r.eid and a["synapse.esc.reason"] == "escalation queued" and a["langfuse.session.id"] == CALL
+
+
+def test_route_span_has_mode_and_registered_reason(env, spans):
+    env.sign_in("u1")
+    env.store.set_setting("routing_mode", 1)
+    env.trigger()
+    env.eng.tick()
+    (route,) = named(spans, "escalation.route")
+    assert route.attributes["synapse.esc.routing_mode"] == 1 and route.attributes["synapse.esc.route_reason"].startswith("route ")
+
+
+def test_spans_are_children_of_the_current_span(env, spans):
+    env.sign_in("u1")
+    tracer = trace.get_tracer("x")
+    with tracer.start_as_current_span("request") as parent:
+        env.trigger()
+    move = named(spans, "escalation.move")[0]
+    assert move.parent.span_id == parent.get_span_context().span_id
+
+
+def test_no_free_text_reaches_a_span(spans):
+    emit_span("x", {"synapse.esc.event": SECRET, "synapse.esc.reason": SECRET, "synapse.esc.state": "queued",
+                    "synapse.esc.extra": "ok", "synapse.handoff.to": SECRET, "synapse.filler.line": SECRET})
+    (s,) = named(spans, "x")
+    assert dict(s.attributes) == {"synapse.esc.state": "queued"}
+    assert "4821" not in repr(spans.raw.get_finished_spans()[0].attributes)
+
+
+def test_unlisted_synapse_key_is_masked_on_export(spans):
+    tracer = trace.get_tracer("x")
+    with tracer.start_as_current_span("raw") as sp:
+        sp.set_attributes({"synapse.esc.note": SECRET, "synapse.handoff.note": SECRET, "synapse.esc.state": "queued"})
+    a = named(spans, "raw")[0].attributes
+    assert "4821" not in a["synapse.esc.note"] and "1234" not in a["synapse.handoff.note"] and a["synapse.esc.state"] == "queued"
+    assert not tracing._is_content("synapse.esc.state") and tracing._is_content("synapse.esc.note")
+
+
+def test_handoff_span_attributes(spans):
+    emit_span("handoff", {"synapse.handoff.from": "front_door", "synapse.handoff.to": "lost_card"}, CALL)
+    (s,) = named(spans, "handoff")
+    assert s.attributes["synapse.handoff.from"] == "front_door" and s.attributes["synapse.handoff.to"] == "lost_card"
+
+
+def test_filler_span_names_the_line_id_not_the_words(spans):
+    deps = SimpleNamespace(filler_fired=0, call_id=CALL)
+    said = lines.filler_source(deps, True, 0.6)(0)
+    (s,) = named(spans, "filler")
+    assert s.attributes["synapse.filler.line"] == "first.0" and s.attributes["synapse.filler.delay_s"] == 0.6
+    assert said and said not in repr(dict(s.attributes))
+    lines.filler_source(deps, False, 0.6)(1)
+    assert named(spans, "filler")[1].attributes["synapse.filler.line"] == "step.1"
+    assert not re.search(r"\s", repr([s.attributes["synapse.filler.line"] for s in named(spans, "filler")]).replace(", ", ","))

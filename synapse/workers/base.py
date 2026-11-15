@@ -263,7 +263,7 @@ class SynapseAgent(Agent):
         if deps.lines is lines.CHAT:  # a typed turn: nothing is spoken, and "one moment" is not chat wording
             return contextlib.nullcontext()
         s = pace.settings()
-        return context.with_filler(lines.filler_source(deps, s.filler_variants), delay=s.filler_delay,
+        return context.with_filler(lines.filler_source(deps, s.filler_variants, s.filler_delay), delay=s.filler_delay,
                                    interval=lines.FILLER_INTERVAL, max_steps=len(lines.FILLER))
 
     def _claim_turn(self, kind: str) -> bool:

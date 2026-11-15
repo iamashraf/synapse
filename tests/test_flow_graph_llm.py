@@ -3,6 +3,8 @@ graph; a cancelled or speculative chat() leaves the position and the graph untou
 import asyncio
 
 import pytest
+
+pytest.importorskip("langgraph")
 from test_flow_engine_langgraph import at, lg
 from test_worker_flow import Scripted, ScriptedStream, chunk, collect, tool_set
 from test_worker_flow_engine import clock, d, pv  # noqa: F401 (clock is a fixture)

@@ -38,6 +38,8 @@ def handler(over):
         def do_POST(self):
             raw = self.rfile.read(int(self.headers.get("content-length", 0)))
             if self.path == "/api/login":
+                if self.headers.get("origin") != f"http://{self.headers.get('host')}":  # same rule as the console's CSRF check
+                    return self.send(403, {"detail": "bad origin"})
                 b = json.loads(raw)
                 ok = NAMES.get(b["username"]) and b["password"] == PW and ("login", "") not in over
                 if not ok:
@@ -82,3 +84,10 @@ def serve(over=None):
                    "studio": base, "caller": base, "langfuse": base}
         finally:
             srv.shutdown()
+
+
+def login_status(base, origin):
+    """Status of a login with the given Origin (None = no header), for tests of the Origin rule."""
+    import httpx
+    h = {"origin": origin} if origin else {}
+    return httpx.post(f"{base}/api/login", json={"username": "x", "password": "x"}, headers=h, timeout=5).status_code

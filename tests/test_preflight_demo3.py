@@ -187,6 +187,24 @@ def test_mutant_login_treated_as_200_only_fails_the_selftest(monkeypatch):
     assert p.main(["--selftest"]) != 0
 
 
+def test_login_sends_origin_equal_to_the_console_base_url():
+    with fs.serve() as env:
+        assert verdicts(env)[0]["sign in as admin"] == "PASS"
+        assert p.login(env["console"], "nobody", "x") is None
+        assert fs.login_status(env["console"], origin=None) == 403
+        assert fs.login_status(env["console"], origin="http://evil.example") == 403
+        assert fs.login_status(env["console"], origin=env["console"]) == 401  # passes the Origin gate, then bad credentials
+
+
+def test_mutant_login_without_origin_header_fails_the_selftest(monkeypatch):
+    def no_origin(base, name, password):
+        c = p.httpx.Client()
+        st, _ = p.call(c, "POST", f"{base}/api/login", json={"username": name, "password": password}, headers={"origin": ""})
+        return c if st == 204 else None
+    monkeypatch.setattr(p, "login", no_origin)
+    assert p.main(["--selftest"]) != 0
+
+
 @pytest.mark.parametrize("argv", [["--bogus"], ["junk"], ["--selftest", "--bogus"], ["--strict", "x"]])
 def test_unknown_args_fail_closed_exit_2_and_run_nothing(argv, monkeypatch, capsys):
     monkeypatch.setattr(p, "run", lambda *a, **k: pytest.fail("a run started"))

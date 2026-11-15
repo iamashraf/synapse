@@ -58,7 +58,8 @@ def call(client: httpx.Client, method: str, url: str, **kw):
 
 def login(base: str, name: str, password: str) -> httpx.Client | None:
     c = httpx.Client()
-    status, _ = call(c, "POST", f"{base}/api/login", json={"username": name, "password": password})
+    status, _ = call(c, "POST", f"{base}/api/login", json={"username": name, "password": password},
+                    headers={"origin": base})  # the console's CSRF check 403s a login with no matching Origin
     return c if status == 204 else None  # the console answers 204, no body (synapse/console/auth.py)
 
 

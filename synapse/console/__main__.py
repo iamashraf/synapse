@@ -121,7 +121,8 @@ def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
     app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure,
                      flows=FlowsConfig(), calls=calls_config(), port=port, studio=studio_client(),
                      bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None,
-                     tools=ToolsConfig(load_connectors(os.environ.get("CONSOLE_CONNECTORS_FILE") or None)))  # owner-managed file
+                     tools=ToolsConfig(load_connectors(os.environ.get("CONSOLE_CONNECTORS_FILE") or None),  # owner-managed file
+                                       Path(os.environ["TOOLS_EXPORT"]) if os.environ.get("TOOLS_EXPORT") else None))
     serving.serve(app, host, port)
 
 

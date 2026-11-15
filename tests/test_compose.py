@@ -238,7 +238,8 @@ def test_demo_flag_lives_in_compose_demo_yaml_only():
 
 
 # connector tools in the demo stack (tools-compose-r): the default stack offers none
-TOOLS_VARS = ("TOOLS_DB", "CONSOLE_CONNECTORS_FILE")
+TOOLS_VARS = ("TOOLS_EXPORT", "CONSOLE_CONNECTORS_FILE")
+EXPORT_DIR = "/var/lib/synapse/tools-export"
 AUDIT_DIR = "/var/lib/synapse/tools-audit"
 STACK_SH = ROOT / "scripts" / "stack.sh"
 
@@ -258,14 +259,14 @@ def test_demo_overlay_sets_both_connector_variables_on_exactly_agent_and_console
     assert {n for n, s in demo.items() if any(v in s.get("environment", {}) for v in TOOLS_VARS)} == {"agent", "console"}
     for n in ("agent", "console"):
         assert all(v in demo[n]["environment"] for v in TOOLS_VARS), n
-    assert demo["agent"]["environment"]["TOOLS_DB"] == demo["console"]["environment"]["TOOLS_DB"] == "/data/console/console.sqlite3"
+    assert demo["agent"]["environment"]["TOOLS_EXPORT"] == demo["console"]["environment"]["TOOLS_EXPORT"] == f"{EXPORT_DIR}/tools-export.json"
     assert demo["agent"]["environment"]["CONSOLE_CONNECTORS_FILE"] == demo["console"]["environment"]["CONSOLE_CONNECTORS_FILE"]
 
 
-def test_agent_reads_the_registry_read_only_and_writes_the_audit_to_its_own_volume():
+def test_agent_reads_the_export_read_only_and_writes_the_audit_to_its_own_volume():
     d = demo_doc()
     vols = d["services"]["agent"]["volumes"]
-    assert "console_data:/data/console:ro" in vols and "../results/stack/connectors:/run/connectors:ro" in vols
+    assert "../results/stack/connectors:/run/connectors:ro" in vols
     assert f"tools-audit:{AUDIT_DIR}" in vols and "tools-audit" in d["volumes"]
     assert [n for n, s in d["services"].items() if any(str(v).startswith("tools-audit:") for v in s.get("volumes", []))] == ["agent"]
 
@@ -411,3 +412,20 @@ def test_the_agent_carries_flow_engine_as_a_strict_setting_with_tracing_off():
 def test_the_app_image_installs_the_hash_locked_langgraph_set():
     text = (ROOT / "deploy" / "synapse.Dockerfile").read_text()
     assert "pip install --require-hashes --no-deps --only-binary=:all: -r /tmp/requirements-langgraph.lock" in text
+
+
+def test_agent_mounts_only_the_tools_export_read_only_never_the_console_database():  # mutants: whole DB mounted; export rw on the agent
+    d = demo_doc()["services"]
+    assert f"tools-export:{EXPORT_DIR}:ro" in d["agent"]["volumes"]
+    assert [v for n in d for v in d[n].get("volumes", []) if str(v).startswith("tools-export:")].count(f"tools-export:{EXPORT_DIR}") == 1  # the console's, rw
+    assert f"tools-export:{EXPORT_DIR}" in d["console"]["volumes"]
+    assert not [v for v in d["agent"]["volumes"] if "console_data" in str(v) or "/data/console" in str(v)]
+    assert "TOOLS_DB" not in str(d) and "tools-export" in demo_doc()["volumes"]
+    base = (ROOT / "deploy" / "compose.yaml").read_text()
+    assert "tools-export" not in base
+    agent_base = yaml.safe_load(base)["services"]["agent"]
+    assert not [v for v in agent_base.get("volumes", []) if "console" in str(v)]
+
+
+def test_the_export_folder_exists_in_the_image_owned_by_app_so_the_console_can_write_the_volume():
+    assert re.search(rf"mkdir -p {EXPORT_DIR} && chown app {EXPORT_DIR}", (ROOT / "deploy" / "synapse.Dockerfile").read_text())

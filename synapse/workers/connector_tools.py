@@ -1,19 +1,20 @@
 """Registered HTTP connector tools at runtime: the agent sees a tool only while the console's registry says it may.
 
-State (console sqlite, read-only): active -> every call, canary -> only calls in TOOLS_CANARY_CALLS or the TOOLS_CANARY_PERCENT
+State (the console's tools-only export file, read-only): active -> every call, canary -> only calls in TOOLS_CANARY_CALLS or the TOOLS_CANARY_PERCENT
 share (default none), draft/approved/unknown/unreadable -> hidden, and refused again at call time. The request goes through the
 egress proxy (CONNECT, so its allow-list is the gate); the URL comes from the owner's connector file, the model fills only
 validated {names}. Reply size and time are bounded; text is masked, screened and quoted before the model sees it.
 Every call first goes to call-state's connector_call gate (the caller's tier against the connector's owner-declared min_tier,
 default strong_verified, and the per-call cap); a refusal never reaches the connector. The audit file is JSONL: not tamper-evident,
-demo only; keep it on a persistent 0700 volume (see console.audit). Unset TOOLS_DB or CONSOLE_CONNECTORS_FILE: nothing is offered (the default stack)."""
+demo only; keep it on a persistent 0700 volume (see console.audit). Unset TOOLS_EXPORT or CONSOLE_CONNECTORS_FILE: nothing is offered (the default stack)."""
 import asyncio
 import hashlib
 import logging
 import os
+import json
 import re
-import sqlite3
 import time
+from pathlib import Path
 from urllib.parse import quote
 
 from livekit.agents import function_tool
@@ -25,7 +26,12 @@ from synapse.workers.common import safe_tool_result
 
 log = logging.getLogger(__name__)
 HEAD_MAX = 8192
+EXPORT_MAX_AGE = 120  # seconds; the console refreshes every 30, so an older file means a dead console
 AUDIT_DEFAULT = "/var/lib/synapse/tools-audit/tools-audit.jsonl"
+
+
+class ExportError(Exception):
+    pass
 
 
 class Refused(Exception):
@@ -34,8 +40,9 @@ class Refused(Exception):
 
 
 class ConnectorRuntime:
-    def __init__(self, db, connectors: dict[str, Connector], proxy: tuple[str, int], audit, canary_calls=(), canary_percent=0, client=None):
-        self.db, self.connectors, self.proxy, self.audit, self.client = db, connectors, proxy, audit, client
+    def __init__(self, export, connectors: dict[str, Connector], proxy: tuple[str, int], audit, canary_calls=(), canary_percent=0, client=None,
+                 max_age=EXPORT_MAX_AGE):
+        self.export, self.max_age, self.connectors, self.proxy, self.audit, self.client = export, max_age, connectors, proxy, audit, client
         self.canary_calls, self.canary_percent = set(canary_calls), canary_percent
 
     def _audit(self, outcome, reason, call_id, tool):
@@ -48,12 +55,8 @@ class ConnectorRuntime:
     def visible(self, name: str, call_id: str) -> Connector | None:
         """The connector behind `name` if this call may use the tool now. Any doubt (unreadable state) hides it, audited."""
         try:
-            c = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True, timeout=2)
-            try:
-                row = c.execute("SELECT state, connector FROM tools WHERE name=?", (name,)).fetchone()
-            finally:
-                c.close()
-        except sqlite3.Error:
+            row = self._read().get(name)
+        except ExportError:
             self._audit("refused", "tool_state_unreadable", call_id, name)
             return None
         if row is None or row[1] not in self.connectors:
@@ -64,12 +67,20 @@ class ConnectorRuntime:
             state = "active" if call_id in self.canary_calls or in_share else state
         return self.connectors[row[1]] if state == "active" else None
 
-    def names(self) -> list[str]:
-        c = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True, timeout=2)
+    def _read(self) -> dict[str, tuple[str, str]]:
+        """name -> (state, connector) from the export; a missing, malformed or old file raises ExportError (fail closed)."""
         try:
-            return [r[0] for r in c.execute("SELECT name FROM tools WHERE connector IS NOT NULL AND state IN ('canary','active')")]
-        finally:
-            c.close()
+            d = json.loads(Path(self.export).read_text())
+            age = time.time() - float(d["exported_at"])
+            out = {t["name"]: (t["state"], t["connector"]) for t in d["tools"]}
+        except (OSError, ValueError, KeyError, TypeError):
+            raise ExportError from None
+        if not -5 <= age <= self.max_age:
+            raise ExportError
+        return out
+
+    def names(self) -> list[str]:
+        return [n for n, (s, _) in self._read().items() if s in ("canary", "active")]
 
     async def call(self, name: str, call_id: str, args: dict) -> str:
         conn = self.visible(name, call_id)
@@ -129,7 +140,7 @@ class ConnectorRuntime:
         out = []
         try:
             names = self.names()
-        except sqlite3.Error:  # unreadable registry: nothing is offered
+        except ExportError:  # unreadable or old export: nothing is offered
             self._audit("refused", "tool_state_unreadable", call_id, "*")
             return []
         for n in names:
@@ -144,13 +155,14 @@ class ConnectorRuntime:
 
 
 def from_env(env=os.environ, client=None) -> ConnectorRuntime | None:
-    if not (env.get("TOOLS_DB") and env.get("CONSOLE_CONNECTORS_FILE")):
+    if not (env.get("TOOLS_EXPORT") and env.get("CONSOLE_CONNECTORS_FILE")):
         return None
     host, _, port = env.get("TOOLS_EGRESS_PROXY", "egress:3128").rpartition(":")
-    return ConnectorRuntime(env["TOOLS_DB"], load_connectors(env["CONSOLE_CONNECTORS_FILE"]), (host, int(port)),
+    return ConnectorRuntime(env["TOOLS_EXPORT"], load_connectors(env["CONSOLE_CONNECTORS_FILE"]), (host, int(port)),
                             JsonlAudit(env.get("TOOLS_AUDIT_FILE", AUDIT_DEFAULT), time.time,
                                        int(env.get("TOOLS_AUDIT_MAX_BYTES", "10000000"))),
-                            [x for x in env.get("TOOLS_CANARY_CALLS", "").split(",") if x], int(env.get("TOOLS_CANARY_PERCENT", "0")), client)
+                            [x for x in env.get("TOOLS_CANARY_CALLS", "").split(",") if x], int(env.get("TOOLS_CANARY_PERCENT", "0")), client,
+                            int(env.get("TOOLS_EXPORT_MAX_AGE", EXPORT_MAX_AGE)))
 
 
 def for_call(call_id: str, client) -> list:

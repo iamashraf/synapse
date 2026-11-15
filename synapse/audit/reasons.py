@@ -55,6 +55,8 @@ _TEMPLATES = [
     "narrowed: tier too low", "narrowed: call limit", "narrowed: not permitted", "narrowed: outside hours",
     # studio assistant tool calls (synapse/studio/assistant/tools.py)
     "refused", "off list", "misuse",
+    # studio job queue (synapse/studio/jobs.py): one row per transition
+    "job queued", "job claimed", "job reclaimed", "job said", "job limit", "job unavailable", "job ended", "job done", "job abandoned",
 ]
 
 

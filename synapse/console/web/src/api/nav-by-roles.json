@@ -49,7 +49,8 @@
       "flows.publish",
       "lines.bind",
       "users.manage",
-      "teams.manage"
+      "teams.manage",
+      "studio.chat"
     ]
   },
   "admin+agent": {
@@ -118,7 +119,8 @@
       "flows.publish",
       "lines.bind",
       "users.manage",
-      "teams.manage"
+      "teams.manage",
+      "studio.chat"
     ]
   },
   "admin+supervisor": {
@@ -180,7 +182,8 @@
       "flows.publish",
       "lines.bind",
       "users.manage",
-      "teams.manage"
+      "teams.manage",
+      "studio.chat"
     ]
   },
   "agent": {

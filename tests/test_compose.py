@@ -245,3 +245,71 @@ def test_the_speech_settings_reach_the_containers_with_the_old_behaviour_as_defa
                           "SPEECH_FILLER_VARIANTS": "0", "SPEECH_FILLER_DELAY": "0.6"}.items():  # today's behaviour, spelled out
         assert env[name] == f"${{{name}:-{default}}}"
     assert env["SPEECH_STREAM_TTS"] == "${SPEECH_STREAM_TTS:-}" and env["SPEECH_MIN_SENTENCE_LEN"] == "${SPEECH_MIN_SENTENCE_LEN:-}"
+
+
+# studio and studio-assistant (piece 41 T8, pieces 36/37): defined behind a profile, so `stack.sh up` does not start them
+A = "studio-assistant"
+FORBIDDEN_NETS = {"lfdata"}
+
+
+def test_assistant_hardening_and_no_port():
+    d = svc(A)
+    assert d["profiles"] == [A]  # not in the default stack
+    assert d["read_only"] is True and d["cap_drop"] == ["ALL"] and d["security_opt"] == ["no-new-privileges"]
+    assert d["pull_policy"] == "never" and "ports" not in d and "user" not in d
+
+
+def test_assistant_not_on_bank_gateway_or_worker_networks():
+    d = svc(A)
+    assert set(d["networks"]) == {"offline", "egress"} and not set(d["networks"]) & FORBIDDEN_NETS
+    assert "depends_on" not in d  # no wait on callstate, memory or the voice stack
+    blob = yaml.safe_dump(d)
+    for name in ("callstate", "memory", "livekit", "tts", "knowledge", "console", "CALLSTATE_URL", "MEMORY_URL", "LIVEKIT"):
+        assert name not in blob, name
+
+
+def test_assistant_has_no_signing_key_and_tracing_is_off():
+    e = env(A)
+    assert not [k for k in e if SECRET_KEYS.search(k)], e
+    assert not [k for k in e if k.startswith("LANGFUSE")]  # tracing env off
+    assert "secrets" not in svc(A)  # no staff token, no report key
+
+
+def mounts_claude(name: str) -> bool:
+    return any(".config/anthropic" in str(v) for v in svc(name).get("volumes", []))
+
+
+def test_only_the_worker_mounts_the_claude_login_and_the_assistant_mounts_only_its_own_key_file():
+    assert [s for s in services() if mounts_claude(s)] == ["agent"]
+    vols = svc(A)["volumes"]
+    key = [v for v in vols if v.endswith(":/run/studio/anthropic_key:ro")]
+    assert key and key[0].startswith("${STUDIO_ANTHROPIC_KEY_FILE:-/dev/null}")  # unset mounts /dev/null: no key
+    assert env(A)["STUDIO_ANTHROPIC_KEY_FILE"] == "/run/studio/anthropic_key"
+    assert env(A)["STUDIO_SPEND_CAP_USD"] == "${STUDIO_SPEND_CAP_USD:-20}"
+    assert not svc(A)["volumes"] == svc("agent")["volumes"]  # its own mount list, not the worker's anchor
+
+
+def test_the_assistant_mounts_no_providers_toml_and_no_anthropic_config_dir():
+    vols = [str(v) for v in svc(A)["volumes"]]
+    assert not [v for v in vols if "providers.toml" in v or ".config/anthropic" in v or "/deploy" in v], vols
+    assert sorted(v.rsplit(":", 2)[1] for v in vols) == ["/run/studio/anthropic_key", "/run/studio/token"]  # token and key only
+    assert all(v.endswith(":ro") for v in vols)
+
+
+def test_the_studio_service_is_behind_the_profile_internal_only_and_hardened():
+    d = svc("studio")
+    assert d["profiles"] == [A] and d["networks"] == ["offline"] and "ports" not in d
+    assert d["read_only"] is True and d["cap_drop"] == ["ALL"] and d["pull_policy"] == "never"
+    assert d["command"] == ["python", "-m", "synapse.studio"] and "depends_on" not in d
+    assert env("studio")["STUDIO_PORT"] == "8804" and env(A)["STUDIO_URL"] == "http://studio:8804"
+    assert not [k for k in env("studio") if SECRET_KEYS.search(k)]  # paths to files, never a secret in the definition
+    assert any(v.startswith("../.secrets/audit/studio:") and v.endswith(":ro") for v in d["volumes"])
+
+
+def test_the_default_stack_has_no_studio_service():
+    default = [n for n, d in services().items() if "profiles" not in d]
+    assert "studio" not in default and A not in default
+
+
+def test_the_fake_model_switch_is_not_in_the_default_definition():
+    assert "STUDIO_ASSISTANT_FAKE_MODEL" not in (ROOT / "deploy" / "compose.yaml").read_text()

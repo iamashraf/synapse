@@ -44,7 +44,7 @@ export type Role = Infer<typeof parseMe>['role'];
 
 /**
  * Permission names. The server's (routes_table.py ROLE_PERMISSIONS) are canonical: it enforces them, and
- * the web must send and test the same strings. The last five are routes from spec 4.2 that the gateway
+ * the web must send and test the same strings. The last four are routes from spec 4.2 that the gateway
  * does not serve yet: no fixture role holds them, so those screens stay forbidden.
  * The server sends plain strings, so an unknown string is never an error: it just denies.
  */
@@ -65,7 +65,8 @@ export const PERMISSIONS = [
   'users.reset',
   'users.manage',
   'teams.manage',
-  'review.read',
+  'reviews.read',
+  'reviews.score',
   'answer.read',
   'document.approve',
   'admin.erasure.run',

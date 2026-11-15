@@ -12,7 +12,7 @@ const serverPermissions = new Set(server.flatMap((r) => r.permissions));
 const serverPaths = new Set(server.flatMap((r) => r.nav.map((n) => n.path)));
 
 // Permissions from spec 4.2 whose gateway routes are not built yet. Remove a name here when the server gains it.
-const notServedYet = ['review.read', 'answer.read', 'document.approve', 'admin.erasure.run', 'audit.read'];
+const notServedYet = ['answer.read', 'document.approve', 'admin.erasure.run', 'audit.read'];
 
 describe('web/gateway seams', () => {
   it('every web permission is a gateway permission, or listed as not served yet', () => {
@@ -22,6 +22,17 @@ describe('web/gateway seams', () => {
 
   it('the not-served-yet list holds no name the server already sends', () => {
     expect(notServedYet.filter((p) => serverPermissions.has(p))).toEqual([]);
+  });
+
+  it('every route permission is one the server grants some role, or listed as not served yet', () => {
+    const used = routes.map((r) => r.permission).filter((p): p is NonNullable<typeof p> => p !== null);
+    expect(used.filter((p) => !serverPermissions.has(p) && !notServedYet.includes(p))).toEqual([]);
+  });
+
+  it('the quality screens are reachable by a role the server grants reviews.read', () => {
+    const q = routes.filter((r) => r.path.startsWith('/quality')).map((r) => r.permission);
+    expect(q.length).toBeGreaterThan(0);
+    expect(q.every((p) => p !== null && serverPermissions.has(p))).toBe(true);
   });
 
   it('every route and fixture permission is a declared web permission', () => {

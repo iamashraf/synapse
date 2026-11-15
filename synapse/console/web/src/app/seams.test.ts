@@ -4,6 +4,7 @@ import navByRoles from '@/api/nav-by-roles.json';
 import { fixtureUsers } from '@/api/fixtures/data';
 import { routes } from './routes';
 import { findRoute } from './RouteOutlet';
+import { inNav } from '@/auth';
 
 // nav-by-roles.json is generated from the server's routes_table.py (python -m synapse.console nav-fixture)
 // and checked for staleness, so it is the server's permission and nav set.
@@ -43,5 +44,16 @@ describe('web/gateway seams', () => {
 
   it('every nav path the server returns resolves to a route', () => {
     expect([...serverPaths].filter((p) => findRoute(p) === undefined)).toEqual([]);
+  });
+
+  it('every route the server nav is meant to reach is in the nav of a role holding its permission', () => {
+    const stranded = routes
+      .filter((r) => r.permission !== null)
+      .filter((r) => !server.some((role) => role.permissions.includes(r.permission as string) && inNav(role as never, (r.navPath ?? r.path).replace(/:\w+/g, 'x'))))
+      .map((r) => r.path);
+    // Routes the server nav does not offer yet: not reachable through RouteOutlet. Remove a path when the server gains its nav item.
+    const notInServerNavYet = ['/team', '/queue', '/alerts', '/quality', '/quality/:cid', '/simulator', '/agents', '/knowledge/answers', '/knowledge/answers/:aid', '/knowledge/documents', '/knowledge/documents/:doc', '/admin/privacy', '/audit'];
+    expect(stranded.filter((p) => !notInServerNavYet.includes(p))).toEqual([]);
+    expect(notInServerNavYet.filter((p) => !stranded.includes(p))).toEqual([]);
   });
 });

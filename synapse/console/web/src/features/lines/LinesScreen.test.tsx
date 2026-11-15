@@ -17,7 +17,7 @@ const change = async (name: string) => { await userEvent.click(within(await rowO
 describe('phone numbers page', () => {
   it('lists each phone number with what it runs, in words', async () => {
     setFixtureUser('admin');
-    renderApp('/phone-numbers');
+    renderApp('/lines');
     await screen.findByRole('heading', { level: 1, name: 'Phone numbers' });
     const main = within(await rowOf('Main line'));
     expect(main.getByText('card-lost v2')).toBeTruthy();
@@ -34,14 +34,14 @@ describe('phone numbers page', () => {
 
   it('hides the change button from a supervisor, who can still read', async () => {
     setFixtureUser('supervisor');
-    renderApp('/phone-numbers');
+    renderApp('/lines');
     await rowOf('Main line');
     expect(screen.queryByRole('button', { name: /Change the version/ })).toBeNull();
   });
 
   it('states exactly what changes, then binds and shows the new version', async () => {
     setFixtureUser('admin');
-    renderApp('/phone-numbers');
+    renderApp('/lines');
     const dialog = await change('Main line');
     expect(within(dialog).getByText(/Main line runs card-lost v2 now/)).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Switch to card-lost v2' }).getAttribute('aria-disabled')).toBe('true');
@@ -55,7 +55,7 @@ describe('phone numbers page', () => {
 
   it('words an earlier version as a roll back', async () => {
     setFixtureUser('admin');
-    renderApp('/phone-numbers');
+    renderApp('/lines');
     const dialog = await change('Main line');
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v001');
     expect(within(dialog).getByText(/earlier version of the same flow/)).toBeTruthy();
@@ -64,7 +64,7 @@ describe('phone numbers page', () => {
 
   it('keeps the dialog on stale_binding, refreshes what it shows and says nothing changed', async () => {
     setFixtureUser('admin');
-    renderApp('/phone-numbers');
+    renderApp('/lines');
     const dialog = await change('Main line');
     // someone else binds it first
     await request(endpoints.bindLine, { params: { id: 'main' }, body: { flow: 'card-lost', version: 'v001', expected: { flow: 'card-lost', version: 'v002' } } });
@@ -76,7 +76,7 @@ describe('phone numbers page', () => {
 
   it('keeps the dialog and the chosen version on flows_busy, with retry copy and no refresh', async () => {
     setFixtureUser('admin');
-    renderApp('/phone-numbers');
+    renderApp('/lines');
     const dialog = await change('Main line');
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v003');
     setTransport((req) => fixtureTransport(req.url.endsWith('/bind') ? { ...req, scenario: 'flows_busy' } : req));
@@ -90,7 +90,7 @@ describe('phone numbers page', () => {
 
   it('gives refusal reasons in words, never the code', async () => {
     setFixtureUser('admin');
-    renderApp('/phone-numbers');
+    renderApp('/lines');
     const dialog = await change('Main line');
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Flow' }), 'dispute-intake');
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v002');
@@ -102,7 +102,7 @@ describe('phone numbers page', () => {
 
   it('says the binding was put back when the call service is down', async () => {
     setFixtureUser('admin');
-    renderApp('/phone-numbers');
+    renderApp('/lines');
     const dialog = await change('Main line');
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Version' }), 'v003');
     setTransport((req) => fixtureTransport(req.url.endsWith("/bind") ? { ...req, scenario: 'unavailable' } : req));
@@ -112,7 +112,7 @@ describe('phone numbers page', () => {
 
   it('closes on Escape and returns focus to the button that opened it', async () => {
     setFixtureUser('admin');
-    renderApp('/phone-numbers');
+    renderApp('/lines');
     const opener = within(await rowOf('Main line')).getByRole('button', { name: /Change the version/ });
     await userEvent.click(opener);
     await screen.findByRole('dialog');
@@ -127,21 +127,21 @@ describe('phone numbers page', () => {
   ] as const)('shows the %s state', async (scenario, text) => {
     setFixtureUser('admin');
     scenarioFor(/\/api\/lines$/, scenario);
-    renderApp('/phone-numbers');
+    renderApp('/lines');
     expect(await screen.findByText(text)).toBeTruthy();
   });
 
   it('shows loading rows while the list is slow', async () => {
     setFixtureUser('admin');
     scenarioFor(/\/api\/lines$/, 'hang');
-    renderApp('/phone-numbers');
+    renderApp('/lines');
     expect(await screen.findByRole('status', { name: 'Loading phone numbers' })).toBeTruthy();
   });
 
   it('says so, and offers Retry, when the versions fail to load', async () => {
     setFixtureUser('admin');
     scenarioFor(/\/api\/flows$/, 'error');
-    renderApp('/phone-numbers');
+    renderApp('/lines');
     expect(await screen.findByText('Could not load the versions.')).toBeTruthy();
     const button = within(await rowOf('Main line')).getByRole('button', { name: /Change the version/ });
     expect(button.getAttribute('aria-disabled')).toBe('true');
@@ -158,7 +158,7 @@ describe('phone numbers page', () => {
       const body = (await res.json()) as { items: { name: string }[] };
       return new Response(JSON.stringify({ ...body, items: body.items.filter((f) => f.name !== 'card-lost') }), { status: 200, headers: { 'content-type': 'application/json' } });
     });
-    renderApp('/phone-numbers');
+    renderApp('/lines');
     const dialog = await change('Main line');
     expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Flow' }).value).toBe('card-lost');
     expect(within(dialog).getByRole('option', { name: 'card-lost (not in the list)' })).toBeTruthy();
@@ -174,7 +174,7 @@ describe('phone numbers page', () => {
       const body = (await res.json()) as { items: { name: string }[] };
       return new Response(JSON.stringify({ ...body, items: body.items.filter((f) => f.name !== 'card-lost') }), { status: 200, headers: { 'content-type': 'application/json' } });
     });
-    renderApp('/phone-numbers');
+    renderApp('/lines');
     const dialog = await change('Main line');
     const flow = within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Flow' });
     const other = Array.from(flow.options).find((o) => o.value !== 'card-lost')?.value ?? '';

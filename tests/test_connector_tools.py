@@ -294,3 +294,26 @@ def test_cap_is_exactly_five_under_twelve_parallel_calls(tmp_path, monkeypatch):
         return await asyncio.gather(*[h._real_client.connector_call("lookup_crm", "strong_verified") for _ in range(12)])
     out = h.runner.run(burst())
     assert sum("refused" not in o for o in out) == 5
+
+
+def test_call_emits_a_tool_span_with_name_outcome_latency_and_no_args_or_result(tmp_path, monkeypatch):
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    x = InMemorySpanExporter()
+    p = TracerProvider()
+    p.add_span_processor(SimpleSpanProcessor(x))
+    monkeypatch.setattr(trace, "get_tracer", lambda *a, **k: p.get_tracer("t"))
+    w, env = setup(tmp_path, monkeypatch)
+    move(env, "approve", "canary", "activate")
+    rt = connector_tools.from_env(client=OPEN)
+    run(rt.call("lookup_crm", "c1", {"cid": "C1001"}))
+    run(rt.call("lookup_crm", "c1", {"cid": "C9999"}))  # too large: error
+    run(rt.call("lookup_crm", "c1", {"cid": "../x"}))  # refused
+    got = [dict(s.attributes) for s in x.get_finished_spans() if s.name == "tool.call"]
+    assert [(g["synapse.tool.name"], g["synapse.tool.outcome"]) for g in got] == [
+        ("lookup_crm", "success"), ("lookup_crm", "error"), ("lookup_crm", "refused")]
+    assert all(g["synapse.tool.latency_s"] >= 0 and not [k for k in g if k.startswith("synapse.tool.") and k not in
+                   ("synapse.tool.name", "synapse.tool.outcome", "synapse.tool.latency_s")] for g in got)
+    assert "C1001" not in repr(got) and "gold" not in repr(got)

@@ -21,6 +21,7 @@ from livekit.agents import function_tool
 from synapse.console.audit import JsonlAudit
 from synapse.console.tools_api import Connector, load_connectors
 from synapse.guard import mask_display
+from synapse.tracing import emit_span
 from synapse.workers.common import safe_tool_result
 
 log = logging.getLogger(__name__)
@@ -72,14 +73,23 @@ class ConnectorRuntime:
             c.close()
 
     async def call(self, name: str, call_id: str, args: dict) -> str:
+        t0, out = time.perf_counter(), "error"  # the span names the tool, outcome and latency only: never args or result
+        try:
+            text, out = await self._call(name, call_id, args)
+            return text
+        finally:
+            emit_span("tool.call", {"synapse.tool.name": name, "synapse.tool.outcome": out,
+                                    "synapse.tool.latency_s": round(time.perf_counter() - t0, 3)}, call_id)
+
+    async def _call(self, name: str, call_id: str, args: dict) -> tuple[str, str]:
         conn = self.visible(name, call_id)
         if conn is None:
             self._audit("refused", "tool_inactive", call_id, name)
-            return "That tool is not available."
+            return "That tool is not available.", "refused"
         want = dict(conn.params)
         if set(args) != set(want) or not all(isinstance(v, str) and re.fullmatch(want[k], v) for k, v in args.items()):
             self._audit("refused", "tool_bad_params", call_id, name)
-            return "Those details were not valid for this tool."
+            return "Those details were not valid for this tool.", "refused"
         try:  # call-state decides tier and cap; the tier floor is conn.min_tier, read from the owner's file at start-up, never from args; no client or no answer is a refusal (fail closed)
             gate = await self.client.connector_call(name, conn.min_tier)
         except Exception:
@@ -87,15 +97,15 @@ class ConnectorRuntime:
         if "refused" in gate:
             why = gate["refused"]
             self._audit("refused", "tool_cap" if "cap" in why else "tool_tier" if "tier" in why else "tool_denied", call_id, name)
-            return "That tool is not available."
+            return "That tool is not available.", "refused"
         path = conn.path.format(**{k: quote(v, safe="") for k, v in args.items()})
         try:
             body = await asyncio.wait_for(self._fetch(conn, path), conn.timeout)
         except (Refused, OSError, TimeoutError, ValueError):
             self._audit("error", "tool_failed", call_id, name)
-            return "The lookup did not work."
+            return "The lookup did not work.", "error"
         self._audit("success", "tool_ok", call_id, name)
-        return safe_tool_result(mask_display(body.decode("utf-8", "replace")))
+        return safe_tool_result(mask_display(body.decode("utf-8", "replace"))), "success"
 
     async def _fetch(self, c: Connector, path: str) -> bytes:
         r, w = await asyncio.open_connection(*self.proxy)

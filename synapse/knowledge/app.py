@@ -4,6 +4,7 @@ Also keeps the answer records the workers post (POST /answers)."""
 import json
 import logging
 import os
+import threading
 import time
 import urllib.parse
 from collections.abc import Callable
@@ -164,6 +165,14 @@ def _word_count(text: str) -> int:
     return len(text.split())
 
 
+def _file_sig(path: str | None) -> tuple[int, int] | None:
+    try:
+        st = os.stat(path) if path else None
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size) if st else None
+
+
 def create_app(index: Index | None = None, callstate: CallStateClient | None = None,
                count_tokens: Callable[[str], int] | None = None, answer_log: AnswerLog | None = None,
                settings: dict[str, RetrievalSettings] | None = None) -> FastAPI:
@@ -176,7 +185,24 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         raise ValueError("index has no passages")
     count_tokens = count_tokens or _word_count
     callstate = callstate or HttpCallState()
+    settings_path = os.environ.get("KNOWLEDGE_SETTINGS") if settings is None else None   # passed-in settings are fixed
+    settings_sig = _file_sig(settings_path)
     settings = load_settings() if settings is None else settings
+    settings_lock = threading.Lock()
+
+    def current_settings() -> dict[str, RetrievalSettings]:
+        """One stat per call; the file is re-read only when its mtime or size changed. A bad or missing file keeps the old value."""
+        nonlocal settings, settings_sig
+        sig = _file_sig(settings_path)
+        if settings_path and sig is not None and sig != settings_sig:
+            with settings_lock:
+                if sig != settings_sig:
+                    try:
+                        settings = load_settings(settings_path)   # one reference swap, so a search never sees half a file
+                    except Exception:
+                        log.warning("settings reload refused code=settings_reload_invalid")   # fixed text: no file content
+                    settings_sig = sig   # a bad file is not retried until it changes again
+        return settings
     answer_log = answer_log or AnswerLog(Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")))
     answer_log.purge()
     last_purge = time.monotonic()
@@ -220,7 +246,7 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
             return JSONResponse({"detail": "call state unavailable"}, status_code=503)
         try:
             scope = x_synapse_agent if SCOPE.fullmatch(x_synapse_agent) else SHARED   # the agent label names the scope; any other value sees shared only
-            cfg = settings.get(scope, RetrievalSettings())
+            cfg = current_settings().get(scope, RetrievalSettings())
             result = search.search(index, body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg.top_k)
         except Exception:
             done(body.call_id, "search_error", started)

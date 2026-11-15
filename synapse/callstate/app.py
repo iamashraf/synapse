@@ -389,13 +389,20 @@ class ActionBody(BaseModel):
     reason: str = Field("", max_length=200)  # open_dispute: the caller's words, stored as data
 
 
+EXPORT_MAX_AGE = 120  # seconds; same as workers.connector_tools
+
+
 def owner_need(tool: str) -> str:
     """The owner's min_tier for a registered tool: tool -> connector from the tools-only export, tier from the owner connectors file.
     Anything missing or unreadable is "" (the table's strong_verified), never a worker's word."""
     export, file = os.environ.get("TOOLS_EXPORT"), os.environ.get("CONSOLE_CONNECTORS_FILE")
     try:
         from synapse.console.tools_api import load_connectors  # lazy: the console package stays out of call-state start-up
-        row = next(t for t in json.loads(Path(export).read_text())["tools"] if t["name"] == tool)
+        d = json.loads(Path(export).read_text())
+        if not -5 <= time.time() - float(d["exported_at"]) <= EXPORT_MAX_AGE:  # same rule as the worker: a dead console's export is not trusted
+            log.warning("tools export stale or from the future: %s falls to the strong_verified floor", tool)
+            return ""
+        row = next(t for t in d["tools"] if t["name"] == tool)
         return load_connectors(file)[row["connector"]].min_tier
     except Exception:  # unset env, unreadable export or file, unknown tool or connector
         return ""

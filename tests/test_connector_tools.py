@@ -536,3 +536,21 @@ def test_call_emits_a_tool_span_with_name_outcome_latency_and_no_args_or_result(
     assert all(g["synapse.tool.latency_s"] >= 0 and not [k for k in g if k.startswith("synapse.tool.") and k not in
                    ("synapse.tool.name", "synapse.tool.outcome", "synapse.tool.latency_s")] for g in got)
     assert "C1001" not in repr(got) and "gold" not in repr(got)
+
+
+def age_export(tmp_path, seconds):
+    f = tmp_path / "tools-export.json"
+    d = json.loads(f.read_text())
+    d["exported_at"] = time.time() - seconds
+    f.write_text(json.dumps(d))
+
+
+def test_callstate_refuses_a_stale_export_to_the_floor_and_audits_it(tmp_path, monkeypatch, caplog):  # mutant: stale export still serves the tier
+    active_crm(tmp_path / "a", monkeypatch, data_class="public", min_tier="unverified")
+    h = lost_card_harness(tmp_path / "h", verified=False)
+    assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified")) == {"ok": True}  # fresh: open connector serves an unverified caller
+    age_export(tmp_path / "a", 200)
+    assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified")) == {"refused": "tier too low"}
+    age_export(tmp_path / "a", 60)  # inside the 120 s window: still served
+    assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified")) == {"ok": True}
+    assert any("stale" in r.getMessage() for r in caplog.records)

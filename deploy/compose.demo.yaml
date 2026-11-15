@@ -13,6 +13,11 @@ services:
       SYNAPSE_VOICE_AS_STRONG: "1"  # a voice match counts as strong_verified where the tier table allows it (demo only); the recorded tier stays voice_verified
       SYNAPSE_DEMO_SEED: "1"  # GET /demo/simulator exists only with this
       ESCALATION_HUMANS: "1"  # the escalation routes (a caller can reach a person); off in the default stack
+      TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # same file as the agent: the owner tier is looked up here; stale (over 2 minutes) means the strong_verified floor
+      CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # same value as the agent
+    volumes:
+      - ../results/stack/connectors:/run/connectors:ro
+      - tools-export:/var/lib/synapse/tools-export:ro  # read-only: the export only, never the console database
   memory:
     environment:
       SYNAPSE_VOICE_AS_STRONG: "1"  # same switch as callstate: the recall gate reads the tier table

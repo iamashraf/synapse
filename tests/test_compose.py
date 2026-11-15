@@ -255,10 +255,10 @@ def test_default_stack_sets_no_connector_variable_and_no_tools_volume():
     assert "tools-audit" not in base["volumes"] and "tools-audit" not in (ROOT / "deploy" / "compose.yaml").read_text()
 
 
-def test_demo_overlay_sets_both_connector_variables_on_exactly_agent_and_console():
+def test_demo_overlay_sets_both_connector_variables_on_exactly_agent_console_and_callstate():
     demo = demo_doc()["services"]
-    assert {n for n, s in demo.items() if any(v in s.get("environment", {}) for v in TOOLS_VARS)} == {"agent", "console"}
-    for n in ("agent", "console"):
+    assert {n for n, s in demo.items() if any(v in s.get("environment", {}) for v in TOOLS_VARS)} == {"agent", "console", "callstate"}
+    for n in ("agent", "console", "callstate"):
         assert all(v in demo[n]["environment"] for v in TOOLS_VARS), n
     assert demo["agent"]["environment"]["TOOLS_EXPORT"] == demo["console"]["environment"]["TOOLS_EXPORT"] == f"{EXPORT_DIR}/tools-export.json"
     assert demo["agent"]["environment"]["CONSOLE_CONNECTORS_FILE"] == demo["console"]["environment"]["CONSOLE_CONNECTORS_FILE"]
@@ -430,3 +430,13 @@ def test_agent_mounts_only_the_tools_export_read_only_never_the_console_database
 
 def test_the_export_folder_exists_in_the_image_owned_by_app_so_the_console_can_write_the_volume():
     assert re.search(rf"mkdir -p {EXPORT_DIR} && chown app {EXPORT_DIR}", (ROOT / "deploy" / "synapse.Dockerfile").read_text())
+
+
+def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_console_database():
+    cs = demo_doc()["services"]["callstate"]
+    agent = demo_doc()["services"]["agent"]
+    assert cs["environment"]["TOOLS_EXPORT"] == agent["environment"]["TOOLS_EXPORT"]
+    assert cs["environment"]["CONSOLE_CONNECTORS_FILE"] == agent["environment"]["CONSOLE_CONNECTORS_FILE"]
+    assert sorted(cs["volumes"]) == sorted(["../results/stack/connectors:/run/connectors:ro", f"tools-export:{EXPORT_DIR}:ro"])  # nothing else: no console db, no audit volume
+    assert all(str(v).endswith(":ro") for v in cs["volumes"])
+    assert "console_data" not in str(cs) and "console.db" not in str(cs)

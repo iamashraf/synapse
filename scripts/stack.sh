@@ -13,7 +13,7 @@ PIDFILE="$OUT/stt.pid"
 # exactly these) and the six published ports are spelled out where used.
 SERVICES="livekit tts callstate memory knowledge agent langfuse-postgres langfuse-clickhouse langfuse-redis langfuse-minio langfuse-web langfuse-worker"
 # Secrets for Langfuse, generated into .env when absent. LIVEKIT_API_KEY and LIVEKIT_API_SECRET come from make_env.
-LF_KEYS="LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY LANGFUSE_NEXTAUTH_SECRET LANGFUSE_SALT LANGFUSE_ENCRYPTION_KEY LANGFUSE_POSTGRES_PASSWORD LANGFUSE_CLICKHOUSE_PASSWORD LANGFUSE_REDIS_AUTH LANGFUSE_MINIO_USER LANGFUSE_MINIO_PASSWORD LANGFUSE_ADMIN_PASSWORD"
+LF_KEYS="LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY LANGFUSE_NEXTAUTH_SECRET LANGFUSE_SALT LANGFUSE_ENCRYPTION_KEY LANGFUSE_POSTGRES_PASSWORD LANGFUSE_CLICKHOUSE_PASSWORD LANGFUSE_REDIS_AUTH LANGFUSE_MINIO_USER LANGFUSE_MINIO_PASSWORD LANGFUSE_ADMIN_PASSWORD LANGFUSE_VIEWER_PASSWORD"
 # the containers of the one service that has replicas: agent-1 .. agent-N, N from `deploy.replicas` in compose
 N="$(sed -n '/^  agent:/,/^  [a-z]/s/.*replicas: *\([0-9][0-9]*\).*/\1/p' "$ROOT/deploy/compose.yaml" | head -1)"
 REPLICAS="$(seq 1 "${N:?no deploy.replicas for agent in deploy/compose.yaml}" | sed 's/^/agent-/' | paste -sd' ' -)"
@@ -24,12 +24,22 @@ cd "$ROOT"
 # STACK_DEMO=1 layers deploy/compose.demo.yaml (SYNAPSE_DEMO_SEED=1 for console and callstate) on every compose call; default off
 # STACK_MTLS=1 layers deploy/compose.mtls.yaml (mutual TLS between services, certificates from scripts/pki.py); default off
 compose() {
+  # the owner's connector file, mounted at /run/connectors by compose.demo.yaml; unset when absent so the console never reads a missing file
+  unset TOOLS_CONNECTORS_FILE
+  if [ "${STACK_DEMO:-0}" = 1 ] && [ -f "$ROOT/results/stack/connectors/connectors.json" ]; then export TOOLS_CONNECTORS_FILE=/run/connectors/connectors.json; fi
   [ "${STACK_DEMO:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo.yaml" "$@"
   [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.mtls.yaml" "$@"
   command podman compose --env-file "$ENV_FILE" -f "$ROOT/deploy/compose.yaml" "$@"
 }
 
 demo_banner() { [ "${STACK_DEMO:-0}" = 1 ] && echo "DEMO MODE: STACK_DEMO=1, demo accounts and /demo/simulator are ON (compose.demo.yaml layered)" >&2; return 0; }
+
+# demo only: whether the owner's connector file is in place. Absent is NOT YET (connector tools off), never a failure.
+connectors_line() {
+  [ "${STACK_DEMO:-0}" = 1 ] || return 0
+  if [ -f "$OUT/connectors/connectors.json" ]; then echo "connectors  ready ($OUT/connectors/connectors.json)"
+  else echo "connectors  NOT YET: owner file $OUT/connectors/connectors.json absent; connector tools are off"; fi
+}
 
 project_containers() { command podman ps -aq --filter label=com.docker.compose.project=synapse 2>/dev/null | wc -l | tr -d ' '; }
 [ "${STACK_MTLS:-0}" = 1 ] && SERVICES="livekit livekit-tls ${SERVICES#livekit }"
@@ -43,7 +53,7 @@ mtls_prepare() {
     && "$py" "$ROOT/scripts/pki.py" check --min-hours 1 || { echo "certificates not ready (above); nothing started" >&2; exit 1; }
   if ! { [ -f "$PKI_PIDFILE" ] && ps -p "$(cat "$PKI_PIDFILE")" -o command= 2>/dev/null | grep -q 'scripts/pki[.]py watch'; }; then
     mkdir -p "$OUT"
-    nohup "$py" "$ROOT/scripts/pki.py" watch --interval 3600 < /dev/null > "$OUT/pki-watch.log" 2>&1 &
+    nohup "$py" "$ROOT/scripts/pki.py" watch --interval 3600 --on-renew "$ROOT/scripts/restart_langfuse.sh" < /dev/null > "$OUT/pki-watch.log" 2>&1 &
     echo "$!" > "$PKI_PIDFILE"
     echo "started the certificate renewer (pid $!, log $OUT/pki-watch.log)"
   fi
@@ -54,24 +64,34 @@ stt_pid() {
   [ -f "$PIDFILE" ] || return 1
   pid="$(cat "$PIDFILE")"
   case "$pid" in '' | *[!0-9]*) return 1 ;; esac
-  ps -p "$pid" -o command= 2>/dev/null | grep -q 'mlx_audio[.]server' || return 1
+  ps -p "$pid" -o command= 2>/dev/null | grep -Eq 'mlx_audio[.]server|synapse[.]tls[.]serve_stt' || return 1
   echo "$pid"
 }
 
-stt_healthy() { curl -s -o /dev/null -m 2 http://127.0.0.1:8711/v1/models; }
+stt_healthy() { stt_curl ops -s -o /dev/null -m 2 "$(stt_scheme)://127.0.0.1:8711/v1/models"; }
+stt_scheme() { if [ "${STACK_MTLS:-0}" = 1 ]; then echo https; else echo http; fi; }
 
 # Whisper loads its model on the first request, and one first caller turn took about 5 s for it (the Task 7 analysis).
 # So after it reports healthy, one short synthetic clip goes through the route the worker uses (the OpenAI
 # transcription route, this model, a WAV file) and the first caller turn is not the cold one. Bounded by -m; a failure
 # is reported and never fails the start. The clip is made on the spot; nothing is downloaded.
 STT_BASE="${STT_BASE:-http://127.0.0.1:8711/v1}"
+[ "${STACK_MTLS:-0}" = 1 ] && STT_BASE="https://${STT_BASE#http://}"
+# STACK_MTLS=1: Whisper is synapse.tls.serve_stt (mTLS); the host's own calls present the ops (health) or agent (warm-up) certificate
+live_pki="${SYNAPSE_PKI_DIR:-$ROOT/.pki}/live"
+stt_curl() {  # stt_curl IDENTITY curl-args...
+  if [ "${STACK_MTLS:-0}" = 1 ]; then
+    id="$1"; shift
+    curl --cacert "$live_pki/$id-client/ca.crt" --cert "$live_pki/$id-client/tls.crt" --key "$live_pki/$id-client/tls.key" "$@"
+  else shift; curl "$@"; fi
+}
 STT_MODEL="${STT_MODEL:-mlx-community/whisper-large-v3-turbo-asr-fp16}"  # the model synapse/workers/agent.py asks for (a test compares the default)
 warm_stt() {
   clip="$OUT/warm-stt.wav"
   if "$ROOT/.venv/bin/python" -c 'import math, struct, sys, wave
 w = wave.open(sys.argv[1], "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
 w.writeframes(b"".join(struct.pack("<h", int(2000 * math.sin(2 * math.pi * 220 * i / 16000))) for i in range(16000)))' "$clip" \
-    && curl -s -o /dev/null -m 60 --fail -F "file=@$clip;type=audio/wav" -F "model=$STT_MODEL" -F response_format=json "$STT_BASE/audio/transcriptions"; then
+    && stt_curl agent -s -o /dev/null -m 60 --fail -F "file=@$clip;type=audio/wav" -F "model=$STT_MODEL" -F response_format=json "$STT_BASE/audio/transcriptions"; then
     echo "warmed Whisper with one synthetic clip"
   else
     echo "could not warm Whisper (the first caller turn may be slow); the start goes on" >&2
@@ -144,7 +164,7 @@ lf_volumes_exist() {
 
 # The only values that are safe to generate anew when Langfuse data exists: both are read from .env at every start.
 # Everything else is fixed at first start (store passwords, the project and admin login) or protects stored data (SALT, ENCRYPTION_KEY).
-lf_regenerable() { case "$1" in LANGFUSE_NEXTAUTH_SECRET | LANGFUSE_REDIS_AUTH) return 0 ;; *) return 1 ;; esac; }
+lf_regenerable() { case "$1" in LANGFUSE_NEXTAUTH_SECRET | LANGFUSE_REDIS_AUTH | LANGFUSE_VIEWER_PASSWORD) return 0 ;; *) return 1 ;; esac; }
 
 lf_refuse() {
   cat >&2 <<MSG
@@ -219,7 +239,11 @@ placeholders_for_missing() {
 # while the container is healthy, so a healthy container is not enough.
 langfuse_port_ok() {
   for t in 1 2 3; do
-    curl -s -o /dev/null -m 5 --fail http://127.0.0.1:3000/api/public/health && return 0
+    if [ "${STACK_MTLS:-0}" = 1 ]; then  # langfuse-tls serves the page over TLS (server-only)
+      curl -s -o /dev/null -m 5 --fail --cacert "$live_pki/ops-client/ca.crt" https://127.0.0.1:3000/api/public/health && return 0
+    else
+      curl -s -o /dev/null -m 5 --fail http://127.0.0.1:3000/api/public/health && return 0
+    fi
     [ "$t" -lt 3 ] && sleep 2
   done
   return 1
@@ -268,6 +292,7 @@ check_console_cookies() {
 
 up() {
   demo_banner
+  [ "${STACK_DEMO:-0}" = 1 ] && mkdir -p "$OUT/connectors"  # the bind-mount source must exist; the owner's file inside it may not
   check_console_cookies
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
   [ "${STACK_MTLS:-0}" = 1 ] && mtls_prepare
@@ -278,6 +303,7 @@ up() {
 
   # first: compose needs every key in .env, even to remove leftovers
   ensure_env
+  export CONSOLE_TRACE_URL="${CONSOLE_TRACE_URL-http://127.0.0.1:3000}"  # the console's Open trace link (Langfuse on the host)
   ensure_audit_key
   ensure_staff_token
   ensure_flows_lock
@@ -339,9 +365,15 @@ up() {
 
   if ! stt_pid >/dev/null; then
     # a simple command, so $! is the server's own pid (nohup execs it)
-    HF_HUB_OFFLINE=1 MLX_AUDIO_ALLOWED_ORIGINS=http://127.0.0.1 nohup \
-      "$ROOT/.venv-stt/bin/python" -m mlx_audio.server --host 127.0.0.1 --port 8711 --log-dir "$OUT/stt-logs" \
-      < /dev/null > "$OUT/stt.log" 2>&1 &
+    if [ "${STACK_MTLS:-0}" = 1 ]; then
+      HF_HUB_OFFLINE=1 MLX_AUDIO_ALLOWED_ORIGINS=http://127.0.0.1 nohup \
+        "$ROOT/.venv-stt/bin/python" -m synapse.tls.serve_stt --folder "$live_pki/stt-server" \
+        < /dev/null > "$OUT/stt.log" 2>&1 &
+    else
+      HF_HUB_OFFLINE=1 MLX_AUDIO_ALLOWED_ORIGINS=http://127.0.0.1 nohup \
+        "$ROOT/.venv-stt/bin/python" -m mlx_audio.server --host 127.0.0.1 --port 8711 --log-dir "$OUT/stt-logs" \
+        < /dev/null > "$OUT/stt.log" 2>&1 &
+    fi
     echo "$!" > "$PIDFILE"
     echo "started Whisper (pid $(cat "$PIDFILE"), log $OUT/stt.log)"
   fi
@@ -359,11 +391,29 @@ up() {
   ready
 }
 
+# Langfuse has no headless way to add a second user (signup is off, the user API is Enterprise-only), so the read-only demo
+# login goes in through SQL: org role VIEWER, no project role, password hashed inside the web container (bcryptjs from its pnpm store; a bare require fails there), shown to
+# neither the log nor the process list. Safe to rerun: it only inserts or refreshes this one user (viewer@synapse.local).
+seed_langfuse_viewer() {
+  pw="$(sed -n 's/^LANGFUSE_VIEWER_PASSWORD=//p' "$ENV_FILE" | head -1)"
+  [ -n "$pw" ] || return 0
+  h="$(printf '%s' "$pw" | command podman exec -i synapse-langfuse-web-1 node -e "let p='';process.stdin.on('data',d=>p+=d).on('end',()=>process.stdout.write(require('/app/node_modules/.pnpm/'+require('fs').readdirSync('/app/node_modules/.pnpm').find(n=>n.startsWith('bcryptjs@'))+'/node_modules/bcryptjs').hashSync(p,10)))" 2>/dev/null)"
+  case "$h" in '$2'[aby]'$'[0-9][0-9]'$'*) [ "${#h}" -eq 60 ] && [ -z "$(printf '%s' "${h#???????}" | tr -d './A-Za-z0-9')" ] ;; *) false ;; esac || { echo "Langfuse viewer login not seeded (could not hash the password)" >&2; return 0; }
+  # the hash reaches psql as a variable (\set + :'h' quoting), never spliced into the SQL text
+  printf '%s\n' "\\set h '$h'" "INSERT INTO users (id, name, email, password, updated_at) VALUES ('synapse-viewer', 'viewer', 'viewer@synapse.local', :'h', now()) ON CONFLICT (email) DO UPDATE SET password = EXCLUDED.password;" \
+    "INSERT INTO organization_memberships (id, org_id, user_id, role, updated_at) VALUES ('synapse-viewer-om', 'synapse', 'synapse-viewer', 'VIEWER', now()) ON CONFLICT (org_id, user_id) DO UPDATE SET role = 'VIEWER';" \
+    | PGPASSWORD="$(sed -n 's/^LANGFUSE_POSTGRES_PASSWORD=//p' "$ENV_FILE" | head -1)" command podman exec -i -e PGPASSWORD synapse-langfuse-postgres-1 psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres >/dev/null 2>&1 \
+    || { echo "Langfuse viewer login not seeded (database write failed)" >&2; return 0; }
+  echo "Langfuse demo login (read-only VIEWER): viewer@synapse.local, password in .env (LANGFUSE_VIEWER_PASSWORD)"
+}
+
 ready() {
   if [ "${STACK_MTLS:-0}" = 1 ]; then echo "Call page: https://127.0.0.1:8800/"; else echo "Call page: http://127.0.0.1:8800/"; fi
   case "$(service_line langfuse-web-1)" in running*)
-    echo "Langfuse:  http://127.0.0.1:3000/"
-    echo "Langfuse login: admin@synapse.local, password in .env (LANGFUSE_ADMIN_PASSWORD)" ;; esac
+    echo "Langfuse:  $([ "${STACK_MTLS:-0}" = 1 ] && echo https || echo http)://127.0.0.1:3000/"
+    echo "Langfuse login: admin@synapse.local, password in .env (LANGFUSE_ADMIN_PASSWORD)"
+    seed_langfuse_viewer
+    echo "Langfuse shows every masked trace to every login (no per-role limit); use the viewer login for demos." ;; esac
   echo "Console: http://127.0.0.1:8900 (open this exact address)"
   echo "First admin: podman exec -it synapse-console-1 python -m synapse.console users add NAME --role admin (needs a terminal)"
   echo "Test customer: C1001, PIN 4821, card ending 1111"
@@ -438,7 +488,7 @@ reset() {
   echo "reset done"
 }
 
-status() { demo_banner; report; }
+status() { demo_banner; rc=0; report || rc=$?; connectors_line; return "$rc"; }
 
 stt_log() {
   if [ -f "$OUT/stt.log" ]; then tail -n "$1" "$OUT/stt.log"; else echo "no Whisper log yet ($OUT/stt.log)"; fi

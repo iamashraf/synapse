@@ -64,6 +64,7 @@ class CallDeps:
     embedder: "Embedder | None" = None  # the voiceprint model, loaded once per process; None: voice verification is unavailable
     enrol_offered: bool = False  # the voice-enrolment question was asked (or ruled out) on this call: once only
     channel: str = "voice"  # "voice", "chat" or "chat+voice": from the dispatch metadata, never from the client
+    digit_pace: Any = None  # the call's DigitPace (agent.py makes it with the session); None: no pace
     filler_fired: int = 0  # first fillers spoken this call: picks the variant (a count, never text)
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 
@@ -220,16 +221,19 @@ class SynapseAgent(Agent):
             pass
         if taken:
             raise StopResponse()  # the answer was for a flow step, not for the model
+        raw = new_message.text_content or ""
         try:
             call_id = getattr(self.session.userdata, "call_id", None)
         except RuntimeError:  # no session (a hook run alone): no cue state, plain masking as before
             call_id = None
-        guard_turn(new_message, call_id)
+        flagged = guard_turn(new_message, call_id)
         await self._tell_verification(turn_ctx)
         try:
             deps = self.session.userdata
         except RuntimeError:  # no session (a hook run alone): no mode to gate on
             return
+        if deps.digit_pace is not None:  # only a bool leaves here: masked digits, and not an injection
+            deps.digit_pace.turn(not flagged and (new_message.text_content or "") != raw)
         await gate(deps, new_message.text_content or "", lambda: self.session.say(deps.lines.WAITING_NOTICE))  # last: the turn is observed first
 
     async def _tell_verification(self, turn_ctx) -> None:
@@ -277,7 +281,7 @@ class SynapseAgent(Agent):
         if deps.lines is lines.CHAT:  # a typed turn: nothing is spoken, and "one moment" is not chat wording
             return contextlib.nullcontext()
         s = pace.settings()
-        return context.with_filler(lines.filler_source(deps, s.filler_variants), delay=s.filler_delay,
+        return context.with_filler(lines.filler_source(deps, s.filler_variants, s.filler_delay), delay=s.filler_delay,
                                    interval=lines.FILLER_INTERVAL, max_steps=len(lines.FILLER))
 
     def _claim_turn(self, kind: str) -> bool:

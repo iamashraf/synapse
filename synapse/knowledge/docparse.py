@@ -23,6 +23,7 @@ MAX_TEXT = 2_000_000         # extracted characters, any format
 MAX_UNZIPPED = 20_000_000    # docx: the part we read, and the sum of all parts
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _CELLS = re.compile(r"\s{2,}")
+_UNSAFE = re.compile("[\x00-\x08\x0b-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]")   # C0 except \t \n, DEL, bidi controls
 _HEADING_STYLE = re.compile(r"(?:Heading|heading)\s?([1-5])")
 
 
@@ -55,6 +56,8 @@ def _docx(path: Path) -> str:
         raise IngestRefused("corrupt") from None
     if len(xml) > MAX_UNZIPPED:
         raise IngestRefused("archive too large")
+    if b"\x00" in xml:   # UTF-16/32 would hide the DOCTYPE bytes from the check below
+        raise IngestRefused("corrupt")
     if b"<!DOCTYPE" in xml or b"<!ENTITY" in xml:   # no entity tricks
         raise IngestRefused("corrupt")
     try:
@@ -128,6 +131,11 @@ def parse(path: Path) -> str:
         raise IngestRefused("unsupported type")
     if path.stat().st_size > MAX_BYTES:
         raise IngestRefused("too large")
+    with open(path, "rb") as f:
+        head = f.read(8)   # the content decides the type; an encrypted .docx is an OLE file and is refused as such by _docx
+    magic = {".pdf": head.startswith(b"%PDF-"), ".docx": head.startswith((b"PK\x03\x04", b"\xd0\xcf\x11\xe0"))}
+    if magic.get(kind, not head.startswith((b"%PDF-", b"PK\x03\x04", b"\xd0\xcf\x11\xe0"))) is False:
+        raise IngestRefused("corrupt")
     if kind == ".pdf":
         text = _pdf(path)
     elif kind == ".docx":
@@ -139,6 +147,9 @@ def parse(path: Path) -> str:
             raise IngestRefused("corrupt") from None
     if "\x00" in text or len(text) > MAX_TEXT or not text.strip():
         raise IngestRefused("corrupt" if "\x00" in text or not text.strip() else "too large")
+    text = _UNSAFE.sub("", text)
+    if not text.strip():
+        raise IngestRefused("corrupt")
     if not re.search(r"^# \S", text, re.M):   # the loader needs one title, first
         text = f"# {path.stem.replace('-', ' ')}\n\n{text}"
     return text
@@ -147,7 +158,11 @@ def parse(path: Path) -> str:
 def ingest(src: Path, root: Path, *, audience: str, approved_by: str, effective_date: str, chain) -> Path:
     """Write root/<stem>.md for the loader. Nothing is written unless the whole file parsed and passes the loader's own checks."""
     src, root = Path(src), Path(root)
-    sha = hashlib.sha256(src.read_bytes()).hexdigest()
+    h = hashlib.sha256()
+    with open(src, "rb") as f:   # chunked: an oversize file is hashed for the audit row without being held in memory
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    sha = h.hexdigest()
     ref = f"policy:{src.stem}" if re.fullmatch(r"[a-z][a-z0-9-]{0,40}", src.stem) else None
 
     def audit(decision: str, reason: str) -> None:
@@ -168,8 +183,12 @@ def ingest(src: Path, root: Path, *, audience: str, approved_by: str, effective_
             passages._parse(tmp)   # the loader's own checks: front matter values, one title
         except ValueError:
             raise IngestRefused("invalid document") from None
-        audit("ok", "ingested")   # audit first: if the row cannot be written, no document appears
         os.replace(tmp, dest)
+        try:
+            audit("ok", "ingested")   # only after the rename: an ok row never exists without its file
+        except BaseException:
+            dest.unlink(missing_ok=True)   # and no file without its row
+            raise
     except IngestRefused as e:
         audit("error", e.reason)
         raise

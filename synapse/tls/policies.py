@@ -52,7 +52,8 @@ CALLSTATE = _table({
     "GET /staff/calls": {"console"},
     "GET /staff/calls/{call_id}": {"console"},
     "GET /staff/calls/{call_id}/state": {"console", "e2e"},
-    "GET /staff/events": {"console"},
+    "GET /staff/events": {"console", "observer"},
+    "POST /calls/{call_id}/signals": {"observer"},  # the observer service writes a fixed-enum signal; nothing else of call-state
     "POST /staff/flows/reload": {"console"},
     "GET /staff/flows/adopted": {"console"},
     "POST /calls/{call_id}/voice/verify": {"agent"},

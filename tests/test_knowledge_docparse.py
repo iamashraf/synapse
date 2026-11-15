@@ -1,4 +1,6 @@
+import hashlib
 import io
+import os
 import socket
 import zipfile
 from pathlib import Path
@@ -254,3 +256,66 @@ def test_path_separators_in_the_given_path_do_not_escape_the_corpus(tmp_path):
 def _write(p: Path) -> Path:
     p.write_text("# Fees\n\nCards cost money.\n", encoding="utf-8")
     return p
+
+
+# --- docparse-r3: c0's SHOULDs ---
+
+def test_utf16_doctype_is_refused(tmp_path):
+    xml = (f'<!DOCTYPE x [<!ENTITY a "BOOM">]><w:document {W}><w:body><w:p><w:r><w:t>a&a;</w:t></w:r></w:p></w:body></w:document>').encode("utf-16")
+    bad = make_docx(tmp_path / "u16.docx")
+    with zipfile.ZipFile(bad, "w") as z:
+        z.writestr("word/document.xml", xml)
+    with pytest.raises(IngestRefused) as e:
+        parse(bad)
+    assert e.value.reason == "corrupt"
+
+
+def test_oversize_file_is_never_read_whole_but_still_hashed(tmp_path, monkeypatch):
+    big = tmp_path / "big.txt"
+    big.write_bytes(b"x" * 2000)
+    monkeypatch.setattr(docparse, "MAX_BYTES", 1000)
+    monkeypatch.setattr(Path, "read_bytes", lambda self: pytest.fail("read the whole file"))
+    chain = Chain()
+    with pytest.raises(IngestRefused) as e:
+        run(big, tmp_path, chain)
+    assert e.value.reason == "too large"
+    assert chain.events[-1].sha == hashlib.sha256(b"x" * 2000).hexdigest()
+
+
+def test_no_ok_row_when_the_rename_fails(tmp_path, monkeypatch):
+    src = tmp_path / "fees.md"
+    src.write_text("# Fees\n\nbody\n")
+    monkeypatch.setattr(os, "replace", lambda *a: (_ for _ in ()).throw(OSError("disk")))
+    chain = Chain()
+    with pytest.raises(OSError):
+        run(src, tmp_path, chain)
+    assert not [e for e in chain.events if e.decision == "ok"]
+
+
+def test_no_document_when_the_ok_row_cannot_be_written(tmp_path):
+    src = tmp_path / "fees.md"
+    src.write_text("# Fees\n\nbody\n")
+
+    class Broken(Chain):
+        def write(self, e):
+            raise RuntimeError("chain down")
+    with pytest.raises(RuntimeError):
+        run(src, tmp_path, Broken())
+    assert list((tmp_path / "docs").iterdir()) == []
+
+
+@pytest.mark.parametrize("name,content", [("a.txt", b"%PDF-1.4\n..."), ("b.md", b"PK\x03\x04rest"), ("c.pdf", b"# just text\n"),
+                                          ("d.txt", b"\xd0\xcf\x11\xe0\xa1\xb1")])
+def test_type_is_decided_by_content_not_extension(tmp_path, name, content):
+    f = tmp_path / name
+    f.write_bytes(content)
+    with pytest.raises(IngestRefused) as e:
+        parse(f)
+    assert e.value.reason == "corrupt"
+
+
+def test_output_is_stripped_of_control_and_bidi_characters(tmp_path):
+    f = tmp_path / "x.txt"
+    f.write_text("# Title\n\nsafe\x1b[31m red\x07 ‮gnirts⁦ ok\ttab\n", encoding="utf-8")
+    out = parse(f)
+    assert out == "# Title\n\nsafe[31m red gnirts ok\ttab\n"

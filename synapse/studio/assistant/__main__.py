@@ -52,7 +52,8 @@ def main(env=os.environ, *, stop: threading.Event | None = None) -> int:
         for sig in (signal.SIGTERM, signal.SIGINT):
             signal.signal(sig, lambda *_: stop.set())
     studio = build_studio(env)
-    worker = AssistantWorker(HttpQueue(studio), HttpPort(studio), build_model(env), prompt=_prompt(), limits=AssistantLimits(),
+    port = HttpPort(studio)
+    worker = AssistantWorker(HttpQueue(studio), port, build_model(env, kept=port), prompt=_prompt(), limits=AssistantLimits(),
                              clock=time.monotonic)
     log.info("studio-assistant: started")
     run(worker, stop)

@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 
 from synapse.control.observers import ObserverModel, QualityOut, SupervisorOut, sentiment_trend
+from synapse.usage import UsageLedger
 from synapse.specialists import FRONT_DOOR
 
 COACH_COOLDOWN = 3  # turns between coach notes
@@ -79,9 +80,12 @@ def decide_mood(watch: CallWatch, turn: int, label: str | None, quality: Quality
     return out
 
 
-async def ask_supervisor(model: ObserverModel, conflict: Conflict, prompt: str, timeout: float) -> list[Intervention]:
+async def ask_supervisor(model: ObserverModel, conflict: Conflict, prompt: str, timeout: float,
+                         ledger: UsageLedger | None = None) -> list[Intervention]:
     """None gives nothing; flag and lock map to the fixed list. A failure flags: the turn's verdict already blocked."""
     o = await model.ask("supervisor", prompt, "; ".join(conflict.signals), SupervisorOut, timeout)
+    if ledger is not None:
+        ledger.record_counts("supervisor", o.usage, model.model)
     if o.output is None:
         return [Intervention("flag", reason="supervisor unavailable", signals=conflict.signals)]
     if o.output.action == "none":

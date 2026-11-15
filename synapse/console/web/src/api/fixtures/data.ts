@@ -158,6 +158,7 @@ export const fixtureCalls: readonly CallSummary[] = wallCalls.map(wallItem);
 
 export const fixtureCallDetails: readonly CallDetail[] = wallCalls.map((w, index) => ({
   ...wallItem(w, index),
+  traceUrl: w.traced === 'both' ? `https://traces.example.test/project/synapse/traces/${w.id}` : null,
   traceRef: w.traced === 'both' ? `trace-ref-fixture-${w.id}` : null,
   transcript: [...(w.transcript ?? [])],
   path: [...(w.path ?? [])],
@@ -169,7 +170,7 @@ export const wireCall = ({ stepType, stepEnteredAt, startedAt, traceId, endedRea
   ...rest, step_type: stepType, step_entered_at: stepEnteredAt, started_at: startedAt, trace_id: traceId, ended_reason: endedReason,
 });
 export const wireCallList = (list: CallList) => ({ ...list, items: list.items.map(wireCall) });
-export const wireCallDetail = ({ traceRef, graphRef, ...item }: CallDetail) => ({ ...wireCall(item), trace_ref: traceRef, graph_ref: graphRef });
+export const wireCallDetail = ({ traceRef, traceUrl, graphRef, ...item }: CallDetail) => ({ ...wireCall(item), trace_ref: traceRef, trace_url: traceUrl, graph_ref: graphRef });
 
 export function callList(items: readonly CallSummary[]): CallList {
   return { items: [...items], next: null };

@@ -27,7 +27,7 @@ from synapse.knowledge.settings import RetrievalSettings
 from synapse.knowledge.escalation import AttachedPassage, KnowledgeAttachment, offer_trigger, regulated_topic
 from synapse.knowledge.quote import Formatted
 from synapse.tracing import AGENT_HEADER
-from synapse.workers import lines
+from synapse.workers import lines, pace
 from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
 from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers
 from synapse.workers.output import MaskCheck
@@ -343,8 +343,11 @@ class KnowledgeAgent(SynapseAgent):
     # --- retrieval
 
     async def _filler_after_delay(self) -> None:
-        await asyncio.sleep(lines.FILLER_DELAY)
-        if line := lines.filler(0):
+        if self.session.userdata.lines is lines.CHAT:  # a typed turn: nothing is spoken
+            return
+        s = pace.settings()
+        await asyncio.sleep(s.filler_delay)
+        if line := lines.filler_source(self.session.userdata, s.filler_variants)(0):
             self.session.say(line)
 
     async def prefetch(self, text: str) -> Formatted | str:

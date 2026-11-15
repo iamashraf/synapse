@@ -160,8 +160,13 @@ def test_a_pin_under_an_unknown_attribute_key_is_masked():
 def test_non_content_keys_pass_unchanged_and_the_call_id_is_not_rewritten():
     attrs = {"langfuse.session.id": CALL_ID, "gen_ai.conversation.id": CALL_ID, "langfuse.observation.metadata.agent": "lost_card",
              "gen_ai.request.model": "claude-haiku-5-5", "synapse.knowledge.passages": "fees-cards#3,fees-intl#2",
-             "synapse.knowledge.call_id": CALL_ID, "synapse.turn.total_ms": "12345.6", "gen_ai.usage.input_tokens": 12345}
+             "synapse.knowledge.call_id": CALL_ID, "synapse.turn.total_ms": 12345.6, "gen_ai.usage.input_tokens": 12345}
     assert dict(export_one(attrs).attributes) == attrs
+
+
+@pytest.mark.parametrize("val", ["4821", "12345.6"])
+def test_digit_only_string_on_an_unlisted_synapse_key_stays_masked(val):
+    assert val not in str(export_one({"synapse.some.unlisted_ms": val}).attributes)
 
 
 def test_exception_text_is_always_masked():

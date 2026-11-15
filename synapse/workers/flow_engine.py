@@ -83,6 +83,8 @@ class PositionView:
     @property
     def tool_names(self) -> frozenset[str]:
         """What the model may be offered at this step: its tools, plus `transfer` when it has a handoff edge."""
+        if self.type in ("action", "confirm"):  # call-state runs these; the model only answers a caller who talks
+            return frozenset()
         return frozenset(self.tools) | ({"transfer"} if self.handoffs else frozenset())
 
 

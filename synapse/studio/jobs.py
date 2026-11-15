@@ -78,7 +78,7 @@ class JobStore:
 
         return self._s._write(go)
 
-    def report(self, jid: str, status: str, *, identity: str) -> JobRow:
+    def report(self, jid: str, status: str, *, identity: str, attempt: int | None = None) -> JobRow:
         if status not in FINAL:
             raise StoreError("bad_request", "status")
 
@@ -88,6 +88,8 @@ class JobStore:
                 raise StoreError("not_found", "job")
             if j.status != "running":
                 raise StoreError("state", "job is not running")
+            if attempt is not None and attempt != j.attempt:
+                raise StoreError("state", "job was claimed again")  # a lapsed worker's report
             self._audit(FINAL[status], identity)
             self._s._db.execute("UPDATE studio_jobs SET status=?, updated_at=? WHERE id=?",
                                 (status, self._clock().isoformat(), jid))

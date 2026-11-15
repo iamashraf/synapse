@@ -168,3 +168,11 @@ def test_regate_refuses_before_any_call_when_the_judge_would_be_the_subject(reg,
         cfg = ProvidersConfig.model_validate({"default": "a", "providers": entries, "roles": {"eval.judge": {"provider": "a"}}})
         with pytest.raises(rg.Refused, match=r"entry a.*entry %s.*eval\.judge" % subject):
             rg.build_client(Providers(cfg, env={}, root=tmp_path), subject, 1000)
+
+
+def test_regate_costs_the_subject_and_the_judge_under_separate_roles(reg, tmp_path):
+    with FakeOpenAI(script(reg)) as srv:
+        p = setup(srv, reg, tmp_path)
+        client = rg.build_client(p, "fake", 100_000, judge_sdk=judge_for(reg))
+        rg.regate(client, "lost_card", held_out=True, red_team=True, root=reg, results_dir=tmp_path / "results")
+    assert set(client.ledger.agents()) == {"voice", "eval.judge"}

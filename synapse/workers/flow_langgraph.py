@@ -81,6 +81,8 @@ class LangGraphEngine(DirectEngine):
                 self._gseq = None  # the thread may sit at a failed node: the next view resyncs
                 if first and not done.done():
                     done.set_exception(e)  # start() raises: the worker falls back to the legacy path
+                elif not first:
+                    await self.hold("graph_mismatch")  # audible: the trouble line, then the closing on a second; the closed code list has no "graph_error"
             finally:
                 if not done.done():
                     done.set_result(None)

@@ -58,6 +58,7 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "GET /staff/calls/{call_id}": RouteSpec("staff.call_read", _I, static=True),
     "GET /staff/calls/{call_id}/state": RouteSpec("staff.call_state_read", _I, static=True),
     "GET /staff/events": RouteSpec("staff.events_read", _I, static=True),
+    "POST /calls/{call_id}/signals": RouteSpec("staff.signal_write", _I, static=True),  # the observer identity only
     "GET /staff/flows/adopted": RouteSpec("staff.flows_adopted", _I, static=True),
     "POST /staff/flows/reload": RouteSpec("staff.flows_reload", _I, static=True),
     "POST /admin/customers/{customer_id}/forget": RouteSpec("staff.customer_forget", _I, static=True),  # the retention identity only

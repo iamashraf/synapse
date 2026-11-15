@@ -1,5 +1,7 @@
 """deploy/compose.yaml: the Langfuse services are pinned, offline, loopback-only, hardened and carry no default secret."""
+import os
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -183,6 +185,7 @@ def test_callstate_test_posture_defaults_to_off_and_the_token_is_never_written_h
     e = env("callstate")
     assert e["SYNAPSE_TEST_POSTURE"] == "${SYNAPSE_TEST_POSTURE:-}"  # empty unless scripts/stack.sh up --test sets it
     assert e["TEST_RESET_TOKEN"] == "${TEST_RESET_TOKEN:-}"
+    assert e["TEST_READ_DELAY"] == "${TEST_READ_DELAY:-}"  # empty: no delay
     assert not any("TEST_POSTURE" in str(s.get("environment", {})) for n, s in services().items() if n != "callstate")
 
 
@@ -233,6 +236,93 @@ def test_demo_flag_lives_in_compose_demo_yaml_only():
     demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]
     assert {n for n, s in demo.items() if "SYNAPSE_DEMO_SEED" in s.get("environment", {})} == {"console", "callstate"}
     assert all(s["environment"]["SYNAPSE_DEMO_SEED"] == "1" for s in demo.values() if "SYNAPSE_DEMO_SEED" in s["environment"])
+
+
+# connector tools in the demo stack (tools-compose-r): the default stack offers none
+TOOLS_VARS = ("TOOLS_EXPORT", "CONSOLE_CONNECTORS_FILE")
+EXPORT_DIR = "/var/lib/synapse/tools-export"
+AUDIT_DIR = "/var/lib/synapse/tools-audit"
+STACK_SH = ROOT / "scripts" / "stack.sh"
+
+
+def demo_doc() -> dict:
+    return yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())
+
+
+def test_default_stack_sets_no_connector_variable_and_no_tools_volume():
+    base = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())
+    assert not [n for n, s in base["services"].items() for v in TOOLS_VARS if v in s.get("environment", {})]
+    assert "tools-audit" not in base["volumes"] and "tools-audit" not in (ROOT / "deploy" / "compose.yaml").read_text()
+
+
+def test_demo_overlay_sets_both_connector_variables_on_exactly_agent_and_console():
+    demo = demo_doc()["services"]
+    assert {n for n, s in demo.items() if any(v in s.get("environment", {}) for v in TOOLS_VARS)} == {"agent", "console"}
+    for n in ("agent", "console"):
+        assert all(v in demo[n]["environment"] for v in TOOLS_VARS), n
+    assert demo["agent"]["environment"]["TOOLS_EXPORT"] == demo["console"]["environment"]["TOOLS_EXPORT"] == f"{EXPORT_DIR}/tools-export.json"
+    assert demo["agent"]["environment"]["CONSOLE_CONNECTORS_FILE"] == demo["console"]["environment"]["CONSOLE_CONNECTORS_FILE"]
+
+
+def test_agent_reads_the_export_read_only_and_writes_the_audit_to_its_own_volume():
+    d = demo_doc()
+    vols = d["services"]["agent"]["volumes"]
+    assert "../results/stack/connectors:/run/connectors:ro" in vols
+    assert f"tools-audit:{AUDIT_DIR}" in vols and "tools-audit" in d["volumes"]
+    assert [n for n, s in d["services"].items() if any(str(v).startswith("tools-audit:") for v in s.get("volumes", []))] == ["agent"]
+
+
+def test_the_audit_folder_is_owner_only_in_the_image_so_the_volume_is_too():
+    text = (ROOT / "deploy" / "synapse.Dockerfile").read_text()
+    assert re.search(rf"mkdir -p -m 700 {AUDIT_DIR} && chown app {AUDIT_DIR}", text)  # a named volume copies this folder's owner and mode on first use
+    from synapse.workers.connector_tools import AUDIT_DEFAULT
+    assert AUDIT_DEFAULT.startswith(AUDIT_DIR + "/")
+
+
+def stack_fn(name: str) -> str:
+    return re.search(rf"^{name}\(\) \{{.*?^\}}", STACK_SH.read_text(), re.S | re.M).group(0)
+
+
+def run_stack(tmp_path, script: str, demo: str | None, owner_file: bool) -> str:
+    tmp_path = tmp_path / f"{owner_file}-{demo}"  # one tree per case
+    (tmp_path / "results/stack/connectors").mkdir(parents=True)
+    if owner_file:
+        (tmp_path / "results/stack/connectors/connectors.json").write_text('{"connectors": []}')
+    fake = tmp_path / "podman"
+    fake.write_text('#!/bin/sh\necho "TOOLS_CONNECTORS_FILE=${TOOLS_CONNECTORS_FILE-unset}"\n')
+    fake.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "TOOLS_CONNECTORS_FILE": "stale"}
+    env.pop("STACK_DEMO", None)
+    if demo is not None:
+        env["STACK_DEMO"] = demo
+    body = f"ROOT={tmp_path} OUT={tmp_path}/results/stack ENV_FILE=/x\n{stack_fn('compose')}\n{stack_fn('connectors_line')}\n{script}"
+    return subprocess.run(["bash", "-c", body], env=env, capture_output=True, text=True, check=True).stdout
+
+
+def test_missing_owner_file_reads_not_yet_and_never_fail(tmp_path):
+    out = run_stack(tmp_path, "connectors_line", "1", owner_file=False)
+    assert "NOT YET" in out and "FAIL" not in out
+    assert "connectors.json" in out
+
+
+def test_present_owner_file_reads_ready(tmp_path):
+    out = run_stack(tmp_path, "connectors_line", "1", owner_file=True)
+    assert "NOT YET" not in out and "ready" in out
+
+
+def test_connector_status_line_is_silent_outside_the_demo(tmp_path):
+    assert run_stack(tmp_path, "connectors_line", None, owner_file=False) == ""
+
+
+def test_compose_passes_the_connectors_file_only_in_the_demo_with_the_owner_file_present(tmp_path):
+    assert "TOOLS_CONNECTORS_FILE=/run/connectors/connectors.json" in run_stack(tmp_path, "compose up", "1", owner_file=True)
+    assert "TOOLS_CONNECTORS_FILE=unset" in run_stack(tmp_path, "compose up", "1", owner_file=False)  # a stale value is dropped
+    assert "TOOLS_CONNECTORS_FILE=unset" in run_stack(tmp_path, "compose up", None, owner_file=True)
+
+
+def test_demo_connectors_file_variable_is_empty_when_stack_sh_does_not_set_it():
+    for n in ("agent", "console"):
+        assert demo_doc()["services"][n]["environment"]["CONSOLE_CONNECTORS_FILE"] == "${TOOLS_CONNECTORS_FILE:-}"  # empty: nothing offered, no crash
 
 
 def test_the_speech_settings_reach_the_containers_with_the_old_behaviour_as_default():
@@ -313,3 +403,30 @@ def test_the_default_stack_has_no_studio_service():
 
 def test_the_fake_model_switch_is_not_in_the_default_definition():
     assert "STUDIO_ASSISTANT_FAKE_MODEL" not in (ROOT / "deploy" / "compose.yaml").read_text()
+
+def test_the_agent_carries_flow_engine_as_a_strict_setting_with_tracing_off():
+    env = services()["agent"]["environment"]
+    assert env["FLOW_ENGINE"] == "${FLOW_ENGINE:-direct}"  # spelled out: an empty value is refused at start; the default stays direct
+    assert env["LANGSMITH_TRACING"] == "false" and env["LANGCHAIN_TRACING_V2"] == "false"
+
+
+def test_the_app_image_installs_the_hash_locked_langgraph_set():
+    text = (ROOT / "deploy" / "synapse.Dockerfile").read_text()
+    assert "pip install --require-hashes --no-deps --only-binary=:all: -r /tmp/requirements-langgraph.lock" in text
+
+
+def test_agent_mounts_only_the_tools_export_read_only_never_the_console_database():  # mutants: whole DB mounted; export rw on the agent
+    d = demo_doc()["services"]
+    assert f"tools-export:{EXPORT_DIR}:ro" in d["agent"]["volumes"]
+    assert [v for n in d for v in d[n].get("volumes", []) if str(v).startswith("tools-export:")].count(f"tools-export:{EXPORT_DIR}") == 1  # the console's, rw
+    assert f"tools-export:{EXPORT_DIR}" in d["console"]["volumes"]
+    assert not [v for v in d["agent"]["volumes"] if "console_data" in str(v) or "/data/console" in str(v)]
+    assert "TOOLS_DB" not in str(d) and "tools-export" in demo_doc()["volumes"]
+    base = (ROOT / "deploy" / "compose.yaml").read_text()
+    assert "tools-export" not in base
+    agent_base = yaml.safe_load(base)["services"]["agent"]
+    assert not [v for v in agent_base.get("volumes", []) if "console" in str(v)]
+
+
+def test_the_export_folder_exists_in_the_image_owned_by_app_so_the_console_can_write_the_volume():
+    assert re.search(rf"mkdir -p {EXPORT_DIR} && chown app {EXPORT_DIR}", (ROOT / "deploy" / "synapse.Dockerfile").read_text())

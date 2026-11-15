@@ -482,3 +482,41 @@ def test_chat_verify_is_off_by_default_and_only_in_the_demo_file():
     assert "SYNAPSE_CHAT_VERIFY" not in (ROOT / "deploy" / "compose.yaml").read_text()
     demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]
     assert demo["callstate"]["environment"]["SYNAPSE_CHAT_VERIFY"] == "${SYNAPSE_CHAT_VERIFY:-0}"
+
+
+# The effective limits: the files compose() hands to podman, merged in argument order (a later file wins a scalar, as compose does).
+def effective_limits(tmp_path, demo: str, script: str | None = None) -> dict:
+    fake = tmp_path / "podman"
+    fake.write_text('#!/bin/sh\nfor a in "$@"; do echo "$a"; done\n')
+    fake.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "STACK_DEMO": demo}
+    env.pop("STACK_MTLS", None)
+    body = script or stack_fn("compose")
+    args = subprocess.run(["bash", "-c", f"ROOT={ROOT} ENV_FILE=/x\n{body}\ncompose up"], env=env, capture_output=True, text=True, check=True).stdout.split()
+    got: dict = {}
+    for f in [a for a in args if a.endswith(".yaml")]:
+        for name in ("tts", "langfuse-clickhouse"):
+            got.setdefault(name, {}).update({k: v for k, v in yaml.safe_load(Path(f).read_text())["services"].get(name, {}).items() if k in ("cpus", "mem_limit")})
+    return got
+
+
+EFFECTIVE_DEMO = {"tts": {"cpus": 2, "mem_limit": "3g"}, "langfuse-clickhouse": {"cpus": 1, "mem_limit": "2560m"}}
+EFFECTIVE_BASE = {"tts": {"cpus": 1, "mem_limit": "2g"}, "langfuse-clickhouse": {"cpus": 1, "mem_limit": "1536m"}}
+
+
+def test_demo_on_the_effective_limits_are_the_demo_ones(tmp_path):
+    assert effective_limits(tmp_path, "1") == EFFECTIVE_DEMO
+
+
+def test_demo_off_the_effective_limits_are_the_base_ones(tmp_path):
+    assert effective_limits(tmp_path, "0") == EFFECTIVE_BASE
+
+
+def test_mutant_demo_overlay_before_the_base_restores_the_base_limits(tmp_path):
+    swapped = stack_fn("compose").replace('-f "$ROOT/deploy/compose.yaml" "$@"', '"$@" -f "$ROOT/deploy/compose.yaml"')
+    assert swapped != stack_fn("compose") and effective_limits(tmp_path, "1", swapped) == EFFECTIVE_BASE
+
+
+def test_mutant_overlay_applied_when_demo_is_off_changes_the_limits(tmp_path):
+    always = stack_fn("compose").replace('[ "${STACK_DEMO:-0}" = 1 ] && set', "true && set")
+    assert always != stack_fn("compose") and effective_limits(tmp_path, "0", always) == EFFECTIVE_DEMO

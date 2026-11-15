@@ -50,6 +50,8 @@ class AnswerRecord(BaseModel):
     first_text_ms: int | None = None
     total_ms: int = Field(ge=0)
     escalation_eid: str | None = None
+    gate_score: float | None = None   # the reply's highest search gate score
+    tags: Annotated[list[str], Field(max_length=10)] = []   # domain tags of the passages shown
     created_at: str
 
     @field_validator("created_at")
@@ -61,7 +63,7 @@ class AnswerRecord(BaseModel):
     @field_validator("passages")
     @classmethod
     def _keys(cls, v: list[dict]) -> list[dict]:
-        keys = {"passage_id", "n", "document", "effective_date", "superseded_by"}
+        keys = {"passage_id", "n", "document", "effective_date", "superseded_by", "tags"}
         if any(set(p) - keys for p in v):
             raise ValueError("unknown passage key")
         return v

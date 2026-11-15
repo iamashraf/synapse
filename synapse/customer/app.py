@@ -120,16 +120,16 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
     async def _invalid(_, e):
         return err(400, "bad_request")  # never the input echo
 
-    def session_of(request: Request, ended_ok: bool = False) -> tuple[str | None, Session]:
+    def session_of(request: Request) -> tuple[str | None, Session]:
         sid = request.cookies.get(cookie)
         s = sessions.get(sid)
-        if s is None or (s.ended and not ended_ok):
+        if s is None or s.ended:
             raise Fail(410, "expired")
         return sid, s
 
     async def up(method: str, path: str, s: Session, body: dict | None = None) -> httpx.Response:
         try:
-            return await upstream.request(method, path, json=body, headers={"X-Keypad-Token": s.keypad or s.fb_keypad})  # fb_keypad: only an ended session has no live token
+            return await upstream.request(method, path, json=body, headers={"X-Keypad-Token": s.keypad})
         except httpx.HTTPError:
             raise Fail(503, "unavailable") from None
 
@@ -264,7 +264,7 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
         async def handler(request: Request):
             if gated:
                 raise Fail(404, "not_found")
-            _, s = session_of(request, ended_ok=kind == "text")  # the transcript stays downloadable after the end
+            _, s = session_of(request)
             r = await up(method, upath.format(id=s.call_id), s, await body_of(request) if method == "POST" else None)
             if r.status_code != 200:
                 raise _fail_from(r)

@@ -344,15 +344,6 @@ def test_csp_unknown_mode_fails_closed_to_strict(mode):
     assert _csp_in_fresh_process(mode).split("; ") == STRICT_DIRECTIVES
 
 
-def test_transcript_downloads_after_the_chat_ended(env):
-    """H1: the transcript route is refused (410) once the session ended, though the page offers the download after the end."""
-    env.start()
-    assert env.c.post("/customer/end", json={}, headers=H).status_code == 200
-    r = env.c.get("/customer/transcript")
-    assert r.status_code == 200 and "withheld" in r.text and env.seen[-1][2]["x-keypad-token"] == KEYPAD
-    assert env.c.post("/customer/chat/messages", json={"text": "x"}, headers=H).status_code == 410  # nothing else reopens
-
-
 def test_feedback_comment_masks_an_email_in_the_gateway_file(env):
     """H2: the gateway's feedback row keeps a typed email address."""
     env.start()

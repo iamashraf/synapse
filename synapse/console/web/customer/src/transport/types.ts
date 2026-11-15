@@ -22,6 +22,9 @@ export interface KeypadInput {
 
 export type From = 'assistant' | 'agent' | 'you' | 'system';
 
+/** The server's word on voice recognition (call-state voice_status). opted_out covers declined and erased. */
+export type VoiceStatus = 'not_enrolled' | 'enrolled' | 'opted_out';
+
 export type TransportEvent =
   | { readonly type: 'started'; readonly ref: string; readonly channel: Channel }
   | { readonly type: 'switched'; readonly to: Channel }
@@ -33,6 +36,7 @@ export type TransportEvent =
   | { readonly type: 'message'; readonly id: string; readonly from: From; readonly text: string; readonly secret?: boolean }
   | { readonly type: 'typing'; readonly on: boolean }
   | { readonly type: 'verification'; readonly tier: Tier }
+  | { readonly type: 'voice'; readonly status: VoiceStatus }
   | { readonly type: 'expect'; readonly kind: Expect }
   | { readonly type: 'secret_error'; readonly reason: 'wrong' | 'dead'; readonly attemptsLeft?: number }
   | { readonly type: 'idle_warning'; readonly on: boolean }

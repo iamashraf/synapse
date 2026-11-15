@@ -3,7 +3,7 @@
  * The verification tier is set only by the transport `verification` event. No secret value is ever an action or a field here.
  */
 import { t } from '../messages';
-import type { Channel, ErrorCode, Expect, From, Tier, TransportEvent } from '../transport/types';
+import type { Channel, ErrorCode, Expect, From, Tier, TransportEvent, VoiceStatus } from '../transport/types';
 
 export type CallPhase = 'idle' | 'perm' | 'denied' | 'connecting' | 'live' | 'hold' | 'agent' | 'recon' | 'ended';
 
@@ -37,12 +37,13 @@ export interface State {
   readonly error: ErrorCode | null;
   readonly feedback: 'open' | 'sent';
   readonly forgot: boolean;
+  readonly voice: VoiceStatus | null;
 }
 
 export const initial: State = {
   page: 'ok', tab: 'call', line: 'main', ref: null, mode: null, done: false, tier: 'none', call: 'idle', ctx: false, muted: false,
   seconds: 0, queue: null, agent: null, items: [], typing: false, expect: null, secretNote: null, chatEnded: false, warn: false,
-  error: null, feedback: 'open', forgot: false,
+  error: null, feedback: 'open', forgot: false, voice: null,
 };
 
 export type UiAction =
@@ -99,6 +100,8 @@ function session(s: State, e: TransportEvent): State {
       return { ...s, typing: e.on };
     case 'verification':
       return { ...s, tier: e.tier };
+    case 'voice':
+      return { ...s, voice: e.status };
     case 'expect':
       return { ...s, expect: e.kind, secretNote: null };
     case 'secret_error':
@@ -136,7 +139,7 @@ export function reduce(s: State, a: Action): State {
     case 'new_session':
       return { ...initial, line: s.line, tab: s.tab, forgot: s.forgot };
     case 'voice_forgotten':
-      return { ...s, forgot: true };
+      return { ...s, forgot: true, voice: 'opted_out' };
     case 'feedback_sent':
       return s.done ? { ...s, feedback: 'sent' } : s;
     case 'started':

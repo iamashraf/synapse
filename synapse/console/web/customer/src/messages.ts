@@ -78,6 +78,7 @@ export const MSG = {
   priv_h: 'Your voice', priv_p: 'If you let us recognise your voice on calls, you can ask us to delete it at any time.',
   priv_btn: 'Forget my voice', priv_why: 'We need to confirm it is you first.',
   priv_done: 'Your voice has been deleted. Next time we will ask the usual questions instead.',
+  priv_off: 'Voice recognition is off. We hold no voiceprint of you. If you change your mind, we will ask you first.',
   priv_failed: 'We could not delete your voice. Please try again.',
   dlg_h: 'Delete your voice?', dlg_p: 'We will delete the voice sample we keep for you. You can still call us, but we will ask you the usual questions instead.',
   dlg_p2: 'This cannot be undone. You can choose to enrol your voice again on a later call.',

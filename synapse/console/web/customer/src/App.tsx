@@ -92,7 +92,7 @@ export function App({ transport, demoPhone }: { transport: CallerTransport; demo
               <CallPanel state={state} actions={actions} lines={lines} down={down} />
               <ChatPanel state={state} actions={actions} down={down} phoneSlot={phoneSlot} />
             </div>
-            <ForgetVoice allowed={state.tier === 'strong_verified'} done={state.forgot} onForget={actions.forgetVoice} />
+            {state.voice === null && !state.forgot ? null : <ForgetVoice allowed={state.tier === 'strong_verified'} done={state.forgot} off={state.voice === 'not_enrolled' || state.voice === 'opted_out'} onForget={actions.forgetVoice} />}
           </>
         )}
       </main>

@@ -1,7 +1,8 @@
-import type { Expect, From, Tier, TransportEvent } from './types';
+import type { Expect, From, Tier, TransportEvent, VoiceStatus } from './types';
 
 const ROLES: Readonly<Record<string, From>> = { caller: 'you', assistant: 'assistant', person: 'agent' };
 const TIERS: ReadonlySet<string> = new Set<Tier>(['none', 'voice_verified', 'strong_verified']);
+const VOICE: ReadonlySet<string> = new Set<VoiceStatus>(['not_enrolled', 'enrolled', 'opted_out']);
 const EXPECTS: ReadonlySet<string> = new Set(['id', 'dob', 'code', 'pin']);
 
 type Frame = Record<string, unknown>;
@@ -34,6 +35,8 @@ export function mapFrame(name: string, raw: string): TransportEvent[] {
   const state = str(data['state']);
   const verification = str(data['verification']);
   if (verification !== undefined && TIERS.has(verification)) out.push({ type: 'verification', tier: verification as Tier });
+  const voice = str(data['voice_status']); // only these three words are read; any other field of the frame is ignored
+  if (voice !== undefined && VOICE.has(voice)) out.push({ type: 'voice', status: voice as VoiceStatus });
   if ('expect' in data) {
     const kind = str(data['expect']);
     out.push({ type: 'expect', kind: kind !== undefined && EXPECTS.has(kind) ? (kind as Expect) : null });

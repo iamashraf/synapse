@@ -40,7 +40,7 @@ function Confirm({ onCancel, onConfirm, failed, busy }: { onCancel: () => void; 
   );
 }
 
-export function ForgetVoice({ allowed, done, onForget }: { allowed: boolean; done: boolean; onForget: () => Promise<boolean> }) {
+export function ForgetVoice({ allowed, done, off, onForget }: { allowed: boolean; done: boolean; off: boolean; onForget: () => Promise<boolean> }) {
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -61,10 +61,12 @@ export function ForgetVoice({ allowed, done, onForget }: { allowed: boolean; don
     <section className="priv" id="priv" aria-labelledby="h-priv">
       <div className="tx">
         <h2 id="h-priv"><Icon name="lock" /> {t('priv_h')}</h2>
-        {done ? null : <p className="hint">{t('priv_p')}</p>}
+        {done || off ? null : <p className="hint">{t('priv_p')}</p>}
       </div>
       {done ? (
         <Alert tone="verified" icon="check" role="status">{t('priv_done')}</Alert>
+      ) : off ? (
+        <p className="hint" role="status">{t('priv_off')}</p>
       ) : (
         <div>
           <button

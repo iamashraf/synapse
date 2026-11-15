@@ -327,7 +327,9 @@ describe('transcript download', () => {
 
 describe('forget my voice', () => {
   it('is not offered until verified', async () => {
-    const { user } = setup();
+    const { emit, open, user } = setup();
+    open('chat');
+    emit({ type: 'voice', status: 'enrolled' });
     const button = screen.getByRole('button', { name: /Forget my voice/ });
     expect(button).toHaveAttribute('aria-disabled', 'true');
     await user.click(button);
@@ -336,7 +338,7 @@ describe('forget my voice', () => {
   it('opens a labelled dialog with focus on Cancel, traps Tab, closes on Escape and returns focus', async () => {
     const { emit, open, user } = setup();
     open('chat');
-    emit({ type: 'verification', tier: 'strong_verified' });
+    emit({ type: 'verification', tier: 'strong_verified' }, { type: 'voice', status: 'enrolled' });
     const opener = screen.getByRole('button', { name: /Forget my voice/ });
     await user.click(opener);
     const dialog = screen.getByRole('dialog', { name: 'Delete your voice?' });
@@ -357,7 +359,7 @@ describe('forget my voice', () => {
   it('shows done only after the server says yes, once, and shows a failure otherwise', async () => {
     const { transport, emit, open, user } = setup();
     open('chat');
-    emit({ type: 'verification', tier: 'strong_verified' });
+    emit({ type: 'verification', tier: 'strong_verified' }, { type: 'voice', status: 'enrolled' });
     let fail: (e: unknown) => void = () => undefined;
     transport.forgetVoice.mockImplementationOnce(() => new Promise<void>((_ok, bad) => { fail = bad; }));
     await user.click(screen.getByRole('button', { name: /Forget my voice/ }));

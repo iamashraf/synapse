@@ -42,11 +42,11 @@ def handler(over):
                 ok = NAMES.get(b["username"]) and b["password"] == PW and ("login", "") not in over
                 if not ok:
                     return self.send(401, {"detail": "no"})
-                self.send_response(200)
+                self.send_response(over.get(("login", "status"), 204))  # the console answers 204, no body
                 self.send_header("set-cookie", f"role={NAMES[b['username']]}")
-                self.send_header("content-length", "2")
+                self.send_header("content-length", "0")
                 self.end_headers()
-                return self.wfile.write(b"{}")
+                return None
             if self.path == "/search":
                 good = self.headers.get("authorization") == f"Bearer {TOKEN}"
                 body = over.get(("POST", "/search"), (200, {"status": "ok", "passages": [{"document": "limits.md", "text": "x"}]}))

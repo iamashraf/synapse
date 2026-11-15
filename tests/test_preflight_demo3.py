@@ -80,6 +80,7 @@ def test_selftest_mode_runs_offline_and_exits_zero(capsys):
 # ---- demo3-preflight-r2: scenarios 1, 2, 7b, 11, the body-print survivor, knowledge with no host port ----
 import json  # noqa: E402
 import subprocess  # noqa: E402
+from pathlib import Path  # noqa: E402
 
 def scen(compose_text=None, tmp_path=None, flows_root=None):
     r = Report()
@@ -168,3 +169,32 @@ def test_every_demo_path_scenario_is_a_check_or_a_named_fixme():
 def test_mutant_no_specialists_reported_as_pass(monkeypatch):
     monkeypatch.setattr(p.specialists, "names", lambda: frozenset())
     assert scen()[0]["scenario 2 specialists defined"] == "FAIL"
+
+
+def test_login_accepts_only_the_real_204_no_body():
+    with fs.serve() as env:  # the fake answers login like the console: 204, empty body
+        assert verdicts(env)[0]["sign in as admin"] == "PASS"
+    with fs.serve({("login", "status"): 200}) as env:
+        assert verdicts(env)[0]["sign in as admin"] == "FAIL"
+
+
+def test_mutant_login_treated_as_200_only_fails_the_selftest(monkeypatch):
+    def only_200(base, name, password):
+        c = p.httpx.Client()
+        st, _ = p.call(c, "POST", f"{base}/api/login", json={"username": name, "password": password})
+        return c if st == 200 else None
+    monkeypatch.setattr(p, "login", only_200)
+    assert p.main(["--selftest"]) != 0
+
+
+@pytest.mark.parametrize("argv", [["--bogus"], ["junk"], ["--selftest", "--bogus"], ["--strict", "x"]])
+def test_unknown_args_fail_closed_exit_2_and_run_nothing(argv, monkeypatch, capsys):
+    monkeypatch.setattr(p, "run", lambda *a, **k: pytest.fail("a run started"))
+    assert p.main(argv) == 2
+    assert "usage" in capsys.readouterr().err.lower()
+
+
+def test_spec_takes_204_login_csrf_from_api_me_and_gates_the_write():
+    spec = (Path(__file__).parent.parent / "e2e/tests/demo3.spec.mjs").read_text()
+    assert "toBe(204)" in spec and "/api/me" in spec and ".csrf" in spec and "r.json()" not in spec
+    assert "DEMO3_ALLOW_WRITES" in spec

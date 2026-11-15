@@ -1,7 +1,7 @@
 // Demo-3 specs for what is on integration-3. Run against the stack that scripts/preflight_demo3.py checked:
 //   npx playwright test tests/demo3.spec.mjs --project=demo3
-// Reads the roster (secrets/demo-roster.md, never printed). Starts, resets and writes nothing, except the routing-mode PUT that sets the
-// mode it just read. NO model is called by any spec in this file, so no spend guard is needed. Live (needs the running console): all of
+// Reads the roster (secrets/demo-roster.md, never printed). Starts, resets and writes nothing, except the routing-mode PUT (gated behind
+// DEMO3_ALLOW_WRITES=1, skipped by default) that sets the mode it just read. NO model is called by any spec in this file, so no spend guard is needed. Live (needs the running console): all of
 // them. Live MODEL (paid, needs the owner-approved run and a spend guard): none active; the fixme specs name theirs.
 // test.fixme titles carry the branch to switch on after its merge.
 import { test, expect, chromium } from '@playwright/test';
@@ -26,8 +26,8 @@ const roster = () => Object.fromEntries(readFileSync(`${ROOT}/secrets/demo-roste
 async function signIn(role) {
   const context = await (await chromium.launch({ channel: 'chromium' })).newContext({ baseURL: CONSOLE });
   const r = await context.request.post('/api/login', { data: { username: ROLES[role], password: roster()[ROLES[role]] } });
-  expect(r.status(), `sign in as ${role}`).toBe(200);
-  return { context, csrf: (await r.json()).csrf };
+  expect(r.status(), `sign in as ${role}`).toBe(204);  // no body; the CSRF token comes from /api/me
+  return { context, csrf: (await (await context.request.get('/api/me')).json()).csrf };
 }
 
 test('RBAC matrix: each role gets the status the route table gives it', async () => {
@@ -40,7 +40,9 @@ test('RBAC matrix: each role gets the status the route table gives it', async ()
   }
 });
 
+// A console WRITE: skipped unless DEMO3_ALLOW_WRITES=1.
 test('routing mode API: read, set the same value back, read again', async () => {
+  test.skip(process.env.DEMO3_ALLOW_WRITES !== '1', 'writes the routing mode; set DEMO3_ALLOW_WRITES=1');
   const { context, csrf } = await signIn('supervisor');
   const { mode } = await (await context.request.get('/api/routing/mode')).json();
   expect([0, 1, 2]).toContain(mode);

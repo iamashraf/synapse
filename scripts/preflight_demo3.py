@@ -59,7 +59,7 @@ def call(client: httpx.Client, method: str, url: str, **kw):
 def login(base: str, name: str, password: str) -> httpx.Client | None:
     c = httpx.Client()
     status, _ = call(c, "POST", f"{base}/api/login", json={"username": name, "password": password})
-    return c if status == 200 else None
+    return c if status == 204 else None  # the console answers 204, no body (synapse/console/auth.py)
 
 
 def check(env: dict, report: Report) -> None:
@@ -211,6 +211,9 @@ def env_from(e=os.environ) -> dict:
 
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if set(argv) - {"--selftest", "--strict"}:  # fail closed: a typo must never start a run
+        print("usage: preflight_demo3.py [--selftest | --strict]", file=sys.stderr)
+        return 2
     if "--selftest" in argv:  # offline: the same checks against the fake stack in tests/fake_stack.py, nothing leaves loopback
         from tests.fake_stack import serve
         with serve() as env:

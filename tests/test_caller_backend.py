@@ -58,7 +58,7 @@ def direct(env, method, path, token="", **kw):
         method, path, headers={"X-Keypad-Token": token} if token else {}, **kw)
 
 
-ROUTES = (("GET", "/transcript/export", None), ("POST", "/voice/forget", {}), ("POST", "/chat-leg", {}),
+ROUTES = (("GET", "/transcript/export", None), ("POST", "/chat-leg", {}),
           ("POST", "/feedback", {"rating": 5}))
 
 
@@ -114,19 +114,6 @@ def test_chat_leg_on_a_pure_chat_call_changes_nothing(env):
     cid = env.start("chat")
     assert env.c.post("/customer/chat/switch", json={}, headers=H).json() == {"channel": "chat"}
     assert env.call(cid)["channel"] == "chat" and not env.disp.meta
-
-
-def test_forget_needs_a_strong_tier_and_is_idempotent(env):
-    cid = env.start("chat")
-    assert env.c.post("/customer/voice/forget", json={}, headers=H).status_code == 409  # not verified: refused, not "expired"
-    assert any(x["action"] == "forget_voiceprint" and x["outcome"] == "refused" for x in env.rows())
-    call = env.call(cid)
-    call["customer_id"], call["record"].tier = "C1001", "voice_verified"  # a customer, but only the partial tier
-    assert env.c.post("/customer/voice/forget", json={}, headers=H).status_code == 409
-    env.call(cid)["record"].tier = "strong_verified"  # mutate swaps the call object: fetch it again
-    r = env.c.post("/customer/voice/forget", json={}, headers=H)
-    assert r.status_code == 200 and r.json() == {"deleted": False}  # nobody enrolled: idempotent, no error
-    assert env.c.post("/customer/voice/forget", json={}, headers=H).json() == {"deleted": False}
 
 
 def test_state_frame_carries_the_tier(env):

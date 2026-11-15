@@ -2042,7 +2042,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     # the caller page's routes: the call's keypad token (caller audience) decides, and each has its own per-call budget,
     # keyed by call id (never by peer, which behind the gateway is every customer) and apart from every staff route
-    export_w, forget_w, leg_w, feedback_w = Window(5, 60.0), Window(5, 60.0), Window(5, 60.0), Window(3, 60.0)
+    export_w, leg_w, feedback_w = Window(5, 60.0), Window(5, 60.0), Window(3, 60.0)
 
     def budget(w, call_id):
         if not w.admit(call_id, clock()):
@@ -2059,20 +2059,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         text = "".join(f"{WHO[l['who']]}: {mask(l['text'], secret)}\n" for l in call.get("transcript") or [] if l.get("final", True))
         audit(call, "transcript_export", "allowed")
         return Response(text, media_type="text/plain; charset=utf-8")
-
-    @app.post("/calls/{call_id}/voice/forget")
-    def voice_forget(call_id: str, _gate=caller_gate("call.voice_forget")):
-        """The caller deletes their own voiceprint; only a strong-verified call may, and a repeat deletes nothing."""
-        budget(forget_w, call_id)
-        with mutate(call_id) as call:
-            if call["state"] == "ended":
-                raise HTTPException(409, "call ended")
-            if not call["customer_id"] or not meets_tier(call["record"].tier, "strong_verified"):
-                audit(call, "forget_voiceprint", "refused", REASON_TIER_TOO_LOW)  # 409, not 403: the page reads 403 as an expired session
-                raise HTTPException(409, REASON_TIER_TOO_LOW)
-            deleted = voiceprints.delete(call["customer_id"])
-            audit(call, "forget_voiceprint", "allowed")
-        return {"deleted": deleted}
 
     @app.post("/calls/{call_id}/chat-leg")
     def chat_leg(call_id: str, _gate=caller_gate("call.chat_leg")):

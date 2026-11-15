@@ -108,4 +108,4 @@ def test_validating_never_activates_or_writes(validators, store, tmp_path, monke
     validators["flow"](example_data(), ACTIVE)
     validators["binding"](BIND, ACTIVE)
     assert not (tmp_path / "flows").exists() and before == [(v.kind, v.name, v.version, v.state) for v in store.all_active()]
-    assert store.list_drafts("flow", after=None, limit=10).items == []
+    assert store.list_drafts("flow", after=None, limit=10).items == ()

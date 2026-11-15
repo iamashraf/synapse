@@ -25,6 +25,7 @@ from synapse.workers.common import safe_tool_result
 
 log = logging.getLogger(__name__)
 HEAD_MAX = 8192
+AUDIT_DEFAULT = "/var/lib/synapse/tools-audit/tools-audit.jsonl"
 
 
 class Refused(Exception):
@@ -79,7 +80,7 @@ class ConnectorRuntime:
         if set(args) != set(want) or not all(isinstance(v, str) and re.fullmatch(want[k], v) for k, v in args.items()):
             self._audit("refused", "tool_bad_params", call_id, name)
             return "Those details were not valid for this tool."
-        try:  # call-state decides tier and cap; no client or no answer is a refusal (fail closed)
+        try:  # call-state decides tier and cap; the tier floor is conn.min_tier, read from the owner's file at start-up, never from args; no client or no answer is a refusal (fail closed)
             gate = await self.client.connector_call(name, conn.min_tier)
         except Exception:
             gate = {"refused": "gate unavailable"}
@@ -147,11 +148,19 @@ def from_env(env=os.environ, client=None) -> ConnectorRuntime | None:
         return None
     host, _, port = env.get("TOOLS_EGRESS_PROXY", "egress:3128").rpartition(":")
     return ConnectorRuntime(env["TOOLS_DB"], load_connectors(env["CONSOLE_CONNECTORS_FILE"]), (host, int(port)),
-                            JsonlAudit(env.get("TOOLS_AUDIT_FILE", "/var/lib/synapse/tools-audit/tools-audit.jsonl"), time.time,
+                            JsonlAudit(env.get("TOOLS_AUDIT_FILE", AUDIT_DEFAULT), time.time,
                                        int(env.get("TOOLS_AUDIT_MAX_BYTES", "10000000"))),
                             [x for x in env.get("TOOLS_CANARY_CALLS", "").split(",") if x], int(env.get("TOOLS_CANARY_PERCENT", "0")), client)
 
 
 def for_call(call_id: str, client) -> list:
-    rt = from_env(client=client)
+    try:
+        rt = from_env(client=client)
+    except Exception as e:  # bad owner config or env: no tools this call, the service keeps running, one audited row
+        log.error("connector tools disabled: %s", type(e).__name__)
+        try:
+            JsonlAudit(os.environ.get("TOOLS_AUDIT_FILE", AUDIT_DEFAULT), time.time).write("worker", "tools.call", "tool:*", "refused", call_id=call_id, reason="tool_config_invalid")
+        except Exception:
+            pass  # the log line above is what is left
+        return []
     return rt.tools(call_id) if rt else []

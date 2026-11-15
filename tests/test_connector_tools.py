@@ -235,3 +235,50 @@ def test_unknown_or_empty_tier_from_the_worker_is_strong_verified(tmp_path):
     h = lost_card_harness(tmp_path, verified=False)
     for need in ("", "bogus"):
         assert h.runner.run(h._real_client.connector_call("lookup_crm", need)) == {"refused": "tier too low"}
+
+
+def test_bad_connector_config_fails_closed_audited_and_does_not_raise(tmp_path, monkeypatch):  # mutant: for_call lets from_env raise
+    bad = tmp_path / "c.json"
+    bad.write_text("{not json")
+    for k, v in {"TOOLS_DB": str(tmp_path / "x.db"), "CONSOLE_CONNECTORS_FILE": str(bad), "TOOLS_AUDIT_FILE": str(tmp_path / "tools-audit.jsonl")}.items():
+        monkeypatch.setenv(k, v)
+    assert connector_tools.for_call("c1", None) == []
+    monkeypatch.setenv("CONSOLE_CONNECTORS_FILE", str(tmp_path / "missing.json"))
+    assert connector_tools.for_call("c1", None) == []
+    rows = audit_rows(tmp_path)
+    assert [r["reason"] for r in rows] == ["tool_config_invalid"] * 2 and rows[0]["outcome"] == "refused"
+    monkeypatch.setenv("TOOLS_AUDIT_FILE", "/proc/nope/a.jsonl")  # even a dead audit sink does not break the call
+    assert connector_tools.for_call("c1", None) == []
+
+
+def test_caller_or_model_supplied_tier_cannot_lower_the_owner_threshold(tmp_path, monkeypatch):  # mutant: args can set need
+    w = active_crm(tmp_path / "a", monkeypatch)  # customer_data, strong_verified from the owner file
+    seen = []
+
+    class Spy:
+        async def connector_call(self, tool, need):
+            seen.append(need)
+            return {"refused": "tier too low"}
+    rt = connector_tools.from_env(client=Spy())
+    for args in ({"cid": "C1001", "min_tier": "unverified"}, {"cid": "C1001", "need": "unverified"}, {"min_tier": "unverified"}):
+        assert run(rt.call("lookup_crm", "c1", args)) == "Those details were not valid for this tool."  # extra or missing keys never reach the gate
+    assert seen == []
+    run(rt.call("lookup_crm", "c1", {"cid": "C1001"}))
+    assert seen == ["strong_verified"] and w.hits == []
+
+
+def test_cap_survives_a_call_state_restart(tmp_path):  # mutant: connector_calls not stored
+    from synapse.callstate.store import Store
+    from tests.test_callstate_ended import call as ended_call
+    db = str(tmp_path / "s.db")
+    Store(db).save_call(ended_call("c1") | {"connector_calls": 4})
+    assert Store(db).load_calls()["c1"]["connector_calls"] == 4
+
+
+def test_cap_is_exactly_five_under_twelve_parallel_calls(tmp_path, monkeypatch):
+    w = active_crm(tmp_path / "a", monkeypatch)
+    h = lost_card_harness(tmp_path / "h", verified=True)
+    async def burst():
+        return await asyncio.gather(*[h._real_client.connector_call("lookup_crm", "strong_verified") for _ in range(12)])
+    out = h.runner.run(burst())
+    assert sum("refused" not in o for o in out) == 5

@@ -141,6 +141,13 @@ class EscalationStore:
                           (ts, actor, field, json.dumps(old), json.dumps(new), reason))
 
     @_guard
+    def last_change(self, field: str) -> tuple[int, str | None, float | None]:
+        """(version, actor, ts) of a setting: the version counts its recorded changes, so it only moves when the value does."""
+        n, = self.conn.execute("SELECT COUNT(*) FROM routing_changes WHERE field = ?", (field,)).fetchone()
+        r = self.conn.execute("SELECT actor, ts FROM routing_changes WHERE field = ? ORDER BY id DESC LIMIT 1", (field,)).fetchone()
+        return (n, r[0], r[1]) if r else (0, None, None)
+
+    @_guard
     def changes(self) -> list[tuple]:
         return [(ts, a, f, json.loads(o), json.loads(n), r) for ts, a, f, o, n, r in self.conn.execute(
             "SELECT ts, actor, field, old, new, reason FROM routing_changes ORDER BY id")]

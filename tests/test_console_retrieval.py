@@ -97,3 +97,10 @@ def test_bad_existing_file_refuses_to_overwrite(env, tmp_path):
     p = tmp_path / "knowledge_settings.json"
     p.write_text(json.dumps({"general_help": {"top_k": 99}}))
     assert put(env.admin).status_code == 503 and "99" in p.read_text()
+
+
+def test_citation_check_comes_before_the_store_read(tmp_path):
+    e = Env(tmp_path, retrieval=RetrievalConfig(None))   # unconfigured store: validation still answers first
+    r = put(e.admin, "products_loans", citation_required=False)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "citation_mandatory"
+    assert rows(e)[-1] == ("retrieval.update", "scope:products_loans", "refused", "citation_mandatory")

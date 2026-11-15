@@ -52,10 +52,10 @@ def build_router(cfg: RetrievalConfig) -> APIRouter:
         ctx, res = request.app.state.ctx, f"scope:{scope}"
         if scope not in SCOPES:
             raise ApiError(404, "not_found", "Nothing was found here.")
-        have = current()
         if scope in CITATION_LOCKED and not body.citation_required:
             audit(ctx, who.user.id, "retrieval.update", res, "refused", "citation_mandatory")
             raise ApiError(422, "citation_mandatory", "Answers for this scope must always carry a citation.")
+        have = current()   # after validation: a refusal never depends on the store
         audit(ctx, who.user.id, "retrieval.update", res, "attempt", "ok")
         raw = {k: v.model_dump(mode="json") for k, v in have.items()} | {scope: body.model_dump(mode="json")}
         fd, tmp = tempfile.mkstemp(dir=cfg.path.parent, prefix=".ks-")

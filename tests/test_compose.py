@@ -539,3 +539,28 @@ def test_demo_overlay_leaves_hardening_untouched():
     demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]
     for s in (v for n, v in demo.items() if n in services()):  # the overlay's own new services bring their own hardening
         assert not {"ports", "user", "cap_drop", "cap_add", "read_only", "security_opt", "privileged"} & s.keys()
+
+
+def test_demo_shares_one_retrieval_settings_file_between_console_and_knowledge():
+    svc, path = demo_doc()["services"], "/data/retrieval/knowledge_settings.json"
+    assert svc["console"]["environment"]["KNOWLEDGE_SETTINGS"] == svc["knowledge"]["environment"]["KNOWLEDGE_SETTINGS"] == path
+    assert "retrieval_cfg:/data/retrieval" in svc["console"]["volumes"]            # the console writes
+    assert "retrieval_cfg:/data/retrieval:ro" in svc["knowledge"]["volumes"]       # knowledge only reads
+    for s in ("console", "knowledge"):
+        assert svc[s]["depends_on"]["retrieval-seed"] == {"condition": "service_completed_successfully"}
+    assert "retrieval_cfg" in demo_doc()["volumes"] and "KNOWLEDGE_SETTINGS" not in (ROOT / "deploy" / "compose.yaml").read_text()
+    assert re.search(r"mkdir -p /data/retrieval && chown app /data/retrieval", (ROOT / "deploy" / "synapse.Dockerfile").read_text())
+
+
+def test_retrieval_seed_writes_valid_defaults_once_and_never_overwrites(tmp_path):
+    import json
+    import sys
+    from synapse.knowledge.settings import RetrievalSettings, load_settings
+    code = demo_doc()["services"]["retrieval-seed"]["command"][2].replace("/data/retrieval", str(tmp_path))
+    f = tmp_path / "knowledge_settings.json"
+    subprocess.run([sys.executable, "-c", code], check=True)
+    assert load_settings(f) == {"general_help": RetrievalSettings(), "products_loans": RetrievalSettings()}
+    assert json.loads(f.read_text())["general_help"] == {"top_k": 3, "temperature": None, "top_p": None, "citation_required": True}
+    f.write_text('{"general_help": {"top_k": 5}}')
+    subprocess.run([sys.executable, "-c", code], check=True)   # second start: exits 0, file untouched
+    assert f.read_text() == '{"general_help": {"top_k": 5}}'

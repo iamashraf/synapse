@@ -51,9 +51,9 @@ describe('web/gateway seams', () => {
       .filter((r) => r.permission !== null)
       .filter((r) => !server.some((role) => role.permissions.includes(r.permission as string) && inNav(role as never, (r.navPath ?? r.path).replace(/:\w+/g, 'x'))))
       .map((r) => r.path);
-    // Routes the server nav does not offer yet: not reachable through RouteOutlet. Remove a path when the server gains its nav item.
-    const notInServerNavYet = ['/team', '/queue', '/alerts', '/quality', '/quality/:cid', '/simulator', '/agents', '/knowledge/answers', '/knowledge/answers/:aid', '/knowledge/documents', '/knowledge/documents/:doc', '/admin/privacy', '/audit'];
-    expect(stranded.filter((p) => !notInServerNavYet.includes(p))).toEqual([]);
-    expect(notInServerNavYet.filter((p) => !stranded.includes(p))).toEqual([]);
+    // NotBuilt stubs (/agents, /knowledge/*, /admin/privacy, /audit): owner decision pending (answer.read, document.approve, admin.erasure.run, audit.read are held by no role; /agents has no API), so no NAV row yet. Remove a path when its row lands.
+    const awaitingOwnerDecision = ['/agents', '/knowledge/answers', '/knowledge/answers/:aid', '/knowledge/documents', '/knowledge/documents/:doc', '/admin/privacy', '/audit'];
+    expect(stranded.filter((p) => !awaitingOwnerDecision.includes(p))).toEqual([]);
+    expect(awaitingOwnerDecision.filter((p) => !stranded.includes(p))).toEqual([]);
   });
 });

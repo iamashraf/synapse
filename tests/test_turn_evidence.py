@@ -104,7 +104,7 @@ def test_each_model_request_is_costed_by_its_model_and_the_summary_is_logged(cap
                               prompt_cached_tokens=0, cache_creation_tokens=0, completion_tokens=1_000_000))
     assert e.ledger.cost_usd("voice") == pytest.approx(12.0)  # sonnet: 2 in + 10 out per million
     with caplog.at_level(logging.INFO):
-        assert log_usage_summary(e.ledger, "c1", None, logging.getLogger("t"))["total"]["cost_usd"] == pytest.approx(12.0)
+        assert log_usage_summary(e.ledger, "c1", None, logging.getLogger("t"), service="agent")["total"]["cost_usd"] == pytest.approx(12.0)
 
 
 def test_the_lists_are_bounded_and_the_rest_counted():

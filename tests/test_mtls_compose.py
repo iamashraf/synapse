@@ -125,7 +125,7 @@ def test_overlay_gives_each_server_its_own_folders_read_only():
 
 def test_every_wired_client_has_a_client_folder_and_an_https_callstate_url():
     s = services(OVERLAY)
-    for name in ("memory", "knowledge", "console", "agent"):
+    for name in ("memory", "knowledge", "console", "agent", "observer"):
         env = s[name]["environment"]
         assert env["TLS_CLIENT_DIR"]
         assert env["CONSOLE_CALLSTATE_URL" if name == "console" else "CALLSTATE_URL"] == "https://callstate:8803"

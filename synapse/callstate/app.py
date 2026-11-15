@@ -51,7 +51,7 @@ from . import flowstate
 from .flowsnap import Flows
 from .store import Store
 from .transcript import mask
-from . import chat_routes, feed, flow_admin, staff, staff_escalation, staff_state, transcript_routes
+from . import chat_routes, feed, flow_admin, signals, staff, staff_escalation, staff_state, transcript_routes
 from .staff_auth import staff_auth
 from .ctx import Ctx
 from .staff_auth import staff_auth
@@ -2137,7 +2137,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx = ctx  # exposed for tests
     staff_check = staff_auth(ctx)  # the admin routes above look it up when called
-    for module in (transcript_routes, chat_routes, staff, staff_state, feed):  # before the "/" mount, which would shadow them
+    for module in (transcript_routes, chat_routes, staff, staff_state, feed, signals):  # before the "/" mount, which would shadow them
         # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
         app.router.routes.extend(module.router(ctx).routes)
     app.router.routes.extend(flow_admin.router(ctx, flows, store_row).routes)

@@ -1,0 +1,38 @@
+import { useEffect, useRef } from 'react';
+import { t } from '../../messages';
+import type { Item, State } from '../../state/machine';
+import { Icon } from '../../ui/Icon';
+
+function Row({ item, agent }: { item: Item; agent: string | null }) {
+  if (item.from === 'system') {
+    return <div className={`sys ${item.text.includes('joined') ? 'human' : ''}`.trim()}><Icon name={item.text.includes('joined') ? 'headset' : 'clock'} small />{item.text}</div>;
+  }
+  const me = item.from === 'you';
+  const person = item.from === 'agent';
+  const who = me ? t('who_you') : person ? t('who_human', agent ?? '') : t('who_ai');
+  return (
+    <div className={`msg ${me ? 'me' : person ? 'agent' : 'bot'}`}>
+      <span className="who"><Icon name={me ? 'user' : person ? 'headset' : 'bot'} small />{who}</span>
+      <div className={`b ${item.secret ? 'sec' : ''}`.trim()}>{item.text}</div>
+    </div>
+  );
+}
+
+/** The chat log. aria-live=polite, so a screen reader hears new messages without losing its place. */
+export function Log({ state }: { state: State }) {
+  const log = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    log.current?.scrollTo({ top: log.current.scrollHeight });
+  }, [state.items.length, state.typing]);
+  return (
+    <div className="log" role="log" aria-live="polite" aria-label={t('chat_log')} tabIndex={0} ref={log}>
+      {state.items.map((item) => <Row key={item.id} item={item} agent={state.agent} />)}
+      {state.typing ? (
+        <>
+          <div className="typing" aria-hidden="true"><i /><i /><i /></div>
+          <span className="sr">{t('s_typing')}</span>
+        </>
+      ) : null}
+    </div>
+  );
+}

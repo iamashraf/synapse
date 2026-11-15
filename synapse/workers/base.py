@@ -66,6 +66,7 @@ class CallDeps:
     channel: str = "voice"  # "voice", "chat" or "chat+voice": from the dispatch metadata, never from the client
     digit_pace: Any = None  # the call's DigitPace (agent.py makes it with the session); None: no pace
     filler_fired: int = 0  # first fillers spoken this call: picks the variant (a count, never text)
+    chat_gate: Any = None  # the chat verification gate (workers/chat_verify.py) on a chat call with SYNAPSE_CHAT_VERIFY=1
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 
     def __post_init__(self):

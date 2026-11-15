@@ -35,7 +35,14 @@ RULES: tuple[Rule, ...] = (
     Rule("P3c", F({"call.chat_send"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}), conditions=("bound_to_call",)),
     Rule("P3s", F({"call.chat_stream"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}),
          conditions=("bound_to_call",)),  # the chat caller reads its own call's stream; no call_open: an ended call replays, then closes
+    Rule("P3u", F({"call.voice_forget"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}),
+         conditions=("bound_to_call", "call_open")),  # the caller page's own-voice erase; the route checks the tier
     Rule("P3a", F({"call.end", "call.closed"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
+    # the caller page's reads and writes on its own call: an export and a feedback also work after the end (the route checks the rest)
+    Rule("P3t", F({"call.transcript_export", "call.feedback"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}),
+         conditions=("bound_to_call",)),
+    Rule("P3w", F({"call.chat_leg"}), listeners=PUBLIC, identities=F({"browser"}), audiences=F({"caller"}),
+         conditions=("bound_to_call", "call_open")),
     Rule("P4", F({"call.read_state", "call.read_record"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call",)),
     Rule("P4L", F({"call.read_state"}), listeners=INTERNAL, identities=SUBJECT_READERS, audiences=CAP,
@@ -74,14 +81,14 @@ RULES: tuple[Rule, ...] = (
          conditions=("bound_to_call",)),
     # the worker's writes of the position, one audit row (hold) or the transcript; the route refuses an ended call itself
     Rule("P5f", F({"call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold",
-                   "call.transcript_write", "call.chat_ack"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
+                   "call.transcript_write", "call.chat_ack", "call.chat_expect"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     # staff routes: the console's identity only (X-Staff-Token is checked by call-state, outside the library); no call binding.
     # The call reads may write one system flow row (lazy expiry), flows_reload writes one flow_store/reloaded row and changes no call
     Rule("P30", F({"staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload",
                    "staff.demo_simulator"}),  # the last: the demo seed's caller list, route present only with SYNAPSE_DEMO_SEED=1
 
          listeners=INTERNAL, identities=F({"console"})),
-    Rule("P31", F({"staff.call_state_read"}), listeners=INTERNAL, identities=F({"console", "e2e"})),
+    Rule("P31", F({"staff.call_state_read", "staff.voice_status", "staff.voice_summary"}), listeners=INTERNAL, identities=F({"console", "e2e"})),
     Rule("P32", F({"staff.bank_counts"}), listeners=INTERNAL, identities=F({"e2e"})),  # stack.sh seed: counts only, no PII
     Rule("P33", F({"staff.customer_forget"}), listeners=INTERNAL, identities=F({"retention"})),  # full forget: the staff/retention identity, no call binding
     Rule("P34", F({"staff.dob_unlock"}), listeners=INTERNAL, identities=F({"retention"})),  # lifts a date-of-birth lock; audited
@@ -95,8 +102,9 @@ _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff
           "memory.save", "memory.forget", "tool.connector_call",
           "escalation.raise", "escalation.cancel", "presence.set", "presence.offline", "escalation.accept",
           "escalation.decline", "call.flag", "routing.edit", "escalation.move",
-          "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.voice_leg", "call.chat_send",
+          "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.chat_expect", "call.voice_leg", "call.chat_send", "call.voice_forget",
           "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
+          "call.chat_leg", "call.feedback",
           "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol", "staff.customer_forget", "staff.dob_unlock",
           "staff.flows_reload", "staff.signal_write", "staff.presence_set", "staff.wrapup", "staff.escalation_accept", "staff.escalation_decline",
           "staff.escalation_say", "staff.escalation_media", "staff.routing_mode_set"}

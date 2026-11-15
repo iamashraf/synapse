@@ -1,0 +1,116 @@
+/* Synapse Bank caller page tokens. Semantic set copied from the console design language; the accent is the customer brand (placeholder teal). Swap this file to re-brand. */
+:root {
+  color-scheme: light;
+  /* surfaces */
+  --bg-app: #F2F4F1;
+  --bg-surface: #FFFFFF;
+  --bg-sunken: #E9ECE8;
+  --bg-hover: #EEF1ED;
+  --bg-selected: #DCEEF1;
+  /* lines */
+  --line: #DDE1DB;
+  --line-strong: #7B847E;
+  /* text */
+  --text: #151A19;
+  --text-2: #444D4A;
+  --text-3: #596360;
+  --text-inverse: #FFFFFF;
+  /* brand accent (selection, links, primary action) */
+  --accent: #0B5A66;
+  --accent-strong: #08434D;
+  --accent-bg: #DCEEF1;
+  --on-accent: #FFFFFF;
+  --focus: #0B5A66;
+  /* semantic: fg = text and icon, bg = tint, bd = outline */
+  --verified: #1B6B3A;  --verified-bg: #E1F2E6;  --verified-bd: #7DBE92;
+  --unverified: #4B5563; --unverified-bg: #E9ECF0; --unverified-bd: #8E98A6;
+  --ai: #5B3BB5;        --ai-bg: #EDE8FA;        --ai-bd: #A794E0;
+  --human: #0A6B66;     --human-bg: #DDF1EF;     --human-bd: #6DBAB5;
+  --warning: #8A5200;   --warning-bg: #FAEED6;   --warning-bd: #D9A24A;
+  --danger: #B3261E;    --danger-bg: #FAE6E4;    --danger-bd: #E08A84;
+  --locked: #8E1F55;    --locked-bg: #F7E4ED;    --locked-bd: #D98BB0;
+  --live: #B83A0B;      --live-bg: #FAE8DF;      --live-bd: #E39A78;
+  /* elevation: overlays only */
+  --shadow-pop: 0 8px 24px rgba(21,26,25,.16), 0 1px 3px rgba(21,26,25,.12);
+  --scrim: rgba(21,26,25,.45);
+  /* type */
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --fs-xs: 12px;  --lh-xs: 16px;
+  --fs-sm: 13px;  --lh-sm: 18px;
+  --fs-md: 14px;  --lh-md: 20px;
+  --fs-lg: 15px;  --lh-lg: 22px;
+  --fs-h3: 16px;  --lh-h3: 24px;
+  --fs-h2: 20px;  --lh-h2: 28px;
+  --fs-h1: 26px;  --lh-h1: 32px;
+  /* space: 4 px base */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px;
+  /* shape */
+  --r-1: 4px; --r-2: 6px; --r-pill: 999px;
+  /* density: comfortable */
+  --row-h: 36px; --ctl-h: 44px; --pad: 16px; --gap: 12px;
+  /* motion */
+  --dur-1: 120ms; --dur-2: 200ms; --dur-3: 320ms;
+  --ease: cubic-bezier(.2,.0,0,1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg-app: #101312;
+    --bg-surface: #181C1B;
+    --bg-sunken: #0C0F0E;
+    --bg-hover: #202524;
+    --bg-selected: #0F2F35;
+    --line: #2C3231;
+    --line-strong: #7C8783;
+    --text: #E9EDEB;
+    --text-2: #B4BDBA;
+    --text-3: #98A29F;
+    --text-inverse: #101312;
+    --accent: #6FD0DE;
+    --accent-strong: #9BE0EA;
+    --accent-bg: #0F2F35;
+    --on-accent: #04181B;
+    --focus: #8FDCE8;
+    --verified: #6FD08F;   --verified-bg: #12301D;   --verified-bd: #2F7A4A;
+    --unverified: #A7B0BC; --unverified-bg: #242A31; --unverified-bd: #5B6673;
+    --ai: #B9A2FF;         --ai-bg: #271F4D;         --ai-bd: #6B54B8;
+    --human: #5ED3CB;      --human-bg: #0E302D;      --human-bd: #2A7D77;
+    --warning: #F0B84F;    --warning-bg: #36280A;    --warning-bd: #8A6317;
+    --danger: #FF8F86;     --danger-bg: #3C1613;     --danger-bd: #8F3A34;
+    --locked: #F08BB6;     --locked-bg: #3B1427;     --locked-bd: #8F3A62;
+    --live: #FF9A6B;       --live-bg: #3A1C0F;       --live-bd: #944B2A;
+    --shadow-pop: 0 8px 24px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06);
+    --scrim: rgba(0,0,0,.6);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-app: #101312;
+  --bg-surface: #181C1B;
+  --bg-sunken: #0C0F0E;
+  --bg-hover: #202524;
+  --bg-selected: #0F2F35;
+  --line: #2C3231;
+  --line-strong: #7C8783;
+  --text: #E9EDEB;
+  --text-2: #B4BDBA;
+  --text-3: #98A29F;
+  --text-inverse: #101312;
+  --accent: #6FD0DE;
+  --accent-strong: #9BE0EA;
+  --accent-bg: #0F2F35;
+  --on-accent: #04181B;
+  --focus: #8FDCE8;
+  --verified: #6FD08F;   --verified-bg: #12301D;   --verified-bd: #2F7A4A;
+  --unverified: #A7B0BC; --unverified-bg: #242A31; --unverified-bd: #5B6673;
+  --ai: #B9A2FF;         --ai-bg: #271F4D;         --ai-bd: #6B54B8;
+  --human: #5ED3CB;      --human-bg: #0E302D;      --human-bd: #2A7D77;
+  --warning: #F0B84F;    --warning-bg: #36280A;    --warning-bd: #8A6317;
+  --danger: #FF8F86;     --danger-bg: #3C1613;     --danger-bd: #8F3A34;
+  --locked: #F08BB6;     --locked-bg: #3B1427;     --locked-bd: #8F3A62;
+  --live: #FF9A6B;       --live-bg: #3A1C0F;       --live-bd: #944B2A;
+  --shadow-pop: 0 8px 24px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06);
+  --scrim: rgba(0,0,0,.6);
+}

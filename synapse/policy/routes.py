@@ -50,8 +50,12 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "GET /calls/{call_id}/chat/inbound": RouteSpec("call.chat_read", _I),
     "POST /calls/{call_id}/chat/inbound/ack": RouteSpec("call.chat_ack", _I),
     "POST /calls/{call_id}/voice-leg": RouteSpec("call.voice_leg", _P),
+    "POST /calls/{call_id}/voice/forget": RouteSpec("call.voice_forget", _P),
     "POST /calls/{call_id}/messages": RouteSpec("call.chat_send", _P),
     "GET /calls/{call_id}/chat/stream": RouteSpec("call.chat_stream", _P),
+    "GET /calls/{call_id}/transcript/export": RouteSpec("call.transcript_export", _P),
+    "POST /calls/{call_id}/chat-leg": RouteSpec("call.chat_leg", _P),
+    "POST /calls/{call_id}/feedback": RouteSpec("call.feedback", _P),
     # staff routes are decided by the guard on the peer's identity alone (the staff token is the route's own check)
     "GET /staff/bank/counts": RouteSpec("staff.bank_counts", _I, static=True),
     "GET /staff/calls": RouteSpec("staff.calls_list", _I, static=True),
@@ -61,6 +65,8 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "POST /calls/{call_id}/signals": RouteSpec("staff.signal_write", _I, static=True),  # the observer identity only
     "GET /staff/flows/adopted": RouteSpec("staff.flows_adopted", _I, static=True),
     "POST /staff/flows/reload": RouteSpec("staff.flows_reload", _I, static=True),
+    "GET /staff/customers/{customer_id}/voice": RouteSpec("staff.voice_status", _I, static=True),  # opt-in status only
+    "GET /staff/voice/summary": RouteSpec("staff.voice_summary", _I, static=True),  # aggregate counts only
     "POST /admin/customers/{customer_id}/forget": RouteSpec("staff.customer_forget", _I, static=True),  # the retention identity only
     "POST /admin/customers/{customer_id}/dob_unlock": RouteSpec("staff.dob_unlock", _I, static=True),  # same identity
     "MOUNT /": RouteSpec("page.read", _P, static=True),

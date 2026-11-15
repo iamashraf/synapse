@@ -41,11 +41,14 @@ async def stream(ctx: Ctx, call_id: str, after: int):
                 sent.add(l["seq"])
                 yield _frame("message", {"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets), "ts": l["at"]}, l["seq"])
         channel = call.get("channel", "voice")
+        tier = getattr(call.get("record"), "tier", "unverified")  # the page words the verification from this
+        cid = call.get("customer_id")  # the call's own customer, never anything from the request; read fresh so an erase shows at once
+        voice = await asyncio.to_thread(ctx.voice_status, cid) if ctx.voice_status and cid else None
         now = ("ended" if call["state"] == "ended" else person_state(call)
-               or ("voice_leg" if channel == "chat+voice" else "ai"), channel)
+               or ("voice_leg" if channel == "chat+voice" else "ai"), channel, tier, voice)
         if now != state:
             state = now
-            yield _frame("state", {"state": now[0], "channel": channel, **({"reason": ended_reason(call) or "hangup"} if now[0] == "ended" else {})})
+            yield _frame("state", {"state": now[0], "channel": channel, "verification": tier, **({"voice_status": voice} if voice else {}), **({"reason": ended_reason(call) or "hangup"} if now[0] == "ended" else {})})
         if now[0] == "ended":
             return
         await asyncio.sleep(POLL_S)
@@ -63,11 +66,21 @@ def router(ctx: Ctx) -> APIRouter:
     r = APIRouter()
     open_streams: dict[str, int] = {}  # per call; chat_stream is async so only the event loop touches it
 
+    def with_raw(call_id, rows):
+        """A row the caller typed as a secret carries `secret` (its kind) and `raw` while the memory slot lives (until ack, the
+        ask's expiry or the call's end). The stored text is only the placeholder."""
+        raw = ctx.chat_raw or {}
+        now = ctx.clock()
+        for row in rows:
+            if (slot := raw.get((call_id, row["id"]))) and slot[2] > now:
+                row["secret"], row["raw"] = slot[0], slot[1]
+        return rows
+
     @r.get("/calls/{call_id}/chat/inbound")
     async def inbound(call_id: str, after: int = Query(0, ge=0, le=2**62), wait: float = Query(0, ge=0, le=25),
                       authorization: str = Header(""), _gate=ctx.gate("call.chat_read")):
         ctx.worker_call(call_id, authorization)
-        read = lambda: asyncio.to_thread(ctx.store.inbound_after, call_id, after)
+        read = lambda: asyncio.to_thread(with_raw, call_id, ctx.store.inbound_after(call_id, after))
         if rows := await read() or not wait:
             return rows
         ev = asyncio.Event()
@@ -92,6 +105,8 @@ def router(ctx: Ctx) -> APIRouter:
                 raise HTTPException(409, "call ended")
             # clamped to the newest stored message: an ack past it must not swallow a message that has not arrived
             call["chat_consumed"] = max(call.get("chat_consumed", 0), min(body.upto, ctx.store.last_inbound(call_id)))
+        for k in [k for k in (ctx.chat_raw or {}) if k[0] == call_id and k[1] <= body.upto]:
+            del ctx.chat_raw[k]
         return Response(status_code=204)
 
     async def counted(call_id: str, after: int):

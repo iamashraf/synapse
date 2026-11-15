@@ -22,5 +22,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "vite.config.ts", "vitest.wire.config.ts", "csp.ts"]
+  "include": ["src", "customer", "vite.config.ts", "vite.customer.config.ts", "vitest.wire.config.ts", "vitest.customer.config.ts", "csp.ts", "csp.customer.ts"]
 }

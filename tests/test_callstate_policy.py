@@ -572,8 +572,12 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "GET /calls/{call_id}/chat/inbound": ("call.chat_read", ("internal",), False),
         "POST /calls/{call_id}/chat/inbound/ack": ("call.chat_ack", ("internal",), False),
         "POST /calls/{call_id}/voice-leg": ("call.voice_leg", ("public",), False),
+        "POST /calls/{call_id}/voice/forget": ("call.voice_forget", ("public",), False),
         "POST /calls/{call_id}/messages": ("call.chat_send", ("public",), False),
         "GET /calls/{call_id}/chat/stream": ("call.chat_stream", ("public",), False),
+        "GET /calls/{call_id}/transcript/export": ("call.transcript_export", ("public",), False),
+        "POST /calls/{call_id}/chat-leg": ("call.chat_leg", ("public",), False),
+        "POST /calls/{call_id}/feedback": ("call.feedback", ("public",), False),
         "POST /calls/{call_id}/voice/verify": ("call.voice_verify", ("internal",), False),
         "POST /calls/{call_id}/dob": ("call.dob_verify", ("internal",), False),
         "POST /calls/{call_id}/reset_verification": ("call.reset_verification", ("internal",), False),
@@ -586,7 +590,7 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "POST /admin/customers/{customer_id}/dob_unlock": ("staff.dob_unlock", ("internal",), True),
         **{f"{m} /staff/{n}": (a, ("internal",), True)  # decided by the guard on the peer's identity; the staff token is the route's own
            for m, n, a in (("GET", "bank/counts", "staff.bank_counts"), ("GET", "calls", "staff.calls_list"),("GET", "calls/{call_id}", "staff.call_read"),
-                           ("GET", "calls/{call_id}/state", "staff.call_state_read"), ("GET", "events", "staff.events_read"),
+                           ("GET", "calls/{call_id}/state", "staff.call_state_read"), ("GET", "customers/{customer_id}/voice", "staff.voice_status"), ("GET", "voice/summary", "staff.voice_summary"), ("GET", "events", "staff.events_read"),
                            ("GET", "flows/adopted", "staff.flows_adopted"), ("POST", "flows/reload", "staff.flows_reload"))},
         "POST /calls/{call_id}/signals": ("staff.signal_write", ("internal",), True),
         "MOUNT /": ("page.read", ("public",), True),
@@ -1118,7 +1122,7 @@ def test_the_call_state_app_has_no_route_without_an_entry_and_the_table_agrees_w
     pending = PENDING_ROWS - _app_keys(app)  # rows ahead of their route: see test_callstate_startup_check
     table = {k: v for k, v in CALLSTATE_ROUTES.items() if k not in pending}
     check_routes(app, table)  # raises naming any route with no entry and any entry with no route
-    check_alignment(table, {k: v for k, v in CALLSTATE.items() if k not in ("POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}", *ESCALATION_ROUTES, *pending)})  # flag rows: see test_callstate_store and test_callstate_demo_simulator
+    check_alignment(table, {k: v for k, v in CALLSTATE.items() if k not in ("POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}", "POST /calls/{call_id}/chat/expect", *ESCALATION_ROUTES, *pending)})  # flag rows: see test_callstate_store and test_callstate_demo_simulator
     for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card"):
         spec = CALLSTATE_ROUTES[f"POST /calls/{{call_id}}/action/{n}"]
         assert (spec.action, spec.listeners, spec.static) == (f"bank.{n}", frozenset({"internal"}), False)

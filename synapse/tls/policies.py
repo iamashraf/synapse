@@ -46,12 +46,18 @@ CALLSTATE = _table({
     "GET /calls/{call_id}/chat/inbound": {"agent"},
     "POST /calls/{call_id}/chat/inbound/ack": {"agent"},
     "POST /calls/{call_id}/voice-leg": {"browser"},
+    "POST /calls/{call_id}/voice/forget": {"browser"},
     "POST /calls/{call_id}/messages": {"browser"},
     "GET /calls/{call_id}/chat/stream": {"browser"},
+    "GET /calls/{call_id}/transcript/export": {"browser"},
+    "POST /calls/{call_id}/chat-leg": {"browser"},
+    "POST /calls/{call_id}/feedback": {"browser"},
     "GET /staff/bank/counts": {"e2e"},
     "GET /staff/calls": {"console"},
     "GET /staff/calls/{call_id}": {"console"},
     "GET /staff/calls/{call_id}/state": {"console", "e2e"},
+    "GET /staff/customers/{customer_id}/voice": {"console", "e2e"},
+    "GET /staff/voice/summary": {"console", "e2e"},
     "GET /staff/events": {"console", "observer"},
     "POST /calls/{call_id}/signals": {"observer"},  # the observer service writes a fixed-enum signal; nothing else of call-state
     "POST /staff/flows/reload": {"console"},
@@ -65,6 +71,7 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/chat/verify/start": {"agent"},
     "POST /calls/{call_id}/chat/verify/code": {"agent"},
     "GET /staff/simulator/phone/{call_id}": {"console"},  # demo only: policy_for drops it while the route is absent
+    "POST /calls/{call_id}/chat/expect": {"agent"},  # only with SYNAPSE_CHAT_VERIFY=1; policy_for drops it otherwise
     "POST /admin/customers/{customer_id}/forget": {"retention"},
     "POST /admin/customers/{customer_id}/dob_unlock": {"retention"},
     "POST /calls/{call_id}/escalate": {"agent"},  # the escalation routes exist only with ESCALATION_HUMANS=1; policy_for drops them otherwise

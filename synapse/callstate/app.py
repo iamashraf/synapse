@@ -21,7 +21,7 @@ import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Path as PathParam, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 import aiohttp
@@ -51,6 +51,7 @@ from . import flowstate
 from .flowsnap import Flows
 from .store import Store
 from .transcript import mask
+from .transcript_routes import Window
 from . import chat_routes, feed, flow_admin, signals, staff, staff_escalation, staff_state, transcript_routes
 from .staff_auth import staff_auth
 from .ctx import Ctx
@@ -60,7 +61,7 @@ from .voiceprints import (DEFAULT_THRESHOLD, REASON_CALL_ENDED, REASON_DOB_LOCKE
 from .watcher import AgentWatcher, LiveKitRoomLister, RoomLister
 from .policy import action_refusal, flow_handoff_refusal, flow_refusal
 from synapse.flow.catalogue import DEFAULT as FLOW_CATALOGUE
-from synapse.guard import redact_keypad
+from synapse.guard import mask_display, redact_keypad
 from synapse.flow.graphview import graph_view
 from synapse.flow.lines import LineUnavailable
 from synapse.flow.machine import Refused
@@ -103,6 +104,8 @@ CHAT_LINES = {"rate": "Please wait a moment before sending another message.",
               "ended": "This chat has ended.",
               "pin_or_card": "Please never type your PIN or card number in the chat. Use the PIN field instead.",
               "not_chat": "This call does not take chat messages."}
+CHAT_HELD = {"id": "[customer ID withheld]", "dob": "[date of birth withheld]", "code": "[code withheld]"}  # what is stored for a secret
+CHAT_EXPECT_TTL = 360.0  # seconds an ask (and the raw text it took) lives
 CHAT_STATUS = {"rate": 429, "session_cap": 429, "too_long": 413, "pin_or_card": 422}
 
 
@@ -186,6 +189,7 @@ def _migrate(db: sqlite3.Connection, pepper: str | None):
             db.execute(f"ALTER TABLE customers ADD COLUMN {col} {decl}")
     db.execute("CREATE TABLE IF NOT EXISTS dob_failure_log(customer_id TEXT, call_id TEXT, at REAL)")  # wall-clock seconds
     db.execute("CREATE TABLE IF NOT EXISTS voice_consent(customer_id TEXT, call_id TEXT, granted_at REAL, revoked_at REAL)")  # wall-clock seconds; no audio or embedding
+    db.execute("CREATE TABLE IF NOT EXISTS voice_optout(customer_id TEXT PRIMARY KEY, status TEXT, at REAL)")  # declined | erased; a tombstone, never a template, audio or feature, never consent
     db.execute("CREATE TABLE IF NOT EXISTS otp(call_id TEXT, customer_id TEXT, code_hash BLOB, expires_at REAL, attempts INT DEFAULT 0, used INT DEFAULT 0)")
     for cid, contact in DEMO_CONTACTS.items():
         db.execute("UPDATE customers SET contact=? WHERE id=? AND contact IS NULL", (contact, cid))
@@ -322,9 +326,20 @@ class ChatCodeBody(BaseModel):
     code: str = Field(pattern=r"^[0-9]{6}$")
 
 
+class ChatExpectBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["id", "dob", "code", "none"]
+
+
 class MessageBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1)  # the body limit caps it; past CHAT_MAX_CHARS the caller gets the fixed line, not a 422
+
+
+class FeedbackBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rating: int = Field(ge=1, le=5)
+    comment: str = Field("", max_length=500)
 
 
 class HandoffBody(BaseModel):
@@ -537,7 +552,7 @@ def token_ok(presented: str, stored_hash: str) -> bool:
 
 
 ENROL_SAMPLES = 3  # clips averaged into one template (piece 11 plan)
-FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}"}  # rows whose route exists only behind an env flag
+FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}", "POST /calls/{call_id}/chat/expect"}  # rows whose route exists only behind an env flag
 
 # shortcut: rows merged ahead of their route (the chat lineage); create_app drops one whose route is absent. Empty it once the route lands
 PENDING_ROWS: set[str] = set()
@@ -589,6 +604,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     if not 0 < voice_threshold < 1:
         raise ValueError("the voiceprint threshold must be between 0 and 1")
     lock_window = env_setting("VOICE_LOCK_WINDOW", "900", float, 0)  # seconds until a failure count lapses
+    seeded = voiceprints is None
     if voiceprints is None:
         voiceprints = VoicePrints()  # fails closed: nobody is enrolled unless the sealed seed loads
         seed = os.environ.get("VOICEPRINT_SEED")
@@ -624,6 +640,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     allowed_hosts = {h.lower() for h in env_list("CALL_ALLOWED_HOSTS", hosts, HOST)}
     # test posture: one switch, read once here, so no request can change it. Without it the reset route does not exist.
     test_posture = os.environ.get("SYNAPSE_TEST_POSTURE") == "1"
+    chat_verify = os.environ.get("SYNAPSE_CHAT_VERIFY") == "1"  # the worker may ask for a secret in chat; off: a number is always refused
+    chat_raw: dict[tuple[str, int], tuple[str, str, float]] = {}  # (call, row id) -> (kind, raw text, expiry); memory only, never stored
     demo_seed = os.environ.get("SYNAPSE_DEMO_SEED") == "1"  # likewise: without it /demo/simulator does not exist
     voice_enrol = os.environ.get("SYNAPSE_VOICE_ENROL") == "1"  # off by default: the route answers 404 without it
     simulator = os.environ.get("SYNAPSE_SIMULATOR") == "1"  # demo only: the phone panel route
@@ -682,7 +700,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.state.decider, app.state.chain = decider, audit_chain  # exposed for tests
     routes = {**CALLSTATE_ROUTES, **(ESCALATION_ROUTES if os.environ.get("ESCALATION_HUMANS") == "1" else {}), **({"POST /test/reset_bank": RouteSpec("test.reset_bank", frozenset({"internal"}), static=True)} if test_posture else {}),
               **({"GET /demo/simulator": RouteSpec("staff.demo_simulator", frozenset({"internal"}), static=True)} if demo_seed else {}),
-              **({"GET /staff/simulator/phone/{call_id}": RouteSpec("staff.simulator_phone", frozenset({"internal"}), static=True)} if simulator else {})}
+              **({"GET /staff/simulator/phone/{call_id}": RouteSpec("staff.simulator_phone", frozenset({"internal"}), static=True)} if simulator else {}),
+              **({"POST /calls/{call_id}/chat/expect": RouteSpec("call.chat_expect", frozenset({"internal"}))} if chat_verify else {})}
     app.state.routes = routes  # the shared table plus the posture route only while it exists
     app.add_middleware(DecisionGuard, starlette_app=app, routes=routes, decider=decider)
     app.add_middleware(BodyLimit, limit=MAX_BODY, wide=(VOICE_ROUTE, MAX_VOICE_BODY),
@@ -719,6 +738,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     bank = store.conn
     _seed(bank)
     _migrate(bank, dob_pepper)
+    if seeded:  # the operator's sealed seed is the demo roster's enrolment: it carries consent, once (an erased customer has no template to re-consent)
+        for (cid,) in bank.execute("SELECT id FROM customers").fetchall():
+            if voiceprints.has(cid) and not bank.execute("SELECT 1 FROM voice_consent WHERE customer_id=?", (cid,)).fetchone():
+                bank.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES (?,?,?)", (cid, "seed", time.time()))
     calls: dict[str, dict] = store.load_calls()  # a cache of the store; the store is the record
     for c in calls.values():  # a handoff that was waiting gets a fresh window: the old clock reading died with the process
         c["pending_at"] = clock()
@@ -981,6 +1004,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 armed.on = True
                 yield
         return Depends(gate)
+    def _ended_ttl() -> float:
+        try:
+            return float(os.environ.get("CALLER_ENDED_TOKEN_SECONDS", "600"))
+        except ValueError:
+            return 600.0
+
     def caller_gate(action):
         """A dependency: the call's browser caller (keypad token) is decided for `action` on the call's facts. An ended call
         evicted from memory is read from the store, so its stream can still replay."""
@@ -989,6 +1018,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if call is None:
                 raise HTTPException(404)
             audience = "caller" if token_ok(x_keypad_token, call["keypad_hash"]) else None
+            end = call.get("ended_at")  # shortcut: a call row without ended_at (older rows) is not bounded
+            if end is not None and time.time() - end > _ended_ttl():
+                audience = None  # the keypad token of an ended call stops working a while after the end
             subject = subject_of(request, audience, call_id)
             with lock:
                 d = decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(call_facts(call)),
@@ -1287,6 +1319,17 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         bank.execute(f"UPDATE customers SET {kind}_failures=?,{kind}_failure_at=? WHERE id=?",
                      (live + 1, row[1] if live else clock(), cid))
 
+    def has_consent(cid) -> bool:
+        return bank.execute("SELECT 1 FROM voice_consent WHERE customer_id=? AND revoked_at IS NULL", (cid,)).fetchone() is not None
+
+    def voice_status(cid) -> str:
+        if voiceprints.has(cid) and has_consent(cid):
+            return "enrolled"
+        return "opted_out" if bank.execute("SELECT 1 FROM voice_optout WHERE customer_id=?", (cid,)).fetchone() else "not_enrolled"
+
+    def tombstone(cid, status) -> None:
+        bank.execute("INSERT OR REPLACE INTO voice_optout(customer_id, status, at) VALUES (?,?,?)", (cid, status, time.time()))
+
     @app.post("/calls/{call_id}/voice/verify")
     def voice_verify(call_id: str, body: VoiceBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.voice_verify")):
         with mutate(call_id) as call:
@@ -1303,7 +1346,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             known = bank.execute("SELECT 1 FROM customers WHERE id=?", (body.customer_id,)).fetchone() is not None
             locked = failures(body.customer_id, "voice") >= MAX_VOICE_FAILURES
             score = voiceprints.score(body.customer_id, np.asarray(body.embedding))
-            consented = bank.execute("SELECT 1 FROM voice_consent WHERE customer_id=? AND revoked_at IS NULL", (body.customer_id,)).fetchone() is not None
+            consented = has_consent(body.customer_id)
             if known and not locked and consented and score is not None and score >= voice_threshold:
                 bank.execute("UPDATE customers SET voice_failures=0, voice_failure_at=NULL WHERE id=?", (body.customer_id,))
                 rec = call["record"]
@@ -1384,7 +1427,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with mutate(call_id) as call:
             if call["state"] == "ended":
                 raise HTTPException(409, REASON_CALL_ENDED)
-            check_caller(call, x_caller_sid)
+            if not (chat_verify and call.get("channel") == "chat"):  # a pure chat call has no participant sid only with SYNAPSE_CHAT_VERIFY on; else the check stays
+                check_caller(call, x_caller_sid)
             if call["customer_id"]:
                 audit(call, "chat_verify_start", "refused", "already verified")
                 raise HTTPException(409, "already verified")
@@ -1414,7 +1458,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with mutate(call_id) as call:
             if call["state"] == "ended":
                 raise HTTPException(409, REASON_CALL_ENDED)
-            check_caller(call, x_caller_sid)
+            if not (chat_verify and call.get("channel") == "chat"):  # a pure chat call has no participant sid only with SYNAPSE_CHAT_VERIFY on; else the check stays
+                check_caller(call, x_caller_sid)
             row = bank.execute("SELECT rowid,customer_id,code_hash,expires_at,attempts FROM otp WHERE call_id=? AND used=0",
                                (call_id,)).fetchone()
             dead = {"verified": False, "attempts_left": 0}
@@ -1473,7 +1518,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, "voice_enrol", "refused", REASON_TIER_TOO_LOW)
                 raise HTTPException(403, REASON_TIER_TOO_LOW)
             if not body.consent:
-                audit(call, "voice_enrol_declined", "allowed")  # no row, no template
+                audit(call, "voice_enrol_declined", "allowed")  # no consent row, no template; only the tombstone
+                tombstone(cid, "declined")
                 return {"enrolled": False}
             if len(body.embeddings) < ENROL_SAMPLES:
                 audit(call, "voice_enrol", "refused", "too few samples")
@@ -1490,13 +1536,38 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 bank.execute("DELETE FROM voice_consent WHERE customer_id=? AND call_id=?", (cid, call_id))
                 audit(call, "voice_enrol", "refused", "store unavailable")
                 raise HTTPException(503, "store unavailable") from None
+            bank.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))  # only now: a fresh consent row and a stored template exist
             audit(call, "voice_enrol", "allowed")
         return {"enrolled": True}
 
-    def revoke_consent(cid, call=None) -> None:
-        n = bank.execute("UPDATE voice_consent SET revoked_at=? WHERE customer_id=? AND revoked_at IS NULL", (time.time(), cid)).rowcount
+    def revoke_consent(cid, call=None) -> None:  # erase: the consent rows are deleted with the template, not just marked
+        n = bank.execute("DELETE FROM voice_consent WHERE customer_id=?", (cid,)).rowcount
         if n and call is not None:
             audit(call, "voice_consent_revoked", "allowed")
+
+    def erase_voice(cid, call) -> bool:
+        """The one erase: template, then consent rows (the audit row names no biometric content)."""
+        deleted = voiceprints.delete(cid)
+        revoke_consent(cid, call)
+        tombstone(cid, "erased")
+        return deleted
+
+    forget_w = Window(5, 60.0)  # the caller page's forget: per call id, apart from every staff route
+
+    @app.post("/calls/{call_id}/voice/forget")
+    def voice_forget(call_id: str, _gate=caller_gate("call.voice_forget")):
+        """The caller page deletes the caller's own voiceprint; only a strong-verified call may, and a repeat deletes nothing."""
+        if not forget_w.admit(call_id, clock()):
+            raise HTTPException(429, "too many requests", headers={"Retry-After": "60"})
+        with mutate(call_id) as call:
+            if call["state"] == "ended":
+                raise HTTPException(409, REASON_CALL_ENDED)
+            if not call["customer_id"] or not tier_ok(call["record"].tier, "forget_voiceprint"):
+                audit(call, "forget_voiceprint", "refused", REASON_TIER_TOO_LOW)  # 409, not 403: the page reads 403 as an expired session
+                raise HTTPException(409, REASON_TIER_TOO_LOW)
+            deleted = erase_voice(call["customer_id"], call)
+            audit(call, "forget_voiceprint", "allowed")
+        return {"deleted": deleted}
 
     @app.delete("/calls/{call_id}/voiceprint")
     def forget_voiceprint(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.forget_voiceprint")):
@@ -1507,8 +1578,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if not call["customer_id"] or not tier_ok(call["record"].tier, "forget_voiceprint"):
                 audit(call, "forget_voiceprint", "refused", REASON_TIER_TOO_LOW)
                 raise HTTPException(403, REASON_TIER_TOO_LOW)
-            deleted = voiceprints.delete(call["customer_id"])
-            revoke_consent(call["customer_id"], call)
+            deleted = erase_voice(call["customer_id"], call)
             audit(call, "forget_voiceprint", "allowed")
         return {"deleted": deleted}
 
@@ -1530,6 +1600,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             log.warning("forget: voiceprint delete failed: %s", type(e).__name__)
             return {"done": False, "remaining": ["voiceprint"]}, "partial: voiceprint"
         revoke_consent(cid)  # after the template is gone; the admin route's own audit row covers it
+        bank.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))  # a full erase keeps nothing of the caller
         return {"done": True}, f"memory={deleted} voiceprint={had_voiceprint}"
 
     @app.post("/calls/{call_id}/forget")
@@ -1577,6 +1648,19 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if not result["done"]:
                 request.scope.setdefault("state", {})["act_failed"] = reason
             return result
+
+    @app.get("/staff/customers/{customer_id}/voice")
+    def staff_voice_status(customer_id: str = PathParam(pattern=r"^C[0-9]{4}$"), x_staff_token: str = Header("")):
+        """The admin console's view of a customer's voice opt-in: two booleans, never a template."""
+        staff_check(x_staff_token)
+        return {"enrolled": voiceprints.has(customer_id), "consent": has_consent(customer_id)}
+
+    @app.get("/staff/voice/summary")
+    def staff_voice_summary(x_staff_token: str = Header("")):
+        """Aggregate counts for the admin console; no customer id, no per-customer row."""
+        staff_check(x_staff_token)
+        n = lambda st: bank.execute("SELECT COUNT(*) FROM voice_optout WHERE status=?", (st,)).fetchone()[0]  # noqa: E731
+        return {"enrolled": sum(has_consent(c) for c in voiceprints._t), "opted_out": n("declined"), "erased": n("erased")}
 
     @app.post("/calls/{call_id}/caller_joined")
     def caller_joined(call_id: str, body: CallerJoined, _gate=worker_gate("call.caller_joined", lapse=True)):
@@ -1626,7 +1710,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if call.get("channel") != "chat":  # a chat call has no participant sid; voice and chat+voice keep the check
                 check_caller(call, x_caller_sid, read=True)
             flow_expire(call)  # a read that may write a system flow row: lazy expiry
-            extra = {"voice_enrolled": voiceprints.has(call["customer_id"])} if voice_enrol and call["customer_id"] else {}  # only with the flag: the shape is unchanged without it
+            extra = ({"voice_enrolled": voiceprints.has(call["customer_id"]),
+                      "voice_optin": voiceprints.has(call["customer_id"]) and has_consent(call["customer_id"]),
+                      "voice_status": voice_status(call["customer_id"])}  # status only, never a template
+                     if voice_enrol and call["customer_id"] else {})  # only with the flag: the shape is unchanged without it
             return {**call["record"].model_dump(), **extra, "dob_locked": bool(call["customer_id"] and dob_locked(call["customer_id"])),
                     "chat_consumed": call.get("chat_consumed", 0),
                     "transcript_next_seq": (call["transcript"][-1]["seq"] + 1) if call.get("transcript") else 0}
@@ -1968,6 +2055,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise ValueError("ended reason must be one of " + ", ".join(sorted(ENDED_REASONS)))
         with mutate(call["id"]) as c:
             c["state"], c["ended_reason"], c["ended_at"] = "ended", reason, time.time()
+            c.pop("chat_expect", None)
+            for k in [k for k in chat_raw if k[0] == call["id"]]:  # a secret never outlives its call
+                del chat_raw[k]
             c["pending_handoff"] = c["pending"] = None  # a join after the end is refused; a confirmation never outlives its call
             for r, n in (c.get("chat") or {}).pop("refused", {}).items():  # before the end's own row, which sets the span outcome
                 if fold_left(n):
@@ -2018,6 +2108,62 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         decider.outcome(request, subject, "call.end", ok=True, call_id=call_id, customer=call["customer_id"])
         return out
 
+    # the caller page's routes: the call's keypad token (caller audience) decides, and each has its own per-call budget,
+    # keyed by call id (never by peer, which behind the gateway is every customer) and apart from every staff route
+    export_w, leg_w, feedback_w = Window(5, 60.0), Window(5, 60.0), Window(3, 60.0)
+
+    def budget(w, call_id):
+        if not w.admit(call_id, clock()):
+            raise HTTPException(429, "too many requests", headers={"Retry-After": "60"})
+
+    WHO = {"caller": "Caller", "agent": "Assistant", "person": "Person"}
+
+    @app.get("/calls/{call_id}/transcript/export")
+    def transcript_export(call_id: str, _gate=caller_gate("call.transcript_export")):
+        """The caller's own transcript as a text attachment: final lines of both channels in order, masked again here."""
+        budget(export_w, call_id)
+        call = fresh(call_id)
+        secret = (call.get("keypad_token", ""), call.get("worker_token", ""))
+        text = "".join(f"{WHO[l['who']]}: {mask(l['text'], secret)}\n" for l in call.get("transcript") or [] if l.get("final", True))
+        audit(call, "transcript_export", "allowed")
+        return Response(text, media_type="text/plain; charset=utf-8")
+
+    @app.post("/calls/{call_id}/chat-leg")
+    def chat_leg(call_id: str, _gate=caller_gate("call.chat_leg")):
+        """A voice caller adds a chat leg to the same call: the channel becomes chat+voice. A chat call stays as it is."""
+        budget(leg_w, call_id)
+        call = get_call(call_id)
+        if call["state"] == "ended":
+            raise HTTPException(409, "call ended")
+        if call.get("channel", "voice") == "voice":
+            try:  # before any state changes: a failure leaves the call a voice call
+                dispatcher.set_room_metadata(call["room"], json.dumps({"channel": "chat+voice"}))
+            except Exception:
+                raise HTTPException(502, "chat unavailable") from None
+        with mutate(call_id) as c:
+            if c["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            if c["channel"] == "voice":
+                c["channel"] = "chat+voice"
+            audit(c, "chat_leg", "allowed")
+            return {"channel": c["channel"]}
+
+    @app.post("/calls/{call_id}/feedback")
+    def feedback(call_id: str, body: FeedbackBody, _gate=caller_gate("call.feedback")):
+        """One rating and a short comment after the call; the comment is masked before it is stored, and no row carries it."""
+        budget(feedback_w, call_id)
+        with mutate(call_id) as call:
+            if call["state"] != "ended":
+                raise HTTPException(409, "call not ended")
+            if call.get("feedback_done"):
+                raise HTTPException(409, "already sent")
+            call["feedback_done"] = True
+            at = datetime.fromtimestamp(time.time(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.feedback",
+                               "data": {"rating": body.rating, "comment": mask_display(body.comment)}}])
+            audit(call, "feedback", "allowed")
+        return {"state": "thanks"}
+
     @app.post("/calls/{call_id}/voice-leg")
     def voice_leg(call_id: str, request: Request, x_keypad_token: str = Header("")):
         """A chat caller adds a voice leg to the same call: the channel becomes chat+voice, the room says so, and the caller
@@ -2058,6 +2204,21 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         decider.outcome(request, subject, "call.voice_leg", ok=True, call_id=call_id, customer=call["customer_id"])
         return out
 
+    if chat_verify:
+        @app.post("/calls/{call_id}/chat/expect")
+        def chat_expect(call_id: str, body: ChatExpectBody, _gate=worker_gate("call.chat_expect")):
+            """The worker is about to ask for a secret: the caller's next message is taken as `kind` (or `none` to stop)."""
+            with mutate(call_id) as call:
+                if call["state"] == "ended":
+                    raise HTTPException(409, "call ended")
+                if call.get("channel", "voice") not in ("chat", "chat+voice"):
+                    raise HTTPException(409, "not a chat call")
+                if body.kind == "none":
+                    call.pop("chat_expect", None)
+                else:
+                    call["chat_expect"] = {"kind": body.kind, "until": clock() + CHAT_EXPECT_TTL}
+            return {"kind": body.kind}
+
     @app.post("/calls/{call_id}/messages")
     def message(call_id: str, body: MessageBody, request: Request, x_keypad_token: str = Header("")):
         # order: token, channel, limits, then the PIN and card guard, then the masked turn is stored for the worker's long-poll
@@ -2091,7 +2252,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 reason = ("rate" if len(chat["recent"]) >= CHAT_RATE else "session_cap" if chat["count"] >= CHAT_MAX_MESSAGES
                           else "too_long" if len(body.text) > CHAT_MAX_CHARS else None)
                 # shortcut: any 4+ digit run is refused (a year or an amount too), the house's fail-safe redactor; narrow it if callers trip on it
-                guarded = reason is None and "[number withheld]" in redact_keypad(body.text, bare=False)
+                ask = call.get("chat_expect") if chat_verify else None
+                ask = ask["kind"] if ask and now < ask["until"] else None
+                guarded = reason is None and not ask and "[number withheld]" in redact_keypad(body.text, bare=False)
                 if not reason and not guarded:  # written before the counts and the store, so a failed write leaves both alone
                     decider.attempt(subject, d, call_id=call_id, customer=customer)
                 if not reason:  # a guarded message counts toward the limits, as an accepted one does
@@ -2111,7 +2274,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         fold_chat(call, reason, CHAT_FOLD)
                     raise HTTPException(CHAT_STATUS[reason], CHAT_LINES[reason])
                 try:  # in the counters' transaction; the store masks again, but only this call knows its own tokens
-                    store.add_inbound_chat(call_id, mask(body.text, (call.get("keypad_token", ""), call.get("worker_token", ""))))
+                    row = store.add_inbound_chat(call_id, CHAT_HELD[ask] if ask else mask(body.text, (call.get("keypad_token", ""), call.get("worker_token", ""))))
+                    for k in [k for k, v in chat_raw.items() if v[2] <= now]:
+                        del chat_raw[k]
+                    if ask:
+                        call.pop("chat_expect", None)  # one message per ask: the worker asks again before each
+                        chat_raw[(call_id, row["id"])] = (ask, body.text, now + CHAT_EXPECT_TTL)
                 except ValueError as e:
                     if str(e) == "unknown call":
                         raise HTTPException(404) from None
@@ -2152,9 +2320,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         log.warning("staff routes are served without TLS: loopback and the shared staff token are the only protection")
     ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh,
               fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit, caller_gate=caller_gate,
-              wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock)
+              wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw,
+              voice_status=voice_status if voice_enrol else None)
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
-    app.state.ctx = ctx  # exposed for tests
+    app.state.ctx, app.state.chat_raw = ctx, chat_raw  # exposed for tests
     staff_check = staff_auth(ctx)  # the admin routes above look it up when called
     for module in (transcript_routes, chat_routes, staff, staff_state, feed, signals):  # before the "/" mount, which would shadow them
         # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route

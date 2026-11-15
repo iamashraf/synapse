@@ -240,3 +240,36 @@ def test_phone_route_for_an_ended_call_is_404(phone_env):
     start(e)
     e.app.state.calls[e.id]["state"] = "ended"
     assert phone(e).status_code == 404 and e.id not in e.app.state.otp_outbox
+
+
+def chat_env(tmp_path, monkeypatch, flag=True):
+    """A pure chat call: no participant has joined, so the call holds no caller sid and the worker sends none."""
+    monkeypatch.setenv("SYNAPSE_CHAT_VERIFY", "1") if flag else monkeypatch.delenv("SYNAPSE_CHAT_VERIFY", raising=False)
+    e = make_env(tmp_path, clock=Clock())
+    j = e.c.post("/calls", json={"channel": "chat"}).json()
+    e.id, e.auth = j["call_id"], {"Authorization": f"Bearer {e.app.state.calls[j['call_id']]['worker_token']}"}
+    return e
+
+
+def test_pure_chat_call_verifies_without_a_participant_sid(tmp_path, monkeypatch):
+    e = chat_env(tmp_path, monkeypatch)
+    assert start(e).json() == {"sent": True}
+    assert code(e, sent(e)).json() == {"verified": True}
+    assert record(e)["tier"] == "strong_verified"
+
+
+def test_chat_plus_voice_call_still_needs_the_callers_sid(tmp_path, monkeypatch):
+    e = chat_env(tmp_path, monkeypatch)
+    e.app.state.calls[e.id]["channel"] = "chat+voice"  # the switch to voice (the /voice-leg route), as the e2e test pins it
+    r = start(e)
+    assert (r.status_code, r.json()) == (409, {"detail": "caller not joined"})
+    assert e.id not in e.app.state.otp_outbox
+    assert code(e, "123456").status_code == 409
+
+
+def test_pure_chat_call_keeps_the_sid_check_with_the_flag_unset(tmp_path, monkeypatch):
+    e = chat_env(tmp_path, monkeypatch, flag=False)
+    r = start(e)
+    assert (r.status_code, r.json()) == (409, {"detail": "caller not joined"})
+    assert e.id not in e.app.state.otp_outbox
+    assert code(e, "123456").status_code == 409

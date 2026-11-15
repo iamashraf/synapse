@@ -30,8 +30,9 @@ class ChatReader:
     advancing the cursor (the in-memory cursor still drives the poll)."""
 
     def __init__(self, source: InboundSource, session, post: Callable[[str, str], bool], cursor: int = 0,
-                 item_wait: float = ITEM_WAIT):
+                 item_wait: float = ITEM_WAIT, gate=None):
         self._source, self._session, self._post, self.cursor, self._item_wait = source, session, post, cursor, item_wait
+        self._gate = gate  # the chat verification gate (workers/chat_verify.py), when one runs
         self._seen: set[int] = set()  # fed but not confirmed (the item never showed): never fed twice
 
     async def run(self) -> None:
@@ -55,6 +56,9 @@ class ChatReader:
         if eid <= self.cursor or eid in self._seen:
             return
         self._seen.add(eid)
+        if self._gate is not None and self._gate.kind_of(ev):  # a typed ID, date of birth or code: no model message, no history, no turn
+            await self._gate.take(ev)
+            return await self._advance(eid)
         sess = self._session
         # masked here too (call-state already masks what it stores): the hook's StopResponse path posts this text as it is
         msg = llm.ChatMessage(role="user", content=[mask_display(str(ev["text"]), sess.userdata.call_id)])
@@ -91,6 +95,9 @@ class ChatReader:
             if not lost:  # a lost turn keeps its id: if the session records it late, it is still typed
                 self._source.typed_ids.discard(msg.id)
             sess.off("conversation_item_added", on_item)
+        await self._advance(eid)
+
+    async def _advance(self, eid: int) -> None:
         self.cursor = eid
         self._seen.discard(eid)
         try:  # after the transcript line is queued; a failed ack only means the next restart re-reads from the older id

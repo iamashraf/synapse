@@ -6,7 +6,7 @@ const RAW_HTML_MESSAGE =
   'Raw HTML is banned (spec 6.4). Render text through React, and caller or model text through UntrustedText.';
 
 export default tseslint.config(
-  { ignores: ['dist', 'node_modules'] },
+  { ignores: ['dist', 'dist-customer', 'node_modules'] },
   js.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],
@@ -43,5 +43,11 @@ export default tseslint.config(
       'no-eval': 'error',
       'no-implied-eval': 'error',
     },
+  },
+  {
+    // Secrets never reach a log: no console in the customer page (tests may spy on it).
+    files: ['customer/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}', 'customer/src/test/**'],
+    rules: { 'no-console': 'error' },
   },
 );

@@ -36,6 +36,41 @@
       "flow": "chat_to_call_line",
       "version": "v001",
       "exposure": "public"
+    },
+    "balance": {
+      "label": "Balance and recent activity",
+      "number": null,
+      "flow": "main_line",
+      "version": "v004",
+      "exposure": "public"
+    },
+    "dispute": {
+      "label": "Dispute a charge",
+      "number": null,
+      "flow": "main_line",
+      "version": "v004",
+      "exposure": "public"
+    },
+    "replace_card": {
+      "label": "Replace a card",
+      "number": null,
+      "flow": "main_line",
+      "version": "v004",
+      "exposure": "public"
+    },
+    "loans": {
+      "label": "Loans and rates",
+      "number": null,
+      "flow": "product_line",
+      "version": "v001",
+      "exposure": "public"
+    },
+    "general": {
+      "label": "Branch hours and fees",
+      "number": null,
+      "flow": "chat_to_call_line",
+      "version": "v001",
+      "exposure": "public"
     }
   }
 }

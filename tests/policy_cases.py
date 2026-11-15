@@ -115,9 +115,22 @@ for act in ("call.end", "call.closed"):
 add("P3v", "caller adds a voice leg", BROWSER_CALLER, "call.voice_leg", call_res(), OPEN, True)
 add("P3v", "voice leg of another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.voice_leg", call_res(), OPEN, False, reason="bad token")
 add("P3v", "voice leg with no token", BROWSER_ANON, "call.voice_leg", call_res(), OPEN, False, "P29", "wrong audience")
+add("P3u", "caller voice_forget", BROWSER_CALLER, "call.voice_forget", call_res(), OPEN, True)
+add("P3u", "voice_forget after the end", BROWSER_CALLER, "call.voice_forget", call_res(), ENDED, False, reason="call ended")
+add("P3u", "voice_forget with no token", BROWSER_ANON, "call.voice_forget", call_res(), OPEN, False, "P29", "wrong audience")
+add("P3u", "voice_forget of another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.voice_forget", call_res(), OPEN, False, reason="bad token")
 add("P3v", "voice leg after the end", BROWSER_CALLER, "call.voice_leg", call_res(), ENDED, False, reason="call ended")
 add("P3c", "caller sends a chat message", BROWSER_CALLER, "call.chat_send", call_res(), OPEN, True)
 add("P3c", "chat message to another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.chat_send", call_res(), OPEN, False, reason="bad token")
+for act in ("call.transcript_export", "call.feedback"):
+    add("P3t", f"caller {act}", BROWSER_CALLER, act, call_res(), OPEN, True)
+    add("P3t", f"caller {act} after the end", BROWSER_CALLER, act, call_res(), ENDED, True)
+    add("P3t", f"{act} of another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), act, call_res(), OPEN, False, reason="bad token")
+    add("P3t", f"{act} with no token", BROWSER_ANON, act, call_res(), OPEN, False, "P29", "wrong audience")
+for act in ("call.chat_leg",):
+    add("P3w", f"caller {act}", BROWSER_CALLER, act, call_res(), OPEN, True)
+    add("P3w", f"{act} after the end", BROWSER_CALLER, act, call_res(), ENDED, False, reason="call ended")
+    add("P3w", f"{act} with no token", BROWSER_ANON, act, call_res(), OPEN, False, "P29", "wrong audience")
 add("P3c", "chat message with no token", BROWSER_ANON, "call.chat_send", call_res(), OPEN, False, "P29", "wrong audience")
 add("P3c", "chat message on the internal listener", replace(BROWSER_CALLER, listener="internal"), "call.chat_send", call_res(), OPEN, False, "P29", "wrong listener")
 add("P3s", "caller reads the chat stream", BROWSER_CALLER, "call.chat_stream", call_res(), OPEN, True)
@@ -254,7 +267,7 @@ add("P10", "search with a memory ticket", AGENT_MEM, "knowledge.search", call_re
 FLOW_READS = ("call.flow_read", "call.flow_graph_read", "call.chat_read")
 VOICE_LOGIN = ("call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint", "call.forget_me",
                "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol")
-FLOW_WRITES = ("call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack")
+FLOW_WRITES = ("call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.chat_expect")
 for rule, acts in (("P4f", FLOW_READS), ("P5f", FLOW_WRITES), ("P5v", VOICE_LOGIN)):
     for act in acts:
         add(rule, f"agent {act}", AGENT_CAP, act, call_res(), OPEN, True)
@@ -266,16 +279,16 @@ for rule, acts in (("P4f", FLOW_READS), ("P5f", FLOW_WRITES), ("P5v", VOICE_LOGI
 
 # P30 / P31 staff routes: identity only, no call binding
 STAFF_S1 = ("staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload")
-for act in STAFF_S1 + ("staff.call_state_read",):
-    rule, who = ("P31", ("console", "e2e")) if act == "staff.call_state_read" else ("P30", ("console",))
+for act in STAFF_S1 + ("staff.call_state_read", "staff.voice_status", "staff.voice_summary"):
+    rule, who = ("P31", ("console", "e2e")) if act in ("staff.call_state_read", "staff.voice_status", "staff.voice_summary") else ("P30", ("console",))
     for ident in who:
         add(rule, f"{act} from {ident}", Subject(ident, "internal"), act, Resource("staff"), ctx(), True)
     add(rule, f"{act} from the agent", AGENT_CAP, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
     add(rule, f"{act} from the browser", replace(BROWSER_ANON, listener="internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
     add(rule, f"{act} on public", Subject("console", "public"), act, Resource("staff"), ctx(), False, "P29", "wrong listener")
     add(rule, f"{act} with no identity", Subject(None, "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
-for act in STAFF_S1 + ("staff.call_state_read",):
-    add("P31" if act == "staff.call_state_read" else "P30", f"{act} from owner-cli", Subject("owner-cli", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
+for act in STAFF_S1 + ("staff.call_state_read", "staff.voice_status", "staff.voice_summary"):
+    add("P31" if act in ("staff.call_state_read", "staff.voice_status", "staff.voice_summary") else "P30", f"{act} from owner-cli", Subject("owner-cli", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
 
 # P36 the observer service: it reads the event feed and writes signals, nothing else (deny by default)
 OBS = Subject("observer", "internal")

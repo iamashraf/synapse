@@ -23,6 +23,7 @@ from synapse.tracing import emit_span
 from synapse.workers import fixed_audio, lines, pace
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
 from synapse.workers.chat_inbound import ChatReader
+from synapse.workers.chat_verify import chat_verify_gate
 from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, flush_job, load_prompts,
                                     channel_of, log_turn_metrics, once, parse_channel, parse_job_meta, prewarm, report_caller_joined,
                                     report_closed, retry_first_report, save_call_memory, vad_min_silence)
@@ -484,7 +485,8 @@ async def entrypoint(ctx: JobContext):
                 return True
             except asyncio.QueueFull:
                 return False
-        background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed).run()))
+        deps.chat_gate = chat_verify_gate(channel, client, post)
+        background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed, gate=deps.chat_gate).run()))
 
 
 def _running() -> bool:

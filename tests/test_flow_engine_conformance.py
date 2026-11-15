@@ -4,6 +4,8 @@ import dataclasses
 from pathlib import Path
 
 import pytest
+
+pytest.importorskip("langgraph")
 from langgraph.types import Command
 
 from flow_fixtures import mutate

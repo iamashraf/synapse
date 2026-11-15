@@ -46,7 +46,8 @@ class Client:
 def ctx(client):
     said = []
     session = SimpleNamespace(say=said.append)
-    deps = SimpleNamespace(client=client, freeze_lock=asyncio.Lock(), call_id="c1", engine=None)
+    deps = SimpleNamespace(client=client, freeze_lock=asyncio.Lock(), call_id="c1", engine=None, lines=lines.for_channel("voice"))
+    session.userdata = deps  # the real RunContext has both: context.userdata and context.session.userdata
     return SimpleNamespace(userdata=deps, session=session, with_filler=lambda *a, **k: contextlib.nullcontext()), said
 
 

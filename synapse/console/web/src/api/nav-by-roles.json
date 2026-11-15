@@ -51,7 +51,10 @@
       "lines.bind",
       "users.manage",
       "teams.manage",
-      "studio.chat"
+      "studio.chat",
+      "tools.read",
+      "tools.draft",
+      "tools.transition"
     ]
   },
   "admin+agent": {
@@ -122,7 +125,10 @@
       "lines.bind",
       "users.manage",
       "teams.manage",
-      "studio.chat"
+      "studio.chat",
+      "tools.read",
+      "tools.draft",
+      "tools.transition"
     ]
   },
   "admin+supervisor": {
@@ -186,7 +192,10 @@
       "lines.bind",
       "users.manage",
       "teams.manage",
-      "studio.chat"
+      "studio.chat",
+      "tools.read",
+      "tools.draft",
+      "tools.transition"
     ]
   },
   "agent": {

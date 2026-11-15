@@ -63,7 +63,7 @@ BLOCK = ("list_cards", "request_freeze", "confirm_freeze", "freeze_card")
 MIN_TIER: dict[str, tuple[str, bool]] = {
     **dict.fromkeys(BLOCK, ("voice_verified", True)),
     **dict.fromkeys(("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card", "order_card",
-                     "memory.recall", "card.last4", "handoff", "verify"), ("strong_verified", True)),
+                     "memory.recall", "card.last4", "handoff", "verify", "tool.connector_call"), ("strong_verified", True)),
     **dict.fromkeys(("voice.enrol", "forget_me", "forget_voiceprint", "memory.forget"), ("strong_verified", False)),
 }
 

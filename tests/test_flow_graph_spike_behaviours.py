@@ -6,6 +6,8 @@ import asyncio
 import time
 
 import pytest
+
+pytest.importorskip("langgraph")
 from fake_llm import call, calls
 from session_harness import harness, lost_card_harness
 from test_confirm import R1, R2, bank_actions, hear_while, in_task, speaking, transcript

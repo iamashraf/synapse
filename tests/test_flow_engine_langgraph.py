@@ -5,6 +5,8 @@ import logging
 
 import httpx
 import pytest
+
+pytest.importorskip("langgraph")
 from flow_registry_fixtures import v002_flows
 from session_harness import BASE, FakeDispatcher
 from test_worker_flow_engine import CALL, DOC, FakeClient, FakeSession, clock, d, tick  # noqa: F401 (clock is a fixture)

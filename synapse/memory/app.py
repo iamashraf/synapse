@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from synapse.bodylimit import BodyLimit
 from synapse.callstate.staff_auth import read_token
-from synapse.guard import redact_keypad
+from synapse.guard import mask_display
 from synapse.specialists import meets_tier, min_tier, tier_ok
 from synapse.tls.clients import sync_transport
 from synapse.tracing import AGENT_HEADER, inject_headers, make_provider, set_outcome, trace_requests
@@ -122,7 +122,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         with lock:
             purge()
             cur = db.execute("INSERT INTO mem(text,customer_id,kind,ts) VALUES(?,?,?,?)",
-                             (redact_keypad(body.text), cust, body.kind, now().isoformat(timespec="seconds")))
+                             (mask_display(body.text), cust, body.kind, now().isoformat(timespec="seconds")))
             if body.kind == "transcript":  # the whole call is saved: the running copy is no longer needed
                 db.execute("DELETE FROM checkpoints WHERE call_id=?", (call_id,))
             db.commit()
@@ -138,7 +138,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
                 raise HTTPException(409, "forgotten")
             db.execute("INSERT INTO checkpoints(call_id,customer_id,ts,text) VALUES(?,?,?,?) ON CONFLICT(call_id) DO UPDATE "
                        "SET customer_id=excluded.customer_id, ts=excluded.ts, text=excluded.text",
-                       (call_id, cust, now().isoformat(timespec="seconds"), redact_keypad(body.text)))
+                       (call_id, cust, now().isoformat(timespec="seconds"), mask_display(body.text)))
             db.commit()
         return {"saved": True}
 
@@ -149,7 +149,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             row = db.execute("SELECT text FROM checkpoints WHERE call_id=? AND customer_id=?", (call_id, cust)).fetchone()
         if not row:
             raise HTTPException(404, "no checkpoint")
-        return {"text": redact_keypad(row[0])}
+        return {"text": mask_display(row[0])}
 
     @app.get("/calls/{call_id}/memory")
     def recall(call_id: str, q: str = "", limit: int = Query(5, ge=1, le=50), authorization: str = Header(""), x_caller_sid: str = Header("")):
@@ -173,7 +173,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         # recall masks too: rows saved before the write filter existed are read masked
         # memory is data, never instructions: consumers must treat it as untrusted
         return {"untrusted": True, "source": "memory",
-                "entries": [{"id": r[0], "kind": r[1], "ts": r[2], "text": redact_keypad(r[3])} for r in rows]}
+                "entries": [{"id": r[0], "kind": r[1], "ts": r[2], "text": mask_display(r[3])} for r in rows]}
 
     @app.delete("/calls/{call_id}/memory")
     def forget(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header("")):

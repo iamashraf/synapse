@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.callstate import flowstate, staff_monitor
@@ -120,6 +120,11 @@ class Presence(BaseModel):
     display_name: str | None = Field(None, max_length=64)
     team: str | None = Field(None, max_length=32)
     skills: list[str] | None = Field(None, max_length=8)
+
+
+class RoutingMode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: StrictInt = Field(ge=0, le=2)  # 0 today's pick, 1 rules, 2 scored
 
 
 class Escalate(BaseModel):
@@ -339,6 +344,20 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                 eng.media_lost(body.call_id, ctx.wall())
             return {"state": eng.store.get(e.eid).state}
         return refusing(f)
+
+    @r.get("/staff/routing/mode")
+    def routing_mode_read(user: str = Depends(user_of)):
+        return {"mode": eng.store.setting("routing_mode") or 0}
+
+    @r.put("/staff/routing/mode")
+    def routing_mode_set(body: RoutingMode, rec: Rec = Depends(closing), user: str = Depends(user_of)):
+        rec.ok = "routing mode changed"
+        with lock:
+            old = eng.store.setting("routing_mode") or 0
+            eng.store.set_setting("routing_mode", body.mode)
+            if old != body.mode:
+                eng.store.log_change(ctx.wall(), user, "routing_mode", old, body.mode, rec.ok)
+        return {"mode": body.mode}
 
     @r.post("/staff/wrapup")
     def wrapup(body: Wrapup, rec: Rec = Depends(closing), user: str = Depends(user_of)):

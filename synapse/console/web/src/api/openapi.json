@@ -1508,6 +1508,22 @@
         "title": "RolesBody",
         "type": "object"
       },
+      "RoutingMode": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Mode",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "RoutingMode",
+        "type": "object"
+      },
       "StepTypeOut": {
         "additionalProperties": false,
         "properties": {
@@ -3050,6 +3066,56 @@
           }
         },
         "summary": "Queue"
+      }
+    },
+    "/api/routing/mode": {
+      "get": {
+        "operationId": "routing_read_api_routing_mode_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Routing Read"
+      },
+      "put": {
+        "operationId": "routing_save_api_routing_mode_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingMode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Routing Save"
       }
     },
     "/api/studio/chat/sessions": {

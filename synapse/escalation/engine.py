@@ -435,7 +435,7 @@ class EscalationEngine:
                 self._ready(op, p)
         queued = [e for e in self.store.all_open() if e.state == "queued"]
         fb = self.store.setting("skill_fallback_s")
-        mode = self.store.setting("routing_mode") or 0  # 0 (unset): the idle-longest pick; 1: rules; 2: rules then scored
+        mode = m if (m := self.store.setting("routing_mode")) in (1, 2) else 0  # junk stored value = default; 0 (unset): the idle-longest pick; 1: rules; 2: rules then scored
         queues, agents = {q.qid: q for q in self.store.queues()}, self.store.all_presence()
         fb = 60 if fb is None else fb
         if not mode:

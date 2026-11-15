@@ -21,6 +21,11 @@ const directives: Readonly<Record<string, string>> = {
   'trusted-types': "'none'",
 };
 
+const TRUSTED_TYPES = ['require-trusted-types-for', 'trusted-types'];
+
+/** Strict unless the mode is exactly 'relaxed' (CUSTOMER_CSP_MODE; anything else fails closed). Relaxed drops only the trusted-types pair. */
+const dropFor = (mode: string | undefined): readonly string[] => (mode === 'relaxed' ? TRUSTED_TYPES : []);
+
 const serialise = (skip: ReadonlySet<string>): string =>
   Object.entries(directives)
     .filter(([name]) => !skip.has(name))
@@ -32,3 +37,7 @@ export const cspHeader = serialise(new Set());
 
 /** Value for the `<meta http-equiv>` variant (the header without `frame-ancestors`). */
 export const cspMeta = serialise(new Set(['frame-ancestors']));
+
+/** The same for a CUSTOMER_CSP_MODE value: the build (meta tag) and the header file must be built with the gateway's mode. */
+export const cspHeaderFor = (mode: string | undefined): string => serialise(new Set(dropFor(mode)));
+export const cspMetaFor = (mode: string | undefined): string => serialise(new Set(['frame-ancestors', ...dropFor(mode)]));

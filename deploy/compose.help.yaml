@@ -24,6 +24,7 @@ services:
       CUSTOMER_DATA_DIR: /data/customer
       CUSTOMER_INSECURE_LOOPBACK_COOKIES: "1"  # demo only: plain HTTP on loopback
       CUSTOMER_LISTEN_HOST: 0.0.0.0
+      CUSTOMER_CSP_MODE: "${CUSTOMER_CSP_MODE:-strict}"  # "relaxed" drops only the two trusted-types directives; rebuild the page with the same value
       CUSTOMER_DEMO_PHONE: "${CUSTOMER_DEMO_PHONE:-0}"
     volumes:
       - help_data:/data/customer

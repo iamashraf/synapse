@@ -35,7 +35,6 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
         <p><b>{t('ended_h')}</b></p>
         <p className="hint">{t('ended_p')}</p>
         <div className="row">
-          <Btn icon="download" onClick={() => { void download(); }}>{t('menu_dl')}</Btn>
           <Btn variant="primary" icon="chat" onClick={actions.newSession}>{t('ended_new')}</Btn>
         </div>
       </div>
@@ -64,7 +63,7 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
         {down ? null : who}
         <div className="row hd-row">
           <Btn small icon="phone" disabled={down || ended || onCall || state.call !== 'idle'} onClick={() => { void actions.startCall(); }}>{t('btn_tocall')}</Btn>
-          <Btn small icon="download" disabled={!isActive(state) && !ended} onClick={() => { void download(); }}>{t('menu_dl')}</Btn>
+          <Btn small icon="download" disabled={!isActive(state)} onClick={() => { void download(); }}>{t('menu_dl')}</Btn>
           <Btn small icon="x" disabled={down || ended || !isActive(state)} onClick={() => { setEndq(true); }}>{t('menu_end')}</Btn>
         </div>
       </header>

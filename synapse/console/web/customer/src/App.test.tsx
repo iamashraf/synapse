@@ -325,6 +325,19 @@ describe('transcript download', () => {
   });
 });
 
+describe('transcript download after the end', () => {
+  it('is not offered once the chat has ended (the gateway answers 410), and the end prompt says so', async () => {
+    const { transport, emit, open, user } = setup();
+    open('chat');
+    expect(screen.getByRole('button', { name: 'End chat' })).toBeInTheDocument();
+    emit({ type: 'ended' });
+    expect(screen.getByText('Chat ended')).toBeInTheDocument();
+    expect(screen.queryAllByRole('button', { name: 'Download transcript' }).filter((b) => b.getAttribute('aria-disabled') !== 'true')).toHaveLength(0);
+    expect(transport.download).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Start a new chat' }));
+  });
+});
+
 describe('forget my voice', () => {
   it('is not offered until verified', async () => {
     const { emit, open, user } = setup();

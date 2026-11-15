@@ -1,15 +1,15 @@
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import type { Plugin } from 'vite';
-import { cspMeta } from './csp.customer.ts';
+import { cspMetaFor } from './csp.customer.ts';
 
-/** Adds the strict CSP meta tag to the built page only (the dev server needs inline scripts). */
+/** Adds the CSP meta tag (strict unless CUSTOMER_CSP_MODE=relaxed) to the built page only (the dev server needs inline scripts). */
 function cspPlugin(): Plugin {
   return {
     name: 'synapse-customer-csp-meta',
     apply: 'build',
     transformIndexHtml: () => [
-      { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: cspMeta }, injectTo: 'head-prepend' },
+      { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: cspMetaFor(loadEnv('production', '.', 'CUSTOMER_')['CUSTOMER_CSP_MODE']) }, injectTo: 'head-prepend' },
     ],
   };
 }

@@ -2,13 +2,16 @@
 Each test names the mutant it kills (M#) in its docstring."""
 import json
 import logging
+import os
+import subprocess
+import sys
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from synapse.console.routes_table import ROUTES as CONSOLE_ROUTES  # the TEST may import the console; the app never does
-from synapse.customer.app import COOKIE, CSP, create_app
+from synapse.customer.app import COOKIE, CSP, create_app, csp_for
 from synapse.customer.routes_table import LINES, OWN, PROXIED, ROUTES
 from synapse.customer.session import IDLE
 
@@ -305,3 +308,37 @@ def test_oversize_body_is_refused_without_reading_it_all(env, length):
         return out[0]["status"]
     assert asyncio.run(run()) == 413
     assert len(sent) <= 8  # 4 KB cap: stopped after a few chunks, not 4000
+
+
+STRICT_DIRECTIVES = [
+    "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self'", "font-src 'self'",
+    "connect-src 'self' ws://call.localhost:9980", "media-src 'self' blob:", "worker-src 'none'", "frame-src 'none'",
+    "frame-ancestors 'none'", "form-action 'self'", "base-uri 'none'", "object-src 'none'",
+    "require-trusted-types-for 'script'", "trusted-types 'none'"]
+TRUSTED_TYPES = STRICT_DIRECTIVES[-2:]
+
+
+def _csp_in_fresh_process(mode: str | None) -> str:
+    env = {k: v for k, v in os.environ.items() if k != "CUSTOMER_CSP_MODE"} | ({} if mode is None else {"CUSTOMER_CSP_MODE": mode})
+    return subprocess.run([sys.executable, "-c", "from synapse.customer.app import CSP, HEADERS; assert HEADERS['Content-Security-Policy'] == CSP; print(CSP)"],
+                          env=env, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def test_csp_strict_is_the_default_and_keeps_every_directive():
+    """Mutants: default flipped to relaxed; a directive dropped or changed in strict."""
+    assert CSP.split("; ") == STRICT_DIRECTIVES and csp_for(None) == csp_for("strict") == CSP
+    assert _csp_in_fresh_process(None).split("; ") == STRICT_DIRECTIVES
+
+
+def test_csp_relaxed_differs_only_by_the_two_trusted_types_directives():
+    """Mutant: relaxed drops (or weakens) any other directive."""
+    relaxed = csp_for("relaxed").split("; ")
+    assert relaxed == [d for d in STRICT_DIRECTIVES if d not in TRUSTED_TYPES]
+    assert _csp_in_fresh_process("relaxed").split("; ") == relaxed
+
+
+@pytest.mark.parametrize("mode", ["", "Relaxed", "RELAXED", " relaxed", "off", "none", "0", "true", "strict ", "relaxed;"])
+def test_csp_unknown_mode_fails_closed_to_strict(mode):
+    """Mutant: an unknown value (or a case variant) selects relaxed."""
+    assert csp_for(mode) == CSP
+    assert _csp_in_fresh_process(mode).split("; ") == STRICT_DIRECTIVES

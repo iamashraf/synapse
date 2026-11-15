@@ -2,6 +2,7 @@
 import hashlib
 import json
 import logging
+import os
 import time
 from pathlib import Path
 
@@ -20,10 +21,19 @@ COOKIE, COOKIE_LOOPBACK = "__Host-syn_cust", "syn_cust"
 CSRF_HEADER = "x-synapse-customer"
 MAX_BODY = 4096
 # the console's policy, with its own origin: no staff origin appears here (tests pin that)
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
-       "connect-src 'self' ws://call.localhost:9980; media-src 'self' blob:; worker-src 'none'; frame-src 'none'; "
-       "frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'; "
-       "require-trusted-types-for 'script'; trusted-types 'none'")
+_TRUSTED_TYPES = "; require-trusted-types-for 'script'; trusted-types 'none'"
+_STRICT = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
+           "connect-src 'self' ws://call.localhost:9980; media-src 'self' blob:; worker-src 'none'; frame-src 'none'; "
+           "frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'")
+
+
+def csp_for(mode: str | None) -> str:
+    """Strict unless the mode is exactly "relaxed" (CUSTOMER_CSP_MODE; anything else fails closed to strict).
+    Relaxed drops only the two trusted-types directives, a demo fallback if they break the page in a real browser."""
+    return _STRICT if mode == "relaxed" else _STRICT + _TRUSTED_TYPES
+
+
+CSP = csp_for(os.environ.get("CUSTOMER_CSP_MODE"))
 HEADERS = {"Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
            "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Resource-Policy": "same-origin",
            "Permissions-Policy": "microphone=(self), camera=(), geolocation=()"}

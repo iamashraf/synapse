@@ -1,0 +1,110 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { setTransport, type TransportRequest } from '@/api';
+import { setFixtureUser } from '@/api/fixtures/control';
+import { fixtureTransport } from '@/api/fixtures/transport';
+import { renderApp } from '@/test/helpers';
+
+const row = (n: number) => ({ ts: `2026-11-15T10:00:${String(n).padStart(2, '0')}.000000Z`, actor: '7', action: 'tools.canary_set', resource: `tool:t${String(n)}`, outcome: 'success', reason: 'ok', call_id: null });
+const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
+let seen: string[] = [];
+let verifyBody: unknown = { status: 'verified', segments: 2, rows: 40, code: null };
+const serve = (list: (url: string) => Promise<Response>) => {
+  seen = [];
+  setTransport((r: TransportRequest) => {
+    if (!r.url.startsWith('/api/audit')) return fixtureTransport(r);
+    seen.push(r.url);
+    return r.url.startsWith('/api/audit/verify') ? json(verifyBody) : list(r.url);
+  });
+};
+const open = () => renderApp('/audit');
+const ok = (items: unknown[], extra: object = {}) => { serve(() => json({ items, total: items.length, limit: 25, offset: 0, chain: 'ok', ...extra })); };
+
+beforeEach(() => { setTransport(fixtureTransport); setFixtureUser('admin'); });
+
+describe('audit page', () => {
+  it('lists time, actor, action, resource and outcome in a labelled table', async () => {
+    ok([row(1), row(2)]);
+    open();
+    const table = await screen.findByRole('table', { name: 'Audit log' });
+    for (const h of ['Time', 'Actor', 'Action', 'Resource', 'Outcome']) expect(within(table).getByRole('columnheader', { name: h })).toBeTruthy();
+    expect(within(table).getByText('tool:t2')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Audit log', level: 1 })).toBeTruthy();
+  });
+
+  it('has loading, empty, error and forbidden states', async () => {  // mutant: error shown as empty
+    ok([]);
+    const a = open();
+    expect(await screen.findByRole('status', { name: 'Loading the audit log' })).toBeTruthy();
+    expect(await screen.findByText('Nothing has been recorded yet.')).toBeTruthy();
+    a.unmount();
+    serve(() => json({ error: { code: 'unavailable', message: 'x', ref: 'e-1' } }, 503));
+    const b = open();
+    expect(await screen.findByText('The audit log is not available')).toBeTruthy();
+    expect(screen.queryByText('Nothing has been recorded yet.')).toBeNull();
+    b.unmount();
+    serve(() => json({ error: { code: 'forbidden', message: 'x' } }, 403));
+    open();
+    expect(await screen.findByText(/needs an administrator or a superuser/)).toBeTruthy();
+  });
+
+  it('filters on the server and goes back to the first page', async () => {  // mutant: filter applied only to the visible rows
+    ok([row(1)]);
+    open();
+    await screen.findByRole('table', { name: 'Audit log' });
+    await userEvent.type(screen.getByLabelText('Action'), 'tools.canary_set');
+    await userEvent.selectOptions(screen.getByLabelText('Outcome'), 'refused');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+    await waitFor(() => { expect(seen.some((u) => u.includes('action=tools.canary_set') && u.includes('outcome=refused') && u.includes('offset=0'))).toBe(true); });
+    expect(seen.every((u) => u.includes('limit=25'))).toBe(true);
+  });
+
+  it('pages with the server total, and disables Previous on the first page', async () => {
+    serve((url) => json({ items: [row(1)], total: 60, limit: 25, offset: Number(new URL(url, 'http://x').searchParams.get('offset')), chain: 'ok' }));
+    open();
+    await screen.findByText('Rows 1 to 1 of 60');
+    expect(screen.getByRole('button', { name: /Previous page/ }).getAttribute('aria-disabled')).toBe('true');
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await waitFor(() => { expect(seen.some((u) => u.includes('offset=25'))).toBe(true); });
+    await userEvent.type(screen.getByLabelText('Actor'), 'worker');  // mutant: a new filter keeps the old offset
+    await userEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+    await waitFor(() => { expect(seen.some((u) => u.includes('actor=worker') && u.includes('offset=0'))).toBe(true); });
+    expect(seen.some((u) => u.includes('actor=worker') && u.includes('offset=25'))).toBe(false);
+  });
+
+  it('disables Next on the last page', async () => {  // mutant: Next never disabled
+    serve(() => json({ items: [row(1)], total: 1, limit: 25, offset: 0, chain: 'ok' }));
+    open();
+    await screen.findByText('Rows 1 to 1 of 1');
+    expect(screen.getByRole('button', { name: /Next page/ }).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('reports a verified chain, and a broken one, from the Verify chain button', async () => {  // mutant: broken shown as verified
+    ok([row(1)]);
+    open();
+    await screen.findByRole('table', { name: 'Audit log' });
+    expect(screen.queryByText('Chain verified.')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Verify chain' }));
+    expect(await screen.findByText('Chain verified.')).toBeTruthy();
+    verifyBody = { status: 'broken', segments: 2, rows: 40, code: 'mac' };
+    await userEvent.click(screen.getByRole('button', { name: 'Verify chain' }));
+    expect(await screen.findByText('Chain broken.')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('mac');
+    verifyBody = { status: 'verified', segments: 2, rows: 40, code: null };
+  });
+
+  it('says when the chain rows are hidden', async () => {
+    ok([row(1)], { chain: 'broken' });
+    open();
+    expect(await screen.findByText('Tool-call rows are hidden.')).toBeTruthy();
+  });
+
+  it('labels every filter control and the search region', async () => {
+    ok([]);
+    open();
+    await screen.findByRole('search', { name: 'Filter the audit log' });
+    for (const l of ['Actor', 'Action', 'Resource', 'Outcome']) expect(screen.getByLabelText(l)).toBeTruthy();
+    expect(screen.getByRole('search', { name: 'Filter the audit log' })).toBeTruthy();
+  });
+});

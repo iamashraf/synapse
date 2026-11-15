@@ -19,7 +19,7 @@ export const lenientSeq: Parser<number | undefined> = (value, path = '$') => {
   }
 };
 
-export const ROLES = ['agent', 'supervisor', 'admin'] as const;
+export const ROLES = ['agent', 'supervisor', 'admin', 'superuser'] as const;
 
 export const parseNavEntry = object({
   id: str,

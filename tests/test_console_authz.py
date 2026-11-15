@@ -12,9 +12,9 @@ TABLE = {
                    "routing.mode", "reviews.read", "reviews.score"},
     "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "studio.chat", "routing.mode",
-              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "retrieval.read", "retrieval.write", "cost.read"},
+              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "retrieval.read", "retrieval.write", "cost.read", "audit.read"},
     "superuser": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
-                  "users.read", "users.create", "users.disable", "users.reset"},
+                  "users.read", "users.create", "users.disable", "users.reset", "audit.read"},
 }
 
 

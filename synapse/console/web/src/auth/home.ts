@@ -1,8 +1,8 @@
 import type { Me, Role } from '@/api';
 import { useMe } from './AuthProvider';
 
-const rank: readonly Role[] = ['admin', 'supervisor', 'agent'];
-const homeId: Readonly<Record<Role, string>> = { admin: 'overview', supervisor: 'wall', agent: 'desk' };
+const rank: readonly Role[] = ['superuser', 'admin', 'supervisor', 'agent'];
+const homeId: Readonly<Record<Role, string>> = { superuser: 'overview', admin: 'overview', supervisor: 'wall', agent: 'desk' };
 
 /** Where this person lands: the server's `home`, else the nav entry that is the highest role's home, else the first nav entry. Null when there is no nav. */
 export function homeFor(me: Pick<Me, 'role' | 'roles' | 'home' | 'nav'>): string | null {

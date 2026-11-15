@@ -51,8 +51,8 @@ describe('each role sees exactly its nav items', () => {
   it.each([
     ['agent', ['Desk', 'My calls']],
     ['supervisor', ['Live wall', 'Queue and agents', 'Alerts', 'Flows', 'Phone numbers', 'Simulator', 'Users']],
-    ['admin', ['Overview', 'LLM cost', 'Flows', 'Builder chat', 'Specialist agents', 'Tools', 'Policies', 'Phone numbers', 'Simulator', 'Users']],
-    ['admin+supervisor', ['Live wall', 'Queue and agents', 'Alerts', 'Overview', 'LLM cost', 'Flows', 'Builder chat', 'Specialist agents', 'Tools', 'Policies', 'Phone numbers', 'Simulator', 'Users']],
+    ['admin', ['Overview', 'Audit log', 'LLM cost', 'Flows', 'Builder chat', 'Specialist agents', 'Tools', 'Policies', 'Phone numbers', 'Simulator', 'Users']],
+    ['admin+supervisor', ['Live wall', 'Queue and agents', 'Alerts', 'Overview', 'Audit log', 'LLM cost', 'Flows', 'Builder chat', 'Specialist agents', 'Tools', 'Policies', 'Phone numbers', 'Simulator', 'Users']],
     ['agent+supervisor', ['Desk', 'My calls', 'Live wall', 'Queue and agents', 'Alerts', 'Flows', 'Phone numbers', 'Simulator', 'Users']],
   ] as const)('%s', async (user, expected) => {
     await openAs(user, '/settings');
@@ -83,7 +83,7 @@ describe('route guard follows the nav', () => {
   it('keeps an agent out of /flows', async () => {
     await openAs('agent', '/flows');
     expect(await screen.findByText('Not available')).toBeTruthy();
-    expect(screen.getByText(/needs a supervisor or an administrator/)).toBeTruthy();
+    expect(screen.getByText(/needs a supervisor, an administrator or a superuser/)).toBeTruthy();
   });
 
   it('uses the not-your-views sentence when only the nav check fails', async () => {

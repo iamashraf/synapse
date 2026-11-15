@@ -121,11 +121,11 @@ def _row(r) -> dict:
     return {"name": r[0], "title": r[1], "connector": r[2], "state": r[3], "builtin": False}
 
 
-def _chain_rows(root: Path, keys: Path, res: str) -> list:
-    """Every worker process writes its own chain directory under `root`; each is verified, none is shown unverified.
+def _chain_iter(root: Path, keys: Path):
+    """Yields (resource, trail row) for every row of every worker chain directory under `root`; each is verified, none is shown unverified.
     A write in flight (an unterminated last line) is not an error: the reader skips it."""
     try:  # shortcut: verifies and reads the whole tree per request, upgrade with a cached verified tail
-        ring, out = KeyRing(keys), []
+        ring = KeyRing(keys)
         for d in chain_dirs(root):
             rep = verify_dir(d, ring, tolerate_tail=True)
             if not rep.ok:  # a tampered, cut or forked chain is never shown as a trail
@@ -133,12 +133,33 @@ def _chain_rows(root: Path, keys: Path, res: str) -> list:
             for seg in segments(d):
                 for ln in seg.read_bytes().split(b"\n")[:-1]:  # complete lines only
                     row = json.loads(ln)
-                    if row.get("resource") == res:
-                        out.append({"ts": row["ts"], "actor": "worker", "action": row["action"], "outcome": _OUTCOME[row["decision"]],
-                                    "reason": row["reason"], "call_id": row.get("call_id")})
+                    yield row.get("resource"), {"ts": row["ts"], "actor": "worker", "action": row["action"], "outcome": _OUTCOME[row["decision"]],
+                                                "reason": row["reason"], "call_id": row.get("call_id")}
     except (ValueError, OSError):
         raise ApiError(503, "audit_chain_unreadable", "The tool audit trail cannot be read.") from None
-    return out
+
+
+def _chain_rows(root: Path, keys: Path, res: str) -> list:
+    return [i for r, i in _chain_iter(root, keys) if r == res]
+
+
+def tail_rows(files):
+    """Yields each JSON object in the last AUDIT_TAIL bytes of each file (a cut first line and bad lines are skipped)."""
+    for f in files:
+        try:
+            with open(f, "rb") as fh:
+                fh.seek(0, 2)
+                fh.seek(max(0, fh.tell() - AUDIT_TAIL))
+                lines = fh.read().splitlines()
+        except OSError:
+            continue
+        for ln in lines:
+            try:
+                row = json.loads(ln)
+            except ValueError:
+                continue
+            if isinstance(row, dict):
+                yield row
 
 
 def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
@@ -236,21 +257,9 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
                    _: Subject = Depends(require("tools.read"))):
         """Newest first: ids, codes, times and actor only (a whitelist of fields), never a payload or call text."""
         res, items = f"tool:{name}", []
-        for f in cfg.audit_files:
-            try:
-                with open(f, "rb") as fh:
-                    fh.seek(0, 2)
-                    fh.seek(max(0, fh.tell() - AUDIT_TAIL))
-                    lines = fh.read().splitlines()
-            except OSError:
-                continue
-            for ln in lines:
-                try:
-                    row = json.loads(ln)
-                except ValueError:
-                    continue  # the first line of a tail read may be cut
-                if isinstance(row, dict) and row.get("resource") == res:
-                    items.append({k: row.get(k) for k in TRAIL_FIELDS})
+        for row in tail_rows(cfg.audit_files):
+            if row.get("resource") == res:
+                items.append({k: row.get(k) for k in TRAIL_FIELDS})
         if cfg.audit_chain:
             items += _chain_rows(*cfg.audit_chain, res)
         items.sort(key=lambda x: str(x["ts"]), reverse=True)

@@ -13,7 +13,7 @@ const serverPermissions = new Set(server.flatMap((r) => r.permissions));
 const serverPaths = new Set(server.flatMap((r) => r.nav.map((n) => n.path)));
 
 // Permissions from spec 4.2 whose gateway routes are not built yet. Remove a name here when the server gains it.
-const notServedYet = ['answer.read', 'document.approve', 'admin.erasure.run', 'audit.read'];
+const notServedYet = ['answer.read', 'document.approve', 'admin.erasure.run'];
 
 describe('web/gateway seams', () => {
   it('every web permission is a gateway permission, or listed as not served yet', () => {
@@ -51,8 +51,8 @@ describe('web/gateway seams', () => {
       .filter((r) => r.permission !== null)
       .filter((r) => !server.some((role) => role.permissions.includes(r.permission as string) && inNav(role as never, (r.navPath ?? r.path).replace(/:\w+/g, 'x'))))
       .map((r) => r.path);
-    // NotBuilt stubs (/agents, /knowledge/*, /admin/privacy, /audit): owner decision pending (answer.read, document.approve, admin.erasure.run, audit.read are held by no role; /agents has no API), so no NAV row yet. Remove a path when its row lands.
-    const awaitingOwnerDecision = ['/agents', '/knowledge/answers', '/knowledge/answers/:aid', '/knowledge/documents', '/knowledge/documents/:doc', '/admin/privacy', '/audit'];
+    // NotBuilt stubs (/agents, /knowledge/*, /admin/privacy): owner decision pending (answer.read, document.approve, admin.erasure.run are held by no role; /agents has no API), so no NAV row yet. Remove a path when its row lands.
+    const awaitingOwnerDecision = ['/agents', '/knowledge/answers', '/knowledge/answers/:aid', '/knowledge/documents', '/knowledge/documents/:doc', '/admin/privacy'];
     expect(stranded.filter((p) => !awaitingOwnerDecision.includes(p))).toEqual([]);
     expect(awaitingOwnerDecision.filter((p) => !stranded.includes(p))).toEqual([]);
   });

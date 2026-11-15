@@ -222,6 +222,16 @@ for rule, subj in (("P8", AGENT_MEM), ("P8L", AGENT_CAP)):
     add(rule, "save at hang-up", subj, "memory.save", M(True), ENDED, True)
     add(rule, "save with no customer ever", subj, "memory.save", M(True), ctx(facts("ended", None)), False, reason="caller not verified")
     add(rule, "save by a voice-verified caller", subj, "memory.save", M(), ctx(facts(tier="voice_verified")), True)
+def T(attrs):
+    return call_res(**attrs)
+
+
+add("P8T", "connector tool, strong caller, default tier", AGENT_CAP, "tool.connector_call", T({"need": ""}), OPEN, True)
+add("P8T", "connector tool, unverified caller", AGENT_CAP, "tool.connector_call", T({"need": ""}), ctx(facts("unverified", None, tier="unverified")), False, reason="tier too low")
+add("P8T", "connector tool, unknown tier fails closed", AGENT_CAP, "tool.connector_call", T({"need": "bogus"}), ctx(facts(tier="voice_verified")), False, reason="tier too low")
+add("P8T", "connector tool, ended call", AGENT_CAP, "tool.connector_call", T({"need": ""}), ENDED, False, reason="forbidden")
+add("P8T", "connector tool, wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), "tool.connector_call", T({"need": ""}), OPEN, False, reason="bad token")
+
 for rule, subj in (("P8R", AGENT_MEM), ("P8RL", AGENT_CAP)):
     add(rule, "memory.recall verified", subj, "memory.recall", M(), OPEN, True)
     add(rule, "memory.recall unverified", subj, "memory.recall", M(), ctx(facts("unverified", None)), False, reason="caller not verified")

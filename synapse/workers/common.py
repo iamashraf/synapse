@@ -252,6 +252,10 @@ class CallStateClient:
         r.raise_for_status()
         return r.json()
 
+    async def connector_call(self, tool: str, need: str):
+        """Ask call-state to allow one connector tool call (tier policy, per-call cap): {"ok": True} or {"refused": reason}."""
+        return await self._action("connector_call", tool=tool, need=need)
+
     async def get_state(self):
         try:
             return await self._read("state", {"state": "unverified"})

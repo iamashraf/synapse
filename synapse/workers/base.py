@@ -335,6 +335,11 @@ class SynapseAgent(Agent):
 
     async def on_enter(self) -> None:
         deps: CallDeps = self.session.userdata
+        from synapse.workers import connector_tools  # lazy: it imports workers.common
+        if extra := connector_tools.for_call(deps.call_id, deps.client):  # registered connector tools this call may use; none when unconfigured
+            self._all_tools += extra
+            if self._step is None:
+                await self.update_tools(list(self._tools) + extra)
         if deps.channel == "chat" and lines.CHAT.PROMPT_NOTE not in self._base_instructions:  # code adds it; the registry prompt is unchanged
             self._base_instructions += "\n\n" + lines.CHAT.PROMPT_NOTE
             await self.update_instructions(self._base_instructions)

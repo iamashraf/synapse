@@ -116,7 +116,7 @@ function AuditPanel({ tool }: { readonly tool: Tool }) {
     if (isApiError(query.error) && query.error.forbidden) body = <ForbiddenNotice what={a.forbiddenWhat} needed={rolesFor('tools.read')} yours={roleName(me.role)} />;
   } else if (!query.data) body = <SkeletonRows label={a.loading} />;
   else if (query.data.items.length === 0) body = <p>{a.empty}</p>;
-  else body = <Table label={a.label(tool.title)} columns={columns} rows={query.data.items} getRowId={(r) => `${r.ts}-${r.action}-${r.outcome}-${r.actor}`} stale={stale} />;
+  else body = <Table label={a.label(tool.title)} columns={columns} rows={query.data.items} getRowId={(r) => `${query.data.items.indexOf(r)}-${r.ts}-${r.action}-${r.outcome}-${r.actor}`} stale={stale} />;
   return (
     <div>
       <h3>{a.title}</h3>

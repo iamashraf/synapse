@@ -11,6 +11,7 @@ import pty
 import secrets
 import select
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -158,12 +159,12 @@ def restart(p: subprocess.Popen, args: list[str], env: dict, base: str, seconds:
 
 
 def add_admin(name: str, password: str, data_dir: Path) -> int:
-    """`python -m synapse.console users add NAME --role admin` under a pty: the command only takes a typed password."""
+    """`python -m synapse.console users add NAME --roles admin,supervisor` under a pty: the command only takes a typed password."""
     pid, fd = pty.fork()
     if pid == 0:
         os.environ["CONSOLE_DATA_DIR"] = str(data_dir)
         os.chdir(REPO)
-        os.execv(sys.executable, [sys.executable, "-m", "synapse.console", "users", "add", name, "--role", "admin"])
+        os.execv(sys.executable, [sys.executable, "-m", "synapse.console", "users", "add", name, "--roles", "admin,supervisor"])
     sent, buf, end = 0, b"", time.time() + 60
     while time.time() < end:
         if not select.select([fd], [], [], 1)[0]:
@@ -368,6 +369,11 @@ def main(argv=None) -> int:
     except ValueError as e:
         print(e, file=sys.stderr)
         return 2
+    for port in (GW_PORT, CS_PORT):  # a held port would make the health check pass against someone else's server
+        with socket.socket() as sk:
+            if sk.connect_ex(("127.0.0.1", port)) == 0:
+                print(f"port {port} is already in use: pick another with --gateway-port/--callstate-port", file=sys.stderr)
+                return 2
     web_dir = Path(a.web_dir) if a.web_dir else REPO / "synapse/console/web/dist"
     if not (web_dir / "index.html").is_file():
         print(f"the console web build is missing at {web_dir.name}/: build it with `{BUILD}` or pass --web-dir", file=sys.stderr)

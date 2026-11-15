@@ -52,6 +52,7 @@ export default function AlertsScreen() {
   const [active, setActive] = useState(0);
   const [pinned, setPinned] = useState<readonly Alert[]>();
   const [announcement, setAnnouncement] = useState('');
+  const [urgentAnnouncement, setUrgentAnnouncement] = useState('');
   const announced = useRef<Set<string> | undefined>(undefined);
   const [now, setNow] = useState(() => Date.now());
 
@@ -72,10 +73,15 @@ export default function AlertsScreen() {
     }
     const fresh = data.alerts.filter((a) => !announced.current?.has(a.id));
     fresh.forEach((a) => announced.current?.add(a.id));
-    const first = fresh[0];
-    if (!first) return;
-    const kind = messages.kinds[first.kind] ?? messages.unknownKind;
-    setAnnouncement(fresh.length === 1 ? messages.announce(kind, first.callerLabel, first.line) : messages.announceMany(fresh.length, kind, first.callerLabel, first.line));
+    // A guard lock interrupts (assertive region); everything else waits its turn (polite).
+    const say = (list: readonly Alert[], set: (text: string) => void) => {
+      const first = list[0];
+      if (!first) return;
+      const kind = messages.kinds[first.kind] ?? messages.unknownKind;
+      set(list.length === 1 ? messages.announce(kind, first.callerLabel, first.line) : messages.announceMany(list.length, kind, first.callerLabel, first.line));
+    };
+    say(fresh.filter((a) => a.kind !== 'guard_lock'), setAnnouncement);
+    say(fresh.filter((a) => a.kind === 'guard_lock'), setUrgentAnnouncement);
   }, [data]);
 
   const latest = new Map((data?.alerts ?? []).map((a) => [a.id, a] as const));
@@ -137,10 +143,12 @@ export default function AlertsScreen() {
     <>
       <PageHeader title={messages.title}>{shown ? messages.count(shown.length) : undefined}</PageHeader>
       <div className="sr" role="status" aria-live="polite" aria-label={messages.liveUpdates}>{announcement}</div>
+      <div className="sr" role="status" aria-live="assertive" aria-label={messages.guardLockUpdates}>{urgentAnnouncement}</div>
       {stale && (
         <div className="alerts-banner">
           <Banner tone="warning" title={messages.stale.title} {...(query.isError ? { action: <Button size="sm" onClick={() => { void query.refetch(); }}>{messages.retry}</Button> } : {})}>
             {messages.stale.body(formatClock(query.dataUpdatedAt))}
+            {isApiError(query.error) && query.error.ref !== undefined && <> {messages.errorRef(query.error.ref)}</>}
           </Banner>
         </div>
       )}

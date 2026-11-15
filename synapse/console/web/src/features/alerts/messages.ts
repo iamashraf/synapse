@@ -4,6 +4,8 @@ export const messages = {
   listLabel: 'Alerts',
   loading: 'Loading alerts',
   liveUpdates: 'Alert updates',
+  guardLockUpdates: 'Guard lock alerts',
+  errorRef: (ref: string) => `Error ref ${ref}`,
   count: (n: number) => `${String(n)} ${n === 1 ? 'alert' : 'alerts'}`,
   truncated: 'Showing the newest 50',
   openCall: 'Open call',

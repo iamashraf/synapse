@@ -147,6 +147,13 @@ describe('quality review', () => {
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
+  it.each(['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,x', '//evil.test/t'])('refuses a trace_url of %s', async (url) => {
+    fixtureControl.traceUrl = url;
+    mount();
+    expect(await screen.findByText('No trace for this call')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Open trace/ })).toBeNull();
+  });
+
   it('says so when there is no trace', async () => {
     fixtureControl.noTrace = true;
     mount();

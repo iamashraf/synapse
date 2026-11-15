@@ -193,11 +193,30 @@ describe('alerts live events and staleness', () => {
     expect(rows()).toHaveLength(2);
   });
 
+  it('keeps the error reference id in the stale banner when a poll fails', async () => {
+    await open();
+    fixtureControl.scenario = 'error';
+    await poll();
+    expect(await screen.findByText(/Error ref e-7f31c2/)).toBeTruthy();
+  });
+
+  it('announces a guard lock in an assertive region and not in the polite one', async () => {
+    setFixtureAlerts([longWait]);
+    await open();
+    const polite = screen.getByRole('status', { name: 'Alert updates' });
+    const urgent = screen.getByRole('status', { name: 'Guard lock alerts' });
+    expect(urgent.getAttribute('aria-live')).toBe('assertive');
+    setFixtureAlerts([longWait, guardLock]);
+    await poll();
+    await waitFor(() => { expect(urgent.textContent).toBe('New alert: Locked by the guard, Caller ending 9150, Cards line'); });
+    expect(polite.textContent).toBe('');
+  });
+
   it('announces every new alert, with the count and the first', async () => {
     setFixtureAlerts([unknownKind]);
     await open();
     const region = screen.getByRole('status', { name: 'Alert updates' });
-    setFixtureAlerts([unknownKind, longWait, guardLock]);
+    setFixtureAlerts([unknownKind, longWait, { ...longWait, id: 'a9' }]);
     await poll();
     await waitFor(() => { expect(region.textContent).toContain('2 new alerts'); });
   });

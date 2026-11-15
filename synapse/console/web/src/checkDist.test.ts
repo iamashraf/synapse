@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cspDrift, scanEntries } from '../scripts/check-dist.mjs';
+import { FORBIDDEN, cspDrift, scanEntries } from '../scripts/check-dist.mjs';
 
 describe('check-dist scan', () => {
   it('passes a clean build', () => {
@@ -8,6 +8,15 @@ describe('check-dist scan', () => {
   it.each(['synapse-fixture-data-v1', 'fixtureTransport', 'Ari Admin', 'card-lost'])('names the file holding %s', (marker) => {
     const hits = scanEntries([{ file: 'assets/ok.js', text: 'ok' }, { file: 'assets/index.js', text: `x="${marker}"` }]);
     expect(hits).toEqual([`assets/index.js: ${marker}`]);
+  });
+});
+
+describe('check-dist marker list', () => {
+  it('pins the forbidden markers exactly, so one cannot be dropped silently', () => {
+    expect([...FORBIDDEN]).toEqual(['synapse-fixture-data-v1', 'fixtureTransport', 'Ari Admin', 'card-lost', 'Caller ending 6042', 'Ines Duarte', 'Sol Supervisor']);
+  });
+  it.each(['Caller ending 6042', 'Ines Duarte', 'Sol Supervisor'])('flags %s', (marker) => {
+    expect(scanEntries([{ file: 'a.js', text: marker }])).toEqual([`a.js: ${marker}`]);
   });
 });
 

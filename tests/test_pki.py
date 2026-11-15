@@ -52,7 +52,7 @@ def aki(cert: x509.Certificate) -> bytes:
 def test_identities_match_the_plan_table():
     assert list(IDENTITIES) == ["callstate", "memory", "knowledge", "tts", "stt", "agent", "livekit", "langfuse", "langfuse-redis",
                                 "langfuse-postgres", "langfuse-clickhouse", "langfuse-minio", "ops", "trace-relay", "retention", "console", "owner-cli", "studio", "studio-runner", "studio-assistant",
-                                "control", "egress", "optimiser", "e2e"]
+                                "control", "egress", "optimiser", "e2e", "observer"]
     assert [n for n, s in IDENTITIES.items() if s.public_trust] == ["agent"]
     assert spiffe_id("agent") == "spiffe://synapse.internal/agent"
     assert not IDENTITIES["agent"].server and not IDENTITIES["stt"].client and not IDENTITIES["ops"].server

@@ -9,6 +9,7 @@ import httpx
 
 from synapse.control.engine import Engine, TurnJob
 from synapse.control.observers import Observation, ObserverModel
+from synapse.tls.clients import async_transport
 from synapse.usage import UsageLedger
 
 log = logging.getLogger("synapse.control.service")
@@ -67,7 +68,7 @@ class NoTextSink:
 class ObserverService:
     def __init__(self, engine: Engine, maxlen: int = QUEUE_MAX):
         self.engine = engine
-        self.q: deque[TurnJob] = deque(maxlen=maxlen)  # a full deque drops the oldest job
+        self.q: deque[TurnJob | str] = deque(maxlen=maxlen)  # a call id is its end marker; a full deque drops the oldest
         self.dropped = 0
         self._wake = asyncio.Event()
 
@@ -78,10 +79,19 @@ class ObserverService:
         self.q.append(job)
         self._wake.set()
 
+    def submit_end(self, call_id: str) -> None:
+        """Queued behind the call's turns, so the usage summary is logged after the last one has run."""
+        self.q.append(call_id)
+        self._wake.set()
+
     async def run(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
             while self.q:
-                await self.engine.handle(self.q.popleft())  # handle() contains its own failures
+                x = self.q.popleft()
+                if isinstance(x, str):
+                    self.engine.end_call(x)
+                else:
+                    await self.engine.handle(x)  # handle() contains its own failures
             self._wake.clear()
             try:
                 await asyncio.wait_for(self._wake.wait(), 0.5)
@@ -110,8 +120,16 @@ async def poll(svc: ObserverService, http: httpx.AsyncClient, stop: asyncio.Even
             r.raise_for_status()
             body = r.json()
             after = body["next"]
-            for j in jobs_from_events(body["items"]):
-                svc.submit(j)
+            for e in body["items"]:
+                if e.get("kind") == "call.ended":
+                    svc.submit_end(e["id"])
+                for j in jobs_from_events([e]):
+                    svc.submit(j)
         except Exception as e:  # quiet: the class only, then try again
             log.warning("feed poll failed: %s", type(e).__name__)
         await asyncio.sleep(every)
+
+
+def feed_client(url: str, staff_token: str) -> httpx.AsyncClient:
+    """The masked-feed reader: the staff token is a header the feed route checks; mutual TLS when TLS_CLIENT_DIR names this service's identity."""
+    return httpx.AsyncClient(base_url=url, headers={"X-Staff-Token": staff_token}, timeout=3, transport=async_transport(url))

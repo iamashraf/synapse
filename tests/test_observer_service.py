@@ -32,11 +32,11 @@ class CS:
         self.other.append("verdict")
 
 
-def build(replies, cap=2.0, cs=None):
+def build(replies, cap=2.0, cs=None):  # cap=None: the module default
     cs = cs or CS()
     sdk = AsyncFakeSDK(replies)
     led = UsageLedger()
-    m = LedgerModel(sdk, PROMPTS, ledger=led, cap_usd=cap)
+    m = LedgerModel(sdk, PROMPTS, ledger=led, **({} if cap is None else {"cap_usd": cap}))
     sink = NoTextSink()
     return Engine(m, SignalOnly(cs), sink, __import__("opentelemetry.trace", fromlist=["x"]).get_tracer("t"), PROMPTS, guard=False), cs, led, sdk, sink
 
@@ -94,3 +94,73 @@ def test_only_final_masked_lines_become_jobs():
 def test_compose_profile_and_default_unchanged():
     svc = yaml.safe_load(open("deploy/compose.yaml"))["services"]["observer"]
     assert svc["profiles"] == ["observer"]
+
+
+# ---- observer-svc-r2 ----
+
+def test_default_spend_cap_is_two_dollars_per_process_and_stops_the_next_call(monkeypatch):
+    from synapse.usage import PRICES
+    eng, cs, led, sdk, _ = build([sent(), sent()], cap=None)
+    m = eng.model
+    assert m.cap_usd == 2.0
+    p = PRICES[m.model]
+    reply = (100 * p.input + 10 * p.output) / 1_000_000  # what the one scripted reply costs
+    led.record("observer", input=int((2.0 - reply / 2) / p.input * 1_000_000), cache_read=0, cache_creation=0, output=0, model=m.model)
+    asyncio.run(eng.handle(job()))  # just under the cap: runs, and its tokens push it over
+    assert len(sdk.calls) == 1 and cs.signals == [("sentiment", "angry", "")]
+    asyncio.run(eng.handle(job(2)))
+    assert len(sdk.calls) == 1 and len(cs.signals) == 1  # refused without a model call
+
+
+class Feed:
+    def __init__(self, items):
+        self.items, self.sent = items, False
+
+    async def get(self, path, params=None):
+        body = {"items": [] if self.sent else self.items, "next": 1, "gap": False}
+        self.sent = True
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: body)
+
+
+def run_poll(eng, items):
+    from synapse.control.service import poll
+    svc = ObserverService(eng)
+
+    async def go():
+        stop = asyncio.Event()
+        t = asyncio.gather(poll(svc, Feed(items), stop, every=0.01), svc.run(stop))
+        await asyncio.sleep(0.3)
+        stop.set()
+        await t
+    asyncio.run(go())
+
+
+CID = "a" * 32
+LINE = {"id": CID, "kind": "call.transcript", "data": {"who": "caller", "text": "hello", "seq": 1, "final": True}}
+ENDED = {"id": CID, "kind": "call.ended", "data": {"reason": "hangup"}}
+
+
+def test_call_ended_event_ends_the_calls_usage_after_its_queued_turns():
+    eng, cs, *_ = build([sent()])
+    run_poll(eng, [LINE, ENDED])
+    assert cs.signals and CID not in eng._ledgers  # the turn ran first (else its ledger would be back), then end_call popped it
+
+
+def test_call_ended_for_an_unseen_call_is_harmless():
+    eng = build([])[0]
+    run_poll(eng, [ENDED])
+    assert not eng._ledgers
+
+
+def test_end_call_is_not_called_for_a_line_or_before_the_end(monkeypatch):
+    eng, *_ = build([sent()])
+    seen = []
+    monkeypatch.setattr(eng, "end_call", seen.append)
+    run_poll(eng, [LINE])
+    assert seen == []
+
+
+def test_feed_client_sends_the_staff_token_header_the_feed_checks():
+    from synapse.control.service import feed_client
+    c = feed_client("http://callstate:8800", "tok" * 12)
+    assert c.headers["X-Staff-Token"] == "tok" * 12 and "authorization" not in c.headers

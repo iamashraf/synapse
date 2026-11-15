@@ -49,6 +49,7 @@ IDENTITIES: dict[str, IdentitySpec] = {s.name: s for s in (
     _spec("egress", client=True),
     _spec("optimiser", client=True),
     _spec("e2e", client=True),
+    _spec("observer", client=True),  # the observer service: reads the event feed, writes signals
 )}
 
 

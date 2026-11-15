@@ -97,6 +97,15 @@ services:
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/console-client:/run/synapse/tls/client:ro
 
+  # the observer (profile `observer`): its own client certificate, the only identity the policy lets write signals
+  observer:
+    environment:
+      <<: *tls
+      CALLSTATE_URL: https://callstate:8803
+      TLS_CLIENT_DIR: /run/synapse/tls/client
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/observer-client:/run/synapse/tls/client:ro
+
   agent:
     environment:
       <<: *tls

@@ -11,7 +11,7 @@ from synapse.knowledge import search
 from synapse.knowledge.embed import BgeEmbedder, model_dir
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import Passage, load_corpus
-from knowledge_fakes import count_words, write
+from knowledge_fakes import count_words, drop_floor_for_fake_scores, write
 from test_knowledge_corpus import DOCS
 
 
@@ -119,7 +119,7 @@ def test_evaluate_breaks_down_by_kind_and_flags_facts_in_other_documents(tmp_pat
     index = Index.build(load_corpus(tmp_path, count_words))
     monkeypatch.setattr(search, "METHOD", "keyword")
     monkeypatch.setattr(search, "GATE_SIGNAL", "bm25_top")
-    monkeypatch.setattr(search, "GATE_FLOOR", 0.0)   # the floor is the hard minimum; these fixtures use fake scores
+    drop_floor_for_fake_scores(monkeypatch)
     monkeypatch.setattr(search, "GATE_THRESHOLD", 1e-9)
     qs = [{**q("a", docs=["fees-a"], must=["£20"]), "question": "SWIFT sending costs"},
           {**q("b", docs=["cards-c"], must=["freeze"]), "question": "lost card"},
@@ -139,7 +139,7 @@ def test_evaluate_reports_counts(tmp_path, monkeypatch):
     write(tmp_path, "cards-c", "public", "# Cards\n## Lost\nFreeze a lost card in the app.")
     monkeypatch.setattr(search, "METHOD", "keyword")
     monkeypatch.setattr(search, "GATE_SIGNAL", "bm25_top")
-    monkeypatch.setattr(search, "GATE_FLOOR", 0.0)   # the floor is the hard minimum; these fixtures use fake scores
+    drop_floor_for_fake_scores(monkeypatch)
     monkeypatch.setattr(search, "GATE_THRESHOLD", 1e-9)
     qs = [{**q("a", docs=["fees-a"], must=["£20"]), "question": "SWIFT costs"},
           {**q("b", docs=["cards-c"], must=["freeze"]), "question": "weather"},

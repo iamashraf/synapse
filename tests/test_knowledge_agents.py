@@ -11,7 +11,7 @@ import logging
 import httpx
 import pytest
 from fake_llm import FakeLLM, Response, call, say
-from knowledge_fakes import FakeEmbedder, count_words, psg, write
+from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_scores, psg, write
 from session_harness import harness
 
 from livekit.agents import llm
@@ -363,7 +363,7 @@ def test_unverified_caller_gets_no_verified_only_passage(tmp_path, monkeypatch, 
     write(docs, "offers-x", "verified", f"# Existing customer loan offers\n## Loans\nWe offer a {secret} on loans.")
     monkeypatch.setattr(search, "METHOD", "fused")
     monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
-    monkeypatch.setattr(search, "GATE_FLOOR", 0.0)   # the floor is the hard minimum; these fixtures use fake scores
+    drop_floor_for_fake_scores(monkeypatch)
     monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
     q = "what loyalty rate on loans for existing customers"
     h = harness(tmp_path, start=ProductsLoans, active="products_loans", verified=verified,

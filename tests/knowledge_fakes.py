@@ -55,3 +55,9 @@ def psg(passage_id: str, heading_path: str = "H", text: str = "x", **kw) -> dict
     """A passage dict as the knowledge service returns it (n is set when the passage is shown)."""
     return {"n": 0, "passage_id": passage_id, "document": heading_path.split(" > ")[0], "heading_path": heading_path,
             "effective_date": "2026-01-01", "superseded_by": None, "score": 1.0, "text": text, **kw}
+
+
+def drop_floor_for_fake_scores(monkeypatch) -> None:
+    """Test-only: FakeEmbedder scores sit far below the owner's hard floor, so fixtures lower it. Never for production paths."""
+    from synapse.knowledge import search
+    monkeypatch.setattr(search, "GATE_FLOOR", 0.0)

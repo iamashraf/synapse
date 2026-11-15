@@ -102,3 +102,50 @@ def test_audit_log_and_span_carry_doc_tag_and_score_not_text(client, caplog):
     attrs = exporter.get_finished_spans()[0].attributes
     assert attrs["synapse.knowledge.tag"] == "fees" and attrs["synapse.knowledge.passages"] == "fees-x#0"
     assert attrs["synapse.knowledge.gate_score"] == pytest.approx(body["gate_score"])
+
+
+# The owner's hard floor (2026-11-14): the tuning-split cosine threshold as shipped. Do not edit this literal to match a code change;
+# lowering the floor is an owner decision.
+OWNER_FLOOR = 0.6559138298034668
+
+
+def test_floor_is_pinned_and_shipped_config_refuses_below_it():
+    assert search.GATE_FLOOR == OWNER_FLOOR
+    assert search.effective_threshold() >= OWNER_FLOOR
+    for low in (0.1, 0.0, -1.0, float("nan"), OWNER_FLOOR - 1e-9):
+        with pytest.raises(ValueError):
+            search.configure_threshold(low)
+    assert search.effective_threshold() >= OWNER_FLOOR
+
+
+def test_threshold_at_or_above_floor_works(monkeypatch):
+    monkeypatch.setattr(search, "GATE_THRESHOLD", search.GATE_FLOOR)
+    search.configure_threshold(OWNER_FLOOR)
+    assert search.effective_threshold() == OWNER_FLOOR
+    search.configure_threshold(0.9)
+    assert search.effective_threshold() == 0.9
+
+
+def test_env_below_floor_stops_startup(monkeypatch):
+    from synapse.knowledge import __main__ as entry
+    monkeypatch.setenv("KNOWLEDGE_GATE_THRESHOLD", "0.1")
+    monkeypatch.setattr(entry, "serve", lambda *a, **k: pytest.fail("served with a gate below the floor"))
+    monkeypatch.setattr(entry, "serve_tls", lambda *a, **k: pytest.fail("served with a gate below the floor"))
+    with pytest.raises(ValueError, match="hard floor"):
+        entry.main()
+
+
+def test_floor_is_not_read_from_env():
+    import os, subprocess, sys
+    env = {**os.environ, **{k: "0.1" for k in ("KNOWLEDGE_GATE_FLOOR", "GATE_FLOOR", "KNOWLEDGE_FLOOR", "KNOWLEDGE_GATE_THRESHOLD")}}
+    out = subprocess.run([sys.executable, "-c", "from synapse.knowledge import search; print(search.GATE_FLOOR, search.effective_threshold())"],
+                         env=env, capture_output=True, text=True, check=True).stdout.split()
+    assert [float(x) for x in out] == [OWNER_FLOOR, OWNER_FLOOR]
+
+
+def test_request_cannot_change_the_floor(client):
+    weak = "savings rate payment"
+    for field in ("floor", "threshold", "gate_floor"):
+        body = post(client, weak, **{field: 0.0})
+        assert "detail" in body or (body["status"] == "not_in_context" and body["passages"] == [])   # refused or ignored, never honoured
+    assert post(client, weak)["status"] == "not_in_context"

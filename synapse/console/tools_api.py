@@ -16,6 +16,8 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, StrictInt, StrictStr
 
+from synapse.audit.keys import KeyRing
+from synapse.audit.verify import segments, verify_dir
 from synapse.egress.proxy import parse_connect
 from synapse.guard import mask_display
 from synapse.specialists import TIERS
@@ -29,6 +31,7 @@ ORDER = ("draft", "approved", "canary", "active")
 STEPS = {"approve": "approved", "canary": "canary", "activate": "active"}  # route -> the state it moves to
 CALL_ID = re.compile(r"[\x21-\x7e]{1,64}")
 AUDIT_TAIL = 2_000_000  # bytes read from the end of each audit file; shortcut: older rows are not reachable, upgrade with the chained audit store
+_OUTCOME = {"ok": "success", "deny": "refused", "error": "error", "allow": "success"}
 TRAIL_FIELDS = ("ts", "actor", "action", "outcome", "reason", "call_id")  # a whitelist: a row never leaks anything else
 _DENY = re.compile(r"deny (tool|connector) ([a-z][a-z0-9_]{0,39})")
 
@@ -74,6 +77,7 @@ class ToolsConfig:
     connectors: dict[str, Connector] = field(default_factory=dict)
     export: Path | None = None  # where the tools-only export for the worker is written (None: none)
     export_every: float = 30  # seconds between refreshes, so the worker's age check sees a live console
+    audit_chain: tuple[Path, Path] | None = None  # (worker chain dir, key folder): read-only, verified on every read of the trail
     audit_files: tuple[Path, ...] = ()  # JSONL audit files the per-tool trail reads: the console's own and the worker's tools-audit
 
 
@@ -207,6 +211,22 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
         audit(ctx, who.user.id, "tools.canary_set", res, "success", "ok")
         return {"share": body.share, "calls": body.calls}
 
+    def _chain_rows(d: Path, keys: Path, res: str) -> list:
+        try:  # shortcut: verifies and reads the whole directory per request, upgrade with a cached verified tail
+            rep = verify_dir(d, KeyRing(keys))
+        except (ValueError, OSError):
+            raise ApiError(503, "audit_chain_unreadable", "The tool audit trail cannot be read.") from None
+        if not rep.ok:  # a tampered, cut or forked chain is never shown as a trail
+            raise ApiError(503, "audit_chain_broken", "The tool audit trail failed its integrity check.", {"code": rep.error.code})
+        out = []
+        for seg in segments(d):
+            for ln in seg.read_bytes().splitlines():
+                row = json.loads(ln)
+                if row.get("resource") == res:
+                    out.append({"ts": row["ts"], "actor": "worker", "action": row["action"], "outcome": _OUTCOME[row["decision"]],
+                                "reason": row["reason"], "call_id": row.get("call_id")})
+        return out
+
     @r.get("/tools/{name}/audit")
     def tool_audit(name: str, request: Request, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=10000),
                    _: Subject = Depends(require("tools.read"))):
@@ -227,6 +247,8 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
                     continue  # the first line of a tail read may be cut
                 if isinstance(row, dict) and row.get("resource") == res:
                     items.append({k: row.get(k) for k in TRAIL_FIELDS})
+        if cfg.audit_chain:
+            items += _chain_rows(*cfg.audit_chain, res)
         items.sort(key=lambda x: str(x["ts"]), reverse=True)
         return {"items": items[offset:offset + limit], "total": len(items), "limit": limit, "offset": offset}
 

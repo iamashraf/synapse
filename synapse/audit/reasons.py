@@ -61,6 +61,9 @@ _TEMPLATES = [
     "ingested", "unsupported type", "too large", "too many pages", "encrypted", "corrupt", "archive too large", "already exists", "invalid document", "invalid name", "write failed",
     # studio assistant tool calls (synapse/studio/assistant/tools.py)
     "refused", "off list", "misuse",
+    # connector tool calls (synapse/workers/connector_tools.py)
+    "tool_ok", "tool_inactive", "tool_state_unreadable", "tool_bad_params", "tool_failed", "tool_tier", "tool_cap", "tool_denied",
+    "tool_config_invalid",
     # studio job queue (synapse/studio/jobs.py): one row per transition
     "job queued", "job claimed", "job reclaimed", "job said", "job limit", "job unavailable", "job ended", "job done", "job abandoned",
 ]

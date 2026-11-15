@@ -4,11 +4,14 @@ import json
 import threading
 import time
 
+import os
+
 import pytest
 
 from console_fixtures import Env
 from fake_llm import call, say
 from session_harness import lost_card_harness
+from synapse.audit.keys import keygen
 from synapse.console import audit as audit_module
 from synapse.console.audit import JsonlAudit
 from synapse.console.tools_api import ToolsConfig, load_connectors
@@ -61,18 +64,24 @@ class World:
         await asyncio.Event().wait()
 
 
-def setup(tmp_path, monkeypatch, allow=True, percent=0, calls="", **conn):
+def setup(tmp_path, monkeypatch, allow=True, percent=0, calls="", chain=False, **conn):
     w = World(allow)
     f = tmp_path / "connectors.json"
     f.write_text(json.dumps({"connectors": [{"id": "crm", "host": HOST, "port": w.port, "scheme": "http", "path": "/customers/{cid}",
                                              "params": {"cid": "C[0-9]{4}"}, "max_bytes": 2000, "timeout": 2, **conn}]}))
     env = Env(tmp_path, tools=ToolsConfig(load_connectors(f), export=tmp_path / "tools-export.json",
-                                          audit_files=(tmp_path / "audit.jsonl", tmp_path / "tools-audit.jsonl")),
+                                          audit_files=(tmp_path / "audit.jsonl", tmp_path / "tools-audit.jsonl"),
+                                          audit_chain=(tmp_path / "chain", tmp_path / "keys") if chain else None),
               audit=JsonlAudit(tmp_path / "audit.jsonl", time.time))
     for k, v in {"TOOLS_EXPORT": str(tmp_path / "tools-export.json"), "CONSOLE_CONNECTORS_FILE": str(f),
                  "TOOLS_EGRESS_PROXY": f"127.0.0.1:{w.proxy_port}", "TOOLS_AUDIT_FILE": str(tmp_path / "tools-audit.jsonl"),
-                 "TOOLS_CANARY_PERCENT": str(percent), "TOOLS_CANARY_CALLS": calls}.items():
+                 "TOOLS_AUDIT_JSONL": "1", "TOOLS_CANARY_PERCENT": str(percent), "TOOLS_CANARY_CALLS": calls}.items():
         monkeypatch.setenv(k, v)
+    if chain:  # the default sink: the HMAC chain
+        keygen(tmp_path / "keys")
+        monkeypatch.delenv("TOOLS_AUDIT_JSONL")
+        monkeypatch.setenv("TOOLS_AUDIT_DIR", str(tmp_path / "chain"))
+        monkeypatch.setenv("TOOLS_AUDIT_KEY_DIR", str(tmp_path / "keys"))
     env.admin.post("/api/tools", json={"name": "lookup_crm", "title": "CRM", "connector": "crm"}, headers=env.admin.h)
     return w, env
 
@@ -252,7 +261,7 @@ def test_unknown_or_empty_tier_from_the_worker_is_strong_verified(tmp_path):
 def test_bad_connector_config_fails_closed_audited_and_does_not_raise(tmp_path, monkeypatch):  # mutant: for_call lets from_env raise
     bad = tmp_path / "c.json"
     bad.write_text("{not json")
-    for k, v in {"TOOLS_EXPORT": str(tmp_path / "x.json"), "CONSOLE_CONNECTORS_FILE": str(bad), "TOOLS_AUDIT_FILE": str(tmp_path / "tools-audit.jsonl")}.items():
+    for k, v in {"TOOLS_EXPORT": str(tmp_path / "x.json"), "CONSOLE_CONNECTORS_FILE": str(bad), "TOOLS_AUDIT_FILE": str(tmp_path / "tools-audit.jsonl"), "TOOLS_AUDIT_JSONL": "1"}.items():
         monkeypatch.setenv(k, v)
     assert connector_tools.for_call("c1", None) == []
     monkeypatch.setenv("CONSOLE_CONNECTORS_FILE", str(tmp_path / "missing.json"))
@@ -267,7 +276,7 @@ def test_unreadable_tools_db_with_dead_audit_sink_hides_tools_and_does_not_raise
     ok = tmp_path / "c.json"
     ok.write_text(json.dumps({"connectors": [{"id": "crm", "host": HOST, "port": 9, "scheme": "http", "path": "/c/{cid}", "params": {"cid": "C[0-9]{4}"}, "max_bytes": 2000, "timeout": 2}]}))
     (tmp_path / "db").mkdir()  # a directory is not a readable export
-    for k, v in {"TOOLS_EXPORT": str(tmp_path / "db"), "CONSOLE_CONNECTORS_FILE": str(ok), "TOOLS_AUDIT_FILE": "/proc/nope/a.jsonl"}.items():
+    for k, v in {"TOOLS_EXPORT": str(tmp_path / "db"), "CONSOLE_CONNECTORS_FILE": str(ok), "TOOLS_AUDIT_FILE": "/proc/nope/a.jsonl", "TOOLS_AUDIT_JSONL": "1"}.items():
         monkeypatch.setenv(k, v)
     assert connector_tools.for_call("c1", None) == []
     monkeypatch.setenv("TOOLS_AUDIT_FILE", str(tmp_path / "tools-audit.jsonl"))  # a working sink: still hidden, one audited row
@@ -617,3 +626,67 @@ def test_audit_pagination_is_bounded(tmp_path, monkeypatch):
     assert len(a["items"]) == 5 and a["total"] >= 15 and len(b["items"]) == 5 and a["items"][0] != b["items"][0]
     for q in ("limit=101", "limit=0", "offset=-1", "limit=x"):
         assert env.admin.get(f"/api/tools/lookup_crm/audit?{q}").status_code == 422, q
+
+
+CID = "a" * 32  # the chain's call_id is 32 hex
+
+
+@pytest.fixture(autouse=True)
+def _fresh_chains():
+    connector_tools._CHAINS.clear()
+    yield
+    for c in connector_tools._CHAINS.values():
+        c.close()
+    connector_tools._CHAINS.clear()
+
+
+def chain_world(tmp_path, monkeypatch):
+    w, env = setup(tmp_path, monkeypatch, percent=100, chain=True)
+    move(env, "approve", "canary", "activate")
+    rt = connector_tools.from_env(client=OPEN)
+    assert "gold" in run(rt.call("lookup_crm", CID, {"cid": "C1001"}))
+    run(rt.call("lookup_crm", CID, {"cid": "../bad"}))
+    return w, env
+
+
+def test_chain_is_the_default_sink_the_route_reads_it_and_the_shape_is_unchanged(tmp_path, monkeypatch):  # mutants: chain write skipped, JSONL flag inverted
+    _, env = chain_world(tmp_path, monkeypatch)
+    assert not (tmp_path / "tools-audit.jsonl").exists()
+    assert list((tmp_path / "chain").glob("audit-*.jsonl"))
+    items = [i for i in env.admin.get("/api/tools/lookup_crm/audit").json()["items"] if i["action"] == "tools.call"]
+    assert {(i["outcome"], i["reason"], i["call_id"]) for i in items} == {("success", "tool_ok", CID), ("refused", "tool_bad_params", CID)}
+    assert all(set(i) == {"ts", "actor", "action", "outcome", "reason", "call_id"} for i in items)
+
+
+def test_tampered_chain_row_makes_the_route_report_it_not_show_it(tmp_path, monkeypatch):  # mutant: verify skipped
+    _, env = chain_world(tmp_path, monkeypatch)
+    assert env.admin.get("/api/tools/lookup_crm/audit").status_code == 200
+    seg = sorted((tmp_path / "chain").glob("audit-*.jsonl"))[0]
+    seg.write_text(seg.read_text().replace("tool_ok", "tool_cap"))
+    r = env.admin.get("/api/tools/lookup_crm/audit")
+    assert r.status_code == 503 and "audit_chain_broken" in r.text
+    assert "tool_cap" not in r.text
+
+
+def test_jsonl_flag_keeps_the_demo_sink_and_writes_no_chain(tmp_path, monkeypatch):  # mutant: flag inverted
+    setup(tmp_path, monkeypatch)
+    assert isinstance(connector_tools.audit_sink(os.environ), JsonlAudit)
+    assert not (tmp_path / "chain").exists()
+
+
+def test_chain_write_failure_never_returns_the_reply_and_a_refusal_row_failure_makes_no_call(tmp_path, monkeypatch):  # mutant: write error swallowed
+    w, env = chain_world(tmp_path, monkeypatch)
+    rt = connector_tools.from_env(client=OPEN)
+    monkeypatch.setattr(rt.audit.chain, "write", lambda e: (_ for _ in ()).throw(OSError("disk")))
+    with pytest.raises(connector_tools.Refused):  # as with JSONL: the reply is withheld when its row cannot be written
+        run(rt.call("lookup_crm", CID, {"cid": "C1001"}))
+    hits = len(w.hits)
+    with pytest.raises(connector_tools.Refused):  # a row written before the fetch: nothing is fetched
+        run(rt.call("lookup_crm", CID, {"cid": "../bad"}))
+    assert len(w.hits) == hits
+
+
+def test_chain_without_a_key_folder_hides_every_tool(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    monkeypatch.delenv("TOOLS_AUDIT_JSONL")
+    assert connector_tools.for_call(CID, OPEN) == []

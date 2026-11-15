@@ -29,5 +29,22 @@ export function withPasswordFixtures(base: Transport): Transport {
 
 /** The base fixture transport is loaded on the first call, so a normal build never pulls it in. */
 export function installPasswordFixtures(): void {
-  setTransport(withPasswordFixtures(async (request) => (await import('@/api/fixtures/transport')).fixtureTransport(request)));
+  setTransport(withRoutingFixtures(withPasswordFixtures(async (request) => (await import('@/api/fixtures/transport')).fixtureTransport(request))));
+}
+
+/** Fixture mode: the routing mode lives in this variable. The `error`, `forbidden` and `slow` scenarios apply to GET and PUT. */
+export function withRoutingFixtures(base: Transport): Transport {
+  let mode = 0;
+  return async (request: TransportRequest) => {
+    if (request.url !== '/api/routing/mode') return base(request);
+    if (request.scenario === 'error') return json(500, 'internal');
+    if (request.scenario === 'forbidden') return json(403, 'forbidden');
+    if (request.method === 'PUT') {
+      const sent = (JSON.parse(request.body ?? '{}') as { mode?: unknown }).mode;
+      if (sent !== 0 && sent !== 1 && sent !== 2) return json(422, 'invalid');
+      mode = sent;
+    }
+    await new Promise((resolve) => setTimeout(resolve, request.scenario === 'slow' ? 1500 : 100));
+    return new Response(JSON.stringify({ mode }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
 }

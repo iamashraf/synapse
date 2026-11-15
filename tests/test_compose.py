@@ -572,3 +572,7 @@ def test_every_worker_service_env_has_knowledge_url():
     for n, s in workers.items():
         assert s["environment"].get("KNOWLEDGE_URL") == "http://knowledge:8802", n
 
+
+def test_demo_agent_has_mem_limit_2g_and_memswap_limit_3g():
+    agent = demo_doc()["services"]["agent"]
+    assert agent["mem_limit"] == "2g" and agent["memswap_limit"] == "3g"

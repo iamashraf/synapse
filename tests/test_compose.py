@@ -440,3 +440,29 @@ def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_
     assert sorted(cs["volumes"]) == sorted(["../results/stack/connectors:/run/connectors:ro", f"tools-export:{EXPORT_DIR}:ro"])  # nothing else: no console db, no audit volume
     assert all(str(v).endswith(":ro") for v in cs["volumes"])
     assert "console_data" not in str(cs) and "console.db" not in str(cs)
+
+
+def demo_customer() -> dict:
+    return yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]["customer"]
+
+
+def test_customer_service_is_demo_only_loopback_8901_and_hardened():
+    assert "customer" not in services()  # the default stack is unchanged
+    d = demo_customer()
+    assert d["ports"] == ["127.0.0.1:8901:8901/tcp"]  # mutant: 0.0.0.0 or a bare 8901:8901
+    assert d["networks"] == ["offline"] and d["read_only"] is True and d["cap_drop"] == ["ALL"]
+    assert d["depends_on"] == {"callstate": {"condition": "service_healthy"}} and "healthcheck" in d
+
+
+def test_customer_service_has_no_secret_key_or_provider_file():
+    d = demo_customer()
+    assert not d.get("secrets") and not d.get("env_file")  # no staff token, no key file
+    assert set(d["environment"]) == {"CUSTOMER_CALLSTATE_URL", "CUSTOMER_ORIGIN", "CUSTOMER_WEB_DIR", "CUSTOMER_DATA_DIR",
+                                     "CUSTOMER_INSECURE_LOOPBACK_COOKIES", "CUSTOMER_LISTEN_HOST", "CUSTOMER_DEMO_PHONE"}  # mutant: a key env
+    assert not [v for v in d["volumes"] if "providers" in v or "secrets" in v or "keys" in v]  # mutant: providers.toml mounted
+
+
+def test_chat_verify_is_off_by_default_and_only_in_the_demo_file():
+    assert "SYNAPSE_CHAT_VERIFY" not in (ROOT / "deploy" / "compose.yaml").read_text()
+    demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]
+    assert demo["callstate"]["environment"]["SYNAPSE_CHAT_VERIFY"] == "${SYNAPSE_CHAT_VERIFY:-0}"

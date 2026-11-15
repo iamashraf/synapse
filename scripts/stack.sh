@@ -266,6 +266,14 @@ build_console_web() {
   (cd "$WEB" && npm ci --ignore-scripts && npm run build) || { echo "console web build failed" >&2; exit 1; }
 }
 
+# STACK_DEMO=1 only: the caller page bundle (second Vite root) the customer service mounts. Same rebuild rule as the console bundle.
+build_customer_web() {
+  [ "${STACK_DEMO:-0}" = 1 ] || return 0
+  if [ -d "$WEB/dist-customer" ] && [ -z "$(find "$WEB/customer" "$WEB/package-lock.json" -newer "$WEB/dist-customer" 2>/dev/null | head -1)" ]; then return 0; fi
+  echo "building the caller page"
+  (cd "$WEB" && npm ci --ignore-scripts && npm run build:customer) || { echo "caller page build failed" >&2; exit 1; }
+}
+
 # The staff token shared by console and call-state: created once (48 random hex digits, mode 600), never overwritten, never printed.
 # Compose reads it as a secret file, so every command that runs compose calls this first.
 ensure_staff_token() {
@@ -356,6 +364,7 @@ up() {
 
   mkdir -p "$OUT/callstate" "$OUT/memory" "$ROOT/results/providers"
   build_console_web
+  build_customer_web
 
   # the model providers against compose: egress hosts, key-file mounts, read-only config. It only reports; EGRESS_ALLOW is the owner's to edit.
   "$ROOT/.venv/bin/python" -m synapse.providers check --stack || { echo "provider stack check failed (above); nothing started" >&2; exit 1; }

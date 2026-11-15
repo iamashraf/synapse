@@ -5,8 +5,8 @@ or in TOOLS_CANARY_CALLS / the TOOLS_CANARY_PERCENT share (default none), draft/
 egress proxy (CONNECT, so its allow-list is the gate); the URL comes from the owner's connector file, the model fills only
 validated {names}. Reply size and time are bounded; text is masked, screened and quoted before the model sees it.
 Every call first goes to call-state's connector_call gate (the caller's tier against the connector's owner-declared min_tier,
-default strong_verified, and the per-call cap); a refusal never reaches the connector. The audit file is JSONL: not tamper-evident,
-demo only; keep it on a persistent 0700 volume (see console.audit). Unset TOOLS_EXPORT or CONSOLE_CONNECTORS_FILE: nothing is offered (the default stack)."""
+default strong_verified, and the per-call cap); a refusal never reaches the connector. The audit trail is the HMAC chain (TOOLS_AUDIT_DIR, one chain directory per worker process, keys in TOOLS_AUDIT_KEY_DIR);
+the JSONL file (not tamper-evident, demo only, TOOLS_AUDIT_JSONL=1) is the fallback; keep both on a persistent 0700 volume. Unset TOOLS_EXPORT or CONSOLE_CONNECTORS_FILE: nothing is offered (the default stack)."""
 import asyncio
 import hashlib
 import json
@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import time
+import uuid
 from pathlib import Path
 from urllib.parse import quote
 
@@ -34,7 +35,7 @@ EXPORT_MAX_AGE = 120  # seconds; the console refreshes every 30, so an older fil
 AUDIT_DEFAULT = "/var/lib/synapse/tools-audit/tools-audit.jsonl"
 AUDIT_DIR_DEFAULT = "/var/lib/synapse/tools-audit/chain"  # the per-worker chain segment; keys come from TOOLS_AUDIT_KEY_DIR (no default)
 _DECISION = {"success": "ok", "refused": "deny", "error": "error"}
-_CHAINS: dict[str, Chain] = {}  # one open Chain per directory per process: the chain is single-writer (flock)
+_CHAINS: dict[tuple[str, int], Chain] = {}  # one open Chain per (root, process); a forked child must not reuse the parent's
 
 
 class ChainAudit:
@@ -53,13 +54,15 @@ def audit_sink(env):
     if env.get("TOOLS_AUDIT_JSONL") == "1":
         return JsonlAudit(env.get("TOOLS_AUDIT_FILE", AUDIT_DEFAULT), time.time, int(env.get("TOOLS_AUDIT_MAX_BYTES", "10000000")))
     d = env.get("TOOLS_AUDIT_DIR", AUDIT_DIR_DEFAULT)
-    if d not in _CHAINS:
+    if (d, os.getpid()) not in _CHAINS:
         if not env.get("TOOLS_AUDIT_KEY_DIR"):
             raise ValueError("TOOLS_AUDIT_KEY_DIR is required unless TOOLS_AUDIT_JSONL=1")
-        c = Chain("tools-worker", Path(d), KeyRing(Path(env["TOOLS_AUDIT_KEY_DIR"])))
+        # each process writes its own chain directory (a chain is single-writer): a concurrent job process never meets a lock, and
+        # the console reads and verifies every directory under the root. A new name per process: a restart never re-opens a dead one.
+        c = Chain("tools-worker", Path(d) / f"w-{os.getpid()}-{uuid.uuid4().hex[:8]}", KeyRing(Path(env["TOOLS_AUDIT_KEY_DIR"])))
         c.open()
-        _CHAINS[d] = c
-    return ChainAudit(_CHAINS[d])
+        _CHAINS[(d, os.getpid())] = c
+    return ChainAudit(_CHAINS[(d, os.getpid())])
 
 
 class ExportError(Exception):

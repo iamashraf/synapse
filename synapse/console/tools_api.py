@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, StrictInt, StrictStr
 
 from synapse.audit.keys import KeyRing
-from synapse.audit.verify import segments, verify_dir
+from synapse.audit.verify import chain_dirs, segments, verify_dir
 from synapse.egress.proxy import parse_connect
 from synapse.guard import mask_display
 from synapse.specialists import TIERS
@@ -121,6 +121,26 @@ def _row(r) -> dict:
     return {"name": r[0], "title": r[1], "connector": r[2], "state": r[3], "builtin": False}
 
 
+def _chain_rows(root: Path, keys: Path, res: str) -> list:
+    """Every worker process writes its own chain directory under `root`; each is verified, none is shown unverified.
+    A write in flight (an unterminated last line) is not an error: the reader skips it."""
+    try:  # shortcut: verifies and reads the whole tree per request, upgrade with a cached verified tail
+        ring, out = KeyRing(keys), []
+        for d in chain_dirs(root):
+            rep = verify_dir(d, ring, tolerate_tail=True)
+            if not rep.ok:  # a tampered, cut or forked chain is never shown as a trail
+                raise ApiError(503, "audit_chain_broken", "The tool audit trail failed its integrity check.", {"code": rep.error.code})
+            for seg in segments(d):
+                for ln in seg.read_bytes().split(b"\n")[:-1]:  # complete lines only
+                    row = json.loads(ln)
+                    if row.get("resource") == res:
+                        out.append({"ts": row["ts"], "actor": "worker", "action": row["action"], "outcome": _OUTCOME[row["decision"]],
+                                    "reason": row["reason"], "call_id": row.get("call_id")})
+    except (ValueError, OSError):
+        raise ApiError(503, "audit_chain_unreadable", "The tool audit trail cannot be read.") from None
+    return out
+
+
 def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
     r = APIRouter(prefix="/api")
 
@@ -210,22 +230,6 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
         publish()
         audit(ctx, who.user.id, "tools.canary_set", res, "success", "ok")
         return {"share": body.share, "calls": body.calls}
-
-    def _chain_rows(d: Path, keys: Path, res: str) -> list:
-        try:  # shortcut: verifies and reads the whole directory per request, upgrade with a cached verified tail
-            rep = verify_dir(d, KeyRing(keys))
-        except (ValueError, OSError):
-            raise ApiError(503, "audit_chain_unreadable", "The tool audit trail cannot be read.") from None
-        if not rep.ok:  # a tampered, cut or forked chain is never shown as a trail
-            raise ApiError(503, "audit_chain_broken", "The tool audit trail failed its integrity check.", {"code": rep.error.code})
-        out = []
-        for seg in segments(d):
-            for ln in seg.read_bytes().splitlines():
-                row = json.loads(ln)
-                if row.get("resource") == res:
-                    out.append({"ts": row["ts"], "actor": "worker", "action": row["action"], "outcome": _OUTCOME[row["decision"]],
-                                "reason": row["reason"], "call_id": row.get("call_id")})
-        return out
 
     @r.get("/tools/{name}/audit")
     def tool_audit(name: str, request: Request, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=10000),

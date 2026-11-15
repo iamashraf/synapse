@@ -102,3 +102,29 @@ def test_filler_span_names_the_line_id_not_the_words(spans):
     lines.filler_source(deps, False, 0.6)(1)
     assert named(spans, "filler")[1].attributes["synapse.filler.line"] == "step.1"
     assert not re.search(r"\s", repr([s.attributes["synapse.filler.line"] for s in named(spans, "filler")]).replace(", ", ","))
+
+
+CARD, PIN = "4111111111111234", "4821"
+DIGITS = [CARD, "4111 1111 1111 1234", "4111-1111-1111-1234", PIN, "48 21", "123456"]
+
+
+@pytest.mark.parametrize("value", DIGITS)
+def test_digits_only_value_never_exports_on_a_listed_or_unlisted_key(spans, value):
+    keys = ["synapse.esc.id", "synapse.esc.state", "synapse.esc.reason", "synapse.handoff.to", "synapse.filler.line",
+            "synapse.esc.note", "synapse.other"]
+    emit_span("x", {k: value for k in keys})  # a listed key's shape drops it at emit
+    assert not named(spans, "x")[0].attributes.keys() & set(keys)
+    with trace.get_tracer("x").start_as_current_span("raw") as sp:  # and export masks it when set directly
+        sp.set_attributes({k: value for k in keys})
+    a = named(spans, "raw")[0].attributes
+    assert all(value not in a[k] and PIN not in a[k] for k in keys)
+
+
+def test_legit_values_still_export_and_digits_with_a_letter_pass(spans):
+    ok = {"synapse.esc.id": "a1b2c3d4e5f6", "synapse.esc.state": "queued", "synapse.filler.line": "first.2",
+          "synapse.handoff.to": "lost_card", "synapse.esc.reason": "escalation queued", "synapse.filler.step": 3}
+    emit_span("y", ok)
+    assert dict(named(spans, "y")[0].attributes) == ok
+    with trace.get_tracer("x").start_as_current_span("raw") as sp:
+        sp.set_attributes({**ok, "synapse.attempt": "2"})  # a short digit string is a count, not a secret
+    assert dict(named(spans, "raw")[0].attributes) == {**ok, "synapse.attempt": "2"}

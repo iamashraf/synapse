@@ -115,8 +115,25 @@ SPAN_KEYS = frozenset({
     "synapse.esc.reason", "synapse.esc.route_reason", "synapse.handoff.from", "synapse.handoff.to",
     "synapse.filler.line", "synapse.filler.step", "synapse.filler.delay_s"})
 STRICT_PREFIXES = ("synapse.esc.", "synapse.handoff.", "synapse.filler.")
-_REASON_KEYS = frozenset({"synapse.esc.reason", "synapse.esc.route_reason"})
-_TOKEN = re.compile(r"[A-Za-z0-9_.\-]{1,64}")  # an id, a state or an event name: no space, so no sentence
+_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")  # a state, event, mode or agent id: starts with a letter, so never a bare number
+# value shape per SPAN_KEYS key (a regex), None = a registered audit reason, a key not here takes numbers only
+_SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _NAME, "synapse.esc.state": _NAME,
+          "synapse.esc.mode": _NAME, "synapse.esc.routing_mode": _NAME, "synapse.esc.reason": None,
+          "synapse.esc.route_reason": None, "synapse.handoff.from": _NAME, "synapse.handoff.to": _NAME,
+          "synapse.filler.line": re.compile(r"(?:first|step)\.\d{1,3}")}
+_NUMERIC = frozenset({"synapse.esc.routing_mode", "synapse.filler.step", "synapse.filler.delay_s"})
+_DIGITS = re.compile(r"(?=(?:\D*\d){4})[\d\s.\-/]+")  # 4+ digits and only separators: a PIN or card number, whatever the key
+
+
+def _span_value_ok(key: str, v) -> bool:
+    if isinstance(v, bool | int | float):
+        return key in _NUMERIC
+    if not isinstance(v, str) or key not in _SHAPE:
+        return False
+    if (shape := _SHAPE[key]) is None:
+        from synapse.audit.reasons import registered
+        return bool(registered(v))
+    return bool(shape.fullmatch(v))
 
 
 def _is_content(key: str) -> bool:
@@ -219,7 +236,15 @@ def _mask_value(v):
 
 
 def _mask(attrs: Mapping | None) -> dict:
-    return {k: _mask_value(v) if _is_content(k) else v for k, v in (attrs or {}).items()}
+    out = {}
+    for k, v in (attrs or {}).items():
+        if k in SPAN_KEYS:  # exact keys export only a value of their shape
+            out[k] = v if _span_value_ok(k, v) else WITHHELD
+        elif _is_content(k) or (k.startswith("synapse.") and isinstance(v, str) and _DIGITS.fullmatch(v)):
+            out[k] = _mask_value(v) if _is_content(k) else WITHHELD
+        else:
+            out[k] = v
+    return out
 
 
 class MaskingExporter(SpanExporter):
@@ -301,10 +326,7 @@ def emit_span(name: str, attrs: Mapping, call_id: str = "") -> None:
     """A short span for one demo moment. Only SPAN_KEYS pass; a string is an id or code (a reason must be a registered audit
     reason), never free text. Never raises: tracing must not fail the call."""
     try:
-        from synapse.audit.reasons import registered
-        safe = {k: v for k, v in attrs.items() if k in SPAN_KEYS and (
-            isinstance(v, bool | int | float) or (isinstance(v, str) and (
-                registered(v) if k in _REASON_KEYS else _TOKEN.fullmatch(v))))}
+        safe = {k: v for k, v in attrs.items() if k in SPAN_KEYS and _span_value_ok(k, v)}
         if call_id:
             safe |= {k: v for k, v in call_attributes(call_id, "").items() if k != AGENT_KEY}
         with trace.get_tracer("synapse.moments").start_as_current_span(name, attributes=safe):

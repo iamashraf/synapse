@@ -3,7 +3,7 @@
  * The verification tier is set only by the transport `verification` event. No secret value is ever an action or a field here.
  */
 import { t } from '../messages';
-import type { Channel, ErrorCode, Expect, From, Tier, TransportEvent, VoiceStatus } from '../transport/types';
+import type { Channel, ErrorCode, Expect, From, Grounding, Tier, TransportEvent, VoiceStatus } from '../transport/types';
 
 export type CallPhase = 'idle' | 'perm' | 'denied' | 'connecting' | 'live' | 'hold' | 'agent' | 'recon' | 'ended';
 
@@ -12,6 +12,7 @@ export interface Item {
   readonly from: From;
   readonly text: string;
   readonly secret: boolean;
+  readonly grounding?: Grounding;
 }
 
 export interface State {
@@ -95,7 +96,7 @@ function session(s: State, e: TransportEvent): State {
       return sys({ ...s, agent: e.name, queue: null, call: s.mode === 'call' && s.call !== 'recon' ? 'agent' : s.call }, t('s_joined', e.name));
     case 'message':
       if (s.items.some((i) => i.id === e.id)) return s;
-      return { ...s, items: [...s.items, { id: e.id, from: e.from, text: e.text, secret: e.secret === true }] };
+      return { ...s, items: [...s.items, { id: e.id, from: e.from, text: e.text, secret: e.secret === true, ...(e.grounding ? { grounding: e.grounding } : {}) }] };
     case 'typing':
       return { ...s, typing: e.on };
     case 'verification':

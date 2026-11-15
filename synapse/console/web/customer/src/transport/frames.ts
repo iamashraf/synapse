@@ -1,4 +1,4 @@
-import type { Expect, From, Tier, TransportEvent, VoiceStatus } from './types';
+import type { Expect, From, Grounding, Tier, TransportEvent, VoiceStatus } from './types';
 
 const ROLES: Readonly<Record<string, From>> = { caller: 'you', assistant: 'assistant', person: 'agent' };
 const TIERS: ReadonlySet<string> = new Set<Tier>(['none', 'voice_verified', 'strong_verified']);
@@ -9,6 +9,21 @@ type Frame = Record<string, unknown>;
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+
+function grounding(v: unknown): Grounding | undefined {
+  if (typeof v !== 'object' || v === null) return undefined;
+  const g = v as Frame;
+  const status = str(g['status']);
+  if (status !== 'answered' && status !== 'refused_below_floor') return undefined;
+  const sources = (Array.isArray(g['sources']) ? (g['sources'] as unknown[]) : []).flatMap((s) => {
+    const o = typeof s === 'object' && s !== null ? (s as Frame) : {};
+    const document = str(o['document']);
+    const headingPath = str(o['heading_path']);
+    const effectiveDate = str(o['effective_date']);
+    return document !== undefined && headingPath !== undefined ? [{ document, headingPath, ...(effectiveDate === undefined ? {} : { effectiveDate }) }] : [];
+  });
+  return { status, sources };
+}
 
 /**
  * Maps one gateway SSE frame to page events. `message` and `state` (state, channel, reason) exist on call-state today.
@@ -28,7 +43,8 @@ export function mapFrame(name: string, raw: string): TransportEvent[] {
     const from = ROLES[str(data['role']) ?? ''];
     const seq = num(data['seq']);
     const text = str(data['text']);
-    return from && seq !== undefined && text !== undefined ? [{ type: 'message', id: `s${String(seq)}`, from, text }] : [];
+    const g = grounding(data['grounding']);
+    return from && seq !== undefined && text !== undefined ? [{ type: 'message', id: `s${String(seq)}`, from, text, ...(g ? { grounding: g } : {}) }] : [];
   }
   if (name !== 'state') return [];
   const out: TransportEvent[] = [];

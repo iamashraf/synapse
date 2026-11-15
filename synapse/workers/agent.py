@@ -287,13 +287,13 @@ async def entrypoint(ctx: JobContext):
 
     # Each final caller utterance and agent line goes to call-state for the supervisor's view. One queue and one task keep
     # them in order; the call never waits for it (the client is bounded and returns False on failure).
-    transcript: asyncio.Queue[tuple[str, str, str]] = asyncio.Queue(TRANSCRIPT_QUEUE)
+    transcript: asyncio.Queue[tuple[str, str, str, dict | None]] = asyncio.Queue(TRANSCRIPT_QUEUE)
 
     async def post_transcript() -> None:
         while True:
-            who, text, origin = await transcript.get()  # the origin was fixed when the line was queued
+            who, text, origin, grounding = await transcript.get()  # the origin and grounding were fixed when the line was queued
             try:
-                await client.transcript(who, text, origin=origin)
+                await client.transcript(who, text, origin=origin, **({"grounding": grounding} if grounding else {}))
             except Exception as e:  # the type only, never the text
                 log.warning("call %s: transcript post failed: %s", call_id, type(e).__name__)
 
@@ -432,7 +432,10 @@ async def entrypoint(ctx: JobContext):
                 origin = "chat"
             heard = item.role == "user"
             try:
-                transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], origin))
+                grounding = None
+                if item.role == "assistant":  # the knowledge agent's evidence for this reply, taken once
+                    grounding, deps.grounding = deps.grounding, None
+                transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], origin, grounding))
             except asyncio.QueueFull:
                 log.warning("call %s: transcript line dropped, the queue is full", call_id)
             if item.role == "assistant":  # after the put: a bad line can never cost the transcript its row
@@ -481,7 +484,7 @@ async def entrypoint(ctx: JobContext):
     if channel != "voice":  # typed caller text is read for chat and chat+voice only
         def post(who: str, text: str) -> bool:
             try:
-                transcript.put_nowait((who, text[:TRANSCRIPT_CHARS], "chat"))
+                transcript.put_nowait((who, text[:TRANSCRIPT_CHARS], "chat", None))
                 return True
             except asyncio.QueueFull:
                 return False

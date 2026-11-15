@@ -25,6 +25,12 @@ export type From = 'assistant' | 'agent' | 'you' | 'system';
 /** The server's word on voice recognition (call-state voice_status). opted_out covers declined and erased. */
 export type VoiceStatus = 'not_enrolled' | 'enrolled' | 'opted_out';
 
+/** What backed an assistant reply: the documents it cited, or that none had the answer. */
+export interface Grounding {
+  readonly status: 'answered' | 'refused_below_floor';
+  readonly sources: readonly { readonly document: string; readonly headingPath: string; readonly effectiveDate?: string }[];
+}
+
 export type TransportEvent =
   | { readonly type: 'started'; readonly ref: string; readonly channel: Channel }
   | { readonly type: 'switched'; readonly to: Channel }
@@ -33,7 +39,7 @@ export type TransportEvent =
   | { readonly type: 'queue'; readonly position: number; readonly etaMinutes?: number }
   | { readonly type: 'agent'; readonly state: 'joined'; readonly name: string }
   | { readonly type: 'agent'; readonly state: 'left' }
-  | { readonly type: 'message'; readonly id: string; readonly from: From; readonly text: string; readonly secret?: boolean }
+  | { readonly type: 'message'; readonly id: string; readonly from: From; readonly text: string; readonly secret?: boolean; readonly grounding?: Grounding }
   | { readonly type: 'typing'; readonly on: boolean }
   | { readonly type: 'verification'; readonly tier: Tier }
   | { readonly type: 'voice'; readonly status: VoiceStatus }

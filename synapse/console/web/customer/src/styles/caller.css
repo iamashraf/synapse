@@ -103,6 +103,8 @@ button,input,textarea,select{font:inherit;color:inherit}
 .msg.me{align-self:flex-end;align-items:flex-end}
 .msg.me .b{background:var(--accent-bg);border-color:var(--accent-bg);border-left-color:var(--accent-bg)}
 .msg .b.sec{font-family:var(--font-mono);font-size:var(--fs-sm);border-style:dashed}
+.msg .srcs{list-style:none;margin:var(--s-1) 0 0;padding:0;display:flex;flex-wrap:wrap;gap:var(--s-1)}
+.msg .srcs li,.msg .nosrc{font-size:var(--fs-xs);line-height:var(--lh-xs);color:var(--text-2);border:1px solid var(--line);border-radius:var(--r-pill);padding:0 var(--s-2);background:var(--bg-surface)}
 .msg .err{color:var(--danger);font-size:var(--fs-xs);display:flex;gap:var(--s-1);align-items:center}
 .sys{align-self:center;text-align:center;color:var(--text-2);font-size:var(--fs-sm);display:flex;gap:var(--s-2);align-items:center;background:var(--bg-surface);border:1px solid var(--line);border-radius:var(--r-pill);padding:var(--s-1) var(--s-3)}
 .sys.human{color:var(--human);background:var(--human-bg);border-color:var(--human-bd);font-weight:500}

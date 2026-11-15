@@ -133,7 +133,8 @@ def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
                      flows=FlowsConfig(), calls=calls_config(), port=port, studio=studio_client(),
                      bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None, retrieval=retrieval_config(),
                      tools=ToolsConfig(load_connectors(os.environ.get("CONSOLE_CONNECTORS_FILE") or None),  # owner-managed file
-                                       Path(os.environ["TOOLS_EXPORT"]) if os.environ.get("TOOLS_EXPORT") else None))
+                                       Path(os.environ["TOOLS_EXPORT"]) if os.environ.get("TOOLS_EXPORT") else None,
+                                       audit_files=(data_dir() / "audit.jsonl", Path(os.environ.get("TOOLS_AUDIT_FILE", "/var/lib/synapse/tools-audit/tools-audit.jsonl")))))
     serving.serve(app, host, port)
 
 

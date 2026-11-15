@@ -32,6 +32,13 @@
       },
       {
         "group": "Set up",
+        "icon": "sliders",
+        "id": "tools",
+        "label": "Tools",
+        "path": "/tools"
+      },
+      {
+        "group": "Set up",
         "icon": "settings",
         "id": "settings",
         "label": "Settings",
@@ -115,6 +122,13 @@
       },
       {
         "group": "Set up",
+        "icon": "sliders",
+        "id": "tools",
+        "label": "Tools",
+        "path": "/tools"
+      },
+      {
+        "group": "Set up",
         "icon": "settings",
         "id": "settings",
         "label": "Settings",
@@ -190,6 +204,13 @@
         "id": "policies",
         "label": "Policies",
         "path": "/policies"
+      },
+      {
+        "group": "Set up",
+        "icon": "sliders",
+        "id": "tools",
+        "label": "Tools",
+        "path": "/tools"
       },
       {
         "group": "Set up",

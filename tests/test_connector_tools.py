@@ -66,7 +66,9 @@ def setup(tmp_path, monkeypatch, allow=True, percent=0, calls="", **conn):
     f = tmp_path / "connectors.json"
     f.write_text(json.dumps({"connectors": [{"id": "crm", "host": HOST, "port": w.port, "scheme": "http", "path": "/customers/{cid}",
                                              "params": {"cid": "C[0-9]{4}"}, "max_bytes": 2000, "timeout": 2, **conn}]}))
-    env = Env(tmp_path, tools=ToolsConfig(load_connectors(f), export=tmp_path / "tools-export.json"))
+    env = Env(tmp_path, tools=ToolsConfig(load_connectors(f), export=tmp_path / "tools-export.json",
+                                          audit_files=(tmp_path / "audit.jsonl", tmp_path / "tools-audit.jsonl")),
+              audit=JsonlAudit(tmp_path / "audit.jsonl", time.time))
     for k, v in {"TOOLS_EXPORT": str(tmp_path / "tools-export.json"), "CONSOLE_CONNECTORS_FILE": str(f),
                  "TOOLS_EGRESS_PROXY": f"127.0.0.1:{w.proxy_port}", "TOOLS_AUDIT_FILE": str(tmp_path / "tools-audit.jsonl"),
                  "TOOLS_CANARY_PERCENT": str(percent), "TOOLS_CANARY_CALLS": calls}.items():
@@ -463,7 +465,7 @@ def test_export_holds_only_tool_fields_and_no_user_invite_session_or_csrf_value(
     w, env = setup(tmp_path, monkeypatch)
     move(env, "approve", "canary", "activate")
     d = json.loads(export_file(tmp_path).read_text())
-    assert set(d) == {"exported_at", "tools"} and d["tools"] == [{"name": "lookup_crm", "connector": "crm", "state": "active"}]
+    assert set(d) == {"exported_at", "tools"} and d["tools"] == [{"name": "lookup_crm", "connector": "crm", "state": "active", "canary_share": 0, "canary_calls": []}]
     db = sqlite3.connect(tmp_path / "console" / "console.sqlite3")
     secrets = []
     for t in ("users", "invites", "sessions"):  # every text value those tables hold (hashes, names, csrf tokens)
@@ -554,3 +556,64 @@ def test_callstate_refuses_a_stale_export_to_the_floor_and_audits_it(tmp_path, m
     age_export(tmp_path / "a", 60)  # inside the 120 s window: still served
     assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified")) == {"ok": True}
     assert any("stale" in r.getMessage() for r in caplog.records)
+
+
+def put_canary(env, share=0, calls=(), name="lookup_crm"):
+    return env.admin.put(f"/api/tools/{name}/canary", json={"share": share, "calls": list(calls)}, headers=env.admin.h)
+
+
+def test_admin_canary_allow_list_and_share_take_effect_on_the_next_call(tmp_path, monkeypatch):
+    w, env = setup(tmp_path, monkeypatch)
+    move(env, "approve", "canary")
+    assert offered("c1") == []  # default: none
+    assert put_canary(env, calls=["c1"]).status_code == 200
+    assert offered("c1") == ["lookup_crm"] and offered("c2") == []
+    assert put_canary(env, share=100).status_code == 200
+    assert offered("c2") == ["lookup_crm"]
+    assert put_canary(env).status_code == 200 and offered("c1") == []  # cleared
+    assert env.admin.get("/api/tools/lookup_crm/canary").json() == {"share": 0, "calls": []}
+
+
+def test_canary_route_is_admin_only_and_validates(tmp_path, monkeypatch):
+    _, env = setup(tmp_path, monkeypatch)
+    for c in (env.sup, env.agent):
+        assert c.put("/api/tools/lookup_crm/canary", json={"share": 5, "calls": []}, headers=c.h).status_code == 403
+        assert c.get("/api/tools/lookup_crm/canary").status_code == 403
+        assert c.get("/api/tools/lookup_crm/audit").status_code == 403
+    for bad in ({"share": True}, {"share": "5"}, {"share": -1}, {"share": 150}, {"share": 5.5}, {"share": 5, "calls": [1]},
+                {"share": 5, "calls": ["x" * 65]}, {"share": 5, "calls": ["a b"]}, {"share": 5, "calls": ["c"] * 51}, {"share": 5, "x": 1}):
+        assert env.admin.put("/api/tools/lookup_crm/canary", json=bad, headers=env.admin.h).status_code == 422, bad
+    assert env.admin.put("/api/tools/nope/canary", json={"share": 5}, headers=env.admin.h).status_code == 404
+    assert env.admin.get("/api/tools/lookup_crm/canary").json() == {"share": 0, "calls": []}
+
+
+def test_audit_trail_has_transitions_canary_and_refusals_but_never_payloads(tmp_path, monkeypatch):
+    w, env = setup(tmp_path, monkeypatch)
+    env.admin.post("/api/tools/lookup_crm/activate", headers=env.admin.h)  # refused jump
+    move(env, "approve", "canary", "activate")
+    put_canary(env, share=10, calls=["c1"])
+    rt = connector_tools.from_env(client=OPEN)
+    assert "gold" in run(rt.call("lookup_crm", "c1", {"cid": "C1001"}))  # BODY with a secret reaches the model, not the trail
+    run(rt.call("lookup_crm", "c1", {"cid": "../bad"}))
+    with open(tmp_path / "tools-audit.jsonl", "a") as f:
+        f.write(json.dumps({"resource": "tool:lookup_crm", "ts": "9", "payload": "SECRET-PAYLOAD", "call_text": "4111 1111 1111 1111"}) + "\n")
+    r = env.admin.get("/api/tools/lookup_crm/audit")
+    items = r.json()["items"]
+    assert r.status_code == 200 and {i["action"] for i in items} >= {"tools.approve", "tools.canary_set", "tools.call", "tools.activate"}
+    assert ("tools.activate", "refused", "transition_refused") in {(i["action"], i["outcome"], i["reason"]) for i in items}
+    assert {"tool_ok", "tool_bad_params"} <= {i["reason"] for i in items}
+    assert all(set(i) == {"ts", "actor", "action", "outcome", "reason", "call_id"} for i in items)
+    raw = json.dumps(r.json())
+    assert "SECRET-PAYLOAD" not in raw and "4111" not in raw and "gold" not in raw and "C1001" not in raw
+    assert env.admin.get("/api/tools/other/audit").json()["items"] == []
+
+
+def test_audit_pagination_is_bounded(tmp_path, monkeypatch):
+    _, env = setup(tmp_path, monkeypatch)
+    for i in range(7):
+        put_canary(env, share=i)
+    a = env.admin.get("/api/tools/lookup_crm/audit?limit=5").json()
+    b = env.admin.get("/api/tools/lookup_crm/audit?limit=5&offset=5").json()
+    assert len(a["items"]) == 5 and a["total"] >= 15 and len(b["items"]) == 5 and a["items"][0] != b["items"][0]
+    for q in ("limit=101", "limit=0", "offset=-1", "limit=x"):
+        assert env.admin.get(f"/api/tools/lookup_crm/audit?{q}").status_code == 422, q

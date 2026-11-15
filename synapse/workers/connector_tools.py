@@ -1,7 +1,7 @@
 """Registered HTTP connector tools at runtime: the agent sees a tool only while the console's registry says it may.
 
-State (the console's tools-only export file, read-only): active -> every call, canary -> only calls in TOOLS_CANARY_CALLS or the TOOLS_CANARY_PERCENT
-share (default none), draft/approved/unknown/unreadable -> hidden, and refused again at call time. The request goes through the
+State (the console's tools-only export file, read-only): active -> every call, canary -> only calls in the admin's stored allow-list or share (PUT /api/tools/{name}/canary)
+or in TOOLS_CANARY_CALLS / the TOOLS_CANARY_PERCENT share (default none), draft/approved/unknown/unreadable -> hidden, and refused again at call time. The request goes through the
 egress proxy (CONNECT, so its allow-list is the gate); the URL comes from the owner's connector file, the model fills only
 validated {names}. Reply size and time are bounded; text is masked, screened and quoted before the model sees it.
 Every call first goes to call-state's connector_call gate (the caller's tier against the connector's owner-declared min_tier,
@@ -9,9 +9,9 @@ default strong_verified, and the per-call cap); a refusal never reaches the conn
 demo only; keep it on a persistent 0700 volume (see console.audit). Unset TOOLS_EXPORT or CONSOLE_CONNECTORS_FILE: nothing is offered (the default stack)."""
 import asyncio
 import hashlib
+import json
 import logging
 import os
-import json
 import re
 import time
 from pathlib import Path
@@ -64,16 +64,17 @@ class ConnectorRuntime:
             return None
         state = row[0]
         if state == "canary":
-            in_share = int(hashlib.sha256(f"{call_id}:{name}".encode()).hexdigest(), 16) % 100 < self.canary_percent
-            state = "active" if call_id in self.canary_calls or in_share else state
+            share = max(self.canary_percent, row[2])  # the owner's env and the admin's stored setting both apply
+            in_share = int(hashlib.sha256(f"{call_id}:{name}".encode()).hexdigest(), 16) % 100 < share
+            state = "active" if call_id in self.canary_calls or call_id in row[3] or in_share else state
         return self.connectors[row[1]] if state == "active" else None
 
-    def _read(self) -> dict[str, tuple[str, str]]:
-        """name -> (state, connector) from the export; a missing, malformed or old file raises ExportError (fail closed)."""
+    def _read(self) -> dict[str, tuple[str, str, int, list]]:
+        """name -> (state, connector, canary share, canary call ids) from the export; a missing, malformed or old file raises ExportError (fail closed)."""
         try:
             d = json.loads(Path(self.export).read_text())
             age = time.time() - float(d["exported_at"])
-            out = {t["name"]: (t["state"], t["connector"]) for t in d["tools"]}
+            out = {t["name"]: (t["state"], t["connector"], int(t.get("canary_share", 0)), list(t.get("canary_calls", []))) for t in d["tools"]}
         except (OSError, ValueError, KeyError, TypeError):
             raise ExportError from None
         if not -5 <= age <= self.max_age:
@@ -81,7 +82,7 @@ class ConnectorRuntime:
         return out
 
     def names(self) -> list[str]:
-        return [n for n, (s, _) in self._read().items() if s in ("canary", "active")]
+        return [n for n, (s, *_) in self._read().items() if s in ("canary", "active")]
 
     async def call(self, name: str, call_id: str, args: dict) -> str:
         t0, out = time.perf_counter(), "error"  # the span names the tool, outcome and latency only: never args or result

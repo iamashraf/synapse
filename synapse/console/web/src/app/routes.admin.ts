@@ -2,7 +2,6 @@ import { createElement, lazy } from 'react';
 import type { RouteDef } from './routes';
 import { useTheme } from './theme';
 
-const NoDesign = lazy(() => import('./screens/NoDesign'));
 const NotBuilt = lazy(() => import('./screens/NotBuilt'));
 
 /** Settings takes the theme as props because features never import app/. This wrapper is the seam. */
@@ -19,7 +18,7 @@ const Settings = lazy(async () => {
 export const adminRoutes = [
   { path: '/overview', title: 'Overview', permission: 'flows.draft', component: NotBuilt },
   { path: '/agents', title: 'Specialist agents', permission: 'flows.draft', component: NotBuilt },
-  { path: '/tools', title: 'Tools', permission: 'flows.draft', component: NoDesign },
+  { path: '/tools', title: 'Tools', permission: 'tools.read', component: lazy(() => import('@/features/tools/ToolsScreen')) },
   { path: '/policies', title: 'Policies', permission: 'retrieval.read', component: lazy(() => import('@/features/policies/PoliciesScreen')) },
   { path: '/phone-numbers', title: 'Phone numbers', permission: 'lines.read', component: lazy(() => import('@/features/lines/LinesScreen')) },
   { path: '/knowledge/answers', title: 'Answer review', permission: 'answer.read', component: NotBuilt },

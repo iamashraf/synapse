@@ -50,6 +50,9 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/tools/{name}/approve", "tools.transition"),
     ("POST", "/api/tools/{name}/canary", "tools.transition"),
     ("POST", "/api/tools/{name}/activate", "tools.transition"),
+    ("GET", "/api/tools/{name}/canary", "tools.read"),
+    ("PUT", "/api/tools/{name}/canary", "tools.transition"),
+    ("GET", "/api/tools/{name}/audit", "tools.read"),
     ("POST", "/api/ground-check", "tools.draft"),
     ("GET", "/api/lines", "lines.read"),
     ("POST", "/api/lines/{line_id}/bind", "lines.bind"),
@@ -91,6 +94,7 @@ NAV = (
     ("flows", "Flows", "Set up", "flows", "flows.read", "/flows", None),
     ("lines", "Lines", "Set up", "lines", "lines.read", "/lines", None),
     ("policies", "Policies", "Set up", "policies", "retrieval.read", "/policies", None),
+    ("tools", "Tools", "Set up", "sliders", "tools.read", "/tools", None),
     ("settings", "Settings", "Set up", "settings", "users.manage", "/settings", None),
     ("users", "Users", "People", "users", "users.read", "/users", None),
 )

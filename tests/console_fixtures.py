@@ -39,7 +39,7 @@ class Rows:
 class Env:
     """app, audit rows, event log, and a signed-in client per role (`env.admin`, `.sup`, `.agent`)."""
 
-    def __init__(self, tmp_path, seed=None, calls=None, tools=None, retrieval=None, **cfg):
+    def __init__(self, tmp_path, seed=None, calls=None, tools=None, retrieval=None, audit=None, **cfg):
         self.root, self.prompts = roots(tmp_path)
         if seed == "one":
             add(self.root, self.prompts)
@@ -50,7 +50,7 @@ class Env:
             add(self.root, self.prompts)
         if not cfg.pop("fail_closed", False):  # the test-only adopter; the real default refuses when call-state is absent
             cfg.setdefault("adopt", lambda flow, version: AdoptResult(True))
-        self.events, self.audit = [], Rows()
+        self.events, self.audit = [], audit or Rows()
         self.cfg = FlowsConfig(root=self.root, prompts_root=self.prompts,
                                publish_event=lambda k, p: self.events.append((k, p)), **cfg)
         self.app = create_app(data_dir=tmp_path / "console", clock=Clock(), audit=self.audit, flows=self.cfg, calls=calls, tools=tools, retrieval=retrieval)

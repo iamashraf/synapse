@@ -319,6 +319,21 @@ def test_watch_runs_the_on_renew_program_only_after_a_pass_that_renewed(root, tm
     assert (tmp_path / "ran").read_text().count("x") == 2  # the first pass issues leaves, the wake after 17 h renews them; the idle passes run nothing
 
 
+def test_watch_hook_does_not_run_on_a_pass_due_by_interval_that_renewed_nothing(root, tmp_path):
+    pki_main(["init"], now=NOW)
+    hook = tmp_path / "hook.sh"
+    hook.write_text(f'#!/bin/sh\necho x >> {tmp_path}/ran\n')
+    hook.chmod(0o755)
+    clock = [NOW]
+    steps = iter([60, 2 * 3600, 60])  # the third pass is due by the 1 h interval; the leaves are far from expiry, so nothing renews
+
+    def sleep(_: float) -> None:
+        clock[0] += timedelta(seconds=next(steps))
+
+    pki.watch(root, 3600, now_fn=lambda: clock[0], sleep_fn=sleep, iterations=3, on_renew=str(hook))
+    assert (tmp_path / "ran").read_text().count("x") == 1  # only the first pass (it issued the leaves) runs the hook
+
+
 def test_cli_never_prints_keys(root, capsys):
     for args in (["init"], ["renew"], ["status"], ["check"]):
         pki_main(args, now=NOW)

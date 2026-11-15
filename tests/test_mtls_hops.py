@@ -48,6 +48,8 @@ ALLOWED = [
     ("livekit", "port", "9981", "LiveKit media over TCP: DTLS-SRTP by protocol, loopback-published"),
     ("livekit", "port", "9982", "LiveKit media over UDP: DTLS-SRTP by protocol, loopback-published"),
     ("langfuse-tls", "command", "127.0.0.1:3001", "the TLS proxy and Next.js share one network namespace; 3001 is loopback and unpublished"),
+    # OWNER NOTE: a real plain hop under STACK_MTLS=1. synapse/studio has no TLS listener or client-cert code, so the hop cannot be TLS from the overlay alone; follow-up: serve_tls in studio + client cert in the assistant, then drop this entry.
+    ("studio-assistant", "env", "http://studio:8804", "the studio has no TLS listener yet and the profile studio-assistant is off by default; bearer token only"),
 ]
 TLS_PORTS = {"callstate": "8800", "livekit": "9980", "langfuse-web": "3000"}  # published ports that are TLS listeners when the flag is on
 
@@ -210,3 +212,15 @@ def test_mutant_studio_client_dir_missing_or_console_client_fails(env):
     if env:
         c["environment"]["STUDIO_CLIENT_TLS_DIR"] = env
     assert not _studio_client_dir_is_the_gateway_mount(c)
+
+
+def test_stt_curl_presents_a_client_certificate_and_the_ca_under_the_flag():
+    text = (DEPLOY.parent / "scripts" / "stack.sh").read_text()
+    body = text[text.index("stt_curl() {"):text.index("STT_MODEL=")]
+    assert '--cacert "$live_pki/$id-client/ca.crt"' in body and '--cert "$live_pki/$id-client/tls.crt"' in body and '--key "$live_pki/$id-client/tls.key"' in body
+
+
+def test_clickhouse_client_verifies_the_server_certificate():
+    xml = (DEPLOY / "langfuse-clickhouse-tls.xml").read_text()
+    client = xml[xml.index("<client>"):xml.index("</client>")]
+    assert "<verificationMode>strict</verificationMode>" in client and "RejectCertificateHandler" in client

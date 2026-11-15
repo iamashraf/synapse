@@ -66,7 +66,7 @@ def test_overlay_only_adds_or_overrides_and_removes_no_base_service():
     text = OVERLAY.read_text()
     assert "!reset" not in text and "!override" not in text  # the only ways an overlay drops base keys or services
     base, over = services(DEPLOY / "compose.yaml"), services(OVERLAY)
-    assert set(over) - set(base) <= {"livekit-tls"}  # a service the overlay adds is named here on purpose
+    assert set(over) - set(base) <= {"livekit-tls", "langfuse-tls"}  # a service the overlay adds is named here on purpose
 
 
 def test_stack_sh_mtls_steps_are_all_behind_the_flag():

@@ -103,6 +103,26 @@ def test_export_after_the_call_ended_still_works(env):
     assert r.status_code == 200 and "hi" in r.text
 
 
+def test_download_through_the_gateway_after_the_end_is_masked_audited_and_own_call_only(env):
+    """M6, M7: after End the gateway still serves the masked transcript, one allowed audit row per download, no text or token in the audit."""
+    cid = env.start("chat")
+    env.call(cid)["transcript"] = [{"seq": 0, "at": "t", "who": "caller", "text": f"my pin is {PIN} card {CARD}", "final": True, "channel": "chat"}]
+    env.call(cid)["customer_id"] = "CUST-1"
+    other = TestClient(env.gw, base_url=ORIGIN, raise_server_exceptions=False)
+    assert other.post("/customer/session", json={"line": "main", "channel": "chat"}, headers=H).status_code == 200
+    assert env.c.post("/customer/end", json={}, headers=H).status_code == 200
+    r = env.c.get(f"/customer/transcript?call_id={next(c for c in env.cs.state.calls if c != cid)}")
+    assert r.status_code == 200 and "my pin is" in r.text
+    for secret in (PIN, CARD, "4111", env.call(cid)["keypad_token"], cid):
+        assert secret not in r.text
+    rows = [x for x in env.rows() if x["action"] == "transcript_export"]
+    assert len(rows) == 1 and rows[0]["outcome"] == "allowed" and rows[0]["customer_id"] == "CUST-1"
+    env.call(cid)["ended_at"] -= 100000  # past the window: refused
+    assert env.c.get("/customer/transcript").status_code == 410
+    assert len([x for x in env.rows() if x["action"] == "transcript_export"]) == 1  # no second allowed row (the stale-token refusal writes none: unauthenticated)
+    assert PIN not in env.audit.read_text() and env.call(cid)["keypad_token"] not in env.audit.read_text()
+
+
 def test_chat_leg_switches_a_voice_call_to_chat_plus_voice_and_is_idempotent(env):
     cid = env.start("call")
     assert env.call(cid)["channel"] == "voice"

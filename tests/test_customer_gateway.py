@@ -344,6 +344,36 @@ def test_csp_unknown_mode_fails_closed_to_strict(mode):
     assert _csp_in_fresh_process(mode).split("; ") == STRICT_DIRECTIVES
 
 
+def test_transcript_downloads_after_the_chat_ended(env):
+    """H1 / M1, M2, M3, M4, M5: after End only the transcript route opens, on the call's own kept token."""
+    env.start()
+    assert env.c.post("/customer/end", json={}, headers=H).status_code == 200
+    n = len(env.seen)
+    r = env.c.get("/customer/transcript?call_id=" + "d" * 32 + "&id=" + "e" * 32)
+    assert r.status_code == 200 and "withheld" in r.text and r.headers["content-disposition"].startswith("attachment")
+    assert env.seen[-1][1] == f"/calls/{CALL}/transcript/export" and env.seen[-1][2]["x-keypad-token"] == KEYPAD and len(env.seen) == n + 1
+    for call in (lambda: env.c.post("/customer/chat/messages", json={"text": "x"}, headers=H), lambda: env.c.get("/customer/events"),
+                 lambda: env.c.post("/customer/call/token", json={}, headers=H), lambda: env.c.post("/customer/end", json={}, headers=H)):
+        assert call().status_code == 410
+    assert len(env.seen) == n + 1  # none of them reached call-state
+    assert env.c.post("/customer/feedback", json={"rating": 5}, headers=H).json() == {"state": "thanks"}
+
+
+def test_transcript_after_the_window_is_410_expired(env):
+    """Upstream refuses the kept token once the window passed: the gateway answers 410 and leaks nothing."""
+    env.start()
+    env.c.post("/customer/end", json={}, headers=H)
+    env.status["/calls/" + CALL + "/transcript/export"] = 403
+    r = env.c.get("/customer/transcript")
+    assert r.status_code == 410 and r.json() == {"error": "expired"} and "UPSTREAM" not in r.text and KEYPAD not in r.text
+
+
+def test_transcript_is_the_own_sessions_call_only(env):
+    """M5: a second browser without a session gets 410; the id never comes from the request."""
+    other = TestClient(env.app, base_url=ORIGIN, raise_server_exceptions=False)
+    assert other.get("/customer/transcript?call_id=" + CALL).status_code == 410 and not env.seen
+
+
 def test_feedback_comment_masks_an_email_in_the_gateway_file(env):
     """H2: the gateway's feedback row keeps a typed email address."""
     env.start()

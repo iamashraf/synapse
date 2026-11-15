@@ -21,7 +21,7 @@ class Session:
     streams: int = 0
     ended: bool = False
     fed: bool = False
-    fb_keypad: str = ""  # kept past the end for the one feedback post; the call is over, so it opens nothing else
+    fb_keypad: str = ""  # kept past the end for the one feedback post and the transcript download; the call is over, so it opens nothing else
 
 
 class Sessions:

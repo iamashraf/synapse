@@ -120,16 +120,16 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
     async def _invalid(_, e):
         return err(400, "bad_request")  # never the input echo
 
-    def session_of(request: Request) -> tuple[str | None, Session]:
+    def session_of(request: Request, ended_ok: bool = False) -> tuple[str | None, Session]:
         sid = request.cookies.get(cookie)
         s = sessions.get(sid)
-        if s is None or s.ended:
+        if s is None or (s.ended and not ended_ok):
             raise Fail(410, "expired")
         return sid, s
 
-    async def up(method: str, path: str, s: Session, body: dict | None = None) -> httpx.Response:
-        try:
-            return await upstream.request(method, path, json=body, headers={"X-Keypad-Token": s.keypad})
+    async def up(method: str, path: str, s: Session, body: dict | None = None, token: str | None = None) -> httpx.Response:
+        try:  # token= is for the one post-End route (transcript); every other route sends s.keypad, empty after End
+            return await upstream.request(method, path, json=body, headers={"X-Keypad-Token": s.keypad if token is None else token})
         except httpx.HTTPError:
             raise Fail(503, "unavailable") from None
 
@@ -264,8 +264,10 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
         async def handler(request: Request):
             if gated:
                 raise Fail(404, "not_found")
-            _, s = session_of(request)
-            r = await up(method, upath.format(id=s.call_id), s, await body_of(request) if method == "POST" else None)
+            # the transcript download stays open after End on the kept token; call-state enforces the window (CALLER_ENDED_TOKEN_SECONDS)
+            _, s = session_of(request, ended_ok=kind == "text")
+            r = await up(method, upath.format(id=s.call_id), s, await body_of(request) if method == "POST" else None,
+                         token=(s.keypad or s.fb_keypad) if kind == "text" else None)
             if r.status_code != 200:
                 raise _fail_from(r)
             if kind == "text":

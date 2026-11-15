@@ -1,5 +1,7 @@
 """deploy/compose.yaml: the Langfuse services are pinned, offline, loopback-only, hardened and carry no default secret."""
+import os
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -233,6 +235,92 @@ def test_demo_flag_lives_in_compose_demo_yaml_only():
     demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]
     assert {n for n, s in demo.items() if "SYNAPSE_DEMO_SEED" in s.get("environment", {})} == {"console", "callstate"}
     assert all(s["environment"]["SYNAPSE_DEMO_SEED"] == "1" for s in demo.values() if "SYNAPSE_DEMO_SEED" in s["environment"])
+
+
+# connector tools in the demo stack (tools-compose-r): the default stack offers none
+TOOLS_VARS = ("TOOLS_DB", "CONSOLE_CONNECTORS_FILE")
+AUDIT_DIR = "/var/lib/synapse/tools-audit"
+STACK_SH = ROOT / "scripts" / "stack.sh"
+
+
+def demo_doc() -> dict:
+    return yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())
+
+
+def test_default_stack_sets_no_connector_variable_and_no_tools_volume():
+    base = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())
+    assert not [n for n, s in base["services"].items() for v in TOOLS_VARS if v in s.get("environment", {})]
+    assert "tools-audit" not in base["volumes"] and "tools-audit" not in (ROOT / "deploy" / "compose.yaml").read_text()
+
+
+def test_demo_overlay_sets_both_connector_variables_on_exactly_agent_and_console():
+    demo = demo_doc()["services"]
+    assert {n for n, s in demo.items() if any(v in s.get("environment", {}) for v in TOOLS_VARS)} == {"agent", "console"}
+    for n in ("agent", "console"):
+        assert all(v in demo[n]["environment"] for v in TOOLS_VARS), n
+    assert demo["agent"]["environment"]["TOOLS_DB"] == demo["console"]["environment"]["TOOLS_DB"] == "/data/console/console.sqlite3"
+    assert demo["agent"]["environment"]["CONSOLE_CONNECTORS_FILE"] == demo["console"]["environment"]["CONSOLE_CONNECTORS_FILE"]
+
+
+def test_agent_reads_the_registry_read_only_and_writes_the_audit_to_its_own_volume():
+    d = demo_doc()
+    vols = d["services"]["agent"]["volumes"]
+    assert "console_data:/data/console:ro" in vols and "../results/stack/connectors:/run/connectors:ro" in vols
+    assert f"tools-audit:{AUDIT_DIR}" in vols and "tools-audit" in d["volumes"]
+    assert [n for n, s in d["services"].items() if any(str(v).startswith("tools-audit:") for v in s.get("volumes", []))] == ["agent"]
+
+
+def test_the_audit_folder_is_owner_only_in_the_image_so_the_volume_is_too():
+    text = (ROOT / "deploy" / "synapse.Dockerfile").read_text()
+    assert re.search(rf"mkdir -p -m 700 {AUDIT_DIR} && chown app {AUDIT_DIR}", text)  # a named volume copies this folder's owner and mode on first use
+    from synapse.workers.connector_tools import AUDIT_DEFAULT
+    assert AUDIT_DEFAULT.startswith(AUDIT_DIR + "/")
+
+
+def stack_fn(name: str) -> str:
+    return re.search(rf"^{name}\(\) \{{.*?^\}}", STACK_SH.read_text(), re.S | re.M).group(0)
+
+
+def run_stack(tmp_path, script: str, demo: str | None, owner_file: bool) -> str:
+    tmp_path = tmp_path / f"{owner_file}-{demo}"  # one tree per case
+    (tmp_path / "results/stack/connectors").mkdir(parents=True)
+    if owner_file:
+        (tmp_path / "results/stack/connectors/connectors.json").write_text('{"connectors": []}')
+    fake = tmp_path / "podman"
+    fake.write_text('#!/bin/sh\necho "TOOLS_CONNECTORS_FILE=${TOOLS_CONNECTORS_FILE-unset}"\n')
+    fake.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "TOOLS_CONNECTORS_FILE": "stale"}
+    env.pop("STACK_DEMO", None)
+    if demo is not None:
+        env["STACK_DEMO"] = demo
+    body = f"ROOT={tmp_path} OUT={tmp_path}/results/stack ENV_FILE=/x\n{stack_fn('compose')}\n{stack_fn('connectors_line')}\n{script}"
+    return subprocess.run(["bash", "-c", body], env=env, capture_output=True, text=True, check=True).stdout
+
+
+def test_missing_owner_file_reads_not_yet_and_never_fail(tmp_path):
+    out = run_stack(tmp_path, "connectors_line", "1", owner_file=False)
+    assert "NOT YET" in out and "FAIL" not in out
+    assert "connectors.json" in out
+
+
+def test_present_owner_file_reads_ready(tmp_path):
+    out = run_stack(tmp_path, "connectors_line", "1", owner_file=True)
+    assert "NOT YET" not in out and "ready" in out
+
+
+def test_connector_status_line_is_silent_outside_the_demo(tmp_path):
+    assert run_stack(tmp_path, "connectors_line", None, owner_file=False) == ""
+
+
+def test_compose_passes_the_connectors_file_only_in_the_demo_with_the_owner_file_present(tmp_path):
+    assert "TOOLS_CONNECTORS_FILE=/run/connectors/connectors.json" in run_stack(tmp_path, "compose up", "1", owner_file=True)
+    assert "TOOLS_CONNECTORS_FILE=unset" in run_stack(tmp_path, "compose up", "1", owner_file=False)  # a stale value is dropped
+    assert "TOOLS_CONNECTORS_FILE=unset" in run_stack(tmp_path, "compose up", None, owner_file=True)
+
+
+def test_demo_connectors_file_variable_is_empty_when_stack_sh_does_not_set_it():
+    for n in ("agent", "console"):
+        assert demo_doc()["services"][n]["environment"]["CONSOLE_CONNECTORS_FILE"] == "${TOOLS_CONNECTORS_FILE:-}"  # empty: nothing offered, no crash
 
 
 def test_the_speech_settings_reach_the_containers_with_the_old_behaviour_as_default():

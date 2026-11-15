@@ -3,6 +3,10 @@ services:
   console:
     environment:
       SYNAPSE_DEMO_SEED: "1"  # demo accounts are allowed only with this; serve refuses to start otherwise
+      TOOLS_DB: /data/console/console.sqlite3  # connector tools: the registry the agent reads (read-only there)
+      CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # set by scripts/stack.sh only when the owner's file exists; empty offers nothing
+    volumes:
+      - ../results/stack/connectors:/run/connectors:ro  # the owner's connectors.json (stack.sh up makes the folder)
   callstate:
     environment:
       SYNAPSE_VOICE_AS_STRONG: "1"  # a voice match counts as strong_verified where the tier table allows it (demo only); the recorded tier stays voice_verified
@@ -15,3 +19,11 @@ services:
     environment:
       SYNAPSE_VOICE_AS_STRONG: "1"  # same switch as callstate (worker-side tier checks and the spoken line)
       ESCALATION_HUMANS: "1"  # the request_human tool and the directive pump
+      TOOLS_DB: /data/console/console.sqlite3  # same registry file as the console
+      CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # same value as the console; empty offers no connector tool
+    volumes:
+      - console_data:/data/console:ro  # read-only: the agent never writes the registry
+      - ../results/stack/connectors:/run/connectors:ro
+      - tools-audit:/var/lib/synapse/tools-audit  # the audit JSONL; the image makes the folder 0700 and owned by app
+volumes:
+  tools-audit:

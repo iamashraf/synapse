@@ -16,4 +16,6 @@ COPY deploy/providers.toml deploy/providers.toml
 RUN chmod -R a+rX /app/prompts
 # a named volume copies this folder's owner on first use; without it the volume is root's and the app cannot write call state
 RUN mkdir -p /state /data /data/console && chown app /state /data /data/console
+# the connector-tool audit volume (demo overlay) copies this folder's owner and mode: owner-only, writable by app
+RUN mkdir -p -m 700 /var/lib/synapse/tools-audit && chown app /var/lib/synapse/tools-audit
 USER app

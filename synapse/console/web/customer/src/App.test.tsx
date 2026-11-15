@@ -326,15 +326,22 @@ describe('transcript download', () => {
 });
 
 describe('transcript download after the end', () => {
-  it('is not offered once the chat has ended (the gateway answers 410), and the end prompt says so', async () => {
+  it('is offered on the ended screen, calls the transport, and says so when it fails', async () => {
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     const { transport, emit, open, user } = setup();
     open('chat');
-    expect(screen.getByRole('button', { name: 'End chat' })).toBeInTheDocument();
     emit({ type: 'ended' });
     expect(screen.getByText('Chat ended')).toBeInTheDocument();
-    expect(screen.queryAllByRole('button', { name: 'Download transcript' }).filter((b) => b.getAttribute('aria-disabled') !== 'true')).toHaveLength(0);
-    expect(transport.download).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Start a new chat' }));
+    const dl = screen.getAllByRole('button', { name: 'Download transcript' }).filter((b) => b.getAttribute('aria-disabled') !== 'true');
+    expect(dl).toHaveLength(1);
+    const [button] = dl as [HTMLElement];
+    await user.click(button);
+    expect(transport.download).toHaveBeenCalledOnce();
+    await waitFor(() => { expect(click).toHaveBeenCalledOnce(); });
+    transport.download.mockRejectedValueOnce(new TransportError('unavailable'));
+    await user.click(button);
+    expect(await screen.findByText('We could not prepare the transcript. Please try again.')).toBeInTheDocument();
   });
 });
 

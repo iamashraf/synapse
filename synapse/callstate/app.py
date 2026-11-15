@@ -51,6 +51,8 @@ from . import flowstate
 from .flowsnap import Flows
 from .store import Store
 from synapse.guard.email import mask_email
+
+CALLER_ENDED_TOKEN_SECONDS_DEFAULT = "600"  # how long a caller's keypad token still works after the call ends; the caller page's download copy pins to it
 from .transcript import mask
 from .transcript_routes import Window
 from . import chat_routes, feed, flow_admin, signals, staff, staff_escalation, staff_state, transcript_routes
@@ -1007,9 +1009,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return Depends(gate)
     def _ended_ttl() -> float:
         try:
-            return float(os.environ.get("CALLER_ENDED_TOKEN_SECONDS", "600"))
+            return float(os.environ.get("CALLER_ENDED_TOKEN_SECONDS", CALLER_ENDED_TOKEN_SECONDS_DEFAULT))
         except ValueError:
-            return 600.0
+            return float(CALLER_ENDED_TOKEN_SECONDS_DEFAULT)
 
     def caller_gate(action):
         """A dependency: the call's browser caller (keypad token) is decided for `action` on the call's facts. An ended call

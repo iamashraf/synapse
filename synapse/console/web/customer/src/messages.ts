@@ -1,4 +1,6 @@
 /** Every visible string lives here, so wording can change without touching code. Plain words. */
+/** Minutes the caller can still download the transcript after the chat ends; pinned to call-state's CALLER_ENDED_TOKEN_SECONDS by a test. */
+export const DL_WINDOW_MIN = 10;
 export const MSG = {
   brand: 'Synapse Bank', hd_help: 'Help centre', skip: 'Skip to content',
   hero_h: 'How can we help?',
@@ -71,9 +73,9 @@ export const MSG = {
   e_conflict: 'That is not possible right now. Please try again in a moment.',
   e_other: 'Something went wrong. Please try again.',
   warn_h: 'Are you still there?', warn_p: 'This chat will close in 1 minute for your security.', warn_btn: 'I am still here',
-  menu_dl: 'Download transcript', menu_end: 'End chat', endq_h: 'End this chat?', endq_p: 'Download the transcript first if you need it: it is not available after the chat ends.',
+  menu_dl: 'Download transcript', menu_end: 'End chat', endq_h: 'End this chat?', endq_p: `You can still download the transcript for ${String(DL_WINDOW_MIN)} minutes after the chat ends.`,
   endq_yes: 'End chat', endq_no: 'Keep chatting',
-  ended_h: 'Chat ended', ended_p: 'Your transcript does not include private details such as your date of birth or codes.', ended_new: 'Start a new chat',
+  ended_h: 'Chat ended', ended_p: `Your transcript does not include private details such as your date of birth or codes. You can download it for ${String(DL_WINDOW_MIN)} minutes.`, ended_new: 'Start a new chat',
   dl_failed: 'We could not prepare the transcript. Please try again.',
   priv_h: 'Your voice', priv_p: 'If you let us recognise your voice on calls, you can ask us to delete it at any time.',
   priv_btn: 'Forget my voice', priv_why: 'We need to confirm it is you first.',

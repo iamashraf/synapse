@@ -14,6 +14,7 @@ import { Steps } from './Steps';
 
 export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; actions: Actions; down: boolean; phoneSlot?: ReactNode }) {
   const [endq, setEndq] = useState(false);
+  const [dlFailed, setDlFailed] = useState(false);
   const agentName = state.agent ?? '';
   const position = state.queue?.position ?? 1;
   const human = state.agent !== null && state.mode === 'chat';
@@ -23,6 +24,7 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
   const who = human ? <Pill tone="human" icon="headset">{t('who_human', agentName)}</Pill> : queued ? <Pill tone="warning" icon="clock">{t('hold_status')}</Pill> : <Pill tone="ai" icon="bot">{t('who_ai')}</Pill>;
   const download = async () => {
     const blob = await actions.download();
+    setDlFailed(!blob);
     if (blob) saveBlob(blob);
   };
 
@@ -34,7 +36,9 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
       <div className="comp">
         <p><b>{t('ended_h')}</b></p>
         <p className="hint">{t('ended_p')}</p>
+        {dlFailed ? <p className="hint" role="status">{t('dl_failed')}</p> : null}
         <div className="row">
+          <Btn icon="download" onClick={() => { void download(); }}>{t('menu_dl')}</Btn>
           <Btn variant="primary" icon="chat" onClick={actions.newSession}>{t('ended_new')}</Btn>
         </div>
       </div>

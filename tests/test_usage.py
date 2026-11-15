@@ -113,7 +113,7 @@ def test_summary_line_has_no_text(caplog):
     with caplog.at_level(logging.INFO, logger="t"):
         log_usage_summary(u, "c1", {"x": 1}, logging.getLogger("t"), service="agent")
     d = json.loads(caplog.records[-1].getMessage())
-    assert set(d) == {"event", "call_id", "service", "agents", "total", "framework", "cost_usd", "budget_usd", "exceeded",
+    assert set(d) == {"event", "call_id", "service", "at", "agents", "total", "framework", "cost_usd", "budget_usd", "exceeded",
                       "counters"}
     assert set(d["agents"]["a"]) == {"requests", "input", "cache_read", "cache_creation", "output", "peak_input",
                                      "cancelled", "hit_rate", "cost_usd"}
@@ -212,3 +212,17 @@ def test_a_metric_naming_an_unpriced_model_is_unpriced_not_the_default():
     u.record_llm_metrics("v", metrics(metadata=Metadata(model_name="some-other-model")), "claude-haiku-5-5")
     with pytest.raises(KeyError):
         u.cost_usd()
+
+
+def test_summary_line_is_appended_to_the_usage_file_when_configured(tmp_path, monkeypatch):
+    f = tmp_path / "usage.jsonl"
+    u = UsageLedger()
+    u.record("voice", input=10, output=2)
+    monkeypatch.delenv("USAGE_SUMMARY_FILE", raising=False)
+    log_usage_summary(u, "c1", None, logging.getLogger("t"), service="control")  # unset: no file, no error
+    assert not f.exists()
+    monkeypatch.setenv("USAGE_SUMMARY_FILE", str(f))
+    log_usage_summary(u, "c1", None, logging.getLogger("t"), service="control")
+    [line] = f.read_text().splitlines()
+    d = json.loads(line)
+    assert d["service"] == "control" and d["call_id"] == "c1" and d["at"].endswith("Z") and "voice" in d["agents"]

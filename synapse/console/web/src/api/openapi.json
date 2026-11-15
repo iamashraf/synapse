@@ -207,6 +207,44 @@
         "title": "BindIn",
         "type": "object"
       },
+      "CallCost": {
+        "properties": {
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleCost"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "total_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Usd"
+          },
+          "unpriced": {
+            "title": "Unpriced",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "roles",
+          "total_usd",
+          "unpriced",
+          "call_id"
+        ],
+        "title": "CallCost",
+        "type": "object"
+      },
       "CallDetail": {
         "properties": {
           "agent": {
@@ -695,6 +733,39 @@
           "port"
         ],
         "title": "ConnectorIn",
+        "type": "object"
+      },
+      "CostReport": {
+        "properties": {
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleCost"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "total_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Usd"
+          },
+          "unpriced": {
+            "title": "Unpriced",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "roles",
+          "total_usd",
+          "unpriced"
+        ],
+        "title": "CostReport",
         "type": "object"
       },
       "CoverageOut": {
@@ -1599,6 +1670,74 @@
           "state"
         ],
         "title": "RejectOut",
+        "type": "object"
+      },
+      "RoleCost": {
+        "properties": {
+          "cache_creation": {
+            "title": "Cache Creation",
+            "type": "integer"
+          },
+          "cache_read": {
+            "title": "Cache Read",
+            "type": "integer"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "input": {
+            "title": "Input",
+            "type": "integer"
+          },
+          "output": {
+            "title": "Output",
+            "type": "integer"
+          },
+          "priced": {
+            "title": "Priced",
+            "type": "boolean"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "voice",
+              "summariser",
+              "observer",
+              "supervisor",
+              "eval.judge",
+              "builder"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "requests",
+          "input",
+          "cache_read",
+          "cache_creation",
+          "output",
+          "cost_usd",
+          "priced",
+          "calls"
+        ],
+        "title": "RoleCost",
         "type": "object"
       },
       "RolesBody": {
@@ -2785,6 +2924,45 @@
         "summary": "Get Call"
       }
     },
+    "/api/calls/{call_id}/cost": {
+      "get": {
+        "operationId": "call_cost_api_calls__call_id__cost_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallCost"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Call Cost"
+      }
+    },
     "/api/catalogue": {
       "get": {
         "operationId": "get_catalogue_api_catalogue_get",
@@ -2851,6 +3029,48 @@
           }
         },
         "summary": "Add Connector"
+      }
+    },
+    "/api/cost": {
+      "get": {
+        "operationId": "cost_api_cost_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cost"
       }
     },
     "/api/demo/simulator": {

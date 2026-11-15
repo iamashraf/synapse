@@ -3,6 +3,13 @@
     "home": "/overview",
     "nav": [
       {
+        "group": "Monitor",
+        "icon": "overview",
+        "id": "cost",
+        "label": "LLM cost",
+        "path": "/cost"
+      },
+      {
         "group": "Set up",
         "icon": "overview",
         "id": "overview",
@@ -72,7 +79,8 @@
       "tools.draft",
       "tools.transition",
       "retrieval.read",
-      "retrieval.write"
+      "retrieval.write",
+      "cost.read"
     ]
   },
   "admin+agent": {
@@ -91,6 +99,13 @@
         "id": "mycalls",
         "label": "My calls",
         "path": "/desk/calls"
+      },
+      {
+        "group": "Monitor",
+        "icon": "overview",
+        "id": "cost",
+        "label": "LLM cost",
+        "path": "/cost"
       },
       {
         "group": "Set up",
@@ -164,7 +179,8 @@
       "tools.draft",
       "tools.transition",
       "retrieval.read",
-      "retrieval.write"
+      "retrieval.write",
+      "cost.read"
     ]
   },
   "admin+supervisor": {
@@ -176,6 +192,13 @@
         "id": "calls",
         "label": "Live wall",
         "path": "/wall"
+      },
+      {
+        "group": "Monitor",
+        "icon": "overview",
+        "id": "cost",
+        "label": "LLM cost",
+        "path": "/cost"
       },
       {
         "group": "Set up",
@@ -249,7 +272,8 @@
       "tools.draft",
       "tools.transition",
       "retrieval.read",
-      "retrieval.write"
+      "retrieval.write",
+      "cost.read"
     ]
   },
   "agent": {

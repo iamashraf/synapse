@@ -51,6 +51,7 @@ export type Role = Infer<typeof parseMe>['role'];
 export const PERMISSIONS = [
   'calls.read',
   'calls.watch',
+  'cost.read',
   'desk.handle',
   'flows.read',
   'flows.draft',

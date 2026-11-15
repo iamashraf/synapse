@@ -41,6 +41,8 @@ export interface FlowViewProps {
 interface CallDetailScreenProps {
   /** app/ passes the read-only flow view here. Absent, the screen lists the steps. */
   readonly flowView?: (props: FlowViewProps) => ReactNode;
+  /** app/ passes the cost panel here (features may not import each other). */
+  readonly costPanel?: (callId: string) => ReactNode;
 }
 
 /** Below this width the three panels share one tab strip (design language 5). */
@@ -94,7 +96,7 @@ function Fact({ label, children }: { readonly label: string; readonly children: 
   );
 }
 
-function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailScreenProps) {
+function Detail({ call, flowView, costPanel }: { readonly call: CallDetail } & CallDetailScreenProps) {
   const narrow = useNarrow();
   const frozen = useLiveState().status === 'reconnecting';
   const ended = call.state === 'ended';
@@ -176,6 +178,7 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
         </div>
       )}
       {facts}
+      {costPanel?.(call.id)}
       {narrow ? (
         <Tabs
           label={m.tabsLabel}
@@ -198,7 +201,7 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
   );
 }
 
-export default function CallDetailScreen({ flowView }: CallDetailScreenProps) {
+export default function CallDetailScreen({ flowView, costPanel }: CallDetailScreenProps) {
   const { navigate } = useRouter();
   const { cid } = useParams('/wall/:cid');
   const query = useCallDetail(cid);
@@ -219,7 +222,7 @@ export default function CallDetailScreen({ flowView }: CallDetailScreenProps) {
       </div>
       <PanelErrorBoundary what="the call">
         {query.data ? (
-          <Detail call={query.data} {...(flowView ? { flowView } : {})} />
+          <Detail call={query.data} {...(flowView ? { flowView } : {})} {...(costPanel ? { costPanel } : {})} />
         ) : query.isError ? (
           isApiError(error) && error.forbidden ? (
             <ForbiddenState>{m.forbidden}</ForbiddenState>

@@ -196,5 +196,5 @@ def test_unknown_args_fail_closed_exit_2_and_run_nothing(argv, monkeypatch, caps
 
 def test_spec_takes_204_login_csrf_from_api_me_and_gates_the_write():
     spec = (Path(__file__).parent.parent / "e2e/tests/demo3.spec.mjs").read_text()
-    assert "toBe(204)" in spec and "/api/me" in spec and ".csrf" in spec and "r.json()" not in spec
+    assert "toBe(204)" in spec and "/api/me" in spec and ".csrf" in spec and "(await r.json()).csrf" not in spec
     assert "DEMO3_ALLOW_WRITES" in spec

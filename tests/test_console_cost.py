@@ -115,3 +115,12 @@ def test_unconfigured_empty_and_bad_id(env, monkeypatch):
 def test_garbage_lines_are_skipped(env):
     put(env, "not json", '{"event":"other"}', row(voice=0.01))
     assert env.sup.get(f"/api/calls/{CALL}/cost").json()["total_usd"] == 0.01
+
+
+def test_an_oversize_file_is_read_from_its_tail_only(env, monkeypatch):  # mutant: MAX_BYTES cap removed (whole file read)
+    from synapse.console import cost_api
+    old, new = row(call=OTHER, voice=0.5), row(voice=0.01)
+    put(env, old, *(["x" * 500] * 20), new)
+    monkeypatch.setattr(cost_api, "MAX_BYTES", len(new) + 600)
+    assert env.sup.get(f"/api/calls/{CALL}/cost").json()["total_usd"] == pytest.approx(0.01)
+    assert env.sup.get(f"/api/calls/{OTHER}/cost").json()["roles"] == []

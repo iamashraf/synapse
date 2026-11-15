@@ -385,7 +385,8 @@ def main(argv=None) -> int:
             cs_env = {"CALLSTATE_PORT": str(CS_PORT), "LIVEKIT_API_KEY": "preflight-fake-key",
                       "LIVEKIT_API_SECRET": "preflight-fake-secret-" + "0" * 24, "STAFF_TOKEN_FILE": str(w.staff_token),
                       "STATE_DB": str(w.callstate_db), "AUDIT_LOG": str(w.audit), "HANDOFF_FILE": str(w.handoff),
-                      "FLOWS_ROOT": str(w.root / "flows")}
+                      "FLOWS_ROOT": str(w.root / "flows"),
+                      "ESCALATION_HUMANS": "1"}  # as compose.demo.yaml: without it /staff/routing/mode is 404 and /api/routing/mode 503
             repo_flows = tree_hash(REPO / "flows")
             shutil.copytree(REPO / "flows", w.root / "flows")  # call-state reads a copy: the repo's own folder is never touched
             procs.append(start([sys.executable, "scripts/preflight_callstate.py"], cs_env))

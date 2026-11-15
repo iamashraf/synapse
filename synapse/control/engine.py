@@ -16,6 +16,8 @@ from synapse.control.supervisor import CallWatch, Conflict, Intervention, ask_su
 from synapse.guard import mask_output
 from synapse.tracing import call_attributes
 
+from synapse.usage import UsageLedger, log_usage_summary
+
 log = logging.getLogger("synapse.control.engine")
 QUALITY_EVERY = 3
 GUARD_TIMEOUT_S = float(os.environ.get("GUARD_TIMEOUT_S", "3.0"))  # under the call-state wait, so an error verdict lands first
@@ -40,6 +42,7 @@ class Engine:
     def __init__(self, model: ObserverModel, cs: CallStateControl, sink: Any, tracer: Any, prompts: dict[str, str]):
         self.model, self.cs, self.sink, self.tracer, self.prompts = model, cs, sink, tracer, prompts
         self._watches: OrderedDict[str, tuple[CallWatch, asyncio.Lock]] = OrderedDict()
+        self._ledgers: OrderedDict[str, UsageLedger] = OrderedDict()  # this service's model cost per call: observer, supervisor
 
     def _watch(self, call_id: str) -> tuple[CallWatch, asyncio.Lock]:
         if call_id not in self._watches:
@@ -47,6 +50,12 @@ class Engine:
             while len(self._watches) > MAX_WATCHES:
                 self._watches.popitem(last=False)
         return self._watches[call_id]
+
+    def _ledger(self, call_id: str) -> UsageLedger:
+        led = self._ledgers.setdefault(call_id, UsageLedger())
+        while len(self._ledgers) > MAX_WATCHES:
+            self._ledgers.popitem(last=False)
+        return led
 
     async def handle(self, job: TurnJob) -> None:
         try:
@@ -62,6 +71,11 @@ class Engine:
         except Exception as e:
             log.warning("turn failed: %s call=%s", type(e).__name__, job.call_id)
 
+    def end_call(self, call_id: str) -> None:
+        """The call is over: log its cost by role once, tokens only. `final` is per agent line, so it must not log."""
+        if call_id in self._ledgers:
+            log_usage_summary(self._ledgers.pop(call_id), call_id, None, log)
+
     async def _observe(self, job: TurnJob, name: str, coro) -> tuple[Observation, str, str]:
         """One generation span per observer call: tokens and the agent name, never text."""
         span = self.tracer.start_span(f"observer.{name}", context=extract(job.carrier), attributes={
@@ -70,6 +84,7 @@ class Engine:
         try:
             obs = await coro
             u = obs.usage
+            self._ledger(job.call_id).record_counts("observer", u, self.model.model)
             span.set_attributes({"gen_ai.usage.input_tokens": u.input_tokens, "gen_ai.usage.output_tokens": u.output_tokens,
                                  "gen_ai.usage.cache_read_input_tokens": u.cache_read_tokens})
             if obs.error:
@@ -108,7 +123,8 @@ class Engine:
         await self.cs.post_verdict(job.call_id, job.turn, verdict, risk, reason)
         rest = [i for i in decision if i.kind != "lock"] if isinstance(decision, list) else []
         if isinstance(decision, Conflict):
-            rest = await ask_supervisor(self.model, decision, self.prompts["supervisor"], OBSERVER_TIMEOUT_S)
+            rest = await ask_supervisor(self.model, decision, self.prompts["supervisor"], OBSERVER_TIMEOUT_S,
+                                      self._ledger(job.call_id))
         await self._post_all(job, rest)
         await self.cs.post_signal(job.call_id, job.turn, "guard", risk, reason)
         self._score(job, sc.GUARD_RISK, risk, trace_id, obs_id, reason)

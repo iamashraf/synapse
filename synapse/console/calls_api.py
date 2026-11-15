@@ -7,6 +7,7 @@ any upstream request.
 import asyncio
 import json
 import logging
+import os
 import re
 import time
 from contextlib import contextmanager
@@ -99,6 +100,7 @@ class GraphRef(BaseModel):
 
 class CallDetail(CallItem):
     trace_ref: safe(r"trace:[0-9a-f]{32}") | None = None
+    trace_url: safe(r"https?://[^\s?#]+") | None = None  # Langfuse deep link; only for calls.watch and only when CONSOLE_TRACE_URL is set
     transcript: list[TranscriptItem]
     path: list[PathItem]
     graph_ref: GraphRef | None = None
@@ -203,6 +205,12 @@ def _can(user) -> list[str]:
     return [a for a in ("calls.watch",) if authorize(user, a).allowed]
 
 
+def trace_link(user, trace_id: str | None, base: str | None = None) -> str | None:
+    base = (os.environ.get("CONSOLE_TRACE_URL", "") if base is None else base).rstrip("/")
+    ok = trace_id and re.fullmatch(r"https?://[^\s?#]+", base) and authorize(user, "calls.watch").allowed
+    return f"{base}/project/synapse/traces/{trace_id}" if ok else None
+
+
 def _sse(ev: events.Event) -> str:
     head = f"id: {ev.id}\n" if ev.id is not None else ""
     return f"{head}event: {ev.kind}\ndata: {json.dumps(masking.mask_value(ev.data))}\n\n"
@@ -250,6 +258,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub) -> APIRouter:
                                              "transcript": [{**t, "flag": None} for t in row.get("transcript", [])]},
                                             context={"call_id": call_id})
             out.trace_ref = f"trace:{out.trace_id}" if out.trace_id else None  # only from the validated id, never invented
+            out.trace_url = trace_link(who.user, out.trace_id)
             out = out.model_dump()
         except (CallStateDown, ValidationError, TypeError, AttributeError) as e:
             log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))

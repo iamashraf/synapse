@@ -26,6 +26,7 @@ class ModelPrice:
 # priced. Cache read is 0.1x input, cache write 1.25x input. A model without a row is "unpriced", never free.
 PRICES: dict[str, ModelPrice] = {
     "claude-haiku-5-5": ModelPrice(input=0.10, cache_read=0.01, cache_write=0.125, output=0.50),
+    "claude-sonnet-5-5": ModelPrice(input=2.0, cache_read=0.10, cache_write=2.50, output=10.0),
 }
 
 
@@ -99,6 +100,11 @@ class UsageLedger:
         g = lambda k: getattr(usage, k, 0) or 0  # noqa: E731
         self.record(agent, input=g("input_tokens"), cache_read=g("cache_read_input_tokens"),
                     cache_creation=g("cache_creation_input_tokens"), output=g("output_tokens"), model=model)
+
+    def record_counts(self, agent: str, u: Any, model: str = MODEL) -> None:
+        """An observer's Usage (input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens)."""
+        self.record(agent, input=u.input_tokens, cache_read=u.cache_read_tokens, cache_creation=u.cache_creation_tokens,
+                    output=u.output_tokens, model=model)
 
     def last_input(self, agent: str) -> int:
         return self._last.get(agent, 0)

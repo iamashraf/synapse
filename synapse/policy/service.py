@@ -23,6 +23,7 @@ from synapse.policy.rules import ACTIONS, RULES
 log = logging.getLogger("synapse.policy")
 
 _AUDIENCE_IDENTITY = {"capability": "agent", "memory": "memory", "knowledge": "knowledge", "caller": "browser"}
+PEER_ONLY = frozenset({"retention"})  # identities only a real peer certificate gives: plain HTTP never stands in for them
 
 
 def route_key(app, scope) -> str | None:
@@ -245,7 +246,9 @@ class Decider:
         if listener is None:
             routed = state.get("route_listeners") or frozenset()
             listener = listener_of_peer(peer) if peer is not None else next(iter(routed)) if len(routed) == 1 else "public"
-        if peer is None and not self.strict:  # lenient, as subject(): no peer is a test client, so the listener names the identity
+        # lenient, as subject(): no peer is a test client, so the listener names the identity; never for an action a
+        # peer-only identity may take (the destructive staff acts): no peer stays no identity, and the rule denies it
+        if peer is None and not self.strict and not any(action in r.actions and r.identities & PEER_ONLY for r in self.rules):
             peer = ("browser" if listener == "public" else "e2e" if action in ("test.reset_bank", "staff.bank_counts")
                     else "console" if action.startswith("staff.") else "agent")
         return self._decide(scope, Subject(identity=peer, listener=listener, audience=None), action, Resource("page"), self.ctx())

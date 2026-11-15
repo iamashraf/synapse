@@ -30,6 +30,13 @@ class Session:
     last_at: str
 
 
+MAX_SPEND_MICRO = 5_000_000  # $5 in one report: above any single reply's cost, far below a lock-out value
+
+
+def ok_spend(x) -> bool:
+    return isinstance(x, int) and not isinstance(x, bool) and 0 <= x <= MAX_SPEND_MICRO
+
+
 class AssistantStore:
     def __init__(self, store: Store, *, clock: Callable[[], datetime] | None = None, idle: timedelta = DEFAULT_IDLE,
                  pending_max: timedelta = DEFAULT_PENDING_MAX):
@@ -125,6 +132,15 @@ class AssistantStore:
             s = self._get(sid)
             self._s.meta_set(self._day_key(s.user), str(self.daily_tokens(s.user) + tokens))
         return s
+
+    def spend(self) -> int:
+        """Model spend of the assistant so far, in micro-dollars; kept here so a worker restart does not reset the cap."""
+        return int(self._s.meta_get("assistant_spend_micro") or 0)
+
+    def add_spend(self, micro: int) -> None:
+        if not ok_spend(micro):
+            raise ValueError("spend must be an int from 0 to MAX_SPEND_MICRO")
+        self._s.meta_add("assistant_spend_micro", micro)
 
     def beat(self) -> None:
         """The worker's heartbeat; the studio service reads its age."""

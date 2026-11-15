@@ -10,6 +10,7 @@ from synapse.escalation import presence as pres
 from synapse.escalation.engine import EscalationEngine
 
 MAX_ALERTS = 50
+OBSERVER_ALERTS = {("sentiment", "frustrated"), ("sentiment", "angry"), ("sentiment", "distressed"), ("quality", "weak")}  # (signal, value) -> an alert
 LOCK_REASONS = {"account_locked": "policy_block", "guard_flag": "injection_suspected"}
 WAITING = ("queued", "offered")
 _TAG = str.maketrans("0123456789", "GHJKLMNPQR")  # no digit run ever leaves: the one masker would withhold it
@@ -73,6 +74,12 @@ def view(ctx: Ctx, eng: EscalationEngine) -> dict:
             alerts.append({"id": _id(e.eid, "lock"), "kind": "guard_lock", "call_id": e.call_id, "caller_label": label,
                            "line": line or _line(ctx, e.call_id), "detail_code": LOCK_REASONS[e.reason],
                            "raised_at": _iso(e.queued_at), "waited_seconds": None})
+    live = {c["id"] for c in ctx.fresh_all() if c["state"] != "ended"}
+    for call_id, name, value, at in ctx.store.latest_signals():  # the observer's newest signal per call and name
+        if call_id in live and (name, value) in OBSERVER_ALERTS:
+            kind = "observer_weak_quality" if name == "quality" else "observer_frustrated"
+            alerts.append({"id": _id(call_id, kind), "kind": kind, "call_id": call_id, "caller_label": _label(call_id),
+                           "line": _line(ctx, call_id), "detail_code": value, "raised_at": at, "waited_seconds": None})
     alerts.sort(key=lambda a: a["raised_at"], reverse=True)
     return {"server_time": _iso(now), "members": members, "queues": counts,
             "waiting": [{"id": _id(e.eid, "wait"), "call_id": e.call_id, "caller_label": _label(e.call_id), "reason": e.reason,

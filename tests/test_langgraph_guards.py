@@ -26,12 +26,14 @@ def test_langsmith_pytest_plugin_not_loaded(pytestconfig):
 
 
 def test_langchain_core_imports_without_langsmith():
+    pytest.importorskip("langchain_core")
     code = "import sys, langchain_core.runnables, langchain_core.messages; assert 'langsmith' not in sys.modules"
     done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr[-400:]
 
 
 def test_tracing_is_off(monkeypatch):
+    pytest.importorskip("langsmith")
     from langsmith.utils import tracing_is_enabled
     for name in ("LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2"):
         monkeypatch.delenv(name, raising=False)
@@ -71,6 +73,7 @@ def _run_to_end(doc, enter_log):
 
 @pytest.mark.parametrize("env_set", ["unset", "false"])
 def test_compile_and_run_open_no_connection(monkeypatch, env_set):
+    pytest.importorskip("langgraph")
     if env_set == "unset":
         monkeypatch.delenv("LANGSMITH_TRACING", raising=False)
     else:

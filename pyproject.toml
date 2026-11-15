@@ -22,6 +22,7 @@ dependencies = [
     "colorama==0.4.6",
     "docstring-parser==0.18.0",
     "eval-type-backport==0.4.0",
+    "faiss-cpu==1.12.0",
     "fastapi==0.162.4",
     "filelock==4.2.9",
     "flatbuffers==25.12.19",
@@ -78,6 +79,7 @@ dependencies = [
     "pydantic-core==2.50.4",
     "pygments==2.21.0",
     "pyjwt==2.15.1",
+    "pypdf==6.21.4",  # knowledge document ingest (synapse/knowledge/docparse.py); owner approved a PDF parser 2026-11-14
     "pyyaml==6.0.3",
     "requests==2.34.2",
     "rich==15.0.0",

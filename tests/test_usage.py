@@ -72,9 +72,11 @@ def test_cache_read_is_cheaper_than_fresh_input():
     assert P.cache_read < P.input < P.cache_write
 
 
-def test_only_the_checked_model_is_priced():
-    assert set(PRICES) == {"claude-haiku-5-5"}
+def test_only_the_two_runtime_models_are_priced():
+    assert set(PRICES) == {"claude-haiku-5-5", "claude-sonnet-5-5"}
     assert (P.input, P.output) == (0.10, 0.50)
+    S = PRICES["claude-sonnet-5-5"]
+    assert (S.input, S.cache_read, S.cache_write, S.output) == (2.0, 0.10, 2.50, 10.0)
 
 
 def test_unknown_model_fails_budget_closed():
@@ -130,3 +132,62 @@ def test_bad_budget_env_rejected(monkeypatch, v):
         importlib.reload(usage_mod)
     monkeypatch.delenv("CALL_COST_BUDGET_USD")
     importlib.reload(usage_mod)
+
+
+# --- per-role cost: summariser, supervisor, observer and judge calls reach the ledger, never with text ---
+import asyncio  # noqa: E402
+import json as _json  # noqa: E402
+
+from synapse.control.observers import ObserverModel, Usage as ObsUsage  # noqa: E402
+from synapse.control.supervisor import Conflict, ask_supervisor  # noqa: E402
+from synapse.evals.client import ClaudeClient  # noqa: E402
+from tests.fake_claude import AsyncFakeSDK, FakeSDK, text_reply, tool_reply  # noqa: E402
+
+SECRET = "my-card-is-ZZSECRETZZ"
+
+
+def test_a_supervisor_call_is_costed_under_its_own_role():
+    led = UsageLedger()
+    sdk = AsyncFakeSDK([tool_reply("SupervisorOut", {"action": "none", "reason": SECRET}, inp=1000, out=100)])
+    asyncio.run(ask_supervisor(ObserverModel(sdk), Conflict(signals=(SECRET,)), "p", 3, led))
+    s = led.summary()
+    assert list(s["agents"]) == ["supervisor"] and s["agents"]["supervisor"]["input"] == 1000
+    assert SECRET not in _json.dumps(s)
+
+
+def test_a_judge_call_is_costed_under_the_judge_role_at_the_judges_price():
+    c = ClaudeClient(100_000, FakeSDK([tool_reply("t", {}, inp=2000, out=10)]))
+    c.create("case", max_tokens=16, messages=[{"role": "user", "content": SECRET}])
+    row = c.ledger.summary()["agents"]["eval.judge"]
+    assert row["input"] == 2000 and row["cost_usd"] is not None  # the fake has no resolved entry: the default model prices it
+    assert SECRET not in _json.dumps(c.ledger.summary())
+
+
+def test_record_counts_takes_the_observers_usage():
+    led = UsageLedger()
+    led.record_counts("observer", ObsUsage(10, 5, 3, 2), "claude-haiku-5-5")
+    a = led.agents()["observer"]
+    assert (a.input, a.output, a.cache_read, a.cache_creation) == (10, 5, 3, 2)
+
+
+def test_the_summariser_call_is_costed_under_its_own_role_without_the_transcript(monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from synapse.workers import common
+
+    sdk = AsyncFakeSDK([text_reply("They lost a card.", inp=500, out=40)])
+    sdk.resolved = NS(model="claude-haiku-5-5", entry_name="e")
+    monkeypatch.setattr(common, "make_async_sdk", lambda role: sdk)
+    monkeypatch.setattr(common, "require_ok", lambda *a: None)
+
+    class Mem:
+        call_id = "c1"
+
+        async def save(self, kind, text):
+            pass
+    session = NS(history=NS(messages=lambda: [NS(role="user", text_content=SECRET)]))
+    led = UsageLedger()
+    asyncio.run(common.save_call_memory(session, Mem(), ledger=led))
+    s = led.summary()
+    assert list(s["agents"]) == ["summariser"] and s["agents"]["summariser"]["output"] == 40
+    assert SECRET not in _json.dumps(s)

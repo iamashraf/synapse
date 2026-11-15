@@ -27,7 +27,7 @@ def names(a):
 
 
 def test_default_agents_keep_exactly_their_old_tool_sets():
-    assert names(FrontDoor()) == {"check_verification", "transfer"}
+    assert names(FrontDoor()) == {"check_verification", "forget_me", "transfer", "verify_caller"}  # 61's verification tools
     assert names(LostCard()) == {"list_cards", "request_freeze", "recall_memory", "transfer", "check_balance", "list_transactions", "order_replacement_card"}  # int-3's set
 
 
@@ -48,19 +48,19 @@ def test_call_deps_defaults_to_active_with_no_pump():
 
 async def test_hook_runs_guard_and_verification_before_the_gate(monkeypatch):
     order = []
-    monkeypatch.setattr(base, "guard_turn", lambda m: order.append("guard"))
+    monkeypatch.setattr(base, "guard_turn", lambda m, call_id=None: order.append("guard"))
 
     async def tell(self, ctx):
         order.append("verify")
 
-    async def gate(deps, text):
+    async def gate(deps, text, notice=None):
         order.append("gate")
         raise StopResponse()
     monkeypatch.setattr(FrontDoor, "_tell_verification", tell)
     monkeypatch.setattr(base, "gate", gate)
     a = FrontDoor()
     monkeypatch.setattr(FrontDoor, "session", SimpleNamespace(userdata=SimpleNamespace(
-        mode="waiting", evidence=SimpleNamespace(turn_ended=lambda: order.append("turn_ended")))))
+        mode="waiting", digit_pace=None, evidence=SimpleNamespace(turn_ended=lambda: order.append("turn_ended")))))
     with pytest.raises(StopResponse):
         await a.on_user_turn_completed(llm.ChatContext(), llm.ChatMessage(role="user", content=["hello"]))
     assert order == ["turn_ended", "guard", "verify", "gate"]

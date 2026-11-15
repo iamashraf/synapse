@@ -62,7 +62,7 @@ def test_no_rule_allows_browser_on_internal_or_a_named_identity_on_public():
 
 
 def test_legacy_rows_are_flagged():
-    assert {r.id for r in RULES if r.legacy} == {"P4L", "P8L", "P9L", "P10L"}
+    assert {r.id for r in RULES if r.legacy} == {"P4L", "P8L", "P8RL", "P9L", "P10L"}
 
 
 ACTIONS_LISTED = sorted(ACTIONS) + ["bank.close_account", "nope.nothing"]

@@ -14,12 +14,13 @@ from dataclasses import dataclass, replace
 from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.guard import mask_display
 from synapse.knowledge.escalation import is_iso_date
+from synapse.tracing import emit_span
 
 from . import machine, presence as pres
 from .hours import is_open, parse_hours
 from .model import (FINAL_STATES, Escalation, EscalationEvent, Hooks, MediaUnavailable, NoHooks, Presence,
                     PresenceEvent, QueueEvent, Snapshot, mode_of)
-from .router import pick_offers
+from .router import pick_offers, pick_routed
 from .settings import Change, RoutingDoc, diff, validate_routing
 from .store import EscalationStore
 
@@ -92,6 +93,8 @@ class _Op:
         self.post: list[Callable[[], None]] = []
         self.audits: list[Escalation] = []
         self.qids: set[str] = set()
+        self.routes: list[tuple[Escalation, str, int]] = []  # (row, registered routing reason, routing_mode)
+        self.moves: list[tuple[Escalation, str]] = []  # (row, event name): one span each, after the commit
 
 
 # Effect handlers: (engine, op, row, effect, now, said) -> row. Keyed by the machine's effect class name.
@@ -182,6 +185,13 @@ class EscalationEngine:
             self.events.publish()
         for e in op.audits:
             self._emit_audit(e)
+        for e, event in op.moves:
+            emit_span("escalation.move", {"synapse.esc.id": e.eid, "synapse.esc.event": event, "synapse.esc.state": e.state,
+                                          "synapse.esc.mode": mode_of(e.state), "synapse.esc.reason": MOVE_REASON[e.state]}, e.call_id)
+        for e, why, mode in op.routes:
+            self._emit(e.call_id, why)
+            emit_span("escalation.route", {"synapse.esc.id": e.eid, "synapse.esc.routing_mode": mode,
+                                           "synapse.esc.route_reason": why}, e.call_id)
         for call in op.post:
             try:
                 call()
@@ -190,12 +200,15 @@ class EscalationEngine:
         return res
 
     def _emit_audit(self, e: Escalation) -> None:
+        self._emit(e.call_id, MOVE_REASON[e.state])
+
+    def _emit(self, call_id: str, reason: str) -> None:
         if self.audit is None:
             return
         try:  # shortcut: no `resource` yet, though the row pattern takes esc:<eid> (eids are 12 hex); add it when audit= is wired
             self.audit(AuditEvent(kind="outcome", action="escalation.move", decision="ok", rule_id="P-ESC-SYS",
-                                  reason=MOVE_REASON[e.state], subject=SubjectRef(identity="callstate"),
-                                  call_id=e.call_id))
+                                  reason=reason, subject=SubjectRef(identity="callstate"),
+                                  call_id=call_id))
         except Exception as exc:
             log.error("escalation audit failed: %s", type(exc).__name__)
 
@@ -235,6 +248,7 @@ class EscalationEngine:
         self.store.put(e)
         self._esc_event(e)
         op.audits.append(e)
+        op.moves.append((e, type(ev).__name__))
         op.qids.add(e.qid)
         if m.new_state == "returned":
             op.post.append(lambda: self.hooks.on_returned(e.call_id, e.outcome))
@@ -429,9 +443,22 @@ class EscalationEngine:
                 self._ready(op, p)
         queued = [e for e in self.store.all_open() if e.state == "queued"]
         fb = self.store.setting("skill_fallback_s")
-        for eid, user in pick_offers(queued, self.store.all_presence(), {q.qid: q for q in self.store.queues()}, now,
-                                     fallback_s=60 if fb is None else fb):
-            out.append(self._move(op, self.store.get(eid), machine.Offer(user)))
+        mode = m if (m := self.store.setting("routing_mode")) in (1, 2) else 0  # junk stored value = default; 0 (unset): the idle-longest pick; 1: rules; 2: rules then scored
+        queues, agents = {q.qid: q for q in self.store.queues()}, self.store.all_presence()
+        fb = 60 if fb is None else fb
+        if not mode:
+            for eid, user in pick_offers(queued, agents, queues, now, fallback_s=fb):
+                out.append(self._move(op, self.store.get(eid), machine.Offer(user)))
+            return out
+        opens = {}
+        for e in self.store.all_open():
+            if e.owner and e.state in ("connecting", "live"):
+                opens[e.owner] = opens.get(e.owner, 0) + 1
+        history = {qid: self.store.closed_in(qid) for qid in {e.qid for e in queued}} if mode == 2 else {}
+        for eid, user, why in pick_routed(queued, agents, queues, opens, history, now, use_scored=mode == 2):
+            e = self.store.get(eid)
+            out.append(self._move(op, e, machine.Offer(user)))
+            op.routes.append((e, why, mode))
         return out
 
     def recover(self) -> None:

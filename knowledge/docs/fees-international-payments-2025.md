@@ -3,6 +3,7 @@ audience: public
 superseded_by: fees-international-payments
 approved_by: product-governance
 effective_date: 2025-01-01
+tags: fees, international, payments
 ---
 # International payment fees (2025 edition, superseded)
 

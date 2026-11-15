@@ -5,6 +5,7 @@ The root is $SYNAPSE_PKI_DIR, default <repo>/.pki: ca/ holds the CA, live/<ident
 """
 import argparse
 import os
+import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -116,7 +117,7 @@ def status(root: Path, now: datetime, min_hours: float = 1) -> int:
 
 
 def watch(root: Path, interval: float, *, now_fn: Callable[[], datetime], sleep_fn: Callable[[float], None] = time.sleep,
-          iterations: int | None = None) -> None:
+          iterations: int | None = None, on_renew: str | None = None) -> None:
     """Wake every minute and renew by the wall clock, so a Mac waking from sleep renews within a minute. Never switches issuer."""
     last: datetime | None = None
     n = 0
@@ -125,8 +126,12 @@ def watch(root: Path, interval: float, *, now_fn: Callable[[], datetime], sleep_
         due = last is None or (now - last).total_seconds() >= interval or any(
             needs_renewal(root / "live", f, now) for f, _, _ in folders())
         if due:
+            before = expiry(root / "live")
             renew(root, now)
             last = now
+            if on_renew and expiry(root / "live") != before:  # shortcut: runs the command as is, no retry; a failure shows in the watch log
+                print(f"certificates renewed; running {on_renew}", flush=True)
+                subprocess.run([on_renew], check=False)
         sleep_fn(WATCH_WAKE_SECONDS)
         n += 1
 
@@ -140,7 +145,9 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
     r.add_argument("--switch-issuer", action="store_true")
     for name in ("check", "status"):
         sub.add_parser(name).add_argument("--min-hours", type=float, default=1)
-    sub.add_parser("watch").add_argument("--interval", type=float, required=True)
+    w = sub.add_parser("watch")
+    w.add_argument("--interval", type=float, required=True)
+    w.add_argument("--on-renew", help="program run (no arguments) after a pass that renewed certificates: for processes that read them once")
     a = p.parse_args(argv)
     root = pki_root()
     clock = (lambda: now) if now else (lambda: datetime.now(timezone.utc))
@@ -155,7 +162,7 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
             return status(root, clock(), a.min_hours)
         case _:
             try:
-                watch(root, a.interval, now_fn=clock)
+                watch(root, a.interval, now_fn=clock, on_renew=a.on_renew)
             except KeyboardInterrupt:
                 pass
             return 0

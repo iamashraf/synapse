@@ -1,11 +1,12 @@
 import {
   parseAcceptHandoff, parseAgentPresenceAck, parseDeclineAck, parseOfferList, parseWrapupAck,
   parseCallDetail, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseHealth, parseFlowVersion, parseLine, parseLineList,
-  parseLoginResult, parseMe, parseMyStats, parsePresenceAck, parsePublishResult, parseQueueList, parseTeam, parseValidation,
+  parseLoginResult, parseMe, parseMyStats, parseRetrievalList, parseRetrievalSaved, parsePresenceAck, parsePublishResult, parseQueueList, parseTeam, parseValidation,
 } from './schemas';
 import {
   parseAcceptResult, parseAssistantStatus, parseChatMessages, parseChatSession, parseMessageAck, parseProposals, parseRejectResult,
 } from './assistantSchemas';
+import type { RetrievalBody } from './types';
 import type { AcceptBody, AgentPresenceAck, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
 import { nothing, type Parser } from './validate';
 
@@ -88,6 +89,10 @@ export const endpoints = {
   assistantReject: endpoint('assistantReject', 'POST', '/api/assistant/sessions/{sid}/proposals/{pid}/reject', parseRejectResult),
   lines: endpoint('lines', 'GET', '/api/lines', parseLineList),
   bindLine: endpoint<'/api/lines/{id}/bind', ReturnType<typeof parseLine>, BindBody>('bindLine', 'POST', '/api/lines/{id}/bind', parseLine),
+  retrieval: endpoint('retrieval', 'GET', '/api/retrieval/settings', parseRetrievalList),
+  saveRetrieval: endpoint<'/api/retrieval/settings/{scope}', ReturnType<typeof parseRetrievalSaved>, RetrievalBody>(
+    'saveRetrieval', 'PUT', '/api/retrieval/settings/{scope}', parseRetrievalSaved,
+  ),
   agentPresence: endpoint<'/api/agent/presence', AgentPresenceAck, { readonly state: AgentPresenceAck['state'] }>(
     'agentPresence', 'PUT', '/api/agent/presence', parseAgentPresenceAck,
   ),
@@ -144,6 +149,12 @@ export const foundationRoutes: readonly Route[] = [
   contractRoute('POST', '/api/agent/escalations/{eid}/accept'),
   contractRoute('POST', '/api/agent/escalations/{eid}/decline'),
   contractRoute('POST', '/api/agent/wrapup'),
+];
+
+/** Admin retrieval settings (synapse/console/retrieval_api.py, permissions retrieval.read and retrieval.write). Only features/policies may call them. */
+export const retrievalRoutes: readonly Route[] = [
+  contractRoute('GET', '/api/retrieval/settings'),
+  contractRoute('PUT', '/api/retrieval/settings/{scope}'),
 ];
 
 /**

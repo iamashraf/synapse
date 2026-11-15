@@ -132,8 +132,12 @@ def _schema_v7(db: sqlite3.Connection) -> None:
     db.executescript((Path(__file__).with_name("schema_v7.sql")).read_text())
 
 
+def _schema_v8(db: sqlite3.Connection) -> None:
+    db.executescript((Path(__file__).with_name("schema_v8.sql")).read_text())
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_schema_v1, _schema_v2, _schema_v3, _schema_v4, _schema_v5,
-                                                         _schema_v6, _schema_v7]
+                                                         _schema_v6, _schema_v7, _schema_v8]
 
 
 def _j(data) -> str | None:
@@ -393,6 +397,12 @@ class Store:
         with self._lock:
             self._db.execute("INSERT INTO meta VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                              (key, value))
+
+    def meta_add(self, key: str, n: int) -> None:
+        """Add n to an integer meta value in one statement, so two processes on one file cannot lose an update."""
+        with self._lock:
+            self._db.execute("INSERT INTO meta VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=CAST(CAST(value AS INTEGER)+? AS TEXT)",
+                             (key, str(n), n))
 
     def meta_incr(self, key: str) -> int:
         with self._lock:

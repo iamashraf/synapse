@@ -118,7 +118,7 @@ def test_bad_template_refused():
 
 def test_no_export_and_repr_shows_a_count():
     vp = VoicePrints({"C1001": unit(0)})
-    assert {n for n in dir(vp) if not n.startswith("_")} <= {"has", "score", "delete", "load", "save", "path"}
+    assert {n for n in dir(vp) if not n.startswith("_")} <= {"has", "score", "delete", "load", "save", "path", "enrol"}  # enrol takes vectors in and returns nothing: no way out
     assert repr(vp) == "VoicePrints(1 customers)" and "C1001" not in repr(vp)
 
 

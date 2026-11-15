@@ -3,6 +3,8 @@ import inspect
 from collections import Counter
 
 import pytest
+
+pytest.importorskip("langgraph")
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START
 from langgraph.types import Command

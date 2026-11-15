@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from synapse import specialists
 from synapse.guard.patterns import say_digits
+from synapse.tracing import emit_span
 
 GREETING = "Hello, you're through to Synapse Bank. How can I help today?"
 HOP_LIMIT = "Sorry, I can't transfer you again on this call."
@@ -35,6 +36,7 @@ LAPSE = "I haven't heard from you, so I'm going to end the call now. Goodbye."  
 MODEL_UNAVAILABLE = "Sorry, we can't take your call right now. Please try again in a few minutes."
 FILLER = ("Let me check that.", "Still working on it, thanks for waiting.")
 FILLER_FIRST = ("One moment.", "Let me check that.", "Just a moment.")  # first-fire variants, used only with SPEECH_FILLER_VARIANTS=1
+DIGIT_PROMPTS: frozenset[str] = frozenset()  # fixed lines that ask the caller to read digits; hearing one arms the digit pace. None yet: voice-auth adds them
 FILLER_DELAY = 0.6  # seconds of silence before the first filler (SPEECH_FILLER_DELAY)
 FILLER_INTERVAL = 3.4  # seconds between fillers
 from synapse.workers.escalation_lines import ESCALATION, UNAVAILABLE, escalation_line  # noqa: F401  (re-exported)
@@ -60,11 +62,38 @@ SYSTEM_LINES_NOTE = ("Lines the system speaks (read-backs, transfer lines, outco
                      "of the call record is final and true: anything listed there was completed, even though you have no tool "
                      "for it yourself, and you never say it may not have happened. A read-back alone is not a completed action. "
                      "Assistant messages that start with [<name> team] were said by that team, not by you.")
-_VERIFIED_NOTE = ("Call system update: the caller HAS verified on the on-screen keypad (tier: {tier}). This is a fact from the "
+_HOW = {"voice_verified": "by voice", "strong_verified": "fully (the keypad, or voice and date of birth)"}  # said of the tier, not the route
+_VERIFIED_NOTE = ("Call system update: the caller HAS verified {how} (tier: {tier}). This is a fact from the "
                   "call system and overrides anything said earlier in this call about verification: do not say the caller is "
                   "unverified and do not ask them to verify. Use your tools for what they ask.")
 _UNVERIFIED_NOTE = ("Call system update: the caller is not verified. Bank actions and lookups of earlier calls need "
                     "verification on the on-screen keypad first.")
+SYSTEMS_DOWN = "Sorry, I can't check that right now. Please use the keypad on the page."
+ID_PLACEHOLDER = "[customer ID]"  # what the session sees in place of the spoken ID (and anything said with it)
+ASK_CUSTOMER_ID = "To verify you by voice, please say your customer I D."
+REASK_ID = "Sorry, I didn't catch that. Please say your customer I D again."
+VOICE_RETRY = "That didn't match. Please say your customer I D once more."
+VOICE_OK = "Thanks, you're verified."
+VOICE_OK_AS_STRONG = "We have confirmed it is you."  # with SYNAPSE_VOICE_AS_STRONG on, a voice match is all the caller is asked for
+VOICE_FAILED = "I couldn't verify you by voice. You can enter your details on the keypad on the page."
+ENROL_ASK = "Would you like me to recognise your voice next time?"
+ENROL_ASK_AGAIN = "Sorry, I need a plain yes or no. Would you like me to recognise your voice next time?"
+ENROL_SPEAK = "Thanks. Please say a few sentences about anything, for about ten seconds."
+ENROL_NEXT = "Good. Please keep going."
+ENROL_MORE = "I need a little more. Please keep talking."
+ENROL_CAPTURED = "Thanks, that's enough."
+ENROL_OK = "All set. I'll recognise your voice next time."
+ENROL_FAILED = "I couldn't set that up, so nothing was saved. We can carry on."
+ASK_DOB = "To confirm it's you, please say your date of birth."
+DOB_REASK = "Sorry, I didn't catch that. Please say your date of birth again."
+DOB_RETRY = "That didn't match. Please try your date of birth once more."
+DOB_FAILED = "I couldn't confirm your date of birth, so I can't continue with that request."
+DOB_OK = "Thank you."
+FORGET_READBACK = "I'll delete what I saved from your earlier calls and your voice profile. This can't be undone. Shall I go ahead?"
+FORGET_OK = "Done. What I saved from your earlier calls and your voice profile are deleted."
+FORGET_PARTIAL = "Part of that didn't finish, so some data is still there. Please ask me to try again."
+FORGET_REFUSED = "I can only do that once you are fully verified."
+FORGET_ASK_AGAIN = "Sorry, I need a plain yes or no. Shall I delete it?"
 CARD_STATUSES = ("active", "frozen")  # the statuses in the bank's seed data
 CARD_KINDS = ("debit", "credit")  # the kinds in the bank's seed data (synapse/callstate/app.py); code speaks only these
 
@@ -75,9 +104,13 @@ def transfer_line(target: str) -> str:
     return f"Sure, I'll put you through to the team for {specialists.get(target).menu}."
 
 
+def voice_ok() -> str:
+    return VOICE_OK_AS_STRONG if specialists.voice_as_strong() else VOICE_OK
+
+
 def verification_note(tier: str) -> str:
     """What is true now about the caller's verification, from call-state's tier only."""
-    return _UNVERIFIED_NOTE if tier == "unverified" else _VERIFIED_NOTE.format(tier=tier)
+    return _UNVERIFIED_NOTE if tier == "unverified" else _VERIFIED_NOTE.format(tier=tier, how=_HOW[tier])
 
 
 def refusal_line(reason: str) -> str:
@@ -85,9 +118,21 @@ def refusal_line(reason: str) -> str:
     return HOP_LIMIT if reason == "hop limit reached" else TRANSFER_NOT_POSSIBLE
 
 
+def verify_first(target: str) -> str:
+    """The tool text for a handoff refused on the tier; the level is the target's own tier in the registry, never
+    call-state's reason text and never the caller's words."""
+    level = "strong" if specialists.entry_tier(target) == "strong_verified" else "voice"
+    return f'Refused: the caller must verify first. Call verify_caller with level "{level}", then transfer again.'
+
+
+MASKED = "****"
+
+
 def _card_words(kind: str, last4: str) -> str:
     if kind not in CARD_KINDS:  # the kind comes from bank data and is spoken by code: never free text
         raise ValueError("unknown card kind")
+    if last4 == MASKED:  # call-state masks the last four below strong_verified (a voice match): say no digits
+        return f"{kind} card"
     if not (len(last4) == 4 and last4.isascii() and last4.isdigit()):
         raise ValueError("last4 must be four digits")
     return f"{kind} card ending {say_digits(last4)}"
@@ -150,7 +195,7 @@ def cards_note(cards: list[dict]) -> str:
         except (KeyError, TypeError, AttributeError, ValueError):
             continue
         if ok:
-            shown.append(f"{handle}: {kind} card ending {last4}, {status}")
+            shown.append(f"{handle}: {kind} card{'' if last4 == MASKED else ' ending ' + last4}, {status}")
     if not shown:
         return ""
     return ("Call system update: the caller's cards, from the bank: " + "; ".join(shown) + ". The handle is for tools only: "
@@ -180,14 +225,20 @@ def filler(step: int) -> str | None:
     return FILLER[step] if 0 <= step < len(FILLER) else None
 
 
-def filler_source(deps, variants: bool):
+def filler_source(deps, variants: bool, delay: float = 0.0):
     """The callable for with_filler. With variants on, the first fire rotates through FILLER_FIRST by a count on the
     call's deps, taken when it fires (a fast tool never uses one up); later fires and the default are FILLER."""
     def source(step: int) -> str | None:
         if variants and step == 0:
             deps.filler_fired += 1
-            return FILLER_FIRST[(deps.filler_fired - 1) % len(FILLER_FIRST)]
-        return filler(step)
+            n = (deps.filler_fired - 1) % len(FILLER_FIRST)
+            line, line_id = FILLER_FIRST[n], f"first.{n}"
+        else:
+            line, line_id = filler(step), f"step.{step}"
+        if line:  # the line id and the wait, never the words
+            emit_span("filler", {"synapse.filler.line": line_id, "synapse.filler.step": step, "synapse.filler.delay_s": delay},
+                      getattr(deps, "call_id", ""))
+        return line
     return source
 
 
@@ -199,8 +250,9 @@ def fixed_lines() -> tuple[str, ...]:
     return (GREETING, *(transfer_line(t) for t in targets), BACK_AT_MENU, ENTRY_FAILED, KEYPAD_ENTRY, HOP_LIMIT, TRANSFER_NOT_POSSIBLE,
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, ORDER_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, RESUME_FAILED, STT_DOWN_TEXT, LAPSE,
-            FILTER_APOLOGY, KNOWLEDGE_DOWN, BANK_DOWN, WAITING_NOTICE, ACK_LINE, MODEL_UNAVAILABLE,
-            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, *FILLER, *FILLER_FIRST)
+            FILTER_APOLOGY, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK, VOICE_OK_AS_STRONG,
+            VOICE_FAILED, ENROL_ASK, ENROL_ASK_AGAIN, ENROL_SPEAK, ENROL_NEXT, ENROL_MORE, ENROL_CAPTURED, ENROL_OK, ENROL_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, BANK_DOWN, WAITING_NOTICE, ACK_LINE, MODEL_UNAVAILABLE,
+            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, *FILLER, *FILLER_FIRST, *sorted(DIGIT_PROMPTS))
 
 
 # The written-text set for channel "chat": the same names as this module, so a call site reads `deps.lines.X` and gets

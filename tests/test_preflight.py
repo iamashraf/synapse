@@ -639,3 +639,15 @@ def test_report_frames_name_files_and_lines_but_no_message():
     except TypeError as e:
         out = preflight.frames(e)
     assert "test_preflight.py:" in out and "secret-message" not in out
+
+
+def test_main_refuses_a_port_something_else_already_holds(capsys):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        port = s.getsockname()[1]
+        try:
+            assert preflight.main(["--web-dir", "/nonexistent", "--gateway-port", str(port)]) == 2
+        finally:
+            preflight.set_ports(8900, 8911)
+    assert "already in use" in capsys.readouterr().err

@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS sessions(
   id_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, csrf TEXT NOT NULL, created_at REAL NOT NULL, last_seen REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS tools(
   name TEXT PRIMARY KEY, title TEXT NOT NULL, connector TEXT,
-  state TEXT NOT NULL CHECK(state IN ('draft','approved','canary','active')), created_by INTEGER NOT NULL, created_at REAL NOT NULL);
+  state TEXT NOT NULL CHECK(state IN ('draft','approved','canary','active')), created_by INTEGER NOT NULL, created_at REAL NOT NULL,
+  canary_share INTEGER NOT NULL DEFAULT 0, canary_calls TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS devices(dev_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS review_scores(
   call_id TEXT PRIMARY KEY, scorecard TEXT NOT NULL, scored_by TEXT NOT NULL, scored_at REAL NOT NULL, version INTEGER NOT NULL);
@@ -86,7 +87,8 @@ def init(data_dir: Path) -> Path:
         if c.execute("SELECT 1 FROM sqlite_master WHERE name='users'").fetchone():
             _migrate(c)
         c.executescript(SCHEMA)
-        for table, col, ddl in (("users", "demo", "INTEGER NOT NULL DEFAULT 0"), ("teams", "supervisor_user_id", "INTEGER")):
+        for table, col, ddl in (("users", "demo", "INTEGER NOT NULL DEFAULT 0"), ("teams", "supervisor_user_id", "INTEGER"),
+                                ("tools", "canary_share", "INTEGER NOT NULL DEFAULT 0"), ("tools", "canary_calls", "TEXT NOT NULL DEFAULT '[]'")):
             if not any(r[1] == col for r in c.execute(f"PRAGMA table_info({table})")):  # an older data dir
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
     return path

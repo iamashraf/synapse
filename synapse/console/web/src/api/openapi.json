@@ -573,6 +573,31 @@
         "title": "CallList",
         "type": "object"
       },
+      "CanaryIn": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Calls",
+            "type": "array"
+          },
+          "share": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Share",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "share"
+        ],
+        "title": "CanaryIn",
+        "type": "object"
+      },
       "CatalogueOut": {
         "additionalProperties": false,
         "properties": {
@@ -3995,7 +4020,104 @@
         "summary": "Move"
       }
     },
+    "/api/tools/{name}/audit": {
+      "get": {
+        "description": "Newest first: ids, codes, times and actor only (a whitelist of fields), never a payload or call text.",
+        "operationId": "tool_audit_api_tools__name__audit_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 10000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tool Audit"
+      }
+    },
     "/api/tools/{name}/canary": {
+      "get": {
+        "operationId": "get_canary_api_tools__name__canary_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Canary"
+      },
       "post": {
         "operationId": "move_api_tools__name__canary_post",
         "parameters": [
@@ -4030,6 +4152,51 @@
           }
         },
         "summary": "Move"
+      },
+      "put": {
+        "operationId": "set_canary_api_tools__name__canary_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CanaryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Canary"
       }
     },
     "/api/users": {

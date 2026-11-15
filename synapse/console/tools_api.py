@@ -13,8 +13,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, ConfigDict, Field, field_validator, StrictInt, StrictStr
 
 from synapse.egress.proxy import parse_connect
 from synapse.guard import mask_display
@@ -27,6 +27,9 @@ from .errors import ApiError
 NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
 ORDER = ("draft", "approved", "canary", "active")
 STEPS = {"approve": "approved", "canary": "canary", "activate": "active"}  # route -> the state it moves to
+CALL_ID = re.compile(r"[\x21-\x7e]{1,64}")
+AUDIT_TAIL = 2_000_000  # bytes read from the end of each audit file; shortcut: older rows are not reachable, upgrade with the chained audit store
+TRAIL_FIELDS = ("ts", "actor", "action", "outcome", "reason", "call_id")  # a whitelist: a row never leaks anything else
 _DENY = re.compile(r"deny (tool|connector) ([a-z][a-z0-9_]{0,39})")
 
 
@@ -71,6 +74,7 @@ class ToolsConfig:
     connectors: dict[str, Connector] = field(default_factory=dict)
     export: Path | None = None  # where the tools-only export for the worker is written (None: none)
     export_every: float = 30  # seconds between refreshes, so the worker's age check sees a live console
+    audit_files: tuple[Path, ...] = ()  # JSONL audit files the per-tool trail reads: the console's own and the worker's tools-audit
 
 
 class _In(BaseModel):
@@ -87,6 +91,18 @@ class ConnectorIn(_In):  # what an admin might try: the route exists only to ref
     id: str = Field(max_length=40)
     host: str = Field(max_length=253)
     port: int
+
+
+class CanaryIn(_In):
+    share: StrictInt = Field(ge=0, le=100)  # percent of calls; a bool or a string is refused
+    calls: list[StrictStr] = Field(default=[], max_length=50)  # opaque call ids
+
+    @field_validator("calls")
+    @classmethod
+    def _ids(cls, v):
+        if not all(CALL_ID.fullmatch(x) for x in v):
+            raise ValueError("call ids are 1-64 printable characters")
+        return sorted(set(v))
 
 
 class GroundIn(_In):
@@ -145,7 +161,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
         with store.tx(db) as c:
             if c.execute("SELECT 1 FROM tools WHERE name=?", (body.name,)).fetchone():
                 raise ApiError(409, "conflict", "A tool with this name exists.")
-            c.execute("INSERT INTO tools VALUES(?,?,?,'draft',?,?)", (body.name, body.title, body.connector, who.user.id, clock()))
+            c.execute("INSERT INTO tools(name,title,connector,state,created_by,created_at) VALUES(?,?,?,'draft',?,?)", (body.name, body.title, body.connector, who.user.id, clock()))
         publish()
         audit(ctx, who.user.id, "tools.create", res, "success", "ok")
         return {"name": body.name, "state": "draft"}
@@ -171,6 +187,48 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
 
     for verb in STEPS:
         step(verb)
+
+    @r.get("/tools/{name}/canary")
+    def get_canary(name: str, _: Subject = Depends(require("tools.read"))):
+        with store.tx(db) as c:
+            row = c.execute("SELECT canary_share,canary_calls FROM tools WHERE name=?", (name,)).fetchone()
+        if row is None:
+            raise ApiError(404, "not_found", "Nothing was found here.")
+        return {"share": row[0], "calls": json.loads(row[1])}
+
+    @r.put("/tools/{name}/canary")
+    def set_canary(name: str, body: CanaryIn, request: Request, who: Subject = Depends(require("tools.transition"))):
+        ctx, res = request.app.state.ctx, f"tool:{name}"
+        audit(ctx, who.user.id, "tools.canary_set", res, "attempt", "ok")
+        with store.tx(db) as c:
+            tool_row(c, name)
+            c.execute("UPDATE tools SET canary_share=?, canary_calls=? WHERE name=?", (body.share, json.dumps(body.calls), name))
+        publish()
+        audit(ctx, who.user.id, "tools.canary_set", res, "success", "ok")
+        return {"share": body.share, "calls": body.calls}
+
+    @r.get("/tools/{name}/audit")
+    def tool_audit(name: str, request: Request, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=10000),
+                   _: Subject = Depends(require("tools.read"))):
+        """Newest first: ids, codes, times and actor only (a whitelist of fields), never a payload or call text."""
+        res, items = f"tool:{name}", []
+        for f in cfg.audit_files:
+            try:
+                with open(f, "rb") as fh:
+                    fh.seek(0, 2)
+                    fh.seek(max(0, fh.tell() - AUDIT_TAIL))
+                    lines = fh.read().splitlines()
+            except OSError:
+                continue
+            for ln in lines:
+                try:
+                    row = json.loads(ln)
+                except ValueError:
+                    continue  # the first line of a tail read may be cut
+                if isinstance(row, dict) and row.get("resource") == res:
+                    items.append({k: row.get(k) for k in TRAIL_FIELDS})
+        items.sort(key=lambda x: str(x["ts"]), reverse=True)
+        return {"items": items[offset:offset + limit], "total": len(items), "limit": limit, "offset": offset}
 
     @r.post("/ground-check")
     def ground_check(body: GroundIn, request: Request, who: Subject = Depends(require("tools.draft"))):

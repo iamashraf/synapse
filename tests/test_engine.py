@@ -228,5 +228,16 @@ def test_the_call_cost_is_logged_once_per_role_at_call_end_not_per_agent_line(me
         eng.end_call("c1")  # a repeated end adds nothing
     [rec] = [r for r in caplog.records if "usage_summary" in r.getMessage()]
     agents = json.loads(rec.getMessage())["agents"]
+    assert json.loads(rec.getMessage())["service"] == "control"
     assert set(agents) == {"observer", "supervisor"} and agents["supervisor"]["input"] == 300  # all four lines' cost in one row
     assert "my card" not in rec.getMessage() and "c1" not in eng._ledgers
+
+
+def test_a_ledger_evicted_before_the_call_ends_logs_one_line_without_text(mem, caplog):
+    eng, _, _, _ = build(mem, RoutedSDK(GuardOut=guard("medium")))
+    with caplog.at_level(logging.WARNING, logger="synapse.control.engine"):
+        for i in range(engine_mod.MAX_WATCHES + 1):
+            eng._ledger(f"c{i}")
+    [rec] = [r for r in caplog.records if "evict" in r.getMessage()]
+    assert "c0" in rec.getMessage() and rec.levelno == logging.WARNING
+    assert "c0" not in eng._ledgers

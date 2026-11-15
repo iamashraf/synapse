@@ -23,13 +23,15 @@ class ModelPrice:
 
 # Source: Anthropic's published pricing table, checked by the controller (cached 2026-10-06). Base prices are for
 # prompts up to 100K tokens ($0.50 in / $2.50 out beyond); calls here stay far below that, so only the base tier is
-# priced. Cache read is 0.1x input, cache write 1.25x input. A model without a row is "unpriced", never free.
+# priced. Cache read is 0.1x input (haiku) or 0.05x (sonnet); cache write is 1.25x input. A model without a row is "unpriced", never free.
 PRICES: dict[str, ModelPrice] = {
     "claude-haiku-5-5": ModelPrice(input=0.10, cache_read=0.01, cache_write=0.125, output=0.50),
     "claude-sonnet-5-5": ModelPrice(input=2.0, cache_read=0.10, cache_write=2.50, output=10.0),
 }
 
 
+# The budget bounds ONE process's ledger (the agent worker, or the control service), not a whole call: the services
+# each log their own summary, so a call's total is the sum of its usage_summary lines by call_id.
 def _budget() -> float:
     raw = os.environ.get("CALL_COST_BUDGET_USD", "0.05")
     try:
@@ -93,6 +95,7 @@ class UsageLedger:
     def record_llm_metrics(self, agent: str, m: LLMMetrics, model: str = MODEL) -> None:
         # the plugin sums uncached, cache-read and cache-creation input into prompt_tokens
         fresh = max(0, _n(m.prompt_tokens) - _n(m.prompt_cached_tokens) - _n(m.cache_creation_tokens))
+        model = getattr(getattr(m, "metadata", None), "model_name", None) or model  # a failover request names its own model
         self.record(agent, input=fresh, cache_read=m.prompt_cached_tokens, cache_creation=m.cache_creation_tokens,
                     output=m.completion_tokens, model=model, cancelled=bool(m.cancelled))
 
@@ -157,8 +160,9 @@ class UsageLedger:
                 "exceeded": cost is None or cost > budget, "counters": dict(self.counters)}
 
 
-def log_usage_summary(ledger: UsageLedger, call_id: str, framework: dict | None, log: logging.Logger) -> dict:
+def log_usage_summary(ledger: UsageLedger, call_id: str, framework: dict | None, log: logging.Logger, *,
+                      service: str) -> dict:
     s = ledger.summary(framework=framework)
-    payload = {"event": s["event"], "call_id": call_id, **{k: v for k, v in s.items() if k != "event"}}
+    payload = {"event": s["event"], "call_id": call_id, "service": service, **{k: v for k, v in s.items() if k != "event"}}
     log.info(json.dumps(payload))
     return payload

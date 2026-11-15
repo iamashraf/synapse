@@ -55,7 +55,8 @@ class Engine:
     def _ledger(self, call_id: str) -> UsageLedger:
         led = self._ledgers.setdefault(call_id, UsageLedger())
         while len(self._ledgers) > MAX_WATCHES:
-            self._ledgers.popitem(last=False)
+            old, _ = self._ledgers.popitem(last=False)
+            log.warning("cost ledger evicted before the call ended: call=%s", old)  # its cost is not logged
         return led
 
     async def handle(self, job: TurnJob) -> None:
@@ -75,7 +76,7 @@ class Engine:
     def end_call(self, call_id: str) -> None:
         """The call is over: log its cost by role once, tokens only. `final` is per agent line, so it must not log."""
         if call_id in self._ledgers:
-            log_usage_summary(self._ledgers.pop(call_id), call_id, None, log)
+            log_usage_summary(self._ledgers.pop(call_id), call_id, None, log, service="control")
 
     async def _observe(self, job: TurnJob, name: str, coro) -> tuple[Observation, str, str]:
         """One generation span per observer call: tokens and the agent name, never text."""

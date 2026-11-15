@@ -1,9 +1,10 @@
 import { useRef } from 'react';
-import { useMe } from '@/auth';
+import { useCan, useMe } from '@/auth';
 import { Panel, Segmented } from '@/ui';
 import { installPasswordFixtures } from './fixtureApi';
 import { messages } from './messages';
 import { PasswordForm } from './PasswordForm';
+import { RoutingPanel } from './RoutingPanel';
 import './SettingsScreen.css';
 
 // Fixture mode only. Spelled out so a normal build drops the fake rules.
@@ -21,6 +22,7 @@ const options = (['system', 'light', 'dark'] as const).map((value) => ({ value, 
 /** Personal settings: change your password, pick a theme. The app passes the theme in (features never import app/). */
 export default function SettingsScreen({ theme, onThemeChange }: SettingsScreenProps) {
   const me = useMe();
+  const canRoute = useCan()('routing.mode');
   const heading = useRef<HTMLHeadingElement>(null);
   return (
     <div className="set-page">
@@ -33,6 +35,7 @@ export default function SettingsScreen({ theme, onThemeChange }: SettingsScreenP
       <Panel title={messages.passwordPanel} headingLevel={2}>
         <PasswordForm username={me.name} onChanged={() => { heading.current?.focus(); }} />
       </Panel>
+      {canRoute && <RoutingPanel />}
       <Panel title={messages.appearance} headingLevel={2}>
         <div className="set-form">
           <span className="hint" id="theme-hint">{messages.theme}. {messages.themeHint}</span>

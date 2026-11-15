@@ -389,9 +389,21 @@ class ActionBody(BaseModel):
     reason: str = Field("", max_length=200)  # open_dispute: the caller's words, stored as data
 
 
+def owner_need(tool: str) -> str:
+    """The owner's min_tier for a registered tool: tool -> connector from the tools-only export, tier from the owner connectors file.
+    Anything missing or unreadable is "" (the table's strong_verified), never a worker's word."""
+    export, file = os.environ.get("TOOLS_EXPORT"), os.environ.get("CONSOLE_CONNECTORS_FILE")
+    try:
+        from synapse.console.tools_api import load_connectors  # lazy: the console package stays out of call-state start-up
+        row = next(t for t in json.loads(Path(export).read_text())["tools"] if t["name"] == tool)
+        return load_connectors(file)[row["connector"]].min_tier
+    except Exception:  # unset env, unreadable export or file, unknown tool or connector
+        return ""
+
+
 class ConnectorBody(BaseModel):
     tool: str = Field(max_length=64, pattern=r"^[a-z][a-z0-9_]*$")  # the registered tool's name
-    need: str = Field("", max_length=32)  # the owner file's tier for its connector; "" or unknown means the table's strong_verified
+    need: str = Field("", max_length=32)  # accepted for old workers, ignored: the tier comes from owner_need()
 
 
 def call_facts(call: dict) -> CallFacts:
@@ -1794,7 +1806,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         customer = calls[call_id]["customer_id"]
         with recorded(request, subject, action, call_id, customer, body.tool) as armed, mutate(call_id) as call:
             check_caller(call, x_caller_sid)
-            d = decider.decide(request, subject, action, Resource("call", call_id, attrs={"need": body.need}),
+            d = decider.decide(request, subject, action, Resource("call", call_id, attrs={"need": owner_need(body.tool)}),
                                decider.ctx(call_facts(call)), call_id=call_id, customer=customer, resource_ref=body.tool)
             if not d.allow:
                 audit(call, action, "refused", d.reason)

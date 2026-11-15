@@ -8,6 +8,7 @@ from session_harness import harness, lost_card_harness
 
 import test_chat_e2e
 from livekit.agents import llm
+from synapse.guard import cue_state
 from synapse.workers.common import guard_turn
 
 SECRETS = {  # what the caller says -> the digit strings that must not reach the model in any form
@@ -64,6 +65,7 @@ def test_voice_turn_reaches_the_model_masked(tmp_path, which):
         seen = request_text(h)
         assert "[number withheld]" in last_user(h), said
         assert not any(d in seen for d in digits), (said, seen[-300:])
+    cue_state.d.clear()  # the cue window of the secrets above is not what this part is about
     for said in READABLE:
         h.run(said)
         assert last_user(h) == said
@@ -79,6 +81,8 @@ def test_typed_turn_reaches_the_model_masked(tmp_path, monkeypatch, which, route
     chat.start()
     try:
         for k, said in enumerate([*SECRETS, *READABLE], 1):
+            if said == READABLE[0]:
+                cue_state.d.clear()  # the secrets before it opened a cue window
             n = len(chat.h.llm.requests)
             if route == "store":  # production: call-state stores the masked text, the reader polls it
                 (eid,) = chat.send(said)

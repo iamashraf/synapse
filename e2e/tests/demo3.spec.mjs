@@ -25,7 +25,7 @@ const roster = () => Object.fromEntries(readFileSync(`${ROOT}/secrets/demo-roste
 
 async function signIn(role) {
   const context = await (await chromium.launch({ channel: 'chromium' })).newContext({ baseURL: CONSOLE });
-  const r = await context.request.post('/api/login', { data: { username: ROLES[role], password: roster()[ROLES[role]] } });
+  const r = await context.request.post('/api/login', { data: { username: ROLES[role], password: roster()[ROLES[role]] }, headers: { origin: new URL(CONSOLE).origin } });
   expect(r.status(), `sign in as ${role}`).toBe(204);  // no body; the CSRF token comes from /api/me
   return { context, csrf: (await (await context.request.get('/api/me')).json()).csrf };
 }

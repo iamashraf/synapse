@@ -54,7 +54,7 @@ def test_gating_per_role(tmp_path):  # mutants: erasure granted to admin/supervi
     assert all(post(c).status_code == 403 for c in (e.admin, e.sup, e.agent))
     anon = TestClient(e.app, base_url=ORIGIN, headers={"Origin": ORIGIN}, raise_server_exceptions=False)
     assert anon.post("/api/admin/erasure", json={"customer_id": CID, "confirm": True}).status_code == 401
-    assert [r for r, p in ROLE_PERMISSIONS.items() if "admin.erasure.run" in p] == ["superuser"]
+    assert [r for r, p in ROLE_PERMISSIONS.items() if "erasure.run" in p] == ["superuser"]
     assert e.cs.forgot == [CID]  # only the superuser's call reached call-state
 
 

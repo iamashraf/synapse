@@ -24,7 +24,7 @@ const SUPERVISE = [...READ, 'calls.watch', 'flows.read', 'lines.read', 'routing.
 // Contract v1.6b: admins hold no calls.* permission. They see flows, lines and users, not calls.
 const ADMIN = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'reviews.read', 'reviews.score', 'tools.read', 'tools.draft', 'tools.transition', 'studio.chat', 'audit.read'] as const;
 // Mirrors the server's superuser entry (routes_table.py ROLE_PERMISSIONS): setup and people, no calls and no tools.
-const SUPERUSER = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.manage', 'users.read', 'users.create', 'users.disable', 'users.reset', 'audit.read'] as const;
+const SUPERUSER = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.manage', 'users.read', 'users.create', 'users.disable', 'users.reset', 'audit.read', 'erasure.run'] as const;
 const rolePermissions: Readonly<Record<Role, readonly string[]>> = {
   agent: [...READ, 'desk.handle'],
   supervisor: SUPERVISE,

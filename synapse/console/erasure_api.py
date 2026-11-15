@@ -1,4 +1,4 @@
-"""POST /api/admin/erasure and GET /api/admin/erasure/summary: superuser only (admin.erasure.run).
+"""POST /api/admin/erasure and GET /api/admin/erasure/summary: superuser only (erasure.run).
 
 The erase forwards to call-state's `POST /admin/customers/{id}/forget`. It is irreversible, so the body needs `confirm: true`.
 The customer id is typed in, goes upstream and nowhere else: not echoed, not logged, not in the audit row (only a two-digit tail).
@@ -16,7 +16,7 @@ from .callstate_client import CallStateDown, NotConfigured, Refused
 from .errors import ApiError
 
 log = logging.getLogger("synapse.console")
-ACTION = "admin.erasure.run"
+ACTION = "erasure.run"
 
 
 class ErasureIn(BaseModel):

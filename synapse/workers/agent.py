@@ -18,6 +18,7 @@ from synapse.callstate.limits import env_setting
 from synapse.providers.factory import make_livekit_llm
 from synapse.usage import log_usage_summary
 from synapse.tls.clients import openai_client
+from synapse.tracing import emit_span
 from synapse.workers import fixed_audio, lines, pace
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
 from synapse.workers.chat_inbound import ChatReader
@@ -443,6 +444,7 @@ async def entrypoint(ctx: JobContext):
             deps.engine.spoken(item)  # what the caller heard of the reply: a count, in order with the turn posts
         if item.type == "agent_handoff" and item.new_agent_id in specialists.names() | {specialists.FRONT_DOOR}:
             # the page shows which team the caller is with; the confirmation task's own handoff items are skipped
+            emit_span("handoff", {"synapse.handoff.from": getattr(item, "old_agent_id", None) or "none", "synapse.handoff.to": item.new_agent_id}, call_id)
             t = asyncio.create_task(_set_attribute(ctx, item.new_agent_id))
             background.add(t)
             t.add_done_callback(background.discard)

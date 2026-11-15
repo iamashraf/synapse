@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from synapse import specialists
 from synapse.guard.patterns import say_digits
+from synapse.tracing import emit_span
 
 GREETING = "Hello, you're through to Synapse Bank. How can I help today?"
 HOP_LIMIT = "Sorry, I can't transfer you again on this call."
@@ -223,14 +224,20 @@ def filler(step: int) -> str | None:
     return FILLER[step] if 0 <= step < len(FILLER) else None
 
 
-def filler_source(deps, variants: bool):
+def filler_source(deps, variants: bool, delay: float = 0.0):
     """The callable for with_filler. With variants on, the first fire rotates through FILLER_FIRST by a count on the
     call's deps, taken when it fires (a fast tool never uses one up); later fires and the default are FILLER."""
     def source(step: int) -> str | None:
         if variants and step == 0:
             deps.filler_fired += 1
-            return FILLER_FIRST[(deps.filler_fired - 1) % len(FILLER_FIRST)]
-        return filler(step)
+            n = (deps.filler_fired - 1) % len(FILLER_FIRST)
+            line, line_id = FILLER_FIRST[n], f"first.{n}"
+        else:
+            line, line_id = filler(step), f"step.{step}"
+        if line:  # the line id and the wait, never the words
+            emit_span("filler", {"synapse.filler.line": line_id, "synapse.filler.step": step, "synapse.filler.delay_s": delay},
+                      getattr(deps, "call_id", ""))
+        return line
     return source
 
 

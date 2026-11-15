@@ -211,6 +211,7 @@ services:
       CONSOLE_CALLSTATE_URL: http://callstate:8800
       CONSOLE_DATA_DIR: /data/console
       CONSOLE_WEB_DIR: /app/web
+      CONSOLE_TRACE_URL: ${CONSOLE_TRACE_URL:-}  # Langfuse base URL for the "Open trace" link; empty = no link
       # demo 1 only: plain HTTP on loopback. The product posture is HTTPS at https://console.localhost.
       CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"
       CONSOLE_LISTEN_HOST: 0.0.0.0  # inside the container only; the host side stays 127.0.0.1:8900 (ports above)

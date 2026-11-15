@@ -13,7 +13,7 @@ PIDFILE="$OUT/stt.pid"
 # exactly these) and the six published ports are spelled out where used.
 SERVICES="livekit tts callstate memory knowledge agent langfuse-postgres langfuse-clickhouse langfuse-redis langfuse-minio langfuse-web langfuse-worker"
 # Secrets for Langfuse, generated into .env when absent. LIVEKIT_API_KEY and LIVEKIT_API_SECRET come from make_env.
-LF_KEYS="LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY LANGFUSE_NEXTAUTH_SECRET LANGFUSE_SALT LANGFUSE_ENCRYPTION_KEY LANGFUSE_POSTGRES_PASSWORD LANGFUSE_CLICKHOUSE_PASSWORD LANGFUSE_REDIS_AUTH LANGFUSE_MINIO_USER LANGFUSE_MINIO_PASSWORD LANGFUSE_ADMIN_PASSWORD"
+LF_KEYS="LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY LANGFUSE_NEXTAUTH_SECRET LANGFUSE_SALT LANGFUSE_ENCRYPTION_KEY LANGFUSE_POSTGRES_PASSWORD LANGFUSE_CLICKHOUSE_PASSWORD LANGFUSE_REDIS_AUTH LANGFUSE_MINIO_USER LANGFUSE_MINIO_PASSWORD LANGFUSE_ADMIN_PASSWORD LANGFUSE_VIEWER_PASSWORD"
 # the containers of the one service that has replicas: agent-1 .. agent-N, N from `deploy.replicas` in compose
 N="$(sed -n '/^  agent:/,/^  [a-z]/s/.*replicas: *\([0-9][0-9]*\).*/\1/p' "$ROOT/deploy/compose.yaml" | head -1)"
 REPLICAS="$(seq 1 "${N:?no deploy.replicas for agent in deploy/compose.yaml}" | sed 's/^/agent-/' | paste -sd' ' -)"
@@ -154,7 +154,7 @@ lf_volumes_exist() {
 
 # The only values that are safe to generate anew when Langfuse data exists: both are read from .env at every start.
 # Everything else is fixed at first start (store passwords, the project and admin login) or protects stored data (SALT, ENCRYPTION_KEY).
-lf_regenerable() { case "$1" in LANGFUSE_NEXTAUTH_SECRET | LANGFUSE_REDIS_AUTH) return 0 ;; *) return 1 ;; esac; }
+lf_regenerable() { case "$1" in LANGFUSE_NEXTAUTH_SECRET | LANGFUSE_REDIS_AUTH | LANGFUSE_VIEWER_PASSWORD) return 0 ;; *) return 1 ;; esac; }
 
 lf_refuse() {
   cat >&2 <<MSG
@@ -292,6 +292,7 @@ up() {
 
   # first: compose needs every key in .env, even to remove leftovers
   ensure_env
+  export CONSOLE_TRACE_URL="${CONSOLE_TRACE_URL-http://127.0.0.1:3000}"  # the console's Open trace link (Langfuse on the host)
   ensure_audit_key
   ensure_staff_token
   ensure_flows_lock
@@ -379,11 +380,29 @@ up() {
   ready
 }
 
+# Langfuse has no headless way to add a second user (signup is off, the user API is Enterprise-only), so the read-only demo
+# login goes in through SQL: org role VIEWER, no project role, password hashed inside the web container (bcryptjs from its pnpm store; a bare require fails there), shown to
+# neither the log nor the process list. Safe to rerun: it only inserts or refreshes this one user (viewer@synapse.local).
+seed_langfuse_viewer() {
+  pw="$(sed -n 's/^LANGFUSE_VIEWER_PASSWORD=//p' "$ENV_FILE" | head -1)"
+  [ -n "$pw" ] || return 0
+  h="$(printf '%s' "$pw" | command podman exec -i synapse-langfuse-web-1 node -e "let p='';process.stdin.on('data',d=>p+=d).on('end',()=>process.stdout.write(require('/app/node_modules/.pnpm/'+require('fs').readdirSync('/app/node_modules/.pnpm').find(n=>n.startsWith('bcryptjs@'))+'/node_modules/bcryptjs').hashSync(p,10)))" 2>/dev/null)"
+  case "$h" in '$2'[aby]'$'[0-9][0-9]'$'*) [ "${#h}" -eq 60 ] && [ -z "$(printf '%s' "${h#???????}" | tr -d './A-Za-z0-9')" ] ;; *) false ;; esac || { echo "Langfuse viewer login not seeded (could not hash the password)" >&2; return 0; }
+  # the hash reaches psql as a variable (\set + :'h' quoting), never spliced into the SQL text
+  printf '%s\n' "\\set h '$h'" "INSERT INTO users (id, name, email, password, updated_at) VALUES ('synapse-viewer', 'viewer', 'viewer@synapse.local', :'h', now()) ON CONFLICT (email) DO UPDATE SET password = EXCLUDED.password;" \
+    "INSERT INTO organization_memberships (id, org_id, user_id, role, updated_at) VALUES ('synapse-viewer-om', 'synapse', 'synapse-viewer', 'VIEWER', now()) ON CONFLICT (org_id, user_id) DO UPDATE SET role = 'VIEWER';" \
+    | PGPASSWORD="$(sed -n 's/^LANGFUSE_POSTGRES_PASSWORD=//p' "$ENV_FILE" | head -1)" command podman exec -i -e PGPASSWORD synapse-langfuse-postgres-1 psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres >/dev/null 2>&1 \
+    || { echo "Langfuse viewer login not seeded (database write failed)" >&2; return 0; }
+  echo "Langfuse demo login (read-only VIEWER): viewer@synapse.local, password in .env (LANGFUSE_VIEWER_PASSWORD)"
+}
+
 ready() {
   if [ "${STACK_MTLS:-0}" = 1 ]; then echo "Call page: https://127.0.0.1:8800/"; else echo "Call page: http://127.0.0.1:8800/"; fi
   case "$(service_line langfuse-web-1)" in running*)
     echo "Langfuse:  $([ "${STACK_MTLS:-0}" = 1 ] && echo https || echo http)://127.0.0.1:3000/"
-    echo "Langfuse login: admin@synapse.local, password in .env (LANGFUSE_ADMIN_PASSWORD)" ;; esac
+    echo "Langfuse login: admin@synapse.local, password in .env (LANGFUSE_ADMIN_PASSWORD)"
+    seed_langfuse_viewer
+    echo "Langfuse shows every masked trace to every login (no per-role limit); use the viewer login for demos." ;; esac
   echo "Console: http://127.0.0.1:8900 (open this exact address)"
   echo "First admin: podman exec -it synapse-console-1 python -m synapse.console users add NAME --role admin (needs a terminal)"
   echo "Test customer: C1001, PIN 4821, card ending 1111"

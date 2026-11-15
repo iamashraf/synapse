@@ -366,6 +366,17 @@
             ],
             "title": "Trace Ref"
           },
+          "trace_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Url"
+          },
           "transcript": {
             "items": {
               "$ref": "#/components/schemas/TranscriptItem"

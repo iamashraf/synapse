@@ -31,7 +31,7 @@ export const adminRoutes = [
   { path: '/lines', title: 'Phone numbers', permission: 'lines.read', component: lazy(() => import('@/features/lines/LinesScreen')) },
   { path: '/users', title: 'Users', permission: 'users.read', component: lazy(() => import('@/features/users/UsersScreen')) },
   { path: '/users/:uid', title: 'User', permission: 'users.read', component: lazy(() => import('@/features/users/UserDetailScreen')) },
-  { path: '/admin/privacy', title: 'Privacy', permission: 'admin.erasure.run', component: NotBuilt },
+  { path: '/admin/privacy', title: 'Privacy', permission: 'erasure.run', component: lazy(() => import('@/features/privacy/PrivacyScreen')) },
   { path: '/audit', title: 'Audit log', permission: 'audit.read', component: lazy(() => import('@/features/audit/AuditScreen')) },
   { path: '/settings', title: 'Settings', permission: null, component: Settings },
   // Public. Renders only once SessionGate lets an unauthenticated /activate through (see docs/design/activate.md).

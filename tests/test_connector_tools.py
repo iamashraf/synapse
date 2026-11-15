@@ -652,7 +652,7 @@ def chain_world(tmp_path, monkeypatch):
 def test_chain_is_the_default_sink_the_route_reads_it_and_the_shape_is_unchanged(tmp_path, monkeypatch):  # mutants: chain write skipped, JSONL flag inverted
     _, env = chain_world(tmp_path, monkeypatch)
     assert not (tmp_path / "tools-audit.jsonl").exists()
-    assert list((tmp_path / "chain").glob("audit-*.jsonl"))
+    assert list((tmp_path / "chain").rglob("audit-*.jsonl"))
     items = [i for i in env.admin.get("/api/tools/lookup_crm/audit").json()["items"] if i["action"] == "tools.call"]
     assert {(i["outcome"], i["reason"], i["call_id"]) for i in items} == {("success", "tool_ok", CID), ("refused", "tool_bad_params", CID)}
     assert all(set(i) == {"ts", "actor", "action", "outcome", "reason", "call_id"} for i in items)
@@ -661,11 +661,24 @@ def test_chain_is_the_default_sink_the_route_reads_it_and_the_shape_is_unchanged
 def test_tampered_chain_row_makes_the_route_report_it_not_show_it(tmp_path, monkeypatch):  # mutant: verify skipped
     _, env = chain_world(tmp_path, monkeypatch)
     assert env.admin.get("/api/tools/lookup_crm/audit").status_code == 200
-    seg = sorted((tmp_path / "chain").glob("audit-*.jsonl"))[0]
+    seg = sorted((tmp_path / "chain").rglob("audit-*.jsonl"))[0]
     seg.write_text(seg.read_text().replace("tool_ok", "tool_cap"))
     r = env.admin.get("/api/tools/lookup_crm/audit")
     assert r.status_code == 503 and "audit_chain_broken" in r.text
     assert "tool_cap" not in r.text
+
+
+def test_write_in_flight_is_not_an_error_but_a_cut_acknowledged_row_still_is(tmp_path, monkeypatch):  # mutants: tail tolerance for all lines, head check dropped
+    _, env = chain_world(tmp_path, monkeypatch)
+    seg = sorted((tmp_path / "chain").rglob("audit-*.jsonl"))[-1]
+    whole = seg.read_bytes()
+    seg.write_bytes(whole + b'{"v":1,"seq":99,"ac')  # a row half written by a live worker
+    r = env.admin.get("/api/tools/lookup_crm/audit")
+    assert r.status_code == 200 and len([i for i in r.json()["items"] if i["action"] == "tools.call"]) == 2
+    seg.write_bytes(whole.rsplit(b"\n", 2)[0] + b"\n")  # an acknowledged row removed: chain.head is ahead of the log
+    assert env.admin.get("/api/tools/lookup_crm/audit").status_code == 503
+    seg.write_bytes(whole.replace(b"tool_ok", b"tool_cap", 1)[:-1])  # the last line's newline gone and a row altered inside
+    assert env.admin.get("/api/tools/lookup_crm/audit").status_code == 503
 
 
 def test_jsonl_flag_keeps_the_demo_sink_and_writes_no_chain(tmp_path, monkeypatch):  # mutant: flag inverted

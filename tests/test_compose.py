@@ -197,8 +197,8 @@ def test_knowledge_answer_db_is_on_a_named_volume_and_the_root_stays_read_only()
     assert "knowledge-data" in yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["volumes"]
 
 
-def test_image_creates_the_knowledge_data_folder_owned_by_the_app_user():  # a named volume copies the folder's owner on first use
-    assert re.search(r"mkdir -p /state /data /data/console && chown app /state /data /data/console", (ROOT / "deploy" / "synapse.Dockerfile").read_text())
+def test_image_creates_the_knowledge_and_customer_data_folders_owned_by_the_app_user():  # a named volume copies the folder's owner on first use; help_data mounts /data/customer
+    assert re.search(r"mkdir -p /state /data /data/console /data/customer && chown app /state /data /data/console /data/customer", (ROOT / "deploy" / "synapse.Dockerfile").read_text())
 
 
 def test_callstate_audit_volume_is_its_own_rw_named_volume_and_the_keys_mount_ro():

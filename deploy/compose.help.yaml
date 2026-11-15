@@ -1,6 +1,7 @@
 # Opt-in overlay for the customer help page (not in the default stack):
 #   docker compose -f deploy/compose.yaml -f deploy/compose.help.yaml up -d help callstate
 # Page: http://help.localhost:8901/ (owner ruling: help runs on 8901, host help.localhost; the console owns 8900, and both names resolve to 127.0.0.1, so the ports must differ).
+# Chat verify (SYNAPSE_CHAT_VERIFY) is not set here or in the default stack: call-state leaves it off, so the page's chat verify routes answer unavailable until an operator sets it.
 services:
   callstate:
     environment:  # the one default-stack value the overlay changes, only when the overlay is used: the help page's origin may create calls

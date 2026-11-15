@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from synapse.guard import mask_display
+from synapse.guard.email import mask_email
 from .routes_table import LINES, OWN, PROXIED
 from .session import MAX_STREAMS, Session, Sessions
 
@@ -119,16 +120,16 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
     async def _invalid(_, e):
         return err(400, "bad_request")  # never the input echo
 
-    def session_of(request: Request) -> tuple[str | None, Session]:
+    def session_of(request: Request, ended_ok: bool = False) -> tuple[str | None, Session]:
         sid = request.cookies.get(cookie)
         s = sessions.get(sid)
-        if s is None or s.ended:
+        if s is None or (s.ended and not ended_ok):
             raise Fail(410, "expired")
         return sid, s
 
     async def up(method: str, path: str, s: Session, body: dict | None = None) -> httpx.Response:
         try:
-            return await upstream.request(method, path, json=body, headers={"X-Keypad-Token": s.keypad})
+            return await upstream.request(method, path, json=body, headers={"X-Keypad-Token": s.keypad or s.fb_keypad})  # fb_keypad: only an ended session has no live token
         except httpx.HTTPError:
             raise Fail(503, "unavailable") from None
 
@@ -204,6 +205,13 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
             await r.aclose()
             raise _fail_from(r)
         s.streams += 1
+        open_ = [True]
+
+        async def release():  # once, from the body or from the response ending; a body that never started cannot release itself
+            if open_[0]:
+                open_[0] = False
+                s.streams -= 1
+                await r.aclose()
 
         async def gen():
             try:
@@ -212,10 +220,16 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
                         break
                     yield chunk
             finally:
-                s.streams -= 1
-                await r.aclose()
+                await release()
 
-        return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+        class Counted(StreamingResponse):
+            async def __call__(self, scope, receive, send):
+                try:
+                    await super().__call__(scope, receive, send)
+                finally:
+                    await release()
+
+        return Counted(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     @app.post("/customer/end")
     async def end(request: Request):
@@ -239,7 +253,7 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
                                 headers={"X-Keypad-Token": s.fb_keypad})
         except httpx.HTTPError:
             pass
-        row = {"at": int(clock()), "line": s.line, "rating": rating, "comment": mask_display(comment)}  # one masker; no call id
+        row = {"at": int(clock()), "line": s.line, "rating": rating, "comment": mask_display(mask_email(comment))}  # one masker; no call id
         feedback.append(row)
         if feedback_file:
             with feedback_file.open("a") as f:
@@ -250,7 +264,7 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
         async def handler(request: Request):
             if gated:
                 raise Fail(404, "not_found")
-            _, s = session_of(request)
+            _, s = session_of(request, ended_ok=kind == "text")  # the transcript stays downloadable after the end
             r = await up(method, upath.format(id=s.call_id), s, await body_of(request) if method == "POST" else None)
             if r.status_code != 200:
                 raise _fail_from(r)

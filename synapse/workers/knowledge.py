@@ -23,6 +23,7 @@ from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, OLD_
                                        asks_for_advice, is_ack, search_query, search_result_text, select_current, worth_searching)
 from synapse.guard import mask_display
 from synapse.knowledge.check import KnowledgeCheck
+from synapse.knowledge.passages import DOMAIN_TAGS
 from synapse.knowledge.settings import RetrievalSettings
 from synapse.knowledge.escalation import AttachedPassage, KnowledgeAttachment, offer_trigger, regulated_topic
 from synapse.knowledge.quote import Formatted
@@ -181,6 +182,8 @@ class KnowledgeAgent(SynapseAgent):
     tag: str | None = None   # a knowledge domain tag: searches look only inside it; None searches everything
     def __init__(self, **kw):
         super().__init__(**kw)
+        if self.tag is not None and self.tag not in DOMAIN_TAGS:
+            raise ValueError(f"unknown tag: {self.tag!r}; allowed: {sorted(DOMAIN_TAGS)}")
         self.sources = Sources()
         self._prefetched: dict | None = None  # {"id", "texts", "result"} for the question the hook or llm_node last looked at
         self._started = False  # a reply has begun on this agent
@@ -538,8 +541,12 @@ class KnowledgeAgent(SynapseAgent):
         return search_result_text(body, self.sources, asks_about_past(self._asked or self._question, date.today()))
 
 
+PRODUCTS_LOANS_TAG = "lending"   # the closed set has no "products_loans" tag; GeneralHelp stays untagged (shared)
+
+
 class ProductsLoans(KnowledgeAgent):
     label = "products_loans"
+    tag = PRODUCTS_LOANS_TAG
 
 
 class GeneralHelp(KnowledgeAgent):

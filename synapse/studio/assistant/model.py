@@ -32,11 +32,11 @@ def spend_cap(env=os.environ) -> float:
 
 class SpendCapped:
     """An SDK that records each reply's usage in the ledger and refuses the next call once the cost has reached the cap.
-    shortcut: the check is before the call, so one call can pass the cap by its own cost; the ledger is per process, so a
-    restart starts at zero. Upgrade by persisting spend in the studio store."""
+    With a `kept` store (spend() and add_spend(), in micro-dollars: the studio's) the total survives a restart; if the store
+    cannot be read the call is refused. shortcut: the check is before the call, so one call can pass the cap by its own cost."""
 
-    def __init__(self, inner, ledger: UsageLedger, cap_usd: float):
-        self._inner, self.ledger, self.cap_usd = inner, ledger, cap_usd
+    def __init__(self, inner, ledger: UsageLedger, cap_usd: float, kept=None):
+        self._inner, self.ledger, self.cap_usd, self._kept = inner, ledger, cap_usd, kept
         self.messages = self
         self.resolved = getattr(inner, "resolved", None)
 
@@ -45,10 +45,18 @@ class SpendCapped:
             spent = self.ledger.cost_usd()
         except KeyError:
             raise ModelRejected("unpriced model") from None  # a model with no price row is not free
+        before = spent
+        if self._kept is not None:
+            spent = max(spent, self._kept.spend() / 1e6)  # the larger: a failed write below still counts through the ledger
         if spent >= self.cap_usd:
             raise BudgetExceeded("spend cap reached")
         r = self._inner.create(**kw)
         self.ledger.record_sdk("assistant", r.usage, model=kw.get("model") or MODEL)
+        if self._kept is not None:
+            try:
+                self._kept.add_spend(round((self.ledger.cost_usd() - before) * 1e6))
+            except Exception as e:  # noqa: BLE001  the reply is paid for; the next call's read fails closed if the store is down
+                log.warning("spend not kept: %s", type(e).__name__)
         return r
 
 
@@ -72,7 +80,7 @@ def _sdk(path: str):
     return factory._build(r, is_async=False)
 
 
-def build_model(env=os.environ, *, make=_sdk, ledger: UsageLedger | None = None):
+def build_model(env=os.environ, *, make=_sdk, ledger: UsageLedger | None = None, kept=None):
     cap = spend_cap(env)  # a bad cap stops start-up
     path = env.get(KEY_ENV)
     if not path:
@@ -83,4 +91,4 @@ def build_model(env=os.environ, *, make=_sdk, ledger: UsageLedger | None = None)
     except Exception as e:  # noqa: BLE001  a bad file or config: refuse model calls, say which kind of failure, never the text
         log.warning("key not usable (%s): model calls are refused", type(e).__name__)
         return NoKey()
-    return ClaudeForced(SpendCapped(sdk, ledger if ledger is not None else UsageLedger(), cap))
+    return ClaudeForced(SpendCapped(sdk, ledger if ledger is not None else UsageLedger(), cap, kept))

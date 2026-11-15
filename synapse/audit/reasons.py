@@ -58,7 +58,7 @@ _TEMPLATES = [
     "not a built-in edit", "not your draft", "impact not seen", "reason code not allowed", "not your session",
     "narrowed: tier too low", "narrowed: call limit", "narrowed: not permitted", "narrowed: outside hours",
     # knowledge document ingest (synapse/knowledge/docparse.py)
-    "ingested", "unsupported type", "too large", "too many pages", "encrypted", "corrupt", "archive too large", "already exists", "invalid document", "invalid name",
+    "ingested", "unsupported type", "too large", "too many pages", "encrypted", "corrupt", "archive too large", "already exists", "invalid document", "invalid name", "write failed",
     # studio assistant tool calls (synapse/studio/assistant/tools.py)
     "refused", "off list", "misuse",
     # studio job queue (synapse/studio/jobs.py): one row per transition

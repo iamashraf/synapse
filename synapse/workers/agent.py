@@ -376,6 +376,7 @@ async def entrypoint(ctx: JobContext):
             log.warning("call %s: could not read the active agent: %s", call_id, type(e).__name__)
 
     session = build_session(ctx.proc.userdata["vad"], deps)
+    deps.digit_pace = pace.DigitPace(session, pace.settings())
     if deps.engine is not None:
         deps.engine.session = session
     poster = asyncio.create_task(post_transcript())
@@ -392,6 +393,7 @@ async def entrypoint(ctx: JobContext):
 
     @session.on("close")
     def _(ev):
+        deps.digit_pace.release()  # the window timer must not outlive the call
         save()
 
     install_fault_handlers(session, fixed_frames())
@@ -411,6 +413,10 @@ async def entrypoint(ctx: JobContext):
     def _(ev):
         nonlocal heard
         item = ev.item
+        if item.type == "agent_handoff":
+            deps.digit_pace.release()  # a new agent: the pace belongs to the step that asked
+        elif item.type == "message" and item.role == "assistant" and item.text_content in lines.DIGIT_PROMPTS:
+            deps.digit_pace.arm()  # exact match on our own fixed line, never a pattern on the model's reply
         if item.type == "message" and item.role in ("user", "assistant") and (text := getattr(item, "text_content", None)):
             origin = client.origin  # an agent line's: the reader sets chat when a typed turn starts
             if item.role == "user":  # the reader marks a typed turn by its id before feeding it; anything else is audio

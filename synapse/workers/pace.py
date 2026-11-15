@@ -1,8 +1,12 @@
 """Turn-taking settings (SPEECH_*): parsed in one place, strict, and unset means today's behaviour. A bad value stops
 the worker at start; the error names the setting and never echoes the value."""
+import asyncio
 import math
 import os
 from dataclasses import dataclass
+
+from livekit.agents.types import NOT_GIVEN
+from livekit.agents.utils import is_given
 
 # (env name, default, low, high). Defaults are today's values: tests pin them against turn_handling() and lines.py.
 _NUM = {
@@ -55,3 +59,47 @@ def settings(env=None) -> Settings:
     if s.digit_min > s.digit_max:
         raise ValueError("SPEECH_DIGIT_MIN must not be above SPEECH_DIGIT_MAX")
     return s
+
+
+DIGIT_STEPS: frozenset[str] = frozenset()  # flow step ids where the caller reads digits aloud; the voice-auth step registers here
+
+
+class DigitPace:
+    """Wider endpointing while the caller reads digits (a reader pauses between groups). Armed by call position, never by
+    reading text: it holds no transcript, only a bool and a timer. Every exit restores the base values explicitly, as
+    update_options writes session-level overrides that outlive the agent. `later(seconds, fn)` makes the window timer
+    (loop.call_later by default); tests pass their own."""
+
+    def __init__(self, session, s: Settings, later=None):
+        self._session, self._s, self._later, self._timer = session, s, later, None
+        self.armed = False
+
+    def arm(self) -> None:
+        if not self._s.digit_pace:
+            return
+        if self._timer:
+            self._timer.cancel()
+        self._session.update_options(endpointing_opts={"min_delay": self._s.digit_min, "max_delay": self._s.digit_max})
+        self.armed = True
+        later = self._later or asyncio.get_running_loop().call_later
+        self._timer = later(self._s.digit_window, self.release)
+
+    def release(self) -> None:
+        if self._timer:
+            self._timer.cancel()
+            self._timer = None
+        if self.armed:
+            self.armed = False
+            # update_options writes into the ACTIVE activity's recogniser, so the base must not overwrite what that agent
+            # set for itself (the confirm hold's 1.0 s): the agent's own delay wins, as in the library's merge
+            try:
+                a = self._session.current_agent
+            except (RuntimeError, AttributeError):  # no agent running (the call is closing), or a bare session: the base alone
+                a = None
+            own = {k: v for k, v in (("min_delay", getattr(a, "min_endpointing_delay", NOT_GIVEN)),
+                                     ("max_delay", getattr(a, "max_endpointing_delay", NOT_GIVEN))) if is_given(v)}
+            self._session.update_options(endpointing_opts={"min_delay": self._s.endpoint_min, "max_delay": self._s.endpoint_max, **own})
+
+    def turn(self, digits: bool) -> None:
+        """A caller turn finished: digits (masked, not flagged) keep or re-arm the pace for the next group; anything else ends it."""
+        self.arm() if digits else self.release()

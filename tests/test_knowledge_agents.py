@@ -982,3 +982,13 @@ def test_typed_turn_through_the_reader_gets_the_hooks_passage_in_the_model_call(
     sent = h.llm.requests[0]
     assert any(i.id.startswith(knowledge.BLOCK_ID) and "SWIFT payment costs" in (i.text_content or "") for i in sent.items)
     assert len(h.knowledge.calls) == 1 and h.knowledge_log()[-1]["status"] == "cited"
+
+
+@pytest.mark.parametrize("channel,spoken", [("chat", False), ("voice", True)])
+def test_the_search_filler_is_spoken_on_voice_and_never_in_chat(tmp_path, monkeypatch, channel, spoken):
+    monkeypatch.setenv("SPEECH_FILLER_DELAY", "0.3")
+    h = kharness(tmp_path, knowledge={}, channel=channel)
+    said = []
+    h.session.say = lambda text, **kw: said.append(text)
+    h.runner.run(h.session.current_agent._filler_after_delay())
+    assert bool(said) is spoken

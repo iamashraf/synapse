@@ -211,6 +211,10 @@ def _livekit_one(r: Resolved, caching: bool):
     from livekit.plugins import anthropic as lk_anthropic
     from livekit.plugins import openai as lk_openai
     if r.kind.startswith("anthropic"):
+        # the plugin ends a request on a user turn only for claude-sonnet-4-6 / claude-opus-4-6; newer models reject a trailing assistant
+        # turn (prefill) with a 400, and older ones only allow it, which nothing here uses. So: every Claude model.
+        from livekit.plugins.anthropic import llm as lk_anthropic_llm
+        lk_anthropic_llm._model_disables_prefill = lambda model: True  # a test sends a real request through the plugin, so a rename shows
         kw = {"max_retries": 0, **_anthropic_kwargs(r)}
         key = kw.get("api_key", "unused-profile-auth")  # the plugin insists on a key string; the login profile is what is used
         extra = {"caching": "ephemeral"} if caching and r.capabilities.caching == "ephemeral" else {}

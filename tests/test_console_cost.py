@@ -58,6 +58,23 @@ def test_duplicate_summary_lines_are_not_double_counted(env):  # mutant: no dedu
     assert by_role(o)["voice"]["cost_usd"] == pytest.approx(0.51) and by_role(o)["voice"]["calls"] == 1
 
 
+def test_lines_written_by_log_usage_summary_dedupe_on_call_role_service(env):  # the writer's own shape: a mutant keying on call+role only fails
+    import logging
+    from synapse.usage import UsageLedger, log_usage_summary
+    log = logging.getLogger("t")
+    agent = UsageLedger()
+    agent.record("voice", input=100, output=10)
+    control = UsageLedger()
+    control.record("observer", input=50, output=5)
+    control.record("voice", input=7, output=1)  # the same role name from the other service: counted, not merged away
+    for _ in range(2):  # a repeated agent line (shutdown callback twice) is one fact
+        log_usage_summary(agent, CALL, None, log, service="agent")
+    log_usage_summary(control, CALL, None, log, service="control")
+    d = env.sup.get(f"/api/calls/{CALL}/cost").json()
+    assert by_role(d)["voice"]["requests"] == 2 and by_role(d)["voice"]["input"] == 107
+    assert by_role(d)["observer"]["input"] == 50
+
+
 def test_unpriced_model_says_unpriced_not_zero(env):  # mutant: None shown as 0
     put(env, row(voice=None, observer=0.001))
     d = env.sup.get(f"/api/calls/{CALL}/cost").json()

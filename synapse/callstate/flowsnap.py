@@ -43,7 +43,7 @@ def load(root: Path, prompts_root: Path = PROMPTS_ROOT) -> Snapshot | None:
 
 
 def _files(root: Path) -> list[Path]:
-    return [root / store.ENTRYPOINTS, root / "registry.json", root / "audit.jsonl", *sorted(root.glob("*/v*.yaml"))]
+    return [root / store.ENTRYPOINTS, root / "registry.json", root / "audit.jsonl", *sorted([*root.glob("*/v*.yaml"), *root.glob("*/v*.json")])]
 
 
 def set_sha(root: Path) -> str:

@@ -690,3 +690,23 @@ def test_chain_without_a_key_folder_hides_every_tool(tmp_path, monkeypatch):
     setup(tmp_path, monkeypatch)
     monkeypatch.delenv("TOOLS_AUDIT_JSONL")
     assert connector_tools.for_call(CID, OPEN) == []
+
+
+def test_canary_share_is_clamped_and_calls_are_capped_on_the_worker_read(tmp_path, monkeypatch):  # mutants: clamp removed, cap removed
+    _, env = setup(tmp_path, monkeypatch)
+    export = tmp_path / "tools-export.json"
+    d = json.loads(export.read_text())
+    d["tools"][0].update(canary_share=500, canary_calls=[f"c{i}" for i in range(500)])
+    export.write_text(json.dumps(d))
+    _, _, share, calls = connector_tools.from_env(client=OPEN)._read()["lookup_crm"]
+    assert share == 100 and len(calls) == 50
+    d["tools"][0]["canary_share"] = -7
+    export.write_text(json.dumps(d))
+    assert connector_tools.from_env(client=OPEN)._read()["lookup_crm"][2] == 0
+
+
+def test_canary_put_without_a_csrf_token_is_rejected(tmp_path, monkeypatch):  # mutant: CSRF check removed
+    _, env = setup(tmp_path, monkeypatch)
+    for h in ({}, {"X-CSRF-Token": "wrong"}):
+        assert env.admin.put("/api/tools/lookup_crm/canary", json={"share": 5, "calls": []}, headers=h).status_code in (400, 403)
+    assert env.admin.get("/api/tools/lookup_crm/canary").json() == {"share": 0, "calls": []}

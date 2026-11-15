@@ -105,7 +105,7 @@ class ConnectorRuntime:
         try:
             d = json.loads(Path(self.export).read_text())
             age = time.time() - float(d["exported_at"])
-            out = {t["name"]: (t["state"], t["connector"], int(t.get("canary_share", 0)), list(t.get("canary_calls", []))) for t in d["tools"]}
+            out = {t["name"]: (t["state"], t["connector"], min(100, max(0, int(t.get("canary_share", 0)))), list(t.get("canary_calls", []))[:50]) for t in d["tools"]}
         except (OSError, ValueError, KeyError, TypeError):
             raise ExportError from None
         if not -5 <= age <= self.max_age:

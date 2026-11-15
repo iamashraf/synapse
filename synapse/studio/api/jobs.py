@@ -5,6 +5,7 @@ from dataclasses import asdict, is_dataclass
 
 from synapse.audit.chain import AuditUnavailable
 from synapse.studio.api.errors import ApiError
+from synapse.studio.assistant.store import ok_spend
 from synapse.studio.blocks.common import Strict
 from synapse.studio.jobs import KIND
 from synapse.studio.store import StoreError
@@ -21,6 +22,7 @@ class ClaimBody(Strict):
 
 class ReportBody(Strict):
     status: str
+    attempt: int | None = None
 
 
 class PortBody(Strict):
@@ -85,7 +87,8 @@ def claim(call):
 def report(call):
     from synapse.studio.routes import Reply
     call.authorize()
-    j = _guard(lambda: _turns(call).report(call.path["jid"], call.body.status, identity=call.subject.identity))
+    j = _guard(lambda: _turns(call).report(call.path["jid"], call.body.status, identity=call.subject.identity,
+                                          attempt=call.body.attempt))
     return Reply(_view(j))
 
 
@@ -105,7 +108,7 @@ def _ok_args(op: str, a: list) -> bool:
     if op == "set_status":
         return a[1] == "limit"  # the worker closes a session only at a cap
     if op == "add_spend":
-        return isinstance(a[0], int) and not isinstance(a[0], bool) and a[0] >= 0
+        return ok_spend(a[0])
     if op in ("staged_since", "answered_since"):
         return isinstance(a[1], int)
     return True

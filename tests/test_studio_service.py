@@ -19,7 +19,7 @@ from synapse.studio.assistant import model as M
 from synapse.studio.assistant.http import HttpPort, HttpQueue, Studio
 from synapse.studio.assistant.limits import AssistantLimits
 from synapse.studio.assistant.worker import DOWN_MESSAGE, AssistantWorker, ModelReply
-from synapse.studio.store import Store
+from synapse.studio.store import Store, StoreError
 import synapse.usage as usage_mod
 from synapse.usage import UsageLedger
 from test_studio_api_foundation import Chain, Peer
@@ -409,3 +409,79 @@ def test_a_job_has_a_state_of_queued_running_done_or_failed(env):
 def test_build_model_keeps_spend_in_the_given_store(tmp_path):  # mutant: kept not passed on
     kept = Spend()
     assert M.build_model({M.KEY_ENV: key_file(tmp_path)}, kept=kept)._sdk._kept is kept
+
+
+# --- r2: store-side spend rules, cross-process atomicity, lifetime cap, attempt compare ----------------------------
+
+def _assistant(path, clock=None):
+    from synapse.studio.assistant.store import AssistantStore
+    return AssistantStore(Store(path, **({"clock": clock} if clock else {})))
+
+
+@pytest.mark.parametrize("bad", [-1, True, 1.5, float("nan"), float("inf"), "1", 10**30, None])
+def test_the_store_refuses_a_negative_odd_or_absurd_add_spend(tmp_path, bad):  # mutant: store check removed
+    a = _assistant(tmp_path / "s.db")
+    a.add_spend(10)
+    with pytest.raises(ValueError):
+        a.add_spend(bad)
+    assert a.spend() == 10
+
+
+def test_the_route_ceiling_is_the_stores(env):  # mutant: route check lets an absurd amount through
+    from synapse.studio.assistant.store import MAX_SPEND_MICRO
+    P = lambda *a: env.machine("POST", "/assistant/port/add_spend", json={"args": list(a)})  # noqa: E731
+    assert P(MAX_SPEND_MICRO + 1).status_code == 422 and P(MAX_SPEND_MICRO).status_code == 200
+
+
+def test_add_spend_is_atomic_across_store_objects_on_one_file(tmp_path):  # mutant: read-then-write under a per-process lock
+    import threading
+    path = tmp_path / "s.db"
+    stores = [_assistant(path) for _ in range(4)]
+    def work(a):
+        for _ in range(50):
+            a.add_spend(7)
+    ts = [threading.Thread(target=work, args=(a,)) for a in stores]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert stores[0].spend() == 4 * 50 * 7
+
+
+def test_the_cap_is_lifetime_and_only_a_new_total_lifts_it(tmp_path):
+    kept = _assistant(tmp_path / "s.db")
+    kept.add_spend(1000)
+    sdk = FakeSDK([tool_reply("say", {"text": "x"}, 0, 2000)] * 2)
+    sdk.resolved = SimpleNamespace(model=HAIKU)
+    for _ in range(2):  # a new day or a new worker changes nothing: the total is kept
+        with pytest.raises(BudgetExceeded):
+            call(M.ClaudeForced(M.SpendCapped(sdk, UsageLedger(), 0.001, kept)))
+    assert sdk.calls == []
+
+
+def test_a_report_from_a_lapsed_attempt_is_refused(tmp_path):  # mutant: attempt not compared
+    t = [datetime(2026, 11, 13, tzinfo=UTC)]
+    chain, store = Chain(), Store(tmp_path / "s.db", clock=lambda: t[0])
+    from synapse.studio.assistant.store import AssistantStore
+    s = AssistantStore(store, clock=lambda: t[0]).create_session("alice", "admin")
+    q = jobs.JobStore(store, chain, clock=lambda: t[0])
+    q.enqueue(s.id, 1)
+    old = q.claim(jobs.KIND, identity="studio-assistant")
+    t[0] += jobs.LEASE + timedelta(seconds=1)
+    new = q.claim(jobs.KIND, identity="studio-assistant")
+    with pytest.raises(StoreError):
+        q.report(old.id, "done", identity="studio-assistant", attempt=old.attempt)
+    assert q.get(old.id).status == "running"
+    assert q.report(new.id, "done", identity="studio-assistant", attempt=new.attempt).status == "done"
+    store.close()
+
+
+def test_the_http_queue_reports_the_attempt_it_claimed():  # mutant: attempt not sent
+    sent = []
+    class S:
+        def post(self, path, body):
+            sent.append((path, body))
+            return {"job": {"id": "j1", "session": "s", "message_id": 1, "attempt": 3}}
+    from synapse.studio.assistant.http import HttpQueue
+    q = HttpQueue(S())
+    q.claim("k", identity="x")
+    q.report("j1", "said")
+    assert sent[-1] == ("/jobs/j1/report", {"status": "said", "attempt": 3})

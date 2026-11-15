@@ -32,7 +32,7 @@ def spend_cap(env=os.environ) -> float:
 
 class SpendCapped:
     """An SDK that records each reply's usage in the ledger and refuses the next call once the cost has reached the cap.
-    With a `kept` store (spend() and add_spend(), in micro-dollars: the studio's) the total survives a restart; if the store
+    With a `kept` store (spend() and add_spend(), in micro-dollars: the studio's) the total survives a restart and is for life (no period, no reset: lifting it means a new store or an operator edit of meta assistant_spend_micro); if the store
     cannot be read the call is refused. shortcut: the check is before the call, so one call can pass the cap by its own cost."""
 
     def __init__(self, inner, ledger: UsageLedger, cap_usd: float, kept=None):

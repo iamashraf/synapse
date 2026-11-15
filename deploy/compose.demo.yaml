@@ -38,6 +38,7 @@ services:
       TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # same file; missing or older than 2 minutes: no tools
       CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # same value as the console; empty offers no connector tool
       TOOLS_CANARY_PERCENT: "${TOOLS_CANARY_PERCENT:-0}"  # share of calls that see a canary tool; 0 (default) hides it, 100 shows it to every call
+      TOOLS_AUDIT_JSONL: "1"  # demo only: plain JSONL until the audit key folder is mounted here (then drop this; the default is the HMAC chain)
     volumes:
       - ../results/stack/connectors:/run/connectors:ro
       - tools-export:/var/lib/synapse/tools-export:ro  # read-only: the agent sees the export only, never the console database

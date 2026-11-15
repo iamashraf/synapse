@@ -213,3 +213,14 @@ def test_every_new_reason_registered_and_slotless():
         assert REASONS[r].pattern == re.escape(r)  # a fixed text: no slot
         assert AuditEvent(**{**GOOD, "reason": r}).reason == r
     assert not registered("created twice")
+
+
+@pytest.mark.parametrize("value", ["tool:lookup_crm", "tool:*", "tool:a-b_c"])
+def test_tool_resource_accepts_a_tool_name_or_star(value):
+    assert AuditEvent(**{**GOOD, "resource": value}).resource == value
+
+
+@pytest.mark.parametrize("value", ["tool:", "tool:Bad", "tool:1x", "tool:a b", "tool:" + "a" * 65, "tool:*x", "tool:a/b"])
+def test_tool_resource_refuses_everything_else(value):
+    with pytest.raises(ValueError):
+        AuditEvent(**{**GOOD, "resource": value})

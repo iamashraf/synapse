@@ -19,6 +19,9 @@ from urllib.parse import quote
 
 from livekit.agents import function_tool
 
+from synapse.audit.chain import Chain
+from synapse.audit.keys import KeyRing
+from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.console.audit import JsonlAudit
 from synapse.console.tools_api import Connector, load_connectors
 from synapse.guard import mask_display
@@ -29,6 +32,34 @@ log = logging.getLogger(__name__)
 HEAD_MAX = 8192
 EXPORT_MAX_AGE = 120  # seconds; the console refreshes every 30, so an older file means a dead console
 AUDIT_DEFAULT = "/var/lib/synapse/tools-audit/tools-audit.jsonl"
+AUDIT_DIR_DEFAULT = "/var/lib/synapse/tools-audit/chain"  # the per-worker chain segment; keys come from TOOLS_AUDIT_KEY_DIR (no default)
+_DECISION = {"success": "ok", "refused": "deny", "error": "error"}
+_CHAINS: dict[str, Chain] = {}  # one open Chain per directory per process: the chain is single-writer (flock)
+
+
+class ChainAudit:
+    """Writes the JsonlAudit call shape onto the HMAC chain. Any failure raises: the caller refuses the call."""
+
+    def __init__(self, chain: Chain):
+        self.chain = chain
+
+    def write(self, actor, action, resource, outcome, call_id=None, reason=None) -> None:
+        self.chain.write(AuditEvent(kind="outcome", action=action, decision=_DECISION[outcome], rule_id="P-TOOL", reason=reason or "ok",
+                                    subject=SubjectRef(), call_id=call_id, resource=resource))
+
+
+def audit_sink(env):
+    """JSONL only behind TOOLS_AUDIT_JSONL=1 (demo); otherwise the chain. A missing key folder raises: no sink, no tools."""
+    if env.get("TOOLS_AUDIT_JSONL") == "1":
+        return JsonlAudit(env.get("TOOLS_AUDIT_FILE", AUDIT_DEFAULT), time.time, int(env.get("TOOLS_AUDIT_MAX_BYTES", "10000000")))
+    d = env.get("TOOLS_AUDIT_DIR", AUDIT_DIR_DEFAULT)
+    if d not in _CHAINS:
+        if not env.get("TOOLS_AUDIT_KEY_DIR"):
+            raise ValueError("TOOLS_AUDIT_KEY_DIR is required unless TOOLS_AUDIT_JSONL=1")
+        c = Chain("tools-worker", Path(d), KeyRing(Path(env["TOOLS_AUDIT_KEY_DIR"])))
+        c.open()
+        _CHAINS[d] = c
+    return ChainAudit(_CHAINS[d])
 
 
 class ExportError(Exception):
@@ -74,7 +105,7 @@ class ConnectorRuntime:
         try:
             d = json.loads(Path(self.export).read_text())
             age = time.time() - float(d["exported_at"])
-            out = {t["name"]: (t["state"], t["connector"], int(t.get("canary_share", 0)), list(t.get("canary_calls", []))) for t in d["tools"]}
+            out = {t["name"]: (t["state"], t["connector"], min(100, max(0, int(t.get("canary_share", 0)))), list(t.get("canary_calls", []))[:50]) for t in d["tools"]}
         except (OSError, ValueError, KeyError, TypeError):
             raise ExportError from None
         if not -5 <= age <= self.max_age:
@@ -177,8 +208,7 @@ def from_env(env=os.environ, client=None) -> ConnectorRuntime | None:
         return None
     host, _, port = env.get("TOOLS_EGRESS_PROXY", "egress:3128").rpartition(":")
     return ConnectorRuntime(env["TOOLS_EXPORT"], load_connectors(env["CONSOLE_CONNECTORS_FILE"]), (host, int(port)),
-                            JsonlAudit(env.get("TOOLS_AUDIT_FILE", AUDIT_DEFAULT), time.time,
-                                       int(env.get("TOOLS_AUDIT_MAX_BYTES", "10000000"))),
+                            audit_sink(env),
                             [x for x in env.get("TOOLS_CANARY_CALLS", "").split(",") if x], canary_percent(env.get("TOOLS_CANARY_PERCENT", "0")), client,
                             int(env.get("TOOLS_EXPORT_MAX_AGE", EXPORT_MAX_AGE)))
 
@@ -190,7 +220,7 @@ def for_call(call_id: str, client) -> list:
     except Exception as e:  # bad owner config or env, or tools() failing (unreadable DB with a dead audit sink): no tools this call, the service keeps running, one audited row
         log.error("connector tools disabled: %s", type(e).__name__)
         try:
-            JsonlAudit(os.environ.get("TOOLS_AUDIT_FILE", AUDIT_DEFAULT), time.time).write("worker", "tools.call", "tool:*", "refused", call_id=call_id, reason="tool_config_invalid")
+            audit_sink(os.environ).write("worker", "tools.call", "tool:*", "refused", call_id=call_id, reason="tool_config_invalid")
         except Exception:
             pass  # the log line above is what is left
         return []

@@ -24,12 +24,22 @@ cd "$ROOT"
 # STACK_DEMO=1 layers deploy/compose.demo.yaml (SYNAPSE_DEMO_SEED=1 for console and callstate) on every compose call; default off
 # STACK_MTLS=1 layers deploy/compose.mtls.yaml (mutual TLS between services, certificates from scripts/pki.py); default off
 compose() {
+  # the owner's connector file, mounted at /run/connectors by compose.demo.yaml; unset when absent so the console never reads a missing file
+  unset TOOLS_CONNECTORS_FILE
+  if [ "${STACK_DEMO:-0}" = 1 ] && [ -f "$ROOT/results/stack/connectors/connectors.json" ]; then export TOOLS_CONNECTORS_FILE=/run/connectors/connectors.json; fi
   [ "${STACK_DEMO:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo.yaml" "$@"
   [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.mtls.yaml" "$@"
   command podman compose --env-file "$ENV_FILE" -f "$ROOT/deploy/compose.yaml" "$@"
 }
 
 demo_banner() { [ "${STACK_DEMO:-0}" = 1 ] && echo "DEMO MODE: STACK_DEMO=1, demo accounts and /demo/simulator are ON (compose.demo.yaml layered)" >&2; return 0; }
+
+# demo only: whether the owner's connector file is in place. Absent is NOT YET (connector tools off), never a failure.
+connectors_line() {
+  [ "${STACK_DEMO:-0}" = 1 ] || return 0
+  if [ -f "$OUT/connectors/connectors.json" ]; then echo "connectors  ready ($OUT/connectors/connectors.json)"
+  else echo "connectors  NOT YET: owner file $OUT/connectors/connectors.json absent; connector tools are off"; fi
+}
 
 project_containers() { command podman ps -aq --filter label=com.docker.compose.project=synapse 2>/dev/null | wc -l | tr -d ' '; }
 [ "${STACK_MTLS:-0}" = 1 ] && SERVICES="livekit livekit-tls ${SERVICES#livekit }"
@@ -282,6 +292,7 @@ check_console_cookies() {
 
 up() {
   demo_banner
+  [ "${STACK_DEMO:-0}" = 1 ] && mkdir -p "$OUT/connectors"  # the bind-mount source must exist; the owner's file inside it may not
   check_console_cookies
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
   [ "${STACK_MTLS:-0}" = 1 ] && mtls_prepare
@@ -477,7 +488,7 @@ reset() {
   echo "reset done"
 }
 
-status() { demo_banner; report; }
+status() { demo_banner; rc=0; report || rc=$?; connectors_line; return "$rc"; }
 
 stt_log() {
   if [ -f "$OUT/stt.log" ]; then tail -n "$1" "$OUT/stt.log"; else echo "no Whisper log yet ($OUT/stt.log)"; fi

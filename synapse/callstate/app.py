@@ -390,18 +390,14 @@ class ActionBody(BaseModel):
 
 
 def owner_need(tool: str) -> str:
-    """The owner's min_tier for a registered tool: tool -> connector from the console's tools table, tier from the owner connectors file.
+    """The owner's min_tier for a registered tool: tool -> connector from the tools-only export, tier from the owner connectors file.
     Anything missing or unreadable is "" (the table's strong_verified), never a worker's word."""
-    db, file = os.environ.get("TOOLS_DB"), os.environ.get("CONSOLE_CONNECTORS_FILE")
+    export, file = os.environ.get("TOOLS_EXPORT"), os.environ.get("CONSOLE_CONNECTORS_FILE")
     try:
         from synapse.console.tools_api import load_connectors  # lazy: the console package stays out of call-state start-up
-        c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
-        try:
-            row = c.execute("SELECT connector FROM tools WHERE name=?", (tool,)).fetchone()
-        finally:
-            c.close()
-        return load_connectors(file)[row[0]].min_tier
-    except Exception:  # unset env, unreadable db or file, unknown tool or connector
+        row = next(t for t in json.loads(Path(export).read_text())["tools"] if t["name"] == tool)
+        return load_connectors(file)[row["connector"]].min_tier
+    except Exception:  # unset env, unreadable export or file, unknown tool or connector
         return ""
 
 

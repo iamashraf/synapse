@@ -235,7 +235,7 @@ def test_demo_flag_lives_in_compose_demo_yaml_only():
     assert "SYNAPSE_DEMO_SEED" not in (ROOT / "deploy" / "compose.yaml").read_text()
     demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]
     assert {n for n, s in demo.items() if "SYNAPSE_DEMO_SEED" in s.get("environment", {})} == {"console", "callstate"}
-    assert all(s["environment"]["SYNAPSE_DEMO_SEED"] == "1" for s in demo.values() if "SYNAPSE_DEMO_SEED" in s["environment"])
+    assert all(s["environment"]["SYNAPSE_DEMO_SEED"] == "1" for s in demo.values() if "SYNAPSE_DEMO_SEED" in s.get("environment", {}))
 
 
 # connector tools in the demo stack (tools-compose-r): the default stack offers none
@@ -440,3 +440,19 @@ def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_
     assert sorted(cs["volumes"]) == sorted(["../results/stack/connectors:/run/connectors:ro", f"tools-export:{EXPORT_DIR}:ro"])  # nothing else: no console db, no audit volume
     assert all(str(v).endswith(":ro") for v in cs["volumes"])
     assert "console_data" not in str(cs) and "console.db" not in str(cs)
+
+
+# demo resource limits (demo-limits-r): raised in the overlay only, so compose.yaml (and its sha pin) stays as is
+DEMO_LIMITS = {"tts": {"cpus": 2, "mem_limit": "3g"}, "langfuse-clickhouse": {"mem_limit": "2560m"}}
+
+
+def test_demo_overlay_sets_exactly_the_three_resource_limits_on_tts_and_clickhouse():
+    demo = demo_doc()["services"]
+    got = {n: {k: s[k] for k in ("cpus", "mem_limit") if k in s} for n, s in demo.items() if {"cpus", "mem_limit", "deploy"} & s.keys()}
+    assert got == DEMO_LIMITS
+    assert not [n for n, s in demo.items() if "deploy" in s]  # compose.yaml uses cpus/mem_limit; deploy.resources would not override them
+
+
+def test_base_compose_keeps_its_own_limits():
+    assert (svc("tts")["cpus"], svc("tts")["mem_limit"]) == (1, "2g")
+    assert (svc("langfuse-clickhouse")["cpus"], svc("langfuse-clickhouse")["mem_limit"]) == (1, "1536m")

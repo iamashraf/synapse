@@ -1,0 +1,111 @@
+"""Studio flow and binding draft validators: adapters over synapse.flow, fixed codes, never a write."""
+import copy
+
+import pytest
+
+from flow_fixtures import example_data
+from synapse.studio import service
+from synapse.studio.activeset import builtin_activeset
+from synapse.studio.store import Store
+
+ACTIVE = builtin_activeset()
+BIND = {"line": "main", "flow": "lost_card_flow", "version": "v001", "number": None, "label": "Main line", "exposure": "public"}
+
+
+@pytest.fixture
+def store(tmp_path):
+    s = Store(tmp_path / "s.db")
+    yield s
+    s.close()
+
+
+@pytest.fixture
+def validators(store):
+    return service.make_validators(store)
+
+
+def codes(issues):
+    return [i.code for i in issues]
+
+
+def seed(store, state="active", name="lost_card_flow"):
+    v = store.add_version("flow", name, example_data(), parent=None, locks=None, compiled_sha256=None, actor="alice")
+    store.set_state("flow", name, v.version, state, None)
+    return v
+
+
+def bad_flow(fn):
+    d = copy.deepcopy(example_data())
+    fn(d)
+    return d
+
+
+def test_valid_flow_passes(validators):
+    assert validators["flow"](example_data(), ACTIVE) == []
+
+
+def test_flow_with_a_dangling_edge_is_refused(validators):
+    step = next(iter(example_data()["steps"]))
+    d = bad_flow(lambda d: d["steps"][step]["on"].update(ok="nowhere"))
+    assert codes(validators["flow"](d, ACTIVE))
+
+
+def test_flow_with_an_unknown_start_is_refused(validators):
+    assert codes(validators["flow"](bad_flow(lambda d: d.update(start="ghost")), ACTIVE))
+
+
+def test_flow_naming_a_tool_outside_the_catalogue_is_refused(validators):
+    def add_tool(d):
+        s = next(s for s in d["steps"].values() if s["type"] == "agent")
+        s["tools"] = [*s.get("tools", []), "no_such_tool"]
+    assert "unknown_tool" in codes(validators["flow"](bad_flow(add_tool), ACTIVE))
+
+
+def test_flow_that_does_not_load_gets_one_fixed_code_and_no_parser_text(validators):
+    out = validators["flow"]({"schema": 1, "bogus": "SECRET-TEXT"}, ACTIVE)
+    assert codes(out) == ["flow_format"] and "SECRET-TEXT" not in repr(out)
+
+
+def test_valid_binding_passes(validators, store):
+    seed(store)
+    assert validators["binding"](BIND, ACTIVE) == []
+
+
+@pytest.mark.parametrize("over,code", [({"flow": "ghost_flow"}, "flow_unknown"), ({"version": "v009"}, "flow_unknown")])
+def test_binding_to_an_unknown_flow_or_version_is_refused(validators, store, over, code):
+    seed(store)
+    assert codes(validators["binding"](BIND | over, ACTIVE)) == [code]
+
+
+def test_binding_to_a_candidate_version_is_refused(validators, store):
+    seed(store, state="candidate")
+    assert codes(validators["binding"](BIND, ACTIVE)) == ["flow_not_bindable"]
+
+
+@pytest.mark.parametrize("over", [{"line": "Bad Line"}, {"label": ""}, {"number": "abc"}, {"exposure": "world"}, {"extra": 1}])
+def test_binding_with_a_bad_shape_is_refused(validators, store, over):
+    seed(store)
+    assert codes(validators["binding"](BIND | over, ACTIVE)) == ["schema"]
+
+
+def test_binding_without_a_line_is_refused(validators, store):
+    seed(store)
+    assert codes(validators["binding"]({k: v for k, v in BIND.items() if k != "line"}, ACTIVE)) == ["schema"]
+
+
+def test_unknown_kind_still_fails_closed(validators):
+    assert "widget" not in validators and "flow" in validators and "binding" in validators
+    from synapse.studio.assistant.staging import Staging
+    stg = Staging.__new__(Staging)
+    stg.studio = type("S", (), {"validators": validators, "activeset": staticmethod(lambda: ACTIVE)})()
+    assert codes(stg._validate("widget", {})) == ["no_validator"]
+
+
+def test_validating_never_activates_or_writes(validators, store, tmp_path, monkeypatch):
+    from synapse.flow import store as flow_store
+    monkeypatch.setattr(flow_store, "FLOWS_ROOT", tmp_path / "flows")
+    before = [(v.kind, v.name, v.version, v.state) for v in store.all_active()]
+    validators["flow"](example_data(), ACTIVE)
+    validators["binding"](BIND, ACTIVE)
+    assert not (tmp_path / "flows").exists() and before == [(v.kind, v.name, v.version, v.state) for v in store.all_active()]
+    assert store.list_drafts("flow", after=None, limit=10).items == []

@@ -15,6 +15,7 @@ from livekit.agents import (Agent, AgentServer, AgentSession, APIConnectOptions,
 from synapse import specialists
 from synapse.callstate.limits import env_setting
 from synapse.providers.factory import make_livekit_llm
+from synapse.usage import log_usage_summary
 from synapse.tls.clients import openai_client
 from synapse.tracing import emit_span
 from synapse.workers import fixed_audio, lines, pace
@@ -266,6 +267,7 @@ async def entrypoint(ctx: JobContext):
         adopt_call_trace(ctx)  # the framework runs this callback in a context of its own
         async with AsyncExitStack() as after:  # runs last-pushed first
             after.push_async_callback(flush_job, ctx)
+            after.callback(log_usage_summary, evidence.ledger, call_id, None, log)  # the call's cost, per agent label
             after.push_async_callback(knowledge.aclose)
             after.push_async_callback(bounded, "answer record", ANSWER_BUDGET, flush_answer)
             after.push_async_callback(memory.aclose)

@@ -59,7 +59,8 @@ def test_audit_chain_verifies():
                                           "add_candidate", "publish", "bind",  # person_line v001, bound as line person
                                           "publish", "publish", "bind", "bind", "bind",
                                           "add_candidate", "publish", "bind",  # main_line v004 (re-chained after the int-3 rows)
-                                          "add_candidate"]  # account_line v001, a candidate  # product_line and chat_to_call_line published; three lines bound
+                                          "add_candidate",  # account_line v001, a candidate
+                                          "bind", "bind", "bind", "bind", "bind"]  # ec7f9f9c: lines balance, dispute, replace_card (main_line v004), loans (product_line), general (chat_to_call_line)  # product_line and chat_to_call_line published; three lines bound
     assert {r["channel"] for r in rows} == {"shell"}
     assert not any(re.search(r"/Users/|/home/|\w@\w+\.\w", json.dumps(r)) for r in rows)  # no home path or address committed
 

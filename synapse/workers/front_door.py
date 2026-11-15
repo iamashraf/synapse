@@ -53,8 +53,12 @@ class FrontDoor(SynapseAgent):
 
     @function_tool
     @timed_tool
-    async def forget_me(self, context: RunContext[CallDeps]) -> str | ToolResult:
-        """Call when the caller asks to delete their saved data or their voice profile: "forget me", "forget my voice", "delete my voiceprint", "stop recognising my voice". It deletes both, after a spoken yes."""
+    async def forget_me(self, context: RunContext[CallDeps], scope: Literal["voice", "everything"] = "everything") -> str | ToolResult:
+        """Call when the caller asks to delete their saved data or their voice profile. Use scope voice for "forget my voice", "delete my voiceprint", "stop recognising my voice" (deletes only the voice profile and the consent to it). Use scope everything for "forget me" (deletes the saved data from earlier calls and the voice profile). Both ask for a spoken yes first.
+
+        Args:
+            scope: voice for the voice profile only, everything for all of it
+        """
         deps = context.userdata
         try:
             tier = (await deps.client.get_record())["tier"]
@@ -66,6 +70,21 @@ class FrontDoor(SynapseAgent):
 
         async def nothing() -> dict:
             return {}
+        if scope == "voice":  # no memory is touched, so the hang-up write-back stays on
+            try:
+                outcome = await ConfirmedAction(lines.FORGET_VOICE_READBACK, nothing, deps.client.forget_voiceprint,
+                                                decide=lambda text: answer(text, "", ""), ask_again=lines.FORGET_ASK_AGAIN)
+            except Exception:
+                context.session.say(lines.FORGET_PARTIAL)
+                return ToolResult("partial", reply_required=False)
+            result = outcome.result
+            if result is None:
+                return "cancelled"
+            if "deleted" in result:  # False: nothing was enrolled, which is the state the caller asked for
+                context.session.say(lines.FORGET_VOICE_OK)
+                return ToolResult("done", reply_required=False)
+            context.session.say(lines.FORGET_REFUSED if result.get("refused") == "tier too low" else lines.FORGET_PARTIAL)
+            return ToolResult("not done", reply_required=False)
         try:  # a strict yes by code, as the freeze: the model never sees the answer
             outcome = await ConfirmedAction(lines.FORGET_READBACK, nothing, deps.client.forget_me,
                                             decide=lambda text: answer(text, "", ""), ask_again=lines.FORGET_ASK_AGAIN)

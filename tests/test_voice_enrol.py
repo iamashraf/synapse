@@ -93,26 +93,24 @@ def test_a_failed_store_write_leaves_no_consent_row_and_no_template(tmp_path, on
     assert consent_rows(env) == []
 
 
-def test_consent_row_has_a_time_and_forget_my_voice_revokes_it(strong):
+def test_consent_row_has_a_time_and_forget_my_voice_erases_it(strong):
     enrol(strong)
     (cid, granted, revoked), = consent_rows(strong)
     assert cid == "C1001" and granted > 1e9 and revoked is None
     assert strong.c.delete(f"/calls/{strong.id}/voiceprint", headers=strong.auth).json() == {"deleted": True}
-    (_, _, revoked), = consent_rows(strong)
-    assert revoked is not None and not strong.vp.has("C1001")
+    assert consent_rows(strong) == [] and not strong.vp.has("C1001")  # erased: the consent row goes with the template
     assert "voice_consent_revoked" in [r["action"] for r in audit(strong)]
     assert voice(second_call(strong), "C1001", np.mean(SAMPLES, axis=0)).json()["verified"] is False  # the questions come back
 
 
-def test_forget_me_revokes_consent_and_deletes_the_template(tmp_path, on):
+def test_forget_me_erases_consent_and_deletes_the_template(tmp_path, on):
     _, vp = store(tmp_path)
     env = make_env(tmp_path, vp, consent=False, memory_delete=lambda cid: 0)
     env.db = tmp_path / "a.db"
     keypad(env)
     enrol(env)
     assert env.c.post(f"/calls/{env.id}/forget", headers=env.auth).status_code == 200
-    (_, _, revoked), = consent_rows(env)
-    assert revoked is not None and not vp.has("C1001")
+    assert consent_rows(env) == [] and not vp.has("C1001")
 
 
 def test_no_embedding_or_sample_value_reaches_the_audit_log_or_a_response(strong):

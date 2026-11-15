@@ -16,7 +16,7 @@ from opentelemetry import context as otel_context
 from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
-from synapse.guard import mask_display, quote_untrusted, screen
+from synapse.guard import cue_state, mask_display, quote_untrusted, screen
 from synapse.tls.clients import async_transport
 from synapse.providers.factory import make_async_sdk
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
@@ -334,6 +334,16 @@ class CallStateClient:
     async def forget_me(self) -> dict:  # {"done": bool, "remaining": [...]} or {"refused": reason}
         return await self._voice_call("POST", "forget")
 
+    async def chat_expect(self, kind: str) -> None:  # the caller's next typed message is a secret of this kind ("none": stop); raises on any refusal
+        r = await self._http.post(f"/calls/{self.call_id}/chat/expect", json={"kind": kind})
+        r.raise_for_status()
+
+    async def chat_verify_start(self, customer_id: str, dob_iso: str) -> dict:  # {"sent": True}, {"verified": False, "attempts_left": n} or {"refused": reason}
+        return await self._voice_call("POST", "chat/verify/start", json={"customer_id": customer_id, "dob": dob_iso})
+
+    async def chat_verify_code(self, code: str) -> dict:  # {"verified": bool, "attempts_left"?: n} or {"refused": reason}
+        return await self._voice_call("POST", "chat/verify/code", json={"code": code})
+
     async def chat_inbound(self, after: int, wait: int = 25) -> list[dict]:  # long-poll: typed caller text, ascending by id
         r = await self._http.get(f"/calls/{self.call_id}/chat/inbound", params={"after": after, "wait": wait},
                                  timeout=wait + 5.0)  # above the server's wait
@@ -375,6 +385,7 @@ class CallStateClient:
         return await self._call("POST", "caller_joined", json={"sid": sid})  # the sid tells call-state a different participant took the identity
 
     async def closed(self):  # the call is over for this worker; frees the call's line in call-state
+        cue_state.end(self.call_id)
         return await self._call("POST", "closed")
 
     async def directives(self, after: int, wait: float):  # long poll: returns as soon as a directive exists
@@ -564,13 +575,13 @@ async def retry_first_report(client, shutdown, pause: float = 2.0, tries: int = 
     shutdown("caller join not recorded")
 
 
-def guard_turn(message) -> bool:
+def guard_turn(message, call_id: str | None = None) -> bool:
     """Caller words (spoken or typed) reach the model, history, traces and transcript masked (mask_display: a PIN, card
     number, CVV, a 4+ digit run, every number on a line that names a secret), and as quoted data when the screen flags
     them. The screen reads the raw text; only masked text is stored. Code that needs the digits reads them before this
     runs (the confirmation's yes/no, the collect classifier). Returns whether the screen flagged the turn."""
     text = message.text_content or ""
-    masked = mask_display(text)
+    masked = mask_display(text, call_id)
     flagged = screen(text).flagged
     if flagged:
         message.content = [quote_untrusted(masked, "caller_speech")]

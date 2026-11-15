@@ -13,12 +13,14 @@ from livekit.agents import (Agent, AgentServer, AgentSession, APIConnectOptions,
                             TurnHandlingOptions, cli, inference, room_io)
 
 from synapse import specialists
+from synapse.guard import cue_state
 from synapse.callstate.limits import env_setting
 from synapse.providers.factory import make_livekit_llm
 from synapse.tls.clients import openai_client
 from synapse.workers import fixed_audio, lines, pace
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
 from synapse.workers.chat_inbound import ChatReader
+from synapse.workers.chat_verify import chat_verify_gate
 from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, flush_job, load_prompts,
                                     channel_of, log_turn_metrics, once, parse_channel, parse_job_meta, prewarm, report_caller_joined,
                                     report_closed, retry_first_report, save_call_memory, vad_min_silence)
@@ -419,6 +421,8 @@ async def entrypoint(ctx: JobContext):
             elif deps.channel != "voice" and not heard:  # a turn the hook stopped recorded no caller item: unknown, so chat
                 origin = "chat"
             heard = item.role == "user"
+            if item.role == "assistant":
+                cue_state.step(call_id, text)  # the agent's "say your PIN" opens the window the caller's pieces are masked under (guard_turn steps the caller's lines)
             try:
                 transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], origin))
             except asyncio.QueueFull:
@@ -467,7 +471,8 @@ async def entrypoint(ctx: JobContext):
                 return True
             except asyncio.QueueFull:
                 return False
-        background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed).run()))
+        deps.chat_gate = chat_verify_gate(channel, client, post)
+        background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed, gate=deps.chat_gate).run()))
 
 
 def _running() -> bool:

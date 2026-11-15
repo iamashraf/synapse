@@ -35,6 +35,7 @@ CALLSTATE = {
     "GET /calls/{call_id}/chat/inbound": A,
     "POST /calls/{call_id}/chat/inbound/ack": A,
     "POST /calls/{call_id}/voice-leg": {"browser"},
+    "POST /calls/{call_id}/voice/forget": {"browser"},
     "POST /calls/{call_id}/messages": {"browser"},
     "GET /calls/{call_id}/chat/stream": {"browser"},
     "GET /calls/{call_id}/transcript/export": {"browser"},
@@ -44,10 +45,13 @@ CALLSTATE = {
     "GET /staff/calls": C,
     "GET /staff/calls/{call_id}": C,
     "GET /staff/calls/{call_id}/state": {"console", "e2e"},
+    "GET /staff/customers/{customer_id}/voice": {"console", "e2e"},
+    "GET /staff/voice/summary": {"console", "e2e"},
     "GET /staff/events": C,
     "POST /staff/flows/reload": C,
     "GET /staff/flows/adopted": C,
     "GET /healthz": W,
+    "POST /calls/{call_id}/chat/expect": {"agent"},  # only with SYNAPSE_CHAT_VERIFY=1; policy_for drops it otherwise
     "POST /calls/{call_id}/escalate": {"agent"},  # escalation routes: only with ESCALATION_HUMANS=1; policy_for drops them otherwise
     "POST /calls/{call_id}/escalation/cancel": {"agent"},
     "GET /calls/{call_id}/directives": {"agent"},

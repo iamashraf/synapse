@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from livekit.agents import Agent, RunContext, StopResponse, function_tool, get_job_context, llm
+from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_tool, get_job_context, llm
 
 from synapse import specialists
 from synapse.flow.model import AgentStep
@@ -152,7 +152,16 @@ class SynapseAgent(Agent):
         finally:
             await stream.aclose()
 
-    async def _model_stream(self, chat_ctx, tools, model_settings, checks: list[SentenceCheck]):
+    async def _sampled_node(self, chat_ctx, tools, model_settings, sampling: dict):
+        """Agent.default.llm_node with temperature or top_p added to the request (the default node has no way to pass them)."""
+        activity = self._get_activity_or_raise()
+        tool_choice = model_settings.tool_choice if model_settings else NOT_GIVEN
+        async with activity.llm.chat(chat_ctx=chat_ctx, tools=tools, tool_choice=tool_choice, extra_kwargs={"extra_body": dict(sampling)},
+                                     conn_options=activity.session.conn_options.llm_conn_options) as stream:
+            async for chunk in stream:
+                yield chunk
+
+    async def _model_stream(self, chat_ctx, tools, model_settings, checks: list[SentenceCheck], sampling: dict | None = None):
         """The model call, with two fixed lines of ours in the same reply. No first token within the deadline: the
         caller hears MODEL_TROUBLE once and the model's answer follows if it arrives. The call fails before any token:
         the same line (unless already said) and the reply ends. This many failures in a row (the library's own limit,
@@ -165,7 +174,8 @@ class SynapseAgent(Agent):
         log.info("call %s: model request, verification in the system text: %s", self.session.userdata.call_id,
                  system is not None and "Call system update" in (system.text_content or ""))  # a boolean, never text
         # the model's text goes through the output check; the fixed lines yielded below do not (code built them)
-        it = checked_text(Agent.default.llm_node(self, chat_ctx, tools, model_settings), checks).__aiter__()
+        node = self._sampled_node(chat_ctx, tools, model_settings, sampling) if sampling else Agent.default.llm_node(self, chat_ctx, tools, model_settings)
+        it = checked_text(node, checks).__aiter__()
         first = asyncio.ensure_future(it.__anext__())
         told = False
         try:

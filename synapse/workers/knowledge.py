@@ -23,6 +23,7 @@ from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, OLD_
                                        asks_for_advice, is_ack, search_query, search_result_text, select_current, worth_searching)
 from synapse.guard import mask_display
 from synapse.knowledge.check import KnowledgeCheck
+from synapse.knowledge.settings import RetrievalSettings
 from synapse.knowledge.escalation import AttachedPassage, KnowledgeAttachment, offer_trigger, regulated_topic
 from synapse.knowledge.quote import Formatted
 from synapse.tracing import AGENT_HEADER
@@ -184,6 +185,7 @@ class KnowledgeAgent(SynapseAgent):
         self._block: llm.ChatMessage | None = None  # the current reply's passage message
         self._refusal = lines.knowledge_refusal()
         self._searches = self._model_calls = 0
+        self._cfg = RetrievalSettings()  # the service's settings for this agent, from the last search
         self._asked = ""  # the caller's words for the reply being answered, before any quoting
         self._began: float | None = None  # monotonic time the reply began
         self._first: float | None = None  # ... and when its first text was produced
@@ -258,6 +260,10 @@ class KnowledgeAgent(SynapseAgent):
         self._gate, self._low = None, False
 
     def _observe(self, body: dict) -> None:
+        try:
+            self._cfg = RetrievalSettings(**body.get("settings", {}))
+        except (ValueError, TypeError):  # a malformed block keeps the defaults: citations stay required
+            self._cfg = RetrievalSettings()
         g = body.get("gate_score")
         if isinstance(g, (int, float)) and not isinstance(g, bool):
             g = round(min(1.0, max(0.0, float(g))), 3) if math.isfinite(g) else 0.0  # 3 decimals: a card number fits behind "0." otherwise; a cosine can stray past [0, 1]; the attachment is bounded to it
@@ -447,9 +453,10 @@ class KnowledgeAgent(SynapseAgent):
             ctx.items.insert(at, self._block)
         after = None if not self._can_escalate() else lines.REGULATED_OFFER if regulated_topic(self._question) else lines.HUMAN_OFFER if self._low else None
         check = KnowledgeCheck(self.sources.reply, refusal=self._refusal_line(), partial=lines.PARTIAL_LINE,
-                               disclosure=lines.ADVICE_DISCLOSURE, source=self.session.userdata.lines.source_line, after_answer=after)
+                               disclosure=lines.ADVICE_DISCLOSURE, source=self.session.userdata.lines.source_line, after_answer=after,
+                               citation_required=self._cfg.citation_required)
         self._model_calls += 1
-        stream = self._model_stream(ctx, tools, model_settings, [check, MaskCheck()])
+        stream = self._model_stream(ctx, tools, model_settings, [check, MaskCheck()], self._cfg.model_kwargs())
         try:
             async for chunk in stream:
                 self._first = self._first or time.monotonic()
@@ -473,7 +480,8 @@ class KnowledgeAgent(SynapseAgent):
         line = {"event": "knowledge_turn", "call_id": deps.call_id, "agent": self.label, "status": status,
                 "passages": list(passages), "documents": list(documents), "failures": list(failures),
                 "model_calls": self._model_calls, "tokens": dict(self._tokens), "first_text_ms": first_ms, "total_ms": total_ms,
-                "gate_score": self._gate, "tags": sorted({t for p in shown for t in p.get("tags", ())})}
+                "gate_score": self._gate, "tags": sorted({t for p in shown for t in p.get("tags", ())}),
+                "top_k": self._cfg.top_k, "citation_required": self._cfg.citation_required, **self._cfg.model_kwargs()}
         if escalation:
             line["escalation"] = escalation
         log.info(json.dumps(line))

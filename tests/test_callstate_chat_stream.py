@@ -232,3 +232,16 @@ def test_per_call_stream_cap_429_a_closed_stream_frees_a_slot_and_other_calls_ar
             await open_(call["call_id"], "")
 
     run(body())
+
+
+def test_customer_sse_grounding_is_title_only_and_cited_only(tmp_path):  # mutant: _public_grounding removed (passage_id, gate_score leak)
+    app = make_app(tmp_path)
+    call = new_call(app)
+    g = {"status": "answered", "gate_score": 0.83, "sources": [{"passage_id": "kb-17#3", "document": "Fees", "heading_path": "Fees > SWIFT", "effective_date": "2026-01-01"}]}
+    r = client(app).post(f"/calls/{call['call_id']}/transcript", json={"who": "agent", "text": "15 pounds", "seq": 1, "final": True, "grounding": g},
+                         headers={"Authorization": f"Bearer {call['worker_token']}"})
+    assert r.status_code == 204
+    end(app, call)
+    (_, d), = messages(stream(app, call).text)
+    assert d["grounding"] == {"status": "answered", "sources": [{"document": "Fees", "heading_path": "Fees > SWIFT", "effective_date": "2026-01-01"}]}
+    assert "kb-17" not in stream(app, call).text and "gate_score" not in stream(app, call).text

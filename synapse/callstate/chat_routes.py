@@ -25,6 +25,11 @@ def person_state(call: dict) -> str | None:
     return None
 
 
+def _public_grounding(g: dict) -> dict:
+    """What the customer may see of a reply's evidence: status and the cited sources' document title, heading and date. No passage_id, no gate_score."""
+    return {"status": g.get("status"), "sources": [{k: x[k] for k in ("document", "heading_path", "effective_date") if k in x} for x in g.get("sources") or []]}
+
+
 def _frame(event: str, data: dict, id_: int | None = None) -> str:
     return f"event: {event}\n" + (f"id: {id_}\n" if id_ is not None else "") + f"data: {json.dumps(data)}\n\n"
 
@@ -40,7 +45,7 @@ async def stream(ctx: Ctx, call_id: str, after: int):
             if l["seq"] > after and l.get("final", True) and l["seq"] not in sent and l.get("who") in _ROLE:
                 sent.add(l["seq"])
                 yield _frame("message", {"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets), "ts": l["at"],
-                                          **({"grounding": mask_grounding(l["grounding"], secrets)} if l.get("grounding") else {})}, l["seq"])
+                                          **({"grounding": _public_grounding(mask_grounding(l["grounding"], secrets))} if l.get("grounding") else {})}, l["seq"])
         channel = call.get("channel", "voice")
         tier = getattr(call.get("record"), "tier", "unverified")  # the page words the verification from this
         cid = call.get("customer_id")  # the call's own customer, never anything from the request; read fresh so an erase shows at once

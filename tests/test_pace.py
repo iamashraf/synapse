@@ -53,6 +53,8 @@ def test_settings_reads_the_process_environment_by_default(monkeypatch):
 # --- DigitPace: a fake session and a fake timer, no clock
 
 class _Session:
+    current_agent = None  # the main agent has no endpointing of its own
+
     def __init__(self):
         self.calls = []
 
@@ -122,6 +124,40 @@ def test_the_pace_holds_no_text_only_a_bool_and_a_timer():
     p.turn(True)
     assert {k for k, v in vars(p).items() if isinstance(v, str)} == set()  # no string attribute that could hold caller text
     assert isinstance(p.armed, bool)
+
+
+class _OwnDelay(_Session):
+    """The active agent is a confirm task with its own min_delay (the library's public Agent.min_endpointing_delay)."""
+    def __init__(self, min_delay=1.0):
+        from livekit.agents.types import NOT_GIVEN
+        super().__init__()
+        self.current_agent = type("A", (), {"min_endpointing_delay": min_delay, "max_endpointing_delay": NOT_GIVEN})()
+
+
+def _own(exit_path):
+    sess = _OwnDelay()
+    timers = []
+    p = pace.DigitPace(sess, settings({"SPEECH_DIGIT_PACE": "1"}), later=lambda s, fn: timers.append(_Timer(fn)) or timers[-1])
+    p.arm()
+    {"handoff": p.release, "timer": lambda: timers[0].fn(), "close": p.release, "turn": lambda: p.turn(False)}[exit_path]()
+    return sess.calls[-1]
+
+
+@pytest.mark.parametrize("exit_path", ["handoff", "timer", "close", "turn"])
+def test_release_keeps_the_active_agents_own_delay_never_a_global_base(exit_path):
+    assert _own(exit_path) == {"min_delay": 1.0, "max_delay": 2.5}  # the confirm hold stays 1.0, only max falls to the base
+
+
+def test_release_after_an_exception_mid_turn_still_keeps_the_own_delay():
+    sess = _OwnDelay()
+    p = pace.DigitPace(sess, settings({"SPEECH_DIGIT_PACE": "1"}), later=lambda *_: _Timer(None))
+    p.arm()
+    with pytest.raises(RuntimeError):
+        try:
+            raise RuntimeError("tell_verification failed")
+        finally:
+            p.release()
+    assert sess.calls[-1]["min_delay"] == 1.0
 
 
 def test_the_real_session_gets_the_wide_values_then_the_base_back():

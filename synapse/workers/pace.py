@@ -5,6 +5,9 @@ import math
 import os
 from dataclasses import dataclass
 
+from livekit.agents.types import NOT_GIVEN
+from livekit.agents.utils import is_given
+
 # (env name, default, low, high). Defaults are today's values: tests pin them against turn_handling() and lines.py.
 _NUM = {
     "endpoint_min": ("SPEECH_ENDPOINT_MIN", 0.3, 0.2, 0.6),
@@ -87,7 +90,15 @@ class DigitPace:
             self._timer = None
         if self.armed:
             self.armed = False
-            self._session.update_options(endpointing_opts={"min_delay": self._s.endpoint_min, "max_delay": self._s.endpoint_max})
+            # update_options writes into the ACTIVE activity's recogniser, so the base must not overwrite what that agent
+            # set for itself (the confirm hold's 1.0 s): the agent's own delay wins, as in the library's merge
+            try:
+                a = self._session.current_agent
+            except RuntimeError:  # no agent running (the call is closing): the base alone
+                a = None
+            own = {k: v for k, v in (("min_delay", getattr(a, "min_endpointing_delay", NOT_GIVEN)),
+                                     ("max_delay", getattr(a, "max_endpointing_delay", NOT_GIVEN))) if is_given(v)}
+            self._session.update_options(endpointing_opts={"min_delay": self._s.endpoint_min, "max_delay": self._s.endpoint_max, **own})
 
     def turn(self, digits: bool) -> None:
         """A caller turn finished: digits (masked, not flagged) keep or re-arm the pace for the next group; anything else ends it."""

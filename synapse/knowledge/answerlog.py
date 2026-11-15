@@ -17,6 +17,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from synapse.guard import mask_display
+from synapse.knowledge.passages import DOMAIN_TAGS
 
 log = logging.getLogger("synapse.knowledge")
 Check = Literal["pass", "fail", "not_run"]
@@ -50,8 +51,8 @@ class AnswerRecord(BaseModel):
     first_text_ms: int | None = None
     total_ms: int = Field(ge=0)
     escalation_eid: str | None = None
-    gate_score: float | None = None   # the reply's highest search gate score
-    tags: Annotated[list[str], Field(max_length=10)] = []   # domain tags of the passages shown
+    gate_score: float | None = Field(None, ge=0, le=1)   # the reply's highest search gate score
+    tags: Annotated[list[Literal[tuple(sorted(DOMAIN_TAGS))]], Field(max_length=10)] = []   # domain tags of the passages shown
     created_at: str
 
     @field_validator("created_at")

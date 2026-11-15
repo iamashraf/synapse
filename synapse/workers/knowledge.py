@@ -23,6 +23,7 @@ from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, OLD_
                                        asks_for_advice, is_ack, search_query, search_result_text, select_current, worth_searching)
 from synapse.guard import mask_display
 from synapse.knowledge.check import KnowledgeCheck
+from synapse.knowledge.passages import DOMAIN_TAGS
 from synapse.knowledge.settings import RetrievalSettings
 from synapse.knowledge.escalation import AttachedPassage, KnowledgeAttachment, offer_trigger, regulated_topic
 from synapse.knowledge.quote import Formatted
@@ -93,10 +94,14 @@ class KnowledgeClient:
         except Exception as e:  # the type only
             log.warning("call %s: answer record not stored: %s", self.call_id, type(e).__name__)
 
-    async def search(self, query: str) -> dict:
+    async def search(self, query: str, tag: str | None = None, tags: tuple[str, ...] = ()) -> dict:
         """The service's answer, checked. The tier asked for is always verified: the service lowers it to the caller's
         real tier from call state. One retry on a transport error only (a search is read-only)."""
         body = {"call_id": self.call_id, "query": query, "tier": "verified"}
+        if tag:
+            body["tag"] = tag
+        if tags:
+            body["tags"] = list(tags)
         for attempt in range(2):
             try:
                 r = await self._http.post("/search", json=body, headers={"X-Caller-Sid": sid} if (sid := self._sid()) else None)
@@ -176,8 +181,11 @@ def _is_yes(text: str) -> bool:
 
 
 class KnowledgeAgent(SynapseAgent):
+    tags: tuple[str, ...] = ()   # knowledge domain tags: searches look only inside them (any one matches); empty searches everything
     def __init__(self, **kw):
         super().__init__(**kw)
+        if bad := [t for t in self.tags if t not in DOMAIN_TAGS]:
+            raise ValueError(f"unknown tag: {bad!r}; allowed: {sorted(DOMAIN_TAGS)}")
         self.sources = Sources()
         self._prefetched: dict | None = None  # {"id", "texts", "result"} for the question the hook or llm_node last looked at
         self._started = False  # a reply has begun on this agent
@@ -357,7 +365,7 @@ class KnowledgeAgent(SynapseAgent):
         try:
             if deps.knowledge is None:
                 return UNAVAILABLE
-            body = await deps.knowledge.search(search_query(mask_display(text)))  # leaves the process: masked like the model's copy
+            body = await deps.knowledge.search(search_query(mask_display(text)), tags=self.tags)  # leaves the process: masked like the model's copy
         except Exception as e:  # the type only: a failed search refuses, it never guesses
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             return UNAVAILABLE
@@ -528,7 +536,7 @@ class KnowledgeAgent(SynapseAgent):
             async with self.checking(context):
                 if deps.knowledge is None:
                     raise KnowledgeUnavailable("no client")
-                body = await deps.knowledge.search(q)
+                body = await deps.knowledge.search(q, tags=self.tags)
                 self._observe(body)
         except Exception as e:  # the type only
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
@@ -538,8 +546,12 @@ class KnowledgeAgent(SynapseAgent):
         return search_result_text(body, self.sources, asks_about_past(self._asked or self._question, date.today()))
 
 
+PRODUCTS_LOANS_TAGS = ("lending", "mortgages", "savings", "cards")   # the closed set has no "products_loans" tag; GeneralHelp stays untagged (shared)
+
+
 class ProductsLoans(KnowledgeAgent):
     label = "products_loans"
+    tags = PRODUCTS_LOANS_TAGS
 
 
 class GeneralHelp(KnowledgeAgent):

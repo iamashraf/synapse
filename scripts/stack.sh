@@ -1,7 +1,7 @@
 #!/bin/sh
 # Start, stop, reset or inspect the Synapse stack: fourteen containers (agent runs two replicas; six are Langfuse) (deploy/compose.yaml, compose project "synapse")
 # plus native Whisper on 127.0.0.1:8711. Images are built by scripts/build_images.sh; scripts/setup.sh does both.
-# Usage: scripts/stack.sh up [--test] | down | reset [--yes] | status | logs [service]
+# Usage: scripts/stack.sh up [--test] | down | reset [--yes]  (down and reset need STACK_CONFIRM_DESTROY=1) | status | logs [service]
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 # STACK_MTLS is strict like SYNAPSE_REQUIRE_TLS (synapse/tls/switch.py): "true" or "yes" must not silently give the plaintext stack. Unset, 0 or 1 only.
@@ -333,12 +333,14 @@ up() {
     langfuse_port_ok || { echo "Langfuse is healthy in its container but 127.0.0.1:3000 does not answer (Podman's port forward is stuck); run: scripts/stack.sh down, then up" >&2; exit 1; }
     echo "stack already up"; ready; exit 0
   fi
-  # leftovers of an earlier up that failed partway hold our own ports; clear them before checking for strangers
+  # a partly-up stack is completed, never torn down: its containers hold our own ports, and the final compose up is --no-recreate
+  partial=0
   if [ "$(project_containers)" -gt 0 ] && [ -f "$ENV_FILE" ]; then
-    echo "removing containers left by an incomplete start"
-    compose down
+    echo "stack partly up; starting only the missing services (nothing is removed or recreated)"
+    partial=1
   fi
   for p in 8800/tcp 9980/tcp 9981/tcp 9982/udp 8711/tcp 3000/tcp; do
+    [ "$partial" = 1 ] && [ "$p" != 8711/tcp ] && continue
     # our own Whisper may already be serving 8711; reuse it
     [ "$p" = 8711/tcp ] && stt_pid >/dev/null && continue
     if port_busy "${p%/*}" "${p#*/}"; then
@@ -394,7 +396,8 @@ up() {
   done
   warm_stt
 
-  compose up -d --wait || { echo "compose up failed; see: scripts/stack.sh logs" >&2; exit 1; }
+  if [ "$partial" = 1 ]; then up_flags=--no-recreate; else up_flags=; fi
+  compose up -d $up_flags --wait || { echo "compose up failed; see: scripts/stack.sh logs" >&2; exit 1; }
   report || { echo "not every service is healthy" >&2; exit 1; }
   langfuse_port_ok || { echo "Langfuse is healthy in its container but 127.0.0.1:3000 does not answer (Podman's port forward is stuck); run: scripts/stack.sh down, then up" >&2; exit 1; }
   ready
@@ -600,6 +603,11 @@ ensure_studio_secrets() {
 }
 
 # Additive: starts only studio and studio-assistant beside a running stack. No host port (the compose files publish none).
+# down and reset remove containers (reset also data): they run only when the caller says so on purpose
+confirm_destroy() {
+  [ "${STACK_CONFIRM_DESTROY:-0}" = 1 ] || { echo "refusing '$1': it removes containers. Re-run with STACK_CONFIRM_DESTROY=1 to confirm" >&2; exit 2; }
+}
+
 studio() {
   placeholders_for_missing
   [ "${STACK_MTLS:-0}" = 1 ] && mtls_prepare
@@ -617,8 +625,8 @@ cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
   up) up "$@" ;;
-  down) placeholders_for_missing; ensure_staff_token; down ;;
-  reset) placeholders_for_missing; ensure_staff_token; reset "$@" ;;
+  down) confirm_destroy down; placeholders_for_missing; ensure_staff_token; down ;;
+  reset) confirm_destroy reset; placeholders_for_missing; ensure_staff_token; reset "$@" ;;
   status) status ;;
   seed) case "$*" in "" | --rotate) seed "$@" ;; *) usage ;; esac ;;
   studio) studio ;;

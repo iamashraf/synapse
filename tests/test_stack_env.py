@@ -1,5 +1,6 @@
 """stack.sh ensure_env: adds only the missing Langfuse keys, keeps old lines and mode 600, never prints a value, stops on an empty one."""
 import os
+import re
 import stat
 import subprocess
 from pathlib import Path
@@ -134,7 +135,7 @@ def test_compose_parses_on_a_piece_1_env_only_with_the_placeholders(tmp_path):
 def test_down_reset_and_logs_use_the_placeholders_and_up_does_not():
     disp = STACK.read_text().split('case "$cmd" in')[1]
     for c in ("down", "reset", "logs"):
-        assert f"{c}) placeholders_for_missing;" in disp
+        assert re.search(rf"{c}\) (confirm_destroy {c}; )?placeholders_for_missing;", disp)
     assert 'up) up "$@" ;;' in disp  # up passes its flag on
 
 
@@ -192,7 +193,7 @@ def test_a_failed_warm_up_is_reported_and_does_not_fail_the_start(tmp_path):
 def test_up_warms_whisper_after_it_is_healthy_and_before_compose_starts():
     up = STACK.read_text()
     up = up[up.index("\nup() {"):up.index("\nready() {")]
-    assert up.index("until stt_healthy") < up.index("\n  warm_stt\n") < up.index("compose up -d --wait")
+    assert up.index("until stt_healthy") < up.index("\n  warm_stt\n") < up.index("compose up -d $up_flags --wait")
 
 
 def run_token(tmp_path):

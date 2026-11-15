@@ -17,7 +17,6 @@ from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_
 
 from synapse import specialists
 from synapse.flow.model import AgentStep
-from synapse.guard import mask_display
 from synapse.prompts import system_prompt
 from synapse.workers import lines, pace
 from synapse.workers.common import CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_turn
@@ -194,12 +193,11 @@ class SynapseAgent(Agent):
                 return
             except Exception as e:  # the type only
                 failures.streak += 1
-                # a provider rejection carries the status and the error body ({"error":{"type","message"}}); the message names the bad field, never our text
-                body = getattr(e, "body", None)
-                err = (body.get("error") if isinstance(body, dict) else None) or {}
-                log.warning("call %s: model call failed before any token (%d in a row): %s status=%s type=%s msg=%s",
+                # status and the allow-list from the provider's error (type, request id, model), read before its body was blanked; never its text
+                facts = getattr(e, "facts", None) or {}
+                log.warning("call %s: model call failed before any token (%d in a row): %s status=%s type=%s req_id=%s model=%s",
                             self.session.userdata.call_id, failures.streak, type(e).__name__, getattr(e, "status_code", None),
-                            str(err.get("type"))[:40], mask_display(str(err.get("message"))[:300]))
+                            facts.get("type"), facts.get("req_id"), facts.get("model"))
                 if failures.streak >= self.session.conn_options.max_unrecoverable_errors:
                     yield deps.lines.MODEL_CLOSING
                     self.session.shutdown(drain=True)  # drains: the closing line is heard first

@@ -18,6 +18,8 @@ class ScriptedStream(FakeLLMStream):
         self.step = step
 
     async def _run(self):
+        if isinstance(self.step, Exception):  # a ready-made error (a test builds the real one)
+            raise self.step
         if self.step == "fail":
             raise APIConnectionError("down")
         if self.step == "400":
@@ -126,13 +128,12 @@ def test_a_success_between_failures_resets_the_run(tmp_path):
     assert lines.MODEL_CLOSING not in spoken(h) and not h.closed
 
 
-def test_a_provider_rejection_logs_the_status_and_a_masked_message(tmp_path, caplog):
+def test_a_provider_rejection_logs_the_status_and_never_the_message(tmp_path, caplog):
     h = scripted(tmp_path, ["400"])
     with caplog.at_level("WARNING", logger=base.log.name):
         h.run("hi")
     line = next(r.getMessage() for r in caplog.records if "failed before any token" in r.getMessage())
-    assert "status=400" in line and "type=invalid_request_error" in line and "messages:" in line
-    assert "4111" not in line and "4821" not in line
+    assert "status=400" in line and "msg=" not in line and "messages:" not in line and "4111" not in line and "4821" not in line
 
 
 def test_a_failure_without_a_body_logs_none_not_a_crash(tmp_path, caplog):

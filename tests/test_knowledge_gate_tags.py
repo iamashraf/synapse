@@ -90,6 +90,35 @@ def test_unknown_request_tag_is_rejected(client):
     assert r.status_code == 422
 
 
+@pytest.fixture
+def multi(corpus, client):
+    doc(corpus, "cards-x", "cards", "# Cards\n## Lost\nA lost card is replaced within three days for free.")
+    return TestClient(create_app(index=Index.build(load_corpus(corpus, count_words), FakeEmbedder()), callstate=FakeCallState()))
+
+
+def docs(body):
+    return {p["passage_id"].split("#")[0] for p in body["passages"]}
+
+
+def test_tag_set_is_or_within_the_set_and_excludes_other_tags(multi):
+    both = post(multi, "savings rate new lost card replaced", tags=["cards", "savings"])
+    assert docs(both) == {"cards-x", "savings-x"}   # a card doc and a savings doc are both found
+    assert "fees-x" not in docs(post(multi, NEAR, tags=["cards", "savings"]))   # a fees doc is not
+    only = post(multi, "SWIFT payment abroad costs 15 pounds", tags=["cards", "savings"])
+    assert only["status"] == "not_in_context"   # the gate looks only inside the set
+
+
+def test_unknown_tag_in_set_is_rejected(multi):
+    r = multi.post("/search", json={"call_id": "u", "query": NEAR, "tier": "unverified", "tags": ["savings", "bogus"]}, headers=auth("u"))
+    assert r.status_code == 422
+
+
+def test_search_refuses_an_unknown_tag_in_a_set(corpus):
+    index = Index.build(load_corpus(corpus, count_words), FakeEmbedder())
+    with pytest.raises(ValueError, match="unknown tag"):
+        search.search(index, NEAR, "unverified", ("savings", "bogus"))
+
+
 def test_audit_log_and_span_carry_doc_tag_and_score_not_text(client, caplog):
     exporter = InMemorySpanExporter()
     provider = TracerProvider()

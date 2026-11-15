@@ -95,3 +95,14 @@ def test_search_carries_the_tag_only_when_given():
     asyncio.run(client.search("fees"))
     asyncio.run(client.search("fees", tag="cards"))
     assert "tag" not in seen[0] and seen[1]["tag"] == "cards"
+
+
+def test_search_carries_a_tag_set_as_tags():
+    seen = []
+
+    def handle(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json=SWIFT)
+    client = KnowledgeClient("c1", "tok", agent="a", base_url="http://k", transport=httpx.MockTransport(handle))
+    asyncio.run(client.search("fees", tags=("cards", "savings")))
+    assert seen[0]["tags"] == ["cards", "savings"] and "tag" not in seen[0]

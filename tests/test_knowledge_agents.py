@@ -1003,8 +1003,8 @@ def test_typed_turn_through_the_reader_gets_the_hooks_passage_in_the_model_call(
 
 def test_a_specialist_with_a_tag_sends_it_on_every_search_and_one_without_sends_none(tmp_path):
     class Cards(ProductsLoans):
-        tag = "cards"
-    for start, want in ((Cards, "cards"), (ProductsLoans, "lending"), (GeneralHelp, None)):
+        tags = ("cards",)
+    for start, want in ((Cards, ["cards"]), (ProductsLoans, ["lending", "mortgages", "savings", "cards"]), (GeneralHelp, None)):
         h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[call(Q, "search_knowledge", query=Q), say(tool_out(SWIFT_P), "A SWIFT payment costs £15 [1].")], start=start)
         knowledge.PLACEMENT, was = "llm_node", knowledge.PLACEMENT   # the tool path, not the prefetch
         try:
@@ -1012,11 +1012,11 @@ def test_a_specialist_with_a_tag_sends_it_on_every_search_and_one_without_sends_
         finally:
             knowledge.PLACEMENT = was
         h.close()
-        assert h.knowledge.requests and all(json.loads(r.content).get("tag") == want for r in h.knowledge.requests)
+        assert h.knowledge.requests and all(json.loads(r.content).get("tags") == want for r in h.knowledge.requests)
 
 
 def test_an_unknown_tag_on_a_specialist_is_refused_at_construction():
     class Bad(ProductsLoans):
-        tag = "products_loans"
+        tags = ("cards", "products_loans")
     with pytest.raises(ValueError, match="unknown tag"):
         Bad()

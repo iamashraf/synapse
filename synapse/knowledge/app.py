@@ -16,7 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from opentelemetry import trace
 from opentelemetry.propagate import extract
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from synapse.bodylimit import BodyLimit
 from synapse.knowledge import search
@@ -97,6 +97,7 @@ class SearchBody(BaseModel):
     query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
     tier: Literal["unverified", "verified"]
     tag: Literal[tuple(sorted(DOMAIN_TAGS))] | None = None   # a topic tag for a near-miss question; an unknown one is a 422
+    tags: list[Literal[tuple(sorted(DOMAIN_TAGS))]] | None = Field(None, min_length=1, max_length=len(DOMAIN_TAGS))   # a set: a passage with any one of them matches
 
 
 class RouteBodyLimit:
@@ -220,11 +221,11 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         try:
             scope = x_synapse_agent if SCOPE.fullmatch(x_synapse_agent) else SHARED   # the agent label names the scope; any other value sees shared only
             cfg = settings.get(scope, RetrievalSettings())
-            result = search.search(index, body.query, _tier(body.tier, str(state.get("state"))), body.tag, scope, cfg.top_k)
+            result = search.search(index, body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg.top_k)
         except Exception:
             done(body.call_id, "search_error", started)
             return JSONResponse({"detail": "search unavailable"}, status_code=503)
-        done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages], body.tag, scope, cfg.top_k)
+        done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages], ",".join(body.tags) if body.tags else body.tag, scope, cfg.top_k)
         return response_body(result, body.query, count_tokens, settings=cfg)
 
     @app.post("/answers")

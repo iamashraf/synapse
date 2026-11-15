@@ -55,22 +55,23 @@ def rank(index: Index, query: str, tier: str, n: int, qvec=None, scope: str = SH
     return index.fused(query, tier, n, instruct=QUERY_INSTRUCTION_ON, qvec=qvec, scope=scope)
 
 
-def search(index: Index, query: str, tier: str, tag: str | None = None, scope: str = SHARED, top_k: int = TOP_K) -> SearchResult:
+def search(index: Index, query: str, tier: str, tag: str | tuple[str, ...] | None = None, scope: str = SHARED, top_k: int = TOP_K) -> SearchResult:
+    tags = (tag,) if isinstance(tag, str) else tag   # a set of tags: a passage matches when it has any one (OR)
     if not match_expression(query):   # no searchable word (punctuation, emoji, stopwords only): nothing to ground on
         return SearchResult("not_in_context", 0.0, [])
     qvec = index.embed_query(query, QUERY_INSTRUCTION_ON) if needs_embedder() else None   # once for the gate and the ranking
-    if tag is None:
+    if tags is None:
         score = gate_score(index, query, tier, GATE_SIGNAL, qvec, scope)
     else:   # the gate looks only inside the tagged domain, so an off-domain best match cannot let a tagged answer through
-        if tag not in DOMAIN_TAGS:
-            raise ValueError(f"unknown tag: {tag!r}")
+        if bad := [t for t in tags if t not in DOMAIN_TAGS]:
+            raise ValueError(f"unknown tag: {bad!r}")
         n = len(index)
         hits = index.vector(query, tier, n, instruct=QUERY_INSTRUCTION_ON, qvec=qvec, scope=scope) if GATE_SIGNAL == "cosine_top" else index.keyword(query, tier, n, scope=scope)
-        tagged = [s for p, s in hits if tag in p.tags]
+        tagged = [s for p, s in hits if set(tags) & set(p.tags)]
         score = max(tagged, default=0.0)
     if score < effective_threshold():
         return SearchResult("not_in_context", score, [])
-    passages = [(p, s) for p, s in rank(index, query, tier, len(index) if tag else 50, qvec, scope) if tag is None or tag in p.tags][:top_k]
+    passages = [(p, s) for p, s in rank(index, query, tier, len(index) if tags else 50, qvec, scope) if tags is None or set(tags) & set(p.tags)][:top_k]
     return SearchResult("ok", score, passages) if passages else SearchResult("not_in_context", score, [])
 
 

@@ -16,7 +16,9 @@ from opentelemetry import context as otel_context
 from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
-from synapse.guard import mask_display, quote_untrusted, screen
+from synapse.guard import cue_state, mask_display, quote_untrusted, screen
+from synapse.evals.client import MODEL
+from synapse.usage import UsageLedger
 from synapse.tls.clients import async_transport
 from synapse.providers.factory import make_async_sdk
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
@@ -109,6 +111,8 @@ class TurnEvidence:
     MAX = 8  # entries kept per list; a longer turn is counted in `*_more`
 
     def __init__(self) -> None:
+        self.ledger = UsageLedger()  # the call's tokens and cost, never reset; the worker logs it once at shutdown
+        self.model = MODEL
         self.reset()
 
     def reset(self) -> None:
@@ -123,7 +127,10 @@ class TurnEvidence:
 
     def attach(self, session) -> None:
         """Listen to the library's per-request metrics of the session's model, voice and transcription."""
-        for part in (getattr(session, name, None) for name in ("llm", "stt", "tts")):
+        for name in ("llm", "stt", "tts"):
+            part = getattr(session, name, None)
+            if name == "llm" and part is not None:
+                self.model = getattr(part, "model", MODEL)
             if part is not None and hasattr(part, "on"):
                 part.on("metrics_collected", self._metric)
 
@@ -131,6 +138,8 @@ class TurnEvidence:
         kind = getattr(ev, "type", "")
         if kind == "llm_metrics":
             self.model_cancelled += bool(ev.cancelled)
+            if hasattr(ev, "prompt_tokens"):
+                self.ledger.record_llm_metrics("voice", ev, self.model)
             self._add(self.model_ttft, ev.ttft)
         elif kind == "tts_metrics":
             self._add(self.tts_ttfb, ev.ttfb)
@@ -375,6 +384,7 @@ class CallStateClient:
         return await self._call("POST", "caller_joined", json={"sid": sid})  # the sid tells call-state a different participant took the identity
 
     async def closed(self):  # the call is over for this worker; frees the call's line in call-state
+        cue_state.end(self.call_id)
         return await self._call("POST", "closed")
 
     async def directives(self, after: int, wait: float):  # long poll: returns as soon as a directive exists
@@ -564,13 +574,13 @@ async def retry_first_report(client, shutdown, pause: float = 2.0, tries: int = 
     shutdown("caller join not recorded")
 
 
-def guard_turn(message) -> bool:
+def guard_turn(message, call_id: str | None = None) -> bool:
     """Caller words (spoken or typed) reach the model, history, traces and transcript masked (mask_display: a PIN, card
     number, CVV, a 4+ digit run, every number on a line that names a secret), and as quoted data when the screen flags
     them. The screen reads the raw text; only masked text is stored. Code that needs the digits reads them before this
     runs (the confirmation's yes/no, the collect classifier). Returns whether the screen flagged the turn."""
     text = message.text_content or ""
-    masked = mask_display(text)
+    masked = mask_display(text, call_id)
     flagged = screen(text).flagged
     if flagged:
         message.content = [quote_untrusted(masked, "caller_speech")]
@@ -598,7 +608,7 @@ def format_memory(entries) -> str:
     return "\n".join([head] + [_spoken_date(e["ts"]) + safe_tool_result(f"{e['kind']}: {e['text']}", "memory") for e in entries])
 
 
-async def save_call_memory(session, memory, prefix: str = ""):
+async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedger | None = None):
     """At hang-up: save the masked transcript and a short summary. A failure never blocks shutdown. prefix: what a
     resumed call said before the line dropped (resume.full_transcript), put before this session's own lines."""
     if getattr(getattr(session, "userdata", None), "forgotten", False):  # the caller had their data deleted: this call is not saved either
@@ -632,6 +642,8 @@ async def save_call_memory(session, memory, prefix: str = ""):
                 raise
             # no prompt or summary text on the span: usage only
             if usage := getattr(r, "usage", None):  # tracing must never cost the summary
+                if ledger is not None:
+                    ledger.record_sdk("summariser", usage, sdk.resolved.model)
                 span.set_attributes({"gen_ai.usage.input_tokens": usage.input_tokens,
                                      "gen_ai.usage.output_tokens": usage.output_tokens})
         text = next((b.text for b in r.content if b.type == "text"), None)

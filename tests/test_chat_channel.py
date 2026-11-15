@@ -219,6 +219,7 @@ def test_spoken_turn_committed_inside_a_typed_turns_hook_keeps_its_own_origin(mo
 
         class Sess:
             current_agent, history = Hook(), SimpleNamespace(copy=lambda: None)
+            userdata = SimpleNamespace(call_id="c1")
 
             def on(self, name, f):
                 listeners.append(f)
@@ -347,6 +348,7 @@ def _mixed(monkeypatch, steps, channel="chat+voice"):
 
         class Sess:
             mode = None
+            userdata = SimpleNamespace(call_id="c1")
 
             class current_agent:
                 @staticmethod
@@ -440,6 +442,8 @@ def test_reader_waits_for_its_own_item_not_any_caller_item(monkeypatch):
             f(SimpleNamespace(item=item))
 
     class Sess:
+        userdata = SimpleNamespace(call_id="c1")
+
         class current_agent:
             @staticmethod
             async def on_user_turn_completed(turn_ctx, msg):

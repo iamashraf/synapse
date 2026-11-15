@@ -72,7 +72,7 @@ def router(ctx: Ctx) -> APIRouter:
                 raise HTTPException(409, "call ended")
             at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             line = add_line(call.setdefault("transcript", []), body.who, body.text, body.seq, at,
-                            secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), final=body.final)
+                            secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), final=body.final, call_id=call_id)
             if line and (chan := "chat" if call.get("channel") == "chat" else body.channel if call.get("channel") == "chat+voice" else None):
                 line["channel"] = chan  # a chat call's lines are chat; chat+voice takes the worker's per-turn tag; a voice call's lines stay untagged
         return Response(status_code=204)  # events are written by create_app's mutate, which diffs the list
@@ -104,7 +104,7 @@ def router(ctx: Ctx) -> APIRouter:
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
             done = update_line(call.setdefault("transcript", []), seq, body.text, body.final,
-                               secrets=(call.get("keypad_token", ""), call.get("worker_token", "")))
+                               secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), call_id=call_id)
             if done == "missing":
                 raise HTTPException(404, "no such line")
             if done == "final":

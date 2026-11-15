@@ -362,7 +362,7 @@ def test_shutdown_awaits_the_one_save_started_at_close(monkeypatch):
     async def go():
         gate = asyncio.Event()
 
-        async def slow_save(session, memory):
+        async def slow_save(session, memory, ledger=None, **extra):
             gate_events.append("save started")
             await gate.wait()
             gate_events.append("save done")

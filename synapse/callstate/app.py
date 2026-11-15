@@ -37,6 +37,7 @@ from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.bodylimit import BodyLimit
 from synapse.callstate.staff_auth import read_token
 from synapse.callmemory import CallMemory
+from synapse.guard import cue_state
 from synapse.demo_secrets import DEMO_DOBS
 from synapse.voiceprint import EMBEDDING_DIM
 from synapse.policy.model import CallFacts, Resource
@@ -507,6 +508,7 @@ def new_events(before: dict, work: dict) -> list[tuple[str, dict]]:
     out += [("call.transcript_update", {"who": l["who"], "seq": l["seq"], "text": l["text"], "final": l.get("final", True), **_chan(l)})
             for l in work.get("transcript") or [] if l["seq"] in old and old[l["seq"]] != (l["text"], l.get("final", True))]
     if work["state"] == "ended" and before["state"] != "ended":
+        cue_state.end(work["id"])  # the call's cue window goes with it
         out.append(("call.ended", {"reason": work.get("ended_reason")}))
     return out
 
@@ -2070,7 +2072,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 reason = ("rate" if len(chat["recent"]) >= CHAT_RATE else "session_cap" if chat["count"] >= CHAT_MAX_MESSAGES
                           else "too_long" if len(body.text) > CHAT_MAX_CHARS else None)
                 # shortcut: any 4+ digit run is refused (a year or an amount too), the house's fail-safe redactor; narrow it if callers trip on it
-                guarded = reason is None and "[number withheld]" in redact_keypad(body.text)
+                guarded = reason is None and "[number withheld]" in redact_keypad(body.text, bare=False)
                 if not reason and not guarded:  # written before the counts and the store, so a failed write leaves both alone
                     decider.attempt(subject, d, call_id=call_id, customer=customer)
                 if not reason:  # a guarded message counts toward the limits, as an accepted one does

@@ -186,6 +186,15 @@ def test_each_write_path_stores_the_redacted_text(tmp_path, kind, text):
     assert "[number withheld]" in raw and not any(ch.isdigit() for ch in raw) and "one one" not in raw
 
 
+@pytest.mark.parametrize("kind", ["transcript", "summary"])
+def test_each_write_path_withholds_a_token_whole(tmp_path, kind):
+    import sqlite3
+    c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock()))
+    assert save(c, "a", "used tok_abcdef123456 today", kind).status_code == 200
+    raw = sqlite3.connect(tmp_path / "m.db").execute("SELECT text FROM mem WHERE kind=?", (kind,)).fetchone()[0]
+    assert "[token]" in raw and "abcdef" not in raw
+
+
 def test_recall_masks_rows_saved_before_the_write_filter(tmp_path):
     import sqlite3
     db = tmp_path / "m.db"

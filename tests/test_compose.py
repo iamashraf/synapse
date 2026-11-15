@@ -314,3 +314,13 @@ def test_the_default_stack_has_no_studio_service():
 
 def test_the_fake_model_switch_is_not_in_the_default_definition():
     assert "STUDIO_ASSISTANT_FAKE_MODEL" not in (ROOT / "deploy" / "compose.yaml").read_text()
+
+def test_the_agent_carries_flow_engine_as_a_strict_setting_with_tracing_off():
+    env = services()["agent"]["environment"]
+    assert env["FLOW_ENGINE"] == "${FLOW_ENGINE:-direct}"  # spelled out: an empty value is refused at start; the default stays direct
+    assert env["LANGSMITH_TRACING"] == "false" and env["LANGCHAIN_TRACING_V2"] == "false"
+
+
+def test_the_app_image_installs_the_hash_locked_langgraph_set():
+    text = (ROOT / "deploy" / "synapse.Dockerfile").read_text()
+    assert "pip install --require-hashes --no-deps --only-binary=:all: -r /tmp/requirements-langgraph.lock" in text

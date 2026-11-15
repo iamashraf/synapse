@@ -6,7 +6,7 @@ from synapse.guard import mask_display, mask_output, redact_keypad, redact_secre
 MAX_LINES = 200
 MAX_TEXT = 500
 _WHO = ("caller", "agent", "person")
-def mask(text: str, secrets: Sequence[str] = (), final: bool = True) -> str:
+def mask(text: str, secrets: Sequence[str] = (), final: bool = True, call_id: str | None = None) -> str:
     """Secrets first (a token with digits must not be half-masked), then the house redactor as the stored call summary
     uses it: any 4+ digit run in digits, number words, doubles or mixed (a PIN, a card's last four) becomes
     [number withheld], then long card numbers are starred. Text that is not final masks every digit and number-word run of any length: a PIN heard in pieces
@@ -16,11 +16,11 @@ def mask(text: str, secrets: Sequence[str] = (), final: bool = True) -> str:
         if s:
             text = text.replace(s, "[removed]")
     if final:
-        return mask_display(text)  # the house masker, also for what the console shows
+        return mask_display(text, call_id)  # the house masker, also for what the console shows
     return mask_output(redact_keypad(redact_secrets(text), 1))  # still being spoken: every run, like mask_display but from one digit
 
 
-def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets: Sequence[str] = (), final: bool = True) -> dict | None:
+def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets: Sequence[str] = (), final: bool = True, call_id: str | None = None) -> dict | None:
     """Append one line, newest MAX_LINES kept. A seq at or below the last stored one is a repeat: nothing changes."""
     if who not in _WHO:
         raise ValueError("who must be caller, agent or person")
@@ -28,13 +28,13 @@ def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets:
         raise ValueError("seq must be an int >= 0")
     if lines and seq <= lines[-1]["seq"]:
         return None
-    line = {"seq": seq, "at": at, "who": who, "text": mask(text, secrets, final)[:MAX_TEXT], "final": final}  # cut after masking: a half number cannot leak
+    line = {"seq": seq, "at": at, "who": who, "text": mask(text, secrets, final, call_id)[:MAX_TEXT], "final": final}  # cut after masking: a half number cannot leak
     lines.append(line)
     del lines[:-MAX_LINES]
     return line
 
 
-def update_line(lines: list[dict], seq: int, text: str, final: bool, secrets: Sequence[str] = ()) -> str:
+def update_line(lines: list[dict], seq: int, text: str, final: bool, secrets: Sequence[str] = (), call_id: str | None = None) -> str:
     """Replace a non-final line's text with the masked, cut whole string. Returns "missing", "final" (already final),
     "ignored" (masked text shorter than the stored one and not final) or "updated"."""
     line = next((l for l in lines if l["seq"] == seq), None)
@@ -42,7 +42,7 @@ def update_line(lines: list[dict], seq: int, text: str, final: bool, secrets: Se
         return "missing"
     if line.get("final", True):
         return "final"
-    new = mask(text, secrets, final)[:MAX_TEXT]  # the whole string each time: a number split over updates is masked as a whole
+    new = mask(text, secrets, final, call_id)[:MAX_TEXT]  # the whole string each time: a number split over updates is masked as a whole
     if len(new) < len(line["text"]) and not final:
         return "ignored"
     line["text"], line["final"] = new, final

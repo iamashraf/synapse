@@ -57,7 +57,7 @@ class ChatReader:
         self._seen.add(eid)
         sess = self._session
         # masked here too (call-state already masks what it stores): the hook's StopResponse path posts this text as it is
-        msg = llm.ChatMessage(role="user", content=[mask_display(str(ev["text"]))])
+        msg = llm.ChatMessage(role="user", content=[mask_display(str(ev["text"]), sess.userdata.call_id)])
         # bound to this message's id, not a shared slot: an audio turn committed while the hook awaits stays voice
         self._source.typed_ids.add(msg.id)
         self._source.origin = "chat"  # this turn's agent lines (a fixed line the hook says) are chat, whatever came before

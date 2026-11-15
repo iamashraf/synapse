@@ -6,15 +6,28 @@ from dataclasses import dataclass
 from typing import Literal
 
 from synapse.knowledge.index import Index, match_expression
-from synapse.knowledge.passages import Passage
+from synapse.knowledge.passages import DOMAIN_TAGS, Passage
 
 # recommended by `scripts/eval_retrieval.py --split tuning` (tuning split only); gate rule chosen by the owner 2026-11-12
 METHOD: Literal["keyword", "vector", "fused"] = "fused"
 QUERY_INSTRUCTION_ON: bool = True
 GATE_SIGNAL: Literal["bm25_top", "cosine_top"] = "cosine_top"
-GATE_THRESHOLD: float = 0.6559138298034668
+GATE_FLOOR: float = 0.6559138298034668   # hard floor (owner 2026-11-14): below it the agent cannot confirm and offers a human, whatever is configured
+GATE_THRESHOLD: float = GATE_FLOOR   # configurable above the floor only (see effective_threshold)
 TOP_K = 3
 LOW_CONFIDENCE_MARGIN = 0.05   # a pass this close to the gate offers the caller a human; a starting value, 8c Task 5 sets the final one
+
+
+def effective_threshold() -> float:
+    return max(GATE_FLOOR, GATE_THRESHOLD)   # a configured value below the floor is ignored, never honoured
+
+
+def configure_threshold(value: float) -> None:
+    """Raise the gate above the floor. A value below it fails loudly at startup."""
+    global GATE_THRESHOLD
+    if not value >= GATE_FLOOR:
+        raise ValueError(f"gate threshold {value!r} is below the hard floor {GATE_FLOOR}")
+    GATE_THRESHOLD = value
 
 
 @dataclass
@@ -42,14 +55,22 @@ def rank(index: Index, query: str, tier: str, n: int, qvec=None) -> list[tuple[P
     return index.fused(query, tier, n, instruct=QUERY_INSTRUCTION_ON, qvec=qvec)
 
 
-def search(index: Index, query: str, tier: str) -> SearchResult:
+def search(index: Index, query: str, tier: str, tag: str | None = None) -> SearchResult:
     if not match_expression(query):   # no searchable word (punctuation, emoji, stopwords only): nothing to ground on
         return SearchResult("not_in_context", 0.0, [])
     qvec = index.embed_query(query, QUERY_INSTRUCTION_ON) if needs_embedder() else None   # once for the gate and the ranking
-    score = gate_score(index, query, tier, GATE_SIGNAL, qvec)
-    if score < GATE_THRESHOLD:
+    if tag is None:
+        score = gate_score(index, query, tier, GATE_SIGNAL, qvec)
+    else:   # the gate looks only inside the tagged domain, so an off-domain best match cannot let a tagged answer through
+        if tag not in DOMAIN_TAGS:
+            raise ValueError(f"unknown tag: {tag!r}")
+        n = len(index)
+        hits = index.vector(query, tier, n, instruct=QUERY_INSTRUCTION_ON, qvec=qvec) if GATE_SIGNAL == "cosine_top" else index.keyword(query, tier, n)
+        tagged = [s for p, s in hits if tag in p.tags]
+        score = max(tagged, default=0.0)
+    if score < effective_threshold():
         return SearchResult("not_in_context", score, [])
-    passages = rank(index, query, tier, 50, qvec)[:TOP_K]
+    passages = [(p, s) for p, s in rank(index, query, tier, len(index) if tag else 50, qvec) if tag is None or tag in p.tags][:TOP_K]
     return SearchResult("ok", score, passages) if passages else SearchResult("not_in_context", score, [])
 
 

@@ -162,7 +162,8 @@ def test_every_callstate_route_is_in_the_policy_table(tmp_path):
     assert {k: v for k, v in CALLSTATE.items() if "/staff/" in k} == {
         "GET /staff/bank/counts": {"e2e"},
         "GET /staff/calls": {"console"}, "GET /staff/calls/{call_id}": {"console"},
-        "GET /staff/calls/{call_id}/state": {"console", "e2e"}, "GET /staff/events": {"console"},
+        "GET /staff/calls/{call_id}/state": {"console", "e2e"}, "GET /staff/events": {"console", "observer"},
+        "GET /staff/customers/{customer_id}/voice": {"console", "e2e"}, "GET /staff/voice/summary": {"console", "e2e"},
         "POST /staff/flows/reload": {"console"}, "GET /staff/flows/adopted": {"console"},
         "GET /staff/simulator/phone/{call_id}": {"console"},
         # the 11 staff escalation routes: rule P4D names the console identity only (call-state checks X-Staff-Token and the role)

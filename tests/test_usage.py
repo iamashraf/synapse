@@ -226,3 +226,20 @@ def test_summary_line_is_appended_to_the_usage_file_when_configured(tmp_path, mo
     [line] = f.read_text().splitlines()
     d = json.loads(line)
     assert d["service"] == "control" and d["call_id"] == "c1" and d["at"].endswith("Z") and "voice" in d["agents"]
+
+
+
+def test_usage_file_is_bounded_and_holds_no_text(tmp_path, monkeypatch):
+    import synapse.usage as m
+    f = tmp_path / "usage.jsonl"
+    monkeypatch.setenv("USAGE_SUMMARY_FILE", str(f))
+    monkeypatch.setattr(m, "USAGE_FILE_MAX_BYTES", 2000)
+    u = UsageLedger()
+    u.record("voice", input=10, output=2)
+    for i in range(50):
+        log_usage_summary(u, f"c{i}", None, logging.getLogger("t"), service="agent")
+    assert f.stat().st_size <= 2000 + 2000 and (tmp_path / "usage.jsonl.1").exists()
+    assert len(list(tmp_path.iterdir())) == 2
+    d = json.loads(f.read_text().splitlines()[-1])
+    assert set(d) == {"event", "call_id", "service", "at", "agents", "total", "framework", "cost_usd", "budget_usd", "exceeded", "counters"}
+    assert all(isinstance(v, (int, float, type(None), bool)) for a in d["agents"].values() for v in a.values())

@@ -161,6 +161,9 @@ class UsageLedger:
                 "exceeded": cost is None or cost > budget, "counters": dict(self.counters)}
 
 
+USAGE_FILE_MAX_BYTES = 5_000_000
+
+
 def log_usage_summary(ledger: UsageLedger, call_id: str, framework: dict | None, log: logging.Logger, *,
                       service: str) -> dict:
     """`service` names the process (agent worker, control): the console counts a role once per call+service.
@@ -172,6 +175,8 @@ def log_usage_summary(ledger: UsageLedger, call_id: str, framework: dict | None,
     log.info(line)
     if path := os.environ.get("USAGE_SUMMARY_FILE"):
         try:
+            if os.path.exists(path) and os.path.getsize(path) > USAGE_FILE_MAX_BYTES:
+                os.replace(path, path + ".1")  # bound: at most two generations (~2x the cap); the console reads the current one only
             with open(path, "a", encoding="utf-8") as f:  # shortcut: no lock, one short O_APPEND write per line; use a store if writers multiply
                 f.write(line + "\n")
         except OSError as e:

@@ -126,8 +126,8 @@ def test_legit_values_still_export_and_digits_with_a_letter_pass(spans):
     emit_span("y", ok)
     assert dict(named(spans, "y")[0].attributes) == ok
     with trace.get_tracer("x").start_as_current_span("raw") as sp:
-        sp.set_attributes({**ok, "synapse.attempt": "2"})  # a short digit string is a count, not a secret
-    assert dict(named(spans, "raw")[0].attributes) == {**ok, "synapse.attempt": "2"}
+        sp.set_attributes({**ok, "synapse.turn.role": "2"})  # a short digit string is a count, not a secret
+    assert dict(named(spans, "raw")[0].attributes) == {**ok, "synapse.turn.role": "2"}
 
 
 # --- cost and connector tool.call spans (obs-cost-toolspan-r) ---

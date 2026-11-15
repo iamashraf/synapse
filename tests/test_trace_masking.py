@@ -367,3 +367,29 @@ def test_the_eou_chat_context_attribute_is_masked():
     s = export_one({"lk.pii.chat_ctx": ctx, "lk.eou.probability": 0.9})
     assert "4821" not in str(s.attributes) and "four eight" not in str(s.attributes)
     assert s.attributes["lk.eou.probability"] == 0.9
+
+
+def _batch_export(spans, order=lambda s: s):  # spans: [attrs] started in order; one export() call, handed over as `order` says
+    from synapse.tracing import trace_cues
+    trace_cues.d.clear()
+    raw, out = InMemorySpanExporter(), InMemorySpanExporter()
+    p = TracerProvider()
+    p.add_span_processor(SimpleSpanProcessor(raw))
+    for attrs in spans:
+        with p.get_tracer("t").start_as_current_span("s", attributes=attrs):
+            pass
+    MaskingExporter(out).export(order(list(raw.get_finished_spans())))
+    return {s.attributes["x.n"]: dict(s.attributes) for s in out.get_finished_spans() if "x.n" in s.attributes}
+
+
+def test_a_batch_handed_over_out_of_start_order_still_reads_the_cue_first():
+    ids = {"langfuse.session.id": CALL_ID}
+    out = _batch_export([{**ids, "gen_ai.output.messages": "please say your PIN"}, {**ids, "x.n": "p", "x.note": "four eight"}],
+                        order=lambda s: s[::-1])
+    assert not re.search(r"four|eight", out["p"]["x.note"]), out
+
+
+def test_the_conversation_id_is_the_call_id_when_there_is_no_session_id():
+    ids = {"gen_ai.conversation.id": CALL_ID}
+    out = _batch_export([{**ids, "gen_ai.output.messages": "please say your PIN"}, {**ids, "x.n": "p", "x.note": "four eight"}])
+    assert not re.search(r"four|eight", out["p"]["x.note"]), out

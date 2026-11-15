@@ -446,7 +446,7 @@ def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_
 DEMO_LIMITS = {"customer": {"cpus": 0.25, "mem_limit": "256m"}, "tts": {"cpus": 2, "mem_limit": "3g"}, "langfuse-clickhouse": {"mem_limit": "2560m"}}
 
 
-def test_demo_overlay_sets_exactly_the_three_resource_limits_on_tts_and_clickhouse():
+def test_demo_overlay_sets_exactly_the_three_resource_limits_on_customer_tts_and_clickhouse():
     demo = demo_doc()["services"]
     got = {n: {k: s[k] for k in ("cpus", "mem_limit") if k in s} for n, s in demo.items() if {"cpus", "mem_limit", "deploy"} & s.keys()}
     assert got == DEMO_LIMITS

@@ -126,6 +126,14 @@ class AssistantStore:
             self._s.meta_set(self._day_key(s.user), str(self.daily_tokens(s.user) + tokens))
         return s
 
+    def spend(self) -> int:
+        """Model spend of the assistant so far, in micro-dollars; kept here so a worker restart does not reset the cap."""
+        return int(self._s.meta_get("assistant_spend_micro") or 0)
+
+    def add_spend(self, micro: int) -> None:
+        with self._s._lock:
+            self._s.meta_set("assistant_spend_micro", str(self.spend() + micro))
+
     def beat(self) -> None:
         """The worker's heartbeat; the studio service reads its age."""
         self._s.meta_set("assistant_heartbeat", self._now())

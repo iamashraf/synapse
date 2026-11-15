@@ -339,3 +339,73 @@ def test_a_capped_turn_ends_as_unavailable_in_the_worker(env):
     m, sdk, led = capped(1e-9, tool_reply("catalogue_read", {}, 100, 100), tool_reply("say", {"text": "x"}))
     env.worker(m).run_once()
     assert env.job_rows()[-1] == "job unavailable" and len(sdk.calls) == 1
+
+
+# --- spend that survives a restart; job state -------------------------------------------------------------------
+
+class Spend:
+    """What the studio keeps for the worker: total spend in micro-dollars."""
+    def __init__(self, micro=0):
+        self.micro = micro
+
+    def spend(self):
+        return self.micro
+
+    def add_spend(self, micro):
+        self.micro += micro
+
+
+def test_spend_is_kept_across_a_restart_and_the_cap_holds():  # mutant: per-process ledger only
+    kept = Spend()
+    sdk = FakeSDK([tool_reply("say", {"text": "x"}, 0, 2000)] * 3)
+    sdk.resolved = SimpleNamespace(model=HAIKU)
+    m = M.ClaudeForced(M.SpendCapped(sdk, UsageLedger(), 0.001, kept))
+    call(m)
+    assert kept.micro == 1000  # $0.001
+    again = M.ClaudeForced(M.SpendCapped(sdk, UsageLedger(), 0.001, kept))  # a restarted worker: fresh ledger
+    with pytest.raises(BudgetExceeded):
+        call(again)
+    assert len(sdk.calls) == 1
+
+
+def test_a_spend_store_that_is_down_refuses_the_call():
+    class Down:
+        def spend(self):
+            raise ModelUnavailable("studio down")
+    sdk = FakeSDK([tool_reply("say", {"text": "x"})])
+    sdk.resolved = SimpleNamespace(model=HAIKU)
+    with pytest.raises(ModelUnavailable):
+        call(M.ClaudeForced(M.SpendCapped(sdk, UsageLedger(), 20.0, Down())))
+    assert sdk.calls == []
+
+
+def test_the_spend_port_ops_add_up_and_refuse_a_negative_or_odd_amount(env):
+    P = lambda op, *a: env.machine("POST", f"/assistant/port/{op}", json={"args": list(a)})  # noqa: E731
+    assert P("spend").json()["result"] == 0
+    assert P("add_spend", 1500).status_code == 200 and P("add_spend", 500).status_code == 200
+    assert P("spend").json()["result"] == 2000
+    for bad in (-1, True, 1.5, "1"):
+        assert P("add_spend", bad).status_code == 422
+    assert P("spend").json()["result"] == 2000
+    assert env.machine("POST", "/assistant/port/add_spend", peer="agent", json={"args": [1]}).status_code == 403
+
+
+def test_a_job_has_a_state_of_queued_running_done_or_failed(env):
+    sid, mid = env.ask()
+    jid = _job_id(env, sid, mid)
+    get = lambda: env.machine("GET", f"/jobs/{jid}").json()  # noqa: E731
+    assert get()["state"] == "queued"
+    env.machine("POST", "/jobs/claim", json={"kind": jobs.KIND})
+    assert get()["state"] == "running"
+    env.machine("POST", f"/jobs/{jid}/report", json={"status": "unavailable"})
+    assert get()["state"] == "failed"
+    sid, mid = env.ask("again")
+    jid = _job_id(env, sid, mid)
+    env.machine("POST", "/jobs/claim", json={"kind": jobs.KIND})
+    env.machine("POST", f"/jobs/{jid}/report", json={"status": "said"})
+    assert get()["state"] == "done"
+
+
+def test_build_model_keeps_spend_in_the_given_store(tmp_path):  # mutant: kept not passed on
+    kept = Spend()
+    assert M.build_model({M.KEY_ENV: key_file(tmp_path)}, kept=kept)._sdk._kept is kept

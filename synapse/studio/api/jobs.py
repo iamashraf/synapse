@@ -42,8 +42,12 @@ def _guard(fn):
         raise ApiError({"not_found": 404, "state": 409}.get(e.code, 422), {"not_found": "not_found", "state": "state_conflict"}.get(e.code, "bad_request")) from None
 
 
+_STATE = {"queued": "queued", "running": "running", "unavailable": "failed", "abandoned": "failed"}  # any other final status: done
+
+
 def _view(j) -> dict:
-    return {"id": j.id, "session": j.session, "message_id": j.message_id, "status": j.status, "attempt": j.attempt}
+    return {"id": j.id, "session": j.session, "message_id": j.message_id, "status": j.status, "attempt": j.attempt,
+            "state": _STATE.get(j.status, "done")}
 
 
 def submit(call):
@@ -87,8 +91,8 @@ def report(call):
 
 # op -> (positional parameter names). Session ops carry the session id first and need a running job for it.
 _OPS = {"session": 1, "history": 1, "add_message": 3, "add_usage": 3, "daily_tokens": 1, "set_status": 2, "staged_since": 2,
-        "answered_since": 2, "heartbeat": 0}
-_NO_JOB = {"daily_tokens", "heartbeat"}
+        "answered_since": 2, "heartbeat": 0, "spend": 0, "add_spend": 1}
+_NO_JOB = {"daily_tokens", "heartbeat", "spend", "add_spend"}
 
 
 def _ok_args(op: str, a: list) -> bool:
@@ -100,6 +104,8 @@ def _ok_args(op: str, a: list) -> bool:
         return all(isinstance(x, int) and not isinstance(x, bool) and x >= 0 for x in a[1:])
     if op == "set_status":
         return a[1] == "limit"  # the worker closes a session only at a cap
+    if op == "add_spend":
+        return isinstance(a[0], int) and not isinstance(a[0], bool) and a[0] >= 0
     if op in ("staged_since", "answered_since"):
         return isinstance(a[1], int)
     return True
@@ -111,7 +117,7 @@ def port(call):
     svc, op, a = call.s.assistant, call.path["op"], call.body.args
     if svc is None:
         raise ApiError(503, "assistant_unavailable")
-    if op not in _OPS or not _ok_args(op, a) or (_OPS[op] and not isinstance(a[0], str)):
+    if op not in _OPS or not _ok_args(op, a) or (_OPS[op] and op != "add_spend" and not isinstance(a[0], str)):
         raise ApiError(422, "bad_request")
     if op not in _NO_JOB and not svc.turns.running(a[0]):
         raise ApiError(409, "state_conflict")  # only the worker that holds this session's job may call

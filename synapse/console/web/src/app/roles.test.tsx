@@ -59,9 +59,7 @@ describe('each role sees exactly its nav items', () => {
     expect([...links()].sort()).toEqual([...expected, ...tail].sort());
   });
 
-  it('shows Policies as "No design yet" and an unbuilt page with its plain-words note', async () => {
-    await openAs('admin', '/policies');
-    expect(await screen.findByText('No design yet')).toBeTruthy();
+  it('shows an unbuilt page with its plain-words note', async () => {
     await openAs('admin', '/agents');
     expect(await screen.findByText(/It is planned/)).toBeTruthy();
   });

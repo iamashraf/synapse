@@ -22,7 +22,7 @@ export function can(me: Pick<Me, 'permissions'> | undefined, action: Permission,
 const READ = ['calls.read'] as const;
 const SUPERVISE = [...READ, 'calls.watch', 'flows.read', 'lines.read', 'routing.mode', 'reviews.read', 'reviews.score'] as const;
 // Contract v1.6b: admins hold no calls.* permission. They see flows, lines and users, not calls.
-const ADMIN = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'reviews.read', 'reviews.score', 'tools.read', 'tools.draft', 'tools.transition'] as const;
+const ADMIN = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'reviews.read', 'reviews.score', 'tools.read', 'tools.draft', 'tools.transition', 'studio.chat'] as const;
 const rolePermissions: Readonly<Record<Role, readonly string[]>> = {
   agent: [...READ, 'desk.handle'],
   supervisor: SUPERVISE,

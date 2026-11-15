@@ -1,0 +1,117 @@
+"""Cost routes: per-call cost by role (calls.watch) and the admin overview. Real routes over a usage-summary file."""
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from console_fixtures import SAY, PLANTED, Env
+
+CALL = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+OTHER = "b1b2c3d4e5f60718293a4b5c6d7e8f90"
+
+
+def now(days=0):
+    return (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def row(call=CALL, service="agent", at=None, text=None, **agents):
+    a = {k: {"requests": 1, "input": 100, "cache_read": 0, "cache_creation": 0, "output": 10, "peak_input": 100,
+             "cancelled": 0, "hit_rate": 0.0, "cost_usd": v} for k, v in agents.items()}
+    if text:
+        a["voice"]["text"] = text  # a producer bug: the route must still not forward it
+    return json.dumps({"event": "usage_summary", "call_id": call, "service": service, "at": at or now(), "agents": a,
+                       "total": {}, "framework": None, "cost_usd": None, "budget_usd": 0.05, "exceeded": False,
+                       "counters": {}})
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    f = tmp_path / "usage.jsonl"
+    monkeypatch.setenv("USAGE_SUMMARY_FILE", str(f))
+    e = Env(tmp_path)
+    e.file = f
+    return e
+
+
+def put(env, *lines):
+    env.file.write_text("\n".join(lines) + "\n")
+
+
+def by_role(body):
+    return {r["role"]: r for r in body["roles"]}
+
+
+def test_call_cost_lists_each_role_with_tokens_and_usd(env):
+    put(env, row(voice=0.01, summariser=0.002), row(service="control", observer=0.001, supervisor=0.003))
+    d = env.sup.get(f"/api/calls/{CALL}/cost").json()
+    assert set(by_role(d)) == {"voice", "summariser", "observer", "supervisor"}
+    assert by_role(d)["voice"]["input"] == 100 and by_role(d)["voice"]["cost_usd"] == 0.01
+    assert d["total_usd"] == pytest.approx(0.016) and d["unpriced"] is False
+
+
+def test_duplicate_summary_lines_are_not_double_counted(env):  # mutant: no dedupe
+    put(env, row(voice=0.01), row(voice=0.01), row(service="control", voice=0.5))
+    d = env.sup.get(f"/api/calls/{CALL}/cost").json()
+    # same call+role+service twice counts once; a different service is a different producer and counts
+    assert d["total_usd"] == pytest.approx(0.51)
+    o = env.admin.get("/api/cost?days=7").json()
+    assert by_role(o)["voice"]["cost_usd"] == pytest.approx(0.51) and by_role(o)["voice"]["calls"] == 1
+
+
+def test_lines_written_by_log_usage_summary_dedupe_on_call_role_service(env):  # the writer's own shape: a mutant keying on call+role only fails
+    import logging
+    from synapse.usage import UsageLedger, log_usage_summary
+    log = logging.getLogger("t")
+    agent = UsageLedger()
+    agent.record("voice", input=100, output=10)
+    control = UsageLedger()
+    control.record("observer", input=50, output=5)
+    control.record("voice", input=7, output=1)  # the same role name from the other service: counted, not merged away
+    for _ in range(2):  # a repeated agent line (shutdown callback twice) is one fact
+        log_usage_summary(agent, CALL, None, log, service="agent")
+    log_usage_summary(control, CALL, None, log, service="control")
+    d = env.sup.get(f"/api/calls/{CALL}/cost").json()
+    assert by_role(d)["voice"]["requests"] == 2 and by_role(d)["voice"]["input"] == 107
+    assert by_role(d)["observer"]["input"] == 50
+
+
+def test_unpriced_model_says_unpriced_not_zero(env):  # mutant: None shown as 0
+    put(env, row(voice=None, observer=0.001))
+    d = env.sup.get(f"/api/calls/{CALL}/cost").json()
+    assert by_role(d)["voice"]["cost_usd"] is None and by_role(d)["voice"]["priced"] is False
+    assert d["unpriced"] is True and d["total_usd"] is None
+    o = env.admin.get("/api/cost").json()
+    assert by_role(o)["voice"]["cost_usd"] is None and by_role(o)["observer"]["cost_usd"] == 0.001
+
+
+def test_no_call_text_in_any_cost_payload(env):  # mutant: payload carries text
+    put(env, row(voice=0.01, text=SAY))
+    bodies = [env.sup.get(f"/api/calls/{CALL}/cost").text, env.admin.get("/api/cost").text]
+    assert all(p not in b for b in bodies for p in PLANTED) and all('"text"' not in b and "my pin" not in b for b in bodies)
+
+
+def test_roles_are_gated(env):
+    put(env, row(voice=0.01))
+    assert env.agent.get(f"/api/calls/{CALL}/cost").status_code == 403
+    assert env.admin.get(f"/api/calls/{CALL}/cost").status_code == 403  # calls.watch, not admin
+    assert env.sup.get("/api/cost").status_code == 403 and env.agent.get("/api/cost").status_code == 403
+    assert env.admin.get("/api/cost").status_code == 200
+
+
+def test_period_filters_the_overview(env):
+    put(env, row(voice=0.01), row(call=OTHER, at=now(30), voice=0.5))
+    assert by_role(env.admin.get("/api/cost?days=7").json())["voice"]["cost_usd"] == pytest.approx(0.01)
+    assert env.admin.get("/api/cost?days=0").status_code == 422
+
+
+def test_unconfigured_empty_and_bad_id(env, monkeypatch):
+    assert env.sup.get(f"/api/calls/{CALL}/cost").json()["roles"] == []  # file absent: nothing recorded yet
+    assert env.sup.get("/api/calls/not-an-id/cost").status_code == 404
+    monkeypatch.delenv("USAGE_SUMMARY_FILE")
+    assert env.sup.get(f"/api/calls/{CALL}/cost").status_code == 503
+    assert env.admin.get("/api/cost").status_code == 503
+
+
+def test_garbage_lines_are_skipped(env):
+    put(env, "not json", '{"event":"other"}', row(voice=0.01))
+    assert env.sup.get(f"/api/calls/{CALL}/cost").json()["total_usd"] == 0.01

@@ -10,7 +10,7 @@ ROLE_PERMISSIONS = {
                    "routing.mode", "reviews.read", "reviews.score"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "studio.chat", "routing.mode",
-              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "retrieval.read", "retrieval.write"),
+              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "retrieval.read", "retrieval.write", "cost.read"),
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "users.reset"),
 }
@@ -62,6 +62,8 @@ ROUTES = (  # (method, path, action)
     ("GET", "/api/team/presence", "calls.watch"),
     ("GET", "/api/queue/overview", "calls.watch"),
     ("GET", "/api/alerts", "calls.watch"),
+    ("GET", "/api/calls/{call_id}/cost", "calls.watch"),
+    ("GET", "/api/cost", "cost.read"),
     ("PUT", "/api/agent/presence", "desk.handle"),
     ("POST", "/api/agent/heartbeat", "desk.handle"),
     ("GET", "/api/agent/escalations/offers", "desk.handle"),
@@ -95,7 +97,9 @@ NAV = (
     ("lines", "Lines", "Set up", "lines", "lines.read", "/lines", None),
     ("policies", "Policies", "Set up", "policies", "retrieval.read", "/policies", None),
     ("tools", "Tools", "Set up", "sliders", "tools.read", "/tools", None),
+    ("cost", "LLM cost", "Monitor", "overview", "cost.read", "/cost", None),
     ("settings", "Settings", "Set up", "settings", "users.manage", "/settings", None),
     ("users", "Users", "People", "users", "users.read", "/users", None),
+    ("builder", "Builder chat", "Set up", "sparkle", "studio.chat", "/builder", None),
 )
 HOME = {"superuser": "/overview", "admin": "/overview", "supervisor": "/wall", "agent": "/desk"}

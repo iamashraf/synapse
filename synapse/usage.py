@@ -5,6 +5,7 @@ import math
 import os
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
 
 from livekit.agents.metrics import LLMMetrics
@@ -160,9 +161,24 @@ class UsageLedger:
                 "exceeded": cost is None or cost > budget, "counters": dict(self.counters)}
 
 
+USAGE_FILE_MAX_BYTES = 5_000_000
+
+
 def log_usage_summary(ledger: UsageLedger, call_id: str, framework: dict | None, log: logging.Logger, *,
                       service: str) -> dict:
+    """`service` names the process (agent worker, control): the console counts a role once per call+service.
+    With USAGE_SUMMARY_FILE set the line is also appended there, which is what the console cost routes read."""
     s = ledger.summary(framework=framework)
-    payload = {"event": s["event"], "call_id": call_id, "service": service, **{k: v for k, v in s.items() if k != "event"}}
-    log.info(json.dumps(payload))
+    payload = {"event": s["event"], "call_id": call_id, "service": service,
+               "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **{k: v for k, v in s.items() if k != "event"}}
+    line = json.dumps(payload)
+    log.info(line)
+    if path := os.environ.get("USAGE_SUMMARY_FILE"):
+        try:
+            if os.path.exists(path) and os.path.getsize(path) > USAGE_FILE_MAX_BYTES:
+                os.replace(path, path + ".1")  # bound: at most two generations (~2x the cap); the console reads the current one only
+            with open(path, "a", encoding="utf-8") as f:  # shortcut: no lock, one short O_APPEND write per line; use a store if writers multiply
+                f.write(line + "\n")
+        except OSError as e:
+            log.warning("usage file unavailable: %s", type(e).__name__)
     return payload

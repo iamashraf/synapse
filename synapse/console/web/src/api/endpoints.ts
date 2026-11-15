@@ -4,7 +4,7 @@ import {
   parseLoginResult, parseMe, parseMyStats, parseRetrievalList, parseRetrievalSaved, parsePresenceAck, parsePublishResult, parseQueueList, parseTeam, parseValidation,
 } from './schemas';
 import {
-  parseAcceptResult, parseAssistantStatus, parseChatMessages, parseChatSession, parseMessageAck, parseProposals, parseRejectResult,
+  parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals,
 } from './assistantSchemas';
 import type { RetrievalBody } from './types';
 import type { AcceptBody, AgentPresenceAck, WrapupBody, BindBody, ChatMessageBody, DraftBody, FlowGraph, LoginBody, PresenceAck } from './types';
@@ -74,19 +74,16 @@ export const endpoints = {
   rejectVersion: endpoint<'/api/flows/{name}/versions/{version}/reject', undefined, { readonly reason: string }>(
     'rejectVersion', 'POST', '/api/flows/{name}/versions/{version}/reject', nothing,
   ),
-  assistantStatus: endpoint('assistantStatus', 'GET', '/api/assistant/status', parseAssistantStatus),
-  assistantSessionCreate: endpoint('assistantSessionCreate', 'POST', '/api/assistant/sessions', parseChatSession),
-  assistantSessionEnd: endpoint('assistantSessionEnd', 'DELETE', '/api/assistant/sessions/{sid}', parseChatSession),
-  assistantMessagePost: endpoint<'/api/assistant/sessions/{sid}/messages', ReturnType<typeof parseMessageAck>, ChatMessageBody>(
-    'assistantMessagePost', 'POST', '/api/assistant/sessions/{sid}/messages', parseMessageAck,
+  assistantSessionCreate: endpoint('assistantSessionCreate', 'POST', '/api/studio/chat/sessions', parseChatSession),
+  assistantMessagePost: endpoint<'/api/studio/chat/sessions/{s}/messages', ReturnType<typeof parseMessageAck>, ChatMessageBody>(
+    'assistantMessagePost', 'POST', '/api/studio/chat/sessions/{s}/messages', parseMessageAck,
   ),
   // The first page only: the client has no per-call query string, so there is no cursor (see the report).
-  assistantMessages: endpoint('assistantMessages', 'GET', '/api/assistant/sessions/{sid}/messages', parseChatMessages, 'limit=100'),
-  assistantProposals: endpoint('assistantProposals', 'GET', '/api/assistant/sessions/{sid}/proposals', parseProposals),
-  assistantAccept: endpoint<'/api/assistant/sessions/{sid}/proposals/{pid}/accept', ReturnType<typeof parseAcceptResult>, AcceptBody>(
-    'assistantAccept', 'POST', '/api/assistant/sessions/{sid}/proposals/{pid}/accept', parseAcceptResult,
+  assistantMessages: endpoint('assistantMessages', 'GET', '/api/studio/chat/sessions/{s}/messages', parseChatMessages, 'limit=100'),
+  assistantProposals: endpoint('assistantProposals', 'GET', '/api/studio/chat/sessions/{s}/proposals', parseProposals),
+  assistantAccept: endpoint<'/api/studio/chat/sessions/{s}/proposals/{p}/accept', ReturnType<typeof parseAcceptResult>, AcceptBody>(
+    'assistantAccept', 'POST', '/api/studio/chat/sessions/{s}/proposals/{p}/accept', parseAcceptResult,
   ),
-  assistantReject: endpoint('assistantReject', 'POST', '/api/assistant/sessions/{sid}/proposals/{pid}/reject', parseRejectResult),
   lines: endpoint('lines', 'GET', '/api/lines', parseLineList),
   bindLine: endpoint<'/api/lines/{id}/bind', ReturnType<typeof parseLine>, BindBody>('bindLine', 'POST', '/api/lines/{id}/bind', parseLine),
   retrieval: endpoint('retrieval', 'GET', '/api/retrieval/settings', parseRetrievalList),
@@ -158,16 +155,13 @@ export const retrievalRoutes: readonly Route[] = [
 ];
 
 /**
- * The builder assistant's admin routes (branch track-builder-chat). Not in the slice contract; only features/builder may call them.
- * Not modelled: GET session, GET one proposal, gate-request confirm, and the machine-only tool route.
+ * The builder assistant's admin routes (console gateway studio_api.py, action studio.chat). Not in the slice contract; only features/builder may call them.
+ * Not served by the gateway: end chat, reject, status.
  */
 export const assistantRoutes: readonly Route[] = [
-  contractRoute('GET', '/api/assistant/status'),
-  contractRoute('POST', '/api/assistant/sessions'),
-  contractRoute('DELETE', '/api/assistant/sessions/{sid}'),
-  contractRoute('POST', '/api/assistant/sessions/{sid}/messages'),
-  contractRoute('GET', '/api/assistant/sessions/{sid}/messages'),
-  contractRoute('GET', '/api/assistant/sessions/{sid}/proposals'),
-  contractRoute('POST', '/api/assistant/sessions/{sid}/proposals/{pid}/accept'),
-  contractRoute('POST', '/api/assistant/sessions/{sid}/proposals/{pid}/reject'),
+  contractRoute('POST', '/api/studio/chat/sessions'),
+  contractRoute('POST', '/api/studio/chat/sessions/{s}/messages'),
+  contractRoute('GET', '/api/studio/chat/sessions/{s}/messages'),
+  contractRoute('GET', '/api/studio/chat/sessions/{s}/proposals'),
+  contractRoute('POST', '/api/studio/chat/sessions/{s}/proposals/{p}/accept'),
 ];

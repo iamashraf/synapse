@@ -5,8 +5,11 @@ Run: .venv/bin/python scripts/preflight_demo3.py [--strict]     (self-test with 
 Prints PASS / NOT YET / FAIL per check; exits 1 only on a FAIL (--strict: on a NOT YET too). NOT YET = the flag, service or branch is not on.
 Env (all optional): PREFLIGHT_CONSOLE (http://127.0.0.1:8900), PREFLIGHT_ROSTER (secrets/demo-roster.md), PREFLIGHT_KNOWLEDGE_URL,
 PREFLIGHT_CALL_ID + PREFLIGHT_CALL_TOKEN (a live call, for the grounded-answer check), PREFLIGHT_STUDIO_URL, PREFLIGHT_CALLER_URL,
-PREFLIGHT_LANGFUSE_URL (http://127.0.0.1:3000). Passwords and tokens are never printed: notes carry status codes and counts only."""
+PREFLIGHT_LANGFUSE_URL (http://127.0.0.1:3000), PREFLIGHT_KNOWLEDGE_EXEC (a prefix that runs a command in the knowledge container,
+e.g. "podman compose -f deploy/compose.yaml exec -T knowledge"; used when there is no URL, the service publishes no host port). Passwords and tokens are never printed: notes carry status codes and counts only."""
 import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -15,6 +18,10 @@ import httpx
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))  # run as a script
 from scripts.preflight import Report  # noqa: E402
+from scripts import preflight_demo2 as demo2  # noqa: E402
+from synapse import specialists  # noqa: E402
+from synapse.flow import store  # noqa: E402
+from synapse.workers.flow_engine import ENGINES  # noqa: E402
 
 # who -> roster name; probe path -> expected status per who (the console's route table, synapse/console/routes_table.py)
 USERS = {"admin": "demo-admin-1", "supervisor": "demo-sup-1", "agent": "demo-agent-1"}
@@ -111,8 +118,27 @@ def optional(report: Report, name: str, base: str | None, path: str, why: str) -
     report.add(name, "PASS" if st and st < 400 else "FAIL", f"status {st}")
 
 
+HEALTHZ = "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8802/healthz', timeout=3).read().decode())"
+
+
+def exec_healthz(prefix: str, run=subprocess.run):
+    """(status, json or None) of the knowledge /healthz read from inside its container; a read-only `exec`, nothing started or changed."""
+    import json
+    try:
+        r = run([*prefix.split(), "python", "-c", HEALTHZ], capture_output=True, text=True, timeout=20)
+        return (200, json.loads(r.stdout)) if r.returncode == 0 else (None, f"exit {r.returncode}")
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        return None, type(e).__name__
+
+
 def knowledge(env: dict, report: Report) -> None:
     base = env.get("knowledge")
+    if not base and env.get("knowledge_exec"):
+        st, body = exec_healthz(env["knowledge_exec"], env.get("exec_runner", subprocess.run))
+        n = body.get("passages") if isinstance(body, dict) else None
+        report.add("knowledge corpus loaded (via exec)", "PASS" if st == 200 and isinstance(n, int) and n > 0 else "FAIL", f"status {st}, passages {n}")
+        report.add("grounded answer path", "NOT YET", "needs the knowledge URL and a live call (search is token-gated)")
+        return
     if not base:
         report.add("knowledge corpus loaded", "NOT YET", "PREFLIGHT_KNOWLEDGE_URL not given (the service publishes no host port)")
         report.add("grounded answer path", "NOT YET", "needs the knowledge URL and a live call")
@@ -130,9 +156,45 @@ def knowledge(env: dict, report: Report) -> None:
     report.add("grounded answer path (search returns a cited passage)", "PASS" if st == 200 and cited else "FAIL", f"status {st}")
 
 
+def compose_env(files, key: str) -> list[str]:
+    """Every value the compose files give `key` (line scan: no YAML parser in the project env)."""
+    out = []
+    for f in files:
+        p = Path(f)
+        out += re.findall(rf'^\s*{key}:\s*"?([\w.-]+)"?', p.read_text(), re.M) if p.is_file() else []
+    return out
+
+
+# shortcut: offline reads of the repo (flows, tier table, compose env); what a RUNNING container really got is only known live
+def scenarios(env: dict, report: Report) -> None:
+    """DEMO-PATH scenarios 1 (built-in tools), 2 (handoff), 7b (verify by voice) and 11 (LangGraph engine). No stack needed."""
+    root = Path(env.get("flows_root", store.FLOWS_ROOT))
+    for case in demo2.CASES[:3]:  # main/lost-card, account, product: the tools each case must grant (scenario 1)
+        before = len(report.rows)
+        demo2.check_case(case, report, root)
+        report.rows[before:] = [(f"scenario 1 {n}", v, d) for n, v, d in report.rows[before:]]
+    before = len(report.rows)
+    demo2.check_case(demo2.CASES[3], report, root)  # person_line: NOT YET until 1a's flow lands
+    report.rows[before:] = [(f"scenario 2 {n}", v, d) for n, v, d in report.rows[before:]]
+    report.add("scenario 2 specialists defined", "PASS" if len(specialists.names()) > 1 else "FAIL", f"{len(specialists.names())} specialists")
+    files = env.get("compose", [])
+    human = "1" in compose_env(files, "ESCALATION_HUMANS")
+    report.add("scenario 2 ESCALATION_HUMANS on in the demo compose", "PASS" if human else "NOT YET", "off in the default stack; compose.demo.yaml sets it")
+    may = any(allowed for _, allowed in specialists.MIN_TIER.values())
+    report.add("scenario 7b tier table lets a voice match count", "PASS" if may else "FAIL", "")
+    on = "1" in compose_env(files, "SYNAPSE_VOICE_AS_STRONG")
+    report.add("scenario 7b SYNAPSE_VOICE_AS_STRONG on in the demo compose", "PASS" if on else "NOT YET", "branch voice-optin + voice-optin-b3 for the enrolled voice")
+    report.add("scenario 7b enrolled voice to verify against", "NOT YET", "needs voice-optin + voice-optin-b3 (or VOICEPRINT_SEED) on a live stack")
+    engines = compose_env(files, "FLOW_ENGINE")
+    bad = [e for e in engines if e not in ENGINES]
+    report.add("scenario 11 FLOW_ENGINE valid", "FAIL" if bad else "PASS" if "langgraph" in engines else "NOT YET",
+               f"not one of {', '.join(ENGINES)}" if bad else "unset means direct; branch langgraph-w3-r sets it")
+
+
 def run(env: dict, strict: bool = False) -> int:
     report = Report()
     check(env, report)
+    scenarios(env, report)
     print(report.summary())
     n = {v: sum(r[1] == v for r in report.rows) for v in ("PASS", "NOT YET", "FAIL")}
     print(f"{n['PASS']} PASS, {n['NOT YET']} NOT YET, {n['FAIL']} FAIL")
@@ -143,7 +205,8 @@ def env_from(e=os.environ) -> dict:
     return {"console": e.get("PREFLIGHT_CONSOLE", "http://127.0.0.1:8900"), "roster": e.get("PREFLIGHT_ROSTER", str(REPO / "secrets/demo-roster.md")),
             "knowledge": e.get("PREFLIGHT_KNOWLEDGE_URL"), "call_id": e.get("PREFLIGHT_CALL_ID"), "call_token": e.get("PREFLIGHT_CALL_TOKEN"),
             "studio": e.get("PREFLIGHT_STUDIO_URL"), "caller": e.get("PREFLIGHT_CALLER_URL"),
-            "langfuse": e.get("PREFLIGHT_LANGFUSE_URL", "http://127.0.0.1:3000")}
+            "langfuse": e.get("PREFLIGHT_LANGFUSE_URL", "http://127.0.0.1:3000"), "knowledge_exec": e.get("PREFLIGHT_KNOWLEDGE_EXEC"),
+            "compose": [str(REPO / "deploy/compose.yaml"), str(REPO / "deploy/compose.demo.yaml")]}
 
 
 def main(argv=None) -> int:
@@ -151,6 +214,7 @@ def main(argv=None) -> int:
     if "--selftest" in argv:  # offline: the same checks against the fake stack in tests/fake_stack.py, nothing leaves loopback
         from tests.fake_stack import serve
         with serve() as env:
+            env['compose'] = env_from()['compose']
             return run(env)
     return run(env_from(), strict="--strict" in argv)
 

@@ -75,3 +75,96 @@ def test_mutant_secret_printed(capsys):
 def test_selftest_mode_runs_offline_and_exits_zero(capsys):
     assert p.main(["--selftest"]) == 0
     assert "FAIL" not in capsys.readouterr().out.replace("0 FAIL", "")
+
+
+# ---- demo3-preflight-r2: scenarios 1, 2, 7b, 11, the body-print survivor, knowledge with no host port ----
+import json  # noqa: E402
+import subprocess  # noqa: E402
+
+def scen(compose_text=None, tmp_path=None, flows_root=None):
+    r = Report()
+    env = {"compose": []}
+    if compose_text is not None:
+        f = tmp_path / "c.yaml"
+        f.write_text(compose_text)
+        env["compose"] = [str(f)]
+    if flows_root is not None:
+        env["flows_root"] = str(flows_root)
+    p.scenarios(env, r)
+    return {s: v for s, v, _ in r.rows}, r
+
+
+def test_scenarios_on_the_repo_cover_builtin_tools_handoff_voice_and_engine():
+    got, _ = scen()
+    assert "FAIL" not in got.values(), got
+    assert any(k.startswith("scenario 1 ") and v == "PASS" for k, v in got.items())
+    assert got["scenario 2 specialists defined"] == "PASS" and got["scenario 7b tier table lets a voice match count"] == "PASS"
+    assert got["scenario 11 FLOW_ENGINE valid"] == "NOT YET"  # no compose given: unset means direct
+
+
+def test_scenario_flags_read_from_compose(tmp_path):
+    got, _ = scen('  SYNAPSE_VOICE_AS_STRONG: "1"\n  ESCALATION_HUMANS: "1"\n  FLOW_ENGINE: langgraph\n', tmp_path)
+    assert got["scenario 7b SYNAPSE_VOICE_AS_STRONG on in the demo compose"] == "PASS"
+    assert got["scenario 2 ESCALATION_HUMANS on in the demo compose"] == "PASS" and got["scenario 11 FLOW_ENGINE valid"] == "PASS"
+
+
+def test_mutant_bad_engine_reported_as_pass(tmp_path):
+    got, _ = scen("  FLOW_ENGINE: langgrph\n", tmp_path)
+    assert got["scenario 11 FLOW_ENGINE valid"] == "FAIL"
+
+
+def test_mutant_missing_flows_reported_as_pass(tmp_path):
+    got, _ = scen(tmp_path=tmp_path, flows_root=tmp_path)  # no flow folders: unbuilt is NOT YET, never PASS
+    assert not any(k.startswith("scenario 1 ") and v == "PASS" for k, v in got.items())
+    assert "NOT YET" in got.values() and "FAIL" not in got.values()
+
+
+def test_mutant_response_body_printed_on_connector_check(capsys):
+    leak = {"name": "fx_rate", "connector": "bank-fx", "state": "active", "auth": fs.PW, "note": fs.TOKEN}
+    with fs.serve({("admin", "/api/tools"): (200, {"items": [leak]}), "/healthz": (200, {"passages": 3, "token": fs.TOKEN}),
+                   ("POST", "/search"): (200, {"status": "ok", "passages": [{"document": "d", "text": fs.PW}]})}) as env:
+        p.run(env)
+    out = capsys.readouterr().out
+    assert fs.PW not in out and fs.TOKEN not in out
+
+
+def test_knowledge_checked_through_exec_when_there_is_no_host_port():
+    seen = []
+
+    def runner(cmd, **kw):
+        seen.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, json.dumps({"status": "ok", "passages": 12}), "")
+
+    with fs.serve() as env:
+        env.update(knowledge=None, knowledge_exec="podman exec -T knowledge", exec_runner=runner)
+        got, _ = verdicts(env)
+    assert got["knowledge corpus loaded (via exec)"] == "PASS" and seen[0][:3] == ["podman", "exec", "-T"]
+
+
+def test_mutant_exec_failure_or_empty_corpus_reported_as_pass():
+    for rc, out in ((1, ""), (0, json.dumps({"passages": 0})), (0, "not json")):
+        with fs.serve() as env:
+            env.update(knowledge=None, knowledge_exec="x", exec_runner=lambda c, **k: subprocess.CompletedProcess(c, rc, out, ""))
+            assert verdicts(env)[0]["knowledge corpus loaded (via exec)"] == "FAIL", (rc, out)
+    with fs.serve() as env:
+        env.update(knowledge=None, knowledge_exec="x", exec_runner=lambda c, **k: (_ for _ in ()).throw(FileNotFoundError()))
+        assert verdicts(env)[0]["knowledge corpus loaded (via exec)"] == "FAIL"
+
+
+def test_every_demo_path_scenario_is_a_check_or_a_named_fixme():
+    from pathlib import Path
+    spec = (Path(__file__).parent.parent / "e2e/tests/demo3.spec.mjs").read_text()
+    for needle in ("voice opt-in", "chat verification", "caller page", "turn-taking", "tools-registry-r2", "mtls-pin-r"):
+        assert needle in spec  # 7a 7d 6 12 1b 10: fixme titles carry their branch
+    with fs.serve() as env:
+        env["compose"] = []
+        got, _ = verdicts(env)
+        s, _ = scen()
+    names = " ".join(list(got) + list(s))
+    for needle in ("RBAC", "routing_mode", "supervisor monitor", "knowledge corpus", "Langfuse", "scenario 1 ", "scenario 2 ", "scenario 7b", "scenario 11"):
+        assert needle in names, needle
+
+
+def test_mutant_no_specialists_reported_as_pass(monkeypatch):
+    monkeypatch.setattr(p.specialists, "names", lambda: frozenset())
+    assert scen()[0]["scenario 2 specialists defined"] == "FAIL"

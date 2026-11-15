@@ -39,7 +39,8 @@ class TurnJob:
 
 
 class Engine:
-    def __init__(self, model: ObserverModel, cs: CallStateControl, sink: Any, tracer: Any, prompts: dict[str, str]):
+    def __init__(self, model: ObserverModel, cs: CallStateControl, sink: Any, tracer: Any, prompts: dict[str, str], guard: bool = True):
+        self.guard = guard  # the observer service scores only: no verdict, so it can never gate a call
         self.model, self.cs, self.sink, self.tracer, self.prompts = model, cs, sink, tracer, prompts
         self._watches: OrderedDict[str, tuple[CallWatch, asyncio.Lock]] = OrderedDict()
         self._ledgers: OrderedDict[str, UsageLedger] = OrderedDict()  # this service's model cost per call: observer, supervisor
@@ -61,7 +62,7 @@ class Engine:
         try:
             tasks = []
             if job.caller_text:
-                tasks += [self._guard(job), self._sentiment(job)]
+                tasks += ([self._guard(job)] if self.guard else []) + [self._sentiment(job)]
             if job.agent_text and (job.final or job.turn % QUALITY_EVERY == 0):
                 tasks.append(self._quality(job))
             # each part contains its own failures; return_exceptions keeps one part from cancelling the others

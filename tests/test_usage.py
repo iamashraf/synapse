@@ -84,7 +84,7 @@ def test_unknown_model_fails_budget_closed():
     u.record("a", input=1, model="claude-unknown")
     with pytest.raises(KeyError):
         u.cost_usd()
-    s = log_usage_summary(u, "c1", None, logging.getLogger("t"))
+    s = log_usage_summary(u, "c1", None, logging.getLogger("t"), service="agent")
     assert s["cost_usd"] is None and s["exceeded"] is True
     assert s["agents"]["a"]["cost_usd"] is None  # "unpriced", never 0
 
@@ -111,13 +111,13 @@ def test_summary_line_has_no_text(caplog):
     u.record("a", input=10, output=2)
     u.count("compactions")
     with caplog.at_level(logging.INFO, logger="t"):
-        log_usage_summary(u, "c1", {"x": 1}, logging.getLogger("t"))
+        log_usage_summary(u, "c1", {"x": 1}, logging.getLogger("t"), service="agent")
     d = json.loads(caplog.records[-1].getMessage())
-    assert set(d) == {"event", "call_id", "agents", "total", "framework", "cost_usd", "budget_usd", "exceeded",
+    assert set(d) == {"event", "call_id", "service", "agents", "total", "framework", "cost_usd", "budget_usd", "exceeded",
                       "counters"}
     assert set(d["agents"]["a"]) == {"requests", "input", "cache_read", "cache_creation", "output", "peak_input",
                                      "cancelled", "hit_rate", "cost_usd"}
-    assert d["event"] == "usage_summary" and d["counters"] == {"compactions": 1}
+    assert d["service"] == "agent" and d["event"] == "usage_summary" and d["counters"] == {"compactions": 1}
 
 
 def test_default_budget(monkeypatch):
@@ -191,3 +191,24 @@ def test_the_summariser_call_is_costed_under_its_own_role_without_the_transcript
     s = led.summary()
     assert list(s["agents"]) == ["summariser"] and s["agents"]["summariser"]["output"] == 40
     assert SECRET not in _json.dumps(s)
+
+
+def test_each_request_is_priced_by_the_model_the_metric_names_not_the_session_default():
+    from livekit.agents.metrics.base import Metadata
+    u = UsageLedger()
+    # the session reports haiku, but this request failed over to sonnet
+    u.record_llm_metrics("v", metrics(prompt_tokens=1_000_000, prompt_cached_tokens=0, cache_creation_tokens=0,
+                                      completion_tokens=0, metadata=Metadata(model_name="claude-sonnet-5-5")),
+                         "claude-haiku-5-5")
+    assert u.cost_usd("v") == pytest.approx(2.0)
+    u.record_llm_metrics("w", metrics(prompt_tokens=1_000_000, prompt_cached_tokens=0, cache_creation_tokens=0,
+                                      completion_tokens=0), "claude-haiku-5-5")  # no metadata: the default
+    assert u.cost_usd("w") == pytest.approx(0.10)
+
+
+def test_a_metric_naming_an_unpriced_model_is_unpriced_not_the_default():
+    from livekit.agents.metrics.base import Metadata
+    u = UsageLedger()
+    u.record_llm_metrics("v", metrics(metadata=Metadata(model_name="some-other-model")), "claude-haiku-5-5")
+    with pytest.raises(KeyError):
+        u.cost_usd()

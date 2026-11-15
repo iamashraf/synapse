@@ -28,13 +28,20 @@ class Studio:
 class HttpQueue:
     def __init__(self, studio: Studio):
         self._s = studio
+        self._attempt: dict[str, int] = {}  # job id -> the attempt this worker claimed
 
     def claim(self, kind: str, *, identity: str) -> Job | None:  # identity is the peer's: the service reads it from the connection
         j = self._s.post("/jobs/claim", {"kind": kind})["job"]
-        return None if j is None else Job(j["id"], j["session"], j["message_id"], j["attempt"])
+        if j is None:
+            return None
+        self._attempt[j["id"]] = j["attempt"]
+        return Job(j["id"], j["session"], j["message_id"], j["attempt"])
 
     def report(self, job_id: str, status: str) -> None:
-        self._s.post(f"/jobs/{job_id}/report", {"status": status})
+        body = {"status": status}
+        if job_id in self._attempt:
+            body["attempt"] = self._attempt.pop(job_id)
+        self._s.post(f"/jobs/{job_id}/report", body)
 
 
 class HttpPort:

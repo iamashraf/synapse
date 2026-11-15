@@ -17,6 +17,7 @@ from synapse.specialists import MIN_TIER, SPECIALISTS, tier_ok
 # what the table must say, written out independently of it: key -> (needs strong, overridable)
 STRICT = {a: (True, True) for a in ("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card",
                                     "order_card", "memory.recall", "card.last4", "handoff", "verify")}
+STRICT["tool.connector_call"] = (True, True)  # tools-runtime-r2 9d1e26f1: connector tools default to strong_verified (owner config may lower); fails closed
 STRICT |= {a: (True, False) for a in ("voice.enrol", "forget_me", "forget_voiceprint", "memory.forget")}
 BLOCK = ("list_cards", "request_freeze", "confirm_freeze", "freeze_card")
 ENTRY_AND_BANK = ("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card", "order_card")

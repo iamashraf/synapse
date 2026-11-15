@@ -257,8 +257,8 @@ def test_a_failing_tick_backs_off_and_does_not_stop_the_worker():
 SECRET = "sk-ant-api03-SECRETVALUE-do-not-log"
 
 
-def key_file(tmp_path, mode=0o600, text=SECRET):
-    p = tmp_path / "key"
+def key_file(tmp_path, mode=0o600, text=SECRET, name="key"):
+    p = tmp_path / name
     p.write_text(text)
     p.chmod(mode)
     return str(p)
@@ -276,10 +276,14 @@ def test_no_key_configured_refuses_model_calls_and_does_not_fail_to_start(caplog
 @pytest.mark.parametrize("bad", ["missing", "mode644", "empty", "dev_null"])
 def test_a_key_file_that_cannot_be_used_is_the_same_as_none(tmp_path, caplog, bad):
     caplog.set_level(logging.DEBUG)
-    path = {"missing": str(tmp_path / "nope"), "mode644": key_file(tmp_path, 0o644), "empty": key_file(tmp_path, text=""),
+    path = {"missing": str(tmp_path / "nope"), "mode644": key_file(tmp_path, 0o644, name="k644"), "empty": key_file(tmp_path, text="", name="kempty"),
             "dev_null": os.devnull}[bad]
     assert isinstance(M.build_model({M.KEY_ENV: path}), M.NoKey)
     assert SECRET not in caplog.text
+
+
+def test_the_ambient_anthropic_env_key_is_ignored():  # mutant: fall back to ANTHROPIC_API_KEY
+    assert isinstance(M.build_model({"ANTHROPIC_API_KEY": SECRET}), M.NoKey)
 
 
 def test_the_key_is_used_by_the_client_and_never_logged(tmp_path, caplog, capsys):  # mutant: key logged

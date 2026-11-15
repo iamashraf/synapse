@@ -100,5 +100,6 @@ NAV = (
     ("cost", "LLM cost", "Monitor", "overview", "cost.read", "/cost", None),
     ("settings", "Settings", "Set up", "settings", "users.manage", "/settings", None),
     ("users", "Users", "People", "users", "users.read", "/users", None),
+    ("builder", "Builder chat", "Set up", "sparkle", "studio.chat", "/builder", None),
 )
 HOME = {"superuser": "/overview", "admin": "/overview", "supervisor": "/wall", "agent": "/desk"}

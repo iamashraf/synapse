@@ -28,7 +28,7 @@ export const adminRoutes = [
   { path: '/knowledge/documents/:doc', title: 'Document', permission: 'document.approve', component: NotBuilt },
   { path: '/flows', title: 'Flows', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowsScreen')) },
   { path: '/flows/:name', title: 'Flow editor', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowEditorScreen')) },
-  { path: '/builder', title: 'Builder chat', permission: 'flows.draft', component: lazy(() => import('@/features/builder/BuilderScreen')) },
+  { path: '/builder', title: 'Builder chat', permission: 'studio.chat', component: lazy(() => import('@/features/builder/BuilderScreen')) },
   { path: '/lines', title: 'Phone numbers', permission: 'lines.read', component: lazy(() => import('@/features/lines/LinesScreen')), navPath: '/phone-numbers' },
   { path: '/users', title: 'Users', permission: 'users.read', component: lazy(() => import('@/features/users/UsersScreen')) },
   { path: '/users/:uid', title: 'User', permission: 'users.read', component: lazy(() => import('@/features/users/UserDetailScreen')) },

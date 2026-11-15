@@ -52,6 +52,13 @@
         "path": "/settings"
       },
       {
+        "group": "Set up",
+        "icon": "sparkle",
+        "id": "builder",
+        "label": "Builder chat",
+        "path": "/builder"
+      },
+      {
         "group": "People",
         "icon": "users",
         "id": "users",
@@ -150,6 +157,13 @@
         "path": "/settings"
       },
       {
+        "group": "Set up",
+        "icon": "sparkle",
+        "id": "builder",
+        "label": "Builder chat",
+        "path": "/builder"
+      },
+      {
         "group": "People",
         "icon": "users",
         "id": "users",
@@ -241,6 +255,13 @@
         "id": "settings",
         "label": "Settings",
         "path": "/settings"
+      },
+      {
+        "group": "Set up",
+        "icon": "sparkle",
+        "id": "builder",
+        "label": "Builder chat",
+        "path": "/builder"
       },
       {
         "group": "People",

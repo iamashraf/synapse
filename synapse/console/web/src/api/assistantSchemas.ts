@@ -1,8 +1,6 @@
 /** Validators for the builder assistant routes (branch track-builder-chat, synapse/studio/api/assistant.py). */
 import { arrayOf, bool, field, jsonValue, literal, nullable, num, object, optional, str } from './validate';
 
-export const parseAssistantStatus = object({ up: bool, heartbeatAgeS: field('heartbeat_age_s', nullable(num)) });
-
 export const parseChatSession = object({ id: str, status: str, turns: num, tokens: num });
 
 export const parseMessageAck = object({ messageId: field('message_id', num) });
@@ -47,5 +45,3 @@ export const parseProposal = object({
 export const parseProposals = object({ items: arrayOf(parseProposal) });
 
 export const parseAcceptResult = object({ kind: str, name: str, rev: num });
-
-export const parseRejectResult = object({ status: str });

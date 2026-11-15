@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { isApiError, type Proposal, type ProposalChange } from '@/api';
 import { Banner, Button, Pill, UntrustedText, useToast } from '@/ui';
 import { messages as m } from '../messages';
-import { isDown, useAccept, useReject } from '../queries';
+import { isDown, useAccept } from '../queries';
 
 const CLIP = 200;
 const show = (value: unknown): string => {
@@ -26,19 +26,18 @@ function Change({ change, id, checked, onToggle, open }: { readonly change: Prop
   );
 }
 
-export function ProposalCard({ sid, proposal, onDown }: { readonly sid: string; readonly proposal: Proposal; readonly onDown: () => void }) {
+export function ProposalCard({ sid, proposal, onDown }: { readonly sid: string; readonly proposal: Proposal; readonly onDown: (error: unknown) => void }) {
   const toast = useToast();
   const accept = useAccept(sid, proposal.id);
-  const reject = useReject(sid, proposal.id);
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(proposal.diff.changes.map((c) => c.id)));
   const [failure, setFailure] = useState<{ readonly text: string; readonly ref: string | undefined } | null>(null);
   const open = proposal.status === 'staged';
   const walk = proposal.diff.walk;
 
-  const fail = (what: string) => (error: unknown) => {
-    if (isDown(error)) { onDown(); return; }
+  const fail = (error: unknown) => {
+    if (isDown(error)) { onDown(error); return; }
     const status = isApiError(error) ? error.status : undefined;
-    const text = status === 412 ? m.stale : status === 409 ? m.conflict : status === 400 && what === 'accept' ? m.invalidSave : what === 'accept' ? m.acceptFailed : m.rejectFailed;
+    const text = status === 412 ? m.stale : status === 409 ? m.conflict : status === 400 ? m.invalidSave : m.acceptFailed;
     setFailure({ text, ref: isApiError(error) ? error.ref : undefined });
   };
   const toggle = (id: string) => { setPicked((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; }); };
@@ -50,6 +49,9 @@ export function ProposalCard({ sid, proposal, onDown }: { readonly sid: string; 
         <Pill tone={proposal.riskRaising ? 'warning' : 'verified'}>{proposal.riskRaising ? m.risk.raising : m.risk.low}</Pill>
         <Pill tone={proposal.status === 'invalid' ? 'danger' : proposal.status === 'staged' ? 'unverified' : 'verified'}>{m.status[proposal.status]}</Pill>
       </header>
+      <div className="row">
+        <Button size="sm" onClick={() => { void navigator.clipboard.writeText(JSON.stringify(proposal.diff, null, 2)).then(() => { toast.push({ tone: 'info', title: m.copied }); }); }}>{m.copy}</Button>
+      </div>
       <fieldset>
         <legend className="sm">{m.changesLegend}</legend>
         <ul className="builder-changes">
@@ -65,7 +67,14 @@ export function ProposalCard({ sid, proposal, onDown }: { readonly sid: string; 
       )}
       {proposal.issues.length > 0 && (
         <Banner tone="danger" title={m.issuesTitle}>
-          <ul>{proposal.issues.map((issue, i) => <li key={`${issue.code}-${String(i)}`}><UntrustedText text={issue.message} /></li>)}</ul>
+          <ul>
+            {proposal.issues.map((issue, i) => (
+              <li key={`${issue.code}-${String(i)}`}>
+                {m.reasons[issue.code] !== undefined && <>{m.reasons[issue.code]} </>}
+                <UntrustedText text={issue.message} /> <code className="xs">{issue.code}</code>
+              </li>
+            ))}
+          </ul>
         </Banner>
       )}
       {failure !== null && (
@@ -83,23 +92,11 @@ export function ProposalCard({ sid, proposal, onDown }: { readonly sid: string; 
                 setFailure(null);
                 accept.mutate({ changeIds: [...picked], baseRev: proposal.baseRev }, {
                   onSuccess: () => { toast.push({ tone: 'success', title: m.accepted, body: m.acceptedBody }); },
-                  onError: fail('accept'),
+                  onError: fail,
                 });
               }}
             >
               {accept.isPending ? m.acceptBusy : m.accept}
-            </Button>
-            <Button
-              loading={reject.isPending}
-              onClick={() => {
-                setFailure(null);
-                reject.mutate(undefined, {
-                  onSuccess: () => { toast.push({ tone: 'info', title: m.rejected }); },
-                  onError: fail('reject'),
-                });
-              }}
-            >
-              {m.reject}
             </Button>
           </div>
         </>

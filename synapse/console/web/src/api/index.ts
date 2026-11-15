@@ -13,7 +13,6 @@ export type {
   AcceptHandoff,
   AgentPresenceAck,
   AcceptResult,
-  AssistantStatus,
   BindBody,
   ChatMessage,
   ChatMessages,

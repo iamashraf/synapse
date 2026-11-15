@@ -101,7 +101,7 @@ def test_login_me_logout_cycle(env):
 
 
 NAV = {
-    "admin": ["cost", "flows", "lines", "overview", "policies", "settings", "tools", "users"],  # v1.6b: no calls view for an admin
+    "admin": ["builder", "cost", "flows", "lines", "overview", "policies", "settings", "tools", "users"],  # v1.6b: no calls view for an admin
     "supervisor": ["calls", "flows", "lines", "users"],
     "agent": ["desk", "mycalls"],
 }

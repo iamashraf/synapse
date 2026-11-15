@@ -88,7 +88,7 @@ const refuseReasons = (name: string, version: string, use: 'publish' | 'bind'): 
 
 
 /** An assistant fixture outcome as a reply. */
-const assistantReply = (outcome: ReturnType<typeof assistantFixture.status>): Reply =>
+const assistantReply = (outcome: ReturnType<typeof assistantFixture.create>): Reply =>
   outcome.ok ? { status: outcome.status, body: outcome.body } : failure(outcome.error.status, outcome.error.code, outcome.error.message);
 
 /** Presence the agent set in this session. Reset by reloading. */
@@ -205,14 +205,11 @@ const routes: readonly Route[] = [
     fixtureSaveRetrieval(scope.scope, settings);
     return { status: 200, body: { scope: scope.scope, settings } };
   }, 'retrieval.write'),
-  route('GET', '/api/assistant/status', () => assistantReply(assistantFixture.status()), 'flows.draft'),
-  route('POST', '/api/assistant/sessions', () => assistantReply(assistantFixture.create()), 'flows.draft'),
-  route('DELETE', '/api/assistant/sessions/{sid}', ({ params }) => assistantReply(assistantFixture.end(params['sid'] ?? '')), 'flows.draft'),
-  route('POST', '/api/assistant/sessions/{sid}/messages', ({ params, body }) => assistantReply(assistantFixture.post(params['sid'] ?? '', body)), 'flows.draft'),
-  route('GET', '/api/assistant/sessions/{sid}/messages', ({ params }) => assistantReply(assistantFixture.messages(params['sid'] ?? '')), 'flows.draft'),
-  route('GET', '/api/assistant/sessions/{sid}/proposals', ({ params }) => assistantReply(assistantFixture.proposals(params['sid'] ?? '')), 'flows.draft'),
-  route('POST', '/api/assistant/sessions/{sid}/proposals/{pid}/accept', ({ params, body }) => assistantReply(assistantFixture.accept(params['sid'] ?? '', params['pid'] ?? '', body)), 'flows.draft'),
-  route('POST', '/api/assistant/sessions/{sid}/proposals/{pid}/reject', ({ params }) => assistantReply(assistantFixture.reject(params['sid'] ?? '', params['pid'] ?? '')), 'flows.draft'),
+  route('POST', '/api/studio/chat/sessions', () => assistantReply(assistantFixture.create()), 'studio.chat'),
+  route('POST', '/api/studio/chat/sessions/{s}/messages', ({ params, body }) => assistantReply(assistantFixture.post(params['s'] ?? '', body)), 'studio.chat'),
+  route('GET', '/api/studio/chat/sessions/{s}/messages', ({ params }) => assistantReply(assistantFixture.messages(params['s'] ?? '')), 'studio.chat'),
+  route('GET', '/api/studio/chat/sessions/{s}/proposals', ({ params }) => assistantReply(assistantFixture.proposals(params['s'] ?? '')), 'studio.chat'),
+  route('POST', '/api/studio/chat/sessions/{s}/proposals/{p}/accept', ({ params, body }) => assistantReply(assistantFixture.accept(params['s'] ?? '', params['p'] ?? '', body)), 'studio.chat'),
   route('PUT', '/api/agent/presence', ({ body }) => {
     const wanted = (body as { state?: unknown } | undefined)?.state;
     return wanted === 'ready' || wanted === 'not_ready' || wanted === 'offline' ? { status: 200, body: { state: wanted } } : failure(422, 'invalid_body', 'State must be ready, not_ready or offline.');

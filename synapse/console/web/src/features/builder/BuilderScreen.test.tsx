@@ -1,8 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransport } from '@/api';
-import { resetAssistantFixture, setFixtureAssistantUp } from '@/api/fixtures/assistant';
+import { resetAssistantFixture, setFixtureAssistantMode } from '@/api/fixtures/assistant';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
@@ -17,6 +17,10 @@ const open = async () => {
   renderApp('/builder');
   await userEvent.click(await screen.findByRole('button', { name: 'Start chat' }));
   return screen.findByRole('textbox', { name: /Message to the assistant/ });
+};
+const open2 = async () => {
+  renderApp('/builder');
+  await userEvent.click(await screen.findByRole('button', { name: 'Start chat' }));
 };
 const say = async (text: string) => {
   await userEvent.type(await screen.findByRole('textbox', { name: /Message to the assistant/ }), text);
@@ -52,6 +56,12 @@ describe('builder chat', () => {
     expect(await screen.findByText(/looks like it holds a card number/)).toBeTruthy();
   });
 
+  it('says in the page that chat activates nothing, before any chat is open', async () => {
+    renderApp('/builder');
+    expect(await screen.findByText(/Nothing is activated by chat/)).toBeTruthy();
+    expect(screen.getByText(/Tools and Flows approval steps/)).toBeTruthy();
+  });
+
   it('saves a draft on Accept and says it is not published', async () => {
     await open();
     await say('freeze first');
@@ -63,15 +73,13 @@ describe('builder chat', () => {
     expect(within(screen.getByRole('article')).queryByRole('button', { name: 'Save as draft' })).toBeNull();
   });
 
-  it('blocks Accept with no change picked and rejects a proposal', async () => {
+  it('blocks Accept with no change picked', async () => {
     await open();
     await say('freeze first');
     const card = await screen.findByRole('article');
     for (const box of within(card).getAllByRole('checkbox')) await userEvent.click(box);
     expect(within(card).getByRole('button', { name: 'Save as draft' }).getAttribute('aria-disabled')).toBe('true');
-    await userEvent.click(within(card).getByRole('button', { name: 'Reject proposal' }));
-    expect(await screen.findByText('Proposal rejected.')).toBeTruthy();
-    await waitFor(() => { expect(within(screen.getByRole('article')).getByText('Rejected')).toBeTruthy(); });
+    expect(within(card).queryByRole('button', { name: 'Reject proposal' })).toBeNull();
   });
 
   it('shows why an invalid proposal cannot be saved and offers no Accept', async () => {
@@ -83,28 +91,105 @@ describe('builder chat', () => {
     expect(within(bad).queryByRole('button', { name: 'Save as draft' })).toBeNull();
   });
 
-  it('says the assistant is down in plain words and recovers on Try again', async () => {
-    setFixtureAssistantUp(false);
-    renderApp('/builder');
+  it('shows the no_validator refusal as words and as the reason code', async () => {
+    await open();
+    await say('a flow please, needs a validator');
+    const card = (await screen.findAllByRole('article')).find((a) => within(a).queryByText(/no validator/i));
+    if (!card) throw new Error('refusal reason not shown');
+    expect(within(card).getByText(/No checker exists for this kind of draft yet/)).toBeTruthy();
+    expect(within(card).getByText(/no_validator/)).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: 'Save as draft' })).toBeNull();
+  });
+
+  it('shows the spend cap refusal, closes the chat and keeps the reason code', async () => {
+    await open();
+    await say('over the cap');
+    const status = await screen.findByRole('status', { name: 'Assistant job' });
+    expect(within(status).getByText('Refused')).toBeTruthy();
+    expect(within(status).getByText(/spend or turn limit/i)).toBeTruthy();
+    expect(within(status).getByText('Reason code: limit')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Send message' }).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('shows the job as done after a normal reply', async () => {
+    await open();
+    await say('freeze first');
+    const status = await screen.findByRole('status', { name: 'Assistant job' });
+    expect(within(status).getByText('Done')).toBeTruthy();
+  });
+
+  it('shows the job as working while the assistant has not answered', async () => {
+    await open();
+    await say('hold the answer');
+    const status = await screen.findByRole('status', { name: 'Assistant job' });
+    expect(within(status).getByText('Working')).toBeTruthy();
+  });
+
+  it('shows assistant unavailable in words when the assistant answers that it is down', async () => {
+    await open();
+    await say('go down');
+    const status = await screen.findByRole('status', { name: 'Assistant job' });
+    expect(within(status).getByText('Unavailable')).toBeTruthy();
+    expect(within(status).getByText(/Nothing was changed/)).toBeTruthy();
+  });
+
+  it('announces assistant messages in a polite live region', async () => {
+    await open();
+    await say('freeze first');
+    const log = await screen.findByRole('log', { name: 'Conversation' });
+    expect(log.getAttribute('aria-live')).toBe('polite');
+    expect(within(log).getByText('I drafted a change for: freeze first')).toBeTruthy();
+  });
+
+  it('renders draft and assistant content as text, never as HTML', async () => {
+    await open();
+    await say('<img src=x onerror=alert(1)> <script>window.pwned=1</script>');
+    const log = await screen.findByRole('log', { name: 'Conversation' });
+    await waitFor(() => { expect(within(log).getAllByText(/<script>window\.pwned=1<\/script>/).length).toBeGreaterThan(1); });
+    const card = await screen.findByRole('article');
+    expect(card.querySelector('script, img')).toBeNull();
+    expect(log.querySelector('script, img')).toBeNull();
+    expect(within(card).getByText(/<b>bold<\/b>/)).toBeTruthy();
+  });
+
+  it('copies the draft as text', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await open();
+    await say('freeze first');
+    const card = await screen.findByRole('article');
+    await userEvent.click(within(card).getByRole('button', { name: 'Copy draft' }));
+    await waitFor(() => { expect(writeText).toHaveBeenCalled(); });
+    expect(String((writeText.mock.calls as unknown as string[][])[0]?.[0])).toContain('steps.greet.prompt');
+  });
+
+  it('says the assistant is not running, with a retry, when it is down', async () => {
+    setFixtureAssistantMode('down');
+    await open2();
     expect(await screen.findByText('The assistant is not running.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Start chat' })).toBeNull();
-    setFixtureAssistantUp(true);
+    setFixtureAssistantMode('ok');
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('button', { name: 'Start chat' })).toBeTruthy();
+    await userEvent.click(await screen.findByRole('button', { name: 'Start chat' }));
+    expect(await screen.findByText('No messages yet')).toBeTruthy();
   });
 
-  it('shows an error with a retry when the status call fails', async () => {
-    setTransport((request) => fixtureTransport(request.url === '/api/assistant/status' ? { ...request, scenario: 'error' } : request));
-    renderApp('/builder');
-    expect(await screen.findByText('Could not check the assistant.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  it('says the assistant is not configured when the server has no studio', async () => {
+    setFixtureAssistantMode('unconfigured');
+    await open2();
+    expect(await screen.findByText('The assistant is not set up on this server.')).toBeTruthy();
+    expect(screen.getByText(/key/i)).toBeTruthy();
   });
 
-  it('shows the loading state', async () => {
-    setTransport((request) => fixtureTransport(request.url === '/api/assistant/status' ? { ...request, scenario: 'hang' } : request));
-    renderApp('/builder');
-    expect(await screen.findByRole('status', { name: 'Checking the assistant' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Start chat' })).toBeNull();
+  it('shows the forbidden notice on a 403', async () => {
+    setFixtureAssistantMode('forbidden');
+    await open2();
+    expect(await screen.findByText(/needs an administrator/i)).toBeTruthy();
+  });
+
+  it('shows the loading state while the chat starts', async () => {
+    setTransport((request) => fixtureTransport(request.url === '/api/studio/chat/sessions' ? { ...request, scenario: 'hang' } : request));
+    await open2();
+    expect(await screen.findByRole('button', { name: 'Starting chat' })).toBeTruthy();
   });
 
   it.each(['supervisor', 'agent'] as const)('hides the builder from a %s: no screen, no nav link, no composer', async (role) => {

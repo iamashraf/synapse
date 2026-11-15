@@ -2,7 +2,7 @@
  * Domain types for the console API. Each one is INFERRED from the validator that checks it at the
  * boundary (schemas.ts), so a type and its runtime check cannot drift apart.
  */
-import type { parseAcceptResult, parseAssistantStatus, parseChatMessages, parseChatSession, parseProposals } from './assistantSchemas';
+import type { parseAcceptResult, parseChatMessages, parseChatSession, parseProposals } from './assistantSchemas';
 import type { Infer } from './validate';
 import type {
   FlowNode,
@@ -76,6 +76,7 @@ export const PERMISSIONS = [
   'tools.read',
   'tools.draft',
   'tools.transition',
+  'studio.chat',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -143,7 +144,6 @@ export interface BindBody {
   readonly expected: { readonly flow: string; readonly version: string };
 }
 
-export type AssistantStatus = Infer<typeof parseAssistantStatus>;
 export type ChatSession = Infer<typeof parseChatSession>;
 export type ChatMessages = Infer<typeof parseChatMessages>;
 export type ChatMessage = ChatMessages['items'][number];

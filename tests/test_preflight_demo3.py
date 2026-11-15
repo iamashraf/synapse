@@ -193,7 +193,7 @@ def test_login_sends_origin_equal_to_the_console_base_url():
         assert p.login(env["console"], "nobody", "x") is None
         assert fs.login_status(env["console"], origin=None) == 403
         assert fs.login_status(env["console"], origin="http://evil.example") == 403
-        assert fs.login_status(env["console"], origin=env["console"]) == 204
+        assert fs.login_status(env["console"], origin=env["console"]) == 401  # passes the Origin gate, then bad credentials
 
 
 def test_mutant_login_without_origin_header_fails_the_selftest(monkeypatch):

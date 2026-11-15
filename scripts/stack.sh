@@ -361,14 +361,15 @@ up() {
 }
 
 # Langfuse has no headless way to add a second user (signup is off, the user API is Enterprise-only), so the read-only demo
-# login goes in through SQL: org role VIEWER, no project role, password hashed inside the web container (bcryptjs), shown to
+# login goes in through SQL: org role VIEWER, no project role, password hashed inside the web container (bcryptjs from its pnpm store; a bare require fails there), shown to
 # neither the log nor the process list. Safe to rerun: it only inserts or refreshes this one user (viewer@synapse.local).
 seed_langfuse_viewer() {
   pw="$(sed -n 's/^LANGFUSE_VIEWER_PASSWORD=//p' "$ENV_FILE" | head -1)"
   [ -n "$pw" ] || return 0
-  h="$(printf '%s' "$pw" | command podman exec -i synapse-langfuse-web-1 node -e "let p='';process.stdin.on('data',d=>p+=d).on('end',()=>process.stdout.write(require('bcryptjs').hashSync(p,10)))" 2>/dev/null)"
-  case "$h" in '$2'[aby]'$'*) ;; *) echo "Langfuse viewer login not seeded (could not hash the password)" >&2; return 0 ;; esac
-  printf '%s\n' "INSERT INTO users (id, name, email, password, updated_at) VALUES ('synapse-viewer', 'viewer', 'viewer@synapse.local', '$h', now()) ON CONFLICT (email) DO UPDATE SET password = EXCLUDED.password;" \
+  h="$(printf '%s' "$pw" | command podman exec -i synapse-langfuse-web-1 node -e "let p='';process.stdin.on('data',d=>p+=d).on('end',()=>process.stdout.write(require('/app/node_modules/.pnpm/'+require('fs').readdirSync('/app/node_modules/.pnpm').find(n=>n.startsWith('bcryptjs@'))+'/node_modules/bcryptjs').hashSync(p,10)))" 2>/dev/null)"
+  case "$h" in '$2'[aby]'$'[0-9][0-9]'$'*) [ "${#h}" -eq 60 ] && [ -z "$(printf '%s' "${h#???????}" | tr -d './A-Za-z0-9')" ] ;; *) false ;; esac || { echo "Langfuse viewer login not seeded (could not hash the password)" >&2; return 0; }
+  # the hash reaches psql as a variable (\set + :'h' quoting), never spliced into the SQL text
+  printf '%s\n' "\\set h '$h'" "INSERT INTO users (id, name, email, password, updated_at) VALUES ('synapse-viewer', 'viewer', 'viewer@synapse.local', :'h', now()) ON CONFLICT (email) DO UPDATE SET password = EXCLUDED.password;" \
     "INSERT INTO organization_memberships (id, org_id, user_id, role, updated_at) VALUES ('synapse-viewer-om', 'synapse', 'synapse-viewer', 'VIEWER', now()) ON CONFLICT (org_id, user_id) DO UPDATE SET role = 'VIEWER';" \
     | PGPASSWORD="$(sed -n 's/^LANGFUSE_POSTGRES_PASSWORD=//p' "$ENV_FILE" | head -1)" command podman exec -i -e PGPASSWORD synapse-langfuse-postgres-1 psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres >/dev/null 2>&1 \
     || { echo "Langfuse viewer login not seeded (database write failed)" >&2; return 0; }

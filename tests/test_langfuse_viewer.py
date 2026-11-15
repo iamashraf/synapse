@@ -34,6 +34,7 @@ def test_viewer_is_org_viewer_upserted_and_no_secret_is_shown(tmp_path):
     assert "'VIEWER'" in sql and "ADMIN" not in sql and "OWNER" not in sql  # mutant: viewer gets admin
     assert sql.count("ON CONFLICT") == 2  # mutant: not rerun-safe
     assert HASH in sql and PW not in sql
+    assert sql.splitlines()[0] == f"\\set h '{HASH}'" and sql.count(HASH) == 1 and ":'h'" in sql  # hash is a psql variable, not spliced into SQL
     shown = r.stdout + r.stderr + (tmp_path / "log").read_text().split("PGENV")[0]  # the password reaches psql by environment only, not argv
     assert PW not in shown and PGPW not in shown and HASH not in shown  # mutant: secret printed
 
@@ -41,6 +42,10 @@ def test_viewer_is_org_viewer_upserted_and_no_secret_is_shown(tmp_path):
 def test_a_failed_hash_or_write_seeds_nothing_and_says_so(tmp_path):
     r, sql = run(tmp_path, hash_out="oops")
     assert "not seeded" in r.stderr and sql == ""
+    for bad in (HASH[:-1] + "'", HASH[:-1] + ";", HASH + "x", "$2b$1x$" + HASH[7:]):  # shell/SQL metacharacters or wrong shape never reach psql
+        (tmp_path / "sql").unlink(missing_ok=True)
+        r, sql = run(tmp_path, hash_out=bad)
+        assert "not seeded" in r.stderr and sql == ""
     r, _ = run(tmp_path / "x" if (tmp_path / "x").mkdir() is None else tmp_path, psql_exit=1)
     assert "not seeded" in r.stderr and "demo login" not in r.stdout
 

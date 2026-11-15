@@ -93,10 +93,12 @@ class KnowledgeClient:
         except Exception as e:  # the type only
             log.warning("call %s: answer record not stored: %s", self.call_id, type(e).__name__)
 
-    async def search(self, query: str) -> dict:
+    async def search(self, query: str, tag: str | None = None) -> dict:
         """The service's answer, checked. The tier asked for is always verified: the service lowers it to the caller's
         real tier from call state. One retry on a transport error only (a search is read-only)."""
         body = {"call_id": self.call_id, "query": query, "tier": "verified"}
+        if tag:
+            body["tag"] = tag
         for attempt in range(2):
             try:
                 r = await self._http.post("/search", json=body, headers={"X-Caller-Sid": sid} if (sid := self._sid()) else None)
@@ -176,6 +178,7 @@ def _is_yes(text: str) -> bool:
 
 
 class KnowledgeAgent(SynapseAgent):
+    tag: str | None = None   # a knowledge domain tag: searches look only inside it; None searches everything
     def __init__(self, **kw):
         super().__init__(**kw)
         self.sources = Sources()
@@ -354,7 +357,7 @@ class KnowledgeAgent(SynapseAgent):
         try:
             if deps.knowledge is None:
                 return UNAVAILABLE
-            body = await deps.knowledge.search(search_query(mask_display(text)))  # leaves the process: masked like the model's copy
+            body = await deps.knowledge.search(search_query(mask_display(text)), self.tag)  # leaves the process: masked like the model's copy
         except Exception as e:  # the type only: a failed search refuses, it never guesses
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             return UNAVAILABLE
@@ -525,7 +528,7 @@ class KnowledgeAgent(SynapseAgent):
             async with self.checking(context):
                 if deps.knowledge is None:
                     raise KnowledgeUnavailable("no client")
-                body = await deps.knowledge.search(q)
+                body = await deps.knowledge.search(q, self.tag)
                 self._observe(body)
         except Exception as e:  # the type only
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)

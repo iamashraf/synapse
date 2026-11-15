@@ -94,7 +94,8 @@ def test_binding_without_a_line_is_refused(validators, store):
 
 
 def test_unknown_kind_still_fails_closed(validators):
-    assert "widget" not in validators and "flow" in validators and "binding" in validators
+    from synapse.studio.store import KINDS
+    assert set(validators) == set(KINDS)  # exactly the known kinds: nothing else is accepted
     from synapse.studio.assistant.staging import Staging
     stg = Staging.__new__(Staging)
     stg.studio = type("S", (), {"validators": validators, "activeset": staticmethod(lambda: ACTIVE)})()
@@ -103,9 +104,11 @@ def test_unknown_kind_still_fails_closed(validators):
 
 def test_validating_never_activates_or_writes(validators, store, tmp_path, monkeypatch):
     from synapse.flow import store as flow_store
+    from synapse.flow import lines
     monkeypatch.setattr(flow_store, "FLOWS_ROOT", tmp_path / "flows")
+    monkeypatch.setattr(lines, "FLOWS_ROOT", tmp_path / "flows")
     before = [(v.kind, v.name, v.version, v.state) for v in store.all_active()]
     validators["flow"](example_data(), ACTIVE)
     validators["binding"](BIND, ACTIVE)
-    assert not (tmp_path / "flows").exists() and before == [(v.kind, v.name, v.version, v.state) for v in store.all_active()]
+    assert not (tmp_path / "flows").exists() and not (tmp_path / "flows").is_dir() and before == [(v.kind, v.name, v.version, v.state) for v in store.all_active()]
     assert store.list_drafts("flow", after=None, limit=10).items == ()

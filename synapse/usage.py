@@ -26,6 +26,7 @@ class ModelPrice:
 # priced. Cache read is 0.1x input, cache write 1.25x input. A model without a row is "unpriced", never free.
 PRICES: dict[str, ModelPrice] = {
     "claude-haiku-5-5": ModelPrice(input=0.10, cache_read=0.01, cache_write=0.125, output=0.50),
+    "claude-sonnet-5-5": ModelPrice(input=2.0, cache_read=0.10, cache_write=2.50, output=10.0),
 }
 
 

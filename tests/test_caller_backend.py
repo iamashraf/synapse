@@ -183,3 +183,32 @@ def test_every_page_line_resolves_to_a_published_flow():
     for k in LINES:
         assert bound[k]["exposure"] == "public"
         assert lines.resolve_line(k).flow == bound[k]["flow"]
+
+
+def test_demo_lines_are_bound_to_the_latest_published_flow_version():
+    """CM4: a line bound to a retired flow version (the voice-auth M3 regression: balance/dispute/replace_card on main_line v003)."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent / "flows"
+    reg = json.loads((root / "registry.json").read_text())["flows"]
+    lines = json.loads((root / "entrypoints.json").read_text())["lines"]
+    assert {"balance", "dispute", "replace_card", "loans", "general"} <= set(lines)
+    for name, ln in lines.items():
+        active = [v for v, e in reg[ln["flow"]]["versions"].items() if e["state"] == "active"]
+        assert [ln["version"]] == active, (name, ln["flow"], ln["version"], active)
+
+
+def test_ended_calls_keypad_token_works_within_the_bound_and_not_after(env, monkeypatch):
+    """CM5: the ended call's keypad token never expires (bound removed)."""
+    import time
+    cid = env.start("chat")
+    env.call(cid)["transcript"] = [{"seq": 0, "at": "t", "who": "caller", "text": "hi", "final": True}]
+    assert env.c.post("/customer/end", json={}, headers=H).status_code == 200
+    tok, path = env.call(cid)["keypad_token"], f"/calls/{cid}/transcript/export"
+    assert direct(env, "GET", path, tok).status_code == 200
+    env.call(cid)["ended_at"] = time.time() - 599
+    assert direct(env, "GET", path, tok).status_code == 200
+    env.call(cid)["ended_at"] = time.time() - 601
+    r = direct(env, "GET", path, tok)
+    assert r.status_code == 403 and "hi" not in r.text
+    monkeypatch.setenv("CALLER_ENDED_TOKEN_SECONDS", "3600")  # the bound is config
+    assert direct(env, "GET", path, tok).status_code == 200

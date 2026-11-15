@@ -1,3 +1,5 @@
+import hmac
+import json
 import os
 import re
 import sqlite3
@@ -7,12 +9,14 @@ from pathlib import Path
 from typing import Literal, Protocol
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Path as PathParam, Query
 from opentelemetry.sdk.trace import TracerProvider
 from pydantic import BaseModel, Field
 
 from synapse.bodylimit import BodyLimit
+from synapse.callstate.staff_auth import read_token
 from synapse.guard import redact_keypad
+from synapse.specialists import meets_tier, min_tier, tier_ok
 from synapse.tls.clients import sync_transport
 from synapse.tracing import AGENT_HEADER, inject_headers, make_provider, set_outcome, trace_requests
 
@@ -40,6 +44,7 @@ class HttpCallState:
 # a 30-minute call is about 30 KB of transcript; 50,000 characters of up to 4 UTF-8 bytes each, plus JSON, fits in the body cap
 MAX_TEXT = 50_000
 MAX_BODY = 256 * 1024
+FORGET_FENCE = timedelta(hours=1)  # longer than a call lives (CALL_MAX_SECONDS, 30 minutes)
 
 
 class SaveBody(BaseModel):
@@ -59,26 +64,29 @@ def _fts_query(q: str) -> str:
 
 def create_app(callstate: CallStateClient | None = None, db_path: str | None = None,
                retention_days: int | None = None, now=None,
-               tracer_provider: TracerProvider | None = None) -> FastAPI:
+               tracer_provider: TracerProvider | None = None, audit_path: str | None = None) -> FastAPI:
     callstate = callstate or HttpCallState()
     db_path = Path(db_path or os.environ.get("MEMORY_DB", "results/memory.db"))
     db_path.parent.mkdir(parents=True, exist_ok=True)
     if retention_days is None:
         retention_days = int(os.environ.get("RETENTION_DAYS", "90"))
     now = now or (lambda: datetime.now(timezone.utc))
+    audit_path = Path(audit_path or db_path.parent / "audit.jsonl")
 
     db = sqlite3.connect(db_path, check_same_thread=False)
     db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS mem USING fts5"
                "(text, customer_id UNINDEXED, kind UNINDEXED, ts UNINDEXED)")
     # a call's running transcript, replaced on every write and dropped when its transcript is saved
     db.execute("CREATE TABLE IF NOT EXISTS checkpoints(call_id TEXT PRIMARY KEY, customer_id TEXT, ts TEXT, text TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS forgotten(customer_id TEXT PRIMARY KEY, ts TEXT)")  # a customer delete's fence
     lock = threading.RLock()
+    staff = (read_token() or "").encode()  # the staff token (STAFF_TOKEN_FILE); none: the customer delete answers 503
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(BodyLimit, limit=MAX_BODY)
     if provider := tracer_provider or make_provider("memory"):
         trace_requests(app, "memory", provider)
 
-    def verified_customer(call_id, authorization, caller_sid, allow_ended=False):
+    def verified_customer(call_id, authorization, caller_sid, allow_ended=False, strong=None):  # strong: the MIN_TIER key whose tier the caller must meet
         scheme, _, token = (authorization or "").partition(" ")
         if scheme != "Bearer" or not 1 <= len(token) <= 256:
             raise HTTPException(403, "bad token")
@@ -90,12 +98,19 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         if st.get("state") not in ("verified", "ended" if allow_ended else "verified") or not st.get("customer_id"):
             set_outcome("refused", "caller not verified")
             raise HTTPException(403, "caller not verified")
+        # a voice match alone does not open earlier calls. The demo switch counts only when call-state says its own is on too:
+        # two services reading one env var must not disagree into an open door (the answer carries voice_as_strong then)
+        have = st.get("tier", "unverified")
+        if strong and not (tier_ok(have, strong) if st.get("voice_as_strong") is True else meets_tier(have, min_tier(strong))):
+            set_outcome("refused", "tier too low")
+            raise HTTPException(403, "caller not verified")
         return st["customer_id"]
 
     def purge():
         cutoff = (now() - timedelta(days=retention_days)).isoformat(timespec="seconds")
         db.execute("DELETE FROM mem WHERE ts < ?", (cutoff,))  # ISO UTC strings sort by time
         db.execute("DELETE FROM checkpoints WHERE ts < ?", (cutoff,))
+        db.execute("DELETE FROM forgotten WHERE ts < ?", ((now() - FORGET_FENCE).isoformat(timespec="seconds"),))
 
     @app.get("/healthz")
     def healthz():
@@ -118,6 +133,9 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         cust = verified_customer(call_id, authorization, x_caller_sid)  # a call that has ended saves its transcript instead
         with lock:
             purge()
+            if db.execute("SELECT 1 FROM forgotten WHERE customer_id=?", (cust,)).fetchone():  # deleted while this call ran: a write would bring it back
+                set_outcome("refused", "forgotten")
+                raise HTTPException(409, "forgotten")
             db.execute("INSERT INTO checkpoints(call_id,customer_id,ts,text) VALUES(?,?,?,?) ON CONFLICT(call_id) DO UPDATE "
                        "SET customer_id=excluded.customer_id, ts=excluded.ts, text=excluded.text",
                        (call_id, cust, now().isoformat(timespec="seconds"), redact_keypad(body.text)))
@@ -135,7 +153,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
 
     @app.get("/calls/{call_id}/memory")
     def recall(call_id: str, q: str = "", limit: int = Query(5, ge=1, le=50), authorization: str = Header(""), x_caller_sid: str = Header("")):
-        cust = verified_customer(call_id, authorization, x_caller_sid)
+        cust = verified_customer(call_id, authorization, x_caller_sid, strong="memory.recall")
         fq = _fts_query(q)
         with lock:
             purge()
@@ -159,11 +177,31 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
 
     @app.delete("/calls/{call_id}/memory")
     def forget(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header("")):
-        cust = verified_customer(call_id, authorization, x_caller_sid)
+        cust = verified_customer(call_id, authorization, x_caller_sid, strong="memory.forget")  # strong_verified; the demo switch cannot lift it
         with lock:
             n = db.execute("DELETE FROM mem WHERE customer_id=?", (cust,)).rowcount
             n += db.execute("DELETE FROM checkpoints WHERE customer_id=?", (cust,)).rowcount
             db.commit()
+        return {"deleted": n}
+
+    @app.delete("/customers/{customer_id}/memory")
+    def forget_customer(customer_id: str = PathParam(pattern=r"^[A-Za-z0-9_-]{1,32}$"), x_staff_token: str = Header("")):
+        # the staff token on every transport; under mutual TLS the route policy also names the peer (call-state, retention)
+        if not staff:
+            raise HTTPException(503, "staff access unavailable")
+        got = x_staff_token.encode()
+        if len(got) != len(staff) or not hmac.compare_digest(got, staff):
+            raise HTTPException(403, "forbidden")
+        with lock:
+            n = db.execute("DELETE FROM mem WHERE customer_id=?", (customer_id,)).rowcount
+            n += db.execute("DELETE FROM checkpoints WHERE customer_id=?", (customer_id,)).rowcount  # the forgetting call's too
+            # shortcut: fences the customer, not one call (memory is not told which call forgot); a call in flight stops
+            # checkpointing, a new call after the fence lapses works again
+            db.execute("INSERT OR REPLACE INTO forgotten(customer_id,ts) VALUES(?,?)", (customer_id, now().isoformat(timespec="seconds")))
+            db.commit()
+            row = {"ts": now().isoformat(timespec="seconds"), "action": "forget_customer", "customer_id": customer_id, "deleted": n}
+            with audit_path.open("a") as f:  # the customer and the count, never the content
+                f.write(json.dumps(row) + "\n")
         return {"deleted": n}
 
     return app

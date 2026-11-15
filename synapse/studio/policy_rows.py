@@ -36,10 +36,11 @@ STUDIO_RULES: tuple[Rule, ...] = (
          conditions=("kill_on_only", "reason_code_valid")),  # the watcher turns kill ON; it has no step-up and no off
     _staff("P60", {"studio.bind"}, {A, D}, "draft_owner_or_admin"),
     _staff("P61", {"studio.assistant_use"}, {A, D}, "session_owner"),
+    Rule("P64W", F({"studio.job_work"}), listeners=INTERNAL, identities=F({"studio-assistant"})),
     _staff("P62", {"studio.audit_read"}, {A, U}),
 )
 _CHANGING = {"studio.draft", "studio.submit", "studio.gate_report", "studio.approve", "studio.reject", "studio.cosign",
-             "studio.activate", "studio.retire", "studio.disable", "studio.kill_switch", "studio.bind"}
+             "studio.activate", "studio.retire", "studio.disable", "studio.kill_switch", "studio.bind", "studio.job_work"}
 STUDIO_ACTIONS: dict[str, ActionSpec] = {
     a: ActionSpec(state_changing=a in _CHANGING) for a in sorted({a for r in STUDIO_RULES for a in r.actions})}
 

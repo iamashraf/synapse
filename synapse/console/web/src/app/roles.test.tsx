@@ -95,7 +95,7 @@ describe('route guard follows the nav', () => {
 
   it('opens a typed URL that is inside the nav, and the /lines alias', async () => {
     await openAs('supervisor', '/queue');
-    expect(await screen.findByText('This page is not built yet')).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Queue and agents' })).toBeTruthy();
   });
 
   it('opens the /lines alias for someone with Phone numbers', async () => {

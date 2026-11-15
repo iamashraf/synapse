@@ -23,6 +23,7 @@ REASON_TIER_TOO_LOW = "tier too low"
 REASON_DOB_LOCKED = "date of birth locked"
 REASON_DOB_UNAVAILABLE = "date of birth unavailable"  # the service has no pepper, so no hash can exist
 REASON_CALL_ENDED = "call ended"
+REASON_OTP_WRONG, REASON_OTP_EXPIRED, REASON_OTP_DEAD = "wrong code", "code expired", "no live code"
 
 
 def _owner_only(path: Path) -> None:
@@ -105,6 +106,17 @@ class VoicePrints:
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise
+
+    def enrol(self, customer_id: str, vecs) -> None:
+        """Store the mean of the unit-normalised samples. Sealed to disk first: a failed write stores nothing (ValueError
+        with no store path or key, since an enrolment that could not survive a restart is refused, not half-made)."""
+        if self.path is None or self._key is None:
+            raise ValueError("no sealed store to enrol into")
+        if not len(vecs):
+            raise ValueError("no samples")
+        mean = _unit(np.mean([_unit(v) for v in vecs], axis=0))
+        VoicePrints({**self._t, customer_id: mean}).save(self.path, self._key)
+        self._t[customer_id] = mean
 
     def delete(self, customer_id: str) -> bool:
         if customer_id not in self._t:

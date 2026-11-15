@@ -14,6 +14,7 @@ from .app import create_app
 from .calls_api import CallsConfig
 from .callstate_client import HttpCallState
 from .flows_api import FlowsConfig
+from .tools_api import ToolsConfig, load_connectors
 from .store import init
 from .throttle import Throttle
 from .users import ROLES, LastSuperuser, Users
@@ -70,6 +71,27 @@ def calls_config() -> CallsConfig | None:
     return CallsConfig(client=HttpCallState(url, staff_token_file=os.environ.get("STAFF_TOKEN_FILE"))) if url else None
 
 
+def studio_client(env=os.environ):
+    """CONSOLE_STUDIO_URL names the studio; https gets mutual TLS under the gateway certificate (identity staff-gateway, the only
+    peer the studio trusts X-Synapse-Staff from) in STUDIO_CLIENT_TLS_DIR. Unset, the console's own TLS_CLIENT_DIR is used,
+    but not under SYNAPSE_REQUIRE_TLS=1: the console identity would not be trusted, so it fails closed."""
+    url = env.get("CONSOLE_STUDIO_URL")
+    if not url:
+        return None
+    import httpx
+    from synapse.tls.client import AsyncRotatingTransport, ClientTls
+    from synapse.tls.clients import _check, async_transport
+    from synapse.tls.switch import require_tls
+    folder = env.get("STUDIO_CLIENT_TLS_DIR")
+    if folder and _check(url, env):
+        transport = AsyncRotatingTransport(ClientTls(Path(folder)))  # a missing folder stops startup with ValueError naming it
+    elif require_tls(env):
+        raise ValueError("STUDIO_CLIENT_TLS_DIR is required when SYNAPSE_REQUIRE_TLS=1: the studio trusts the staff role only from staff-gateway")
+    else:
+        transport = async_transport(url)
+    return httpx.AsyncClient(base_url=url, transport=transport, timeout=httpx.Timeout(10.0, connect=2.0))
+
+
 def configure_logging(stream=None) -> None:
     """INFO for synapse.console, one JSON line per record on stderr. The records are already JSON (ids only, no
     caller text), so the format is the bare message, as the other services print it. Safe to call twice."""
@@ -97,8 +119,9 @@ def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
                   f"CONSOLE_INSECURE_LOOPBACK_COOKIES=1, no TLS, not prod); check {blame}, or run seed --forget", file=sys.stderr)
             raise SystemExit(2)
     app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure,
-                     flows=FlowsConfig(), calls=calls_config(), port=port,
-                     bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None)
+                     flows=FlowsConfig(), calls=calls_config(), port=port, studio=studio_client(),
+                     bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None,
+                     tools=ToolsConfig(load_connectors(os.environ.get("CONSOLE_CONNECTORS_FILE") or None)))  # owner-managed file
     serving.serve(app, host, port)
 
 

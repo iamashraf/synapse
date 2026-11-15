@@ -1,9 +1,12 @@
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
 from synapse.memory.app import create_app
+from synapse.tls.asgi import PolicyMiddleware
+from synapse.tls.policies import MEMORY
 
 T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
@@ -17,13 +20,16 @@ class FakeCallState:
             "b": ("tok-b", "verified", "C1002"),
             "u": ("tok-u", "unverified", None),
             "e": ("tok-e", "ended", "C1001"),
+            "v": ("tok-v", "verified", "C1001"),
         }
+        self.tiers = {"v": "voice_verified"}  # every other call is strong_verified
+        self.extra = {}  # keys call-state adds to every state answer
 
     def get_state(self, call_id, token, caller_sid=""):
         tok, state, cust = self.calls.get(call_id, (None, None, None))
         if token != tok:
             raise PermissionError
-        return {"state": state, "customer_id": cust}
+        return {"state": state, "customer_id": cust, "tier": self.tiers.get(call_id, "strong_verified"), **self.extra}
 
 
 class Clock:
@@ -76,6 +82,14 @@ def test_unverified_is_403(env):
     assert save(c, "u", "x").status_code == 403
     assert recall(c, "u", "x").status_code == 403
     assert c.delete("/calls/u/memory", headers=auth("u")).status_code == 403
+
+
+def test_voice_verified_caller_cannot_recall_but_can_save(env):
+    c, _ = env
+    assert save(c, "v", "x").status_code == 200
+    r = recall(c, "v", "x")
+    assert r.status_code == 403 and r.json()["detail"] == "caller not verified"
+    assert recall(c, "a", "x").status_code == 200
 
 
 def test_bad_token_and_unknown_call_403(env):
@@ -309,7 +323,7 @@ def test_the_workers_sid_header_is_forwarded_unchanged_to_call_state(tmp_path):
 
     def handler(request):
         seen.append(request.headers.get("x-caller-sid"))
-        return httpx.Response(200, json={"state": "verified", "customer_id": "C1001"})
+        return httpx.Response(200, json={"state": "verified", "customer_id": "C1001", "tier": "strong_verified"})
     c = TestClient(create_app(HttpCallState("http://cs", transport=httpx.MockTransport(handler)), str(tmp_path / "m.db")))
     h = {"Authorization": "Bearer tok-a"}
     assert c.get("/calls/a/memory", headers={**h, "X-Caller-Sid": "PA_first"}).status_code == 200
@@ -336,3 +350,129 @@ def test_a_reverify_answer_from_call_state_is_a_clean_refusal(tmp_path, method):
     h = {"Authorization": "Bearer tok-a", "X-Caller-Sid": "PA_thief"}
     r = c.post("/calls/a/memory", json={"kind": "summary", "text": "s"}, headers=h) if method == "save" else c.get("/calls/a/memory", headers=h)
     assert (r.status_code, r.json()) == (403, {"detail": "bad token"})
+
+
+# forget me: delete by customer, for call-state and the staff identity only (the route policy enforces who)
+
+def audit_rows(tmp_path):
+    return [json.loads(line) for line in (tmp_path / "audit.jsonl").read_text().splitlines()]
+
+
+def as_peer(app, peer):
+    guard = PolicyMiddleware(app, MEMORY)
+
+    async def asgi(scope, receive, send):
+        if scope["type"] == "http":
+            scope = {**scope, "state": {"peer": peer}}
+        await guard(scope, receive, send)
+    return asgi
+
+
+STAFF = "s" * 40  # the staff token tests use (staff_auth wants 32+ characters, mode 600)
+
+
+@pytest.fixture
+def staff(tmp_path, monkeypatch):
+    """STAFF_TOKEN_FILE holds STAFF; returns the header the customer delete needs."""
+    p = tmp_path / "staff_token"
+    p.write_text(STAFF)
+    p.chmod(0o600)
+    monkeypatch.setenv("STAFF_TOKEN_FILE", str(p))
+    return {"X-Staff-Token": STAFF}
+
+
+def test_memory_delete_endpoint_needs_callstate_or_staff_identity(tmp_path, staff):
+    app = create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock())
+    seed = TestClient(app)
+    save(seed, "a", "I lost my card")
+    for peer in ("agent", "browser", "knowledge", None):
+        assert TestClient(as_peer(app, peer)).delete("/customers/C1001/memory", headers=staff).status_code == 403
+    assert len(recall(seed, "a").json()["entries"]) == 1
+    for peer in ("callstate", "retention"):
+        assert TestClient(as_peer(app, peer)).delete("/customers/C1001/memory", headers=staff).status_code == 200
+
+
+def test_memory_delete_needs_the_staff_token_on_plain_http(tmp_path, staff):
+    c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock()))
+    save(c, "a", "I lost my card")
+    for bad in ({}, {"X-Staff-Token": ""}, {"X-Staff-Token": "x" * 40}, {"X-Staff-Token": STAFF[:-1]}, {"Authorization": f"Bearer {STAFF}"}):
+        assert c.delete("/customers/C1001/memory", headers=bad).status_code == 403
+    assert len(recall(c, "a").json()["entries"]) == 1 and not (tmp_path / "audit.jsonl").exists()
+    assert c.delete("/customers/C1001/memory", headers=staff).json() == {"deleted": 1}
+
+
+@pytest.mark.parametrize("token", [None, "short"])
+def test_memory_delete_is_unavailable_without_a_usable_staff_token(tmp_path, monkeypatch, token):
+    if token is None:
+        monkeypatch.delenv("STAFF_TOKEN_FILE", raising=False)
+    else:
+        p = tmp_path / "staff_token"
+        p.write_text(token)
+        p.chmod(0o600)
+        monkeypatch.setenv("STAFF_TOKEN_FILE", str(p))
+    c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock()))
+    save(c, "a", "I lost my card")
+    for h in ({}, {"X-Staff-Token": ""}, {"X-Staff-Token": "short"}):
+        assert c.delete("/customers/C1001/memory", headers=h).status_code == 503
+    assert len(recall(c, "a").json()["entries"]) == 1
+
+
+def test_memory_delete_also_drops_the_customer_s_checkpoints(tmp_path, staff):
+    c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock()))
+    assert c.put("/calls/a/checkpoint", json={"text": "running call, Paris"}, headers=auth("a")).status_code == 200  # the forgetting call's own
+    assert c.put("/calls/b/checkpoint", json={"text": "other customer"}, headers=auth("b")).status_code == 200
+    assert [e["kind"] for e in recall(c, "a").json()["entries"]] == ["checkpoint"]
+    assert c.delete("/customers/C1001/memory", headers=staff).json() == {"deleted": 1}
+    assert recall(c, "a").json()["entries"] == [] and c.get("/calls/a/checkpoint", headers=auth("a")).status_code == 404
+    assert c.get("/calls/b/checkpoint", headers=auth("b")).json() == {"text": "other customer"}
+
+
+def test_a_checkpoint_put_after_the_customer_delete_is_refused_and_writes_no_row(tmp_path, staff):
+    clock = Clock()
+    c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=clock))
+    assert c.delete("/customers/C1001/memory", headers=staff).json() == {"deleted": 0}
+    assert c.put("/calls/a/checkpoint", json={"text": "late write"}, headers=auth("a")).status_code == 409  # the forgetting call, in flight
+    assert c.put("/calls/b/checkpoint", json={"text": "another customer"}, headers=auth("b")).status_code == 200
+    import sqlite3
+    assert sqlite3.connect(tmp_path / "m.db").execute("SELECT COUNT(*) FROM checkpoints WHERE customer_id='C1001'").fetchone()[0] == 0
+    clock.t += timedelta(hours=2)  # the fence lapses: a later call of the same customer checkpoints again
+    assert c.put("/calls/a/checkpoint", json={"text": "new call"}, headers=auth("a")).status_code == 200
+
+
+def test_memory_delete_is_idempotent_and_audited_without_content(tmp_path, staff):
+    app = create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock())
+    c = TestClient(app)
+    save(c, "a", "I lost my card in Paris")
+    save(c, "a", "second", "summary")
+    save(c, "b", "other customer")
+    assert c.delete("/customers/C1001/memory", headers=staff).json() == {"deleted": 2}
+    assert c.delete("/customers/C1001/memory", headers=staff).json() == {"deleted": 0}
+    assert recall(c, "a").json()["entries"] == [] and len(recall(c, "b").json()["entries"]) == 1
+    rows = audit_rows(tmp_path)
+    assert [(r["action"], r["customer_id"], r["deleted"]) for r in rows] == [("forget_customer", "C1001", 2), ("forget_customer", "C1001", 0)]
+    assert "Paris" not in (tmp_path / "audit.jsonl").read_text()
+
+
+def test_memory_delete_rejects_a_bad_customer_id(tmp_path):
+    c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock()))
+    assert c.delete("/customers/" + "x" * 100 + "/memory").status_code == 422
+
+
+def test_a_state_answer_with_no_tier_is_refused_recall(tmp_path):
+    class NoTier(FakeCallState):
+        def get_state(self, *a, **kw):
+            return {k: v for k, v in super().get_state(*a, **kw).items() if k != "tier"}
+    c = TestClient(create_app(NoTier(), str(tmp_path / "m.db"), now=Clock()))
+    assert save(c, "a", "x").status_code == 200
+    assert recall(c, "a", "x").status_code == 403
+
+
+def test_memory_flag_on_does_not_open_recall_unless_call_state_says_its_flag_is_on(tmp_path, monkeypatch):
+    monkeypatch.setenv("SYNAPSE_VOICE_AS_STRONG", "1")  # memory's own switch is on
+    cs = FakeCallState()
+    c = TestClient(create_app(cs, str(tmp_path / "m.db"), now=Clock()))
+    assert recall(c, "v", "x").status_code == 403  # call-state (its flag off) says nothing: refuse, do not decide alone
+    cs.extra = {"voice_as_strong": True}
+    assert recall(c, "v", "x").status_code == 200  # both agree: the demo switch works
+    monkeypatch.delenv("SYNAPSE_VOICE_AS_STRONG")
+    assert recall(c, "v", "x").status_code == 403  # call-state on, memory off: refused too

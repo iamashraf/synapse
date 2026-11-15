@@ -6,7 +6,7 @@
       "label": "Main line",
       "number": null,
       "flow": "main_line",
-      "version": "v003",
+      "version": "v004",
       "exposure": "public"
     },
     "person": {
@@ -41,21 +41,21 @@
       "label": "Balance and recent activity",
       "number": null,
       "flow": "main_line",
-      "version": "v003",
+      "version": "v004",
       "exposure": "public"
     },
     "dispute": {
       "label": "Dispute a charge",
       "number": null,
       "flow": "main_line",
-      "version": "v003",
+      "version": "v004",
       "exposure": "public"
     },
     "replace_card": {
       "label": "Replace a card",
       "number": null,
       "flow": "main_line",
-      "version": "v003",
+      "version": "v004",
       "exposure": "public"
     },
     "loans": {

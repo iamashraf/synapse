@@ -224,14 +224,30 @@ bank_case("P7a", "freeze_card confirmed a moment ago", "freeze_card", allow=True
 # P8 / P9 / P10 (and the legacy rows)
 M = lambda ended=False: call_res(allow_ended=ended)  # noqa: E731
 for rule, subj in (("P8", AGENT_MEM), ("P8L", AGENT_CAP)):
-    for act in ("memory.recall", "memory.save"):
-        add(rule, f"{act} verified", subj, act, M(), OPEN, True)
-        add(rule, f"{act} unverified", subj, act, M(), ctx(facts("unverified", None)), False, reason="caller not verified")
-        add(rule, f"{act} wrong call", replace(subj, bound_call=OTHER_CALL), act, M(), OPEN, False, reason="bad token")
-        add(rule, f"{act} wrong audience", AGENT_KNW, act, M(), OPEN, False, "P29", "wrong audience")
-    add(rule, "recall after the call ended", subj, "memory.recall", M(), ENDED, False, reason="caller not verified")
+    add(rule, "memory.save verified", subj, "memory.save", M(), OPEN, True)
+    add(rule, "memory.save unverified", subj, "memory.save", M(), ctx(facts("unverified", None)), False, reason="caller not verified")
+    add(rule, "memory.save wrong call", replace(subj, bound_call=OTHER_CALL), "memory.save", M(), OPEN, False, reason="bad token")
+    add(rule, "memory.save wrong audience", AGENT_KNW, "memory.save", M(), OPEN, False, "P29", "wrong audience")
     add(rule, "save at hang-up", subj, "memory.save", M(True), ENDED, True)
     add(rule, "save with no customer ever", subj, "memory.save", M(True), ctx(facts("ended", None)), False, reason="caller not verified")
+    add(rule, "save by a voice-verified caller", subj, "memory.save", M(), ctx(facts(tier="voice_verified")), True)
+def T(attrs):
+    return call_res(**attrs)
+
+
+add("P8T", "connector tool, strong caller, default tier", AGENT_CAP, "tool.connector_call", T({"need": ""}), OPEN, True)
+add("P8T", "connector tool, unverified caller", AGENT_CAP, "tool.connector_call", T({"need": ""}), ctx(facts("unverified", None, tier="unverified")), False, reason="tier too low")
+add("P8T", "connector tool, unknown tier fails closed", AGENT_CAP, "tool.connector_call", T({"need": "bogus"}), ctx(facts(tier="voice_verified")), False, reason="tier too low")
+add("P8T", "connector tool, ended call", AGENT_CAP, "tool.connector_call", T({"need": ""}), ENDED, False, reason="forbidden")
+add("P8T", "connector tool, wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), "tool.connector_call", T({"need": ""}), OPEN, False, reason="bad token")
+
+for rule, subj in (("P8R", AGENT_MEM), ("P8RL", AGENT_CAP)):
+    add(rule, "memory.recall verified", subj, "memory.recall", M(), OPEN, True)
+    add(rule, "memory.recall unverified", subj, "memory.recall", M(), ctx(facts("unverified", None)), False, reason="caller not verified")
+    add(rule, "memory.recall wrong call", replace(subj, bound_call=OTHER_CALL), "memory.recall", M(), OPEN, False, reason="bad token")
+    add(rule, "memory.recall wrong audience", AGENT_KNW, "memory.recall", M(), OPEN, False, "P29", "wrong audience")
+    add(rule, "recall after the call ended", subj, "memory.recall", M(), ENDED, False, reason="caller not verified")
+    add(rule, "recall by a voice-verified caller", subj, "memory.recall", M(), ctx(facts(tier="voice_verified")), False, reason="caller not verified")
 for rule, subj in (("P9", AGENT_MEM), ("P9L", AGENT_CAP)):
     add(rule, "forget verified", subj, "memory.forget", M(), OPEN, True)
     add(rule, "forget unverified", subj, "memory.forget", M(), ctx(facts("unverified", None)), False, reason="caller not verified")
@@ -245,7 +261,8 @@ add("P10", "search with a memory ticket", AGENT_MEM, "knowledge.search", call_re
 
 # P4f flow reads, P5f the worker's flow and transcript writes, P5v voice login
 FLOW_READS = ("call.flow_read", "call.flow_graph_read", "call.chat_read")
-VOICE_LOGIN = ("call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint")
+VOICE_LOGIN = ("call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint", "call.forget_me",
+               "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol")
 FLOW_WRITES = ("call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack")
 for rule, acts in (("P4f", FLOW_READS), ("P5f", FLOW_WRITES), ("P5v", VOICE_LOGIN)):
     for act in acts:
@@ -269,6 +286,21 @@ for act in STAFF_S1 + ("staff.call_state_read",):
 for act in STAFF_S1 + ("staff.call_state_read",):
     add("P31" if act == "staff.call_state_read" else "P30", f"{act} from owner-cli", Subject("owner-cli", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
 
+# P33 full forget by customer: the retention identity only
+add("P33", "staff.customer_forget from retention", Subject("retention", "internal"), "staff.customer_forget", Resource("staff"), ctx(), True)
+add("P34", "staff.dob_unlock from retention", Subject("retention", "internal"), "staff.dob_unlock", Resource("staff"), ctx(), True)
+add("P34", "staff.dob_unlock from the console", Subject("console", "internal"), "staff.dob_unlock", Resource("staff"), ctx(), False, "P29", "identity not allowed")
+for who, subj in (("the agent", AGENT_CAP), ("no identity", Subject(None, "internal"))):
+    add("P34", f"staff.dob_unlock from {who}", subj, "staff.dob_unlock", Resource("staff"), ctx(), False, "P29", "identity not allowed")
+add("P34", "staff.dob_unlock on public", Subject("retention", "public"), "staff.dob_unlock", Resource("staff"), ctx(), False, "P29", "wrong listener")
+add("P33", "staff.customer_forget from the console", Subject("console", "internal"), "staff.customer_forget", Resource("staff"), ctx(), False, "P29", "identity not allowed")
+for act, rule in (("staff.customer_forget", "P33"), ("staff.dob_unlock", "P34")):  # what the lenient decider gives a no-peer request
+    add(rule, f"{act} with no identity", Subject(None, "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
+add("P35", "staff.simulator_phone from the console", Subject("console", "internal"), "staff.simulator_phone", Resource("staff"), ctx(), True)
+for who, subj in (("the agent", AGENT_CAP), ("the browser", replace(BROWSER_ANON, listener="internal")), ("no identity", Subject(None, "internal")),
+                  ("retention", Subject("retention", "internal"))):
+    add("P35", f"staff.simulator_phone from {who}", subj, "staff.simulator_phone", Resource("staff"), ctx(), False, "P29", "identity not allowed")
+add("P35", "staff.simulator_phone on public", Subject("console", "public"), "staff.simulator_phone", Resource("staff"), ctx(), False, "P29", "wrong listener")
 # P32 bank counts: the e2e identity only, not even the console
 add("P32", "staff.bank_counts from e2e", Subject("e2e", "internal"), "staff.bank_counts", Resource("staff"), ctx(), True)
 for who, subj in (("console", Subject("console", "internal")), ("the agent", AGENT_CAP), ("no identity", Subject(None, "internal"))):
@@ -319,7 +351,8 @@ add("P-ESC-SYS", "tick move by call-state", Subject("callstate", "internal"), "e
 add("P-ESC-SYS", "tick move by a worker", AGENT_CAP, "escalation.move", E(), ctx(), False, "P29", "identity not allowed")
 # P4D the staff escalation routes as call-state serves them: the console's identity, decided by the guard
 for act in ("staff.presence_set", "staff.heartbeat", "staff.wrapup", "staff.offers_read", "staff.escalation_accept",
-            "staff.escalation_decline", "staff.escalation_say", "staff.escalation_media"):
+            "staff.escalation_decline", "staff.escalation_say", "staff.escalation_media", "staff.monitor_read",
+            "staff.routing_mode_read", "staff.routing_mode_set"):
     add("P4D", f"{act} from the console", Subject("console", "internal"), act, Resource("staff"), ctx(), True)
     add("P4D", f"{act} from the agent", AGENT_CAP, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
     add("P4D", f"{act} from e2e", Subject("e2e", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")

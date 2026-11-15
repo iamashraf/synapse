@@ -1,9 +1,11 @@
 #!/bin/sh
-# Start, stop, reset or inspect the Synapse stack: thirteen containers (agent runs two replicas; six are Langfuse) (deploy/compose.yaml, compose project "synapse")
+# Start, stop, reset or inspect the Synapse stack: fourteen containers (agent runs two replicas; six are Langfuse) (deploy/compose.yaml, compose project "synapse")
 # plus native Whisper on 127.0.0.1:8711. Images are built by scripts/build_images.sh; scripts/setup.sh does both.
 # Usage: scripts/stack.sh up [--test] | down | reset [--yes] | status | logs [service]
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+# STACK_MTLS is strict like SYNAPSE_REQUIRE_TLS (synapse/tls/switch.py): "true" or "yes" must not silently give the plaintext stack. Unset, 0 or 1 only.
+case "${STACK_MTLS-0}" in 0 | 1) ;; *) echo "STACK_MTLS must be unset, 0 or 1 (got '$STACK_MTLS'); nothing started" >&2; exit 1 ;; esac
 OUT="$ROOT/results/stack"
 ENV_FILE="$ROOT/.env"
 PIDFILE="$OUT/stt.pid"
@@ -20,14 +22,32 @@ export G
 cd "$ROOT"
 
 # STACK_DEMO=1 layers deploy/compose.demo.yaml (SYNAPSE_DEMO_SEED=1 for console and callstate) on every compose call; default off
+# STACK_MTLS=1 layers deploy/compose.mtls.yaml (mutual TLS between services, certificates from scripts/pki.py); default off
 compose() {
   [ "${STACK_DEMO:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo.yaml" "$@"
+  [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.mtls.yaml" "$@"
   command podman compose --env-file "$ENV_FILE" -f "$ROOT/deploy/compose.yaml" "$@"
 }
 
 demo_banner() { [ "${STACK_DEMO:-0}" = 1 ] && echo "DEMO MODE: STACK_DEMO=1, demo accounts and /demo/simulator are ON (compose.demo.yaml layered)" >&2; return 0; }
 
 project_containers() { command podman ps -aq --filter label=com.docker.compose.project=synapse 2>/dev/null | wc -l | tr -d ' '; }
+[ "${STACK_MTLS:-0}" = 1 ] && SERVICES="livekit livekit-tls ${SERVICES#livekit }"
+PKI_PIDFILE="$OUT/pki-watch.pid"
+
+# mTLS (STACK_MTLS=1 only): issue short-lived certificates from the local CA, check them, keep a renewer running.
+mtls_prepare() {
+  echo "MTLS MODE: STACK_MTLS=1, compose.mtls.yaml layered; call page is https://127.0.0.1:8800/ (trust the local CA, .pki/ca/ca.crt)" >&2
+  py="$ROOT/.venv/bin/python"
+  "$py" "$ROOT/scripts/pki.py" init --if-absent && "$py" "$ROOT/scripts/pki.py" renew \
+    && "$py" "$ROOT/scripts/pki.py" check --min-hours 1 || { echo "certificates not ready (above); nothing started" >&2; exit 1; }
+  if ! { [ -f "$PKI_PIDFILE" ] && ps -p "$(cat "$PKI_PIDFILE")" -o command= 2>/dev/null | grep -q 'scripts/pki[.]py watch'; }; then
+    mkdir -p "$OUT"
+    nohup "$py" "$ROOT/scripts/pki.py" watch --interval 3600 < /dev/null > "$OUT/pki-watch.log" 2>&1 &
+    echo "$!" > "$PKI_PIDFILE"
+    echo "started the certificate renewer (pid $!, log $OUT/pki-watch.log)"
+  fi
+}
 
 stt_pid() {
   # prints the Whisper pid only if the recorded process is alive and is the Whisper server
@@ -250,6 +270,7 @@ up() {
   demo_banner
   check_console_cookies
   command -v podman >/dev/null 2>&1 || { echo "podman not found" >&2; exit 1; }
+  [ "${STACK_MTLS:-0}" = 1 ] && mtls_prepare
   if ! command podman info >/dev/null 2>&1; then
     echo "starting the Podman VM"
     command podman machine start
@@ -339,7 +360,7 @@ up() {
 }
 
 ready() {
-  echo "Call page: http://127.0.0.1:8800/"
+  if [ "${STACK_MTLS:-0}" = 1 ]; then echo "Call page: https://127.0.0.1:8800/"; else echo "Call page: http://127.0.0.1:8800/"; fi
   case "$(service_line langfuse-web-1)" in running*)
     echo "Langfuse:  http://127.0.0.1:3000/"
     echo "Langfuse login: admin@synapse.local, password in .env (LANGFUSE_ADMIN_PASSWORD)" ;; esac
@@ -363,6 +384,11 @@ down() {
     echo "stopped Whisper (pid $pid)"
   fi
   rm -f "$PIDFILE"
+  if [ -f "$PKI_PIDFILE" ]; then
+    pid="$(cat "$PKI_PIDFILE")"
+    case "$pid" in '' | *[!0-9]*) ;; *) ps -p "$pid" -o command= 2>/dev/null | grep -q 'scripts/pki[.]py watch' && { kill "$pid"; echo "stopped the certificate renewer (pid $pid)"; } ;; esac
+    rm -f "$PKI_PIDFILE"
+  fi
 
   # done only when the six ports are free and no Synapse Whisper is left (gvproxy may take a moment to let go)
   i=0

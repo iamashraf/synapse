@@ -16,6 +16,7 @@ CALLSTATE = {
     "POST /calls/{call_id}/caller_joined": A,
     "POST /calls/{call_id}/closed": A,
     "POST /calls/{call_id}/action/list_cards": A,
+    "POST /calls/{call_id}/action/connector_call": A,
     "POST /calls/{call_id}/action/request_freeze": A,
     "POST /calls/{call_id}/action/confirm_freeze": A,
     "POST /calls/{call_id}/action/freeze_card": A,
@@ -52,16 +53,22 @@ CALLSTATE = {
     "POST /calls/{call_id}/escalation/cancel": {"agent"},
     "GET /calls/{call_id}/directives": {"agent"},
     **{route: {"console"} for route in (
-        "PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/wrapup", "GET /staff/escalations/offers",
+        "PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/wrapup", "GET /staff/escalations/offers", "GET /staff/monitor",
         "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline", "POST /staff/escalations/{eid}/say",
-        "POST /staff/escalations/media")},
+        "POST /staff/escalations/media", "GET /staff/routing/mode", "PUT /staff/routing/mode")},
     "GET /demo/simulator": {"console"},  # demo seed only: policy_for drops it while the route is absent
     "POST /test/reset_bank": {"e2e"},  # test posture only: policy_for drops it while the route is absent
     "POST /calls/{call_id}/voice/verify": A,
     "POST /calls/{call_id}/dob": A,
     "POST /calls/{call_id}/reset_verification": A,
+    "POST /calls/{call_id}/voice/enrol": A,
     "DELETE /calls/{call_id}/voiceprint": A,
-    "POST /admin/customers/{customer_id}/forget": {"retention"},  # reserved: the route arrives with the full forget (Task 4A)
+    "POST /calls/{call_id}/forget": A,
+    "POST /calls/{call_id}/chat/verify/start": A,
+    "POST /calls/{call_id}/chat/verify/code": A,
+    "GET /staff/simulator/phone/{call_id}": C,  # demo only: policy_for drops it while the route is absent
+    "POST /admin/customers/{customer_id}/forget": {"retention"},
+    "POST /admin/customers/{customer_id}/dob_unlock": {"retention"},
 }
 MEMORY = {
     "GET /calls/{call_id}/memory": A,
@@ -69,6 +76,7 @@ MEMORY = {
     "DELETE /calls/{call_id}/memory": A,
     "PUT /calls/{call_id}/checkpoint": A,
     "GET /calls/{call_id}/checkpoint": A,
+    "DELETE /customers/{customer_id}/memory": {"callstate", "retention"},
     "GET /healthz": W,
 }
 KNOWLEDGE = {"POST /search": A, "POST /answers": A, "GET /healthz": W}

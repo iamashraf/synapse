@@ -5,8 +5,13 @@ services:
       SYNAPSE_DEMO_SEED: "1"  # demo accounts are allowed only with this; serve refuses to start otherwise
   callstate:
     environment:
+      SYNAPSE_VOICE_AS_STRONG: "1"  # a voice match counts as strong_verified where the tier table allows it (demo only); the recorded tier stays voice_verified
       SYNAPSE_DEMO_SEED: "1"  # GET /demo/simulator exists only with this
       ESCALATION_HUMANS: "1"  # the escalation routes (a caller can reach a person); off in the default stack
+  memory:
+    environment:
+      SYNAPSE_VOICE_AS_STRONG: "1"  # same switch as callstate: the recall gate reads the tier table
   agent:
     environment:
+      SYNAPSE_VOICE_AS_STRONG: "1"  # same switch as callstate (worker-side tier checks and the spoken line)
       ESCALATION_HUMANS: "1"  # the request_human tool and the directive pump

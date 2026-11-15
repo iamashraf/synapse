@@ -1,0 +1,40 @@
+/* Queue and agents. Tokens only. */
+.queue { display: grid; gap: var(--s-4); }
+.queue-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s-3); }
+.queue-stat { background: var(--bg-surface); border: 1px solid var(--line); border-radius: var(--r-2); padding: var(--s-3); display: grid; }
+.queue-stat-v { font-size: var(--fs-stat); line-height: var(--lh-stat); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.queue-stat-l { font-size: var(--fs-sm); color: var(--text-2); }
+.queue-grid { display: grid; grid-template-columns: 3fr 2fr; gap: var(--s-4); align-items: start; }
+.queue-line { margin: 0; padding: var(--s-4) var(--s-3); color: var(--text-2); }
+.queue-open { display: inline-flex; align-items: center; min-height: var(--target-min); padding: 0 var(--s-1); }
+.queue .untrusted { white-space: normal; }
+.queue .tbl tr:focus-visible { outline-offset: calc(-1 * var(--ring)); }
+
+/* Narrow: summary 2 by 2, panels stack (waiting first), each row becomes a card. */
+@media (max-width: 600px) {
+  .queue-stats { grid-template-columns: 1fr 1fr; }
+  .queue-grid { grid-template-columns: 1fr; }
+  .queue .tbl thead { display: none; }
+  .queue .tbl, .queue .tbl tbody { display: block; }
+  .queue .tblwrap { overflow: visible; }
+  .queue .tbl tr {
+    display: grid; grid-template-columns: 1fr auto; gap: var(--s-1) var(--s-2);
+    min-height: 44px; padding: var(--s-3); border-top: 1px solid var(--line);
+  }
+  .queue .tbl td { display: block; height: auto; padding: 0; border: 0; }
+  .queue .tbl td.num { text-align: end; }
+  .queue .tbl tr.spine { border-left: var(--spine) solid var(--sp, transparent); }
+  .queue .tbl tr.spine td:first-child { box-shadow: none; }
+  /* waiting: caller + waited / pills / why + line / open */
+  .queue-waiting td:nth-child(1) { grid-column: 1; grid-row: 1; }
+  .queue-waiting td:nth-child(5) { grid-column: 2; grid-row: 1; }
+  .queue-waiting td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .queue-waiting td:nth-child(3) { grid-column: 1; grid-row: 3; }
+  .queue-waiting td:nth-child(4) { grid-column: 2; grid-row: 3; }
+  .queue-waiting td:nth-child(6) { grid-column: 1 / -1; grid-row: 4; }
+  /* agents: name + status / since / open */
+  .queue-agents td:nth-child(1) { grid-column: 1; grid-row: 1; }
+  .queue-agents td:nth-child(2) { grid-column: 2; grid-row: 1; }
+  .queue-agents td:nth-child(3) { grid-column: 1 / -1; grid-row: 2; }
+  .queue-agents td:nth-child(4) { grid-column: 1 / -1; grid-row: 3; }
+}

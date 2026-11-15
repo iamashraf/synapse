@@ -1,0 +1,38 @@
+/** Every string the Alerts screen shows. Caller labels and lines are data and go through UntrustedText. */
+export const messages = {
+  title: 'Alerts',
+  listLabel: 'Alerts',
+  loading: 'Loading alerts',
+  liveUpdates: 'Alert updates',
+  count: (n: number) => `${String(n)} ${n === 1 ? 'alert' : 'alerts'}`,
+  truncated: 'Showing the newest 50',
+  openCall: 'Open call',
+  openCallLabel: (caller: string, line: string) => `Open call, ${caller}, ${line}`,
+  resolved: 'Resolved',
+  waited: 'waited',
+  hint: 'Arrow keys move between alerts. Enter opens the call.',
+  newAlerts: (n: number) => `${String(n)} new ${n === 1 ? 'alert' : 'alerts'}`,
+  show: 'Show',
+  announce: (kind: string, caller: string, line: string) => `New alert: ${kind}, ${caller}, ${line}`,
+  kinds: { long_wait: 'Long wait', guard_lock: 'Locked by the guard' } as Readonly<Record<string, string>>,
+  unknownKind: 'Needs attention',
+  details: {
+    waited_for_person: 'The caller has waited a long time for a person.',
+    injection_suspected: 'The guard locked the call because it suspected an injection attempt.',
+    policy_block: 'The guard locked the call because a policy blocked it.',
+  } as Readonly<Record<string, string>>,
+  unknownDetail: 'See the call for details',
+  empty: {
+    title: 'No alerts right now',
+    body: 'An alert shows here when a caller waits too long or the guard locks a call.',
+    action: 'Go to the live wall',
+  },
+  notWired: {
+    title: 'Alerts are not connected to the server yet.',
+    body: 'The live wall still shows calls.',
+    action: 'Go to the live wall',
+  },
+  error: { title: 'Alerts did not load.', body: 'Nothing was changed. Try again.' },
+  forbidden: 'Alerts need the supervisor role. Ask a supervisor or an administrator.',
+  stale: { title: 'Alerts may be out of date.', body: (clock: string) => `Last updated ${clock}. Retrying every 10 seconds.` },
+} as const;

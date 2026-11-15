@@ -202,7 +202,7 @@ def test_tool_route_refuses_when_no_running_job_for_the_session(env):
                     json={"session": "nope", "args": {}}).status_code == 404
 
 
-ALLOWED_TO_ASSISTANT = {"studio.read", "studio.assistant_use", "health.read"}  # health is open to every identity
+ALLOWED_TO_ASSISTANT = {"studio.read", "studio.assistant_use", "studio.job_work", "health.read"}  # health is open to every identity
 
 
 def test_assistant_identity_cannot_do_staff_actions():
@@ -229,10 +229,10 @@ def test_status_route_reports_down_when_no_heartbeat(env):
 
 def test_routes_in_policy_rows_and_registered():
     mine = [r for r in R.ROUTES if r.path.startswith(R.BASE + "/assistant")]
-    assert len(mine) == 12 and len({(r.method, r.path) for r in mine}) == 12
+    assert len(mine) == 13 and len({(r.method, r.path) for r in mine}) == 13  # the 12 of piece 41 and the worker's port
     for r in mine:
         assert r.action in policy_rows.ACTIONS and r.handler in R.HANDLERS
-    assert {r.action for r in mine} == {"studio.assistant_use", "studio.submit", "studio.read"}
+    assert {r.action for r in mine} == {"studio.assistant_use", "studio.submit", "studio.read", "studio.job_work"}
     assert next(r for r in mine if r.path.endswith("/tools/{tool}")).principal == "machine"
 
 

@@ -73,12 +73,18 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
         path = request.url.path
         try:
             if request.method == "POST":
-                body = await request.body()  # read once: Starlette caches it for the handler
+                declared = request.headers.get("content-length", "0")
+                if declared.isdigit() and int(declared) > MAX_BODY:
+                    raise Fail(413, "too_long")
+                body = b""
+                async for chunk in request.stream():  # stop reading at the cap: a chunked body has no length to trust
+                    body += chunk
+                    if len(body) > MAX_BODY:
+                        raise Fail(413, "too_long")
+                request._body = body  # what request.body() would have cached for the handler
                 if (request.headers.get("origin") != origin or request.headers.get(CSRF_HEADER) != "1"
                         or request.headers.get("content-type", "").split(";")[0].strip() != "application/json"):
                     raise Fail(403, "forbidden")
-                if len(body) > MAX_BODY:
-                    raise Fail(413, "too_long")
             resp = await call_next(request)
         except Fail as e:
             resp = err(e.status, e.code, e.headers)

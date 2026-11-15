@@ -274,3 +274,34 @@ def test_oversize_body_is_refused_and_the_app_imports_nothing_from_the_console(e
     import pathlib
     src = "".join(f.read_text() for f in pathlib.Path("synapse/customer").glob("*.py"))
     assert "synapse.console" not in src and "/staff" not in src and "X-Staff" not in src
+
+
+@pytest.mark.parametrize("length", [True, False])
+def test_oversize_body_is_refused_without_reading_it_all(env, length):
+    """M33: the cap is checked after the whole body is read (a chunked body has no length to refuse on)."""
+    import asyncio
+    sent = []
+
+    async def run():
+        chunks = [b"a" * 1024] * 4000  # 4 MB
+        q = iter(chunks)
+        hdrs = [(k.lower().encode(), v.encode()) for k, v in H.items()] + [(b"host", b"help.localhost")]
+        if length:
+            hdrs.append((b"content-length", str(1024 * 4000).encode()))
+
+        async def receive():
+            c = next(q, None)
+            if c is None:
+                return {"type": "http.disconnect"}
+            sent.append(c)
+            return {"type": "http.request", "body": c, "more_body": True}
+        out = []
+
+        async def send(m):
+            out.append(m)
+        await env.app({"type": "http", "method": "POST", "path": "/customer/session", "raw_path": b"/customer/session",
+                       "query_string": b"", "headers": hdrs, "scheme": "http", "server": ("h", 80), "client": ("1.2.3.4", 1),
+                       "http_version": "1.1", "root_path": ""}, receive, send)
+        return out[0]["status"]
+    assert asyncio.run(run()) == 413
+    assert len(sent) <= 8  # 4 KB cap: stopped after a few chunks, not 4000

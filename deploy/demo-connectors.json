@@ -1,0 +1,2 @@
+{"connectors": [{"id": "demo_crm", "host": "demo-crm", "port": 8080, "scheme": "http", "path": "/branch/{code}",
+  "params": {"code": "[A-Z]{3}"}, "data_class": "public", "min_tier": "unverified", "max_bytes": 2048, "timeout": 3}]}

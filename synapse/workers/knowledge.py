@@ -337,6 +337,8 @@ class KnowledgeAgent(SynapseAgent):
     # --- retrieval
 
     async def _filler_after_delay(self) -> None:
+        if self.session.userdata.lines is lines.CHAT:  # a typed turn: nothing is spoken
+            return
         s = pace.settings()
         await asyncio.sleep(s.filler_delay)
         if line := lines.filler_source(self.session.userdata, s.filler_variants)(0):

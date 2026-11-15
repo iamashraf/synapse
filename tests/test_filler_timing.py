@@ -66,3 +66,9 @@ def test_a_waiting_mode_turn_speaks_no_filler(tmp_path):
     h.deps.mode = "waiting"
     h.run("my cards")
     assert not set(lines.FILLER) & set(h.assistant_texts())
+
+
+def test_a_call_shorter_than_the_set_delay_gets_no_filler_even_past_the_default(tmp_path):
+    h = _cards(tmp_path, 0.8, audio=0.3)  # past FILLER_DELAY (0.6) but inside SPEECH_FILLER_DELAY (1.0)
+    h.run("my cards")
+    assert lines.FILLER[0] not in h.assistant_texts() and lines.FILLER[0] not in h.tts.requests

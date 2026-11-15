@@ -265,3 +265,43 @@ def test_anthropic_key_always_passes_a_base_url_so_the_environment_cannot_redire
     sdk = make_async_sdk("voice", registry=providers({"k": entry}))
     assert str(sdk._inner.base_url).rstrip("/") == "https://api.anthropic.com"
     assert str(make_livekit_llm("voice", registry=providers({"k": entry}))._client.base_url).rstrip("/") == "https://api.anthropic.com"
+
+
+def sent_messages(monkeypatch, model, chat_ctx):
+    """The `messages` the real anthropic plugin sends for this context, caught at the client; no network."""
+    got = []
+
+    class Stop(Exception):
+        pass
+
+    async def create(**kw):
+        got.append(kw["messages"])
+        raise Stop
+
+    fake = types.SimpleNamespace(messages=types.SimpleNamespace(create=create), _base_url=types.SimpleNamespace(netloc=b"x"))
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: fake)
+
+    async def go():  # the plugin builds its objects on the running loop
+        out = make_livekit_llm("voice", registry=providers({"c": {"kind": "anthropic-login", "model": model}}))
+        await drain(out.chat(chat_ctx=chat_ctx, conn_options=ONE_TRY))
+    with pytest.raises(APIError):
+        asyncio.run(go())
+    return got[0]
+
+
+def after_a_say_line():
+    c = llm.ChatContext.empty()
+    c.add_message(role="user", content="hi")
+    c.add_message(role="assistant", content="One moment, transferring you.")  # session.say adds this and nothing follows
+    return c
+
+
+@pytest.mark.parametrize("model", ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-sonnet-4-6", "claude-3-5-haiku-latest"])
+def test_every_claude_request_ends_on_a_user_turn_after_a_say_line(monkeypatch, model):
+    msgs = sent_messages(monkeypatch, model, after_a_say_line())  # the plugin alone adds the user turn for 4.6 only
+    assert msgs[-1]["role"] == "user" and [m["role"] for m in msgs] == ["user", "assistant", "user"]
+
+
+def test_a_context_that_already_ends_on_the_user_is_sent_unchanged(monkeypatch):
+    msgs = sent_messages(monkeypatch, "claude-haiku-5-5", ctx("hi"))
+    assert [m["role"] for m in msgs] == ["user"]

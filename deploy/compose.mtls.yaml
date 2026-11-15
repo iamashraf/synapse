@@ -1,10 +1,31 @@
 # mutual TLS between Synapse services. OFF by default: scripts/stack.sh layers this file only when STACK_MTLS=1.
 #   STACK_MTLS=1 scripts/stack.sh up      (certificates come from the local CA: scripts/pki.py, .pki/live/<name>-<role>/)
-# Each service mounts only its own certificate folders, read-only. Not wired here: Whisper (STT, host process) and the Langfuse
-# stores and trace hops stay plain http; the console's own listener (8900) stays plain http. SYNAPSE_REQUIRE_TLS stays unset.
+# Each service mounts only its own certificate folders, read-only. Whisper (a host process) is started by stack.sh as an mTLS server
+# (synapse.tls.serve_stt). Langfuse: langfuse-tls fronts the page (3000, server TLS) and OTLP (3443, mTLS for agent, callstate, memory,
+# knowledge); its four stores take TLS on lfdata (decision 0074's design, spiked there). Plain by design: the console's own listener
+# (8900) and LiveKit media ports; tests/test_mtls_hops.py lists every plain endpoint with its reason. SYNAPSE_REQUIRE_TLS stays unset.
 # The paths below honour SYNAPSE_PKI_DIR (default ../.pki, relative to this file).
 x-tls: &tls  # every TLS server and client in this file reloads renewed certificates
   TLS_RELOAD_SECONDS: "30"
+
+x-trace-tls: &trace-tls  # spans go to langfuse-tls's mTLS listener; the client folder is already mounted on these services
+  LANGFUSE_HOST: https://langfuse-web:3443
+
+x-langfuse-tls-env: &langfuse-tls-env  # web and worker: TLS to the four stores, trusting the local CA (the same values 0074 spiked)
+  # Prisma's sslaccept=strict makes it check the chain and the name (without it any certificate passes); no Postgres client certificate
+  NEXTAUTH_URL: https://127.0.0.1:3000  # the page is served over TLS by langfuse-tls
+  DATABASE_URL: postgresql://postgres:${LANGFUSE_POSTGRES_PASSWORD:?LANGFUSE_POSTGRES_PASSWORD missing from .env; run scripts/stack.sh up}@langfuse-postgres:5432/postgres?sslmode=require&sslaccept=strict&sslcert=/run/synapse/tls/client/ca.crt
+  # the migration script appends "?username=...": x-pad (dropped by golang-migrate) swallows that "?"; secure=true verifies against SSL_CERT_FILE
+  CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9440?secure=true&username=clickhouse&x-pad=
+  CLICKHOUSE_URL: https://langfuse-clickhouse:8443
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: https://langfuse-minio:9000
+  LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: https://langfuse-minio:9000
+  REDIS_TLS_ENABLED: "true"
+  REDIS_TLS_CA_PATH: /run/synapse/tls/client/ca.crt
+  REDIS_TLS_CERT_PATH: /run/synapse/tls/client/tls.crt
+  REDIS_TLS_KEY_PATH: /run/synapse/tls/client/tls.key
+  NODE_EXTRA_CA_CERTS: /run/synapse/tls/client/ca.crt
+  SSL_CERT_FILE: /run/synapse/tls/client/ca.crt
 
 services:
   livekit:
@@ -36,20 +57,18 @@ services:
       retries: 5
       start_period: 10s
 
-  tts:
+  tts:  # a server only: it calls no service, so it has no client folder
     environment:
       <<: *tls
       TLS_SERVER_DIR: /run/synapse/tls/server
-      TLS_CLIENT_DIR: /run/synapse/tls/client
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/tts-server:/run/synapse/tls/server:ro
-      - ${SYNAPSE_PKI_DIR:-../.pki}/live/tts-client:/run/synapse/tls/client:ro
     healthcheck:
       test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:8712/healthz", "--server-name", "tts"]
 
   callstate:
     environment:
-      <<: *tls
+      <<: [*tls, *trace-tls]
       TLS_SERVER_DIR: /run/synapse/tls/server
       TLS_CLIENT_DIR: /run/synapse/tls/client
       LIVEKIT_URL: https://livekit:9980
@@ -57,7 +76,7 @@ services:
       CALL_ALLOWED_ORIGINS: "https://127.0.0.1:8800,https://localhost:8800"
       # 8800 is the browser listener (https, no client certificate), 8803 the internal one (mTLS); the bare "callstate" is the Host the probe sends
       CALL_ALLOWED_HOSTS: "127.0.0.1:8800,localhost:8800,[::1]:8800,callstate:8803,127.0.0.1:8803,callstate"
-    volumes:
+    volumes:  # the client folder is for the LiveKit hop and trace export: callstate presents no client certificate to LiveKit's proxy, it trusts its CA
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/callstate-server:/run/synapse/tls/server:ro
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/callstate-client:/run/synapse/tls/client:ro
     healthcheck:
@@ -67,7 +86,7 @@ services:
 
   memory:
     environment:
-      <<: *tls
+      <<: [*tls, *trace-tls]
       CALLSTATE_URL: https://callstate:8803
       TLS_SERVER_DIR: /run/synapse/tls/server
       TLS_CLIENT_DIR: /run/synapse/tls/client
@@ -94,12 +113,37 @@ services:
       <<: *tls
       CONSOLE_CALLSTATE_URL: https://callstate:8803
       TLS_CLIENT_DIR: /run/synapse/tls/client
+      STUDIO_CLIENT_TLS_DIR: /run/synapse/tls/gateway  # the studio client (used when CONSOLE_STUDIO_URL is set) presents the staff-gateway identity
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/console-client:/run/synapse/tls/client:ro
+      # the studio trusts X-Synapse-Staff only from the peer identity staff-gateway; a certificate carries one identity, so this is a second folder
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/staff-gateway-client:/run/synapse/tls/gateway:ro
+
+  # Profile studio-assistant (off by default). The studio serves mTLS (staff routes only from staff-gateway, the queue only from
+  # studio-assistant); the client folder is for its own health probe, since the listener demands a client certificate.
+  studio:
+    environment:
+      <<: *tls
+      TLS_SERVER_DIR: /run/synapse/tls/server
+      TLS_CLIENT_DIR: /run/synapse/tls/client
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/studio-server:/run/synapse/tls/server:ro
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/studio-client:/run/synapse/tls/client:ro
+    healthcheck:
+      test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:8804/healthz", "--server-name", "studio"]
+
+  studio-assistant:
+    environment:
+      <<: *tls
+      STUDIO_URL: https://studio:8804
+      TLS_CLIENT_DIR: /run/synapse/tls/client
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/studio-assistant-client:/run/synapse/tls/client:ro
 
   agent:
     environment:
-      <<: *tls
+      <<: [*tls, *trace-tls]
+      STT_URL: https://host.containers.internal:8711/v1  # Whisper's mTLS listener on the host (stack.sh starts synapse.tls.serve_stt)
       LIVEKIT_URL: wss://livekit:9980
       CALLSTATE_URL: https://callstate:8803
       MEMORY_URL: https://memory:8801
@@ -111,3 +155,83 @@ services:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/agent-client:/run/synapse/tls/client:ro
     depends_on:
       livekit-tls: {condition: service_healthy}
+
+  # Langfuse. TLS in front of the page and the OTLP endpoint, in langfuse-web's network namespace (so it also sits on lfdata).
+  # 3000: the page, server-only TLS (the base file publishes it on loopback). 3443: spans from Synapse services, client certificate required.
+  langfuse-web:
+    environment:
+      <<: *langfuse-tls-env
+      # Next.js listens on loopback only, so the one way in is langfuse-tls (3000 and 3443)
+      HOSTNAME: 127.0.0.1
+      PORT: "3001"
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-client:/run/synapse/tls/client:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/public/health?failIfDatabaseUnavailable=true').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+
+  langfuse-tls:
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    pull_policy: never
+    image: localhost/synapse-app:latest
+    network_mode: "service:langfuse-web"
+    command: ["python", "-m", "synapse.tls.proxy", "--upstream", "127.0.0.1:3001", "--listen", "0.0.0.0:3000:/run/synapse/tls/server", "--listen-mtls", "0.0.0.0:3443:/run/synapse/tls/server:agent,callstate,memory,knowledge"]
+    environment: *tls
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-server:/run/synapse/tls/server:ro
+    depends_on:
+      langfuse-web: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:3000/api/public/health", "--server-name", "langfuse-web", "--no-client-cert", "--ca", "/run/synapse/tls/server/ca.crt"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  langfuse-worker:
+    environment:
+      <<: *langfuse-tls-env
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-client:/run/synapse/tls/client:ro
+
+  langfuse-postgres:
+    # TLS only over TCP (pg_hba: hostssl, no host lines); the socket stays for the image's init and the health check
+    command: ["-c", "ssl=on", "-c", "ssl_cert_file=/run/synapse/tls/server/tls.crt", "-c", "ssl_key_file=/run/synapse/tls/server/tls.key",
+              "-c", "ssl_ca_file=/run/synapse/tls/server/ca.crt", "-c", "hba_file=/etc/synapse/pg_hba.conf"]
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-postgres-server:/run/synapse/tls/server:ro
+      - ./langfuse-pg_hba.conf:/etc/synapse/pg_hba.conf:ro
+
+  langfuse-clickhouse:
+    # HTTPS 8443 and native TLS 9440 only; the plain ports are removed. No CLICKHOUSE_DB: the entrypoint would create it through the
+    # removed plain native port ("default" always exists), so it is emptied here.
+    environment:
+      CLICKHOUSE_DB: ""
+    volumes:
+      - ./langfuse-clickhouse-tls.xml:/etc/clickhouse-server/config.d/synapse-tls.xml:ro
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-clickhouse-server:/run/synapse/tls/server:ro
+    healthcheck:
+      # an authenticated query over native TLS (clickhouse-client reads its CA from the same config file)
+      test: ["CMD-SHELL", "clickhouse-client --config-file /etc/clickhouse-server/config.d/synapse-tls.xml --secure --host langfuse-clickhouse --port 9440 --query 'SELECT 1' | grep -qx 1"]
+
+  langfuse-minio:
+    # MinIO wants public.crt, private.key and CAs/ in its certs folder: links to the mounted files (a renewal shows through them)
+    command: ["-c", "mkdir -p /data/langfuse /tmp/tls/certs/CAs && ln -sf /run/synapse/tls/server/tls.crt /tmp/tls/certs/public.crt && ln -sf /run/synapse/tls/server/tls.key /tmp/tls/certs/private.key && ln -sf /run/synapse/tls/server/ca.crt /tmp/tls/certs/CAs/ca.crt && exec minio server --certs-dir /tmp/tls/certs --address ':9000' --console-address ':9001' /data"]
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-minio-server:/run/synapse/tls/server:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MC_HOST_lf=https://langfuse-minio:9000 mc --config-dir /tmp/tls ready lf"]
+
+  langfuse-redis:
+    # mutual TLS only: the plain port is off, every client presents a certificate from the local CA
+    command: ["redis-server", "--requirepass", "${LANGFUSE_REDIS_AUTH:?LANGFUSE_REDIS_AUTH missing from .env; run scripts/stack.sh up}", "--maxmemory-policy", "noeviction",
+              "--port", "0", "--tls-port", "6379", "--tls-cert-file", "/run/synapse/tls/server/tls.crt", "--tls-key-file", "/run/synapse/tls/server/tls.key",
+              "--tls-ca-cert-file", "/run/synapse/tls/server/ca.crt", "--tls-auth-clients", "yes"]
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-redis-server:/run/synapse/tls/server:ro
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-redis-client:/run/synapse/tls/client:ro
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --tls --sni langfuse-redis -h langfuse-redis --cacert /run/synapse/tls/server/ca.crt --cert /run/synapse/tls/client/tls.crt --key /run/synapse/tls/client/tls.key ping | grep -qx PONG"]

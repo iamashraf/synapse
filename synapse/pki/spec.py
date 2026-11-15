@@ -49,6 +49,7 @@ IDENTITIES: dict[str, IdentitySpec] = {s.name: s for s in (
     _spec("egress", client=True),
     _spec("optimiser", client=True),
     _spec("e2e", client=True),
+    _spec("staff-gateway", client=True),  # the console's identity toward the studio, which trusts X-Synapse-Staff only from this peer
 )}
 
 

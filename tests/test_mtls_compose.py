@@ -66,7 +66,7 @@ def test_overlay_only_adds_or_overrides_and_removes_no_base_service():
     text = OVERLAY.read_text()
     assert "!reset" not in text and "!override" not in text  # the only ways an overlay drops base keys or services
     base, over = services(DEPLOY / "compose.yaml"), services(OVERLAY)
-    assert set(over) - set(base) <= {"livekit-tls"}  # a service the overlay adds is named here on purpose
+    assert set(over) - set(base) <= {"livekit-tls", "langfuse-tls"}  # a service the overlay adds is named here on purpose
 
 
 def test_stack_sh_mtls_steps_are_all_behind_the_flag():
@@ -106,6 +106,8 @@ def test_valid_flag_passes_the_check(flag, tmp_path):
 # overlay content
 
 SERVERS = ("callstate", "memory", "knowledge", "tts")
+OWNER = {"livekit-tls": "livekit", "langfuse-web": "langfuse", "langfuse-worker": "langfuse", "langfuse-tls": "langfuse", "console": "console"}
+EXTRA_OWNER = {"console": "staff-gateway"}  # a second certificate identity: the studio trusts X-Synapse-Staff only from staff-gateway
 
 
 def test_overlay_gives_each_server_its_own_folders_read_only():
@@ -113,12 +115,12 @@ def test_overlay_gives_each_server_its_own_folders_read_only():
     for name in SERVERS:
         vols = s[name]["volumes"]
         assert any(v.endswith(f"/live/{name}-server:/run/synapse/tls/server:ro") for v in vols), name
-        assert any(v.endswith(f"/live/{name}-client:/run/synapse/tls/client:ro") for v in vols), name
+        assert any(v.endswith(f"/live/{name}-client:/run/synapse/tls/client:ro") for v in vols) == (name != "tts"), name  # tts calls no service
         assert s[name]["environment"]["TLS_SERVER_DIR"] == "/run/synapse/tls/server"
     for name, d in s.items():
         for v in d.get("volumes", []):
             if "/live/" in v:
-                assert v.endswith(":ro") and f"/live/{name.replace('livekit-tls', 'livekit')}-" in v, (name, v)
+                assert v.endswith(":ro") and (f"/live/{OWNER.get(name, name)}-" in v or f"/live/{EXTRA_OWNER.get(name)}-" in v), (name, v)
 
 
 def test_every_wired_client_has_a_client_folder_and_an_https_callstate_url():
@@ -150,11 +152,14 @@ def test_overlay_adds_no_published_ports_and_livekit_uses_its_own_config():
 
 
 def test_overlay_only_adds_one_service_to_the_base():
-    assert set(services(OVERLAY)) - set(services(DEPLOY / "compose.yaml")) == {"livekit-tls"}
+    assert set(services(OVERLAY)) - set(services(DEPLOY / "compose.yaml")) == {"livekit-tls", "langfuse-tls"}
 
 
 def test_no_key_material_in_the_overlay():
-    assert "PRIVATE KEY" not in OVERLAY.read_text() and "tls.key" not in OVERLAY.read_text()
+    text = OVERLAY.read_text()
+    assert "PRIVATE KEY" not in text
+    assert all(text[max(0, m.start() - 30):m.start()].endswith("/run/synapse/tls/server/") or text[max(0, m.start() - 30):m.start()].endswith("/run/synapse/tls/client/")
+               for m in re.finditer("tls[.]key", text)), "tls.key only as a path inside a mounted folder"
 
 
 # the live proof's compose must carry the overlay's wiring, so the proof stays tied to the real thing

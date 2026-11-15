@@ -254,3 +254,15 @@ def test_a_busy_lock_does_not_stall_calls_and_the_reload_route_says_not_verified
         release.set()
         t.join()
     assert c.post("/staff/flows/reload", headers=H).json()["verified"] is True
+
+
+def test_a_json_version_is_adopted_on_reload(tmp_path, monkeypatch):
+    app, c, root, prompts = make(tmp_path, monkeypatch)
+    store.add_candidate("lost_card_line", loader.load_text(EXAMPLE_V2, fmt="yaml").model_dump_json(), fmt="json", actor=ACTOR,
+                        channel=CHANNEL, now=clock, root=root, prompts_root=prompts)
+    assert (root / "lost_card_line" / "v002.json").is_file()
+    publish(root, prompts, "v002")
+    bind(root, "second", "v002")
+    r = c.post("/staff/flows/reload", headers=H).json()
+    assert r["verified"] is True and r["lines"]["second"]["version"] == "v002"
+    assert pinned(app, c, "second")[0] == "v002"

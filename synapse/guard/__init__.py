@@ -142,12 +142,13 @@ _CUED_RUN = re.compile(rf"(?i){_CUED_ITEM}(?:[\s,.\-/;:_+]+(?:and\s+)?{_CUED_ITE
 # "March 14th 88"); a date with no year ("on 13 November") stays readable. Or a day/month pair that is only a date ("3/14"). Withheld whole, so a 2-digit or spoken year cannot slip through.
 _DMONTH = (r"(?:january|february|march|april|may|june|july|august|september|october|november|december|"
           r"jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.?")
-_ORD = (r"(?:\d+(?:st|nd|rd|th)?|(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|(?:thirteen|fourteen|fifteen|"
+_ORD = (r"(?:\d{1,2}(?:st|nd|rd|th)?|(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|(?:thirteen|fourteen|fifteen|"
         r"sixteen|seventeen|eighteen|nineteen|twent(?:y|ieth)|thirt(?:y|ieth))(?:th|ieth)?|twentieth|thirtieth)(?:[\s-]+(?:first|second|third|"
         r"fourth|fifth|sixth|seventh|eighth|ninth))?)")
 _YEAR = rf"[\s,.\-]+'?(?P<y>{_ITEM}(?:[\s-]+{_ITEM})*)"
 _S = r"[\s,.\-]+"
 _DATE = re.compile(rf"(?i){_B}(?:{_ORD}(?:{_S}(?:of|the))*{_S}{_DMONTH}|{_DMONTH}{_S}(?:the{_S})?{_ORD}){_YEAR}"
+                   r"(?![\d:%]|\s*(?:[ap]\.?m|pounds?|quid|pence|p|gbp|usd|eur|dollars?|euros?|percent)\b)"
                    r"|(?<![\d/])(?:(?:1[3-9]|2\d|3[01])/(?:0?[1-9]|1[0-2])|(?:0?[1-9]|1[0-2])/(?:1[3-9]|2\d|3[01]))(?![\d/])")
 # A line that is only numbers with at least one written digit ("4 8", "123", "twenty 1") is withheld whole: a PIN or OTP given in pieces,
 # or a bare CVV. shortcut: lines of number words only ("four eight") are not, "one two three" and "ten" are pinned readable; upgrade with

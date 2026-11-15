@@ -13,6 +13,7 @@ from livekit.agents import (Agent, AgentServer, AgentSession, APIConnectOptions,
                             TurnHandlingOptions, cli, inference, room_io)
 
 from synapse import specialists
+from synapse.guard import cue_state
 from synapse.callstate.limits import env_setting
 from synapse.providers.factory import make_livekit_llm
 from synapse.tls.clients import openai_client
@@ -419,6 +420,8 @@ async def entrypoint(ctx: JobContext):
             elif deps.channel != "voice" and not heard:  # a turn the hook stopped recorded no caller item: unknown, so chat
                 origin = "chat"
             heard = item.role == "user"
+            if item.role == "assistant":
+                cue_state.step(call_id, text)  # the agent's "say your PIN" opens the window the caller's pieces are masked under (guard_turn steps the caller's lines)
             try:
                 transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], origin))
             except asyncio.QueueFull:

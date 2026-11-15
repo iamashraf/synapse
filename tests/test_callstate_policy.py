@@ -10,10 +10,11 @@ from fastapi.testclient import TestClient
 from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.audit.keys import KeyRing, keygen
 from synapse.audit.verify import verify_dir
-from synapse.callstate.app import PENDING_ROWS, RESERVED_ROWS, create_app
+from synapse.callstate.app import PENDING_ROWS, create_app
 from synapse.callstate.limits import InMemoryCallLimiter
 from synapse.policy.routes import CALLSTATE_ROUTES, ESCALATION_ROUTES, RouteSpec
-from synapse.policy.service import Decider, _app_keys, check_alignment, check_routes
+from synapse.policy.rules import RULES
+from synapse.policy.service import PEER_ONLY, Decider, _app_keys, check_alignment, check_routes
 from synapse.tls.policies import CALLSTATE
 
 ORIGIN = "http://127.0.0.1:8800"
@@ -493,6 +494,40 @@ def test_decide_static_with_no_peer_names_console_for_staff_routes_and_e2e_only_
     assert d.decide_static(scope, "staff.calls_list", listener="internal").rule_id == "P30"
 
 
+# every action a peer-only identity (retention) may take: today P33 forget and P34 dob unlock, and any later one
+PEER_ONLY_ACTIONS = sorted({a for r in RULES for a in r.actions if r.identities & PEER_ONLY})
+
+
+def test_peer_only_actions_are_the_destructive_staff_acts():
+    assert PEER_ONLY_ACTIONS == ["staff.customer_forget", "staff.dob_unlock"]
+
+
+@pytest.mark.parametrize("action", PEER_ONLY_ACTIONS)
+@pytest.mark.parametrize("strict", [False, True])
+def test_decide_static_with_no_peer_is_denied_for_a_peer_only_action(action, strict):
+    d = Decider("callstate", chain=None, strict_identity=strict).decide_static({"type": "http", "state": {}}, action, listener="internal")
+    assert (d.allow, d.rule_id, d.reason) == (False, "P29", "identity not allowed")
+
+
+def test_a_peer_only_rule_gets_no_stand_in_even_when_it_also_names_a_lenient_identity():
+    from synapse.policy.model import ActionSpec, Rule
+    rules = (Rule("X1", frozenset({"staff.wipe"}), listeners=frozenset({"internal"}), identities=frozenset({"retention", "console"})),
+             Rule("X2", frozenset({"staff.read"}), listeners=frozenset({"internal"}), identities=frozenset({"console"})))
+    d = Decider("callstate", chain=None, strict_identity=False, rules=rules,
+                actions={a: ActionSpec(state_changing=False) for a in ("staff.wipe", "staff.read")})
+    scope = {"type": "http", "state": {}}
+    assert not d.decide_static(scope, "staff.wipe", listener="internal").allow  # would be "console" without the guard
+    assert d.decide_static(scope, "staff.read", listener="internal").allow
+
+
+@pytest.mark.parametrize("action", PEER_ONLY_ACTIONS)
+def test_decide_static_with_the_retention_peer_still_allows_a_peer_only_action(action):
+    for strict in (False, True):
+        d = Decider("callstate", chain=None, strict_identity=strict)
+        assert d.decide_static({"type": "http", "state": {"peer": "retention"}}, action).allow
+        assert not d.decide_static({"type": "http", "state": {"peer": "console"}}, action).allow
+
+
 def test_check_routes_ignores_head_and_options_like_piece_15():
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_api_route("/a", lambda: 1, methods=["GET", "HEAD", "OPTIONS"])
@@ -522,6 +557,7 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "POST /calls/{call_id}/caller_joined": ("call.caller_joined", ("internal",), False),
         "POST /calls/{call_id}/closed": ("call.closed", ("internal",), False),
         "POST /calls/{call_id}/handoff": ("call.handoff", ("internal",), False),
+        "POST /calls/{call_id}/action/connector_call": ("tool.connector_call", ("internal",), False),
         "POST /calls/{call_id}/joined": ("call.joined", ("internal",), False),
         **{f"POST /calls/{{call_id}}/action/{n}": (f"bank.{n}", ("internal",), False)
            for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card", "get_balance", "list_transactions",
@@ -541,7 +577,13 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "POST /calls/{call_id}/voice/verify": ("call.voice_verify", ("internal",), False),
         "POST /calls/{call_id}/dob": ("call.dob_verify", ("internal",), False),
         "POST /calls/{call_id}/reset_verification": ("call.reset_verification", ("internal",), False),
+        "POST /calls/{call_id}/voice/enrol": ("call.voice_enrol", ("internal",), False),
         "DELETE /calls/{call_id}/voiceprint": ("call.forget_voiceprint", ("internal",), False),
+        "POST /calls/{call_id}/forget": ("call.forget_me", ("internal",), False),
+        "POST /calls/{call_id}/chat/verify/start": ("call.chat_verify_start", ("internal",), False),
+        "POST /calls/{call_id}/chat/verify/code": ("call.chat_verify_code", ("internal",), False),
+        "POST /admin/customers/{customer_id}/forget": ("staff.customer_forget", ("internal",), True),
+        "POST /admin/customers/{customer_id}/dob_unlock": ("staff.dob_unlock", ("internal",), True),
         **{f"{m} /staff/{n}": (a, ("internal",), True)  # decided by the guard on the peer's identity; the staff token is the route's own
            for m, n, a in (("GET", "bank/counts", "staff.bank_counts"), ("GET", "calls", "staff.calls_list"),("GET", "calls/{call_id}", "staff.call_read"),
                            ("GET", "calls/{call_id}/state", "staff.call_state_read"), ("GET", "events", "staff.events_read"),
@@ -591,7 +633,7 @@ def system_rows(chain, action):
 def test_state_and_record_rows_name_rule_p4_and_identity_agent(env):
     c, chain = env
     call = mk(c)
-    assert at(c, call, "state", "get").json() == {"state": "unverified"}
+    assert at(c, call, "state", "get").json() == {"state": "unverified", "tier": "unverified"}
     assert at(c, call, "record", "get").status_code == 200
     for action in ("call.read_state", "call.read_record"):
         [row] = chain_rows(chain, action=action)
@@ -746,7 +788,7 @@ def test_ended_state_still_readable_for_the_summary_window(env):
     call = mk(c)
     verify(c, call)
     end(c, call, **{"X-Keypad-Token": call["keypad_token"]})
-    assert at(c, call, "state", "get").json() == {"state": "ended", "customer_id": "C1001"}
+    assert at(c, call, "state", "get").json() == {"state": "ended", "tier": "strong_verified", "customer_id": "C1001"}
     assert at(c, call, "record", "get").status_code == 200
     assert [r["decision"] for r in chain_rows(chain, action="call.read_state")] == ["allow"]
 
@@ -1075,7 +1117,7 @@ def test_the_call_state_app_has_no_route_without_an_entry_and_the_table_agrees_w
     pending = PENDING_ROWS - _app_keys(app)  # rows ahead of their route: see test_callstate_startup_check
     table = {k: v for k, v in CALLSTATE_ROUTES.items() if k not in pending}
     check_routes(app, table)  # raises naming any route with no entry and any entry with no route
-    check_alignment(table, {k: v for k, v in CALLSTATE.items() if k not in ("POST /test/reset_bank", "GET /demo/simulator", *RESERVED_ROWS, *ESCALATION_ROUTES, *pending)})  # flag rows: see test_callstate_store and test_callstate_demo_simulator
+    check_alignment(table, {k: v for k, v in CALLSTATE.items() if k not in ("POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}", *ESCALATION_ROUTES, *pending)})  # flag rows: see test_callstate_store and test_callstate_demo_simulator
     for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card"):
         spec = CALLSTATE_ROUTES[f"POST /calls/{{call_id}}/action/{n}"]
         assert (spec.action, spec.listeners, spec.static) == (f"bank.{n}", frozenset({"internal"}), False)

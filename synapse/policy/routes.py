@@ -27,10 +27,15 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     **{f"POST /calls/{{call_id}}/action/{n}": RouteSpec(f"bank.{n}", _I)
        for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card", "get_balance", "list_transactions", "open_dispute",
                  "request_order_card", "confirm_order_card", "order_card")},
+    "POST /calls/{call_id}/action/connector_call": RouteSpec("tool.connector_call", _I),
     "POST /calls/{call_id}/voice/verify": RouteSpec("call.voice_verify", _I),
     "POST /calls/{call_id}/dob": RouteSpec("call.dob_verify", _I),
     "POST /calls/{call_id}/reset_verification": RouteSpec("call.reset_verification", _I),
+    "POST /calls/{call_id}/voice/enrol": RouteSpec("call.voice_enrol", _I),
     "DELETE /calls/{call_id}/voiceprint": RouteSpec("call.forget_voiceprint", _I),
+    "POST /calls/{call_id}/forget": RouteSpec("call.forget_me", _I),
+    "POST /calls/{call_id}/chat/verify/start": RouteSpec("call.chat_verify_start", _I),
+    "POST /calls/{call_id}/chat/verify/code": RouteSpec("call.chat_verify_code", _I),
     "GET /calls/{call_id}/flow": RouteSpec("call.flow_read", _I),
     "GET /calls/{call_id}/flow/graph": RouteSpec("call.flow_graph_read", _I),
     "POST /calls/{call_id}/flow/event": RouteSpec("call.flow_event", _I),
@@ -55,6 +60,8 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "GET /staff/events": RouteSpec("staff.events_read", _I, static=True),
     "GET /staff/flows/adopted": RouteSpec("staff.flows_adopted", _I, static=True),
     "POST /staff/flows/reload": RouteSpec("staff.flows_reload", _I, static=True),
+    "POST /admin/customers/{customer_id}/forget": RouteSpec("staff.customer_forget", _I, static=True),  # the retention identity only
+    "POST /admin/customers/{customer_id}/dob_unlock": RouteSpec("staff.dob_unlock", _I, static=True),  # same identity
     "MOUNT /": RouteSpec("page.read", _P, static=True),
     "MOUNT /sdk": RouteSpec("page.read", _P, static=True),
     "GET /healthz": RouteSpec("health.read", _I, static=True),
@@ -66,9 +73,10 @@ ESCALATION_ROUTES: dict[str, RouteSpec] = {
     "GET /calls/{call_id}/directives": RouteSpec("escalation.read", _I),
     **{k: RouteSpec(a, _I, static=True) for k, a in {
         "PUT /staff/presence": "staff.presence_set", "POST /staff/heartbeat": "staff.heartbeat",
-        "POST /staff/wrapup": "staff.wrapup", "GET /staff/escalations/offers": "staff.offers_read",
+        "POST /staff/wrapup": "staff.wrapup", "GET /staff/escalations/offers": "staff.offers_read", "GET /staff/monitor": "staff.monitor_read",
         "POST /staff/escalations/{eid}/accept": "staff.escalation_accept", "POST /staff/escalations/{eid}/decline": "staff.escalation_decline",
-        "POST /staff/escalations/{eid}/say": "staff.escalation_say", "POST /staff/escalations/media": "staff.escalation_media"}.items()},
+        "POST /staff/escalations/{eid}/say": "staff.escalation_say", "POST /staff/escalations/media": "staff.escalation_media",
+        "GET /staff/routing/mode": "staff.routing_mode_read", "PUT /staff/routing/mode": "staff.routing_mode_set"}.items()},
 }
 MEMORY_ROUTES: dict[str, RouteSpec] = {}
 KNOWLEDGE_ROUTES: dict[str, RouteSpec] = {}

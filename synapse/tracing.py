@@ -68,13 +68,13 @@ _WORD = r"(?:zero|one|two|three|four|five|six|seven|eight|nine)"
 _LAST4 = re.compile(rf"(\bending\s+)(?:\d{{4}}(?!\d)|{_WORD}(?:[\s,.-]+{_WORD}){{3}}\b)", re.I)
 
 
-def mask_text(text: str) -> str:
+def mask_text(text: str, bare: bool = True) -> str:
     """The chain, in order: redact_secrets (tokens, keys, ids), redact_keypad (a run of 4 or more digits, number words,
     doubles, dashes and spaces of any kind is withheld, and every number on a line that names a secret: pin, cvv, otp),
     mask_digits (card numbers, a PIN after "pin"; not mask_output, which would turn digit words into "ending ..."), _LAST4
     (a card's last four after "ending", in digits or words), then the digit-word rule below (a long run of digit words). A
     year or an amount in content text is withheld too: failing safe costs a masked year."""
-    text = _LAST4.sub(r"\1[last four masked]", mask_digits(redact_keypad(redact_secrets(text))))
+    text = _LAST4.sub(r"\1[last four masked]", mask_digits(redact_keypad(redact_secrets(text), bare=bare)))
 
     def mask(m: re.Match) -> str:
         items = list(_ITEM_RE.finditer(m.group()))
@@ -180,10 +180,10 @@ def _mask_leaves(node, cue=False):
         return _cued(out) if cue else out
     if _is_number(node):  # request_freeze(card=1111): the last four as a JSON number
         text = str(node)
-        masked = _cued(text) if cue else mask_text(text)
+        masked = _cued(text) if cue else mask_text(text, bare=False)
         return masked if masked != text else node
     if isinstance(node, list):
-        if (digits := _digit_scalars(node)) and (masked := mask_text(joined := " ".join(digits))) != joined:
+        if (digits := _digit_scalars(node)) and (masked := mask_text(joined := " ".join(digits), bare=False)) != joined:
             return masked  # [4, 8, 2, 1], ["4", "8", "2", "1"], [48, 21], [[4, 8], [2, 1]]: one number, the whole list goes
         return [_mask_leaves(n, cue) for n in node]
     if isinstance(node, dict):

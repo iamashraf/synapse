@@ -1,13 +1,12 @@
 """WeSpeaker ONNX embedder. The model is read once, hash-checked, and loaded from those bytes (no second read of the path)."""
 import hashlib
 import logging
-import os
 from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
 
-from synapse.voiceprint import EMBEDDING_DIM, MAX_PROBE_SECONDS, MIN_PROBE_SECONDS
+from synapse.voiceprint import EMBEDDING_DIM, MAX_PROBE_SECONDS, MIN_PROBE_SECONDS, model_path as default_model_path
 from synapse.voiceprint.features import fbank, to_16k_mono, trim_silence
 
 log = logging.getLogger(__name__)
@@ -15,8 +14,8 @@ MODEL_SHA256 = "7bb2f06e9df17cdf1ef14ee8a15ab08ed28e8d0ef5054ee135741560df2ec068
 
 
 class Embedder:
-    def __init__(self, model_path: Path | None = None):
-        path = Path(model_path or os.environ.get("VOICEPRINT_MODEL") or "models/wespeaker-resnet34-lm.onnx")
+    def __init__(self, path_: Path | None = None):
+        path = Path(path_ or default_model_path())
         if path.suffix != ".onnx":
             raise ValueError("voiceprint model must be an .onnx file")
         data = path.read_bytes()

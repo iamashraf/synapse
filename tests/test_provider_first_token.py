@@ -152,6 +152,16 @@ def test_caching_true_marks_the_last_system_block_and_tool(fake, tmp_path):
 
 def test_the_login_request_carries_no_key(fake, tmp_path, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_BASE_URL", fake.url)
+    # hermetic login: the SDK reads <ANTHROPIC_CONFIG_DIR>/{active_config,configs,credentials}, not the host's profile (whose token may be expired)
+    cfgdir = tmp_path / "anthropic"
+    (cfgdir / "configs").mkdir(parents=True)
+    (cfgdir / "credentials").mkdir()
+    (cfgdir / "active_config").write_text("t")
+    (cfgdir / "configs" / "t.json").write_text(json.dumps({"version": "1.0", "authentication": {"type": "user_oauth", "client_id": "c"}}))
+    (cfgdir / "credentials" / "t.json").write_text(json.dumps({"version": "1.0", "type": "oauth_token", "access_token": "tok-FAKE", "refresh_token": "ref-FAKE", "expires_at": 4102444800}))
+    (cfgdir / "credentials" / "t.json").chmod(0o600)
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(cfgdir))
+    monkeypatch.delenv("ANTHROPIC_PROFILE", raising=False)
     key = tmp_path / "k"
     key.write_text("sk-FAKE-KEY")
     key.chmod(0o600)

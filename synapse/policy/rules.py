@@ -18,7 +18,8 @@ AGENT, CAP = F({"agent"}), F({"capability"})
 SUBJECT_READERS = F({"memory", "knowledge"})
 P6_CONDITIONS = ("bound_to_call", "call_verified", "action_allowed", "card_known", "card_owned")
 VERIFIED_CALLER = ("bound_to_call", "caller_verified")
-MEMORY_ACTIONS, KNOWLEDGE_ACTIONS = F({"memory.recall", "memory.save"}), F({"knowledge.search"})
+STRONG_CALLER = ("bound_to_call", "caller_strong")  # recall returns earlier calls: a voice match alone is not enough
+KNOWLEDGE_ACTIONS = F({"knowledge.search"})
 
 RULES: tuple[Rule, ...] = (
     Rule("P0a", F({"page.read"}), listeners=PUBLIC),
@@ -51,8 +52,13 @@ RULES: tuple[Rule, ...] = (
     # not P7's pending_for_card first: today's freeze_card answers "not confirmed" when nothing is pending, and
     # confirmed_in_window already checks that a freeze is pending for this card
     Rule("P7a", F(BANK & RUNS), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("confirmed_in_window",)),
-    Rule("P8", MEMORY_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
-    Rule("P8L", MEMORY_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=VERIFIED_CALLER, legacy=True),
+    Rule("P8", F({"memory.save"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
+    Rule("P8L", F({"memory.save"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=VERIFIED_CALLER, legacy=True),
+    Rule("P8R", F({"memory.recall"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=STRONG_CALLER),
+    Rule("P8RL", F({"memory.recall"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=STRONG_CALLER, legacy=True),
+    # a registered connector tool: the owner file's tier (default strong_verified) must be met; the per-call cap is the route's
+    Rule("P8T", F({"tool.connector_call"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
+         conditions=("bound_to_call", "call_not_ended", "connector_tier")),
     Rule("P9", F({"memory.forget"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
     Rule("P9L", F({"memory.forget"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=VERIFIED_CALLER, legacy=True),
     Rule("P10", KNOWLEDGE_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=F({"knowledge"}),
@@ -60,7 +66,8 @@ RULES: tuple[Rule, ...] = (
     Rule("P10L", KNOWLEDGE_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call", "call_not_ended"), legacy=True),
     # voice login: the worker's routes (the route refuses an ended call or too low a tier itself)
-    Rule("P5v", F({"call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint"}),
+    Rule("P5v", F({"call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
+                   "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol"}),
          listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     # flow reads: a read that may write one system flow row (lazy expiry moves a position the clock owes), as /record does
     Rule("P4f", F({"call.flow_read", "call.flow_graph_read", "call.chat_read"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
@@ -76,20 +83,24 @@ RULES: tuple[Rule, ...] = (
          listeners=INTERNAL, identities=F({"console"})),
     Rule("P31", F({"staff.call_state_read"}), listeners=INTERNAL, identities=F({"console", "e2e"})),
     Rule("P32", F({"staff.bank_counts"}), listeners=INTERNAL, identities=F({"e2e"})),  # stack.sh seed: counts only, no PII
+    Rule("P33", F({"staff.customer_forget"}), listeners=INTERNAL, identities=F({"retention"})),  # full forget: the staff/retention identity, no call binding
+    Rule("P34", F({"staff.dob_unlock"}), listeners=INTERNAL, identities=F({"retention"})),  # lifts a date-of-birth lock; audited
+    Rule("P35", F({"staff.simulator_phone"}), listeners=INTERNAL, identities=F({"console"})),  # demo only: the console's phone panel reads the pending code; the route exists only with SYNAPSE_SIMULATOR=1
     Rule("P28", F({"staff.manage"}), effect="deny"),
 ) + ESCALATION_RULES
 
 _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff", "call.joined", "call.caller_joined",
-          "memory.save", "memory.forget",
+          "memory.save", "memory.forget", "tool.connector_call",
           "escalation.raise", "escalation.cancel", "presence.set", "presence.offline", "escalation.accept",
           "escalation.decline", "call.flag", "routing.edit", "escalation.move",
           "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.voice_leg", "call.chat_send",
           "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
+          "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol", "staff.customer_forget", "staff.dob_unlock",
           "staff.flows_reload", "staff.presence_set", "staff.wrapup", "staff.escalation_accept", "staff.escalation_decline",
-          "staff.escalation_say", "staff.escalation_media"}
+          "staff.escalation_say", "staff.escalation_media", "staff.routing_mode_set"}
 ACTIONS: dict[str, ActionSpec] = {
     a: ActionSpec(state_changing=a in _SAVES or (a.startswith("bank.") and a not in ("bank.list_cards", "bank.get_balance", "bank.list_transactions")),
-                  audit_allow=a not in ("health.read", "page.read", "presence.heartbeat", "staff.heartbeat"))
+                  audit_allow=a not in ("health.read", "page.read", "presence.heartbeat", "staff.heartbeat", "staff.monitor_read"))
     for a in sorted({a for r in RULES for a in r.actions})
 }
 check_rules(RULES, ACTIONS)

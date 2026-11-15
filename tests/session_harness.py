@@ -205,9 +205,12 @@ class Harness:
                 return await plain(to)
             real.request_handoff = gated
         if self.engine_on:
-            from synapse.workers.flow_direct import DirectEngine
+            import os
+
+            from synapse.workers.flow_engine import make_engine
             from synapse.workers.flow_steps import StepRealiser
-            self.engine = DirectEngine(client or real, realiser=StepRealiser(client or real))
+            self.engine = make_engine(os.environ.get("FLOW_ENGINE", "direct"), client=client or real,
+                                      realiser=StepRealiser(client or real))  # FLOW_ENGINE=langgraph runs the same tests on it
         self.deps = CallDeps(self.call_id, client or real, FakeMemory(), evidence=self.evidence, engine=self.engine,
                          channel=self.channel)
         if self.providers is not None:  # the worker's start-up check, as prewarm stores it

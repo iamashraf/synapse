@@ -45,11 +45,16 @@
       "users.create",
       "users.disable",
       "users.reset",
+      "routing.mode",
       "flows.draft",
       "flows.publish",
       "lines.bind",
       "users.manage",
-      "teams.manage"
+      "teams.manage",
+      "studio.chat",
+      "tools.read",
+      "tools.draft",
+      "tools.transition"
     ]
   },
   "admin+agent": {
@@ -114,11 +119,16 @@
       "users.create",
       "users.disable",
       "users.reset",
+      "routing.mode",
       "flows.draft",
       "flows.publish",
       "lines.bind",
       "users.manage",
-      "teams.manage"
+      "teams.manage",
+      "studio.chat",
+      "tools.read",
+      "tools.draft",
+      "tools.transition"
     ]
   },
   "admin+supervisor": {
@@ -176,11 +186,16 @@
       "users.create",
       "users.disable",
       "users.reset",
+      "routing.mode",
       "flows.draft",
       "flows.publish",
       "lines.bind",
       "users.manage",
-      "teams.manage"
+      "teams.manage",
+      "studio.chat",
+      "tools.read",
+      "tools.draft",
+      "tools.transition"
     ]
   },
   "agent": {
@@ -261,7 +276,8 @@
       "users.read",
       "users.create",
       "users.disable",
-      "users.reset"
+      "users.reset",
+      "routing.mode"
     ]
   },
   "superuser": {
@@ -356,7 +372,8 @@
       "users.read",
       "users.create",
       "users.disable",
-      "users.reset"
+      "users.reset",
+      "routing.mode"
     ]
   }
 }

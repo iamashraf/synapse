@@ -36,24 +36,28 @@ class Impl:
         return any(specialists.state_changing(a) for a in self.call_actions)
 
 
+def T(key: str) -> str:  # the minimum tier the one table (specialists.MIN_TIER) gives this key
+    return specialists.MIN_TIER[key][0]
+
+
 IMPLS: tuple[Impl, ...] = (
     Impl("check_verification", "session", "Check keypad verification", F(), (), "unverified", 6, F(), None,
          ("verify_via_keypad",), F({"voice_auth", "policy_tier"}),
          "synapse.workers.tools.session:make_check_verification", F(), None),
-    Impl("list_cards", "lookup", "List the caller's cards", F({"list_cards"}), ("bank.list_cards",), "voice_verified", 6, F(), None,
+    Impl("list_cards", "lookup", "List the caller's cards", F({"list_cards"}), ("bank.list_cards",), T("list_cards"), 6, F(), None,
          ("verify_via_keypad", "go_by_tool_result", "keypad_note"), F({"screen_tool_result", "policy_tier"}),
          "synapse.workers.tools.lookup:make_list_cards", F(), "list_cards"),
-    Impl("recall_memory", "memory", "Recall remembered facts", F(), ("memory.recall",), "voice_verified", 4, F(), None,
+    Impl("recall_memory", "memory", "Recall remembered facts", F(), ("memory.recall",), T("memory.recall"), 4, F(), None,
          ("use_memory",), F({"memory_gate"}), "synapse.workers.tools.memory:make_recall_memory", F(), None),
     # read-only: no call-state action; the knowledge service is reached through int-3's knowledge.search row
     Impl("search_knowledge", "knowledge", "Search the bank's reference documents", F(), ("knowledge.search",), "unverified", 6,
          F(), None, ("go_by_tool_result",), F({"citation_gate", "quote_and_screen"}),
          "synapse.workers.tools.knowledge:make_search_knowledge", F(), None),
-    Impl("check_balance", "lookup", "Check the account balance", F({"get_balance"}), ("bank.get_balance",), "strong_verified", 6, F(),
+    Impl("check_balance", "lookup", "Check the account balance", F({"get_balance"}), ("bank.get_balance",), T("get_balance"), 6, F(),
          None, ("verify_via_keypad", "go_by_tool_result"), F({"screen_tool_result", "policy_tier"}),
          "synapse.workers.tools.account:make_check_balance", F(), "get_balance"),
     Impl("list_transactions", "lookup", "List recent transactions", F({"list_transactions"}), ("bank.list_transactions",),
-         "strong_verified", 6, F(), None, ("verify_via_keypad", "go_by_tool_result"), F({"screen_tool_result", "policy_tier"}),
+         T("list_transactions"), 6, F(), None, ("verify_via_keypad", "go_by_tool_result"), F({"screen_tool_result", "policy_tier"}),
          "synapse.workers.tools.account:make_list_transactions", F(), "list_transactions"),
     Impl("request_freeze", "bank_action", "Freeze a lost card", F({"request_freeze", "confirm_freeze", "freeze_card"}),
          ("bank.request_freeze", "bank.confirm_freeze", "bank.freeze_card"), "strong_verified", 2, F({"list_cards"}), "readback",
@@ -62,7 +66,7 @@ IMPLS: tuple[Impl, ...] = (
     # as request_freeze: call-state holds one pending record, the caller's yes is recorded by worker code, then order_card runs once
     Impl("order_replacement_card", "bank_action", "Order a replacement card",
          F({"request_order_card", "confirm_order_card", "order_card"}),
-         ("bank.request_order_card", "bank.confirm_order_card", "bank.order_card"), "strong_verified", 2, F({"list_cards"}), "readback",
+         ("bank.request_order_card", "bank.confirm_order_card", "bank.order_card"), T("request_order_card"), 2, F({"list_cards"}), "readback",
          ("verify_via_keypad", "go_by_tool_result"), F({"confirmation", "output_mask", "policy_ownership"}),
          "synapse.workers.tools.order:make_order_replacement_card", F(), "request_order_card"),
 )

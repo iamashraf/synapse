@@ -77,7 +77,7 @@ def test_runner_identity_only_gate_report():
 
 
 def test_assistant_identity_not_on_any_staff_action_except_its_own():
-    assert {a for a in pr.STUDIO_ACTIONS if machine("studio-assistant", a, user="dee").allow} == {"studio.read", "studio.assistant_use"}
+    assert {a for a in pr.STUDIO_ACTIONS if machine("studio-assistant", a, user="dee").allow} == {"studio.read", "studio.assistant_use", "studio.job_work"}
 
 
 def test_owner_cli_only_cosign():

@@ -1,0 +1,166 @@
+"""Registered HTTP connector tools at runtime: the agent sees a tool only while the console's registry says it may.
+
+State (console sqlite, read-only): active -> every call, canary -> only calls in TOOLS_CANARY_CALLS or the TOOLS_CANARY_PERCENT
+share (default none), draft/approved/unknown/unreadable -> hidden, and refused again at call time. The request goes through the
+egress proxy (CONNECT, so its allow-list is the gate); the URL comes from the owner's connector file, the model fills only
+validated {names}. Reply size and time are bounded; text is masked, screened and quoted before the model sees it.
+Every call first goes to call-state's connector_call gate (the caller's tier against the connector's owner-declared min_tier,
+default strong_verified, and the per-call cap); a refusal never reaches the connector. The audit file is JSONL: not tamper-evident,
+demo only; keep it on a persistent 0700 volume (see console.audit). Unset TOOLS_DB or CONSOLE_CONNECTORS_FILE: nothing is offered (the default stack)."""
+import asyncio
+import hashlib
+import logging
+import os
+import re
+import sqlite3
+import time
+from urllib.parse import quote
+
+from livekit.agents import function_tool
+
+from synapse.console.audit import JsonlAudit
+from synapse.console.tools_api import Connector, load_connectors
+from synapse.guard import mask_display
+from synapse.workers.common import safe_tool_result
+
+log = logging.getLogger(__name__)
+HEAD_MAX = 8192
+AUDIT_DEFAULT = "/var/lib/synapse/tools-audit/tools-audit.jsonl"
+
+
+class Refused(Exception):
+    def __init__(self, reason: str):
+        self.reason = reason
+
+
+class ConnectorRuntime:
+    def __init__(self, db, connectors: dict[str, Connector], proxy: tuple[str, int], audit, canary_calls=(), canary_percent=0, client=None):
+        self.db, self.connectors, self.proxy, self.audit, self.client = db, connectors, proxy, audit, client
+        self.canary_calls, self.canary_percent = set(canary_calls), canary_percent
+
+    def _audit(self, outcome, reason, call_id, tool):
+        try:
+            self.audit.write("worker", "tools.call", f"tool:{tool}", outcome, call_id=call_id, reason=reason)
+        except Exception as e:  # the row is lost, the call is not made: never an unaudited call
+            log.error("tool audit unavailable: %s", type(e).__name__)
+            raise Refused("tool_failed") from None
+
+    def visible(self, name: str, call_id: str) -> Connector | None:
+        """The connector behind `name` if this call may use the tool now. Any doubt (unreadable state) hides it, audited."""
+        try:
+            c = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True, timeout=2)
+            try:
+                row = c.execute("SELECT state, connector FROM tools WHERE name=?", (name,)).fetchone()
+            finally:
+                c.close()
+        except sqlite3.Error:
+            self._audit("refused", "tool_state_unreadable", call_id, name)
+            return None
+        if row is None or row[1] not in self.connectors:
+            return None
+        state = row[0]
+        if state == "canary":
+            in_share = int(hashlib.sha256(f"{call_id}:{name}".encode()).hexdigest(), 16) % 100 < self.canary_percent
+            state = "active" if call_id in self.canary_calls or in_share else state
+        return self.connectors[row[1]] if state == "active" else None
+
+    def names(self) -> list[str]:
+        c = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True, timeout=2)
+        try:
+            return [r[0] for r in c.execute("SELECT name FROM tools WHERE connector IS NOT NULL AND state IN ('canary','active')")]
+        finally:
+            c.close()
+
+    async def call(self, name: str, call_id: str, args: dict) -> str:
+        conn = self.visible(name, call_id)
+        if conn is None:
+            self._audit("refused", "tool_inactive", call_id, name)
+            return "That tool is not available."
+        want = dict(conn.params)
+        if set(args) != set(want) or not all(isinstance(v, str) and re.fullmatch(want[k], v) for k, v in args.items()):
+            self._audit("refused", "tool_bad_params", call_id, name)
+            return "Those details were not valid for this tool."
+        try:  # call-state decides tier and cap; the tier floor is conn.min_tier, read from the owner's file at start-up, never from args; no client or no answer is a refusal (fail closed)
+            gate = await self.client.connector_call(name, conn.min_tier)
+        except Exception:
+            gate = {"refused": "gate unavailable"}
+        if "refused" in gate:
+            why = gate["refused"]
+            self._audit("refused", "tool_cap" if "cap" in why else "tool_tier" if "tier" in why else "tool_denied", call_id, name)
+            return "That tool is not available."
+        path = conn.path.format(**{k: quote(v, safe="") for k, v in args.items()})
+        try:
+            body = await asyncio.wait_for(self._fetch(conn, path), conn.timeout)
+        except (Refused, OSError, TimeoutError, ValueError):
+            self._audit("error", "tool_failed", call_id, name)
+            return "The lookup did not work."
+        self._audit("success", "tool_ok", call_id, name)
+        return safe_tool_result(mask_display(body.decode("utf-8", "replace")))
+
+    async def _fetch(self, c: Connector, path: str) -> bytes:
+        r, w = await asyncio.open_connection(*self.proxy)
+        try:
+            w.write(f"CONNECT {c.host}:{c.port} HTTP/1.1\r\nHost: {c.host}:{c.port}\r\n\r\n".encode())
+            head = await r.readuntil(b"\r\n\r\n")
+            if not head.startswith((b"HTTP/1.1 200", b"HTTP/1.0 200")):
+                raise Refused("egress")  # the proxy's allow-list said no
+            if c.scheme == "https":
+                from synapse.tls.files import public_context
+                await w.start_tls(public_context(), server_hostname=c.host)
+            w.write(f"GET {path} HTTP/1.0\r\nHost: {c.host}\r\nAccept: text/plain, application/json\r\nConnection: close\r\n\r\n".encode())
+            data = b""
+            while chunk := await r.read(4096):
+                data += chunk
+                if len(data) > HEAD_MAX + c.max_bytes:
+                    raise Refused("too_large")
+            head, sep, body = data.partition(b"\r\n\r\n")
+            if not sep or not head.startswith((b"HTTP/1.0 200", b"HTTP/1.1 200")) or len(body) > c.max_bytes:
+                raise Refused("bad_reply")
+            return body
+        finally:
+            w.close()
+
+    def _runner(self, name: str, call_id: str):
+        async def run(raw_arguments: dict) -> str:
+            return await self.call(name, call_id, raw_arguments)
+        return run
+
+    def tools(self, call_id: str) -> list:
+        out = []
+        try:
+            names = self.names()
+        except sqlite3.Error:  # unreadable registry: nothing is offered
+            self._audit("refused", "tool_state_unreadable", call_id, "*")
+            return []
+        for n in names:
+            if (c := self.visible(n, call_id)) is None:
+                continue
+            schema = {"name": n, "description": f"Registered connector tool {n}.",
+                      "parameters": {"type": "object", "additionalProperties": False, "required": [k for k, _ in c.params],
+                                     "properties": {k: {"type": "string"} for k, _ in c.params}}}
+
+            out.append(function_tool(self._runner(n, call_id), raw_schema=schema))
+        return out
+
+
+def from_env(env=os.environ, client=None) -> ConnectorRuntime | None:
+    if not (env.get("TOOLS_DB") and env.get("CONSOLE_CONNECTORS_FILE")):
+        return None
+    host, _, port = env.get("TOOLS_EGRESS_PROXY", "egress:3128").rpartition(":")
+    return ConnectorRuntime(env["TOOLS_DB"], load_connectors(env["CONSOLE_CONNECTORS_FILE"]), (host, int(port)),
+                            JsonlAudit(env.get("TOOLS_AUDIT_FILE", AUDIT_DEFAULT), time.time,
+                                       int(env.get("TOOLS_AUDIT_MAX_BYTES", "10000000"))),
+                            [x for x in env.get("TOOLS_CANARY_CALLS", "").split(",") if x], int(env.get("TOOLS_CANARY_PERCENT", "0")), client)
+
+
+def for_call(call_id: str, client) -> list:
+    try:
+        rt = from_env(client=client)
+        return rt.tools(call_id) if rt else []
+    except Exception as e:  # bad owner config or env, or tools() failing (unreadable DB with a dead audit sink): no tools this call, the service keeps running, one audited row
+        log.error("connector tools disabled: %s", type(e).__name__)
+        try:
+            JsonlAudit(os.environ.get("TOOLS_AUDIT_FILE", AUDIT_DEFAULT), time.time).write("worker", "tools.call", "tool:*", "refused", call_id=call_id, reason="tool_config_invalid")
+        except Exception:
+            pass  # the log line above is what is left
+        return []

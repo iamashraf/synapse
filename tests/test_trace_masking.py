@@ -29,7 +29,7 @@ class CardsWithNumber:
         pass
 
     async def get_record(self):
-        return {"tier": "verified"}
+        return {"tier": "strong_verified"}
 
     async def list_cards(self):
         return {"cards": [{"card": "card-1", "kind": f"debit {self.said}", "last4": "1111", "status": "active"}]}

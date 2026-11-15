@@ -98,3 +98,26 @@ def test_a_full_queue_drops_lines_and_logs_it(monkeypatch, caplog):
     with caplog.at_level(logging.WARNING):
         run(monkeypatch, lambda h: [h(message("user", f"line {i}")) for i in range(agent.TRANSCRIPT_QUEUE + 5)], post, hold=0.01)
     assert "transcript line dropped" in caplog.text
+
+
+def test_agent_cue_masks_split_pin_in_the_model_copy(monkeypatch):
+    """The agent asks for a PIN, the caller gives it in pieces: the model-bound text has no digits. Mutant: agent line not fed to cue state."""
+    from synapse.guard import cue_state
+    from synapse.workers.common import guard_turn
+
+    async def post(self, who, text, origin=None):
+        return True
+
+    def turn(text):
+        m = SimpleNamespace(text_content=text, content=[text])
+        guard_turn(m, "c1")
+        return m.content[0]
+    seen = []
+
+    def send(handler):
+        handler(message("assistant", "please say your PIN"))
+        seen.extend(turn(t) for t in ("four eight", "two one"))
+    cue_state.d.clear()
+    run(monkeypatch, send, post)
+    cue_state.d.clear()
+    assert seen == ["[number withheld]"] * 2

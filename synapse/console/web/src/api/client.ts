@@ -1,6 +1,6 @@
 import { ApiError } from './errors';
 import type { Endpoint, PathParams } from './endpoints';
-import { fetchTransport, type Scenario, type Transport } from './transport';
+import { fetchTransport, type Scenario, type Transport, type TransportRequest } from './transport';
 import { ShapeError } from './validate';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -25,12 +25,25 @@ export function setTransport(next: Transport | undefined): void {
   transport = next;
 }
 
+/** A feature's fake routes. Answers its own paths, returns undefined for the rest. Features add one only behind the VITE_FIXTURES check. */
+export type FixtureLayer = (request: TransportRequest) => Promise<Response | undefined>;
+const fixtureLayers: FixtureLayer[] = [];
+export function addFixtureLayer(layer: FixtureLayer): void {
+  fixtureLayers.push(layer);
+}
+
 async function activeTransport(): Promise<Transport> {
   if (transport) return transport;
   // The check is spelled out here so a normal build drops the fixture import entirely.
   if (import.meta.env.VITE_FIXTURES === '1') {
     const { fixtureTransport } = await import('./fixtures/transport');
-    transport = fixtureTransport;
+    transport = async (request) => {
+      for (const layer of fixtureLayers) {
+        const answer = await layer(request);
+        if (answer) return answer;
+      }
+      return fixtureTransport(request);
+    };
   } else {
     transport = fetchTransport;
   }

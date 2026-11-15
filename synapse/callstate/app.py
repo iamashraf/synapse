@@ -388,6 +388,11 @@ class ActionBody(BaseModel):
     reason: str = Field("", max_length=200)  # open_dispute: the caller's words, stored as data
 
 
+class ConnectorBody(BaseModel):
+    tool: str = Field(max_length=64, pattern=r"^[a-z][a-z0-9_]*$")  # the registered tool's name
+    need: str = Field("", max_length=32)  # the owner file's tier for its connector; "" or unknown means the table's strong_verified
+
+
 def call_facts(call: dict) -> CallFacts:
     return CallFacts(call["state"], call["customer_id"], call["pending_handoff"], call["pending"], call["handles"], call["record"])
 
@@ -585,6 +590,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     max_clients = env_setting("CALL_LIMIT_MAX_CLIENTS", "10000", int, 1)
     per_client = env_setting("MAX_CALLS_PER_CLIENT", "3", int, 1)
     token_ttl = env_setting("CALL_TOKEN_TTL", "600", float, 60, 3600)
+    connector_cap = env_setting("CONNECTOR_MAX_CALLS", "5", int, 1)  # connector tool calls one call may make
     port = env_setting("CALLSTATE_PORT", "8800", int, 1, 65535)
     names = ["127.0.0.1", "localhost"]
     # the call page is served by this app, so its origin is the loopback names and the port this service listens on
@@ -1764,6 +1770,27 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if flow and name not in READS:
                 result = {**result, "flow": flow_view(call)}
         return result
+
+    @app.post("/calls/{call_id}/action/connector_call")
+    def connector_call(call_id: str, body: ConnectorBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
+        """The gate for a registered connector tool, before the worker fetches: the tier policy, then the per-call cap."""
+        action = "tool.connector_call"
+        subject = worker_subject(request, call_id, authorization, action)
+        customer = calls[call_id]["customer_id"]
+        with recorded(request, subject, action, call_id, customer, body.tool) as armed, mutate(call_id) as call:
+            check_caller(call, x_caller_sid)
+            d = decider.decide(request, subject, action, Resource("call", call_id, attrs={"need": body.need}),
+                               decider.ctx(call_facts(call)), call_id=call_id, customer=customer, resource_ref=body.tool)
+            if not d.allow:
+                audit(call, action, "refused", d.reason)
+                raise HTTPException(403, d.reason)
+            armed.on = True
+            if call.get("connector_calls", 0) >= connector_cap:
+                audit(call, action, "refused", "call cap reached")
+                raise HTTPException(403, "call cap reached")
+            call["connector_calls"] = call.get("connector_calls", 0) + 1
+            audit(call, action, "allowed", body.tool)
+            return {"ok": True}
 
     @app.post("/calls/{call_id}/action/list_cards")
     def list_cards(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),

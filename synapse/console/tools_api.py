@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from synapse.egress.proxy import parse_connect
 from synapse.guard import mask_display
+from synapse.specialists import TIERS
 from synapse.studio import catalogue
 from . import store
 from .auth import Subject, audit, require
@@ -32,6 +33,13 @@ class Connector:
     id: str
     host: str
     port: int
+    path: str = "/"  # URL template, e.g. "/customers/{cid}": the OWNER's; the model only fills the {names}
+    params: tuple[tuple[str, str], ...] = ()  # (name, regex the whole value must match)
+    scheme: str = "https"
+    max_bytes: int = 8192
+    timeout: float = 3.0
+    data_class: str = "customer_data"  # "public" or "customer_data"; anything undeclared is customer data
+    min_tier: str = "strong_verified"  # the caller tier this connector's tools need; undeclared is the strictest (fail closed)
 
 
 def load_connectors(path: Path | str | None) -> dict[str, Connector]:
@@ -43,7 +51,14 @@ def load_connectors(path: Path | str | None) -> dict[str, Connector]:
         host, port = parse_connect(f"CONNECT {e['host']}:{e['port']} HTTP/1.1".encode())  # the egress proxy's own host rules
         if not NAME.fullmatch(e["id"]) or e["id"] in out:
             raise ValueError("connector ids are unique names")
-        out[e["id"]] = Connector(e["id"], host, port)
+        c = Connector(e["id"], host, port, e.get("path", "/"), tuple(sorted(e.get("params", {}).items())),
+                      e.get("scheme", "https"), int(e.get("max_bytes", 8192)), float(e.get("timeout", 3.0)),
+                      e.get("data_class", "customer_data"), e.get("min_tier", "strong_verified"))
+        if c.data_class not in ("public", "customer_data") or c.min_tier not in TIERS or (c.data_class == "customer_data" and c.min_tier == "unverified"):
+            raise ValueError("data_class is public or customer_data; min_tier a known tier, and customer data needs a verified one")
+        if c.scheme not in ("http", "https") or not c.path.startswith("/") or set(re.findall(r"{(\w+)}", c.path)) != {k for k, _ in c.params}:
+            raise ValueError("a connector path starts with / and names exactly its params")
+        out[c.id] = c
     return out
 
 

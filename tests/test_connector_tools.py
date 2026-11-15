@@ -1,0 +1,237 @@
+"""Registered connector tools at runtime: state-gated exposure, the egress path, bounded masked results, audit rows."""
+import asyncio
+import json
+import threading
+
+import pytest
+
+from console_fixtures import Env
+from fake_llm import call, say
+from session_harness import lost_card_harness
+from synapse.console import audit as audit_module
+from synapse.console.audit import JsonlAudit
+from synapse.console.tools_api import ToolsConfig, load_connectors
+from synapse.egress.proxy import Policy, open_servers
+from synapse.guard import mask_display
+from synapse.workers import connector_tools
+from synapse.workers.common import safe_tool_result
+
+BODY = "Customer C1001 tier gold. Card on file 4111 1111 1111 1111."
+HOST = "crm.example.com"
+
+
+class World:
+    """A fake CRM and the real egress proxy (its resolver pointed at loopback) on a loop in a thread."""
+
+    def __init__(self, allow=True):
+        self.hits, self.loop, self.ready = [], asyncio.new_event_loop(), threading.Event()
+        self.allow = allow
+        threading.Thread(target=self.loop.run_until_complete, args=(self.main(),), daemon=True).start()
+        self.ready.wait(5)
+
+    async def main(self):
+        async def crm(r, w):
+            line = (await r.readline()).decode()
+            while (await r.readline()) not in (b"\r\n", b""):
+                pass
+            self.hits.append(line.split()[1])
+            body = ("x" * 5000 if "C9999" in line else BODY).encode()
+            w.write(b"HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\n" + body)
+            await w.drain()
+            w.close()
+        self.crm = await asyncio.start_server(crm, "127.0.0.1", 0)
+        self.port = self.crm.sockets[0].getsockname()[1]
+
+        async def local(host, port):
+            return "127.0.0.1"
+        allow = {(HOST, self.port)} if self.allow else {("other.example.com", 443)}
+        self.proxy = (await open_servers(Policy(frozenset(allow)), "127.0.0.1", 0, resolver=local))[0]
+        self.proxy_port = self.proxy.sockets[0].getsockname()[1]
+        self.ready.set()
+        await asyncio.Event().wait()
+
+
+def setup(tmp_path, monkeypatch, allow=True, percent=0, calls="", **conn):
+    w = World(allow)
+    f = tmp_path / "connectors.json"
+    f.write_text(json.dumps({"connectors": [{"id": "crm", "host": HOST, "port": w.port, "scheme": "http", "path": "/customers/{cid}",
+                                             "params": {"cid": "C[0-9]{4}"}, "max_bytes": 2000, "timeout": 2, **conn}]}))
+    env = Env(tmp_path, tools=ToolsConfig(load_connectors(f)))
+    for k, v in {"TOOLS_DB": str(tmp_path / "console" / "console.sqlite3"), "CONSOLE_CONNECTORS_FILE": str(f),
+                 "TOOLS_EGRESS_PROXY": f"127.0.0.1:{w.proxy_port}", "TOOLS_AUDIT_FILE": str(tmp_path / "tools-audit.jsonl"),
+                 "TOOLS_CANARY_PERCENT": str(percent), "TOOLS_CANARY_CALLS": calls}.items():
+        monkeypatch.setenv(k, v)
+    env.admin.post("/api/tools", json={"name": "lookup_crm", "title": "CRM", "connector": "crm"}, headers=env.admin.h)
+    return w, env
+
+
+class _Open:  # a call-state gate that allows (the real one is exercised through the harness below)
+    async def connector_call(self, tool, need):
+        return {"ok": True}
+
+
+OPEN = _Open()
+
+
+def move(env, *verbs):
+    for v in verbs:
+        assert env.admin.post(f"/api/tools/lookup_crm/{v}", headers=env.admin.h).status_code == 200
+
+
+def offered(call_id="c1"):
+    return [t.id for t in connector_tools.for_call(call_id, None)]
+
+
+def audit_rows(tmp_path):
+    p = tmp_path / "tools-audit.jsonl"
+    return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
+
+
+def load_connectors_text(d):
+    import tempfile
+    from pathlib import Path
+    p = Path(tempfile.mkdtemp()) / "c.json"
+    p.write_text(json.dumps(d))
+    return load_connectors(p)
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def test_default_stack_offers_nothing(monkeypatch):
+    monkeypatch.delenv("TOOLS_DB", raising=False)
+    assert connector_tools.for_call("c1", None) == []
+
+
+def test_only_active_is_offered_canary_only_to_its_share_and_a_draft_cannot_be_called(tmp_path, monkeypatch):
+    w, env = setup(tmp_path, monkeypatch)
+    assert offered() == []
+    rt = connector_tools.from_env(client=OPEN)
+    assert run(rt.call("lookup_crm", "c1", {"cid": "C1001"})) == "That tool is not available."  # draft: refused at call time too
+    move(env, "approve")
+    assert offered() == [] and run(rt.call("lookup_crm", "c1", {"cid": "C1001"})) == "That tool is not available."
+    move(env, "canary")
+    assert offered() == []  # canary, no share configured
+    monkeypatch.setenv("TOOLS_CANARY_CALLS", "c1")
+    assert offered("c1") == ["lookup_crm"] and offered("c2") == []
+    monkeypatch.setenv("TOOLS_CANARY_CALLS", "")
+    monkeypatch.setenv("TOOLS_CANARY_PERCENT", "100")
+    assert offered("c2") == ["lookup_crm"]
+    move(env, "activate")
+    monkeypatch.setenv("TOOLS_CANARY_PERCENT", "0")
+    assert offered("c3") == ["lookup_crm"]
+    assert w.hits == []  # nothing reached the connector before the tool was allowed
+    assert [r["reason"] for r in audit_rows(tmp_path)].count("tool_inactive") == 2
+
+
+def test_unreadable_state_hides_the_tool_and_is_audited(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    monkeypatch.setenv("TOOLS_DB", str(tmp_path / "missing" / "x.sqlite3"))
+    assert offered() == []
+    assert audit_rows(tmp_path)[-1]["reason"] == "tool_state_unreadable"
+
+
+def test_call_is_masked_quoted_bounded_validated_and_audited_without_payload(tmp_path, monkeypatch):
+    w, env = setup(tmp_path, monkeypatch)
+    move(env, "approve", "canary", "activate")
+    rt = connector_tools.from_env(client=OPEN)
+    out = run(rt.call("lookup_crm", "c1", {"cid": "C1001"}))
+    assert out == safe_tool_result(mask_display(BODY)) and "4111 1111 1111 1111" not in out and "gold" in out
+    assert w.hits == ["/customers/C1001"]
+    assert run(rt.call("lookup_crm", "c1", {"cid": "C9999"})) == "The lookup did not work."  # 5000 bytes > max_bytes 2000
+    for bad in ({"cid": "../etc"}, {"cid": "C1001", "x": "y"}, {}):
+        assert run(rt.call("lookup_crm", "c1", bad)) == "Those details were not valid for this tool."
+    assert len(w.hits) == 2
+    rows = audit_rows(tmp_path)
+    assert [r["reason"] for r in rows] == ["tool_ok", "tool_failed", "tool_bad_params", "tool_bad_params", "tool_bad_params"]
+    assert "gold" not in json.dumps(rows) and "C1001" not in json.dumps(rows)
+
+
+def test_egress_allow_list_is_the_gate(tmp_path, monkeypatch):
+    w, env = setup(tmp_path, monkeypatch, allow=False)
+    move(env, "approve", "canary", "activate")
+    assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"})) == "The lookup did not work."
+    assert w.hits == []
+
+
+def test_end_to_end_admin_approves_canary_active_agent_calls_and_reply_is_grounded(tmp_path, monkeypatch):
+    w, env = setup(tmp_path, monkeypatch, percent=100)
+    h0 = lost_card_harness(tmp_path / "a", responses=[say("hi", "ok")])
+    h0.run("hi")
+    assert "lookup_crm" not in h0.llm.tools[-1]  # draft: the model is never offered it
+    move(env, "approve", "canary", "activate")
+    result = safe_tool_result(mask_display(BODY))
+    h = lost_card_harness(tmp_path / "b", responses=[call("who", "lookup_crm", cid="C1001"),
+                                                     say(result, "The customer is on the gold tier.")])
+    h.run("who")
+    assert "lookup_crm" in h.llm.tools[0] and h.tool_outputs() == [result]
+    assert "gold tier" in h.assistant_texts()[-1] and w.hits == ["/customers/C1001"]
+    assert audit_rows(tmp_path)[-1]["reason"] == "tool_ok"
+
+
+def active_crm(tmp_path, monkeypatch, **conn):
+    tmp_path.mkdir()
+    w, env = setup(tmp_path, monkeypatch, percent=100, **conn)
+    move(env, "approve", "canary", "activate")
+    return w
+
+
+def ask(tmp_path, verified, n=1):
+    h = lost_card_harness(tmp_path, verified=verified, responses=[call("who", "lookup_crm", cid="C1001"), say("x", "done")] * n)
+    for _ in range(n):  # one tool call per turn
+        h.run("who")
+    return h
+
+
+def test_unverified_caller_is_refused_for_customer_data_and_nothing_is_fetched(tmp_path, monkeypatch):
+    w = active_crm(tmp_path / "a", monkeypatch, data_class="customer_data")  # an undeclared min_tier is the same
+    h = ask(tmp_path / "h", verified=False)
+    assert h.tool_outputs() == ["That tool is not available."] and w.hits == []
+    assert audit_rows(tmp_path / "a")[-1]["reason"] == "tool_tier"
+
+
+def test_verified_caller_is_allowed(tmp_path, monkeypatch):
+    w = active_crm(tmp_path / "a", monkeypatch)
+    h = ask(tmp_path / "h", verified=True)
+    assert "gold" in h.tool_outputs()[0] and w.hits == ["/customers/C1001"]
+
+
+def test_undeclared_connector_is_customer_data_at_strong_verified():
+    c = load_connectors_text({"connectors": [{"id": "crm", "host": HOST, "port": 443, "path": "/a"}]})["crm"]
+    assert (c.data_class, c.min_tier) == ("customer_data", "strong_verified")
+    for bad in ({"data_class": "secret"}, {"min_tier": "root"}, {"min_tier": "unverified"}):  # customer data cannot be declared open
+        with pytest.raises(ValueError):
+            load_connectors_text({"connectors": [{"id": "crm", "host": HOST, "port": 443, "path": "/a", **bad}]})
+    assert load_connectors_text({"connectors": [{"id": "p", "host": HOST, "port": 443, "path": "/a", "data_class": "public",
+                                                 "min_tier": "unverified"}]})["p"].min_tier == "unverified"
+
+
+def test_public_connector_declared_open_serves_an_unverified_caller(tmp_path, monkeypatch):
+    w = active_crm(tmp_path / "a", monkeypatch, data_class="public", min_tier="unverified")
+    ask(tmp_path / "h", verified=False)
+    assert w.hits == ["/customers/C1001"]
+
+
+def test_per_call_cap_is_enforced_server_side_and_audited(tmp_path, monkeypatch):
+    monkeypatch.setenv("CONNECTOR_MAX_CALLS", "2")
+    w = active_crm(tmp_path / "a", monkeypatch)
+    h = ask(tmp_path / "h", verified=True, n=3)
+    assert len(w.hits) == 2 and h.tool_outputs()[-1] == "That tool is not available."
+    assert audit_rows(tmp_path / "a")[-1]["reason"] == "tool_cap"
+
+
+def test_audit_dir_is_0700_and_the_file_rotates_by_size(tmp_path):
+    a = JsonlAudit(tmp_path / "new" / "audit.jsonl", lambda: 0, max_bytes=300)
+    for _ in range(6):
+        a.write("worker", "tools.call", "tool:x", "success", call_id="c1", reason="tool_ok")
+    assert (tmp_path / "new").stat().st_mode & 0o777 == 0o700
+    d = tmp_path / "new"
+    assert (d / "audit.jsonl.1").exists() and (d / "audit.jsonl").stat().st_size < 600
+    assert "NOT tamper-evident" in audit_module.__doc__
+
+
+def test_unknown_or_empty_tier_from_the_worker_is_strong_verified(tmp_path):
+    h = lost_card_harness(tmp_path, verified=False)
+    for need in ("", "bogus"):
+        assert h.runner.run(h._real_client.connector_call("lookup_crm", need)) == {"refused": "tier too low"}

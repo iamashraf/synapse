@@ -1,4 +1,4 @@
-"""python -m synapse.control: the observer service. CALLSTATE_URL, STAFF_TOKEN_FILE (read-only feed), CONTROL_TOKEN_FILE."""
+"""python -m synapse.control: the observer service. CALLSTATE_URL, STAFF_TOKEN_FILE (read-only feed)."""
 import asyncio
 import logging
 import os
@@ -18,10 +18,9 @@ async def main() -> None:
     logging.basicConfig(level=logging.INFO)
     url = os.environ["CALLSTATE_URL"]
     staff = read_secret_file(os.environ["STAFF_TOKEN_FILE"], entry="STAFF_TOKEN_FILE").reveal()
-    ctl = read_secret_file(os.environ["CONTROL_TOKEN_FILE"], entry="CONTROL_TOKEN_FILE").reveal()
     prompts = observer_prompts()
     model = LedgerModel(prompts=prompts, ledger=UsageLedger())
-    engine = Engine(model, SignalOnly(CallStateControl(url, ctl, async_transport(url))), NoTextSink(), trace.get_tracer("synapse.observer"), prompts, guard=False)
+    engine = Engine(model, SignalOnly(CallStateControl(url, "", async_transport(url))), NoTextSink(), trace.get_tracer("synapse.observer"), prompts, guard=False)
     svc, stop = ObserverService(engine), asyncio.Event()
     async with feed_client(url, staff) as http:
         await asyncio.gather(poll(svc, http, stop), svc.run(stop))

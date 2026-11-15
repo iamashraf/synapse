@@ -371,7 +371,7 @@ services:
   # Langfuse: the trace store and viewer. Only the web page is published, on loopback. The four stores sit on lfdata, which no
   # Synapse service joins. Web and worker also join offline so Synapse services can send spans to http://langfuse-web:3000.
   # The observer (piece 9): scores masked call lines off the call path. Behind the profile `observer`, so `stack.sh up` does not start it.
-  # Needs .secrets/staff/token (read the masked feed) and .secrets/control/token; it writes only signals. OBSERVER_SPEND_CAP_USD caps model spend.
+  # Needs the staff token (results/stack/staff_token, made by stack.sh) to read the masked feed; it writes only signals. OBSERVER_SPEND_CAP_USD caps model spend.
   observer:
     <<: *hardened
     profiles: [observer]
@@ -384,11 +384,9 @@ services:
     environment:
       CALLSTATE_URL: http://callstate:8800
       STAFF_TOKEN_FILE: /run/observer/staff
-      CONTROL_TOKEN_FILE: /run/observer/control
       OBSERVER_SPEND_CAP_USD: ${OBSERVER_SPEND_CAP_USD:-2}
     volumes:
-      - ../.secrets/staff/token:/run/observer/staff:ro
-      - ../.secrets/control/token:/run/observer/control:ro
+      - ../results/stack/staff_token:/run/observer/staff:ro
 
   langfuse-web:
     <<: *langfuse-app

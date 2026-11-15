@@ -64,9 +64,8 @@ export default function QualityListScreen() {
       {held > 0 && (
         <Banner tone="ai" title={m.list.newCalls(held)} action={<Button size="sm" onClick={() => { if (latest) setSnap({ state, rows: order(latest) }); }}>{m.list.show}</Button>} />
       )}
-      {query.isError ? (
-        <Problem error={query.error} onRetry={() => { void query.refetch(); }} />
-      ) : snap?.state === state ? (
+      {query.isError && <Problem error={query.error} onRetry={() => { void query.refetch(); }} />}
+      {snap?.state === state ? (
         <Table
           label={m.list.tableLabel}
           columns={columns}
@@ -76,7 +75,7 @@ export default function QualityListScreen() {
           onActivate={(r) => { navigate(href('/quality/:cid', { cid: r.call_id })); }}
           empty={<EmptyState title={m.list.empty[state].title}>{m.list.empty[state].body}</EmptyState>}
         />
-      ) : (
+      ) : query.isError ? null : (
         <SkeletonRows label={m.list.loading} />
       )}
     </div>

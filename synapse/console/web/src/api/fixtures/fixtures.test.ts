@@ -18,11 +18,11 @@ describe('fixture API', () => {
     const agent = await request(endpoints.me);
     expect(agent.permissions).toEqual(['calls.read', 'desk.handle']);
     setFixtureUser('supervisor');
-    expect((await request(endpoints.me)).permissions).toEqual(['calls.read', 'calls.watch', 'flows.read', 'lines.read', 'routing.mode']);
+    expect((await request(endpoints.me)).permissions).toEqual(['calls.read', 'calls.watch', 'flows.read', 'lines.read', 'routing.mode', 'reviews.read', 'reviews.score']);
     setFixtureUser('admin');
     const admin = await request(endpoints.me);
     // Admins hold no calls.* permission (contract v1.6b).
-    expect(admin.permissions).toEqual(['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'retrieval.read', 'retrieval.write']);
+    expect(admin.permissions).toEqual(['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'retrieval.read', 'retrieval.write', 'reviews.read', 'reviews.score']);
     expect(admin.role).toBe('admin');
     expect(admin.nav.map((entry) => entry.path)).toContain('/flows');
   });

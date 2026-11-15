@@ -1,5 +1,5 @@
-import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { setFixtureLatency, setFixtureUser } from '@/api/fixtures/control';
@@ -8,10 +8,11 @@ import { ParamsProvider, RouterProvider, ToastProvider } from '@/ui';
 import { allFixtureWire, fixtureControl, resetQualityFixtures } from './fixtureApi';
 import QualityReviewScreen from './QualityReviewScreen';
 
+let client: QueryClient;
 function mount(cid = 'q-1001') {
   window.history.replaceState(null, '', `/quality/${cid}`);
   render(
-    <QueryClientProvider client={testQueryClient()}>
+    <QueryClientProvider client={(client = testQueryClient())}>
       <RouterProvider>
         <ToastProvider>
           <ParamsProvider pattern="/quality/:cid" params={{ cid }}><QualityReviewScreen /></ParamsProvider>
@@ -88,6 +89,7 @@ describe('quality review', () => {
     fixtureControl.conflict = true;
     await userEvent.click(save());
     expect(await screen.findByText(/Someone else scored this call while you were reading/)).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toMatch(/Someone else scored/);
     await waitFor(() => { expect(within(group('Tone')).getByRole('radio', { name: 'No' }).getAttribute('aria-checked')).toBe('true'); });
     await userEvent.click(screen.getByText('Your edits'));
     expect(screen.getByText('my words')).toBeTruthy();
@@ -145,6 +147,13 @@ describe('quality review', () => {
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
+  it.each(['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,x', '//evil.test/t'])('refuses a trace_url of %s', async (url) => {
+    fixtureControl.traceUrl = url;
+    mount();
+    expect(await screen.findByText('No trace for this call')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Open trace/ })).toBeNull();
+  });
+
   it('says so when there is no trace', async () => {
     fixtureControl.noTrace = true;
     mount();
@@ -181,5 +190,25 @@ describe('quality review', () => {
 describe('fixtures', () => {
   it('hold no run of 6 or more digits', () => {
     expect(JSON.stringify(allFixtureWire())).not.toMatch(/\d{6,}/);
+  });
+
+  it('lets me go back without the leave dialog once the score is saved', async () => {
+    mount();
+    await screen.findByRole('log');
+    await scoreAll();
+    await userEvent.click(save());
+    await screen.findByText(/Scored by Sol Supervisor/);
+    await userEvent.click(screen.getByRole('link', { name: /Back|Calls/ }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(window.location.pathname).toBe('/quality');
+  });
+
+  it('keeps the review on screen and shows the error when a refetch fails', async () => {
+    mount();
+    await screen.findByRole('log');
+    fixtureControl.scenario = 'error';
+    await act(async () => { await client.invalidateQueries(); });
+    expect(await screen.findByText('Error ref e-7f31c2')).toBeTruthy();
+    expect(screen.getByRole('log')).toBeTruthy();
   });
 });

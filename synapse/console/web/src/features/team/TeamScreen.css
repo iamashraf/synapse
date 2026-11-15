@@ -1,6 +1,8 @@
 /* Team screen. Tokens only. */
 .team { display: grid; gap: var(--s-4); }
-.team .team-dim { opacity: 0.6; display: grid; gap: var(--s-4); }
+.team .team-dim { display: grid; gap: var(--s-4); }
+/* Stale data stays at full contrast; the warning pill and banner carry the state. */
+.team-dim .panel, .team-dim .tile { background: var(--bg-sunken); }
 .team .team-dim > * { min-width: 0; }
 .team-strip { display: flex; gap: var(--s-2); flex-wrap: wrap; list-style: none; margin: 0; padding: 0; }
 .team-strip li {

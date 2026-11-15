@@ -201,4 +201,12 @@ describe('queue screen', () => {
     expect(screen.getAllByTestId(queueTestIds.waitingRow)).toHaveLength(2);
     expect(screen.getAllByTestId(queueTestIds.agentRow)).toHaveLength(5);
   });
+
+  it('shows presence in the same tones as the Team screen', async () => {
+    await openQueue();
+    const tone = (word: string) => screen.getAllByText(word).map((e) => e.closest('.pill')?.className ?? '').find((c) => c.includes('tone-')) ?? '';
+    expect(tone('On a call')).toContain('tone-human');
+    expect(tone('Wrapping up')).toContain('tone-warning');
+    expect(tone('Not ready')).toContain('tone-unverified');
+  });
 });

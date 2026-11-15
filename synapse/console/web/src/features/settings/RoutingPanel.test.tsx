@@ -147,7 +147,7 @@ describe('routing panel', () => {
     await userEvent.click(screen.getByRole('button', { name: m.change }));
     await userEvent.click(screen.getByRole('button', { name: m.confirm(m.modes[1].name) }));
     expect((await screen.findAllByText(m.conflict.title)).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('status').some((e) => e.textContent?.includes(m.conflict.title))).toBe(true);
+    expect(screen.getAllByRole('status').some((e) => e.textContent.includes(m.conflict.title))).toBe(true);
     expect(await screen.findByText(m.lastChange('zed', formatDateTime(1_700_000_000_000)))).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByText(m.saved(m.modes[1].name))).toBeNull();

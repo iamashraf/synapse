@@ -1,5 +1,6 @@
 // Pure core of the live-run runner (e2e/live-run.mjs): labelled batches, hard spend guard, load precheck, report. No I/O here.
 import { THRESHOLDS, compare, summarize, verdict } from './first-speech.mjs';
+import { okUsd } from './spend-store.mjs';
 
 export const APPROVED_CAP_USD = 8;
 export const ENGINE_LIMIT_MS = 50; // W5: langgraph median reply delay may exceed direct by this much at most
@@ -16,7 +17,7 @@ export const BATCHES = {
 
 export function resolveCap(requested, allowAbove) {
   if (requested == null) return APPROVED_CAP_USD;
-  if (!(requested > 0)) throw new Error('cap must be a positive number of USD');
+  if (!okUsd(requested) || !(requested > 0)) throw new Error('cap must be a positive number of USD');
   if (requested > APPROVED_CAP_USD && !allowAbove) throw new Error(`cap ${requested} is above the approved ${APPROVED_CAP_USD} USD: pass --allow-cap-above-approved`);
   return requested;
 }
@@ -49,6 +50,7 @@ function engineDelta(direct, lg, busy) {
 // The guard checks spent + estimate before EVERY call; the estimate is the dearest call seen so far (or estCallUsd), and a call
 // whose cost the driver cannot read is booked at that estimate. onSpend(usd) lets the CLI persist the running total.
 export async function runPlan({ batches, driver, calls = 10, capUsd = APPROVED_CAP_USD, spent = 0, load, maxLoad = THRESHOLDS.maxLoad, slowS = 2, estCallUsd = 0.4, onSpend = () => {} }) {
+  if (!okUsd(spent) || !okUsd(capUsd) || !okUsd(estCallUsd) || !(estCallUsd > 0) || !(capUsd > 0)) throw new Error(`spent, cap and estimate must be finite numbers >= 0 (cap and estimate > 0): ${[spent, capUsd, estCallUsd]}`);
   if (!(load <= maxLoad)) throw new Error(`host load ${load} is above ${maxLoad}: refusing to start`);
   let total = spent, est = estCallUsd, aborted = null;
   const results = {};
@@ -59,10 +61,14 @@ export async function runPlan({ batches, driver, calls = 10, capUsd = APPROVED_C
     const done = [];
     for (let i = 0; i < calls; i++) {
       if (total + est > capUsd) { aborted = { reason: 'spend-cap', batch: b.name, call: i + 1, detail: `${total.toFixed(2)} spent + ${est.toFixed(2)} estimate would pass ${capUsd}` }; results[b.name] = done; break outer; }
-      const c = await driver.runCall(b, slowS);
-      const cost = Number.isFinite(c.costUsd) ? c.costUsd : est;
+      onSpend(total + est); // reserve before the call: a kill mid-call keeps the estimate booked
+      let c;
+      try { c = await driver.runCall(b, slowS); } catch (e) { total += est; onSpend(total); throw e; } // any failure still spent a call
+      const bad = c.costUsd != null && !okUsd(c.costUsd); // unreadable (null) books the estimate; a present but invalid cost also stops the run
+      const cost = okUsd(c.costUsd) ? c.costUsd : est;
       total += cost; est = Math.max(est, cost); onSpend(total);
       done.push(c);
+      if (bad) { aborted = { reason: 'bad-cost', batch: b.name, call: i + 1, detail: `call cost ${String(c.costUsd)} is not a finite number >= 0; booked the estimate` }; results[b.name] = done; break outer; }
     }
     results[b.name] = done;
   }

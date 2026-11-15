@@ -564,3 +564,11 @@ def test_retrieval_seed_writes_valid_defaults_once_and_never_overwrites(tmp_path
     f.write_text('{"general_help": {"top_k": 5}}')
     subprocess.run([sys.executable, "-c", code], check=True)   # second start: exits 0, file untouched
     assert f.read_text() == '{"general_help": {"top_k": 5}}'
+
+
+def test_every_worker_service_env_has_knowledge_url():
+    workers = {n: s for n, s in services().items() if "WORKER_PORT" in s.get("environment", {})}
+    assert "agent" in workers
+    for n, s in workers.items():
+        assert s["environment"].get("KNOWLEDGE_URL") == "http://knowledge:8802", n
+

@@ -1,0 +1,218 @@
+"""Quality reviews: GET /api/reviews, GET /api/reviews/{cid}, PUT /api/reviews/{cid}/score (supervisor and admin).
+
+Rows come from ended calls in call-state. Every string that leaves goes through the calls models (masked) and then
+this module's own models, so no raw transcript text and no unmasked comment leaves. The call's summary is its masked
+transcript only; there is no observer verdict yet (verdict is always "ok", flags empty, quality_verdict null).
+A score is kept in the console store with the actor and time; `version` is optimistic concurrency (409 when stale).
+"""
+import json
+import logging
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from . import masking, store
+from .auth import Subject, audit, require
+from .authz import authorize
+from .callstate_client import CallStateDown
+from .calls_api import CALL_ID, CallDetail, CallsConfig, Id, Name, Stamp, _cause, _down, _trace
+from .errors import ApiError
+from .masking import Masked, mask_capped, safe
+
+log = logging.getLogger("synapse.console")
+ITEMS = ("verification", "policy", "grounding", "progress", "tone")  # the five scorecard items, as web messages.ts itemKeys
+Item = Literal["verification", "policy", "grounding", "progress", "tone"]
+Result = Literal["yes", "partly", "no"]
+COMMENT_MAX = 500
+Label = safe(r"Call [0-9a-f]{8}")
+Reason = safe(r"own_call|role", lenient=True)
+Url = safe(r"https://[A-Za-z0-9./_-]{1,200}", lenient=True)
+Code = safe(r"[a-z][a-z0-9_]{0,39}")
+Person = safe(r".{1,64}", lenient=True, mask=True)
+
+
+class Card(BaseModel):
+    item: Item
+    score: Result | None
+    comment: Masked
+
+
+class Saved(BaseModel):
+    scorecard: list[Card]
+    scored_by: Person = None
+    scored_at: Stamp = None
+    version: int
+
+
+class Row(BaseModel):
+    call_id: Id
+    caller_label: Label
+    line: Name
+    ended_at: Stamp
+    verdict: Literal["ok", "flagged"]
+    flags: list[Item]
+    review_state: Literal["unreviewed", "reviewed"]
+    reviewed_by: Person = None
+
+
+class RowList(BaseModel):
+    reviews: list[Row]
+
+
+class Turn(BaseModel):
+    at: int
+    who: Literal["caller", "agent", "system", "person"]
+    text: Masked
+
+
+class Review(Saved):
+    call_id: Id
+    caller_label: Label
+    line: Name
+    started_at: Stamp
+    ended_at: Stamp
+    transcript: list[Turn]
+    timings: dict[Code, int]
+    signals: list[None]  # always empty until the observer lands: no free text can ride in it
+    actions: list[None]
+    quality_verdict: None = None
+    trace_url: Url = None
+    can_score: bool
+    can_score_reason: Reason = None
+
+
+masking.check_models([RowList, Review, Saved])
+
+
+class ScoreIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    item: Item
+    score: Result
+    comment: str = Field(max_length=COMMENT_MAX)
+
+
+class ScoreBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    expected_version: int = Field(ge=0, le=2 ** 31 - 1)
+    scores: list[ScoreIn] = Field(min_length=len(ITEMS), max_length=len(ITEMS))
+
+
+def _stamp(t: float) -> str:
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{int(t * 1000) % 1000:03d}Z"
+
+
+def _secs(start: str | None, at: str | None) -> int:
+    try:
+        f = lambda s: datetime.fromisoformat(s.replace("Z", "+00:00"))  # noqa: E731
+        return max(0, int((f(at) - f(start)).total_seconds()))
+    except (AttributeError, ValueError):
+        return 0
+
+
+def _stamp_ok(v) -> str | None:
+    """A call-state timestamp only when it has the RFC 3339 UTC shape (else None: the caller falls back)."""
+    return v if isinstance(v, str) and masking.FORMATS["at"].fullmatch(v) else None
+
+
+def _empty() -> list[dict]:
+    return [{"item": i, "score": None, "comment": ""} for i in ITEMS]
+
+
+def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
+    r = APIRouter(prefix="/api")
+    client = calls.client
+
+    def saved_of(cid: str) -> dict:
+        with store.tx(db) as c:
+            row = c.execute("SELECT scorecard, scored_by, scored_at, version FROM review_scores WHERE call_id=?", (cid,)).fetchone()
+        if row is None:
+            return {"scorecard": _empty(), "scored_by": None, "scored_at": None, "version": 0}
+        return {"scorecard": json.loads(row[0]), "scored_by": row[1], "scored_at": _stamp(row[2]), "version": row[3]}
+
+    async def ended_call(request: Request, who: Subject, cid: str, action: str) -> dict:
+        """The validated (masked) detail of an ended call; 404 when it is missing or still live."""
+        if client is None:
+            raise _down(request, who, cid, "missing", action)
+        try:
+            with _trace(request):
+                row = await client.get_call(cid)
+            if row is None or row.get("state") != "ended":
+                raise ApiError(404, "not_found", "Nothing was found here.")
+            d = CallDetail.model_validate({**row, "can": [], "trace_ref": None, "transcript": [{**t, "flag": None} for t in row.get("transcript", [])]},
+                                          context={"call_id": cid}).model_dump()
+            d["ended_at"] = _stamp_ok(row.get("ended_at")) or d["step_entered_at"] or d["started_at"]
+            return d
+        except (CallStateDown, ValidationError, TypeError, AttributeError) as e:
+            log.warning(json.dumps({"event": "reviews_upstream_failed", "call_id": cid, "error_type": type(e).__name__}))
+            raise _down(request, who, cid, _cause(e), action) from None
+
+    @r.get("/reviews")
+    async def list_reviews(request: Request, state: Literal["unreviewed", "reviewed", "all"] = "unreviewed",
+                           who: Subject = Depends(require("reviews.read"))):
+        if client is None:
+            raise _down(request, who, None, "missing", "reviews.read")
+        try:
+            with _trace(request):
+                found = await client.list_calls("ended", 50)
+            with store.tx(db) as c:
+                by = dict(c.execute("SELECT call_id, scored_by FROM review_scores").fetchall())
+            rows = []
+            for x in found:
+                cid = x.get("id")
+                if not isinstance(cid, str) or not CALL_ID.fullmatch(cid):
+                    continue
+                done = by.get(cid)
+                rows.append({"call_id": cid, "caller_label": f"Call {cid[:8]}", "line": x.get("line") or "unknown",
+                             "ended_at": _stamp_ok(x.get("ended_at")) or x.get("step_entered_at") or x.get("started_at"),
+                             "verdict": "ok", "flags": [], "review_state": "unreviewed" if done is None else "reviewed", "reviewed_by": done})
+            rows = [x for x in rows if state == "all" or x["review_state"] == state]
+            return RowList.model_validate({"reviews": rows}).model_dump()
+        except (CallStateDown, ValidationError, TypeError) as e:
+            log.warning(json.dumps({"event": "reviews_upstream_failed", "error_type": type(e).__name__}))
+            raise _down(request, who, None, _cause(e), "reviews.read") from None
+
+    @r.get("/reviews/{cid}")
+    async def get_review(cid: str, request: Request, who: Subject = Depends(require("reviews.read"))):
+        if not CALL_ID.fullmatch(cid):
+            raise ApiError(404, "not_found", "Nothing was found here.")
+        d = await ended_call(request, who, cid, "reviews.read")
+        can = authorize(who.user, "reviews.score").allowed
+        out = {"call_id": cid, "caller_label": f"Call {cid[:8]}", "line": d["line"] or "unknown", "started_at": d["started_at"], "ended_at": d["ended_at"],
+               "transcript": [{"at": _secs(d["started_at"], t["at"]), "who": t["who"], "text": t["text"]} for t in d["transcript"]],
+               "timings": {}, "signals": [], "actions": [], "quality_verdict": None, "trace_url": None,
+               **saved_of(cid), "can_score": can, "can_score_reason": None if can else "role"}
+        return Review.model_validate(out).model_dump()
+
+    @r.put("/reviews/{cid}/score")
+    async def put_score(cid: str, body: ScoreBody, request: Request, who: Subject = Depends(require("reviews.score"))):
+        ctx, res = request.app.state.ctx, f"review:{cid}"
+        if not CALL_ID.fullmatch(cid):
+            raise ApiError(404, "not_found", "Nothing was found here.")
+        if sorted(s.item for s in body.scores) != sorted(ITEMS):
+            raise ApiError(422, "invalid_request", "Score each of the five items once.")
+        await ended_call(request, who, cid, "reviews.score")
+        card = [{"item": s.item, "score": s.score, "comment": mask_capped(s.comment.strip())} for s in sorted(body.scores, key=lambda s: ITEMS.index(s.item))]
+        audit(ctx, who.user.id, "reviews.score", res, "attempt", "ok")
+        now = clock()
+        with store.tx(db) as c:
+            row = c.execute("SELECT version FROM review_scores WHERE call_id=?", (cid,)).fetchone()
+            if (row[0] if row else 0) != body.expected_version:
+                stale = True
+            else:
+                stale = False
+                c.execute("INSERT INTO review_scores(call_id, scorecard, scored_by, scored_at, version) VALUES(?,?,?,?,?) "
+                          "ON CONFLICT(call_id) DO UPDATE SET scorecard=excluded.scorecard, scored_by=excluded.scored_by, "
+                          "scored_at=excluded.scored_at, version=excluded.version",
+                          (cid, json.dumps(card), who.user.name, now, body.expected_version + 1))
+        if stale:
+            audit(ctx, who.user.id, "reviews.score", res, "refused", "stale_base")
+            raise ApiError(409, "conflict", "Someone else scored this call first. Reload it.")
+        audit(ctx, who.user.id, "reviews.score", res, "success", "ok")
+        return Saved.model_validate(saved_of(cid)).model_dump()
+
+    return r
+

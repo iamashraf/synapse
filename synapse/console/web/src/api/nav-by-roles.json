@@ -46,6 +46,8 @@
       "users.disable",
       "users.reset",
       "routing.mode",
+      "reviews.read",
+      "reviews.score",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -120,6 +122,8 @@
       "users.disable",
       "users.reset",
       "routing.mode",
+      "reviews.read",
+      "reviews.score",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -187,6 +191,8 @@
       "users.disable",
       "users.reset",
       "routing.mode",
+      "reviews.read",
+      "reviews.score",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -277,7 +283,9 @@
       "users.create",
       "users.disable",
       "users.reset",
-      "routing.mode"
+      "routing.mode",
+      "reviews.read",
+      "reviews.score"
     ]
   },
   "superuser": {
@@ -373,7 +381,9 @@
       "users.create",
       "users.disable",
       "users.reset",
-      "routing.mode"
+      "routing.mode",
+      "reviews.read",
+      "reviews.score"
     ]
   }
 }

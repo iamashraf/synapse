@@ -143,6 +143,13 @@ class ConnectorRuntime:
         return out
 
 
+def canary_percent(raw: str) -> int:
+    """A plain integer 0-100: anything else (-1, 101, ' 5 ', '5.0') is a config error, so for_call hides every tool."""
+    if not re.fullmatch(r"[0-9]{1,3}", raw) or int(raw) > 100:
+        raise ValueError("TOOLS_CANARY_PERCENT is an integer from 0 to 100")
+    return int(raw)
+
+
 def from_env(env=os.environ, client=None) -> ConnectorRuntime | None:
     if not (env.get("TOOLS_DB") and env.get("CONSOLE_CONNECTORS_FILE")):
         return None
@@ -150,7 +157,7 @@ def from_env(env=os.environ, client=None) -> ConnectorRuntime | None:
     return ConnectorRuntime(env["TOOLS_DB"], load_connectors(env["CONSOLE_CONNECTORS_FILE"]), (host, int(port)),
                             JsonlAudit(env.get("TOOLS_AUDIT_FILE", AUDIT_DEFAULT), time.time,
                                        int(env.get("TOOLS_AUDIT_MAX_BYTES", "10000000"))),
-                            [x for x in env.get("TOOLS_CANARY_CALLS", "").split(",") if x], int(env.get("TOOLS_CANARY_PERCENT", "0")), client)
+                            [x for x in env.get("TOOLS_CANARY_CALLS", "").split(",") if x], canary_percent(env.get("TOOLS_CANARY_PERCENT", "0")), client)
 
 
 def for_call(call_id: str, client) -> list:

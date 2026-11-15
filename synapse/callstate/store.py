@@ -82,6 +82,7 @@ class Store:
         for pragma in ("journal_mode=DELETE", "synchronous=FULL", "busy_timeout=5000"):
             self.conn.execute(f"PRAGMA {pragma}")
         self.conn.execute(CALLS)
+        self.conn.execute("BEGIN IMMEDIATE")  # the column check and the ALTERs under one write lock: a second starter waits and then sees them
         have = {r[1] for r in self.conn.execute("PRAGMA table_info(calls)")}
         for col, ddl in (("caller_sid", "TEXT"), ("flow", "TEXT"), ("transcript", "TEXT NOT NULL DEFAULT '[]'"), ("trace_id", "TEXT"),
                          ("ended_reason", "TEXT"), ("ended_at", "REAL"), ("client", "TEXT"),
@@ -89,6 +90,7 @@ class Store:
                          ("channel", "TEXT NOT NULL DEFAULT 'voice'"), ("chat_consumed", "INT NOT NULL DEFAULT 0"), ("connector_calls", "INT NOT NULL DEFAULT 0")):
             if col not in have:  # a file from before this column
                 self.conn.execute(f"ALTER TABLE calls ADD COLUMN {col} {ddl}")
+        self.conn.execute("COMMIT")
         self.conn.execute(EVENTS)
         self.conn.execute(CHAT_INBOUND)
         self.conn.execute("CREATE INDEX IF NOT EXISTS chat_inbound_call ON chat_inbound(call_id, id)")

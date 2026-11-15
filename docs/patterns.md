@@ -183,5 +183,5 @@ Gaps from the synthesis's section c (no repo covers them well) and items from se
 | Versioned immutable documents with a gated registry | 4b | `synapse/flow/store.py`, `gate.py`: a flow version is never edited; a line binds to `name@version`; the gate recomputes at publish | built |
 | A pure position machine shared by service, simulator and engines | 4b | `synapse/flow/machine.py`: one `apply` used by call-state, `simulate` and both flow engines; a test proves the graph's edges equal it | built |
 | A closed-set classifier for caller text | 4b | `synapse/flow/classifier.py`: yes/no and `collect` phrases matched by code; the model never decides | built |
-| Write-ahead position before effects | 4b | call-state records the move before the worker speaks or acts, so a restart cannot repeat an effect | built |
+| Write-ahead position before effects | 4b | call-state records the move before the worker speaks or acts, so a restart cannot repeat an effect (stated in the 4b plan; not re-checked in code for this record) | adopted in the design |
 | Verified snapshot with last-good serving | 4b | call-state keeps the last verified `flows/` set, reloads only when all of it verifies, audits a bad edit | built |

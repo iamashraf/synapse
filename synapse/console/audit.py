@@ -14,7 +14,8 @@ REASONS = frozenset({"sign_in_failed", "rate_limit", "locked", "sha_mismatch", "
                      "publish_refused", "stale_binding", "bind_refused", "denied", "csrf_invalid", "upstream_down", "flows_busy", "ok",
                      "user_created", "user_disabled", "user_enabled", "password_reset", "password_changed", "bootstrap_created",
                      "last_superuser", "role_denied", "invite_created", "invite_used", "invite_refused", "roles_changed",
-                     "team_created", "team_assigned", "change_failed", "demo_posture"})
+                     "team_created", "team_assigned", "change_failed", "demo_posture",
+                     "egress_refused", "transition_refused", "ground_pass", "ground_fail"})
 
 
 class AuditWriter(Protocol):

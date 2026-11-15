@@ -14,6 +14,7 @@ from .app import create_app
 from .calls_api import CallsConfig
 from .callstate_client import HttpCallState
 from .flows_api import FlowsConfig
+from .tools_api import ToolsConfig, load_connectors
 from .store import init
 from .throttle import Throttle
 from .users import ROLES, LastSuperuser, Users
@@ -119,7 +120,8 @@ def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
             raise SystemExit(2)
     app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure,
                      flows=FlowsConfig(), calls=calls_config(), port=port, studio=studio_client(),
-                     bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None)
+                     bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None,
+                     tools=ToolsConfig(load_connectors(os.environ.get("CONSOLE_CONNECTORS_FILE") or None)))  # owner-managed file
     serving.serve(app, host, port)
 
 

@@ -3,6 +3,7 @@ import asyncio
 import base64
 import json
 import os
+import math
 import re
 import threading
 import time
@@ -113,21 +114,24 @@ PLAIN_PREFIXES = ("synapse.", "gen_ai.usage.", "lk.blocking.", "lk.eou.", "lk.jo
 SPAN_KEYS = frozenset({
     "synapse.esc.id", "synapse.esc.event", "synapse.esc.state", "synapse.esc.mode", "synapse.esc.routing_mode",
     "synapse.esc.reason", "synapse.esc.route_reason", "synapse.handoff.from", "synapse.handoff.to",
-    "synapse.filler.line", "synapse.filler.step", "synapse.filler.delay_s"})
-STRICT_PREFIXES = ("synapse.esc.", "synapse.handoff.", "synapse.filler.")
+    "synapse.filler.line", "synapse.filler.step", "synapse.filler.delay_s",
+    "synapse.cost.turn_usd", "synapse.cost.call_usd", "synapse.tool.name", "synapse.tool.outcome", "synapse.tool.latency_s"})
+STRICT_PREFIXES = ("synapse.esc.", "synapse.handoff.", "synapse.filler.", "synapse.cost.", "synapse.tool.")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")  # a state, event, mode or agent id: starts with a letter, so never a bare number
 # value shape per SPAN_KEYS key (a regex), None = a registered audit reason, a key not here takes numbers only
 _SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _NAME, "synapse.esc.state": _NAME,
           "synapse.esc.mode": _NAME, "synapse.esc.routing_mode": _NAME, "synapse.esc.reason": None,
           "synapse.esc.route_reason": None, "synapse.handoff.from": _NAME, "synapse.handoff.to": _NAME,
-          "synapse.filler.line": re.compile(r"(?:first|step)\.\d{1,3}")}
-_NUMERIC = frozenset({"synapse.esc.routing_mode", "synapse.filler.step", "synapse.filler.delay_s"})
+          "synapse.filler.line": re.compile(r"(?:first|step)\.\d{1,3}"), "synapse.tool.name": re.compile(r"[a-z][a-z0-9_]{0,39}"),
+          "synapse.tool.outcome": re.compile(r"success|refused|error")}
+_NUMERIC = frozenset({"synapse.esc.routing_mode", "synapse.filler.step", "synapse.filler.delay_s", "synapse.cost.turn_usd",
+                      "synapse.cost.call_usd", "synapse.tool.latency_s"})
 _DIGITS = re.compile(r"(?=(?:\D*\d){4})[\d\s.\-/]+")  # 4+ digits and only separators: a PIN or card number, whatever the key
 
 
 def _span_value_ok(key: str, v) -> bool:
     if isinstance(v, bool | int | float):
-        return key in _NUMERIC
+        return key in _NUMERIC and not isinstance(v, bool) and math.isfinite(v) and v >= 0
     if not isinstance(v, str) or key not in _SHAPE:
         return False
     if (shape := _SHAPE[key]) is None:

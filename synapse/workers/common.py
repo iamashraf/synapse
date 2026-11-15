@@ -18,6 +18,7 @@ from opentelemetry.trace import Status, StatusCode
 
 from synapse.guard import cue_state, mask_display, quote_untrusted, screen
 from synapse.evals.client import MODEL
+from synapse.tracing import emit_span
 from synapse.usage import UsageLedger
 from synapse.tls.clients import async_transport
 from synapse.providers.factory import make_async_sdk
@@ -139,12 +140,21 @@ class TurnEvidence:
         if kind == "llm_metrics":
             self.model_cancelled += bool(ev.cancelled)
             if hasattr(ev, "prompt_tokens"):
+                before = self._cost()
                 self.ledger.record_llm_metrics("voice", ev, self.model)
+                if before is not None and (now := self._cost()) is not None:  # an unpriced model emits no cost: unpriced is not free
+                    emit_span("turn.cost", {"synapse.cost.turn_usd": now - before, "synapse.cost.call_usd": now})
             self._add(self.model_ttft, ev.ttft)
         elif kind == "tts_metrics":
             self._add(self.tts_ttfb, ev.ttfb)
         elif kind == "stt_metrics":
             self._add(self.stt_seconds, ev.duration)
+
+    def _cost(self) -> float | None:
+        try:
+            return self.ledger.cost_usd()
+        except KeyError:
+            return None
 
     def _add(self, items: list, seconds: float) -> None:
         if len(items) < self.MAX:

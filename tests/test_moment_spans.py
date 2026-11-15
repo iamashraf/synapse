@@ -128,3 +128,51 @@ def test_legit_values_still_export_and_digits_with_a_letter_pass(spans):
     with trace.get_tracer("x").start_as_current_span("raw") as sp:
         sp.set_attributes({**ok, "synapse.attempt": "2"})  # a short digit string is a count, not a secret
     assert dict(named(spans, "raw")[0].attributes) == {**ok, "synapse.attempt": "2"}
+
+
+# --- cost and connector tool.call spans (obs-cost-toolspan-r) ---
+from synapse.workers.common import TurnEvidence
+
+
+def test_turn_cost_span_has_numeric_turn_and_call_cost(spans):
+    e = TurnEvidence()
+    m = dict(type="llm_metrics", ttft=0.5, cancelled=False, prompt_tokens=1000, prompt_cached_tokens=0,
+             cache_creation_tokens=0, completion_tokens=100)
+    e._metric(SimpleNamespace(**m))
+    e._metric(SimpleNamespace(**m))
+    a, b = (s.attributes for s in named(spans, "turn.cost"))
+    assert a["synapse.cost.turn_usd"] > 0 and a["synapse.cost.turn_usd"] == pytest.approx(a["synapse.cost.call_usd"])
+    assert b["synapse.cost.call_usd"] == pytest.approx(2 * b["synapse.cost.turn_usd"])
+
+
+def test_unpriced_model_emits_no_cost_not_zero(spans):
+    e = TurnEvidence()
+    e.model = "no-such-model"
+    e._metric(SimpleNamespace(type="llm_metrics", ttft=0.5, cancelled=False, prompt_tokens=10, prompt_cached_tokens=0,
+                              cache_creation_tokens=0, completion_tokens=1))
+    assert not named(spans, "turn.cost")
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -1.0, True, "0.5", "4111111111111111"])
+def test_cost_and_latency_values_must_be_finite_non_negative_numbers(spans, bad):
+    keys = ["synapse.cost.turn_usd", "synapse.cost.call_usd", "synapse.tool.latency_s"]
+    emit_span("c", {k: bad for k in keys})
+    assert not named(spans, "c")[0].attributes.keys() & set(keys)
+    with trace.get_tracer("x").start_as_current_span("raw") as sp:
+        sp.set_attributes({k: bad for k in keys})
+    assert all(named(spans, "raw")[0].attributes[k] == tracing.WITHHELD for k in keys)
+
+
+def test_tool_keys_are_shaped_and_unlisted_tool_keys_are_masked(spans):
+    emit_span("t", {"synapse.tool.name": "lookup_crm", "synapse.tool.outcome": "success", "synapse.tool.latency_s": 0.2,
+                    "synapse.tool.args": "C1001"})
+    assert dict(named(spans, "t")[0].attributes) == {"synapse.tool.name": "lookup_crm", "synapse.tool.outcome": "success",
+                                                      "synapse.tool.latency_s": 0.2}
+    emit_span("t2", {"synapse.tool.name": "4111111111111111", "synapse.tool.outcome": "my pin is 4821"})
+    assert not named(spans, "t2")[0].attributes
+    with trace.get_tracer("x").start_as_current_span("raw") as sp:
+        sp.set_attributes({"synapse.tool.args": "C1001", "synapse.tool.result": "4111111111111111",
+                           "synapse.tool.name": "4111111111111111", "synapse.cost.note": "4821"})
+    a = named(spans, "raw")[0].attributes
+    assert all(v == tracing.WITHHELD or "4111" not in v and "4821" not in v for v in a.values())
+    assert a["synapse.tool.args"] != "C1001" and a["synapse.tool.name"] == tracing.WITHHELD

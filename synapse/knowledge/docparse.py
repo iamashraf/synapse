@@ -5,6 +5,7 @@ anywhere still says what each cell is. Any refusal raises IngestRefused before a
 carries a hash and a reason, never the file's text.
 """
 import hashlib
+import io
 import os
 import re
 import zipfile
@@ -23,7 +24,7 @@ MAX_TEXT = 2_000_000         # extracted characters, any format
 MAX_UNZIPPED = 20_000_000    # docx: the part we read, and the sum of all parts
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _CELLS = re.compile(r"\s{2,}")
-_UNSAFE = re.compile("[\x00-\x08\x0b-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]")   # C0 except \t \n, DEL, bidi controls
+_UNSAFE = re.compile("[\x00-\x08\x0b-\x1f\x7f\x80-\x9f\u200b-\u200f\u2028-\u202e\u2060\u2066-\u2069\ufeff]")   # C0 except \t \n, DEL, C1, zero-width, line/para separators, bidi
 _HEADING_STYLE = re.compile(r"(?:Heading|heading)\s?([1-5])")
 
 
@@ -39,9 +40,9 @@ def _rows(table: list[list[str]]) -> list[str]:
     return [" | ".join(f"{h}: {c}" for h, c in zip(head, row, strict=False) if c) for row in body] if body else [" | ".join(head)]
 
 
-def _docx(path: Path) -> str:
+def _docx(data: bytes) -> str:
     try:
-        with zipfile.ZipFile(path) as z:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
             infos = z.infolist()
             if any(i.flag_bits & 0x1 for i in infos):
                 raise IngestRefused("encrypted")   # a password-protected member
@@ -50,8 +51,7 @@ def _docx(path: Path) -> str:
             with z.open("word/document.xml") as f:
                 xml = f.read(MAX_UNZIPPED + 1)
     except zipfile.BadZipFile:
-        with open(path, "rb") as f:
-            raise IngestRefused("encrypted" if f.read(4) == b"\xd0\xcf\x11\xe0" else "corrupt") from None   # an encrypted .docx is an OLE file
+        raise IngestRefused("encrypted" if data[:4] == b"\xd0\xcf\x11\xe0" else "corrupt") from None   # an encrypted .docx is an OLE file
     except (KeyError, RuntimeError, NotImplementedError, zlib.error, EOFError, OSError, zipfile.LargeZipFile):   # missing part, bad deflate, method 99, truncated
         raise IngestRefused("corrupt") from None
     if len(xml) > MAX_UNZIPPED:
@@ -87,9 +87,9 @@ def _docx(path: Path) -> str:
     return "\n\n".join(out)
 
 
-def _pdf(path: Path) -> str:
+def _pdf(data: bytes) -> str:
     try:
-        reader = PdfReader(path)
+        reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted:
             raise IngestRefused("encrypted")
         if len(reader.pages) > MAX_PAGES:
@@ -123,26 +123,40 @@ def _pdf(path: Path) -> str:
     return "\n".join(out)
 
 
-def parse(path: Path) -> str:
-    """Normalised Markdown body (no front matter) for one file; raises IngestRefused."""
-    path = Path(path)
-    kind = path.suffix.lower()
-    if kind not in (".pdf", ".docx", ".md", ".txt"):
-        raise IngestRefused("unsupported type")
+def _read(path: Path) -> bytes:
+    """The one read of the file: stat first, so an oversize file is never opened; the caller hashes and parses these same bytes."""
     if path.stat().st_size > MAX_BYTES:
         raise IngestRefused("too large")
     with open(path, "rb") as f:
-        head = f.read(8)   # the content decides the type; an encrypted .docx is an OLE file and is refused as such by _docx
+        data = f.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:   # grew after the stat
+        raise IngestRefused("too large")
+    return data
+
+
+def parse(path: Path) -> str:
+    """Normalised Markdown body (no front matter) for one file; raises IngestRefused."""
+    path = Path(path)
+    if path.suffix.lower() not in (".pdf", ".docx", ".md", ".txt"):
+        raise IngestRefused("unsupported type")
+    return _parse(path, _read(path))
+
+
+def _parse(path: Path, data: bytes) -> str:
+    kind = path.suffix.lower()
+    if kind not in (".pdf", ".docx", ".md", ".txt"):
+        raise IngestRefused("unsupported type")
+    head = data[:8]   # the content decides the type; an encrypted .docx is an OLE file and is refused as such by _docx
     magic = {".pdf": head.startswith(b"%PDF-"), ".docx": head.startswith((b"PK\x03\x04", b"\xd0\xcf\x11\xe0"))}
     if magic.get(kind, not head.startswith((b"%PDF-", b"PK\x03\x04", b"\xd0\xcf\x11\xe0"))) is False:
         raise IngestRefused("corrupt")
     if kind == ".pdf":
-        text = _pdf(path)
+        text = _pdf(data)
     elif kind == ".docx":
-        text = _docx(path)
+        text = _docx(data)
     else:
         try:
-            text = path.read_text(encoding="utf-8")
+            text = data.decode("utf-8")
         except UnicodeDecodeError:
             raise IngestRefused("corrupt") from None
     if "\x00" in text or len(text) > MAX_TEXT or not text.strip():
@@ -158,11 +172,7 @@ def parse(path: Path) -> str:
 def ingest(src: Path, root: Path, *, audience: str, approved_by: str, effective_date: str, chain) -> Path:
     """Write root/<stem>.md for the loader. Nothing is written unless the whole file parsed and passes the loader's own checks."""
     src, root = Path(src), Path(root)
-    h = hashlib.sha256()
-    with open(src, "rb") as f:   # chunked: an oversize file is hashed for the audit row without being held in memory
-        while chunk := f.read(1 << 20):
-            h.update(chunk)
-    sha = h.hexdigest()
+    sha = None   # set once the bytes are read; an oversize file is never read, so its row has none
     ref = f"policy:{src.stem}" if re.fullmatch(r"[a-z][a-z0-9-]{0,40}", src.stem) else None
 
     def audit(decision: str, reason: str) -> None:
@@ -171,19 +181,25 @@ def ingest(src: Path, root: Path, *, audience: str, approved_by: str, effective_
 
     dest, tmp = root / f"{src.stem}.md", root / f".{src.stem}.ingest"
     try:
+        data = _read(src)   # ONE read: these bytes are hashed for the audit row and parsed, so a swap cannot split them
+        sha = hashlib.sha256(data).hexdigest()
         try:
             passages.check_name(src)   # the loader's own rule, before anything is written
         except ValueError:
             raise IngestRefused("invalid name") from None
         if dest.exists():
             raise IngestRefused("already exists")
-        body = parse(src)
+        body = _parse(src, data)
         tmp.write_text(f"---\naudience: {audience}\napproved_by: {approved_by}\neffective_date: {effective_date}\n---\n{body}\n", encoding="utf-8")
         try:
             passages._parse(tmp)   # the loader's own checks: front matter values, one title
         except ValueError:
             raise IngestRefused("invalid document") from None
-        os.replace(tmp, dest)
+        try:
+            os.replace(tmp, dest)
+        except OSError:
+            audit("error", "write failed")
+            raise
         try:
             audit("ok", "ingested")   # only after the rename: an ok row never exists without its file
         except BaseException:

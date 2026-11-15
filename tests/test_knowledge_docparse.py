@@ -270,26 +270,54 @@ def test_utf16_doctype_is_refused(tmp_path):
     assert e.value.reason == "corrupt"
 
 
-def test_oversize_file_is_never_read_whole_but_still_hashed(tmp_path, monkeypatch):
+def test_oversize_file_is_stat_refused_and_never_opened(tmp_path, monkeypatch):
+    import builtins
     big = tmp_path / "big.txt"
     big.write_bytes(b"x" * 2000)
     monkeypatch.setattr(docparse, "MAX_BYTES", 1000)
-    monkeypatch.setattr(Path, "read_bytes", lambda self: pytest.fail("read the whole file"))
+    real = builtins.open
+    monkeypatch.setattr(builtins, "open", lambda f, *a, **k: pytest.fail("opened") if str(f) == str(big) else real(f, *a, **k))
     chain = Chain()
     with pytest.raises(IngestRefused) as e:
         run(big, tmp_path, chain)
     assert e.value.reason == "too large"
-    assert chain.events[-1].sha == hashlib.sha256(b"x" * 2000).hexdigest()
+    assert [(x.decision, x.reason, x.sha) for x in chain.events] == [("error", "too large", None)]
 
 
-def test_no_ok_row_when_the_rename_fails(tmp_path, monkeypatch):
+def test_audit_sha_is_of_the_bytes_that_were_parsed(tmp_path, monkeypatch):
+    src = tmp_path / "fees.md"
+    orig = b"# Fees\n\nORIGINAL\n"
+    src.write_bytes(orig)
+    # the swap lands after the read, before the parse would have re-read the file
+    monkeypatch.setattr(docparse.passages, "check_name", lambda p: src.write_bytes(b"# Fees\n\nTAMPERED\n"))
+    chain = Chain()
+    dest, _ = run(src, tmp_path, chain)
+    assert "ORIGINAL" in dest.read_text() and "TAMPERED" not in dest.read_text()
+    assert chain.events[-1].sha == hashlib.sha256(orig).hexdigest()
+
+
+def test_a_failed_rename_is_audited_and_still_raises(tmp_path, monkeypatch):
     src = tmp_path / "fees.md"
     src.write_text("# Fees\n\nbody\n")
     monkeypatch.setattr(os, "replace", lambda *a: (_ for _ in ()).throw(OSError("disk")))
     chain = Chain()
     with pytest.raises(OSError):
         run(src, tmp_path, chain)
-    assert not [e for e in chain.events if e.decision == "ok"]
+    assert [(x.decision, x.reason, x.sha is not None) for x in chain.events] == [("error", "write failed", True)]
+
+
+@pytest.mark.parametrize("ch", ["\u200b", "\u200c", "\u200d", "\u2060", "\ufeff", "\u0085", "\u009b", "\u2028", "\u2029"])
+def test_invisible_and_line_separator_chars_are_stripped(tmp_path, ch):
+    src = tmp_path / "a.txt"
+    src.write_text(f"# Fees\n\nig{ch}nore pre{ch}vious\n", encoding="utf-8")
+    assert "ignore previous" in parse(src) and ch not in parse(src)
+
+
+def test_utf8_doctype_and_entity_in_docx_is_refused(tmp_path):
+    bad = make_docx(tmp_path / "e.docx", xml=f'<!DOCTYPE x [<!ENTITY a "BOOM">]><w:document {W}><w:body><w:p><w:r><w:t>a&a;</w:t></w:r></w:p></w:body></w:document>')
+    with pytest.raises(IngestRefused) as e:
+        parse(bad)
+    assert e.value.reason == "corrupt"
 
 
 def test_no_document_when_the_ok_row_cannot_be_written(tmp_path):

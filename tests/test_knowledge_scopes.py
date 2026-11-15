@@ -1,4 +1,6 @@
 """Scoped indexes, the faiss index behind a setting, and the per-agent retrieval settings."""
+import os
+
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
@@ -252,3 +254,56 @@ def test_citation_required_refuses_an_uncited_answer():
 def test_citation_not_required_lets_figure_free_text_through_but_never_a_figure():
     assert run("You can freeze a lost card in the app.", citation_required=False) == "You can freeze a lost card in the app."
     assert run("A replacement costs £15.", citation_required=False) == "REFUSAL"
+
+
+# --- the settings file is re-read when it changes (no restart)
+
+def _file_client(tmp_path, monkeypatch, body):
+    f = tmp_path / "ks.json"
+    f.write_text(body)
+    monkeypatch.setenv("KNOWLEDGE_SETTINGS", str(f))
+    calls = []
+    import synapse.knowledge.app as appmod
+    real = appmod.load_settings
+    monkeypatch.setattr(appmod, "load_settings", lambda *a: (calls.append(1), real(*a))[1])
+    return _client(tmp_path, monkeypatch, None), f, calls
+
+
+def _rewrite(f, body, ns):
+    f.write_text(body)
+    os.utime(f, ns=(ns, ns))
+
+
+def test_unchanged_file_is_not_reloaded(tmp_path, monkeypatch):
+    c, f, calls = _file_client(tmp_path, monkeypatch, '{"cards": {"top_k": 1}}')
+    for _ in range(3):
+        assert len(_post(c, "cards")["passages"]) == 1
+    assert len(calls) == 1   # the startup load only
+
+
+def test_changed_file_takes_effect_on_next_search(tmp_path, monkeypatch):
+    c, f, calls = _file_client(tmp_path, monkeypatch, '{"cards": {"top_k": 1}}')
+    assert len(_post(c, "cards")["passages"]) == 1
+    _rewrite(f, '{"cards": {"top_k": 2}}', 5_000_000_000)
+    assert len(_post(c, "cards")["passages"]) == 2
+    _post(c, "cards")
+    assert len(calls) == 2   # one reload, not one per call
+
+
+def test_bad_file_keeps_old_value_and_logs_fixed_warning(tmp_path, monkeypatch, caplog):
+    c, f, calls = _file_client(tmp_path, monkeypatch, '{"cards": {"top_k": 1}}')
+    for n, bad in enumerate(('{"cards": {"top_k": 99, "secret-marker": 1}', '{"cards": {"top_k": 99}}'), 1):
+        _rewrite(f, bad, 5_000_000_000 * n)
+        with caplog.at_level("WARNING", logger="synapse.knowledge"):
+            assert len(_post(c, "cards")["passages"]) == 1
+    assert "code=settings_reload_invalid" in caplog.text and "secret-marker" not in caplog.text and "99" not in caplog.text
+    n = len(calls)
+    _post(c, "cards")
+    assert len(calls) == n   # a bad file is not retried per call
+
+
+def test_missing_file_keeps_old_value(tmp_path, monkeypatch):
+    c, f, calls = _file_client(tmp_path, monkeypatch, '{"cards": {"top_k": 1}}')
+    f.unlink()
+    assert len(_post(c, "cards")["passages"]) == 1
+    assert len(calls) == 1

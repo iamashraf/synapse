@@ -83,7 +83,7 @@ describe('route guard follows the nav', () => {
   it('keeps an agent out of /flows', async () => {
     await openAs('agent', '/flows');
     expect(await screen.findByText('Not available')).toBeTruthy();
-    expect(screen.getByText(/needs a supervisor or an administrator/)).toBeTruthy();
+    expect(screen.getByText(/needs a supervisor, an administrator or a superuser/)).toBeTruthy();
   });
 
   it('uses the not-your-views sentence when only the nav check fails', async () => {

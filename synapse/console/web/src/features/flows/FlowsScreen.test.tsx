@@ -121,7 +121,7 @@ describe('flows list', () => {
     setFixtureUser('supervisor');
     flowsScenario('forbidden');
     renderApp('/flows');
-    expect(await screen.findByText(/The call flows page needs a supervisor or an administrator/)).toBeTruthy();
+    expect(await screen.findByText(/The call flows page needs a supervisor, an administrator or a superuser/)).toBeTruthy();
   });
 
   it('shows a loading skeleton while the request is pending', async () => {

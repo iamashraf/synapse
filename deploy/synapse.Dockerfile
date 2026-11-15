@@ -32,4 +32,5 @@ RUN mkdir -p -m 700 /var/lib/synapse/tools-audit && chown app /var/lib/synapse/t
 # the tools-only export volume (demo overlay): the console (app) writes it, the agent mounts it read-only
 RUN mkdir -p /var/lib/synapse/tools-export && chown app /var/lib/synapse/tools-export
 RUN mkdir -p /data/usage && chown app /data/usage  # the cost summary volume (compose.demo.yaml)
+RUN mkdir -p /data/retrieval && chown app /data/retrieval  # the RAG parameters volume (compose.demo.yaml): console writes, knowledge reads
 USER app

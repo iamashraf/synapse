@@ -264,6 +264,18 @@ export const parseLine = object({
   can: arrayOf(str),
 });
 
+/* Retrieval settings (synapse/console/retrieval_api.py). */
+export const parseRetrievalSettings = object({
+  topK: field('top_k', num),
+  temperature: nullable(num),
+  topP: field('top_p', nullable(num)),
+  citationRequired: field('citation_required', bool),
+});
+export const parseRetrievalList = object({
+  items: arrayOf(object({ scope: str, settings: parseRetrievalSettings, citationLocked: field('citation_locked', bool) })),
+});
+export const parseRetrievalSaved = object({ scope: str, settings: parseRetrievalSettings });
+
 export const parseLineList = object({ items: arrayOf(parseLine), next: nullable(str) });
 
 /* The agent desk (gateway /api/agent/*, synapse/console/agent_api.py). Wire names are snake_case. */

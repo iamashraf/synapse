@@ -12,7 +12,7 @@ TABLE = {
                    "routing.mode"},
     "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "studio.chat", "routing.mode",
-              "tools.read", "tools.draft", "tools.transition"},
+              "tools.read", "tools.draft", "tools.transition", "retrieval.read", "retrieval.write"},
     "superuser": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "users.reset"},
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assistantRoutes, endpoints, foundationRoutes, routeCatalogue } from './endpoints';
+import { assistantRoutes, endpoints, foundationRoutes, retrievalRoutes, routeCatalogue } from './endpoints';
 
 const sources = import.meta.glob<string>('/src/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true });
 
@@ -19,7 +19,7 @@ describe('endpoints', () => {
   });
 
   it('puts every modelled endpoint in the contract or in foundationRoutes, with the same method and path', () => {
-    const known = [...routeCatalogue, ...foundationRoutes, ...assistantRoutes].map(label);
+    const known = [...routeCatalogue, ...foundationRoutes, ...assistantRoutes, ...retrievalRoutes].map(label);
     for (const endpoint of Object.values(endpoints)) {
       expect(known, `${label(endpoint)} is in neither list`).toContain(label(endpoint));
     }
@@ -41,7 +41,7 @@ describe('endpoints', () => {
   it('has unique keys and no duplicate routes', () => {
     const keys = Object.values(endpoints).map((endpoint) => endpoint.key);
     expect(new Set(keys).size).toBe(keys.length);
-    const routes = [...routeCatalogue, ...foundationRoutes, ...assistantRoutes].map(label);
+    const routes = [...routeCatalogue, ...foundationRoutes, ...assistantRoutes, ...retrievalRoutes].map(label);
     expect(new Set(routes).size).toBe(routes.length);
   });
 

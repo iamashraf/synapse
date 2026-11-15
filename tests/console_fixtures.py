@@ -39,7 +39,7 @@ class Rows:
 class Env:
     """app, audit rows, event log, and a signed-in client per role (`env.admin`, `.sup`, `.agent`)."""
 
-    def __init__(self, tmp_path, seed=None, calls=None, tools=None, **cfg):
+    def __init__(self, tmp_path, seed=None, calls=None, tools=None, retrieval=None, **cfg):
         self.root, self.prompts = roots(tmp_path)
         if seed == "one":
             add(self.root, self.prompts)
@@ -53,7 +53,7 @@ class Env:
         self.events, self.audit = [], Rows()
         self.cfg = FlowsConfig(root=self.root, prompts_root=self.prompts,
                                publish_event=lambda k, p: self.events.append((k, p)), **cfg)
-        self.app = create_app(data_dir=tmp_path / "console", clock=Clock(), audit=self.audit, flows=self.cfg, calls=calls, tools=tools)
+        self.app = create_app(data_dir=tmp_path / "console", clock=Clock(), audit=self.audit, flows=self.cfg, calls=calls, tools=tools, retrieval=retrieval)
         self.clock = self.app.state.ctx.sessions.clock
         for name, role in (("alice", "admin"), ("sam", "supervisor"), ("ann", "agent")):
             self.app.state.ctx.users.add_user(name, PW, role)

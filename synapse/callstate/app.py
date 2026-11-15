@@ -1100,6 +1100,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         for cid in limiter.take_lapsed(clock()):
             if (call := calls.get(cid)) and call["state"] != "ended":
                 finish(call, "expired", "expired")
+                call_ended(cid)
 
     @app.get("/healthz")
     def healthz():
@@ -2085,7 +2086,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def call_ended(call_id):
         if (eng := getattr(app.state, "escalation", None)) is not None:  # only with ESCALATION_HUMANS=1
-            eng.call_ended(call_id)
+            try:  # the hang-up has already happened; an engine failure must not fail its answer
+                eng.call_ended(call_id)
+            except Exception as e:
+                log.error("escalation call_ended failed: %s", type(e).__name__)
 
     @app.post("/calls/{call_id}/end")
     def end(call_id: str, request: Request, authorization: str = Header(""), x_keypad_token: str = Header("")):
@@ -2422,6 +2426,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         if (call := calls.get(call_id)) and call["state"] != "ended":
             # MERGE-QUESTION: the watcher's end (caller left, no agent) is recorded with ended_reason "expired" (no request ended it) and its text as the audit reason
             finish(call, "end", "expired", detail)
+            call_ended(call_id)
 
     app.state.watcher = AgentWatcher(app.state, lister, redispatch, end_call, clock=clock)
 

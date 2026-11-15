@@ -1,12 +1,17 @@
 """Account tools for an agent: balance and recent transactions, read from call-state. Disputes are not offered to the model:
 call-state refuses open_dispute for every caller until it has a confirmation of its own."""
+import logging
+
 from livekit.agents import RunContext, StopResponse, function_tool
 
 from synapse.workers.base import CallDeps, timed_tool
 from synapse.workers.common import safe_tool_result
 
+log = logging.getLogger(__name__)
+
 def bank_down(context: RunContext[CallDeps]):
     """Call-state is unreachable: code says the fixed line and the model says nothing more (as KNOWLEDGE_DOWN)."""
+    log.warning("call %s: bank_down code=bank_unreachable", getattr(context.userdata, "call_id", "?"))  # fixed code, never the error text
     context.session.say(context.userdata.lines.BANK_DOWN)
     raise StopResponse()
 

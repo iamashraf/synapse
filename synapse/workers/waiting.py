@@ -21,6 +21,18 @@ _CANCEL = {
 }
 
 
+MODES = frozenset({"active", "waiting", "passive"})  # call-state's closed set; anything else is ignored
+
+
+def set_mode(deps, mode) -> None:
+    """The one place a worker follows call-state's mode. Leaving the wait lets the next wait say its notice again."""
+    if mode not in MODES:
+        return
+    deps.mode = mode
+    if mode != "waiting":
+        deps.waiting_told = False
+
+
 def is_cancel(text: str) -> bool:
     """Exact match of the filtered word sequence against a closed set. No substring or prefix match."""
     t = re.sub(r"[^a-z0-9']+", " ", unicodedata.normalize("NFKC", text).lower())
@@ -54,7 +66,7 @@ class DirectivePump:
                 await self._failed(e)
                 continue
             self._failing_since, self._tripped = None, False
-            for d in answer.get("directives", []) if isinstance(answer, dict) else []:
+            for d in (answer.get("directives") or []) if isinstance(answer, dict) else []:
                 try:
                     if d["seq"] <= self.after:
                         continue
@@ -67,7 +79,7 @@ class DirectivePump:
                 except Exception as e:  # a malformed directive is skipped; the pump keeps going (type only, never its text)
                     self.malformed += 1
                     log.warning("malformed directive skipped (%d so far): %s", self.malformed, type(e).__name__)
-            if isinstance(answer, dict) and answer.get("mode"):
+            if isinstance(answer, dict) and answer.get("mode") in MODES:
                 self.mode = answer["mode"]
                 self.on_mode(self.mode)
 
@@ -102,7 +114,7 @@ async def gate(deps, text: str, notice: Callable[[], object] | None = None) -> N
         except Exception as e:
             log.warning("cancel escalation failed: %s", type(e).__name__)
             raise StopResponse()
-        deps.mode = "active"
+        set_mode(deps, "active")
         return
     if deps.mode == "waiting" and notice is not None and not getattr(deps, "waiting_told", False):
         deps.waiting_told = True

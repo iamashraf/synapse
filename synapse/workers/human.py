@@ -5,6 +5,7 @@ from typing import Literal
 from livekit.agents import RunContext, StopResponse, function_tool
 
 from .escalation_lines import UNAVAILABLE, escalation_line
+from .waiting import MODES, set_mode
 
 log = logging.getLogger(__name__)
 
@@ -26,16 +27,19 @@ def make_request_human_tool():
         if agent._claim == "human" or not agent._claim_turn("human"):
             raise StopResponse()
         def apply(answer):
-            for d in answer.get("directives", []):
+            pump = getattr(deps, "pump", None)
+            for d in answer.get("directives") or []:
+                if pump is not None and d["seq"] <= pump.after:  # the pump's own poll already said it
+                    continue
                 line = escalation_line(d["key"], d.get("display_name"))
                 if line:
                     session.say(line)
-                if getattr(deps, "pump", None) is not None:
-                    deps.pump.consumed(d["seq"])
-            if answer.get("mode"):
-                deps.mode = answer["mode"]
-                if getattr(deps, "pump", None) is not None:
-                    deps.pump.mode = answer["mode"]  # the pump's fail-safe is keyed on its own mode
+                if pump is not None:
+                    pump.consumed(d["seq"])
+            if answer.get("mode") in MODES:
+                set_mode(deps, answer["mode"])
+                if pump is not None:
+                    pump.mode = answer["mode"]  # the pump's fail-safe is keyed on its own mode
         try:
             apply(await deps.client.escalate("caller_request", reason, None))
         except Exception as e:

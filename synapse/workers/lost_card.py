@@ -19,6 +19,15 @@ KEYPAD_HINT = "Tell the caller to enter their details on the on-screen keypad."
 STATUS_WAIT = 3.0  # seconds to re-read a card's status after the freeze request timed out
 
 
+async def _release_confirm(client, engine) -> None:
+    """A timed-out request may still have moved call-state to its confirm step: tell it the confirmation failed (only
+    while it shows that step; confirm_over* swallow their own errors)."""
+    if engine is not None:
+        await engine.confirm_over("failed")
+    else:
+        await confirm_over_without_engine(client, "failed")
+
+
 class LostCard(AccountTools, SynapseAgent):
     label = "lost_card"
 
@@ -108,6 +117,7 @@ class LostCard(AccountTools, SynapseAgent):
             async with self.checking(context):  # the service request only: the confirmation below speaks no filler
                 r = await seen(client.request_freeze(card, **fl))
         except Exception:
+            await _release_confirm(client, engine)
             bank_down(context)
         if r.get("refused") == "already frozen":  # said by code, as the other freeze lines are; the model says no more
             context.session.say(context.userdata.lines.FREEZE_ALREADY)
@@ -232,6 +242,7 @@ class LostCard(AccountTools, SynapseAgent):
             async with self.checking(context):
                 r = await seen(client.request_order_card(card, **fl))
         except Exception:
+            await _release_confirm(client, engine)
             bank_down(context)
         if r.get("refused") == "already ordered":  # said by code, as FREEZE_ALREADY; the model says no more
             context.session.say(context.userdata.lines.ORDER_ALREADY)

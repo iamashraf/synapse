@@ -1590,10 +1590,16 @@
             "minimum": 0.0,
             "title": "Mode",
             "type": "integer"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
-          "mode"
+          "mode",
+          "version"
         ],
         "title": "RoutingMode",
         "type": "object"

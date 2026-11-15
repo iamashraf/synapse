@@ -49,6 +49,7 @@ def _down(*a) -> ApiError:
 class RoutingMode(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mode: StrictInt = Field(ge=0, le=2)  # 0 today's pick, 1 rules, 2 scored
+    version: StrictInt = Field(ge=0)  # the version read with the mode
 
 
 def build_router(calls: CallsConfig) -> APIRouter:

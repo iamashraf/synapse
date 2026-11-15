@@ -7,7 +7,7 @@ import { fixtureTransport } from '@/api/fixtures/transport';
 import { setFixtureUser, type FixtureUserKey } from '@/api/fixtures/control';
 import { AuthProvider, useSession } from '@/auth';
 import { testQueryClient } from '@/test/helpers';
-import { RouterProvider, ToastProvider } from '@/ui';
+import { RouterProvider, ToastProvider, formatDateTime } from '@/ui';
 import { withRoutingFixtures } from './fixtureApi';
 import { routing as m } from './routingMessages';
 import SettingsScreen from './SettingsScreen';
@@ -41,7 +41,7 @@ describe('routing panel', () => {
     expect(await screen.findByRole('heading', { name: m.title })).toBeTruthy();
     await waitFor(() => { expect((radio(0) as HTMLInputElement).checked).toBe(true); });
     expect(screen.getByText(m.modes[1].text)).toBeTruthy();
-    expect(screen.getByText(m.lastChange)).toBeTruthy();
+    expect(screen.getByText(m.neverChanged)).toBeTruthy();
   });
 
   it('is not shown to an agent, and no routing request is made', async () => {
@@ -58,7 +58,7 @@ describe('routing panel', () => {
     expect(puts(seen)).toHaveLength(0);
     await userEvent.click(screen.getByRole('button', { name: m.confirm(m.modes[2].name) }));
     await waitFor(() => { expect(puts(seen)).toHaveLength(1); });
-    expect(JSON.parse(puts(seen)[0]?.body ?? '{}')).toEqual({ mode: 2 });
+    expect(JSON.parse(puts(seen)[0]?.body ?? '{}')).toEqual({ mode: 2, version: 0 });
     expect(typeof (JSON.parse(puts(seen)[0]?.body ?? '{}') as { mode: unknown }).mode).toBe('number');
     const live = await screen.findByText(m.saved(m.modes[2].name));
     expect(live.getAttribute('role')).toBe('status');
@@ -102,12 +102,55 @@ describe('routing panel', () => {
     const seen = await open('admin', (base) => async (r) => {
       if (r.method !== 'GET' || r.url !== '/api/routing/mode') return base(r);
       reads += 1;
-      return new Response(JSON.stringify({ mode: reads === 1 ? 0 : 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ mode: reads === 1 ? 0 : 1, version: reads, changed_by: null, changed_at: null }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     });
     await userEvent.click(await screen.findByRole('radio', { name: new RegExp(m.modes[1].name) }));
     await userEvent.click(screen.getByRole('button', { name: m.change }));
     await act(async () => { await lastClient.refetchQueries(); });
     expect((await screen.findAllByText(m.alreadySet(m.modes[1].name))).length).toBeGreaterThan(0);
     expect(puts(seen)).toHaveLength(0);
+  });
+
+  const state = (mode: number, version: number, by: string | null, at: number | null) => new Response(JSON.stringify({ mode, version, changed_by: by, changed_at: at }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+  it('shows who changed the mode last and when, from the server answer', async () => {
+    await open('admin', (base) => (r) => (r.method === 'GET' && r.url === '/api/routing/mode' ? Promise.resolve(state(1, 3, 'sam', 1_700_000_000)) : base(r)));
+    expect(await screen.findByText(m.lastChange('sam', formatDateTime(1_700_000_000_000)))).toBeTruthy();
+    expect(screen.queryByText(m.neverChanged)).toBeNull();
+  });
+
+  it('shows the actor and time of a change it just saved', async () => {
+    await open('admin');
+    await userEvent.click(await screen.findByRole('radio', { name: new RegExp(m.modes[1].name) }));
+    await userEvent.click(screen.getByRole('button', { name: m.change }));
+    await userEvent.click(screen.getByRole('button', { name: m.confirm(m.modes[1].name) }));
+    expect(await screen.findByText(/^Last changed by Fixture user on /)).toBeTruthy();
+  });
+
+  it('sends the version it read, not a fixed one', async () => {
+    const seen = await open('admin', (base) => (r) => (r.method === 'GET' && r.url === '/api/routing/mode' ? Promise.resolve(state(0, 7, 'sam', 1_700_000_000)) : base(r)));
+    await userEvent.click(await screen.findByRole('radio', { name: new RegExp(m.modes[1].name) }));
+    await userEvent.click(screen.getByRole('button', { name: m.change }));
+    await userEvent.click(screen.getByRole('button', { name: m.confirm(m.modes[1].name) }));
+    await waitFor(() => { expect(puts(seen)).toHaveLength(1); });
+    expect(JSON.parse(puts(seen)[0]?.body ?? '{}')).toEqual({ mode: 1, version: 7 });
+  });
+
+  it('on a 409 says someone else changed it first, closes the dialog, announces it and shows the fresh setting', async () => {
+    let reads = 0;
+    await open('admin', (base) => (r) => {
+      if (r.method === 'PUT') return fail(409, 'conflict')(r);
+      if (r.method === 'GET' && r.url === '/api/routing/mode') { reads += 1; return Promise.resolve(reads === 1 ? state(0, 0, null, null) : state(2, 1, 'zed', 1_700_000_000)); }
+      return base(r);
+    });
+    await userEvent.click(await screen.findByRole('radio', { name: new RegExp(m.modes[1].name) }));
+    await userEvent.click(screen.getByRole('button', { name: m.change }));
+    await userEvent.click(screen.getByRole('button', { name: m.confirm(m.modes[1].name) }));
+    expect((await screen.findAllByText(m.conflict.title)).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('status').some((e) => e.textContent?.includes(m.conflict.title))).toBe(true);
+    expect(await screen.findByText(m.lastChange('zed', formatDateTime(1_700_000_000_000)))).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText(m.saved(m.modes[1].name))).toBeNull();
+    expect((radio(2) as HTMLInputElement).checked).toBe(true);
   });
 });

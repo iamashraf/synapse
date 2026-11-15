@@ -34,17 +34,18 @@ export function installPasswordFixtures(): void {
 
 /** Fixture mode: the routing mode lives in this variable. The `error`, `forbidden` and `slow` scenarios apply to GET and PUT. */
 export function withRoutingFixtures(base: Transport): Transport {
-  let mode = 0;
+  let state = { mode: 0, version: 0, changed_by: null as string | null, changed_at: null as number | null };
   return async (request: TransportRequest) => {
     if (request.url !== '/api/routing/mode') return base(request);
     if (request.scenario === 'error') return json(500, 'internal');
     if (request.scenario === 'forbidden') return json(403, 'forbidden');
     if (request.method === 'PUT') {
-      const sent = (JSON.parse(request.body ?? '{}') as { mode?: unknown }).mode;
-      if (sent !== 0 && sent !== 1 && sent !== 2) return json(422, 'invalid');
-      mode = sent;
+      const { mode: sent, version } = JSON.parse(request.body ?? '{}') as { mode?: unknown; version?: unknown };
+      if (sent !== 0 && sent !== 1 && sent !== 2 || typeof version !== 'number') return json(422, 'invalid');
+      if (version !== state.version) return json(409, 'conflict');
+      if (sent !== state.mode) state = { mode: sent, version: state.version + 1, changed_by: 'Fixture user', changed_at: Date.now() / 1000 };
     }
     await new Promise((resolve) => setTimeout(resolve, request.scenario === 'slow' ? 1500 : 100));
-    return new Response(JSON.stringify({ mode }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify(state), { status: 200, headers: { 'Content-Type': 'application/json' } });
   };
 }

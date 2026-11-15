@@ -125,6 +125,7 @@ class Presence(BaseModel):
 class RoutingMode(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mode: StrictInt = Field(ge=0, le=2)  # 0 today's pick, 1 rules, 2 scored
+    version: StrictInt = Field(ge=0)  # the version the caller read; a stale one is a 409
 
 
 class Escalate(BaseModel):
@@ -347,17 +348,23 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
 
     @r.get("/staff/routing/mode")
     def routing_mode_read(user: str = Depends(user_of)):
-        return {"mode": eng.store.setting("routing_mode") or 0}
+        return routing_state()
+
+    def routing_state():
+        version, by, at = eng.store.last_change("routing_mode")
+        return {"mode": eng.store.setting("routing_mode") or 0, "version": version, "changed_by": by, "changed_at": at}
 
     @r.put("/staff/routing/mode")
     def routing_mode_set(body: RoutingMode, rec: Rec = Depends(closing), user: str = Depends(user_of)):
         rec.ok = "routing mode changed"
         with lock:
+            if body.version != eng.store.last_change("routing_mode")[0]:
+                raise Refused("conflict")
             old = eng.store.setting("routing_mode") or 0
             eng.store.set_setting("routing_mode", body.mode)
             if old != body.mode:
                 eng.store.log_change(ctx.wall(), user, "routing_mode", old, body.mode, rec.ok)
-        return {"mode": body.mode}
+            return routing_state()
 
     @r.post("/staff/wrapup")
     def wrapup(body: Wrapup, rec: Rec = Depends(closing), user: str = Depends(user_of)):

@@ -11,7 +11,8 @@ export const routing = {
     1: { name: 'Rules', text: 'Your routing rules decide who gets the offer, for example by skill or line.' },
     2: { name: 'Scored, rules as fallback', text: 'Agents are ranked by a score. If scoring has no answer, the rules decide.' },
   } satisfies Record<RoutingMode, { name: string; text: string }>,
-  lastChange: 'The server does not report who changed this last or when, so it is not shown here.',
+  lastChange: (by: string, at: string) => `Last changed by ${by} on ${at}.`,
+  neverChanged: 'Not changed yet: this is the default.',
   change: 'Change routing mode',
   same: 'Pick a different mode first.',
   confirmTitle: 'Change routing mode?',
@@ -24,6 +25,7 @@ export const routing = {
   forbidden: { title: 'You cannot see this setting.', body: 'Only supervisors and administrators can.' },
   stale: { title: 'Could not refresh.', body: 'This may be out of date. Try again.' },
   retry: 'Try again',
+  conflict: { title: 'Someone else changed the routing mode first.', body: 'Your change was not saved. The current setting is shown. Check it, then choose again.' },
   problems: {
     refused: { title: 'The server refused that value.', body: 'The mode was not changed. Reload the page and try again.' },
     forbidden: { title: 'You are not allowed to change this.', body: 'Ask a supervisor or an administrator.' },

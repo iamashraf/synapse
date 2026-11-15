@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, isApiError, request } from '@/api';
-import { Banner, Button, ConfirmDialog, Panel, Skeleton } from '@/ui';
+import { Banner, Button, ConfirmDialog, Panel, Skeleton, formatDateTime } from '@/ui';
 import { modes, routingGet, routingPut, type RoutingMode } from './routing';
 import { routing as m } from './routingMessages';
 
@@ -26,6 +26,7 @@ export function RoutingPanel() {
   const current = query.data?.mode;
   const [chosen, setChosen] = useState<RoutingMode | undefined>();
   const [open, setOpen] = useState(false);
+  const [conflict, setConflict] = useState(false);
   const [problem, setProblem] = useState<Problem | undefined>();
   const [announce, setAnnounce] = useState('');
   const shown = chosen ?? current;
@@ -33,8 +34,8 @@ export function RoutingPanel() {
   const stale = open && current !== undefined && current === chosen;
 
   const save = useMutation({
-    // `mode` is a number the radio set; the server refuses anything but an integer 0 to 2.
-    mutationFn: (mode: RoutingMode) => request(routingPut, { body: { mode } }),
+    // `mode` is a number the radio set; the server refuses anything but an integer 0 to 2. `version` is the one on screen: a stale one is a 409.
+    mutationFn: (mode: RoutingMode) => request(routingPut, { body: { mode, version: query.data?.version ?? 0 } }),
     onSuccess: async (saved) => {
       client.setQueryData(apiQuery(routingGet).queryKey, saved);
       setAnnounce(m.saved(m.modes[saved.mode].name));
@@ -42,7 +43,16 @@ export function RoutingPanel() {
       setOpen(false);
       await client.invalidateQueries({ queryKey: apiQuery(routingGet).queryKey });
     },
-    onError: (error) => {
+    onError: async (error) => {
+      if (isApiError(error) && error.status === 409) {
+        // Someone saved first: drop the pick, show what is there now and say so.
+        setConflict(true);
+        setAnnounce(`${m.conflict.title} ${m.conflict.body}`);
+        setChosen(undefined);
+        setOpen(false);
+        await client.invalidateQueries({ queryKey: apiQuery(routingGet).queryKey });
+        return;
+      }
       const found = problemFor(error);
       setProblem(found);
       setAnnounce(`${found.title} ${found.body}`);
@@ -62,6 +72,7 @@ export function RoutingPanel() {
   } else {
     body = (
       <div className="set-form">
+        {conflict && <Banner tone="warning" title={m.conflict.title}>{m.conflict.body}</Banner>}
         {query.isError && <Banner tone="warning" title={m.stale.title}>{m.stale.body}</Banner>}
         <fieldset className="set-modes">
           <legend>{m.legend}</legend>
@@ -75,9 +86,9 @@ export function RoutingPanel() {
             </label>
           ))}
         </fieldset>
-        <p className="sm muted">{m.lastChange}</p>
+        <p className="sm muted">{query.data?.changed_by != null && query.data.changed_at != null ? m.lastChange(query.data.changed_by, formatDateTime(query.data.changed_at * 1000)) : m.neverChanged}</p>
         <div className="set-foot">
-          <Button variant="primary" onClick={() => { setProblem(undefined); setOpen(true); }} {...(chosen === undefined || chosen === current ? { disabledReason: m.same } : {})}>{m.change}</Button>
+          <Button variant="primary" onClick={() => { setProblem(undefined); setConflict(false); setOpen(true); }} {...(chosen === undefined || chosen === current ? { disabledReason: m.same } : {})}>{m.change}</Button>
         </div>
       </div>
     );

@@ -14,8 +14,10 @@ export default defineConfig({
     { name: 'helpers', testMatch: '**/lib.spec.mjs' },
     { name: 'bank-reset', testMatch: '**/bank.setup.mjs', teardown: 'bank-reset-after' },
     { name: 'bank-reset-after', testMatch: '**/bank.teardown.mjs' },
-    { name: 'live', testMatch: '**/*.spec.mjs', testIgnore: ['**/lib.spec.mjs', '**/demo-1*.spec.mjs'], dependencies: ['bank-reset'] },
+    { name: 'live', testMatch: '**/*.spec.mjs', testIgnore: ['**/lib.spec.mjs', '**/demo-1*.spec.mjs', '**/demo3.spec.mjs'], dependencies: ['bank-reset'] },
     // demo 1 needs the console service (the demo-1 branch): run it alone with `--project=demo1`
     { name: 'demo1', testMatch: '**/demo-1*.spec.mjs', dependencies: ['bank-reset'] },
+    // demo 3: read-only API and screen specs against the running demo stack; no bank reset, no model
+    { name: 'demo3', testMatch: '**/demo3.spec.mjs' },
   ],
 });

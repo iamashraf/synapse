@@ -101,6 +101,11 @@ class UsageLedger:
         self.record(agent, input=g("input_tokens"), cache_read=g("cache_read_input_tokens"),
                     cache_creation=g("cache_creation_input_tokens"), output=g("output_tokens"), model=model)
 
+    def record_counts(self, agent: str, u: Any, model: str = MODEL) -> None:
+        """An observer's Usage (input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens)."""
+        self.record(agent, input=u.input_tokens, cache_read=u.cache_read_tokens, cache_creation=u.cache_creation_tokens,
+                    output=u.output_tokens, model=model)
+
     def last_input(self, agent: str) -> int:
         return self._last.get(agent, 0)
 

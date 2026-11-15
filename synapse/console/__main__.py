@@ -14,6 +14,7 @@ from .app import create_app
 from .calls_api import CallsConfig
 from .callstate_client import HttpCallState
 from .flows_api import FlowsConfig
+from .retrieval_api import RetrievalConfig
 from .tools_api import ToolsConfig, load_connectors
 from .store import init
 from .throttle import Throttle
@@ -64,6 +65,16 @@ def nav_fixture_write(path: Path = None) -> None:
 def nav_fixture_check(path: Path = None) -> bool:
     path = path or NAV_FIXTURE_PATH
     return path.is_file() and path.read_text() == _nav_render()
+
+
+def retrieval_config(env=os.environ) -> RetrievalConfig:
+    """KNOWLEDGE_SETTINGS names the file the knowledge service reads (a volume shared with it). Unset: the routes answer 503."""
+    p = env.get("KNOWLEDGE_SETTINGS")
+    if not p:
+        return RetrievalConfig()
+    if not Path(p).parent.is_dir():
+        raise SystemExit("KNOWLEDGE_SETTINGS names a file in a folder that does not exist")
+    return RetrievalConfig(Path(p))
 
 
 def calls_config() -> CallsConfig | None:
@@ -120,8 +131,9 @@ def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
             raise SystemExit(2)
     app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure,
                      flows=FlowsConfig(), calls=calls_config(), port=port, studio=studio_client(),
-                     bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None,
-                     tools=ToolsConfig(load_connectors(os.environ.get("CONSOLE_CONNECTORS_FILE") or None)))  # owner-managed file
+                     bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None, retrieval=retrieval_config(),
+                     tools=ToolsConfig(load_connectors(os.environ.get("CONSOLE_CONNECTORS_FILE") or None),  # owner-managed file
+                                       Path(os.environ["TOOLS_EXPORT"]) if os.environ.get("TOOLS_EXPORT") else None))
     serving.serve(app, host, port)
 
 

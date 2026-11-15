@@ -121,6 +121,7 @@ export const parseCallList: Parser<{ items: Infer<typeof parseCall>[]; next: str
 export const parseCallDetail = object({
   ...callFields,
   traceRef: field('trace_ref', nullable(str)),
+  traceUrl: field('trace_url', optional(nullable(str))),
   transcript: arrayOf(object({ at: nullable(str), who: nullable(speaker), text: nullable(str), seq: lenientSeq, final: optional(bool), channel: optional(str), truncated: optional(bool), flag: optional(object({ kind: literal('injection'), reason: str })) })),
   path: arrayOf(object({ step: nullable(str), event: nullable(str), at: nullable(str) })),
   graphRef: field('graph_ref', nullable(object({ flow: nullable(str), version: nullable(str) }))),
@@ -263,6 +264,18 @@ export const parseLine = object({
   by: nullable(str),
   can: arrayOf(str),
 });
+
+/* Retrieval settings (synapse/console/retrieval_api.py). */
+export const parseRetrievalSettings = object({
+  topK: field('top_k', num),
+  temperature: nullable(num),
+  topP: field('top_p', nullable(num)),
+  citationRequired: field('citation_required', bool),
+});
+export const parseRetrievalList = object({
+  items: arrayOf(object({ scope: str, settings: parseRetrievalSettings, citationLocked: field('citation_locked', bool) })),
+});
+export const parseRetrievalSaved = object({ scope: str, settings: parseRetrievalSettings });
 
 export const parseLineList = object({ items: arrayOf(parseLine), next: nullable(str) });
 

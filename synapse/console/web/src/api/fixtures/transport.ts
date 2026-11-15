@@ -10,9 +10,9 @@ import { fixtureAccept, fixtureOffers, fixtureResolve } from './desk';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
   callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureQueues, fixtureReject, currentLines,
-  fixtureStats, fixtureTeam, fixtureUsers, fixtureValidate,
+  fixtureStats, fixtureTeam, currentRetrieval, fixtureSaveRetrieval, RETRIEVAL_SCOPES, fixtureUsers, fixtureValidate,
 } from './data';
-import type { BindBody, DraftBody, FlowGraph, Me, PresenceAck } from '../types';
+import type { RetrievalBody, BindBody, DraftBody, FlowGraph, Me, PresenceAck } from '../types';
 
 interface Reply {
   readonly status: number;
@@ -189,6 +189,22 @@ const routes: readonly Route[] = [
     fixtureBind(line.id, flow, version);
     return { status: 200, body: { ...wireLine({ ...line, flow, version, boundAt: new Date().toISOString() }), can: can(permissions, 'lines.read', 'lines.bind') } };
   }, 'lines.bind'),
+  route('GET', '/api/retrieval/settings', () => ({ status: 200, body: { items: currentRetrieval() } }), 'retrieval.read'),
+  // The same rules as synapse/console/retrieval_api.py: the bounds, one sampler, a financial scope keeps its citations.
+  route('PUT', '/api/retrieval/settings/{scope}', ({ params, body }) => {
+    const scope = RETRIEVAL_SCOPES.find((s) => s.scope === params['scope']);
+    if (!scope) return failure(404, 'not_found', 'Nothing was found here.');
+    const b = (body ?? {}) as Partial<RetrievalBody>;
+    const { top_k: k, temperature: t = null, top_p: p = null, citation_required: c } = b;
+    if (typeof k !== 'number' || !Number.isInteger(k) || k < 1 || k > 6 || typeof c !== 'boolean'
+      || (t !== null && (typeof t !== 'number' || t < 0 || t > 1)) || (p !== null && (typeof p !== 'number' || p <= 0 || p > 1)) || (t !== null && p !== null)) {
+      return failure(422, 'invalid_request', 'The request has the wrong shape.');
+    }
+    if (scope.citation_locked && !c) return failure(422, 'citation_mandatory', 'Answers for this scope must always carry a citation.');
+    const settings = { top_k: k, temperature: t, top_p: p, citation_required: c };
+    fixtureSaveRetrieval(scope.scope, settings);
+    return { status: 200, body: { scope: scope.scope, settings } };
+  }, 'retrieval.write'),
   route('GET', '/api/assistant/status', () => assistantReply(assistantFixture.status()), 'flows.draft'),
   route('POST', '/api/assistant/sessions', () => assistantReply(assistantFixture.create()), 'flows.draft'),
   route('DELETE', '/api/assistant/sessions/{sid}', ({ params }) => assistantReply(assistantFixture.end(params['sid'] ?? '')), 'flows.draft'),

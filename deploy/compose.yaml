@@ -168,6 +168,7 @@ services:
       AUDIT_LOG: /data/audit.jsonl
       AUDIT_DIR: /audit  # the hash-chained audit log, call-state's own named volume (it writes /audit/callstate)
       AUDIT_KEY_DIR: /run/audit-keys  # the MAC key folder, read-only; made by scripts/stack.sh ensure_audit_key
+      TEST_READ_DELAY: ${TEST_READ_DELAY:-}  # seconds a bank read answers late; only with SYNAPSE_TEST_POSTURE=1 (measuring the filler), else refused
       SYNAPSE_TEST_POSTURE: ${SYNAPSE_TEST_POSTURE:-}  # "1" only for scripts/stack.sh up --test: it adds POST /test/reset_bank
       TEST_RESET_TOKEN: ${TEST_RESET_TOKEN:-}  # that route's credential; unused in the product posture
       STATE_DB: /state/state.db  # the durable call state: the one writable place besides /data and /tmp
@@ -211,6 +212,7 @@ services:
       CONSOLE_CALLSTATE_URL: http://callstate:8800
       CONSOLE_DATA_DIR: /data/console
       CONSOLE_WEB_DIR: /app/web
+      CONSOLE_TRACE_URL: ${CONSOLE_TRACE_URL:-}  # Langfuse base URL for the "Open trace" link; empty = no link
       # demo 1 only: plain HTTP on loopback. The product posture is HTTPS at https://console.localhost.
       CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"
       CONSOLE_LISTEN_HOST: 0.0.0.0  # inside the container only; the host side stays 127.0.0.1:8900 (ports above)
@@ -309,6 +311,10 @@ services:
       SPEECH_FILLER_DELAY: ${SPEECH_FILLER_DELAY:-0.6}
       SPEECH_STREAM_TTS: ${SPEECH_STREAM_TTS:-}
       SPEECH_MIN_SENTENCE_LEN: ${SPEECH_MIN_SENTENCE_LEN:-}
+      FLOW_ENGINE: ${FLOW_ENGINE:-direct}  # direct or langgraph; an empty value is refused at start, so the default is spelled out
+      # langsmith ships with langgraph; its tracing stays off (tests/test_langgraph_guards.py)
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
     healthcheck:
       # the worker answers 503 until it has registered with LiveKit
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8821/', timeout=3)"]
@@ -370,6 +376,24 @@ services:
 
   # Langfuse: the trace store and viewer. Only the web page is published, on loopback. The four stores sit on lfdata, which no
   # Synapse service joins. Web and worker also join offline so Synapse services can send spans to http://langfuse-web:3000.
+  # The observer (piece 9): scores masked call lines off the call path. Behind the profile `observer`, so `stack.sh up` does not start it.
+  # Needs the staff token (results/stack/staff_token, made by stack.sh) to read the masked feed; it writes only signals. OBSERVER_SPEND_CAP_USD caps model spend.
+  observer:
+    <<: *hardened
+    profiles: [observer]
+    restart: unless-stopped
+    image: localhost/synapse-app:latest
+    cpus: 0.5
+    mem_limit: 256m
+    networks: [offline, egress]
+    command: ["python", "-m", "synapse.control"]
+    environment:
+      CALLSTATE_URL: http://callstate:8800
+      STAFF_TOKEN_FILE: /run/observer/staff
+      OBSERVER_SPEND_CAP_USD: ${OBSERVER_SPEND_CAP_USD:-2}
+    volumes:
+      - ../results/stack/staff_token:/run/observer/staff:ro
+
   langfuse-web:
     <<: *langfuse-app
     cpus: 0.25

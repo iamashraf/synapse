@@ -5,6 +5,7 @@ synapse/console/studio_api.py). The assistant tools judge the admin by the role 
 (health, jobs, the worker's port) work now; they are authenticated by the mTLS peer identity, or on plain http (`with_token`) by a bearer
 token whose file STUDIO_SERVICE_TOKEN_FILE names (its identity is studio-assistant)."""
 import hmac
+import json
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -14,6 +15,9 @@ from pydantic import ValidationError
 
 from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.audit.keys import KeyRing
+from synapse.flow import lines
+from synapse.flow.loader import FlowFormatError, load_text
+from synapse.flow.validate import validate as flow_validate
 from synapse.providers.secrets import read_secret_file
 from synapse.studio import routes
 from synapse.studio.activeset import ActiveSet, builtin_activeset
@@ -46,11 +50,41 @@ def _validator(model, check, arg=None):
     return run
 
 
-# flow and binding have no adapter yet: a draft of those kinds is refused with no_validator (fail closed)
+def _flow(body: dict, active: ActiveSet) -> list[BlockIssue]:
+    """The flow loader and validator on the draft, against the catalogue the active tools make. Reads only."""
+    try:
+        doc = load_text(json.dumps(body), fmt="json")
+    except (FlowFormatError, ValueError, RecursionError):
+        return [BlockIssue("flow_format", "", "the flow does not load")]  # no parser text: it may quote the draft
+    return [BlockIssue(i.code, i.step or "", i.message) for i in flow_validate(doc, active.to_flow_catalogue()).issues]
+
+
+def _binding(store: Store) -> Callable[[dict, ActiveSet], list[BlockIssue]]:
+    """A binding body is one entrypoints line: `line` plus the fields of flow.lines.Line. It may name only a flow version
+    the studio holds as active or retired (the rule lines.bind applies to the registry)."""
+    def run(body: dict, active: ActiveSet) -> list[BlockIssue]:
+        rest = {k: v for k, v in body.items() if k != "line"}
+        try:
+            lines._check(lines.Entrypoints(lines={body.get("line"): lines.Line.model_validate(rest)}))
+        except (ValidationError, ValueError, TypeError):
+            return [BlockIssue("schema", "", "does not match the binding shape")]
+        v = store.get_version("flow", rest["flow"], rest["version"])
+        if v is None:
+            return [BlockIssue("flow_unknown", "flow", "no such flow version")]
+        if v.state not in lines.BINDABLE:
+            return [BlockIssue("flow_not_bindable", "version", "only an active or retired flow version can be bound")]
+        return []
+    return run
+
+
+def make_validators(store: Store) -> dict:
+    return {**VALIDATORS, "binding": _binding(store)}
+
+
 VALIDATORS = {"tool": _validator(ToolDef, validate_tool), "guardrail": _validator(GuardrailDef, validate_guardrail),
               "policy": _validator(PolicyDef, validate_policy_def),
               "agent": _validator(AgentDef, validate_agent, lambda a: a.directory()),
-              "template": _validator(TemplateDef, validate_template, lambda a: a.to_flow_catalogue())}
+              "template": _validator(TemplateDef, validate_template, lambda a: a.to_flow_catalogue()), "flow": _flow}
 
 
 class TokenPeer:
@@ -98,7 +132,7 @@ def build_service(env=os.environ, *, chain=None, staff: StaffContext | None = No
     staff, roles = staff or gateway, roles or gateway.role
     store = Store(Path(env.get("STUDIO_DB", "/data/studio.db")))
     assistant = AssistantStore(store)
-    studio = Studio(store, StudioAudit(chain), VALIDATORS, lambda: frozenset(), builtin_activeset,
+    studio = Studio(store, StudioAudit(chain), make_validators(store), lambda: frozenset(), builtin_activeset,
                     owner_os_user=env.get("STUDIO_OWNER_OS_USER") or None)
     staging = Staging(studio, assistant, chain, roles=roles)
     svc = AssistantServices(assistant, staging, LocalPort(studio, assistant, chain, staging, roles=roles),

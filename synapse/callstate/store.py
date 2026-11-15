@@ -38,7 +38,8 @@ END_REASONS = ("hangup", "closed", "expired")
 EVENT_KEYS = {"call_id", "trace_id", "at", "kind", "data"}
 REPLACES = {  # an event row may name one data key: older rows of the same call and kind with that value go
     "seq": "DELETE FROM call_events WHERE call_id=? AND kind=? AND json_extract(data, '$.seq')=?",
-    "who": "DELETE FROM call_events WHERE call_id=? AND kind=? AND json_extract(data, '$.who')=?"}
+    "who": "DELETE FROM call_events WHERE call_id=? AND kind=? AND json_extract(data, '$.who')=?",
+    "name": "DELETE FROM call_events WHERE call_id=? AND kind=? AND json_extract(data, '$.name')=?"}
 EVENT_CAP = 20000  # newest rows kept
 
 
@@ -157,6 +158,11 @@ class Store:
                  for a, b, c, d, e, f in rows]
         return items, items[-1]["seq"] if items else seq, gap
 
+    def latest_signals(self) -> list[tuple[str, str, str, str]]:
+        """(call_id, name, value, at) of the observer's newest signal per call and name (an older one is replaced on write)."""
+        return self.conn.execute("SELECT call_id, json_extract(data, '$.name'), json_extract(data, '$.value'), at FROM call_events "
+                                 "WHERE kind='call.signal'").fetchall()
+
     def last_seq(self) -> int:
         return self.conn.execute("SELECT COALESCE(MAX(seq), 0) FROM call_events").fetchone()[0]
 
@@ -169,7 +175,7 @@ class Store:
             raise ValueError("unknown call")
         if row[0] == "ended":
             raise ValueError("call ended")
-        text = mask(text, self.secrets_of(call_id))[:MAX_TEXT]  # the call's own keypad and worker tokens too, as add_line does
+        text = mask(text, self.secrets_of(call_id), call_id=call_id)[:MAX_TEXT]  # the call's own keypad and worker tokens too, as add_line does
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         def write():  # the cap is counted inside the insert's transaction so two writers cannot both pass it

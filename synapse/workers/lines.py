@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from synapse import specialists
 from synapse.guard.patterns import say_digits
+from synapse.tracing import emit_span
 
 GREETING = "Hello, you're through to Synapse Bank. How can I help today?"
 HOP_LIMIT = "Sorry, I can't transfer you again on this call."
@@ -35,6 +36,7 @@ LAPSE = "I haven't heard from you, so I'm going to end the call now. Goodbye."  
 MODEL_UNAVAILABLE = "Sorry, we can't take your call right now. Please try again in a few minutes."
 FILLER = ("Let me check that.", "Still working on it, thanks for waiting.")
 FILLER_FIRST = ("One moment.", "Let me check that.", "Just a moment.")  # first-fire variants, used only with SPEECH_FILLER_VARIANTS=1
+DIGIT_PROMPTS: frozenset[str] = frozenset()  # fixed lines that ask the caller to read digits; hearing one arms the digit pace. None yet: voice-auth adds them
 FILLER_DELAY = 0.6  # seconds of silence before the first filler (SPEECH_FILLER_DELAY)
 FILLER_INTERVAL = 3.4  # seconds between fillers
 from synapse.workers.escalation_lines import ESCALATION, UNAVAILABLE, escalation_line  # noqa: F401  (re-exported)
@@ -223,14 +225,20 @@ def filler(step: int) -> str | None:
     return FILLER[step] if 0 <= step < len(FILLER) else None
 
 
-def filler_source(deps, variants: bool):
+def filler_source(deps, variants: bool, delay: float = 0.0):
     """The callable for with_filler. With variants on, the first fire rotates through FILLER_FIRST by a count on the
     call's deps, taken when it fires (a fast tool never uses one up); later fires and the default are FILLER."""
     def source(step: int) -> str | None:
         if variants and step == 0:
             deps.filler_fired += 1
-            return FILLER_FIRST[(deps.filler_fired - 1) % len(FILLER_FIRST)]
-        return filler(step)
+            n = (deps.filler_fired - 1) % len(FILLER_FIRST)
+            line, line_id = FILLER_FIRST[n], f"first.{n}"
+        else:
+            line, line_id = filler(step), f"step.{step}"
+        if line:  # the line id and the wait, never the words
+            emit_span("filler", {"synapse.filler.line": line_id, "synapse.filler.step": step, "synapse.filler.delay_s": delay},
+                      getattr(deps, "call_id", ""))
+        return line
     return source
 
 
@@ -244,7 +252,7 @@ def fixed_lines() -> tuple[str, ...]:
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, ORDER_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, RESUME_FAILED, STT_DOWN_TEXT, LAPSE,
             FILTER_APOLOGY, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK, VOICE_OK_AS_STRONG,
             VOICE_FAILED, ENROL_ASK, ENROL_ASK_AGAIN, ENROL_SPEAK, ENROL_NEXT, ENROL_MORE, ENROL_CAPTURED, ENROL_OK, ENROL_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, BANK_DOWN, WAITING_NOTICE, ACK_LINE, MODEL_UNAVAILABLE,
-            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, *FILLER, *FILLER_FIRST)
+            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, *FILLER, *FILLER_FIRST, *sorted(DIGIT_PROMPTS))
 
 
 # The written-text set for channel "chat": the same names as this module, so a call site reads `deps.lines.X` and gets

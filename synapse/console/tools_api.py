@@ -6,7 +6,9 @@ through draft -> approved -> canary -> active, one audited call per step. The gr
 against pending policy text and writes nothing but an audit row. Built-in catalogue tools are listed as active and read-only.
 """
 import json
+import logging
 import re
+import sqlite3
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -18,7 +20,7 @@ from synapse.egress.proxy import parse_connect
 from synapse.guard import mask_display
 from synapse.specialists import TIERS
 from synapse.studio import catalogue
-from . import store
+from . import store, tools_export
 from .auth import Subject, audit, require
 from .errors import ApiError
 
@@ -61,10 +63,14 @@ def load_connectors(path: Path | str | None) -> dict[str, Connector]:
         out[c.id] = c
     return out
 
+log = logging.getLogger(__name__)
+
 
 @dataclass
 class ToolsConfig:
     connectors: dict[str, Connector] = field(default_factory=dict)
+    export: Path | None = None  # where the tools-only export for the worker is written (None: none)
+    export_every: float = 30  # seconds between refreshes, so the worker's age check sees a live console
 
 
 class _In(BaseModel):
@@ -97,6 +103,13 @@ def _row(r) -> dict:
 
 def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
     r = APIRouter(prefix="/api")
+
+    def publish():
+        try:
+            if cfg.export:
+                tools_export.write(db, cfg.export)
+        except (OSError, sqlite3.Error):  # the state change stands; a missing or old export hides tools from the worker, and the timer retries
+            log.error("tools export not written")
 
     def tool_row(c, name):
         row = c.execute("SELECT name,title,connector,state FROM tools WHERE name=?", (name,)).fetchone()
@@ -133,6 +146,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
             if c.execute("SELECT 1 FROM tools WHERE name=?", (body.name,)).fetchone():
                 raise ApiError(409, "conflict", "A tool with this name exists.")
             c.execute("INSERT INTO tools VALUES(?,?,?,'draft',?,?)", (body.name, body.title, body.connector, who.user.id, clock()))
+        publish()
         audit(ctx, who.user.id, "tools.create", res, "success", "ok")
         return {"name": body.name, "state": "draft"}
 
@@ -150,6 +164,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
                     raise ApiError(409, "illegal_transition", f"A {state} tool cannot move to {to}.") if state else \
                         ApiError(404, "not_found", "Nothing was found here.")
                 c.execute("UPDATE tools SET state=? WHERE name=? AND state=?", (to, name, state))
+            publish()
             audit(ctx, who.user.id, action, res, "success", "ok")
             return {"name": name, "state": to}
         return move
@@ -179,4 +194,5 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
               "ground_pass" if ok else "ground_fail")
         return {"ok": ok, "reasons": reasons}
 
+    r.publish = publish
     return r

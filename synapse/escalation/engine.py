@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.guard import mask_display
 from synapse.knowledge.escalation import is_iso_date
+from synapse.tracing import emit_span
 
 from . import machine, presence as pres
 from .hours import is_open, parse_hours
@@ -92,7 +93,8 @@ class _Op:
         self.post: list[Callable[[], None]] = []
         self.audits: list[Escalation] = []
         self.qids: set[str] = set()
-        self.routes: list[tuple[str, str]] = []  # (call_id, registered routing reason)
+        self.routes: list[tuple[Escalation, str, int]] = []  # (row, registered routing reason, routing_mode)
+        self.moves: list[tuple[Escalation, str]] = []  # (row, event name): one span each, after the commit
 
 
 # Effect handlers: (engine, op, row, effect, now, said) -> row. Keyed by the machine's effect class name.
@@ -183,8 +185,13 @@ class EscalationEngine:
             self.events.publish()
         for e in op.audits:
             self._emit_audit(e)
-        for call_id, why in op.routes:
-            self._emit(call_id, why)
+        for e, event in op.moves:
+            emit_span("escalation.move", {"synapse.esc.id": e.eid, "synapse.esc.event": event, "synapse.esc.state": e.state,
+                                          "synapse.esc.mode": mode_of(e.state), "synapse.esc.reason": MOVE_REASON[e.state]}, e.call_id)
+        for e, why, mode in op.routes:
+            self._emit(e.call_id, why)
+            emit_span("escalation.route", {"synapse.esc.id": e.eid, "synapse.esc.routing_mode": mode,
+                                           "synapse.esc.route_reason": why}, e.call_id)
         for call in op.post:
             try:
                 call()
@@ -241,6 +248,7 @@ class EscalationEngine:
         self.store.put(e)
         self._esc_event(e)
         op.audits.append(e)
+        op.moves.append((e, type(ev).__name__))
         op.qids.add(e.qid)
         if m.new_state == "returned":
             op.post.append(lambda: self.hooks.on_returned(e.call_id, e.outcome))
@@ -450,7 +458,7 @@ class EscalationEngine:
         for eid, user, why in pick_routed(queued, agents, queues, opens, history, now, use_scored=mode == 2):
             e = self.store.get(eid)
             out.append(self._move(op, e, machine.Offer(user)))
-            op.routes.append((e.call_id, why))
+            op.routes.append((e, why, mode))
         return out
 
     def recover(self) -> None:

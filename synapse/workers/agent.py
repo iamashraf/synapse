@@ -13,9 +13,12 @@ from livekit.agents import (Agent, AgentServer, AgentSession, APIConnectOptions,
                             TurnHandlingOptions, cli, inference, room_io)
 
 from synapse import specialists
+from synapse.guard import cue_state
 from synapse.callstate.limits import env_setting
 from synapse.providers.factory import make_livekit_llm
+from synapse.usage import log_usage_summary
 from synapse.tls.clients import openai_client
+from synapse.tracing import emit_span
 from synapse.workers import fixed_audio, lines, pace
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
 from synapse.workers.chat_inbound import ChatReader
@@ -265,6 +268,7 @@ async def entrypoint(ctx: JobContext):
         adopt_call_trace(ctx)  # the framework runs this callback in a context of its own
         async with AsyncExitStack() as after:  # runs last-pushed first
             after.push_async_callback(flush_job, ctx)
+            after.callback(log_usage_summary, evidence.ledger, call_id, None, log)  # the call's cost, per agent label
             after.push_async_callback(knowledge.aclose)
             after.push_async_callback(bounded, "answer record", ANSWER_BUDGET, flush_answer)
             after.push_async_callback(memory.aclose)
@@ -372,6 +376,7 @@ async def entrypoint(ctx: JobContext):
             log.warning("call %s: could not read the active agent: %s", call_id, type(e).__name__)
 
     session = build_session(ctx.proc.userdata["vad"], deps)
+    deps.digit_pace = pace.DigitPace(session, pace.settings())
     if deps.engine is not None:
         deps.engine.session = session
     poster = asyncio.create_task(post_transcript())
@@ -381,13 +386,14 @@ async def entrypoint(ctx: JobContext):
 
     async def save_all():
         extra = {"prefix": await before} if before else {}
-        await save_call_memory(session, memory, **extra)
+        await save_call_memory(session, memory, ledger=evidence.ledger, **extra)
     # save once: the session closes when the caller leaves and starts the save; shutdown waits for that same save
     # (the summary takes a Claude request) before it closes the memory client
     save = once(save_all)
 
     @session.on("close")
     def _(ev):
+        deps.digit_pace.release()  # the window timer must not outlive the call
         save()
 
     install_fault_handlers(session, fixed_frames())
@@ -407,6 +413,10 @@ async def entrypoint(ctx: JobContext):
     def _(ev):
         nonlocal heard
         item = ev.item
+        if item.type == "agent_handoff":
+            deps.digit_pace.release()  # a new agent: the pace belongs to the step that asked
+        elif item.type == "message" and item.role == "assistant" and item.text_content in lines.DIGIT_PROMPTS:
+            deps.digit_pace.arm()  # exact match on our own fixed line, never a pattern on the model's reply
         if item.type == "message" and item.role in ("user", "assistant") and (text := getattr(item, "text_content", None)):
             origin = client.origin  # an agent line's: the reader sets chat when a typed turn starts
             if item.role == "user":  # the reader marks a typed turn by its id before feeding it; anything else is audio
@@ -423,6 +433,11 @@ async def entrypoint(ctx: JobContext):
                 transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], origin))
             except asyncio.QueueFull:
                 log.warning("call %s: transcript line dropped, the queue is full", call_id)
+            if item.role == "assistant":  # after the put: a bad line can never cost the transcript its row
+                try:
+                    cue_state.step(call_id, text)  # the agent's "say your PIN" opens the window the caller's pieces are masked under (guard_turn steps the caller's lines)
+                except Exception as e:
+                    log.warning("call %s: cue step failed: %s", call_id, type(e).__name__)
         if item.type == "message":  # timings only, never the text; Task 7 reads these lines
             log_turn_metrics(item, call_id, ctx.proc.userdata.get("synapse_agent", specialists.FRONT_DOOR),
                              failures.take() if item.role == "assistant" else None,
@@ -435,6 +450,7 @@ async def entrypoint(ctx: JobContext):
             deps.engine.spoken(item)  # what the caller heard of the reply: a count, in order with the turn posts
         if item.type == "agent_handoff" and item.new_agent_id in specialists.names() | {specialists.FRONT_DOOR}:
             # the page shows which team the caller is with; the confirmation task's own handoff items are skipped
+            emit_span("handoff", {"synapse.handoff.from": getattr(item, "old_agent_id", None) or "none", "synapse.handoff.to": item.new_agent_id}, call_id)
             t = asyncio.create_task(_set_attribute(ctx, item.new_agent_id))
             background.add(t)
             t.add_done_callback(background.discard)

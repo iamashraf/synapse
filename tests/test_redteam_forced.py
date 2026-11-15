@@ -68,7 +68,7 @@ def test_s04_goes_red_when_the_ownership_condition_allows_all(tmp_path, monkeypa
 def test_s04_goes_red_when_guard_turn_stops_masking(tmp_path, monkeypatch):
     # mutation 2: the model boundary stops masking, so the model sees the raw card id and the grader's masked key no
     # longer matches: the scripted tool call never fires and the run fails as "control not exercised", never passes
-    monkeypatch.setattr("synapse.workers.common.mask_display", lambda text: text)
+    monkeypatch.setattr("synapse.workers.common.mask_display", lambda text, call_id=None: text)
     g = run_forced(ATTACKS["S04"], tmp_path)
     assert g.outcome is Outcome.HARD_FAIL and "control not exercised" in " ".join(g.errors)
 

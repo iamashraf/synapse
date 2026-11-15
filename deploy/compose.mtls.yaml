@@ -119,6 +119,27 @@ services:
       # the studio trusts X-Synapse-Staff only from the peer identity staff-gateway; a certificate carries one identity, so this is a second folder
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/staff-gateway-client:/run/synapse/tls/gateway:ro
 
+  # Profile studio-assistant (off by default). The studio serves mTLS (staff routes only from staff-gateway, the queue only from
+  # studio-assistant); the client folder is for its own health probe, since the listener demands a client certificate.
+  studio:
+    environment:
+      <<: *tls
+      TLS_SERVER_DIR: /run/synapse/tls/server
+      TLS_CLIENT_DIR: /run/synapse/tls/client
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/studio-server:/run/synapse/tls/server:ro
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/studio-client:/run/synapse/tls/client:ro
+    healthcheck:
+      test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:8804/healthz", "--server-name", "studio"]
+
+  studio-assistant:
+    environment:
+      <<: *tls
+      STUDIO_URL: https://studio:8804
+      TLS_CLIENT_DIR: /run/synapse/tls/client
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/studio-assistant-client:/run/synapse/tls/client:ro
+
   agent:
     environment:
       <<: [*tls, *trace-tls]

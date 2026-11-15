@@ -48,8 +48,6 @@ ALLOWED = [
     ("livekit", "port", "9981", "LiveKit media over TCP: DTLS-SRTP by protocol, loopback-published"),
     ("livekit", "port", "9982", "LiveKit media over UDP: DTLS-SRTP by protocol, loopback-published"),
     ("langfuse-tls", "command", "127.0.0.1:3001", "the TLS proxy and Next.js share one network namespace; 3001 is loopback and unpublished"),
-    # OWNER NOTE: a real plain hop under STACK_MTLS=1. synapse/studio has no TLS listener or client-cert code, so the hop cannot be TLS from the overlay alone; follow-up: serve_tls in studio + client cert in the assistant, then drop this entry.
-    ("studio-assistant", "env", "http://studio:8804", "the studio has no TLS listener yet and the profile studio-assistant is off by default; bearer token only"),
 ]
 TLS_PORTS = {"callstate": "8800", "livekit": "9980", "langfuse-web": "3000"}  # published ports that are TLS listeners when the flag is on
 
@@ -224,3 +222,43 @@ def test_clickhouse_client_verifies_the_server_certificate():
     xml = (DEPLOY / "langfuse-clickhouse-tls.xml").read_text()
     client = xml[xml.index("<client>"):xml.index("</client>")]
     assert "<verificationMode>strict</verificationMode>" in client and "RejectCertificateHandler" in client
+
+
+def _studio_hop_is_mutual_tls(s: dict) -> bool:
+    """studio serves with a server folder and presents a client one for its probe; the assistant calls https and presents its own certificate."""
+    st, a = s["studio"], s["studio-assistant"]
+    mount = lambda c, role, d: any(str(v).endswith(f"/live/{c}-{role}:{d}:ro") for v in s[c].get("volumes", []))  # noqa: E731
+    probe = st["healthcheck"]["test"]
+    return (st["environment"].get("TLS_SERVER_DIR") == "/run/synapse/tls/server" and mount("studio", "server", "/run/synapse/tls/server")
+            and st["environment"].get("TLS_CLIENT_DIR") == "/run/synapse/tls/client" and mount("studio", "client", "/run/synapse/tls/client")
+            and "synapse.tls.probe" in probe and probe[probe.index("synapse.tls.probe") + 1].startswith("https://127.0.0.1:8804")
+            and a["environment"].get("STUDIO_URL") == "https://studio:8804"
+            and a["environment"].get("TLS_CLIENT_DIR") == "/run/synapse/tls/client" and mount("studio-assistant", "client", "/run/synapse/tls/client"))
+
+
+def test_studio_hop_is_mutual_tls_with_no_allow_list_entry():
+    assert _studio_hop_is_mutual_tls(merged())
+    assert not [e for e in ALLOWED if "studio" in e[0] or "studio" in e[2]]
+
+
+def _drop(s, svc, section, key):
+    s[svc][section] = {k: v for k, v in s[svc][section].items() if k != key}
+    return s
+
+
+def test_mutant_certless_studio_assistant_client_fails():
+    assert not _studio_hop_is_mutual_tls(_drop(merged(), "studio-assistant", "environment", "TLS_CLIENT_DIR"))
+    s = merged()
+    s["studio-assistant"]["volumes"] = [v for v in s["studio-assistant"]["volumes"] if "studio-assistant-client" not in str(v)]
+    assert not _studio_hop_is_mutual_tls(s)
+
+
+def test_mutant_studio_server_folder_dropped_fails():  # no TLS_SERVER_DIR: main() would serve plain http
+    assert not _studio_hop_is_mutual_tls(_drop(merged(), "studio", "environment", "TLS_SERVER_DIR"))
+
+
+def test_mutant_exception_re_added_is_flagged_by_the_scan_when_the_hop_is_plain():
+    s = merged()
+    s["studio-assistant"]["environment"]["STUDIO_URL"] = "http://studio:8804"
+    assert violations(s)[0] == [("studio-assistant", "env STUDIO_URL", "http://studio:8804")]
+    assert not _studio_hop_is_mutual_tls(s)

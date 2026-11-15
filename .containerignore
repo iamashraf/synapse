@@ -1,5 +1,8 @@
 *
 !synapse
+synapse/console/web/node_modules
+synapse/console/web/dist
+synapse/console/web/dist-customer
 !deploy
 !models
 !prompts

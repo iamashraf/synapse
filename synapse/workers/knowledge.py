@@ -472,13 +472,14 @@ class KnowledgeAgent(SynapseAgent):
         self._escalation_note = None
         line = {"event": "knowledge_turn", "call_id": deps.call_id, "agent": self.label, "status": status,
                 "passages": list(passages), "documents": list(documents), "failures": list(failures),
-                "model_calls": self._model_calls, "tokens": dict(self._tokens), "first_text_ms": first_ms, "total_ms": total_ms}
+                "model_calls": self._model_calls, "tokens": dict(self._tokens), "first_text_ms": first_ms, "total_ms": total_ms,
+                "gate_score": self._gate, "tags": sorted({t for p in shown for t in p.get("tags", ())})}
         if escalation:
             line["escalation"] = escalation
         log.info(json.dumps(line))
         span = trace.get_current_span().get_span_context()
         trace_id = f"{span.trace_id:032x}" if span.is_valid else None
-        flat = {k: v for k, v in line.items() if k not in ("event", "tokens")} | {f"tokens_{k}": v for k, v in self._tokens.items()}
+        flat = {k: v for k, v in line.items() if k not in ("event", "tokens") and v is not None} | {f"tokens_{k}": v for k, v in self._tokens.items()}
         tracer.start_span("knowledge_answer", attributes={f"synapse.knowledge.{k}": v for k, v in flat.items()}).end()
         modelled = status in ("cited", "replaced", "partial")
         past = asks_about_past(self._asked, date.today())
@@ -490,7 +491,7 @@ class KnowledgeAgent(SynapseAgent):
             "cited": list(passages)[:6], "spoken": mask_display(spoken)[:2000], "status": status, "failures": list(failures)[:10],
             "checks": checks_for(status, failures, shown, past), "model_calls": self._model_calls, "tokens": self._tokens,
             "first_text_ms": first_ms, "total_ms": total_ms, "escalation_eid": None,
-            "created_at": datetime.now(UTC).isoformat(timespec="seconds")}
+            "gate_score": self._gate, "tags": line["tags"], "created_at": datetime.now(UTC).isoformat(timespec="seconds")}
         self._asked = ""
         self._reset_draft()
 

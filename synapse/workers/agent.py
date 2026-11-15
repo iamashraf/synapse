@@ -13,6 +13,7 @@ from livekit.agents import (Agent, AgentServer, AgentSession, APIConnectOptions,
                             TurnHandlingOptions, cli, inference, room_io)
 
 from synapse import specialists
+from synapse.guard import cue_state
 from synapse.callstate.limits import env_setting
 from synapse.providers.factory import make_livekit_llm
 from synapse.tls.clients import openai_client
@@ -423,6 +424,11 @@ async def entrypoint(ctx: JobContext):
                 transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], origin))
             except asyncio.QueueFull:
                 log.warning("call %s: transcript line dropped, the queue is full", call_id)
+            if item.role == "assistant":  # after the put: a bad line can never cost the transcript its row
+                try:
+                    cue_state.step(call_id, text)  # the agent's "say your PIN" opens the window the caller's pieces are masked under (guard_turn steps the caller's lines)
+                except Exception as e:
+                    log.warning("call %s: cue step failed: %s", call_id, type(e).__name__)
         if item.type == "message":  # timings only, never the text; Task 7 reads these lines
             log_turn_metrics(item, call_id, ctx.proc.userdata.get("synapse_agent", specialists.FRONT_DOOR),
                              failures.take() if item.role == "assistant" else None,

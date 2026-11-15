@@ -22,7 +22,7 @@ from synapse.bodylimit import BodyLimit
 from synapse.knowledge import search
 from synapse.knowledge.answerlog import AnswerLog, AnswerRecord
 from synapse.knowledge.index import Index
-from synapse.knowledge.passages import load_corpus
+from synapse.knowledge.passages import DOMAIN_TAGS, load_corpus
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP, trim_passage
 from synapse.tls.clients import sync_transport
 
@@ -95,6 +95,7 @@ class SearchBody(BaseModel):
     call_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
     query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
     tier: Literal["unverified", "verified"]
+    tag: Literal[tuple(sorted(DOMAIN_TAGS))] | None = None   # a topic tag for a near-miss question; an unknown one is a 422
 
 
 class RouteBodyLimit:
@@ -136,10 +137,10 @@ def response_body(result: search.SearchResult, query: str, count_tokens: Callabl
     for n, (p, s) in enumerate(result.passages, 1):
         text = trim_passage(p.text, query, cap, count_tokens)
         passages.append({"n": n, "passage_id": p.passage_id, "document": p.document, "heading_path": p.heading_path,
-                         "effective_date": p.effective_date, "superseded_by": p.superseded_by, "score": float(s),
+                         "effective_date": p.effective_date, "superseded_by": p.superseded_by, "tags": list(p.tags), "score": float(s),
                          "text": text, "tokens": count_tokens(text)})
     return {"status": result.status, "gate_score": result.gate_score, "passages": passages,
-            "low_confidence": result.status == "ok" and result.gate_score < search.GATE_THRESHOLD + search.LOW_CONFIDENCE_MARGIN}
+            "low_confidence": result.status == "ok" and result.gate_score < search.effective_threshold() + search.LOW_CONFIDENCE_MARGIN}
 
 
 def _build_index() -> tuple[Index, Callable[[str], int]]:
@@ -178,9 +179,13 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
     def invalid(request, exc):   # fixed text: a 422 never echoes the caller's input
         return JSONResponse({"detail": "invalid request"}, status_code=422)
 
-    def done(call_id: str, status: str, started: float, score: float | None = None, ids: list[str] = ()) -> None:
-        log.info("call_id=%s status=%s gate_score=%s passages=%s ms=%.1f", call_id, status,
-                 "-" if score is None else f"{score:.4f}", ",".join(ids) or "-", (time.perf_counter() - started) * 1000)
+    def done(call_id: str, status: str, started: float, score: float | None = None, ids: list[str] = (), tag: str | None = None) -> None:
+        log.info("call_id=%s status=%s gate_score=%s tag=%s passages=%s ms=%.1f", call_id, status,
+                 "-" if score is None else f"{score:.4f}", tag or "-", ",".join(ids) or "-", (time.perf_counter() - started) * 1000)
+        span = trace.get_current_span()   # ids and scores only, never the query
+        span.set_attribute("synapse.knowledge.gate_score", -1.0 if score is None else float(score))
+        span.set_attribute("synapse.knowledge.tag", tag or "")
+        span.set_attribute("synapse.knowledge.passages", ",".join(ids))
 
     @app.get("/healthz")
     def healthz():
@@ -203,11 +208,11 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
             done(body.call_id, "callstate_unavailable", started)
             return JSONResponse({"detail": "call state unavailable"}, status_code=503)
         try:
-            result = search.search(index, body.query, _tier(body.tier, str(state.get("state"))))
+            result = search.search(index, body.query, _tier(body.tier, str(state.get("state"))), body.tag)
         except Exception:
             done(body.call_id, "search_error", started)
             return JSONResponse({"detail": "search unavailable"}, status_code=503)
-        done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages])
+        done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages], body.tag)
         return response_body(result, body.query, count_tokens)
 
     @app.post("/answers")

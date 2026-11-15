@@ -519,3 +519,45 @@ def test_turn_and_spoken_posts_run_on_the_langgraph_engine(clock):
         assert ("turn_start",) in c.calls and ("turn_done",) in c.calls
         await e.aclose()
     asyncio.run(go())
+
+
+# --- flow-engine-followups-r
+
+def test_unset_flow_engine_gives_the_direct_engine(monkeypatch):
+    monkeypatch.delenv("FLOW_ENGINE", raising=False)
+    e = make_engine(None, client=FakeClient())
+    assert type(e) is flow_direct.DirectEngine
+
+
+def test_main_refuses_a_foreign_base_url_under_langgraph(monkeypatch):
+    from synapse.providers import factory
+    monkeypatch.setenv("FLOW_ENGINE", "langgraph")
+    monkeypatch.setattr(worker_agent, "refuse_dev_mode", lambda *a: None)
+
+    def foreign():
+        raise SystemExit("foreign base url")
+    monkeypatch.setattr(factory, "refuse_foreign_anthropic_base_url", foreign)
+    with pytest.raises(SystemExit, match="foreign base url"):
+        worker_agent.main()
+
+
+def test_a_failed_later_run_holds_and_is_audible(clock, monkeypatch):
+    async def go():
+        e, c, r, _ = lg(events=[d("lost_card", seq=1, path=P(("lost_card", "timeout")))])
+        await e.start()
+
+        async def boom(job):
+            raise RuntimeError("graph broke")
+        monkeypatch.setattr(e, "_replay", boom)
+        await e.deliver("timeout")
+        assert e.holds == 1 and e.session.said == [lines.MODEL_TROUBLE]
+        await e.aclose()
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("kind", ["action", "confirm"])
+def test_action_and_confirm_steps_offer_no_tools_even_when_the_node_lists_some(kind):
+    from synapse.workers.flow_engine import PositionView
+    v = PositionView(flow="f", version="v", sha256="a" * 64, step="s", type=kind, deadline_in=None, turns=0,
+                     effects_done=False, seq=1, tools=("list_cards",))
+    assert v.tool_names == frozenset()

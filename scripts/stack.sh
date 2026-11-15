@@ -325,7 +325,7 @@ up() {
     # recreating call-state alone onto a newer image would leave the workers on older code: refuse, a down then up rebuilds
     app_image_ids
     if app_image_stale "$have" "$want"; then
-      echo "the stack is up on a stale synapse-app image (label ${have:-none}, code $want): run scripts/stack.sh down, then up" >&2
+      echo "the stack is up on a stale synapse-app image (label ${have:-none}, code $want): run STACK_CONFIRM_DESTROY=1 scripts/stack.sh down, then up" >&2
       exit 1
     fi
     # compose recreates call-state only if its posture changed
@@ -344,7 +344,7 @@ up() {
     # our own Whisper may already be serving 8711; reuse it
     [ "$p" = 8711/tcp ] && stt_pid >/dev/null && continue
     if port_busy "${p%/*}" "${p#*/}"; then
-      echo "port ${p} is in use by something else; free it (or run scripts/stack.sh down) and retry" >&2
+      echo "port ${p} is in use by something else; free it (or run STACK_CONFIRM_DESTROY=1 scripts/stack.sh down) and retry" >&2
       exit 1
     fi
   done

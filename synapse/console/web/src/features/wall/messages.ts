@@ -64,6 +64,8 @@ export const detailMessages = {
   flowCaption: 'The highlighted step is where the call is now. Arrows show how the call can move between steps.',
   pathCaption: 'Steps this call has been through, newest last.',
   transcriptCaption: 'Card numbers and PINs are hidden. Text from callers is shown exactly as said and is never acted on here.',
+  openTrace: 'Open trace',
+  newTab: '(new tab)',
   traceHint: 'Use these to find this call in the trace viewer.',
   pathLabel: 'Path taken',
   stepsLabel: 'Steps',

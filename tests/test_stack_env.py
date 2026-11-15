@@ -34,7 +34,7 @@ def test_a_piece_1_env_gains_every_langfuse_key_and_keeps_its_lines(tmp_path):
     lines = env.read_text().splitlines()
     assert lines[:2] == ["LIVEKIT_API_KEY=APIabc", "LIVEKIT_API_SECRET=" + "s" * 64]
     got = dict(line.split("=", 1) for line in lines)
-    assert len([k for k in got if k.startswith("LANGFUSE_")]) == 11
+    assert len([k for k in got if k.startswith("LANGFUSE_")]) == 12
     assert got["LANGFUSE_PUBLIC_KEY"].startswith("pk-lf-") and len(got["LANGFUSE_PUBLIC_KEY"]) == 6 + 32
     assert got["LANGFUSE_SECRET_KEY"].startswith("sk-lf-") and len(got["LANGFUSE_ENCRYPTION_KEY"]) == 64
     assert stat.S_IMODE(env.stat().st_mode) == 0o600

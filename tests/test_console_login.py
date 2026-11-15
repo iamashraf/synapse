@@ -101,7 +101,7 @@ def test_login_me_logout_cycle(env):
 
 
 NAV = {
-    "admin": ["flows", "lines", "overview", "settings", "users"],  # v1.6b: no calls view for an admin
+    "admin": ["flows", "lines", "overview", "policies", "settings", "users"],  # v1.6b: no calls view for an admin
     "supervisor": ["calls", "flows", "lines", "users"],
     "agent": ["desk", "mycalls"],
 }
@@ -465,7 +465,10 @@ def test_reason_is_a_closed_set():
                             "user_created", "user_disabled", "user_enabled", "password_reset", "password_changed",
                             "bootstrap_created", "last_superuser", "role_denied", "invite_created", "invite_used",
                             "invite_refused", "roles_changed", "team_created", "team_assigned", "change_failed",
-                            "demo_posture"}
+                            "demo_posture",
+                            "egress_refused", "transition_refused", "ground_pass", "ground_fail", "tool_ok", "tool_inactive",
+                            "tool_state_unreadable", "tool_bad_params", "tool_failed", "tool_tier", "tool_cap", "tool_denied",
+                            "tool_config_invalid"}
 
 
 def test_default_audit_file_jsonl_mode_sorted_and_rejects_free_text(tmp_path):

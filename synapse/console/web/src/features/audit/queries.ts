@@ -1,0 +1,23 @@
+import { useQuery } from '@tanstack/react-query';
+import { apiQuery, arrayOf, literal, nullable, num, object, str, type Endpoint } from '@/api';
+
+export const PAGE = 25;
+export const OUTCOMES = ['success', 'refused', 'error', 'attempt'] as const;
+export interface AuditFilter { readonly actor: string; readonly action: string; readonly resource: string; readonly outcome: string }
+export const NO_FILTER: AuditFilter = { actor: '', action: '', resource: '', outcome: '' };
+
+const row = object({ ts: str, actor: nullable(str), action: nullable(str), resource: nullable(str), outcome: nullable(str), reason: nullable(str) });
+export type AuditRow = ReturnType<typeof row>;
+const page = object({ items: arrayOf(row), total: num, chain: literal('ok', 'off', 'broken', 'unreadable') });
+const verified = object({ status: literal('verified', 'broken', 'not_configured'), segments: num, rows: num, code: nullable(str) });
+export type VerifyResult = ReturnType<typeof verified>;
+
+/** Defined here because src/api/endpoints.ts is shared. The server caps the page size and the offset. */
+export const verifyEndpoint: Endpoint<'/api/audit/verify', never, VerifyResult> = { key: 'auditVerify', method: 'GET', path: '/api/audit/verify', parse: verified };
+const list = (filter: AuditFilter, offset: number): Endpoint<'/api/audit', never, ReturnType<typeof page>> => {
+  const q = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
+  for (const k of ['actor', 'action', 'resource', 'outcome'] as const) if (filter[k] !== '') q.set(k, filter[k]);
+  return { key: `audit-${q.toString()}`, method: 'GET', path: '/api/audit', parse: page, search: q.toString() };
+};
+
+export const useAudit = (filter: AuditFilter, offset: number) => useQuery(apiQuery(list(filter, offset)));

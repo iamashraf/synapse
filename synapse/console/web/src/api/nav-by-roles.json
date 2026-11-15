@@ -25,6 +25,13 @@
       },
       {
         "group": "Set up",
+        "icon": "policies",
+        "id": "policies",
+        "label": "Policies",
+        "path": "/policies"
+      },
+      {
+        "group": "Set up",
         "icon": "settings",
         "id": "settings",
         "label": "Settings",
@@ -46,6 +53,8 @@
       "users.disable",
       "users.reset",
       "routing.mode",
+      "reviews.read",
+      "reviews.score",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -54,7 +63,9 @@
       "studio.chat",
       "tools.read",
       "tools.draft",
-      "tools.transition"
+      "tools.transition",
+      "retrieval.read",
+      "retrieval.write"
     ]
   },
   "admin+agent": {
@@ -97,6 +108,13 @@
       },
       {
         "group": "Set up",
+        "icon": "policies",
+        "id": "policies",
+        "label": "Policies",
+        "path": "/policies"
+      },
+      {
+        "group": "Set up",
         "icon": "settings",
         "id": "settings",
         "label": "Settings",
@@ -120,6 +138,8 @@
       "users.disable",
       "users.reset",
       "routing.mode",
+      "reviews.read",
+      "reviews.score",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -128,7 +148,9 @@
       "studio.chat",
       "tools.read",
       "tools.draft",
-      "tools.transition"
+      "tools.transition",
+      "retrieval.read",
+      "retrieval.write"
     ]
   },
   "admin+supervisor": {
@@ -164,6 +186,13 @@
       },
       {
         "group": "Set up",
+        "icon": "policies",
+        "id": "policies",
+        "label": "Policies",
+        "path": "/policies"
+      },
+      {
+        "group": "Set up",
         "icon": "settings",
         "id": "settings",
         "label": "Settings",
@@ -187,6 +216,8 @@
       "users.disable",
       "users.reset",
       "routing.mode",
+      "reviews.read",
+      "reviews.score",
       "flows.draft",
       "flows.publish",
       "lines.bind",
@@ -195,7 +226,9 @@
       "studio.chat",
       "tools.read",
       "tools.draft",
-      "tools.transition"
+      "tools.transition",
+      "retrieval.read",
+      "retrieval.write"
     ]
   },
   "agent": {
@@ -277,7 +310,9 @@
       "users.create",
       "users.disable",
       "users.reset",
-      "routing.mode"
+      "routing.mode",
+      "reviews.read",
+      "reviews.score"
     ]
   },
   "superuser": {
@@ -373,7 +408,9 @@
       "users.create",
       "users.disable",
       "users.reset",
-      "routing.mode"
+      "routing.mode",
+      "reviews.read",
+      "reviews.score"
     ]
   }
 }

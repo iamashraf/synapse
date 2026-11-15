@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS tools(
   name TEXT PRIMARY KEY, title TEXT NOT NULL, connector TEXT,
   state TEXT NOT NULL CHECK(state IN ('draft','approved','canary','active')), created_by INTEGER NOT NULL, created_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS devices(dev_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS review_scores(
+  call_id TEXT PRIMARY KEY, scorecard TEXT NOT NULL, scored_by TEXT NOT NULL, scored_at REAL NOT NULL, version INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS lockout(
   user TEXT NOT NULL, dev TEXT NOT NULL, fails INTEGER NOT NULL, window_start REAL NOT NULL, until REAL NOT NULL,
   PRIMARY KEY(user, dev));

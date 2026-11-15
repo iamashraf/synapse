@@ -93,6 +93,8 @@ RULES: tuple[Rule, ...] = (
     Rule("P33", F({"staff.customer_forget"}), listeners=INTERNAL, identities=F({"retention"})),  # full forget: the staff/retention identity, no call binding
     Rule("P34", F({"staff.dob_unlock"}), listeners=INTERNAL, identities=F({"retention"})),  # lifts a date-of-birth lock; audited
     Rule("P35", F({"staff.simulator_phone"}), listeners=INTERNAL, identities=F({"console"})),  # demo only: the console's phone panel reads the pending code; the route exists only with SYNAPSE_SIMULATOR=1
+    # the observer service: the event feed and its signal write, nothing else (any other action falls to P29)
+    Rule("P36", F({"staff.events_read", "staff.signal_write"}), listeners=INTERNAL, identities=F({"observer"})),
     Rule("P28", F({"staff.manage"}), effect="deny"),
 ) + ESCALATION_RULES
 
@@ -104,7 +106,7 @@ _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff
           "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
           "call.chat_leg", "call.feedback",
           "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol", "staff.customer_forget", "staff.dob_unlock",
-          "staff.flows_reload", "staff.presence_set", "staff.wrapup", "staff.escalation_accept", "staff.escalation_decline",
+          "staff.flows_reload", "staff.signal_write", "staff.presence_set", "staff.wrapup", "staff.escalation_accept", "staff.escalation_decline",
           "staff.escalation_say", "staff.escalation_media", "staff.routing_mode_set"}
 ACTIONS: dict[str, ActionSpec] = {
     a: ActionSpec(state_changing=a in _SAVES or (a.startswith("bank.") and a not in ("bank.list_cards", "bank.get_balance", "bank.list_transactions")),

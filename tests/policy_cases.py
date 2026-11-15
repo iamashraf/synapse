@@ -290,6 +290,17 @@ for act in STAFF_S1 + ("staff.call_state_read", "staff.voice_status", "staff.voi
 for act in STAFF_S1 + ("staff.call_state_read", "staff.voice_status", "staff.voice_summary"):
     add("P31" if act in ("staff.call_state_read", "staff.voice_status", "staff.voice_summary") else "P30", f"{act} from owner-cli", Subject("owner-cli", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
 
+# P36 the observer service: it reads the event feed and writes signals, nothing else (deny by default)
+OBS = Subject("observer", "internal")
+for act in ("staff.events_read", "staff.signal_write"):
+    add("P36", f"{act} from the observer", OBS, act, Resource("staff"), ctx(), True)
+    add("P36", f"{act} on public", Subject("observer", "public"), act, Resource("staff"), ctx(), False, "P29", "wrong listener")
+for act in ("staff.calls_list", "staff.call_read", "staff.call_state_read", "staff.flows_reload", "staff.customer_forget", "staff.dob_unlock",
+            "call.read_state", "call.transcript_write", "tool.connector_call"):
+    add("P36", f"{act} from the observer is denied", OBS, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
+for who, subj in (("the console", Subject("console", "internal")), ("the agent", AGENT_CAP), ("no identity", Subject(None, "internal"))):
+    add("P36", f"staff.signal_write from {who}", subj, "staff.signal_write", Resource("staff"), ctx(), False, "P29", "identity not allowed")
+
 # P33 full forget by customer: the retention identity only
 add("P33", "staff.customer_forget from retention", Subject("retention", "internal"), "staff.customer_forget", Resource("staff"), ctx(), True)
 add("P34", "staff.dob_unlock from retention", Subject("retention", "internal"), "staff.dob_unlock", Resource("staff"), ctx(), True)

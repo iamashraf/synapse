@@ -36,6 +36,9 @@ class SplitClient(ClaudeClient):
         super().__init__(budget_tokens, sdk=subject_sdk)
         self._judge = judge_sdk
 
+    def _label(self, kwargs: dict) -> str:
+        return "eval.judge" if "tool_choice" in kwargs else "voice"
+
     def _target(self, kwargs: dict):
         return self._judge if "tool_choice" in kwargs else self._sdk
 
@@ -119,6 +122,8 @@ def main(argv: list[str]) -> int:
         print(f"refused: {e}", file=sys.stderr)
         return 2
     print(f"decision: {report.decision} (model {report.model})")
+    for role, row in client.ledger.summary()["agents"].items():  # cost by role (None: a model with no price row)
+        print(f"cost {role}: {row['cost_usd']} USD, {row['input'] + row['cache_read'] + row['cache_creation']} in, {row['output']} out")
     for r in report.reasons:
         print(f"reason: {r}")
     print(f"commit subject: {change.message}" if change else "no state change")

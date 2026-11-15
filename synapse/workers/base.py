@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from livekit.agents import Agent, RunContext, StopResponse, function_tool, get_job_context, llm
+from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_tool, get_job_context, llm
 
 from synapse import specialists
 from synapse.flow.model import AgentStep
@@ -64,6 +64,7 @@ class CallDeps:
     embedder: "Embedder | None" = None  # the voiceprint model, loaded once per process; None: voice verification is unavailable
     enrol_offered: bool = False  # the voice-enrolment question was asked (or ruled out) on this call: once only
     channel: str = "voice"  # "voice", "chat" or "chat+voice": from the dispatch metadata, never from the client
+    digit_pace: Any = None  # the call's DigitPace (agent.py makes it with the session); None: no pace
     filler_fired: int = 0  # first fillers spoken this call: picks the variant (a count, never text)
     chat_gate: Any = None  # the chat verification gate (workers/chat_verify.py) on a chat call with SYNAPSE_CHAT_VERIFY=1
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
@@ -153,7 +154,16 @@ class SynapseAgent(Agent):
         finally:
             await stream.aclose()
 
-    async def _model_stream(self, chat_ctx, tools, model_settings, checks: list[SentenceCheck]):
+    async def _sampled_node(self, chat_ctx, tools, model_settings, sampling: dict):
+        """Agent.default.llm_node with temperature or top_p added to the request (the default node has no way to pass them)."""
+        activity = self._get_activity_or_raise()
+        tool_choice = model_settings.tool_choice if model_settings else NOT_GIVEN
+        async with activity.llm.chat(chat_ctx=chat_ctx, tools=tools, tool_choice=tool_choice, extra_kwargs={"extra_body": dict(sampling)},
+                                     conn_options=activity.session.conn_options.llm_conn_options) as stream:
+            async for chunk in stream:
+                yield chunk
+
+    async def _model_stream(self, chat_ctx, tools, model_settings, checks: list[SentenceCheck], sampling: dict | None = None):
         """The model call, with two fixed lines of ours in the same reply. No first token within the deadline: the
         caller hears MODEL_TROUBLE once and the model's answer follows if it arrives. The call fails before any token:
         the same line (unless already said) and the reply ends. This many failures in a row (the library's own limit,
@@ -166,7 +176,8 @@ class SynapseAgent(Agent):
         log.info("call %s: model request, verification in the system text: %s", self.session.userdata.call_id,
                  system is not None and "Call system update" in (system.text_content or ""))  # a boolean, never text
         # the model's text goes through the output check; the fixed lines yielded below do not (code built them)
-        it = checked_text(Agent.default.llm_node(self, chat_ctx, tools, model_settings), checks).__aiter__()
+        node = self._sampled_node(chat_ctx, tools, model_settings, sampling) if sampling else Agent.default.llm_node(self, chat_ctx, tools, model_settings)
+        it = checked_text(node, checks).__aiter__()
         first = asyncio.ensure_future(it.__anext__())
         told = False
         try:
@@ -211,16 +222,19 @@ class SynapseAgent(Agent):
             pass
         if taken:
             raise StopResponse()  # the answer was for a flow step, not for the model
+        raw = new_message.text_content or ""
         try:
             call_id = getattr(self.session.userdata, "call_id", None)
         except RuntimeError:  # no session (a hook run alone): no cue state, plain masking as before
             call_id = None
-        guard_turn(new_message, call_id)
+        flagged = guard_turn(new_message, call_id)
         await self._tell_verification(turn_ctx)
         try:
             deps = self.session.userdata
         except RuntimeError:  # no session (a hook run alone): no mode to gate on
             return
+        if deps.digit_pace is not None:  # only a bool leaves here: masked digits, and not an injection
+            deps.digit_pace.turn(not flagged and (new_message.text_content or "") != raw)
         await gate(deps, new_message.text_content or "", lambda: self.session.say(deps.lines.WAITING_NOTICE))  # last: the turn is observed first
 
     async def _tell_verification(self, turn_ctx) -> None:
@@ -268,7 +282,7 @@ class SynapseAgent(Agent):
         if deps.lines is lines.CHAT:  # a typed turn: nothing is spoken, and "one moment" is not chat wording
             return contextlib.nullcontext()
         s = pace.settings()
-        return context.with_filler(lines.filler_source(deps, s.filler_variants), delay=s.filler_delay,
+        return context.with_filler(lines.filler_source(deps, s.filler_variants, s.filler_delay), delay=s.filler_delay,
                                    interval=lines.FILLER_INTERVAL, max_steps=len(lines.FILLER))
 
     def _claim_turn(self, kind: str) -> bool:

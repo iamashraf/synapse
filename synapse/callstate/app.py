@@ -52,7 +52,7 @@ from .flowsnap import Flows
 from .store import Store
 from .transcript import mask
 from .transcript_routes import Window
-from . import chat_routes, feed, flow_admin, staff, staff_escalation, staff_state, transcript_routes
+from . import chat_routes, feed, flow_admin, signals, staff, staff_escalation, staff_state, transcript_routes
 from .staff_auth import staff_auth
 from .ctx import Ctx
 from .staff_auth import staff_auth
@@ -404,9 +404,28 @@ class ActionBody(BaseModel):
     reason: str = Field("", max_length=200)  # open_dispute: the caller's words, stored as data
 
 
+EXPORT_MAX_AGE = 120  # seconds; same as workers.connector_tools
+
+
+def owner_need(tool: str) -> str:
+    """The owner's min_tier for a registered tool: tool -> connector from the tools-only export, tier from the owner connectors file.
+    Anything missing or unreadable is "" (the table's strong_verified), never a worker's word."""
+    export, file = os.environ.get("TOOLS_EXPORT"), os.environ.get("CONSOLE_CONNECTORS_FILE")
+    try:
+        from synapse.console.tools_api import load_connectors  # lazy: the console package stays out of call-state start-up
+        d = json.loads(Path(export).read_text())
+        if not -5 <= time.time() - float(d["exported_at"]) <= EXPORT_MAX_AGE:  # same rule as the worker: a dead console's export is not trusted
+            log.warning("tools export stale or from the future: %s falls to the strong_verified floor", tool)
+            return ""
+        row = next(t for t in d["tools"] if t["name"] == tool)
+        return load_connectors(file)[row["connector"]].min_tier
+    except Exception:  # unset env, unreadable export or file, unknown tool or connector
+        return ""
+
+
 class ConnectorBody(BaseModel):
     tool: str = Field(max_length=64, pattern=r"^[a-z][a-z0-9_]*$")  # the registered tool's name
-    need: str = Field("", max_length=32)  # the owner file's tier for its connector; "" or unknown means the table's strong_verified
+    need: str = Field("", max_length=32)  # accepted for old workers, ignored: the tier comes from owner_need()
 
 
 def call_facts(call: dict) -> CallFacts:
@@ -629,6 +648,17 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     reset_token = os.environ.get("TEST_RESET_TOKEN", "")
     if test_posture and len(reset_token) < 32:
         raise ValueError("TEST_RESET_TOKEN must be set to at least 32 characters when SYNAPSE_TEST_POSTURE=1")
+    # test posture only: a bank read (list_cards, balance, transactions) answers this many seconds late, so the slow-tool filler
+    # can be measured end to end. Set without the posture it refuses to start; an unset value is no delay.
+    read_delay_raw = os.environ.get("TEST_READ_DELAY", "")
+    read_delay = 0.0
+    if read_delay_raw:
+        try:
+            read_delay = float(read_delay_raw)
+        except ValueError:
+            read_delay = math.nan
+        if not test_posture or not 0 < read_delay <= 10:
+            raise ValueError("TEST_READ_DELAY is a number of seconds from 0 to 10 and needs SYNAPSE_TEST_POSTURE=1")
     limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client, token_ttl)
 
     lister = lister or LiveKitRoomLister(lk_key, lk_secret)
@@ -1753,6 +1783,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return {**rec.model_dump(), "flow": flow_view(call)} if flow else rec.model_dump()
 
     def run_action(call_id, name, body, authorization, request, caller_sid, flow=False):
+        if read_delay and name in READS:
+            time.sleep(read_delay)  # a sync route on a worker thread: the delay holds no lock
         action = "bank." + name
         subject = worker_subject(request, call_id, authorization, action)
         customer = calls[call_id]["customer_id"]
@@ -1868,7 +1900,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         customer = calls[call_id]["customer_id"]
         with recorded(request, subject, action, call_id, customer, body.tool) as armed, mutate(call_id) as call:
             check_caller(call, x_caller_sid)
-            d = decider.decide(request, subject, action, Resource("call", call_id, attrs={"need": body.need}),
+            d = decider.decide(request, subject, action, Resource("call", call_id, attrs={"need": owner_need(body.tool)}),
                                decider.ctx(call_facts(call)), call_id=call_id, customer=customer, resource_ref=body.tool)
             if not d.allow:
                 audit(call, action, "refused", d.reason)
@@ -2293,7 +2325,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx, app.state.chat_raw = ctx, chat_raw  # exposed for tests
     staff_check = staff_auth(ctx)  # the admin routes above look it up when called
-    for module in (transcript_routes, chat_routes, staff, staff_state, feed):  # before the "/" mount, which would shadow them
+    for module in (transcript_routes, chat_routes, staff, staff_state, feed, signals):  # before the "/" mount, which would shadow them
         # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
         app.router.routes.extend(module.router(ctx).routes)
     app.router.routes.extend(flow_admin.router(ctx, flows, store_row).routes)

@@ -2,6 +2,7 @@
 import asyncio
 import json
 import threading
+import time
 
 import pytest
 
@@ -25,7 +26,7 @@ class World:
 
     def __init__(self, allow=True):
         self.hits, self.loop, self.ready = [], asyncio.new_event_loop(), threading.Event()
-        self.allow = allow
+        self.allow, self.status, self.delay, self.flood, self.sent = allow, "200 OK", 0, False, 0
         threading.Thread(target=self.loop.run_until_complete, args=(self.main(),), daemon=True).start()
         self.ready.wait(5)
 
@@ -36,8 +37,17 @@ class World:
                 pass
             self.hits.append(line.split()[1])
             body = ("x" * 5000 if "C9999" in line else BODY).encode()
-            w.write(b"HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\n" + body)
-            await w.drain()
+            await asyncio.sleep(self.delay)
+            try:
+                w.write(f"HTTP/1.0 {self.status}\r\nContent-Type: text/plain\r\n\r\n".encode() + body)
+                for _ in range(500 if self.flood else 0):  # a reply that never ends, as far as the reader is concerned
+                    w.write(b"y" * 4096)
+                    await w.drain()
+                    await asyncio.sleep(0.005)  # paced, so a closed reader is noticed within a few chunks
+                    self.sent += 4096
+                await w.drain()
+            except OSError:
+                pass
             w.close()
         self.crm = await asyncio.start_server(crm, "127.0.0.1", 0)
         self.port = self.crm.sockets[0].getsockname()[1]
@@ -56,8 +66,8 @@ def setup(tmp_path, monkeypatch, allow=True, percent=0, calls="", **conn):
     f = tmp_path / "connectors.json"
     f.write_text(json.dumps({"connectors": [{"id": "crm", "host": HOST, "port": w.port, "scheme": "http", "path": "/customers/{cid}",
                                              "params": {"cid": "C[0-9]{4}"}, "max_bytes": 2000, "timeout": 2, **conn}]}))
-    env = Env(tmp_path, tools=ToolsConfig(load_connectors(f)))
-    for k, v in {"TOOLS_DB": str(tmp_path / "console" / "console.sqlite3"), "CONSOLE_CONNECTORS_FILE": str(f),
+    env = Env(tmp_path, tools=ToolsConfig(load_connectors(f), export=tmp_path / "tools-export.json"))
+    for k, v in {"TOOLS_EXPORT": str(tmp_path / "tools-export.json"), "CONSOLE_CONNECTORS_FILE": str(f),
                  "TOOLS_EGRESS_PROXY": f"127.0.0.1:{w.proxy_port}", "TOOLS_AUDIT_FILE": str(tmp_path / "tools-audit.jsonl"),
                  "TOOLS_CANARY_PERCENT": str(percent), "TOOLS_CANARY_CALLS": calls}.items():
         monkeypatch.setenv(k, v)
@@ -100,7 +110,7 @@ def run(coro):
 
 
 def test_default_stack_offers_nothing(monkeypatch):
-    monkeypatch.delenv("TOOLS_DB", raising=False)
+    monkeypatch.delenv("TOOLS_EXPORT", raising=False)
     assert connector_tools.for_call("c1", None) == []
 
 
@@ -127,7 +137,7 @@ def test_only_active_is_offered_canary_only_to_its_share_and_a_draft_cannot_be_c
 
 def test_unreadable_state_hides_the_tool_and_is_audited(tmp_path, monkeypatch):
     setup(tmp_path, monkeypatch)
-    monkeypatch.setenv("TOOLS_DB", str(tmp_path / "missing" / "x.sqlite3"))
+    monkeypatch.setenv("TOOLS_EXPORT", str(tmp_path / "missing" / "x.json"))
     assert offered() == []
     assert audit_rows(tmp_path)[-1]["reason"] == "tool_state_unreadable"
 
@@ -240,7 +250,7 @@ def test_unknown_or_empty_tier_from_the_worker_is_strong_verified(tmp_path):
 def test_bad_connector_config_fails_closed_audited_and_does_not_raise(tmp_path, monkeypatch):  # mutant: for_call lets from_env raise
     bad = tmp_path / "c.json"
     bad.write_text("{not json")
-    for k, v in {"TOOLS_DB": str(tmp_path / "x.db"), "CONSOLE_CONNECTORS_FILE": str(bad), "TOOLS_AUDIT_FILE": str(tmp_path / "tools-audit.jsonl")}.items():
+    for k, v in {"TOOLS_EXPORT": str(tmp_path / "x.json"), "CONSOLE_CONNECTORS_FILE": str(bad), "TOOLS_AUDIT_FILE": str(tmp_path / "tools-audit.jsonl")}.items():
         monkeypatch.setenv(k, v)
     assert connector_tools.for_call("c1", None) == []
     monkeypatch.setenv("CONSOLE_CONNECTORS_FILE", str(tmp_path / "missing.json"))
@@ -254,8 +264,8 @@ def test_bad_connector_config_fails_closed_audited_and_does_not_raise(tmp_path, 
 def test_unreadable_tools_db_with_dead_audit_sink_hides_tools_and_does_not_raise(tmp_path, monkeypatch):  # mutant: rt.tools outside for_call's try
     ok = tmp_path / "c.json"
     ok.write_text(json.dumps({"connectors": [{"id": "crm", "host": HOST, "port": 9, "scheme": "http", "path": "/c/{cid}", "params": {"cid": "C[0-9]{4}"}, "max_bytes": 2000, "timeout": 2}]}))
-    (tmp_path / "db").mkdir()  # a directory is not a readable sqlite file
-    for k, v in {"TOOLS_DB": str(tmp_path / "db"), "CONSOLE_CONNECTORS_FILE": str(ok), "TOOLS_AUDIT_FILE": "/proc/nope/a.jsonl"}.items():
+    (tmp_path / "db").mkdir()  # a directory is not a readable export
+    for k, v in {"TOOLS_EXPORT": str(tmp_path / "db"), "CONSOLE_CONNECTORS_FILE": str(ok), "TOOLS_AUDIT_FILE": "/proc/nope/a.jsonl"}.items():
         monkeypatch.setenv(k, v)
     assert connector_tools.for_call("c1", None) == []
     monkeypatch.setenv("TOOLS_AUDIT_FILE", str(tmp_path / "tools-audit.jsonl"))  # a working sink: still hidden, one audited row
@@ -294,3 +304,253 @@ def test_cap_is_exactly_five_under_twelve_parallel_calls(tmp_path, monkeypatch):
         return await asyncio.gather(*[h._real_client.connector_call("lookup_crm", "strong_verified") for _ in range(12)])
     out = h.runner.run(burst())
     assert sum("refused" not in o for o in out) == 5
+
+
+# tools-hardening-r: the eight old mutants, each with the test that kills it
+def test_canary_share_defaults_to_nobody(tmp_path, monkeypatch):  # mutant: TOOLS_CANARY_PERCENT default 100
+    setup(tmp_path, monkeypatch)
+    monkeypatch.delenv("TOOLS_CANARY_PERCENT")
+    assert connector_tools.from_env(client=OPEN).canary_percent == 0
+
+
+def test_params_are_url_quoted_into_the_path(tmp_path, monkeypatch):  # mutant: format without quote()
+    w, env = setup(tmp_path, monkeypatch, percent=100, params={"cid": "[A-Za-z0-9/?#]+"})  # an owner regex that lets path characters through
+    move(env, "approve", "canary", "activate")
+    run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "a/b?c#d"}))
+    assert w.hits == ["/customers/a%2Fb%3Fc%23d"]
+
+
+def test_non_200_reply_is_not_shown(tmp_path, monkeypatch):  # mutant: any status accepted
+    w, env = setup(tmp_path, monkeypatch, percent=100)
+    move(env, "approve", "canary", "activate")
+    w.status = "404 Not Found"
+    assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"})) == "The lookup did not work."
+    assert audit_rows(tmp_path)[-1]["reason"] == "tool_failed"
+
+
+def test_proxy_refusal_is_not_ignored(tmp_path, monkeypatch):  # mutant: CONNECT status unchecked
+    w, env = setup(tmp_path, monkeypatch, percent=100)
+    move(env, "approve", "canary", "activate")
+
+    async def rude(r, wr):  # a proxy that says 403 and then talks anyway: only the status line can stop the call
+        await r.readuntil(b"\r\n\r\n")
+        wr.write(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+        await r.readuntil(b"\r\n\r\n")
+        wr.write(b"HTTP/1.0 200 OK\r\n\r\nsecret")
+        await wr.drain()
+        wr.close()
+    srv = asyncio.run_coroutine_threadsafe(asyncio.start_server(rude, "127.0.0.1", 0), w.loop).result(5)
+    monkeypatch.setenv("TOOLS_EGRESS_PROXY", f"127.0.0.1:{srv.sockets[0].getsockname()[1]}")
+    out = run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"}))
+    assert out == "The lookup did not work." and audit_rows(tmp_path)[-1]["outcome"] == "error"
+def test_slow_connector_times_out(tmp_path, monkeypatch):  # mutant: no wait_for
+    w, env = setup(tmp_path, monkeypatch, percent=100, timeout=0.3)
+    move(env, "approve", "canary", "activate")
+    w.delay = 3
+    t = time.monotonic()
+    assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"})) == "The lookup did not work."
+    assert time.monotonic() - t < 2
+
+
+def test_endless_reply_is_cut_off_at_the_cap(tmp_path, monkeypatch):  # mutant: stream cap dropped
+    w, env = setup(tmp_path, monkeypatch, percent=100, timeout=5)
+    move(env, "approve", "canary", "activate")
+    w.flood = True
+    assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"})) == "The lookup did not work."
+    assert w.sent < 256 * 1024  # the cap is ~10 KB; unbounded, 500 x 4096 (2 MB) goes out inside the 5 s timeout
+
+
+def test_gate_error_fails_closed(tmp_path, monkeypatch):  # mutant: an exception from call-state lets the call through
+    w, env = setup(tmp_path, monkeypatch, percent=100)
+    move(env, "approve", "canary", "activate")
+
+    class Down:
+        async def connector_call(self, tool, need):
+            raise OSError("down")
+    for client in (Down(), None):
+        assert run(connector_tools.from_env(client=client).call("lookup_crm", "c1", {"cid": "C1001"})) == "That tool is not available."
+    assert w.hits == [] and audit_rows(tmp_path)[-1]["reason"] == "tool_denied"
+
+
+def test_audit_write_failure_never_returns_the_reply(tmp_path, monkeypatch):  # mutant: _audit swallows the error
+    w, env = setup(tmp_path, monkeypatch, percent=100)
+    move(env, "approve", "canary", "activate")
+    rt = connector_tools.from_env(client=OPEN)
+
+    class Dead:
+        def write(self, *a, **k):
+            raise OSError("disk")
+    rt.audit = Dead()
+    with pytest.raises(connector_tools.Refused):
+        run(rt.call("lookup_crm", "c1", {"cid": "C1001"}))
+
+
+def test_canary_percent_is_an_integer_0_to_100(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    for ok, want in (("0", 0), ("5", 5), ("100", 100)):
+        monkeypatch.setenv("TOOLS_CANARY_PERCENT", ok)
+        assert connector_tools.from_env(client=OPEN).canary_percent == want
+    for bad in ("-1", "101", " 5 ", "5.0", "", "abc", "1e1", "+5"):
+        monkeypatch.setenv("TOOLS_CANARY_PERCENT", bad)
+        with pytest.raises(ValueError):
+            connector_tools.from_env(client=OPEN)
+        assert connector_tools.for_call("c1", OPEN) == []  # a bad value hides every tool, audited, never raises
+    assert audit_rows(tmp_path)[-1]["reason"] == "tool_config_invalid"
+
+
+def test_calls_table_migration_survives_a_concurrent_starter(tmp_path, monkeypatch):  # mutant: check-then-ALTER without a write lock
+    import sqlite3
+    from synapse.callstate import store as store_module
+    db = tmp_path / "s.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE calls(id TEXT PRIMARY KEY, data TEXT)")
+    c.commit()
+    c.close()
+    real, raced = sqlite3.connect, []
+
+    class Racy(sqlite3.Connection):  # after the first column check, a second process adds every column
+        def execute(self, sql, *a):
+            out = super().execute(sql, *a)
+            if sql == "PRAGMA table_info(calls)" and not raced:
+                raced.append(1)
+                rows = out.fetchall()
+                other = real(db, timeout=0.2)
+                try:
+                    for col in ("caller_sid TEXT", "flow TEXT", "transcript TEXT NOT NULL DEFAULT '[]'", "trace_id TEXT", "ended_reason TEXT",
+                                "ended_at REAL", "client TEXT", "caller_joined INT DEFAULT 0", "voice_attempts INT DEFAULT 0", "trace_span TEXT",
+                                "channel TEXT NOT NULL DEFAULT 'voice'", "chat_consumed INT NOT NULL DEFAULT 0", "connector_calls INT NOT NULL DEFAULT 0"):
+                        other.execute(f"ALTER TABLE calls ADD COLUMN {col}")
+                    other.commit()
+                except sqlite3.OperationalError:
+                    pass  # the starter holds the write lock: the other process waits its turn, which is the fix
+                finally:
+                    other.close()
+                return _Rows(rows)
+            return out
+
+    class _Rows(list):
+        def fetchall(self):
+            return list(self)
+        __iter__ = list.__iter__
+    monkeypatch.setattr(store_module.sqlite3, "connect", lambda p, **kw: real(p, factory=Racy, **kw))
+    store_module.Store(str(db))
+    assert {r[1] for r in real(db).execute("PRAGMA table_info(calls)")} >= {"connector_calls", "channel"}
+
+
+def test_worker_supplied_need_is_ignored_the_owner_file_decides(tmp_path, monkeypatch):  # mutant: body.need trusted again
+    w = active_crm(tmp_path / "a", monkeypatch)  # owner file: crm is customer_data at strong_verified
+    h = lost_card_harness(tmp_path / "h", verified=False)
+    assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified")) == {"refused": "tier too low"}  # a lowered need does not help
+    w2 = active_crm(tmp_path / "b", monkeypatch, data_class="public", min_tier="unverified")  # owner file: open to anyone
+    h2 = lost_card_harness(tmp_path / "h2", verified=False)
+    assert h2.runner.run(h2._real_client.connector_call("lookup_crm", "strong_verified")) == {"ok": True}  # a raised need does not hurt either
+
+
+def test_unknown_tool_or_unreadable_owner_file_is_strong_verified(tmp_path, monkeypatch):
+    active_crm(tmp_path / "a", monkeypatch, data_class="public", min_tier="unverified")
+    h = lost_card_harness(tmp_path / "h", verified=False)
+    assert h.runner.run(h._real_client.connector_call("no_such_tool", "unverified")) == {"refused": "tier too low"}
+    monkeypatch.setenv("CONSOLE_CONNECTORS_FILE", str(tmp_path / "missing.json"))
+    assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified")) == {"refused": "tier too low"}
+
+# ---- tools-export-r: the worker reads a tools-only export, never the console database ----------------------------------
+def export_file(tmp_path):
+    return tmp_path / "tools-export.json"
+
+
+def test_export_holds_only_tool_fields_and_no_user_invite_session_or_csrf_value(tmp_path, monkeypatch):
+    import sqlite3
+    w, env = setup(tmp_path, monkeypatch)
+    move(env, "approve", "canary", "activate")
+    d = json.loads(export_file(tmp_path).read_text())
+    assert set(d) == {"exported_at", "tools"} and d["tools"] == [{"name": "lookup_crm", "connector": "crm", "state": "active"}]
+    db = sqlite3.connect(tmp_path / "console" / "console.sqlite3")
+    secrets = []
+    for t in ("users", "invites", "sessions"):  # every text value those tables hold (hashes, names, csrf tokens)
+        secrets += [v for r in db.execute(f"SELECT * FROM {t}") for v in r if isinstance(v, str) and len(v) >= 4]
+    assert env.admin.csrf in secrets and len(secrets) > 5
+    raw = export_file(tmp_path).read_text()
+    assert not [v for v in secrets if v in raw]
+    assert not (tmp_path / "tools-export.json.tmp").exists()
+
+
+def test_worker_offers_tools_from_the_export_with_the_database_absent(tmp_path, monkeypatch):
+    w, env = setup(tmp_path, monkeypatch)
+    move(env, "approve", "canary", "activate")
+    (tmp_path / "console" / "console.sqlite3").rename(tmp_path / "gone")
+    assert offered() == ["lookup_crm"]
+    monkeypatch.delenv("TOOLS_EXPORT")
+    monkeypatch.setenv("TOOLS_DB", str(tmp_path / "gone"))  # the old variable no longer reaches a database
+    assert offered() == []
+
+
+@pytest.mark.parametrize("damage", ["old", "future", "missing", "garbage", "shape"])
+def test_stale_or_missing_or_bad_export_fails_closed_and_is_audited(tmp_path, monkeypatch, damage):  # mutant: stale export still served
+    w, env = setup(tmp_path, monkeypatch)
+    move(env, "approve", "canary", "activate")
+    rt = connector_tools.from_env(client=OPEN)
+    assert offered() == ["lookup_crm"]
+    f, d = export_file(tmp_path), json.loads(export_file(tmp_path).read_text())
+    if damage == "missing":
+        f.unlink()
+    elif damage == "garbage":
+        f.write_text("{nope")
+    elif damage == "shape":
+        f.write_text(json.dumps({"exported_at": d["exported_at"], "tools": [{"name": "lookup_crm"}]}))
+    else:
+        f.write_text(json.dumps(d | {"exported_at": d["exported_at"] + (-3600 if damage == "old" else 3600)}))
+    assert offered() == []
+    assert run(rt.call("lookup_crm", "c1", {"cid": "C1001"})) == "That tool is not available."
+    assert w.hits == [] and [r["reason"] for r in audit_rows(tmp_path)].count("tool_state_unreadable") == 2  # the listing and the call
+
+
+def test_the_console_refreshes_the_export_on_a_timer_so_a_live_console_is_never_stale(tmp_path):
+    import time
+    from fastapi.testclient import TestClient
+    from console_fixtures import Env as E
+    env = E(tmp_path, tools=ToolsConfig(export=export_file(tmp_path), export_every=0.05))
+    first = json.loads(export_file(tmp_path).read_text())["exported_at"]
+    with TestClient(env.app):
+        time.sleep(0.4)
+    assert json.loads(export_file(tmp_path).read_text())["exported_at"] > first
+
+
+def test_call_emits_a_tool_span_with_name_outcome_latency_and_no_args_or_result(tmp_path, monkeypatch):
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    x = InMemorySpanExporter()
+    p = TracerProvider()
+    p.add_span_processor(SimpleSpanProcessor(x))
+    monkeypatch.setattr(trace, "get_tracer", lambda *a, **k: p.get_tracer("t"))
+    w, env = setup(tmp_path, monkeypatch)
+    move(env, "approve", "canary", "activate")
+    rt = connector_tools.from_env(client=OPEN)
+    run(rt.call("lookup_crm", "c1", {"cid": "C1001"}))
+    run(rt.call("lookup_crm", "c1", {"cid": "C9999"}))  # too large: error
+    run(rt.call("lookup_crm", "c1", {"cid": "../x"}))  # refused
+    got = [dict(s.attributes) for s in x.get_finished_spans() if s.name == "tool.call"]
+    assert [(g["synapse.tool.name"], g["synapse.tool.outcome"]) for g in got] == [
+        ("lookup_crm", "success"), ("lookup_crm", "error"), ("lookup_crm", "refused")]
+    assert all(g["synapse.tool.latency_s"] >= 0 and not [k for k in g if k.startswith("synapse.tool.") and k not in
+                   ("synapse.tool.name", "synapse.tool.outcome", "synapse.tool.latency_s")] for g in got)
+    assert "C1001" not in repr(got) and "gold" not in repr(got)
+
+
+def age_export(tmp_path, seconds):
+    f = tmp_path / "tools-export.json"
+    d = json.loads(f.read_text())
+    d["exported_at"] = time.time() - seconds
+    f.write_text(json.dumps(d))
+
+
+def test_callstate_refuses_a_stale_export_to_the_floor_and_audits_it(tmp_path, monkeypatch, caplog):  # mutant: stale export still serves the tier
+    active_crm(tmp_path / "a", monkeypatch, data_class="public", min_tier="unverified")
+    h = lost_card_harness(tmp_path / "h", verified=False)
+    assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified")) == {"ok": True}  # fresh: open connector serves an unverified caller
+    age_export(tmp_path / "a", 200)
+    assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified")) == {"refused": "tier too low"}
+    age_export(tmp_path / "a", 60)  # inside the 120 s window: still served
+    assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified")) == {"ok": True}
+    assert any("stale" in r.getMessage() for r in caplog.records)

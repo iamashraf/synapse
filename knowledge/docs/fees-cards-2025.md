@@ -3,6 +3,7 @@ audience: public
 superseded_by: fees-cards
 approved_by: product-governance
 effective_date: 2025-01-01
+tags: fees, cards
 ---
 # Card fees (2025 edition, superseded)
 

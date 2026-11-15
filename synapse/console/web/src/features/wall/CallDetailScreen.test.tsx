@@ -97,6 +97,12 @@ describe('call detail', () => {
     }
   });
 
+  it('links Open trace when the server sent a trace url, new tab', async () => {
+    await open('a210');
+    const a = screen.getByRole('link', { name: /Open trace/ });
+    expect(a.getAttribute('href')).toBe('https://traces.example.test/project/synapse/traces/a210');
+  });
+
   it('says "No trace yet" when there is no trace and never links a trace', async () => {
     await open('d5f1');
     expect(screen.getByText('No trace yet')).toBeTruthy();

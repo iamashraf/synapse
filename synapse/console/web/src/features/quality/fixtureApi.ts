@@ -18,13 +18,15 @@ interface Control {
   agentView: boolean;
   noVerdict: boolean;
   noTrace: boolean;
+  /** Overrides the wire trace_url (to feed a hostile scheme). */
+  traceUrl: string | null;
   /** The next save finds that someone else scored first (409). */
   conflict: boolean;
   /** The next save is refused 403 own_call. */
   putForbidden: boolean;
   callMissing: boolean;
 }
-const initial = (): Control => ({ scenario: 'ok', readOnly: null, agentView: false, noVerdict: false, noTrace: false, conflict: false, putForbidden: false, callMissing: false });
+const initial = (): Control => ({ scenario: 'ok', readOnly: null, agentView: false, noVerdict: false, noTrace: false, traceUrl: null, conflict: false, putForbidden: false, callMissing: false });
 export const fixtureControl: Control = initial();
 
 interface Row { call_id: string; caller_label: string; line: string; ended_at: string; verdict: 'ok' | 'flagged'; flags: ItemKey[] }
@@ -107,7 +109,7 @@ export function reviewWire(cid: string) {
     signals: [{ code: 'sentiment_rising', at: 190 }, { code: 'mystery_signal', at: 224 }],
     actions: [{ tool: 'lookup_fee', at: 34, outcome: 'done' }, { tool: 'freeze_card', at: 302, outcome: 'refused' }],
     quality_verdict: agentView || fixtureControl.noVerdict ? null : verdict,
-    trace_url: fixtureControl.noTrace ? null : 'https://traces.example.test/t/q-1001',
+    trace_url: fixtureControl.noTrace ? null : fixtureControl.traceUrl ?? 'https://traces.example.test/t/q-1001',
     ...stateOf(cid),
     can_score: reason === null,
     can_score_reason: reason,

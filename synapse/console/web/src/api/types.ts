@@ -17,6 +17,7 @@ import type {
   parseIssue,
   parseLine,
   parseLineList,
+  parseRetrievalList,
   parseLoginResult,
   parseAcceptHandoff,
   parseAgentPresenceAck,
@@ -43,7 +44,7 @@ export type Role = Infer<typeof parseMe>['role'];
 
 /**
  * Permission names. The server's (routes_table.py ROLE_PERMISSIONS) are canonical: it enforces them, and
- * the web must send and test the same strings. The last five are routes from spec 4.2 that the gateway
+ * the web must send and test the same strings. The last four are routes from spec 4.2 that the gateway
  * does not serve yet: no fixture role holds them, so those screens stay forbidden.
  * The server sends plain strings, so an unknown string is never an error: it just denies.
  */
@@ -56,19 +57,31 @@ export const PERMISSIONS = [
   'flows.publish',
   'lines.read',
   'lines.bind',
+  'retrieval.read',
+  'retrieval.write',
   'users.read',
   'users.create',
   'users.disable',
   'users.reset',
   'users.manage',
   'teams.manage',
-  'review.read',
+  'routing.mode',
+  'reviews.read',
+  'reviews.score',
   'answer.read',
   'document.approve',
   'admin.erasure.run',
   'audit.read',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
+
+/** PUT /api/retrieval/settings/{scope}: wire names, every value validated by the server. */
+export interface RetrievalBody {
+  readonly top_k: number;
+  readonly temperature: number | null;
+  readonly top_p: number | null;
+  readonly citation_required: boolean;
+}
 
 export type Me = Infer<typeof parseMe>;
 export type NavEntry = Infer<typeof parseNavEntry>;
@@ -111,6 +124,7 @@ export type DraftAck = Infer<typeof parseDraftAck>;
 export type PublishResult = Infer<typeof parsePublishResult>;
 export type Line = Infer<typeof parseLine>;
 export type LineList = Infer<typeof parseLineList>;
+export type RetrievalItem = Infer<typeof parseRetrievalList>['items'][number];
 
 /** Request bodies. Top-level keys are snake_cased on the way out; graph and layout inner data are sent as they are. */
 export interface LoginBody { readonly username: string; readonly password: string }

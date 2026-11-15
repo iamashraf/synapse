@@ -362,7 +362,7 @@ def test_shutdown_awaits_the_one_save_started_at_close(monkeypatch):
     async def go():
         gate = asyncio.Event()
 
-        async def slow_save(session, memory):
+        async def slow_save(session, memory, ledger=None, **extra):
             gate_events.append("save started")
             await gate.wait()
             gate_events.append("save done")
@@ -934,3 +934,14 @@ def test_transcript_seq_moves_on_after_a_failed_send():  # a lost reply must not
         finally:
             await c.aclose()
     assert asyncio.run(go()) == [None, 1] and seen == [0, 1]
+
+
+def test_shutdown_logs_the_calls_cost_summary_once_with_the_service(monkeypatch, caplog):
+    ctx = fake_job_ctx(monkeypatch)
+    with caplog.at_level("INFO"):
+        async def go():
+            await agent.entrypoint(ctx)
+            await run_shutdown(ctx)
+        asyncio.run(go())
+    rows = [json.loads(r.getMessage()) for r in caplog.records if '"usage_summary"' in r.getMessage()]
+    assert len(rows) == 1 and rows[0]["service"] == "agent" and rows[0]["call_id"]

@@ -11,7 +11,7 @@ import logging
 import httpx
 import pytest
 from fake_llm import FakeLLM, Response, call, say
-from knowledge_fakes import FakeEmbedder, count_words, psg, write
+from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_scores, psg, write
 from session_harness import harness
 
 from livekit.agents import llm
@@ -200,6 +200,22 @@ def test_uncited_answer_replaced_by_refusal(tmp_path, placement):  # forced fake
     assert h.knowledge_log()[-1]["status"] == "replaced"
 
 
+def test_service_settings_reach_the_model_call_and_the_citation_check(tmp_path, placement):
+    """The search answer's settings block: temperature goes to the model request; citation_required false lets a figure-free sentence through."""
+    h = kharness(tmp_path, knowledge={Q: {**SWIFT, "settings": {"temperature": 0.2, "citation_required": False}}},
+                 responses=[say(Q, "Payments abroad go through the international desk.")])
+    h.run(Q)
+    assert h.assistant_texts()[-1] == "Payments abroad go through the international desk."
+    assert h.llm.extra_kwargs[-1] == {"extra_body": {"temperature": 0.2}}
+
+
+def test_defaults_send_no_sampling_and_keep_citations_required(tmp_path, placement):
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "Payments abroad go through the international desk.")])
+    h.run(Q)
+    assert h.assistant_texts()[-1] == knowledge_refusal() + " " + HUMAN_OFFER
+    assert not isinstance(h.llm.extra_kwargs[-1], dict)
+
+
 def test_tricked_model_altered_fee_refused_in_session(tmp_path, placement):
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £5 [1].")])
     h.run(Q)
@@ -361,8 +377,10 @@ def test_unverified_caller_gets_no_verified_only_passage(tmp_path, monkeypatch, 
     docs.mkdir()
     write(docs, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15 and arrives in two days.")
     write(docs, "offers-x", "verified", f"# Existing customer loan offers\n## Loans\nWe offer a {secret} on loans.")
+    (docs / "offers-x.md").write_text((docs / "offers-x.md").read_text().replace("audience:", "tags: lending\naudience:", 1))   # ProductsLoans searches inside its tag
     monkeypatch.setattr(search, "METHOD", "fused")
     monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
+    drop_floor_for_fake_scores(monkeypatch)
     monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
     q = "what loyalty rate on loans for existing customers"
     h = harness(tmp_path, start=ProductsLoans, active="products_loans", verified=verified,
@@ -429,6 +447,16 @@ def test_reply_posts_record_with_checks_and_tokens(tmp_path):
     assert r["spoken"].startswith("A SWIFT payment costs £15") and r["total_ms"] >= 0 and len(r["answer_id"]) == 32
     assert set(r["checks"]) == {"citation", "figures", "advice", "currency"} and r["escalation_eid"] is None
     assert len(h.knowledge.records) == 1
+
+
+def test_record_carries_doc_id_tag_and_gate_score_without_call_text(tmp_path):
+    tagged = {**ok(SWIFT_P), "passages": [{**SWIFT_P, "n": 1, "tags": ["fees", "international"]}]}
+    h = kharness(tmp_path, knowledge={Q: tagged}, responses=[say(Q, "A SWIFT payment costs £15 [1].")])
+    h.run(Q)
+    h.close()
+    r = h.knowledge.records[0]
+    assert r["gate_score"] == 0.9 and r["tags"] == ["fees", "international"] and r["passages"][0]["passage_id"] == "fees-international-payments#2"
+    assert "tags" not in r["passages"][0] or r["passages"][0]["tags"] != Q
 
 
 def test_failed_check_is_recorded(tmp_path):  # forced fake: a model that skips its citation
@@ -971,3 +999,34 @@ def test_typed_turn_through_the_reader_gets_the_hooks_passage_in_the_model_call(
     sent = h.llm.requests[0]
     assert any(i.id.startswith(knowledge.BLOCK_ID) and "SWIFT payment costs" in (i.text_content or "") for i in sent.items)
     assert len(h.knowledge.calls) == 1 and h.knowledge_log()[-1]["status"] == "cited"
+
+
+@pytest.mark.parametrize("channel,spoken", [("chat", False), ("voice", True)])
+def test_the_search_filler_is_spoken_on_voice_and_never_in_chat(tmp_path, monkeypatch, channel, spoken):
+    monkeypatch.setenv("SPEECH_FILLER_DELAY", "0.3")
+    h = kharness(tmp_path, knowledge={}, channel=channel)
+    said = []
+    h.session.say = lambda text, **kw: said.append(text)
+    h.runner.run(h.session.current_agent._filler_after_delay())
+    assert bool(said) is spoken
+
+
+def test_a_specialist_with_a_tag_sends_it_on_every_search_and_one_without_sends_none(tmp_path):
+    class Cards(ProductsLoans):
+        tags = ("cards",)
+    for start, want in ((Cards, ["cards"]), (ProductsLoans, ["lending", "mortgages", "savings", "cards"]), (GeneralHelp, None)):
+        h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[call(Q, "search_knowledge", query=Q), say(tool_out(SWIFT_P), "A SWIFT payment costs £15 [1].")], start=start)
+        knowledge.PLACEMENT, was = "llm_node", knowledge.PLACEMENT   # the tool path, not the prefetch
+        try:
+            h.run(Q)
+        finally:
+            knowledge.PLACEMENT = was
+        h.close()
+        assert h.knowledge.requests and all(json.loads(r.content).get("tags") == want for r in h.knowledge.requests)
+
+
+def test_an_unknown_tag_on_a_specialist_is_refused_at_construction():
+    class Bad(ProductsLoans):
+        tags = ("cards", "products_loans")
+    with pytest.raises(ValueError, match="unknown tag"):
+        Bad()

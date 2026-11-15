@@ -5,6 +5,7 @@ from dataclasses import asdict, is_dataclass
 
 from synapse.audit.chain import AuditUnavailable
 from synapse.studio.api.errors import ApiError
+from synapse.studio.assistant.store import ok_spend
 from synapse.studio.blocks.common import Strict
 from synapse.studio.jobs import KIND
 from synapse.studio.store import StoreError
@@ -21,6 +22,7 @@ class ClaimBody(Strict):
 
 class ReportBody(Strict):
     status: str
+    attempt: int | None = None
 
 
 class PortBody(Strict):
@@ -42,8 +44,12 @@ def _guard(fn):
         raise ApiError({"not_found": 404, "state": 409}.get(e.code, 422), {"not_found": "not_found", "state": "state_conflict"}.get(e.code, "bad_request")) from None
 
 
+_STATE = {"queued": "queued", "running": "running", "unavailable": "failed", "abandoned": "failed"}  # any other final status: done
+
+
 def _view(j) -> dict:
-    return {"id": j.id, "session": j.session, "message_id": j.message_id, "status": j.status, "attempt": j.attempt}
+    return {"id": j.id, "session": j.session, "message_id": j.message_id, "status": j.status, "attempt": j.attempt,
+            "state": _STATE.get(j.status, "done")}
 
 
 def submit(call):
@@ -81,14 +87,15 @@ def claim(call):
 def report(call):
     from synapse.studio.routes import Reply
     call.authorize()
-    j = _guard(lambda: _turns(call).report(call.path["jid"], call.body.status, identity=call.subject.identity))
+    j = _guard(lambda: _turns(call).report(call.path["jid"], call.body.status, identity=call.subject.identity,
+                                          attempt=call.body.attempt))
     return Reply(_view(j))
 
 
 # op -> (positional parameter names). Session ops carry the session id first and need a running job for it.
 _OPS = {"session": 1, "history": 1, "add_message": 3, "add_usage": 3, "daily_tokens": 1, "set_status": 2, "staged_since": 2,
-        "answered_since": 2, "heartbeat": 0}
-_NO_JOB = {"daily_tokens", "heartbeat"}
+        "answered_since": 2, "heartbeat": 0, "spend": 0, "add_spend": 1}
+_NO_JOB = {"daily_tokens", "heartbeat", "spend", "add_spend"}
 
 
 def _ok_args(op: str, a: list) -> bool:
@@ -100,6 +107,8 @@ def _ok_args(op: str, a: list) -> bool:
         return all(isinstance(x, int) and not isinstance(x, bool) and x >= 0 for x in a[1:])
     if op == "set_status":
         return a[1] == "limit"  # the worker closes a session only at a cap
+    if op == "add_spend":
+        return ok_spend(a[0])
     if op in ("staged_since", "answered_since"):
         return isinstance(a[1], int)
     return True
@@ -111,7 +120,7 @@ def port(call):
     svc, op, a = call.s.assistant, call.path["op"], call.body.args
     if svc is None:
         raise ApiError(503, "assistant_unavailable")
-    if op not in _OPS or not _ok_args(op, a) or (_OPS[op] and not isinstance(a[0], str)):
+    if op not in _OPS or not _ok_args(op, a) or (_OPS[op] and op != "add_spend" and not isinstance(a[0], str)):
         raise ApiError(422, "bad_request")
     if op not in _NO_JOB and not svc.turns.running(a[0]):
         raise ApiError(409, "state_conflict")  # only the worker that holds this session's job may call

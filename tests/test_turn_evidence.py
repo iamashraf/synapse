@@ -2,6 +2,8 @@
 import json
 import logging
 import re
+
+import pytest
 from types import SimpleNamespace
 
 from fake_llm import call, say
@@ -91,6 +93,18 @@ def test_the_library_metrics_are_read_by_type_and_a_cancelled_request_is_counted
     e._metric(SimpleNamespace(type="vad_metrics"))  # not kept
     out = e.take(SimpleNamespace(metrics={}))
     assert out["model_ttft"] == [0.623, -1.0] and out["model_cancelled"] == 1 and out["stt_s"] == [0.31] and out["tts_ttfb_s"] == [0.4]
+
+
+def test_each_model_request_is_costed_by_its_model_and_the_summary_is_logged(caplog):
+    from synapse.usage import log_usage_summary
+    e = TurnEvidence()
+    llm = SimpleNamespace(model="claude-sonnet-5-5", on=lambda *a: None)
+    e.attach(SimpleNamespace(llm=llm))
+    e._metric(SimpleNamespace(type="llm_metrics", ttft=0.5, cancelled=False, prompt_tokens=1_000_000,
+                              prompt_cached_tokens=0, cache_creation_tokens=0, completion_tokens=1_000_000))
+    assert e.ledger.cost_usd("voice") == pytest.approx(12.0)  # sonnet: 2 in + 10 out per million
+    with caplog.at_level(logging.INFO):
+        assert log_usage_summary(e.ledger, "c1", None, logging.getLogger("t"), service="agent")["total"]["cost_usd"] == pytest.approx(12.0)
 
 
 def test_the_lists_are_bounded_and_the_rest_counted():

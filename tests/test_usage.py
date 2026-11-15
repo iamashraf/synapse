@@ -84,7 +84,7 @@ def test_unknown_model_fails_budget_closed():
     u.record("a", input=1, model="claude-unknown")
     with pytest.raises(KeyError):
         u.cost_usd()
-    s = log_usage_summary(u, "c1", None, logging.getLogger("t"))
+    s = log_usage_summary(u, "c1", None, logging.getLogger("t"), service="agent")
     assert s["cost_usd"] is None and s["exceeded"] is True
     assert s["agents"]["a"]["cost_usd"] is None  # "unpriced", never 0
 
@@ -111,13 +111,13 @@ def test_summary_line_has_no_text(caplog):
     u.record("a", input=10, output=2)
     u.count("compactions")
     with caplog.at_level(logging.INFO, logger="t"):
-        log_usage_summary(u, "c1", {"x": 1}, logging.getLogger("t"))
+        log_usage_summary(u, "c1", {"x": 1}, logging.getLogger("t"), service="agent")
     d = json.loads(caplog.records[-1].getMessage())
-    assert set(d) == {"event", "call_id", "agents", "total", "framework", "cost_usd", "budget_usd", "exceeded",
+    assert set(d) == {"event", "call_id", "service", "agents", "total", "framework", "cost_usd", "budget_usd", "exceeded",
                       "counters"}
     assert set(d["agents"]["a"]) == {"requests", "input", "cache_read", "cache_creation", "output", "peak_input",
                                      "cancelled", "hit_rate", "cost_usd"}
-    assert d["event"] == "usage_summary" and d["counters"] == {"compactions": 1}
+    assert d["service"] == "agent" and d["event"] == "usage_summary" and d["counters"] == {"compactions": 1}
 
 
 def test_default_budget(monkeypatch):
@@ -132,3 +132,83 @@ def test_bad_budget_env_rejected(monkeypatch, v):
         importlib.reload(usage_mod)
     monkeypatch.delenv("CALL_COST_BUDGET_USD")
     importlib.reload(usage_mod)
+
+
+# --- per-role cost: summariser, supervisor, observer and judge calls reach the ledger, never with text ---
+import asyncio  # noqa: E402
+import json as _json  # noqa: E402
+
+from synapse.control.observers import ObserverModel, Usage as ObsUsage  # noqa: E402
+from synapse.control.supervisor import Conflict, ask_supervisor  # noqa: E402
+from synapse.evals.client import ClaudeClient  # noqa: E402
+from tests.fake_claude import AsyncFakeSDK, FakeSDK, text_reply, tool_reply  # noqa: E402
+
+SECRET = "my-card-is-ZZSECRETZZ"
+
+
+def test_a_supervisor_call_is_costed_under_its_own_role():
+    led = UsageLedger()
+    sdk = AsyncFakeSDK([tool_reply("SupervisorOut", {"action": "none", "reason": SECRET}, inp=1000, out=100)])
+    asyncio.run(ask_supervisor(ObserverModel(sdk), Conflict(signals=(SECRET,)), "p", 3, led))
+    s = led.summary()
+    assert list(s["agents"]) == ["supervisor"] and s["agents"]["supervisor"]["input"] == 1000
+    assert SECRET not in _json.dumps(s)
+
+
+def test_a_judge_call_is_costed_under_the_judge_role_at_the_judges_price():
+    c = ClaudeClient(100_000, FakeSDK([tool_reply("t", {}, inp=2000, out=10)]))
+    c.create("case", max_tokens=16, messages=[{"role": "user", "content": SECRET}])
+    row = c.ledger.summary()["agents"]["eval.judge"]
+    assert row["input"] == 2000 and row["cost_usd"] is not None  # the fake has no resolved entry: the default model prices it
+    assert SECRET not in _json.dumps(c.ledger.summary())
+
+
+def test_record_counts_takes_the_observers_usage():
+    led = UsageLedger()
+    led.record_counts("observer", ObsUsage(10, 5, 3, 2), "claude-haiku-5-5")
+    a = led.agents()["observer"]
+    assert (a.input, a.output, a.cache_read, a.cache_creation) == (10, 5, 3, 2)
+
+
+def test_the_summariser_call_is_costed_under_its_own_role_without_the_transcript(monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from synapse.workers import common
+
+    sdk = AsyncFakeSDK([text_reply("They lost a card.", inp=500, out=40)])
+    sdk.resolved = NS(model="claude-haiku-5-5", entry_name="e")
+    monkeypatch.setattr(common, "make_async_sdk", lambda role: sdk)
+    monkeypatch.setattr(common, "require_ok", lambda *a: None)
+
+    class Mem:
+        call_id = "c1"
+
+        async def save(self, kind, text):
+            pass
+    session = NS(history=NS(messages=lambda: [NS(role="user", text_content=SECRET)]))
+    led = UsageLedger()
+    asyncio.run(common.save_call_memory(session, Mem(), ledger=led))
+    s = led.summary()
+    assert list(s["agents"]) == ["summariser"] and s["agents"]["summariser"]["output"] == 40
+    assert SECRET not in _json.dumps(s)
+
+
+def test_each_request_is_priced_by_the_model_the_metric_names_not_the_session_default():
+    from livekit.agents.metrics.base import Metadata
+    u = UsageLedger()
+    # the session reports haiku, but this request failed over to sonnet
+    u.record_llm_metrics("v", metrics(prompt_tokens=1_000_000, prompt_cached_tokens=0, cache_creation_tokens=0,
+                                      completion_tokens=0, metadata=Metadata(model_name="claude-sonnet-5-5")),
+                         "claude-haiku-5-5")
+    assert u.cost_usd("v") == pytest.approx(2.0)
+    u.record_llm_metrics("w", metrics(prompt_tokens=1_000_000, prompt_cached_tokens=0, cache_creation_tokens=0,
+                                      completion_tokens=0), "claude-haiku-5-5")  # no metadata: the default
+    assert u.cost_usd("w") == pytest.approx(0.10)
+
+
+def test_a_metric_naming_an_unpriced_model_is_unpriced_not_the_default():
+    from livekit.agents.metrics.base import Metadata
+    u = UsageLedger()
+    u.record_llm_metrics("v", metrics(metadata=Metadata(model_name="some-other-model")), "claude-haiku-5-5")
+    with pytest.raises(KeyError):
+        u.cost_usd()

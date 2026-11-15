@@ -3,11 +3,21 @@ services:
   console:
     environment:
       SYNAPSE_DEMO_SEED: "1"  # demo accounts are allowed only with this; serve refuses to start otherwise
+      TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # the console writes the tools-only export the agent reads (no users, invites, sessions)
+      CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # set by scripts/stack.sh only when the owner's file exists; empty offers nothing
+    volumes:
+      - ../results/stack/connectors:/run/connectors:ro  # the owner's connectors.json (stack.sh up makes the folder)
+      - tools-export:/var/lib/synapse/tools-export  # the console writes the export here
   callstate:
     environment:
       SYNAPSE_VOICE_AS_STRONG: "1"  # a voice match counts as strong_verified where the tier table allows it (demo only); the recorded tier stays voice_verified
       SYNAPSE_DEMO_SEED: "1"  # GET /demo/simulator exists only with this
       ESCALATION_HUMANS: "1"  # the escalation routes (a caller can reach a person); off in the default stack
+      TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # same file as the agent: the owner tier is looked up here; stale (over 2 minutes) means the strong_verified floor
+      CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # same value as the agent
+    volumes:
+      - ../results/stack/connectors:/run/connectors:ro
+      - tools-export:/var/lib/synapse/tools-export:ro  # read-only: the export only, never the console database
   memory:
     environment:
       SYNAPSE_VOICE_AS_STRONG: "1"  # same switch as callstate: the recall gate reads the tier table
@@ -15,3 +25,12 @@ services:
     environment:
       SYNAPSE_VOICE_AS_STRONG: "1"  # same switch as callstate (worker-side tier checks and the spoken line)
       ESCALATION_HUMANS: "1"  # the request_human tool and the directive pump
+      TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # same file; missing or older than 2 minutes: no tools
+      CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # same value as the console; empty offers no connector tool
+    volumes:
+      - ../results/stack/connectors:/run/connectors:ro
+      - tools-export:/var/lib/synapse/tools-export:ro  # read-only: the agent sees the export only, never the console database
+      - tools-audit:/var/lib/synapse/tools-audit  # the audit JSONL; the image makes the folder 0700 and owned by app
+volumes:
+  tools-export:
+  tools-audit:

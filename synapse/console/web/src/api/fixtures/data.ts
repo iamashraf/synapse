@@ -8,6 +8,7 @@ import type {
   Me, MyStats, NavEntry, Role, QueueList, Team, Validation,
 } from '../types';
 import type { FixtureUserKey } from './control';
+import type { RetrievalBody } from '../types';
 
 /** The build guard (scripts/check-dist.mjs) fails if this string reaches dist/. */
 export const FIXTURE_DATA_MARKER = 'synapse-fixture-data-v1';
@@ -37,8 +38,8 @@ const teamNav = nav('users', 'Users', 'People', '/team', 'users');
 
 /** Permissions follow the contract's role table (v1.6b): admins hold no calls.* permission. */
 const agentPermissions = ['calls.read', 'desk.handle'];
-const supervisorPermissions = ['calls.read', 'calls.watch', 'flows.read', 'lines.read'];
-const adminPermissions = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage'];
+const supervisorPermissions = ['calls.read', 'calls.watch', 'flows.read', 'lines.read', 'routing.mode', 'reviews.read', 'reviews.score'];
+const adminPermissions = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'retrieval.read', 'retrieval.write', 'reviews.read', 'reviews.score'];
 
 const supervisorNav = [wallNav, queueNav, alertsNav, flowsNav, linesNav, simulatorNav];
 const adminNav = [overviewNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, linesNav, simulatorNav];
@@ -157,6 +158,7 @@ export const fixtureCalls: readonly CallSummary[] = wallCalls.map(wallItem);
 
 export const fixtureCallDetails: readonly CallDetail[] = wallCalls.map((w, index) => ({
   ...wallItem(w, index),
+  traceUrl: w.traced === 'both' ? `https://traces.example.test/project/synapse/traces/${w.id}` : null,
   traceRef: w.traced === 'both' ? `trace-ref-fixture-${w.id}` : null,
   transcript: [...(w.transcript ?? [])],
   path: [...(w.path ?? [])],
@@ -168,7 +170,7 @@ export const wireCall = ({ stepType, stepEnteredAt, startedAt, traceId, endedRea
   ...rest, step_type: stepType, step_entered_at: stepEnteredAt, started_at: startedAt, trace_id: traceId, ended_reason: endedReason,
 });
 export const wireCallList = (list: CallList) => ({ ...list, items: list.items.map(wireCall) });
-export const wireCallDetail = ({ traceRef, graphRef, ...item }: CallDetail) => ({ ...wireCall(item), trace_ref: traceRef, graph_ref: graphRef });
+export const wireCallDetail = ({ traceRef, traceUrl, graphRef, ...item }: CallDetail) => ({ ...wireCall(item), trace_ref: traceRef, trace_url: traceUrl, graph_ref: graphRef });
 
 export function callList(items: readonly CallSummary[]): CallList {
   return { items: [...items], next: null };
@@ -377,7 +379,16 @@ let savedDrafts: Readonly<Record<string, readonly Stored[]>> = {};
 let stateChanges: Readonly<Record<string, FlowState>> = {};
 /** Line bindings made in this session, keyed by line id. */
 let rebound: Readonly<Record<string, Pick<Line, 'flow' | 'version' | 'boundAt' | 'by'>>> = {};
-export const resetFixtureDrafts = (): void => { savedDrafts = {}; stateChanges = {}; rebound = {}; };
+export const resetFixtureDrafts = (): void => { savedDrafts = {}; stateChanges = {}; rebound = {}; retrievalSaved = {}; };
+
+/** Retrieval settings saved in this session, keyed by scope (wire shape). */
+const retrievalDefault: RetrievalBody = { top_k: 3, temperature: null, top_p: null, citation_required: true };
+let retrievalSaved: Readonly<Record<string, RetrievalBody>> = {};
+export const RETRIEVAL_SCOPES: readonly { readonly scope: string; readonly citation_locked: boolean }[] = [
+  { scope: 'general_help', citation_locked: false }, { scope: 'products_loans', citation_locked: true },
+];
+export const currentRetrieval = () => RETRIEVAL_SCOPES.map((s) => ({ ...s, settings: retrievalSaved[s.scope] ?? retrievalDefault }));
+export const fixtureSaveRetrieval = (scope: string, settings: RetrievalBody): void => { retrievalSaved = { ...retrievalSaved, [scope]: settings }; };
 const versionsOf = (name: string): readonly Stored[] =>
   [...(fixtureFlows[name]?.versions ?? []), ...(savedDrafts[name] ?? [])].map((v) => ({ ...v, state: stateChanges[`${name}@${v.version}`] ?? v.state }));
 

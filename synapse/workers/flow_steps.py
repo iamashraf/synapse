@@ -7,7 +7,7 @@ from livekit.agents import Agent, AgentTask, StopResponse
 
 from synapse.flow import classifier
 from synapse.flow.catalogue import DEFAULT as CATALOGUE
-from synapse.workers import lines
+from synapse.workers import lines, pace
 from synapse.workers.base import SynapseAgent, resolve
 from synapse.workers.flow_engine import PositionView
 
@@ -59,6 +59,8 @@ class StepRealiser:
 
     async def enter(self, view: PositionView, session, *, first: bool = False) -> None:
         self._ask = None
+        if view.step in pace.DIGIT_STEPS and session is not None and session.userdata.digit_pace is not None:
+            session.userdata.digit_pace.arm()  # the caller is about to read digits
         if first and view.type != "agent" and session is None:  # no session yet to speak on: see `started`
             self.first_agent, self._first = Holding(), view
         elif view.type == "agent":

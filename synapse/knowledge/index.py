@@ -8,8 +8,9 @@ import threading
 from typing import TYPE_CHECKING
 
 import numpy as np
+from pydantic import BaseModel, ConfigDict, Field
 
-from synapse.knowledge.passages import Passage
+from synapse.knowledge.passages import SHARED, Passage
 
 if TYPE_CHECKING:
     from synapse.knowledge.embed import Embedder
@@ -32,6 +33,19 @@ def _audiences(tier: str) -> tuple[str, ...]:
     return TIER_AUDIENCES[tier]
 
 
+class AnnParams(BaseModel):
+    """Approximate-nearest-neighbour parameters (faiss). Defaults are starting values; the eval gate compares them with exact search."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    nlist: int = Field(8, ge=1, le=4096)   # IVF: clusters
+    nprobe: int = Field(4, ge=1, le=4096)   # IVF: clusters searched
+    M: int = Field(32, ge=2, le=128)   # HNSW: links per node
+    ef_construction: int = Field(200, ge=8, le=2000)
+    ef_search: int = Field(64, ge=1, le=2000)
+
+
+INDEX_TYPES = ("flat", "ivf", "hnsw")   # flat is the exact numpy search and the default
+
+
 def rrf(lists: list[list[tuple[Passage, float]]], k: int = 60) -> list[tuple[Passage, float]]:
     """Reciprocal rank fusion: sum of 1 / (k + rank) over the lists, ranks from 1."""
     scores: dict[str, float] = {}
@@ -44,7 +58,11 @@ def rrf(lists: list[list[tuple[Passage, float]]], k: int = 60) -> list[tuple[Pas
 
 
 class Index:
-    def __init__(self, db: sqlite3.Connection, passages: list[Passage], embedder: "Embedder | None" = None):
+    def __init__(self, db: sqlite3.Connection, passages: list[Passage], embedder: "Embedder | None" = None,
+                 index_type: str = "flat", ann: AnnParams = AnnParams()):
+        if index_type not in INDEX_TYPES:
+            raise ValueError(f"unknown index type: {index_type!r}")
+        self._index_type, self._ann, self._ann_cache = index_type, ann, {}
         self._db = db
         self._passages = passages
         self._lock = threading.Lock()
@@ -54,21 +72,23 @@ class Index:
             rows = db.execute("SELECT rowid, v FROM vec ORDER BY rowid").fetchall()
             self._matrix = np.vstack([np.frombuffer(v, dtype=np.float32) for _, v in rows]) if rows else np.empty((0, 0), np.float32)
             self._audience = np.array([p.audience for p in passages])
+            self._scope = np.array([p.scope for p in passages])
 
     @classmethod
-    def build(cls, passages: list[Passage], embedder: "Embedder | None" = None) -> "Index":
+    def build(cls, passages: list[Passage], embedder: "Embedder | None" = None, index_type: str = "flat",
+              ann: AnnParams = AnnParams()) -> "Index":
         db = sqlite3.connect(":memory:", check_same_thread=False)
-        db.execute("CREATE VIRTUAL TABLE fts USING fts5(body, audience UNINDEXED)")
+        db.execute("CREATE VIRTUAL TABLE fts USING fts5(body, audience UNINDEXED, scope UNINDEXED)")
         db.executemany(
-            "INSERT INTO fts(rowid, body, audience) VALUES (?, ?, ?)",
-            [(i, f"{p.heading_path}\n{p.text}", p.audience) for i, p in enumerate(passages)],
+            "INSERT INTO fts(rowid, body, audience, scope) VALUES (?, ?, ?, ?)",
+            [(i, f"{p.heading_path}\n{p.text}", p.audience, p.scope) for i, p in enumerate(passages)],
         )
         if embedder is not None:
             db.execute("CREATE TABLE vec(rowid INTEGER PRIMARY KEY, v BLOB NOT NULL)")
             vectors = embedder.embed([f"{p.heading_path}\n{p.text}" for p in passages])   # passages get no instruction
             db.executemany("INSERT INTO vec(rowid, v) VALUES (?, ?)",
                            [(i, np.asarray(v, dtype=np.float32).tobytes()) for i, v in enumerate(vectors)])
-        return cls(db, list(passages), embedder)
+        return cls(db, list(passages), embedder, index_type, ann)
 
     def __len__(self) -> int:
         return len(self._passages)
@@ -79,31 +99,67 @@ class Index:
         return self._embedder.embed([query], query=instruct)[0]
 
     def vector(self, query: str, tier: str, n: int = 50, instruct: bool = True,
-               qvec: np.ndarray | None = None) -> list[tuple[Passage, float]]:
+               qvec: np.ndarray | None = None, scope: str = SHARED) -> list[tuple[Passage, float]]:
         """qvec is the query's embedding when the caller already has it (one embedding per search)."""
         if self._embedder is None:
             raise RuntimeError("index was built without an embedder")
-        allowed = np.isin(self._audience, _audiences(tier))
         if not len(self._passages):
             return []
-        scores = self._matrix @ (qvec if qvec is not None else self.embed_query(query, instruct))
-        scores = np.where(allowed, scores, -np.inf)   # the audience mask applies before the top-n cut
+        if scope not in self._scope:   # an unknown label sees shared only, and must not add an ANN cache entry
+            scope = SHARED
+        allowed = np.isin(self._audience, _audiences(tier)) & np.isin(self._scope, (SHARED, scope))
+        q = qvec if qvec is not None else self.embed_query(query, instruct)
+        if self._index_type != "flat":
+            return self._ann_search(allowed, (tier, scope), q, n)
+        scores = self._matrix @ q
+        scores = np.where(allowed, scores, -np.inf)   # the audience and scope mask applies before the top-n cut
         order = np.argsort(-scores, kind="stable")[:n]
         return [(self._passages[i], float(scores[i])) for i in order if allowed[i]]
 
+    def _ann_search(self, allowed: np.ndarray, key: tuple[str, str], q: np.ndarray, n: int) -> list[tuple[Passage, float]]:
+        """Approximate search over the rows this tier and scope may see: the faiss index holds only those rows (built once, from
+        the stored vectors, no new embedding), so a hidden passage cannot be returned."""
+        with self._lock:
+            if key not in self._ann_cache:
+                self._ann_cache[key] = _build_ann(self._index_type, self._ann, self._matrix[allowed]), np.flatnonzero(allowed)
+            ann, rows = self._ann_cache[key]
+            if not len(rows):
+                return []
+            scores, ids = ann.search(np.asarray(q, dtype=np.float32)[None], min(n, len(rows)))
+        return [(self._passages[rows[i]], float(s)) for s, i in zip(scores[0], ids[0]) if i >= 0]
+
     def fused(self, query: str, tier: str, n: int = 50, k: int = 60, instruct: bool = True,
-              qvec: np.ndarray | None = None) -> list[tuple[Passage, float]]:
+              qvec: np.ndarray | None = None, scope: str = SHARED) -> list[tuple[Passage, float]]:
         if self._embedder is None:
             raise RuntimeError("index was built without an embedder")
-        return rrf([self.keyword(query, tier, n), self.vector(query, tier, n, instruct, qvec)], k)
+        return rrf([self.keyword(query, tier, n, scope), self.vector(query, tier, n, instruct, qvec, scope)], k)
 
-    def keyword(self, query: str, tier: str, n: int = 50) -> list[tuple[Passage, float]]:
+    def keyword(self, query: str, tier: str, n: int = 50, scope: str = SHARED) -> list[tuple[Passage, float]]:
         audiences = _audiences(tier)
         expression = match_expression(query)
         if not expression:
             return []
         sql = (f"SELECT rowid, -bm25(fts) FROM fts WHERE fts MATCH ? AND audience IN ({', '.join('?' * len(audiences))}) "
-               "ORDER BY bm25(fts) LIMIT ?")
+               "AND scope IN (?, ?) ORDER BY bm25(fts) LIMIT ?")
         with self._lock:
-            rows = self._db.execute(sql, (expression, *audiences, n)).fetchall()
+            rows = self._db.execute(sql, (expression, *audiences, SHARED, scope, n)).fetchall()
         return [(self._passages[rowid], score) for rowid, score in rows]
+
+
+def _build_ann(kind: str, p: AnnParams, vectors: np.ndarray):
+    import faiss   # imported here: the exact default path never loads it
+    vectors = np.ascontiguousarray(vectors, dtype=np.float32)
+    if not len(vectors):
+        return None
+    dim = vectors.shape[1]
+    if kind == "hnsw":
+        ann = faiss.IndexHNSWFlat(dim, p.M, faiss.METRIC_INNER_PRODUCT)
+        ann.hnsw.efConstruction, ann.hnsw.efSearch = p.ef_construction, p.ef_search
+        ann.add(vectors)
+        return ann
+    nlist = min(p.nlist, len(vectors))   # IVF cannot have more clusters than vectors
+    ann = faiss.IndexIVFFlat(faiss.IndexFlatIP(dim), dim, nlist, faiss.METRIC_INNER_PRODUCT)
+    ann.train(vectors)
+    ann.add(vectors)
+    ann.nprobe = min(p.nprobe, nlist)
+    return ann

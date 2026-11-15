@@ -256,6 +256,14 @@ def redact_secrets(text: str) -> str:
 _CARD_CUE = re.compile(r"(?i)(?<![a-z])(?:card[\s-]{0,3}(?:number[\s-]{0,3})?digits?|card[\s-]{0,3}number|long number on the front)(?![a-z])")
 
 
+def _env(name: str, default: float) -> float:
+    try:
+        v = type(default)(os.environ.get(f"SYNAPSE_CUE_{name}", default))
+    except ValueError:
+        return default
+    return v if v > 0 else default
+
+
 class _CueState:
     """Per call, in memory only: "a sensitive-digit cue was seen" for the next N lines or S seconds (SYNAPSE_CUE_LINES, default 4;
     SYNAPSE_CUE_SECONDS, default 30), so a PIN, OTP or card number said in pieces ("4 8", then "2 1"; "four eight", then "two one")
@@ -267,6 +275,7 @@ class _CueState:
         self.d: OrderedDict[str, list] = OrderedDict()  # call id -> [lines left, deadline]
         self.lock = threading.Lock()
         self.clock = time.monotonic
+        self.lines, self.seconds, self.max_calls = (_env(k, d) for k, d in (("LINES", 4), ("SECONDS", 30), ("CALLS", 10000)))  # read once: a bad value is the default
 
     def step(self, call_id: str, text: str) -> bool:
         """One final line of the call: True when an earlier cue is still live for it. A line that carries a cue renews the window."""
@@ -281,9 +290,9 @@ class _CueState:
                 if live[0] <= 0:
                     del self.d[call_id]
             if cue:
-                self.d[call_id] = [int(os.environ.get("SYNAPSE_CUE_LINES", "4")), t + float(os.environ.get("SYNAPSE_CUE_SECONDS", "30"))]
+                self.d[call_id] = [self.lines, t + self.seconds]
                 self.d.move_to_end(call_id)
-                while len(self.d) > int(os.environ.get("SYNAPSE_CUE_CALLS", "10000")):
+                while len(self.d) > self.max_calls:
                     self.d.popitem(last=False)
             return live is not None
 

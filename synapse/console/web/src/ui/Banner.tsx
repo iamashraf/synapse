@@ -11,12 +11,14 @@ interface BannerProps {
   /** One sentence: say what to do next. */
   readonly children?: ReactNode;
   readonly action?: ReactNode;
+  /** Override the default: danger is an alert, the rest are statuses. Use alert for a failure the user must not miss. */
+  readonly role?: 'alert' | 'status';
 }
 
 /** Inline alert. Errors use role="alert"; everything else is a polite status. */
-export function Banner({ tone, title, children, action }: BannerProps) {
+export function Banner({ tone, title, children, action, role }: BannerProps) {
   return (
-    <div className={cx('alert', toneClass(tone))} role={tone === 'danger' ? 'alert' : 'status'}>
+    <div className={cx('alert', toneClass(tone))} role={role ?? (tone === 'danger' ? 'alert' : 'status')}>
       <Icon name={toneIcon[tone]} />
       <div className="grow">
         <b>{title}</b> {children}

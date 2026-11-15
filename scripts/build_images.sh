@@ -2,6 +2,9 @@
 # Build the three Synapse images (`build_images.sh app` builds synapse-app only, for stack.sh up). Bases are pinned by digest in the Dockerfiles; see deploy/manifest.toml.
 # LiveKit builds from $LIVEKIT_SRC (default: the sibling livekit-moq-synapse worktree if present, else livekit-moq),
 # with moqtransport (its go.mod replace target) as an extra context.
+# The console and customer web bundles are built inside the image (the web stage of deploy/synapse.Dockerfile: npm ci from the lockfile, then
+# npm run build and build:customer), so a stale git-ignored dist can never be baked in. Check the image holds a fresh build:
+#   podman run --rm --entrypoint grep synapse-app -o 'index-[A-Za-z0-9_-]*\.js' synapse/console/web/dist/index.html   # equals: (cd synapse/console/web && npm ci && npm run build) && grep -o 'index-[A-Za-z0-9_-]*\.js' dist/index.html
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 G="${G:-$HOME/github_space}"

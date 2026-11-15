@@ -1,0 +1,79 @@
+"""Read-only audit log for admin and superuser (audit.read): the console's audit rows and the tools HMAC chain.
+
+Reuses the tools trail readers (tools_api.tail_rows, _chain_iter) and synapse.audit.verify. Rows are a whitelist of
+code-like fields, every value runs through the house masker, and a chain that fails verification is never shown.
+"""
+import re
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, Query, Request
+
+from synapse.audit.keys import KeyRing
+from synapse.audit.verify import chain_dirs, verify_dir
+from synapse.guard import mask_display
+
+from .auth import Subject, require
+from .errors import ApiError
+from .tools_api import TRAIL_FIELDS, ToolsConfig, _chain_iter, tail_rows
+
+MAX_ROWS = 20000  # newest rows kept per request, after the 2 MB tail read per file; shortcut: older rows are not reachable
+STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z")
+ACTOR = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+FIELDS = ("ts", "actor", "action", "resource", "outcome", "reason", "call_id")
+assert set(TRAIL_FIELDS) < set(FIELDS)
+
+
+def _clean(row: dict) -> dict:
+    out = {}
+    for k in FIELDS:
+        v = row.get(k)
+        if v is None:
+            out[k] = None
+        elif k == "ts":
+            out[k] = v if isinstance(v, str) and STAMP.fullmatch(v) else mask_display(str(v))
+        elif k == "actor":
+            out[k] = str(v) if isinstance(v, int) and not isinstance(v, bool) or isinstance(v, str) and ACTOR.fullmatch(v) else mask_display(str(v))
+        else:
+            out[k] = mask_display(str(v))
+    return out
+
+
+def build_router(cfg: ToolsConfig) -> APIRouter:
+    r = APIRouter(prefix="/api")
+
+    @r.get("/audit")
+    def audit_list(limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=10000),
+                   actor: str | None = Query(None, max_length=40), action: str | None = Query(None, max_length=80),
+                   outcome: str | None = Query(None, max_length=20), resource: str | None = Query(None, max_length=80),
+                   _: Subject = Depends(require("audit.read"))):
+        """Newest first. `chain` says what happened to the tools chain: ok, off, broken or unreadable (its rows are left out unless ok)."""
+        rows = [_clean(x) for x in tail_rows(cfg.audit_files)]
+        chain = "off"
+        if cfg.audit_chain:
+            try:
+                rows += [_clean({**i, "resource": res}) for res, i in _chain_iter(*cfg.audit_chain)]
+                chain = "ok"
+            except ApiError as e:
+                chain = "broken" if e.code == "audit_chain_broken" else "unreadable"
+        want = {"actor": actor, "action": action, "outcome": outcome, "resource": resource}
+        rows = [x for x in rows if all(v is None or x[k] == v for k, v in want.items())]
+        rows.sort(key=lambda x: str(x["ts"]), reverse=True)
+        rows = rows[:MAX_ROWS]
+        return {"items": rows[offset:offset + limit], "total": len(rows), "limit": limit, "offset": offset, "chain": chain}
+
+    @r.get("/audit/verify")
+    def audit_verify(_: Subject = Depends(require("audit.read"))):
+        """Verifies every worker chain directory. A broken chain is a 200 with status "broken" and the error code, never the rows."""
+        if not cfg.audit_chain:
+            return {"status": "not_configured", "segments": 0, "rows": 0, "code": None}
+        root, keys = cfg.audit_chain
+        try:
+            ring = KeyRing(keys)
+            reps = [verify_dir(d, ring, tolerate_tail=True) for d in chain_dirs(Path(root))]
+        except (ValueError, OSError):
+            raise ApiError(503, "audit_chain_unreadable", "The audit chain cannot be read.") from None
+        bad = next((x for x in reps if not x.ok), None)
+        return {"status": "broken" if bad else "verified", "segments": sum(x.segments for x in reps), "rows": sum(x.rows for x in reps),
+                "code": bad.error.code if bad and bad.error else None}
+
+    return r

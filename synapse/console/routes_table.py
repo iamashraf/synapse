@@ -10,9 +10,9 @@ ROLE_PERMISSIONS = {
                    "routing.mode", "reviews.read", "reviews.score"),
     "admin": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "studio.chat", "routing.mode",
-              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "retrieval.read", "retrieval.write", "cost.read"),
+              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "retrieval.read", "retrieval.write", "cost.read", "audit.read"),
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
-                  "users.read", "users.create", "users.disable", "users.reset"),
+                  "users.read", "users.create", "users.disable", "users.reset", "audit.read"),
 }
 PUBLIC = frozenset({"health.read", "session.login", "session.activate", "demo.read"})                 # no session needed
 SIGNED_IN = frozenset({"session.logout", "session.read", "session.password"})            # any signed-in user, no role check
@@ -64,6 +64,8 @@ ROUTES = (  # (method, path, action)
     ("GET", "/api/alerts", "calls.watch"),
     ("GET", "/api/calls/{call_id}/cost", "calls.watch"),
     ("GET", "/api/cost", "cost.read"),
+    ("GET", "/api/audit", "audit.read"),
+    ("GET", "/api/audit/verify", "audit.read"),
     ("PUT", "/api/agent/presence", "desk.handle"),
     ("POST", "/api/agent/heartbeat", "desk.handle"),
     ("GET", "/api/agent/escalations/offers", "desk.handle"),
@@ -97,6 +99,7 @@ NAV = (
     ("lines", "Lines", "Set up", "lines", "lines.read", "/lines", None),
     ("policies", "Policies", "Set up", "policies", "retrieval.read", "/policies", None),
     ("tools", "Tools", "Set up", "sliders", "tools.read", "/tools", None),
+    ("audit", "Audit log", "Monitor", "list", "audit.read", "/audit", None),
     ("cost", "LLM cost", "Monitor", "overview", "cost.read", "/cost", None),
     ("settings", "Settings", "Set up", "settings", "users.manage", "/settings", None),
     ("users", "Users", "People", "users", "users.read", "/users", None),

@@ -4,6 +4,13 @@
     "nav": [
       {
         "group": "Monitor",
+        "icon": "list",
+        "id": "audit",
+        "label": "Audit log",
+        "path": "/audit"
+      },
+      {
+        "group": "Monitor",
         "icon": "overview",
         "id": "cost",
         "label": "LLM cost",
@@ -101,7 +108,8 @@
       "tools.transition",
       "retrieval.read",
       "retrieval.write",
-      "cost.read"
+      "cost.read",
+      "audit.read"
     ]
   },
   "admin+agent": {
@@ -120,6 +128,13 @@
         "id": "mycalls",
         "label": "My calls",
         "path": "/desk/calls"
+      },
+      {
+        "group": "Monitor",
+        "icon": "list",
+        "id": "audit",
+        "label": "Audit log",
+        "path": "/audit"
       },
       {
         "group": "Monitor",
@@ -222,7 +237,8 @@
       "tools.transition",
       "retrieval.read",
       "retrieval.write",
-      "cost.read"
+      "cost.read",
+      "audit.read"
     ]
   },
   "admin+supervisor": {
@@ -234,6 +250,13 @@
         "id": "calls",
         "label": "Live wall",
         "path": "/wall"
+      },
+      {
+        "group": "Monitor",
+        "icon": "list",
+        "id": "audit",
+        "label": "Audit log",
+        "path": "/audit"
       },
       {
         "group": "Monitor",
@@ -357,7 +380,8 @@
       "tools.transition",
       "retrieval.read",
       "retrieval.write",
-      "cost.read"
+      "cost.read",
+      "audit.read"
     ]
   },
   "agent": {
@@ -483,6 +507,13 @@
     "home": "/overview",
     "nav": [
       {
+        "group": "Monitor",
+        "icon": "list",
+        "id": "audit",
+        "label": "Audit log",
+        "path": "/audit"
+      },
+      {
         "group": "Set up",
         "icon": "overview",
         "id": "overview",
@@ -535,7 +566,8 @@
       "flows.draft",
       "flows.publish",
       "lines.bind",
-      "users.manage"
+      "users.manage",
+      "audit.read"
     ]
   },
   "supervisor": {

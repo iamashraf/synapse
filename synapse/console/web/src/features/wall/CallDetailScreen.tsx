@@ -4,6 +4,7 @@ import { useLiveState } from '@/live';
 import {
   Banner,
   EmptyState,
+  ExternalLink,
   ErrorState,
   ForbiddenState,
   IconButton,
@@ -119,6 +120,9 @@ function Detail({ call, flowView }: { readonly call: CallDetail } & CallDetailSc
         {!ended && <Fact label={m.facts.inStep}>{entered === null ? <span className="muted">{m.none}</span> : <Timer since={entered} frozen={frozen} />}</Fact>}
         {call.traceId !== null && <Trace label={m.facts.traceId} what={m.traceId} value={call.traceId} />}
         {call.traceRef !== null && <Trace label={m.facts.traceRef} what={m.traceRef} value={call.traceRef} />}
+        {call.traceUrl != null && /^https?:\/\//.test(call.traceUrl) && (
+          <><dt>{m.facts.trace}</dt><dd><ExternalLink href={call.traceUrl}>{m.openTrace}</ExternalLink> <span className="xs muted">{m.newTab}</span></dd></>
+        )}
         {call.traceId === null && call.traceRef === null && <Fact label={m.facts.trace}><span className="muted">{m.noTrace}</span></Fact>}
       </dl>
     </Panel>

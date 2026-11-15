@@ -51,7 +51,7 @@ from . import flowstate
 from .flowsnap import Flows
 from .store import Store
 from .transcript import mask
-from . import chat_routes, feed, flow_admin, staff, staff_escalation, staff_state, transcript_routes
+from . import chat_routes, feed, flow_admin, signals, staff, staff_escalation, staff_state, transcript_routes
 from .staff_auth import staff_auth
 from .ctx import Ctx
 from .staff_auth import staff_auth
@@ -627,6 +627,17 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     reset_token = os.environ.get("TEST_RESET_TOKEN", "")
     if test_posture and len(reset_token) < 32:
         raise ValueError("TEST_RESET_TOKEN must be set to at least 32 characters when SYNAPSE_TEST_POSTURE=1")
+    # test posture only: a bank read (list_cards, balance, transactions) answers this many seconds late, so the slow-tool filler
+    # can be measured end to end. Set without the posture it refuses to start; an unset value is no delay.
+    read_delay_raw = os.environ.get("TEST_READ_DELAY", "")
+    read_delay = 0.0
+    if read_delay_raw:
+        try:
+            read_delay = float(read_delay_raw)
+        except ValueError:
+            read_delay = math.nan
+        if not test_posture or not 0 < read_delay <= 10:
+            raise ValueError("TEST_READ_DELAY is a number of seconds from 0 to 10 and needs SYNAPSE_TEST_POSTURE=1")
     limiter = limiter or InMemoryCallLimiter(rate, window, cap, max_seconds, max_clients, per_client, token_ttl)
 
     lister = lister or LiveKitRoomLister(lk_key, lk_secret)
@@ -1682,6 +1693,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return {**rec.model_dump(), "flow": flow_view(call)} if flow else rec.model_dump()
 
     def run_action(call_id, name, body, authorization, request, caller_sid, flow=False):
+        if read_delay and name in READS:
+            time.sleep(read_delay)  # a sync route on a worker thread: the delay holds no lock
         action = "bank." + name
         subject = worker_subject(request, call_id, authorization, action)
         customer = calls[call_id]["customer_id"]
@@ -2140,7 +2153,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx = ctx  # exposed for tests
     staff_check = staff_auth(ctx)  # the admin routes above look it up when called
-    for module in (transcript_routes, chat_routes, staff, staff_state, feed):  # before the "/" mount, which would shadow them
+    for module in (transcript_routes, chat_routes, staff, staff_state, feed, signals):  # before the "/" mount, which would shadow them
         # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
         app.router.routes.extend(module.router(ctx).routes)
     app.router.routes.extend(flow_admin.router(ctx, flows, store_row).routes)

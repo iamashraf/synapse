@@ -1,0 +1,32 @@
+/** Every visible string of the policies page (retrieval settings). */
+export const messages = {
+  title: 'Policies',
+  intro: 'How each knowledge specialist searches the policies and writes its answers. A change applies when the knowledge service restarts.',
+  scope: { general_help: 'General help', products_loans: 'Products and loans' } as Readonly<Record<string, string>>,
+  scopeLabel: (scope: string) => messages.scope[scope] ?? scope,
+  fields: {
+    topK: { label: 'Passages per answer (top-k)', hint: 'A whole number from 1 to 6. More passages give more to quote and a longer prompt.' },
+    temperature: { label: 'Temperature', hint: 'From 0 to 1, or empty for the model default. Set this or top-p, not both.' },
+    topP: { label: 'Top-p', hint: 'Above 0 and up to 1, or empty for the model default. Set this or temperature, not both.' },
+    citation: { label: 'Citations', required: 'Required: an answer with no citation is replaced by a refusal', optional: 'Not required' },
+  },
+  locked: 'Always required here: this specialist quotes rates, fees and limits, so an uncited answer is never allowed.',
+  save: 'Save settings',
+  saveFor: (scope: string) => `Save settings for ${scope}`,
+  saved: (scope: string) => `${scope} settings saved.`,
+  indexNote: 'The index type (flat, exact search by default) is one switch for the whole knowledge service, not a setting here.',
+  loading: 'Loading policy settings',
+  error: { title: 'Could not load the policy settings.', body: 'The console API did not answer. Your data is unchanged.' },
+  forbiddenWhat: 'the policies page',
+  problem: {
+    topK: 'Passages per answer must be a whole number from 1 to 6.',
+    temperature: 'Temperature must be a number from 0 to 1.',
+    topP: 'Top-p must be above 0 and at most 1.',
+    both: 'Set temperature or top-p, not both.',
+    citation: 'Citations cannot be switched off for this specialist.',
+    invalid: 'The server refused these values. Check each field.',
+    unavailable: 'Settings are not configured on this console, so nothing was saved.',
+    forbidden: 'Only an administrator can change these settings.',
+    other: 'The settings could not be saved. Nothing changed.',
+  },
+} as const;

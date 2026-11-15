@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import { joinWavs, longestSilenceMs, saysDebitFrozen, speechBounds, trimWav } from '../lib/caller.mjs';
 import { AGENT_DESTINATIONS, SOCKETS, clearSuiteMemory, bankSince, hasPin, intruderToken, lsof, redact, testResetToken, unexpectedDestinations } from '../lib/stack.mjs';
 import { leaks, parseSse, streamingProblems } from '../lib/console.mjs';
-import { THRESHOLDS, compare, percentile, summarize, verdict } from '../lib/first-speech.mjs';
+import { THRESHOLDS, compare, percentile, splitTurn, summarize, verdict } from '../lib/first-speech.mjs';
 import { summaryText } from '../lib/summary-reporter.mjs';
 import { PLACES, REAL_AUDIO, boundMisses, freezeTurns, freezeWindow, modelTrips, parseTurnMetrics, callsPlaced, realAudioShortfalls, redactJson, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, resetBank, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
@@ -657,6 +657,33 @@ test('compare fails on more cut-ins or a slower content p50, else passes', () =>
   expect(compare(s(1.2, 0), s(1.2, 1)).overall).toBe('fail');
   expect(compare(s(1.2, 0), s(1.3, 0)).overall).toBe('fail');
   expect(compare(s(null, 0), s(1.3, 0)).overall).toBe('inconclusive');
+});
+
+test('splitTurn: a filler is separated from the answer, and answerGap leaves it out', () => {
+  const end = 10000;
+  // no slow tool: the first audio is the answer
+  expect(splitTurn([[11000, 'on'], [12000, 'off']], end)).toEqual({ gapS: 1, answerGap: 1, fillerFired: false });
+  // a 2.5 s tool: audio at 1.2 s is the filler (off at 2.0 s), the answer starts at 3.4 s
+  const filler = splitTurn([[11200, 'on'], [12000, 'off'], [13400, 'on'], [15000, 'off']], end, 2.5);
+  expect(filler).toEqual({ gapS: 1.2, answerGap: 3.4, fillerFired: true });
+  // a filler that is still playing when the tool returns: the answer starts after its off edge
+  expect(splitTurn([[10700, 'on'], [12900, 'off'], [13100, 'on']], end, 2.5).answerGap).toBeCloseTo(3.1);
+  // no filler: answerGap equals gapS
+  expect(splitTurn([[12700, 'on'], [14000, 'off']], end, 2.5)).toEqual({ gapS: 2.7, answerGap: 2.7, fillerFired: false });
+  // audio from before the caller stopped is not this turn's; no answer is null
+  expect(splitTurn([[9000, 'on'], [9500, 'off']], end, 2.5)).toEqual({ gapS: null, answerGap: null, fillerFired: false });
+  expect(splitTurn([[10500, 'on'], [11000, 'off']], end, 2.5)).toEqual({ gapS: 0.5, answerGap: null, fillerFired: true });
+});
+
+test('the slow-tool turn is gated on answerGap with one filler line of slack, and compare ignores a faster filler', () => {
+  const slow = (v) => ({ ...GOOD, slow: rep(8, v) });
+  expect(status(verdict(slow(3.4), { load: 1 }), 'slow p50')).toBe('pass'); // 2.5 + 1.2 = 3.7 allowed
+  expect(status(verdict(slow(3.8), { load: 1 }), 'slow p50')).toBe('fail');
+  expect(verdict(GOOD, { load: 1 }).checks.some((c) => c.name.startsWith('slow'))).toBe(false); // no slow turns, no check
+  const s = (slowP50) => ({ content: { p50: 1 }, cutIns: 0, slow: { p50: slowP50 } });
+  expect(compare(s(1.0), s(2.1)).overall).toBe('pass'); // 1.1 later: within one filler
+  expect(compare(s(1.0), s(2.3)).overall).toBe('fail');
+  expect(compare({ content: { p50: 1 }, cutIns: 0 }, s(1)).overall).toBe('inconclusive'); // an older run without slow
 });
 
 test('streamingProblems flags batched events, a late page, and a line that never showed; a spread, prompt stream has none', () => {

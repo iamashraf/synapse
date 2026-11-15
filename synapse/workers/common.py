@@ -17,6 +17,9 @@ from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
 from synapse.guard import cue_state, mask_display, quote_untrusted, screen
+from synapse.evals.client import MODEL
+from synapse.tracing import emit_span
+from synapse.usage import UsageLedger
 from synapse.tls.clients import async_transport
 from synapse.providers.factory import make_async_sdk
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider
@@ -109,6 +112,8 @@ class TurnEvidence:
     MAX = 8  # entries kept per list; a longer turn is counted in `*_more`
 
     def __init__(self) -> None:
+        self.ledger = UsageLedger()  # the call's tokens and cost, never reset; the worker logs it once at shutdown
+        self.model = MODEL
         self.reset()
 
     def reset(self) -> None:
@@ -123,7 +128,10 @@ class TurnEvidence:
 
     def attach(self, session) -> None:
         """Listen to the library's per-request metrics of the session's model, voice and transcription."""
-        for part in (getattr(session, name, None) for name in ("llm", "stt", "tts")):
+        for name in ("llm", "stt", "tts"):
+            part = getattr(session, name, None)
+            if name == "llm" and part is not None:
+                self.model = getattr(part, "model", MODEL)
             if part is not None and hasattr(part, "on"):
                 part.on("metrics_collected", self._metric)
 
@@ -131,11 +139,22 @@ class TurnEvidence:
         kind = getattr(ev, "type", "")
         if kind == "llm_metrics":
             self.model_cancelled += bool(ev.cancelled)
+            if hasattr(ev, "prompt_tokens"):
+                before = self._cost()
+                self.ledger.record_llm_metrics("voice", ev, self.model)
+                if before is not None and (now := self._cost()) is not None:  # an unpriced model emits no cost: unpriced is not free
+                    emit_span("turn.cost", {"synapse.cost.turn_usd": now - before, "synapse.cost.call_usd": now})
             self._add(self.model_ttft, ev.ttft)
         elif kind == "tts_metrics":
             self._add(self.tts_ttfb, ev.ttfb)
         elif kind == "stt_metrics":
             self._add(self.stt_seconds, ev.duration)
+
+    def _cost(self) -> float | None:
+        try:
+            return self.ledger.cost_usd()
+        except KeyError:
+            return None
 
     def _add(self, items: list, seconds: float) -> None:
         if len(items) < self.MAX:
@@ -599,7 +618,7 @@ def format_memory(entries) -> str:
     return "\n".join([head] + [_spoken_date(e["ts"]) + safe_tool_result(f"{e['kind']}: {e['text']}", "memory") for e in entries])
 
 
-async def save_call_memory(session, memory, prefix: str = ""):
+async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedger | None = None):
     """At hang-up: save the masked transcript and a short summary. A failure never blocks shutdown. prefix: what a
     resumed call said before the line dropped (resume.full_transcript), put before this session's own lines."""
     if getattr(getattr(session, "userdata", None), "forgotten", False):  # the caller had their data deleted: this call is not saved either
@@ -633,6 +652,8 @@ async def save_call_memory(session, memory, prefix: str = ""):
                 raise
             # no prompt or summary text on the span: usage only
             if usage := getattr(r, "usage", None):  # tracing must never cost the summary
+                if ledger is not None:
+                    ledger.record_sdk("summariser", usage, sdk.resolved.model)
                 span.set_attributes({"gen_ai.usage.input_tokens": usage.input_tokens,
                                      "gen_ai.usage.output_tokens": usage.output_tokens})
         text = next((b.text for b in r.content if b.type == "text"), None)

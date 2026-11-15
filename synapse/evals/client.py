@@ -33,7 +33,10 @@ class Usage:
 
 class ClaudeClient:
     def __init__(self, budget_tokens: int, sdk: Any = None, *, role: str = "eval.judge"):
+        from synapse.usage import UsageLedger  # lazy: usage imports MODEL from here
         self.budget_tokens = budget_tokens
+        self.role = role
+        self.ledger = UsageLedger()  # this client's tokens and cost by role label, never text
         # the SDK does the bounded retry with backoff; nothing here retries on top of it
         self._sdk = sdk if sdk is not None else make_sdk(role)
         self.usage: dict[str, Usage] = {}
@@ -48,6 +51,9 @@ class ClaudeClient:
     @property
     def model(self) -> str:
         return self.resolved.model if self.resolved else MODEL
+
+    def _label(self, kwargs: dict) -> str:
+        return self.role
 
     def _target(self, kwargs: dict) -> Any:
         """The SDK this call goes to. One here; regate's client sends the judge's forced-tool calls to another."""
@@ -76,7 +82,9 @@ class ClaudeClient:
         # so. Reserve with count_tokens per call if a run must never pass the budget
         if self.used + kwargs["max_tokens"] + self._largest_input > self.budget_tokens:
             raise BudgetExceeded(f"{self.used} of {self.budget_tokens} tokens used")
-        r = self._call(self._target(kwargs).messages.create, **{**kwargs, "model": self.model})
+        target = self._target(kwargs)
+        r = self._call(target.messages.create, **{**kwargs, "model": self.model})
+        self.ledger.record_sdk(self._label(kwargs), r.usage, getattr(getattr(target, "resolved", None), "model", self.model))
         u = self.usage.setdefault(case_id, Usage())
         read = getattr(r.usage, "cache_read_input_tokens", 0) or 0
         created = getattr(r.usage, "cache_creation_input_tokens", 0) or 0

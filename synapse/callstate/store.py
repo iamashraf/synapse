@@ -38,7 +38,8 @@ END_REASONS = ("hangup", "closed", "expired")
 EVENT_KEYS = {"call_id", "trace_id", "at", "kind", "data"}
 REPLACES = {  # an event row may name one data key: older rows of the same call and kind with that value go
     "seq": "DELETE FROM call_events WHERE call_id=? AND kind=? AND json_extract(data, '$.seq')=?",
-    "who": "DELETE FROM call_events WHERE call_id=? AND kind=? AND json_extract(data, '$.who')=?"}
+    "who": "DELETE FROM call_events WHERE call_id=? AND kind=? AND json_extract(data, '$.who')=?",
+    "name": "DELETE FROM call_events WHERE call_id=? AND kind=? AND json_extract(data, '$.name')=?"}
 EVENT_CAP = 20000  # newest rows kept
 
 
@@ -158,6 +159,11 @@ class Store:
         items = [{"seq": a, "call_id": b, "trace_id": c, "at": d, "kind": e, "data": json.loads(f)}
                  for a, b, c, d, e, f in rows]
         return items, items[-1]["seq"] if items else seq, gap
+
+    def latest_signals(self) -> list[tuple[str, str, str, str]]:
+        """(call_id, name, value, at) of the observer's newest signal per call and name (an older one is replaced on write)."""
+        return self.conn.execute("SELECT call_id, json_extract(data, '$.name'), json_extract(data, '$.value'), at FROM call_events "
+                                 "WHERE kind='call.signal'").fetchall()
 
     def last_seq(self) -> int:
         return self.conn.execute("SELECT COALESCE(MAX(seq), 0) FROM call_events").fetchone()[0]

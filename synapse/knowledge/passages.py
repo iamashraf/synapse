@@ -9,7 +9,11 @@ from datetime import date
 from pathlib import Path
 
 AUDIENCES = {"public", "verified"}
-KEYS = {"audience", "superseded_by", "approved_by", "effective_date"}
+KEYS = {"audience", "superseded_by", "approved_by", "effective_date", "tags", "scope"}
+# the closed set of domain tags a document or a question may carry; an unknown tag in front matter stops the load
+DOMAIN_TAGS = frozenset({"fees", "cards", "accounts", "lending", "mortgages", "savings", "payments", "international", "service", "offers"})
+SHARED = "shared"   # a document with no scope line is visible to every scope
+SCOPE = re.compile(r"[a-z][a-z0-9_]{0,39}")   # an agent label
 _APPROVER = re.compile(r"[a-z][a-z0-9_.-]{1,40}")
 _HEADING = re.compile(r"(#{1,6})\s+(.*\S)\s*$")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
@@ -27,6 +31,8 @@ class Passage:
     superseded_by: str | None = None   # the current edition, when this passage comes from an old one
     effective_date: str = ""   # ISO date the document took effect
     approved_by: str = ""
+    tags: tuple[str, ...] = ()
+    scope: str = SHARED   # SHARED, or the one agent label that may see this passage
 
 
 @dataclass
@@ -57,6 +63,9 @@ def _parse(path: Path) -> tuple[dict[str, str], str, list[tuple[list[str], list[
         date.fromisoformat(meta.get("effective_date", ""))
     except ValueError:
         raise ValueError(f"{path.name}: effective_date is required, as YYYY-MM-DD") from None
+    bad = [t for t in meta.get("tags", "").replace(",", " ").split() if t not in DOMAIN_TAGS]
+    if bad:
+        raise ValueError(f"{path.name}: unknown tag {bad}; allowed: {sorted(DOMAIN_TAGS)}")
     body = lines[end + 1:]
     headings = [(i, _HEADING.match(line)) for i, line in enumerate(body)]
     titles = [i for i, m in headings if m and len(m.group(1)) == 1]
@@ -176,6 +185,8 @@ def load_corpus(root: Path, count_tokens: Callable[[str], int], max_tokens: int 
     passages: list[Passage] = []
     for path, (meta, title, sections) in parsed.items():
         check_name(path)
+        if "scope" in meta and not SCOPE.fullmatch(meta["scope"]):
+            raise ValueError(f"{path.name}: scope must match {SCOPE.pattern}")
         if "superseded_by" in meta and meta["superseded_by"] not in doc_ids:
             raise ValueError(f"{path.name}: superseded_by names no document: {meta['superseded_by']!r}")
         ordinal = 0
@@ -183,6 +194,7 @@ def load_corpus(root: Path, count_tokens: Callable[[str], int], max_tokens: int 
             # overlap never crosses a section, because each section is chunked on its own
             for text in _chunk(_units(lines, count_tokens, max_tokens), count_tokens, max_tokens, overlap):
                 passages.append(Passage(f"{path.stem}#{ordinal}", path.stem, title, " > ".join(heading_path), meta["audience"], text,
-                                        meta.get("superseded_by"), meta["effective_date"], meta["approved_by"]))
+                                        meta.get("superseded_by"), meta["effective_date"], meta["approved_by"],
+                                        tuple(meta.get("tags", "").replace(",", " ").split()), meta.get("scope", SHARED)))
                 ordinal += 1
     return passages

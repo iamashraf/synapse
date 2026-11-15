@@ -128,14 +128,14 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         base = 1 + max((i for i, (final, _) in enumerate(self._heard) if final), default=-1)
         # decided by code on the raw words ("yes, the one ending 4821"), stored masked; a flagged turn is judged quoted, as before
         raw = new_message.text_content or ""
-        flagged = guard_turn(new_message)  # as on a normal turn: masked, and flagged text is quoted data
+        flagged = guard_turn(new_message, self.session.userdata.call_id)  # as on a normal turn: masked, and flagged text is quoted data
         verdict = self._decide((new_message.text_content or "") if flagged else raw)
         if verdict == "yes":  # defence in depth: nothing is acted on while the caller is still talking
             more = await self._caller_resumed(base)
             if more is not None:  # judged as a whole: the committed reply plus what came after it
                 raw = f"{raw} {more[1]}".strip()
                 new_message.content = [raw]
-                flagged = guard_turn(new_message)
+                flagged = guard_turn(new_message, self.session.userdata.call_id)
                 verdict = self._decide((new_message.text_content or "") if flagged else raw) if more[0] else "unclear"
         # the framework drops a turn that stops the response, so the caller's words are recorded here: in the task's
         # context (merged into the agent's when the task ends) and in the session history (the saved transcript)

@@ -398,6 +398,12 @@ class Store:
             self._db.execute("INSERT INTO meta VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                              (key, value))
 
+    def meta_add(self, key: str, n: int) -> None:
+        """Add n to an integer meta value in one statement, so two processes on one file cannot lose an update."""
+        with self._lock:
+            self._db.execute("INSERT INTO meta VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=CAST(CAST(value AS INTEGER)+? AS TEXT)",
+                             (key, str(n), n))
+
     def meta_incr(self, key: str) -> int:
         with self._lock:
             n = int(self.meta_get(key) or 0) + 1

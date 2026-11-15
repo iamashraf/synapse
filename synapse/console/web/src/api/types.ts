@@ -72,6 +72,9 @@ export const PERMISSIONS = [
   'document.approve',
   'admin.erasure.run',
   'audit.read',
+  'tools.read',
+  'tools.draft',
+  'tools.transition',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 

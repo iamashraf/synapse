@@ -39,7 +39,7 @@ const teamNav = nav('users', 'Users', 'People', '/team', 'users');
 /** Permissions follow the contract's role table (v1.6b): admins hold no calls.* permission. */
 const agentPermissions = ['calls.read', 'desk.handle'];
 const supervisorPermissions = ['calls.read', 'calls.watch', 'flows.read', 'lines.read', 'routing.mode', 'reviews.read', 'reviews.score'];
-const adminPermissions = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'retrieval.read', 'retrieval.write', 'reviews.read', 'reviews.score'];
+const adminPermissions = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'retrieval.read', 'retrieval.write', 'reviews.read', 'reviews.score', 'tools.read', 'tools.draft', 'tools.transition'];
 
 const supervisorNav = [wallNav, queueNav, alertsNav, flowsNav, linesNav, simulatorNav];
 const adminNav = [overviewNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, linesNav, simulatorNav];

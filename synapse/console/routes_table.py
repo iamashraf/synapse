@@ -94,6 +94,7 @@ NAV = (
     ("flows", "Flows", "Set up", "flows", "flows.read", "/flows", None),
     ("lines", "Lines", "Set up", "lines", "lines.read", "/lines", None),
     ("policies", "Policies", "Set up", "policies", "retrieval.read", "/policies", None),
+    ("tools", "Tools", "Set up", "sliders", "tools.read", "/tools", None),
     ("settings", "Settings", "Set up", "settings", "users.manage", "/settings", None),
     ("users", "Users", "People", "users", "users.read", "/users", None),
 )

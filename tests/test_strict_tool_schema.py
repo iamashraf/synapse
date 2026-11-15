@@ -8,19 +8,20 @@ import json
 import yaml
 from livekit.agents import llm
 
-from synapse.workers.base import assert_strict_schemas, nullable_enums
+from synapse import specialists
+from synapse.workers.base import SynapseAgent, assert_strict_schemas, nullable_enums
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.human import make_request_human_tool
-from synapse.workers.knowledge import GeneralHelp, ProductsLoans
-from synapse.workers.lost_card import LostCard
 
 
 def all_tools() -> list:
-    """Every tool any flow step can offer: each agent's own tools, transfer, request_human, and a connector-shaped raw-schema tool."""
+    """Every tool any flow step can offer: each registered agent's own tools, transfer, request_human, and a connector-shaped raw-schema tool."""
+    import importlib
     from livekit.agents import function_tool
     from synapse.workers import base
     out = []
-    for cls in (FrontDoor, LostCard, ProductsLoans, GeneralHelp):
+    classes = [FrontDoor] + [getattr(importlib.import_module(m), c) for m, c in (s.agent.split(":") for s in specialists.SPECIALISTS)]
+    for cls in classes:
         out += cls(humans=True)._all_tools
     out.append(base.step_refused)
     out.append(function_tool(lambda raw: "", raw_schema={"name": "crm_lookup", "description": "Registered connector tool.",
@@ -79,3 +80,21 @@ def test_agent_registration_refuses_a_nullable_enum_tool():
         return ""
     with pytest.raises(ValueError):
         assert_strict_schemas([bad])
+
+
+def test_an_agent_with_a_bad_strict_schema_tool_cannot_be_built():
+    import pytest
+    from livekit.agents import function_tool
+    from typing import Literal
+
+    class Bad(SynapseAgent):
+        @function_tool
+        async def bad(self, scope: Literal["a", "b"] = "a") -> str:
+            """x
+
+            Args:
+                scope: s
+            """
+            return ""
+    with pytest.raises(ValueError, match="strict mode"):
+        Bad(instructions="x")

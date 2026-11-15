@@ -107,7 +107,7 @@ def test_console_data_is_a_named_volume():
 
 def test_staff_token_is_mounted_read_only_in_both_and_never_in_compose_text():
     doc = yaml.safe_load(COMPOSE.read_text())
-    for s in ("console", "callstate"):
+    for s in ("console", "callstate", "memory"):  # memory: DELETE /customers/{id}/memory checks it
         d = doc["services"][s]
         assert d["environment"][SECRET_ENV] == "/run/secrets/staff_token", s
         assert "staff_token" in d["secrets"], s

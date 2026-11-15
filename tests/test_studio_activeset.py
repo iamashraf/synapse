@@ -49,7 +49,8 @@ def test_builtin_activeset_has_one_tooldef_per_impl():
 
 def test_builtin_catalogue_equals_the_4b_default():
     cat = A.builtin_activeset().to_flow_catalogue()
-    assert {t.name: (t.agents, t.call_actions) for t in cat.tools} == {t.name: (t.agents, t.call_actions) for t in DEFAULT.tools}
+    awaiting_67 = {"verify_caller", "forget_me"}  # 61's front_door tools: in 4b's default, no studio Impl yet
+    assert {t.name: (t.agents, t.call_actions) for t in cat.tools} == {t.name: (t.agents, t.call_actions) for t in DEFAULT.tools if t.name not in awaiting_67}
     assert cat.line_ids == DEFAULT.line_ids and cat.runnable_actions == DEFAULT.runnable_actions
 
 

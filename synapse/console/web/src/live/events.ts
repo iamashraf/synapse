@@ -19,6 +19,9 @@ export type LiveEvent =
   | { readonly type: 'line.bound'; readonly line: string; readonly flow: string; readonly version: string }
   | { readonly type: 'offer'; readonly escalationId: string; readonly callId: string; readonly expiresAt: number; readonly kind?: 'voice' | 'chat' | undefined }
   | { readonly type: 'banner'; readonly tone: 'info' | 'warning'; readonly message: string }
+  /** Supervisor alerts. Only the id travels: the screen asks GET /api/alerts again, so what it shows is always the gateway's masked list. */
+  | { readonly type: 'alert.raised'; readonly id: string }
+  | { readonly type: 'alert.cleared'; readonly id: string }
   /** The server's log no longer holds our last id. Refetch every snapshot query. */
   | { readonly type: 'reset' };
 
@@ -41,6 +44,8 @@ const parsers: { readonly [T in LiveEventType]: Parser<Extract<LiveEvent, { type
     ({ type: 'offer', ...object({ escalationId: str, callId: str, expiresAt: num, kind: optional(literal('voice', 'chat')) })(value, path) }),
   banner: (value, path) =>
     ({ type: 'banner', ...object({ tone: literal('info', 'warning'), message: str })(value, path) }),
+  'alert.raised': (value, path) => ({ type: 'alert.raised', ...object({ id: str })(value, path) }),
+  'alert.cleared': (value, path) => ({ type: 'alert.cleared', ...object({ id: str })(value, path) }),
   reset: () => ({ type: 'reset' }),
 };
 

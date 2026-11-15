@@ -25,6 +25,13 @@
       },
       {
         "group": "Set up",
+        "icon": "policies",
+        "id": "policies",
+        "label": "Policies",
+        "path": "/policies"
+      },
+      {
+        "group": "Set up",
         "icon": "settings",
         "id": "settings",
         "label": "Settings",
@@ -45,11 +52,20 @@
       "users.create",
       "users.disable",
       "users.reset",
+      "routing.mode",
+      "reviews.read",
+      "reviews.score",
       "flows.draft",
       "flows.publish",
       "lines.bind",
       "users.manage",
-      "teams.manage"
+      "teams.manage",
+      "studio.chat",
+      "tools.read",
+      "tools.draft",
+      "tools.transition",
+      "retrieval.read",
+      "retrieval.write"
     ]
   },
   "admin+agent": {
@@ -92,6 +108,13 @@
       },
       {
         "group": "Set up",
+        "icon": "policies",
+        "id": "policies",
+        "label": "Policies",
+        "path": "/policies"
+      },
+      {
+        "group": "Set up",
         "icon": "settings",
         "id": "settings",
         "label": "Settings",
@@ -114,11 +137,20 @@
       "users.create",
       "users.disable",
       "users.reset",
+      "routing.mode",
+      "reviews.read",
+      "reviews.score",
       "flows.draft",
       "flows.publish",
       "lines.bind",
       "users.manage",
-      "teams.manage"
+      "teams.manage",
+      "studio.chat",
+      "tools.read",
+      "tools.draft",
+      "tools.transition",
+      "retrieval.read",
+      "retrieval.write"
     ]
   },
   "admin+supervisor": {
@@ -154,6 +186,13 @@
       },
       {
         "group": "Set up",
+        "icon": "policies",
+        "id": "policies",
+        "label": "Policies",
+        "path": "/policies"
+      },
+      {
+        "group": "Set up",
         "icon": "settings",
         "id": "settings",
         "label": "Settings",
@@ -176,11 +215,20 @@
       "users.create",
       "users.disable",
       "users.reset",
+      "routing.mode",
+      "reviews.read",
+      "reviews.score",
       "flows.draft",
       "flows.publish",
       "lines.bind",
       "users.manage",
-      "teams.manage"
+      "teams.manage",
+      "studio.chat",
+      "tools.read",
+      "tools.draft",
+      "tools.transition",
+      "retrieval.read",
+      "retrieval.write"
     ]
   },
   "agent": {
@@ -261,7 +309,10 @@
       "users.read",
       "users.create",
       "users.disable",
-      "users.reset"
+      "users.reset",
+      "routing.mode",
+      "reviews.read",
+      "reviews.score"
     ]
   },
   "superuser": {
@@ -356,7 +407,10 @@
       "users.read",
       "users.create",
       "users.disable",
-      "users.reset"
+      "users.reset",
+      "routing.mode",
+      "reviews.read",
+      "reviews.score"
     ]
   }
 }

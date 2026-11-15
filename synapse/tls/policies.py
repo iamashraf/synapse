@@ -31,6 +31,7 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/caller_joined": {"agent"},
     "POST /calls/{call_id}/closed": {"agent"},
     "POST /calls/{call_id}/action/list_cards": {"agent"},
+    "POST /calls/{call_id}/action/connector_call": {"agent"},
     "POST /calls/{call_id}/action/request_freeze": {"agent"},
     "POST /calls/{call_id}/action/confirm_freeze": {"agent"},
     "POST /calls/{call_id}/action/freeze_card": {"agent"},
@@ -51,21 +52,28 @@ CALLSTATE = _table({
     "GET /staff/calls": {"console"},
     "GET /staff/calls/{call_id}": {"console"},
     "GET /staff/calls/{call_id}/state": {"console", "e2e"},
-    "GET /staff/events": {"console"},
+    "GET /staff/events": {"console", "observer"},
+    "POST /calls/{call_id}/signals": {"observer"},  # the observer service writes a fixed-enum signal; nothing else of call-state
     "POST /staff/flows/reload": {"console"},
     "GET /staff/flows/adopted": {"console"},
     "POST /calls/{call_id}/voice/verify": {"agent"},
     "POST /calls/{call_id}/dob": {"agent"},
     "POST /calls/{call_id}/reset_verification": {"agent"},
+    "POST /calls/{call_id}/voice/enrol": {"agent"},
     "DELETE /calls/{call_id}/voiceprint": {"agent"},
-    "POST /admin/customers/{customer_id}/forget": {"retention"},  # the route itself arrives with the full forget (Task 4A)
+    "POST /calls/{call_id}/forget": {"agent"},
+    "POST /calls/{call_id}/chat/verify/start": {"agent"},
+    "POST /calls/{call_id}/chat/verify/code": {"agent"},
+    "GET /staff/simulator/phone/{call_id}": {"console"},  # demo only: policy_for drops it while the route is absent
+    "POST /admin/customers/{customer_id}/forget": {"retention"},
+    "POST /admin/customers/{customer_id}/dob_unlock": {"retention"},
     "POST /calls/{call_id}/escalate": {"agent"},  # the escalation routes exist only with ESCALATION_HUMANS=1; policy_for drops them otherwise
     "POST /calls/{call_id}/escalation/cancel": {"agent"},
     "GET /calls/{call_id}/directives": {"agent"},
     **{route: {"console"} for route in (
-        "PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/wrapup", "GET /staff/escalations/offers",
+        "PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/wrapup", "GET /staff/escalations/offers", "GET /staff/monitor",
         "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline", "POST /staff/escalations/{eid}/say",
-        "POST /staff/escalations/media")},
+        "POST /staff/escalations/media", "GET /staff/routing/mode", "PUT /staff/routing/mode")},
     "GET /healthz": {"*"},
     "GET /demo/simulator": {"console"},  # demo seed only; policy_for drops it while the route is absent
     "POST /test/reset_bank": {"e2e"},  # test posture only; policy_for drops it while the route is absent
@@ -77,6 +85,7 @@ MEMORY = _table({
     "DELETE /calls/{call_id}/memory": {"agent"},
     "PUT /calls/{call_id}/checkpoint": {"agent"},
     "GET /calls/{call_id}/checkpoint": {"agent"},
+    "DELETE /customers/{customer_id}/memory": {"callstate", "retention"},
     "GET /healthz": {"*"},
 })
 

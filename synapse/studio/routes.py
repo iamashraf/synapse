@@ -17,6 +17,7 @@ from synapse.policy.model import Decision, Resource, Subject
 from synapse.policy.routes import RouteSpec
 from synapse.policy.service import Decider, DecisionGuard, ListenerGate, check_routes, event_from_decision, route_key
 from synapse.studio import policy_rows
+from synapse.studio.api import jobs as jobs_api
 from synapse.studio.api.errors import ApiError, api_error_for_status, error_response, request_id_of
 from synapse.studio.api.idem import Idempotency
 from synapse.studio.api.page import PageParams, page_params
@@ -57,6 +58,13 @@ ROUTES: tuple[Route, ...] = (
     Route("POST", BASE + "/assistant/tools/{tool}", "studio.assistant_use", "assistant_tool", principal="machine",
           body_cap=BODY_CAPS["document"]),
     Route("GET", BASE + "/assistant/status", "studio.read", "assistant_status"),
+    # piece 37: the job queue, and the worker's port over HTTP. Handlers live in synapse/studio/api/jobs.py
+    Route("POST", BASE + "/jobs", "studio.job_work", "job_submit", request=jobs_api.SubmitBody, principal="machine"),
+    Route("GET", BASE + "/jobs/{jid}", "studio.job_work", "job_status", principal="machine"),
+    Route("POST", BASE + "/jobs/claim", "studio.job_work", "job_claim", request=jobs_api.ClaimBody, principal="machine"),
+    Route("POST", BASE + "/jobs/{jid}/report", "studio.job_work", "job_report", request=jobs_api.ReportBody, principal="machine"),
+    Route("POST", BASE + "/assistant/port/{op}", "studio.job_work", "port_call", request=jobs_api.PortBody, principal="machine",
+          body_cap=BODY_CAPS["document"]),
 )
 HANDLERS: dict[str, Callable[["Call"], Any]] = {}
 
@@ -281,3 +289,4 @@ def build_app(studio, bindings, staff: StaffContext, *, decider: Decider, routes
 from synapse.studio.api import assistant as _assistant  # noqa: E402  (registers the assistant handlers; needs the names above)
 
 HANDLERS.update(_assistant.HANDLERS)
+HANDLERS.update(jobs_api.HANDLERS)

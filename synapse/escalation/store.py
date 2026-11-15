@@ -164,6 +164,10 @@ class EscalationStore:
         return _esc(r) if r else None
 
     @_guard
+    def closed_in(self, qid: str) -> list[Escalation]:
+        return [_esc(r) for r in self.conn.execute("SELECT * FROM escalations WHERE state = 'closed' AND qid = ?", (qid,))]
+
+    @_guard
     def all_open(self) -> list[Escalation]:
         return [_esc(r) for r in self.conn.execute(
             "SELECT * FROM escalations WHERE state IN ('queued','offered','connecting','live') ORDER BY queued_at, eid")]

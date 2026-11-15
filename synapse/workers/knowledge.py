@@ -23,10 +23,12 @@ from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, OLD_
                                        asks_for_advice, is_ack, search_query, search_result_text, select_current, worth_searching)
 from synapse.guard import mask_display
 from synapse.knowledge.check import KnowledgeCheck
+from synapse.knowledge.passages import DOMAIN_TAGS
+from synapse.knowledge.settings import RetrievalSettings
 from synapse.knowledge.escalation import AttachedPassage, KnowledgeAttachment, offer_trigger, regulated_topic
 from synapse.knowledge.quote import Formatted
 from synapse.tracing import AGENT_HEADER
-from synapse.workers import lines
+from synapse.workers import lines, pace
 from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
 from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers
 from synapse.workers.output import MaskCheck
@@ -92,10 +94,14 @@ class KnowledgeClient:
         except Exception as e:  # the type only
             log.warning("call %s: answer record not stored: %s", self.call_id, type(e).__name__)
 
-    async def search(self, query: str) -> dict:
+    async def search(self, query: str, tag: str | None = None, tags: tuple[str, ...] = ()) -> dict:
         """The service's answer, checked. The tier asked for is always verified: the service lowers it to the caller's
         real tier from call state. One retry on a transport error only (a search is read-only)."""
         body = {"call_id": self.call_id, "query": query, "tier": "verified"}
+        if tag:
+            body["tag"] = tag
+        if tags:
+            body["tags"] = list(tags)
         for attempt in range(2):
             try:
                 r = await self._http.post("/search", json=body, headers={"X-Caller-Sid": sid} if (sid := self._sid()) else None)
@@ -175,8 +181,11 @@ def _is_yes(text: str) -> bool:
 
 
 class KnowledgeAgent(SynapseAgent):
+    tags: tuple[str, ...] = ()   # knowledge domain tags: searches look only inside them (any one matches); empty searches everything
     def __init__(self, **kw):
         super().__init__(**kw)
+        if bad := [t for t in self.tags if t not in DOMAIN_TAGS]:
+            raise ValueError(f"unknown tag: {bad!r}; allowed: {sorted(DOMAIN_TAGS)}")
         self.sources = Sources()
         self._prefetched: dict | None = None  # {"id", "texts", "result"} for the question the hook or llm_node last looked at
         self._started = False  # a reply has begun on this agent
@@ -184,6 +193,7 @@ class KnowledgeAgent(SynapseAgent):
         self._block: llm.ChatMessage | None = None  # the current reply's passage message
         self._refusal = lines.knowledge_refusal()
         self._searches = self._model_calls = 0
+        self._cfg = RetrievalSettings()  # the service's settings for this agent, from the last search
         self._asked = ""  # the caller's words for the reply being answered, before any quoting
         self._began: float | None = None  # monotonic time the reply began
         self._first: float | None = None  # ... and when its first text was produced
@@ -258,6 +268,10 @@ class KnowledgeAgent(SynapseAgent):
         self._gate, self._low = None, False
 
     def _observe(self, body: dict) -> None:
+        try:
+            self._cfg = RetrievalSettings(**body.get("settings", {}))
+        except (ValueError, TypeError):  # a malformed block keeps the defaults: citations stay required
+            self._cfg = RetrievalSettings()
         g = body.get("gate_score")
         if isinstance(g, (int, float)) and not isinstance(g, bool):
             g = round(min(1.0, max(0.0, float(g))), 3) if math.isfinite(g) else 0.0  # 3 decimals: a card number fits behind "0." otherwise; a cosine can stray past [0, 1]; the attachment is bounded to it
@@ -337,8 +351,11 @@ class KnowledgeAgent(SynapseAgent):
     # --- retrieval
 
     async def _filler_after_delay(self) -> None:
-        await asyncio.sleep(lines.FILLER_DELAY)
-        if line := lines.filler(0):
+        if self.session.userdata.lines is lines.CHAT:  # a typed turn: nothing is spoken
+            return
+        s = pace.settings()
+        await asyncio.sleep(s.filler_delay)
+        if line := lines.filler_source(self.session.userdata, s.filler_variants)(0):
             self.session.say(line)
 
     async def prefetch(self, text: str) -> Formatted | str:
@@ -348,7 +365,7 @@ class KnowledgeAgent(SynapseAgent):
         try:
             if deps.knowledge is None:
                 return UNAVAILABLE
-            body = await deps.knowledge.search(search_query(mask_display(text)))  # leaves the process: masked like the model's copy
+            body = await deps.knowledge.search(search_query(mask_display(text)), tags=self.tags)  # leaves the process: masked like the model's copy
         except Exception as e:  # the type only: a failed search refuses, it never guesses
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             return UNAVAILABLE
@@ -447,9 +464,10 @@ class KnowledgeAgent(SynapseAgent):
             ctx.items.insert(at, self._block)
         after = None if not self._can_escalate() else lines.REGULATED_OFFER if regulated_topic(self._question) else lines.HUMAN_OFFER if self._low else None
         check = KnowledgeCheck(self.sources.reply, refusal=self._refusal_line(), partial=lines.PARTIAL_LINE,
-                               disclosure=lines.ADVICE_DISCLOSURE, source=self.session.userdata.lines.source_line, after_answer=after)
+                               disclosure=lines.ADVICE_DISCLOSURE, source=self.session.userdata.lines.source_line, after_answer=after,
+                               citation_required=self._cfg.citation_required)
         self._model_calls += 1
-        stream = self._model_stream(ctx, tools, model_settings, [check, MaskCheck()])
+        stream = self._model_stream(ctx, tools, model_settings, [check, MaskCheck()], self._cfg.model_kwargs())
         try:
             async for chunk in stream:
                 self._first = self._first or time.monotonic()
@@ -472,13 +490,15 @@ class KnowledgeAgent(SynapseAgent):
         self._escalation_note = None
         line = {"event": "knowledge_turn", "call_id": deps.call_id, "agent": self.label, "status": status,
                 "passages": list(passages), "documents": list(documents), "failures": list(failures),
-                "model_calls": self._model_calls, "tokens": dict(self._tokens), "first_text_ms": first_ms, "total_ms": total_ms}
+                "model_calls": self._model_calls, "tokens": dict(self._tokens), "first_text_ms": first_ms, "total_ms": total_ms,
+                "gate_score": self._gate, "tags": sorted({t for p in shown for t in p.get("tags", ())}),
+                "top_k": self._cfg.top_k, "citation_required": self._cfg.citation_required, **self._cfg.model_kwargs()}
         if escalation:
             line["escalation"] = escalation
         log.info(json.dumps(line))
         span = trace.get_current_span().get_span_context()
         trace_id = f"{span.trace_id:032x}" if span.is_valid else None
-        flat = {k: v for k, v in line.items() if k not in ("event", "tokens")} | {f"tokens_{k}": v for k, v in self._tokens.items()}
+        flat = {k: v for k, v in line.items() if k not in ("event", "tokens") and v is not None} | {f"tokens_{k}": v for k, v in self._tokens.items()}
         tracer.start_span("knowledge_answer", attributes={f"synapse.knowledge.{k}": v for k, v in flat.items()}).end()
         modelled = status in ("cited", "replaced", "partial")
         past = asks_about_past(self._asked, date.today())
@@ -490,7 +510,7 @@ class KnowledgeAgent(SynapseAgent):
             "cited": list(passages)[:6], "spoken": mask_display(spoken)[:2000], "status": status, "failures": list(failures)[:10],
             "checks": checks_for(status, failures, shown, past), "model_calls": self._model_calls, "tokens": self._tokens,
             "first_text_ms": first_ms, "total_ms": total_ms, "escalation_eid": None,
-            "created_at": datetime.now(UTC).isoformat(timespec="seconds")}
+            "gate_score": self._gate, "tags": line["tags"], "created_at": datetime.now(UTC).isoformat(timespec="seconds")}
         self._asked = ""
         self._reset_draft()
 
@@ -516,7 +536,7 @@ class KnowledgeAgent(SynapseAgent):
             async with self.checking(context):
                 if deps.knowledge is None:
                     raise KnowledgeUnavailable("no client")
-                body = await deps.knowledge.search(q)
+                body = await deps.knowledge.search(q, tags=self.tags)
                 self._observe(body)
         except Exception as e:  # the type only
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
@@ -526,8 +546,12 @@ class KnowledgeAgent(SynapseAgent):
         return search_result_text(body, self.sources, asks_about_past(self._asked or self._question, date.today()))
 
 
+PRODUCTS_LOANS_TAGS = ("lending", "mortgages", "savings", "cards")   # the closed set has no "products_loans" tag; GeneralHelp stays untagged (shared)
+
+
 class ProductsLoans(KnowledgeAgent):
     label = "products_loans"
+    tags = PRODUCTS_LOANS_TAGS
 
 
 class GeneralHelp(KnowledgeAgent):

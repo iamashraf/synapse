@@ -168,6 +168,7 @@ services:
       AUDIT_LOG: /data/audit.jsonl
       AUDIT_DIR: /audit  # the hash-chained audit log, call-state's own named volume (it writes /audit/callstate)
       AUDIT_KEY_DIR: /run/audit-keys  # the MAC key folder, read-only; made by scripts/stack.sh ensure_audit_key
+      TEST_READ_DELAY: ${TEST_READ_DELAY:-}  # seconds a bank read answers late; only with SYNAPSE_TEST_POSTURE=1 (measuring the filler), else refused
       SYNAPSE_TEST_POSTURE: ${SYNAPSE_TEST_POSTURE:-}  # "1" only for scripts/stack.sh up --test: it adds POST /test/reset_bank
       TEST_RESET_TOKEN: ${TEST_RESET_TOKEN:-}  # that route's credential; unused in the product posture
       STATE_DB: /state/state.db  # the durable call state: the one writable place besides /data and /tmp
@@ -211,6 +212,7 @@ services:
       CONSOLE_CALLSTATE_URL: http://callstate:8800
       CONSOLE_DATA_DIR: /data/console
       CONSOLE_WEB_DIR: /app/web
+      CONSOLE_TRACE_URL: ${CONSOLE_TRACE_URL:-}  # Langfuse base URL for the "Open trace" link; empty = no link
       # demo 1 only: plain HTTP on loopback. The product posture is HTTPS at https://console.localhost.
       CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"
       CONSOLE_LISTEN_HOST: 0.0.0.0  # inside the container only; the host side stays 127.0.0.1:8900 (ports above)
@@ -244,6 +246,8 @@ services:
       CALLSTATE_URL: http://callstate:8800
       MEMORY_DB: /data/memory.db
       ORT_DISABLE_TELEMETRY: "1"
+      STAFF_TOKEN_FILE: /run/secrets/staff_token  # DELETE /customers/{id}/memory needs it as X-Staff-Token (call-state sends it)
+    secrets: [staff_token]
     volumes:
       - ../results/stack/memory:/data
     depends_on:
@@ -296,8 +300,21 @@ services:
       <<: *worker-env
       WORKER_PORT: "8821"
       SPEECH_VAD_SILENCE: ${SPEECH_VAD_SILENCE:-0.40}  # an empty value is refused at start, so the default is spelled out
+      SPEECH_ENDPOINTING: ${SPEECH_ENDPOINTING:-fixed}
+      SPEECH_ENDPOINT_MIN: ${SPEECH_ENDPOINT_MIN:-0.3}
+      SPEECH_ENDPOINT_MAX: ${SPEECH_ENDPOINT_MAX:-2.5}
+      SPEECH_DIGIT_PACE: ${SPEECH_DIGIT_PACE:-0}
+      SPEECH_DIGIT_MIN: ${SPEECH_DIGIT_MIN:-1.2}
+      SPEECH_DIGIT_MAX: ${SPEECH_DIGIT_MAX:-4.0}
+      SPEECH_DIGIT_WINDOW: ${SPEECH_DIGIT_WINDOW:-20}
+      SPEECH_FILLER_VARIANTS: ${SPEECH_FILLER_VARIANTS:-0}
+      SPEECH_FILLER_DELAY: ${SPEECH_FILLER_DELAY:-0.6}
       SPEECH_STREAM_TTS: ${SPEECH_STREAM_TTS:-}
       SPEECH_MIN_SENTENCE_LEN: ${SPEECH_MIN_SENTENCE_LEN:-}
+      FLOW_ENGINE: ${FLOW_ENGINE:-direct}  # direct or langgraph; an empty value is refused at start, so the default is spelled out
+      # langsmith ships with langgraph; its tracing stays off (tests/test_langgraph_guards.py)
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
     healthcheck:
       # the worker answers 503 until it has registered with LiveKit
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8821/', timeout=3)"]
@@ -306,8 +323,77 @@ services:
       retries: 5
       start_period: 60s
 
+  # The builder assistant (piece 41): two services behind the profile `studio-assistant`, so `stack.sh up` does not start them.
+  # Needs, made by hand before `compose --profile studio-assistant up` (git-ignored under .secrets/): the studio's audit key
+  # folder .secrets/audit/studio (scripts/audit_verify.py keygen), and a bearer token file .secrets/studio/token (mode 600) that
+  # both services mount read-only. Optional: STUDIO_ANTHROPIC_KEY_FILE, a mode-600 file holding the assistant's own key; unset,
+  # the assistant starts and refuses every model call. STUDIO_SPEND_CAP_USD caps live-call spend (default 20).
+  studio:
+    <<: *hardened
+    profiles: [studio-assistant]
+    image: localhost/synapse-app:latest
+    cpus: 0.5
+    mem_limit: 512m
+    networks: [offline]
+    command: ["python", "-m", "synapse.studio"]
+    environment:
+      STUDIO_HOST: 0.0.0.0
+      STUDIO_PORT: "8804"
+      STUDIO_DB: /data/studio.db
+      STUDIO_SERVICE_TOKEN_FILE: /run/studio/token
+      AUDIT_DIR: /audit
+      AUDIT_KEY_DIR: /run/audit-keys
+    volumes:
+      - studio-data:/data
+      - studio-audit:/audit
+      - ../.secrets/audit/studio:/run/audit-keys:ro
+      - ../.secrets/studio/token:/run/studio/token:ro
+    healthcheck:  # health needs the token too
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8804/healthz', headers={'Authorization': 'Bearer ' + open('/run/studio/token').read().strip()}), timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  studio-assistant:
+    <<: *hardened
+    profiles: [studio-assistant]
+    restart: unless-stopped  # it exits 0 only when stopped; the studio being down is retried inside it
+    image: localhost/synapse-app:latest
+    cpus: 0.5
+    mem_limit: 512m
+    networks: [offline, egress]
+    command: ["python", "-m", "synapse.studio.assistant"]
+    environment:
+      STUDIO_URL: http://studio:8804
+      STUDIO_SERVICE_TOKEN_FILE: /run/studio/token
+      STUDIO_ANTHROPIC_KEY_FILE: /run/studio/anthropic_key
+      STUDIO_SPEND_CAP_USD: ${STUDIO_SPEND_CAP_USD:-20}
+    volumes:
+      - ../.secrets/studio/token:/run/studio/token:ro
+      # the role and model config is baked into the image (synapse.Dockerfile); only the key is mounted, never the login or providers.toml
+      - ${STUDIO_ANTHROPIC_KEY_FILE:-/dev/null}:/run/studio/anthropic_key:ro  # /dev/null is refused as a key: no key, no model calls
+
   # Langfuse: the trace store and viewer. Only the web page is published, on loopback. The four stores sit on lfdata, which no
   # Synapse service joins. Web and worker also join offline so Synapse services can send spans to http://langfuse-web:3000.
+  # The observer (piece 9): scores masked call lines off the call path. Behind the profile `observer`, so `stack.sh up` does not start it.
+  # Needs the staff token (results/stack/staff_token, made by stack.sh) to read the masked feed; it writes only signals. OBSERVER_SPEND_CAP_USD caps model spend.
+  observer:
+    <<: *hardened
+    profiles: [observer]
+    restart: unless-stopped
+    image: localhost/synapse-app:latest
+    cpus: 0.5
+    mem_limit: 256m
+    networks: [offline, egress]
+    command: ["python", "-m", "synapse.control"]
+    environment:
+      CALLSTATE_URL: http://callstate:8800
+      STAFF_TOKEN_FILE: /run/observer/staff
+      OBSERVER_SPEND_CAP_USD: ${OBSERVER_SPEND_CAP_USD:-2}
+    volumes:
+      - ../results/stack/staff_token:/run/observer/staff:ro
+
   langfuse-web:
     <<: *langfuse-app
     cpus: 0.25
@@ -460,6 +546,8 @@ volumes:
   callstate_state:
   knowledge-data:
   callstate-audit:
+  studio-data:
+  studio-audit:
   console_data:
   langfuse_postgres_data:
   langfuse_clickhouse_data:

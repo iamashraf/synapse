@@ -4,5 +4,6 @@
 # compares it with the image's label. Usage: app_src_id.sh [repo root]
 set -eu
 cd "${1:-$(dirname "$0")/..}"
+for f in deploy/requirements.lock deploy/requirements-langgraph.lock deploy/synapse.Dockerfile deploy/providers.toml; do [ -f "$f" ] || { echo "app_src_id.sh: $f is missing, so the source id would not cover what the image copies" >&2; exit 1; }; done
 git ls-files -co --exclude-standard -z -- synapse prompts deploy/requirements.lock deploy/requirements-langgraph.lock deploy/synapse.Dockerfile deploy/providers.toml \
   | xargs -0 sh -c 'for f; do [ -f "$f" ] && shasum -a 256 "$f"; done; exit 0' sh | shasum -a 256 | cut -d' ' -f1

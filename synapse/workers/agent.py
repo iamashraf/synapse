@@ -14,11 +14,13 @@ from livekit.agents import (Agent, AgentServer, AgentSession, APIConnectOptions,
                             TurnHandlingOptions, cli, inference, room_io)
 
 from synapse import specialists
+from synapse.guard import cue_state
 from synapse.callstate.limits import env_setting
 from synapse.providers.factory import make_livekit_llm
 from synapse.usage import log_usage_summary
 from synapse.tls.clients import openai_client
-from synapse.workers import fixed_audio, lines
+from synapse.tracing import emit_span
+from synapse.workers import fixed_audio, lines, pace
 from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
 from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, flush_job, load_prompts,
@@ -88,12 +90,15 @@ def fixed_line_say(session):
 
 
 def turn_handling() -> TurnHandlingOptions:
-    """The conversation-quality starting values (plan, "Starting values"); Task 7 measures them."""
+    """The conversation-quality starting values (plan, "Starting values"); Task 7 measures them. SPEECH_ENDPOINT* change
+    the delays and opt in to the library's dynamic mode; unset, the dict is exactly the fixed 0.3 / 2.5."""
+    s = pace.settings()
     return TurnHandlingOptions(
         # explicit v1-mini: the SDK's automatic choice is the cloud v1 under dev mode or LIVEKIT_REMOTE_EOT_URL
         # (agents inference/eot/detector.py:56-62); the weights are compiled into livekit-local-inference
         turn_detection=inference.TurnDetector(version="v1-mini"),
-        endpointing={"min_delay": 0.3, "max_delay": 2.5},
+        endpointing={**({"mode": "dynamic"} if s.endpointing == "dynamic" else {}),
+                     "min_delay": s.endpoint_min, "max_delay": s.endpoint_max},
         # off: an early reply sends the raw transcript to the model before guard_turn masks it (PIN/PAN leak); a
         # masked-preemptive variant is a later option. Explicit: the library's default is on.
         preemptive_generation={"enabled": False},
@@ -236,7 +241,8 @@ async def entrypoint(ctx: JobContext):
                                 caller_sid=lambda: client.caller_sid)
     client.origin = "chat" if channel == "chat" else "voice"
     deps = CallDeps(call_id, client, memory, evidence=evidence, knowledge=knowledge,
-                    provider_report=ctx.proc.userdata.get("providers"), channel=channel)
+                    provider_report=ctx.proc.userdata.get("providers"), channel=channel,
+                    embedder=ctx.proc.userdata.get("embedder"))
     failures = deps.failures
     session = None  # set once the caller has joined
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
@@ -371,6 +377,7 @@ async def entrypoint(ctx: JobContext):
             log.warning("call %s: could not read the active agent: %s", call_id, type(e).__name__)
 
     session = build_session(ctx.proc.userdata["vad"], deps)
+    deps.digit_pace = pace.DigitPace(session, pace.settings())
     if deps.engine is not None:
         deps.engine.session = session
     poster = asyncio.create_task(post_transcript())
@@ -387,6 +394,7 @@ async def entrypoint(ctx: JobContext):
 
     @session.on("close")
     def _(ev):
+        deps.digit_pace.release()  # the window timer must not outlive the call
         save()
 
     install_fault_handlers(session, fixed_frames())
@@ -406,6 +414,10 @@ async def entrypoint(ctx: JobContext):
     def _(ev):
         nonlocal heard
         item = ev.item
+        if item.type == "agent_handoff":
+            deps.digit_pace.release()  # a new agent: the pace belongs to the step that asked
+        elif item.type == "message" and item.role == "assistant" and item.text_content in lines.DIGIT_PROMPTS:
+            deps.digit_pace.arm()  # exact match on our own fixed line, never a pattern on the model's reply
         if item.type == "message" and item.role in ("user", "assistant") and (text := getattr(item, "text_content", None)):
             origin = client.origin  # an agent line's: the reader sets chat when a typed turn starts
             if item.role == "user":  # the reader marks a typed turn by its id before feeding it; anything else is audio
@@ -422,6 +434,11 @@ async def entrypoint(ctx: JobContext):
                 transcript.put_nowait(("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], origin))
             except asyncio.QueueFull:
                 log.warning("call %s: transcript line dropped, the queue is full", call_id)
+            if item.role == "assistant":  # after the put: a bad line can never cost the transcript its row
+                try:
+                    cue_state.step(call_id, text)  # the agent's "say your PIN" opens the window the caller's pieces are masked under (guard_turn steps the caller's lines)
+                except Exception as e:
+                    log.warning("call %s: cue step failed: %s", call_id, type(e).__name__)
         if item.type == "message":  # timings only, never the text; Task 7 reads these lines
             log_turn_metrics(item, call_id, ctx.proc.userdata.get("synapse_agent", specialists.FRONT_DOOR),
                              failures.take() if item.role == "assistant" else None,
@@ -434,6 +451,7 @@ async def entrypoint(ctx: JobContext):
             deps.engine.spoken(item)  # what the caller heard of the reply: a count, in order with the turn posts
         if item.type == "agent_handoff" and item.new_agent_id in specialists.names() | {specialists.FRONT_DOOR}:
             # the page shows which team the caller is with; the confirmation task's own handoff items are skipped
+            emit_span("handoff", {"synapse.handoff.from": getattr(item, "old_agent_id", None) or "none", "synapse.handoff.to": item.new_agent_id}, call_id)
             t = asyncio.create_task(_set_attribute(ctx, item.new_agent_id))
             background.add(t)
             t.add_done_callback(background.discard)
@@ -497,8 +515,6 @@ def main() -> None:
     refuse_dev_mode(sys.argv, os.environ)
     if os.environ.get("FLOW_ENGINE", "direct") not in ENGINES:  # at start-up, not in the first call's job
         raise SystemExit(f"FLOW_ENGINE must be one of: {', '.join(ENGINES)}")
-    if os.environ.get("FLOW_ENGINE") == "langgraph":  # make_engine would fail every call's job behind a green health check
-        raise SystemExit("FLOW_ENGINE langgraph is not built yet (Task 10b): use direct")
     from synapse.providers.factory import refuse_foreign_anthropic_base_url
     refuse_foreign_anthropic_base_url()
     # Here, in the main process: a fault in a job process's own prewarm is only logged and the process respawned, while this
@@ -506,6 +522,7 @@ def main() -> None:
     load_prompts()
     stt_model()  # a bad STT_MODEL stops the worker here too
     vad_min_silence()  # a bad SPEECH_VAD_SILENCE stops the worker here too
+    pace.settings()  # a bad SPEECH_ENDPOINT*, SPEECH_DIGIT* or SPEECH_FILLER* value stops the worker here too
     fixed_audio.stream_settings()  # a bad SPEECH_* value stops the worker here, not on the first call
     check_providers()  # likewise: a front door with no usable model stops the worker here, with the reasons in its log
     fixed_frames()  # stops the worker here, not mid-call, when the recorded line is missing

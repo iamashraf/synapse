@@ -1,6 +1,11 @@
 """Guardrails for agent workers: quote untrusted text, screen it, mask output."""
+import os
 import re
+import threading
+import time
 import unicodedata
+from collections import OrderedDict
+from bisect import bisect_right
 from dataclasses import dataclass, field
 
 from synapse.guard import patterns
@@ -107,10 +112,48 @@ _ONES_RE = re.compile(rf"(?i)\b{_ONES}\b")
 # whatever the order, separator ("4;8;2") or form ("four hundred and eighty two"). Lines without a cue keep the 4-digit rule, so
 # "press 1" and "482 pounds" stay readable. It masks more than the secret on that line: failing safe.
 _CUE = re.compile(r"(?i)(?<![a-z])(?:p[ .\-]{0,2}i[ .\-]{0,2}n(?: ?code)?s?|pass ?code|password|cvv2?|cvc2?|cv2|cvn|csc|"
-                  r"security[\s-]{0,3}code|verification[\s-]{0,3}code|one[\s-]{0,3}time[\s-]{0,3}code|otp|secret[\s-]{0,3}number|"
-                  r"code on the back|(?:three|3)[\s-]{0,3}digit code|access code|card security number)(?![a-z])")
+                  r"security[\s-]{0,3}(?:code|number)|verification[\s-]{0,3}code|one[\s-]{0,3}time[\s-]{0,3}code|otp|secret[\s-]{0,3}number|"
+                  r"code on the back|digits on the back|(?:three|four|3|4)[\s-]{0,3}digits?(?: code)?|access code|card security number)(?![a-z])")
+# The bare word "code" is a weaker cue ("the code is 482", but also "area code", "code 12", "the code is one of three", "code 3.50"):
+# only the run of numbers directly after it ("code is", "code:") is withheld, and only when it stands for 3 or more digits.
+# "postcode", "codex" are not cues; "250 pounds, the code is wrong" stays readable; "area code 020" is withheld (failing safe).
+_CODE_CUE = re.compile(rf"(?i)(?<![a-z])code(?![a-z])(?:[\s:,.\-=]+(?:is|was|are))?[\s:,.\-=]+(?P<run>{_ITEM}(?:{_SEP}{_ITEM})*)")
+# a date of birth with a plausible birth year, 4 digits 1900..2010 or 2 digits ("14 March 88", "14th of March '88"): the year was masked
+# at 4 digits only, the day and month never. "effective 1 January 2026" stays readable (the knowledge answers quote such dates), and so
+# does a number with a unit ("5 May 20 pounds", "5 May 10:30", "5 May 10 am").
+_MONTH = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
+_DOB = re.compile(rf"(?i)(?<![\w])\d{{1,2}}(?:st|nd|rd|th)?[\s,-]+(?:of[\s,-]+)?{_MONTH}\.?[\s,-]+['\u2019]?(?:19\d\d|200\d|2010|\d{{2}})"
+                  r"(?![\d:%]|\s*(?:[ap]\.?m|pounds?|quid|pence|p|gbp|usd|eur|dollars?|euros?|percent)\b)")
+# A bare year 2011..2099 right after a month name stays readable ("effective from 1 Jan 2026", "1 January 2026", "from 1 January 2011
+# to 31 December 2026"): knowledge answers quote effective dates. Only with a day number before the month or a date-context word
+# earlier on the line, and never on a line that talks about a birth (a child's DOB is a DOB). Bare "may 2026" or "June 2043" stay
+# withheld. The look-back is the 30 characters before the year, and the line facts come from one pass over the text: linear.
+# Known gap: a cue on the previous line ("my pin is" / "1 January 2026") does not reach the next line.
+_DATE_YEAR = re.compile(r"20(?:1[1-9]|[2-9]\d)")
+_AFTER_MONTH = re.compile(rf"(?i)(?<![a-z]){_MONTH}\.?[ ]{{1,3}}$")
+_DAY_MONTH = re.compile(rf"(?i)(?<!\w)\d{{1,2}}(?:st|nd|rd|th)?(?:[ ,-]+of)?[ ,-]+{_MONTH}\.?[ ]{{1,3}}$")
+_DATE_CONTEXT = re.compile(r"(?i)(?<![a-z])(?:effective|from|until|valid|expires|expiry|to|before|after|by|on|since)(?![a-z])")
+_BIRTH = re.compile(r"(?i)(?<![a-z])(?:born|birth|birthday|dob|date of birth)(?![a-z])")
 _CUED_ITEM = rf"(?:{_ITEM}|\b(?:hundred|thousand)\b)"
 _CUED_RUN = re.compile(rf"(?i){_CUED_ITEM}(?:[\s,.\-/;:_+]+(?:and\s+)?{_CUED_ITEM})*")
+
+
+# A date of birth: a month name beside a day and a year, the year in any form ("14 March 88", "the fourteenth of March eighty eight",
+# "March 14th 88"); a date with no year ("on 13 November") stays readable. Or a day/month pair that is only a date ("3/14"). Withheld whole, so a 2-digit or spoken year cannot slip through.
+_DMONTH = (r"(?:january|february|march|april|may|june|july|august|september|october|november|december|"
+          r"jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.?")
+_ORD = (r"(?:\d{1,2}(?:st|nd|rd|th)?|(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|(?:thirteen|fourteen|fifteen|"
+        r"sixteen|seventeen|eighteen|nineteen|twent(?:y|ieth)|thirt(?:y|ieth))(?:th|ieth)?|twentieth|thirtieth)(?:[\s-]+(?:first|second|third|"
+        r"fourth|fifth|sixth|seventh|eighth|ninth))?)")
+_YEAR = rf"[\s,.\-]+'?(?P<y>{_ITEM}(?:[\s-]+{_ITEM})*)"
+_S = r"[\s,.\-]+"
+_DATE = re.compile(rf"(?i){_B}(?:{_ORD}(?:{_S}(?:of|the))*{_S}{_DMONTH}|{_DMONTH}{_S}(?:the{_S})?{_ORD}){_YEAR}"
+                   r"(?![\d:%]|\s*(?:[ap]\.?m|pounds?|quid|pence|p|gbp|usd|eur|dollars?|euros?|percent)\b)"
+                   r"|(?<![\d/])(?:(?:1[3-9]|2\d|3[01])/(?:0?[1-9]|1[0-2])|(?:0?[1-9]|1[0-2])/(?:1[3-9]|2\d|3[01]))(?![\d/])")
+# A line that is only numbers with at least one written digit ("4 8", "123", "twenty 1") is withheld whole: a PIN or OTP given in pieces,
+# or a bare CVV. shortcut: lines of number words only ("four eight") are not, "one two three" and "ten" are pinned readable; upgrade with
+# per-call state (the agent just asked for a PIN).
+_BARE = re.compile(rf"(?i)(?=[^\d]*\d){_ITEM}(?:[\s,.\-/]+{_ITEM})*[\s.,!?]*")  # plain separators only: "2+2=4" and "1;2;3" stay readable
 
 
 def _weight(item: str) -> int:
@@ -120,7 +163,7 @@ def _weight(item: str) -> int:
     return len(item) if item[0].isdigit() else 1 if _ONES_RE.fullmatch(item) else 2
 
 
-def redact_keypad(text: str, min_digits: int = 4) -> str:
+def redact_keypad(text: str, min_digits: int = 4, bare: bool = True) -> str:
     """Mask a keypad factor (a card's last 4, a PIN) before text is stored or recalled.
 
     The text is normalised first (NFKC, so fullwidth and other Unicode digits become ASCII; format characters such as
@@ -132,7 +175,8 @@ def redact_keypad(text: str, min_digits: int = 4) -> str:
 
     It deliberately also masks what is not a code: a year, an amount, a 4-digit run of number words in a sentence
     ("one two three four people"). Failing safe costs a masked year; a missed factor costs a leaked one.
-    `min_digits` lowers the bar (1 masks every run, for text that is still being spoken).
+    `min_digits` lowers the bar (1 masks every run, for text that is still being spoken). A line of only numbers with a digit
+    in it ("4 8", "123") is withheld whole; `bare=False` turns that off, for a JSON number that is not speech.
     "double" or "triple" before one digit or digit word counts as 2 or 3 digits ("double four eight two").
     Not caught: digits split across two writes, digits with other words between them ("four, then eight, ..."),
     and homophones ("for", "to")."""
@@ -141,9 +185,41 @@ def redact_keypad(text: str, min_digits: int = 4) -> str:
     text = "".join("-" if unicodedata.category(c) == "Pd" or c == "\u2212" else " " if unicodedata.category(c) == "Zs" else c
                    for c in text)
 
-    def mask(m):
-        return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= min_digits else m.group()
-    text = "\n".join(_CUED_RUN.sub("[number withheld]", line) if _CUE.search(line) else line for line in text.split("\n"))
+    starts, facts = [], []  # per line of the final text: its start, offset of its first date-context word (or None), whether it talks about a birth
+
+    def index(t):
+        starts.clear(), facts.clear()
+        offset = 0
+        for line in t.split("\n"):
+            first = _DATE_CONTEXT.search(line)
+            starts.append(offset)
+            facts.append((offset + first.start() if first else None, bool(_BIRTH.search(line))))
+            offset += len(line) + 1
+
+    def date_exempt(m, at):
+        tail = m.string[max(0, at - 30):at]
+        ctx, birth = facts[bisect_right(starts, at) - 1]
+        return not birth and bool(_DAY_MONTH.search(tail) or (_AFTER_MONTH.search(tail) and ctx is not None and ctx < at))
+
+    def mask(m, n=min_digits):
+        if starts and _DATE_YEAR.fullmatch(m.group()) and date_exempt(m, m.start()):
+            return m.group()
+        return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= n else m.group()
+
+    def cue_line(line):
+        if bare and _BARE.fullmatch(line.strip()):
+            return "[number withheld]"
+        if _CUE.search(line):
+            return _CUED_RUN.sub("[number withheld]", line)
+        return _CODE_CUE.sub(lambda m: m.group()[:m.start("run") - m.start()] + mask(re.fullmatch(_RUN, m["run"]), min(3, min_digits)), line)
+
+    def date(m):  # a bare 2011..2099 year after a day and month in a dated sentence stays readable, like the _RUN pass
+        y = m["y"]
+        return m.group() if y and _DATE_YEAR.fullmatch(y.strip(" ,.-'")) and date_exempt(m, m.start("y") + len(y) - len(y.lstrip(" ,.-'"))) else "[number withheld]"
+    text = "\n".join(cue_line(line) for line in _DOB.sub("[number withheld]", text).split("\n"))
+    index(text)
+    text = _DATE.sub(date, text)
+    index(text)
     return _RUN.sub(mask, text)
 
 
@@ -177,9 +253,63 @@ def redact_secrets(text: str) -> str:
     return text
 
 
-def mask_display(text: str) -> str:
+_CARD_CUE = re.compile(r"(?i)(?<![a-z])(?:card[\s-]{0,3}(?:number[\s-]{0,3})?digits?|card[\s-]{0,3}number|long number on the front)(?![a-z])")
+
+
+def _env(name: str, default: float) -> float:
+    try:
+        v = type(default)(os.environ.get(f"SYNAPSE_CUE_{name}", default))
+    except ValueError:
+        return default
+    return v if v > 0 else default
+
+
+class _CueState:
+    """Per call, in memory only: "a sensitive-digit cue was seen" for the next N lines or S seconds (SYNAPSE_CUE_LINES, default 4;
+    SYNAPSE_CUE_SECONDS, default 30), so a PIN, OTP or card number said in pieces ("4 8", then "2 1"; "four eight", then "two one")
+    is withheld piece by piece. Only lines holding a number or number word count against N (filler lines do not); the S-second
+    TTL bounds the rest, so a window never outlives S seconds. Bounded: SYNAPSE_CUE_CALLS entries (default 10000), oldest dropped; expired ones are dropped from the
+    front (every deadline is last-set + the same TTL, so the order is the expiry order). Holds counts and deadlines only, never text; nothing is logged."""
+
+    def __init__(self):
+        self.d: OrderedDict[str, list] = OrderedDict()  # call id -> [lines left, deadline]
+        self.lock = threading.Lock()
+        self.clock = time.monotonic
+        self.lines, self.seconds, self.max_calls = (_env(k, d) for k, d in (("LINES", 4), ("SECONDS", 30), ("CALLS", 10000)))  # read once: a bad value is the default
+
+    def step(self, call_id: str, text: str) -> bool:
+        """One final line of the call: True when an earlier cue is still live for it. A line that carries a cue renews the window."""
+        t = self.clock()
+        cue = bool(_CUE.search(unicodedata.normalize("NFKC", text)) or _CARD_CUE.search(unicodedata.normalize("NFKC", text)))
+        with self.lock:
+            while self.d and next(iter(self.d.values()))[1] <= t:
+                self.d.popitem(last=False)
+            live = self.d.get(call_id)
+            if live is not None and _ITEM_RE.search(text):  # only a line with a number uses a slot: filler ("hold on") cannot drain the window
+                live[0] -= 1
+                if live[0] <= 0:
+                    del self.d[call_id]
+            if cue:
+                self.d[call_id] = [self.lines, t + self.seconds]
+                self.d.move_to_end(call_id)
+                while len(self.d) > self.max_calls:
+                    self.d.popitem(last=False)
+            return live is not None
+
+    def end(self, call_id: str) -> None:
+        with self.lock:
+            self.d.pop(call_id, None)
+
+
+cue_state = _CueState()
+
+
+def mask_display(text: str, call_id: str | None = None) -> str:
     """The one masker for text shown to a person (the console, the wall, the transcript view): mask_output(redact_keypad(text)),
     the chain the stored call summary, the transcript and the trace export use. Tokens, keys and customer ids are withheld whole (redact_secrets). A PIN, a card's last four and a card number
     are withheld in any written or spoken form; ordinary words and short names ("lost_card", "unverified", "step 2") are
-    unchanged. Do not pass ids (a 32-hex call id would be partly rewritten): show those as they are, by key."""
-    return mask_output(redact_keypad(redact_secrets(text)))
+    unchanged. Do not pass ids (a 32-hex call id would be partly rewritten): show those as they are, by key.
+    With a call_id, call it ONCE per final line of that call (it counts lines): while a cue (pin, otp, cvv, card number...) is
+    live for the call, every number or number word in the line is withheld, whoever said it. Without one, bare short numbers stay readable."""
+    strict = bool(call_id) and cue_state.step(call_id, text)
+    return mask_output(redact_keypad(redact_secrets(text), 1 if strict else 4))

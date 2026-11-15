@@ -10,7 +10,7 @@ import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from . import masking
 from .auth import Subject, audit, require
@@ -44,6 +44,11 @@ def _down(*a) -> ApiError:
     elif e.code == "dependency_down":
         e.message = "The agent desk is not available right now."
     return e
+
+
+class RoutingMode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: StrictInt = Field(ge=0, le=2)  # 0 today's pick, 1 rules, 2 scored
 
 
 def build_router(calls: CallsConfig) -> APIRouter:
@@ -103,6 +108,17 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def wrapup(body: Wrapup, request: Request, who: Subject = Depends(require(ACTION))):
         return await proxy(request, who, "POST", "/staff/wrapup", body.model_dump(), "agent.wrapup")
 
+    routing = APIRouter(prefix="/api/routing")  # the routing mode setting for admins and supervisors, through the same proxy
+
+    @routing.get("/mode")
+    async def routing_read(request: Request, who: Subject = Depends(require("routing.mode"))):
+        return await proxy(request, who, "GET", "/staff/routing/mode")
+
+    @routing.put("/mode")
+    async def routing_save(body: RoutingMode, request: Request, who: Subject = Depends(require("routing.mode"))):
+        return await proxy(request, who, "PUT", "/staff/routing/mode", body.model_dump(), "routing.mode")
+
+    r.routes.extend(routing.routes)  # full paths: they sit beside the /api/agent ones
     return r
 
 

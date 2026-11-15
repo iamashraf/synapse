@@ -42,7 +42,7 @@ def test_the_committed_file_is_the_documented_flow():
 
 def test_default_line_resolves_to_lost_card_line_v001():  # v002 is active but not proven: main was rolled back
     got = lines.resolve_line(None, root=FLOWS)
-    assert (got.line, got.flow, got.version) == ("main", "main_line", "v003")  # bound on integration-3 (coordinator ruling), was lost_card_line v001
+    assert (got.line, got.flow, got.version) == ("main", "main_line", "v004")  # bound on integration-3 (coordinator ruling), was lost_card_line v001
     assert got.sha256 == loader.sha256(got.doc)
     line = next(l for l in lines.list_lines(FLOWS) if l["id"] == "main")  # other lines are bound beside it
     assert (line["id"], line["label"], line["exposure"], line["number"]) == ("main", "Main line", "public", None)
@@ -57,7 +57,9 @@ def test_audit_chain_verifies():
                                           "add_candidate", "add_candidate",
                                           "add_candidate", "publish", "bind",
                                           "add_candidate", "publish", "bind",  # person_line v001, bound as line person
-                                          "publish", "publish", "bind", "bind", "bind"]  # product_line and chat_to_call_line published; three lines bound
+                                          "publish", "publish", "bind", "bind", "bind",
+                                          "add_candidate", "publish", "bind",  # main_line v004 (re-chained after the int-3 rows)
+                                          "add_candidate"]  # account_line v001, a candidate  # product_line and chat_to_call_line published; three lines bound
     assert {r["channel"] for r in rows} == {"shell"}
     assert not any(re.search(r"/Users/|/home/|\w@\w+\.\w", json.dumps(r)) for r in rows)  # no home path or address committed
 
@@ -85,7 +87,7 @@ def tool_names(cls) -> set[str]:
 
 
 def test_catalogue_tools_equal_agent_tools():
-    doc = store.read("main_line", "v003", FLOWS)  # the flow that has every agent as a step
+    doc = store.read("main_line", "v004", FLOWS)  # the flow that has every agent as a step
     for agent, cls in AGENT_CLASSES.items():
         in_catalogue = {t.name for t in DEFAULT.tools if agent in t.agents}
         granted = {t for s in doc.steps.values() if isinstance(s, AgentStep) and s.agent == agent for t in s.tools}
@@ -93,7 +95,7 @@ def test_catalogue_tools_equal_agent_tools():
 
 
 def test_handoffs_equal_specialist_registry():
-    doc = store.read("main_line", "v003", FLOWS)  # the flow in which every specialist is a step
+    doc = store.read("main_line", "v004", FLOWS)  # the flow in which every specialist is a step
     front = next(s for s in doc.steps.values() if isinstance(s, AgentStep) and s.agent == specialists.FRONT_DOOR)
     assert {e.removeprefix("handoff_") for e in front.on if e.startswith("handoff_")} == specialists.names()
     for name in specialists.names():  # every specialist hands back to the front door, and its class is the registry's

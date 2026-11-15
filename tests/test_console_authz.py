@@ -8,9 +8,11 @@ from synapse.console.users import User
 
 TABLE = {
     "agent": {"calls.read", "desk.handle"},
-    "supervisor": {"calls.read", "calls.watch", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset"},
+    "supervisor": {"calls.read", "calls.watch", "flows.read", "lines.read", "users.read", "users.create", "users.disable", "users.reset",
+                   "routing.mode", "reviews.read", "reviews.score"},
     "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
-              "users.read", "users.create", "users.disable", "users.reset", "teams.manage"},
+              "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "studio.chat", "routing.mode",
+              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "retrieval.read", "retrieval.write"},
     "superuser": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "users.reset"},
 }

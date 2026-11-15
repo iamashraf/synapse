@@ -42,7 +42,9 @@ node first-speech.mjs --compare results/first-speech/<before>.json results/first
 - Checks the limits in `THRESHOLDS` (`lib/first-speech.mjs`), plus no hang (8 s) and no cut-in on the paused line.
 - A 1-minute load average above 4, or too few turns, makes the run inconclusive.
 - Writes `results/first-speech/<label>-<UTC time>.json` with every turn, the server-side p50 split (best effort) and the compose settings that matter.
-- Exit codes: 0 pass, 1 fail, 2 inconclusive or a setup error. `--compare` fails on more cut-ins or a slower content p50.
+- Exit codes: 0 pass, 1 fail, 2 inconclusive or a setup error. `--compare` fails on more cut-ins, a slower content p50, or a slow-tool answerGap p50 more than 1.2 s later (one filler line).
+- `--slow-s N` adds a slow-tool turn (a prime turn that hands off to the card team, then "Which cards do I have?"). Start the stack with `TEST_READ_DELAY=N scripts/stack.sh up --test`: call-state then answers bank reads N s late (test posture only, refused otherwise). A filler is any agent audio that starts before the tool returns; the turn is gated on `answerGap` (first audio at or after it, filler excluded), reported as the time past N. `fillerFired` is reported, not gated.
+- Settings compared before and after are recorded: the `SPEECH_*` values (endpointing, digit pace, filler variants and delay) are in the JSON's `environment`. The digits turn is not here: no voice step asks for digits yet (see plans/2026-11-14-human-feel-turn-taking.md).
 
 ## State
 

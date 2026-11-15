@@ -34,7 +34,7 @@ def test_a_piece_1_env_gains_every_langfuse_key_and_keeps_its_lines(tmp_path):
     lines = env.read_text().splitlines()
     assert lines[:2] == ["LIVEKIT_API_KEY=APIabc", "LIVEKIT_API_SECRET=" + "s" * 64]
     got = dict(line.split("=", 1) for line in lines)
-    assert len([k for k in got if k.startswith("LANGFUSE_")]) == 11
+    assert len([k for k in got if k.startswith("LANGFUSE_")]) == 12
     assert got["LANGFUSE_PUBLIC_KEY"].startswith("pk-lf-") and len(got["LANGFUSE_PUBLIC_KEY"]) == 6 + 32
     assert got["LANGFUSE_SECRET_KEY"].startswith("sk-lf-") and len(got["LANGFUSE_ENCRYPTION_KEY"]) == 64
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
@@ -82,6 +82,16 @@ def test_the_redis_and_session_values_are_still_generated_with_volumes(tmp_path)
     env = full_env(tmp_path, "LANGFUSE_REDIS_AUTH=")
     r = run(tmp_path, VOLS)
     assert r.returncode == 0 and "LANGFUSE_REDIS_AUTH=" in env.read_text()
+
+
+def test_an_existing_env_with_volumes_and_no_viewer_key_gets_one_appended_and_nothing_else_changes(tmp_path):
+    env = full_env(tmp_path, "LANGFUSE_VIEWER_PASSWORD=")  # mutant: VIEWER not regenerable -> refused; or .env overwritten
+    before = env.read_text()
+    r = run(tmp_path, VOLS)
+    assert r.returncode == 0, r.stderr
+    after = env.read_text()
+    assert after.startswith(before) and after[len(before):].startswith("LANGFUSE_VIEWER_PASSWORD=") and len(after[len(before):].strip()) > 30
+    assert "LANGFUSE_VIEWER_PASSWORD=" not in r.stdout.replace("LANGFUSE_VIEWER_PASSWORD", "", 1)
 
 
 def test_a_missing_livekit_key_is_told_to_be_set_by_hand(tmp_path):

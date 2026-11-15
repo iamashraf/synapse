@@ -365,7 +365,7 @@ def test_a_stale_yes_that_call_state_applied_posts_nothing(tmp_path, monkeypatch
 def test_readback_error_returns_to_agent(tmp_path, monkeypatch):
     def broken(kind, last4):
         raise ValueError("not plain data")
-    monkeypatch.setattr(lost_card, "readback", broken)
+    monkeypatch.setattr(lines, "readback", broken)  # the tool reads it from userdata.lines (the voice set is this module)
     h = freezer(tmp_path)
     h.run("freeze my debit card")
     back_with_tools(h)

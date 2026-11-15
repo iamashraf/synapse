@@ -16,8 +16,9 @@ from opentelemetry import context as otel_context
 from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
-from synapse.guard import mask_display, quote_untrusted, screen
+from synapse.guard import cue_state, mask_display, quote_untrusted, screen
 from synapse.evals.client import MODEL
+from synapse.tracing import emit_span
 from synapse.usage import UsageLedger
 from synapse.tls.clients import async_transport
 from synapse.providers.factory import make_async_sdk
@@ -139,12 +140,21 @@ class TurnEvidence:
         if kind == "llm_metrics":
             self.model_cancelled += bool(ev.cancelled)
             if hasattr(ev, "prompt_tokens"):
+                before = self._cost()
                 self.ledger.record_llm_metrics("voice", ev, self.model)
+                if before is not None and (now := self._cost()) is not None:  # an unpriced model emits no cost: unpriced is not free
+                    emit_span("turn.cost", {"synapse.cost.turn_usd": now - before, "synapse.cost.call_usd": now})
             self._add(self.model_ttft, ev.ttft)
         elif kind == "tts_metrics":
             self._add(self.tts_ttfb, ev.ttfb)
         elif kind == "stt_metrics":
             self._add(self.stt_seconds, ev.duration)
+
+    def _cost(self) -> float | None:
+        try:
+            return self.ledger.cost_usd()
+        except KeyError:
+            return None
 
     def _add(self, items: list, seconds: float) -> None:
         if len(items) < self.MAX:
@@ -261,6 +271,10 @@ class CallStateClient:
         r.raise_for_status()
         return r.json()
 
+    async def connector_call(self, tool: str, need: str):
+        """Ask call-state to allow one connector tool call (tier policy, per-call cap): {"ok": True} or {"refused": reason}."""
+        return await self._action("connector_call", tool=tool, need=need)
+
     async def get_state(self):
         try:
             return await self._read("state", {"state": "unverified"})
@@ -313,7 +327,9 @@ class CallStateClient:
         return r.status_code == 204
 
     async def _voice_call(self, method, path, **kw):  # the body holds a probe or a date: never logged; a refusal is data
-        r = await self._http.request(method, f"/calls/{self.call_id}/{path}", **kw)
+        r = await self._http.request(method, f"/calls/{self.call_id}/{path}", headers=self._sid(), **kw)
+        if r.status_code == 409 and r.json().get("reverify"):  # a new participant took the call: not verified, whatever was sent
+            return {"refused": "reverify"}
         if r.status_code == 403:
             return {"refused": r.json().get("detail", "refused")}
         r.raise_for_status()
@@ -328,8 +344,14 @@ class CallStateClient:
     async def reset_verification(self) -> dict:
         return await self._voice_call("POST", "reset_verification")
 
+    async def voice_enrol(self, consent: bool, embeddings: list[list[float]]) -> dict:  # {"enrolled": bool} or {"refused": reason}
+        return await self._voice_call("POST", "voice/enrol", json={"consent": consent, "embeddings": embeddings})
+
     async def forget_voiceprint(self) -> dict:
         return await self._voice_call("DELETE", "voiceprint")
+
+    async def forget_me(self) -> dict:  # {"done": bool, "remaining": [...]} or {"refused": reason}
+        return await self._voice_call("POST", "forget")
 
     async def chat_inbound(self, after: int, wait: int = 25) -> list[dict]:  # long-poll: typed caller text, ascending by id
         r = await self._http.get(f"/calls/{self.call_id}/chat/inbound", params={"after": after, "wait": wait},
@@ -372,6 +394,7 @@ class CallStateClient:
         return await self._call("POST", "caller_joined", json={"sid": sid})  # the sid tells call-state a different participant took the identity
 
     async def closed(self):  # the call is over for this worker; frees the call's line in call-state
+        cue_state.end(self.call_id)
         return await self._call("POST", "closed")
 
     async def directives(self, after: int, wait: float):  # long poll: returns as soon as a directive exists
@@ -561,13 +584,13 @@ async def retry_first_report(client, shutdown, pause: float = 2.0, tries: int = 
     shutdown("caller join not recorded")
 
 
-def guard_turn(message) -> bool:
+def guard_turn(message, call_id: str | None = None) -> bool:
     """Caller words (spoken or typed) reach the model, history, traces and transcript masked (mask_display: a PIN, card
     number, CVV, a 4+ digit run, every number on a line that names a secret), and as quoted data when the screen flags
     them. The screen reads the raw text; only masked text is stored. Code that needs the digits reads them before this
     runs (the confirmation's yes/no, the collect classifier). Returns whether the screen flagged the turn."""
     text = message.text_content or ""
-    masked = mask_display(text)
+    masked = mask_display(text, call_id)
     flagged = screen(text).flagged
     if flagged:
         message.content = [quote_untrusted(masked, "caller_speech")]
@@ -598,6 +621,8 @@ def format_memory(entries) -> str:
 async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedger | None = None):
     """At hang-up: save the masked transcript and a short summary. A failure never blocks shutdown. prefix: what a
     resumed call said before the line dropped (resume.full_transcript), put before this session's own lines."""
+    if getattr(getattr(session, "userdata", None), "forgotten", False):  # the caller had their data deleted: this call is not saved either
+        return
     lines = [f"{m.role}: {m.text_content}" for m in session.history.messages() if m.text_content]
     if not lines:
         return
@@ -837,6 +862,20 @@ def load_prompts() -> None:
             raise
 
 
+def load_voice_embedder():
+    """Voice authentication is on where the model file exists. Then a missing kaldi_native_fbank stops the worker at start
+    (health red), never one call at a time. Off: nothing is imported and verification says the keypad line."""
+    from synapse.voiceprint import model_path
+    if not model_path().is_file():
+        log.warning("voiceprint model not found: voice authentication is off")
+        return None
+    try:
+        from synapse.voiceprint.embedder import load_embedder
+    except ImportError as e:
+        raise RuntimeError(f"voice authentication is on (model present) but a dependency is missing: {e.name}") from None
+    return load_embedder()  # None when the model is unusable (bad hash): voice verification is then unavailable
+
+
 def prewarm(proc):
     from livekit import local_inference
     from livekit.plugins import anthropic, openai, silero  # noqa: F401  # build_session imports them per call, 461 ms on the loop
@@ -849,5 +888,6 @@ def prewarm(proc):
     proc.userdata["providers"] = check_providers()  # raises when the front door has no usable model: the worker does not start
 
     proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING, min_silence_duration=vad_min_silence())
+    proc.userdata["embedder"] = load_voice_embedder()
     local_inference.init_eot()  # the end-of-turn weights are inside the installed package: load them before the first call
     setup_tracing(proc)

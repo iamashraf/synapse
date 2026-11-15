@@ -74,9 +74,10 @@ def test_unknown_flow_engine_name_exits(monkeypatch):
         make_engine("nope")
 
 
-def test_langgraph_name_not_built_yet_raises_clearly():
-    with pytest.raises(NotImplementedError, match="langgraph"):
-        make_engine("langgraph")
+def test_langgraph_name_builds_the_langgraph_engine():
+    pytest.importorskip("langgraph")
+    from synapse.workers.flow_langgraph import LangGraphEngine
+    assert isinstance(make_engine("langgraph", client=object()), LangGraphEngine)
 
 
 # --- the step parameter
@@ -88,6 +89,12 @@ def front_step_harness(tmp_path, **kw):
 def test_front_step_hides_lost_card_tools(tmp_path):
     h = front_step_harness(tmp_path)
     assert tool_ids(h) == {"check_verification", "transfer", STEP_REFUSED_TOOL}
+
+
+def test_verify_caller_survives_under_the_bound_main_line_v004_front_step(tmp_path):  # c0 M3: it was stripped under a bound flow
+    main, _ = loader.load_file(Path(__file__).parent.parent / "flows" / "main_line" / "v004.yaml")
+    h = harness(tmp_path, start=lambda **k: FrontDoor(step=main.steps["front"], **k))
+    assert {"check_verification", "verify_caller", "forget_me"} <= tool_ids(h)  # red with verify_caller off the step's list
 
 
 def test_lost_card_step_tools_are_exactly_its_list(tmp_path):
@@ -460,11 +467,28 @@ def test_flow_call_builds_the_engine_binds_the_session_and_starts_with_its_agent
     assert eng.started and ctx.start_kwargs["agent"] == "the-flow-agent" and eng.closed
 
 
-def test_langgraph_engine_name_raises_until_it_is_built(monkeypatch):
+def test_langgraph_engine_name_is_passed_to_make_engine(monkeypatch):
+    class Eng:
+        session = None
+        first_agent = "the-flow-agent"
+
+        async def start(self):
+            pass
+
+        def spoken(self, item):
+            pass
+
+        async def aclose(self):
+            pass
+
     monkeypatch.setenv("FLOW_ENGINE", "langgraph")
-    ctx, _, _ = entry_with(monkeypatch, {"step": "front"})
-    with pytest.raises(NotImplementedError):
-        asyncio.run(worker_agent.entrypoint(ctx))
+    ctx, made, _ = entry_with(monkeypatch, {"step": "front"}, Eng())
+
+    async def go():
+        await worker_agent.entrypoint(ctx)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert made[0][0] == "langgraph"
 
 
 def test_engine_start_failing_continues_on_the_legacy_path(monkeypatch, caplog):

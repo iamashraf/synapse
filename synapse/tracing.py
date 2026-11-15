@@ -3,6 +3,7 @@ import asyncio
 import base64
 import json
 import os
+import math
 import re
 import threading
 import time
@@ -68,13 +69,13 @@ _WORD = r"(?:zero|one|two|three|four|five|six|seven|eight|nine)"
 _LAST4 = re.compile(rf"(\bending\s+)(?:\d{{4}}(?!\d)|{_WORD}(?:[\s,.-]+{_WORD}){{3}}\b)", re.I)
 
 
-def mask_text(text: str) -> str:
+def mask_text(text: str, bare: bool = True) -> str:
     """The chain, in order: redact_secrets (tokens, keys, ids), redact_keypad (a run of 4 or more digits, number words,
     doubles, dashes and spaces of any kind is withheld, and every number on a line that names a secret: pin, cvv, otp),
     mask_digits (card numbers, a PIN after "pin"; not mask_output, which would turn digit words into "ending ..."), _LAST4
     (a card's last four after "ending", in digits or words), then the digit-word rule below (a long run of digit words). A
     year or an amount in content text is withheld too: failing safe costs a masked year."""
-    text = _LAST4.sub(r"\1[last four masked]", mask_digits(redact_keypad(redact_secrets(text))))
+    text = _LAST4.sub(r"\1[last four masked]", mask_digits(redact_keypad(redact_secrets(text), bare=bare)))
 
     def mask(m: re.Match) -> str:
         items = list(_ITEM_RE.finditer(m.group()))
@@ -108,9 +109,42 @@ PLAIN_PREFIXES = ("synapse.", "gen_ai.usage.", "lk.blocking.", "lk.eou.", "lk.jo
                   "lk.amd.", "lk.speech.")
 
 
+# Demo-moment spans (escalation, handoff, filler): exact keys only. These namespaces are NOT covered by the "synapse." prefix
+# above, so a key added here by mistake or by a later change is masked on export, and emit_span drops it before that.
+SPAN_KEYS = frozenset({
+    "synapse.esc.id", "synapse.esc.event", "synapse.esc.state", "synapse.esc.mode", "synapse.esc.routing_mode",
+    "synapse.esc.reason", "synapse.esc.route_reason", "synapse.handoff.from", "synapse.handoff.to",
+    "synapse.filler.line", "synapse.filler.step", "synapse.filler.delay_s",
+    "synapse.cost.turn_usd", "synapse.cost.call_usd", "synapse.tool.name", "synapse.tool.outcome", "synapse.tool.latency_s"})
+STRICT_PREFIXES = ("synapse.esc.", "synapse.handoff.", "synapse.filler.", "synapse.cost.", "synapse.tool.")
+_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")  # a state, event, mode or agent id: starts with a letter, so never a bare number
+# value shape per SPAN_KEYS key (a regex), None = a registered audit reason, a key not here takes numbers only
+_SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _NAME, "synapse.esc.state": _NAME,
+          "synapse.esc.mode": _NAME, "synapse.esc.routing_mode": _NAME, "synapse.esc.reason": None,
+          "synapse.esc.route_reason": None, "synapse.handoff.from": _NAME, "synapse.handoff.to": _NAME,
+          "synapse.filler.line": re.compile(r"(?:first|step)\.\d{1,3}"), "synapse.tool.name": re.compile(r"[a-z][a-z0-9_]{0,39}"),
+          "synapse.tool.outcome": re.compile(r"success|refused|error")}
+_NUMERIC = frozenset({"synapse.esc.routing_mode", "synapse.filler.step", "synapse.filler.delay_s", "synapse.cost.turn_usd",
+                      "synapse.cost.call_usd", "synapse.tool.latency_s"})
+_DIGITS = re.compile(r"(?=(?:\D*\d){4})[\d\s.\-/]+")  # 4+ digits and only separators: a PIN or card number, whatever the key
+
+
+def _span_value_ok(key: str, v) -> bool:
+    if isinstance(v, bool | int | float):
+        return key in _NUMERIC and not isinstance(v, bool) and math.isfinite(v) and v >= 0
+    if not isinstance(v, str) or key not in _SHAPE:
+        return False
+    if (shape := _SHAPE[key]) is None:
+        from synapse.audit.reasons import registered
+        return bool(registered(v))
+    return bool(shape.fullmatch(v))
+
+
 def _is_content(key: str) -> bool:
     if key in CONTENT_KEYS or is_pii_attribute(key):
         return True
+    if key.startswith(STRICT_PREFIXES):
+        return key not in SPAN_KEYS
     return not (key in PLAIN_KEYS or key.startswith(PLAIN_PREFIXES))
 
 
@@ -180,10 +214,10 @@ def _mask_leaves(node, cue=False):
         return _cued(out) if cue else out
     if _is_number(node):  # request_freeze(card=1111): the last four as a JSON number
         text = str(node)
-        masked = _cued(text) if cue else mask_text(text)
+        masked = _cued(text) if cue else mask_text(text, bare=False)
         return masked if masked != text else node
     if isinstance(node, list):
-        if (digits := _digit_scalars(node)) and (masked := mask_text(joined := " ".join(digits))) != joined:
+        if (digits := _digit_scalars(node)) and (masked := mask_text(joined := " ".join(digits), bare=False)) != joined:
             return masked  # [4, 8, 2, 1], ["4", "8", "2", "1"], [48, 21], [[4, 8], [2, 1]]: one number, the whole list goes
         return [_mask_leaves(n, cue) for n in node]
     if isinstance(node, dict):
@@ -206,7 +240,15 @@ def _mask_value(v):
 
 
 def _mask(attrs: Mapping | None) -> dict:
-    return {k: _mask_value(v) if _is_content(k) else v for k, v in (attrs or {}).items()}
+    out = {}
+    for k, v in (attrs or {}).items():
+        if k in SPAN_KEYS:  # exact keys export only a value of their shape
+            out[k] = v if _span_value_ok(k, v) else WITHHELD
+        elif _is_content(k) or (k.startswith("synapse.") and isinstance(v, str) and _DIGITS.fullmatch(v)):
+            out[k] = _mask_value(v) if _is_content(k) else WITHHELD
+        else:
+            out[k] = v
+    return out
 
 
 class MaskingExporter(SpanExporter):
@@ -282,6 +324,19 @@ def set_outcome(outcome: Literal["allowed", "refused", "error"], reason: str = "
     span.set_attribute("synapse.outcome", outcome)
     if reason and outcome == "refused":
         span.set_attribute("synapse.refusal_reason", reason)
+
+
+def emit_span(name: str, attrs: Mapping, call_id: str = "") -> None:
+    """A short span for one demo moment. Only SPAN_KEYS pass; a string is an id or code (a reason must be a registered audit
+    reason), never free text. Never raises: tracing must not fail the call."""
+    try:
+        safe = {k: v for k, v in attrs.items() if k in SPAN_KEYS and _span_value_ok(k, v)}
+        if call_id:
+            safe |= {k: v for k, v in call_attributes(call_id, "").items() if k != AGENT_KEY}
+        with trace.get_tracer("synapse.moments").start_as_current_span(name, attributes=safe):
+            pass
+    except Exception:
+        pass
 
 
 def set_call(call_id: str) -> None:

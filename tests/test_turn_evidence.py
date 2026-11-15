@@ -130,7 +130,7 @@ def test_the_entrypoint_adds_the_evidence_to_assistant_lines_only(monkeypatch, c
     ctx = fake_job_ctx(monkeypatch)
     asyncio.run(agent.entrypoint(ctx))
     h = ctx.session.handlers
-    item = lambda role: SimpleNamespace(item=SimpleNamespace(id="i1", type="message", role=role, text_content="hello", metrics={}))  # noqa: E731
+    item = lambda role: SimpleNamespace(item=SimpleNamespace(id=f"item_{role}", type="message", role=role, text_content="hello", metrics={}))  # noqa: E731
     with caplog.at_level(logging.INFO):
         h["conversation_item_added"](item("user"))
         h["conversation_item_added"](item("assistant"))
@@ -146,7 +146,9 @@ def test_timing_a_tool_leaves_what_the_model_is_told_about_it_unchanged():
     from synapse.workers.lost_card import LostCard
     got = {cls.__name__: {t["function"]["name"]: (t["function"]["description"].split("\n")[0], sorted(t["function"]["parameters"]["properties"]))
                           for t in ToolContext(cls(instructions="x").tools).parse_function_tools("openai")} for cls in (FrontDoor, LostCard)}
-    assert got["FrontDoor"] == {"check_verification": ("Check whether the caller has verified on the keypad. Returns only verified or unverified.", []),
-                                "transfer": ("Hand the caller to another team: a team name from your Tools section, or front_door for the main menu.", ["target"])}
+    assert got["FrontDoor"] == {"check_verification": ("Check how far the caller has verified. Returns only unverified, voice_verified or strong_verified.", []),
+                                "forget_me": ('Call when the caller asks to delete their saved data or their voice profile: "forget me", "forget my voice", "delete my voiceprint", "stop recognising my voice". It deletes both, after a spoken yes.', []),
+                                "transfer": ("Hand the caller to another team: a team name from your Tools section, or front_door for the main menu.", ["target"]),
+                                "verify_caller": ("Verify the caller. Call it when a transfer was refused because the caller must verify first. Use level voice", ["level"])}
     assert got["LostCard"]["list_cards"] == ("List the caller's cards.", []) and got["LostCard"]["request_freeze"][1] == ["card"]
     assert got["LostCard"]["recall_memory"][1] == ["query"] and got["LostCard"]["transfer"][1] == ["target"]

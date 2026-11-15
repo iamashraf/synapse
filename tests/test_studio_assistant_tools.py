@@ -186,9 +186,9 @@ def test_assistant_identity_has_only_tool_route_rows():
     ctx = Context(now=NOW, wall=__import__("datetime").datetime.fromtimestamp(NOW, __import__("datetime").UTC))
     res = Resource("studio_tool", attrs={"session_user": "alice", "created_by": "alice"})
     allowed = {a for a in policy_rows.ACTIONS if policy_rows.decide(s, a, res, ctx).allow}
-    assert allowed == {"studio.read", "studio.assistant_use", "health.read"}  # health is open to any identity
+    assert allowed == {"studio.read", "studio.assistant_use", "studio.job_work", "health.read"}  # health is open to any identity
     other = Resource("studio_tool", attrs={"session_user": "bob"})
-    assert not any(policy_rows.decide(s, a, other, ctx).allow for a in policy_rows.ACTIONS if a != "health.read")
+    assert not any(policy_rows.decide(s, a, other, ctx).allow for a in policy_rows.ACTIONS if a not in ("health.read", "studio.job_work"))  # job_work names no session; its routes check the running job
     # the carrier identity does not matter: a tool call is judged by the session admin's own role
     assert effective_allowed(Subject("studio-assistant", "internal", user="alice", role="admin"), "draft.propose")
     assert not effective_allowed(Subject("studio-assistant", "internal", user="alice", role="auditor"), "draft.propose")

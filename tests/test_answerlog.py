@@ -106,10 +106,15 @@ def test_export_skips_heldout_overlap(tmp_path):
 
 @pytest.mark.parametrize("bad", [dict(extra=1), dict(spoken="x" * 2001), dict(question="x" * 301), dict(answer_id="Z" * 32),
                                  dict(checks={"citation": "maybe", "figures": "pass", "advice": "pass", "currency": "pass"}),
-                                 dict(trace_id="not-a-trace")])
+                                 dict(trace_id="not-a-trace"), dict(gate_score=1.5), dict(gate_score=-0.1), dict(tags=["bogus"])])
 def test_record_schema_refuses(bad):
     with pytest.raises(ValidationError):
         rec(**bad)
+
+
+def test_record_accepts_bounds_and_known_tags():
+    r = rec(gate_score=1.0, tags=["fees", "cards"])
+    assert r.gate_score == 1.0 and r.tags == ["fees", "cards"] and rec(gate_score=0).gate_score == 0
 
 
 # --- POST /answers

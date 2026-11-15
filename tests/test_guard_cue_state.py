@@ -92,7 +92,7 @@ def test_transcript_line_path():
 
 
 def test_bounded_under_hostile_calls(monkeypatch):
-    monkeypatch.setenv("SYNAPSE_CUE_CALLS", "1000")
+    monkeypatch.setattr(cue_state, "max_calls", 1000)
     for i in range(50_000):
         mask_display("pin", f"call-{i}")
     assert len(cue_state.d) <= 1000

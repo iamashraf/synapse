@@ -2000,46 +2000,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         decider.outcome(request, subject, "call.end", ok=True, call_id=call_id, customer=call["customer_id"])
         return out
 
-    @app.post("/calls/{call_id}/voice-leg")
-    def voice_leg(call_id: str, request: Request, x_keypad_token: str = Header("")):
-        """A chat caller adds a voice leg to the same call: the channel becomes chat+voice, the room says so, and the caller
-        gets a token for the same room. The caller has no participant sid yet (the worker binds the first joiner)."""
-        call = get_call(call_id)
-        audience = "caller" if token_ok(x_keypad_token, call["keypad_hash"]) else None
-        subject = subject_of(request, audience, call_id)
-        with lock:
-            d = decider.decide(request, subject, "call.voice_leg", Resource("call", call_id), decider.ctx(call_facts(call)),
-                               call_id=call_id, customer=call["customer_id"])
-        if not d.allow:
-            deny(d, authed=audience is not None)
-        try:
-            if call.get("channel", "voice") not in ("chat", "chat+voice"):
-                raise HTTPException(409, "not a chat call")
-            leg_id = f"{call_id}:leg:{secrets.token_hex(4)}"  # admit records a live call: a throwaway id, released at once
-            r = limiter.admit(request.client.host if request.client else "unknown", clock(), leg_id)
-            if r is None:
-                limiter.release(leg_id)
-            elif r.reason == "rate_limit":  # the live caps do not apply: this call already holds its line
-                raise HTTPException(429, REFUSED["rate_limit"], headers={"Retry-After": str(max(1, math.ceil(min(r.retry_after, window))))})
-            if call.get("channel") == "chat":  # already chat+voice: the room says so, no second LiveKit call
-                try:  # before any state changes: a failure leaves the call a chat call
-                    dispatcher.set_room_metadata(call["room"], json.dumps({"channel": "chat+voice"}))
-                except Exception:
-                    raise HTTPException(502, "voice unavailable") from None
-            with mutate(call_id) as c:
-                if c["state"] == "ended":
-                    raise HTTPException(409, "call ended")
-                was, c["channel"] = c["channel"], "chat+voice"
-                for l in (c.get("transcript") or []) if was == "chat" else ():  # every line so far was chat; from here an untagged line is voice-era (a repeat leg stamps nothing)
-                    l.setdefault("channel", "chat")
-                out = {"call_id": call_id, "room": c["room"], "token": caller_jwt(c), "livekit": livekit_info()}
-        except Exception as e:
-            decider.outcome(request, subject, "call.voice_leg", ok=False, reason=getattr(e, "detail", ""), call_id=call_id,
-                            customer=call["customer_id"])
-            raise
-        decider.outcome(request, subject, "call.voice_leg", ok=True, call_id=call_id, customer=call["customer_id"])
-        return out
-
     # the caller page's routes: the call's keypad token (caller audience) decides, and each has its own per-call budget,
     # keyed by call id (never by peer, which behind the gateway is every customer) and apart from every staff route
     export_w, leg_w, feedback_w = Window(5, 60.0), Window(5, 60.0), Window(3, 60.0)
@@ -2095,6 +2055,46 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                "data": {"rating": body.rating, "comment": mask_display(body.comment)}}])
             audit(call, "feedback", "allowed")
         return {"state": "thanks"}
+
+    @app.post("/calls/{call_id}/voice-leg")
+    def voice_leg(call_id: str, request: Request, x_keypad_token: str = Header("")):
+        """A chat caller adds a voice leg to the same call: the channel becomes chat+voice, the room says so, and the caller
+        gets a token for the same room. The caller has no participant sid yet (the worker binds the first joiner)."""
+        call = get_call(call_id)
+        audience = "caller" if token_ok(x_keypad_token, call["keypad_hash"]) else None
+        subject = subject_of(request, audience, call_id)
+        with lock:
+            d = decider.decide(request, subject, "call.voice_leg", Resource("call", call_id), decider.ctx(call_facts(call)),
+                               call_id=call_id, customer=call["customer_id"])
+        if not d.allow:
+            deny(d, authed=audience is not None)
+        try:
+            if call.get("channel", "voice") not in ("chat", "chat+voice"):
+                raise HTTPException(409, "not a chat call")
+            leg_id = f"{call_id}:leg:{secrets.token_hex(4)}"  # admit records a live call: a throwaway id, released at once
+            r = limiter.admit(request.client.host if request.client else "unknown", clock(), leg_id)
+            if r is None:
+                limiter.release(leg_id)
+            elif r.reason == "rate_limit":  # the live caps do not apply: this call already holds its line
+                raise HTTPException(429, REFUSED["rate_limit"], headers={"Retry-After": str(max(1, math.ceil(min(r.retry_after, window))))})
+            if call.get("channel") == "chat":  # already chat+voice: the room says so, no second LiveKit call
+                try:  # before any state changes: a failure leaves the call a chat call
+                    dispatcher.set_room_metadata(call["room"], json.dumps({"channel": "chat+voice"}))
+                except Exception:
+                    raise HTTPException(502, "voice unavailable") from None
+            with mutate(call_id) as c:
+                if c["state"] == "ended":
+                    raise HTTPException(409, "call ended")
+                was, c["channel"] = c["channel"], "chat+voice"
+                for l in (c.get("transcript") or []) if was == "chat" else ():  # every line so far was chat; from here an untagged line is voice-era (a repeat leg stamps nothing)
+                    l.setdefault("channel", "chat")
+                out = {"call_id": call_id, "room": c["room"], "token": caller_jwt(c), "livekit": livekit_info()}
+        except Exception as e:
+            decider.outcome(request, subject, "call.voice_leg", ok=False, reason=getattr(e, "detail", ""), call_id=call_id,
+                            customer=call["customer_id"])
+            raise
+        decider.outcome(request, subject, "call.voice_leg", ok=True, call_id=call_id, customer=call["customer_id"])
+        return out
 
     @app.post("/calls/{call_id}/messages")
     def message(call_id: str, body: MessageBody, request: Request, x_keypad_token: str = Header("")):

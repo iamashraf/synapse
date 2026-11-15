@@ -106,6 +106,31 @@ def resolve(name: str) -> type["SynapseAgent"]:
     return getattr(importlib.import_module(module), cls)
 
 
+def nullable_enums(node, path: str = "") -> list[str]:
+    """Paths of enums in a strict tool schema that allow null or whose type does not admit every value. Anthropic answers 400 to these."""
+    bad = []
+    if isinstance(node, dict):
+        if "enum" in node:
+            t = node.get("type")
+            types = set(t) if isinstance(t, list) else {t} if t else set()
+            kinds = {str: "string", int: "integer", float: "number", bool: "boolean"}
+            if None in node["enum"] or "null" in types or (types and any(kinds.get(type(v)) not in types for v in node["enum"])):
+                bad.append(path)
+        for k, v in node.items():
+            bad += nullable_enums(v, f"{path}/{k}")
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            bad += nullable_enums(v, f"{path}/{i}")
+    return bad
+
+
+def assert_strict_schemas(tools: list) -> None:
+    """A tool whose strict schema carries a nullable enum (a parameter with a default) fails every model call: refuse it at registration."""
+    bad = {s["name"]: p for s in llm.ToolContext(tools).parse_function_tools("anthropic", strict=True) if (p := nullable_enums(s))}
+    if bad:
+        raise ValueError(f"tool schema is invalid for strict mode (a default on an enum parameter?): {bad}")
+
+
 class SynapseAgent(Agent):
     label: ClassVar[str] = specialists.FRONT_DOOR  # the registry name; subclasses set their own
 
@@ -130,6 +155,7 @@ class SynapseAgent(Agent):
         self._resumed = resumed
         self._claim: str | None = None  # "transfer" or "action": what this turn has started
         self._step, self._all_tools = step, list(self._tools)
+        assert_strict_schemas(self._all_tools)
         if step is not None:  # the same as update_tools before the agent runs (it is not awaitable here)
             self._tools = self._step_tools(step)
             self._chat_ctx = self._chat_ctx.copy(tools=self._tools)

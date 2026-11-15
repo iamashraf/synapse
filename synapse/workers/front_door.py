@@ -53,7 +53,7 @@ class FrontDoor(SynapseAgent):
 
     @function_tool
     @timed_tool
-    async def forget_me(self, context: RunContext[CallDeps], scope: Literal["voice", "everything"] = "everything") -> str | ToolResult:
+    async def forget_me(self, context: RunContext[CallDeps], scope: Literal["voice", "everything"]) -> str | ToolResult:
         """Call when the caller asks to delete their saved data or their voice profile. Use scope voice for "forget my voice", "delete my voiceprint", "stop recognising my voice" (deletes only the voice profile and the consent to it). Use scope everything for "forget me" (deletes the saved data from earlier calls and the voice profile). Both ask for a spoken yes first.
 
         Args:

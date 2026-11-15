@@ -70,6 +70,18 @@ async def test_no_or_silence_captures_and_stores_nothing(tmp_path, on, replies):
 
 
 @sync
+async def test_a_decline_leaves_a_tombstone_and_a_tombstoned_caller_is_not_asked_again(tmp_path, on):
+    h = harness(tmp_path)
+    await go(h, [Speech("no thanks", 9.0, 10.0)])
+    assert h.app.state.bank.execute("SELECT customer_id, status FROM voice_optout").fetchall() == [("C1001", "declined")]
+    (tmp_path / "again").mkdir()
+    h2 = harness(tmp_path / "again")
+    h2.app.state.bank.execute("INSERT INTO voice_optout(customer_id, status, at) VALUES ('C1001','declined',1.0)")
+    r = await go(h2, [yes()], settle=5.0)
+    assert lines.ENROL_ASK not in " ".join(r.said) and enrol_rows(h2) == [] and not h2.vp.has("C1001") and h2.embedder.calls == 0
+
+
+@sync
 async def test_flag_off_asks_nothing(tmp_path, monkeypatch):  # the default
     monkeypatch.setenv("SYNAPSE_VOICE_ENROL", "1")
     h = harness(tmp_path)  # call-state is built with the switch on, so its record says the caller is not enrolled ...

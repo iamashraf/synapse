@@ -83,7 +83,7 @@ RULES: tuple[Rule, ...] = (
                    "staff.demo_simulator"}),  # the last: the demo seed's caller list, route present only with SYNAPSE_DEMO_SEED=1
 
          listeners=INTERNAL, identities=F({"console"})),
-    Rule("P31", F({"staff.call_state_read", "staff.voice_status"}), listeners=INTERNAL, identities=F({"console", "e2e"})),
+    Rule("P31", F({"staff.call_state_read", "staff.voice_status", "staff.voice_summary"}), listeners=INTERNAL, identities=F({"console", "e2e"})),
     Rule("P32", F({"staff.bank_counts"}), listeners=INTERNAL, identities=F({"e2e"})),  # stack.sh seed: counts only, no PII
     Rule("P33", F({"staff.customer_forget"}), listeners=INTERNAL, identities=F({"retention"})),  # full forget: the staff/retention identity, no call binding
     Rule("P34", F({"staff.dob_unlock"}), listeners=INTERNAL, identities=F({"retention"})),  # lifts a date-of-birth lock; audited

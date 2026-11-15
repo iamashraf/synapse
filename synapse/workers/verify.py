@@ -292,7 +292,7 @@ async def offer_enrolment(deps: "CallDeps", session, *, tier: str | None = None)
     from synapse.workers.confirm import ConfirmedAction
     try:
         rec = await deps.client.get_record()
-        if not specialists.tier_ok(rec["tier"], "voice.enrol") or rec.get("voice_enrolled") is not False:
+        if not specialists.tier_ok(rec["tier"], "voice.enrol") or rec.get("voice_enrolled") is not False or rec.get("voice_status") == "opted_out":
             return
 
         async def nothing() -> dict:

@@ -189,6 +189,7 @@ def _migrate(db: sqlite3.Connection, pepper: str | None):
             db.execute(f"ALTER TABLE customers ADD COLUMN {col} {decl}")
     db.execute("CREATE TABLE IF NOT EXISTS dob_failure_log(customer_id TEXT, call_id TEXT, at REAL)")  # wall-clock seconds
     db.execute("CREATE TABLE IF NOT EXISTS voice_consent(customer_id TEXT, call_id TEXT, granted_at REAL, revoked_at REAL)")  # wall-clock seconds; no audio or embedding
+    db.execute("CREATE TABLE IF NOT EXISTS voice_optout(customer_id TEXT PRIMARY KEY, status TEXT, at REAL)")  # declined | erased; a tombstone, never a template, audio or feature, never consent
     db.execute("CREATE TABLE IF NOT EXISTS otp(call_id TEXT, customer_id TEXT, code_hash BLOB, expires_at REAL, attempts INT DEFAULT 0, used INT DEFAULT 0)")
     for cid, contact in DEMO_CONTACTS.items():
         db.execute("UPDATE customers SET contact=? WHERE id=? AND contact IS NULL", (contact, cid))
@@ -1276,6 +1277,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def has_consent(cid) -> bool:
         return bank.execute("SELECT 1 FROM voice_consent WHERE customer_id=? AND revoked_at IS NULL", (cid,)).fetchone() is not None
 
+    def voice_status(cid) -> str:
+        if voiceprints.has(cid) and has_consent(cid):
+            return "enrolled"
+        return "opted_out" if bank.execute("SELECT 1 FROM voice_optout WHERE customer_id=?", (cid,)).fetchone() else "not_enrolled"
+
+    def tombstone(cid, status) -> None:
+        bank.execute("INSERT OR REPLACE INTO voice_optout(customer_id, status, at) VALUES (?,?,?)", (cid, status, time.time()))
+
     @app.post("/calls/{call_id}/voice/verify")
     def voice_verify(call_id: str, body: VoiceBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.voice_verify")):
         with mutate(call_id) as call:
@@ -1464,7 +1473,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, "voice_enrol", "refused", REASON_TIER_TOO_LOW)
                 raise HTTPException(403, REASON_TIER_TOO_LOW)
             if not body.consent:
-                audit(call, "voice_enrol_declined", "allowed")  # no row, no template
+                audit(call, "voice_enrol_declined", "allowed")  # no consent row, no template; only the tombstone
+                tombstone(cid, "declined")
                 return {"enrolled": False}
             if len(body.embeddings) < ENROL_SAMPLES:
                 audit(call, "voice_enrol", "refused", "too few samples")
@@ -1481,6 +1491,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 bank.execute("DELETE FROM voice_consent WHERE customer_id=? AND call_id=?", (cid, call_id))
                 audit(call, "voice_enrol", "refused", "store unavailable")
                 raise HTTPException(503, "store unavailable") from None
+            bank.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))  # only now: a fresh consent row and a stored template exist
             audit(call, "voice_enrol", "allowed")
         return {"enrolled": True}
 
@@ -1493,6 +1504,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         """The one erase: template, then consent rows (the audit row names no biometric content)."""
         deleted = voiceprints.delete(cid)
         revoke_consent(cid, call)
+        tombstone(cid, "erased")
         return deleted
 
     forget_w = Window(5, 60.0)  # the caller page's forget: per call id, apart from every staff route
@@ -1543,6 +1555,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             log.warning("forget: voiceprint delete failed: %s", type(e).__name__)
             return {"done": False, "remaining": ["voiceprint"]}, "partial: voiceprint"
         revoke_consent(cid)  # after the template is gone; the admin route's own audit row covers it
+        bank.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))  # a full erase keeps nothing of the caller
         return {"done": True}, f"memory={deleted} voiceprint={had_voiceprint}"
 
     @app.post("/calls/{call_id}/forget")
@@ -1597,6 +1610,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         staff_check(x_staff_token)
         return {"enrolled": voiceprints.has(customer_id), "consent": has_consent(customer_id)}
 
+    @app.get("/staff/voice/summary")
+    def staff_voice_summary(x_staff_token: str = Header("")):
+        """Aggregate counts for the admin console; no customer id, no per-customer row."""
+        staff_check(x_staff_token)
+        n = lambda st: bank.execute("SELECT COUNT(*) FROM voice_optout WHERE status=?", (st,)).fetchone()[0]  # noqa: E731
+        return {"enrolled": sum(has_consent(c) for c in voiceprints._t), "opted_out": n("declined"), "erased": n("erased")}
+
     @app.post("/calls/{call_id}/caller_joined")
     def caller_joined(call_id: str, body: CallerJoined, _gate=worker_gate("call.caller_joined", lapse=True)):
         # the worker reports the caller is in the room, so the call keeps its line for CALL_MAX_SECONDS, not CALL_TOKEN_TTL
@@ -1646,7 +1666,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 check_caller(call, x_caller_sid, read=True)
             flow_expire(call)  # a read that may write a system flow row: lazy expiry
             extra = ({"voice_enrolled": voiceprints.has(call["customer_id"]),
-                      "voice_optin": voiceprints.has(call["customer_id"]) and has_consent(call["customer_id"])}  # status only, never a template
+                      "voice_optin": voiceprints.has(call["customer_id"]) and has_consent(call["customer_id"]),
+                      "voice_status": voice_status(call["customer_id"])}  # status only, never a template
                      if voice_enrol and call["customer_id"] else {})  # only with the flag: the shape is unchanged without it
             return {**call["record"].model_dump(), **extra, "dob_locked": bool(call["customer_id"] and dob_locked(call["customer_id"])),
                     "chat_consumed": call.get("chat_consumed", 0),

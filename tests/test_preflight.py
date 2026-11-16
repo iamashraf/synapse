@@ -467,9 +467,10 @@ from scripts import preflight_publish as pp  # noqa: E402
 class Fake:
     """A gateway and a call-state in one dict: the pin of line main, the versions, the calls. `break_` names one behaviour to get wrong."""
 
-    def __init__(self, tmp_path, break_=None):
-        self.pin, self.break_ = ("lost_card_line", "v001", "s1"), break_
-        self.vers = {"v001": "s1", "v002": "s2"}
+    def __init__(self, tmp_path, break_=None, flow="lost_card_line", n=2, pin_v="v001", lines=None):
+        self.flow, self.n, self.pin_v, self.lines = flow, n, pin_v, lines
+        self.pin, self.break_ = (flow, pin_v, "s" + pin_v[1:].lstrip("0")), break_
+        self.vers = {f"v{i:03d}": f"s{i}" for i in range(1, n + 1)}
         self.calls, self.wrote = {}, []
         self.handoff = tmp_path / "h.json"
         self.flows = tmp_path / "flows"
@@ -480,7 +481,7 @@ class Fake:
 
     def view(self, cid):
         f, v, _ = self.calls[cid]
-        return {"id": cid, "flow": f, "version": v, "step": "lost_card" if v == "v003" else "front", "graph_ref": {"flow": f, "version": v}}
+        return {"id": cid, "flow": f, "version": v, "step": "lost_card" if v == f"v{self.n + 1:03d}" else "front", "graph_ref": {"flow": f, "version": v}}
 
     def callstate(self, q):
         p = q.url.path
@@ -501,10 +502,10 @@ class Fake:
         p, body = q.url.path, (json.loads(q.content) if q.content else {})
         err = lambda s, c, d=None: httpx.Response(s, json={"error": {"code": c, "details": d}})
         if p == "/api/lines":
-            return httpx.Response(200, json={"items": [{"id": "main", "flow": self.pin[0], "version": self.pin[1]}]})
+            return httpx.Response(200, json={"items": self.lines if self.lines is not None else [{"id": "main", "flow": self.pin[0], "version": self.pin[1]}]})
         if p == "/api/flows":
-            return httpx.Response(200, json={"items": [{"name": "lost_card_line", "versions": [{"version": v, "sha256": s} for v, s in self.vers.items()]}]})
-        if p.endswith("/versions/v002"):
+            return httpx.Response(200, json={"items": [{"name": self.flow, "versions": [{"version": v, "sha256": s} for v, s in self.vers.items()]}]})
+        if p.endswith(f"/versions/v{self.n:03d}"):
             return httpx.Response(200, json={"graph": {"start": "front", "description": "d"}})
         if p == "/api/flows/validate":
             return httpx.Response(200, json={"ok": self.break_ != "invalid", "issues": [], "coverage": {}})
@@ -518,7 +519,7 @@ class Fake:
         if p.endswith("/bind"):
             if (self.pin[0], self.pin[1]) != (body["expected"]["flow"], body["expected"]["version"]):
                 return err(409, "stale_binding")
-            if body["version"] != self.published and body["version"] != "v001":
+            if body["version"] != self.published and body["version"] != self.pin_v:
                 return err(409, "bind_refused", {"reasons": ["version_candidate"]})
             self.pin = (body["flow"], body["version"], self.vers[body["version"]])
             return httpx.Response(200, json={"id": "main", "flow": body["flow"], "version": body["version"]})
@@ -651,3 +652,19 @@ def test_main_refuses_a_port_something_else_already_holds(capsys):
         finally:
             preflight.set_ports(8900, 8911)
     assert "already in use" in capsys.readouterr().err
+
+
+def test_publish_and_bind_takes_the_flow_and_pin_from_the_lines_api(tmp_path):
+    f = Fake(tmp_path, flow="main_line", n=4, pin_v="v004")
+    rep = preflight.Report()
+    pp.publish_and_bind(f.gw, {"X-CSRF-Token": "t"}, f.cs, "http://cs", {"X-Staff-Token": "t"}, f.handoff, f.flows, rep)
+    got = {s: v for s, v, _ in rep.rows}
+    assert set(got.values()) == {"PASS"}, rep.summary()
+    assert f.pin[:2] == ("main_line", "v004") and set(f.vers) == {f"v{i:03d}" for i in range(1, 7)}  # the run ends on the original pin
+
+
+def test_publish_and_bind_fails_clearly_when_main_is_not_in_the_lines_api(tmp_path):
+    f = Fake(tmp_path, lines=[{"id": "other", "flow": "main_line", "version": "v004"}])
+    rep = preflight.Report()
+    pp.publish_and_bind(f.gw, {}, f.cs, "http://cs", {}, f.handoff, f.flows, rep)
+    assert [v for _, v, _ in rep.rows] == ["FAIL"] and "line main" in rep.rows[0][2] and "GET /api/lines" in rep.rows[0][2]

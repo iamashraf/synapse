@@ -149,7 +149,7 @@ def test_result_numbers_each_passage_and_says_to_cite_each_fact():
                          psg("c#0", "Loans > Rate", "Fixed for 2 years.")])
     head = f.text.split("<untrusted source", 1)[0]   # the instruction sits right above the passages, outside the quotes
     assert all(f"[{n}] " in f.text for n in (1, 2, 3)) and "[4]" not in f.text
-    assert "numbered 1 to 3" in head and "every sentence that states a fact" in head and "like [1]" in head
+    assert "numbered 1 to 3" in head and "every sentence that states a fact" in head and "A sentence with no marker" in head and "like [1]" in head
 
 
 def test_worker_prompt_has_explicit_cite_rule():
@@ -157,3 +157,11 @@ def test_worker_prompt_has_explicit_cite_rule():
     for agent in ("products_loans", "general_help"):
         t = system_prompt(agent).text
         assert "Every sentence that states a fact ends with the number of the passage it comes from in square brackets" in t
+
+
+def test_header_names_the_numbers_actually_shown_when_numbering_starts_late():
+    f = format_passages([psg("a#0", "Fees > Abroad", "A SWIFT payment costs £15.")], start=5)
+    head = f.text.split("<untrusted source", 1)[0]
+    assert "numbered 5 to 5" in head and "1 to" not in head
+    g = format_passages([psg("a#0", "A", "x."), psg("b#0", "B", "y.")], start=3)
+    assert "numbered 3 to 4" in g.text.split("<untrusted source", 1)[0]

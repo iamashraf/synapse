@@ -432,6 +432,12 @@ def test_unpin_and_check_on_a_call_without_a_flow(tmp_path):
 
 
 # ---- gateway launcher ----
+def test_gateway_env_has_a_usage_summary_file_in_the_workspace(tmp_path):
+    w = preflight.Workspace(tmp_path, tmp_path / "s.db", tmp_path / "a.jsonl", tmp_path / "console", tmp_path / "t", tmp_path / "h")
+    env = preflight.gateway_env(w, tmp_path / "web")
+    assert env["USAGE_SUMMARY_FILE"] == str(tmp_path / "usage.jsonl")
+
+
 def test_gateway_launcher_serves_health_and_a_login_over_the_temp_flows(tmp_path):
     from synapse.console.store import init
     from synapse.console.users import Users

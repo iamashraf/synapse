@@ -125,6 +125,13 @@ def workspace(keep: bool = False):
             shutil.rmtree(root, ignore_errors=True)
 
 
+def gateway_env(w: Workspace, web_dir: Path) -> dict:
+    return {"CONSOLE_DATA_DIR": str(w.console_data), "CONSOLE_WEB_DIR": str(web_dir), "CONSOLE_CALLSTATE_URL": CS,
+            "CONSOLE_INSECURE_LOOPBACK_COOKIES": "1", "STAFF_TOKEN_FILE": str(w.staff_token),
+            "GATEWAY_PORT": str(GW_PORT), "FLOWS_ROOT": str(w.root / "flows"),  # the gateway writes the temp copy, never the repo's flows/
+            "USAGE_SUMMARY_FILE": str(w.root / "usage.jsonl")}  # the cost routes read it; as compose.demo.yaml sets it
+
+
 def wait_ready(base: str, seconds: float = 15, path: str = "/") -> bool:
     end = time.monotonic() + seconds
     while time.monotonic() < end:
@@ -397,9 +404,7 @@ def main(argv=None) -> int:
             code = add_admin(name, password, w.console_data)
             if report.add("admin made by the local command", "PASS" if code == 0 else "FAIL", f"exit {code}") == "FAIL":
                 return report_out(report)
-            gw_env = {"CONSOLE_DATA_DIR": str(w.console_data), "CONSOLE_WEB_DIR": str(web_dir), "CONSOLE_CALLSTATE_URL": CS,
-                      "CONSOLE_INSECURE_LOOPBACK_COOKIES": "1", "STAFF_TOKEN_FILE": str(w.staff_token),
-                      "GATEWAY_PORT": str(GW_PORT), "FLOWS_ROOT": str(w.root / "flows")}  # the gateway writes the temp copy, never the repo's flows/
+            gw_env = gateway_env(w, web_dir)
             procs.append(start([sys.executable, "scripts/preflight_gateway.py"], gw_env))
             if report.add("gateway starts", "PASS" if wait_ready(GW, path="/api/health") else "FAIL") == "FAIL":
                 return report_out(report)

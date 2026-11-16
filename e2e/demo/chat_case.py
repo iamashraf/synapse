@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
 """Chat demo cases over call-state directly (the caller-page gateway cannot create sessions on the live stack: call-state 403s its origin).
-DEMO_LLM_OK=1 and --live are required; each chat message is one booked LLM call. Never prints tokens, cookies or the roster.
-  python3 e2e/demo/chat_case.py CASE OUTDIR --live   (CASE: d1a | d5 | d2)"""
+DEMO_LLM_OK=1 and --live are required; every LLM post is reserved in the spend ledger (spend_gate, same gate as wav_caller) BEFORE it is sent. Never prints tokens, cookies or the roster.
+  python3 e2e/demo/chat_case.py CASE OUTDIR --live [--max-calls N] [--init-ledger]   (CASE: d1a | d5 | d2)"""
 import argparse, json, os, re, sys, threading, time, urllib.error, urllib.request
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent))
+import spend_gate as sg
 
 CS = "http://127.0.0.1:8800"
 CON = "http://127.0.0.1:8900"
-LEDGER = Path("/Users/USER/github_space/synapse/notes/sdd/reports/demo-spend.md")
-EST = float(os.environ.get("DEMO_CALL_EST_USD", "0.01"))
 GAP = 25.0
-calls = 0
+G = {"live": False, "max_calls": 1, "init": False, "ledger": None}  # set by main; ledger None = spend_gate.LEDGER
 
 
-def book(case, what):
-    global calls
-    calls += 1
-    with LEDGER.open("a") as f:
-        f.write(f"| {time.strftime('%Y-%m-%d')} | chat_case[{case}] {what} | LLM call {calls} this run | ~${EST} est. |\n")
+def post_llm(case, chat, text):
+    """The only way this script posts a chat message to the LLM: reserved (fail closed) before the post, settled after."""
+    with sg.reservation(f"{case} {chat.id}", G["live"], os.environ, G["max_calls"], G["ledger"], G["init"], tag="chat_case") as info:
+        r = req(CS, "POST", f"/calls/{chat.id}/messages", {"text": text}, chat.h)
+        info["settle"] = f"posted {r[0]}"
+        return r
 
 
 def req(base, method, path, body=None, hdr=None, timeout=30):
@@ -55,9 +56,8 @@ class Chat:
 
     def say(self, text, case, wait=120):
         """send one message (one booked LLM call), wait until agent replies and then GAP seconds quiet."""
-        book(case, "chat message")
         with self.lock: n0 = len(self.events)
-        s, b, _ = req(CS, "POST", f"/calls/{self.id}/messages", {"text": text}, self.h)
+        s, b, _ = post_llm(case, self, text)
         t0, last, got = time.time(), time.time(), False
         while time.time() - t0 < wait:
             time.sleep(1)
@@ -122,8 +122,11 @@ def save(out, name, obj):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("case"); ap.add_argument("outdir"); ap.add_argument("--live", action="store_true")
+    ap.add_argument("--max-calls", type=int, default=3, help="LLM posts allowed per invocation, 1..5")
+    ap.add_argument("--init-ledger", action="store_true", help="create a missing spend ledger (very first run only, with the owner's say)")
     a = ap.parse_args()
     if os.environ.get("DEMO_LLM_OK") != "1" or not a.live: sys.exit("refused: needs DEMO_LLM_OK=1 and --live")
+    G.update(live=a.live, max_calls=a.max_calls, init=a.init_ledger)
     out = Path(a.outdir); out.mkdir(parents=True, exist_ok=True)
     globals()["CASE_" + a.case]  # KeyError-style guard
     globals()["CASE_" + a.case](out)
@@ -195,8 +198,7 @@ def CASE_d2(out):
     st("presence available", ag.call("PUT", "/api/agent/presence", {"state": "ready"})[0])
     st("heartbeat", ag.call("POST", "/api/agent/heartbeat")[0])
     c = Chat("person"); res["call_id"] = c.id
-    book("D2", "chat message")  # posted without waiting so heartbeats keep the agent signed in (TTL 45 s)
-    s, _, _ = req(CS, "POST", f"/calls/{c.id}/messages", {"text": "I would like to speak to a real person please."}, c.h)
+    s, _, _ = post_llm("D2", c, "I would like to speak to a real person please.")  # no wait, so heartbeats keep the agent signed in (TTL 45 s)
     st("ask for a person (post)", s)
     offer, eid = None, None
     for _ in range(40):

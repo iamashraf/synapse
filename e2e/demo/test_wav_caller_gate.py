@@ -3,6 +3,7 @@ import fcntl, os, sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import wav_caller as w
+import spend_gate as sg
 
 OK = {"DEMO_LLM_OK": "1"}
 HEAD = "Total after x: 1 harness calls, ~$5.20 est. of $8.\n"
@@ -10,7 +11,7 @@ HEAD = "Total after x: 1 harness calls, ~$5.20 est. of $8.\n"
 
 class Gate(unittest.TestCase):
     def setUp(self):
-        w.CALLS_MADE = 0
+        sg.CALLS_MADE = 0
         self.p = Path(tempfile.mkdtemp()) / "l.md"
 
     def res(self, env=OK, **kw):
@@ -46,7 +47,7 @@ class Gate(unittest.TestCase):
             i["settle"] = "call abc"
         self.assertIn("call abc", self.p.read_text())
         self.assertAlmostEqual(w.ledger_total(self.p.read_text()), 5.21)
-        w.CALLS_MADE = 0
+        sg.CALLS_MADE = 0
         self.refused(env={**OK, "DEMO_CALL_EST_USD": "2.9"})  # 5.21 + 2.9 > 8
 
     def test_crash_keeps_estimate_booked(self):
@@ -60,7 +61,7 @@ class Gate(unittest.TestCase):
         with self.res(max_calls=2): pass
         with self.res(max_calls=2): pass
         self.refused(max_calls=2)
-        w.CALLS_MADE = 0
+        sg.CALLS_MADE = 0
         for n in (0, 6, -1): self.refused(max_calls=n)
 
     def test_lock_held_check_and_reserve_are_serialized(self):

@@ -6,94 +6,13 @@ Ends after the first agent reply that follows the last WAV (one LLM turn), or af
 Writes OUTDIR/agent.wav (16 kHz mono) and OUTDIR/result.json. A voice call has no customer SSE (409); read the transcript from the console."""
 import argparse, asyncio, contextlib, fcntl, json, math, os, re, sys, time, urllib.error, urllib.request, uuid, wave
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent))
+import spend_gate as sg
+from spend_gate import APPROVED_CAP_USD, call_est, cap_usd, env_usd, gate, ledger_total, reservation
 
 BASE, ORIGIN, CS = "http://127.0.0.1:8901", "http://help.localhost:8901", "http://127.0.0.1:8800"
 RATE = 16000
-LEDGER = Path("/Users/USER/github_space/synapse/notes/sdd/reports/demo-spend.md")
-APPROVED_CAP_USD = 8  # same approved cap as the integration-3 live-run guard (e2e/lib/live-run.mjs)
-CALLS_MADE = 0  # calls reserved by this process; gate refuses once it reaches --max-calls
-
-
-def env_usd(name, default, env=os.environ):
-    """Positive finite USD from env, else refuse (mirrors resolveCap in e2e/lib/live-run.mjs)."""
-    raw = env.get(name, default)
-    try: v = float(raw)
-    except (TypeError, ValueError): v = float("nan")
-    if not (math.isfinite(v) and v > 0):
-        sys.exit(f"refused: {name}={raw!r} must be a positive number of USD")
-    return v
-
-
-def call_est(env=os.environ):  # default 0.01: real cost ~$0.001/call (Langfuse); the old flat $0.40 over-estimated
-    return env_usd("DEMO_CALL_EST_USD", "0.01", env)
-
-
-def cap_usd(env=os.environ):
-    v = env_usd("DEMO_SPEND_CAP_USD", str(APPROVED_CAP_USD), env)
-    if v > APPROVED_CAP_USD:
-        sys.exit(f"refused: cap {v} is above the approved {APPROVED_CAP_USD} USD")
-    return v
-
-
-def ledger_total(text, path=LEDGER):
-    """Running total = the last 'Total ... ~$X est. of' line plus per-call lines this script appended after it. Anything unparseable refuses."""
-    base, extra, seen = 0.0, 0.0, False
-    for ln in text.splitlines():
-        m = re.search(r"~\$([0-9.]+) est\. of", ln)
-        if ln.startswith("Total") and m:
-            base, extra, seen = _usd(m.group(1), path), 0.0, True
-        m = re.match(r"\| .* \| wav_caller\[gate\] .*\| ~\$([0-9.]+) est\. \|", ln)
-        if m:
-            extra += _usd(m.group(1), path)
-    if not seen:
-        sys.exit(f"refused: spend file {path} is unreadable: no 'Total ... ~$X est. of' line")
-    return base + extra
-
-
-def _usd(s, path):
-    try: v = float(s)
-    except ValueError: v = float("nan")
-    if not (math.isfinite(v) and v >= 0):
-        sys.exit(f"refused: spend file {path} has an invalid total ({s}): refusing")
-    return v
-
-
-def gate(live, env, calls, max_calls, total, est, cap):
-    """Exit unless this call is allowed."""
-    if env.get("DEMO_LLM_OK") != "1" or not live:
-        sys.exit("refused: real LLM call needs env DEMO_LLM_OK=1 AND --live")
-    if not 1 <= max_calls <= 5:
-        sys.exit("refused: --max-calls must be 1..5")
-    if calls >= max_calls:
-        sys.exit(f"refused: {max_calls} call(s) per invocation reached")
-    if total + est > cap:
-        sys.exit(f"refused: ledger ${total:.2f} + ${est:.2f} would pass cap ${cap:.2f}")
-
-
-@contextlib.contextmanager
-def reservation(line, live, env=os.environ, max_calls=1, path=LEDGER, init=False):
-    """Under one exclusive flock: check, then book the estimate BEFORE the call; settle the line after (a crash leaves it booked)."""
-    global CALLS_MADE
-    est, cap = call_est(env), cap_usd(env)
-    if not path.exists():
-        if not init:
-            sys.exit(f"refused: spend file {path} is missing: refusing (pass --init-ledger only for the very first run, with the owner's say)")
-        path.write_text("Total after init: 0 harness calls, ~$0.00 est. of $8.\n")
-    with open(path, "r+") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        gate(live, env, CALLS_MADE, max_calls, ledger_total(f.read(), path), est, cap)
-        tok = uuid.uuid4().hex[:8]
-        f.seek(0, 2); f.write(f"| {time.strftime('%Y-%m-%d')} | wav_caller[gate] {line} | reserved {tok} | ~${est} est. |\n"); f.flush(); os.fsync(f.fileno())
-        CALLS_MADE += 1
-        fcntl.flock(f, fcntl.LOCK_UN)
-    info = {"settle": "failed before result"}
-    try:
-        yield info
-    finally:  # annotate only; the estimate stays booked either way
-        with open(path, "r+") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
-            t = f.read().replace(f"reserved {tok}", info["settle"], 1)
-            f.seek(0); f.write(t); f.truncate()
+LEDGER = sg.LEDGER
 
 
 def self_check():
@@ -114,7 +33,7 @@ def self_check():
         try:
             with reservation("x", True, ok, path=p, init=init): raise AssertionError("ran")
         except SystemExit: pass
-    p.unlink(); global CALLS_MADE; CALLS_MADE = 0
+    p.unlink(); sg.CALLS_MADE = 0
     with reservation("x", True, ok, path=p, init=True) as i:
         assert "reserved" in p.read_text(); i["settle"] = "call t"  # booked before the call
     assert "call t" in p.read_text() and abs(ledger_total(p.read_text()) - 0.01) < 1e-9
@@ -126,7 +45,9 @@ def self_check():
 
 class Call:
     """One call: via the caller page gateway (:8901) when it can create calls, else straight to call-state (:8800)."""
-    def __init__(self, line):
+    def __init__(self, line, reserved):
+        if not isinstance(reserved, sg.Reserved):  # the gate runs wherever the call is placed, not only in main
+            raise RuntimeError("Call needs a spend_gate reservation: refusing an ungated call")
         self.hdr = {"x-synapse-customer": "1", "Content-Type": "application/json"}
         try:
             r = self._do(BASE, "POST", "/customer/session", {"line": line, "channel": "call"}, {"Origin": ORIGIN})
@@ -181,7 +102,7 @@ async def main():
 
 async def run_call(a, settle, rtc):
     out = Path(a.outdir); out.mkdir(parents=True, exist_ok=True)
-    call = Call(a.line)
+    call = Call(a.line, settle)
 
     room = rtc.Room()
     agent_pcm, state = bytearray(), {"last_loud": 0.0, "heard": False, "sent_done": 0.0, "greeted": False}

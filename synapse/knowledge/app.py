@@ -255,13 +255,13 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         return response_body(result, body.query, count_tokens, settings=cfg)
 
     @app.post("/answers")
-    def store_answer(body: AnswerRecord, request: Request, authorization: str = Header("")):
+    def store_answer(body: AnswerRecord, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
         nonlocal last_purge
         token = authorization.removeprefix("Bearer ")
         try:
             if not token or len(token) > MAX_TOKEN:
                 raise PermissionError
-            callstate.get_state(body.call_id, token)   # an ended call still gets its last record: only the token is checked
+            callstate.get_state(body.call_id, token, x_caller_sid)   # the worker's sid goes on unchanged: call-state's check_caller decides; an ended call still answers
         except PermissionError:
             return JSONResponse({"detail": "forbidden"}, status_code=403)
         except Exception:

@@ -5,7 +5,7 @@ import { messages } from './messages';
 const p = messages.problem;
 
 export interface BindProblem {
-  readonly kind: 'stale' | 'refused' | 'notFound' | 'other';
+  readonly kind: 'stale' | 'taken' | 'refused' | 'notFound' | 'other';
   readonly title: string;
   readonly body: string;
   readonly ref?: string | undefined;
@@ -18,6 +18,7 @@ export function bindProblem(error: unknown): BindProblem {
   if (!isApiError(error)) return { kind: 'other', ...p.other };
   const { status, code, ref } = error;
   const make = (kind: BindProblem['kind'], text: { readonly title: string; readonly body: string }, reasons?: readonly string[]): BindProblem => ({ kind, ...text, ref, ...(reasons ? { reasons } : {}) });
+  if (code === 'number_taken') return make('taken', p.taken);
   if (staleBinding(error)) return make('stale', p.stale);
   if (code === 'bind_refused') return make('refused', p.refused, reasonsOf(error) ?? []);
   if (code === 'flows_busy') return make('other', p.flowsBusy);

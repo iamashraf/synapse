@@ -465,7 +465,7 @@ def test_reason_is_a_closed_set():
                             "user_created", "user_disabled", "user_enabled", "password_reset", "password_changed",
                             "bootstrap_created", "last_superuser", "role_denied", "invite_created", "invite_used",
                             "invite_refused", "roles_changed", "team_created", "team_assigned", "change_failed",
-                            "demo_posture",
+                            "demo_posture", "citation_mandatory",
                             "egress_refused", "transition_refused", "ground_pass", "ground_fail", "tool_ok", "tool_inactive",
                             "tool_state_unreadable", "tool_bad_params", "tool_failed", "tool_tier", "tool_cap", "tool_denied",
                             "tool_config_invalid"}

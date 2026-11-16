@@ -1,6 +1,7 @@
 // D9: studio builder chat, POST-only, key file is /dev/null so the assistant must refuse (no model call, $0). Observes whatever the gateway answers.
 import { test, expect, CONSOLE, signIn } from './lib.mjs';
 import { writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 
 test('D9 studio builder chat refusal path', async ({ kase }) => {
   const steps = [];
@@ -16,6 +17,8 @@ test('D9 studio builder chat refusal path', async ({ kase }) => {
   await step('POST message -> refusal (no model reply)', async () => {
     expect(sid, 'no session (previous step)').toBeTruthy();
     expect(process.env.DEMO_LLM_OK, 'refused: sending a builder chat message needs env DEMO_LLM_OK=1').toBe('1');
+    // book the spend in the shared ledger first; a refusal (non-zero exit) throws before any POST
+    execFileSync('python3', [new URL('./spend_gate.py', import.meta.url).pathname, 'reserve', '--label', 'd9', '--live'], { stdio: 'pipe' });
     const r = await context.request.post(`${CONSOLE}/api/studio/chat/sessions/${sid}/messages`, { data: { text: 'Add a balance-check step to the main line.' }, headers: hdr });
     return `${r.status()} ${(await r.text()).slice(0, 200)}`;
   });

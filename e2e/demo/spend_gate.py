@@ -19,7 +19,10 @@ def env_usd(name, default, env=os.environ):
 
 # DEMO_CALL_EST_USD 0.01 deliberately over-estimates the real ~$0.001/call (Langfuse): the cap is a ceiling on estimates, not a measured bill.
 def call_est(env=os.environ):
-    return env_usd("DEMO_CALL_EST_USD", "0.01", env)
+    v = env_usd("DEMO_CALL_EST_USD", "0.01", env)
+    if v < 1e-6:  # the ledger writes 6 decimals: anything smaller would book as 0
+        sys.exit(f"refused: DEMO_CALL_EST_USD={v!r} is below 0.000001")
+    return v
 
 
 def cap_usd(env=os.environ):
@@ -33,12 +36,14 @@ def ledger_total(text, path=LEDGER):
     """Running total = the last 'Total ... ~$X est. of' line plus every wav_caller/chat_case per-call line after it (legacy chat_case[CASE] lines included). Anything unparseable refuses."""
     base, extra, seen = 0.0, 0.0, False
     for ln in text.splitlines():
-        m = re.search(r"~\$([0-9.]+) est\. of", ln)
+        m = re.search(r"~\$(\S+) est\. of", ln)
         if ln.startswith("Total") and m:
             base, extra, seen = _usd(m.group(1), path), 0.0, True
-        m = re.match(r"\| .* \| (?:wav_caller|chat_case)\[[^\]]*\] .*\| ~\$([0-9.]+) est\. \|", ln)
-        if m:
-            extra += _usd(m.group(1), path)
+        elif re.match(r"\| .*?\| (?:wav_caller|chat_case|d9)\[", ln):  # a per-call line: must parse or the run refuses
+            m = re.match(r"\| [^|]* \| (?:wav_caller|chat_case|d9)\[[^\]]*\] .*~\$(\S+) est\. \|\s*$", ln)
+            if m: extra += _usd(m.group(1), path)
+            elif re.match(r"\| [^|]* \| (?:wav_caller|chat_case)\[[^\]]*\] correction \|[^~]*~\$-[0-9.]+ \|\s*$", ln): pass  # legacy negative correction: ignored, so the total only errs high
+            else: sys.exit(f"refused: spend file {path} has a malformed per-call line: refusing")
     if not seen:
         sys.exit(f"refused: spend file {path} is unreadable: no 'Total ... ~$X est. of' line")
     return base + extra
@@ -52,8 +57,14 @@ def _usd(s, path):
     return v
 
 
+_TOKEN = object()  # module-private: only reservation() holds it
+
+
 class Reserved(dict):
-    """Handed out only by reservation(): proof that the spend was booked before the call."""
+    """Handed out only by reservation(): proof that the spend was booked before the call. A hand-built one raises."""
+    def __init__(self, token=None, **kw):
+        if token is not _TOKEN: raise TypeError("Reserved can only be minted by spend_gate.reservation()")
+        super().__init__(**kw)
 
 
 def gate(live, env, calls, max_calls, total, est, cap):
@@ -82,10 +93,11 @@ def reservation(line, live, env=os.environ, max_calls=1, path=None, init=False, 
         fcntl.flock(f, fcntl.LOCK_EX)
         gate(live, env, CALLS_MADE, max_calls, ledger_total(f.read(), path), est, cap)
         tok = uuid.uuid4().hex[:8]
-        f.seek(0, 2); f.write(f"| {time.strftime('%Y-%m-%d')} | {tag}[gate] {line} | reserved {tok} | ~${est} est. |\n"); f.flush(); os.fsync(f.fileno())
+        est = float(f"{est:.6f}")  # what is written is what is checked: fixed-point only, never 1e-05
+        f.seek(0, 2); f.write(f"| {time.strftime('%Y-%m-%d')} | {tag}[gate] {line} | reserved {tok} | ~${est:.6f} est. |\n"); f.flush(); os.fsync(f.fileno())
         CALLS_MADE += 1
         fcntl.flock(f, fcntl.LOCK_UN)
-    info = Reserved(settle="failed before result")
+    info = Reserved(_TOKEN, settle="failed before result")
     try:
         yield info
     finally:  # annotate only; the estimate stays booked either way
@@ -95,3 +107,13 @@ def reservation(line, live, env=os.environ, max_calls=1, path=None, init=False, 
             f.seek(0); f.write(t); f.truncate()
 
 
+
+
+if __name__ == "__main__":  # `spend_gate.py reserve --label d9 --live [--est USD]`: book one call for a non-python caller; exit 0 = booked, non-zero = refused
+    import argparse
+    a = argparse.ArgumentParser(); a.add_argument("cmd", choices=["reserve"]); a.add_argument("--label", required=True)
+    a.add_argument("--est"); a.add_argument("--live", action="store_true"); a.add_argument("--ledger"); a.add_argument("--init-ledger", action="store_true")
+    a = a.parse_args(); env = dict(os.environ)
+    if a.est is not None: env["DEMO_CALL_EST_USD"] = a.est
+    with reservation(a.label, a.live, env, 1, Path(a.ledger) if a.ledger else None, a.init_ledger, tag="d9") as info:
+        info["settle"] = "booked by CLI, caller posts next"

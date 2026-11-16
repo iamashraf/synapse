@@ -74,7 +74,38 @@ class ChatGate(unittest.TestCase):
         c.os.environ.pop("DEMO_LLM_OK"); self.refused()
 
     def test_wav_call_class_needs_reservation(self):
-        with self.assertRaises(RuntimeError): w.Call("main", {})
+        with self.assertRaisesRegex(RuntimeError, "needs a spend_gate reservation"): w.Call("main", {})
+        with self.assertRaises(TypeError): sg.Reserved(settle="x")  # cannot be hand-built
+
+    def test_per_call_amounts_parsed_or_refused(self):
+        row = "| d | wav_caller[gate] a | reserved x | ~$%s est. |\n"
+        for amt, want in (("1e-5", 5.20001), ("1E-05", 5.20001), (".5", 5.7), ("0.010000", 5.21)):
+            self.assertAlmostEqual(sg.ledger_total(HEAD + row % amt), want, places=6)
+        for amt in ("abc", "nan", "inf", "-1", "1e999"):
+            with self.assertRaises(SystemExit): sg.ledger_total(HEAD + row % amt)
+
+    def test_malformed_per_call_line_refuses(self):
+        for bad in ("| d | chat_case[gate] a | reserved x | ~$0.01 |\n", "| d | d9[gate] a | reserved x | 0.01 est. |\n", "| d | wav_caller[gate] a | reserved x | ~$ est. |\n"):
+            with self.assertRaises(SystemExit): sg.ledger_total(HEAD + bad)
+
+    def test_tiny_est_booked_fixed_point(self):
+        self.p.write_text(HEAD); c.os.environ["DEMO_CALL_EST_USD"] = "1e-5"
+        c.post_llm("T", Chat, "hi")
+        self.assertIn("~$0.000010 est.", self.p.read_text()); self.assertNotIn("e-05", self.p.read_text())
+        self.assertAlmostEqual(sg.ledger_total(self.p.read_text()), 5.20001, places=6)
+        c.os.environ["DEMO_CALL_EST_USD"] = "1e-9"; self.refused()
+
+    def test_d9_cli(self):
+        import subprocess
+        g = str(Path(__file__).parent / "spend_gate.py"); self.p.write_text(HEAD)
+        run = lambda *a, ok="1": subprocess.run([sys.executable, g, "reserve", "--label", "d9", "--ledger", str(self.p), *a], env={"PATH": "/usr/bin", **({"DEMO_LLM_OK": "1"} if ok else {})}, capture_output=True, text=True)
+        self.assertNotEqual(run("--est", "0.01").returncode, 0)  # no --live
+        self.assertNotEqual(run("--live", ok="").returncode, 0)  # no DEMO_LLM_OK
+        self.assertNotEqual(run("--live", "--est", "abc").returncode, 0)
+        self.assertNotEqual(run("--live", "--est", "9").returncode, 0)  # past cap
+        self.assertEqual(self.p.read_text(), HEAD)  # refusals book nothing
+        r = run("--live", "--est", "1e-5"); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("d9[gate] d9 | booked by CLI", self.p.read_text()); self.assertIn("~$0.000010 est.", self.p.read_text())
 
 
 if __name__ == "__main__":

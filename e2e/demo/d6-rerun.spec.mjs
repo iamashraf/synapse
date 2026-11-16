@@ -11,7 +11,7 @@ const MATRIX = {
 // read-only: top_k of one scope from the file the knowledge service loads (no other content is printed)
 const fileTopK = (scope) => JSON.parse(execFileSync('podman', ['exec', 'synapse-knowledge-1', 'cat', '/data/retrieval/knowledge_settings.json'], { encoding: 'utf8' }))[scope]?.top_k;
 
-test('D6r policies rerun', async ({ kase }) => {
+test('D6r2 policies rerun', async ({ kase }) => {
   const steps = [], writes = [];
   const save = () => { writeFileSync(`${kase.dir}/steps.json`, JSON.stringify(steps, null, 2)); writeFileSync(`${kase.dir}/writes.json`, JSON.stringify(writes, null, 2)); };
   const step = async (name, fn) => { try { const d = await fn(); steps.push({ name, pass: true, detail: d ?? '' }); } catch (e) { steps.push({ name, pass: false, detail: String(e.message).split('\n')[0] }); } save(); };

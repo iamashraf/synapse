@@ -244,8 +244,12 @@ class Pinned(_In):
     version: str = Field(max_length=16)
 
 
+E164 = r"^\+[1-9][0-9]{6,14}$"  # E.164-shaped; placeholder numbers only
+
+
 class BindIn(Pinned):
     expected: Pinned
+    number: str | None = Field(None, max_length=16, pattern=E164)  # absent keeps the number, null removes it
 
 
 # ---- catalogue ---------------------------------------------------------------------------------------------------
@@ -635,14 +639,18 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
             if (current["flow"], current["version"]) != (body.expected.flow, body.expected.version):
                 raise _refuse(who, request, action, res, "stale_binding", 409, "stale_binding",
                               "The line was bound to something else since you opened it.")
+            number = body.number if "number" in body.model_fields_set else current["number"]
+            if number is not None and any(e["number"] == number for e in lines.list_lines(cfg.root) if e["id"] != line_id):
+                raise _refuse(who, request, action, res, "number_taken", 409, "number_taken",
+                              "That number is already on another line.")
             reasons = _bind_reasons(cfg, body.flow, body.version)
             if reasons:
                 raise _refuse(who, request, action, res, "bind_refused", 409, "bind_refused",
                               "That version cannot be bound.", {"reasons": reasons})
             audit(ctx, who.user.id, action, res, "attempt", "ok")
 
-            def bind_to(flow: str, version: str) -> None:
-                lines.bind(line_id, flow, version, number=current["number"], label=current["label"],
+            def bind_to(flow: str, version: str, number: str | None = current["number"]) -> None:
+                lines.bind(line_id, flow, version, number=number, label=current["label"],
                            exposure=current["exposure"], actor=_actor(who), channel=CHANNEL, approval=None, root=cfg.root)
 
             def undo() -> None:
@@ -655,7 +663,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
 
             try:
                 with _close_attempt(ctx, who, action, res, (ValueError,)), _store_errors():
-                    bind_to(body.flow, body.version)
+                    bind_to(body.flow, body.version, number)
             except ValueError:
                 raise _refuse(who, request, action, res, "bind_refused", 409, "bind_refused",
                               "That version cannot be bound.", {"reasons": ["not_bindable"]}) from None

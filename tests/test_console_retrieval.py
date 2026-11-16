@@ -104,3 +104,25 @@ def test_citation_check_comes_before_the_store_read(tmp_path):
     r = put(e.admin, "products_loans", citation_required=False)
     assert r.status_code == 422 and r.json()["error"]["code"] == "citation_mandatory"
     assert rows(e)[-1] == ("retrieval.update", "scope:products_loans", "refused", "citation_mandatory")
+
+
+def test_refused_citation_off_is_422_and_written_by_the_real_audit_writer(tmp_path):
+    from console_fixtures import Clock
+    from synapse.console.audit import JsonlAudit
+    path = tmp_path / "real_audit.jsonl"
+    e = Env(tmp_path, retrieval=RetrievalConfig(tmp_path / "knowledge_settings.json"), audit=JsonlAudit(path, Clock()))
+    r = put(e.admin, "products_loans", citation_required=False)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "citation_mandatory"
+    assert json.loads(path.read_text().splitlines()[-1])["reason"] == "citation_mandatory"
+
+
+def test_every_reason_the_retrieval_route_audits_is_a_registered_code():
+    import ast
+    import inspect
+    from synapse.console import retrieval_api
+    from synapse.console.audit import REASONS
+    calls = [n for n in ast.walk(ast.parse(inspect.getsource(retrieval_api)))
+             if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "audit"]
+    emitted = {n.args[5].value for n in calls}   # audit(ctx, actor, action, resource, outcome, reason)
+    assert len(calls) == 3 and emitted >= {"ok", "citation_mandatory"}
+    assert emitted <= REASONS

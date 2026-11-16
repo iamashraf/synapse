@@ -396,6 +396,21 @@ def test_the_studio_service_is_behind_the_profile_internal_only_and_hardened():
     assert any(v.startswith("../.secrets/audit/studio:") and v.endswith(":ro") for v in d["volumes"])
 
 
+def test_gateway_token_is_mounted_into_console_and_studio_only():
+    holders = sorted(n for n, d in services().items() if "studio_gateway_token" in d.get("secrets", []))
+    assert holders == ["console", "studio"]
+    assert "gateway_token" not in yaml.safe_dump(svc(A)) and "GATEWAY_TOKEN" not in yaml.safe_dump(svc(A))
+    assert env("studio")["STUDIO_GATEWAY_TOKEN_FILE"] == "/run/secrets/studio_gateway_token"
+    assert env("console")["CONSOLE_STUDIO_TOKEN_FILE"] == "/run/secrets/studio_gateway_token"
+    assert env("console")["CONSOLE_STUDIO_URL"] == "http://studio:8804"
+    assert env("studio")["STUDIO_SERVICE_TOKEN_FILE"] == "/run/studio/token"  # the worker token keeps its own file
+
+
+def test_gateway_token_secret_is_the_git_ignored_secrets_file():
+    top = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["secrets"]["studio_gateway_token"]
+    assert top == {"file": "../.secrets/studio/gateway_token"}
+
+
 def test_the_default_stack_has_no_studio_service():
     default = [n for n, d in services().items() if "profiles" not in d]
     assert "studio" not in default and A not in default

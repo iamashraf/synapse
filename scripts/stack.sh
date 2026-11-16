@@ -314,6 +314,7 @@ up() {
   export CONSOLE_TRACE_URL="${CONSOLE_TRACE_URL-http://127.0.0.1:3000}"  # the console's Open trace link (Langfuse on the host)
   ensure_audit_key
   ensure_staff_token
+  ensure_studio_secrets  # the console mounts the studio gateway token on every up
   ensure_flows_lock
   # the posture comes from the command line only, never from .env: a plain `up` after `up --test` runs the product posture
   case "${1:-}" in
@@ -590,14 +591,16 @@ seed() {
 # The studio profile (compose profile studio-assistant): its bearer token and audit key are made once, owner-only, git-ignored
 # (.secrets/), mounted read-only. An existing token is kept, never rotated, never printed.
 ensure_studio_secrets() {
-  f="$ROOT/.secrets/studio/token"
-  if [ ! -f "$f" ]; then
-    mkdir -p -m 700 "$ROOT/.secrets/studio"
-    t="$(openssl rand -hex 24)" || t=""
-    [ "${#t}" -eq 48 ] || { echo "could not generate the studio token (openssl failed)" >&2; exit 1; }
-    (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
-  fi
-  chmod 600 "$f"
+  for name in token gateway_token; do  # the worker's bearer, and the console's (a different value: the studio refuses equal ones)
+    f="$ROOT/.secrets/studio/$name"
+    if [ ! -f "$f" ]; then
+      mkdir -p -m 700 "$ROOT/.secrets/studio"
+      t="$(openssl rand -hex 24)" || t=""
+      [ "${#t}" -eq 48 ] || { echo "could not generate the studio $name (openssl failed)" >&2; exit 1; }
+      (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
+    fi
+    chmod 600 "$f"
+  done
   "$ROOT/.venv/bin/python" "$ROOT/scripts/audit_verify.py" keygen --key-dir "$ROOT/.secrets/audit/studio" --if-absent >/dev/null \
     || { echo "could not create the studio audit key" >&2; exit 1; }
 }
@@ -625,11 +628,11 @@ cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
   up) up "$@" ;;
-  down) confirm_destroy down; placeholders_for_missing; ensure_staff_token; down ;;
-  reset) confirm_destroy reset; placeholders_for_missing; ensure_staff_token; reset "$@" ;;
+  down) confirm_destroy down; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; down ;;
+  reset) confirm_destroy reset; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; reset "$@" ;;
   status) status ;;
   seed) case "$*" in "" | --rotate) seed "$@" ;; *) usage ;; esac ;;
   studio) studio ;;
-  logs) placeholders_for_missing; ensure_staff_token; logs "$@" ;;
+  logs) placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; logs "$@" ;;
   *) usage ;;
 esac

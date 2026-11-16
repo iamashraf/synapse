@@ -142,6 +142,8 @@ export interface BindBody {
   readonly flow: string;
   readonly version: string;
   readonly expected: { readonly flow: string; readonly version: string };
+  /** Absent keeps the number, null removes it. */
+  readonly number?: string | null;
 }
 
 export type ChatSession = Infer<typeof parseChatSession>;

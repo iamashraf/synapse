@@ -380,7 +380,7 @@ let savedDrafts: Readonly<Record<string, readonly Stored[]>> = {};
 /** State changes made in this session by publish and reject, keyed `name@version`; a publish retires the old published version. */
 let stateChanges: Readonly<Record<string, FlowState>> = {};
 /** Line bindings made in this session, keyed by line id. */
-let rebound: Readonly<Record<string, Pick<Line, 'flow' | 'version' | 'boundAt' | 'by'>>> = {};
+let rebound: Readonly<Record<string, Pick<Line, 'flow' | 'version' | 'boundAt' | 'by'> & { readonly number?: string | null }>> = {};
 export const resetFixtureDrafts = (): void => { savedDrafts = {}; stateChanges = {}; rebound = {}; retrievalSaved = {}; };
 
 /** Retrieval settings saved in this session, keyed by scope (wire shape). */
@@ -401,8 +401,8 @@ export function fixturePublish(name: string, version: string): void {
   stateChanges = { ...stateChanges, ...changes, [`${name}@${version}`]: 'active' };
 }
 export const fixtureReject = (name: string, version: string): void => { stateChanges = { ...stateChanges, [`${name}@${version}`]: 'rejected' }; };
-export function fixtureBind(id: string, flow: string, version: string): void {
-  rebound = { ...rebound, [id]: { flow, version, boundAt: new Date().toISOString(), by: 'Ari Admin' } };
+export function fixtureBind(id: string, flow: string, version: string, number?: string | null): void {
+  rebound = { ...rebound, [id]: { flow, version, boundAt: new Date().toISOString(), by: 'Ari Admin', ...(number === undefined ? {} : { number }) } };
 }
 
 /** Saves a draft as the next version of a flow, new flows included. */

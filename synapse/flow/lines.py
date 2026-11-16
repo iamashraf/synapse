@@ -26,6 +26,11 @@ BINDABLE = ("active", "retired")  # never candidate or rejected
 UNAVAILABLE = "that line is not available"  # one message for unknown, unbound and test-only
 
 
+def norm(number: str) -> str:
+    """One spelling of a number: "+1555..." and "1555..." are the same number."""
+    return number.lstrip("+")
+
+
 class LineUnavailable(Exception):
     pass
 
@@ -71,7 +76,7 @@ def _check(ep: Entrypoints) -> None:
         if line.number is not None:
             if not NUMBER.fullmatch(line.number):
                 raise ValueError(f"{line_id}: bad number")
-            numbers.append(line.number)
+            numbers.append(norm(line.number))
         store.check_names(line.flow, line.version)
     if len(numbers) != len(set(numbers)):
         raise ValueError("a number belongs to one line only")
@@ -192,4 +197,4 @@ def resolve_line(line_id: str | None, *, test: bool = False, root: Path = FLOWS_
 
 def line_for_number(number: str, root: Path = FLOWS_ROOT) -> str | None:
     """The SIP seam: no route calls this yet. A test-only line is never reached by number."""
-    return next((k for k, v in _read_entrypoints(root).lines.items() if v.number == number and v.exposure == "public"), None)
+    return next((k for k, v in _read_entrypoints(root).lines.items() if v.number and norm(v.number) == norm(number) and v.exposure == "public"), None)

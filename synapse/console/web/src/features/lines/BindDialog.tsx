@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, request, type FlowSummary, type Line } from '@/api';
-import { Banner, ConfirmDialog, Field, IdText, Select, formatVersion, flowStateLabel, refusalLabel, useToast } from '@/ui';
+import { Banner, ConfirmDialog, Field, IdText, Input, Select, formatVersion, flowStateLabel, refusalLabel, useToast } from '@/ui';
 import { bindProblem, type BindProblem } from './bindProblem';
 import { messages } from './messages';
 
 const m = messages.dialog;
 const numeric = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
+const E164 = /^\+[1-9][0-9]{6,14}$/;
 const target = (flow: string, version: string) => messages.runs(flow, formatVersion(version));
 
 interface Props {
@@ -22,11 +23,16 @@ export function BindDialog({ open, line, flows, onClose }: Props) {
   const { push } = useToast();
   const [flow, setFlow] = useState(line.flow);
   const [version, setVersion] = useState(line.version);
+  const [number, setNumber] = useState(line.number ?? '');
   const [problem, setProblem] = useState<BindProblem | null>(null);
   const versions = [...(flows.find((f) => f.name === flow)?.versions ?? [])].sort((a, b) => numeric(b.version, a.version));
   // The phone number may run a flow or version the list no longer has (retired, or a stale list): keep it choosable, labelled.
   const known = versions.some((v) => v.version === line.version);
-  const unchanged = flow === line.flow && version === line.version;
+  const typed = number.trim();
+  const numberChanged = typed !== (line.number ?? '');
+  const numberBad = numberChanged && typed !== '' && !E164.test(typed);
+  const unchanged = flow === line.flow && version === line.version && !numberChanged;
+  const numberOnly = numberChanged && flow === line.flow && version === line.version;
   const rollback = flow === line.flow && numeric(version, line.version) < 0;
   const refresh = () => Promise.all([
     client.invalidateQueries({ queryKey: apiQuery(endpoints.lines).queryKey }),
@@ -34,7 +40,7 @@ export function BindDialog({ open, line, flows, onClose }: Props) {
   ]);
   const bind = useMutation({
     // `expected` is what this dialog showed: the server refuses if the phone number moved meanwhile.
-    mutationFn: () => request(endpoints.bindLine, { params: { id: line.id }, body: { flow, version, expected: { flow: line.flow, version: line.version } } }),
+    mutationFn: () => request(endpoints.bindLine, { params: { id: line.id }, body: { flow, version, expected: { flow: line.flow, version: line.version }, ...(numberChanged ? { number: typed === '' ? null : typed } : {}) } }),
     onSuccess: async () => {
       await refresh();
       push({ tone: 'success', ...messages.done(line.label, target(flow, version)) });
@@ -62,7 +68,7 @@ export function BindDialog({ open, line, flows, onClose }: Props) {
           {!unchanged && <>{m.change(line.label, target(line.flow, line.version), target(flow, version))} {rollback ? m.rollback : flow !== line.flow ? m.other : ''}</>}
         </>
       }
-      confirmLabel={rollback ? m.confirmRollback(target(flow, version)) : m.confirmChange(target(flow, version))}
+      confirmLabel={numberOnly ? m.confirmNumber : rollback ? m.confirmRollback(target(flow, version)) : m.confirmChange(target(flow, version))}
       busy={bind.isPending}
       problem={
         problem && (
@@ -77,7 +83,7 @@ export function BindDialog({ open, line, flows, onClose }: Props) {
           </Banner>
         )
       }
-      {...(unchanged ? { disabledReason: m.sameChoice } : {})}
+      {...(numberBad ? { disabledReason: m.numberBad } : unchanged ? { disabledReason: m.sameChoice } : {})}
       onConfirm={() => { bind.mutate(); }}
       onCancel={onClose}
     >
@@ -98,6 +104,9 @@ export function BindDialog({ open, line, flows, onClose }: Props) {
             {flow === line.flow && !known && <option value={line.version}>{m.versionOption(formatVersion(line.version), m.notListed, true)}</option>}
           </Select>
         )}
+      </Field>
+      <Field label={m.number} {...(numberBad ? { error: m.numberBad } : { hint: m.numberHint })}>
+        {(control) => <Input {...control} value={number} onChange={(event) => { setNumber(event.target.value); setProblem(null); }} />}
       </Field>
     </ConfirmDialog>
   );

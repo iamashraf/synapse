@@ -178,7 +178,7 @@ const routes: readonly Route[] = [
   route('POST', '/api/lines/{id}/bind', ({ params, body, permissions }) => {
     const line = currentLines().find((l) => l.id === params['id']);
     if (!line) return failure(404, 'not_found', 'There is no such line.');
-    const { flow, version, expected } = (body ?? {}) as Partial<BindBody>;
+    const { flow, version, expected, number } = (body ?? {}) as Partial<BindBody>;
     if (flow === undefined || version === undefined || expected === undefined) return failure(422, 'invalid_body', 'Flow, version and expected are required.');
     if (expected.flow !== line.flow || expected.version !== line.version) {
       return failure(409, 'stale_binding', 'The line was bound to something else meanwhile.');
@@ -186,8 +186,10 @@ const routes: readonly Route[] = [
     if (!fixtureFlowVersion(flow, version)) return failure(404, 'not_found', 'There is no such flow version.');
     const reasons = refuseReasons(flow, version, 'bind');
     if (reasons.length > 0) return failure(409, 'bind_refused', 'This version cannot be bound.', { reasons });
-    fixtureBind(line.id, flow, version);
-    return { status: 200, body: { ...wireLine({ ...line, flow, version, boundAt: new Date().toISOString() }), can: can(permissions, 'lines.read', 'lines.bind') } };
+    const bare = (n: string | null) => n?.replaceAll(' ', '') ?? null;
+    if (number != null && currentLines().some((l) => l.id !== line.id && bare(l.number) === number)) return failure(409, 'number_taken', 'That number is already on another line.');
+    fixtureBind(line.id, flow, version, number);
+    return { status: 200, body: { ...wireLine({ ...line, flow, version, ...(number === undefined ? {} : { number }), boundAt: new Date().toISOString() }), can: can(permissions, 'lines.read', 'lines.bind') } };
   }, 'lines.bind'),
   route('GET', '/api/retrieval/settings', () => ({ status: 200, body: { items: currentRetrieval() } }), 'retrieval.read'),
   // The same rules as synapse/console/retrieval_api.py: the bounds, one sampler, a financial scope keeps its citations.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Simulated caller: join a voice call on a line, publish WAV(s), record the agent's audio, end the call.
 
-uv run --with livekit e2e/demo/wav_caller.py LINE OUTDIR WAV [WAV ...]
+uv run --with livekit e2e/demo/wav_caller.py LINE OUTDIR WAV [WAV ...] [--to-number +15550100001, LINE then is -]
 Ends after the first agent reply that follows the last WAV (one LLM turn), or after --max seconds.
 Writes OUTDIR/agent.wav (16 kHz mono) and OUTDIR/result.json. A voice call has no customer SSE (409); read the transcript from the console."""
 import argparse, asyncio, contextlib, fcntl, json, math, os, re, sys, time, urllib.error, urllib.request, uuid, wave
@@ -43,20 +43,33 @@ def self_check():
     print("gate self-check ok")
 
 
+def selector(line, to_number):
+    """The create-call body's addressing: a line key, or a dialed placeholder number (E.164-shaped) that call-state resolves."""
+    if to_number is None:
+        return {"line": line}
+    if not re.fullmatch(r"\+[1-9][0-9]{6,14}", to_number):
+        sys.exit("refused: --to-number must look like +15550100001")
+    return {"to_number": to_number}
+
+
+def label(line, to_number):
+    return line if to_number is None else "dialed"  # the number is never written to result.json
+
+
 class Call:
     """One call: via the caller page gateway (:8901) when it can create calls, else straight to call-state (:8800)."""
-    def __init__(self, line, reserved):
+    def __init__(self, line, reserved, to_number=None):
         if not isinstance(reserved, sg.Reserved):  # the gate runs wherever the call is placed, not only in main
             raise RuntimeError("Call needs a spend_gate reservation: refusing an ungated call")
         self.hdr = {"x-synapse-customer": "1", "Content-Type": "application/json"}
         try:
-            r = self._do(BASE, "POST", "/customer/session", {"line": line, "channel": "call"}, {"Origin": ORIGIN})
+            r = self._do(BASE, "POST", "/customer/session", {**selector(line, to_number), "channel": "call"}, {"Origin": ORIGIN})
             self.hdr["Cookie"] = r.headers["Set-Cookie"].split(";")[0]; self.hdr["Origin"] = ORIGIN
             self.base, self.via, self.call_id = BASE, "gateway", None
             d = json.load(self._do(BASE, "POST", "/customer/call/token", {}, self.hdr))
             self.token, self.lk, self.ev, self.end_path = d["token"], d["livekit_url"], "/customer/events", "/customer/end"
         except urllib.error.HTTPError as e:  # the running call-state may not allow the page origin; same call, same agent
-            r = json.load(self._do(CS, "POST", "/calls", {"line": line, "channel": "voice"}, {"Origin": CS}))
+            r = json.load(self._do(CS, "POST", "/calls", {**selector(line, to_number), "channel": "voice"}, {"Origin": CS}))
             self.hdr = {"X-Keypad-Token": r["keypad_token"], "Content-Type": "application/json"}
             self.base, self.via = CS, f"callstate (gateway {e.code})"
             self.token, self.lk = r["token"], r["livekit"]["ws_url"]
@@ -84,6 +97,7 @@ async def main():
     ap.add_argument("--live", action="store_true", help="required (with env DEMO_LLM_OK=1): this makes a real LLM voice call")
     ap.add_argument("--max-calls", type=int, default=1, help="calls allowed per invocation, 1..5 (this script places one call per run)")
     ap.add_argument("--init-ledger", action="store_true", help="create a missing spend ledger (very first run only, with the owner's say)")
+    ap.add_argument("--to-number", help="address the line by a dialed placeholder number (+15550100001) instead of its key; pass LINE as -")
     ap.add_argument("--self-check", action="store_true")
     ap.add_argument("--max", type=float, default=60, help="seconds to wait for the agent reply")
     ap.add_argument("--gap", type=float, default=1.5, help="seconds of agent silence that count as the reply being finished (raise when lines synthesise slowly)")
@@ -95,6 +109,7 @@ async def main():
     for n, v in (("--max", a.max), ("--gap", a.gap)):
         if not (math.isfinite(v) and v >= 0):
             sys.exit(f"refused: {n} must be a finite number >= 0")
+    selector(a.line, a.to_number)  # a bad number is refused before the gate books anything
     from livekit import rtc  # imported late so --self-check and the offline tests need no livekit
     with reservation(a.line, a.live, os.environ, a.max_calls, LEDGER, a.init_ledger) as settle:
         await run_call(a, settle, rtc)
@@ -102,7 +117,7 @@ async def main():
 
 async def run_call(a, settle, rtc):
     out = Path(a.outdir); out.mkdir(parents=True, exist_ok=True)
-    call = Call(a.line, settle)
+    call = Call(a.line, settle, a.to_number)
 
     room = rtc.Room()
     agent_pcm, state = bytearray(), {"last_loud": 0.0, "heard": False, "sent_done": 0.0, "greeted": False}
@@ -148,7 +163,7 @@ async def run_call(a, settle, rtc):
     await room.disconnect()
     with wave.open(str(out / "agent.wav"), "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(RATE); w.writeframes(bytes(agent_pcm))
-    res = {"greeted": state["greeted"], "line": a.line, "wavs": a.wavs, "agent_heard": state["heard"], "agent_seconds": round(len(agent_pcm) / 2 / RATE, 1),
+    res = {"greeted": state["greeted"], "line": label(a.line, a.to_number), "wavs": a.wavs, "agent_heard": state["heard"], "agent_seconds": round(len(agent_pcm) / 2 / RATE, 1),
            "end_status": end, "via": call.via, "call_id": call.call_id, "elapsed": round(time.time() - t0, 1)}
     (out / "result.json").write_text(json.dumps(res, indent=1)); print(res)
     settle["settle"] = f"call {call.call_id}"

@@ -315,3 +315,52 @@ def test_a_not_bindable_value_error_writes_one_refused_row_and_no_error_row(tmp_
     rows = [x for x in env.audit.rows if x["action"] == "lines.bind"]
     assert [(x["outcome"], x["reason"]) for x in rows] == [("attempt", "ok"), ("refused", "bind_refused")]
     assert "secret" not in json.dumps(env.audit.rows)
+
+
+def numbers(env):
+    return {k: v["number"] for k, v in json.loads((env.root / "entrypoints.json").read_text())["lines"].items()}
+
+
+def set_number(c, number, line="main", v="v001"):
+    return c.post(f"/api/lines/{line}/bind", headers=c.h,
+                  json={"flow": NAME, "version": v, "expected": {"flow": NAME, "version": v}, "number": number})
+
+
+def test_bind_sets_changes_and_unbinds_a_number_and_absent_keeps_it(tmp_path):
+    env = env_with_line(tmp_path)
+    r = set_number(env.admin, "+15550100001")
+    assert r.status_code == 200 and r.json()["number"] == "+15550100001" and numbers(env) == {"main": "+15550100001"}
+    assert bind(env.admin).json()["number"] == "+15550100001"  # no `number` key: kept
+    assert set_number(env.admin, None, v="v002").json()["number"] is None and numbers(env) == {"main": None}
+    assert [(x["outcome"], x["reason"]) for x in env.audit.rows if x["action"] == "lines.bind"][:2] == [("attempt", "ok"), ("success", "ok")]
+    store.verify_audit(env.root)
+
+
+@pytest.mark.parametrize("bad", ["15550100001", "+0555010000", "+1555", "+1555010000099999", "+1 555 010 0001", "abc", 5])
+def test_bind_refuses_a_malformed_number(tmp_path, bad):
+    env = env_with_line(tmp_path)
+    r = set_number(env.admin, bad)
+    assert r.status_code == 422 and numbers(env) == {"main": "+442071234567"}
+    assert not isinstance(bad, str) or bad not in r.text
+
+
+def test_a_number_on_another_line_is_refused_without_echo(tmp_path):
+    env = env_with_line(tmp_path)
+    lines.bind("other", NAME, "v001", number="+15550100002", label="Other", exposure="public", actor=ACTOR,
+               channel=CHANNEL, approval=None, now=clock, root=env.root)
+    r = set_number(env.admin, "+15550100002")
+    assert r.status_code == 409 and code(r) == "number_taken" and "5550100002" not in r.text
+    assert numbers(env) == {"main": "+442071234567", "other": "+15550100002"}
+    assert env.audit.rows[-1]["reason"] == "number_taken"
+    assert set_number(env.admin, "+442071234567").status_code == 200  # its own number again is fine
+
+
+def test_two_spellings_of_one_number_cannot_sit_on_two_lines(tmp_path):
+    env = env_with_line(tmp_path)
+    lines.bind("other", NAME, "v001", number="15550100002", label="Other", exposure="public", actor=ACTOR,
+               channel=CHANNEL, approval=None, now=clock, root=env.root)  # stored without the plus
+    r = set_number(env.admin, "+15550100002")
+    assert r.status_code == 409 and code(r) == "number_taken" and numbers(env)["main"] == "+442071234567"
+    with pytest.raises(ValueError):  # and the file itself never holds both spellings
+        lines.bind("third", NAME, "v001", number="+15550100002", label="T", exposure="public", actor=ACTOR,
+                   channel=CHANNEL, approval=None, now=clock, root=env.root)

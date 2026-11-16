@@ -53,6 +53,45 @@ describe('phone numbers page', () => {
     await waitFor(() => { expect(within(screen.getByRole('table', { name: 'Phone numbers list' })).getByText('card-lost v1')).toBeTruthy(); });
   });
 
+  it('sets a phone number with the same version, and shows it in the list', async () => {
+    setFixtureUser('admin');
+    renderApp('/lines');
+    const dialog = await change('Main line');
+    const field = within(dialog).getByRole<HTMLInputElement>('textbox', { name: 'Phone number' });
+    expect(field.value).toBe('+1 555 0100');
+    await userEvent.clear(field);
+    await userEvent.type(field, '+15550100999');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save phone number' }));
+    expect(await screen.findByText('Main line updated.')).toBeTruthy();
+    await waitFor(() => { expect(within(screen.getByRole('table', { name: 'Phone numbers list' })).getByText('+15550100999')).toBeTruthy(); });
+  });
+
+  it('refuses a malformed number before sending, and an empty field removes the number', async () => {
+    setFixtureUser('admin');
+    renderApp('/lines');
+    const dialog = await change('Main line');
+    const field = within(dialog).getByRole<HTMLInputElement>('textbox', { name: 'Phone number' });
+    await userEvent.clear(field);
+    await userEvent.type(field, '555-abc');
+    expect(within(dialog).getAllByText(/Use a plus sign and 7 to 15 digits/).length).toBeGreaterThan(0);
+    expect(within(dialog).getByRole('button', { name: 'Save phone number' }).getAttribute('aria-disabled')).toBe('true');
+    await userEvent.clear(field);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save phone number' }));
+    expect(await screen.findByText('Main line updated.')).toBeTruthy();
+    expect(await within(await rowOf('Main line')).findByText('No number assigned')).toBeTruthy();
+  });
+
+  it('says a number is already on another line, in words', async () => {
+    setFixtureUser('admin');
+    renderApp('/lines');
+    const dialog = await change('Main line');
+    const field = within(dialog).getByRole('textbox', { name: 'Phone number' });
+    await userEvent.clear(field);
+    await userEvent.type(field, '+15550101'); // the Test line's number, spaces aside
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save phone number' }));
+    expect(await within(dialog).findByText(/already on another phone number line/)).toBeTruthy();
+  });
+
   it('words an earlier version as a roll back', async () => {
     setFixtureUser('admin');
     renderApp('/lines');

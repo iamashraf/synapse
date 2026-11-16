@@ -9,6 +9,16 @@ OK = {"DEMO_LLM_OK": "1"}
 HEAD = "Total after x: 1 harness calls, ~$5.20 est. of $8.\n"
 
 
+class Addressing(unittest.TestCase):
+    def test_a_line_key_or_a_dialed_number_picks_the_body_and_the_number_is_not_kept(self):
+        self.assertEqual(w.selector("main", None), {"line": "main"})
+        self.assertEqual(w.selector("-", "+15550100002"), {"to_number": "+15550100002"})
+        self.assertEqual(w.label("-", "+15550100002"), "dialed")
+        self.assertEqual(w.label("main", None), "main")
+        for bad in ("5550100002", "+1 555", "+0555010000", "x" * 20):
+            with self.assertRaises(SystemExit): w.selector("-", bad)
+
+
 class Gate(unittest.TestCase):
     def setUp(self):
         sg.CALLS_MADE = 0

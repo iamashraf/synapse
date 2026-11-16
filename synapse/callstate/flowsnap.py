@@ -6,7 +6,7 @@ import os
 import tempfile
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from synapse.flow import lines, store
@@ -25,6 +25,7 @@ class Snapshot:
     head: str  # the audit chain head the set was verified against
     default: str
     lines: dict[str, tuple[str, Resolved]]  # line id -> (exposure, its pinned version, validated)
+    numbers: dict[str, str] = field(default_factory=dict)  # dialed number -> line id, public lines only
 
 
 def load(root: Path, prompts_root: Path = PROMPTS_ROOT) -> Snapshot | None:
@@ -37,7 +38,7 @@ def load(root: Path, prompts_root: Path = PROMPTS_ROOT) -> Snapshot | None:
             ep = lines._read_entrypoints(root)
             found = {k: (v.exposure, lines.resolve_line(k, test=True, root=root, prompts_root=prompts_root))
                      for k, v in ep.lines.items()}
-            return Snapshot(head, ep.default, found)
+            return Snapshot(head, ep.default, found, {lines.norm(v.number): k for k, v in ep.lines.items() if v.number and v.exposure == "public"})
     except Exception:  # any fault in the files means "not verified"; the reason is in the flow CLI, not here
         return None
 
@@ -138,6 +139,11 @@ class Flows:
         found = {k: {"flow": r.flow, "version": r.version, "sha256": r.sha256, "exposure": exp}
                  for k, (exp, r) in snap.lines.items()} if snap else {}
         return {"verified": self._verified, "set_sha": self._sha, "head": snap.head if snap else None, "lines": found}
+
+    def line_for_number(self, number: str) -> str | None:
+        """The public line a dialed number belongs to, from memory; None for unknown, unbound and test-only alike."""
+        snap = self.snapshot
+        return snap.numbers.get(lines.norm(number)) if snap else None
 
     def resolve(self, line_id: str | None, test: bool) -> Resolved:
         """The same answer as lines.resolve_line, from memory. One message for unknown, unbound and test-only."""

@@ -22,6 +22,10 @@ export const messages = {
     rollbackTitle: (label: string) => `Roll back ${label}?`,
     flow: 'Flow',
     version: 'Version',
+    number: 'Phone number',
+    numberHint: 'Leave empty to remove the number. Use a plus sign and 7 to 15 digits.',
+    numberBad: 'Use a plus sign and 7 to 15 digits, for example +15550100001.',
+    confirmNumber: 'Save phone number',
     notListed: 'not in the list',
     versionOption: (version: string, state: string, current: boolean) => `${version} (${state}${current ? ', current' : ''})`,
     now: (label: string, flow: string, version: string) => `${label} runs ${flow} ${version} now.`,
@@ -37,6 +41,7 @@ export const messages = {
   },
   done: (label: string, to: string) => ({ title: `${label} updated.`, body: `It now runs ${to}.` }),
   problem: {
+    taken: { title: 'Not changed. That number is already on another phone number line.', body: 'A number belongs to one line only. Remove it there first, or use a different number.' },
     stale: { title: 'Not changed. Someone changed this phone number first.', body: 'The details above now show what it runs. Check them and confirm again if you still want the change.' },
     refused: { title: 'Not changed. The server refused this version.', body: 'The phone number still runs what it ran before. Choose another version.' },
     notFound: { title: 'Not changed. This phone number or version no longer exists.', body: 'The list is refreshed. Close this and check it.' },

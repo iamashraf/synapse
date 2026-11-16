@@ -272,3 +272,15 @@ def test_every_registry_and_line_writer_refuses_while_another_writer_holds_the_f
 def _short_lock_wait(monkeypatch):
     real = lock._flock
     monkeypatch.setattr(lock, "_flock", lambda fd, shared, timeout: real(fd, shared, 0.1))
+
+
+@pytest.mark.parametrize("raw,want", [
+    ("+15550100", "15550100"),
+    ("++15550100", "15550100"),
+    ("15550100", "15550100"),
+    ("+-15550100", "-15550100"),  # only leading plus signs go; a junk char stops the strip
+    (" 15550100", " 15550100"),   # leading space is kept, not stripped
+    (" +15550100", " +15550100"),
+])
+def test_norm_strips_only_leading_plus(raw, want):
+    assert lines.norm(raw) == want

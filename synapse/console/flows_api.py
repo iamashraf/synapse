@@ -640,7 +640,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 raise _refuse(who, request, action, res, "stale_binding", 409, "stale_binding",
                               "The line was bound to something else since you opened it.")
             number = body.number if "number" in body.model_fields_set else current["number"]
-            if number is not None and any(e["number"] == number for e in lines.list_lines(cfg.root) if e["id"] != line_id):
+            if number is not None and any(e["number"] and lines.norm(e["number"]) == lines.norm(number) for e in lines.list_lines(cfg.root) if e["id"] != line_id):
                 raise _refuse(who, request, action, res, "number_taken", 409, "number_taken",
                               "That number is already on another line.")
             reasons = _bind_reasons(cfg, body.flow, body.version)

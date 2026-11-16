@@ -38,7 +38,7 @@ def load(root: Path, prompts_root: Path = PROMPTS_ROOT) -> Snapshot | None:
             ep = lines._read_entrypoints(root)
             found = {k: (v.exposure, lines.resolve_line(k, test=True, root=root, prompts_root=prompts_root))
                      for k, v in ep.lines.items()}
-            return Snapshot(head, ep.default, found, {v.number: k for k, v in ep.lines.items() if v.number and v.exposure == "public"})
+            return Snapshot(head, ep.default, found, {lines.norm(v.number): k for k, v in ep.lines.items() if v.number and v.exposure == "public"})
     except Exception:  # any fault in the files means "not verified"; the reason is in the flow CLI, not here
         return None
 
@@ -143,7 +143,7 @@ class Flows:
     def line_for_number(self, number: str) -> str | None:
         """The public line a dialed number belongs to, from memory; None for unknown, unbound and test-only alike."""
         snap = self.snapshot
-        return snap.numbers.get(number) if snap else None
+        return snap.numbers.get(lines.norm(number)) if snap else None
 
     def resolve(self, line_id: str | None, test: bool) -> Resolved:
         """The same answer as lines.resolve_line, from memory. One message for unknown, unbound and test-only."""

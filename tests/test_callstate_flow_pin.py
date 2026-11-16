@@ -239,3 +239,18 @@ def test_flow_part_is_stored_with_the_call(fl):
     call = c.post("/calls").json()
     app2, c2, _ = make(fl)  # a restart on the same state file
     assert app2.state.calls[call["call_id"]]["flow"]["sha256"] == pinned(app, call)["sha256"]
+
+
+def test_a_test_only_lines_number_is_refused_even_with_the_test_flag_on(fl, monkeypatch):
+    bind(fl[0], "hidden", "lost_card_line", "v001", exposure="test_only", number="+15550100003")
+    monkeypatch.setenv("CALL_ALLOW_TEST_LINES", "1")
+    app, c, disp = make(fl)
+    assert c.post("/calls", json={"line": "hidden", "test": True}).status_code == 200  # the flag does open it by key
+    r = c.post("/calls", json={"to_number": "+15550100003", "test": True})
+    assert (r.status_code, r.json()) == (503, {"detail": "line unavailable"}) and len(disp.calls) == 1
+
+
+def test_a_number_stored_without_plus_is_dialed_with_plus(fl):
+    bind(fl[0], "other", "other_line", "v001", number="15550100002")
+    app, c, _ = make(fl)
+    assert pinned(app, c.post("/calls", json={"to_number": "+15550100002"}).json())["line"] == "other"

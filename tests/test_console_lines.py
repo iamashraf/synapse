@@ -353,3 +353,14 @@ def test_a_number_on_another_line_is_refused_without_echo(tmp_path):
     assert numbers(env) == {"main": "+442071234567", "other": "+15550100002"}
     assert env.audit.rows[-1]["reason"] == "number_taken"
     assert set_number(env.admin, "+442071234567").status_code == 200  # its own number again is fine
+
+
+def test_two_spellings_of_one_number_cannot_sit_on_two_lines(tmp_path):
+    env = env_with_line(tmp_path)
+    lines.bind("other", NAME, "v001", number="15550100002", label="Other", exposure="public", actor=ACTOR,
+               channel=CHANNEL, approval=None, now=clock, root=env.root)  # stored without the plus
+    r = set_number(env.admin, "+15550100002")
+    assert r.status_code == 409 and code(r) == "number_taken" and numbers(env)["main"] == "+442071234567"
+    with pytest.raises(ValueError):  # and the file itself never holds both spellings
+        lines.bind("third", NAME, "v001", number="+15550100002", label="T", exposure="public", actor=ACTOR,
+                   channel=CHANNEL, approval=None, now=clock, root=env.root)

@@ -66,7 +66,7 @@ from .policy import action_refusal, flow_handoff_refusal, flow_refusal
 from synapse.flow.catalogue import DEFAULT as FLOW_CATALOGUE
 from synapse.guard import mask_display, redact_keypad
 from synapse.flow.graphview import graph_view
-from synapse.flow.lines import LineUnavailable
+from synapse.flow.lines import UNAVAILABLE, LineUnavailable
 from synapse.flow.machine import Refused
 from synapse.flow.model import EVENT_ID, STEP_ID, ActionStep
 from synapse.flow.store import FLOWS_ROOT
@@ -364,6 +364,7 @@ class EntryBody(BaseModel):
     and agent names on purpose and need them dropped, not refused."""
     model_config = ConfigDict(extra="ignore")
     line: str | None = Field(None, max_length=24, pattern=r"^[a-z][a-z0-9_]{0,23}$")
+    to_number: str | None = Field(None, max_length=16, pattern=r"^\+[1-9][0-9]{6,14}$")  # the dialed number; picks a public line
     test: bool = False
     channel: Literal["voice", "chat"] = "voice"  # chat+voice only comes from the voice-leg route
 
@@ -373,6 +374,12 @@ class EntryBody(BaseModel):
         if isinstance(data, dict) and (bad := {"entry", "flow", "version", "sha256"} & data.keys()):
             raise ValueError(f"not a field of this request: {sorted(bad)[0]}")
         return data
+
+    @model_validator(mode="after")
+    def one_selector(self):
+        if self.to_number is not None and self.line is not None:
+            raise ValueError("name a line or a dialed number, not both")
+        return self
 
 
 class FlowEventBody(BaseModel):
@@ -1195,7 +1202,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         flows.check_reload()
         flush_loads()
         try:
-            resolved = flows.resolve(body.line if body else None, bool(body and body.test and allow_test_lines))
+            line = body.line if body else None
+            if body and body.to_number is not None:  # a dialed number: unknown, unbound and test-only look the same as a bad line
+                line = flows.line_for_number(body.to_number)
+                if line is None:
+                    raise LineUnavailable(UNAVAILABLE)
+            resolved = flows.resolve(line, bool(body and body.test and allow_test_lines))
             flow = flowstate.new(resolved, clock(), time.time())
             if not flowstate.verified(flow):  # the pin is checked again, whatever the snapshot says
                 raise LineUnavailable("flow does not validate")

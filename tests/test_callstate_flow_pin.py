@@ -23,8 +23,8 @@ class Dispatcher:
         self.calls.append(room)
 
 
-def bind(root, line, flow, version, exposure="public"):
-    lines.bind(line, flow, version, number=None, label=line, exposure=exposure, actor=ACTOR, channel=CHANNEL,
+def bind(root, line, flow, version, exposure="public", number=None):
+    lines.bind(line, flow, version, number=number, label=line, exposure=exposure, actor=ACTOR, channel=CHANNEL,
                approval=None, now=clock, root=root)
 
 
@@ -90,6 +90,34 @@ def test_test_line_needs_env_flag(fl, monkeypatch):
     app, c, _ = make(fl)
     assert c.post("/calls", json={"line": "hidden", "test": True}).status_code == 200
     assert c.post("/calls", json={"line": "hidden"}).status_code == 503  # the call must ask for it
+
+
+def test_post_calls_with_a_dialed_number_pins_that_numbers_line(fl):
+    bind(fl[0], "other", "other_line", "v001", number="+15550100002")
+    app, c, _ = make(fl)
+    r = c.post("/calls", json={"to_number": "+15550100002"}).json()
+    assert (f := pinned(app, r))["line"] == "other" and f["name"] == "other_line"
+    assert pinned(app, c.post("/calls", json={"line": "other"}).json())["line"] == "other"  # the line key still works
+    assert pinned(app, c.post("/calls").json())["line"] == "main"  # and so does the default
+
+
+@pytest.mark.parametrize("number", ["+15550109999", "+15550100003"])  # nobody has it; a test-only line has it
+def test_unknown_or_test_only_number_is_the_same_503_and_never_echoed(fl, number):
+    bind(fl[0], "hidden", "lost_card_line", "v001", exposure="test_only", number="+15550100003")
+    app, c, disp = make(fl)
+    r = c.post("/calls", json={"to_number": number})
+    assert (r.status_code, r.json()) == (503, {"detail": "line unavailable"})
+    assert disp.calls == [] and number not in (fl[2] / "audit.jsonl").read_text()
+    assert ("flow", "refused", "line unavailable") in [(a["action"], a["outcome"], a["reason"]) for a in audit_rows(fl)]
+
+
+@pytest.mark.parametrize("body", [{"to_number": "5550100002"}, {"to_number": "+1 555 010 0002"}, {"to_number": 5},
+                                  {"to_number": "+15550100002", "line": "other"}])
+def test_a_bad_or_doubled_selector_is_a_422(fl, body):
+    bind(fl[0], "other", "other_line", "v001", number="+15550100002")
+    app, c, disp = make(fl)
+    r = c.post("/calls", json=body)
+    assert r.status_code == 422 and "5550100002" not in r.text and disp.calls == []
 
 
 def test_malformed_line_is_a_422(fl):

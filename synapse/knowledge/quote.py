@@ -4,7 +4,8 @@ from dataclasses import dataclass
 
 from synapse.guard import PREAMBLE, quote_untrusted, screen
 
-HEADER = "Reference passages from bank documents. Cite the passage number like [1]."
+HEADER = ("Reference passages from bank documents, numbered 1 to {last}. End every sentence that states a fact with the "
+          "number of the passage it comes from in square brackets, like [1], before the full stop. An answer with no marker is discarded.")
 
 
 @dataclass
@@ -28,4 +29,4 @@ def format_passages(passages: Sequence[dict], start: int = 1) -> Formatted:
         blocks.append(quote_untrusted(f"[{n}] {p['heading_path']}\n{p['text']}", "tool_result"))
     if not shown:
         return Formatted("", [], withheld)
-    return Formatted("\n".join([PREAMBLE, HEADER, *blocks]), shown, withheld)
+    return Formatted("\n".join([PREAMBLE, HEADER.format(last=shown[-1]["n"]), *blocks]), shown, withheld)

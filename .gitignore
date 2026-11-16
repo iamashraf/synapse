@@ -21,3 +21,5 @@ synapse/console/web/dist-customer/
 trace.zip
 *.trace
 results/e2e/
+*.zip
+*.har

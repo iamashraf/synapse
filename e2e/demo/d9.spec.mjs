@@ -15,6 +15,7 @@ test('D9 studio builder chat refusal path', async ({ kase }) => {
   });
   await step('POST message -> refusal (no model reply)', async () => {
     expect(sid, 'no session (previous step)').toBeTruthy();
+    expect(process.env.DEMO_LLM_OK, 'refused: sending a builder chat message needs env DEMO_LLM_OK=1').toBe('1');
     const r = await context.request.post(`${CONSOLE}/api/studio/chat/sessions/${sid}/messages`, { data: { text: 'Add a balance-check step to the main line.' }, headers: hdr });
     return `${r.status()} ${(await r.text()).slice(0, 200)}`;
   });

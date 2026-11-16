@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { t } from '../../messages';
 import type { State } from '../../state/machine';
 import type { Actions } from '../../state/useCaller';
@@ -10,6 +10,20 @@ import { Controls } from './Controls';
 import { Feedback } from './Feedback';
 import { LineChooser } from './LineChooser';
 import { clock } from './format';
+
+/** Same shape as the gateway's DIALED (synapse/customer/app.py): E.164-shaped. */
+const DIALED = /^\+[1-9][0-9]{6,14}$/;
+
+function DialField({ value, bad, onChange }: { value: string; bad: boolean; onChange: (v: string) => void }) {
+  return (
+    <div className="dial">
+      <label htmlFor="dial">{t('dial_label')}</label>
+      <input id="dial" className="in" type="tel" inputMode="tel" autoComplete="off" placeholder="+15550100123" value={value}
+        aria-invalid={bad} aria-describedby="dial-h" onChange={(e) => { onChange(e.target.value); }} />
+      <small id="dial-h">{t('dial_help')}</small>
+    </div>
+  );
+}
 
 const Status = ({ children, spin = false }: { children: ReactNode; spin?: boolean }) => (
   <p className="status">{spin ? <span className="spin" /> : null}{children}</p>
@@ -41,6 +55,13 @@ const micOk = (
 
 export function CallPanel({ state, actions, lines, down }: { state: State; actions: Actions; lines: readonly LineInfo[]; down: boolean }) {
   const { call } = state;
+  const [dial, setDial] = useState(''); // component state only: never stored
+  const [dialBad, setDialBad] = useState(false);
+  const startDialled = () => {
+    const n = dial.trim();
+    if (n !== '' && !DIALED.test(n)) { setDialBad(true); return; }
+    void actions.startCall(n === '' ? undefined : n);
+  };
   const label = lines.find((l) => l.key === state.line)?.label ?? t('call_h');
   const body = useRef<HTMLDivElement>(null);
   const first = useRef(true);
@@ -67,8 +88,9 @@ export function CallPanel({ state, actions, lines, down }: { state: State; actio
     content = (
       <>
         <LineChooser lines={lines} value={state.line} onChange={actions.chooseLine} />
+        <DialField value={dial} bad={dialBad} onChange={(v) => { setDial(v); setDialBad(false); }} />
         <p className="hint">{t('call_hint')}</p>
-        <Btn variant="primary" icon="phone" onClick={() => { void actions.startCall(); }}>{t('call_btn')}</Btn>
+        <Btn variant="primary" icon="phone" onClick={startDialled}>{t('call_btn')}</Btn>
         <Devices mic={t('mic_unasked')} />
       </>
     );

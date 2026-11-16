@@ -40,6 +40,11 @@ const make = (routes: Record<string, (n: number) => Response>, extra = {}) => {
 };
 
 describe('requests', () => {
+  it('start with a number posts to_number and channel without the line', async () => {
+    const { gw, transport } = make({});
+    await transport.start('chat', 'main', '+15550100123');
+    expect(gw.seen.find((s) => s.url === '/customer/session')?.body).toEqual({ to_number: '+15550100123', channel: 'chat' });
+  });
   it('start posts the line and channel with the CSRF header, JSON type and same-origin credentials, then follows events', async () => {
     const { gw, transport, events } = make({});
     await transport.start('chat', 'lost_card');

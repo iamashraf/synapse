@@ -106,8 +106,8 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
         return FALLBACK_LINES;
       }
     },
-    async start(ch, line) {
-      const res = await api('/customer/session', 'POST', { line, channel: ch });
+    async start(ch, line, toNumber) {
+      const res = await api('/customer/session', 'POST', toNumber === undefined ? { line, channel: ch } : { to_number: toNumber, channel: ch });
       const made = (await res.json().catch(() => ({}))) as { ref?: unknown };
       channel = ch;
       emit({ type: 'started', ref: typeof made.ref === 'string' ? made.ref : '', channel: ch });

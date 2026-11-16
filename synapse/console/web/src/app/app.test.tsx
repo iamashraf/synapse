@@ -77,6 +77,15 @@ describe('shell', () => {
     act(() => { listeners.get('error')?.(new MessageEvent('error')); });
     expect(await screen.findByText('Live updates paused.')).toBeTruthy();
   });
+
+  // /api/events needs calls.read (routes_table.py); admins hold no calls.* permission, so opening it only logs a 403.
+  it.each([['admin', 0], ['supervisor', 1], ['agent', 1]] as const)('opens the event stream for %s: %i source(s)', async (user, opened) => {
+    setFixtureUser(user);
+    const createSource = vi.fn((): EventSourceLike => ({ addEventListener: () => undefined, close: () => undefined }));
+    renderApp(user === 'admin' ? '/flows' : '/desk', { createSource });
+    await screen.findByRole('main');
+    expect(createSource).toHaveBeenCalledTimes(opened);
+  });
 });
 
 describe('navigation drawer', () => {

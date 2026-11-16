@@ -1,7 +1,7 @@
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { createQueryClient, setUnauthenticatedHandler } from '@/api';
-import { AuthProvider, useMe } from '@/auth';
+import { AuthProvider, useCan, useMe } from '@/auth';
 import { LiveProvider, type SourceFactory } from '@/live';
 import { RouterProvider, ToastProvider } from '@/ui';
 import { SessionGate } from './SessionGate';
@@ -25,9 +25,12 @@ function useDefaultSource(skip: boolean): { readonly ready: boolean; readonly so
 
 function SignedIn({ createSource, children }: { readonly createSource: SourceFactory | undefined; readonly children: ReactNode }) {
   const me = useMe();
+  // The server sends live_updates for everyone, but GET /api/events needs calls.read (admins have none): a stream for them is only a 403.
+  const can = useCan();
+  const live = me.liveUpdates && can('calls.read');
   return (
     <ThemeProvider userId={me.id}>
-      <LiveProvider enabled={me.liveUpdates} {...(createSource ? { createSource } : {})}>
+      <LiveProvider enabled={live} {...(createSource ? { createSource } : {})}>
         {children}
       </LiveProvider>
     </ThemeProvider>

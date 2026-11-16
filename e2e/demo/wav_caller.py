@@ -4,13 +4,56 @@
 uv run --with livekit e2e/demo/wav_caller.py LINE OUTDIR WAV [WAV ...]
 Ends after the first agent reply that follows the last WAV (one LLM turn), or after --max seconds.
 Writes OUTDIR/agent.wav (16 kHz mono) and OUTDIR/result.json. A voice call has no customer SSE (409); read the transcript from the console."""
-import argparse, asyncio, json, time, urllib.error, urllib.request, wave
+import argparse, asyncio, json, os, re, sys, time, urllib.error, urllib.request, wave
 from pathlib import Path
 
 from livekit import rtc
 
 BASE, ORIGIN, CS = "http://127.0.0.1:8901", "http://help.localhost:8901", "http://127.0.0.1:8800"
 RATE = 16000
+LEDGER = Path("/Users/USER/github_space/synapse/notes/sdd/reports/demo-spend.md")
+CALL_EST_USD = float(os.environ.get("DEMO_CALL_EST_USD", "0.01"))  # real cost ~$0.001/call (Langfuse); the old flat $0.40 over-estimated
+CAP_USD = float(os.environ.get("DEMO_SPEND_CAP_USD", "8"))
+
+
+def ledger_total(path=LEDGER):
+    """Running total = the last 'Total ... ~$X' line; a later line may be an older-format estimate, so also add per-call lines appended by this script."""
+    if not path.exists():
+        return 0.0
+    base, extra = 0.0, 0.0
+    for ln in path.read_text().splitlines():
+        m = re.search(r"~\$([0-9.]+) est\. of", ln)
+        if ln.startswith("Total") and m:
+            base, extra = float(m.group(1)), 0.0
+        m = re.match(r"\| .* \| wav_caller\[gate\] .*\| ~\$([0-9.]+) est\. \|", ln)
+        if m:
+            extra += float(m.group(1))
+    return base + extra
+
+
+def gate(live, env, calls, max_calls, total, est=None, cap=None):
+    """Raise SystemExit unless this call is allowed."""
+    est, cap = CALL_EST_USD if est is None else est, CAP_USD if cap is None else cap
+    if env.get("DEMO_LLM_OK") != "1" or not live:
+        sys.exit("refused: real LLM call needs env DEMO_LLM_OK=1 AND --live")
+    if not 1 <= max_calls <= 5:
+        sys.exit("refused: --max-calls must be 1..5")
+    if calls >= max_calls:
+        sys.exit(f"refused: {max_calls} call(s) per invocation reached")
+    if not (total == total and total >= 0 and est > 0):  # NaN / negative
+        sys.exit("refused: bad spend figures")
+    if total + est > cap:
+        sys.exit(f"refused: ledger ${total:.2f} + ${est:.2f} would pass cap ${cap:.2f}")
+
+
+def self_check():
+    ok = {"DEMO_LLM_OK": "1"}
+    gate(True, ok, 0, 1, 0.0)
+    for bad in [(False, ok, 0, 1, 0), (True, {}, 0, 1, 0), (True, ok, 1, 1, 0), (True, ok, 0, 6, 0), (True, ok, 0, 1, 7.995), (True, ok, 0, 1, float("nan"))]:
+        try: gate(*bad)
+        except SystemExit: continue
+        raise AssertionError(bad)
+    print("gate self-check ok")
 
 
 class Call:
@@ -48,10 +91,18 @@ def read_wav(p):
 
 async def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("line"); ap.add_argument("outdir"); ap.add_argument("wavs", nargs="+")
+    ap.add_argument("line", nargs="?"); ap.add_argument("outdir", nargs="?"); ap.add_argument("wavs", nargs="*")
+    ap.add_argument("--live", action="store_true", help="required (with env DEMO_LLM_OK=1): this makes a real LLM voice call")
+    ap.add_argument("--max-calls", type=int, default=1, help="calls allowed per invocation, 1..5 (this script places one call per run)")
+    ap.add_argument("--self-check", action="store_true")
     ap.add_argument("--max", type=float, default=60, help="seconds to wait for the agent reply")
     ap.add_argument("--gap", type=float, default=1.5, help="seconds of agent silence that count as the reply being finished (raise when lines synthesise slowly)")
     a = ap.parse_args()
+    if a.self_check:
+        return self_check()
+    if not (a.line and a.outdir and a.wavs):
+        ap.error("LINE OUTDIR WAV [WAV ...] required")
+    gate(a.live, os.environ, 0, a.max_calls, ledger_total())
     out = Path(a.outdir); out.mkdir(parents=True, exist_ok=True)
     call = Call(a.line)
 
@@ -102,6 +153,8 @@ async def main():
     res = {"greeted": state["greeted"], "line": a.line, "wavs": a.wavs, "agent_heard": state["heard"], "agent_seconds": round(len(agent_pcm) / 2 / RATE, 1),
            "end_status": end, "via": call.via, "call_id": call.call_id, "elapsed": round(time.time() - t0, 1)}
     (out / "result.json").write_text(json.dumps(res, indent=1)); print(res)
+    with LEDGER.open("a") as f:
+        f.write(f"| {time.strftime('%Y-%m-%d')} | wav_caller[gate] {a.line} | call {call.call_id} | ~${CALL_EST_USD} est. |\n")
 
 
 asyncio.run(main())

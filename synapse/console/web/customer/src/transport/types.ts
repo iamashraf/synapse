@@ -60,7 +60,7 @@ export class TransportError extends Error {
 export interface CallerTransport {
   lines(): Promise<readonly LineInfo[]>;
   /** Creates the session. Called once per call or chat; switching never calls it again. */
-  start(channel: Channel, line: string): Promise<void>;
+  start(channel: Channel, line: string, toNumber?: string): Promise<void>;
   send(text: string): Promise<void>;
   /** The one path for ID, date of birth and code. The value is posted once and not kept. */
   submitSecret(kind: SecretKind, value: string): Promise<void>;

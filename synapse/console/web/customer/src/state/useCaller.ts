@@ -5,7 +5,7 @@ import { TransportError, type CallerTransport, type Channel, type KeypadInput, t
 export interface Actions {
   chooseLine: (key: string) => void;
   setTab: (tab: Channel) => void;
-  startCall: () => Promise<void>;
+  startCall: (toNumber?: string) => Promise<void>;
   /** Starts a chat session on the first message. Resolves true when the message was sent. */
   sendMessage: (text: string) => Promise<boolean>;
   submitSecret: (kind: SecretKind, value: string) => Promise<void>;
@@ -59,11 +59,20 @@ export function useCaller(transport: CallerTransport): { state: State; actions: 
     return {
       chooseLine: (key) => { dispatch({ type: 'line', key }); },
       setTab: (tab) => { dispatch({ type: 'tab', tab }); },
-      async startCall() {
+      async startCall(toNumber) {
         const s = latest.current;
         dispatch({ type: 'call_requested' });
         if (isActive(s)) await switchTo('call');
-        else await guard(transport.start('call', s.line), true);
+        else if (toNumber === undefined) await guard(transport.start('call', s.line), true);
+        else {
+          try {
+            await transport.start('call', s.line, toNumber);
+          } catch (error) {
+            // The gateway cannot tell an unknown number from an outage, so both read as "line not available", never the down page.
+            const code = error instanceof TransportError && (error.code === 'expired' || error.code === 'rate') ? error.code : 'bad_request';
+            dispatch({ type: 'failed', code });
+          }
+        }
       },
       async sendMessage(text) {
         const s = latest.current;

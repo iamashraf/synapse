@@ -95,6 +95,47 @@ describe('first visit and the call', () => {
   });
 });
 
+describe('dial a number', () => {
+  const field = () => screen.getByLabelText('Dial a number (optional)');
+  it('is an optional labelled field next to the lines and a blank field keeps the line start', async () => {
+    const { transport, user } = setup();
+    await screen.findAllByRole('radio');
+    expect(field()).toHaveAttribute('placeholder', '+15550100123');
+    await user.click(screen.getByRole('button', { name: 'Call us' }));
+    expect(transport.start).toHaveBeenCalledExactlyOnceWith('call', 'main');
+  });
+  it('sends the number instead of the line key and keeps it out of storage', async () => {
+    const { transport, user } = setup();
+    await screen.findAllByRole('radio');
+    await user.type(field(), '+15550100123{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Call us' }));
+    expect(transport.start).toHaveBeenCalledExactlyOnceWith('call', 'main', '+15550100123');
+    expect(stored(localStorage) + stored(sessionStorage)).not.toContain('5550100123');
+  });
+  it.each(['15550100123', '+0550100123', '+1555', '+1555010012345678', '+1555abc0123', '0800 555 0100'])('refuses %s in the field without calling', async (bad) => {
+    const { transport, user } = setup();
+    await screen.findAllByRole('radio');
+    await user.type(field(), bad);
+    await user.click(screen.getByRole('button', { name: 'Call us' }));
+    expect(transport.start).not.toHaveBeenCalled();
+    expect(field()).toHaveAttribute('aria-invalid', 'true');
+    expect(document.getElementById(field().getAttribute('aria-describedby') ?? '')).toHaveTextContent(/international format/);
+    await user.clear(field());
+    await user.type(field(), '+15550100123');
+    expect(field()).toHaveAttribute('aria-invalid', 'false');
+  });
+  it('an unknown number gets the generic line message and never echoes the number', async () => {
+    const { transport, user } = setup();
+    transport.start.mockRejectedValueOnce(new TransportError('unavailable'));
+    await screen.findAllByRole('radio');
+    await user.type(field(), '+15550100999');
+    await user.click(screen.getByRole('button', { name: 'Call us' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That line is not available');
+    expect(screen.queryByText('Our systems are down. Call our fixed line instead.')).toBeNull();
+    expect(dump()).not.toContain('5550100999');
+  });
+});
+
 describe('chat', () => {
   it('the first message starts one chat session; the composer keeps text when a send fails', async () => {
     const { transport, user, open } = setup();

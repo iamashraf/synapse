@@ -1,5 +1,6 @@
 """The studio HTTP service (job queue, worker port, auth), and the assistant's model: key file and spend cap."""
 import logging
+import secrets
 import os
 import sqlite3
 from datetime import UTC, datetime, timedelta
@@ -123,6 +124,94 @@ def test_the_token_cannot_override_a_peer_identity(env):
     c = TestClient(service.TokenPeer(Peer(env.app), "tok-123456"), raise_server_exceptions=False)
     r = c.post(BASE + "/jobs/claim", json={"kind": jobs.KIND}, headers={"x-peer": "agent", "Authorization": "Bearer tok-123456"})
     assert r.status_code == 403
+
+
+# --- the gateway bearer: the console's plain-http credential (staff-gateway), distinct from the worker's ---------------
+
+def _two_tokens(tmp_path):
+    files = {}
+    for name in ("worker", "gateway"):
+        f = tmp_path / f"{name}_token"
+        f.write_text(secrets.token_hex(24) + "\n")
+        f.chmod(0o600)
+        files[name] = f
+    return files, {k: v.read_text().strip() for k, v in files.items()}
+
+
+@pytest.fixture
+def tokens(tmp_path):
+    files, vals = _two_tokens(tmp_path)
+    return {"STUDIO_SERVICE_TOKEN_FILE": str(files["worker"]), "STUDIO_GATEWAY_TOKEN_FILE": str(files["gateway"])}, vals
+
+
+def _gateway_app(tmp_path, tokens):
+    envs, vals = tokens
+    app = service.build_service({"STUDIO_DB": str(tmp_path / "g.db")}, chain=Chain(), port=80)  # production GatewayStaff
+    return TestClient(service.with_token(app, envs), raise_server_exceptions=False), vals
+
+
+def _bearer(t):
+    return {"Authorization": f"Bearer {t}"}
+
+
+STAFF = {"x-synapse-staff": "alice;admin;"}
+
+
+def test_gateway_token_reaches_a_staff_route_as_staff_gateway(tmp_path, tokens):
+    c, vals = _gateway_app(tmp_path, tokens)
+    r = c.post(BASE + "/assistant/sessions", headers={**_bearer(vals["gateway"]), **STAFF})
+    assert r.status_code in (200, 201), r.text
+    assert c.post(BASE + "/assistant/sessions", headers=STAFF).status_code == 401  # no token: no staff
+    assert c.post(BASE + "/assistant/sessions", headers={**_bearer("wrong"), **STAFF}).status_code == 401
+    assert c.post(BASE + "/assistant/sessions", headers={"Authorization": f"Basic {vals['gateway']}", **STAFF}).status_code == 401
+
+
+def test_worker_token_is_still_refused_on_staff_routes_and_still_the_worker(tmp_path, tokens):
+    c, vals = _gateway_app(tmp_path, tokens)
+    assert c.post(BASE + "/assistant/sessions", headers={**_bearer(vals["worker"]), **STAFF}).status_code == 401  # mutant: worker also staff-gateway
+    assert c.get("/healthz", headers=_bearer(vals["worker"])).status_code == 200
+    assert c.post(BASE + "/jobs/claim", json={"kind": jobs.KIND}, headers=_bearer(vals["worker"])).status_code != 403
+
+
+def test_gateway_token_is_not_the_worker_on_machine_routes(tmp_path, tokens):
+    c, vals = _gateway_app(tmp_path, tokens)
+    assert c.post(BASE + "/jobs/claim", json={"kind": jobs.KIND}, headers=_bearer(vals["gateway"])).status_code == 403
+
+
+def test_equal_tokens_refuse_to_start_and_say_nothing_of_the_value(env, tmp_path):
+    f = tmp_path / "same"
+    f.write_text(secrets.token_hex(24))
+    f.chmod(0o600)
+    with pytest.raises(ValueError) as e:
+        service.with_token(env.app, {"STUDIO_SERVICE_TOKEN_FILE": str(f), "STUDIO_GATEWAY_TOKEN_FILE": str(f)})
+    assert f.read_text().strip() not in str(e.value)
+
+
+def test_no_gateway_file_keeps_the_worker_only_behaviour(tmp_path, tokens):
+    envs, vals = tokens
+    del envs["STUDIO_GATEWAY_TOKEN_FILE"]
+    c, _ = _gateway_app(tmp_path, (envs, vals))
+    assert c.post(BASE + "/assistant/sessions", headers={**_bearer(vals["gateway"]), **STAFF}).status_code == 401
+
+
+def test_the_gateway_token_does_not_override_an_mtls_peer(tmp_path, tokens):
+    envs, vals = tokens
+    app = service.build_service({"STUDIO_DB": str(tmp_path / "p.db")}, chain=Chain(), port=80)
+    c = TestClient(Peer(service.with_token(app, envs)), raise_server_exceptions=False)
+    r = c.post(BASE + "/jobs/claim", json={"kind": jobs.KIND}, headers={"x-peer": "agent", **_bearer(vals["gateway"])})
+    assert r.status_code == 403  # Peer is outermost here, so the token layer sees an existing peer
+
+
+def test_no_token_text_in_logs_or_errors(tmp_path, tokens, caplog):
+    caplog.set_level(logging.DEBUG)
+    c, vals = _gateway_app(tmp_path, tokens)
+    for t in (vals["gateway"], vals["worker"], "x" * 20):
+        c.post(BASE + "/assistant/sessions", headers={**_bearer(t), **STAFF})
+    envs, _ = tokens
+    with pytest.raises(Exception) as e:
+        service.with_token(c.app, {**envs, "STUDIO_GATEWAY_TOKEN_FILE": envs["STUDIO_SERVICE_TOKEN_FILE"]})
+    blob = caplog.text + str(e.value) + repr(e.value)
+    assert not any(v in blob for v in vals.values())
 
 
 def test_plain_http_without_a_token_file_does_not_start(env):

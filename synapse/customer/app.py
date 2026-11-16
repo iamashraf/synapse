@@ -3,6 +3,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import time
 from pathlib import Path
 
@@ -16,6 +17,8 @@ from synapse.guard import mask_display
 from synapse.guard.email import mask_email
 from .routes_table import LINES, OWN, PROXIED
 from .session import MAX_STREAMS, Session, Sessions
+
+DIALED = re.compile(r"\+[1-9][0-9]{6,14}")  # E.164-shaped, as call-state's to_number
 
 log = logging.getLogger("synapse.customer")
 COOKIE, COOKIE_LOOPBACK = "__Host-syn_cust", "syn_cust"
@@ -149,8 +152,14 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
     @app.post("/customer/session")
     async def start(request: Request):
         b = await body_of(request)
-        line, channel = b.get("line"), b.get("channel")
-        if line not in LINES or channel not in ("call", "chat") or set(b) - {"line", "channel"}:
+        line, channel, number = b.get("line"), b.get("channel"), b.get("to_number")
+        if "to_number" in b:  # a dialed number instead of a line key; call-state resolves it
+            if "line" in b or not isinstance(number, str) or not DIALED.fullmatch(number):
+                raise Fail(400, "bad_request")
+            line = "dialed"  # the page and the feedback row never hold the number
+        elif line not in LINES:
+            raise Fail(400, "bad_request")
+        if channel not in ("call", "chat") or set(b) - {"line", "channel", "to_number"}:
             raise Fail(400, "bad_request")
         peer = request.client.host if request.client else "unknown"
         if not sessions.admit(peer):
@@ -158,7 +167,7 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
         if (old := sessions.drop(request.cookies.get(cookie))) and not old.ended:
             await up("POST", f"/calls/{old.call_id}/end", old)  # a second call from one browser ends the first
         try:
-            r = await upstream.post("/calls", json={"line": line, "channel": "voice" if channel == "call" else "chat"},
+            r = await upstream.post("/calls", json={("to_number" if number else "line"): number or line, "channel": "voice" if channel == "call" else "chat"},
                                     headers={"Origin": origin})
             data = r.json() if r.status_code == 200 else None
         except (httpx.HTTPError, ValueError):

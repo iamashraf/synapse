@@ -97,6 +97,19 @@ def test_post_needs_origin_header_and_json(env, hdrs):
     assert r.status_code == 403 and r.json() == {"error": "forbidden"} and not env.seen
 
 
+def test_a_dialed_number_is_forwarded_as_to_number_and_never_echoed(env):
+    r = env.c.post("/customer/session", json={"to_number": "+15550100002", "channel": "call"}, headers=H)
+    assert r.status_code == 200 and "5550100002" not in r.text and r.json()["line"] == "dialed"
+    assert json.loads(env.seen[0][3]) == {"to_number": "+15550100002", "channel": "voice"}
+
+
+def test_bad_dialed_numbers_and_a_line_with_a_number_never_reach_upstream(env):
+    for b in ({"to_number": "5550100002"}, {"to_number": "+1 555"}, {"to_number": 5}, {"to_number": None},
+              {"to_number": "+15550100002", "line": "main"}):
+        assert env.c.post("/customer/session", json={**b, "channel": "call"}, headers=H).status_code == 400
+    assert not env.seen
+
+
 def test_bad_session_bodies(env):
     """M5: any line or channel reaches upstream."""
     for b in ({"line": "x" * 3, "channel": "chat"}, {"line": "main", "channel": "voice"}, {"line": "main", "channel": "chat", "flow": "f"}, []):

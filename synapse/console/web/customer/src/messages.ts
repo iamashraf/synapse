@@ -13,6 +13,8 @@ export const MSG = {
   who_ai: 'Automated assistant', who_human: '{0}, a person', who_you: 'You',
   call_h: 'Call us', chat_h: 'Chat with us',
   line_legend: 'What is your call about?',
+  dial_label: 'Dial a number (optional)', dial_help: 'Leave blank to use the line above. Use international format, for example +15550100123.',
+  e_line: 'That line is not available. Check the number or choose a line from the list.',
   line_main: 'Anything about your accounts', line_lost_card: 'Block a card now', line_product: 'Cards, savings and loans',
   line_person: 'Speak to a person', line_chat_to_call: 'Start in chat, move to a call',
   call_hint: 'Free from your browser. No app needed. We will ask to use your microphone.',

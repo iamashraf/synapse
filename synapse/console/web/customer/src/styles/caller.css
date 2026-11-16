@@ -187,3 +187,8 @@ fieldset.lines{border:0;padding:0}
 .boundary{max-width:640px;margin:var(--s-6) auto;padding:0 var(--s-4)}
 .log:focus-visible{outline-offset:-2px}
 .alert-slot{margin:var(--s-3) var(--s-4) 0}
+.dial{display:flex;flex-direction:column;gap:var(--s-1);margin-top:var(--s-3)}
+.dial label{font-weight:600}
+.dial input{min-width:0;width:100%}
+.dial small{color:var(--text-2);font-size:var(--fs-sm)}
+.dial input[aria-invalid=true]{border-color:var(--danger)}

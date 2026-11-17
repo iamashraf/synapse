@@ -1105,3 +1105,12 @@ def test_specialist_tier_refusal_hint_names_front_door_not_verify_caller(tmp_pat
     h.run("my card is lost")
     outs = " ".join(str(i.output) for r in h.llm.requests for i in r.items if i.type == "function_call_output")
     assert "front_door" in outs and "verify_caller" not in outs and "must verify first" in outs
+
+
+def test_tier_refusal_on_a_step_with_no_front_door_edge_says_nothing_can_be_done(tmp_path, placement):
+    from types import SimpleNamespace
+    h = kharness(tmp_path, knowledge={"my card is lost": ISA}, responses=[call("my card is lost", "transfer", target="lost_card"), say("my card is lost", "ok")])
+    h.session.current_agent._step = SimpleNamespace(on={"handoff_lost_card": "lost_card"}, tools=[])  # an edge to lost_card, none back
+    h.run("my card is lost")
+    outs = " ".join(str(i.output) for r in h.llm.requests for i in r.items if i.type == "function_call_output")
+    assert "cannot do that here" in outs and "front_door" not in outs and "verify_caller" not in outs

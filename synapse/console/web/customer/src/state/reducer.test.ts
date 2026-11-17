@@ -147,6 +147,11 @@ describe('page states', () => {
     const s = run(started(), say('1', 'assistant', 'hi'), { type: 'failed', code: 'expired' });
     expect(s).toMatchObject({ page: 'expired', ref: null, items: [], expect: null });
   });
+  it('expired after a normal end keeps the ended screen', () => {
+    const ended = run(started(), say('1', 'assistant', 'hi'), { type: 'ended' });
+    expect(ended.done).toBe(true);
+    expect(reduce(ended, { type: 'failed', code: 'expired' })).toBe(ended);
+  });
   it('unavailable on start shows the down page; elsewhere it is a chat error', () => {
     expect(run({ type: 'failed', code: 'unavailable', start: true }).page).toBe('down');
     expect(run(started(), { type: 'failed', code: 'unavailable' })).toMatchObject({ page: 'ok', error: 'unavailable' });

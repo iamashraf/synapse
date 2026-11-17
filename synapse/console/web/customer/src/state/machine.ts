@@ -146,7 +146,7 @@ export function reduce(s: State, a: Action): State {
     case 'started':
       return isActive(s) ? s : { ...initial, line: s.line, forgot: s.forgot, ref: a.ref, mode: a.channel, tab: a.channel, call: a.channel === 'call' ? 'perm' : 'idle' };
     case 'failed':
-      if (a.code === 'expired') return { ...initial, line: s.line, page: 'expired' };
+      if (a.code === 'expired') return s.done ? s : { ...initial, line: s.line, page: 'expired' };
       if (a.code === 'unavailable' && a.start === true) return { ...s, page: 'down', call: 'idle' };
       return { ...s, error: a.code };
     default:

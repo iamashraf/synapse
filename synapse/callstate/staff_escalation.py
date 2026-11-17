@@ -241,7 +241,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
 
     def closing(request: Request, x_staff_token: str = Header("")):
         """Every staff route: the staff token, then the one terminal row that closes the guard's attempt, in the chain and
-        the legacy log alike, under the decided action, rule (P4D) and subject. A read writes no attempt, so no terminal row.
+        the legacy log alike, under the decided action, rule (P4D) and subject. A plain read writes no attempt, so no terminal row; a read registered state-changing (mine mints a token) gets both.
         The handler fills in the yielded Rec (escalation, call, reason when it returns)."""
         state = request.scope.get("state", {})
         rec = Rec(state.get("action", ""))
@@ -316,7 +316,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             live = e.state in ("connecting", "live")
             token = None
             if live and e.kind != "chat":
-                media.mint_token(e.call_id, user)
+                refusing(lambda: media.mint_token(e.call_id, user))  # MediaUnavailable -> 503 media_unavailable, as accept
                 token = media.tokens.pop((e.call_id, user), None)
             out = {"eid": e.eid, "call_id": e.call_id, "state": e.state if live else "wrap_up", "kind": e.kind,
                    "room": f"call-{e.call_id}", "identity": f"{AGENT_PREFIX}{user}", "token": token,

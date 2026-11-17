@@ -1,5 +1,6 @@
 """GET /staff/escalations/mine: the calling staff user's own open escalation, to restore the Desk after a reload."""
 import json
+from dataclasses import replace
 
 import jwt
 import pytest
@@ -69,7 +70,11 @@ def test_chat_live_returns_masked_history_and_no_token(tmp_path, monkeypatch):
     w, cid, eid, eng = chat_accepted(tmp_path, monkeypatch)
     o = get(w).json()["open"]
     assert (o["eid"], o["state"], o["kind"], o["token"]) == (eid, "live", "chat", None)
-    assert [h["role"] for h in o["history"]][0] and "4111" not in json.dumps(o)
+    assert o["history"] and "4111" not in json.dumps(o)
+    w.app.state.calls[cid]["transcript"] = [  # stored raw, past the write-time mask: the read masks it again
+        {"seq": 0, "at": "2025-01-01T00:00:00Z", "who": "caller", "text": "my card is 4111 1111 1111 1111", "final": True}]
+    t = json.dumps(get(w).json())
+    assert "4111" not in t and "withheld" in t
 
 
 def test_wrap_up_returns_the_returned_escalation_without_a_token(w):
@@ -129,3 +134,23 @@ def test_the_token_is_not_logged_and_the_rows_carry_no_text(w):
     assert tok not in rows and "4111" not in rows
     mine = [r for r in w.rows() if r.get("action") == "staff.escalation_mine"]
     assert mine and all(r["resource"] == f"esc:{eid}" for r in mine) and {r["outcome"] for r in mine} == {"ok"}
+
+
+def test_a_wrap_up_agent_never_gets_another_agents_returned_escalation(w):
+    eid = accept(w, "ann")
+    w.app.state.escalation.track_seen(CALL)
+    assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h("ann")).status_code == 200  # ann's is now returned
+    w.ready("bob")
+    store = w.app.state.escalation.store
+    store.put_presence(replace(store.presence("bob"), state="wrap_up"))
+    b = get(w, "bob")
+    assert b.json() == {"open": None, "presence": "wrap_up"} and eid not in b.text and CALL not in b.text
+
+
+def test_a_mint_failure_is_503_media_unavailable_not_a_bare_500(w, monkeypatch):
+    accept(w)
+    def boom(call_id, user):
+        from synapse.escalation.engine import MediaUnavailable
+        raise MediaUnavailable("x")
+    monkeypatch.setattr(w.app.state.escalation.hooks, "mint_token", boom)
+    err(get(w), 503, "media_unavailable")

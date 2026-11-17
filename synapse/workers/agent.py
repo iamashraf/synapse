@@ -32,7 +32,8 @@ from synapse.workers.faults import (TTS_DOWN_WAV, DependencyHealth, default_prob
 from synapse.workers.flow_engine import ENGINES, make_engine
 from synapse.workers.flow_steps import StepRealiser
 from synapse.workers.front_door import FrontDoor
-from synapse.workers.human import end_call_no_colleague
+from synapse.livekit_grants import AGENT_PREFIX
+from synapse.workers.human import end_call_no_colleague, relay_staff_media, staff_audio_identity
 from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
 from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
@@ -491,6 +492,20 @@ async def entrypoint(ctx: JobContext):
         background.add(t)  # cancelled with the other background tasks at shutdown
         t.add_done_callback(background.discard)
         t.add_done_callback(on_pump_done(on_mode))
+
+        def relay(identity: str, event: str) -> None:  # the room is the witness of a staff voice join; call-state decides whether it counts
+            task = asyncio.create_task(relay_staff_media(client, identity, event))
+            background.add(task)
+            task.add_done_callback(background.discard)
+        def staff_audio(p, *_):  # (participant) or (publication, participant): the last argument is the participant
+            who = staff_audio_identity(p)
+            if who:
+                relay(who, "track_published")
+        ctx.room.on("participant_connected", staff_audio)
+        ctx.room.on("track_published", lambda pub, p: staff_audio(p))
+        ctx.room.on("participant_disconnected", lambda p: p.identity.startswith(AGENT_PREFIX) and relay(p.identity, "participant_left"))
+        for p in list(ctx.room.remote_participants.values()):  # a staff member already in the room when this worker came (a restart mid-escalation)
+            staff_audio(p)
 
     if channel != "voice":  # typed caller text is read for chat and chat+voice only
         def post(who: str, text: str) -> bool:

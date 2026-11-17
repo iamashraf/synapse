@@ -428,6 +428,9 @@ class CallStateClient:
     async def cancel_escalation(self):  # no retry: the caller said it once
         return await self._call("POST", "escalation/cancel", json={})
 
+    async def staff_media(self, identity, event):  # the room's witness: a staff participant's audio track appeared or the participant left
+        return await self._call("POST", "escalation/media", json={"identity": identity, "event": event})
+
     async def escalate(self, trigger, reason, attachment=None):  # the whole answer: eid, state, mode, directives
         return await self._call("POST", "escalate", json={"trigger": trigger, "reason": reason, "attachment": attachment})
 

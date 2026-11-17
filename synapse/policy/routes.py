@@ -79,11 +79,12 @@ ESCALATION_ROUTES: dict[str, RouteSpec] = {
     "POST /calls/{call_id}/escalate": RouteSpec("escalation.raise", _I),
     "POST /calls/{call_id}/escalation/cancel": RouteSpec("escalation.cancel", _I),
     "GET /calls/{call_id}/directives": RouteSpec("escalation.read", _I),
+    "POST /calls/{call_id}/escalation/media": RouteSpec("escalation.media", _I),  # the call's worker relays the staff audio track; the owner's identity is checked in the handler
     **{k: RouteSpec(a, _I, static=True) for k, a in {
         "PUT /staff/presence": "staff.presence_set", "POST /staff/heartbeat": "staff.heartbeat",
         "POST /staff/wrapup": "staff.wrapup", "GET /staff/escalations/offers": "staff.offers_read", "GET /staff/escalations/mine": "staff.escalation_mine", "GET /staff/monitor": "staff.monitor_read",
         "POST /staff/escalations/{eid}/accept": "staff.escalation_accept", "POST /staff/escalations/{eid}/decline": "staff.escalation_decline",
-        "POST /staff/escalations/{eid}/say": "staff.escalation_say", "POST /staff/escalations/{eid}/hand_back": "staff.escalation_hand_back", "POST /staff/escalations/media": "staff.escalation_media",
+        "POST /staff/escalations/{eid}/say": "staff.escalation_say", "POST /staff/escalations/{eid}/hand_back": "staff.escalation_hand_back",
         "GET /staff/routing/mode": "staff.routing_mode_read", "PUT /staff/routing/mode": "staff.routing_mode_set"}.items()},
 }
 MEMORY_ROUTES: dict[str, RouteSpec] = {}

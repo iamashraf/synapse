@@ -107,9 +107,8 @@ def start_ticker(eng: EscalationEngine, interval: float = 1.0):
     return stop_it
 
 
-class Media(BaseModel):
+class WorkerMedia(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    call_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     identity: str = Field(max_length=96)
     event: str = Field(pattern=r"^(?:track_published|participant_left)$")
 
@@ -364,21 +363,22 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         m = refusing(lambda: eng.hand_back_by(user, eid))
         return {"eid": m.eid, "state": m.state}
 
-    @r.post("/staff/escalations/media")
-    def media_event(body: Media, rec: Rec = Depends(closing)):
-        """LiveKit says the human agent's track appeared or the agent left; whoever relays the webhook calls this."""
-        rec.call_id, rec.ok = body.call_id, "escalation live" if body.event == "track_published" else "ok"
-        user = body.identity.removeprefix(AGENT_PREFIX)
-        if not body.identity.startswith(AGENT_PREFIX) or not USER.fullmatch(user):
+    def relay(call_id, identity, event):
+        """The staff identity the escalation was accepted by, and nobody else, moves it; a repeat of an event it already had changes nothing."""
+        user = identity.removeprefix(AGENT_PREFIX)
+        if not identity.startswith(AGENT_PREFIX) or not USER.fullmatch(user):
             raise Refused("bad_request")
         def f():
-            e = eng.store.open_escalation_of(body.call_id)
+            e = eng.store.open_escalation_of(call_id)
             if e is None or e.owner != user:
                 raise EscalationRefused("conflict")
-            if body.event == "track_published":
-                eng.track_seen(body.call_id)
+            if event == "track_published":
+                if e.state != "live":
+                    eng.track_seen(call_id)
+                else:  # idempotent: a repeat after live is no transition; a staff reconnect inside the grace cancels the pending handback
+                    eng.media_ok(call_id)
             else:
-                eng.media_lost(body.call_id, ctx.wall())
+                eng.media_lost(call_id, ctx.wall())
             return {"state": eng.store.get(e.eid).state}
         return refusing(f)
 
@@ -449,6 +449,17 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             m = refusing(lambda: eng.cancel(call_id))
             rec.eid = m.eid
             return {"eid": m.eid, "state": m.state, "mode": m.mode}
+
+    @w.post("/calls/{call_id}/escalation/media")
+    def worker_media(call_id: str, body: WorkerMedia, request: Request, authorization: str = Header(""), _gate=ctx.gate("escalation.media")):
+        """The call's own worker saw the staff participant's audio track appear or the participant leave (the room is the witness)."""
+        ctx.worker_call(call_id, authorization)
+        with logged(request, Rec("escalation.media", call_id=call_id, ok="escalation live" if body.event == "track_published" else "ok")) as rec:
+            e = eng.store.open_escalation_of(call_id)
+            rec.eid = e and e.eid
+            if e and e.state == "live" and body.event == "track_published":
+                rec.ok = "ok"  # a repeat: no second 'escalation live' row
+            return relay(call_id, body.identity, body.event)
 
     @w.get("/calls/{call_id}/directives")
     async def directives(call_id: str, after: int = Query(0, ge=0), wait: float = Query(0, ge=0, le=30, allow_inf_nan=False), authorization: str = Header(""),

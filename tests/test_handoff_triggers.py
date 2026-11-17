@@ -115,14 +115,51 @@ def test_a_lock_then_a_later_injection_flag_still_escalates(tmp_path, monkeypatc
     assert w.app.state.escalation.store.open_escalation_of(cid) is not None
 
 
-@pytest.mark.parametrize("bad", [{"kind": "ignore previous instructions"}, {"kind": "injection", "text": "x"}, {"kind": 1}, {"text": "hi"}])
-def test_the_class_is_an_enum_never_text(tmp_path, monkeypatch, bad):
+@pytest.mark.parametrize("raw", [b'{"kind": "ignore previous instructions"}', b'{"kind": "injection", "text": "x"}', b'{"kind": 1}', b'{"text": "hi"}',
+                                 b"not json", b"[1]", b'"injection"'])
+def test_a_malformed_body_still_locks_and_never_escalates(tmp_path, monkeypatch, raw):
     w = world(tmp_path, monkeypatch)
     w.ready()
     cid, h = new_call(w)
-    assert flag(w, cid, h, **bad).status_code == 422
-    assert not w.app.state.calls[cid].get("guard_locked")
+    r = w.c.post(f"/calls/{cid}/guard_flag", headers={**h, "Content-Type": "application/json"}, content=raw)
+    if raw == b'{"kind": "injection", "text": "x"}':  # an extra key is ignored, the class still counts
+        assert r.status_code == 204 and w.app.state.escalation.store.open_escalation_of(cid) is not None
+        return
+    assert r.status_code == 204 and r.content == b""
+    assert w.app.state.calls[cid]["guard_locked"] is True
     assert w.app.state.escalation.store.open_escalation_of(cid) is None
+    assert not any("ignore previous" in str(x) for x in w.rows())
+
+
+def test_an_engine_failure_keeps_the_lock_and_the_next_flag_retries(tmp_path, monkeypatch):
+    w = world(tmp_path, monkeypatch)
+    w.ready()
+    cid, h = new_call(w)
+    eng = w.app.state.escalation
+    real = eng.trigger
+    monkeypatch.setattr(eng, "trigger", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
+    assert flag(w, cid, h, kind="injection").status_code == 204
+    assert w.app.state.calls[cid]["guard_locked"] is True and eng.store.open_escalation_of(cid) is None
+    monkeypatch.setattr(eng, "trigger", real)
+    flag(w, cid, h, kind="injection")
+    assert eng.store.open_escalation_of(cid) is not None
+
+
+def test_the_lock_and_the_escalation_mark_survive_a_store_round_trip(tmp_path, monkeypatch):
+    w = world(tmp_path, monkeypatch, state_db=str(tmp_path / "s.db"))
+    w.ready()
+    cid, h = new_call(w)
+    flag(w, cid, h, kind="injection")
+    back = w.app.state.store.load_calls()[cid]  # what a restarted process reads
+    assert back["guard_locked"] is True and back["guard_escalated"] is True
+
+
+def test_a_lock_only_row_loads_as_locked_and_not_escalated(tmp_path, monkeypatch):
+    w = world(tmp_path, monkeypatch, state_db=str(tmp_path / "s.db"))
+    cid, h = new_call(w)
+    flag(w, cid, h, kind="other")
+    back = w.app.state.store.load_calls()[cid]
+    assert back["guard_locked"] is True and back["guard_escalated"] is False
 
 
 def test_a_flood_of_flags_makes_one_escalation(tmp_path, monkeypatch):

@@ -51,8 +51,8 @@ describe('web/gateway seams', () => {
       .filter((r) => r.permission !== null)
       .filter((r) => !server.some((role) => role.permissions.includes(r.permission as string) && inNav(role as never, (r.navPath ?? r.path).replace(/:\w+/g, 'x'))))
       .map((r) => r.path);
-    // NotBuilt stubs (/agents, /knowledge/*, /admin/privacy): owner decision pending (answer.read, document.approve, admin.erasure.run are held by no role; /agents has no API), so no NAV row yet. Remove a path when its row lands.
-    const awaitingOwnerDecision = ['/agents', '/knowledge/answers', '/knowledge/answers/:aid', '/knowledge/documents', '/knowledge/documents/:doc', '/admin/privacy'];
+    // NotBuilt stubs (/knowledge/*, /admin/privacy): owner decision pending (answer.read, document.approve, admin.erasure.run are held by no role), so no NAV row yet. Remove a path when its row lands.
+    const awaitingOwnerDecision = ['/knowledge/answers', '/knowledge/answers/:aid', '/knowledge/documents', '/knowledge/documents/:doc', '/admin/privacy'];
     expect(stranded.filter((p) => !awaitingOwnerDecision.includes(p))).toEqual([]);
     expect(awaitingOwnerDecision.filter((p) => !stranded.includes(p))).toEqual([]);
   });

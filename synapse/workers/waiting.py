@@ -61,7 +61,7 @@ class DirectivePump:
     async def run(self) -> None:
         while True:
             try:
-                answer = await self.client.directives(self.after, self.wait)
+                answer = await self.client.directives(self.after, self.wait, self.mode)
             except asyncio.CancelledError:
                 raise
             except Exception as e:

@@ -478,7 +478,7 @@ def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_
 
 
 # demo resource limits (demo-limits-r): raised in the overlay only, so compose.yaml (and its sha pin) stays as is
-DEMO_LIMITS = {"agent": {"mem_limit": "2g"}, "customer": {"cpus": 0.25, "mem_limit": "256m"}, "tts": {"cpus": 2, "mem_limit": "4g"}, "langfuse-clickhouse": {"mem_limit": "2560m"},
+DEMO_LIMITS = {"agent": {"mem_limit": "2g"}, "customer": {"cpus": 0.25, "mem_limit": "256m"}, "tts": {"cpus": 2, "mem_limit": "8g"}, "langfuse-clickhouse": {"mem_limit": "2560m"},
                "knowledge": {"mem_limit": "1g"},
                "demo-crm": {"cpus": 0.25, "mem_limit": "128m"}, "egress": {"cpus": 0.25, "mem_limit": "128m"}}  # the last two are new mock-connector services
 
@@ -537,7 +537,7 @@ def effective_limits(tmp_path, demo: str, script: str | None = None) -> dict:
     return got
 
 
-EFFECTIVE_DEMO = {"tts": {"cpus": 2, "mem_limit": "4g"}, "langfuse-clickhouse": {"cpus": 1, "mem_limit": "2560m"}}
+EFFECTIVE_DEMO = {"tts": {"cpus": 2, "mem_limit": "8g"}, "langfuse-clickhouse": {"cpus": 1, "mem_limit": "2560m"}}
 EFFECTIVE_BASE = {"tts": {"cpus": 1, "mem_limit": "2g"}, "langfuse-clickhouse": {"cpus": 1, "mem_limit": "1536m"}}
 
 
@@ -612,3 +612,10 @@ def test_every_worker_service_env_has_knowledge_url():
 def test_demo_agent_has_mem_limit_2g_and_memswap_limit_3g():
     agent = demo_doc()["services"]["agent"]
     assert agent["mem_limit"] == "2g" and agent["memswap_limit"] == "3g"
+
+
+def test_agent_mounts_the_voiceprint_model_read_only_and_points_the_env_at_it():  # mutants: no mount; rw mount; env path differs from the mount
+    a = demo_doc()["services"]["agent"]
+    path = a["environment"]["VOICEPRINT_MODEL"]
+    assert f"../models/wespeaker-resnet34-lm.onnx:{path}:ro" in a["volumes"]
+    assert not [v for n, s in demo_doc()["services"].items() if n != "agent" for v in s.get("volumes", []) if "wespeaker" in str(v)]

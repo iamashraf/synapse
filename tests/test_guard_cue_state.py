@@ -51,7 +51,7 @@ def test_no_call_id_is_the_old_behaviour():
 
 def test_window_ends_after_n_lines():
     mask_display("your pin", "c")
-    assert [mask_display("one", "c") for _ in range(4)] == [W] * 4
+    assert [mask_display("one", "c") for _ in range(12)] == [W] * 12  # digits-only lines draw on their own count
     assert mask_display("one", "c") == "one"  # never expires: mutant
 
 
@@ -88,7 +88,7 @@ def test_transcript_line_path():
     add_line(lines, "caller", "four eight", 2, "t", call_id="other")
     assert [l["text"] for l in lines] == ["say your pin", W, "four eight"]
     add_line(lines, "caller", "four eight", 2, "t", call_id="c")  # a repeated seq consumes nothing
-    assert cue_state.d["c"][0] == 3
+    assert cue_state.d["c"][1] == 11
 
 
 def test_bounded_under_hostile_calls(monkeypatch):
@@ -123,3 +123,54 @@ def test_cue_from_other_speaker_turn_counts():
     add_line(lines, "agent", "say your pin", 0, "t", call_id="c")
     add_line(lines, "person", "four eight", 1, "t", call_id="c")
     assert lines[1]["text"] == W
+
+
+# --- cross-turn: year-less dates and bare "code 12" in a cue context
+@pytest.mark.parametrize("cue", ["what is your date of birth", "say your pin", "your one-time code please"])
+@pytest.mark.parametrize("said", ["14 March", "the fourteenth of March", "March 14th", "code 12", "the first is 4 8"])
+def test_cue_context_withholds_yearless_date_and_short_code(cue, said):
+    mask_display(cue, "c")
+    out = mask_display(said, "c")
+    assert W in out and not any(c.isdigit() for c in out) and not any(w in out.lower() for w in ("march", "fourteenth", "14", "12")), out
+
+
+@pytest.mark.parametrize("said", ["my date of birth is 14 March", "I was born on the fourteenth of March", "birthday is March 14th"])
+def test_birth_line_withholds_yearless_date_alone(said):
+    assert W in mask_display(said) and "March" not in mask_display(said)
+
+
+@pytest.mark.parametrize("said", ["on 14 March I called", "the 14th of March", "code 12", "I will march on Monday", "may I ask", "see you 5 May at 10"])
+def test_no_cue_dates_and_short_codes_stay_readable(said):
+    assert mask_display(said, "c") == said == mask_display(said)
+
+
+def test_window_ends_for_dates():
+    mask_display("your date of birth", "c")
+    cue_state.t[0] = 31
+    assert mask_display("14 March", "c") == "14 March"
+
+
+def test_unknown_state_fails_closed(monkeypatch):
+    def boom(*a):
+        raise RuntimeError
+    monkeypatch.setattr(cue_state, "step", boom)
+    assert W in mask_display("code 12", "c") and "March" not in mask_display("14 March", "c")
+    assert mask_display("hello", None) == "hello"
+
+
+def test_otp_one_digit_per_line_is_withheld_to_the_end():
+    mask_display("read me the one-time code", "c")
+    assert [mask_display(d, "c") for d in ("four", "8", "two", "one", "nine", "five")] == [W] * 6
+
+
+def test_digit_lines_still_bounded():
+    mask_display("your pin", "c")
+    assert [mask_display("four", "c") for _ in range(12)] == [W] * 12
+    assert mask_display("four", "c") == "four"
+
+
+def test_number_lines_with_words_still_drain_the_window():
+    mask_display("your pin", "c")
+    for _ in range(4):
+        mask_display("I have 2 cards", "c")
+    assert mask_display("four", "c") == "four"

@@ -422,8 +422,9 @@ class CallStateClient:
         cue_state.end(self.call_id)
         return await self._call("POST", "closed")
 
-    async def directives(self, after: int, wait: float):  # long poll: returns as soon as a directive exists
-        return await self._call("GET", "directives", params={"after": after, "wait": wait}, timeout=wait + 5)
+    async def directives(self, after: int, wait: float, mode: str | None = None):  # long poll: returns on a new directive or when the call's mode differs from `mode`
+        params = {"after": after, "wait": wait} | ({"mode": mode} if mode else {})
+        return await self._call("GET", "directives", params=params, timeout=wait + 5)
 
     async def cancel_escalation(self):  # no retry: the caller said it once
         return await self._call("POST", "escalation/cancel", json={})

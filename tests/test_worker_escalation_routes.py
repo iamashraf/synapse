@@ -60,6 +60,22 @@ def test_long_poll_early_and_timeout(w):
     assert d["directives"] and time.monotonic() - t < 3
 
 
+def test_long_poll_wakes_on_hand_back_mode_change(w):
+    """R12 HandBack emits no directive; the poll must still return when the call's mode differs from the worker's known one."""
+    cid, h = call_of(w)
+    eid = esc(w, cid, h).json()["eid"]
+    eng = w.app.state.escalation
+    eng.tick()
+    assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()).status_code == 200
+    eng.track_seen(cid)
+    assert eng.mode(cid) == "passive"
+    last = w.c.get(f"/calls/{cid}/directives", params={"wait": 0}, headers=h).json()["directives"][-1]["seq"]
+    threading.Timer(0.5, lambda: eng.hand_back(cid)).start()
+    t = time.monotonic()
+    d = w.c.get(f"/calls/{cid}/directives", params={"after": last, "wait": 10, "mode": "passive"}, headers=h).json()
+    assert d["mode"] == "active" and time.monotonic() - t < 3
+
+
 def test_cancel_returns_to_active(w):
     cid, h = call_of(w)
     esc(w, cid, h)
@@ -233,3 +249,17 @@ def test_non_finite_gate_scores_on_the_wire_are_422_and_nothing_is_stored(tmp_pa
     assert w.app.state.escalation.store.open_escalation_of(cid) is None and not chain.degraded
     assert [(x["outcome"], x["reason"]) for x in w.rows() if x["call_id"] == cid] == [("refused", "invalid request")]
     assert chain_rows(chain, action="escalation.raise", call_id=cid, kind="outcome")[0]["reason"] == "invalid request"
+
+
+def test_guard_flag_injection_with_nobody_staffed_leaves_a_not_queued_row_and_a_log_line(w, caplog):
+    cid, h = call_of(w, ready=False)  # nobody signed in: the engine answers unstaffed (R1), mode active
+    with caplog.at_level("INFO", logger="synapse.callstate"):
+        assert w.c.post(f"/calls/{cid}/guard_flag", headers=h, json={"kind": "injection"}).status_code == 204
+    assert "guard escalation not queued" in {x["reason"] for x in w.rows() if x.get("call_id") == cid}
+    assert any("guard flag kind=injection" in r.getMessage() and "mode=active" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("bad", ["bogus", "", "ACTIVE", "active "])
+def test_directives_mode_must_be_a_known_mode(w, bad):
+    cid, h = call_of(w)
+    assert w.c.get(f"/calls/{cid}/directives", params={"mode": bad}, headers=h).status_code == 422

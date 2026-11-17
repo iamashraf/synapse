@@ -321,6 +321,25 @@ export const parseAcceptHandoff: Parser<Infer<typeof parseVoiceHandoff> | Infer<
   return kind === 'voice' ? parseVoiceHandoff(value, path) : parseChatHandoff(value, path);
 };
 
+/** GET /api/agent/escalations/mine: the agent's own open escalation, to restore the desk after a reload. `wrapUp` has no token or history to join. */
+const parseOpenEscalation = object({
+  ...parseHandoffBase, callId: field('call_id', str), kind: parseHandoffKind,
+  token: nullable(str), wsUrl: field('ws_url', optional(nullable(str))),
+  history: arrayOf(parseHistoryLine), historyDropped: field('history_dropped', seqNum),
+});
+export const parseRestore: Parser<{
+  open: { callId: string; wrapUp: boolean; handoff: Infer<typeof parseAcceptHandoff> } | null; presence: string | null;
+}> = (value, path = '$') => {
+  const { open, presence } = object({ open: nullable(parseOpenEscalation), presence: nullable(str) })(value, path);
+  if (!open) return { open: null, presence };
+  const wrapUp = open.state === 'wrap_up';
+  if (open.kind === 'voice' && !wrapUp && !open.token) throw new ShapeError(`${path}.open.token`, 'string');
+  const { callId, token, wsUrl, history, historyDropped, ...base } = open;
+  const handoff = open.kind === 'voice'
+    ? { ...base, kind: 'voice' as const, token: token ?? '', ...(wsUrl ? { wsUrl } : {}) }
+    : { ...base, kind: 'chat' as const, history, historyDropped };
+  return { open: { callId, wrapUp, handoff }, presence };
+};
 export const parseAgentPresenceAck = object({ state: literal('ready', 'not_ready', 'offline') });
 export const parseSayAck = object({ ok: bool });
 export const parseDeclineAck = object({ eid: str, state: str });

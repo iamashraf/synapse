@@ -21,6 +21,7 @@ import type {
   parseLoginResult,
   parseAcceptHandoff,
   parseAgentPresenceAck,
+  parseRestore,
   parseDeclineAck,
   parseOffer,
   parseOfferList,
@@ -104,6 +105,7 @@ export type Presence = PresenceAck['presence'];
 export type Offer = Infer<typeof parseOffer>;
 export type OfferList = Infer<typeof parseOfferList>;
 export type AcceptHandoff = Infer<typeof parseAcceptHandoff>;
+export type Restore = Infer<typeof parseRestore>;
 export type AgentPresenceAck = Infer<typeof parseAgentPresenceAck>;
 export type DeclineAck = Infer<typeof parseDeclineAck>;
 export type WrapupAck = Infer<typeof parseWrapupAck>;

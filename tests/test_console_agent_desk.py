@@ -15,6 +15,7 @@ ACCEPTED = {"eid": EID, "state": "connecting", "token": JWT, "room": "call-" + "
 ROUTES = [("PUT", "/api/agent/presence", {"state": "ready"}, "PUT", "/staff/presence"),
           ("POST", "/api/agent/heartbeat", None, "POST", "/staff/heartbeat"),
           ("GET", "/api/agent/escalations/offers", None, "GET", "/staff/escalations/offers"),
+          ("GET", "/api/agent/escalations/mine", None, "GET", "/staff/escalations/mine"),
           ("POST", f"/api/agent/escalations/{EID}/accept", None, "POST", f"/staff/escalations/{EID}/accept"),
           ("POST", f"/api/agent/escalations/{EID}/decline", None, "POST", f"/staff/escalations/{EID}/decline"),
           ("POST", "/api/agent/wrapup", {"disposition": "resolved"}, "POST", "/staff/wrapup"),
@@ -22,7 +23,8 @@ ROUTES = [("PUT", "/api/agent/presence", {"state": "ready"}, "PUT", "/staff/pres
           ("POST", f"/api/agent/escalations/{EID}/end", None, "POST", f"/staff/escalations/{EID}/hand_back")]
 AUDITED = {"/staff/presence": "agent.presence", f"/staff/escalations/{EID}/accept": "agent.accept",
            f"/staff/escalations/{EID}/decline": "agent.decline", "/staff/wrapup": "agent.wrapup", f"/staff/escalations/{EID}/say": "agent.say",
-           f"/staff/escalations/{EID}/hand_back": "agent.end"}
+           f"/staff/escalations/{EID}/hand_back": "agent.end",
+           "/staff/escalations/mine": "agent.restore"}
 
 
 def desk_rows(env):
@@ -229,3 +231,29 @@ def test_eids_that_would_change_the_upstream_path_are_404_and_forward_nothing(de
     body = {"text": "hi"} if action == "say" else None
     r = send(desk.env.agent, "POST", f"/api/agent/escalations/{eid}/{action}", body)
     assert r.status_code == 404 and desk.seen == []
+
+
+MINE = "/api/agent/escalations/mine"
+OPEN = {"open": {"eid": EID, "call_id": "c" * 32, "state": "live", "token": JWT, "ws_url": "ws://call.localhost:9980"}, "presence": "on_call"}
+
+
+def test_mine_returns_the_restore_body_untouched_and_never_records_the_token(desk, caplog):
+    caplog.set_level(logging.DEBUG)
+    desk.answer = lambda req: httpx.Response(200, json=OPEN)
+    r = send(desk.env.agent, "GET", MINE, None)
+    assert r.status_code == 200 and r.json() == OPEN
+    rows = desk_rows(desk.env)
+    assert [(x["action"], x["outcome"]) for x in rows] == [("agent.restore", "attempt"), ("agent.restore", "success")]
+    assert JWT not in json.dumps(rows) and JWT not in caplog.text and SECRET not in caplog.text
+
+
+def test_mine_none_open_is_200_open_null(desk):
+    desk.answer = lambda req: httpx.Response(200, json={"open": None, "presence": None})
+    r = send(desk.env.agent, "GET", MINE, None)
+    assert r.status_code == 200 and r.json() == {"open": None, "presence": None}
+
+
+def test_mine_without_a_session_is_401_and_forwards_nothing(desk):
+    from fastapi.testclient import TestClient
+    r = TestClient(desk.env.app, base_url=desk.env.agent.base_url).get(MINE)
+    assert r.status_code == 401 and desk.seen == []

@@ -6,7 +6,7 @@
 import type { Method } from '../endpoints';
 import type { Transport, TransportRequest } from '../transport';
 import { assistantFixture } from './assistant';
-import { fixtureAccept, fixtureOffers, fixtureOwns, fixtureResolve } from './desk';
+import { fixtureAccept, fixtureEnded, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureWrapped } from './desk';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
   callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureQueues, fixtureReject, currentLines,
@@ -218,6 +218,7 @@ const routes: readonly Route[] = [
   }, 'desk.handle'),
   route('POST', '/api/agent/heartbeat', () => ({ status: 200, body: { ok: true } }), 'desk.handle'),
   route('GET', '/api/agent/escalations/offers', ({ empty }) => ({ status: 200, body: { offers: empty ? [] : fixtureOffers() } }), 'desk.handle'),
+  route('GET', '/api/agent/escalations/mine', () => ({ status: 200, body: fixtureMine() }), 'desk.handle'),
   route('POST', '/api/agent/escalations/{eid}/accept', ({ params }) => {
     const eid = params['eid'] ?? '';
     const found = fixtureOffers().some((offer) => offer['eid'] === eid) ? fixtureAccept(eid) : undefined;
@@ -237,12 +238,13 @@ const routes: readonly Route[] = [
   }, 'desk.handle'),
   route('POST', '/api/agent/escalations/{eid}/end', ({ params }) => {
     const eid = params['eid'] ?? '';
+    if (fixtureOwns(eid)) fixtureEnded(eid);
     return fixtureOwns(eid) ? { status: 200, body: { eid, state: 'returned' } } : failure(409, 'conflict', 'The request conflicts with the current state.');
   }, 'desk.handle'),
   route('POST', '/api/agent/wrapup', ({ body }) => {
     const disposition = (body as { disposition?: unknown } | undefined)?.disposition;
     return typeof disposition === 'string' && ['resolved', 'callback_needed', 'transferred', 'no_answer'].includes(disposition)
-      ? { status: 200, body: { state: 'ready', disposition } }
+      ? (fixtureWrapped(), { status: 200, body: { state: 'ready', disposition } })
       : failure(422, 'invalid_disposition', 'That disposition is not allowed.');
   }, 'desk.handle'),
   route('GET', '/api/team', ({ empty }) => ({ status: 200, body: empty ? { members: [] } : fixtureTeam }), 'calls.watch'),

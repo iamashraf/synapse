@@ -171,6 +171,12 @@ class EscalationStore:
         return _esc(r) if r else None
 
     @_guard
+    def open_owned_by(self, user: str) -> Escalation | None:
+        r = self.conn.execute("SELECT * FROM escalations WHERE owner=? AND state IN ('connecting','live') "
+                              "ORDER BY queued_at DESC LIMIT 1", (user,)).fetchone()
+        return _esc(r) if r else None
+
+    @_guard
     def closed_in(self, qid: str) -> list[Escalation]:
         return [_esc(r) for r in self.conn.execute("SELECT * FROM escalations WHERE state = 'closed' AND qid = ?", (qid,))]
 

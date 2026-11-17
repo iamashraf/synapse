@@ -1,5 +1,5 @@
 import {
-  parseAcceptHandoff, parseAgentPresenceAck, parseDeclineAck, parseEndAck, parseOfferList, parseSayAck, parseWrapupAck,
+  parseAcceptHandoff, parseAgentPresenceAck, parseDeclineAck, parseEndAck, parseOfferList, parseRestore, parseSayAck, parseWrapupAck,
   parseCallDetail, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseHealth, parseFlowVersion, parseLine, parseLineList,
   parseLoginResult, parseMe, parseMyStats, parseRetrievalList, parseRetrievalSaved, parsePresenceAck, parsePublishResult, parseQueueList, parseTeam, parseValidation,
 } from './schemas';
@@ -95,6 +95,7 @@ export const endpoints = {
   ),
   agentHeartbeat: endpoint('agentHeartbeat', 'POST', '/api/agent/heartbeat', nothing),
   agentOffers: endpoint('agentOffers', 'GET', '/api/agent/escalations/offers', parseOfferList),
+  agentMine: endpoint('agentMine', 'GET', '/api/agent/escalations/mine', parseRestore),
   agentAccept: endpoint('agentAccept', 'POST', '/api/agent/escalations/{eid}/accept', parseAcceptHandoff),
   agentDecline: endpoint('agentDecline', 'POST', '/api/agent/escalations/{eid}/decline', parseDeclineAck),
   agentSay: endpoint<'/api/agent/escalations/{eid}/say', ReturnType<typeof parseSayAck>, SayBody>(
@@ -147,6 +148,7 @@ export const foundationRoutes: readonly Route[] = [
   contractRoute('PUT', '/api/agent/presence'),
   contractRoute('POST', '/api/agent/heartbeat'),
   contractRoute('GET', '/api/agent/escalations/offers'),
+  contractRoute('GET', '/api/agent/escalations/mine'),
   contractRoute('POST', '/api/agent/escalations/{eid}/accept'),
   contractRoute('POST', '/api/agent/escalations/{eid}/decline'),
   contractRoute('POST', '/api/agent/escalations/{eid}/say'),

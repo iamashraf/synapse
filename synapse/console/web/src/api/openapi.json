@@ -2672,6 +2672,22 @@
         "summary": "Activate"
       }
     },
+    "/api/agent/escalations/mine": {
+      "get": {
+        "operationId": "mine_api_agent_escalations_mine_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Mine"
+      }
+    },
     "/api/agent/escalations/offers": {
       "get": {
         "operationId": "offers_api_agent_escalations_offers_get",

@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError, request, type AcceptHandoff, type Offer } from '@/api';
-import { Banner, EmptyState, ErrorState, ForbiddenState, PageHeader, PanelErrorBoundary, SkeletonRows } from '@/ui';
+import { Banner, EmptyState, ErrorState, ForbiddenState, matchPath, PageHeader, PanelErrorBoundary, SkeletonRows, useRouter } from '@/ui';
 import { ActiveCall } from './ActiveCall';
 import { messages as m } from './messages';
 import { OfferCard } from './OfferCard';
@@ -32,6 +32,12 @@ function useAnnouncement(offers: readonly Offer[] | undefined): string {
   return state.text;
 }
 
+/** What the server calls the agent's state, as the desk's three. A held call (reserved, on call, wrap-up) reads as Ready: the heartbeat runs. */
+function presenceOf(server: string | null): DeskPresence {
+  if (server === null) return 'offline';
+  return server === 'not_ready' || server === 'offline' ? server : 'ready';
+}
+
 interface DeskScreenProps {
   /** Joins a voice call's audio. The default is LiveKit (a fake in fixture mode). */
   readonly joinVoice?: JoinVoice;
@@ -45,6 +51,21 @@ export default function DeskScreen({ joinVoice = defaultJoin }: DeskScreenProps)
   const [notice, setNotice] = useState<{ title: string; body: string } | undefined>();
   const [busy, setBusy] = useState<string | undefined>();
   const now = useNow();
+  const route = useRouter().path;
+  // After a reload the accepted call lives only on the server: ask once, never cache the answer (it carries a token).
+  const restore = useQuery({ ...apiQuery(endpoints.agentMine), staleTime: 0, gcTime: 0, retry: false, refetchOnWindowFocus: false });
+  const [restored, setRestored] = useState(false);
+  if (restore.data && !restored) {
+    setRestored(true);
+    const open = restore.data.open;
+    setPresence(presenceOf(restore.data.presence));
+    if (open) {
+      setTaken({ callId: open.callId, handoff: open.handoff });
+      setWrapping(open.wrapUp);
+      const wanted = matchPath('/desk/call/:cid', route)?.['cid'] ?? matchPath('/desk/wrapup/:cid', route)?.['cid'];
+      if (wanted !== undefined && wanted !== open.callId) setNotice(m.restore.otherCall); // never another call: show the open one
+    }
+  }
 
   useHeartbeat(presence !== 'offline');
   const offers = useOffers(presence === 'ready' && !taken);
@@ -80,7 +101,9 @@ export default function DeskScreen({ joinVoice = defaultJoin }: DeskScreenProps)
   const list = offers.data?.offers ?? [];
 
   let body;
-  if (taken && wrapping) {
+  if (restore.isPending) {
+    body = <SkeletonRows label={m.restore.loading} rows={2} />;
+  } else if (taken && wrapping) {
     body = <WrapUp onBack={() => { setWrapping(false); }} onSaved={() => { setTaken(undefined); setWrapping(false); setPresence('ready'); }} />;
   } else if (taken) {
     body = <ActiveCall callId={taken.callId} handoff={taken.handoff} joinVoice={joinVoice} onWrapUp={() => { setWrapping(true); }} />;

@@ -7,6 +7,8 @@ let delayMs = 3000;
 let firstLook: number | undefined;
 const resolved = new Set<string>();
 const accepted = new Set<string>();
+/** The one escalation this session holds, as GET .../mine would report it after a reload. */
+let held: { eid: string; wrap: boolean; body: Record<string, unknown> } | undefined;
 
 export function setFixtureDeskDelay(ms: number): void {
   delayMs = ms;
@@ -16,6 +18,7 @@ export function resetFixtureDesk(): void {
   firstLook = undefined;
   resolved.clear();
   accepted.clear();
+  held = undefined;
 }
 
 export function fixtureOffers(): readonly Record<string, unknown>[] {
@@ -42,6 +45,12 @@ export function fixtureAccept(eid: string): Record<string, unknown> | undefined 
   const base = { eid, state: 'accepted', identity: 'agent-human-ava' };
   if (eid !== VOICE && eid !== CHAT) return undefined;
   accepted.add(eid);
+  const body = acceptBody(eid, base);
+  held = { eid, wrap: false, body };
+  return body;
+}
+
+function acceptBody(eid: string, base: Record<string, unknown>): Record<string, unknown> {
   if (eid === VOICE) return { ...base, token: 'fixture-token', room: 'call-a210', kind: 'voice', ws_url: 'ws://call.localhost:9980' };
   return {
     ...base, token: null, room: 'call-k1c7', kind: 'chat', history_dropped: 3,
@@ -50,4 +59,21 @@ export function fixtureAccept(eid: string): Record<string, unknown> | undefined 
       { seq: 2, role: 'agent', text: 'I can help with that. Let me bring in a colleague.', ts: '2026-11-13T14:00:09Z' },
     ],
   };
+}
+
+export function fixtureEnded(eid: string): void {
+  if (held?.eid === eid) held.wrap = true;
+}
+
+export function fixtureWrapped(): void {
+  held = undefined;
+}
+
+/** GET .../mine: the held escalation (with its placeholder token only while it is not in wrap-up), or none. */
+export function fixtureMine(): Record<string, unknown> {
+  if (!held) return { open: null, presence: null };
+  const { body, wrap } = held;
+  const callId = body['kind'] === 'voice' ? 'a210' : 'k1c7';
+  const open = { history: [], history_dropped: 0, ...body, call_id: callId, state: wrap ? 'wrap_up' : 'live', ...(wrap ? { token: null, ws_url: null } : {}) };
+  return { open, presence: wrap ? 'wrap_up' : 'on_call' };
 }

@@ -241,7 +241,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
 
     def closing(request: Request, x_staff_token: str = Header("")):
         """Every staff route: the staff token, then the one terminal row that closes the guard's attempt, in the chain and
-        the legacy log alike, under the decided action, rule (P4D) and subject. A read writes no attempt, so no terminal row.
+        the legacy log alike, under the decided action, rule (P4D) and subject. A plain read writes no attempt, so no terminal row; a read registered state-changing (mine mints a token) gets both.
         The handler fills in the yielded Rec (escalation, call, reason when it returns)."""
         state = request.scope.get("state", {})
         rec = Rec(state.get("action", ""))
@@ -291,6 +291,41 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
     def monitor():
         return staff_monitor.view(ctx, eng)
 
+    def history_of(e):
+        """The desk sees the chat so far, masked as the caller's own stream masks it."""
+        call = ctx.fresh(e.call_id)
+        secrets_ = (call.get("keypad_token", ""), call.get("worker_token", ""))
+        shown = [l for l in call.get("transcript") or [] if l.get("final", True) and l.get("who") in _ROLE]
+        kept = shown[-HISTORY_LINES:]  # the oldest go first
+        return {"history": [{"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets_)[:HISTORY_CHARS], "ts": l["at"]}  # cut after masking
+                            for l in kept], "history_dropped": len(shown) - len(kept)}
+
+    @r.get("/staff/escalations/mine")
+    def mine(rec: Rec = Depends(closing), user: str = Depends(user_of)):
+        """The caller's own open escalation, to restore the desk after a reload; never another user's. A fresh agent token
+        only while connecting/live (the accept's mint, 60 s), and none left in the cache: a rejoin keeps the one identity."""
+        rec.ok = "escalation state restored"
+        with eng.lock:
+            p = eng.store.presence(user)
+            e = eng.store.open_owned_by(user)
+            if e is None and p and p.state == "wrap_up":
+                e = eng.store.last_final_owned_by(user)
+            if e is None:
+                return {"open": None, "presence": p and p.state}
+            rec.eid, rec.call_id = e.eid, e.call_id
+            live = e.state in ("connecting", "live")
+            token = None
+            if live and e.kind != "chat":
+                refusing(lambda: media.mint_token(e.call_id, user))  # MediaUnavailable -> 503 media_unavailable, as accept
+                token = media.tokens.pop((e.call_id, user), None)
+            out = {"eid": e.eid, "call_id": e.call_id, "state": e.state if live else "wrap_up", "kind": e.kind,
+                   "room": f"call-{e.call_id}", "identity": f"{AGENT_PREFIX}{user}", "token": token,
+                   "ws_url": os.environ.get("LIVEKIT_WS_URL") if token else None,
+                   "history": [], "history_dropped": 0}
+            if e.kind == "chat":
+                out.update(history_of(e))
+            return {"open": out, "presence": p and p.state}
+
     @r.post("/staff/escalations/{eid}/accept")
     def accept(eid: str, rec: Rec = Depends(closing), user: str = Depends(user_of)):
         rec.eid, rec.ok = eid, "escalation offer accepted"
@@ -306,14 +341,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                     m = eng.track_seen(e.call_id)
             out = {"eid": m.eid, "state": m.state, "token": None if e.kind == "chat" else token, "room": f"call-{e.call_id}", "identity": f"{AGENT_PREFIX}{user}",
                    "kind": e.kind, "ws_url": os.environ.get("LIVEKIT_WS_URL")}  # the same setting the caller's page is given
-            if e.kind == "chat":  # the desk sees the chat so far, masked as the caller's own stream masks it
-                call = ctx.fresh(e.call_id)
-                secrets_ = (call.get("keypad_token", ""), call.get("worker_token", ""))
-                shown = [l for l in call.get("transcript") or [] if l.get("final", True) and l.get("who") in _ROLE]
-                kept = shown[-HISTORY_LINES:]  # the oldest go first
-                out["history"] = [{"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets_)[:HISTORY_CHARS], "ts": l["at"]}  # cut after masking
-                                  for l in kept]
-                out["history_dropped"] = len(shown) - len(kept)
+            if e.kind == "chat":
+                out.update(history_of(e))
             return out
         return refusing(f)
 

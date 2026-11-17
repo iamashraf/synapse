@@ -36,7 +36,9 @@ def gate_status(agent: str, entry_name: str, providers: "Providers", root: Path 
         return GateStatus(False, "?", model, f"{agent}: the prompt registry is not usable: {e}")
     if entry is None:
         return GateStatus(False, "?", model, f"{agent}: not in the prompt registry")
-    version = next(k for k, v in entry.versions.items() if v.state == "active")
+    version = next((k for k, v in entry.versions.items() if v.state == "active"), None)
+    if version is None:  # a candidate-only agent (the observers) is not served, so it is not gated
+        return GateStatus(False, "?", model, f"{agent}: no active prompt version")
     if model in gated_models(entry.versions[version]):
         return GateStatus(True, version, model, f"{agent}: active prompt {version} is gated for model {model}")
     return GateStatus(False, version, model,

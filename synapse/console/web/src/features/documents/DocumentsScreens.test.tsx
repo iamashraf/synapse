@@ -150,3 +150,14 @@ describe('document detail', () => {
 it('no wire fixture carries a card number or an unmasked secret', () => {
   expect(JSON.stringify(allDocumentsWire())).not.toMatch(/\d{12,}/);
 });
+
+it('a timeout on a write says the result is not known', async () => {
+  fixtureControl.scenario = 'unknown';
+  mountDetail('wire-fees');
+  await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+  const dialog = await screen.findByRole('dialog');
+  await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+  expect(await screen.findByText('The result is not known.')).toBeTruthy();
+  expect(screen.queryByText('Nothing was changed.')).toBeNull();
+});

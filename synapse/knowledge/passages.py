@@ -196,6 +196,8 @@ def load_corpus(root: Path, count_tokens: Callable[[str], int], max_tokens: int 
     passages: list[Passage] = []
     for path, (meta, title, sections) in parsed.items():
         check_name(path)
+        if meta["approved_by"] == "draft":   # the quarantine marker: a draft file that strayed into a corpus folder must not load
+            raise ValueError(f"{path.name}: approved_by draft is not an approval")
         if "scope" in meta and not SCOPE.fullmatch(meta["scope"]):
             raise ValueError(f"{path.name}: scope must match {SCOPE.pattern}")
         if "superseded_by" in meta and meta["superseded_by"] not in doc_ids:

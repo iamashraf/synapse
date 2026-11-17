@@ -238,3 +238,17 @@ def test_documents_config_needs_both_url_and_token_file(tmp_path):
     f.chmod(0o600)
     c = documents_config({"CONSOLE_KNOWLEDGE_URL": "http://k:1", "CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE": str(f)}).client
     assert c.headers["authorization"] == "Bearer " + "k" * 40
+
+
+def test_a_timeout_on_a_write_is_outcome_unknown_never_nothing_changed(env, up):
+    up.boom = httpx.ReadTimeout("slow")
+    for r in (post(env.admin), post(env.admin, "/api/documents/wire-fees/approve", APPROVE), env.admin.delete("/api/documents/wire-fees", headers=env.admin.h)):
+        assert r.status_code == 503 and r.json()["error"]["code"] == "outcome_unknown"
+        assert "not known" in r.text and "Nothing was changed" not in r.text
+    assert {x["reason"] for x in rows(env) if x["outcome"] == "failure"} == {"outcome unknown"}
+    assert env.admin.get("/api/documents").json()["error"]["code"] == "dependency_down"   # a read timeout is just down
+
+
+def test_reject_is_rate_limited(env, up):
+    codes = [env.admin.delete("/api/documents/wire-fees", headers=env.admin.h).status_code for _ in range(12)]
+    assert codes[10:] == [429, 429]

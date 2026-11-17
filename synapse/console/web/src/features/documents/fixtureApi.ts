@@ -6,7 +6,7 @@ import { ApiError } from '@/api';
 import { fixtureLatency } from '@/api/fixtures/control';
 import { routeLayer } from '@/api/fixtures/layer';
 
-type Scenario = 'ok' | 'empty' | 'error' | 'slow' | 'forbidden' | 'notWired' | 'refuse';
+type Scenario = 'ok' | 'empty' | 'error' | 'slow' | 'forbidden' | 'notWired' | 'refuse' | 'unknown';
 export const fixtureControl: { scenario: Scenario } = { scenario: 'ok' };
 
 interface Doc { id: string; title: string; audience: 'public' | 'verified'; effective_date: string; chars: number; sha256: string; status: 'draft' | 'approved'; builtin: boolean; approved_by: string; sections: number; preview: string }
@@ -51,6 +51,7 @@ export const documentsLayer = routeLayer([
   }) },
   { method: 'POST', path: /^\/api\/documents\/([^/]+)\/approve$/, make: (r, m) => serve(r.signal, () => {
     const d = find(m[1]);
+    if (fixtureControl.scenario === 'unknown') throw new ApiError('http', 'The result is not known: the service did not answer in time. Check the document list before trying again.', 503, 'outcome_unknown');
     if (d.status !== 'draft') throw new ApiError('http', 'not found', 404, 'not_found');
     d.status = 'approved';
     d.approved_by = 'ari';

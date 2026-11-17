@@ -312,7 +312,7 @@ def test_the_child_gets_no_secrets(env, monkeypatch):
     monkeypatch.setattr(docstore.subprocess, "run", spy)
     monkeypatch.setenv("KNOWLEDGE_WRITE_TOKEN_FILE", "/secret")
     env.up()
-    assert set(seen["env"]) == {"PYTHONPATH", "PATH"} and seen["timeout"] == docstore.PARSE_TIMEOUT
+    assert set(seen["env"]) == {"PYTHONPATH", "PATH", "PYTHONDONTWRITEBYTECODE"} and seen["timeout"] == docstore.PARSE_TIMEOUT
 
 
 def test_duplicate_stems_collide(env):
@@ -388,3 +388,41 @@ def test_end_to_end_with_the_real_wiring_a_new_upload_stays_out_until_approved(t
     got = [p["passage_id"] for p in fresh.post("/search", headers={"Authorization": "Bearer c"}, json={"call_id": "c1", "query": "giraffe surcharge eight pounds", "tier": "verified"}).json()["passages"]]
     assert "giraffe-fees#0" in got
     assert fresh.get("/healthz").json()["passages"] == 2
+
+
+# ---- review fixes ------------------------------------------------------------------------------------------------
+
+def test_a_draft_marker_never_loads_and_never_approves(env):
+    env.up()
+    import shutil
+    stray = env.root / "stray"
+    stray.mkdir()
+    shutil.copy(env.drafts / "wire-fees.md", stray / "wire-fees.md")
+    with pytest.raises(ValueError, match="not an approval"):
+        load_corpus(stray, count_words)
+    assert env("POST", "/documents/wire-fees/approve", json_body={"approved_by": "draft"}).status_code == 422
+    assert not env.approved.exists()
+    with pytest.raises(docstore.DocRefused):
+        DocStore(env.bank, env.drafts, env.approved).approve("wire-fees", "draft", lambda: None)
+
+
+def test_child_limits_and_env(env, monkeypatch):
+    from synapse.knowledge import docjob
+    import inspect
+    assert "512 << 20" in inspect.getsource(docjob)
+    seen = {}
+    real = docstore.subprocess.run
+    monkeypatch.setattr(docstore.subprocess, "run", lambda c, **k: (seen.update(k), real(c, **k))[1])
+    env.up()
+    assert seen["env"]["PYTHONDONTWRITEBYTECODE"] == "1"
+
+
+def test_a_timed_out_child_leaves_no_half_file(env, monkeypatch):
+    import subprocess
+    def slow(*a, **k):
+        (env.drafts / ".wire-fees.ingest").write_text("half")
+        raise subprocess.TimeoutExpired("x", 1)
+    env.drafts.mkdir(parents=True)
+    monkeypatch.setattr(docstore.subprocess, "run", slow)
+    assert env.up().json() == {"detail": "timeout"}
+    assert not (env.drafts / ".wire-fees.ingest").exists()

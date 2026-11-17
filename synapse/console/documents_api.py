@@ -32,6 +32,7 @@ APPROVER = re.compile(r"[a-z][a-z0-9_.-]{1,40}")
 MAX_UPLOAD = 2_000_000   # the knowledge service's cap on the decoded file
 MAX_BODY = MAX_UPLOAD * 4 // 3 + 4096
 MAX_RESPONSE = 512 * 1024
+UNKNOWN = "The result is not known: the service did not answer in time. Check the document list before trying again."
 DOWN = ("dependency_down", "Documents are not available right now. Nothing was changed.")
 # what the knowledge service may refuse with -> (the person's message, the registered audit reason)
 REFUSALS = {
@@ -102,6 +103,10 @@ def approver_name(user) -> str:
     return name if APPROVER.fullmatch(name) else f"user-{user.id}"
 
 
+def fail_reason(e: ApiError) -> str:
+    return "outcome unknown" if e.code == "outcome_unknown" else "write failed"
+
+
 def build_router(cfg: DocumentsConfig) -> APIRouter:
     r = APIRouter(prefix="/api")
     limiter = RateLimit(time.time, limit=10)   # uploads and approvals together: 10 a minute per session
@@ -114,6 +119,8 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
                 resp = await cfg.client.request(method, path, headers=inject_headers({}), **kw)
         except httpx.HTTPError as e:
             log.warning(json.dumps({"event": "documents_upstream_failed", "error_type": type(e).__name__}))
+            if method != "GET" and isinstance(e, httpx.TimeoutException):   # the service may have finished after we gave up
+                raise ApiError(503, "outcome_unknown", UNKNOWN) from None
             raise ApiError(503, *DOWN) from None
         if resp.status_code not in (200, 404, 422) or len(resp.content) > MAX_RESPONSE:
             log.warning(json.dumps({"event": "documents_upstream_failed", "status": resp.status_code}))
@@ -167,8 +174,8 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
         audit(ctx, who.user.id, "document.upload", res, "attempt", "ok")
         try:
             resp = await call(request, "POST", "/documents", json=body.model_dump())
-        except ApiError:
-            audit(ctx, who.user.id, "document.upload", res, "failure", "write failed")
+        except ApiError as e:
+            audit(ctx, who.user.id, "document.upload", res, "failure", fail_reason(e))
             raise
         if resp.status_code != 200:
             err, reason = refusal(resp)
@@ -176,8 +183,8 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
             raise err
         try:
             out = parse(Uploaded, resp)
-        except ApiError:
-            audit(ctx, who.user.id, "document.upload", res, "failure", "write failed")
+        except ApiError as e:
+            audit(ctx, who.user.id, "document.upload", res, "failure", fail_reason(e))
             raise
         audit(ctx, who.user.id, "document.upload", f"{res}:{out['upload_sha256'][:16]}", "success", "ingested")
         return out
@@ -196,8 +203,8 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
             resp = await call(request, "POST", f"/documents/{doc_id}/approve", json={"approved_by": approver_name(who.user)})
             if resp.status_code == 200:
                 out = parse(Detail, resp)
-        except ApiError:
-            audit(ctx, who.user.id, "document.approve", res, "failure", "write failed")
+        except ApiError as e:
+            audit(ctx, who.user.id, "document.approve", res, "failure", fail_reason(e))
             raise
         if resp.status_code != 200:
             err, reason = refusal(resp)
@@ -210,11 +217,14 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
     async def reject(doc_id: str, request: Request, who: Subject = Depends(require("document.approve"))):
         check_id(doc_id)
         ctx, res = request.app.state.ctx, f"document:{doc_id}"
+        if not limiter.allow(who.sid):
+            audit(ctx, who.user.id, "document.reject", res, "denied", "rate_limit")
+            raise ApiError(429, "rate_limited", "Too many document actions. Try again in a minute.", headers={"Retry-After": "60"})
         audit(ctx, who.user.id, "document.reject", res, "attempt", "ok")
         try:
             resp = await call(request, "DELETE", f"/documents/{doc_id}")
-        except ApiError:
-            audit(ctx, who.user.id, "document.reject", res, "failure", "write failed")
+        except ApiError as e:
+            audit(ctx, who.user.id, "document.reject", res, "failure", fail_reason(e))
             raise
         if resp.status_code != 200:
             err, reason = refusal(resp)

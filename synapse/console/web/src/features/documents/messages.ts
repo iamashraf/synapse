@@ -60,5 +60,6 @@ export const messages = {
     approvedDone: 'Approved. The knowledge agent can now find it.',
     rejectedDone: 'Rejected. The draft is deleted.',
     failedTitle: 'Nothing was changed.',
+    unknownTitle: 'The result is not known.',
   },
 };

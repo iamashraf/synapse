@@ -12,7 +12,7 @@ type Open = 'approve' | 'reject' | null;
 
 function Failure({ error }: { readonly error: unknown }) {
   return (
-    <Banner tone="danger" title={m.detail.failedTitle}>
+    <Banner tone="danger" title={isApiError(error) && error.code === 'outcome_unknown' ? m.detail.unknownTitle : m.detail.failedTitle}>
       {isApiError(error) && error.serverMessage !== undefined ? <UntrustedText text={error.serverMessage} srLabel="Server message: " /> : m.upload.notIt}
       {isApiError(error) && error.ref !== undefined && <> <IdText value={error.ref} label="reference" copy /></>}
     </Banner>

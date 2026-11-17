@@ -101,9 +101,10 @@ class DocStore:
                 src.write_bytes(data)
                 try:
                     r = subprocess.run([sys.executable, "-m", "synapse.knowledge.docjob", str(src), str(self.drafts), audience, PENDING, today.isoformat()],
-                                       cwd=tmp, env={"PYTHONPATH": str(Path(passages.__file__).parents[2]), "PATH": os.defpath},
+                                       cwd=tmp, env={"PYTHONPATH": str(Path(passages.__file__).parents[2]), "PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1"},
                                        capture_output=True, timeout=PARSE_TIMEOUT, text=True)
                 except subprocess.TimeoutExpired:
+                    (self.drafts / f".{stem}.ingest").unlink(missing_ok=True)   # the killed child's half file
                     raise DocRefused("timeout") from None
             if r.returncode == 2:
                 raise DocRefused(r.stdout.strip() if r.stdout.strip() in REFUSALS else "invalid document")
@@ -114,7 +115,7 @@ class DocStore:
 
     def approve(self, doc_id: str, approver: str, rebuild) -> dict:
         """Move the draft into the approved folder as `approver` and rebuild the index; if the rebuild fails the draft stays and nothing is approved."""
-        if not re.fullmatch(passages._APPROVER, approver):
+        if not re.fullmatch(passages._APPROVER, approver) or approver == PENDING:
             raise DocRefused("invalid document")
         with self._lock:
             found = self._find(doc_id)
@@ -138,7 +139,10 @@ class DocStore:
                 raise DocRefused("write failed") from None
             finally:
                 tmp.unlink(missing_ok=True)
-            found[1].unlink()
+            try:
+                found[1].unlink(missing_ok=True)
+            except OSError:   # approved and live; a draft left behind is listed again and a second approve answers already exists
+                pass
             return {**_meta(dest), "status": "approved", "builtin": False}
 
     def reject(self, doc_id: str) -> None:

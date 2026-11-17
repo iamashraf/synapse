@@ -69,7 +69,7 @@ function Upload() {
       <div aria-live="polite">
         {done !== null && <Banner tone="verified" title={m.upload.doneTitle}>{m.upload.done(done)}</Banner>}
         {err !== null && (
-          <Banner tone="danger" title={m.upload.refusedTitle}>
+          <Banner tone="danger" title={isApiError(err) && err.code === 'outcome_unknown' ? m.detail.unknownTitle : m.upload.refusedTitle}>
             {isApiError(err) && err.serverMessage !== undefined ? <UntrustedText text={err.serverMessage} srLabel="Server message: " /> : m.upload.notIt}
             {isApiError(err) && err.ref !== undefined && <> <IdText value={err.ref} label="reference" copy /></>}
           </Banner>

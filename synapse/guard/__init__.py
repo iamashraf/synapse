@@ -158,6 +158,9 @@ _S = r"[\s,.\-]+"
 _DATE = re.compile(rf"(?i){_B}(?:{_ORD}(?:{_S}(?:of|the))*{_S}{_DMONTH}|{_DMONTH}{_S}(?:the{_S})?{_ORD}){_YEAR}"
                    r"(?![\d:%]|\s*(?:[ap]\.?m|pounds?|quid|pence|p|gbp|usd|eur|dollars?|euros?|percent)\b)"
                    r"|(?<![\d/])(?:(?:1[3-9]|2\d|3[01])/(?:0?[1-9]|1[0-2])|(?:0?[1-9]|1[0-2])/(?:1[3-9]|2\d|3[01]))(?![\d/])")
+# A day and month with no year ("14 March", "the fourteenth of March", "March 14th"): readable in ordinary talk, withheld on a line about a
+# birth or while a cue is live for the call (a DOB or PIN being given piece by piece). The month word goes too, so the day cannot be read back.
+_DAYMONTH = re.compile(rf"(?i){_B}(?:{_ORD}(?:{_S}(?:of|the))*{_S}{_DMONTH}|{_DMONTH}{_S}(?:the{_S})?{_ORD}){_E}")
 # A line that is only numbers with at least one written digit ("4 8", "123", "twenty 1") is withheld whole: a PIN or OTP given in pieces,
 # or a bare CVV. shortcut: lines of number words only ("four eight") are not, "one two three" and "ten" are pinned readable; upgrade with
 # per-call state (the agent just asked for a PIN).
@@ -171,7 +174,7 @@ def _weight(item: str) -> int:
     return len(item) if item[0].isdigit() else 1 if _ONES_RE.fullmatch(item) else 2
 
 
-def redact_keypad(text: str, min_digits: int = 4, bare: bool = True) -> str:
+def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool = False) -> str:
     """Mask a keypad factor (a card's last 4, a PIN) before text is stored or recalled.
 
     The text is normalised first (NFKC, so fullwidth and other Unicode digits become ASCII; format characters such as
@@ -185,6 +188,7 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True) -> str:
     ("one two three four people"). Failing safe costs a masked year; a missed factor costs a leaked one.
     `min_digits` lowers the bar (1 masks every run, for text that is still being spoken). A line of only numbers with a digit
     in it ("4 8", "123") is withheld whole; `bare=False` turns that off, for a JSON number that is not speech.
+    A year-less date ("14 March") is withheld when `dates` is set or the line talks about a birth.
     "double" or "triple" before one digit or digit word counts as 2 or 3 digits ("double four eight two").
     Not caught: digits split across two writes, digits with other words between them ("four, then eight, ..."),
     and homophones ("for", "to")."""
@@ -227,6 +231,7 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True) -> str:
     text = "\n".join(cue_line(line) for line in _DOB.sub("[number withheld]", text).split("\n"))
     index(text)
     text = _DATE.sub(date, text)
+    text = "\n".join(_DAYMONTH.sub("[number withheld]", l) if dates or _BIRTH.search(l) else l for l in text.split("\n"))  # what _DATE left: no year
     index(text)
     return _RUN.sub(mask, text)
 
@@ -288,7 +293,8 @@ class _CueState:
     def step(self, call_id: str, text: str) -> bool:
         """One final line of the call: True when an earlier cue is still live for it. A line that carries a cue renews the window."""
         t = self.clock()
-        cue = bool(_CUE.search(unicodedata.normalize("NFKC", text)) or _CARD_CUE.search(unicodedata.normalize("NFKC", text)))
+        n = unicodedata.normalize("NFKC", text)
+        cue = bool(_CUE.search(n) or _CARD_CUE.search(n) or _BIRTH.search(n))
         with self.lock:
             while self.d and next(iter(self.d.values()))[1] <= t:
                 self.d.popitem(last=False)
@@ -319,5 +325,8 @@ def mask_display(text: str, call_id: str | None = None) -> str:
     unchanged. Do not pass ids (a 32-hex call id would be partly rewritten): show those as they are, by key.
     With a call_id, call it ONCE per final line of that call (it counts lines): while a cue (pin, otp, cvv, card number...) is
     live for the call, every number or number word in the line is withheld, whoever said it. Without one, bare short numbers stay readable."""
-    strict = bool(call_id) and cue_state.step(call_id, text)
-    return mask_output(redact_keypad(redact_secrets(text), 1 if strict else 4))
+    try:
+        strict = bool(call_id) and cue_state.step(call_id, text)
+    except Exception:  # unknown state: mask (fail closed); nothing about the text is logged
+        strict = True
+    return mask_output(redact_keypad(redact_secrets(text), 1 if strict else 4, dates=strict))

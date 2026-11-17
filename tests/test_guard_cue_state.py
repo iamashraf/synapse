@@ -123,3 +123,36 @@ def test_cue_from_other_speaker_turn_counts():
     add_line(lines, "agent", "say your pin", 0, "t", call_id="c")
     add_line(lines, "person", "four eight", 1, "t", call_id="c")
     assert lines[1]["text"] == W
+
+
+# --- cross-turn: year-less dates and bare "code 12" in a cue context
+@pytest.mark.parametrize("cue", ["what is your date of birth", "say your pin", "your one-time code please"])
+@pytest.mark.parametrize("said", ["14 March", "the fourteenth of March", "March 14th", "code 12", "the first is 4 8"])
+def test_cue_context_withholds_yearless_date_and_short_code(cue, said):
+    mask_display(cue, "c")
+    out = mask_display(said, "c")
+    assert W in out and not any(c.isdigit() for c in out) and not any(w in out.lower() for w in ("march", "fourteenth", "14", "12")), out
+
+
+@pytest.mark.parametrize("said", ["my date of birth is 14 March", "I was born on the fourteenth of March", "birthday is March 14th"])
+def test_birth_line_withholds_yearless_date_alone(said):
+    assert W in mask_display(said) and "March" not in mask_display(said)
+
+
+@pytest.mark.parametrize("said", ["on 14 March I called", "the 14th of March", "code 12", "I will march on Monday", "may I ask", "see you 5 May at 10"])
+def test_no_cue_dates_and_short_codes_stay_readable(said):
+    assert mask_display(said, "c") == said == mask_display(said)
+
+
+def test_window_ends_for_dates():
+    mask_display("your date of birth", "c")
+    cue_state.t[0] = 31
+    assert mask_display("14 March", "c") == "14 March"
+
+
+def test_unknown_state_fails_closed(monkeypatch):
+    def boom(*a):
+        raise RuntimeError
+    monkeypatch.setattr(cue_state, "step", boom)
+    assert W in mask_display("code 12", "c") and "March" not in mask_display("14 March", "c")
+    assert mask_display("hello", None) == "hello"

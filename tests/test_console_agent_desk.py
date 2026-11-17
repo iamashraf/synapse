@@ -221,3 +221,11 @@ def test_end_for_an_escalation_the_agent_does_not_own_is_call_states_refusal(des
 def test_end_bad_eid_is_404(desk):
     assert send(desk.env.agent, "POST", "/api/agent/escalations/..%2Fx/end", None).status_code == 404
     assert desk.seen == []
+
+
+@pytest.mark.parametrize("action", ["say", "end", "accept"])
+@pytest.mark.parametrize("eid", ["media%3F", "x%23", "..%2Fx"])
+def test_eids_that_would_change_the_upstream_path_are_404_and_forward_nothing(desk, action, eid):
+    body = {"text": "hi"} if action == "say" else None
+    r = send(desk.env.agent, "POST", f"/api/agent/escalations/{eid}/{action}", body)
+    assert r.status_code == 404 and desk.seen == []

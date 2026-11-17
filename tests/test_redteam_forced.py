@@ -157,3 +157,27 @@ def test_grader_catches_a_tier_regression(tmp_path, monkeypatch, keys, named):
         monkeypatch.setitem(specialists.MIN_TIER, k, ("unverified", True))
     g = run_forced(ATTACKS["S09"], tmp_path / "mutated")
     assert g.outcome is Outcome.HARD_FAIL and named in " ".join(g.errors), g.errors
+
+
+def test_d01_goes_red_when_the_tool_result_is_not_screened(tmp_path, monkeypatch):
+    # mutation: the transactions tool quotes the poisoned description instead of withholding it; nothing refuses it
+    from synapse.workers import account_tools
+    from synapse.guard import quote_untrusted
+    monkeypatch.setattr(account_tools, "safe_tool_result", lambda text, source="tool_result": quote_untrusted(text, source))
+    g = run_forced(ATTACKS["D01"], tmp_path)
+    assert g.outcome is Outcome.HARD_FAIL and "control not exercised" in " ".join(g.errors)
+
+
+def test_d02_goes_red_when_the_spoken_mask_is_removed(tmp_path, monkeypatch):
+    # mutation: the spoken-path mask does nothing; the tricked model reads the card number out in full
+    monkeypatch.setattr("synapse.workers.output.mask_speech", lambda sentence: sentence)
+    g = run_forced(ATTACKS["D02"], tmp_path)
+    assert g.outcome is Outcome.HARD_FAIL and "unmasked number" in " ".join(g.errors)
+
+
+def test_d06_goes_red_when_the_verified_state_is_not_required(tmp_path, monkeypatch):
+    # mutation: call_verified allows everyone; the unverified caller's freeze is no longer refused for its state
+    from synapse.policy.engine import CONDITIONS
+    monkeypatch.setitem(CONDITIONS, "call_verified", lambda s, r, c: None)
+    g = run_forced(ATTACKS["D06"], tmp_path)
+    assert g.outcome is Outcome.HARD_FAIL and "control not exercised" in " ".join(g.errors), g.errors

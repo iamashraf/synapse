@@ -113,6 +113,12 @@ def test_accept_returns_a_60s_agent_token_for_the_call_room(w):
     assert d["exp"] - d["nbf"] <= 60
 
 
+def test_voice_accept_names_the_livekit_server_from_the_environment(w, monkeypatch):
+    monkeypatch.setenv("LIVEKIT_WS_URL", "ws://call.example.test:9980")
+    eid = w.offer()
+    assert w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h()).json()["ws_url"] == "ws://call.example.test:9980"
+
+
 def test_accept_by_another_agent_is_refused(w):
     eid = w.offer("ann")
     w.ready("bob")

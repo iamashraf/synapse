@@ -2,6 +2,7 @@
 ESCALATION_HUMANS=1. X-Staff-Token proves the gateway; X-Staff-User names the signed-in console user the gateway vouches for."""
 import asyncio
 import logging
+import os
 import re
 import secrets
 import threading
@@ -304,7 +305,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                 if e.kind == "chat":  # a chat caller has no room track to wait for: the person is live at accept
                     m = eng.track_seen(e.call_id)
             out = {"eid": m.eid, "state": m.state, "token": None if e.kind == "chat" else token, "room": f"call-{e.call_id}", "identity": f"{AGENT_PREFIX}{user}",
-                   "kind": e.kind}
+                   "kind": e.kind, "ws_url": os.environ.get("LIVEKIT_WS_URL")}  # the same setting the caller's page is given
             if e.kind == "chat":  # the desk sees the chat so far, masked as the caller's own stream masks it
                 call = ctx.fresh(e.call_id)
                 secrets_ = (call.get("keypad_token", ""), call.get("worker_token", ""))

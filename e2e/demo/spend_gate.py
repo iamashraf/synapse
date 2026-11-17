@@ -3,7 +3,7 @@ import contextlib, fcntl, math, os, re, sys, time, uuid
 from pathlib import Path
 
 LEDGER = Path("/Users/USER/github_space/synapse/notes/sdd/reports/demo-spend.md")
-APPROVED_CAP_USD = 8  # same approved cap as the integration-3 live-run guard (e2e/lib/live-run.mjs)
+APPROVED_CAP_USD = 20  # same approved cap as the integration-3 live-run guard (e2e/lib/live-run.mjs)
 CALLS_MADE = 0  # calls reserved by this process; gate refuses once it reaches --max-calls
 
 
@@ -88,7 +88,7 @@ def reservation(line, live, env=os.environ, max_calls=1, path=None, init=False, 
     if not path.exists():
         if not init:
             sys.exit(f"refused: spend file {path} is missing: refusing (pass --init-ledger only for the very first run, with the owner's say)")
-        path.write_text("Total after init: 0 harness calls, ~$0.00 est. of $8.\n")
+        path.write_text("Total after init: 0 harness calls, ~$0.00 est. of $20.\n")
     with open(path, "r+") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         gate(live, env, CALLS_MADE, max_calls, ledger_total(f.read(), path), est, cap)

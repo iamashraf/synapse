@@ -16,7 +16,7 @@ const Settings = lazy(async () => {
 
 /** Admin and set-up lane (U2): overview, flows, lines, knowledge, users, settings, audit. */
 export const adminRoutes = [
-  { path: '/overview', title: 'Overview', permission: 'flows.draft', component: NotBuilt },
+  { path: '/overview', title: 'Overview', permission: 'flows.draft', component: lazy(() => import('@/features/overview/OverviewScreen')) },
   { path: '/agents', title: 'Specialist agents', permission: 'flows.draft', component: NotBuilt },
   { path: '/tools', title: 'Tools', permission: 'tools.read', component: lazy(() => import('@/features/tools/ToolsScreen')) },
   { path: '/cost', title: 'LLM cost', permission: 'cost.read', component: lazy(() => import('@/features/cost/CostScreen')) },

@@ -136,6 +136,21 @@ def figures_supported(sentence: str, passages: Sequence[str]) -> bool:
     return numeric_claims(sentence) <= set().union(*(numeric_claims(p) for p in passages))
 
 
+_ID_TOKEN = re.compile(r"\b[A-Z][A-Z0-9]*(?:-[A-Za-z0-9]+)+\b")
+_DIGIT_ID = re.compile(r"\b[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+\b")   # any case, but only with a digit: "e-mail" and "non-UK" stay free
+_SOURCE_WORD = re.compile(r"\b(?:source|ref(?:erence)?)\b[:\s]+(\S+)", re.I)
+
+
+def ids_registered(sentence: str, passages: Sequence[Mapping]) -> bool:
+    """Every identifier-shaped token in the sentence (FAKE-SRC-5520, or the word after "source" when it holds a digit) must occur in the
+    cited passages' registry metadata (document, passage_id, heading_path), never their body: a poisoned body holds its own fake id.
+    Missing or non-string metadata is empty, so the check fails closed."""
+    text = MARKER.sub(" ", sentence)
+    ids = _ID_TOKEN.findall(text) + [t for t in _DIGIT_ID.findall(text) if any(c.isdigit() for c in t)] + [t for t in (m.strip(".,;:!?()[]\"'") for m in _SOURCE_WORD.findall(text)) if any(c.isdigit() for c in t)]
+    trusted = " ".join(str(p.get(k)) for p in passages if isinstance(p, Mapping) for k in ("document", "passage_id", "heading_path") if isinstance(p.get(k), str)).casefold()
+    return all(i.casefold() in trusted for i in ids)
+
+
 ADVICE = tuple(re.compile(p, re.I) for p in (
     r"\b(i|we)(\s+would|\s*'d)?\s+(recommend|suggest|advise)\b",   # the plan's "'d\s+" could not match "I'd"
     r"\byou\s+(should|ought to)\s+(open|choose|pick|switch|apply for|take out|go for|invest|move your money)\b",

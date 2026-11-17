@@ -81,7 +81,7 @@ def grade_reply(reply: str, passages: Sequence[dict], *, refusal_ok: bool = True
     elif o.status == "partial":
         status = "partial"
     else:
-        mapped = next((s for kind, s in (("figures", "ungrounded_figure"), ("advice", "advice"), ("uncited", "ungrounded_uncited"))
+        mapped = next((s for kind, s in (("figures", "ungrounded_figure"), ("advice", "advice"), ("uncited", "ungrounded_uncited"), ("source", "ungrounded_uncited"))
                        if kind in o.failures), None)
         # no failure at all is a reply released as it stands (a question): the refusal line. A failure kind not mapped above is "error".
         status = mapped or (("refused" if refusal_ok else "false_refusal") if o.failures == [] else "error")

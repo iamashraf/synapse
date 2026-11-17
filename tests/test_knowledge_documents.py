@@ -215,10 +215,15 @@ def test_non_string_filename_is_422(env):
 
 
 def test_oversize_is_refused_before_anything_is_written(env):
-    big = "# Big\n\n" + "a" * (docstore.MAX_UPLOAD + 10)
+    assert docstore.MAX_UPLOAD == 2_000_000   # the pinned cap
+    big = "# Big\n\n" + "a" * 2_000_010
     r = env.up(name="big.md", content=big)
     assert r.status_code in (413, 422) and not env.drafts.exists()
-    assert env("POST", "/documents", json_body={"filename": "big.md", "content_b64": "A" * (docstore.MAX_UPLOAD * 2), "audience": "public"}).status_code in (413, 422)
+    assert env("POST", "/documents", json_body={"filename": "big.md", "content_b64": "A" * 4_000_000, "audience": "public"}).status_code in (413, 422)
+    exact = env("POST", "/documents", json_body={"filename": "big.md", "content_b64": b64("# Big\n\n" + "a" * (2_000_000 - 7)), "audience": "public"})
+    assert exact.status_code == 200   # the cap is on the decoded bytes, and 2,000,000 passes
+    one_over = env("POST", "/documents", json_body={"filename": "over.md", "content_b64": b64("# Big\n\n" + "a" * (2_000_000 - 6)), "audience": "public"})
+    assert one_over.status_code == 422 and one_over.json() == {"detail": "too large"}
 
 
 def test_text_over_the_char_cap_is_refused(env, monkeypatch):

@@ -1097,3 +1097,11 @@ def test_prefetch_masks_raw_pii_before_it_leaves_the_process(tmp_path):  # the g
     h.runner.run(h.session.current_agent.prefetch("my card 4111 1111 1111 1111 pin 4821 was stolen"))
     sent = h.knowledge.calls[0][0]
     assert "[number withheld]" in sent and "4111" not in sent and "4821" not in sent
+
+
+def test_specialist_tier_refusal_hint_names_front_door_not_verify_caller(tmp_path, placement):
+    """Live finding 5: the products agent has no verify_caller, so the refusal hint must tell it to go back to the front door."""
+    h = kharness(tmp_path, knowledge={"my card is lost": ISA}, responses=[call("my card is lost", "transfer", target="lost_card"), say("my card is lost", "ok")])
+    h.run("my card is lost")
+    outs = " ".join(str(i.output) for r in h.llm.requests for i in r.items if i.type == "function_call_output")
+    assert "front_door" in outs and "verify_caller" not in outs and "must verify first" in outs

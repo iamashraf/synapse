@@ -1,0 +1,38 @@
+import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { apiQuery, endpoints, request } from '@/api';
+
+export const OFFER_POLL_MS = 3000;
+/** call-state signs an agent out after 45 s without a heartbeat. */
+export const HEARTBEAT_MS = 15_000;
+
+/** The offers for this agent. Only polls while the agent is Ready and holds no call. */
+export function useOffers(enabled: boolean) {
+  return useQuery({ ...apiQuery(endpoints.agentOffers), enabled, refetchInterval: enabled ? OFFER_POLL_MS : false, staleTime: 0 });
+}
+
+/** One call with its masked transcript. Live events patch this same cache entry (live/cache.ts). */
+export function useCallTranscript(id: string) {
+  return useQuery(apiQuery(endpoints.call, { params: { id } }));
+}
+
+/** Keeps the agent signed in to call-state while not Offline. A missed beat is retried by the next one. */
+export function useHeartbeat(on: boolean, every = HEARTBEAT_MS): void {
+  useEffect(() => {
+    if (!on) return;
+    const beat = () => { request(endpoints.agentHeartbeat).catch(() => undefined); };
+    beat();
+    const timer = setInterval(beat, every);
+    return () => { clearInterval(timer); };
+  }, [on, every]);
+}
+
+/** Epoch ms, refreshed every second, for the offer countdown. */
+export function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => { setNow(Date.now()); }, 1000);
+    return () => { clearInterval(timer); };
+  }, []);
+  return now;
+}

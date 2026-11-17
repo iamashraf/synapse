@@ -44,14 +44,14 @@ class Monitors:
         self.seq = 0
 
     def _try(self, call_id, ident, mode) -> bool:
-        try:
-            self.revoke_one(f"call-{call_id}", ident)
-            if mode == "whisper":
-                self.revoke_one(f"call-{call_id}-aside", ident)
-            return True
-        except Exception as exc:
-            log.error("monitor removal failed: %s", type(exc).__name__)
-            return False
+        ok = True
+        for room in (f"call-{call_id}", f"call-{call_id}-aside") if mode == "whisper" else (f"call-{call_id}",):
+            try:
+                self.revoke_one(room, ident)  # each room is tried: a failure in one must not leave the publisher in the other
+            except Exception as exc:
+                log.error("monitor removal failed: %s", type(exc).__name__)
+                ok = False
+        return ok
 
     @staticmethod
     def _ident(staff, e):
@@ -59,7 +59,7 @@ class Monitors:
 
     def _owe(self, call_id, staff, e, now, later=LATER):
         """(under the lock) a removal is owed for this entry: tried at the next sweep, repeated after the token lifetimes."""
-        self.pending.append({"call": call_id, "ident": self._ident(staff, e), "mode": e["mode"], "retry": now, "fails": 0, "later": list(later)})
+        self.pending.append({"call": call_id, "ident": self._ident(staff, e), "mode": e["mode"], "retry": now, "fails": 0, "later": list(later), "done": False})
 
     def start(self, call_id, staff, mode, *, role, live, human):
         """-> {mode, tokens: {room: jwt}}, or Denied(code). `live`: a voice call that has not ended. `human`: the staff id of the person live on it, or None."""
@@ -89,7 +89,9 @@ class Monitors:
                 raise Denied("rate_limited")
             mine = self.open.get(call_id, {})
             old = mine.get(staff)
-            if old is None and len(mine) >= MAX_MONITORS:
+            stuck = sum(1 for p in self.pending if p["call"] == call_id and not p["done"] and p["fails"] > 0)  # still in the room: LiveKit would not remove them
+            live = len(mine) + stuck
+            if live >= MAX_MONITORS and (old is None or stuck):  # a replacement is fine unless removals are already failing here
                 raise Denied("monitor_busy")
             if call_id not in self.open and len(self.open) >= MAX_CALLS:
                 raise Denied("monitor_busy")
@@ -155,7 +157,7 @@ class Monitors:
             self.open.pop(call_id, None)
         now = self.clock()
         later = list(LATER)
-        self.pending.append({"call": call_id, "ident": self._ident(staff, e), "mode": e["mode"], "retry": now + later.pop(0), "fails": 0, "later": later})
+        self.pending.append({"call": call_id, "ident": self._ident(staff, e), "mode": e["mode"], "retry": now + later.pop(0), "fails": 0, "later": later, "done": True})
 
     def sweep(self):
         """Remove what lapsed, ended or is stopping, and the repeat removals that are due. A failure keeps the work with a backoff;
@@ -200,7 +202,9 @@ class Monitors:
                         p["fails"] += 1
                         p["retry"] = now + min(2 ** p["fails"], 30)
                         self.pending.append(p)
-                    elif p["later"]:
+                    else:
+                        p["done"] = True
+                    if ok and p["later"]:
                         p["retry"], p["fails"] = now + p["later"].pop(0), 0
                         self.pending.append(p)
             with self.lock:

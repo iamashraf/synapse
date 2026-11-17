@@ -532,3 +532,74 @@ def test_the_owed_removals_are_bounded(monkeypatch):
     with pytest.raises(staff_listen.Denied) as d:
         go(m, "sue")
     assert d.value.code == "unavailable"
+
+
+def test_a_lapsed_monitor_deleted_by_another_supervisors_start_is_still_removed():
+    m, t, gone = bare()
+    go(m, "a")
+    first = f"monitor-a-{m.open['c' * 32]['a']['n']}"
+    t[0] += staff_listen.LEASE + 1
+    go(m, "b")  # a's slot is freed here ...
+    m.sweep()  # ... and the removal it owes happens
+    assert ("call-" + "c" * 32, first) in gone
+
+
+def test_the_sweep_runs_even_when_the_escalation_tick_always_fails(w):
+    import threading
+    from synapse.callstate import staff_escalation as se
+    hit, eng = threading.Event(), w.app.state.escalation
+    eng.sweep_monitors = hit.set
+    def bad():
+        raise RuntimeError("tick")
+    eng.tick = bad
+    stop = se.start_ticker(eng, interval=0.01)
+    try:
+        assert hit.wait(3)
+    finally:
+        stop()
+
+
+def test_sessions_that_could_not_be_removed_still_count_against_the_cap():
+    def rv(room, ident):
+        raise RuntimeError("down")
+    m, t, gone = bare(rv)
+    go(m, "a")
+    go(m, "b")
+    t[0] += staff_listen.LEASE + 1
+    go(m, "c")  # a and b lapse: their slots free, removal owed
+    m.sweep()  # fails: both are still in the room
+    for who in ("d", "e"):
+        with pytest.raises(staff_listen.Denied) as d:
+            go(m, who)
+        assert d.value.code == "monitor_busy"
+    with pytest.raises(staff_listen.Denied):
+        go(m, "c")  # nor can the registered one pile another session on top while removals are failing
+
+
+def test_a_supervisor_cannot_pile_up_sessions_by_restarting_during_an_outage():
+    def rv(room, ident):
+        raise RuntimeError("down")
+    m, t, gone = bare(rv)
+    outcomes = []
+    for _ in range(6):
+        try:
+            go(m, "sue")
+            outcomes.append("ok")
+        except staff_listen.Denied as d:
+            outcomes.append(d.code)
+        t[0] += 3
+        m.sweep()
+    assert outcomes.count("ok") <= 3 and "monitor_busy" in outcomes
+
+
+def test_both_rooms_are_tried_when_the_first_removal_fails():
+    seen = []
+    def rv(room, ident):
+        seen.append(room)
+        if not room.endswith("-aside"):
+            raise RuntimeError("down")
+    m, t, gone = bare(rv)
+    m.start("c" * 32, "sue", "whisper", role="supervisor", live=True, human="ann")
+    with pytest.raises(staff_listen.Denied):
+        m.stop("c" * 32, "sue")
+    assert seen == ["call-" + "c" * 32, "call-" + "c" * 32 + "-aside"]

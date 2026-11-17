@@ -107,11 +107,11 @@ def start_ticker(eng: EscalationEngine, interval: float = 1.0):
     def loop():
         sweeper = threading.Thread()
         while not stop.wait(interval):
+            if (sweep := getattr(eng, "sweep_monitors", None)) is not None and not sweeper.is_alive():  # before and apart from the tick: a failing tick must not stop removals
+                sweeper = threading.Thread(target=sweep, name="monitor-sweep", daemon=True)  # LiveKit calls never hold up the escalation tick
+                sweeper.start()
             try:
                 eng.tick()
-                if (sweep := getattr(eng, "sweep_monitors", None)) is not None and not sweeper.is_alive():
-                    sweeper = threading.Thread(target=sweep, name="monitor-sweep", daemon=True)  # LiveKit calls never hold up the escalation tick
-                    sweeper.start()
                 if time.monotonic() - last_purge[0] >= PURGE_EVERY_S:
                     last_purge[0] = time.monotonic()
                     log.info("chat text purge blanked %d directives", eng.purge_text(eng.clock() - CHAT_TEXT_DAYS * 86400))

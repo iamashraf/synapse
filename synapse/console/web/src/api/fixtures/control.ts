@@ -2,9 +2,9 @@
  * Fixture mode controls: which fake user is signed in, and how slow the fake server is.
  * Used by the role switcher and by tests. Nothing here ships in a normal build.
  */
-export type FixtureUserKey = 'agent' | 'supervisor' | 'admin' | 'admin+supervisor' | 'agent+supervisor';
+export type FixtureUserKey = 'agent' | 'supervisor' | 'admin' | 'admin+supervisor' | 'agent+supervisor' | 'superuser';
 
-export const fixtureUserKeys: readonly FixtureUserKey[] = ['agent', 'supervisor', 'admin', 'admin+supervisor', 'agent+supervisor'];
+export const fixtureUserKeys: readonly FixtureUserKey[] = ['agent', 'supervisor', 'admin', 'admin+supervisor', 'agent+supervisor', 'superuser'];
 
 function isUserKey(value: string | null): value is FixtureUserKey {
   return fixtureUserKeys.some((key) => key === value);

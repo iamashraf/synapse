@@ -906,9 +906,12 @@
         "additionalProperties": false,
         "properties": {
           "confirm": {
-            "const": true,
             "title": "Confirm",
             "type": "boolean"
+          },
+          "confirm_customer_id": {
+            "title": "Confirm Customer Id",
+            "type": "string"
           },
           "customer_id": {
             "pattern": "^C[0-9]{4}$",
@@ -918,7 +921,8 @@
         },
         "required": [
           "customer_id",
-          "confirm"
+          "confirm",
+          "confirm_customer_id"
         ],
         "title": "ErasureIn",
         "type": "object"

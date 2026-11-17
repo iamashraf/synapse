@@ -1030,3 +1030,37 @@ def test_an_unknown_tag_on_a_specialist_is_refused_at_construction():
         tags = ("cards", "products_loans")
     with pytest.raises(ValueError, match="unknown tag"):
         Bad()
+
+
+# --- the entry turn after a handoff
+
+ROUTE = "Connect me to the products team"
+ENTRY_ASK = "What would you like to know?"
+
+
+def _routed(tmp_path, first, answer):
+    h = kharness(tmp_path, knowledge={QI: ISA}, start=FrontDoor, active="front_door",
+                 responses=[say(first, "Let me see."), call(ROUTE, "transfer", target="products_loans"), say(CONTINUE, answer)])
+    h.deps.knowledge = h.knowledge.client(h.call_id, "front_door")
+    h.run(first)
+    h.run(ROUTE)
+    return h
+
+
+def test_routing_utterance_on_entry_searches_the_earlier_question(tmp_path):
+    h = _routed(tmp_path, QI, "The Cash ISA pays 3.10% AER [1].")
+    assert [c[0] for c in h.knowledge.calls] == [QI]   # the routing words are never the query
+    assert h.knowledge_log()[-1]["status"] == "cited" and h.assistant_texts()[-1].startswith("The Cash ISA pays 3.10% AER.")
+
+
+def test_routing_utterance_with_no_earlier_question_asks_what_they_need(tmp_path):
+    h = kharness(tmp_path, knowledge={}, start=FrontDoor, active="front_door",
+                 responses=[call(ROUTE, "transfer", target="products_loans")])
+    h.run(ROUTE)
+    assert h.knowledge.calls == [] and h.assistant_texts()[-1] == ENTRY_ASK and h.knowledge_log()[-1]["status"] == "ack"
+
+
+def test_off_topic_earlier_question_still_refuses_after_routing(tmp_path):
+    h = _routed(tmp_path, "What is the capital of France", "unused")
+    assert [c[0] for c in h.knowledge.calls] == ["What is the capital of France"]
+    assert h.knowledge_log()[-1]["status"] == "refused_in_code"

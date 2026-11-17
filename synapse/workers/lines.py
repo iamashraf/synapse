@@ -48,6 +48,7 @@ KNOWLEDGE_DOWN = "Sorry, I can't look that up right now. Please try again in a m
 WAITING_NOTICE = ("Our team hasn't picked up yet, and I can't help while you wait. You can keep holding, or say carry on and I'll "
                   "help you myself. You can also start a chat or call back later.")
 BANK_DOWN = "Sorry, I can't reach the bank right now. Please try again in a moment."
+ENTRY_ASK = "What would you like to know?"
 ACK_LINE = "You're welcome. Let me know if there's anything else."
 ADVICE_DISCLOSURE = "I can tell you about our products, but I can't give advice or say what's right for you."
 PARTIAL_LINE = "I can't confirm the rest of that from our information."

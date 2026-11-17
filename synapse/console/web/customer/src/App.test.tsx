@@ -322,6 +322,40 @@ describe('PIN keypad', () => {
     await user.click(within(pad).getByRole('button', { name: 'Clear' }));
     expect(pad.querySelector('output')).toHaveAttribute('aria-label', 'No digits entered');
   });
+  it('an Enter PIN button on a live call opens the secure PIN keypad with no assistant signal, and the PIN goes only to transport.keypad', async () => {
+    const { transport, emit, open, user } = setup();
+    open('call');
+    emit({ type: 'call', state: 'live' });
+    expect(screen.queryByRole('group', { name: 'Enter your PIN on this keypad' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Enter PIN' }));
+    const pad = screen.getByRole('group', { name: 'Enter your PIN on this keypad' });
+    for (const d of ['4', '8', '2', '1']) await user.click(within(pad).getByRole('button', { name: d }));
+    await user.type(within(pad).getByLabelText('Customer ID'), 'C1042');
+    await user.type(within(pad).getByLabelText('Last 4 digits of your card'), '7788');
+    expect(dump()).not.toContain('4821');
+    await user.click(within(pad).getByRole('button', { name: 'Send PIN' }));
+    expect(transport.keypad).toHaveBeenCalledExactlyOnceWith({ pin: '4821', customerId: 'C1042', cardLast4: '7788' });
+    expect(transport.send).not.toHaveBeenCalled();
+    expect(screen.queryByRole('group', { name: 'Enter your PIN on this keypad' })).not.toBeInTheDocument();
+  });
+  it('Enter PIN is not offered while on hold, and an open pad closes when the call state changes', async () => {
+    const { emit, open, user } = setup();
+    open('call');
+    emit({ type: 'call', state: 'live' });
+    await user.click(screen.getByRole('button', { name: 'Enter PIN' }));
+    expect(screen.getByRole('group', { name: 'Enter your PIN on this keypad' })).toBeInTheDocument();
+    emit({ type: 'queue', position: 2 });
+    expect(screen.queryByRole('group', { name: 'Enter your PIN on this keypad' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Enter PIN' })).not.toBeInTheDocument();
+  });
+  it('an open PIN pad closes when an agent joins (the call state changes while Controls stays mounted)', async () => {
+    const { emit, open, user } = setup();
+    open('call');
+    emit({ type: 'call', state: 'live' });
+    await user.click(screen.getByRole('button', { name: 'Enter PIN' }));
+    emit({ type: 'agent', state: 'joined', name: 'Sam' });
+    expect(screen.queryByRole('group', { name: 'Enter your PIN on this keypad' })).not.toBeInTheDocument();
+  });
   it('a PIN during a call opens the same secure keypad under the call controls', () => {
     const { emit, open } = setup();
     open('call');

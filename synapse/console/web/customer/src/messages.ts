@@ -35,7 +35,7 @@ export const MSG = {
   hold_note: 'You can switch to chat and keep your place.',
   agent_status: '{0} has joined the call', agent_note: '{0} has what you told us. You will not need to repeat yourself.',
   rec_h: 'Connection lost', rec_p: 'Trying to reconnect. Your call is paused and your place is kept.', rec_s: 'Reconnecting',
-  btn_mute: 'Mute', btn_unmute: 'Unmute', btn_kp: 'Keypad', btn_end: 'End call', btn_tochat: 'Continue in chat', btn_tocall: 'Call instead',
+  btn_mute: 'Mute', btn_unmute: 'Unmute', btn_kp: 'Keypad', btn_pin: 'Enter PIN', btn_end: 'End call', btn_tochat: 'Continue in chat', btn_tocall: 'Call instead',
   timer: 'Call length {0}', timer_paused: 'Call length {0}, paused',
   kp_h: 'Keypad', kp_dtmf: 'Use this for phone menus. Numbers you press are not saved.',
   kp_pin_h: 'Enter your PIN on this keypad',

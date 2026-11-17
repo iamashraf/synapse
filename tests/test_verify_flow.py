@@ -19,6 +19,7 @@ from livekit import rtc
 from synapse import specialists
 from synapse.demo_secrets import DEMO_DOBS, dob_patterns, scan
 from synapse.workers import lines
+from synapse.workers import verify as verify_mod
 from synapse.workers.base import resolve
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.verify import (CallerVoiceTask, DateOfBirthTask, VoiceCapture, build_verification,
@@ -393,7 +394,7 @@ async def test_a_failed_step_below_the_needed_tier_is_not_verified(tmp_path):
     h.spy._inner = _Wrap(h.real, RuntimeError("down"))
     llm = FakeLLM([call("verify me", "verify_caller", level="voice")])
     r = await h.run(FrontDoor(), [Speech("verify me", 0.5, 1.5), Speech(SAY_ID, 6.0, 8.5, tone(3))], llm=llm)
-    assert tool_outputs(r) == ["not verified: use the keypad"] and h.record()["tier"] == "unverified"
+    assert tool_outputs(r) == [verify_mod._NOT_VERIFIED_VOICE] and h.record()["tier"] == "unverified"
 
 
 @sync
@@ -401,7 +402,7 @@ async def test_verify_caller_service_down_is_not_verified(tmp_path):
     from session_harness import Down
     h = good(tmp_path, client=Down())
     await h._ready()
-    assert await run_verification(h.deps, "voice") == "not verified: use the keypad"
+    assert await run_verification(h.deps, "voice") == verify_mod._NOT_VERIFIED_VOICE
 
 
 @sync

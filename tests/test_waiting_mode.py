@@ -91,10 +91,11 @@ class Script:
     """directives() replays scripted answers (dict) or raises (Exception); then stops the pump."""
 
     def __init__(self, answers, stop):
-        self.answers, self.stop, self.afters = list(answers), stop, []
+        self.answers, self.stop, self.afters, self.modes = list(answers), stop, [], []
 
-    async def directives(self, after, wait):
+    async def directives(self, after, wait, mode=None):
         self.afters.append(after)
+        self.modes.append(mode)
         if not self.answers:
             self.stop.set()
             await asyncio.sleep(0)
@@ -147,9 +148,9 @@ async def _outage(answers):
     clock, spoken, modes, stop = Clock(), [], [], asyncio.Event()
 
     class C(Script):
-        async def directives(self, after, wait):
+        async def directives(self, after, wait, mode=None):
             clock.t += 30
-            return await super().directives(after, wait)
+            return await super().directives(after, wait, mode)
 
     async def say(t):
         spoken.append(t)
@@ -208,9 +209,9 @@ async def test_tool_sets_pump_mode_so_failed_polls_trip_the_fail_safe_back_to_ac
     clock, modes, stop = Clock(), [], asyncio.Event()
 
     class C(Script):
-        async def directives(self, after, wait):
+        async def directives(self, after, wait, mode=None):
             clock.t += 30
-            return await super().directives(after, wait)
+            return await super().directives(after, wait, mode)
 
     async def say(t):
         pass
@@ -250,3 +251,8 @@ async def test_a_dead_pump_task_hands_the_call_back_to_active(caplog):
     await asyncio.gather(t, return_exceptions=True)
     await asyncio.sleep(0)
     assert modes == ["active"] and "KeyError" in caplog.text
+
+
+async def test_pump_sends_its_known_mode_so_a_hand_back_wakes_the_poll():
+    pump, client, _, modes = await run_pump([ans("passive"), ans("active")])
+    assert client.modes[:3] == ["active", "passive", "active"] and modes[:2] == ["passive", "active"]

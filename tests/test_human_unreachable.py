@@ -35,7 +35,7 @@ class Client:
             raise RuntimeError("no route")
         return self.answer
 
-    async def directives(self, after, wait):
+    async def directives(self, after, wait, mode=None):
         await asyncio.sleep(0.01)  # a real poll yields
         if self.polled is None:
             raise RuntimeError("down")

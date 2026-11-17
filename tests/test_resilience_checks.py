@@ -202,7 +202,7 @@ def test_B_the_pump_keeps_polling_after_call_state_errors():
         def __init__(self):
             self.n = 0
 
-        async def directives(self, after, wait):
+        async def directives(self, after, wait, mode=None):
             self.n += 1
             if self.n < 3:
                 raise httpx.ConnectError("down")

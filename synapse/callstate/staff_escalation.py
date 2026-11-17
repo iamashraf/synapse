@@ -467,14 +467,16 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             return relay(call_id, body.identity, body.event)
 
     @w.get("/calls/{call_id}/directives")
-    async def directives(call_id: str, after: int = Query(0, ge=0), wait: float = Query(0, ge=0, le=30, allow_inf_nan=False), authorization: str = Header(""),
+    async def directives(call_id: str, after: int = Query(0, ge=0), wait: float = Query(0, ge=0, le=30, allow_inf_nan=False),
+                   mode: str | None = Query(None, pattern="^(active|waiting|passive)$"), authorization: str = Header(""),
                    _gate=ctx.gate("escalation.read")):
         ctx.worker_call(call_id, authorization)
         end = time.monotonic() + wait
         while True:  # polls the store without holding the lock between reads
             out = await asyncio.to_thread(eng.directive_json, call_id, after)
-            if out or time.monotonic() >= end:
-                return {"directives": out, "mode": await asyncio.to_thread(eng.mode, call_id)}
+            now_mode = await asyncio.to_thread(eng.mode, call_id)
+            if out or time.monotonic() >= end or (mode is not None and now_mode != mode):  # a mode change (e.g. hand_back) wakes the poll
+                return {"directives": out, "mode": now_mode}
             await asyncio.sleep(0.25)
 
     r.routes.extend(w.routes)

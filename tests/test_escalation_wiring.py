@@ -135,7 +135,7 @@ async def test_pump_does_not_speak_over_a_line_in_progress():
     class C:
         n = 0
 
-        async def directives(self, after, wait):
+        async def directives(self, after, wait, mode=None):
             self.n += 1
             if self.n == 1:
                 return {"mode": "waiting", "directives": [{"seq": 1, "key": "queued"}, {"seq": 2, "key": "reassure"}]}

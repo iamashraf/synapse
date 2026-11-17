@@ -183,7 +183,7 @@ def test_entrypoint_attaches_on_pump_done_to_the_pump_task(monkeypatch):
     modes = []
 
     class DyingPump:
-        def __init__(self, client, say, on_mode):
+        def __init__(self, client, say, on_mode, **kw):
             self.on_mode = on_mode
 
         def consumed(self, seq):

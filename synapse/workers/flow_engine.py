@@ -86,7 +86,7 @@ class PositionView:
         `request_human` (the agent holds that tool only when a person edge or the humans flag gave it one)."""
         if self.type in ("action", "confirm"):  # call-state runs these; the model only answers a caller who talks
             return frozenset()
-        return frozenset(self.tools) | ({"transfer"} if self.handoffs else frozenset()) | {"request_human"}
+        return frozenset(self.tools) | ({"transfer"} if self.handoffs else frozenset()) | ({"request_human"} if self.agent else frozenset())
 
 
 class FlowRefused(Exception):

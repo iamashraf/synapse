@@ -1,0 +1,15 @@
+/* Documents list and detail. Tokens only. */
+.dc { display: grid; gap: var(--s-4); }
+.dc, .dc .panel { overflow-wrap: anywhere; }
+.dc-bar, .dc-head, .dc-pills { gap: var(--s-3); align-items: center; flex-wrap: wrap; }
+.dc-head h1 { margin: 0; font-size: var(--fs-lg); }
+.dc-form { display: grid; gap: var(--s-3); max-width: 32rem; }
+.dc-cols { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 900px) { .dc-cols { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
+.dc-aside { display: grid; gap: var(--s-4); min-width: 0; }
+.dc-scroll { overflow-x: auto; max-width: 100%; }
+.dc-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-1) var(--s-3); margin: 0; }
+.dc-kv dt { color: var(--text-2); font-size: var(--fs-sm); }
+.dc-kv dd { margin: 0; }
+.dc-preview { white-space: pre-wrap; margin: var(--s-3) 0 0; }
+.dc-scroll .mono { white-space: nowrap; }

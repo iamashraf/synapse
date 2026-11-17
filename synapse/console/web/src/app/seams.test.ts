@@ -13,7 +13,7 @@ const serverPermissions = new Set(server.flatMap((r) => r.permissions));
 const serverPaths = new Set(server.flatMap((r) => r.nav.map((n) => n.path)));
 
 // Permissions from spec 4.2 whose gateway routes are not built yet. Remove a name here when the server gains it.
-const notServedYet = ['document.approve'];
+const notServedYet: string[] = [];
 
 describe('web/gateway seams', () => {
   it('every web permission is a gateway permission, or listed as not served yet', () => {
@@ -51,8 +51,8 @@ describe('web/gateway seams', () => {
       .filter((r) => r.permission !== null)
       .filter((r) => !server.some((role) => role.permissions.includes(r.permission as string) && inNav(role as never, (r.navPath ?? r.path).replace(/:\w+/g, 'x'))))
       .map((r) => r.path);
-    // NotBuilt stubs (/knowledge/*): owner decision pending (document.approve is held by no role), so no NAV row yet. Remove a path when its row lands.
-    const awaitingOwnerDecision = ['/knowledge/documents', '/knowledge/documents/:doc'];
+    // A route whose NAV row has not landed yet goes here; remove it when the row lands.
+    const awaitingOwnerDecision: string[] = [];
     expect(stranded.filter((p) => !awaitingOwnerDecision.includes(p))).toEqual([]);
     expect(awaitingOwnerDecision.filter((p) => !stranded.includes(p))).toEqual([]);
   });

@@ -1,0 +1,107 @@
+import { useState } from 'react';
+import { isApiError } from '@/api';
+import { useCan } from '@/auth';
+import { Banner, Button, EmptyState, Field, formatDate, href, IdText, Input, PageHeader, Panel, Segmented, SkeletonRows, Table, UntrustedText, useRouter, type Column } from '@/ui';
+import { messages as m } from './messages';
+import { AudiencePill, StatusPill } from './pills';
+import { Problem } from './Problem';
+import { useDocumentList, useUpload, type Audience, type DocRow } from './queries';
+import './documents.css';
+
+export const MAX_BYTES = 2_000_000;
+export const NAME = /^[a-z][a-z0-9-]{0,40}\.(pdf|docx|md|txt)$/;
+
+/** A reason a file cannot be uploaded, found in the browser before anything is sent. The server checks the same rules again. */
+export function precheck(file: Pick<File, 'name' | 'size'>): string | null {
+  if (!NAME.test(file.name)) return m.upload.pre.name;
+  if (file.size === 0) return m.upload.pre.empty;
+  return file.size > MAX_BYTES ? m.upload.pre.size : null;
+}
+
+const readBase64 = (file: File): Promise<string> => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => { resolve(typeof reader.result === 'string' ? (reader.result.split(',', 2)[1] ?? '') : ''); };
+  reader.onerror = () => { reject(new Error('read failed')); };
+  reader.readAsDataURL(file);
+});
+
+const size = (chars: number) => `${chars.toLocaleString('en-GB')} chars`;
+const columns: readonly Column<DocRow>[] = [
+  { id: 'name', header: m.list.columns.name, cell: (r) => <span className="mono">{r.id}</span> },
+  { id: 'title', header: m.list.columns.title, cell: (r) => <UntrustedText text={r.title} /> },
+  { id: 'audience', header: m.list.columns.audience, cell: (r) => <AudiencePill audience={r.audience} /> },
+  { id: 'status', header: m.list.columns.status, cell: (r) => <StatusPill status={r.status} /> },
+  { id: 'size', header: m.list.columns.size, cell: (r) => <span className="mono">{size(r.chars)}</span> },
+  { id: 'date', header: m.list.columns.date, cell: (r) => <span className="mono">{formatDate(r.effective_date)}</span> },
+];
+
+function Upload() {
+  const upload = useUpload();
+  const [file, setFile] = useState<File | null>(null);
+  const [audience, setAudience] = useState<Audience>('verified');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const [key, setKey] = useState(0);
+  const err = upload.error;
+  const submit = async () => {
+    if (file === null) { setProblem(m.upload.pickFirst); return; }
+    const bad = precheck(file);
+    setProblem(bad);
+    setDone(null);
+    if (bad !== null) return;
+    try {
+      const body = { filename: file.name, content_b64: await readBase64(file), audience };
+      const r = await upload.mutateAsync(body);
+      setDone(r.id);
+      setFile(null);
+      setKey((k) => k + 1);
+    } catch { /* shown below from upload.error */ }
+  };
+  return (
+    <Panel title={m.upload.title} headingLevel={2}>
+      <form className="dc-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <Field label={m.upload.file} hint={m.upload.fileHint} {...(problem === null ? {} : { error: problem })}>
+          {(f) => <Input {...f} key={key} type="file" accept=".pdf,.docx,.md,.txt" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setProblem(null); setDone(null); upload.reset(); }} />}
+        </Field>
+        <Segmented label={m.upload.audience} value={audience} options={(['verified', 'public'] as const).map((a) => ({ value: a, label: m.upload.audiences[a] }))} onChange={setAudience} />
+        <div><Button type="submit" variant="primary" loading={upload.isPending}>{upload.isPending ? m.upload.busy : m.upload.submit}</Button></div>
+      </form>
+      <div aria-live="polite">
+        {done !== null && <Banner tone="verified" title={m.upload.doneTitle}>{m.upload.done(done)}</Banner>}
+        {err !== null && (
+          <Banner tone="danger" title={m.upload.refusedTitle}>
+            {isApiError(err) && err.serverMessage !== undefined ? <UntrustedText text={err.serverMessage} srLabel="Server message: " /> : m.upload.notIt}
+            {isApiError(err) && err.ref !== undefined && <> <IdText value={err.ref} label="reference" copy /></>}
+          </Banner>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+export default function DocumentsListScreen() {
+  const { navigate } = useRouter();
+  const can = useCan();
+  const query = useDocumentList();
+  const rows = query.data;
+  return (
+    <div className="dc">
+      <PageHeader title={m.list.title}>{m.list.note}</PageHeader>
+      {can('document.approve') && <Upload />}
+      <div className="row dc-bar">{rows && <span className="sm">{m.list.count(rows.length)}</span>}</div>
+      {query.isError && <Problem error={query.error} onRetry={() => { void query.refetch(); }} />}
+      {rows ? (
+        <div className="dc-scroll">
+          <Table
+            label={m.list.tableLabel}
+            columns={columns}
+            rows={rows}
+            getRowId={(r) => r.id}
+            onActivate={(r) => { navigate(href('/knowledge/documents/:doc', { doc: r.id })); }}
+            empty={<EmptyState title={m.list.empty.title}>{m.list.empty.body}</EmptyState>}
+          />
+        </div>
+      ) : query.isError ? null : <SkeletonRows label={m.list.loading} />}
+    </div>
+  );
+}

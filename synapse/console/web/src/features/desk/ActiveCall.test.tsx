@@ -81,7 +81,7 @@ describe('ActiveCall voice', () => {
     show(voice, 'a210', () => Promise.resolve({ leave: () => Promise.resolve(), setMuted: () => Promise.resolve() }));
     await userEvent.click(screen.getByRole('button', { name: 'Join audio' }));
     await screen.findByText('You are on the call.');
-    expect(document.body.textContent).not.toContain('fixture-token');
+    expect(new XMLSerializer().serializeToString(document.body)).not.toContain('fixture-token'); // text and attributes
   });
   it('has no reply box on a voice call', () => {
     show(voice, 'a210', () => Promise.reject(new VoiceError('failed')));

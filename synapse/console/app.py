@@ -37,7 +37,9 @@ MAX_BODY = 1024 * 1024  # the API carries JSON documents, nothing large
 # passed to this process under the same name): ws://call.localhost:9980 by default, wss on the mtls overlay. Anything that
 # is not a bare ws/wss origin falls back to the default, so a bad value can never widen the policy.
 DEFAULT_LIVEKIT_WS = "ws://call.localhost:9980"
-_LIVEKIT_WS = re.compile(r"wss?://[a-z0-9.-]+(:[0-9]{1,5})?")
+_LIVEKIT_WS = re.compile(r"wss?://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?")
+# the built page's meta, as vite writes it (quotes HTML-escaped as &#39;) or plain
+_META_LIVEKIT = re.compile(r"(connect-src\s+(?:'|&#39;)self(?:'|&#39;)\s+)" + re.escape(DEFAULT_LIVEKIT_WS))
 
 
 def livekit_ws(env=os.environ) -> str:
@@ -229,7 +231,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
             cache = "public, max-age=31536000, immutable" if immutable else "no-cache"
             return FileResponse(file, headers={"Cache-Control": cache})
         if LIVEKIT_WS != DEFAULT_LIVEKIT_WS:  # the built page's meta policy names the default URL; keep it equal to the header
-            page = index.read_text("utf-8").replace(f"connect-src 'self' {DEFAULT_LIVEKIT_WS}", f"connect-src 'self' {LIVEKIT_WS}")
+            page = _META_LIVEKIT.sub(lambda m: m.group(1) + LIVEKIT_WS, index.read_text("utf-8"))
             return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
         return FileResponse(index, headers={"Cache-Control": "no-cache"})
 

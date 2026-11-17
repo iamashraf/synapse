@@ -17,9 +17,10 @@ ROUTES = [("PUT", "/api/agent/presence", {"state": "ready"}, "PUT", "/staff/pres
           ("GET", "/api/agent/escalations/offers", None, "GET", "/staff/escalations/offers"),
           ("POST", f"/api/agent/escalations/{EID}/accept", None, "POST", f"/staff/escalations/{EID}/accept"),
           ("POST", f"/api/agent/escalations/{EID}/decline", None, "POST", f"/staff/escalations/{EID}/decline"),
-          ("POST", "/api/agent/wrapup", {"disposition": "resolved"}, "POST", "/staff/wrapup")]
+          ("POST", "/api/agent/wrapup", {"disposition": "resolved"}, "POST", "/staff/wrapup"),
+          ("POST", f"/api/agent/escalations/{EID}/say", {"text": "Hello, how can I help?"}, "POST", f"/staff/escalations/{EID}/say")]
 AUDITED = {"/staff/presence": "agent.presence", f"/staff/escalations/{EID}/accept": "agent.accept",
-           f"/staff/escalations/{EID}/decline": "agent.decline", "/staff/wrapup": "agent.wrapup"}
+           f"/staff/escalations/{EID}/decline": "agent.decline", "/staff/wrapup": "agent.wrapup", f"/staff/escalations/{EID}/say": "agent.say"}
 
 
 def desk_rows(env):
@@ -154,3 +155,44 @@ def test_timeouts_and_no_call_state(desk, tmp_path):
     bare = Env(tmp_path / "bare")
     r = send(bare.agent, "POST", "/api/agent/heartbeat", None)
     assert r.status_code == 503 and r.json()["error"]["code"] == "not_configured"
+
+
+SAY = f"/api/agent/escalations/{EID}/say"
+
+
+def test_say_strips_control_characters_before_call_state(desk):
+    r = send(desk.env.agent, "POST", SAY, {"text": "  hi\x00 there\x07\x1b[31m\u200b ok\x7f  "})
+    assert r.status_code == 200
+    assert json.loads(desk.seen[0][3]) == {"text": "hi there[31m ok"}
+
+
+@pytest.mark.parametrize("body", [{"text": ""}, {"text": " \x00\x07 "}, {"text": "x" * 1001}, {"text": 5}, {"text": "a", "x": 1}, {}])
+def test_say_bad_bodies_are_422_without_echo(desk, body):
+    r = send(desk.env.agent, "POST", SAY, body)
+    assert r.status_code == 422 and desk.seen == []
+    assert "xxxx" not in r.text and "\x00" not in r.text
+
+
+def test_say_a_card_number_is_not_echoed_in_errors_or_logs_or_audit(desk, caplog):
+    caplog.set_level(logging.DEBUG)
+    desk.answer = lambda req: httpx.Response(409, json={"error": {"code": "conflict", "message": "The request conflicts with the current state.", "ref": "x"}})
+    r = send(desk.env.agent, "POST", SAY, {"text": f"my card is {CARD}"})
+    assert CARD not in r.text and CARD not in caplog.text and CARD not in json.dumps(desk_rows(desk.env))
+
+
+def test_say_for_an_escalation_the_agent_does_not_own_is_call_states_refusal(desk):
+    desk.answer = lambda req: httpx.Response(409, json={"error": {"code": "conflict", "message": "The request conflicts with the current state.", "ref": "x"}})
+    r = send(desk.env.agent, "POST", SAY, {"text": "hello"})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "conflict"
+    assert [x["outcome"] for x in desk_rows(desk.env)] == ["attempt", "refused"]
+    assert all(x["action"] == "agent.say" for x in desk_rows(desk.env))
+
+
+def test_say_audit_rows_carry_no_text(desk):
+    send(desk.env.agent, "POST", SAY, {"text": "secret words"})
+    assert "secret words" not in json.dumps(desk_rows(desk.env))
+
+
+def test_say_bad_eid_is_404(desk):
+    assert send(desk.env.agent, "POST", "/api/agent/escalations/..%2Fx/say", {"text": "hi"}).status_code == 404
+    assert desk.seen == []

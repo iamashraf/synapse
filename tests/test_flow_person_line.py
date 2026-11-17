@@ -319,7 +319,7 @@ def test_the_person_line_is_bound_public_with_its_own_flow_id():
     p = rows["person"]
     assert (p["flow"], p["version"], p["exposure"], p["number"]) == ("person_line", "v001", "public", None)
     assert p["flow"] != rows["main"]["flow"]  # not inside main_line
-    assert len({r["flow"] for r in rows.values()}) == len(rows)  # every bound line runs its own flow
+    assert [r["id"] for r in rows.values() if r["flow"] == "person_line"] == ["person"]  # no other line runs the person flow (balance/dispute/replace_card intentionally alias main_line)
     r = lines.resolve_line("person")  # validated again at resolve: the escalate step passes the validator
     assert r.flow == "person_line" and validate(r.doc).ok
     assert store.load_registry().flows["person_line"].versions["v001"].gate["ok"]
@@ -392,10 +392,13 @@ def test_every_public_line_uses_only_tools_main_has():
 def test_a_public_line_with_a_tool_main_lacks_is_caught(monkeypatch):
     from synapse.flow import lines
     real = lines.resolve_line
+    main_row = next(r for r in lines.list_lines() if r["id"] == "main")
+    on_main = {r["id"] for r in lines.list_lines() if (r["flow"], r["version"]) == (main_row["flow"], main_row["version"])}
+    assert {"main", "balance", "dispute", "replace_card"} <= on_main  # the aliases are main's flow: they lose the tool with it
 
     def main_without_recall_memory(line_id, **kw):
         r = real(line_id, **kw)
-        if line_id == "main":
+        if line_id in on_main:
             r.doc.steps["lost_card"].tools.remove("recall_memory")
         return r
     monkeypatch.setattr(lines, "resolve_line", main_without_recall_memory)

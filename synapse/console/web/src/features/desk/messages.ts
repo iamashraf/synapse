@@ -69,8 +69,11 @@ export const messages = {
     joined: 'You are on the call.',
     leaveAudio: 'Leave audio',
     joinNeeds: 'Your browser will ask for the microphone.',
-    joinNotWired: { title: 'Audio cannot be joined from this build.', body: 'The audio library is not installed here. Ask an admin.' },
-    joinDenied: { title: 'The microphone was blocked.', body: 'Allow the microphone for this site, then join again.' },
+    joinDenied: { title: 'The microphone was blocked.', body: 'Allow the microphone for this site, or plug one in, then join again.' },
+    joinLost: { title: 'The audio connection was lost.', body: 'Join again.' },
+    mute: 'Mute microphone',
+    muteFailed: { title: 'The microphone did not change.', body: 'Try again.' },
+    muted: 'Your microphone is muted.',
     joinFailed: { title: 'Audio did not connect.', body: 'Try again.' },
   },
   reply: {

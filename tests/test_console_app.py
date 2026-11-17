@@ -1,6 +1,7 @@
 """Console gateway shell: security headers, error shape, static app, body cap."""
 import json
 import re
+from pathlib import Path
 import logging
 
 import pytest
@@ -256,3 +257,47 @@ def test_hosts_follow_the_listen_port(web):
                 assert c.get("/api/health", headers={"Host": f"{n}:{other}"}).status_code == 403
         secure = TestClient(create_app(web_dir=web, port=port), base_url=f"http://x:{port}")
         assert secure.get("/api/health", headers={"Host": f"localhost:{port}"}).status_code == 403
+
+
+def test_csp_connect_src_is_exactly_the_livekit_url_default_and_mtls():
+    from synapse.console.app import DEFAULT_LIVEKIT_WS, csp_for, livekit_ws
+    assert livekit_ws({}) == DEFAULT_LIVEKIT_WS == "ws://call.localhost:9980"
+    assert "connect-src 'self' ws://call.localhost:9980; media-src" in csp_for(livekit_ws({}))
+    wss = livekit_ws({"LIVEKIT_WS_URL": "wss://call.localhost:9980"})
+    assert wss == "wss://call.localhost:9980"
+    assert csp_for(wss) == csp_for(DEFAULT_LIVEKIT_WS).replace("ws://call.localhost:9980", wss)
+    assert "connect-src 'self' wss://call.localhost:9980; media-src" in csp_for(wss)
+
+
+def test_a_bad_livekit_url_falls_back_to_the_default_and_never_widens_the_policy():
+    from synapse.console.app import livekit_ws
+    for bad in ("*", "wss://*.example.com", "https://x:9980", "wss://a.b:9980; script-src *", "wss://a b", "wss://a.b/path", "ws://", "", "wss://-.", "wss://a..b", "wss://a.b:0", "wss://a.b:99999", "wss://a.b:65536", "wss://.a"):
+        assert livekit_ws({"LIVEKIT_WS_URL": bad}) == "ws://call.localhost:9980", bad
+
+
+def test_the_web_csp_literal_matches_the_gateway_default():
+    ts = (Path(__file__).resolve().parents[1] / "synapse/console/web/csp.ts").read_text()
+    assert "DEFAULT_LIVEKIT_WS = 'ws://call.localhost:9980'" in ts
+
+
+def test_mtls_page_meta_policy_follows_the_header(web, monkeypatch):
+    import synapse.console.app as app_mod
+    real = (Path(__file__).parent / "fixtures" / "console_index_built.html").read_text()
+    assert "connect-src &#39;self&#39; ws://call.localhost:9980;" in real  # the real build's escaped form
+    (web / "index.html").write_text(real)
+    assert "ws://call.localhost:9980" in client(web).get("/desk").text
+    monkeypatch.setattr(app_mod, "LIVEKIT_WS", "wss://call.localhost:9980")
+    body = client(web).get("/desk").text
+    assert "connect-src &#39;self&#39; wss://call.localhost:9980;" in body and "ws://call" not in body
+    (web / "index.html").write_text("<meta content=\"x; connect-src 'self' ws://call.localhost:9980; y\">")  # unescaped form too
+    assert "connect-src 'self' wss://call.localhost:9980;" in client(web).get("/desk").text
+
+
+def test_built_index_meta_still_has_the_shape_the_rewrite_matches():
+    """Drift guard: if a fresh `npm run build` changes how the meta is written, the fixture must be refreshed on purpose."""
+    built = Path(__file__).resolve().parents[1] / "synapse/console/web/dist/index.html"
+    if not built.exists():
+        pytest.skip("console not built")
+    fixture = (Path(__file__).parent / "fixtures" / "console_index_built.html").read_text()
+    seg = lambda t: re.search(r"connect-src[^;]*;", t).group(0)  # noqa: E731
+    assert seg(built.read_text()) == seg(fixture)

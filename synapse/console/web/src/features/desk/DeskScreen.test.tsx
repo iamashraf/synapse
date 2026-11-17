@@ -53,7 +53,63 @@ describe('desk presence and offers', () => {
     const user = await goReady();
     await screen.findAllByTestId(deskTestIds.offer);
     await user.click(screen.getByRole('button', { name: 'Away' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Reason' }), 'meal');
+    await user.click(screen.getByRole('button', { name: 'Go away' }));
     await screen.findByText('You are away');
+    expect(screen.getByTestId(deskTestIds.awayReason).textContent).toBe('Away: Meal');
+  });
+
+  it('sends the chosen reason with Away', async () => {
+    let sent: unknown;
+    const transport: Transport = (request) => {
+      if (request.url.includes('/api/agent/presence')) sent = JSON.parse(String(request.body));
+      return fixtureTransport(request);
+    };
+    setTransport(transport);
+    const user = await goReady();
+    await user.click(screen.getByRole('button', { name: 'Away' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Reason' }), 'training');
+    await user.click(screen.getByRole('button', { name: 'Go away' }));
+    await screen.findByText('You are away');
+    expect(sent).toEqual({ state: 'not_ready', reason: 'training' });
+  });
+
+  it.each([
+    [422, 'move_not_allowed', 'That status change is not allowed right now.'],
+    [403, 'forbidden', 'Your role cannot use the desk.'],
+    [429, 'rate_limited', 'Too many changes. Wait a moment and try again.'],
+    [503, 'dependency_down', 'The status service is not reachable. Try again in a moment.'],
+  ])('maps a %i to its own message', async (status, code, text) => {
+    serve((path) => (path === '/api/agent/presence' ? refuse(status, code) : undefined));
+    const user = userEvent.setup();
+    renderApp('/desk');
+    await screen.findByText('You are offline');
+    await user.click(screen.getByRole('button', { name: 'Ready' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(text);
+    expect(alert.textContent).not.toContain('tell your supervisor');
+  });
+
+  it('says you cannot change status during a call (fixture refuses while a call is held)', async () => {
+    const user = await goReady();
+    const offers = await screen.findAllByTestId(deskTestIds.offer);
+    const first = offers[0];
+    if (!first) throw new Error('no offer');
+    await user.click(within(first).getByRole('button', { name: 'Accept' }));
+    await screen.findByTestId(deskTestIds.active);
+    await user.click(screen.getByRole('button', { name: 'Offline' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('You cannot change your status during a call.');
+  });
+
+  it('tells an agent to tell a supervisor only after repeated failures', async () => {
+    serve((path) => (path === '/api/agent/presence' ? refuse(503, 'dependency_down') : undefined));
+    const user = userEvent.setup();
+    renderApp('/desk');
+    await screen.findByText('You are offline');
+    await user.click(screen.getByRole('button', { name: 'Ready' }));
+    expect((await screen.findByRole('alert')).textContent).not.toContain('tell your supervisor');
+    await user.click(screen.getByRole('button', { name: 'Ready' }));
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('tell your supervisor'); });
   });
 
   it('declines an offer and it leaves the list', async () => {
@@ -76,7 +132,7 @@ describe('desk presence and offers', () => {
     renderApp('/desk');
     await screen.findByText('You are offline');
     await user.click(screen.getByRole('button', { name: 'Ready' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('Your status did not change.');
+    expect((await screen.findByRole('alert')).textContent).toContain('The status service is not reachable.');
     expect(screen.getByRole('button', { name: 'Offline' }).getAttribute('aria-pressed')).toBe('true');
   });
 });
@@ -102,6 +158,8 @@ describe('desk load states', () => {
     setFixtureUser('supervisor');
     renderApp('/desk');
     await waitFor(() => { expect(screen.queryByRole('button', { name: 'Ready' })).toBeNull(); });
+    expect(screen.queryByText(/status did not change/)).toBeNull();
+    await waitFor(() => { expect(document.body.textContent).toMatch(/not available|not part of your role/i); });
   });
 });
 

@@ -18,17 +18,17 @@ LEDGER = sg.LEDGER
 def self_check():
     import tempfile
     ok = {"DEMO_LLM_OK": "1"}
-    gate(True, ok, 0, 1, 0.0, 0.01, 8.0)
-    for bad in [(False, ok, 0, 1, 0), (True, {}, 0, 1, 0), (True, ok, 1, 1, 0), (True, ok, 0, 6, 0), (True, ok, 0, 1, 7.995)]:
-        try: gate(*bad, 0.01, 8.0)
+    gate(True, ok, 0, 1, 0.0, 0.01, 20.0)
+    for bad in [(False, ok, 0, 1, 0), (True, {}, 0, 1, 0), (True, ok, 1, 1, 0), (True, ok, 0, 6, 0), (True, ok, 0, 1, 19.995)]:
+        try: gate(*bad, 0.01, 20.0)
         except SystemExit: continue
         raise AssertionError(bad)
-    for k, v in [("DEMO_SPEND_CAP_USD", x) for x in ("nan", "inf", "-1", "0", "", "abc", "9")] + [("DEMO_CALL_EST_USD", x) for x in ("nan", "inf", "-1", "0", "abc")]:
+    for k, v in [("DEMO_SPEND_CAP_USD", x) for x in ("nan", "inf", "-1", "0", "", "abc", "21")] + [("DEMO_CALL_EST_USD", x) for x in ("nan", "inf", "-1", "0", "abc")]:
         try: (cap_usd if "CAP" in k else call_est)({k: v})
         except SystemExit: continue
         raise AssertionError((k, v))
     d = Path(tempfile.mkdtemp()); p = d / "l.md"
-    for init, setup in [(False, None), (False, "garbage\n"), (False, "Total x ~$nan est. of $8.\n")]:
+    for init, setup in [(False, None), (False, "garbage\n"), (False, "Total x ~$nan est. of $20.\n")]:
         if setup: p.write_text(setup)
         try:
             with reservation("x", True, ok, path=p, init=init): raise AssertionError("ran")

@@ -6,7 +6,7 @@ import wav_caller as w
 import spend_gate as sg
 
 OK = {"DEMO_LLM_OK": "1"}
-HEAD = "Total after x: 1 harness calls, ~$5.20 est. of $8.\n"
+HEAD = "Total after x: 1 harness calls, ~$5.20 est. of $20.\n"
 
 
 class Loopback(unittest.TestCase):
@@ -60,16 +60,19 @@ class Gate(unittest.TestCase):
         with self.assertRaises(SystemExit):
             with self.res(**kw): self.fail("call ran")
 
+    def test_default_cap_is_the_approved_20(self):
+        self.assertEqual(sg.APPROVED_CAP_USD, 20); self.assertEqual(sg.cap_usd({}), 20)
+
     def test_bad_cap_and_est_refuse(self):
         self.p.write_text(HEAD)
         for k in ("DEMO_SPEND_CAP_USD", "DEMO_CALL_EST_USD"):
             for v in ("nan", "inf", "-inf", "-1", "0", "", "abc"):
                 self.refused(env={**OK, k: v})
-        self.refused(env={**OK, "DEMO_SPEND_CAP_USD": "9"})
+        self.refused(env={**OK, "DEMO_SPEND_CAP_USD": "21"})
 
     def test_missing_or_corrupt_ledger_refuses_unless_init(self):
         self.refused()
-        for bad in ("", "junk\n", "Total x ~$nan est. of $8.\n", "Total x ~$1.2.3 est. of $8.\n"):
+        for bad in ("", "junk\n", "Total x ~$nan est. of $20.\n", "Total x ~$1.2.3 est. of $20.\n"):
             self.p.write_text(bad); self.refused()
         self.p.unlink()
         with self.res(init=True): pass
@@ -87,7 +90,7 @@ class Gate(unittest.TestCase):
         self.assertIn("call abc", self.p.read_text())
         self.assertAlmostEqual(w.ledger_total(self.p.read_text()), 5.21)
         sg.CALLS_MADE = 0
-        self.refused(env={**OK, "DEMO_CALL_EST_USD": "2.9"})  # 5.21 + 2.9 > 8
+        self.refused(env={**OK, "DEMO_CALL_EST_USD": "15"})  # 5.21 + 15 > 20
 
     def test_crash_keeps_estimate_booked(self):
         self.p.write_text(HEAD)

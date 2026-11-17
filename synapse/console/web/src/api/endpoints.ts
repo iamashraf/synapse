@@ -90,7 +90,7 @@ export const endpoints = {
   saveRetrieval: endpoint<'/api/retrieval/settings/{scope}', ReturnType<typeof parseRetrievalSaved>, RetrievalBody>(
     'saveRetrieval', 'PUT', '/api/retrieval/settings/{scope}', parseRetrievalSaved,
   ),
-  agentPresence: endpoint<'/api/agent/presence', AgentPresenceAck, { readonly state: AgentPresenceAck['state'] }>(
+  agentPresence: endpoint<'/api/agent/presence', AgentPresenceAck, { readonly state: AgentPresenceAck['state']; readonly reason?: string }>(
     'agentPresence', 'PUT', '/api/agent/presence', parseAgentPresenceAck,
   ),
   agentHeartbeat: endpoint('agentHeartbeat', 'POST', '/api/agent/heartbeat', nothing),

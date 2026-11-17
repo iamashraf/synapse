@@ -16,7 +16,7 @@ Roster: `demo-admin-1`, `demo-sup-1`, `demo-agent-1`.
 ## Rules
 
 - Never run `down`, `stop`, `rm` or `prune` on the shared podman machine.
-- Book every LLM call in `notes/sdd/reports/demo-spend.md`. The cap is $8.
+- Book every LLM call in `notes/sdd/reports/demo-spend.md`. The cap is $20.
 - One WAV call is one LLM turn. Real cost was about $0.001 per call (see the spend reconciliation report), far under the $0.40 estimate.
 
 ## Captured cases

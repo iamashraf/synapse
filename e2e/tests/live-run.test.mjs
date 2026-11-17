@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { APPROVED_CAP_USD, BATCHES, fakeDriver, resolveCap, runPlan } from '../lib/live-run.mjs';
 
 const plan = (names) => names.map((n) => BATCHES[n]);
-const base = { calls: 10, capUsd: 8, load: 1, slowS: 2, estCallUsd: 0.4 };
+const base = { calls: 10, capUsd: 20, load: 1, slowS: 2, estCallUsd: 0.4 };
 
 test('guard aborts before the call that would pass the cap, and never starts it', async () => {
   const d = fakeDriver({ cost: 0.5 });
@@ -24,16 +24,17 @@ test('an unknown call cost counts as the estimate (fails closed)', async () => {
 
 test('earlier spend (a spend file) counts against the cap', async () => {
   const d = fakeDriver({ cost: 0.1 });
-  const r = await runPlan({ ...base, spent: 7.8, batches: plan(['engine-direct']), driver: d });
+  const r = await runPlan({ ...base, spent: 19.8, batches: plan(['engine-direct']), driver: d });
   assert.equal(d.started, 0);
   assert.equal(r.aborted.reason, 'spend-cap');
 });
 
 test('cap above the approved value needs the explicit flag', () => {
   assert.equal(resolveCap(undefined, false), APPROVED_CAP_USD);
+  assert.equal(APPROVED_CAP_USD, 20);
   assert.equal(resolveCap(3, false), 3);
-  assert.throws(() => resolveCap(20, false), /approved/);
-  assert.equal(resolveCap(20, true), 20);
+  assert.throws(() => resolveCap(21, false), /approved/);
+  assert.equal(resolveCap(21, true), 21);
   assert.throws(() => resolveCap(-1, false));
 });
 
@@ -60,7 +61,7 @@ test('dry run: full report with every T8 and W5 metric, and no call text', async
   assert.ok(r.compare.filler.checks.length && r.compare.endpointing.checks.length);
   assert.equal(r.engineDelta.limitMs, 50);
   assert.equal(typeof r.engineDelta.medianMs, 'number');
-  assert.ok(r.spend.usd > 0 && r.spend.capUsd === 8 && !r.aborted);
+  assert.ok(r.spend.usd > 0 && r.spend.capUsd === 20 && !r.aborted);
   assert.doesNotMatch(JSON.stringify(r), /SECRET-CALLER-WORDS/);
 });
 

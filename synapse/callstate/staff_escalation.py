@@ -435,10 +435,11 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         if m.mode == "waiting":  # queued for a person: a flow step with a handoff_human edge moves to its escalate step
             with ctx.mutate(call_id) as c:
                 if c.get("flow") is not None and "handoff_human" in flowstate.step_of(c["flow"]).on:
+                    c["flow"]["resume"] = dict(c["flow"]["pos"])  # where the agent step comes back to when the escalation is over
                     try:
                         flowstate.enter(c["flow"], "handoff_human", ctx.clock(), ctx.wall(), lambda o, r: ctx.audit(c, "flow", o, r))
                     except FlowRefused:
-                        pass  # audited by enter; the escalation stands and the position stays
+                        c["flow"].pop("resume")  # audited by enter; the escalation stands and the position stays
         return {"eid": m.eid, "state": m.state, "mode": m.mode, "directives": eng.directive_json(call_id, 0)}
 
     @w.post("/calls/{call_id}/escalation/cancel")

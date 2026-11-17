@@ -1,13 +1,37 @@
 """The request_human tool: queues the caller for a person. Code speaks every line; the model says nothing more that turn."""
+import asyncio
 import logging
 from typing import Literal
 
+from livekit import rtc
 from livekit.agents import RunContext, StopResponse, function_tool
+
+from synapse.livekit_grants import AGENT_PREFIX
 
 from .escalation_lines import DEAD_ENDS, NO_COLLEAGUE, UNAVAILABLE, escalation_line
 from .waiting import MODES, set_mode
 
 log = logging.getLogger(__name__)
+
+
+def staff_audio_identity(p) -> str | None:
+    """A participant counts only with a staff identity (agent-human-*, minted by call-state alone) and a published audio track."""
+    if p.identity.startswith(AGENT_PREFIX) and any(t.kind == rtc.TrackKind.KIND_AUDIO for t in p.track_publications.values()):
+        return p.identity
+
+
+async def relay_staff_media(client, identity: str, event: str, tries: int = 4, pause: float = 1.0) -> None:
+    """Tell call-state (the repeat is a no-op there); a refusal (4xx) is final, anything else is retried a few times."""
+    for i in range(tries):
+        try:
+            await client.staff_media(identity, event)
+            return
+        except Exception as e:
+            code = getattr(getattr(e, "response", None), "status_code", 500)
+            if 400 <= code < 500 or i == tries - 1:
+                log.warning("staff media relay (%s) not accepted: %s", event, type(e).__name__)
+                return
+            await asyncio.sleep(pause)
 
 DESCRIPTION = ("Call this when the caller asks to speak to a person, a human, an agent, a manager or the team, or when you "
                "cannot help them. It queues them for a member of staff. Do not promise anything yourself; the system "

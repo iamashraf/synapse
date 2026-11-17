@@ -18,6 +18,7 @@ RULES: tuple[Rule, ...] = (
     _worker("P40", "escalation.raise", "call_open"),
     _worker("P41", "escalation.cancel", "escalation_waiting"),
     _worker("P42", "escalation.read"),
+    _worker("P4E", "escalation.media"),
     _staff("P43", "presence.set", AGENT_ROLE, "presence_move_valid"),
     _staff("P44", "presence.heartbeat", AGENT_ROLE),
     _staff("P45", "presence.offline"),

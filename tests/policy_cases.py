@@ -340,7 +340,7 @@ add("P28", "not even the agent", AGENT_CAP, "staff.manage", Resource("staff"), c
 STAFF_GW = Subject("staff-gateway", "internal", "staff", None, "u1", "agent", "t1")
 as_role = lambda role, **kw: replace(STAFF_GW, role=role, **kw)  # noqa: E731
 E = lambda **attrs: Resource("escalation", CALL_ID, attrs=attrs)  # noqa: E731
-for rule, act, extra in (("P40", "escalation.raise", {}), ("P41", "escalation.cancel", {"waiting": True}), ("P42", "escalation.read", {})):
+for rule, act, extra in (("P40", "escalation.raise", {}), ("P41", "escalation.cancel", {"waiting": True}), ("P42", "escalation.read", {}), ("P4E", "escalation.media", {})):
     add(rule, f"{act} allowed", AGENT_CAP, act, E(**extra), OPEN, True)
     add(rule, f"{act} wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), act, E(**extra), OPEN, False, reason="bad token")
     add(rule, f"{act} from memory", MEMORY_CAP, act, E(**extra), OPEN, False, "P29", "identity not allowed")

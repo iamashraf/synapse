@@ -56,6 +56,7 @@ CALLSTATE = {
     "POST /calls/{call_id}/chat/expect": {"agent"},  # only with SYNAPSE_CHAT_VERIFY=1; policy_for drops it otherwise
     "POST /calls/{call_id}/escalate": {"agent"},  # escalation routes: only with ESCALATION_HUMANS=1; policy_for drops them otherwise
     "POST /calls/{call_id}/escalation/cancel": {"agent"},
+    "POST /calls/{call_id}/escalation/media": {"agent"},
     "GET /calls/{call_id}/directives": {"agent"},
     **{route: {"console"} for route in (
         "PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/wrapup", "GET /staff/escalations/offers", "GET /staff/monitor",

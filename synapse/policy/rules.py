@@ -104,7 +104,7 @@ RULES: tuple[Rule, ...] = (
 
 _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff", "call.joined", "call.caller_joined",
           "memory.save", "memory.forget", "tool.connector_call",
-          "escalation.raise", "escalation.cancel", "presence.set", "presence.offline", "escalation.accept",
+          "escalation.raise", "escalation.cancel", "escalation.media", "presence.set", "presence.offline", "escalation.accept",
           "escalation.decline", "call.flag", "call.guard_flag", "routing.edit", "escalation.move",
           "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.chat_ack", "call.chat_expect", "call.voice_leg", "call.chat_send", "call.voice_forget",
           "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",

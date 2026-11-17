@@ -77,6 +77,7 @@ CALLSTATE = _table({
     "POST /admin/customers/{customer_id}/dob_unlock": {"retention"},
     "POST /calls/{call_id}/escalate": {"agent"},  # the escalation routes exist only with ESCALATION_HUMANS=1; policy_for drops them otherwise
     "POST /calls/{call_id}/escalation/cancel": {"agent"},
+    "POST /calls/{call_id}/escalation/media": {"agent"},
     "GET /calls/{call_id}/directives": {"agent"},
     **{route: {"console"} for route in (
         "PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/wrapup", "GET /staff/escalations/offers", "GET /staff/escalations/mine", "GET /staff/monitor",

@@ -114,6 +114,12 @@ class Media(BaseModel):
     event: str = Field(pattern=r"^(?:track_published|participant_left)$")
 
 
+class WorkerMedia(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    identity: str = Field(max_length=96)
+    event: str = Field(pattern=r"^(?:track_published|participant_left)$")
+
+
 class Presence(BaseModel):
     model_config = ConfigDict(extra="forbid")
     state: str = Field(max_length=16)
@@ -368,17 +374,22 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
     def media_event(body: Media, rec: Rec = Depends(closing)):
         """LiveKit says the human agent's track appeared or the agent left; whoever relays the webhook calls this."""
         rec.call_id, rec.ok = body.call_id, "escalation live" if body.event == "track_published" else "ok"
-        user = body.identity.removeprefix(AGENT_PREFIX)
-        if not body.identity.startswith(AGENT_PREFIX) or not USER.fullmatch(user):
+        return relay(body.call_id, body.identity, body.event)
+
+    def relay(call_id, identity, event):
+        """The staff identity the escalation was accepted by, and nobody else, moves it; a repeat of an event it already had changes nothing."""
+        user = identity.removeprefix(AGENT_PREFIX)
+        if not identity.startswith(AGENT_PREFIX) or not USER.fullmatch(user):
             raise Refused("bad_request")
         def f():
-            e = eng.store.open_escalation_of(body.call_id)
+            e = eng.store.open_escalation_of(call_id)
             if e is None or e.owner != user:
                 raise EscalationRefused("conflict")
-            if body.event == "track_published":
-                eng.track_seen(body.call_id)
+            if event == "track_published":
+                if e.state != "live":  # idempotent: a second track (or a worker retry) after live is a no-op
+                    eng.track_seen(call_id)
             else:
-                eng.media_lost(body.call_id, ctx.wall())
+                eng.media_lost(call_id, ctx.wall())
             return {"state": eng.store.get(e.eid).state}
         return refusing(f)
 
@@ -449,6 +460,15 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             m = refusing(lambda: eng.cancel(call_id))
             rec.eid = m.eid
             return {"eid": m.eid, "state": m.state, "mode": m.mode}
+
+    @w.post("/calls/{call_id}/escalation/media")
+    def worker_media(call_id: str, body: WorkerMedia, request: Request, authorization: str = Header(""), _gate=ctx.gate("escalation.media")):
+        """The call's own worker saw the staff participant's audio track appear or the participant leave (the room is the witness)."""
+        ctx.worker_call(call_id, authorization)
+        with logged(request, Rec("escalation.media", call_id=call_id, ok="escalation live" if body.event == "track_published" else "ok")) as rec:
+            e = eng.store.open_escalation_of(call_id)
+            rec.eid = e and e.eid
+            return relay(call_id, body.identity, body.event)
 
     @w.get("/calls/{call_id}/directives")
     async def directives(call_id: str, after: int = Query(0, ge=0), wait: float = Query(0, ge=0, le=30, allow_inf_nan=False), authorization: str = Header(""),

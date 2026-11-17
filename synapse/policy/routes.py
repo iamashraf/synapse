@@ -79,6 +79,7 @@ ESCALATION_ROUTES: dict[str, RouteSpec] = {
     "POST /calls/{call_id}/escalate": RouteSpec("escalation.raise", _I),
     "POST /calls/{call_id}/escalation/cancel": RouteSpec("escalation.cancel", _I),
     "GET /calls/{call_id}/directives": RouteSpec("escalation.read", _I),
+    "POST /calls/{call_id}/escalation/media": RouteSpec("escalation.media", _I),  # the call's worker relays the staff audio track; the owner's identity is checked in the handler
     **{k: RouteSpec(a, _I, static=True) for k, a in {
         "PUT /staff/presence": "staff.presence_set", "POST /staff/heartbeat": "staff.heartbeat",
         "POST /staff/wrapup": "staff.wrapup", "GET /staff/escalations/offers": "staff.offers_read", "GET /staff/escalations/mine": "staff.escalation_mine", "GET /staff/monitor": "staff.monitor_read",

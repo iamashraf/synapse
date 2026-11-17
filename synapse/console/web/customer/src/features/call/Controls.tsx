@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { t } from '../../messages';
 import type { Actions } from '../../state/useCaller';
 import type { State } from '../../state/machine';
@@ -9,7 +9,8 @@ import { Btn } from '../../ui/parts';
 export function Controls({ state, actions, keypad = true }: { state: State; actions: Actions; keypad?: boolean }) {
   const [kp, setKp] = useState(false);
   const [pinOpen, setPinOpen] = useState(false); // the agent cannot signal a PIN on a voice call, so the caller can open it
-  useEffect(() => { setPinOpen(false); }, [state.call]); // a pad opened in one call state does not outlive it
+  const [padCall, setPadCall] = useState(state.call);
+  if (padCall !== state.call) { setPadCall(state.call); setPinOpen(false); } // a pad opened in one call state does not outlive it
   const pin = state.expect === 'pin' || pinOpen;
   return (
     <>

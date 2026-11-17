@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { AcceptHandoff } from '@/api';
@@ -14,23 +14,74 @@ const show = (handoff: AcceptHandoff, callId: string, joinVoice: JoinVoice) => r
 describe('ActiveCall voice', () => {
   it('joins with the server url and the token, then can leave', async () => {
     const leave = vi.fn(() => Promise.resolve());
-    const join = vi.fn<JoinVoice>(() => Promise.resolve({ leave }));
+    const join = vi.fn<JoinVoice>(() => Promise.resolve({ leave, setMuted: () => Promise.resolve() }));
     show(voice, 'a210', join);
     await userEvent.click(screen.getByRole('button', { name: 'Join audio' }));
     await screen.findByText('You are on the call.');
-    expect(join).toHaveBeenCalledWith('ws://call.localhost:9980', 'fixture-token');
+    expect(join).toHaveBeenCalledWith('ws://call.localhost:9980', 'fixture-token', expect.any(Function));
     await userEvent.click(screen.getByRole('button', { name: 'Leave audio' }));
     await waitFor(() => { expect(leave).toHaveBeenCalled(); });
     await screen.findByRole('button', { name: 'Join audio' });
   });
   it.each([
-    ['not_wired', 'Audio cannot be joined from this build.'],
     ['denied', 'The microphone was blocked.'],
     ['failed', 'Audio did not connect.'],
   ] as const)('shows the %s refusal as an alert', async (reason, title) => {
     show(voice, 'a210', () => Promise.reject(new VoiceError(reason)));
     await userEvent.click(screen.getByRole('button', { name: 'Join audio' }));
     expect((await screen.findByRole('alert')).textContent).toContain(title);
+  });
+  it('mutes with a labelled toggle and announces it', async () => {
+    const setMuted = vi.fn(() => Promise.resolve());
+    show(voice, 'a210', () => Promise.resolve({ leave: () => Promise.resolve(), setMuted }));
+    await userEvent.click(screen.getByRole('button', { name: 'Join audio' }));
+    const mute = await screen.findByRole('button', { name: 'Mute microphone' });
+    expect(mute.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('status').textContent).toBe('You are on the call.');
+    await userEvent.click(mute);
+    await waitFor(() => { expect(mute.getAttribute('aria-pressed')).toBe('true'); });
+    expect(setMuted).toHaveBeenCalledWith(true);
+    expect(screen.getByRole('status').textContent).toBe('Your microphone is muted.');
+  });
+  it('keeps the state and says so when the mute fails', async () => {
+    show(voice, 'a210', () => Promise.resolve({ leave: () => Promise.resolve(), setMuted: () => Promise.reject(new Error('x')) }));
+    await userEvent.click(screen.getByRole('button', { name: 'Join audio' }));
+    const mute = await screen.findByRole('button', { name: 'Mute microphone' });
+    await userEvent.click(mute);
+    expect((await screen.findByRole('alert')).textContent).toContain('The microphone did not change.');
+    expect(mute.getAttribute('aria-pressed')).toBe('false');
+  });
+  it('leaves the room when the call screen goes away', async () => {
+    const leave = vi.fn(() => Promise.resolve());
+    const view = show(voice, 'a210', () => Promise.resolve({ leave, setMuted: () => Promise.resolve() }));
+    await userEvent.click(screen.getByRole('button', { name: 'Join audio' }));
+    await screen.findByText('You are on the call.');
+    view.unmount();
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
+  it('leaves at once if the screen went away while the browser was asking for the microphone', async () => {
+    const leave = vi.fn(() => Promise.resolve());
+    let finish: (s: { leave: () => Promise<void>; setMuted: () => Promise<void> }) => void = () => undefined;
+    const view = show(voice, 'a210', () => new Promise((resolve) => { finish = resolve; }));
+    await userEvent.click(screen.getByRole('button', { name: 'Join audio' }));
+    view.unmount();
+    finish({ leave, setMuted: () => Promise.resolve() });
+    await waitFor(() => { expect(leave).toHaveBeenCalledTimes(1); });
+  });
+  it('says the connection was lost when the room closes by itself', async () => {
+    let lost: () => void = () => undefined;
+    show(voice, 'a210', (_u, _t, onLost) => { lost = onLost; return Promise.resolve({ leave: () => Promise.resolve(), setMuted: () => Promise.resolve() }); });
+    await userEvent.click(screen.getByRole('button', { name: 'Join audio' }));
+    await screen.findByText('You are on the call.');
+    act(() => { lost(); });
+    expect((await screen.findByRole('alert')).textContent).toContain('The audio connection was lost.');
+    await screen.findByRole('button', { name: 'Join audio' });
+  });
+  it('never shows the token', async () => {
+    show(voice, 'a210', () => Promise.resolve({ leave: () => Promise.resolve(), setMuted: () => Promise.resolve() }));
+    await userEvent.click(screen.getByRole('button', { name: 'Join audio' }));
+    await screen.findByText('You are on the call.');
+    expect(document.body.textContent).not.toContain('fixture-token');
   });
   it('has no reply box on a voice call', () => {
     show(voice, 'a210', () => Promise.reject(new VoiceError('failed')));

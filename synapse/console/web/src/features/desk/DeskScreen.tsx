@@ -8,7 +8,8 @@ import { OfferCard } from './OfferCard';
 import { PresenceToggle, type DeskPresence } from './PresenceToggle';
 import { useHeartbeat, useNow, useOffers } from './queries';
 import { deskTestIds } from './testIds';
-import { unwiredJoin, type JoinVoice } from './voice';
+import { defaultJoin } from './transport';
+import type { JoinVoice } from './voice';
 import { WrapUp } from './WrapUp';
 import './desk.css';
 
@@ -32,11 +33,11 @@ function useAnnouncement(offers: readonly Offer[] | undefined): string {
 }
 
 interface DeskScreenProps {
-  /** Joins a voice call's audio. The default says plainly that this build cannot. */
+  /** Joins a voice call's audio. The default is LiveKit (a fake in fixture mode). */
   readonly joinVoice?: JoinVoice;
 }
 
-export default function DeskScreen({ joinVoice = unwiredJoin }: DeskScreenProps) {
+export default function DeskScreen({ joinVoice = defaultJoin }: DeskScreenProps) {
   const client = useQueryClient();
   const [presence, setPresence] = useState<DeskPresence>('offline');
   const [taken, setTaken] = useState<Taken | undefined>();

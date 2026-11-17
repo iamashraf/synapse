@@ -1,4 +1,4 @@
-import { useRef, useState, type SyntheticEvent } from 'react';
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { isApiError, type AcceptHandoff } from '@/api';
 import { Banner, Button, ErrorState, Field, Panel, Pill, SkeletonRows, Transcript, type Turn } from '@/ui';
 import { messages as m } from './messages';
@@ -22,33 +22,53 @@ function historyTurns(handoff: AcceptHandoff): Turn[] {
 function Voice({ handoff, joinVoice }: { readonly handoff: Extract<AcceptHandoff, { kind: 'voice' }>; readonly joinVoice: JoinVoice }) {
   const session = useRef<VoiceSession | undefined>(undefined);
   const [state, setState] = useState<'idle' | 'joining' | 'joined'>('idle');
+  const [muted, setMuted] = useState(false);
   const [problem, setProblem] = useState<{ title: string; body: string } | undefined>();
+  // Leaving the call screen (End call, wrap-up, navigating away) leaves the room.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; void session.current?.leave(); session.current = undefined; };
+  }, []);
   const join = () => {
     setState('joining');
     setProblem(undefined);
     // The LiveKit address comes from the server's accept answer, never from this page.
-    joinVoice(handoff.wsUrl ?? '', handoff.token).then(
-      (joined) => { session.current = joined; setState('joined'); },
+    joinVoice(handoff.wsUrl ?? '', handoff.token, () => { session.current = undefined; setState('idle'); setProblem(m.call.joinLost); }).then(
+      (joined) => {
+        if (!mounted.current) { void joined.leave(); return; } // the agent left the screen while the browser was asking
+        session.current = joined; setMuted(false); setState('joined');
+      },
       (error: unknown) => {
+        if (!mounted.current) return;
         setState('idle');
-        const reason = error instanceof VoiceError ? error.reason : 'failed';
-        setProblem(reason === 'not_wired' ? m.call.joinNotWired : reason === 'denied' ? m.call.joinDenied : m.call.joinFailed);
+        setProblem(error instanceof VoiceError && error.reason === 'denied' ? m.call.joinDenied : m.call.joinFailed);
       },
     );
   };
   const leave = () => { void session.current?.leave().finally(() => { session.current = undefined; setState('idle'); }); };
+  const toggleMute = () => {
+    const next = !muted;
+    session.current?.setMuted(next).then(() => { setMuted(next); setProblem(undefined); }, () => { setProblem(m.call.muteFailed); });
+  };
   return (
     <Panel title={m.call.voiceTitle}>
       <div className="col g3">
         {problem && <Banner tone="danger" title={problem.title}>{problem.body}</Banner>}
-        {state === 'joined' ? (
-          <div className="row g2"><span role="status">{m.call.joined}</span><Button onClick={leave}>{m.call.leaveAudio}</Button></div>
-        ) : (
-          <div className="row g2">
-            <Button variant="primary" icon="mic" loading={state === 'joining'} onClick={join}>{state === 'joining' ? m.call.joining : m.call.joinAudio}</Button>
-            <span className="xs muted">{m.call.joinNeeds}</span>
-          </div>
-        )}
+        <div className="row g2">
+          {state === 'joined' ? (
+            <>
+              <Button icon={muted ? 'mic-off' : 'mic'} aria-pressed={muted} onClick={toggleMute}>{m.call.mute}</Button>
+              <Button onClick={leave}>{m.call.leaveAudio}</Button>
+            </>
+          ) : (
+            <>
+              <Button variant="primary" icon="mic" loading={state === 'joining'} onClick={join}>{state === 'joining' ? m.call.joining : m.call.joinAudio}</Button>
+              <span className="xs muted">{m.call.joinNeeds}</span>
+            </>
+          )}
+          <span role="status">{state === 'joined' ? (muted ? m.call.muted : m.call.joined) : ''}</span>
+        </div>
       </div>
     </Panel>
   );

@@ -80,3 +80,22 @@ def test_every_stack_path_that_runs_compose_makes_the_knowledge_token():
         line = next(l for l in TEXT.splitlines() if l.strip().startswith(cmd))
         assert "ensure_knowledge_read_token" in line, cmd
     assert "ensure_knowledge_read_token" in TEXT[TEXT.index("\nup() {"):TEXT.index("\nstudio() {")]
+
+
+def test_knowledge_write_token_made_0600_never_printed_kept_and_not_the_read_token(tmp_path):
+    r, _ = run(tmp_path, call="ensure_knowledge_write_token")
+    assert r.returncode == 0, r.stderr
+    run(tmp_path, call="ensure_knowledge_read_token")
+    d = tmp_path / "root" / ".secrets" / "knowledge"
+    w, rd = (d / "write_token").read_text().strip(), (d / "read_token").read_text().strip()
+    assert re.fullmatch(r"[0-9a-f]{48}", w) and w != rd and ((d / "write_token").stat().st_mode & 0o777) == 0o600
+    assert w not in r.stdout + r.stderr
+    run(tmp_path, call="ensure_knowledge_write_token")
+    assert (d / "write_token").read_text().strip() == w   # never rotated
+
+
+def test_every_stack_path_that_runs_compose_makes_the_knowledge_write_token():
+    for cmd in ("down)", "reset)", "logs)"):
+        line = next(l for l in TEXT.splitlines() if l.strip().startswith(cmd))
+        assert "ensure_knowledge_write_token" in line, cmd
+    assert "ensure_knowledge_write_token" in TEXT[TEXT.index("\nup() {"):TEXT.index("\nstudio() {")]

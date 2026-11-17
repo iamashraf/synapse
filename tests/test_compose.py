@@ -416,6 +416,16 @@ def test_knowledge_read_token_is_mounted_into_knowledge_and_console_only():
     assert top == {"file": "../.secrets/knowledge/read_token"}
 
 
+def test_knowledge_write_token_is_its_own_secret_in_knowledge_and_console_only():
+    holders = sorted(n for n, d in services().items() if "knowledge_write_token" in d.get("secrets", []))
+    assert holders == ["console", "knowledge"]
+    assert "write_token" not in yaml.safe_dump({n: d for n, d in services().items() if n not in holders})
+    assert env("knowledge")["KNOWLEDGE_WRITE_TOKEN_FILE"] == env("console")["CONSOLE_KNOWLEDGE_WRITE_TOKEN_FILE"] == "/run/secrets/knowledge_write_token"
+    top = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["secrets"]
+    assert top["knowledge_write_token"] == {"file": "../.secrets/knowledge/write_token"} != top["knowledge_read_token"]
+    assert services()["knowledge"]["volumes"].count("../knowledge/docs:/app/knowledge/docs:ro") == 1   # the bank's own folder stays read-only
+
+
 def test_gateway_token_secret_is_the_git_ignored_secrets_file():
     top = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["secrets"]["studio_gateway_token"]
     assert top == {"file": "../.secrets/studio/gateway_token"}

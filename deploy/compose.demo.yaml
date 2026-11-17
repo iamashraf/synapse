@@ -86,7 +86,7 @@ services:
       - ../models/wespeaker-resnet34-lm.onnx:/app/models/wespeaker-resnet34-lm.onnx:ro  # the one model file, read-only (git-ignored models/, fetched per deploy/manifest.toml)
   tts:
     cpus: 2  # Kokoro synthesis is CPU-bound; a second core cuts per-utterance latency (compose.yaml: 1)
-    mem_limit: 4g  # measured 1.7 GB peak under 4 concurrent clients (lines up to 600 chars), 2.5 GB seen live with long lines; ~1.5 GB headroom (compose.yaml: 2g)
+    mem_limit: 8g  # OOMKilled repeatedly at 4g (long lines + concurrency; 2.5 GB seen live); VM has 36 GiB (compose.yaml: 2g)
   langfuse-clickhouse:
     mem_limit: 2560m  # 1 GB headroom; ClickHouse scales its own cap to the limit (compose.yaml: 1536m)
   # The caller page (gateway + page): http://help.localhost:8901/ (8900 is the console; both names resolve to 127.0.0.1).

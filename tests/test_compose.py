@@ -459,6 +459,7 @@ def test_callstate_reads_the_export_and_connectors_file_read_only_and_never_the_
 
 # demo resource limits (demo-limits-r): raised in the overlay only, so compose.yaml (and its sha pin) stays as is
 DEMO_LIMITS = {"agent": {"mem_limit": "2g"}, "customer": {"cpus": 0.25, "mem_limit": "256m"}, "tts": {"cpus": 2, "mem_limit": "3g"}, "langfuse-clickhouse": {"mem_limit": "2560m"},
+               "knowledge": {"mem_limit": "1g"},
                "demo-crm": {"cpus": 0.25, "mem_limit": "128m"}, "egress": {"cpus": 0.25, "mem_limit": "128m"}}  # the last two are new mock-connector services
 
 

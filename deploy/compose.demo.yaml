@@ -44,6 +44,7 @@ services:
     volumes:
       - retrieval_cfg:/data/retrieval
   knowledge:
+    mem_limit: 1g  # index build peaks ~545 MB at startup; 512m OOMs (compose.yaml: 512m)
     environment:
       KNOWLEDGE_SETTINGS: /data/retrieval/knowledge_settings.json  # read at start only: a change made in the console applies after knowledge restarts
     depends_on:

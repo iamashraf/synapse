@@ -29,6 +29,25 @@ class Addressing(unittest.TestCase):
             with self.assertRaises(SystemExit): w.selector("-", bad)
 
 
+class CreateHeaders(unittest.TestCase):
+    def test_gateway_create_sends_the_csrf_header_and_exact_origin(self):
+        seen = []
+        class R:
+            headers = {"Set-Cookie": "c=1; Path=/"}
+            def read(self): return b'{"token": "t", "livekit_url": "ws://x"}'
+        def fake(self, base, method, path, body, hdr):
+            seen.append((path, hdr)); return R()
+        orig, w.Call._do = w.Call._do, fake
+        try:
+            w.Call("main", sg.Reserved(sg._TOKEN))
+        finally:
+            w.Call._do = orig
+        path, hdr = seen[0]
+        self.assertEqual(path, "/customer/session")
+        self.assertEqual(hdr.get("x-synapse-customer"), "1")
+        self.assertEqual(hdr.get("Origin"), w.ORIGIN)
+
+
 class Gate(unittest.TestCase):
     def setUp(self):
         sg.CALLS_MADE = 0

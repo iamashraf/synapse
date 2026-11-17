@@ -68,7 +68,7 @@ class Call:
             raise RuntimeError("Call needs a spend_gate reservation: refusing an ungated call")
         self.hdr = {"x-synapse-customer": "1", "Content-Type": "application/json"}
         try:
-            r = self._do(BASE, "POST", "/customer/session", {**selector(line, to_number), "channel": "call"}, {"Origin": ORIGIN})
+            r = self._do(BASE, "POST", "/customer/session", {**selector(line, to_number), "channel": "call"}, {**self.hdr, "Origin": ORIGIN})
             self.hdr["Cookie"] = r.headers["Set-Cookie"].split(";")[0]; self.hdr["Origin"] = ORIGIN
             self.base, self.via, self.call_id = BASE, "gateway", None
             d = json.load(self._do(BASE, "POST", "/customer/call/token", {}, self.hdr))

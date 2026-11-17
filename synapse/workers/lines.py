@@ -129,6 +129,17 @@ def verify_first(target: str) -> str:
     return f'Refused: the caller must verify first. Call verify_caller with level "{level}", then transfer again.'
 
 
+def verify_via_front_door() -> str:
+    """The same refusal for an agent with no verify_caller tool: the move it has is the way back to the front door,
+    which can verify. A fixed string: nothing from the caller or call-state is echoed."""
+    return "Refused: the caller must verify first, and you cannot verify here. Call transfer with target front_door so the caller can verify, then they can ask again."
+
+
+def verify_unavailable() -> str:
+    """The same refusal on a step that has neither verify_caller nor an edge back to the front door."""
+    return "Refused: the caller must verify first, and this step cannot. Tell the caller you cannot do that here."
+
+
 MASKED = "****"
 
 

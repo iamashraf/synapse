@@ -414,6 +414,11 @@ async def test_transfer_tier_refusal_points_to_verify_caller(tmp_path):
     assert "verify_caller" in outs and 'level' in outs and lines.TRANSFER_NOT_POSSIBLE not in heard(r)
 
 
+def test_hints_for_an_agent_without_verify_caller_never_name_it():
+    assert "front_door" in lines.verify_via_front_door() and "verify_caller" not in lines.verify_via_front_door()
+    assert "verify_caller" not in lines.verify_unavailable() and "front_door" not in lines.verify_unavailable()
+
+
 def test_verify_first_level_comes_from_the_target_tier():
     assert 'level "strong"' in lines.verify_first("lost_card")
     assert 'level "voice"' in lines.verify_first("products_loans")  # not strong, whatever the refusal text said

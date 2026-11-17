@@ -502,7 +502,11 @@ class SynapseAgent(Agent):
             if "refused" in r:
                 if r["refused"].startswith("tier too low"):  # the model can fix this one: verify, then ask again
                     self._claim = None
-                    return lines.verify_first(target)
+                    if "verify_caller" in {t.id for t in self.tools}:
+                        return lines.verify_first(target)
+                    if self._step is None or "handoff_front_door" in self._step.on:  # a specialist cannot verify: the front door can
+                        return lines.verify_via_front_door()
+                    return lines.verify_unavailable()
                 line = lines.refusal_line(r["refused"])
             else:
                 record = await client.get_record()

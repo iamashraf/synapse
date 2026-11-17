@@ -612,3 +612,10 @@ def test_every_worker_service_env_has_knowledge_url():
 def test_demo_agent_has_mem_limit_2g_and_memswap_limit_3g():
     agent = demo_doc()["services"]["agent"]
     assert agent["mem_limit"] == "2g" and agent["memswap_limit"] == "3g"
+
+
+def test_agent_mounts_the_voiceprint_model_read_only_and_points_the_env_at_it():  # mutants: no mount; rw mount; env path differs from the mount
+    a = demo_doc()["services"]["agent"]
+    path = a["environment"]["VOICEPRINT_MODEL"]
+    assert f"../models/wespeaker-resnet34-lm.onnx:{path}:ro" in a["volumes"]
+    assert not [v for n, s in demo_doc()["services"].items() if n != "agent" for v in s.get("volumes", []) if "wespeaker" in str(v)]

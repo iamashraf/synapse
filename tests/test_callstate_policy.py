@@ -525,7 +525,8 @@ def test_decide_static_with_the_retention_peer_still_allows_a_peer_only_action(a
     for strict in (False, True):
         d = Decider("callstate", chain=None, strict_identity=strict)
         assert d.decide_static({"type": "http", "state": {"peer": "retention"}}, action).allow
-        assert not d.decide_static({"type": "http", "state": {"peer": "console"}}, action).allow
+        # the console may only erase (the superuser-only privacy page), never lift a dob lock
+        assert d.decide_static({"type": "http", "state": {"peer": "console"}}, action).allow == (action == "staff.customer_forget")
 
 
 def test_check_routes_ignores_head_and_options_like_piece_15():

@@ -178,6 +178,22 @@ def test_admin_forget_needs_the_staff_identity(env_strong, mem):
     assert staff.post(path, headers=STAFF).json() == {"done": True}  # idempotent, same shape
 
 
+def test_admin_forget_accepts_the_console_peer_and_only_it_besides_retention(env_strong, mem):
+    """The real policy middleware and decider (no fakes): the console's certificate may erase (the /admin/privacy page); no other peer."""
+    path = "/admin/customers/C1001/forget"
+    for peer in ("agent", "callstate", "memory", "browser", "observer", "e2e", None):
+        c = TestClient(as_peer(env_strong.app, CALLSTATE, peer), base_url=ORIGIN, headers={"Origin": ORIGIN})
+        assert c.post(path, headers=STAFF).status_code == 403, peer
+    assert mem.rows() != [] and "C1001" in env_strong.vp._t
+    c = TestClient(as_peer(env_strong.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    assert c.post(path, headers={"X-Staff-Token": "x" * 40}).status_code == 403  # the console still needs the staff token
+    assert c.post(path, headers=STAFF).json() == {"done": True}
+    assert mem.rows() == [] and "C1001" not in env_strong.vp._t
+    assert audit(env_strong)[-1]["actor"] == "console"
+    dob = TestClient(as_peer(env_strong.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN})
+    assert dob.post("/admin/customers/C1001/dob_unlock", headers=STAFF).status_code == 403  # the grant is for this one route
+
+
 def test_admin_forget_and_unlock_with_no_peer_are_refused_on_plain_http(env_strong, mem):
     for path in ("/admin/customers/C1001/forget", "/admin/customers/C1001/dob_unlock"):
         assert env_strong.c.post(path, headers=STAFF).status_code == 403  # even with the staff token: no stand-in for retention

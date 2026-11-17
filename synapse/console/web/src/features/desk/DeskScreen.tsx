@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError, request, type AcceptHandoff, type Offer } from '@/api';
-import { Banner, EmptyState, ErrorState, ForbiddenState, matchPath, PageHeader, PanelErrorBoundary, SkeletonRows, useRouter } from '@/ui';
+import { useMe } from '@/auth';
+import { Banner, ConfirmDialog, EmptyState, Field, Select, ErrorState, ForbiddenState, matchPath, PageHeader, PanelErrorBoundary, SkeletonRows, useRouter } from '@/ui';
 import { ActiveCall } from './ActiveCall';
 import { messages as m } from './messages';
 import { OfferCard } from './OfferCard';
+import { presenceNotice } from './presenceError';
 import { PresenceToggle, type DeskPresence } from './PresenceToggle';
 import { useHeartbeat, useNow, useOffers } from './queries';
 import { deskTestIds } from './testIds';
@@ -12,6 +14,9 @@ import { defaultJoin } from './transport';
 import type { JoinVoice } from './voice';
 import { WrapUp } from './WrapUp';
 import './desk.css';
+
+const awayReasons = ['break', 'meal', 'training', 'meeting'] as const;
+type AwayReason = (typeof awayReasons)[number];
 
 interface Taken {
   readonly callId: string;
@@ -49,6 +54,10 @@ export default function DeskScreen({ joinVoice = defaultJoin }: DeskScreenProps)
   const [taken, setTaken] = useState<Taken | undefined>();
   const [wrapping, setWrapping] = useState(false);
   const [notice, setNotice] = useState<{ title: string; body: string } | undefined>();
+  const [reason, setReason] = useState<AwayReason>('break');
+  const [pickingAway, setPickingAway] = useState(false);
+  const [failures, setFailures] = useState(0);
+  const isAgent = useMe().role === 'agent';
   const [busy, setBusy] = useState<string | undefined>();
   const now = useNow();
   const route = useRouter().path;
@@ -72,9 +81,12 @@ export default function DeskScreen({ joinVoice = defaultJoin }: DeskScreenProps)
   const announcement = useAnnouncement(offers.data?.offers);
 
   const setStatus = useMutation({
-    mutationFn: (state: DeskPresence) => request(endpoints.agentPresence, { body: { state } }),
-    onSuccess: (ack) => { setPresence(ack.state); setNotice(undefined); },
-    onError: () => { setNotice(m.presence.failed); },
+    mutationFn: (state: DeskPresence) => request(endpoints.agentPresence, { body: state === 'not_ready' ? { state, reason } : { state } }),
+    onSuccess: (ack) => { setPresence(ack.state); setNotice(undefined); setFailures(0); },
+    onError: (error) => {
+      setFailures(failures + 1);
+      setNotice(presenceNotice(error, { onCall: taken !== undefined, failures: failures + 1, isAgent }));
+    },
   });
 
   const accept = useMutation({
@@ -141,9 +153,33 @@ export default function DeskScreen({ joinVoice = defaultJoin }: DeskScreenProps)
 
   return (
     <div className="desk col g4">
-      <PageHeader title={m.title} actions={<PresenceToggle value={presence} onChange={(next) => { if (next !== presence && !setStatus.isPending) setStatus.mutate(next); }} />}>
+      <PageHeader title={m.title} actions={
+        <div className="row g2">
+          {presence === 'not_ready' && <span className="sm muted" data-testid={deskTestIds.awayReason}>{m.presence.awayFor(m.presence.reasons[reason])}</span>}
+          <PresenceToggle value={presence} onChange={(next) => {
+            if (next === presence || setStatus.isPending) return;
+            if (next === 'not_ready') setPickingAway(true); else setStatus.mutate(next);
+          }} />
+        </div>
+      }>
         {m.subtitle}
       </PageHeader>
+      <ConfirmDialog
+        open={pickingAway}
+        title={m.presence.awayTitle}
+        consequence={m.presence.awayLead}
+        confirmLabel={m.presence.awayConfirm}
+        onCancel={() => { setPickingAway(false); }}
+        onConfirm={() => { setPickingAway(false); setStatus.mutate('not_ready'); }}
+      >
+        <Field label={m.presence.reasonLabel}>
+          {(control) => (
+            <Select {...control} value={reason} onChange={(e) => { setReason(e.target.value as AwayReason); }}>
+              {awayReasons.map((r) => <option key={r} value={r}>{m.presence.reasons[r]}</option>)}
+            </Select>
+          )}
+        </Field>
+      </ConfirmDialog>
       <div className="sr" role="status" aria-live="polite" data-testid={deskTestIds.announce}>{announcement}</div>
       {notice && <Banner tone="danger" role="alert" title={notice.title}>{notice.body}</Banner>}
       <PanelErrorBoundary what={m.title}>{body}</PanelErrorBoundary>

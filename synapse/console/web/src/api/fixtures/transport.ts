@@ -214,6 +214,10 @@ const routes: readonly Route[] = [
   route('POST', '/api/studio/chat/sessions/{s}/proposals/{p}/accept', ({ params, body }) => assistantReply(assistantFixture.accept(params['s'] ?? '', params['p'] ?? '', body)), 'studio.chat'),
   route('PUT', '/api/agent/presence', ({ body }) => {
     const wanted = (body as { state?: unknown } | undefined)?.state;
+    const reason = (body as { reason?: unknown } | undefined)?.reason;
+    // Mirrors callstate valid_move: no hand-over while on a call, and Away needs one of four reasons.
+    if (fixtureMine()['presence'] !== null) return failure(422, 'move_not_allowed', 'That move is not allowed.');
+    if (wanted === 'not_ready' && !(typeof reason === 'string' && ['break', 'meal', 'training', 'meeting'].includes(reason))) return failure(422, 'move_not_allowed', 'Away needs a reason.');
     return wanted === 'ready' || wanted === 'not_ready' || wanted === 'offline' ? { status: 200, body: { state: wanted } } : failure(422, 'invalid_body', 'State must be ready, not_ready or offline.');
   }, 'desk.handle'),
   route('POST', '/api/agent/heartbeat', () => ({ status: 200, body: { ok: true } }), 'desk.handle'),

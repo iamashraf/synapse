@@ -92,7 +92,8 @@ def resume(part: dict, now: float, wall: float, audit: Audit) -> None:
     saved = part.pop("resume", None)
     if saved is not None and step_of(part).type == "escalate":
         before = position(part)
-        pos = machine.rearm(doc_of(part), Position(**saved), now)
+        # the count goes forward, never back: a stale event for the saved (step, seq) is refused and the loop bound never resets
+        pos = replace(machine.rearm(doc_of(part), Position(**saved), now), transitions=before.transitions + 1)
         _record(part, pos, "resume", before.step, before.transitions, wall)
         audit("enter", pos.step)
 

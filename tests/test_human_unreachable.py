@@ -130,3 +130,10 @@ def test_real_engine_person_line_flag_off_says_goodbye_once_and_ends_on_bye(tmp_
     from synapse.workers.lines import LAPSE
     assert LAPSE not in texts
     assert flow_now(h)["step"] == "bye"
+
+
+@pytest.mark.parametrize("key", ["queued", "reassure", "accepted", "back_to_ai"])
+def test_any_other_directive_keeps_its_own_line_on_a_human_only_step(key):
+    ctx, said, engine = setup(answer={"state": "queued", "mode": "waiting", "directives": [{"seq": 1, "key": key}]})
+    run(ctx)
+    assert said == [escalation_line(key)] and engine.delivered == []

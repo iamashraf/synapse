@@ -435,7 +435,8 @@ class SynapseAgent(Agent):
 
     async def _no_edge(self, deps: CallDeps, target: str) -> bool:
         """With no local step (no flow engine) call-state's own position says whether the step has a handoff edge to `target`.
-        Only an agent step that lacks it answers yes; anything else (a confirmation, no flow) is call-state's decision as before."""
+        Only an agent step that lacks it answers yes; anything else (a confirmation, no flow, an unreadable position) is call-state's
+        decision as before. The check is advisory, never a gate: call-state refuses every handoff its own step does not list."""
         try:
             pos = await deps.client.get_flow()
         except Exception:  # unreadable: call-state decides on the handoff itself

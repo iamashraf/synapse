@@ -55,3 +55,52 @@ def test_after_the_queue_timeout_the_worker_can_end_the_call_through_the_flow(tm
     pos = w.c.get(f"/calls/{cid}/flow", headers=h).json()
     r = w.c.post(f"/calls/{cid}/flow/event", headers=h, json={"event": "max_turns", "from_step": pos["step"], "seq": pos["seq"]})
     assert r.status_code == 200 and r.json()["step"] == "bye"
+
+
+def seq_of(w, cid, h) -> int:
+    return w.c.get(f"/calls/{cid}/flow", headers=h).json()["seq"]
+
+
+def test_the_sequence_only_goes_forward_across_a_cancel_and_a_stale_event_is_refused(tmp_path, monkeypatch):
+    w, cid, h = world(tmp_path, monkeypatch)
+    waiting = w.c.get(f"/calls/{cid}/flow", headers=h).json()
+    assert w.c.post(f"/calls/{cid}/escalation/cancel", headers=h, json={}).status_code == 200
+    back = w.c.get(f"/calls/{cid}/flow", headers=h).json()
+    assert back["step"] == "front" and back["seq"] > waiting["seq"]
+    stale = {"event": "max_turns", "from_step": "front", "seq": waiting["seq"] - 1}  # the position before the escalation
+    assert w.c.post(f"/calls/{cid}/flow/event", headers=h, json=stale).status_code == 409
+    again = ask(w, cid, h)  # a second cycle keeps counting up
+    assert again.status_code == 200 and seq_of(w, cid, h) > back["seq"]
+
+
+def test_a_worker_engine_that_saw_the_escalate_step_returns_to_the_agent_step(tmp_path, monkeypatch):
+    import asyncio
+    import httpx
+    from synapse.workers.common import CallStateClient
+    from synapse.workers.flow_direct import DirectEngine
+    w, cid, h = world(tmp_path, monkeypatch)
+    client = CallStateClient(cid, h["Authorization"].split()[1], agent="front_door", base_url="http://127.0.0.1:8800",
+                             transport=httpx.ASGITransport(app=w.app))
+    client.caller_sid = "PA_first"
+
+    async def go():
+        e = DirectEngine(client, session=None)
+        e._graph = (await client.get_flow_graph())["graph"]
+        e.view = e._view(await client.get_flow())  # the worker saw `human`
+        assert e.view.step == "human"
+
+        async def noop(view):
+            pass
+        e._enter = noop
+        w.c.post(f"/calls/{cid}/escalation/cancel", headers=h, json={})
+        await e.observed(await client.get_flow())
+        return e.view
+    v = asyncio.run(go())
+    assert v.step == "front"
+
+
+def test_the_saved_position_survives_the_store_round_trip(tmp_path, monkeypatch):
+    import json
+    w, cid, h = world(tmp_path, monkeypatch)
+    part = json.loads(json.dumps(w.app.state.calls[cid]["flow"]))  # what the store keeps and reloads
+    assert part["resume"]["step"] == "front"

@@ -34,6 +34,8 @@ _NO_REPLY = {"preemptive_generation": {"enabled": False}}  # as ConfirmedAction:
 _DIGITS = {w: str(i) for i, w in enumerate(["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"])}
 _OH = {"oh", "o"}
 _NOT_VERIFIED = "not verified: use the keypad"
+_NOT_VERIFIED_VOICE = ("not verified: use the keypad on the page. Tell the caller: tap Enter PIN, type the customer ID, the last four "
+                       "digits of the card and the PIN, press Send PIN, then say done. Never ask for them aloud.")
 
 
 def parse_customer_id(text: str) -> str | None:
@@ -395,4 +397,4 @@ async def run_verification(deps: "CallDeps", level: Literal["voice", "strong"]) 
         except Exception as e:  # a step that raised leaves the tier as it was
             log.warning("verification group failed: %s", type(e).__name__)
         have = await tier()
-    return f"verified: {have}" if have is not None and specialists.tier_ok(have, "verify", need) else _NOT_VERIFIED
+    return f"verified: {have}" if have is not None and specialists.tier_ok(have, "verify", need) else (_NOT_VERIFIED if deps.chat_gate is not None else _NOT_VERIFIED_VOICE)

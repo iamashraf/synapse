@@ -22,8 +22,9 @@ FREEZE_ALREADY = "That card is already frozen."
 ORDER_ALREADY = "A replacement for that card has already been ordered."
 FREEZE_UNKNOWN = ("I can't tell whether your card was frozen. Please don't assume either way. "
                   "Check your card in the banking app, or ask me again in a moment.")
-KEYPAD_ENTRY = ("First I need to check who you are. Please enter your details on the on-screen keypad, "
-                "then say when you're done.")
+_PIN_STEPS = ("Tap Enter PIN on the page, then type your customer ID, your card's last four digits and your PIN, "
+              "press Send PIN, then tell me when you're done. Don't say them aloud.")  # naturalness check 3: 45 words, 3 sentences
+KEYPAD_ENTRY = "First I need to check who you are. " + _PIN_STEPS
 ENTRY_FAILED = "You're now with the right team. What do you need?"  # the transfer happened but its line could not be said
 BACK_AT_MENU = "You're back at the main menu. What else can I help you with?"
 FINISH_FIRST = "Let me finish this request first. Then I can transfer you."
@@ -76,7 +77,7 @@ REASK_ID = "Sorry, I didn't catch that. Please say your customer I D again."
 VOICE_RETRY = "That didn't match. Please say your customer I D once more."
 VOICE_OK = "Thanks, you're verified."
 VOICE_OK_AS_STRONG = "We have confirmed it is you."  # with SYNAPSE_VOICE_AS_STRONG on, a voice match is all the caller is asked for
-VOICE_FAILED = "I couldn't verify you by voice. You can enter your details on the keypad on the page."
+VOICE_FAILED = "I couldn't verify you by voice. " + _PIN_STEPS
 ENROL_ASK = "Would you like me to recognise your voice next time? I would keep a voice profile, not a recording, only to check it's you on later calls, until you ask me to delete it. You can say forget my voice any time."
 ENROL_ASK_AGAIN = "Sorry, I need a plain yes or no. Shall I keep a voice profile to recognise you next time?"
 ENROL_SPEAK = "Thanks. Please say a few sentences about anything, for about ten seconds."

@@ -8,7 +8,8 @@ import { Btn } from '../../ui/parts';
 /** Mute, keypad, continue in chat, end call, and the keypad itself. The PIN keypad opens whenever the assistant expects a PIN. */
 export function Controls({ state, actions, keypad = true }: { state: State; actions: Actions; keypad?: boolean }) {
   const [kp, setKp] = useState(false);
-  const pin = state.expect === 'pin';
+  const [pinOpen, setPinOpen] = useState(false); // the agent cannot signal a PIN on a voice call, so the caller can open it
+  const pin = state.expect === 'pin' || pinOpen;
   return (
     <>
       <div className="ctl">
@@ -16,10 +17,11 @@ export function Controls({ state, actions, keypad = true }: { state: State; acti
           {state.muted ? t('btn_unmute') : t('btn_mute')}
         </Btn>
         <Btn icon="keypad" aria-pressed={kp || pin} onClick={() => { setKp(!kp); }}>{t('btn_kp')}</Btn>
+        <Btn icon="lock" aria-pressed={pin} onClick={() => { setPinOpen(!pinOpen); }}>{t('btn_pin')}</Btn>
         <Btn icon="chat" onClick={() => { void actions.switchTo('chat'); }}>{t('btn_tochat')}</Btn>
         <Btn variant="end" icon="phone-off" onClick={() => { void actions.hangup(); }}>{t('btn_end')}</Btn>
       </div>
-      {keypad && pin ? <Keypad mode="pin" onPin={(entry) => { void actions.keypad(entry); }} /> : null}
+      {keypad && pin ? <Keypad mode="pin" onPin={(entry) => { setPinOpen(false); void actions.keypad(entry); }} /> : null}
       {keypad && !pin && kp ? <Keypad mode="dtmf" onDtmf={(key) => { void actions.keypad({ dtmf: key }); }} /> : null}
     </>
   );

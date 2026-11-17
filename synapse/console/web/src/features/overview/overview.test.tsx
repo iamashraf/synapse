@@ -15,6 +15,43 @@ const forbidden = () => reply(403, { error: { code: 'forbidden', message: 'x', r
 
 beforeEach(() => { setFixtureUser('admin'); serve(); });
 
+/** An admin session whose permission set is cut down, as a superuser's is (no cost.read, reviews.read, tools.read). */
+const asRole = (without: readonly string[], seen: string[] = []) => {
+  setTransport(async (r) => {
+    const path = r.url.split('?')[0] ?? '';
+    seen.push(path);
+    if (path === '/api/me') {
+      const me = (await (await fixtureTransport(r)).json()) as { permissions: string[] };
+      return reply(200, { ...me, permissions: me.permissions.filter((p) => !without.includes(p)) });
+    }
+    return (await overviewLayer(r)) ?? fixtureTransport(r);
+  });
+  return seen;
+};
+
+describe('overview gates each card by permission', () => {
+  it.each([
+    ['cost.read', 'LLM cost, last 7 days', '/api/cost'],
+    ['reviews.read', 'Quality', '/api/reviews'],
+    ['audit.read', 'Recent audit', '/api/audit'],
+    ['lines.read', 'Phone numbers', '/api/lines'],
+  ])('without %s: no %s card and no request to %s', async (perm, card, path) => {
+    const seen = asRole([perm]);
+    renderApp('/overview');
+    await screen.findByRole('region', { name: 'Flows' });
+    expect(screen.queryByRole('region', { name: card })).toBeNull();
+    expect(seen).not.toContain(path);
+  });
+
+  it('a superuser-like role keeps Flows, Phone numbers, Agents and Audit only', async () => {
+    const seen = asRole(['cost.read', 'reviews.read', 'tools.read']);
+    renderApp('/overview');
+    await screen.findByRole('table', { name: 'Recent audit rows' });
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Flows', 'Phone numbers', 'Specialist agents', 'Recent audit']);
+    expect(seen.filter((p) => p === '/api/cost' || p === '/api/reviews')).toEqual([]);
+  });
+});
+
 describe('overview', () => {
   it('shows every card for an admin, each linking to its page', async () => {
     renderApp('/overview');

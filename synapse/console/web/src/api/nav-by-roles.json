@@ -32,6 +32,13 @@
       },
       {
         "group": "Set up",
+        "icon": "layers",
+        "id": "agents",
+        "label": "Specialist agents",
+        "path": "/agents"
+      },
+      {
+        "group": "Set up",
         "icon": "flows",
         "id": "flows",
         "label": "Flows",
@@ -156,6 +163,13 @@
         "id": "overview",
         "label": "Overview",
         "path": "/overview"
+      },
+      {
+        "group": "Set up",
+        "icon": "layers",
+        "id": "agents",
+        "label": "Specialist agents",
+        "path": "/agents"
       },
       {
         "group": "Set up",
@@ -299,6 +313,13 @@
         "id": "overview",
         "label": "Overview",
         "path": "/overview"
+      },
+      {
+        "group": "Set up",
+        "icon": "layers",
+        "id": "agents",
+        "label": "Specialist agents",
+        "path": "/agents"
       },
       {
         "group": "Set up",
@@ -519,6 +540,13 @@
         "id": "overview",
         "label": "Overview",
         "path": "/overview"
+      },
+      {
+        "group": "Set up",
+        "icon": "layers",
+        "id": "agents",
+        "label": "Specialist agents",
+        "path": "/agents"
       },
       {
         "group": "Set up",

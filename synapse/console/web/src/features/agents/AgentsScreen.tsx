@@ -28,7 +28,7 @@ export default function AgentsScreen() {
                       <ul className="ag-tools">
                         {a.tools.map((name) => {
                           const t = tools.get(name);
-                          return <li key={name}><span className="mono">{t?.label ?? name}</span>{t?.stateChanging === true && <> <Pill tone="warning">{messages.changesState}</Pill></>}</li>;
+                          return <li key={name}><span>{t?.label ?? name}</span>{t?.stateChanging === true && <> <Pill tone="warning">{messages.changesState}</Pill></>}</li>;
                         })}
                       </ul>
                     )}

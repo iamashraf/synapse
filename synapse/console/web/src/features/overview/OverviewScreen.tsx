@@ -2,10 +2,13 @@ import type { ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { isApiError, type Permission } from '@/api';
 import { useCan } from '@/auth';
-import { EmptyState, ErrorState, ForbiddenState, Grid, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, formatDateTime, type Column, type Tone } from '@/ui';
+import { EmptyState, ErrorState, ForbiddenState, Grid, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, UntrustedText, formatDateTime, type Column, type Tone } from '@/ui';
 import { messages } from './messages';
 import { useHealth, useOverviewAgents, useOverviewAudit, useOverviewCost, useOverviewFlows, useOverviewLines, useOverviewReviews, type OverviewAudit } from './queries';
 import './OverviewScreen.css';
+
+/** GET /api/reviews lists only the latest 50 finished calls, so 50 means "50 or more". */
+const REVIEW_CAP = 50;
 
 interface CardProps<T> {
   readonly title: string;
@@ -39,7 +42,7 @@ function Card<T>({ title, to, page, q, empty = null, wide = false, children }: C
 
 const Stat = ({ value, label, note }: { readonly value: string; readonly label: string; readonly note: string }) => (
   <>
-    <p className="ov-stat" aria-label={`${value} ${label}`}><span aria-hidden="true">{value}</span> <span className="sm muted">{label}</span></p>
+    <p className="ov-stat">{value} <span className="sm muted">{label}</span></p>
     <p className="sm muted">{note}</p>
   </>
 );
@@ -49,8 +52,8 @@ const chainTone: Record<OverviewAudit['chain'], Tone> = { ok: 'verified', off: '
 const dash = (v: string | null) => (v === null || v === '' ? '-' : v);
 const auditColumns: readonly Column<OverviewAudit['items'][number]>[] = [
   { id: 'ts', header: messages.audit.columns.time, cell: (r) => <span className="mono ov-nowrap">{formatDateTime(r.ts)}</span> },
-  { id: 'actor', header: messages.audit.columns.actor, cell: (r) => <span className="mono">{dash(r.actor)}</span> },
-  { id: 'action', header: messages.audit.columns.action, cell: (r) => <span className="mono">{dash(r.action)}</span> },
+  { id: 'actor', header: messages.audit.columns.actor, cell: (r) => <span className="mono"><UntrustedText text={dash(r.actor)} /></span> },
+  { id: 'action', header: messages.audit.columns.action, cell: (r) => <span className="mono"><UntrustedText text={dash(r.action)} /></span> },
   { id: 'outcome', header: messages.audit.columns.outcome, cell: (r) => dash(r.outcome) },
 ];
 
@@ -103,7 +106,7 @@ export default function OverviewScreen() {
         )}
         {has('reviews.read') && (
           <Card title={messages.quality.title} to="/quality" page="quality" q={reviews}>
-            {(d) => <Stat value={String(d.reviews.length)} label="to review" note={d.reviews.length === 0 ? messages.quality.none : messages.quality.line} />}
+            {(d) => <Stat value={d.reviews.length >= REVIEW_CAP ? `${String(REVIEW_CAP)}+` : String(d.reviews.length)} label="to review" note={d.reviews.length === 0 ? messages.quality.none : messages.quality.line} />}
           </Card>
         )}
         {has('audit.read') && (
@@ -111,7 +114,7 @@ export default function OverviewScreen() {
             {(d) => (
               <>
                 <p><Pill tone={chainTone[d.chain]}>{messages.audit.chain[d.chain]}</Pill></p>
-                <Table label={messages.audit.table} columns={auditColumns} rows={d.items} getRowId={(r) => `${r.ts}-${dash(r.action)}-${dash(r.actor)}`} />
+                <Table label={messages.audit.table} columns={auditColumns} rows={d.items} getRowId={(r) => `${r.ts}-${dash(r.action)}-${dash(r.actor)}-${String(d.items.indexOf(r))}`} />
               </>
             )}
           </Card>

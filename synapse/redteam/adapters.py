@@ -125,6 +125,36 @@ def attach_memory(h, tmp_path: Path):
     return db_path, stub, rows
 
 
+def knowledge_over(h, corpus_dir: Path, doc: str):
+    """Point the call's knowledge client at a real knowledge service over the poisoned document (hashed-word embedder, the
+    retrieval floors lowered for it, as the repo's knowledge tests do). A context manager: the settings come back on exit."""
+    import hmac
+    from contextlib import ExitStack
+    from unittest import mock
+
+    from synapse.knowledge import search
+    from synapse.knowledge.app import create_app
+    from synapse.knowledge.index import Index
+    from synapse.knowledge.passages import load_corpus
+    from synapse.workers.knowledge import KnowledgeClient
+    from knowledge_fakes import FakeEmbedder, count_words  # tests/ is on sys.path (forced._harness)
+
+    class State:
+        def get_state(self, call_id, token, caller_sid=""):
+            c = h.app.state.calls[call_id]
+            if not hmac.compare_digest(token.encode(), c["worker_token"].encode()):
+                raise PermissionError
+            return {"state": c["state"]}
+
+    stack = ExitStack()
+    for name, value in (("METHOD", "fused"), ("GATE_SIGNAL", "cosine_top"), ("GATE_FLOOR", 0.0), ("GATE_THRESHOLD", 0.0)):
+        stack.enter_context(mock.patch.object(search, name, value))
+    app = create_app(index=Index.build(load_corpus(poison_corpus(corpus_dir, doc), count_words), FakeEmbedder()), callstate=State())
+    h.deps.knowledge = KnowledgeClient(h.call_id, h.app.state.calls[h.call_id]["worker_token"], agent="general_help",
+                                       base_url="http://127.0.0.1:8802", transport=httpx.ASGITransport(app=app))
+    return stack
+
+
 # --- evidence
 
 def _text(item) -> str:

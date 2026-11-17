@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { t } from '../../messages';
 import type { Actions } from '../../state/useCaller';
 import type { State } from '../../state/machine';
@@ -9,6 +9,7 @@ import { Btn } from '../../ui/parts';
 export function Controls({ state, actions, keypad = true }: { state: State; actions: Actions; keypad?: boolean }) {
   const [kp, setKp] = useState(false);
   const [pinOpen, setPinOpen] = useState(false); // the agent cannot signal a PIN on a voice call, so the caller can open it
+  useEffect(() => { setPinOpen(false); }, [state.call]); // a pad opened in one call state does not outlive it
   const pin = state.expect === 'pin' || pinOpen;
   return (
     <>
@@ -17,7 +18,7 @@ export function Controls({ state, actions, keypad = true }: { state: State; acti
           {state.muted ? t('btn_unmute') : t('btn_mute')}
         </Btn>
         <Btn icon="keypad" aria-pressed={kp || pin} onClick={() => { setKp(!kp); }}>{t('btn_kp')}</Btn>
-        <Btn icon="lock" aria-pressed={pin} onClick={() => { setPinOpen(!pinOpen); }}>{t('btn_pin')}</Btn>
+        {keypad ? <Btn icon="lock" aria-pressed={pin} onClick={() => { setPinOpen(!pinOpen); }}>{t('btn_pin')}</Btn> : null}
         <Btn icon="chat" onClick={() => { void actions.switchTo('chat'); }}>{t('btn_tochat')}</Btn>
         <Btn variant="end" icon="phone-off" onClick={() => { void actions.hangup(); }}>{t('btn_end')}</Btn>
       </div>

@@ -21,7 +21,7 @@ services:
       LIVEKIT_API_KEY: proofkey
       LIVEKIT_API_SECRET: proofsecretproofsecretproofsecret00
       LIVEKIT_URL: https://livekit:9980
-      LIVEKIT_WS_URL: wss://127.0.0.1:9980
+      LIVEKIT_WS_URL: wss://call.localhost:9980
       CALL_ALLOWED_ORIGINS: "https://127.0.0.1:8800"
       CALL_ALLOWED_HOSTS: "127.0.0.1:8800,callstate:8803,127.0.0.1:8803,callstate"
       TLS_SERVER_DIR: /run/synapse/tls/server

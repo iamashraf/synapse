@@ -91,6 +91,7 @@ export const MSG = {
   ft: 'Synapse Bank is a placeholder brand for this design.',
   boundary: 'Something went wrong on this page. Reload the page to start again. For an urgent problem call 0800 555 0100.',
   live_perm: 'Waiting for microphone permission', live_denied: 'Microphone blocked. Chat is available instead.',
+  live_pin: 'The secure PIN keypad is open',
   live_connecting: 'Connecting your call', live_live: 'Call connected', live_hold: 'You are in the queue for a person',
   live_agent: '{0} has joined the call', live_recon: 'Connection lost. Reconnecting', live_ended: 'Call ended',
   live_queue: 'Connecting you to a person in chat', live_chat_agent: '{0} has joined the chat',

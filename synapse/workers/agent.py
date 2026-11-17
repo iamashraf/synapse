@@ -21,7 +21,7 @@ from synapse.usage import log_usage_summary
 from synapse.tls.clients import openai_client
 from synapse.tracing import emit_span
 from synapse.workers import fixed_audio, lines, pace
-from synapse.workers.base import RECORD_WAIT, CallDeps, resolve
+from synapse.workers.base import RECORD_WAIT, CallDeps, expect_input, resolve, settle_expect
 from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.chat_verify import chat_verify_gate
 from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, flush_job, load_prompts,
@@ -245,6 +245,8 @@ async def entrypoint(ctx: JobContext):
     deps = CallDeps(call_id, client, memory, evidence=evidence, knowledge=knowledge,
                     provider_report=ctx.proc.userdata.get("providers"), channel=channel,
                     embedder=ctx.proc.userdata.get("embedder"))
+    # the page opens the PIN pad on this attribute (a voice call has no event stream); the value is "pin" or "", never text
+    deps.publish_expect = lambda kind: ctx.room.local_participant.set_attributes({"synapse.expect": kind})
     failures = deps.failures
     session = None  # set once the caller has joined
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
@@ -269,6 +271,7 @@ async def entrypoint(ctx: JobContext):
 
     async def finish():
         adopt_call_trace(ctx)  # the framework runs this callback in a context of its own
+        await expect_input(deps, "")  # the call is over: leave no PIN pad asked for
         async with AsyncExitStack() as after:  # runs last-pushed first
             after.push_async_callback(flush_job, ctx)
             after.callback(partial(log_usage_summary, service="agent"), evidence.ledger, call_id, None, log)  # the call's cost, per agent label
@@ -454,10 +457,17 @@ async def entrypoint(ctx: JobContext):
             c.add_done_callback(background.discard)
         if item.type == "message" and deps.engine is not None and item.role == "assistant":
             deps.engine.spoken(item)  # what the caller heard of the reply: a count, in order with the turn posts
+        if item.type == "message" and item.role == "user" and deps.expecting and _running():  # the keypad may have verified the caller
+            s = asyncio.create_task(settle_expect(deps))
+            background.add(s)
+            s.add_done_callback(background.discard)
         if item.type == "agent_handoff" and item.new_agent_id in specialists.names() | {specialists.FRONT_DOOR}:
             # the page shows which team the caller is with; the confirmation task's own handoff items are skipped
             emit_span("handoff", {"synapse.handoff.from": getattr(item, "old_agent_id", None) or "none", "synapse.handoff.to": item.new_agent_id}, call_id)
             t = asyncio.create_task(_set_attribute(ctx, item.new_agent_id))
+            e = asyncio.create_task(expect_input(deps, ""))  # a new agent: the old one's wait for a PIN is over
+            background.add(e)
+            e.add_done_callback(background.discard)
             background.add(t)
             t.add_done_callback(background.discard)
 

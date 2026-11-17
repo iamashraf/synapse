@@ -68,10 +68,41 @@ class CallDeps:
     digit_pace: Any = None  # the call's DigitPace (agent.py makes it with the session); None: no pace
     filler_fired: int = 0  # first fillers spoken this call: picks the variant (a count, never text)
     chat_gate: Any = None  # the chat verification gate (workers/chat_verify.py) on a chat call with SYNAPSE_CHAT_VERIFY=1
+    expecting: str = ""  # the input kind the page was told to open: "pin" or "" (the participant attribute synapse.expect)
+    expect_need: str = ""  # the tier the pad was asked for (verify.py): the pad closes once call-state holds it
+    publish_expect: Any = None  # async callable(str) agent.py sets with the room; None: nothing to publish
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 
     def __post_init__(self):
         self.lines = lines.for_channel(self.channel)
+
+
+EXPECT_KINDS = ("pin", "")  # the only values synapse.expect ever carries: a fixed enum, never text or digits
+
+
+async def expect_input(deps: CallDeps, kind: str) -> None:
+    """Tell the page which input the agent waits for (a voice call has no event stream); anything but "pin" clears it."""
+    kind = kind if kind in EXPECT_KINDS else ""
+    if deps.publish_expect is None or deps.expecting == kind:
+        return
+    try:
+        await deps.publish_expect(kind)
+        deps.expecting = kind
+    except Exception as e:
+        log.warning("could not publish the expected input: %s", type(e).__name__)
+
+
+async def settle_expect(deps: CallDeps) -> None:
+    """The keypad posts to the gateway, not to the worker: once call-state holds the tier the pad was asked for, clear the ask."""
+    if not deps.expecting:
+        return
+    try:
+        have = (await deps.client.get_record())["tier"]
+    except Exception as e:
+        log.warning("could not read the call record: %s", type(e).__name__)
+        return
+    if specialists.tier_ok(have, "verify", deps.expect_need):
+        await expect_input(deps, "")
 
 
 def timed_tool(fn):

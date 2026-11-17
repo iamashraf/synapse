@@ -28,6 +28,7 @@ function announcement(s: State): string {
   if (s.forgot) return t('live_forgot');
   if (s.mode === 'chat' && s.agent) return t('live_chat_agent', s.agent);
   if (s.mode === 'chat' && s.queue) return t('live_queue');
+  if (s.expect === 'pin') return t('live_pin');
   const calls = { perm: 'live_perm', denied: 'live_denied', connecting: 'live_connecting', live: 'live_live', hold: 'live_hold', recon: 'live_recon', ended: 'live_ended' } as const;
   if (s.call === 'agent') return t('live_agent', s.agent ?? '');
   return s.call === 'idle' ? '' : t(calls[s.call]);

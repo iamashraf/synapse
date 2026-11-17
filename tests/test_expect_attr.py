@@ -1,0 +1,116 @@
+"""The voice worker tells the page to open the PIN pad through the participant attribute synapse.expect.
+The value is a fixed enum ("pin" or "" to clear), never text or digits."""
+import asyncio
+from types import SimpleNamespace
+
+from session_harness import fake_job_ctx, run_shutdown
+
+from synapse.workers import agent
+from synapse.workers import verify as verify_mod
+from synapse.workers.base import CallDeps, expect_input, settle_expect
+from synapse.workers.verify import run_verification
+
+
+def deps_with(tiers):
+    sent = []
+
+    async def publish(kind):
+        sent.append(kind)
+
+    class Client:
+        async def get_record(self):
+            return {"tier": tiers.pop(0) if len(tiers) > 1 else tiers[0]}
+
+    d = CallDeps("c1", Client(), None, channel="voice")
+    d.publish_expect = publish
+    return d, sent
+
+
+def test_the_pin_pad_is_asked_for_when_the_caller_is_sent_to_the_keypad():
+    d, sent = deps_with(["unverified"])
+    assert asyncio.run(run_verification(d, "voice")) == verify_mod._NOT_VERIFIED_VOICE
+    assert asyncio.run(run_verification(d, "voice")) == verify_mod._NOT_VERIFIED_VOICE
+    assert sent == ["pin", "", "pin"]  # a re-ask (a wrong PIN) toggles it, so the page opens the pad again
+
+
+def test_the_ask_is_cleared_once_the_caller_is_verified():
+    d, sent = deps_with(["unverified"])
+    asyncio.run(run_verification(d, "voice"))
+    d.client = SimpleNamespace(get_record=lambda: _done({"tier": "voice_verified"}))
+    assert asyncio.run(run_verification(d, "voice")) == "verified: voice_verified"
+    assert sent == ["pin", ""]
+
+
+async def _done(v):
+    return v
+
+
+def test_the_attribute_only_ever_carries_the_enum():
+    d, sent = deps_with(["unverified"])
+    asyncio.run(expect_input(d, "pin"))
+    asyncio.run(expect_input(d, "1234 is my pin"))  # anything else is a clear, never published as text
+    assert sent == ["pin", ""]
+
+
+def test_a_failed_publish_is_swallowed_and_tried_again():
+    d, sent = deps_with(["unverified"])
+
+    async def boom(kind):
+        raise RuntimeError("room gone")
+    d.publish_expect = boom
+    asyncio.run(expect_input(d, "pin"))
+    assert d.expecting == ""
+    d.publish_expect = lambda kind: _done(sent.append(kind))
+    asyncio.run(expect_input(d, "pin"))
+    assert sent == ["pin"]
+
+
+def _job(monkeypatch):
+    ctx = fake_job_ctx(monkeypatch)
+    attrs, box = [], []
+
+    async def set_attrs(a):
+        attrs.append(a)
+    ctx.room.local_participant = SimpleNamespace(set_attributes=set_attrs)
+
+    def make(*a, **kw):
+        box.append(CallDeps(*a, **kw))
+        return box[0]
+    monkeypatch.setattr(agent, "CallDeps", make)
+    return ctx, attrs, box
+
+
+def test_a_handoff_clears_the_ask(monkeypatch):
+    ctx, attrs, box = _job(monkeypatch)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        await expect_input(box[0], "pin")
+        ctx.session.handlers["conversation_item_added"](SimpleNamespace(item=SimpleNamespace(type="agent_handoff", new_agent_id="lost_card")))
+        await asyncio.sleep(0.01)
+        seen.extend(a for a in attrs if "synapse.expect" in a)  # before shutdown: the handoff alone cleared it
+        await run_shutdown(ctx)
+    seen = []
+    asyncio.run(go())
+    assert seen == [{"synapse.expect": "pin"}, {"synapse.expect": ""}]
+
+
+def test_the_end_of_the_call_clears_the_ask(monkeypatch):
+    ctx, attrs, box = _job(monkeypatch)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        await expect_input(box[0], "pin")
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert [a for a in attrs if "synapse.expect" in a] == [{"synapse.expect": "pin"}, {"synapse.expect": ""}]
+
+
+def test_the_ask_is_cleared_when_call_state_holds_the_tier_after_a_keypad_send():
+    d, sent = deps_with(["unverified"])
+    asyncio.run(run_verification(d, "strong"))
+    asyncio.run(settle_expect(d))  # still unverified: stays
+    assert sent == ["pin"]
+    d.client = SimpleNamespace(get_record=lambda: _done({"tier": "strong_verified"}))
+    asyncio.run(settle_expect(d))
+    assert sent == ["pin", ""]

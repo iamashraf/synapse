@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from synapse import serving
+from .answers_api import AnswersConfig
 from .app import create_app
 from .calls_api import CallsConfig
 from .callstate_client import HttpCallState
@@ -82,6 +83,16 @@ def calls_config() -> CallsConfig | None:
     return CallsConfig(client=HttpCallState(url, staff_token_file=os.environ.get("STAFF_TOKEN_FILE"))) if url else None
 
 
+def answers_config(env=os.environ) -> AnswersConfig:
+    """CONSOLE_KNOWLEDGE_URL names the knowledge service; https gets mutual TLS as the console identity (TLS_CLIENT_DIR). Unset: the routes answer 503."""
+    url = env.get("CONSOLE_KNOWLEDGE_URL")
+    if not url:
+        return AnswersConfig()
+    import httpx
+    from synapse.tls.clients import async_transport
+    return AnswersConfig(httpx.AsyncClient(base_url=url, transport=async_transport(url), timeout=httpx.Timeout(5.0, connect=2.0)))
+
+
 def studio_client(env=os.environ):
     """CONSOLE_STUDIO_URL names the studio; https gets mutual TLS under the gateway certificate (identity staff-gateway, the only
     peer the studio trusts X-Synapse-Staff from) in STUDIO_CLIENT_TLS_DIR. Unset, the console's own TLS_CLIENT_DIR is used,
@@ -135,7 +146,7 @@ def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
             raise SystemExit(2)
     app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure,
                      flows=FlowsConfig(), calls=calls_config(), port=port, studio=studio_client(),
-                     bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None, retrieval=retrieval_config(),
+                     bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None, retrieval=retrieval_config(), answers=answers_config(),
                      tools=ToolsConfig(load_connectors(os.environ.get("CONSOLE_CONNECTORS_FILE") or None),  # owner-managed file
                                        Path(os.environ["TOOLS_EXPORT"]) if os.environ.get("TOOLS_EXPORT") else None,
                                        audit_chain=(Path(os.environ["TOOLS_AUDIT_DIR"]), Path(os.environ["TOOLS_AUDIT_KEY_DIR"])) if os.environ.get("TOOLS_AUDIT_DIR") and os.environ.get("TOOLS_AUDIT_KEY_DIR") else None,

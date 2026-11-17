@@ -316,6 +316,7 @@ up() {
   ensure_staff_token
   ensure_studio_secrets  # the console mounts the studio gateway token on every up
   ensure_knowledge_read_token  # knowledge and the console mount the answers read token on every up
+  ensure_knowledge_write_token  # and the documents write token
   ensure_flows_lock
   # the posture comes from the command line only, never from .env: a plain `up` after `up --test` runs the product posture
   case "${1:-}" in
@@ -619,6 +620,18 @@ ensure_knowledge_read_token() {
   chmod 600 "$f"
 }
 
+# The documents write token (knowledge /documents, the console's bearer): same rules as the read token, its own file.
+ensure_knowledge_write_token() {
+  f="$ROOT/.secrets/knowledge/write_token"
+  if [ ! -f "$f" ]; then
+    mkdir -p -m 700 "$ROOT/.secrets/knowledge"
+    t="$(openssl rand -hex 24)" || t=""
+    [ "${#t}" -eq 48 ] || { echo "could not generate the knowledge write token (openssl failed)" >&2; exit 1; }
+    (umask 077; printf '%s\n' "$t" > "$f.tmp") && mv "$f.tmp" "$f"
+  fi
+  chmod 600 "$f"
+}
+
 # Additive: starts only studio and studio-assistant beside a running stack. No host port (the compose files publish none).
 # down and reset remove containers (reset also data): they run only when the caller says so on purpose
 confirm_destroy() {
@@ -642,11 +655,11 @@ cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
   up) up "$@" ;;
-  down) confirm_destroy down; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; down ;;
-  reset) confirm_destroy reset; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; reset "$@" ;;
+  down) confirm_destroy down; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; down ;;
+  reset) confirm_destroy reset; placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; reset "$@" ;;
   status) status ;;
   seed) case "$*" in "" | --rotate) seed "$@" ;; *) usage ;; esac ;;
   studio) studio ;;
-  logs) placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; logs "$@" ;;
+  logs) placeholders_for_missing; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; logs "$@" ;;
   *) usage ;;
 esac

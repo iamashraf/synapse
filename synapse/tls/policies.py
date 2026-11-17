@@ -101,6 +101,11 @@ KNOWLEDGE = _table({
     "POST /answers": {"agent"},
     "GET /answers": {"console"},   # the console's read-only answers page; no other identity
     "GET /answers/{answer_id}": {"console"},
+    "GET /documents": {"console"},   # the documents page: console only; a bearer on top (KNOWLEDGE_WRITE_TOKEN_FILE)
+    "GET /documents/{doc_id}": {"console"},
+    "POST /documents": {"console"},
+    "POST /documents/{doc_id}/approve": {"console"},
+    "DELETE /documents/{doc_id}": {"console"},
     "GET /healthz": {"*"},
 })
 

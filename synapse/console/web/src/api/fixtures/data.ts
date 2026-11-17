@@ -34,6 +34,7 @@ const agentsNav = nav('agents', 'Specialist agents', 'Set up', '/agents', 'layer
 const toolsNav = nav('tools', 'Tools', 'Set up', '/tools', 'sliders');
 const qualityNav = nav('quality', 'Quality', 'Monitor', '/quality', 'quote');
 const answersNav = nav('answers', 'Answers', 'Monitor', '/knowledge/answers', 'quote');
+const documentsNav = nav('documents', 'Documents', 'Set up', '/knowledge/documents', 'list');
 const policiesNav = nav('policies', 'Policies', 'Set up', '/policies', 'layers');
 const linesNav = nav('lines', 'Phone numbers', 'Set up', '/lines', 'phone');
 const simulatorNav = nav('simulator', 'Simulator', 'Set up', '/simulator', 'phone');
@@ -44,10 +45,10 @@ const teamNav = nav('users', 'Users', 'People', '/team', 'users');
 /** Permissions follow the contract's role table (v1.6b): admins hold no calls.* permission. */
 const agentPermissions = ['calls.read', 'desk.handle'];
 const supervisorPermissions = ['calls.read', 'calls.watch', 'flows.read', 'lines.read', 'routing.mode', 'reviews.read', 'reviews.score', 'answer.read'];
-const adminPermissions = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'retrieval.read', 'retrieval.write', 'reviews.read', 'reviews.score', 'answer.read', 'tools.read', 'tools.draft', 'tools.transition', 'cost.read', 'studio.chat', 'audit.read'];
+const adminPermissions = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.read', 'users.manage', 'routing.mode', 'retrieval.read', 'retrieval.write', 'reviews.read', 'reviews.score', 'answer.read', 'tools.read', 'tools.draft', 'tools.transition', 'cost.read', 'studio.chat', 'audit.read', 'document.read', 'document.approve'];
 
 const supervisorNav = [wallNav, queueNav, alertsNav, answersNav, flowsNav, linesNav, simulatorNav];
-const adminNav = [overviewNav, auditNav, costNav, qualityNav, answersNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, linesNav, simulatorNav];
+const adminNav = [overviewNav, auditNav, costNav, qualityNav, answersNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, documentsNav, linesNav, simulatorNav];
 const tail = [statesNav, settingsNav];
 const person = (id: string, name: string, roles: readonly Role[], permissions: readonly string[], entries: readonly NavEntry[]): Me => ({
   id,
@@ -66,7 +67,7 @@ export const fixtureUsers: Readonly<Record<FixtureUserKey, Me>> = {
   supervisor: person('u-sup-1', 'Sol Supervisor', ['supervisor'], supervisorPermissions, [...supervisorNav, teamNav]),
   admin: person('u-admin-1', 'Ari Admin', ['admin'], adminPermissions, [...adminNav, peopleNav]),
   'admin+supervisor': person('u-both-1', 'Noor Haddad', ['admin', 'supervisor'], [...supervisorPermissions, ...adminPermissions],
-    [wallNav, queueNav, alertsNav, overviewNav, auditNav, costNav, qualityNav, answersNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, linesNav, simulatorNav, peopleNav]),
+    [wallNav, queueNav, alertsNav, overviewNav, auditNav, costNav, qualityNav, answersNav, flowsNav, builderNav, agentsNav, toolsNav, policiesNav, documentsNav, linesNav, simulatorNav, peopleNav]),
   'agent+supervisor': person('u-both-2', 'Dev Patel', ['agent', 'supervisor'], [...supervisorPermissions, 'desk.handle'],
     [deskNav, myCallsNav, wallNav, queueNav, alertsNav, answersNav, flowsNav, linesNav, simulatorNav, teamNav]),
   superuser: person('u-su-1', 'Sam Superuser', ['superuser'], ['flows.read', 'lines.read', 'users.read', 'users.manage', 'audit.read', 'erasure.run'],

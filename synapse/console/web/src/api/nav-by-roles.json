@@ -81,6 +81,13 @@
       },
       {
         "group": "Set up",
+        "icon": "list",
+        "id": "documents",
+        "label": "Documents",
+        "path": "/knowledge/documents"
+      },
+      {
+        "group": "Set up",
         "icon": "speaker",
         "id": "simulator",
         "label": "Caller simulator",
@@ -124,7 +131,9 @@
       "retrieval.read",
       "retrieval.write",
       "cost.read",
-      "audit.read"
+      "audit.read",
+      "document.read",
+      "document.approve"
     ]
   },
   "admin+agent": {
@@ -223,6 +232,13 @@
       },
       {
         "group": "Set up",
+        "icon": "list",
+        "id": "documents",
+        "label": "Documents",
+        "path": "/knowledge/documents"
+      },
+      {
+        "group": "Set up",
         "icon": "speaker",
         "id": "simulator",
         "label": "Caller simulator",
@@ -268,7 +284,9 @@
       "retrieval.read",
       "retrieval.write",
       "cost.read",
-      "audit.read"
+      "audit.read",
+      "document.read",
+      "document.approve"
     ]
   },
   "admin+supervisor": {
@@ -381,6 +399,13 @@
       },
       {
         "group": "Set up",
+        "icon": "list",
+        "id": "documents",
+        "label": "Documents",
+        "path": "/knowledge/documents"
+      },
+      {
+        "group": "Set up",
         "icon": "speaker",
         "id": "simulator",
         "label": "Caller simulator",
@@ -426,7 +451,9 @@
       "retrieval.read",
       "retrieval.write",
       "cost.read",
-      "audit.read"
+      "audit.read",
+      "document.read",
+      "document.approve"
     ]
   },
   "agent": {

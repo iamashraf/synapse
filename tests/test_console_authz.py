@@ -12,7 +12,8 @@ TABLE = {
                    "routing.mode", "reviews.read", "reviews.score", "answer.read"},
     "admin": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
               "users.read", "users.create", "users.disable", "users.reset", "teams.manage", "studio.chat", "routing.mode",
-              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "answer.read", "retrieval.read", "retrieval.write", "cost.read", "audit.read"},
+              "tools.read", "tools.draft", "tools.transition", "reviews.read", "reviews.score", "answer.read", "retrieval.read", "retrieval.write", "cost.read", "audit.read",
+              "document.read", "document.approve"},   # admin ONLY: no other role holds either
     "superuser": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "users.reset", "audit.read", "erasure.run"},
 }

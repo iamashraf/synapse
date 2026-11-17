@@ -10,6 +10,7 @@ import threading
 import time
 import urllib.parse
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal, Protocol
 
@@ -24,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from synapse.bodylimit import BodyLimit
 from synapse.guard import mask_display
 from synapse.knowledge import search
+from synapse.knowledge.docstore import MAX_UPLOAD, DocRefused, DocStore
 from synapse.knowledge.answerlog import AnswerLog, AnswerRecord
 from synapse.knowledge.index import INDEX_TYPES, Index
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED, load_corpus
@@ -35,6 +37,7 @@ from synapse.tls.clients import sync_transport
 log = logging.getLogger("synapse.knowledge")
 MAX_BODY = 4096
 MAX_ANSWER_BODY = 32768
+MAX_DOC_BODY = MAX_UPLOAD * 4 // 3 + 4096   # a base64 upload and its JSON frame
 PURGE_EVERY = 24 * 3600.0   # seconds between purges of answer records older than 90 days
 MAX_TOKEN = 256
 MIN_READ_TOKEN = 32
@@ -109,14 +112,27 @@ class SearchBody(BaseModel):
     tags: list[Literal[tuple(sorted(DOMAIN_TAGS))]] | None = Field(None, min_length=1, max_length=len(DOMAIN_TAGS))   # a set: a passage with any one of them matches
 
 
+class UploadBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    filename: Annotated[str, StringConstraints(max_length=120)]
+    content_b64: str   # the body cap bounds it; docstore checks the decoded size
+    audience: Literal["public", "verified"]
+
+
+class ApproveBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    approved_by: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_.-]{1,40}$")]
+
+
 class RouteBodyLimit:
     """ASGI middleware: the body cap is larger for /answers than for the rest."""
 
     def __init__(self, app):
-        self.search, self.answers = BodyLimit(app, MAX_BODY), BodyLimit(app, MAX_ANSWER_BODY)
+        self.search, self.answers, self.docs = BodyLimit(app, MAX_BODY), BodyLimit(app, MAX_ANSWER_BODY), BodyLimit(app, MAX_DOC_BODY)
 
     async def __call__(self, scope, receive, send):
-        await (self.answers if scope["type"] == "http" and scope["path"] == "/answers" else self.search)(scope, receive, send)
+        path = scope["path"] if scope["type"] == "http" else ""
+        await (self.docs if path == "/documents" else self.answers if path == "/answers" else self.search)(scope, receive, send)
 
 
 class BearerShape:
@@ -155,6 +171,36 @@ class ReadGate:
             if len(given) > MAX_TOKEN or not hmac.compare_digest(given, self.token):
                 return await JSONResponse({"detail": "forbidden"}, status_code=403)(scope, receive, send)
         await self.app(scope, receive, send)
+
+
+class WriteGate(ReadGate):
+    """The same check for every /documents route, any method, with its own token (KNOWLEDGE_WRITE_TOKEN_FILE): the read token does not open it."""
+
+    def __init__(self, app, token: str | None):
+        super().__init__(app, token if token and len(token) >= MIN_READ_TOKEN else None)   # a short token is no token
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and (scope["path"] == "/documents" or scope["path"].startswith("/documents/")):
+            if self.token is None:
+                return await JSONResponse({"detail": "not configured"}, status_code=503)(scope, receive, send)
+            header = dict(scope["headers"]).get(b"authorization", b"")
+            given = header[len(b"Bearer "):] if header.startswith(b"Bearer ") else b""
+            if len(given) > MAX_TOKEN or not hmac.compare_digest(given, self.token):
+                return await JSONResponse({"detail": "forbidden"}, status_code=403)(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
+def write_token_from_env(env=os.environ) -> str | None:
+    """KNOWLEDGE_WRITE_TOKEN_FILE: as the read token, a separate file. Unset, unreadable or short: None (every /documents route is 503)."""
+    path = env.get("KNOWLEDGE_WRITE_TOKEN_FILE")
+    if not path:
+        return None
+    try:
+        value = read_secret_file(path, entry="knowledge-write-token").reveal()
+    except SecretFileError:
+        log.warning("documents write token unusable: the documents routes stay closed")
+        return None
+    return value if len(value) >= MIN_READ_TOKEN else None
 
 
 def read_token_from_env(env=os.environ) -> str | None:
@@ -200,17 +246,26 @@ def answer_view(a: dict, full: bool) -> dict:
     return out
 
 
-def _build_index() -> tuple[Index, Callable[[str], int]]:
-    docs = Path(os.environ.get("KNOWLEDGE_DOCS") or DEFAULT_DOCS)
+def _dirs() -> tuple[Path, Path, Path]:
+    """(the bank's own documents, drafts, approved uploads); the last two sit in the data volume beside the answer log."""
+    data = Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")).parent
+    return (Path(os.environ.get("KNOWLEDGE_DOCS") or DEFAULT_DOCS), Path(os.environ.get("KNOWLEDGE_DRAFTS") or data / "drafts"),
+            Path(os.environ.get("KNOWLEDGE_APPROVED") or data / "approved"))
+
+
+def _build_index() -> tuple[Index, Callable[[str], int], Callable[[], Index]]:
+    docs, _, approved = _dirs()
     from synapse.knowledge.embed import BgeEmbedder, TokenCounter, model_dir   # a missing model file stops startup
     index_type = os.environ.get("KNOWLEDGE_INDEX_TYPE", "flat")   # flat (exact) unless the owner turns an approximate index on
     if index_type not in INDEX_TYPES:
         raise ValueError(f"KNOWLEDGE_INDEX_TYPE must be one of {INDEX_TYPES}")
     if search.needs_embedder():
         embedder = BgeEmbedder(model_dir())
-        return Index.build(load_corpus(docs, embedder.count_tokens), embedder, index_type), embedder.count_tokens
+        rebuild = lambda: Index.build(load_corpus(docs, embedder.count_tokens, extra=approved), embedder, index_type)
+        return rebuild(), embedder.count_tokens, rebuild
     counter = TokenCounter(model_dir())
-    return Index.build(load_corpus(docs, counter.count_tokens)), counter.count_tokens
+    rebuild = lambda: Index.build(load_corpus(docs, counter.count_tokens, extra=approved))
+    return rebuild(), counter.count_tokens, rebuild
 
 
 def _word_count(text: str) -> int:
@@ -227,11 +282,12 @@ def _file_sig(path: str | None) -> tuple[int, int] | None:
 
 def create_app(index: Index | None = None, callstate: CallStateClient | None = None,
                count_tokens: Callable[[str], int] | None = None, answer_log: AnswerLog | None = None,
-               settings: dict[str, RetrievalSettings] | None = None, read_token: str | None = None) -> FastAPI:
+               settings: dict[str, RetrievalSettings] | None = None, read_token: str | None = None, write_token: str | None = None,
+               docstore: DocStore | None = None, rebuild: Callable[[], Index] | None = None) -> FastAPI:
     """`count_tokens` is the counter the index was built with; an index passed in without one is counted in words."""
     if index is None:
         start = time.perf_counter()
-        index, count_tokens = _build_index()
+        index, count_tokens, rebuild = _build_index()
         log.info("index built passages=%d seconds=%.2f", len(index), time.perf_counter() - start)
     if not len(index):
         raise ValueError("index has no passages")
@@ -261,6 +317,7 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(RouteBodyLimit)
     app.add_middleware(ReadGate, token=read_token_from_env() if read_token is None else read_token)
+    app.add_middleware(WriteGate, token=write_token_from_env() if write_token is None else write_token)
     app.add_middleware(BearerShape)   # added last, so it runs first
 
     @app.exception_handler(RequestValidationError)
@@ -352,5 +409,56 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         if row is None:   # a malformed id and a missing one look the same
             return JSONResponse({"detail": "not found"}, status_code=404)
         return answer_view(row, True)
+
+    docstore = docstore or DocStore(*_dirs())
+
+    def reindex() -> None:
+        nonlocal index
+        if rebuild is None:
+            raise RuntimeError("no rebuild")   # approve then leaves the draft where it was
+        index = rebuild()   # one reference swap: a search in flight keeps the old index
+
+    def refused(e: DocRefused) -> JSONResponse:
+        code = 404 if e.reason == "not found" else 503 if e.reason == "write failed" else 422
+        return JSONResponse({"detail": e.reason}, status_code=code)
+
+    @app.get("/documents")
+    def list_documents():
+        return {"documents": docstore.list()}
+
+    @app.get("/documents/{doc_id}")
+    def get_document(doc_id: str):
+        try:
+            return docstore.get(doc_id)
+        except DocRefused as e:
+            return refused(e)
+
+    @app.post("/documents")
+    def upload_document(body: UploadBody):
+        try:
+            out = docstore.upload(body.filename, body.content_b64, body.audience, date.today())
+        except DocRefused as e:
+            log.info("document upload refused reason=%s", e.reason)
+            return refused(e)
+        log.info("document uploaded id=%s sha=%s bytes=%d", out["id"], out["upload_sha256"], out["upload_bytes"])
+        return out
+
+    @app.post("/documents/{doc_id}/approve")
+    def approve_document(doc_id: str, body: ApproveBody):
+        try:
+            out = docstore.approve(doc_id, body.approved_by, reindex)
+        except DocRefused as e:
+            log.info("document approve refused reason=%s", e.reason)   # no id: a path parameter is the caller's text
+            return refused(e)
+        log.info("document approved id=%s by=%s", out["id"], body.approved_by)
+        return out
+
+    @app.delete("/documents/{doc_id}")
+    def reject_document(doc_id: str):
+        try:
+            docstore.reject(doc_id)
+        except DocRefused as e:
+            return refused(e)
+        return {"rejected": True}
 
     return app

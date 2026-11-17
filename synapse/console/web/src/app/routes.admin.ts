@@ -2,7 +2,6 @@ import { createElement, lazy } from 'react';
 import type { RouteDef } from './routes';
 import { useTheme } from './theme';
 
-const NotBuilt = lazy(() => import('./screens/NotBuilt'));
 
 /** Settings takes the theme as props because features never import app/. This wrapper is the seam. */
 const Settings = lazy(async () => {
@@ -23,8 +22,8 @@ export const adminRoutes = [
   { path: '/policies', title: 'Policies', permission: 'retrieval.read', component: lazy(() => import('@/features/policies/PoliciesScreen')) },
   { path: '/knowledge/answers', title: 'Answers', permission: 'answer.read', component: lazy(() => import('@/features/answers/AnswersListScreen')) },
   { path: '/knowledge/answers/:aid', title: 'Answer', permission: 'answer.read', component: lazy(() => import('@/features/answers/AnswerDetailScreen')) },
-  { path: '/knowledge/documents', title: 'Documents', permission: 'document.approve', component: NotBuilt },
-  { path: '/knowledge/documents/:doc', title: 'Document', permission: 'document.approve', component: NotBuilt },
+  { path: '/knowledge/documents', title: 'Documents', permission: 'document.read', component: lazy(() => import('@/features/documents/DocumentsListScreen')) },
+  { path: '/knowledge/documents/:doc', title: 'Document', permission: 'document.read', component: lazy(() => import('@/features/documents/DocumentDetailScreen')) },
   { path: '/flows', title: 'Flows', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowsScreen')) },
   { path: '/flows/:name', title: 'Flow editor', permission: 'flows.read', component: lazy(() => import('@/features/flows/FlowEditorScreen')) },
   { path: '/builder', title: 'Builder chat', permission: 'studio.chat', component: lazy(() => import('@/features/builder/BuilderScreen')) },

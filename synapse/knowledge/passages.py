@@ -184,14 +184,20 @@ def check_name(path: Path) -> None:
         raise ValueError(f"{path.name}: file name must match [a-z0-9-]+")
 
 
-def load_corpus(root: Path, count_tokens: Callable[[str], int], max_tokens: int = 320, overlap: int = 60) -> list[Passage]:
-    parsed = {path: _parse(path) for path in document_paths(root)}
+def load_corpus(root: Path, count_tokens: Callable[[str], int], max_tokens: int = 320, overlap: int = 60, extra: Path | None = None) -> list[Passage]:
+    """`extra` is a second folder of approved documents (the console's); a stem found in both folders stops the load."""
+    paths = [*document_paths(root), *(document_paths(extra) if extra and Path(extra).is_dir() else [])]
+    if len({p.stem for p in paths}) != len(paths):
+        raise ValueError("the same document name is in two folders")
+    parsed = {path: _parse(path) for path in paths}
     if not parsed:   # a missing or empty folder must stop startup, not serve an empty index
         raise ValueError(f"no documents in {root}")
     doc_ids = {path.stem for path in parsed}
     passages: list[Passage] = []
     for path, (meta, title, sections) in parsed.items():
         check_name(path)
+        if meta["approved_by"] == "draft":   # the quarantine marker: a draft file that strayed into a corpus folder must not load
+            raise ValueError(f"{path.name}: approved_by draft is not an approval")
         if "scope" in meta and not SCOPE.fullmatch(meta["scope"]):
             raise ValueError(f"{path.name}: scope must match {SCOPE.pattern}")
         if "superseded_by" in meta and meta["superseded_by"] not in doc_ids:

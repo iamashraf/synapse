@@ -54,7 +54,7 @@ def test_repeat_does_not_add_directives(w):
     assert len(w.app.state.escalation.directives(cid, 0)) == n
 
 
-@pytest.mark.parametrize("identity", ["agent-human-bob", "caller-" + CALL, "someone", "agent-human-", "agent-human-ann\n"])
+@pytest.mark.parametrize("identity", ["ann", "agent-human-bob", "caller-" + CALL, "someone", "agent-human-", "agent-human-ann\n"])
 def test_non_staff_identity_cannot_trigger(w, identity):
     cid, eid = connecting(w)
     assert post(w, cid, worker(w, cid), identity=identity).status_code in (400, 409, 422)
@@ -138,3 +138,22 @@ def test_relay_posts_once_per_event_and_retries_a_failure():
     c = Client()
     asyncio.run(relay_staff_media(c, "agent-human-ann", "track_published", pause=0))
     assert len(c.sent) == 1
+
+
+def test_staff_reconnect_within_grace_cancels_the_handback(w):
+    cid, eid = connecting(w)
+    post(w, cid, worker(w, cid))
+    post(w, cid, worker(w, cid), event="participant_left")
+    assert w.app.state.escalation.store.get(eid).media_lost_since is not None
+    post(w, cid, worker(w, cid))  # the staff track is back
+    assert w.app.state.escalation.store.get(eid).media_lost_since is None
+    w.t += 60
+    w.app.state.escalation.tick()
+    assert state(w, eid) == "live"
+
+
+def test_repeat_writes_no_second_live_row(w):
+    cid, eid = connecting(w)
+    post(w, cid, worker(w, cid))
+    post(w, cid, worker(w, cid))
+    assert [r["reason"] for r in w.rows() if r["action"] == "escalation.media"] == ["escalation live", "ok"]

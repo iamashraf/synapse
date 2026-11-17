@@ -289,40 +289,10 @@ def test_app_starts_the_ticker_at_startup_and_stops_it_at_shutdown(w):
     assert not any(t.name == "escalation-tick" for t in threading.enumerate())
 
 
-def _media(w, event, user="ann", call=CALL):
-    return w.c.post("/staff/escalations/media", json={"call_id": call, "identity": f"agent-human-{user}", "event": event},
-                    headers={"X-Staff-Token": STAFF})
-
-
-def test_track_published_moves_connecting_to_live(w):
-    eid = w.offer()
-    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
-    assert w.app.state.escalation.store.get(eid).state == "connecting"
-    assert _media(w, "track_published").json() == {"state": "live"}
-
-
-def test_participant_left_returns_the_call_to_the_ai(w):
-    eid, eng = _live_and_back(w)
-    assert _media(w, "participant_left").status_code == 200
-    w.t += 21
-    eng.tick()
-    assert eng.store.get(eid).outcome == "media_lost"
-
-
-def test_media_event_for_another_identity_or_without_the_token_is_refused(w):
-    eid = w.offer()
-    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
-    err(_media(w, "track_published", user="bob"), 409, "conflict")
-    err(w.c.post("/staff/escalations/media", json={"call_id": CALL, "identity": "caller-x", "event": "track_published"},
-                 headers={"X-Staff-Token": STAFF}), 400, "bad_request")
-    assert w.c.post("/staff/escalations/media", json={}, headers={}).status_code == 403
-    assert w.app.state.escalation.store.get(eid).state == "connecting"
-
-
-def test_media_ids_and_events_must_match_exactly(w):
-    for call, event in ((f"x{CALL}", "track_published"), (f"{CALL}\n", "track_published"), (CALL, "xtrack_published"),
-                        (CALL, "participant_left!")):
-        assert _media(w, event, call=call).status_code == 422
+def test_the_console_identity_route_that_forced_live_is_gone(w):
+    r = w.c.post("/staff/escalations/media", json={"call_id": CALL, "identity": "agent-human-ann", "event": "track_published"},
+                 headers={"X-Staff-Token": STAFF})
+    assert r.status_code in (404, 405)
 
 
 def _real_call(w):

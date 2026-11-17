@@ -222,6 +222,8 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
         if bare and _BARE.fullmatch(line.strip()):
             return "[number withheld]"
         if _CUE.search(line):
+            if dates or _BIRTH.search(line):
+                line = _DAYMONTH.sub("[number withheld]", line)
             return _CUED_RUN.sub("[number withheld]", line)
         return _CODE_CUE.sub(lambda m: m.group()[:m.start("run") - m.start()] + mask(re.fullmatch(_RUN, m["run"]), min(3, min_digits)), line)
 
@@ -266,6 +268,7 @@ def redact_secrets(text: str) -> str:
     return text
 
 
+_ONLY_WORDS = re.compile(rf"(?i){_ITEM}(?:[\s,.\-/]+{_ITEM})*[\s.,!?]*")  # a line of number words only ("four", "four eight")
 _CARD_CUE = re.compile(r"(?i)(?<![a-z])(?:card[\s-]{0,3}(?:number[\s-]{0,3})?digits?|card[\s-]{0,3}number|long number on the front)(?![a-z])")
 
 
@@ -288,7 +291,7 @@ class _CueState:
         self.d: OrderedDict[str, list] = OrderedDict()  # call id -> [lines left, deadline]
         self.lock = threading.Lock()
         self.clock = time.monotonic
-        self.lines, self.seconds, self.max_calls = (_env(k, d) for k, d in (("LINES", 4), ("SECONDS", 30), ("CALLS", 10000)))  # read once: a bad value is the default
+        self.lines, self.digit_lines, self.seconds, self.max_calls = (_env(k, d) for k, d in (("LINES", 4), ("DIGIT_LINES", 12), ("SECONDS", 30), ("CALLS", 10000)))  # read once: a bad value is the default
 
     def step(self, call_id: str, text: str) -> bool:
         """One final line of the call: True when an earlier cue is still live for it. A line that carries a cue renews the window."""
@@ -296,15 +299,16 @@ class _CueState:
         n = unicodedata.normalize("NFKC", text)
         cue = bool(_CUE.search(n) or _CARD_CUE.search(n) or _BIRTH.search(n))
         with self.lock:
-            while self.d and next(iter(self.d.values()))[1] <= t:
+            while self.d and next(iter(self.d.values()))[2] <= t:
                 self.d.popitem(last=False)
             live = self.d.get(call_id)
             if live is not None and _ITEM_RE.search(text):  # only a line with a number uses a slot: filler ("hold on") cannot drain the window
-                live[0] -= 1
-                if live[0] <= 0:
+                digits = _ONLY_WORDS.fullmatch(text.strip())
+                live[1 if digits else 0] -= 1  # a digits-only line ("4", "four") draws on its own larger count: an OTP said one digit per line
+                if min(live[:2]) <= 0:         # still ends the window by the TTL or either count
                     del self.d[call_id]
             if cue:
-                self.d[call_id] = [self.lines, t + self.seconds]
+                self.d[call_id] = [self.lines, self.digit_lines, t + self.seconds]
                 self.d.move_to_end(call_id)
                 while len(self.d) > self.max_calls:
                     self.d.popitem(last=False)

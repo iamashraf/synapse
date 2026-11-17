@@ -51,7 +51,7 @@ def test_no_call_id_is_the_old_behaviour():
 
 def test_window_ends_after_n_lines():
     mask_display("your pin", "c")
-    assert [mask_display("one", "c") for _ in range(4)] == [W] * 4
+    assert [mask_display("one", "c") for _ in range(12)] == [W] * 12  # digits-only lines draw on their own count
     assert mask_display("one", "c") == "one"  # never expires: mutant
 
 
@@ -88,7 +88,7 @@ def test_transcript_line_path():
     add_line(lines, "caller", "four eight", 2, "t", call_id="other")
     assert [l["text"] for l in lines] == ["say your pin", W, "four eight"]
     add_line(lines, "caller", "four eight", 2, "t", call_id="c")  # a repeated seq consumes nothing
-    assert cue_state.d["c"][0] == 3
+    assert cue_state.d["c"][1] == 11
 
 
 def test_bounded_under_hostile_calls(monkeypatch):
@@ -156,3 +156,21 @@ def test_unknown_state_fails_closed(monkeypatch):
     monkeypatch.setattr(cue_state, "step", boom)
     assert W in mask_display("code 12", "c") and "March" not in mask_display("14 March", "c")
     assert mask_display("hello", None) == "hello"
+
+
+def test_otp_one_digit_per_line_is_withheld_to_the_end():
+    mask_display("read me the one-time code", "c")
+    assert [mask_display(d, "c") for d in ("four", "8", "two", "one", "nine", "five")] == [W] * 6
+
+
+def test_digit_lines_still_bounded():
+    mask_display("your pin", "c")
+    assert [mask_display("four", "c") for _ in range(12)] == [W] * 12
+    assert mask_display("four", "c") == "four"
+
+
+def test_number_lines_with_words_still_drain_the_window():
+    mask_display("your pin", "c")
+    for _ in range(4):
+        mask_display("I have 2 cards", "c")
+    assert mask_display("four", "c") == "four"

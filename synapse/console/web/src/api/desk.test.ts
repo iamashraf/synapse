@@ -108,7 +108,8 @@ describe('desk fixtures', () => {
   });
   it('says a line on an accepted chat and refuses one on an escalation that was never accepted', async () => {
     const { offers } = await request(endpoints.agentOffers);
-    const chatOffer = offers.find((o) => o.kind === 'chat')!;
+    const chatOffer = offers.find((o) => o.kind === 'chat');
+    if (!chatOffer) throw new Error('no chat offer');
     await expect(request(endpoints.agentSay, { params: { eid: chatOffer.eid }, body: { text: 'hello' } })).rejects.toMatchObject({ status: 409, code: 'conflict' });
     await request(endpoints.agentAccept, { params: { eid: chatOffer.eid } });
     expect(await request(endpoints.agentSay, { params: { eid: chatOffer.eid }, body: { text: 'hello' } })).toEqual({ ok: true });

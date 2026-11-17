@@ -7,7 +7,7 @@ import spend_gate as sg
 import wav_caller as w
 
 OK = {"DEMO_LLM_OK": "1"}
-HEAD = "Total after x: 1 harness calls, ~$5.20 est. of $8.\n"
+HEAD = "Total after x: 1 harness calls, ~$5.20 est. of $20.\n"
 
 
 class Chat:
@@ -52,18 +52,18 @@ class ChatGate(unittest.TestCase):
             for v in ("nan", "inf", "-1", "0", "abc"):
                 c.os.environ[k] = v; self.refused()
             c.os.environ.pop(k)
-        c.os.environ["DEMO_SPEND_CAP_USD"] = "9"; self.refused(); c.os.environ.pop("DEMO_SPEND_CAP_USD")
+        c.os.environ["DEMO_SPEND_CAP_USD"] = "21"; self.refused(); c.os.environ.pop("DEMO_SPEND_CAP_USD")
 
     def test_missing_or_corrupt_ledger_refuses_unless_init(self):
         self.refused()
-        for bad in ("", "junk\n", "Total x ~$nan est. of $8.\n"):
+        for bad in ("", "junk\n", "Total x ~$nan est. of $20.\n"):
             self.p.write_text(bad); self.refused()
         self.p.unlink(); c.G["init"] = True
         c.post_llm("T", Chat, "hi"); self.assertEqual(len(self.posts), 1)
 
     def test_cap_and_max_calls(self):
         self.p.write_text(HEAD)
-        c.os.environ["DEMO_CALL_EST_USD"] = "2.9"; self.refused()  # 5.20 + 2.9 > 8
+        c.os.environ["DEMO_CALL_EST_USD"] = "15"; self.refused()  # 5.20 + 15 > 20
         c.os.environ.pop("DEMO_CALL_EST_USD")
         c.G["max_calls"] = 2
         c.post_llm("T", Chat, "a"); c.post_llm("T", Chat, "b"); self.refused()
@@ -102,7 +102,7 @@ class ChatGate(unittest.TestCase):
         self.assertNotEqual(run("--est", "0.01").returncode, 0)  # no --live
         self.assertNotEqual(run("--live", ok="").returncode, 0)  # no DEMO_LLM_OK
         self.assertNotEqual(run("--live", "--est", "abc").returncode, 0)
-        self.assertNotEqual(run("--live", "--est", "9").returncode, 0)  # past cap
+        self.assertNotEqual(run("--live", "--est", "21").returncode, 0)  # past cap
         self.assertEqual(self.p.read_text(), HEAD)  # refusals book nothing
         r = run("--live", "--est", "1e-5"); self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("d9[gate] d9 | booked by CLI", self.p.read_text()); self.assertIn("~$0.000010 est.", self.p.read_text())

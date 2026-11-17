@@ -4,4 +4,5 @@ export const deskTestIds = {
   active: 'desk-active',
   announce: 'desk-announce',
   reply: 'desk-reply',
+  awayReason: 'desk-away-reason',
 } as const;

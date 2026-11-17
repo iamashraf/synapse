@@ -8,7 +8,7 @@ import os
 from dataclasses import replace
 
 from synapse.evals.client import MODEL, BudgetExceeded
-from synapse.providers.capabilities import ASSISTANT_MODELS
+from synapse.providers.capabilities import ASSISTANT_DEFAULT, ASSISTANT_MODELS
 from synapse.providers.errors import ModelRejected, ModelUnavailable
 from synapse.studio.assistant.worker import ClaudeForced, ModelReply
 from synapse.usage import UsageLedger
@@ -62,7 +62,7 @@ class SpendCapped:
 
 class NoKey:
     """The model when no key is configured: it answers every call with an outage."""
-    model = "claude-haiku-5-5"
+    model = ASSISTANT_DEFAULT
 
     def call(self, system, messages, tools, *, budget_tokens) -> ModelReply:
         raise ModelUnavailable("no key configured")

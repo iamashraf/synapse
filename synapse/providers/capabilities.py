@@ -14,7 +14,8 @@ NO_FORCED_TOOL = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "c
 # reject it with a 400; an unknown model is treated as rejecting it.
 THINKING_DISABLE = ("claude-haiku-5-5",)
 # The models the studio assistant may run on.
-ASSISTANT_MODELS = frozenset({"claude-sonnet-5-5", "claude-haiku-5-5"})
+ASSISTANT_DEFAULT = "claude-haiku-5-5"  # what the assistant reports when it has no key (NoKey)
+ASSISTANT_MODELS = frozenset({"claude-sonnet-5-5", ASSISTANT_DEFAULT})
 
 
 @dataclass(frozen=True)

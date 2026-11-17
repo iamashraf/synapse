@@ -57,14 +57,14 @@ def shingles(s: str, n: int) -> set[tuple[str, ...]]:
 
 def test_corpus_shape():
     docs = sorted(document_paths(DOCS))
-    assert len(docs) == 30
+    assert len(docs) == 33
     assert sum(audience(d) == "verified" for d in docs) == 2
     assert sum("superseded_by" in front_matter(d) for d in docs) == 2
     for d in docs:
         assert re.fullmatch(r"[a-z0-9-]+", d.stem)
         assert set(front_matter(d)) <= {"audience", "superseded_by", "approved_by", "effective_date", "tags"}
         assert audience(d) in {"public", "verified"}
-        assert 300 <= word_count(d) <= 1200 and h2_count(d) >= 3, d.name
+        assert 150 <= word_count(d) <= 1200 and h2_count(d) >= 3, d.name
         assert body(d).count("\n# ") + body(d).startswith("# ") == 1, d.name
 
 

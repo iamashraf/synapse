@@ -81,7 +81,7 @@ class _StubCallState:
         if stored is None or not caller_sid or len(caller_sid) > 64 or not caller_sid.isprintable() or caller_sid != stored:
             raise PermissionError
         if self.verified_always:
-            return {"state": "verified", "customer_id": "C1001"}
+            return {"state": "verified", "customer_id": "C1001", "tier": "strong_verified"}  # memory also checks the tier now
         out = {"state": call["state"]}
         if call["customer_id"]:
             out["customer_id"] = call["customer_id"]

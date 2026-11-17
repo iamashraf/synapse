@@ -52,6 +52,11 @@ def selector(line, to_number):
     return {"to_number": to_number}
 
 
+def loopback(url):
+    """call.localhost resolves to ::1 first but LiveKit listens on IPv4 only: join via 127.0.0.1 (a bare *.localhost host only)."""
+    return re.sub(r"^(wss?://)[^/:]+\.localhost(?=[:/]|$)", r"\g<1>127.0.0.1", url)
+
+
 def label(line, to_number):
     return line if to_number is None else "dialed"  # the number is never written to result.json
 
@@ -67,12 +72,12 @@ class Call:
             self.hdr["Cookie"] = r.headers["Set-Cookie"].split(";")[0]; self.hdr["Origin"] = ORIGIN
             self.base, self.via, self.call_id = BASE, "gateway", None
             d = json.load(self._do(BASE, "POST", "/customer/call/token", {}, self.hdr))
-            self.token, self.lk, self.ev, self.end_path = d["token"], d["livekit_url"], "/customer/events", "/customer/end"
+            self.token, self.lk, self.ev, self.end_path = d["token"], loopback(d["livekit_url"]), "/customer/events", "/customer/end"
         except urllib.error.HTTPError as e:  # the running call-state may not allow the page origin; same call, same agent
             r = json.load(self._do(CS, "POST", "/calls", {**selector(line, to_number), "channel": "voice"}, {"Origin": CS}))
             self.hdr = {"X-Keypad-Token": r["keypad_token"], "Content-Type": "application/json"}
             self.base, self.via = CS, f"callstate (gateway {e.code})"
-            self.token, self.lk = r["token"], r["livekit"]["ws_url"]
+            self.token, self.lk = r["token"], loopback(r["livekit"]["ws_url"])
             self.ev, self.end_path = f"/calls/{r['call_id']}/chat/stream", f"/calls/{r['call_id']}/end"
             self.call_id = r["call_id"]
 

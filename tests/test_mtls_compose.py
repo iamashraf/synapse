@@ -201,10 +201,12 @@ def _hostport(url):
     return re.search(r"^wss?://([^/;\s]+)", url).group(1)
 
 
-@pytest.mark.parametrize("path", [DEPLOY / "compose.yaml", OVERLAY, PROOF])
-def test_livekit_ws_url_host_is_the_one_the_customer_csp_allows(path):
+# the page is http on the base stack (ws) and https under mTLS (wss): the wrong scheme is a mixed-content block
+@pytest.mark.parametrize("path,scheme", [(DEPLOY / "compose.yaml", "ws"), (OVERLAY, "wss"), (PROOF, "wss")])
+def test_livekit_ws_url_matches_the_customer_csp_and_scheme(path, scheme):
     """The browser gets LIVEKIT_WS_URL from call-state; the customer page CSP must allow that exact host:port in connect-src."""
     from synapse.customer.app import _STRICT
     csp = re.search(r"connect-src ([^;]*)", _STRICT).group(1).split()
-    ws = _hostport(services(path)["callstate"]["environment"]["LIVEKIT_WS_URL"])
-    assert ws in [_hostport(s) for s in csp if "://" in s]
+    url = services(path)["callstate"]["environment"]["LIVEKIT_WS_URL"]
+    assert url.split("://")[0] == scheme
+    assert _hostport(url) in [_hostport(x) for x in csp if "://" in x]

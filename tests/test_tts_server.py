@@ -266,3 +266,28 @@ def test_the_stream_is_off_unless_tts_stream_is_exactly_1(monkeypatch):
     assert _load_server(monkeypatch, "").STREAM is False
     assert _load_server(monkeypatch, "0").STREAM is False
     assert _load_server(monkeypatch, "1").STREAM is True
+
+
+def test_tts_logs_only_the_char_count(tts, caplog):
+    caplog.set_level("INFO", logger="tts")
+    assert call(tts, "agent-client", body=b'{"input":"secret words"}').status_code == 200
+    assert [r.getMessage() for r in caplog.records if r.name == "tts"] == ["speech chars=12"]
+
+
+def test_tts_dockerfile_copies_every_synapse_module_the_server_imports():
+    import ast
+    root = Path(__file__).parent.parent
+    copied = {w for line in (root / "deploy/tts/Dockerfile").read_text().splitlines() if line.startswith("COPY synapse/")
+              for w in line.split()[1:-1]}
+    todo, seen = [root / "deploy/tts/server.py"], set()
+    while todo:
+        path = todo.pop()
+        for n in ast.walk(ast.parse(path.read_text())):
+            mods = [n.module] if isinstance(n, ast.ImportFrom) and n.module else [a.name for a in getattr(n, "names", [])] if isinstance(n, ast.Import) else []
+            for m in mods:
+                if m.startswith("synapse") and m not in seen:
+                    seen.add(m)
+                    f = root / (m.replace(".", "/") + ".py")
+                    if f.exists():
+                        assert f"{m.replace('.', '/')}.py" in copied, f"Dockerfile does not COPY {f.relative_to(root)}"
+                        todo.append(f)

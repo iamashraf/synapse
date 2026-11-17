@@ -127,6 +127,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(503, "model not loaded")
         if STREAM and fmt == "pcm":
             return self._stream(text, voice, speed)
+        log.info("speech chars=%d", len(text))
         try:
             with synth_lock:
                 samples, rate = kokoro.create(text, voice=voice, speed=speed, lang="en-us")
@@ -156,6 +157,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(b"%x\r\n%b\r\n" % (len(audio), audio))
 
         self.close_connection = True
+        log.info("speech chars=%d", len(text))
         try:
             with synth_lock:
                 asyncio.run(run())
@@ -235,6 +237,7 @@ class TlsServer(ThreadingHTTPServer):
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     tls_dir = os.environ.get("TLS_SERVER_DIR")
     if not tls_dir:
         raise SystemExit("TLS_SERVER_DIR is required")

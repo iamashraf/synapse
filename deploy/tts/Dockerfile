@@ -18,7 +18,7 @@ COPY --from=models /build/models/kokoro-v1.0.onnx /build/models/voices-v1.0.bin 
 COPY deploy/tts/server.py /app/server.py
 # the standard-library half of the runtime TLS code (asgi, client and proxy need packages this image does not have)
 COPY synapse/__init__.py /app/synapse/__init__.py
-COPY synapse/tls/__init__.py synapse/tls/files.py synapse/tls/identity.py synapse/tls/policies.py synapse/tls/probe.py /app/synapse/tls/
+COPY synapse/tls/__init__.py synapse/tls/certdates.py synapse/tls/files.py synapse/tls/identity.py synapse/tls/policies.py synapse/tls/probe.py /app/synapse/tls/
 ENV PYTHONPATH=/app
 USER app
 EXPOSE 8712

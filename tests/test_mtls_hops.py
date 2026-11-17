@@ -197,6 +197,10 @@ def _studio_client_dir_is_the_gateway_mount(console: dict) -> bool:
     return d is not None and any(str(v).endswith(f"/live/staff-gateway-client:{d}:ro") for v in console["volumes"])
 
 
+def test_console_studio_url_is_https_under_the_overlay():
+    assert merged()["console"]["environment"]["CONSOLE_STUDIO_URL"] == "https://studio:8804"
+
+
 def test_console_studio_client_presents_the_gateway_identity():
     c = merged()["console"]
     assert c["environment"]["STUDIO_CLIENT_TLS_DIR"] == "/run/synapse/tls/gateway"

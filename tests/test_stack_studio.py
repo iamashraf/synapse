@@ -36,6 +36,16 @@ def test_token_created_0600_never_printed_and_kept(tmp_path):
     assert t not in r2.stdout + r2.stderr
 
 
+def test_gateway_token_made_0600_distinct_never_printed_and_kept(tmp_path):
+    r, tok = run(tmp_path)
+    gw = tok.parent / "gateway_token"
+    g = gw.read_text().strip()
+    assert re.fullmatch(r"[0-9a-f]{48}", g) and (gw.stat().st_mode & 0o777) == 0o600
+    assert g != tok.read_text().strip() and g not in r.stdout + r.stderr
+    run(tmp_path)
+    assert gw.read_text().strip() == g  # rerun never rotates
+
+
 def test_studio_is_additive_up_only(tmp_path):
     r, _ = run(tmp_path)
     log = (tmp_path / "podman.log").read_text()

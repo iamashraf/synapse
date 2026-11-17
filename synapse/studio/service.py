@@ -3,7 +3,8 @@
 Staff routes take the staff identity from X-Synapse-Staff, trusted only from the mTLS peer `staff-gateway` (the console gateway,
 synapse/console/studio_api.py). The assistant tools judge the admin by the role the gateway last asserted for them. The machine routes
 (health, jobs, the worker's port) work now; they are authenticated by the mTLS peer identity, or on plain http (`with_token`) by a bearer
-token whose file STUDIO_SERVICE_TOKEN_FILE names (its identity is studio-assistant)."""
+token whose file STUDIO_SERVICE_TOKEN_FILE names (its identity is studio-assistant); a second token, STUDIO_GATEWAY_TOKEN_FILE,
+is the console's and maps to staff-gateway only."""
 import hmac
 import json
 import os
@@ -22,7 +23,7 @@ from synapse.providers.secrets import read_secret_file
 from synapse.studio import routes
 from synapse.studio.activeset import ActiveSet, builtin_activeset
 from synapse.studio.api.assistant import AssistantServices
-from synapse.studio.api.staff import GatewayStaff, StaffContext
+from synapse.studio.api.staff import GATEWAY, GatewayStaff, StaffContext
 from synapse.studio.assistant.staging import Staging
 from synapse.studio.assistant.store import AssistantStore
 from synapse.studio.assistant.worker import LocalPort
@@ -88,11 +89,14 @@ VALIDATORS = {"tool": _validator(ToolDef, validate_tool), "guardrail": _validato
 
 
 class TokenPeer:
-    """Pure ASGI. A request with no mTLS peer and a valid bearer token gets the worker's identity; any other request keeps
-    no peer, and the decider answers 401."""
+    """Pure ASGI. A request with no mTLS peer and a valid bearer token gets that token's identity: the worker token is
+    studio-assistant, the gateway token (the console's, plain http) is staff-gateway. Any other request keeps no peer, and the
+    decider answers 401."""
 
-    def __init__(self, app, token: str):
-        self.app, self._token = app, token.encode()
+    def __init__(self, app, token: str, gateway_token: str | None = None):
+        if gateway_token is not None and hmac.compare_digest(token.encode(), gateway_token.encode()):
+            raise ValueError("the worker token and the gateway token must differ")
+        self.app, self._tokens = app, [(token.encode(), WORKER)] + ([(gateway_token.encode(), GATEWAY)] if gateway_token else [])
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
@@ -100,8 +104,10 @@ class TokenPeer:
             if state.get("peer") is None:
                 auth = dict(scope["headers"]).get(b"authorization", b"")
                 scheme, _, presented = auth.partition(b" ")
-                if scheme == b"Bearer" and presented and hmac.compare_digest(presented, self._token):
-                    state["peer"] = WORKER
+                if scheme == b"Bearer" and presented:
+                    for token, peer in self._tokens:  # every token is compared, so the time does not say which matched
+                        if hmac.compare_digest(presented, token):
+                            state["peer"] = peer
         await self.app(scope, receive, send)
 
 
@@ -147,5 +153,7 @@ def with_token(app: FastAPI, env=os.environ) -> TokenPeer:
     path = env.get("STUDIO_SERVICE_TOKEN_FILE")
     if not path:
         raise ValueError("STUDIO_SERVICE_TOKEN_FILE is required on plain http")
-    return TokenPeer(app, read_secret_file(path, entry="studio-service-token").reveal())
+    gateway = env.get("STUDIO_GATEWAY_TOKEN_FILE")  # optional: without it the staff routes stay unreachable on plain http
+    return TokenPeer(app, read_secret_file(path, entry="studio-service-token").reveal(),
+                     read_secret_file(gateway, entry="studio-gateway-token").reveal() if gateway else None)
 

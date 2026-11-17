@@ -1,5 +1,7 @@
 """The console's studio client presents the staff-gateway certificate (STUDIO_CLIENT_TLS_DIR), not the console-client one."""
 import asyncio
+import os
+import secrets
 
 import httpx
 import pytest
@@ -64,3 +66,42 @@ def test_unset_without_mtls_keeps_the_tls_client_dir_behaviour(studio, monkeypat
     c = studio_client({"CONSOLE_STUDIO_URL": url})
     assert c is not None
     assert studio_client({}) is None
+
+
+# plain http: the gateway bearer (CONSOLE_STUDIO_TOKEN_FILE), never on https
+def _tok(tmp_path):
+    t = secrets.token_hex(24)
+    f = tmp_path / "gw"
+    f.write_text(t + "\n")
+    f.chmod(0o600)
+    return t, str(f)
+
+
+def test_plain_http_sends_the_gateway_bearer(tmp_path):
+    t, f = _tok(tmp_path)
+    c = studio_client({"CONSOLE_STUDIO_URL": "http://studio:8804", "CONSOLE_STUDIO_TOKEN_FILE": f})
+    assert c.headers["authorization"] == f"Bearer {t}"
+    assert "authorization" not in studio_client({"CONSOLE_STUDIO_URL": "http://studio:8804"}).headers
+
+
+def test_https_never_carries_the_bearer(studio, tmp_path):
+    live, url = studio
+    _, f = _tok(tmp_path)
+    c = studio_client({"CONSOLE_STUDIO_URL": url, "STUDIO_CLIENT_TLS_DIR": str(live / "staff-gateway-client"), "CONSOLE_STUDIO_TOKEN_FILE": f})
+    assert "authorization" not in c.headers
+
+
+def test_a_bad_token_file_fails_startup_without_the_token(tmp_path):
+    t, f = _tok(tmp_path)
+    os.chmod(f, 0o644)
+    with pytest.raises(ValueError) as e:
+        studio_client({"CONSOLE_STUDIO_URL": "http://studio:8804", "CONSOLE_STUDIO_TOKEN_FILE": f})
+    assert t not in str(e.value)
+
+
+def test_https_url_on_the_console_client_dir_still_never_carries_the_bearer(studio, tmp_path, monkeypatch):
+    live, url = studio
+    _, f = _tok(tmp_path)
+    monkeypatch.setenv("TLS_CLIENT_DIR", str(live / "console-client"))
+    c = studio_client({"CONSOLE_STUDIO_URL": url, "CONSOLE_STUDIO_TOKEN_FILE": f})
+    assert "authorization" not in c.headers

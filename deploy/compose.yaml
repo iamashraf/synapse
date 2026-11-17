@@ -217,7 +217,10 @@ services:
       # demo 1 only: plain HTTP on loopback. The product posture is HTTPS at https://console.localhost.
       CONSOLE_INSECURE_LOOPBACK_COOKIES: "1"
       CONSOLE_LISTEN_HOST: 0.0.0.0  # inside the container only; the host side stays 127.0.0.1:8900 (ports above)
-    secrets: [staff_token]
+      # the studio hop is plain http inside the compose network, a recorded demo exception (docs/demo-runbook.md); the bearer is the staff-gateway identity
+      CONSOLE_STUDIO_URL: http://studio:8804
+      CONSOLE_STUDIO_TOKEN_FILE: /run/secrets/studio_gateway_token
+    secrets: [staff_token, studio_gateway_token]
     volumes:
       - ../flows:/app/flows
       - console_data:/data/console  # the code sets 700 on the folder and 600 on its files; see the Dockerfile note in the report
@@ -327,7 +330,7 @@ services:
   # The builder assistant (piece 41): two services behind the profile `studio-assistant`, so `stack.sh up` does not start them.
   # Needs, made by hand before `compose --profile studio-assistant up` (git-ignored under .secrets/): the studio's audit key
   # folder .secrets/audit/studio (scripts/audit_verify.py keygen), and a bearer token file .secrets/studio/token (mode 600) that
-  # both services mount read-only. Optional: STUDIO_ANTHROPIC_KEY_FILE, a mode-600 file holding the assistant's own key; unset,
+  # both services mount read-only, and a second one, .secrets/studio/gateway_token, for the console (see `secrets:`). Optional: STUDIO_ANTHROPIC_KEY_FILE, a mode-600 file holding the assistant's own key; unset,
   # the assistant starts and refuses every model call. STUDIO_SPEND_CAP_USD caps live-call spend (default 20).
   studio:
     <<: *hardened
@@ -342,8 +345,10 @@ services:
       STUDIO_PORT: "8804"
       STUDIO_DB: /data/studio.db
       STUDIO_SERVICE_TOKEN_FILE: /run/studio/token
+      STUDIO_GATEWAY_TOKEN_FILE: /run/secrets/studio_gateway_token  # the console's bearer (staff-gateway); mounted here and in console only
       AUDIT_DIR: /audit
       AUDIT_KEY_DIR: /run/audit-keys
+    secrets: [studio_gateway_token]
     volumes:
       - studio-data:/data
       - studio-audit:/audit
@@ -542,6 +547,9 @@ secrets:
   # a random mode-600 file made by scripts/stack.sh up when absent; compose mounts it read-only at /run/secrets/staff_token
   staff_token:
     file: ../results/stack/staff_token
+  # made by scripts/stack.sh (ensure_studio_secrets) next to the worker token; mounted into console and studio only, never studio-assistant
+  studio_gateway_token:
+    file: ../.secrets/studio/gateway_token
 
 volumes:
   callstate_state:

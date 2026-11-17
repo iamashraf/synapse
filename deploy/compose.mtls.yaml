@@ -113,6 +113,7 @@ services:
       <<: *tls
       CONSOLE_CALLSTATE_URL: https://callstate:8803
       TLS_CLIENT_DIR: /run/synapse/tls/client
+      CONSOLE_STUDIO_URL: https://studio:8804  # the base file's plain-http URL (and its bearer, never sent over https) is replaced
       STUDIO_CLIENT_TLS_DIR: /run/synapse/tls/gateway  # the studio client (used when CONSOLE_STUDIO_URL is set) presents the staff-gateway identity
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/console-client:/run/synapse/tls/client:ro

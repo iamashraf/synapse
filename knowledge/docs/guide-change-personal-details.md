@@ -39,4 +39,4 @@ Change your email in the app under Profile, then Personal details. We send a lin
 
 ## Date of birth and other identity details
 
-If we have recorded your date of birth or nationality wrongly, call us. We need to see a valid passport or photo driving licence, which you can upload in the app. Corrections are made within 5 working days.
+If we have recorded your date of birth or nationality wrongly, call us. We need to see valid photo identity, such as a photo driving licence, which you can upload in the app. Corrections are made within 5 working days.

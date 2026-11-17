@@ -10,7 +10,7 @@ This guide says what Synapse Bank can do for you, how we can help you, what serv
 
 ## What can you do? What can I ask you? What services do you offer?
 
-The services we offer are accounts, cards, savings, loans and mortgages, and help with them. You can ask what we can do for you, how we can help you, and what you can ask. We can help you with:
+The services we offer are accounts, cards, savings, loans and mortgages, and help with them. You can ask what we can do for you, how we can help you, and what you can ask us. You can ask us about:
 
 - Current accounts, including Everyday and Premier, and the arranged overdraft.
 - Debit and credit cards, card fees and using your card abroad.

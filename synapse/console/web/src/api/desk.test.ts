@@ -3,7 +3,7 @@ import { request } from './client';
 import { endpoints, foundationRoutes } from './endpoints';
 import { setFixtureUser } from './fixtures/control';
 import { resetFixtureDesk, setFixtureDeskDelay } from './fixtures/desk';
-import { parseAcceptHandoff, parseOfferList } from './schemas';
+import { parseAcceptHandoff, parseOfferList, parseRestore } from './schemas';
 import { ShapeError } from './validate';
 
 const offer = { eid: 'a1b2c3d4e5f6', call_id: 'c-1', priority: 'normal', trigger: 'caller_asked', reason: 'asked for a person', offer_expires: 1800000000, summary: 'Lost card', kind: 'chat' };
@@ -70,10 +70,10 @@ describe('desk parsers', () => {
 });
 
 describe('desk endpoints', () => {
-  it('lists the eight gateway routes in foundationRoutes', () => {
-    const wanted = ['PUT /api/agent/presence', 'POST /api/agent/heartbeat', 'GET /api/agent/escalations/offers', 'POST /api/agent/escalations/{eid}/accept', 'POST /api/agent/escalations/{eid}/decline', 'POST /api/agent/escalations/{eid}/say', 'POST /api/agent/escalations/{eid}/end', 'POST /api/agent/wrapup'];
+  it('lists the nine gateway routes in foundationRoutes', () => {
+    const wanted = ['PUT /api/agent/presence', 'POST /api/agent/heartbeat', 'GET /api/agent/escalations/offers', 'GET /api/agent/escalations/mine', 'POST /api/agent/escalations/{eid}/accept', 'POST /api/agent/escalations/{eid}/decline', 'POST /api/agent/escalations/{eid}/say', 'POST /api/agent/escalations/{eid}/end', 'POST /api/agent/wrapup'];
     expect(foundationRoutes.map((r) => `${r.method} ${r.path}`)).toEqual(expect.arrayContaining(wanted));
-    for (const e of [endpoints.agentPresence, endpoints.agentHeartbeat, endpoints.agentOffers, endpoints.agentAccept, endpoints.agentDecline, endpoints.agentSay, endpoints.agentEnd, endpoints.agentWrapup]) {
+    for (const e of [endpoints.agentPresence, endpoints.agentHeartbeat, endpoints.agentOffers, endpoints.agentMine, endpoints.agentAccept, endpoints.agentDecline, endpoints.agentSay, endpoints.agentEnd, endpoints.agentWrapup]) {
       expect(wanted).toContain(`${e.method} ${e.path}`);
     }
   });
@@ -137,5 +137,21 @@ describe('desk fixtures', () => {
     await expect(request(endpoints.agentOffers)).rejects.toMatchObject({ status: 403 });
     setFixtureUser('agent+supervisor');
     await expect(request(endpoints.agentOffers)).resolves.toBeDefined();
+  });
+});
+
+describe('restore answer', () => {
+  const base = { eid: 'a1b2c3d4e5f6', call_id: 'c1', state: 'live', room: 'call-c1', identity: 'agent-human-ann', history: [], history_dropped: 0 };
+  it('is null when nothing is open', () => {
+    expect(parseRestore({ open: null, presence: null })).toEqual({ open: null, presence: null });
+  });
+  it('reads a voice call with its token and ws_url, and a wrap-up without', () => {
+    const v = parseRestore({ open: { ...base, kind: 'voice', token: 't', ws_url: 'ws://x:1' }, presence: 'on_call' });
+    expect(v.open).toMatchObject({ callId: 'c1', wrapUp: false, handoff: { kind: 'voice', token: 't', wsUrl: 'ws://x:1' } });
+    const w = parseRestore({ open: { ...base, kind: 'voice', state: 'wrap_up', token: null, ws_url: null }, presence: 'wrap_up' });
+    expect(w.open).toMatchObject({ wrapUp: true });
+  });
+  it('refuses a live voice call without a token, without echoing it', () => {
+    expect(() => parseRestore({ open: { ...base, kind: 'voice', token: null, ws_url: null }, presence: 'on_call' })).toThrow(ShapeError);
   });
 });

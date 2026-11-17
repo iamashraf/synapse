@@ -9,6 +9,10 @@ export const messages = {
     offline: 'Offline',
     failed: { title: 'Your status did not change.', body: 'Try again. If it keeps failing, tell your supervisor.' },
   },
+  restore: {
+    loading: 'Checking for a call you have open',
+    otherCall: { title: 'You have a different call open.', body: 'The call in the address is not yours, so your open call is shown.' },
+  },
   offers: {
     title: 'Offers',
     offlineTitle: 'You are offline',
